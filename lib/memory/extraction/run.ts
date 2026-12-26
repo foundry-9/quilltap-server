@@ -76,6 +76,14 @@ export interface ExtractionPass {
   candidatePass: CandidatePass
   /** The cheap-LLM task type logged with every call. */
   taskType: string
+  /**
+   * Which capped calls defer a `deferOnRateLimit` run. Unset: any one of them,
+   * so no call's memories are skipped for good. `'every-call'`: only when no
+   * call has a holder below the cap — for a pass whose calls divide one
+   * audience between them, where a capped holder forms nothing from the window
+   * whether it shares a call or has its own.
+   */
+  defersWhenCapped?: 'every-call'
   /** The calls over a window (none when the window holds nothing for this pass). */
   calls(ctx: ExtractionContext, window: TranscriptWindow): Promise<PassCall[]>
   /** After a batch's candidates are admitted (the episode pass links its fragments here). */
@@ -105,8 +113,9 @@ export interface PassResult {
   usage: { promptTokens: number; completionTokens: number; totalTokens: number }
   debugLogs: string[]
   /**
-   * Set when a `deferOnRateLimit` run made no call because one of its calls'
-   * holders were all at the hourly cap: the window was not read, and a fold
+   * Set when a `deferOnRateLimit` run was deferred because the holders of one
+   * of its calls (or of every call, by the pass's `defersWhenCapped`) were all
+   * at the hourly cap: the window was not read, and a fold
    * must not move its cursor past it.
    */
   rateDeferred: boolean
@@ -114,8 +123,9 @@ export interface PassResult {
 
 export interface RunPassOptions {
   /**
-   * Make no call at all when any call's holders are all at the rate limit's
-   * cap, and report `rateDeferred` (the fold passes: a skipped call there
+   * Make no call at all when any call's holders (every call's, for a pass with
+   * `defersWhenCapped: 'every-call'`) are all at the rate limit's cap, and
+   * report `rateDeferred` (the fold passes: a skipped call there
    * would otherwise pass for a read slice and its messages would never be
    * read again). The turn passes leave this off — a capped holder simply
    * forms nothing from that turn.
@@ -199,14 +209,38 @@ function describeLimit(member: CastMember, rl: RateLimitDecision): string | null
   return null
 }
 
-/** The call, if any, whose holders are all at the hourly cap (a `deferOnRateLimit` pass reads nothing then). */
-async function cappedCall(calls: readonly PassCall[], ctx: ExtractionContext): Promise<PassCall | null> {
+/** Whether every holder of a call is at the hourly cap, so none may use its answer. */
+async function isCallCapped(call: PassCall, ctx: ExtractionContext): Promise<boolean> {
+  if (call.holders.length === 0) return false
+  const decisions = await Promise.all(call.holders.map(h => ctx.rateLimit.decide(h.characterId)))
+  return decisions.every(d => d.mode === 'skip')
+}
+
+/** The capped call, if any, that defers a `deferOnRateLimit` pass (it reads nothing then). */
+async function deferringCall(
+  pass: ExtractionPass,
+  calls: readonly PassCall[],
+  ctx: ExtractionContext,
+): Promise<PassCall | null> {
+  const needsEvery = pass.defersWhenCapped === 'every-call'
+  let capped: PassCall | null = null
   for (const call of calls) {
-    if (call.holders.length === 0) continue
-    const decisions = await Promise.all(call.holders.map(h => ctx.rateLimit.decide(h.characterId)))
-    if (decisions.every(d => d.mode === 'skip')) return call
+    if (await isCallCapped(call, ctx)) {
+      capped ??= call
+      if (!needsEvery) return capped
+    } else if (needsEvery) {
+      if (capped) {
+        logger.debug('[Memory] Pass not deferred: another call has a holder below the hourly cap', {
+          chatId: ctx.chat.id,
+          pass: pass.name,
+          calls: calls.length,
+          cappedHolders: capped.holders.map(h => h.characterId),
+        })
+      }
+      return null
+    }
   }
-  return null
+  return capped
 }
 
 /** Mark a pass deferred by the rate limit: the window is left unread. */
@@ -235,12 +269,11 @@ export async function planPass(
   const calls = await pass.calls(ctx, window)
   const planned: PlannedPass = { pass, window, opts, calls, make: [], deferredBy: null }
   if (opts.deferOnRateLimit) {
-    planned.deferredBy = await cappedCall(calls, ctx)
+    planned.deferredBy = await deferringCall(pass, calls, ctx)
     if (planned.deferredBy) return planned
   }
   for (const call of calls) {
-    const decisions = await Promise.all(call.holders.map(h => ctx.rateLimit.decide(h.characterId)))
-    planned.make.push(!(call.holders.length > 0 && decisions.every(d => d.mode === 'skip')))
+    planned.make.push(!(await isCallCapped(call, ctx)))
   }
   return planned
 }
@@ -302,7 +335,7 @@ export async function admitPass(called: CalledPass, ctx: ExtractionContext): Pro
   // would have been deferred had it started here is deferred all the same, and
   // its window is left unread for the next fold.
   if (opts.deferOnRateLimit) {
-    const capped = await cappedCall(calls, ctx)
+    const capped = await deferringCall(pass, calls, ctx)
     if (capped) {
       for (const pending of sent) {
         const outcome = pending ? await pending : null

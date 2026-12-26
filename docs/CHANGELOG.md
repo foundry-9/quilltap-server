@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- A character added to a chat, or brought back, without "Include chat history in context" no longer gets memories of what was said before it joined, whether from a summarized stretch or from the turn it joined in. Memories already written are not changed. When a character that joined without the history has reached its hourly memory limit, the other characters still get their episode memories for that stretch.
 - The AI Wizard no longer describes a picture the vision model never received: it refuses SVG pictures from the gallery, offers only vision profiles whose provider sends images, and discards an answer given without the image. The check that a picture reached the vision model no longer discards a real answer about a very small picture; this also applies to image descriptions in chats and the wardrobe's Import from image.
 - The AI Wizard scales a large picture down before sending it to the vision model instead of stopping with "Image is too large"
 - In an autonomous room, `list_images`, `doc_list_files`, `doc_list_blobs`, `doc_grep`, `self_inventory` and `project_info` no longer list or count a file the character deleted earlier in the same turn

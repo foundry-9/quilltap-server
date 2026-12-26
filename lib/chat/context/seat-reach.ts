@@ -9,8 +9,10 @@
  * the readers named above ask here, so that they all answer alike. A new way for
  * a character to read a chat asks here too. Memory extraction asks
  * `summaryReaders` before it shows the running summary as background to the
- * model writing a character's memories (#1092). The cut is `lateJoinCutFor`,
- * which knows that the seats of an imported transcript did not join it late.
+ * model writing a character's memories (#1092), and cuts the transcript it reads
+ * to them with `historyCutOf` (`lib/memory/extraction/window.ts`, #1103), the
+ * same rule from a layer below. The cut is `lateJoinCutFor`, which knows that
+ * the seats of an imported transcript did not join it late.
  */
 
 import { isEstablishedFact } from '@/lib/chat/established-fact'

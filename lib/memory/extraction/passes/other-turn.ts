@@ -16,6 +16,7 @@ import { clockAt, type CastMember, type ExtractionContext } from '../context'
 import type { ExtractionPass, PassCall } from '../run'
 import { firstValidIso, type TranscriptWindow } from '../window'
 import { subjectInputsFor, subjectPool } from './subjects'
+import { logger } from '@/lib/logger'
 import { withPriorAsMaterial } from '@/lib/services/chat-message/turn-transcript'
 
 export function otherTurnPass(): ExtractionPass {
@@ -56,7 +57,24 @@ export function otherTurnPass(): ExtractionPass {
         const sawEarlierPart = priorSpeakerIds.has(observer.characterId)
         if (sawEarlierPart && ![...newSpeakerIds].some(id => id !== observer.characterId)) continue
         const view = sawEarlierPart ? transcript : wholeTurn
-        const subjects = await subjectInputsFor(ctx, observer, pool, transcript.turnTimestamp)
+        // What the observer heard: a line it did not hear makes nobody a subject.
+        const heard = await ctx.transcriptFor(observer.characterId, view)
+        const heardFrom = new Set([...(heard.priorSlices ?? []), ...heard.characterSlices].map(s => s.characterId))
+        const nothingNew = sawEarlierPart && !heard.characterSlices.some(s => s.characterId !== observer.characterId)
+        if (!heardFrom.has(observer.characterId) || nothingNew) {
+          logger.debug('[Memory] Turn OTHER observer heard nothing here to remember', {
+            chatId: ctx.chat.id,
+            observerId: observer.characterId,
+            turnOpenerMessageId: transcript.turnOpenerMessageId,
+          })
+          continue
+        }
+        const subjects = await subjectInputsFor(
+          ctx,
+          observer,
+          pool.filter(m => heardFrom.has(m.characterId) || m.characterId === ctx.userCharacter?.characterId),
+          transcript.turnTimestamp,
+        )
         if (subjects.length === 0) continue
         // An observer with no new line of its own observes the new lines: date
         // its memories by the turn's latest message, not its own earlier one.
@@ -69,7 +87,7 @@ export function otherTurnPass(): ExtractionPass {
           holders: [observer],
           logCharacterId: observer.characterId,
           messages: buildOtherTurnMessages({
-            transcript: await ctx.transcriptFor(observer.characterId, view),
+            transcript: heard,
             observer: { name: observer.name, pronouns: observer.pronouns },
             subjects: subjects.map(s => s.input),
             cap,

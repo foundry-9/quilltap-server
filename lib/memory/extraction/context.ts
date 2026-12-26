@@ -32,6 +32,7 @@ import {
   renderOtherCanonBlock,
   renderSelfCanonBlock,
 } from '../cheap-llm-tasks/canon'
+import { historyCutOf } from './window'
 import type { ExtractionClock, OrientingContext } from './prompts/shared'
 import { resolveExtractionRoute, type ExtractionRoute } from './route'
 import { createRateLimiter, type RateLimiter } from './rate-limit'
@@ -88,7 +89,8 @@ export interface ExtractionContext {
    * seat knew them by when the turn was spoken (`transcript.turnTimestamp`) —
    * a disguise's to a stranger, "P (W in disguise)" to someone in on it. The
    * holder's own slices keep their own name. A whisper the holder's seat
-   * neither sent nor received is left out (`transcriptVisibleTo`).
+   * neither sent nor received is left out, and so is what was said in the turn
+   * before the holder's history begins (`transcriptVisibleTo`, #1103).
    */
   transcriptFor(holderId: string, transcript: TurnTranscript): Promise<TurnTranscript>
   /** The user-controlled character, when one is seated. */
@@ -395,14 +397,20 @@ export async function buildExtractionContext(
     (await viewFor(holderId, at)).cast
 
   const transcriptFor = async (holderId: string, whole: TurnTranscript): Promise<TurnTranscript> => {
-    // A whisper the holder neither sent nor received is not theirs to remember.
+    // A whisper the holder neither sent nor received is not theirs to remember,
+    // nor is a line spoken before their history begins: the cut as it stood
+    // when the turn ended, so an earlier stay's turns are still theirs.
     const holderSeat = cast.get(holderId)?.participantId ?? null
-    const transcript = transcriptVisibleTo(whole, holderSeat)
+    const historyCut = holderSeat
+      ? await historyCutOf({ chat, messages: ctx.messages }, holderId, whole.latestAssistantMessageId ?? whole.turnOpenerMessageId)
+      : null
+    const transcript = transcriptVisibleTo(whole, holderSeat, historyCut)
     if (transcript !== whole) {
-      logger.debug('[Extraction] Left whispers out of a holder\'s transcript', {
+      logger.debug('[Extraction] Cut a holder\'s transcript to what it heard', {
         chatId: chat.id,
         holderId,
         holderSeat,
+        historyCut,
         slicesBefore: whole.characterSlices.length + (whole.priorSlices?.length ?? 0),
         slicesAfter: transcript.characterSlices.length + (transcript.priorSlices?.length ?? 0),
         openerKept: transcript.userMessage !== null || whole.userMessage === null,

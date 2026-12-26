@@ -27,13 +27,14 @@
  */
 
 import { truncateText } from '@/lib/utils/truncate-text'
-import type { MessageEvent } from '@/lib/schemas/types'
+import type { ChatMetadata, ChatParticipantBase, MessageEvent } from '@/lib/schemas/types'
 import type { TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
 import { speakerLabel, type SpeakerNames } from '@/lib/chat/speaker-names'
-import { framedEstablishedFactBody } from '@/lib/chat/established-fact'
+import { framedEstablishedFactBody, isEstablishedFact } from '@/lib/chat/established-fact'
 import { formatNameWithPronouns } from '../format-utils'
-import { filterWhisperMessages } from '@/lib/chat/context/message-attribution'
+import { filterMessagesByHistoryAccess, filterWhisperMessages, lateJoinCutFor } from '@/lib/chat/context/message-attribution'
 import { hasWhisperTargets } from '@/lib/schemas/chat.types'
+import { logger } from '@/lib/logger'
 
 // ============================================================================
 // Window shapes
@@ -116,19 +117,124 @@ function narrowStretch(window: StretchWindow, kept: ReadonlyArray<MessageEvent>)
   return { ...window, messages, rendered }
 }
 
+// ============================================================================
+// Where the chat begins for a character (#1103)
+//
+// A character added, or brought back, without "Include chat history in
+// context" knows nothing of what was said before then, so no pass may read
+// those lines to it. The cut is `lateJoinCutFor` and the filter
+// `filterMessagesByHistoryAccess`, the rule every other reader uses.
+// ============================================================================
+
+/** What of an extraction context the question needs. */
+export interface HistoryCutSource {
+  chat: Pick<ChatMetadata, 'id' | 'participants'>
+  /** The chat's whole transcript, the Host's rows included, oldest first. */
+  messages(): Promise<MessageEvent[]>
+}
+
+/**
+ * One seat's cut. With `through`, as it stood at that message: what became of
+ * the seat afterwards is left out, so a turn it spoke in during an earlier stay
+ * is still its own to remember when the chat's turns are read again.
+ */
+function seatCut(
+  chat: HistoryCutSource['chat'],
+  seat: ChatParticipantBase,
+  messages: readonly MessageEvent[],
+  through: string | null,
+): string | null {
+  const end = through ? messages.findIndex(m => m.id === through) : -1
+  if (end === -1) return lateJoinCutFor(chat, seat, messages)
+  const events = messages.filter((m, i) => i <= end || m.hostEvent?.participantId !== seat.id)
+  const last = events.findLast(m => m.hostEvent?.participantId === seat.id && m.hostEvent.toStatus)
+  const status = last?.hostEvent?.toStatus === 'removed' ? 'removed' : 'active'
+  return lateJoinCutFor(chat, { ...seat, status }, events)
+}
+
+/**
+ * The moment the chat begins for a character, or null when it may read all of
+ * it (or has no seat here). A character with two seats reads what either seat
+ * may, as `summaryReaders` has it. `through`: see {@link seatCut}.
+ */
+export async function historyCutOf(
+  source: HistoryCutSource,
+  characterId: string,
+  through: string | null = null,
+): Promise<string | null> {
+  const seats = source.chat.participants.filter(p => p.characterId === characterId)
+  if (seats.length === 0 || seats.some(p => p.hasHistoryAccess)) return null
+  const messages = await source.messages()
+  let earliest: string | null = null
+  for (const seat of seats) {
+    const cut = seatCut(source.chat, seat, messages, through)
+    if (cut === null) return null
+    if (earliest === null || Date.parse(cut) < Date.parse(earliest)) earliest = cut
+  }
+  logger.debug('[Extraction] The character\'s memories begin where its history does', {
+    chatId: source.chat.id,
+    characterId,
+    historyCut: earliest,
+    through,
+  })
+  return earliest
+}
+
+/**
+ * The messages a cut leaves: `readable` with every established fact, which
+ * everyone knows, and `since` with only what was said from the cut on.
+ */
+export function messagesSinceCut(
+  messages: readonly MessageEvent[],
+  cut: string | null,
+): { readable: MessageEvent[]; since: MessageEvent[] } {
+  if (cut === null) return { readable: [...messages], since: [...messages] }
+  const rows = messages.map(message => ({ message, createdAt: message.createdAt, isEstablishedFact: isEstablishedFact(message) }))
+  return {
+    readable: filterMessagesByHistoryAccess(rows, cut).map(r => r.message),
+    since: filterMessagesByHistoryAccess(rows.map(r => ({ ...r, isEstablishedFact: false })), cut).map(r => r.message),
+  }
+}
+
+/**
+ * The stretch from a holder's history cut on (`historyCutOf`), every
+ * established fact kept (#1103). Null when nothing in it was said since the
+ * cut: a fact alone is no stretch to remember. Its clock and its start are its
+ * own, so nothing is dated before the holder arrived; the cursor is the whole
+ * stretch's. With no cut, or none that falls in the stretch, `window` itself.
+ */
+export function stretchSinceCut(window: StretchWindow, historyCut: string | null): StretchWindow | null {
+  if (historyCut === null) return window
+  const { readable, since } = messagesSinceCut(window.messages, historyCut)
+  if (since.length === window.messages.length) return window
+  if (since.length === 0) return null
+  const stamped = since.filter(m => m.createdAt)
+  return {
+    ...narrowStretch(window, readable),
+    nowIso: stamped[stamped.length - 1]?.createdAt ?? window.nowIso,
+    startIso: stamped[0]?.createdAt ?? window.startIso,
+  }
+}
+
 /**
  * The stretch as one seat heard it: a whisper that seat neither sent nor
- * received is left out (`filterWhisperMessages`, the one visibility rule).
- * A holder with no seat hears only the room. The clock and the cursor are
- * the whole stretch's — what was read is the whole stretch.
+ * received is left out (`filterWhisperMessages`, the one visibility rule), and
+ * so is what was said before the seat's history begins
+ * ({@link stretchSinceCut}; null when that leaves nothing). A holder with no
+ * seat hears only the room. Whispers left out do not move the clock.
  */
-export function stretchHeardBy(window: StretchWindow, seatId: string | null): StretchWindow {
-  return narrowStretch(window, filterWhisperMessages(window.messages, seatId ?? ''))
+export function stretchHeardBy(
+  window: StretchWindow,
+  seatId: string | null,
+  historyCut: string | null,
+): StretchWindow | null {
+  return stretchSinceCut(narrowStretch(window, filterWhisperMessages(window.messages, seatId ?? '')), historyCut)
 }
 
 /**
  * The stretch as the whole room heard it, with every whisper left out — for
- * a call whose result every holder shares (the episode pass).
+ * a call whose result several holders share (the episode pass, which then cuts
+ * it to each holder's history with {@link stretchSinceCut}).
  */
 export function stretchHeardByRoom(window: StretchWindow): StretchWindow {
   return narrowStretch(window, window.messages.filter(m => !hasWhisperTargets(m)))

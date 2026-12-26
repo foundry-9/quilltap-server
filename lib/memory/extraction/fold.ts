@@ -60,8 +60,8 @@ export interface RunFoldInput {
 export interface FoldResult extends PassResult {
   /**
    * Set when the pass did nothing on purpose or could not run: `mode-turn`, `empty-window`,
-   * `behind-cursor`, `nothing-to-observe`, `nobody-present`, `rate-limited` (a slice's holders
-   * were all at the hourly cap; it and the rest are left unread), `error`; catch-ups add
+   * `behind-cursor`, `nothing-to-observe`, `nobody-present`, `rate-limited` (the holders of a
+   * slice's call, or for episodes of all its calls, were at the hourly cap; it and the rest are left unread), `error`; catch-ups add
    * `not-idle` and `never-folded`.
    */
   skippedReason?: string

@@ -372,6 +372,46 @@ describe('the running summary is background only for a holder that may read it (
   })
 })
 
+describe('a character that joins in the middle of a turn without the history (#1103)', () => {
+  const at = (id: string, characterId: string, createdAt: string, hasHistoryAccess: boolean) =>
+    ({ ...seat(id, characterId), createdAt, hasHistoryAccess })
+  /** Cleo sits down between Ben's line and her own. */
+  const chatWith = (hasHistoryAccess: boolean) => ({
+    ...THREE_SEAT_CHAT,
+    participants: [
+      at('p-amy', 'char-amy', '2026-10-12T09:00:00.000Z', false),
+      at('p-ben', 'char-ben', '2026-10-12T09:00:00.000Z', false),
+      at('p-cleo', 'char-cleo', '2026-10-12T10:00:02.500Z', hasHistoryAccess),
+    ],
+  })
+  const promptsOf = (characterId: string) => jest.mocked(executeCheapLLMTask).mock.calls
+    .filter(c => c[9] === characterId)
+    .map(c => (c[1] as Array<{ content: string }>).map(m => m.content).join('\n'))
+
+  it('is shown only what followed, and is not asked about those it did not hear', async () => {
+    prime(chatWith(false), TURN_MESSAGES)
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
+    await runTurnExtraction(ctx, { turnOpenerMessageId: 'm-user' })
+
+    const cleo = promptsOf('char-cleo')
+    expect(cleo).toHaveLength(1) // SELF alone: nobody else spoke once she was there
+    expect(cleo[0]).toContain('I brought the lantern.')
+    for (const line of ['Shall we open the vault?', 'I have the key.', 'I will keep watch.']) expect(cleo[0]).not.toContain(line)
+    const amy = promptsOf('char-amy')
+    expect(amy).toHaveLength(2)
+    for (const prompt of amy) expect(prompt).toContain('I brought the lantern.')
+  })
+
+  it('is shown the whole turn when it was given the history', async () => {
+    prime(chatWith(true), TURN_MESSAGES)
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
+    await runTurnExtraction(ctx, { turnOpenerMessageId: 'm-user' })
+    const cleo = promptsOf('char-cleo')
+    expect(cleo).toHaveLength(2)
+    for (const prompt of cleo) expect(prompt).toContain('I have the key.')
+  })
+})
+
 describe('the episode pass receives the uncensored fallback (bug 213)', () => {
   const stretch = [
     message('f-1', 'USER', 'We should leave before dawn.', '2026-10-12T09:00:00.000Z', 'p-amy'),

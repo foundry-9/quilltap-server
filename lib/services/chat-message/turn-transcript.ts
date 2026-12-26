@@ -14,9 +14,9 @@
 
 import type { Character, ChatParticipantBase, MessageEvent } from '@/lib/schemas/types'
 import type { Pronouns } from '@/lib/schemas/character.types'
-import { frameEstablishedFact } from '@/lib/chat/established-fact'
+import { frameEstablishedFact, isEstablishedFact } from '@/lib/chat/established-fact'
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
-import { filterWhisperMessages } from '@/lib/chat/context/message-attribution'
+import { filterMessagesByHistoryAccess, filterWhisperMessages } from '@/lib/chat/context/message-attribution'
 
 /**
  * One message's share of a slice, with its audience: who said it and, for a
@@ -30,6 +30,8 @@ export interface TurnSlicePart {
   /** A whisper's recipients; null or empty is the whole room. */
   targetParticipantIds: string[] | null
   createdAt: string | null
+  /** An established fact, which a character knows even from before it joined. */
+  isEstablishedFact?: boolean
 }
 
 export interface TurnCharacterSlice {
@@ -67,10 +69,11 @@ export interface TurnTranscript {
   /** Verbatim user-message text, or null when the turn has no user opener or its opener is files with no words. */
   userMessage: string | null
   /**
-   * Who the opener was said to, when it was a whisper: a holder outside it
-   * does not read `userMessage` (see {@link transcriptVisibleTo}).
+   * The opener's audience and time: a holder outside a whisper, or whose
+   * history begins after it, does not read `userMessage` (see
+   * {@link transcriptVisibleTo}). Absent on a transcript built by hand.
    */
-  userMessageAudience?: { participantId: string | null; targetParticipantIds: string[] | null }
+  userMessagePart?: TurnSlicePart
   /** Resolved user-controlled character (if any). */
   userCharacterId?: string
   userCharacterName?: string
@@ -226,6 +229,7 @@ function partOf(m: MessageEvent, text: string): TurnSlicePart {
     participantId: m.participantId ?? null,
     targetParticipantIds: m.targetParticipantIds ?? null,
     createdAt: m.createdAt ?? null,
+    ...(isEstablishedFact(m) ? { isEstablishedFact: true } : {}),
   }
 }
 
@@ -323,7 +327,7 @@ export function buildTurnTranscript(
   const lines: TurnLine[] = []
   let userMessage: string | null = null
   let userSlice: TurnCharacterSlice | null = null
-  let userMessageAudience: TurnTranscript['userMessageAudience'] = undefined
+  let userMessagePart: TurnSlicePart | undefined = undefined
   let latestAssistantMessageId: string | null = null
   let turnTimestamp: string | null = null
 
@@ -341,9 +345,7 @@ export function buildTurnTranscript(
         // An opener posted as established fact reaches the extractor framed,
         // so it is remembered as a fact of the world, not as the user's claim.
         userMessage = m.isEstablishedFact ? frameEstablishedFact(m.content, { kind: 'seat', voice: 'plain' }) : m.content
-        if (Array.isArray(m.targetParticipantIds) && m.targetParticipantIds.length > 0) {
-          userMessageAudience = { participantId: m.participantId ?? null, targetParticipantIds: m.targetParticipantIds }
-        }
+        userMessagePart = partOf(m, userMessage)
         // Promote a user-controlled opener to a first-class slice so its driver
         // forms memories. The opener's participantId authoritatively identifies
         // which user character spoke this turn (more reliable than the singular
@@ -362,11 +364,11 @@ export function buildTurnTranscript(
               characterId: character.id,
               characterName: character.name,
               characterPronouns: character.pronouns ?? null,
-              text: userMessage ?? m.content,
+              text: userMessage,
               contributingMessageIds: [m.id],
               lastMessageCreatedAt: m.createdAt ?? null,
               isUserControlled: true,
-              parts: [partOf(m, userMessage ?? m.content)],
+              parts: [userMessagePart],
             }
           }
         }
@@ -413,7 +415,7 @@ export function buildTurnTranscript(
   return {
     turnOpenerMessageId: options.turnOpenerMessageId,
     userMessage,
-    ...(userMessageAudience ? { userMessageAudience } : {}),
+    ...(userMessagePart ? { userMessagePart } : {}),
     userCharacterId: options.userCharacterId,
     userCharacterName: options.userCharacterName,
     userCharacterPronouns: options.userCharacterPronouns,
@@ -429,15 +431,30 @@ export function buildTurnTranscript(
  * received is taken out (`filterWhisperMessages`, the one visibility rule),
  * a slice left with nothing is dropped, and a whispered opener it was not
  * party to reads as no opener. A holder with no seat hears only the room.
- * A transcript with no whispers in it is returned as it is.
+ * With a `historyCut` (`historyCutOf`), what was said before it goes the same
+ * way, established facts excepted (#1103). A transcript that loses nothing is
+ * returned as it is.
  */
-export function transcriptVisibleTo(transcript: TurnTranscript, seatId: string | null): TurnTranscript {
+export function transcriptVisibleTo(
+  transcript: TurnTranscript,
+  seatId: string | null,
+  historyCut: string | null = null,
+): TurnTranscript {
   const viewer = seatId ?? ''
+  const heardOf = (parts: TurnSlicePart[]): TurnSlicePart[] =>
+    filterMessagesByHistoryAccess(
+      filterWhisperMessages(parts, viewer).map(part => ({
+        part,
+        createdAt: part.createdAt ?? undefined,
+        isEstablishedFact: part.isEstablishedFact,
+      })),
+      historyCut,
+    ).map(row => row.part)
   const narrow = (slices: TurnCharacterSlice[]): TurnCharacterSlice[] => {
     const out: TurnCharacterSlice[] = []
     for (const slice of slices) {
       const parts = partsOf(slice)
-      const heard = filterWhisperMessages(parts, viewer)
+      const heard = heardOf(parts)
       if (heard.length === parts.length) {
         out.push(slice)
         continue
@@ -453,8 +470,7 @@ export function transcriptVisibleTo(transcript: TurnTranscript, seatId: string |
     }
     return out
   }
-  const openerHeard = !transcript.userMessageAudience
-    || filterWhisperMessages([transcript.userMessageAudience], viewer).length > 0
+  const openerHeard = !transcript.userMessagePart || heardOf([transcript.userMessagePart]).length > 0
   const characterSlices = narrow(transcript.characterSlices)
   const priorSlices = transcript.priorSlices ? narrow(transcript.priorSlices) : undefined
   const unchanged = openerHeard
