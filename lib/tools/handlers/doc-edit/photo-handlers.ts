@@ -41,6 +41,7 @@ import {
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
+import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 import { isCharacterCaller, isHiddenFromCharacterCaller } from '@/lib/doc-edit/path-resolver';
 
@@ -337,11 +338,15 @@ export async function handleListImages(
         applyLiteralPhraseBoost: true,
       });
 
-      const bestByLink = new Map<string, { score: number; mountPointId: string; relativePath: string }>();
+      // One entry per album path, not per stored file: two copies of a picture
+      // share their file, and one of them may be a copy deleted this turn,
+      // whose search row would hide the one kept again (#1106).
+      const bestByPath = new Map<string, { score: number; mountPointId: string; relativePath: string }>();
       for (const hit of hits) {
-        const existing = bestByLink.get(hit.fileId);
+        const pathKey = `${hit.mountPointId}\u0000${foldStorePath(hit.relativePath)}`;
+        const existing = bestByPath.get(pathKey);
         if (!existing || hit.score > existing.score) {
-          bestByLink.set(hit.fileId, {
+          bestByPath.set(pathKey, {
             score: hit.score,
             mountPointId: hit.mountPointId,
             relativePath: hit.relativePath,
@@ -350,7 +355,7 @@ export async function handleListImages(
       }
 
       const matched: ListedImage[] = [];
-      for (const [_linkId, entry] of bestByLink) {
+      for (const entry of bestByPath.values()) {
         const vault = vaultByMountPoint.get(entry.mountPointId);
         if (!vault) continue;
         const link = await repos.docMountFileLinks.findByMountPointAndPath(

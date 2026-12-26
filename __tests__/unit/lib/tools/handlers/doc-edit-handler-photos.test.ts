@@ -627,7 +627,7 @@ describe('photo album handlers', () => {
       expect(payload.images).toHaveLength(0);
     });
 
-    it('runs semantic search when query is set, then dedupes by linkId', async () => {
+    it('runs semantic search when query is set, then dedupes by album path', async () => {
       mockSearchDocChunks.mockResolvedValue([
         {
           chunkId: 'c1',
@@ -661,6 +661,21 @@ describe('photo album handlers', () => {
       const payload = result.result as { images: Array<Record<string, unknown>>; total: number };
       expect(payload.total).toBe(1);
       expect(payload.images[0].relevance_score).toBeCloseTo(0.82, 2);
+    });
+
+    it('a deleted copy does not hide the kept copy of the same stored file from a search (#1106)', async () => {
+      const hit = (relativePath: string, score: number) => ({
+        chunkId: relativePath, mountPointId: 'mp-friday', mountPointName: "Friday's Vault", fileId: 'file-row-1',
+        fileName: 'pic.webp', relativePath, chunkIndex: 0, headingContext: null, content: 'sunroom...', score,
+      });
+      mockSearchDocChunks.mockResolvedValue([hit('photos/old.webp', 0.9), hit('photos/new.webp', 0.7)]);
+      mockRepos.docMountFileLinks.findByMountPointAndPath.mockImplementation(async (_store: string, relativePath: string) =>
+        relativePath === 'photos/new.webp' ? buildLink({ id: 'link-new', relativePath }) : null);
+
+      const result = await executeDocEditTool('list_images', { query: 'sunroom dusk' }, baseContext);
+      const payload = result.result as { images: Array<Record<string, unknown>>; total: number };
+      expect(payload.images.map((image) => image.uuid)).toEqual(['link-new']);
+      expect(payload.total).toBe(1);
     });
   });
 

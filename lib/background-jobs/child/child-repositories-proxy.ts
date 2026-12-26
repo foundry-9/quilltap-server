@@ -114,7 +114,9 @@ interface JobScope {
    * after a pick-up or a create) and the single-path reads
    * `docMountDocuments.findByMountPointAndPath` /
    * `docMountFileLinks.findByMountPointAndPath` (a second edit of one document
-   * in a turn, and `pathTaken` choosing a free name for a second create).
+   * in a turn, and `pathTaken` choosing a free name for a second create). The
+   * reads that list a whole store ({@link WHOLE_STORE_READS}) follow the
+   * deletes only (#1106).
    */
   documents: Map<string, BufferedDocument>;
   removedDocLinkIds: Map<string, number>;
@@ -610,6 +612,49 @@ function overlaySinglePathRead(scope: JobScope, fqn: string, args: unknown[], ro
     ...linkFields,
   };
   return standIn;
+}
+
+/**
+ * The reads that list a whole store, answered through
+ * {@link overlayWholeStoreRead}: which field of a row is its link id, and the
+ * single-path read that answers for a deleted path (null: the row just drops
+ * out, because the job never buffers a blob write).
+ */
+const WHOLE_STORE_READS: Readonly<Record<string, { linkIdField: 'id' | 'linkId'; singlePathRead: string | null }>> = {
+  'docMountFileLinks.findByMountPointId': { linkIdField: 'id', singlePathRead: 'docMountFileLinks.findByMountPointAndPath' },
+  // The same joined rows, asked of the file repository (`self_inventory`, `project_info`).
+  'docMountFiles.findByMountPointId': { linkIdField: 'id', singlePathRead: 'docMountFileLinks.findByMountPointAndPath' },
+  'docMountDocuments.findByMountPointId': { linkIdField: 'linkId', singlePathRead: 'docMountDocuments.findByMountPointAndPath' },
+  'docMountBlobs.listByMountPoint': { linkIdField: 'linkId', singlePathRead: null },
+};
+
+/**
+ * Drop the links the job deleted from a listing of a whole store (#1106), so
+ * `list_images`, `doc_list_files`, `doc_list_blobs`, `doc_grep`,
+ * `self_inventory` and `project_info` do not name or count a file the
+ * character has just deleted. A document deleted and then written
+ * again at the same path stays, as the single-path read has it. Nothing else
+ * is patched: a document the job created is not added, and one it rewrote
+ * keeps its snapshot fields.
+ */
+function overlayWholeStoreRead(scope: JobScope, fqn: string, rows: unknown): unknown {
+  if (!Array.isArray(rows)) return rows;
+  const { linkIdField, singlePathRead } = WHOLE_STORE_READS[fqn];
+  let dropped = 0;
+  const kept: unknown[] = [];
+  for (const row of rows as Array<Record<string, unknown>>) {
+    if (!scope.removedDocLinkIds.has(row[linkIdField] as string)) {
+      kept.push(row);
+      continue;
+    }
+    const rewritten = singlePathRead
+      ? overlaySinglePathRead(scope, singlePathRead, [row.mountPointId, row.relativePath], row)
+      : null;
+    if (rewritten) kept.push(rewritten);
+    else dropped++;
+  }
+  if (dropped > 0) log.debug('Store listing leaves out links this job deleted', { jobId: scope.jobId, fqn, dropped });
+  return kept;
 }
 
 // ============================================================================
@@ -1498,6 +1543,11 @@ const OVERLAY_ANSWERED_WRITES: Readonly<Record<string, ReadonlySet<string>>> = {
   'docMountDocuments.findByMountPointAndPath': new Set(['docMountFileLinks.linkDocumentContent', 'docMountFileLinks.deleteWithGC']),
   'docMountFileLinks.findByMountPointAndPath': new Set(['docMountFileLinks.linkDocumentContent', 'docMountFileLinks.deleteWithGC']),
   'docMountDocuments.findManyByMountPointsInFolder': new Set(['docMountFileLinks.linkDocumentContent', 'docMountFileLinks.deleteWithGC']),
+  // A listing of a whole store follows the deletes only: a document the job
+  // created is still missing from it, so a document write still warns.
+  'docMountFileLinks.findByMountPointId': new Set(['docMountFileLinks.deleteWithGC']),
+  'docMountDocuments.findByMountPointId': new Set(['docMountFileLinks.deleteWithGC']),
+  'docMountBlobs.listByMountPoint': new Set(['docMountFileLinks.deleteWithGC']),
 };
 
 /**
@@ -1627,6 +1677,10 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
           if (SINGLE_PATH_DOCUMENT_READS.has(`${repoKey}.${key}`) && hasDocumentOverlay(scope)
             && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
             return (answered as Promise<unknown>).then((res) => overlaySinglePathRead(scope, `${repoKey}.${key}`, args, res));
+          }
+          if (`${repoKey}.${key}` in WHOLE_STORE_READS && scope && scope.removedDocLinkIds.size > 0
+            && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
+            return (answered as Promise<unknown>).then((res) => overlayWholeStoreRead(scope, `${repoKey}.${key}`, res));
           }
           if (repoKey === 'chats' && (key === 'findById' || key === 'getEquippedInventory') && hasInventoryOverlay(scope)
             && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {

@@ -15,6 +15,7 @@ import { getRepositories } from '@/lib/repositories/locator';
 import { logger } from '@/lib/logger';
 import { getJobFolderEnsureCache } from '@/lib/background-jobs/child/job-folder-cache';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isJobChild } from '@/lib/process/runtime';
 
 /**
  * Idempotently create all missing folder segments along a path.
@@ -117,7 +118,8 @@ export async function ensureFolderPath(
  * Check if a folder has any contents (child folders, documents, or blobs).
  *
  * Returns true if the folder has at least one child folder, document, or blob.
- * Used to determine whether a folder can be safely deleted.
+ * Used to determine whether a folder can be safely deleted. In the job child
+ * that includes a document the job wrote there and has not committed yet.
  *
  * @param mountPointId The mount point ID
  * @param folderId The folder ID
@@ -141,6 +143,21 @@ export async function folderHasContents(
   const links = await repos.docMountFileLinks.findByMountPointId(mountPointId);
   if (links.some(l => l.folderId === folderId)) {
     return true;
+  }
+
+  // The listing above drops the files the job has deleted but does not show
+  // the documents it created, so without this a folder emptied and written to
+  // again in one job looked empty, and its row was deleted from under the new
+  // document (#1106). The folder read answers through the job's own writes.
+  if (isJobChild()) {
+    const folder = await repos.docMountFolders.findById(folderId);
+    const documents = folder
+      ? await repos.docMountDocuments.findManyByMountPointsInFolder([mountPointId], folder.path, '', { recursive: true })
+      : [];
+    if (documents.length > 0) {
+      logger.debug('Folder holds documents this job wrote', { mountPointId, folderId, documents: documents.length });
+      return true;
+    }
   }
 
   // Check for blobs with this folderId (if repo exists)
