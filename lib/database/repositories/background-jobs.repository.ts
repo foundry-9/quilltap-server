@@ -7,6 +7,7 @@
  * Provides atomic job claiming for concurrent-safe queue processing.
  */
 
+import type { Database as DatabaseType } from 'better-sqlite3';
 import { BackgroundJob, BackgroundJobSchema, BackgroundJobType, BackgroundJobStatus } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { QueryFilter, TypedQueryFilter } from '../interfaces';
@@ -18,7 +19,8 @@ import {
   emptyActivityCounts,
   type ActivityKind,
 } from '@/lib/background-jobs/activity-kinds';
-import { laneForPriority } from '@/lib/background-jobs/job-lanes';
+import { isOpenEndedTurnExtraction, laneForPriority } from '@/lib/background-jobs/job-lanes';
+import { tableExists } from '../backends/sqlite/introspection';
 
 /**
  * Statistics about the job queue
@@ -51,6 +53,34 @@ function claimedFilter(id: string, attempts?: number): TypedQueryFilter<Backgrou
     status: 'PROCESSING',
     ...(attempts !== undefined ? { attempts } : {}),
   } as TypedQueryFilter<BackgroundJob>;
+}
+
+/**
+ * Whether a live memory extraction job of the turn `turnOpenerMessageId` opened
+ * (null: the greeting) has still to read it: waiting, running, paused (a
+ * resumed job runs whatever its attempts), or failed with attempts left. A
+ * backfill does not count, since it reads its turn whole whatever the chat's
+ * `turn` cursor says.
+ *
+ * Synchronous on the raw connection, for a transaction that decides by it
+ * (`moveCursorsOffDoomedMessages`, #1125).
+ */
+export function hasUnfinishedTurnExtraction(db: DatabaseType, chatId: string, turnOpenerMessageId: string | null): boolean {
+  if (!tableExists(db, 'background_jobs')) return false;
+  const rows = db.prepare(
+    `SELECT "id", "payload" FROM "background_jobs"
+      WHERE "type" = 'MEMORY_EXTRACTION'
+        AND ("status" IN ('PENDING', 'PROCESSING', 'PAUSED') OR ("status" = 'FAILED' AND "attempts" < "maxAttempts"))
+        AND CASE WHEN json_valid("payload") THEN json_extract("payload", '$.chatId') END = ?`,
+  ).all(chatId) as Array<{ id: string; payload: string }>;
+  const unfinished = rows.filter(row => {
+    const payload = JSON.parse(row.payload) as Parameters<typeof isOpenEndedTurnExtraction>[0];
+    return isOpenEndedTurnExtraction(payload) && (payload.turnOpenerMessageId ?? null) === turnOpenerMessageId;
+  });
+  logger.debug('Looked for an unfinished extraction of a turn', {
+    chatId, turnOpenerMessageId, jobIds: unfinished.map(row => row.id),
+  });
+  return unfinished.length > 0;
 }
 
 /**

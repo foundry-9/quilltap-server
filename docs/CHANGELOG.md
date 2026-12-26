@@ -2,6 +2,13 @@
 
 ## Recent Changes
 
+### 5.0.3
+
+#### Fixes
+
+- Deleting a reply while its memory job is running, or deleting back into an earlier turn and continuing it, no longer makes memory extraction read the turn's other lines again and form duplicate memories. In a room with no user message, the whole room is no longer read again.
+- Deleting only a user message no longer loses the previous turn's memories when that turn's memory job is still waiting, running, paused or due for a retry.
+
 ### 5.0.2
 
 #### Fixes

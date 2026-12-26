@@ -259,7 +259,7 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
   // The debug lines go on the turn's latest assistant message, where the
   // debug panel shows what the turn's extraction did.
   await finishExtractionJob(job, ctx, result, { taskLabel: 'memory-extraction', debugMessageId: result.sourceMessageId });
-  await recordTurnReadThrough(job, result.sourceMessageId);
+  await recordTurnReadThrough(job, result.readMessageIds);
 }
 
 /**

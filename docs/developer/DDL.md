@@ -1033,16 +1033,22 @@ missing message all the same counts as none.
 
 The `turn` row (4.10, bug 245; no migration — `pass` is free text) is the
 per-turn grain's: the last assistant message a committed turn extraction
-covered. An advance only moves it forward. A live turn job reads past it, so a turn
+covered. An advance only moves it forward, and is placed when the job's writes
+are applied: if that message was deleted meanwhile, on the furthest message of
+the turn the job read that is still in the chat, and if none is left the row is
+not touched (#1127). A live turn job reads past it, so a turn
 reopened by a skip, nudge or continue — or an autonomous room's next speaker —
 is not extracted again from its first line; regenerating the chat's memories
 clears it with the rest and does not read it. The row speaks only for the turn it
 stands in, as an earlier turn may still be unread, so when a deletion would step
-it back into the turn before, the row is deleted instead (#1122). When the cursor
-stands in a later turn, or the chat has none, a live job reads past the
-`readThroughMessageId` that its turn's last finished extraction job noted in its
-own `background_jobs.payload` (#956), or reads the turn whole when there is no
-such note.
+it back into the turn before, the row is deleted instead (#1122). It is also
+deleted when its turn's opener is deleted while the turn before, which its turn
+then joins, still has an unfinished extraction job (#1125). When the cursor
+stands in a later turn, or the chat has none, a live job reads past what its
+turn's finished extraction jobs noted in their own `background_jobs.payload`
+(#956): the furthest message of `readThroughMessageIds` still in the chat
+(#1127; jobs finished before 5.0.3 noted one `readThroughMessageId`). It reads
+the turn whole when there is no such note.
 The cursor travels in bundles as `turnExtractionWatermarkMessageId`.
 
 ### storyteller_rounds

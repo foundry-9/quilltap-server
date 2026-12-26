@@ -7,7 +7,7 @@
 
 import type { z } from 'zod';
 import { getRepositories } from '@/lib/repositories/factory';
-import { BackgroundJobType, BackgroundJobTypeEnum, type BackgroundJob, type BackgroundJobStatus } from '@/lib/schemas/types';
+import { BackgroundJobType, BackgroundJobTypeEnum, type BackgroundJob, type BackgroundJobStatus, type MessageEvent } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
@@ -28,6 +28,7 @@ import { publishRealtime } from '@/lib/realtime/bus';
 import {
   JOB_LANES,
   LANE_PRIORITY,
+  isOpenEndedTurnExtraction,
   laneForJob,
   laneForPriority,
   memoryExtractionPassOf,
@@ -41,6 +42,7 @@ import {
   retentionCutoff,
 } from './maintenance/retention-constants';
 import { getErrorMessage } from '@/lib/error-utils';
+import { liveSwipeVariantIds } from '@/lib/chat/swipe-variants';
 import { embeddingProfilesAwaitingKey } from './embedding-key-hold';
 
 /**
@@ -112,8 +114,11 @@ export interface MemoryExtractionPayload {
   extractAfterMessageId?: string | null;
   /**
    * Written by the job on its own row as it completes, never by an enqueue:
-   * the last line of the turn it read ({@link recordTurnReadThrough}).
+   * the messages of the turn it read, in the chat's order
+   * ({@link recordTurnReadThrough}).
    */
+  readThroughMessageIds?: string[];
+  /** @deprecated Rows finished before 5.0.3: only the last line read. */
   readThroughMessageId?: string;
   connectionProfileId: string;
   /**
@@ -880,18 +885,6 @@ function memoryExtractionKey(p: MemoryExtractionPayload): string {
   ]);
 }
 
-/**
- * Whether this is a live turn that can still grow: another line may be spoken
- * in it after its extraction has started. An anchored turn ends at its anchor,
- * and a backfill reads its turn whole.
- */
-function isOpenEndedTurnExtraction(p: MemoryExtractionPayload): boolean {
-  return memoryExtractionPassOf(p) === 'turn'
-    && p.backfill !== true
-    && !p.extractionAnchorMessageId
-    && !p.extractAfterMessageId;
-}
-
 /** How long a live turn job waits for another job of its turn before it looks again. */
 const TURN_EXTRACTION_WAIT_MS = 15_000;
 
@@ -954,26 +947,30 @@ export async function turnExtractionWaitUntil(job: BackgroundJob): Promise<Date 
 /**
  * Note on a turn job's own row how far it read its turn, for a follow-up that
  * runs after a later turn's job has moved the chat's `turn` cursor on
- * ({@link turnReadThrough}). In the job child the write lands with the job's
- * others, as it completes. An anchored turn has no follow-up and is not noted.
+ * ({@link turnReadThrough}). It names every message read, not only the last,
+ * which may be deleted before or after the note is written (#1127). In the job
+ * child the write lands with the job's others, as it completes. An anchored
+ * turn has no follow-up and is not noted.
  */
-export async function recordTurnReadThrough(job: BackgroundJob, messageId: string | null): Promise<void> {
+export async function recordTurnReadThrough(job: BackgroundJob, messageIds: readonly string[]): Promise<void> {
   const payload = job.payload as unknown as MemoryExtractionPayload;
-  if (!messageId || payload.extractionAnchorMessageId) return;
+  if (messageIds.length === 0 || payload.extractionAnchorMessageId) return;
   await getRepositories().backgroundJobs.update(job.id, {
-    payload: { ...job.payload, readThroughMessageId: messageId },
+    payload: { ...job.payload, readThroughMessageIds: [...messageIds] },
   });
   logger.debug('[MemoryExtraction] Noted how far the job read its turn', {
     context: 'background-jobs.queue',
     jobId: job.id,
     chatId: payload.chatId,
-    readThroughMessageId: messageId,
+    readThroughMessageId: messageIds.at(-1),
+    messages: messageIds.length,
   });
 }
 
 /**
- * How far the latest finished job of this job's turn read it; null when there
- * is none on record. The chat has one `turn` cursor, so once a later turn has
+ * How far the finished jobs of this job's turn read it: the furthest message
+ * any of them noted that is still in the chat, or the version that replaced it
+ * (#1127). Null when there is none. The chat has one `turn` cursor, so once a later turn has
  * moved it, it no longer says which lines of this turn were read (#956).
  */
 export async function turnReadThrough(job: BackgroundJob): Promise<string | null> {
@@ -984,18 +981,24 @@ export async function turnReadThrough(job: BackgroundJob): Promise<string | null
       payloadValue: payload.chatId,
     });
     const key = memoryExtractionKey(payload);
-    const latest = finished
-      .filter(other => {
-        const p = other.payload as unknown as MemoryExtractionPayload;
-        return !!p.readThroughMessageId && memoryExtractionKey(p) === key;
-      })
-      .sort((a, b) => ((a.completedAt ?? '') < (b.completedAt ?? '') ? 1 : -1))[0];
-    const readThrough = (latest?.payload as unknown as MemoryExtractionPayload | undefined)?.readThroughMessageId ?? null;
+    const noted = new Set(finished
+      .map(other => other.payload as unknown as MemoryExtractionPayload)
+      .filter(p => memoryExtractionKey(p) === key)
+      .flatMap(p => p.readThroughMessageIds ?? (p.readThroughMessageId ? [p.readThroughMessageId] : [])));
+    let readThrough: string | null = null;
+    if (noted.size > 0) {
+      const messages = (await getRepositories().chats.getMessages(payload.chatId))
+        .filter((m): m is MessageEvent => m.type === 'message');
+      const furthest = messages.findLast(m => noted.has(m.id));
+      readThrough = furthest?.swipeGroupId
+        ? liveSwipeVariantIds(messages).get(furthest.swipeGroupId) ?? furthest.id
+        : furthest?.id ?? null;
+    }
     logger.debug('[MemoryExtraction] Looked up how far the turn was read', {
       context: 'background-jobs.queue',
       jobId: job.id,
       chatId: payload.chatId,
-      earlierJobId: latest?.id ?? null,
+      messagesNoted: noted.size,
       readThroughMessageId: readThrough,
     });
     return readThrough;
