@@ -84,7 +84,10 @@ export interface GroupSibling {
   relativePath: string;
 }
 
-/** Where a link sits: its store, its path there, and the folder row that path names. */
+/**
+ * Where a link sits: its store, its path there, and the folder row that path
+ * names. `moveLink` finds that row itself and does not store `folderId`.
+ */
 export interface LinkLocation {
   mountPointId: string;
   relativePath: string;
@@ -828,11 +831,12 @@ interface LinkDocumentInput {
    */
   mergeBase?: string | null;
   /**
-   * Not read here. It rides a create buffered in the job child to the parent's
-   * replay (#1101): see `CreateDocumentOptions.neverReplace` and
+   * Neither is read here. They ride a create buffered in the job child to the
+   * parent's replay (#1101, #1111): see `CreateDocumentOptions` and
    * `applyDocumentWrite` in the job dispatcher.
    */
   neverReplace?: boolean;
+  announced?: boolean;
 }
 
 /** What a document write hands back. */
@@ -1613,6 +1617,10 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * `(mountPointId, relativePath NOCASE)` index and nothing moves. The link
    * keeps its id, content row, hard-link group and `lastModified`.
    *
+   * The folder row comes from the destination path, made if it is missing, as
+   * for the content writers; `dest.folderId` is not stored. A move replayed from
+   * the job child may name a folder that is gone by now (#1110).
+   *
    * Returns the moved link, or null when there is no such link.
    */
   async moveLink(linkId: string, dest: LinkLocation): Promise<DocMountFileLinkWithContent | null> {
@@ -1628,11 +1636,21 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         ).get(linkId) as { mountPointId: string; relativePath: string } | undefined;
         if (!before) return null;
 
+        const now = new Date().toISOString();
+        const { folderId } = ensureLinkFolderId(db, dest.mountPointId, dest.relativePath, now);
+        if (folderId !== dest.folderId) {
+          logger.debug('moveLink: caller folderId disagrees with relativePath; using derived', {
+            linkId,
+            toRelativePath: dest.relativePath,
+            callerFolderId: dest.folderId,
+            derivedFolderId: folderId,
+          });
+        }
         db.prepare(
           `UPDATE doc_mount_file_links
               SET mountPointId = ?, relativePath = ?, fileName = ?, folderId = ?, updatedAt = ?
             WHERE id = ?`
-        ).run(dest.mountPointId, dest.relativePath, dest.fileName, dest.folderId, new Date().toISOString(), linkId);
+        ).run(dest.mountPointId, dest.relativePath, dest.fileName, folderId, now, linkId);
 
         // The policy follows the path: into `Disguises/` closes the file, out
         // of it re-derives the flags from what the file says.

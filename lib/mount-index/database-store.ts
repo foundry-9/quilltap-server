@@ -33,9 +33,10 @@ import { isInsideStoreFolder, sameStorePath } from './store-path-fold';
 import { inventoryWritesAreLinted, isTitleLintFolder, isTitleLintPath } from '@/lib/inventory/lint-scope';
 import type { InventoryDocumentChange } from '@/lib/inventory/title-lint-documents';
 import { guardStoreWriteById } from './store-write-guard';
-import { ensureFolderPath, folderHasContents } from './folder-paths';
+import { ensureFolder, ensureFolderPath, folderHasContents } from './folder-paths';
 import type { StoreWriteVerb } from './capabilities';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isJobChild } from '@/lib/process/runtime';
 
 const logger = createServiceLogger('MountIndex:DatabaseStore');
 
@@ -294,8 +295,8 @@ export interface DocumentLinkFacts {
  * a `PATH_TAKEN` {@link DatabaseStoreError} with nothing written. In the job
  * child the write is only buffered, so nothing is thrown there; the parent
  * makes the same check when it applies the write, and leaves a held path
- * alone. `neverReplace` rides such a create to the parent
- * (`CreateDocumentOptions.neverReplace`).
+ * alone. `neverReplace` and `announced` ride such a create to the parent
+ * (`CreateDocumentOptions`).
  *
  * `linkFacts` is what a document that is also a picture (a standalone SVG)
  * records on its link beside its text: a caption, the name and type it was
@@ -311,7 +312,7 @@ export async function writeDatabaseDocument(
   relativePath: string,
   content: string,
   expectedMtime?: number,
-  opts: { createOnly?: boolean; neverReplace?: boolean; linkFacts?: DocumentLinkFacts; mergeBase?: string | null } = {}
+  opts: { createOnly?: boolean; neverReplace?: boolean; announced?: boolean; linkFacts?: DocumentLinkFacts; mergeBase?: string | null } = {}
 ): Promise<{ mtime: number }> {
   const repos = getRepositories();
   const rel = normaliseRelativePath(relativePath);
@@ -370,6 +371,7 @@ export async function writeDatabaseDocument(
       ...documentInput,
       createOnly: true,
       ...(opts.neverReplace ? { neverReplace: true } : {}),
+      ...(opts.announced ? { announced: true } : {}),
     });
     if (linked && 'pathTaken' in linked) {
       logger.debug('writeDatabaseDocument: create-only write found the path held', { mountPointId, relativePath: rel });
@@ -918,39 +920,43 @@ export async function moveDatabaseFolder(
       'CONFLICT'
     );
   }
+  // A folder this job deleted answers as gone above, but its row stays until
+  // the batch is applied, and for good if somebody puts a file in it meanwhile.
+  // The rename would then fail on the store's path index and take every
+  // document the job wrote down with it (#1110). The whole-store listing still
+  // shows the row.
+  if (!destFolder && isJobChild()) {
+    const deleted = (await repos.docMountFolders.findByMountPointId(mountPointId)).find((f) => sameStorePath(f.path, toRel));
+    if (deleted) {
+      logger.debug('Refused a folder move onto a folder this job deleted', { mountPointId, fromRel, toRel, folderId: deleted.id });
+      throw new DatabaseStoreError(
+        `The folder ${toPath} was deleted in this same turn, so its path is not free until the turn ends. Use another name, or move the folder in a later turn.`,
+        'CONFLICT'
+      );
+    }
+  }
 
   const afterLint = await lintInventoryChange({ kind: 'move-folder', mountPointId, fromPath: sourceFolder.path, toPath: toRel });
 
-  // Ensure parent of destination exists
+  // Ensure parent of destination exists. Its id and path come from the ensure,
+  // never from a second lookup: a parent the job child has just made is only
+  // buffered, and the folder was left at the root of the store (#1110).
   const destDir = path.dirname(toRel);
-  if (destDir !== '.') {
-    await ensureFolderPath(mountPointId, destDir);
-  }
-
-  // Get destination parent folder ID
-  let destParentId: string | null = null;
-  let destParentPath = '';
-  if (destDir !== '.') {
-    const parentFolder = await repos.docMountFolders.findByMountPointAndPath(mountPointId, destDir);
-    if (parentFolder) {
-      destParentId = parentFolder.id;
-      destParentPath = parentFolder.path;
-    }
-  }
+  const destParent = destDir !== '.' ? await ensureFolder(mountPointId, destDir) : null;
 
   // Canonicalise: the destination directory may have been addressed in a
   // different casing than its stored path. What lies inside the source is
   // decided by the store's fold, not by the source's stored casing: a row
   // written as `lore/notes.md` belongs to the folder `Lore` and moves with it.
   const newName = path.basename(toRel);
-  const canonicalToRel = destParentPath ? `${destParentPath}/${newName}` : newName;
+  const canonicalToRel = destParent ? `${destParent.path}/${newName}` : newName;
   const rebase = (inside: string): string => `${canonicalToRel}/${inside.slice(sourceFolder.path.length + 1)}`;
 
   const movedDocuments: Array<{ oldPath: string; newPath: string }> = [];
 
   // Update the source folder row itself
   await repos.docMountFolders.update(sourceFolder.id, {
-    parentId: destParentId,
+    parentId: destParent?.id ?? null,
     name: newName,
     path: canonicalToRel,
   });

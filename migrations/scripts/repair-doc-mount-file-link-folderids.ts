@@ -36,7 +36,7 @@ import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
 
 const MIGRATION_ID = 'repair-doc-mount-file-link-folderids-v1';
 
-function openMountIndexDb(): DatabaseType | null {
+export function openMountIndexDb(): DatabaseType | null {
   const dbPath = getMountIndexDatabasePath();
   if (!fs.existsSync(path.dirname(dbPath))) return null;
   if (!fs.existsSync(dbPath)) return null;
@@ -56,7 +56,7 @@ function openMountIndexDb(): DatabaseType | null {
   }
 }
 
-function tableExists(db: DatabaseType, name: string): boolean {
+export function tableExists(db: DatabaseType, name: string): boolean {
   const row = db.prepare(
     `SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`
   ).get(name) as { name: string } | undefined;
