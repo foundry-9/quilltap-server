@@ -6,6 +6,7 @@
  *   - a holder who got no close memory (unticked, or archived) keeps theirs;
  *   - when nothing was admitted (the embedding provider down) nothing is
  *     retired and the episode cursor is left.
+ * The cursor's move against a real instance: scene-close-cursor.integration.test.ts.
  * And it never takes a per-turn EVENT memory for an episode (H3).
  */
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
@@ -15,6 +16,7 @@ jest.mock('@/lib/memory/admission', () => ({
 }))
 jest.mock('@/lib/memory/retire', () => ({ retireMemories: jest.fn() }))
 jest.mock('@/lib/memory/extraction/fragments', () => ({ linkFragments: jest.fn(async () => 0) }))
+jest.mock('@/lib/memory/extraction/cursors', () => ({ liveCursorStore: jest.fn(), memoryCursorStore: jest.fn() }))
 jest.mock('@/lib/scene-close/stretch', () => ({
   loadChatLedgerView: jest.fn(),
   closeEndIndex: (messages: Array<{ id: string }>, close: { throughMessageId: string } | null) =>
@@ -31,6 +33,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { admitCandidate } from '@/lib/memory/admission'
 import { retireMemories } from '@/lib/memory/retire'
 import { linkFragments } from '@/lib/memory/extraction/fragments'
+import { liveCursorStore } from '@/lib/memory/extraction/cursors'
 import { loadChatLedgerView } from '@/lib/scene-close/stretch'
 import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/extraction/parse'
 import type { Memory } from '@/lib/schemas/types'
@@ -49,19 +52,19 @@ describe('runSceneClosePass: admit first, then retire per holder', () => {
   const turnEventA = mem('turn-event-a', { characterId: 'char-a', sourceMessageId: 's2', keywords: ['past', 'scope: narrow', 'history'] })
   const order: string[] = []
   let retiredIds: string[]
-  let setCursor: jest.Mock
+  let advance: jest.Mock
 
   beforeEach(() => {
     jest.clearAllMocks()
     retiredIds = []
     order.length = 0
-    setCursor = jest.fn()
+    advance = jest.fn(async (_pass: string, messageId: string) => messageId)
+    jest.mocked(liveCursorStore).mockReturnValue({ advance } as never)
     jest.mocked(loadChatLedgerView).mockResolvedValue({ chat: { id: 'chat-1', chatType: 'salon', projectId: null }, messages, closes: [close] } as never)
     jest.mocked(getRepositories).mockReturnValue({
       chatSceneCloses: { findById: jest.fn(async () => close) },
       memories: { findByChatId: jest.fn(async () => [episodeA, episodeB, turnEventA]) },
       characters: { findByIdRaw: jest.fn(async (id: string) => ({ id, archivedAt: null })) },
-      memoryExtractionCursors: { findCursor: jest.fn(async () => null), setCursor },
     } as never)
     jest.mocked(retireMemories).mockImplementation(async (ids: readonly string[]) => {
       order.push('retire')
@@ -82,7 +85,9 @@ describe('runSceneClosePass: admit first, then retire per holder', () => {
     expect(result.admitted).toBe(1)
     expect(retiredIds).toContain('episode-a')
     expect(linkFragments).toHaveBeenCalled()
-    expect(setCursor).toHaveBeenCalledWith('chat-1', 'episode-fold', 's3')
+    // The forward-only door, never a bare cursor write (#1123).
+    expect(liveCursorStore).toHaveBeenCalledWith('chat-1')
+    expect(advance.mock.calls).toEqual([['episode-fold', 's3', ['s1', 's2', 's3']]])
   })
 
   it('keeps the episodes of a holder who got no close memory', async () => {
@@ -102,7 +107,7 @@ describe('runSceneClosePass: admit first, then retire per holder', () => {
     const result = await runSceneClosePass('close-1')
     expect(result.admitted).toBe(0)
     expect(retireMemories).not.toHaveBeenCalled()
-    expect(setCursor).not.toHaveBeenCalled()
+    expect(advance).not.toHaveBeenCalled()
   })
 
   it('links fragments only to an inserted memory, not to a row it reinforced', async () => {
