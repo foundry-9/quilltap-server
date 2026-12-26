@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Restoring a backup made before 5.0.2 no longer brings back document-store files and folders whose folder record is missing; the restore files each one by its path and keeps its date. Bringing back an archived character, or importing a `.qtap` file, now files a subfolder under its parent by path when the parent it names is not there.
 - In an autonomous room, moving, renaming or deleting a file or folder in a folder-backed store now updates the store's index at once, so writing a new file at the old path no longer discards the turn's other document changes or leaves the index pointing at the wrong file
 - In an autonomous room, moving a file to a path that gets taken during the turn no longer loses the turn's other document changes: only that move is left out, the file stays where it was (in Document Mode too), and the Librarian says so. A second move to the same path in one turn is refused at once, and if a turn's changes to database-backed stores cannot be saved at all, the chat is told.
 - In an autonomous room, when a file's move could not be made because its new path was taken, a new file the character then wrote at the old path no longer replaces the original. The original is kept, and the Librarian says the new file was not saved.

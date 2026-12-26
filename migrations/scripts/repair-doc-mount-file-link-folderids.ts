@@ -23,14 +23,14 @@
  * Migration ID: repair-doc-mount-file-link-folderids-v1
  */
 
-import Database, { Database as DatabaseType, Statement } from 'better-sqlite3';
+import Database, { Database as DatabaseType } from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
 import * as posixPath from 'path/posix';
-import { randomUUID } from 'crypto';
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
 import { reportProgress } from '../lib/progress';
+import { ensureFolderPathSync, FOLDER_FIND_SQL, FOLDER_INSERT_SQL, tableExists } from '../lib/missing-folder-refs';
 import { getMountIndexDatabasePath } from '../../lib/paths';
 import { applyJournalMode } from '@/lib/database/backends/sqlite/journal-mode';
 
@@ -56,80 +56,11 @@ export function openMountIndexDb(): DatabaseType | null {
   }
 }
 
-export function tableExists(db: DatabaseType, name: string): boolean {
-  const row = db.prepare(
-    `SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`
-  ).get(name) as { name: string } | undefined;
-  return row !== undefined;
-}
-
-/** A folder by its path in a store, whatever its case. */
-export const FOLDER_FIND_SQL =
-  'SELECT id, path FROM doc_mount_folders WHERE mountPointId = ? AND path = ? COLLATE NOCASE';
-
-/** The insert `ensureFolderPathSync` uses for a folder that is not there. */
-export const FOLDER_INSERT_SQL =
-  `INSERT INTO doc_mount_folders (id, mountPointId, parentId, name, path, createdAt, updatedAt)
-   VALUES (?, ?, ?, ?, ?, ?, ?)`;
-
 interface LinkRow {
   id: string;
   mountPointId: string;
   relativePath: string;
   folderId: string | null;
-}
-
-/**
- * Walk every segment of `dir` (POSIX-style, no leading/trailing slash) and
- * find-or-create a doc_mount_folders row for each. Returns the leaf
- * folderId, or null when `dir` is empty / `.`.
- *
- * Mirrors `ensureLinkFolderId` in the repository file. Kept inline here so
- * the migration has no runtime dependency on @/lib code.
- *
- * A folder is found whatever its case (`findStmt` compares `path` NOCASE):
- * the store's rule is one folder per name, case-insensitively, under a
- * parent, held by a unique index. A link at `notes/a.md` beside an existing
- * folder `Notes` used to miss the lookup, fail the insert on that index, miss
- * again, and throw, which stopped start-up (#753). The folder found is the
- * one used, and its own spelling of the path is what child paths are built on.
- */
-export function ensureFolderPathSync(
-  db: DatabaseType,
-  findStmt: Statement<unknown[]>,
-  insertStmt: Statement<unknown[]>,
-  mountPointId: string,
-  dir: string,
-  now: string,
-): string | null {
-  if (!dir || dir === '.' || dir === '/') return null;
-  const normalized = dir.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/+|\/+$/g, '');
-  if (!normalized) return null;
-  const segments = normalized.split('/').filter((s) => s.length > 0);
-  if (segments.length === 0) return null;
-
-  let currentParentId: string | null = null;
-  let currentPath = '';
-
-  for (const segment of segments) {
-    currentPath = currentPath ? `${currentPath}/${segment}` : segment;
-    let row = findStmt.get(mountPointId, currentPath) as { id: string; path: string } | undefined;
-    if (!row) {
-      const id = randomUUID();
-      try {
-        insertStmt.run(id, mountPointId, currentParentId, segment, currentPath, now, now);
-        currentParentId = id;
-        continue;
-      } catch (err) {
-        row = findStmt.get(mountPointId, currentPath) as { id: string; path: string } | undefined;
-        if (!row) throw err;
-      }
-    }
-    currentParentId = row.id;
-    currentPath = row.path;
-  }
-
-  return currentParentId;
 }
 
 export const repairDocMountFileLinkFolderIdsMigration: Migration = {

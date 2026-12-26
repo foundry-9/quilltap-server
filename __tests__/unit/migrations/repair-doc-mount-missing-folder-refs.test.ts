@@ -2,20 +2,16 @@
  * repair-doc-mount-missing-folder-refs-v1 (#1110): a link or a folder whose
  * folder row is gone is filed again by its own path.
  *
- * Guards: migrations/scripts/repair-doc-mount-missing-folder-refs-v1.ts
+ * Guards: migrations/lib/missing-folder-refs.ts, which the migration and a
+ * backup restore (#1118) both run.
  */
 
 import path from 'path';
 
-jest.mock('../../../migrations/lib/logger', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}));
-jest.mock('../../../migrations/lib/progress', () => ({ reportProgress: jest.fn() }));
-
 import {
   hasMissingFolderRefs,
   repairMissingFolderRefs,
-} from '../../../migrations/scripts/repair-doc-mount-missing-folder-refs-v1';
+} from '../../../migrations/lib/missing-folder-refs';
 
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 const NOW = '2026-02-01T00:00:00.000Z';
@@ -51,7 +47,7 @@ it('files a link under the folder made again at its path, or makes the folder', 
   link('root', 'root.md', 'gone');
   expect(hasMissingFolderRefs(db)).toBe(true);
 
-  expect(repairMissingFolderRefs(db)).toEqual({ folders: 0, links: 3, skipped: 0 });
+  expect(repairMissingFolderRefs(db, { stampUpdatedAt: true })).toEqual({ folders: 0, links: 3, skipped: 0 });
 
   expect(folderOf('harbor')).toBe('archive-2');
   expect(folders().find((f: any) => f.id === folderOf('pier'))).toMatchObject({ path: 'Letters', parentId: null });
@@ -64,7 +60,7 @@ it('gives a folder whose parent is gone its parent back', () => {
   link('harbor', 'Archive/old/harbor.md', 'old');
   expect(hasMissingFolderRefs(db)).toBe(true);
 
-  expect(repairMissingFolderRefs(db)).toEqual({ folders: 1, links: 0, skipped: 0 });
+  expect(repairMissingFolderRefs(db, { stampUpdatedAt: true })).toEqual({ folders: 1, links: 0, skipped: 0 });
 
   const [archive, old] = folders();
   expect(archive).toMatchObject({ path: 'Archive', parentId: null });
@@ -77,7 +73,30 @@ it('leaves a store with nothing missing alone', () => {
   link('harbor', 'Notes/harbor.md', 'notes');
   link('root', 'root.md', null);
   expect(hasMissingFolderRefs(db)).toBe(false);
-  expect(repairMissingFolderRefs(db)).toEqual({ folders: 0, links: 0, skipped: 0 });
+  expect(repairMissingFolderRefs(db, { stampUpdatedAt: true })).toEqual({ folders: 0, links: 0, skipped: 0 });
+});
+
+it('gives a repaired row the current time, or keeps its own when asked', () => {
+  const dateOf = (id: string) => db.prepare('SELECT updatedAt FROM doc_mount_file_links WHERE id = ?').get(id).updatedAt;
+  link('harbor', 'Archive/harbor.md', 'gone');
+  repairMissingFolderRefs(db, { stampUpdatedAt: false });
+  expect(dateOf('harbor')).toBe(NOW);
+  link('pier', 'Archive/pier.md', 'gone');
+  repairMissingFolderRefs(db, { stampUpdatedAt: true });
+  expect(dateOf('pier')).not.toBe(NOW);
+});
+
+it('leaves a row it cannot file, says so, and files the rest', () => {
+  // A folder of that name is already under the parent, at another path.
+  folder('archive', null, 'Archive');
+  db.prepare('INSERT INTO doc_mount_folders VALUES (?, ?, ?, ?, ?, ?, ?)').run('stray', 'mount-1', 'archive', 'old', 'Elsewhere/old', NOW, NOW);
+  folder('old', 'gone', 'Archive/old');
+  link('harbor', 'Archive/harbor.md', 'gone');
+  const onSkipped = jest.fn();
+
+  expect(repairMissingFolderRefs(db, { stampUpdatedAt: false, onSkipped })).toEqual({ folders: 0, links: 1, skipped: 1 });
+  expect(onSkipped).toHaveBeenCalledWith('folders', 'old', expect.objectContaining({ message: expect.stringContaining('UNIQUE') }));
+  expect(folderOf('harbor')).toBe('archive');
 });
 
 it('has nothing to do before the tables exist', () => {
