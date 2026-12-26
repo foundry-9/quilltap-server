@@ -1014,22 +1014,35 @@ where each fold-grain extraction pass has read a chat to. Replaces the dropped
 `chats.episodeExtractionWatermarkMessageId` (→ `episode-fold`), which the
 migration copied in. A pass advances its cursor only past a slice of at most 60
 eligible messages it actually read (bugs 206, 207); no row means the pass has
-never read the chat. Written only through `MemoryExtractionCursorsRepository`
-(`setCursor` is an upsert; `clearCursor`, `clearForChat`), read and advanced by
-the passes through `lib/memory/extraction/cursors.ts`. A regenerate clears the
-chat's rows. Exports and backups carry them on the chat object under the two
+read nothing that is still in the chat, and starts from its first line. Written
+only through `memory-extraction-cursors.repository.ts` (`setCursor` is an upsert;
+`updateForSwipeGroup`, `clearCursor`, `clearForChat`,
+`moveCursorsOffDoomedMessages`), read and advanced by the passes through
+`lib/memory/extraction/cursors.ts`. Regenerating the chat's memories clears its
+rows. Exports and backups carry them on the chat object under the two
 legacy field names; import and restore remap the message ids and write them
 back (`lib/memory/extraction/cursor-bundle.ts`). No `userId` column: replace-mode
 restore truncates the table.
 
+`messageId` has no foreign key, so the writers keep it on a message the passes
+can see (#1122). When the named message is deleted, `deleteMessagesByIds` moves
+it, in the same transaction, to the nearest earlier message that stays, which
+may be a staff row or a turn's opener, or deletes the row when there is none.
+When a reply is regenerated, it moves to the new version. A cursor that names a
+missing message all the same counts as none.
+
 The `turn` row (4.10, bug 245; no migration — `pass` is free text) is the
 per-turn grain's: the last assistant message a committed turn extraction
-covered. It only moves forward. A live turn job reads past it, so a turn
+covered. An advance only moves it forward. A live turn job reads past it, so a turn
 reopened by a skip, nudge or continue — or an autonomous room's next speaker —
-is not extracted again from its first line; a regenerate clears it with the
-rest and does not read it. When the cursor already stands in a later turn, a
-live job of an earlier turn reads past the `readThroughMessageId` that turn's
-last finished extraction job noted in its own `background_jobs.payload` (#956).
+is not extracted again from its first line; regenerating the chat's memories
+clears it with the rest and does not read it. The row speaks only for the turn it
+stands in, as an earlier turn may still be unread, so when a deletion would step
+it back into the turn before, the row is deleted instead (#1122). When the cursor
+stands in a later turn, or the chat has none, a live job reads past the
+`readThroughMessageId` that its turn's last finished extraction job noted in its
+own `background_jobs.payload` (#956), or reads the turn whole when there is no
+such note.
 The cursor travels in bundles as `turnExtractionWatermarkMessageId`.
 
 ### storyteller_rounds
