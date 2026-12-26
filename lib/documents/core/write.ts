@@ -234,9 +234,8 @@ export async function ensureDocument(
  *
  * In a database store that is {@link pathTaken}. In a folder-backed store the
  * disk holds the documents, and a document's link row with no file behind it is
- * only the index being behind: the file was deleted outside Quilltap, or this
- * job moved it, which renames it on disk at once while the job child only
- * buffers the link's move. Such a row does not hold the path (#1090). An
+ * only the index being behind: the file was moved or deleted outside Quilltap.
+ * Such a row does not hold the path (#1090). An
  * upload's does, since its bytes are in the database ({@link documentExists}).
  * A move or a copy still asks {@link pathTaken}: a moved link needs a path no
  * other row has.

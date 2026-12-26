@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- In an autonomous room, moving, renaming or deleting a file or folder in a folder-backed store now updates the store's index at once, so writing a new file at the old path no longer discards the turn's other document changes or leaves the index pointing at the wrong file
 - In an autonomous room, moving a file to a path that gets taken during the turn no longer loses the turn's other document changes: only that move is left out, the file stays where it was (in Document Mode too), and the Librarian says so. A second move to the same path in one turn is refused at once, and if a turn's changes to database-backed stores cannot be saved at all, the chat is told.
 - In an autonomous room, when a file's move could not be made because its new path was taken, a new file the character then wrote at the old path no longer replaces the original. The original is kept, and the Librarian says the new file was not saved.
 - In an autonomous room, a document open in Document Mode now moves to its new path only if the character's move or rename was actually made, so it no longer ends up showing someone else's file. A document that was opened and moved in the same turn now stays open at its new path. If a character moves a file in an autonomous room and then opens it by its old path in the same turn, the document now opens at its new path.

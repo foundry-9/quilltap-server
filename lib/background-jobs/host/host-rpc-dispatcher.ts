@@ -59,6 +59,18 @@
  * `remirrorContextSummary` is the same rule for the regenerate job: the summary
  * is read and copied to the vaults in one step, under the same lock.
  *
+ * `advanceFoldCursor` and `linkFragments` are COMMITTED WITH THE MEMORIES: the
+ * memories of a slice a fold pass read stand whatever becomes of the job, so
+ * the record that it was read, and the links of its episodes, must too. Were
+ * they buffered, a second fold in the job or a retry would read the slice again
+ * and form its memories twice (#1119).
+ *
+ * `changeFolderStoreIndex` is IN STEP WITH THE DISK: a file or folder moved or
+ * deleted in a folder-backed store is changed on disk at once, and the store's
+ * watcher indexes what it finds there within a second. A buffered index change
+ * replayed when the job ends met rows that had come to mean other files, and
+ * its failure took the turn's other document changes with it (#1116).
+ *
  * Each bridge short-circuits to `callHost(...)` when running in the child;
  * the parent re-enters the same bridge here on its RW connection (where
  * `QUILLTAP_JOB_CHILD` is unset, so there is no re-dispatch loop).
@@ -240,6 +252,27 @@ async function runMethod(
       const chatId = args[0] as string;
       log.debug('Host RPC: copying a summary to the vaults again', { chatId });
       return remirrorContextSummaryOnHost(chatId);
+    }
+    case 'advanceFoldCursor': {
+      const { advanceFoldCursorOnHost } = await import('@/lib/memory/extraction/cursors');
+      const move = args[0] as Parameters<typeof advanceFoldCursorOnHost>[0];
+      log.debug('Host RPC: moving a fold cursor', { chatId: move.chatId, pass: move.pass, messageId: move.messageId });
+      return advanceFoldCursorOnHost(move);
+    }
+    case 'linkFragments': {
+      const { linkFragmentsOnHost } = await import('@/lib/memory/extraction/fragments');
+      const request = args[0] as Parameters<typeof linkFragmentsOnHost>[0];
+      log.debug('Host RPC: linking an episode to its fragments', {
+        characterId: request.characterId,
+        episodeId: request.episodeId,
+      });
+      return linkFragmentsOnHost(request);
+    }
+    case 'changeFolderStoreIndex': {
+      const { changeFolderStoreIndexOnHost } = await import('@/lib/mount-index/folder-store-index');
+      const change = args[0] as Parameters<typeof changeFolderStoreIndexOnHost>[0];
+      log.debug('Host RPC: following a change on disk in a folder-backed store', { ...change });
+      return changeFolderStoreIndexOnHost(change);
     }
     default: {
       const exhaustive: never = method;

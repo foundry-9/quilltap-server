@@ -27,7 +27,7 @@ import {
   isParentToChildMessage,
   describeIpcMessage,
 } from '../ipc-types';
-import { handleHostRpcResponse } from './host-rpc-client';
+import { callHost, handleHostRpcResponse } from './host-rpc-client';
 import { buildJobResultMessage } from './job-result-message';
 import { reloadPluginsBehindGate, startPluginInitialization, whenPluginsReady } from './plugin-readiness';
 import { initializeChildRuntime } from './child-startup';
@@ -36,6 +36,7 @@ import { runAttributedToJob } from '../activity-registry';
 import { activityKindForJobType } from '../activity-kinds';
 import type { BackgroundJob } from '@/lib/schemas/types';
 import { hasParentChannel, isJobChild } from '@/lib/process/runtime';
+import { provideParentCaller } from '@/lib/process/parent-call';
 import { raiseConnectAttemptTimeout } from '@/lib/net/connect-attempt-timeout';
 import { registerInstanceDiskRoots } from '@/lib/paths/disk-roots';
 import { hasPendingWindowSkips } from '@/lib/llm/window-skips';
@@ -76,6 +77,9 @@ registerInstanceDiskRoots();
 // construction cost on a hot path.
 provideChildRepositories(getChildRepositoriesProxy);
 getChildRepositoriesProxy();
+
+// Domain code that must change something in the parent at once asks through this.
+provideParentCaller((method, ...args) => callHost(method as Parameters<typeof callHost>[0], ...args));
 
 // Initialize the plugin/provider registry in the child. Handlers like
 // EMBEDDING_GENERATE call into `providerRegistry.createEmbeddingProvider`,

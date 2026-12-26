@@ -509,7 +509,9 @@ describe('renameDocument', () => {
       await expect(renameDocument(disk('a.md'), disk('notes/b.md'))).resolves.toEqual({ ok: true })
       await flush()
 
-      expect(updateLinkLocation).toHaveBeenCalledWith({ linkId: 'link-a', destMountPointId: 'mp-fs', destRelativePath: 'notes/b.md' })
+      expect(updateLinkLocation).toHaveBeenCalledWith({
+        linkId: 'link-a', sourceMountPointId: 'mp-fs', sourceRelativePath: 'a.md', destMountPointId: 'mp-fs', destRelativePath: 'notes/b.md',
+      })
       expect(jest.mocked(updateLinkLocation).mock.invocationCallOrder[0])
         .toBeGreaterThan(jest.mocked(moveResolvedFile).mock.invocationCallOrder[0])
       // The refresh then finds the link where the file now is.

@@ -1,0 +1,246 @@
+/**
+ * The index half of a change to a folder-backed store's files.
+ *
+ * A move or delete in such a store happens on disk the moment it is asked for,
+ * in either process, so its index entry has to change then too. In the job
+ * child a repository write is only buffered until the job ends, and by that
+ * time the store's folder watcher has indexed the disk as it is: the link the
+ * job meant to move may stand for a newer file at the old path, and replaying
+ * the move failed and took every other document change of the turn with it
+ * (#1116). So {@link changeFolderStoreIndex} sends the change to the parent,
+ * which makes it at once on the live rows, outside the job's batch. A job that
+ * fails afterwards leaves the index changed, as it leaves the disk.
+ *
+ * In a database-backed store the index is the store, and a job's changes stay
+ * buffered with the rest of its work; nothing here is for one.
+ *
+ * The callers (`file-ops.ts`, `folder-ops.ts`) have asked the writers' guard
+ * and changed the disk.
+ *
+ * @module mount-index/folder-store-index
+ */
+
+import path from 'path';
+import { createServiceLogger } from '@/lib/logging/create-logger';
+import { getRepositories } from '@/lib/repositories/factory';
+import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
+import { callParent } from '@/lib/process/parent-call';
+import { isJobChild } from '@/lib/process/runtime';
+import { getErrorMessage } from '@/lib/error-utils';
+import { emitDocumentMoved } from './db-store-events';
+import { ensureFolderPath } from './folder-paths';
+import { withIndexPathLock } from './index-path-lock';
+import { publishMountChange } from './realtime';
+import { resolveFsAbsolute } from './resolve-fs-absolute';
+import { processMountFile, removeMountFile } from './scanner';
+import { foldStorePath } from './store-path-fold';
+
+const logger = createServiceLogger('MountIndex:FolderStoreIndex');
+
+interface StorePath {
+  mountPointId: string;
+  relativePath: string;
+}
+
+/** What happened on disk, for the index to follow. Plain data: it crosses to the parent. */
+export type FolderStoreIndexChange =
+  | { kind: 'file-moved'; linkId: string; from: StorePath; to: StorePath }
+  | { kind: 'file-removed'; file: StorePath }
+  | { kind: 'folder-moved'; mountPointId: string; fromPath: string; toPath: string }
+  | { kind: 'folder-removed'; folder: StorePath };
+
+function storesOf(change: FolderStoreIndexChange): string[] {
+  switch (change.kind) {
+    case 'file-moved': return [...new Set([change.from.mountPointId, change.to.mountPointId])];
+    case 'file-removed': return [change.file.mountPointId];
+    case 'folder-moved': return [change.mountPointId];
+    case 'folder-removed': return [change.folder.mountPointId];
+  }
+}
+
+/** Bring the index in step with a change just made on disk, from either process. */
+export async function changeFolderStoreIndex(change: FolderStoreIndexChange): Promise<void> {
+  if (!isJobChild()) return applyChange(change);
+  logger.debug('Sending an index change of a folder-backed store to the parent', { ...change });
+  await callParent<void>('changeFolderStoreIndex', change);
+}
+
+/**
+ * The parent's half for a change made in the job child. Tells open browsers
+ * and recounts the stores too: in the child neither could be done, and a store
+ * with no watcher running has nobody else to do it.
+ */
+export async function changeFolderStoreIndexOnHost(change: FolderStoreIndexChange): Promise<void> {
+  await applyChange(change);
+  for (const mountPointId of storesOf(change)) {
+    publishMountChange(mountPointId);
+    await getRepositories().docMountPoints.refreshStats(mountPointId).catch((err: unknown) => {
+      logger.warn('Failed to refresh store stats after an index change', { mountPointId, error: getErrorMessage(err) });
+    });
+  }
+}
+
+async function applyChange(change: FolderStoreIndexChange): Promise<void> {
+  switch (change.kind) {
+    case 'file-moved': {
+      const { linkId, from, to } = change;
+      const dir = path.posix.dirname(to.relativePath);
+      const folderId = dir === '.' ? null : await ensureFolderPath(to.mountPointId, dir);
+      await moveFileLink(linkId, from, to, folderId);
+      return;
+    }
+    case 'file-removed':
+      await removeMountFile(change.file.mountPointId, change.file.relativePath);
+      return;
+    case 'folder-moved':
+      await moveFolderRows(change.mountPointId, change.fromPath, change.toPath);
+      return;
+    case 'folder-removed': {
+      const { mountPointId, relativePath } = change.folder;
+      const { docMountFolders } = getRepositories();
+      const row = await docMountFolders.findByMountPointAndPath(mountPointId, relativePath);
+      if (!row) return;
+      await docMountFolders.delete(row.id);
+      logger.debug('Removed filesystem folder row with the folder', { mountPointId, path: relativePath });
+      return;
+    }
+  }
+}
+
+/** Hold the indexing locks of both ends of a move, always in the same order. */
+async function withBothPathLocks(a: StorePath, b: StorePath, fn: () => Promise<void>): Promise<void> {
+  const key = (p: StorePath) => `${p.mountPointId}\u0000${foldStorePath(p.relativePath.replace(/\\/g, '/'))}`;
+  const [first, second] = key(a) <= key(b) ? [a, b] : [b, a];
+  // The lock is not re-entrant, and a case-only rename has one key for both.
+  if (key(first) === key(second)) return withIndexPathLock(first.mountPointId, first.relativePath, fn);
+  return withIndexPathLock(first.mountPointId, first.relativePath, () =>
+    withIndexPathLock(second.mountPointId, second.relativePath, fn));
+}
+
+/**
+ * Re-point a file's link at where the file now is, through `moveLink`, so its
+ * id, chunks, embeddings, caption and hard-link group go with it.
+ *
+ * The folder watcher may have indexed the new path first. The move on disk
+ * never replaces a file, so what it indexed there is this same file, and its
+ * new entry gives way to the one with the history; the file is then read once
+ * more, because the watcher will not come back for it. An entry whose bytes
+ * the store keeps in the database is a file of its own and is never dropped.
+ */
+async function moveFileLink(linkId: string, from: StorePath, to: StorePath, folderId: string | null): Promise<void> {
+  const { docMountFileLinks, docMountPoints } = getRepositories();
+  const where = {
+    linkId, mountPointId: from.mountPointId, from: from.relativePath, toMountPointId: to.mountPointId, to: to.relativePath,
+  };
+  let replaced = false;
+  await withBothPathLocks(from, to, async () => {
+    const occupant = await docMountFileLinks.findByMountPointAndPath(to.mountPointId, to.relativePath);
+    if (occupant && occupant.id !== linkId) {
+      if (!(await docMountFileLinks.findByIdWithContent(linkId))) {
+        logger.debug('The watcher has indexed a moved file at its new path and dropped the old entry', where);
+        return;
+      }
+      if (occupant.source === 'database') {
+        logger.warn('Left a moved file\'s index entry at its old path: an upload holds the new one', where);
+        return;
+      }
+      await docMountFileLinks.deleteWithGC(occupant.id);
+      replaced = true;
+    }
+    await docMountFileLinks.moveLink(linkId, {
+      mountPointId: to.mountPointId,
+      relativePath: to.relativePath,
+      fileName: path.posix.basename(to.relativePath),
+      folderId,
+    });
+    logger.debug('Moved link to its new location', { ...where, replaced });
+  });
+  if (!replaced) return;
+  const store = await docMountPoints.findById(to.mountPointId);
+  if (store) await readAgain(store, to.relativePath);
+}
+
+/** One pass of the indexer over a file whose entry has moved. Best-effort: the next scan does the same. */
+async function readAgain(store: DocMountPoint, relativePath: string): Promise<void> {
+  try {
+    const outcome = await processMountFile(store, resolveFsAbsolute(store, relativePath), relativePath);
+    if ((outcome.status === 'new' || outcome.status === 'modified') && outcome.chunksCreated > 0) {
+      const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
+      await enqueueEmbeddingJobsForMountPoint(store.id);
+    }
+  } catch (err) {
+    logger.warn('Could not re-read a moved file; the next scan of its store will', {
+      mountPointId: store.id,
+      relativePath,
+      error: getErrorMessage(err),
+    });
+  }
+}
+
+/** Carry a moved folder's rows, its subfolders' and the links of every file in it to the new path. */
+async function moveFolderRows(mountPointId: string, fromRel: string, toRel: string): Promise<void> {
+  const { docMountFolders, docMountFileLinks, docMountPoints } = getRepositories();
+  const store = await docMountPoints.findById(mountPointId);
+  if (!store) return;
+
+  // A case-insensitive disk (APFS, NTFS) renames `Notes/` when asked for
+  // `notes`, so the index rows are matched the same way, as the database
+  // store's NOCASE lookups do (#147). Only the prefix's length is sliced off,
+  // which is the same in either casing.
+  const fromLower = fromRel.toLowerCase();
+  const isUnderSource = (p: string): boolean => p.toLowerCase().startsWith(`${fromLower}/`);
+  const rebase = (p: string): string => `${toRel}${p.slice(fromRel.length)}`;
+
+  // The scanner records a filesystem store's folders as rows too. Carry them
+  // along in place (ids kept, so the moved links' folderId stays right), or
+  // the old path lingers in the listing beside the new one.
+  const allRows = (await docMountFolders.findByMountPointId(mountPointId)).filter(row => typeof row.path === 'string');
+  const sourceRow = allRows.find(row => row.path.toLowerCase() === fromLower);
+  const moving = allRows.filter(row => row === sourceRow || isUnderSource(row.path));
+  // The watcher may have indexed the folder at its new path already, or a row
+  // been left there by a directory long gone. The files then join that row
+  // (`moveLink` files each by its path) and the old rows go.
+  const newPaths = new Set(moving.map(row => rebase(row.path).toLowerCase()));
+  const joins = allRows.some(row => !moving.includes(row) && newPaths.has(row.path.toLowerCase()));
+  if (sourceRow && !joins) {
+    const destDir = path.posix.dirname(toRel);
+    const parentId = destDir === '.' ? null : await ensureFolderPath(mountPointId, destDir);
+    await docMountFolders.update(sourceRow.id, { parentId, name: path.posix.basename(toRel), path: toRel });
+    for (const row of moving) {
+      if (row !== sourceRow) await docMountFolders.update(row.id, { path: rebase(row.path) });
+    }
+    logger.debug('Moved filesystem folder rows with the folder', {
+      mountPointId, fromPath: fromRel, toPath: toRel, rows: moving.length,
+    });
+  }
+
+  // Each link moves through `moveLink`, the one way a link moves: it
+  // re-derives the link's policy from the new path (into `Disguises/` closes
+  // the file to characters).
+  for (const link of await docMountFileLinks.findByMountPointId(mountPointId)) {
+    if (!isUnderSource(link.relativePath)) continue;
+    const newPath = rebase(link.relativePath);
+    await moveFileLink(
+      link.id,
+      { mountPointId, relativePath: link.relativePath },
+      { mountPointId, relativePath: newPath },
+      link.folderId ?? null,
+    );
+    emitDocumentMoved({ mountPointId, fromRelativePath: link.relativePath, toRelativePath: newPath });
+    // Out of `Disguises/` the link was re-opened by its path alone; the file's
+    // own frontmatter may still close it. One pass of the indexer over the
+    // unchanged bytes applies it now, not at the next scan (#429).
+    if (isUnderDisguisesFolder(link.relativePath) && !isUnderDisguisesFolder(newPath)) {
+      await readAgain(store, newPath);
+    }
+  }
+
+  if (joins) {
+    const deepestFirst = [...moving].sort((a, b) => b.path.split('/').length - a.path.split('/').length);
+    for (const row of deepestFirst) await docMountFolders.delete(row.id);
+    logger.debug('A moved folder joined the rows already at its new path', {
+      mountPointId, fromPath: fromRel, toPath: toRel, rowsRemoved: moving.length,
+    });
+  }
+}

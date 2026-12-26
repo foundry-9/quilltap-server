@@ -4,8 +4,8 @@
  *
  * Database-backed mounts delegate to the tested `database-store` folder
  * functions (explicit `doc_mount_folders` rows). Filesystem mounts operate on
- * disk and reconcile the affected `doc_mount_file_links` rows so search/read
- * keep resolving after the move. `createFolder` makes one folder in either
+ * disk and have the affected folder and link rows follow
+ * (`folder-store-index.ts`) so search/read keep resolving after the move. `createFolder` makes one folder in either
  * kind of store (`createDatabaseFolder` / `createFilesystemFolder`, which
  * refuses a store whose folder is not there); the action-dispatch route and
  * the doc tools' folder handlers call this module.
@@ -38,9 +38,8 @@ import { normaliseRelativePath } from './path-utils';
 import { copyFile, deleteFile, moveFile, resolveFsAbsolute } from './file-ops';
 import { createDatabaseFolder, deleteDatabaseFolder, moveDatabaseFolder } from './database-store';
 import { folderHasContents } from './folder-paths';
-import { emitDocumentMoved } from './db-store-events';
-import { createFilesystemFolder, listFilesystemFolders, processMountFile } from './scanner';
-import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
+import { changeFolderStoreIndex } from './folder-store-index';
+import { createFilesystemFolder, listFilesystemFolders } from './scanner';
 import { publishMountChange } from './realtime';
 import { BasePathUnavailableError } from './base-path-availability';
 import { guardStoreWrite } from './store-write-guard';
@@ -87,8 +86,7 @@ async function deleteEmptyFolder(input: {
   const removeRow = async (): Promise<boolean> => {
     const row = await repos.docMountFolders.findByMountPointAndPath(mp.id, rel);
     if (!row) return false;
-    await repos.docMountFolders.delete(row.id);
-    logger.debug('Removed filesystem folder row with the folder', { mountPointId: mp.id, path: rel });
+    await changeFolderStoreIndex({ kind: 'folder-removed', folder: { mountPointId: mp.id, relativePath: rel } });
     return true;
   };
 
@@ -143,11 +141,8 @@ async function moveFolderWithinMount(input: {
     return { mountPointId: mp.id, fromPath: fromRel, toPath: toRel };
   }
 
-  // Filesystem mount: rename on disk, then rewrite the affected link rows so
-  // search/read keep resolving. fs links live in doc_mount_file_links with the
-  // path the scanner indexed; rewriting the prefix keeps them pointing at the
-  // moved bytes until the next full scan.
-  const repos = getRepositories();
+  // Filesystem mount: rename on disk, then have the folder rows and the links
+  // of the files in it follow, so search/read keep resolving.
   const fromAbs = resolveFsAbsolute(mp, fromRel);
   const toAbs = resolveFsAbsolute(mp, toRel);
 
@@ -173,71 +168,9 @@ async function moveFolderWithinMount(input: {
   await fs.mkdir(path.dirname(toAbs), { recursive: true });
   await fs.rename(fromAbs, toAbs);
 
-  const oldPrefix = `${fromRel}/`;
-  const newPrefix = `${toRel}/`;
-  // A case-insensitive disk (APFS, NTFS) renames `Notes/` when asked for
-  // `notes`, so the index rows are matched the same way, as `under()` and the
-  // database store's NOCASE lookups do (#147). Only the prefix's length is
-  // sliced off, which is the same in either casing.
-  const fromLower = fromRel.toLowerCase();
-  const isUnderSource = (p: string): boolean => under(p, fromRel);
-
-  // The scanner records a filesystem store's folders as rows too. Carry them
-  // along in place (ids kept, so the moved links' folderId stays right), or
-  // the old path lingers in the listing beside the new one.
-  const folderRows = await repos.docMountFolders.findByMountPointId(mp.id);
-  const sourceRow = folderRows.find((f) => typeof f.path === 'string' && f.path.toLowerCase() === fromLower);
-  if (sourceRow) {
-    const destDir = path.posix.dirname(toRel);
-    let parentId: string | null = null;
-    if (destDir !== '.') {
-      const { ensureFolderPath } = await import('@/lib/mount-index/folder-paths');
-      parentId = await ensureFolderPath(mp.id, destDir);
-    }
-    await repos.docMountFolders.update(sourceRow.id, { parentId, name: path.posix.basename(toRel), path: toRel });
-    for (const row of folderRows) {
-      if (typeof row.path === 'string' && isUnderSource(row.path)) {
-        await repos.docMountFolders.update(row.id, { path: newPrefix + row.path.slice(oldPrefix.length) });
-      }
-    }
-    logger.debug('Moved filesystem folder rows with the folder', {
-      mountPointId: mp.id,
-      fromPath: fromRel,
-      toPath: toRel,
-      rows: 1 + folderRows.filter((r) => typeof r.path === 'string' && isUnderSource(r.path)).length,
-    });
-  }
-  // Each link moves through `moveLink`, the one way a link moves: it
-  // re-derives the link's policy from the new path (into `Disguises/` closes
-  // the file to characters). The folder rows kept their ids above, so the
-  // link's `folderId` still names the right row.
-  const links = await repos.docMountFileLinks.findByMountPointId(mp.id);
-  for (const link of links) {
-    if (!isUnderSource(link.relativePath)) continue;
-    const newPath = newPrefix + link.relativePath.slice(oldPrefix.length);
-    await repos.docMountFileLinks.moveLink(link.id, {
-      mountPointId: mp.id,
-      relativePath: newPath,
-      fileName: path.posix.basename(newPath),
-      folderId: link.folderId ?? null,
-    });
-    logger.debug('Moved a filesystem link with its folder', { mountPointId: mp.id, linkId: link.id, toPath: newPath });
-    emitDocumentMoved({ mountPointId: mp.id, fromRelativePath: link.relativePath, toRelativePath: newPath });
-    // Out of `Disguises/` the link was re-opened by its path alone; the file's
-    // own frontmatter may still close it. One pass of the indexer over the
-    // unchanged bytes applies it now, not at the next scan (#429).
-    if (isUnderDisguisesFolder(link.relativePath) && !isUnderDisguisesFolder(newPath)) {
-      try {
-        await processMountFile(mp, resolveFsAbsolute(mp, newPath), newPath);
-      } catch (err) {
-        logger.warn('Could not re-read a file moved out of Disguises/; its next scan applies its settings', {
-          mountPointId: mp.id,
-          relativePath: newPath,
-          error: getErrorMessage(err),
-        });
-      }
-    }
-  }
+  // The index follows at once, in the job child too: the watcher sees the disk
+  // as it is long before the child's buffered writes are applied (#1116).
+  await changeFolderStoreIndex({ kind: 'folder-moved', mountPointId: mp.id, fromPath: fromRel, toPath: toRel });
 
   await sweepOpenDocuments(mp, fromRel, toRel);
   return { mountPointId: mp.id, fromPath: fromRel, toPath: toRel };

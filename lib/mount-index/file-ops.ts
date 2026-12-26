@@ -48,7 +48,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { AtomicWriteChecksumError, writeFileAtomic } from '@/lib/files/atomic-write';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
-import { ensureFolderPath } from './folder-paths';
+import { changeFolderStoreIndex } from './folder-store-index';
 import { processMountFile } from './scanner';
 import { publishMountChange } from './realtime';
 import { FileOpError } from './file-op-error';
@@ -548,6 +548,8 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     if (sourceInfo.linkId) {
       await updateLinkLocation({
         linkId: sourceInfo.linkId,
+        sourceMountPointId: sourceMount.id,
+        sourceRelativePath: sourceInfo.indexedPath ?? sourceRel,
         destMountPointId: destMount.id,
         destRelativePath: destRel,
       });
@@ -962,7 +964,7 @@ async function deleteAtSource(
       }
     }
     if (sourceInfo.linkId) {
-      await getRepositories().docMountFileLinks.deleteWithGC(sourceInfo.linkId);
+      await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath } });
     }
     return;
   }
@@ -983,8 +985,12 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
   }
   const repos = getRepositories();
   const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, relativePath);
-  if (link) {
+  if (link?.source === 'database') {
+    // An upload whose bytes the store keeps in the database: nothing on disk
+    // goes, so in the job child the delete waits for the job like any other.
     await repos.docMountFileLinks.deleteWithGC(link.id);
+  } else if (link) {
+    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath } });
   }
   try {
     await fs.unlink(resolveFsAbsolute(mp, relativePath));
@@ -993,8 +999,8 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
   }
   // The folder watcher refreshes the stats when it sees the unlink, but a
   // store with no watcher running never would. Coalesced per store, so the
-  // watcher's own refresh costs nothing extra. Not in the job child, whose
-  // writes are buffered to the parent: a count read there would not see them.
+  // watcher's own refresh costs nothing extra. Not in the job child: the
+  // parent recounts when it makes the index change.
   if (link && !isJobChild()) {
     repos.docMountPoints.refreshStats(mp.id).catch((err) => {
       logger.warn('Failed to refresh store stats after a delete', {
@@ -1040,34 +1046,25 @@ async function hardLinkDbToDb(input: {
 }
 
 /**
- * Re-point a file's link at its new location after the bytes have moved:
- * `moveLink` (which carries its chunks and re-derives its policy), with the
- * destination's folder row ensured. The document core's rename of a file in a
- * folder-backed store uses it too, so a rename keeps the link's id, chunks,
- * embeddings, caption and hard-link group.
+ * Re-point a file's link at its new location after the file has moved on disk
+ * (`changeFolderStoreIndex`), at once in the job child too (#1116). The
+ * document core's rename of a file in a folder-backed store uses it as well,
+ * so a rename keeps the link's id, chunks, embeddings, caption and hard-link
+ * group. Never for a database-backed store, whose moves are
+ * `database-store.ts`'s.
  */
 export async function updateLinkLocation(input: {
   linkId: string;
+  sourceMountPointId: string;
+  sourceRelativePath: string;
   destMountPointId: string;
   destRelativePath: string;
 }): Promise<void> {
-  const repos = getRepositories();
-  const destFolderDir = path.posix.dirname(input.destRelativePath);
-  const destFolderId =
-    destFolderDir !== '.' ? await ensureFolderPath(input.destMountPointId, destFolderDir) : null;
-  // `moveLink`, not the generic `update`: a link that changes store takes its
-  // chunks with it (their `mountPointId` is denormalised off the link) and
-  // both stores' cached chunks are dropped.
-  await repos.docMountFileLinks.moveLink(input.linkId, {
-    mountPointId: input.destMountPointId,
-    relativePath: input.destRelativePath,
-    fileName: path.posix.basename(input.destRelativePath),
-    folderId: destFolderId,
-  });
-  logger.debug('Moved link to its new location', {
+  await changeFolderStoreIndex({
+    kind: 'file-moved',
     linkId: input.linkId,
-    destMountPointId: input.destMountPointId,
-    destRelativePath: input.destRelativePath,
+    from: { mountPointId: input.sourceMountPointId, relativePath: input.sourceRelativePath },
+    to: { mountPointId: input.destMountPointId, relativePath: input.destRelativePath },
   });
 }
 
