@@ -20,7 +20,8 @@
  *                              `doc_insert_text`, `doc_update_frontmatter`, `doc_update_heading`) — includes a diff
  *   - 'edit-refused'         → an edit announced earlier in a background turn that was not saved, because the
  *                              document had changed by the time the turn's writes were applied, or a new
- *                              file's path had been taken
+ *                              file's path had been taken; also a move not made, and the note that none of
+ *                              a turn's document changes were saved
  *   - 'moved-by-*'           → `doc_move_file` / `doc_move_folder` (move or rename)
  *   - 'copied-by-*'          → `doc_copy_file` (cross-store copy)
  *   - 'blob-written-by-*'    → `doc_write_blob` (a binary asset filed)
@@ -675,8 +676,8 @@ export function buildWriteOpaqueContent(params: LibrarianWriteAnnouncement): str
  * writes were applied, the document had been changed by someone else and the
  * edit could not be put onto the new text, or it had been deleted, renamed or
  * moved, or something else had been filed where the turn made a new document
- * (`applyDocumentWrite`, job dispatcher), or where it moved one it had made
- * (`refuseTakenMove`).
+ * (`applyDocumentWrite`, job dispatcher), or where it moved one
+ * (`refuseTakenMove`, `refuseTakenFolderMove`).
  * The turn's own `edited-by-character`, `created-by-character` or move note is
  * already in the chat, so this one takes it back.
  */
@@ -689,11 +690,15 @@ export interface LibrarianEditRefusedAnnouncement {
   /**
    * Whether the document changed (the default), is no longer at its address, or
    * was a new one whose address something else had taken. `unmoved`: it was not
-   * moved to `filePath`, which something else had taken.
+   * moved to `filePath`, which something else had taken. `kept`: it was a new
+   * one for the old address of a document that was to be moved away, and whose
+   * move was not made.
    */
-  reason?: 'changed' | 'gone' | 'taken' | 'unmoved';
+  reason?: 'changed' | 'gone' | 'taken' | 'unmoved' | 'kept';
   /** For `unmoved`: the path the document is still at. */
   stillAt?: string;
+  /** For `unmoved`: it is a folder that was not moved. */
+  isFolder?: boolean;
   /** When true, suppress the announcement (the document is character_read:false). */
   hiddenFromCharacters?: boolean;
 }
@@ -707,8 +712,14 @@ export function buildEditRefusedContent(params: LibrarianEditRefusedAnnouncement
   if (params.reason === 'taken') {
     return `The Librarian regrets to report that the new volume lately announced as "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} was never, in the event, shelved. Another hand had set a volume of its own in that very place in the interval, and a librarian does not evict a sitting tenant. The book now on the shelf stands precisely as that other hand left it; pray read it before deciding whether to amend it, or choose the newcomer a different address (${pathDetails}).`;
   }
+  if (params.reason === 'kept') {
+    return `The Librarian regrets to report that the new volume lately announced as "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} was never, in the event, shelved. The older book in that place was to have been carried off to another address, but its removal never came to pass, and there it sits (${pathDetails}). A librarian does not pitch one volume out of the window to make room for the next; pray see the elder resettled first, or choose the newcomer a different address.`;
+  }
   if (params.reason === 'unmoved') {
     const still = params.stillAt ? ` (${librarianUri('document_store', mountPoint, params.stillAt)})` : '';
+    if (params.isFolder) {
+      return `The Librarian regrets to report that the removal lately announced of the shelf "${displayTitle}" to a new address in ${scopeLabel('document_store', mountPoint)} (${pathDetails}) never, in the event, took place. Another shelf had been put up on that very spot in the interval, and a librarian does not evict a sitting tenant. The shelf and every book upon it remain, quite unharmed, at their former address${still}; pray choose them some less sought-after lodging.`;
+    }
     return `The Librarian regrets to report that the removal lately announced of "${displayTitle}" to a new address in ${scopeLabel('document_store', mountPoint)} (${pathDetails}) never, in the event, took place. Another volume had settled upon that very spot in the interval, and a librarian does not evict a sitting tenant. The book remains, quite unharmed, at its former address${still}; pray choose it some less sought-after lodging.`;
   }
   return `The Librarian regrets to report that an alteration lately announced to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} was never, in the event, bound into the volume. Another hand had been at work upon it in the interval, and a librarian does not scribble over fresh ink. The text on the shelf stands as that other hand left it; pray read it afresh before attempting the change again (${pathDetails}).`;
@@ -723,8 +734,14 @@ export function buildEditRefusedOpaqueContent(params: LibrarianEditRefusedAnnoun
   if (params.reason === 'taken') {
     return `File not saved: the new file "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not saved, because someone else had put a file at the same path in the meantime. The file there was kept as it was. Read it before changing it, or write to a different path (${pathDetails}).`;
   }
+  if (params.reason === 'kept') {
+    return `File not saved: the new file "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not saved, because the older file at that path was to be moved away first and that move was not made. The older file is still there and was kept as it was (${pathDetails}). Move it to a free path before writing the new file again, or write to a different path.`;
+  }
   if (params.reason === 'unmoved') {
     const still = params.stillAt ? ` (${librarianUri('document_store', mountPoint, params.stillAt)})` : '';
+    if (params.isFolder) {
+      return `Folder not moved: the move of the folder "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not made, because another folder had been made at the new path in the meantime (${pathDetails}). The folder there was kept as it was. The folder that was to be moved is still at its old path${still}, with everything in it. Move it to a different path if it still needs moving.`;
+    }
     return `File not moved: the move of "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not made, because another file had been put at the new path in the meantime (${pathDetails}). The file there was kept as it was. The document is still at its old path${still}. Move it to a different path if it still needs moving.`;
   }
   return `Edit not saved: an edit to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not saved, because the document had been changed by someone else in the meantime. The text on file was kept as it was. Read the document again before editing it (${pathDetails}).`;
@@ -737,6 +754,21 @@ export async function postLibrarianEditRefusedAnnouncement(
   if (params.hiddenFromCharacters) return null;
   return postLibrarianMessage(
     params.chatId, buildEditRefusedContent(params), buildEditRefusedOpaqueContent(params), 'edit-refused',
+  );
+}
+
+/**
+ * None of a background turn's document changes were saved: the store would not
+ * take them, and the turn itself was kept (`applySecondaryBestEffort`, job
+ * dispatcher). Each was announced as made. Folder-backed stores are changed at
+ * once, on disk, so theirs stand.
+ */
+export async function postLibrarianChangesLostAnnouncement(given: { chatId: string }): Promise<MessageEvent | null> {
+  return postLibrarianMessage(
+    given.chatId,
+    'The Librarian regrets to report a calamity in the stacks. Every alteration lately announced this turn to a volume kept in a database-backed document store — each new book, amendment, removal and striking-off — was, at the very moment of filing, refused by the cabinet, and not one of them has been bound in. Those shelves stand precisely as they did before the turn began. (Volumes kept in an ordinary folder on disk are not affected.) Pray look at each book afresh before attempting the work again.',
+    'Document changes not saved: none of the changes to documents in database-backed document stores announced earlier in this turn were saved, because of an error when they were stored. New files, edits, moves and deletions are all affected. Those stores are as they were before the turn. Changes to files in folder-backed stores were made and still stand. Read each document again before repeating a change.',
+    'edit-refused',
   );
 }
 

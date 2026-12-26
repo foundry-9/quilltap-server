@@ -32,6 +32,7 @@ import { getJobFolderEnsureCache, runWithJobFolderCache } from './job-folder-cac
 import { bufferedLinkId } from '../buffered-link-id';
 import { cloneEquippedSlots } from '@/lib/schemas/wardrobe.types';
 import { normalizeEquippedInventory } from '@/lib/database/repositories/chats.repository';
+import { rowsAtPath, rowsUnderFolder } from '@/lib/database/repositories/chat-documents.repository';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import type { DocMountDocumentWithLink } from '@/lib/database/repositories/doc-mount-documents.repository';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
@@ -147,8 +148,8 @@ interface JobScope {
    * of a job must see the job's own buffered inserts, links, footnotes, counts,
    * tier moves and deletes (bug 209). Admission no longer writes from here —
    * it runs in the parent over host-RPC (`admitMemory`), as do the
-   * near-duplicate fold and consolidation's writes — but housekeeping, the
-   * episode pass and `retireMemories` still do.
+   * near-duplicate fold, consolidation's writes and an episode's fragment
+   * links — but housekeeping and `retireMemories` still do.
    */
   memories: Map<string, MemoryOverlayEntry>;
   /**
@@ -162,7 +163,8 @@ interface JobScope {
    * in the order the job buffered them. `chatDocuments.findOpenForChat`,
    * `findActiveForChat` and `findByChatId` replay these over the chat's
    * snapshot rows, so `doc_focus` sees a document `doc_open_document`
-   * opened earlier in the same turn.
+   * opened earlier in the same turn. `findByFilePath` and `findUnderFolder`,
+   * which the sweep after a move asks, do too (#1115).
    */
   chatDocumentOps: ChatDocumentOp[];
   /**
@@ -501,14 +503,15 @@ function linkLeftPathAt(scope: JobScope, linkId: string, mountPointId: string, r
  * when the job commits, and until then every read calls the path free, so a
  * writer that must never replace a file asks here too (`doc_copy_file`,
  * #1101; `doc_open_document` with `create`, #1111). `doc_open_document` also
- * asks before it calls a file it cannot find missing. False outside a job
- * scope.
+ * asks before it calls a file it cannot find missing. `doc_move_file` asks
+ * about every file but the one it is moving (`exceptLinkId`), which may be
+ * sent to the same place again (#1114). False outside a job scope.
  */
-export function movedFileBoundFor(mountPointId: string, relativePath: string): boolean {
+export function movedFileBoundFor(mountPointId: string, relativePath: string, exceptLinkId?: string): boolean {
   const scope = jobScopeStore.getStore();
   if (!scope) return false;
   const key = documentKey(mountPointId, relativePath);
-  const bound = Array.from(scope.movedDocLinks.values()).some(({ to }) => to === key);
+  const bound = Array.from(scope.movedDocLinks).some(([linkId, { to }]) => to === key && linkId !== exceptLinkId);
   if (bound) log.debug('This job has moved a file to the path', { jobId: scope.jobId, mountPointId, relativePath });
   return bound;
 }
@@ -1194,6 +1197,15 @@ type ChatDocumentOp =
   | { kind: 'close'; chatId: string; id: string; at: string }
   | { kind: 'closeEarliest'; chatId: string; at: string }
   | { kind: 'update'; id: string; patch: Partial<ChatDocument> }
+  | {
+      /** The row's file is being moved; only this job's reads are told ({@link pathSeenByJob}). */
+      kind: 'follow';
+      id: string;
+      patch: Partial<ChatDocument>;
+      from: { mountPointId: string; filePath: string };
+      /** The {@link JobScope.documentSeq} it was recorded at. */
+      seq: number;
+    }
   | { kind: 'delete'; id: string }
   | { kind: 'deleteChat'; chatId: string }
   | { kind: 'renamePath'; oldPath: string; newPath: string };
@@ -1232,15 +1244,25 @@ function mintingOpen(scope: JobScope, rowId: unknown): OpenChatDocumentOp | null
 /**
  * The buffered opens behind a row the overlay minted: the one that minted it
  * and every later open of the same document in the same chat (each of which
- * reactivated it). In the parent the first of these creates the row under an
- * id of its own and the rest find it.
+ * reactivated it). A move of its file takes the row along: from there on its
+ * opens are the ones at the new path, and an open of the old path is another
+ * row's. In the parent the first of these creates the row under an id of its
+ * own and the rest find it.
  */
 function opensBehind(scope: JobScope, minted: OpenChatDocumentOp): OpenChatDocumentOp[] {
-  const from = scope.chatDocumentOps.indexOf(minted);
-  return scope.chatDocumentOps
-    .slice(from)
-    .filter((op): op is OpenChatDocumentOp =>
-      op.kind === 'open' && op.chatId === minted.chatId && sameOpenDocument(op.data, minted.data));
+  const opens: OpenChatDocumentOp[] = [];
+  let { filePath, scope: rowScope, mountPoint } = minted.data;
+  for (const op of scope.chatDocumentOps.slice(scope.chatDocumentOps.indexOf(minted))) {
+    if (op.kind === 'follow' && op.id === minted.rowId) {
+      filePath = op.patch.filePath ?? filePath;
+      rowScope = op.patch.scope ?? rowScope;
+      mountPoint = op.patch.mountPoint ?? mountPoint;
+    } else if (op.kind === 'open' && op.chatId === minted.chatId
+      && sameOpenDocument({ filePath, scope: rowScope, mountPoint }, op.data)) {
+      opens.push(op);
+    }
+  }
+  return opens;
 }
 
 function dropBufferedWrite(scope: JobScope, write: ChildWritePayload | undefined): void {
@@ -1366,6 +1388,13 @@ function recordBufferedChatDocumentWrite(
       scope.chatDocumentOps.push({ kind: 'update', id, patch: { ...patch } });
       break;
     }
+    case 'followMove': {
+      dropBufferedWrite(scope, write);
+      const [id, patch, from] = args as [unknown, Partial<ChatDocument> | undefined, { mountPointId: string; filePath: string } | undefined];
+      if (typeof id !== 'string' || !patch || !from) return;
+      scope.chatDocumentOps.push({ kind: 'follow', id, patch: { ...patch }, from, seq: scope.documentSeq });
+      break;
+    }
     case 'delete': {
       const [id] = args;
       if (typeof id !== 'string') return;
@@ -1403,6 +1432,7 @@ function chatDocumentOverlayTouches(scope: JobScope | undefined, chatId: unknown
     switch (op.kind) {
       case 'create': return op.row.chatId === chatId;
       case 'update':
+      case 'follow':
       case 'delete':
       case 'renamePath': return true;
       default: return op.chatId === chatId;
@@ -1458,7 +1488,8 @@ function replayChatDocuments(scope: JobScope, chatId: string, snapshot: ChatDocu
         }
         break;
       }
-      case 'update': {
+      case 'update':
+      case 'follow': {
         const row = rows.find((r) => r.id === op.id);
         if (row) Object.assign(row, op.patch);
         break;
@@ -1500,6 +1531,54 @@ async function overlaidChatDocumentsRead(
     open: open.length,
   });
   return method === 'findOpenForChat' ? open : open[0] ?? null;
+}
+
+/** The lookups by path the sweep after a move makes, over every chat's rows. */
+const CHAT_DOCUMENT_PATH_READS = new Set(['findByFilePath', 'findUnderFolder']);
+
+/**
+ * Where the running job still finds the file of a row it re-pointed: at the
+ * path it moved the file from, which goes on showing it until the job commits
+ * ({@link linkLeftPathAt}), so a second move is asked for there. Once the job has written
+ * another document at that path, only the row's own path is left.
+ */
+function pathSeenByJob(scope: JobScope, row: ChatDocument): string {
+  let follow: Extract<ChatDocumentOp, { kind: 'follow' }> | null = null;
+  for (const op of scope.chatDocumentOps) {
+    if (op.kind === 'follow' && op.id === row.id) follow = op;
+  }
+  if (!follow) return row.filePath;
+  const { mountPointId, filePath } = follow.from;
+  const replacedAt = scope.documents.get(documentKey(mountPointId, filePath))?.wholeSeq ?? 0;
+  return replacedAt > follow.seq ? row.filePath : filePath;
+}
+
+/**
+ * Answer a lookup by path with the job's own writes: a document it opened is
+ * found, and one it moved is found by the path the job still sees its file at.
+ */
+async function overlaidChatDocumentsByPath(
+  real: { findAll(): Promise<ChatDocument[]> },
+  scope: JobScope,
+  method: string,
+  wanted: string,
+): Promise<ChatDocument[]> {
+  const byChat = new Map<string, ChatDocument[]>();
+  for (const op of scope.chatDocumentOps) {
+    if (op.kind === 'open') byChat.set(op.chatId, []);
+    else if (op.kind === 'create') byChat.set(op.row.chatId, []);
+  }
+  for (const row of await real.findAll()) {
+    const rows = byChat.get(row.chatId);
+    if (rows) rows.push(row);
+    else byChat.set(row.chatId, [row]);
+  }
+  const rows = Array.from(byChat)
+    .flatMap(([chatId, snapshot]) => replayChatDocuments(scope, chatId, snapshot))
+    .map((row) => ({ ...row, filePath: pathSeenByJob(scope, row) }));
+  const found = method === 'findByFilePath' ? rowsAtPath(rows, wanted) : rowsUnderFolder(rows, wanted);
+  log.debug('Chat-document path lookup sees this job\'s own writes', { jobId: scope.jobId, method, found: found.length });
+  return found;
 }
 
 // ============================================================================
@@ -1745,6 +1824,15 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
               scope,
               key,
               args[0] as string,
+            );
+          }
+          if (repoKey === 'chatDocuments' && CHAT_DOCUMENT_PATH_READS.has(key) && typeof args[0] === 'string'
+            && scope && scope.chatDocumentOps.length > 0) {
+            return overlaidChatDocumentsByPath(
+              target as unknown as { findAll(): Promise<ChatDocument[]> },
+              scope,
+              key,
+              args[0],
             );
           }
           // Bug 209: memories reads see the job's own buffered writes. The

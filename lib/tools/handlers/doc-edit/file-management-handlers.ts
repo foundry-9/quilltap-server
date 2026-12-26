@@ -100,6 +100,21 @@ export async function handleMoveFile(
     resolvedSource.relativePath,
   );
 
+  const destinationTaken = {
+    success: false,
+    error: `Destination already exists: ${input.new_path}. Move will not overwrite existing files.`,
+  };
+  // A file this turn has already moved to the path is not to be seen there yet
+  // (#1114): two moves to one path would leave the second unmade.
+  if (await ownMoveBoundFor(resolvedDest, resolvedSource)) {
+    logger.debug('doc_move_file: this turn has already moved another file to the destination', {
+      mountPointId: resolvedDest.mountPointId,
+      from: resolvedSource.relativePath,
+      to: resolvedDest.relativePath,
+    });
+    return destinationTaken;
+  }
+
   // The core checks the source and the destination, moves the link row or
   // the file, and refreshes a moved file on disk.
   const moved = await renameDocument(resolvedSource, resolvedDest);
@@ -110,7 +125,7 @@ export async function handleMoveFile(
       case 'source-not-a-file':
         return { success: false, error: `Path is a folder, not a file: ${input.path}. Use doc_move_folder to rename or move folders.` };
       case 'destination-taken':
-        return { success: false, error: `Destination already exists: ${input.new_path}. Move will not overwrite existing files.` };
+        return destinationTaken;
     }
   }
 

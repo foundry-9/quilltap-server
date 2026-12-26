@@ -19,6 +19,26 @@ jest.mock('@/lib/repositories/locator', () => ({
   getRepositories: jest.fn(),
 }));
 jest.mock('@/lib/database/backends/sqlite/client', () => ({ getRawDatabase: jest.fn() }));
+// The main database, for the open documents (`chat_documents`): real SQL in memory.
+let mockMainDb: any;
+const mockSchemas = new Map<string, any>();
+jest.mock('@/lib/database/manager', () => {
+  const { generateDDL, classifySchemaColumns } = jest.requireActual('@/lib/database/schema-translator');
+  const { SQLiteCollection } = jest.requireActual('@/lib/database/backends/sqlite/backend');
+  return {
+    ...jest.requireActual('@/lib/database/manager'),
+    ensureCollection: jest.fn(async (name: string, schema: unknown) => {
+      mockSchemas.set(name, schema);
+      for (const sql of generateDDL(name, schema)) mockMainDb.exec(sql);
+    }),
+    getDatabaseAsync: jest.fn(async () => ({
+      getCollection: (name: string) => {
+        const { jsonColumns, arrayColumns, booleanColumns } = classifySchemaColumns(name, mockSchemas.get(name));
+        return new SQLiteCollection(mockMainDb, name, jsonColumns, arrayColumns, booleanColumns, [], []);
+      },
+    })),
+  };
+});
 jest.mock('@/lib/database/backends/sqlite/llm-logs-client', () => ({ getRawLLMLogsDatabase: jest.fn() }));
 jest.mock('@/lib/background-jobs/host/processor-host', () => ({ sendToChild: jest.fn(() => true), notifyChild: jest.fn() }));
 jest.mock('@/lib/mount-index/embedding-scheduler', () => ({ enqueueEmbeddingJobsForMountPoint: jest.fn(async () => 0) }));
@@ -31,6 +51,8 @@ jest.mock('@/lib/services/librarian-notifications/writer', () => ({
   postLibrarianWriteAnnouncement: jest.fn(async () => null),
   postLibrarianCopyAnnouncement: jest.fn(async () => null),
   postLibrarianOpenAnnouncement: jest.fn(async () => null),
+  postLibrarianMoveAnnouncement: jest.fn(async () => null),
+  postLibrarianChangesLostAnnouncement: jest.fn(async () => null),
   toLibrarianOpenKind: jest.fn(() => 'character'),
   documentHiddenFromCharacters: jest.fn(async () => false),
   postLibrarianEditRefusedAnnouncement: jest.fn(async () => null),
@@ -53,21 +75,26 @@ import {
   deleteDatabaseDocument,
   deleteDatabaseFolder,
   moveDatabaseDocument,
+  moveDatabaseFolder,
   readDatabaseBlobForDocument,
   readDatabaseDocument,
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
 import { resolveDocEditPath } from '@/lib/doc-edit';
-import { ensureDocument, readDocument, renameDocument } from '@/lib/documents/core';
+import { ensureDocument, readDocument, renameDocument, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import { handleInsertText, handleWriteFile } from '@/lib/tools/handlers/doc-edit/text-handlers';
-import { handleOpenDocument } from '@/lib/tools/handlers/doc-edit/document-ui-handlers';
-import { handleCopyFile } from '@/lib/tools/handlers/doc-edit/file-management-handlers';
+import { handleDocFocus, handleOpenDocument } from '@/lib/tools/handlers/doc-edit/document-ui-handlers';
+import { handleCopyFile, handleMoveFile, handleMoveFolder } from '@/lib/tools/handlers/doc-edit/file-management-handlers';
 import {
+  postLibrarianChangesLostAnnouncement,
   postLibrarianCopyAnnouncement,
   postLibrarianEditRefusedAnnouncement,
 } from '@/lib/services/librarian-notifications/writer';
+import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher';
+import { provideParentCaller } from '@/lib/process/parent-call';
 import { sha256OfString } from '@/lib/utils/sha256';
 import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import { ChatDocumentsRepository } from '@/lib/database/repositories/chat-documents.repository';
 import { DocMountFilesRepository } from '@/lib/database/repositories/doc-mount-files.repository';
 import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount-folders.repository';
 import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mount-documents.repository';
@@ -139,12 +166,27 @@ async function buffered(work: () => Promise<void>): Promise<ChildWritePayload[]>
   }
 }
 
+/** What the job child asks of the parent, done there at once. */
+async function inParent(method: string, ...args: unknown[]): Promise<unknown> {
+  delete process.env.QUILLTAP_JOB_CHILD;
+  useContainer(repos);
+  try {
+    const answer = await dispatchHostRpc({ type: 'host-rpc', requestId: 'r', method: method as never, args });
+    if (!answer.ok) throw new Error(answer.error?.message);
+    return answer.result;
+  } finally {
+    process.env.QUILLTAP_JOB_CHILD = '1';
+    useContainer(getChildRepositoriesProxy());
+  }
+}
+
 const apply = (writes: ChildWritePayload[], chatId: string | undefined = 'chat-1') =>
   applyWritesUnsafe('job-turn', writes, 'AUTONOMOUS_ROOM_TURN', chatId);
 
 beforeEach(async () => {
   jest.clearAllMocks();
   __resetProxyCacheForTesting();
+  provideParentCaller(inParent);
   db = new Database(':memory:');
   (globalThis as any).__quilltapMountIndexDatabase = db;
   (globalThis as any).__quilltapMountIndexDegraded = false;
@@ -745,16 +787,16 @@ describe('a new file where one was, in a folder-backed store (#1090)', () => {
   });
   afterEach(() => fs.rm(dir, { recursive: true, force: true }));
 
-  it('is written after the same turn renamed the old one, whose link has yet to move', async () => {
+  it('is written after the same turn renamed the old one, whose link moved with it (#1116)', async () => {
     await fs.writeFile(path.join(dir, PLAN), TEXT);
     let row: unknown;
     let res: unknown;
     await buffered(async () => {
       expect(await renameDocument(at(PLAN), at(OLD))).toEqual({ ok: true });
-      row = await getRepositories().docMountFileLinks.findByMountPointAndPath(STORE, PLAN);
+      row = await getRepositories().docMountFileLinks.findByMountPointAndPath(STORE, OLD);
       res = await write();
     });
-    expect(row).toMatchObject({ relativePath: PLAN });
+    expect(row).toMatchObject({ relativePath: OLD });
     expect(res).toMatchObject({ success: true });
     expect(await onDisk(PLAN)).toBe('A new plan.\n');
     expect(await onDisk(OLD)).toBe(TEXT);
@@ -1002,6 +1044,7 @@ describe('a document the turn made and then deleted or moved (#1108)', () => {
     }));
     expect(await everything()).toEqual({ [PLAN]: TEXT, [MOVED]: NEW_TEXT, [NEW]: 'A second harbor.\n' });
     expect(indexed()).toEqual(expect.arrayContaining([MOVED, NEW]));
+    expect(refusal).not.toHaveBeenCalled();
   });
 
   it('indexes a document that was there before, edited and then moved, at its new path', async () => {
@@ -1107,6 +1150,53 @@ describe('a document the turn made and then deleted or moved (#1108)', () => {
       chatId: 'chat-1', displayTitle: 'Harbor.md', filePath: MOVED, mountPoint: STORE,
       reason: 'unmoved', stillAt: NEW, hiddenFromCharacters: false,
     }]]);
+  });
+
+  describe('left where it was made, its destination having been taken (#1117)', () => {
+    const SECOND = 'A second harbor, longer than the first.\n';
+    const unmoved = [expect.objectContaining({ filePath: MOVED, reason: 'unmoved', stillAt: NEW })];
+    const kept = [expect.objectContaining({ filePath: NEW, reason: 'kept' })];
+    const turn = async (then: () => Promise<unknown>) => {
+      const writes = await buffered(async () => {
+        await create();
+        await move(NEW, MOVED);
+        await then();
+      });
+      await writeDatabaseDocument(STORE, MOVED, THEIRS);
+      await apply(writes);
+    };
+
+    it.each<[string, () => Promise<unknown>]>([
+      ['alone', async () => undefined],
+      ['and then edited', async () => { await pause(); await edit(NEW, t => `${t}A line more.\n`); }],
+      ['and then replaced', async () => { await pause(); await create(NEW, `${SECOND}Written again.\n`); }],
+      ['and then deleted', () => remove(NEW)],
+      ['and then moved', () => move(NEW, FURTHER)],
+      ['and then deleted and made again', async () => { await remove(NEW); await create(NEW, SECOND); }],
+    ])('is not lost to another written at its path, %s, and both refusals are told', async (_what, then) => {
+      await turn(async () => {
+        await create(NEW, SECOND);
+        await then();
+      });
+      expect(await everything()).toEqual({ [PLAN]: TEXT, [NEW]: NEW_TEXT, [MOVED]: THEIRS });
+      expect(refusal.mock.calls).toEqual([unmoved, kept]);
+    });
+
+    it('takes an edit made after the move', async () => {
+      await turn(() => edit(NEW, t => `${t}The tide is out.\n`));
+      expect((await stored(NEW)).content).toBe(`${NEW_TEXT}The tide is out.\n`);
+      expect(refusal.mock.calls).toEqual([unmoved]);
+    });
+
+    it('takes an edit made between the move and a new document at its path', async () => {
+      await turn(async () => {
+        await edit(NEW, t => `${t}The tide is out.\n`);
+        await pause();
+        await create(NEW, SECOND);
+      });
+      expect((await stored(NEW)).content).toBe(`${NEW_TEXT}The tide is out.\n`);
+      expect(refusal.mock.calls).toEqual([unmoved, kept]);
+    });
   });
 
   it('is told of apart from a new document refused at the same destination', async () => {
@@ -1257,6 +1347,631 @@ describe('a document the turn made and then deleted or moved (#1108)', () => {
         await remove(PLAN);
       }));
       expect(paths()).toEqual([]);
+    });
+  });
+});
+
+describe('a move of a document that was there before the turn (#1114)', () => {
+  const FROM = 'Drafts/Harbor.md';
+  const TO = 'Archive/Harbor.md';
+  const OTHER = 'Drafts/Quay.md';
+  const HARBOR = 'The harbor at night.\n';
+  const QUAY = 'The quay.\n';
+  const THEIRS = 'The other text.\n';
+  const NEW = 'Notes/Tides.md';
+  const EDITED = TEXT.replace('the pier', 'the lighthouse');
+  const chat = { chatId: 'chat-1', userId: 'user-1' } as never;
+  const move = (from: string, to: string) => moveDatabaseDocument(STORE, from, to);
+  const editPlan = () => edit(PLAN, t => t.replace('the pier', 'the lighthouse'));
+  const everything = async () => Object.fromEntries(
+    await Promise.all(paths().map(async (p: string) => [p, (await stored(p)).content])),
+  );
+  const unmoved = (over: object = {}) => [{
+    chatId: 'chat-1', displayTitle: 'Harbor.md', filePath: TO, mountPoint: STORE,
+    reason: 'unmoved', stillAt: FROM, hiddenFromCharacters: false, ...over,
+  }];
+  /** Have each path resolve to itself in the database store. */
+  const resolveAsAsked = () => jest.mocked(resolveDocEditPath).mockImplementation((async (_scope: string, relativePath: string) => ({
+    absolutePath: '', scope: 'document_store', mountPointId: STORE, mountPointName: 'Notes',
+    mountType: 'database', basePath: '', relativePath,
+  })) as never);
+  /** The real doc_move_file. */
+  const toolMove = (from: string, to: string) => {
+    resolveAsAsked();
+    return handleMoveFile({ path: from, new_path: to } as never, chat);
+  };
+  const lost = jest.mocked(postLibrarianChangesLostAnnouncement);
+  afterEach(() => mockMainDb.close());
+
+  beforeEach(async () => {
+    await writeDatabaseDocument(STORE, FROM, HARBOR);
+    await writeDatabaseDocument(STORE, OTHER, QUAY);
+    mockMainDb = new Database(':memory:');
+    jest.mocked(getRawDatabase).mockReturnValue(mockMainDb);
+    repos.chatDocuments = new ChatDocumentsRepository();
+    repos.docMountPoints.findAll = async () => [];
+    repos.chats.update = async () => ({});
+    await repos.chatDocuments.findAll();
+    mockMainDb.exec(`CREATE UNIQUE INDEX idx_chat_documents_identity
+      ON chat_documents (chatId, filePath, scope, COALESCE(mountPoint, ''))`);
+    await pause();
+  });
+
+  it('is left out when its destination was taken, with the rest of the turn saved', async () => {
+    const writes = await buffered(async () => {
+      await editPlan();
+      await toolWrite('High at noon.\n', NEW);
+      await move(FROM, TO);
+    });
+    await writeDatabaseDocument(STORE, TO, THEIRS);
+    const theirs = await stored(TO);
+
+    await apply(writes);
+
+    expect(await everything()).toEqual({
+      [PLAN]: EDITED, [NEW]: 'High at noon.\n', [FROM]: HARBOR, [OTHER]: QUAY, [TO]: THEIRS,
+    });
+    expect(await stored(TO)).toEqual(theirs);
+    expect(refusal.mock.calls).toEqual([unmoved()]);
+    expect(lost).not.toHaveBeenCalled();
+  });
+
+  it('is refused in the tool call where the turn has moved another file to the path', async () => {
+    await apply(await buffered(async () => {
+      expect(await toolMove(FROM, TO)).toMatchObject({ success: true });
+      expect(await toolMove(OTHER, TO)).toEqual({
+        success: false, error: expect.stringMatching(/^Destination already exists: Archive\/Harbor\.md\./),
+      });
+      // The same file may be sent there again, and a missing one is still missing.
+      expect(await toolMove(FROM, TO)).toMatchObject({ success: true });
+      expect(await toolMove('Drafts/None.md', TO)).toEqual({
+        success: false, error: 'Source file not found: Drafts/None.md',
+      });
+      await editPlan();
+    }));
+    expect(await everything()).toEqual({ [PLAN]: EDITED, [TO]: HARBOR, [OTHER]: QUAY });
+    expect(refusal).not.toHaveBeenCalled();
+  });
+
+  it('is left out by the parent where the same batch moved another file to the path', async () => {
+    await apply(await buffered(async () => {
+      await move(FROM, TO);
+      await move(OTHER, TO);
+      await editPlan();
+    }));
+    expect(await everything()).toEqual({ [PLAN]: EDITED, [TO]: HARBOR, [OTHER]: QUAY });
+    expect(refusal.mock.calls).toEqual([unmoved({ stillAt: OTHER })]);
+  });
+
+  it('is made when only its letter case changes, twice over', async () => {
+    await apply(await buffered(async () => {
+      expect(await toolMove(FROM, 'Drafts/HARBOR.md')).toMatchObject({ success: true });
+      expect(await toolMove(FROM, 'Drafts/harbor.md')).toMatchObject({ success: true });
+    }));
+    expect(await everything()).toEqual({ [PLAN]: TEXT, 'Drafts/harbor.md': HARBOR, [OTHER]: QUAY });
+    expect(refusal).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['its own front matter', FROM, `---\ncharacter_read: false\n---\n${HARBOR}`],
+    ['the folder it is in', 'Disguises/Mask.md', HARBOR],
+  ])('is not named when it is hidden from characters by %s', async (_what, from, text) => {
+    await writeDatabaseDocument(STORE, from, text);
+    await pause();
+    const writes = await buffered(() => move(from, TO));
+    await writeDatabaseDocument(STORE, TO, THEIRS);
+    await apply(writes);
+    expect(refusal.mock.calls).toEqual([unmoved({ stillAt: from, hiddenFromCharacters: true })]);
+  });
+
+  it('is told of when it is a picture, which has no text to read', async () => {
+    const data = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe]);
+    const link = await repos.docMountFileLinks.linkBlobContent({
+      mountPointId: STORE, relativePath: 'Drafts/chart.bin', fileName: 'chart.bin', folderId: null, originalFileName: 'chart.bin',
+      originalMimeType: 'application/octet-stream', storedMimeType: 'application/octet-stream', sha256: sha256OfString('chart'), data,
+    });
+    const writes = await buffered(async () => {
+      await getRepositories().docMountFileLinks.moveLink(link.link.id, {
+        mountPointId: STORE, relativePath: TO, fileName: 'Harbor.md', folderId: null,
+      });
+      await editPlan();
+    });
+    await writeDatabaseDocument(STORE, TO, THEIRS);
+    await apply(writes);
+    expect(paths()).toContain('Drafts/chart.bin');
+    expect((await stored()).content).toBe(EDITED);
+    expect(refusal.mock.calls).toEqual([unmoved({ stillAt: 'Drafts/chart.bin' })]);
+  });
+
+  describe('left out, and something was done at its old path since', () => {
+    const turn = async (work: () => Promise<void>) => {
+      const writes = await buffered(async () => {
+        await move(FROM, TO);
+        await work();
+      });
+      await writeDatabaseDocument(STORE, TO, THEIRS);
+      await apply(writes);
+    };
+    const kept = [expect.objectContaining({ filePath: FROM, reason: 'kept' })];
+
+    it('is not replaced by a new document, nor by what is added to that', async () => {
+      await turn(async () => {
+        await toolWrite('A second harbor.\n', FROM);
+        await pause();
+        await edit(FROM, t => `${t}A line more.\n`);
+        await pause();
+        await toolWrite('A third harbor.\n', FROM);
+      });
+      expect(await everything()).toEqual({ [PLAN]: TEXT, [FROM]: HARBOR, [OTHER]: QUAY, [TO]: THEIRS });
+      expect(refusal.mock.calls).toEqual([unmoved(), kept]);
+    });
+
+    it.each([
+      ['deleted', () => deleteDatabaseDocument(STORE, FROM)],
+      ['moved', () => move(FROM, 'Notes/Harbor.md')],
+    ])('is not the one %s in place of the new document', async (_what, then) => {
+      await turn(async () => {
+        await toolWrite('A second harbor.\n', FROM);
+        await then();
+      });
+      expect(await everything()).toEqual({ [PLAN]: TEXT, [FROM]: HARBOR, [OTHER]: QUAY, [TO]: THEIRS });
+    });
+
+    it('is not replaced or deleted either when the turn had made it', async () => {
+      const MADE = 'Drafts/Made.md';
+      const writes = await buffered(async () => {
+        await toolWrite('Made this turn.\n', MADE);
+        await move(MADE, TO);
+        await toolWrite('A second one.\n', MADE);
+        await deleteDatabaseDocument(STORE, MADE);
+      });
+      await writeDatabaseDocument(STORE, TO, THEIRS);
+      await apply(writes);
+      expect((await stored(MADE)).content).toBe('Made this turn.\n');
+    });
+
+    it('has the new document told of even when an edit of its own was refused at that path before', async () => {
+      const writes = await buffered(async () => {
+        await edit(FROM, t => t.replace('night', 'noon'));
+        await move(FROM, TO);
+        await pause();
+        await toolWrite('A second harbor.\n', FROM);
+        await pause();
+        await edit(FROM, t => `${t}A line more.\n`);
+      });
+      await edit(FROM, t => t.replace('night', 'dusk'));
+      await writeDatabaseDocument(STORE, TO, THEIRS);
+      await apply(writes);
+      expect((await stored(FROM)).content).toBe(HARBOR.replace('night', 'dusk'));
+      expect(refusal.mock.calls).toEqual([
+        [expect.objectContaining({ filePath: FROM, reason: 'changed' })], unmoved(), kept,
+      ]);
+    });
+
+    it('takes an edit of its own text', async () => {
+      await turn(() => edit(FROM, t => `${t}The tide is out.\n`));
+      expect((await stored(FROM)).content).toBe(`${HARBOR}The tide is out.\n`);
+      expect(refusal.mock.calls).toEqual([unmoved()]);
+    });
+
+    it('may be moved elsewhere, with a new document where it was, and nothing is told', async () => {
+      await turn(async () => {
+        await move(FROM, 'Notes/Harbor.md');
+        await toolWrite('A second harbor.\n', FROM);
+      });
+      expect(await everything()).toEqual({
+        [PLAN]: TEXT, 'Notes/Harbor.md': HARBOR, [FROM]: 'A second harbor.\n', [OTHER]: QUAY, [TO]: THEIRS,
+      });
+      expect(refusal).not.toHaveBeenCalled();
+    });
+
+    it('may be deleted, and nothing is told', async () => {
+      await turn(async () => { await deleteDatabaseDocument(STORE, FROM); });
+      expect(await everything()).toEqual({ [PLAN]: TEXT, [OTHER]: QUAY, [TO]: THEIRS });
+      expect(refusal).not.toHaveBeenCalled();
+    });
+  });
+
+  it('is passed over without a note in a folder-backed store, where the file has moved on disk', async () => {
+    const writes = await buffered(async () => {
+      await move(FROM, TO);
+      await editPlan();
+    });
+    // The store's watcher has indexed the file at its new path.
+    await writeDatabaseDocument(STORE, TO, HARBOR);
+    const { findById } = repos.docMountPoints;
+    repos.docMountPoints.findById = async (id: string) => ({ ...(await findById(id)), mountType: 'filesystem' });
+    await apply(writes);
+    expect((await stored()).content).toBe(EDITED);
+    expect(refusal).not.toHaveBeenCalled();
+    expect(lost).not.toHaveBeenCalled();
+  });
+
+  describe('open in Document Mode (#1115)', () => {
+    const CHAT = randomUUID();
+    const ELSEWHERE = randomUUID();
+    const ctx = { chatId: CHAT, userId: 'user-1' } as never;
+    /** A document open in a chat before the turn; its row's id. */
+    const opened = async (filePath: string, chatId = CHAT): Promise<string> => (await repos.chatDocuments.openDocument(chatId, {
+      filePath, scope: 'document_store', mountPoint: STORE, displayTitle: path.posix.basename(filePath),
+    })).id;
+    const rows = (): any[] => mockMainDb.prepare('SELECT * FROM chat_documents ORDER BY filePath, chatId').all();
+    const entries = () => Object.fromEntries(rows().map(r => [r.id, r.filePath]));
+    const openIn = async (chatId = CHAT) => (await getRepositories().chatDocuments.findOpenForChat(chatId))
+      .map(r => r.filePath).sort();
+    const toolOpen = async (relativePath: string, create = false) => {
+      resolveAsAsked();
+      expect(await handleOpenDocument({ path: relativePath, ...(create ? { create: true } : {}) } as never, ctx))
+        .toMatchObject({ success: true });
+    };
+    const moved = async (from: string, to: string) => expect(await toolMove(from, to)).toMatchObject({ success: true });
+
+    it('stays on the file it was opened on, and leaves the other file\'s own entries', async () => {
+      await opened(FROM);
+      await opened(TO);
+      await opened(TO, ELSEWHERE);
+      const before = rows();
+      const writes = await buffered(async () => {
+        await editPlan();
+        await moved(FROM, TO);
+      });
+      await writeDatabaseDocument(STORE, TO, THEIRS);
+
+      await apply(writes);
+
+      expect(rows()).toEqual(before);
+      expect(refusal.mock.calls).toEqual([unmoved()]);
+      expect((await stored()).content).toBe(EDITED);
+    });
+
+    it('stays where the document is when the turn deleted it, wrote it again and moved that', async () => {
+      await opened(FROM);
+      const before = rows();
+      const writes = await buffered(async () => {
+        await deleteDatabaseDocument(STORE, FROM);
+        await toolWrite('A second harbor.\n', FROM);
+        await moved(FROM, TO);
+      });
+      await writeDatabaseDocument(STORE, TO, THEIRS);
+
+      await apply(writes);
+
+      expect(rows()).toEqual(before);
+      expect((await stored(FROM)).content).toBe('A second harbor.\n');
+      expect(refusal.mock.calls).toEqual([unmoved()]);
+    });
+
+    it('follows a move that is made, in every chat', async () => {
+      const mine = await opened(FROM);
+      const theirs = await opened(FROM, ELSEWHERE);
+      await apply(await buffered(() => moved(FROM, TO)));
+      expect(entries()).toEqual({ [mine]: TO, [theirs]: TO });
+    });
+
+    it('follows a move of a document opened in the same turn, and of a new one', async () => {
+      await apply(await buffered(async () => {
+        await toolOpen(OTHER);
+        await toolOpen('Drafts/New.md', true);
+        await moved(OTHER, TO);
+        await moved('Drafts/New.md', NEW);
+      }));
+      expect(await openIn()).toEqual([TO, NEW]);
+      expect(rows()).toHaveLength(2);
+    });
+
+    it('stays at the old path when it was opened in the same turn and the move was left out', async () => {
+      const writes = await buffered(async () => {
+        await toolOpen(FROM);
+        await moved(FROM, TO);
+      });
+      await writeDatabaseDocument(STORE, TO, THEIRS);
+      await apply(writes);
+      expect(await openIn()).toEqual([FROM]);
+    });
+
+    it('is found at its new path for the rest of the turn, and can be closed there', async () => {
+      await opened(FROM);
+      await apply(await buffered(async () => {
+        await toolOpen(OTHER);
+        await moved(FROM, TO);
+        await moved(OTHER, NEW);
+        expect(await openIn()).toEqual([TO, NEW]);
+        expect(await handleDocFocus({ path: TO, line: 1 } as never, ctx)).toMatchObject({ success: true });
+        // The file is still seen at its old path, and may be sent on from there.
+        await moved(FROM, 'Notes/Haven.md');
+        expect(await openIn()).toEqual(['Notes/Haven.md', NEW]);
+        for (const row of await getRepositories().chatDocuments.findOpenForChat(CHAT)) {
+          await getRepositories().chatDocuments.closeDocumentById(CHAT, row.id);
+        }
+        expect(await openIn()).toEqual([]);
+      }));
+      expect(await openIn()).toEqual([]);
+      expect(rows().map(r => r.filePath)).toEqual(['Notes/Haven.md']);
+    });
+
+    it('is told apart from a new document written and opened at its old path', async () => {
+      const mine = await opened(FROM);
+      await apply(await buffered(async () => {
+        await moved(FROM, TO);
+        await toolWrite('A second harbor.\n', FROM);
+        await toolOpen(FROM);
+        expect(await openIn()).toEqual([TO, FROM]);
+        await moved(FROM, NEW);
+        expect(await openIn()).toEqual([TO, NEW]);
+      }));
+      expect(await openIn()).toEqual([TO, NEW]);
+      expect(entries()[mine]).toBe(TO);
+      expect(await everything()).toMatchObject({ [TO]: HARBOR, [NEW]: 'A second harbor.\n' });
+    });
+
+    it('is closed for good when it was opened, moved, written and opened again at its new path', async () => {
+      const close = async () => {
+        const [row] = await getRepositories().chatDocuments.findOpenForChat(CHAT);
+        await getRepositories().chatDocuments.closeDocumentById(CHAT, row.id);
+        expect(await openIn()).toEqual([]);
+      };
+      const work = async () => {
+        await toolOpen(FROM);
+        await moved(FROM, TO);
+        await toolWrite('The harbor by day.\n', TO);
+        await toolOpen(TO);
+        expect(await openIn()).toEqual([TO]);
+        await close();
+      };
+      await apply(await buffered(work));
+      expect(rows()).toEqual([]);
+      expect((await stored(TO)).content).toBe('The harbor by day.\n');
+
+      // The same with an entry that was there before the turn.
+      await writeDatabaseDocument(STORE, 'Drafts/Haven.md', HARBOR);
+      await opened('Drafts/Haven.md');
+      await pause();
+      await apply(await buffered(async () => {
+        await moved('Drafts/Haven.md', NEW);
+        await toolWrite('The haven by day.\n', NEW);
+        await toolOpen(NEW);
+        await close();
+      }));
+      expect(await openIn()).toEqual([]);
+      expect(rows().map(r => r.filePath)).toEqual([NEW]);
+    });
+
+    it.each([
+      ['that was open already', true],
+      ['that was not open', false],
+    ])('is open where the file went when the turn opens a file %s by its old path after moving it', async (_what, before) => {
+      const mine = before ? await opened(FROM) : null;
+      await apply(await buffered(async () => {
+        await moved(FROM, TO);
+        await toolOpen(FROM);
+      }));
+      expect(rows().map(r => [r.filePath, r.isActive])).toEqual([[TO, 1]]);
+      if (mine) expect(rows()[0].id).toBe(mine);
+    });
+
+    it('is open where the file went by its old path too, after a new document was opened elsewhere or there', async () => {
+      const LAST = 'Archive/Quay.md';
+      await apply(await buffered(async () => {
+        await moved(OTHER, LAST);
+        await moved(FROM, TO);
+        await toolWrite('A second harbor.\n', FROM);
+        await toolOpen(FROM);
+        await toolOpen(OTHER);
+        await moved(FROM, NEW);
+        await toolOpen(FROM);
+      }));
+      expect(await openIn()).toEqual([LAST, NEW]);
+      expect(rows()).toHaveLength(2);
+    });
+
+    it('stays at the old path when it was opened there after a move that was left out', async () => {
+      const writes = await buffered(async () => {
+        await moved(FROM, TO);
+        await toolOpen(FROM);
+      });
+      await writeDatabaseDocument(STORE, TO, THEIRS);
+      await apply(writes);
+      expect(rows().map(r => r.filePath)).toEqual([FROM]);
+    });
+
+    it.each([
+      ['is made', false],
+      ['is left out', true],
+    ])('stays closed, where the user closed it, when the move %s', async (_what, taken) => {
+      const mine = await opened(FROM);
+      const theirs = await opened(FROM, ELSEWHERE);
+      await repos.chatDocuments.closeDocumentById(CHAT, mine);
+      const writes = await buffered(() => moved(FROM, TO));
+      // Closed while the turn ran.
+      await repos.chatDocuments.closeDocumentById(ELSEWHERE, theirs);
+      if (taken) await writeDatabaseDocument(STORE, TO, THEIRS);
+      await apply(writes);
+      expect(entries()).toEqual({ [mine]: taken ? FROM : TO, [theirs]: taken ? FROM : TO });
+      expect(rows().map(r => r.isActive)).toEqual([0, 0]);
+    });
+
+    it('stays closed when the turn opens a new document where it was', async () => {
+      const mine = await opened(FROM);
+      await repos.chatDocuments.closeDocumentById(CHAT, mine);
+      await apply(await buffered(async () => {
+        await moved(FROM, TO);
+        await toolWrite('A second harbor.\n', FROM);
+        await toolOpen(FROM);
+      }));
+      expect(entries()[mine]).toBe(TO);
+      expect(await openIn()).toEqual([FROM]);
+    });
+
+    it('is recorded with the chat, not after the files, when the turn opens a document and moves one', async () => {
+      const work = async () => {
+        await toolOpen(OTHER);
+        await moved(FROM, TO);
+        await toolOpen(PLAN);
+        await toolOpen('Notes/Fresh.md', true);
+      };
+      const opens = [OTHER, PLAN, 'Notes/Fresh.md'].sort();
+      const writes = await buffered(work);
+      const { moveLink } = DocMountFileLinksRepository.prototype;
+      let already: string[] = [];
+      jest.spyOn(repos.docMountFileLinks, 'moveLink').mockImplementation(async function (this: any, ...args: unknown[]) {
+        already = rows().map(r => r.filePath).sort();
+        return (moveLink as any).apply(this, args);
+      });
+      await apply(writes);
+      expect(already).toEqual(opens);
+      expect(await openIn()).toEqual(opens);
+    });
+
+    it('fails the turn, with no file moved, when an open cannot be recorded', async () => {
+      const writes = await buffered(async () => {
+        await moved(FROM, TO);
+        await toolOpen(OTHER);
+      });
+      jest.spyOn(repos.chatDocuments, 'openDocument').mockRejectedValueOnce(new Error('disk full'));
+      await expect(apply(writes)).rejects.toThrow('disk full');
+      expect(paths()).toContain(FROM);
+      expect(paths()).not.toContain(TO);
+    });
+
+    it('does not keep the turn from being saved when the moved files cannot be looked up', async () => {
+      await opened(FROM);
+      const writes = await buffered(async () => {
+        await toolOpen(OTHER);
+        await moved(FROM, TO);
+        await toolOpen(PLAN);
+      });
+      jest.spyOn(repos.docMountFileLinks, 'findByIdWithContent').mockRejectedValueOnce(new Error('disk full'));
+      await apply(writes);
+      expect(await openIn()).toEqual([TO, OTHER, PLAN].sort());
+    });
+
+    it('goes to where an earlier move of the turn put the file, when only the later one is left out', async () => {
+      const FIRST = 'Notes/Haven.md';
+      const mine = await opened(FROM);
+      const theirs = await opened(TO);
+      const elsewhere = await opened(FROM, ELSEWHERE);
+      const writes = await buffered(async () => {
+        await moved(FROM, FIRST);
+        await moved(FROM, TO);
+      });
+      await writeDatabaseDocument(STORE, TO, THEIRS);
+
+      await apply(writes);
+
+      expect(await everything()).toEqual({ [PLAN]: TEXT, [FIRST]: HARBOR, [OTHER]: QUAY, [TO]: THEIRS });
+      expect(entries()).toEqual({ [mine]: FIRST, [theirs]: TO, [elsewhere]: FIRST });
+      expect(rows().find(r => r.id === mine).displayTitle).toBe('Haven.md');
+      expect(refusal.mock.calls).toEqual([unmoved({ stillAt: FIRST })]);
+    });
+
+    it('follows the later move when only the earlier one is left out', async () => {
+      const LAST = 'Notes/Haven.md';
+      await opened(FROM);
+      const writes = await buffered(async () => {
+        await moved(FROM, TO);
+        await moved(FROM, LAST);
+      });
+      await writeDatabaseDocument(STORE, TO, THEIRS);
+      await apply(writes);
+      expect(await openIn()).toEqual([LAST]);
+      expect(refusal).not.toHaveBeenCalled();
+    });
+
+    it('stays when nothing of the turn could be saved, with what else the turn opened', async () => {
+      await opened(FROM);
+      const writes = await buffered(async () => {
+        await moved(FROM, TO);
+        await toolOpen(OTHER);
+      });
+      jest.spyOn(repos.docMountFileLinks, 'moveLink').mockRejectedValueOnce(new Error('disk full'));
+      await apply(writes);
+      expect(await openIn()).toEqual([FROM, OTHER]);
+    });
+
+    it.each([
+      ['stays with its folder when that was not moved', true, [FROM]],
+      ['follows its folder when that was moved', false, [TO]],
+    ])('%s', async (_what, taken, expected) => {
+      await opened(FROM);
+      const writes = await buffered(async () => {
+        resolveAsAsked();
+        expect(await handleMoveFolder({ path: 'Drafts', new_path: 'Archive' } as never, ctx)).toMatchObject({ success: true });
+        expect(await openIn()).toEqual([TO]);
+      });
+      if (taken) await writeDatabaseDocument(STORE, 'Archive/Other.md', THEIRS);
+      await apply(writes);
+      expect(await openIn()).toEqual(expected);
+    });
+
+    it('follows a file of a folder-backed store at once, one opened in the same turn too', async () => {
+      const { findById } = repos.docMountPoints;
+      repos.docMountPoints.findById = async (id: string) => ({ ...(await findById(id)), mountType: 'filesystem' });
+      const stored = await opened(FROM);
+      const sweep = (from: string, to: string) => sweepChatDocumentsAfterMove({
+        scope: 'document_store', mountPoint: STORE, mountPointId: STORE, oldFilePath: from, newFilePath: to,
+      });
+      await apply(await buffered(async () => {
+        await getRepositories().chatDocuments.openDocument(CHAT, {
+          filePath: OTHER, scope: 'document_store', mountPoint: STORE, displayTitle: 'Quay.md',
+        });
+        await sweep(FROM, TO);
+        await sweep(TO, 'Notes/Haven.md');
+        await sweep(OTHER, NEW);
+      }));
+      expect(await openIn()).toEqual(['Notes/Haven.md', NEW]);
+      expect(entries()[stored]).toBe('Notes/Haven.md');
+    });
+  });
+
+  it('has the chat told, once, when the store refuses the whole turn', async () => {
+    const writes = await buffered(async () => {
+      await editPlan();
+      await move(FROM, TO);
+    });
+    jest.spyOn(repos.docMountFileLinks, 'moveLink').mockRejectedValue(new Error('disk full'));
+    await apply(writes);
+    expect(await everything()).toEqual({ [PLAN]: TEXT, [FROM]: HARBOR, [OTHER]: QUAY });
+    expect(lost.mock.calls).toEqual([[{ chatId: 'chat-1' }]]);
+
+    await applyWritesUnsafe('job-sweep', writes, 'AUTONOMOUS_ROOM_TURN');
+    expect(lost).toHaveBeenCalledTimes(1);
+  });
+
+  describe('with its folder', () => {
+    const folderNote = [expect.objectContaining({ filePath: 'Archive', reason: 'unmoved', stillAt: 'Drafts', isFolder: true })];
+
+    it('stays, with all that is in the folder, when another folder is at the new name', async () => {
+      await writeDatabaseDocument(STORE, 'Drafts/Old/Deep.md', 'Deep.\n');
+      const before = await everything();
+      const writes = await buffered(async () => {
+        await moveDatabaseFolder(STORE, 'Drafts', 'Archive');
+        await toolWrite('High at noon.\n', NEW);
+      });
+      await writeDatabaseDocument(STORE, 'Archive/Other.md', THEIRS);
+
+      await apply(writes);
+
+      expect(await everything()).toEqual({ ...before, 'Archive/Other.md': THEIRS, [NEW]: 'High at noon.\n' });
+      expect(db.prepare('SELECT path FROM doc_mount_folders ORDER BY path').all().map((r: { path: string }) => r.path))
+        .toEqual(['Archive', 'Drafts', 'Drafts/Old', 'Notes']);
+      expect(refusal.mock.calls).toEqual([folderNote]);
+    });
+
+    it('stays when the turn itself had made a folder there', async () => {
+      const before = await everything();
+      await apply(await buffered(async () => {
+        await toolWrite(THEIRS, 'Archive/Other.md');
+        await moveDatabaseFolder(STORE, 'Drafts', 'Archive');
+      }));
+      expect(await everything()).toEqual({ ...before, 'Archive/Other.md': THEIRS });
+      expect(refusal.mock.calls).toEqual([folderNote]);
+    });
+
+    it('moves where the new name is free, or only changes its letter case', async () => {
+      await apply(await buffered(() => moveDatabaseFolder(STORE, 'Drafts', 'DRAFTS')));
+      await apply(await buffered(() => moveDatabaseFolder(STORE, 'DRAFTS', 'Archive')));
+      expect(paths()).toEqual(['Archive/Harbor.md', 'Archive/Plan.md', 'Archive/Quay.md']);
+      expect(refusal).not.toHaveBeenCalled();
     });
   });
 });

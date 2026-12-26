@@ -182,7 +182,15 @@ In an autonomous room, the changes a character makes to a document in a database
 
 The same goes for a new file. If `doc_write_file` finds nothing at a path, but another character, a background task or you put a file there before the new one is saved, the file already there is kept and the character's version is not saved. Usually the character is told at once. In an autonomous room, the Librarian posts a note in the chat instead. `doc_copy_file` works the same way: a file that appears at the destination before the copy is saved is kept, and the copy is not made. `doc_open_document` never replaces a file with the new, empty document it creates, and in an autonomous room the Librarian posts the same note when the new document could not be saved. If the character itself moved a file to that path earlier in the same turn, `doc_open_document` creates nothing and tells the character so at once. If the character tries to open the moved file in that same turn, the tool says it can be opened there once the turn is over. If the new file is not saved, neither is any text the character adds to it later in the same turn, and none of that text goes into the file already there.
 
-In an autonomous room, a character may create a file in a database-backed store and then move or rename it in the same turn. If something else is put at the new path before the turn ends, the file already there is kept. The character's file is still saved, but it stays at the path where it was created. The Librarian posts a note in the chat saying so.
+In an autonomous room, a character may move or rename a file in a database-backed store. If something else is put at the new path before the turn ends, the file already there is kept. The character's file stays at its old path, or, if the character created it in the same turn, at the path where it was created. The rest of the turn's changes are still saved. The Librarian posts a note in the chat saying that the move was not made. If the character had already moved the file once in that turn, it stays where that earlier move put it. If the file was open in Document Mode, it stays open at the path where the file is.
+
+If the character also wrote a new file at the old path in the same turn, that new file is not saved, because the original is still there. Neither is anything the character then did to the new file, such as adding text to it, moving it or deleting it. The original keeps its own text and stays where it is. The Librarian posts a second note saying that the new file was not saved.
+
+In a store kept in a folder on your computer, moving, renaming or deleting a file or folder takes effect at once, even in an autonomous room. The change stays if the rest of the turn fails.
+
+A character cannot move two files to the same path in one turn. The second move is refused, and the character is told at once.
+
+In rare cases an error stops all of a turn's changes to database-backed stores from being saved. The Librarian then posts a note in the chat saying that none of them were saved.
 
 If a character deletes an empty folder with `doc_delete_folder`, and something is put in that folder before the turn ends, the folder is kept with what is in it. No note is posted about this.
 

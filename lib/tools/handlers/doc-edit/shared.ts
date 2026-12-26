@@ -77,11 +77,18 @@ export function publishedMountPoint(
  * is asked about. A tool that promises never to replace a file (`doc_copy_file`,
  * `doc_open_document` with `create`, #1111) asks this beside `pathTaken`, so
  * the refusal comes in the tool call and not when the parent applies the write.
+ * `doc_move_file` asks too (#1114), leaving out the file it is moving: `source`
+ * may go to the same place twice, or change only its letter case. A source
+ * that is not a file is false: the move itself says what is wrong with it.
  */
-export async function ownMoveBoundFor(resolved: ResolvedPath): Promise<boolean> {
+export async function ownMoveBoundFor(resolved: ResolvedPath, source?: ResolvedPath): Promise<boolean> {
   if (!isJobChild() || resolved.mountType !== 'database' || !resolved.mountPointId) return false;
   const { movedFileBoundFor } = await import('@/lib/background-jobs/child/child-repositories-proxy');
-  return movedFileBoundFor(resolved.mountPointId, resolved.relativePath);
+  if (!source) return movedFileBoundFor(resolved.mountPointId, resolved.relativePath);
+  const link = source.mountPointId
+    ? await getRepositories().docMountFileLinks.findByMountPointAndPath(source.mountPointId, source.relativePath)
+    : null;
+  return !!link && movedFileBoundFor(resolved.mountPointId, resolved.relativePath, link.id);
 }
 
 /**

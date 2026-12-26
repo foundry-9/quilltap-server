@@ -12,6 +12,7 @@ import { moveResolvedFile, type ResolvedPath } from '@/lib/doc-edit';
 import { moveDatabaseDocument, DatabaseStoreError } from '@/lib/mount-index/database-store';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isJobChild } from '@/lib/process/runtime';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import { resolveProjectStore } from '@/lib/mount-index/reach';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
@@ -137,8 +138,8 @@ export async function renameDocument(
     return { ok: false, reason: 'destination-taken' };
   }
   // A file in a folder-backed store keeps its index entry: its link is found
-  // before the disk move and re-pointed after it (`updateLinkLocation`, on
-  // `moveLink`), so its chunks, embeddings, caption and hard-link group move
+  // before the disk move and re-pointed after it (`updateLinkLocation`, at once
+  // in the job child too, #1116), so its chunks, embeddings, caption and hard-link group move
   // with it. Indexed afresh, the new path was a new file and the old one stayed
   // in search until the watcher saw it go.
   const link = from.mountPointId
@@ -160,6 +161,8 @@ export async function renameDocument(
     const { updateLinkLocation } = await import('@/lib/mount-index/file-ops');
     await updateLinkLocation({
       linkId: link.id,
+      sourceMountPointId: from.mountPointId,
+      sourceRelativePath: link.relativePath,
       destMountPointId: to.mountPointId ?? from.mountPointId,
       destRelativePath: to.relativePath,
     });
@@ -281,14 +284,36 @@ function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer) {
 }
 
 /**
+ * How a sweep re-points a row. In the job child a move in a database-backed
+ * store is only buffered, and the parent may yet leave it out, so nothing is
+ * saved here: the job's own reads show the new path (`followMove`), and the
+ * parent sweeps for the moves it made (`followOpenDocuments`, #1115). A file in
+ * a folder-backed store has moved on disk by now, in the child too.
+ */
+async function rowMover(
+  store: SweepStore,
+  repos: RepositoryContainer,
+): Promise<(row: ChatDocument, patch: Partial<ChatDocument>) => Promise<boolean>> {
+  const { mountPointId } = store;
+  if (isJobChild() && mountPointId && (await repos.docMountPoints.findById(mountPointId))?.mountType === 'database') {
+    logger.debug('Open documents follow a buffered move in this job only; the parent re-points them', { mountPointId });
+    return async (row, patch) => {
+      await repos.chatDocuments.followMove(row.id, patch, { mountPointId, filePath: row.filePath });
+      return true;
+    };
+  }
+  return async (row, patch) => !!(await repos.chatDocuments.update(row.id, patch));
+}
+
+/**
  * Keep every `chat_documents` row still pointing at the old path (any chat's,
  * or the standalone sentinel's) in step with a move, so an open document and
  * the recent-documents list follow it instead of 404ing on the next read.
  * Rows are matched by the store they reach, not the words they were recorded
  * with, so a file opened as `project` in one chat and by store name in another
- * follows a move made through either. Best-effort: the move already landed,
- * so a tracking failure is logged and never thrown. Returns how many rows
- * moved.
+ * follows a move made through either. Best-effort: the move already landed (or
+ * is buffered, {@link rowMover}), so a tracking failure is logged and never
+ * thrown. Returns how many rows moved.
  *
  * `mountPoint` is the store the caller addressed — the resolved store's id or
  * name, never a caller's `self` (bug 256).
@@ -312,6 +337,7 @@ export async function sweepChatDocumentsAfterMove(
   try {
     const repos = opts.repos ?? getRepositories();
     const sameStore = sameStoreMatcher(params, repos);
+    const moveRow = await rowMover(params, repos);
     const newDisplayTitle = params.newDisplayTitle ?? path.basename(params.newFilePath);
     const changesStore = !!params.newMountPointId && params.newMountPointId !== params.mountPointId;
     const newAddress = changesStore
@@ -323,7 +349,7 @@ export async function sweepChatDocumentsAfterMove(
     let rowsUpdated = 0;
     for (const row of await repos.chatDocuments.findByFilePath(params.oldFilePath)) {
       if (!(await sameStore(row))) continue;
-      const updated = await repos.chatDocuments.update(row.id, {
+      const updated = await moveRow(row, {
         filePath: params.newFilePath,
         displayTitle: newDisplayTitle,
         ...newAddress,
@@ -375,13 +401,14 @@ export async function sweepChatDocumentsAfterFolderMove(
   try {
     const repos = opts.repos ?? getRepositories();
     const sameStore = sameStoreMatcher(params, repos);
+    const moveRow = await rowMover(params, repos);
     const oldPrefix = params.oldFolderPath.endsWith('/') ? params.oldFolderPath : `${params.oldFolderPath}/`;
     const newPrefix = params.newFolderPath.endsWith('/') ? params.newFolderPath : `${params.newFolderPath}/`;
     let rowsUpdated = 0;
     for (const row of await repos.chatDocuments.findUnderFolder(params.oldFolderPath)) {
       if (!(await sameStore(row))) continue;
       const newFilePath = newPrefix + row.filePath.slice(oldPrefix.length);
-      const updated = await repos.chatDocuments.update(row.id, {
+      const updated = await moveRow(row, {
         filePath: newFilePath,
         displayTitle: path.basename(newFilePath),
       });
