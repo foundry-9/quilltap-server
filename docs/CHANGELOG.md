@@ -124,6 +124,7 @@
 
 #### Docs
 
+- The developer docs (`BACKGROUND_JOBS_CHILD.md`, `DDL.md` and four rules files) describe the behavior added by the fixes for #1114 through #1119.
 - The developer docs (`API.md`, `BACKGROUND_JOBS_CHILD.md`, `DDL.md` and five rules files) describe the behavior added by the fixes for #1108 through #1113.
 - The developer docs (`API.md`, `BACKGROUND_JOBS_CHILD.md`, `DDL.md` and six rules files) describe the behavior added by the fixes for #1101 through #1107.
 - The developer docs (`API.md`, `BACKGROUND_JOBS_CHILD.md`, `CLI.md`, the provider plugin guide, six rules files and the CLI README) describe the behavior added by the fixes for #1089 through #1100.
