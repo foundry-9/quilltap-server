@@ -20,6 +20,13 @@ export const ConversationAnnotationSchema = z.object({
   chatId: UUIDSchema,
   messageIndex: z.number().int().min(0),
   sourceMessageId: UUIDSchema.nullable().optional(),
+  /**
+   * The seat that wrote the note (`chats.participants[].id`). It may have left
+   * the chat since. Null when that is not known: a note from before 5.0.3, or
+   * one written by a call with no seat. Such a note goes by its name alone.
+   */
+  participantId: UUIDSchema.nullable().optional(),
+  /** The name the note is signed with: a label, not who wrote it. */
   characterName: z.string(),
   content: z.string(),
   createdAt: TimestampSchema,

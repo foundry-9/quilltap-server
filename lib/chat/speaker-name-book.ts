@@ -123,7 +123,7 @@ export interface SignatureSeat {
  * A renamed character is known only by its present name: the book keeps
  * disguise spans, not renames. What it signed under the old name therefore
  * reads as the work of whichever seat goes by that name now. Only a stored seat
- * id could tell. Pure.
+ * id could tell, so this is for a note that has none (`participantId` null). Pure.
  */
 export function isSignedBySeat(
   names: SpeakerNames,

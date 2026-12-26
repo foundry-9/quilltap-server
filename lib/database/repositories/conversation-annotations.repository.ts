@@ -20,7 +20,9 @@ import { logger } from '@/lib/logger';
 /**
  * Conversation Annotations Repository
  * Implements CRUD operations for conversation annotations with
- * chat-scoping and unique constraint on chatId+messageIndex+characterName.
+ * chat-scoping. A seat has one note on a message; notes with no seat on record
+ * (`participantId` null) are one per name instead. Each rule has a unique
+ * index (`add-annotation-participant-id-v1`, #1017).
  */
 export class ConversationAnnotationsRepository extends AbstractBaseRepository<ConversationAnnotation> {
   constructor() {
@@ -48,13 +50,40 @@ export class ConversationAnnotationsRepository extends AbstractBaseRepository<Co
   }
 
   /**
-   * Find a specific annotation by chat ID, message index, and character name
+   * The note a seat wrote on a message, whatever name it is signed with.
    * @param chatId The chat ID
    * @param messageIndex The message index
-   * @param characterName The character name
+   * @param participantId The seat
    * @returns Promise<ConversationAnnotation | null> The annotation if found
    */
-  async findByMessageIndex(
+  async findBySeat(
+    chatId: string,
+    messageIndex: number,
+    participantId: string
+  ): Promise<ConversationAnnotation | null> {
+    return this.safeQuery(
+      async () => {
+        return this.findOneByFilter({
+          chatId,
+          messageIndex,
+          participantId,
+        } as TypedQueryFilter<ConversationAnnotation>);
+      },
+      'Error finding annotation by seat',
+      { chatId, messageIndex, participantId },
+      null
+    );
+  }
+
+  /**
+   * The note on a message signed with a name and with no seat on record. A
+   * note whose seat is known is never answered here, whoever shares its name.
+   * @param chatId The chat ID
+   * @param messageIndex The message index
+   * @param characterName The name it is signed with
+   * @returns Promise<ConversationAnnotation | null> The annotation if found
+   */
+  async findUnseatedByName(
     chatId: string,
     messageIndex: number,
     characterName: string
@@ -65,9 +94,10 @@ export class ConversationAnnotationsRepository extends AbstractBaseRepository<Co
           chatId,
           messageIndex,
           characterName,
+          participantId: null,
         } as TypedQueryFilter<ConversationAnnotation>);
       },
-      'Error finding annotation by message index',
+      'Error finding annotation with no seat by name',
       { chatId, messageIndex, characterName },
       null
     );
@@ -75,8 +105,8 @@ export class ConversationAnnotationsRepository extends AbstractBaseRepository<Co
 
   /**
    * Insert or update an annotation.
-   * Uses the unique constraint on chatId+messageIndex+characterName.
-   * If an existing annotation is found, it is updated; otherwise a new one is
+   * Keyed by seat when the input names one, by name among the notes with no
+   * seat otherwise. An update keeps the name the note is signed with. If an existing annotation is found, it is updated; otherwise a new one is
    * created. The read is strict and a lost race on the constraint resolves
    * to the winning row (#414).
    *
@@ -84,8 +114,12 @@ export class ConversationAnnotationsRepository extends AbstractBaseRepository<Co
    * @returns Promise<ConversationAnnotation> The created or updated annotation
    */
   async upsert(input: ConversationAnnotationInput): Promise<ConversationAnnotation> {
+    const { chatId, messageIndex, characterName } = input;
+    const participantId = input.participantId ?? null;
     const { row, created } = await this.upsertByKey({
-      key: { chatId: input.chatId, messageIndex: input.messageIndex, characterName: input.characterName },
+      key: participantId
+        ? { chatId, messageIndex, participantId }
+        : { chatId, messageIndex, characterName, participantId: null },
       create: () => input as Omit<ConversationAnnotation, 'id' | 'createdAt' | 'updatedAt'>,
       update: () => ({
         content: input.content,
@@ -95,43 +129,12 @@ export class ConversationAnnotationsRepository extends AbstractBaseRepository<Co
     logger.debug('Conversation annotation saved', {
       chatId: input.chatId,
       messageIndex: input.messageIndex,
-      characterName: input.characterName,
+      participantId,
+      characterName: row.characterName,
       annotationId: row.id,
       created,
     });
     return row;
-  }
-
-  /**
-   * Delete a specific annotation
-   * @param chatId The chat ID
-   * @param messageIndex The message index
-   * @param characterName The character name
-   * @returns Promise<boolean> True if the annotation was deleted
-   */
-  async deleteAnnotation(
-    chatId: string,
-    messageIndex: number,
-    characterName: string
-  ): Promise<boolean> {
-    return this.safeQuery(
-      async () => {
-        const existing = await this.findOneByFilter({
-          chatId,
-          messageIndex,
-          characterName,
-        } as TypedQueryFilter<ConversationAnnotation>);
-
-        if (!existing) {
-          return false;
-        }
-
-        return this._delete(existing.id);
-      },
-      'Error deleting conversation annotation',
-      { chatId, messageIndex, characterName },
-      false
-    );
   }
 
   /**

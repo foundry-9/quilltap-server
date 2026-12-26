@@ -15,6 +15,7 @@
 - A file can no longer be moved onto a broken symbolic link. The move is refused as "Destination already exists" instead of creating a file where the link points.
 - In an autonomous room, when a character moves a document in a database-backed store and someone else deletes that document before the turn ends, the Librarian now posts a note saying the move was not made. Before, the chat went on saying the document was at its new path. If a different file is at the new path by then, the note says so. An empty folder made only for that move is no longer left behind.
 - In an autonomous room, when a character's folder move could not be made because the new name was taken, and someone had deleted a file from the folder during the turn, the remaining files now stay in their folder. Before, they could be moved to the other folder.
+- Two characters with the same name in one chat can now each keep and edit their own annotation on a message. Annotations record which character wrote them, so renaming a character no longer lets another character replace its notes. For an older annotation whose writer is not certain, Quilltap still goes by the name.
 
 ### 5.0.2
 

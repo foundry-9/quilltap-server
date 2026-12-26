@@ -1302,15 +1302,18 @@ CREATE TABLE "conversation_annotations" (
   "chatId" TEXT NOT NULL,
   "messageIndex" INTEGER NOT NULL,
   "sourceMessageId" TEXT,
+  "participantId" TEXT,
   "characterName" TEXT NOT NULL,
   "content" TEXT NOT NULL,
   "createdAt" TEXT NOT NULL,
   "updatedAt" TEXT NOT NULL,
-  UNIQUE("chatId", "messageIndex", "characterName"),
   FOREIGN KEY ("chatId") REFERENCES "chats"("id") ON DELETE CASCADE
 );
 
 CREATE INDEX "idx_conversation_annotations_chatId" ON "conversation_annotations"("chatId");
+CREATE INDEX "idx_conversation_annotations_createdAt" ON "conversation_annotations" ("createdAt" DESC);
+CREATE UNIQUE INDEX "idx_conversation_annotations_seat" ON "conversation_annotations" ("chatId", "messageIndex", "participantId") WHERE "participantId" IS NOT NULL;
+CREATE UNIQUE INDEX "idx_conversation_annotations_unseated_name" ON "conversation_annotations" ("chatId", "messageIndex", "characterName") WHERE "participantId" IS NULL;
 ```
 
 | Column | Type | Description |
@@ -1319,10 +1322,13 @@ CREATE INDEX "idx_conversation_annotations_chatId" ON "conversation_annotations"
 | chatId | TEXT (UUID) | Chat this annotation belongs to |
 | messageIndex | INTEGER | 0-based message number in rendered output |
 | sourceMessageId | TEXT (UUID, nullable) | Original message UUID for resilience |
-| characterName | TEXT | Annotation author |
+| participantId | TEXT (UUID, nullable) | The seat that wrote it (`chats.participants[].id`), since 5.0.3. A seat has one note on a message. No foreign key, and a note stays when its seat leaves the chat. `null` for a call with no seat and for an older note whose writer is not certain; such notes are one per name |
+| characterName | TEXT | The name the annotation is signed with. A label only: two seats can share it |
 | content | TEXT | Annotation text |
 | createdAt | TEXT (ISO 8601) | Creation timestamp |
 | updatedAt | TEXT (ISO 8601) | Last update timestamp |
+
+`add-annotation-participant-id-v1` (5.0.3, #1017) added `participantId`, replaced `UNIQUE("chatId", "messageIndex", "characterName")` with the two unique indexes, and filled in the seat only where a single character had been seated in the chat when the note was written (`soleWriterSeats`, `migrations/lib/annotation-seats.ts`; a restore and a `.qtap` import do the same for rows from an older file).
 
 ### conversation_chunks
 
