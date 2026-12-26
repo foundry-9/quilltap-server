@@ -56,6 +56,7 @@ Why this order: bugs are fixed first so their fixes are audited like everything 
    scripts/last-release-tag.sh --name
    ```
    The release version is `package.json`'s version without its `-dev.N` / `-bugfix.N` suffix.
+   For a release from `main`, also run `git log --oneline --no-merges main..bugfix`. Anything but `bugfix: started X.Y.Z bug branch` is a fix main doesn't have, and the release would drop it. Show the human the list and ask whether to merge `bugfix` into `main` now, before the walk ([Step 0](tag-for-release.md#step-0-check-for-unreleased-bugfix-work) of the release command says how).
 4. **The ledger.** Open `.claude/release-checklist/ledgers/<release version>.md`, or create it (format [below](#the-ledger)). If it shows steps already done, tell the human where the walk will resume and carry on from there.
 5. **The bug hunt.** On a full walk with neither `--hunt` nor `--no-hunt`, and no `bug-hunt` row already in the ledger, ask the human once whether to run it — say that it reads the whole codebase with about two dozen subagents. While you wait for the answer, gather the open issues for the `bugs` step; start nothing else.
 6. Show the plan as a task list, one item per step.
