@@ -195,13 +195,14 @@ async function streamAnswer(
     });
   }
 
-  const { content, finishReason, cacheUsage, raw } = answer;
+  const { content, finishReason, cacheUsage, attachmentResults, raw } = answer;
   return {
     response: {
       content,
       finishReason,
       usage: answer.usage ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
       cacheUsage,
+      attachmentResults,
       raw,
     },
     rawProviderUsage: answer.rawProviderUsage ?? rawProviderUsageOf(raw),
@@ -211,8 +212,9 @@ async function streamAnswer(
 /**
  * Send `params` through `provider` and record the call. `log` null sends
  * without recording (a caller with no user to bill). The response has the
- * shape a non-streaming call returns; judging it (truncation, emptiness) is
- * the caller's. A provider that fails, goes silent or hangs up mid-answer
+ * shape a non-streaming call returns, with the plugin's account of the
+ * attachments it sent; judging it (truncation, emptiness, whether a picture
+ * arrived) is the caller's. A provider that fails, goes silent or hangs up mid-answer
  * throws, and nothing is recorded.
  */
 export async function sendLoggedLLMMessage(

@@ -72,6 +72,13 @@ describe('sendLoggedLLMMessage', () => {
     });
   });
 
+  it("passes on the plugin's account of the attachments it sent", async () => {
+    const attachmentResults = { sent: [], failed: [{ id: 'a-1', error: 'Unsupported image type' }] };
+    const sendMessage = jest.fn().mockResolvedValue({ content: 'ok', finishReason: 'stop', attachmentResults });
+    const { response } = await sendLoggedLLMMessage(streamingProvider(sendMessage), PARAMS, 'key', null);
+    expect(response.attachmentResults).toEqual(attachmentResults);
+  });
+
   it('records nothing without a log, and a failed record never fails the call', async () => {
     const sendMessage = jest.fn().mockResolvedValue({ content: 'ok' });
     await sendLoggedLLMMessage(streamingProvider(sendMessage), PARAMS, 'key', null);

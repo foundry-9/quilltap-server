@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- The AI Wizard no longer describes a picture the vision model never received: it refuses SVG pictures from the gallery, offers only vision profiles whose provider sends images, and discards an answer given without the image. The check that a picture reached the vision model no longer discards a real answer about a very small picture; this also applies to image descriptions in chats and the wardrobe's Import from image.
+- The AI Wizard scales a large picture down before sending it to the vision model instead of stopping with "Image is too large"
 - In an autonomous room, `list_images`, `doc_list_files`, `doc_list_blobs`, `doc_grep`, `self_inventory` and `project_info` no longer list or count a file the character deleted earlier in the same turn
 - The Brahma Console, Calliope, the help chat and Carina now warn when an OpenRouter or llama.cpp reply ended with no finish reason and may be missing its ending, as the Salon does; a character that asked with `ask_carina` is told too
 - In an autonomous room, a character that deletes a kept picture and keeps it again in the same turn no longer loses it from the album

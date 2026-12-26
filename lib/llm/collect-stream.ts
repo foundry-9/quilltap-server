@@ -46,7 +46,7 @@ export interface CollectStreamOptions {
 
 /** What the stream added up to. */
 export type CollectedAnswer = Pick<LLMResponse, 'content' | 'finishReason' | 'raw'> &
-  Partial<Pick<LLMResponse, 'usage' | 'cacheUsage'>> & {
+  Partial<Pick<LLMResponse, 'usage' | 'cacheUsage' | 'attachmentResults'>> & {
     /** Whether the provider sent its final (`done`) chunk. */
     ended: boolean
     /** The provider-shape usage object, when a chunk carried one. */
@@ -74,6 +74,7 @@ export async function collectLLMStream(
   let usage: CollectedAnswer['usage']
   let cacheUsage: CollectedAnswer['cacheUsage']
   let rawProviderUsage: CollectedAnswer['rawProviderUsage']
+  let attachmentResults: CollectedAnswer['attachmentResults']
   let raw: unknown
   let ended = false
   let finishReason: string | null = null
@@ -90,6 +91,7 @@ export async function collectLLMStream(
     if (chunk.usage) usage = chunk.usage
     if (chunk.cacheUsage) cacheUsage = chunk.cacheUsage
     if (chunk.rawProviderUsage) rawProviderUsage = chunk.rawProviderUsage
+    if (chunk.attachmentResults) attachmentResults = chunk.attachmentResults
     if (chunk.done) {
       ended = true
       raw = chunk.rawResponse
@@ -115,7 +117,8 @@ export async function collectLLMStream(
     contentLength: content.length,
     ended,
     finishReason,
+    attachmentsFailed: attachmentResults?.failed.length,
     elapsedMs: Date.now() - startedAt,
   })
-  return { content, finishReason, usage, cacheUsage, rawProviderUsage, raw, ended }
+  return { content, finishReason, usage, cacheUsage, rawProviderUsage, attachmentResults, raw, ended }
 }

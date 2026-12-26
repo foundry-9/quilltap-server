@@ -37,6 +37,11 @@ export const VISION_IMAGE_ACCEPT = VISION_IMAGE_TYPES.join(',');
 /** The same types in plain words, to stand under a chooser. */
 export const VISION_IMAGE_FORMATS = 'JPEG, PNG, GIF, WebP or AVIF';
 
+/** Whether a stored picture of this type can go to a vision model (`VISION_IMAGE_TYPES`). */
+export function isVisionImageType(mimeType: string): boolean {
+  return VISION_IMAGE_TYPES.includes(mimeType.toLowerCase());
+}
+
 export function isAcceptedImageType(mimeType: string): boolean {
   return ACCEPTED_IMAGE_TYPES.includes(mimeType);
 }

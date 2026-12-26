@@ -2,7 +2,7 @@ import { DestroyRef, Injectable, computed, inject, signal, type WritableSignal }
 import type { AttachmentSupport } from '@quilltap/plugin-sdk';
 
 import { getErrorMessage } from '@/lib/error-utils';
-import { attachmentMimeTypes, profileAcceptsMimeType } from '@/lib/llm/attachment-support';
+import { declarationSendsImages, profileAcceptsMimeType } from '@/lib/llm/attachment-support';
 import { pickProfileId } from '@/lib/profiles/pick';
 import type { ConnectionProfile } from '@/lib/schemas/types';
 import type {
@@ -53,8 +53,9 @@ interface ProviderAttachmentRow {
 const NOTHING_YET: GenerationProgress = { inFlightFields: [], completedFields: [], snippets: {}, errors: {} };
 const NO_PROFILES: ConnectionProfile[] = [];
 
-const mimeTypesByProvider = (rows: ProviderAttachmentRow[]): Map<string, string[]> =>
-  new Map(rows.map((row) => [row.name, attachmentMimeTypes(row.attachmentSupport)]));
+type SupportByProvider = Map<string, AttachmentSupport | null | undefined>;
+const supportByProvider = (rows: ProviderAttachmentRow[]): SupportByProvider =>
+  new Map(rows.map((row) => [row.name.toUpperCase(), row.attachmentSupport]));
 
 /**
  * The AI Wizard's state: the model, what the physical description is drawn
@@ -70,7 +71,7 @@ export class AiWizardStore {
   private subject!: WizardSubject;
 
   private readonly profilesQuery = injectConnectionProfiles<ConnectionProfile>();
-  private readonly providersQuery = injectProviders<ProviderAttachmentRow, Map<string, string[]>>({ select: mimeTypesByProvider });
+  private readonly providersQuery = injectProviders<ProviderAttachmentRow, SupportByProvider>({ select: supportByProvider });
   readonly profiles = computed(() => this.profilesQuery.data() ?? NO_PROFILES);
   readonly loadingProfiles = this.profilesQuery.isLoading;
 
@@ -112,8 +113,15 @@ export class AiWizardStore {
   readonly characterId = computed(() => this.subject.characterId());
   readonly currentData = computed(() => this.subject.currentData());
 
+  /**
+   * The model reads pictures (the profile's own box) and its provider's plugin
+   * sends them, the two questions the server's `profileCanReceiveAttachment` asks.
+   */
   private canSee(profile: ConnectionProfile): boolean {
-    return profileAcceptsMimeType(profile, 'image/jpeg', this.providersQuery.data()?.get(profile.provider) ?? []);
+    return (
+      profileAcceptsMimeType(profile, 'image/jpeg', []) &&
+      declarationSendsImages(this.providersQuery.data()?.get(profile.provider.toUpperCase()))
+    );
   }
 
   readonly visionProfiles = computed(() => this.profiles().filter((profile) => this.canSee(profile)));
@@ -151,7 +159,7 @@ export class AiWizardStore {
       case 1:
         return !!this.profileId();
       case 2: {
-        const seen = !this.needsVisionProfile() || !!this.visionProfileId();
+        const seen = !this.needsVisionProfile() || this.visionProfiles().some((profile) => profile.id === this.visionProfileId());
         switch (this.source()) {
           case 'upload':
             return !!this.uploadedImage() && seen;

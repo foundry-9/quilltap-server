@@ -89,6 +89,7 @@ export interface LlmImageShrinkResult {
   wasShrunk: boolean
   originalSize: number
   finalSize: number
+  /** Pixel size of `buffer`, shrunk or not; absent when it could not be read. */
   width?: number
   height?: number
 }
@@ -136,11 +137,12 @@ export async function shrinkImageForLlmTransport(args: {
   try {
     const metadata = await sharp(buffer).metadata()
     const longestEdge = Math.max(metadata.width ?? 0, metadata.height ?? 0)
+    const unchangedWithSize = { ...unchanged, width: metadata.width, height: metadata.height }
 
     // Already small in both dimensions and already under the ceiling: sending
     // the stored bytes costs less than a pointless re-encode.
     if (longestEdge > 0 && longestEdge <= LLM_TRANSPORT_MAX_EDGE && calculateBase64Size(buffer) <= ceiling) {
-      return unchanged
+      return unchangedWithSize
     }
 
     let best: Buffer | null = null
@@ -159,11 +161,11 @@ export async function shrinkImageForLlmTransport(args: {
       if (calculateBase64Size(encoded) <= ceiling) break
     }
 
-    if (!best) return unchanged
+    if (!best) return unchangedWithSize
 
     // A re-encode that grew the payload is a re-encode worth discarding — a
     // small PNG of flat colour can beat WebP at these qualities.
-    if (best.length >= originalSize && longestEdge <= LLM_TRANSPORT_MAX_EDGE) return unchanged
+    if (best.length >= originalSize && longestEdge <= LLM_TRANSPORT_MAX_EDGE) return unchangedWithSize
 
     const finalMeta = await sharp(best).metadata()
     logger.debug('Image shrunk for LLM transport', {

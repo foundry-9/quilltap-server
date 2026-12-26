@@ -44,6 +44,16 @@ export function attachmentMimeTypes(support: AttachmentSupport | null | undefine
 }
 
 /**
+ * Whether a plugin that declares this can put pictures on the wire: it supports
+ * attachments, with at least one `image/*` type among them. No declaration (a
+ * provider no installed plugin answers to) counts as yes, so a vision plugin
+ * isn't crippled by our ignorance of it.
+ */
+export function declarationSendsImages(support: AttachmentSupport | null | undefined): boolean {
+  return !support || attachmentMimeTypes(support).some(type => type.startsWith('image/'))
+}
+
+/**
  * MIME types sorted into the categories the UI names.
  */
 export function categorizeMimeTypes(mimeTypes: readonly string[]): {

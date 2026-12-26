@@ -16,6 +16,7 @@ interface StubbedAnswer {
   finishReason?: string | null
   usage?: unknown
   cacheUsage?: unknown
+  attachmentResults?: unknown
   /** The provider's raw response; its fields join the finish reason's. */
   raw?: Record<string, unknown>
 }
@@ -30,6 +31,7 @@ export async function* answerAsStream(
     done: true,
     usage: settled.usage,
     cacheUsage: settled.cacheUsage,
+    ...(settled.attachmentResults ? { attachmentResults: settled.attachmentResults } : {}),
     rawResponse: { ...settled.raw, choices: [{ finish_reason: settled.finishReason ?? null }] },
   }
 }

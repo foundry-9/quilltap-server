@@ -239,6 +239,34 @@ describe('wardrobe image analysis — the shared vision path (bug 197)', () => {
     ).rejects.toThrow(/without seeing the image/)
   })
 
+  it.each([
+    ['keeps', 'a very small', 64],
+    ['refuses', 'a normal', 1024],
+  ])('%s an answer billed for the text and a few tokens about %s picture (#1104)', async (verdict, _size, side) => {
+    const bytes = Buffer.from('small')
+    mockShrink.mockResolvedValueOnce({
+      buffer: bytes,
+      mimeType: 'image/png',
+      wasShrunk: false,
+      originalSize: bytes.length,
+      finalSize: bytes.length,
+      width: side,
+      height: side,
+    } as never)
+    mockSendMessage.mockImplementationOnce(async (request: { messages: { content: string }[] }) => {
+      const text = request.messages.map((m) => m.content).join('')
+      const promptTokens = Math.ceil(text.length / 4) + 5
+      return {
+        content: JSON.stringify({ items: [{ title: 'Hat', description: 'A hat', types: ['accessories'] }] }),
+        usage: { promptTokens, completionTokens: 50, totalTokens: promptTokens + 50 },
+      }
+    })
+
+    const analysis = analyzeImageForWardrobeItems({ image: 'AAAA', mimeType: 'image/png' }, repos as never, 'user-1')
+    if (verdict === 'keeps') await expect(analysis).resolves.toBeDefined()
+    else await expect(analysis).rejects.toThrow(/without seeing the image/)
+  })
+
   it('passes over a configured profile that cannot receive images', async () => {
     const textOnly = { ...PROFILE, id: 'p-text', provider: 'OLLAMA', modelName: 'llama3' }
     jest.mocked(getInstanceSettings).mockResolvedValue({ imageDescriptionProfileId: 'p-text' } as never)
