@@ -203,9 +203,11 @@ export async function executeDocEditTool(
     }
 
     // A store that cannot take the write right now (being converted, or
-    // disabled): an ordinary refusal the model can read, not a fault.
+    // disabled), or a move undone because a file was saved over at either end
+    // while it was under way (`moveFileOnDisk`): an ordinary refusal the model
+    // can read, not a fault.
     if (error instanceof FileOpError && error.code === 'CONFLICT') {
-      logger.debug('Doc-edit tool refused by its store', { toolName, message: error.message });
+      logger.debug('Doc-edit tool refused', { toolName, message: error.message });
       return {
         success: false,
         error: error.message,

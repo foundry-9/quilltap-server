@@ -17,11 +17,11 @@ import { resolveProjectStore } from '@/lib/mount-index/reach';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { sameStorePath } from '@/lib/mount-index/store-path-fold';
-import { isAnotherFileOnDisk } from '@/lib/mount-index/same-disk-file';
+import { foldDiskPath, isAnotherFileOnDisk } from '@/lib/mount-index/same-disk-file';
 import { recordedMountPoint } from '@/lib/chat-documents/store-ref';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { statDocument, pathTaken } from './read';
-import { afterDocumentWrite } from './write';
+import { afterDocumentWrite, isPathTakenError } from './write';
 import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 
 export type RenameDocumentResult =
@@ -44,14 +44,40 @@ function mayBeCaseOnlyDiskRename(from: string, to: string): boolean {
 }
 
 /**
+ * Where a rename on disk that only respells the file's own name lands
+ * (`notes.md` to `Notes.md`, on a disk where the two are one file), or null
+ * for any other move. The resolver gives both ends the disk's spelling, so
+ * such a target resolves to the source itself: it looked taken, and the
+ * rename was refused (#1109). The name asked for is put back here.
+ *
+ * Null too when either path goes through a symbolic link (what is on disk then
+ * differs from it by more than its spelling): the file a link leads to is not
+ * the one to rename.
+ */
+function respelledOnDisk(from: ResolvedPath, to: ResolvedPath): ResolvedPath | null {
+  if (from.absolutePath !== to.absolutePath) return null;
+  const newName = path.posix.basename(to.relativePath);
+  if (path.posix.basename(from.relativePath) === newName) return null;
+  const { diskRelativePath, ...target } = to;
+  const asked = foldDiskPath(to.relativePath);
+  if (foldDiskPath(from.relativePath) !== asked || foldDiskPath(diskRelativePath ?? to.relativePath) !== asked) return null;
+  return { ...target, absolutePath: path.join(path.dirname(to.absolutePath), newName) };
+}
+
+/**
  * Move a document from one resolved path to another in the same store. A
  * database store moves the link row (`moveDatabaseDocument`); a filesystem
  * path is renamed on disk, its link re-pointed (`updateLinkLocation`), and
  * then refreshed ({@link afterDocumentWrite}).
  * Never overwrites: the source must be a file ({@link statDocument}), and the
  * destination must be held by nothing — a document, a folder or an uploaded
- * blob ({@link pathTaken}). `DatabaseStoreError` UNSUPPORTED (a target
- * extension the database store cannot hold) bubbles. Refused, before anything
+ * blob ({@link pathTaken}). A file that arrives there after that check is
+ * refused the same way: the move itself never replaces one, in either kind of
+ * store. A rename that changes only letter case is not held up by the file
+ * itself. `DatabaseStoreError` UNSUPPORTED (a target extension the database
+ * store cannot hold) bubbles, and so does the `FileOpError` CONFLICT of a move
+ * on disk that something else saved over while it was under way
+ * (`moveFileOnDisk`). Refused, before anything
  * is looked up, when the store is being converted or is disabled
  * ({@link guardDocumentWrite}).
  */
@@ -92,10 +118,19 @@ export async function renameDocument(
     return { ok: true };
   }
 
+  const respelled = respelledOnDisk(from, to);
+  if (respelled) {
+    logger.debug('renameDocument: only the spelling of the name changes on this disk', {
+      mountPointId: from.mountPointId,
+      from: from.relativePath,
+      to: to.relativePath,
+    });
+  }
+  const target = respelled ?? to;
   // On a case-sensitive disk `notes.md` and `Notes.md` are two files, and the
   // rename would replace the second.
-  const taken = mayBeCaseOnlyDiskRename(from.absolutePath, to.absolutePath)
-    ? await isAnotherFileOnDisk(from.absolutePath, to.absolutePath)
+  const taken = respelled || mayBeCaseOnlyDiskRename(from.absolutePath, to.absolutePath)
+    ? await isAnotherFileOnDisk(from.absolutePath, target.absolutePath)
     : await pathTaken(to);
   if (taken) {
     logger.debug('renameDocument: destination taken', { from: from.relativePath, to: to.relativePath });
@@ -109,7 +144,18 @@ export async function renameDocument(
   const link = from.mountPointId
     ? await getRepositories().docMountFileLinks.findByMountPointAndPath(from.mountPointId, from.relativePath)
     : null;
-  await moveResolvedFile(from, to);
+  try {
+    // The disk may have the new spelling already, and only the index not.
+    if (target.absolutePath !== from.absolutePath) await moveResolvedFile(from, target);
+  } catch (error) {
+    if (!isPathTakenError(error)) throw error;
+    logger.debug('renameDocument: a file arrived at the destination before the move', {
+      mountPointId: from.mountPointId,
+      from: from.relativePath,
+      to: to.relativePath,
+    });
+    return { ok: false, reason: 'destination-taken' };
+  }
   if (link && from.mountPointId) {
     const { updateLinkLocation } = await import('@/lib/mount-index/file-ops');
     await updateLinkLocation({
@@ -123,7 +169,7 @@ export async function renameDocument(
     to: to.relativePath,
     linkMoved: !!link,
   });
-  afterDocumentWrite(to);
+  afterDocumentWrite(target);
   return { ok: true };
 }
 

@@ -71,6 +71,15 @@ describe('moveResolvedFile', () => {
     expect(await fs.readFile(path.join(dir, 'deep/er/b.md'), 'utf-8')).toBe('body');
     expect(await statResolvedFile(resolvedAt('a.md'))).toBeNull();
   });
+
+  it('refuses a destination a file holds, and leaves both files as they were (#1109)', async () => {
+    await fs.writeFile(path.join(dir, 'a.md'), 'mine');
+    await fs.writeFile(path.join(dir, 'b.md'), 'theirs');
+    await expect(moveResolvedFile(resolvedAt('a.md'), resolvedAt('b.md')))
+      .rejects.toMatchObject({ name: 'PathResolutionError', code: 'PATH_TAKEN' });
+    expect(await fs.readFile(path.join(dir, 'a.md'), 'utf-8')).toBe('mine');
+    expect(await fs.readFile(path.join(dir, 'b.md'), 'utf-8')).toBe('theirs');
+  });
 });
 
 describe('deleteResolvedFile', () => {

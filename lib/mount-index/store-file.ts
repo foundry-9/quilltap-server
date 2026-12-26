@@ -301,7 +301,11 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       replace = true;
       logger.debug('storeMountFile: forced overwrite of a file on disk', { mountPointId: mp.id, relativePath: rel });
     }
-    const fsResult = await writeFsFileBytes(mp, rel, input.data, { replace });
+    const fsResult = await writeFsFileBytes(mp, rel, input.data, {
+      replace,
+      // Not asked to overwrite: a file that arrived since the check is kept.
+      createOnly: strategy === 'error-if-exists' && !input.force,
+    });
     const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel);
     return {
       mountPointId: mp.id,

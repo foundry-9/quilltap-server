@@ -438,7 +438,99 @@ describe('a move between two folders', () => {
   });
 });
 
+/**
+ * A file saved at the destination after the check for a free one and before
+ * the bytes land (#1109). Making the destination's folder is the last step
+ * between the two, so the other file is written there.
+ */
+describe('a file that arrives at the destination while an operation is under way', () => {
+  const destFile = () => path.join(workDir, 'b', 'harbor.md');
+
+  function arriveAt(abs: string, content: string) {
+    const realMkdir = fs.mkdir.bind(fs) as (...args: unknown[]) => Promise<string | undefined>;
+    jest.spyOn(fs, 'mkdir').mockImplementation((async (...args: unknown[]) => {
+      const made = await realMkdir(...args);
+      await fs.writeFile(abs, content);
+      return made;
+    }) as never);
+  }
+
+  it('is not replaced by a move of a text file, whose index entry stays put', async () => {
+    const { abs, link } = await putIndexed(FS_A, 'harbor.md', 'my harbor notes');
+    arriveAt(destFile(), 'their harbor notes');
+
+    await expect(moveFile({
+      sourceMountPointId: FS_A, sourcePath: 'harbor.md', destMountPointId: FS_B, destPath: 'harbor.md',
+    })).rejects.toMatchObject({ name: 'FileOpError', code: 'DEST_EXISTS' });
+
+    expect(await fs.readFile(destFile(), 'utf-8')).toBe('their harbor notes');
+    expect(await fs.readFile(abs, 'utf-8')).toBe('my harbor notes');
+    expect(linkAt(FS_A, 'harbor.md')?.id).toBe(link.id);
+    expect(linkAt(FS_B, 'harbor.md')).toBeUndefined();
+    expect(sweepChatDocumentsAfterMove).not.toHaveBeenCalled();
+  });
+
+  it('is not replaced by a move of a picture', async () => {
+    const mine = randomBytes(64);
+    const source = await put(FS_A, 'harbor.png', mine);
+    const dest = path.join(workDir, 'b', 'harbor.png');
+    arriveAt(dest, 'their picture');
+
+    await expect(moveFile({
+      sourceMountPointId: FS_A, sourcePath: 'harbor.png', destMountPointId: FS_B, destPath: 'harbor.png',
+    })).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+
+    expect(await fs.readFile(dest, 'utf-8')).toBe('their picture');
+    expect((await fs.readFile(source)).equals(mine)).toBe(true);
+  });
+
+  it('is not replaced by a copy between two folders', async () => {
+    await put(FS_A, 'harbor.md', 'my harbor notes');
+    arriveAt(destFile(), 'their harbor notes');
+
+    await expect(copyFile({
+      sourceMountPointId: FS_A, sourcePath: 'harbor.md', destMountPointId: FS_B, destPath: 'harbor.md',
+    })).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+
+    expect(await fs.readFile(destFile(), 'utf-8')).toBe('their harbor notes');
+  });
+
+  it('is not replaced by a move or a copy out of the database, and the source stays', async () => {
+    const doc = await writeDoc(DB_A, 'harbor.md', 'my harbor notes');
+    arriveAt(destFile(), 'their harbor notes');
+    const ends = { sourceMountPointId: DB_A, sourcePath: 'harbor.md', destMountPointId: FS_B, destPath: 'harbor.md' };
+
+    await expect(moveFile(ends)).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+    await fs.unlink(destFile());
+    await expect(copyFile(ends)).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+
+    expect(await fs.readFile(destFile(), 'utf-8')).toBe('their harbor notes');
+    expect(linkAt(DB_A, 'harbor.md')?.id).toBe(doc.id);
+  });
+
+  it('is not replaced by a write that was not forced, and is by one that was', async () => {
+    arriveAt(destFile(), 'their harbor notes');
+    const write = { mountPointId: FS_B, relativePath: 'harbor.md', data: Buffer.from('my harbor notes') };
+
+    await expect(writeFile(write)).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+    expect(await fs.readFile(destFile(), 'utf-8')).toBe('their harbor notes');
+
+    await fs.unlink(destFile());
+    await writeFile({ ...write, force: true });
+    expect(await fs.readFile(destFile(), 'utf-8')).toBe('my harbor notes');
+  });
+});
+
 describe('a move inside one store', () => {
+  it('renames a file on disk by letter case only, keeping its index entry', async () => {
+    const { link } = await putIndexed(FS_A, 'notes.md', 'the notes');
+
+    await moveFile({ sourceMountPointId: FS_A, sourcePath: 'notes.md', destMountPointId: FS_A, destPath: 'Notes.md' });
+
+    expect(await fs.readdir(path.join(workDir, 'a'))).toEqual(['Notes.md']);
+    expect(linkAt(FS_A, 'Notes.md')?.id).toBe(link.id);
+  });
+
   it('tells the open documents where the file went', async () => {
     await writeDoc(DB_A, 'draft.md', 'words');
 
@@ -656,6 +748,24 @@ describe('a hard link in a folder store (#942)', () => {
     await expect(linkAToB()).rejects.toMatchObject({ code: 'SOURCE_NOT_FOUND' });
 
     expect(await exists(path.join(path.dirname(abs), 'b.md'))).toBe(false);
+  });
+
+  it('refuses a file that arrives at the destination after the check as already there (#1109)', async () => {
+    const { abs } = await putIndexed(FS_A, 'a.md', 'mine');
+    const twin = path.join(path.dirname(abs), 'b.md');
+    const realLink = fs.link.bind(fs);
+    jest.spyOn(fs, 'link').mockImplementation(async (from, to) => {
+      await fs.writeFile(twin, 'theirs');
+      await realLink(from, to);
+    });
+
+    await expect(linkAToB()).rejects.toMatchObject({
+      name: 'FileOpError', code: 'DEST_EXISTS', message: 'Destination already exists: b.md. Link will not overwrite.',
+    });
+
+    expect(await fs.readFile(twin, 'utf-8')).toBe('theirs');
+    expect(await fs.readFile(abs, 'utf-8')).toBe('mine');
+    expect(linkAt(FS_A, 'b.md')).toBeUndefined();
   });
 
   it('leaves no link behind when it reports a mismatch', async () => {

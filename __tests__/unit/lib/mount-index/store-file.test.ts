@@ -490,7 +490,7 @@ describe('storeMountFile — filesystem mounts', () => {
       relativePath: 'notes/a.txt',
       data: Buffer.from('content'),
     });
-    expect(writeFsMock).toHaveBeenCalledWith(expect.objectContaining({ id: MOUNT_ID }), 'notes/a.txt', Buffer.from('content'), { replace: false });
+    expect(writeFsMock).toHaveBeenCalledWith(expect.objectContaining({ id: MOUNT_ID }), 'notes/a.txt', Buffer.from('content'), { replace: false, createOnly: true });
     expect(writeDocMock).not.toHaveBeenCalled();
     expect(result.kind).toBe('filesystem');
     expect(result.sha256).toBe('sha-fs');
@@ -530,7 +530,7 @@ describe('storeMountFile — filesystem mounts', () => {
     writeFsMock.mockResolvedValue({ sha256: 's', sizeBytes: 1, mtime: 1 });
     await storeMountFile({ mountPointId: MOUNT_ID, relativePath: 'a.txt', data: Buffer.from('x'), force: true });
     expect(deleteAtDestMock).not.toHaveBeenCalled();
-    expect(writeFsMock).toHaveBeenCalledWith(expect.objectContaining({ id: MOUNT_ID }), 'a.txt', Buffer.from('x'), { replace: true });
+    expect(writeFsMock).toHaveBeenCalledWith(expect.objectContaining({ id: MOUNT_ID }), 'a.txt', Buffer.from('x'), { replace: true, createOnly: false });
   });
 });
 
