@@ -15,7 +15,8 @@
  *   `toAttach`, and the caller loads each through the file-attachment path
  *   (`lib/chat-files.ts`), as the Library File button's pick would arrive.
  *   Nothing goes in the trailing section. A document marked
- *   `character_read: false` is not handed over.
+ *   `character_read: false` is not handed over, also when it was closed on disk
+ *   since the last scan (the doc tools' own gate is asked).
  *
  * **Which turns:** a seat is told once — on its first turn after the message
  * that carries the reference. {@link collectDocReferenceSources} walks back
@@ -42,6 +43,7 @@ import { getErrorMessage } from '@/lib/error-utils'
 import { parseDocReferences, type DocReference } from '@/lib/chat/parse-doc-references'
 import { parseQtapUri } from '@/lib/doc-edit/qtap-uri'
 import { resolveDocEditPath } from '@/lib/doc-edit/path-resolver'
+import { isFileClosedToCharacter } from '@/lib/tools/handlers/doc-edit/shared'
 import type { getRepositories } from '@/lib/repositories/factory'
 
 /** The tool a seat must hold to follow a reference on its own. */
@@ -79,7 +81,7 @@ export interface ResolvedDocReference extends DocReference {
   fileName: string
   /** The `doc_mount_file_links` row id — what the file-attachment path loads. */
   linkId: string
-  /** False when the document's frontmatter says `character_read: false`. */
+  /** False when the document's frontmatter says `character_read: false`, in its index entry or in the file on disk now. */
   characterReadable: boolean
 }
 
@@ -197,7 +199,7 @@ export async function resolveDocReference(
     relativePath: link.relativePath,
     fileName: link.originalFileName ?? link.fileName,
     linkId: link.id,
-    characterReadable: link.allowCharacterRead !== false,
+    characterReadable: link.allowCharacterRead !== false && !(await isFileClosedToCharacter(resolved)),
   }
 }
 

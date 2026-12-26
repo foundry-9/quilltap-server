@@ -269,6 +269,19 @@ async function handleSaveOutput(
       });
       return errorResponse(error.message, 423);
     }
+    // The folder named runs through an uploaded file (#1144): another path is
+    // needed, and the sentence says which part of this one is wrong. So it is
+    // when an uploaded file has the name in another accent form or letter case:
+    // a 409 would have the card offer an overwrite that can never be made.
+    if (error instanceof FileOpError && (error.code === 'INVALID_PATH' || error.code === 'DEST_EXISTS')) {
+      logger.debug('save-output: no file can be at the path', {
+        chatId: id,
+        mountPointId: store.id,
+        relativePath,
+        error: error.message,
+      });
+      return badRequest(error.message);
+    }
     logger.error('save-output: write failed', {
       chatId: id,
       mountPointId: store.id,

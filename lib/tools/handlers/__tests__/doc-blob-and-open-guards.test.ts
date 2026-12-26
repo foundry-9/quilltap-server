@@ -57,6 +57,8 @@ jest.mock('@/lib/tools/handlers/doc-edit/shared', () => {
 jest.mock('@/lib/services/librarian-notifications/writer', () => ({
   postLibrarianDeleteAnnouncement: jest.fn(),
   postLibrarianBlobWriteAnnouncement: jest.fn(),
+  documentHiddenFromCharacters: jest.fn(async () => false),
+  contentHiddenFromCharacters: jest.fn(() => false),
 }));
 
 // The pipeline itself is mocked: the bridge and `writeStoreBlob` above it are
@@ -156,8 +158,8 @@ describe('doc_delete_blob', () => {
     const result = await handleDeleteBlob({ mount_point: 'Lore', path: 'Notes/private.md' }, ctx);
 
     expect(result.success).toBe(false);
-    expect(result.error).toMatch(/File not found/);
-    expect(result.error).not.toMatch(/document|blob/i);
+    // The words a path with no blob gets.
+    expect(result.error).toBe('Blob not found: Notes/private.md');
     expect(links.deleteWithGC).not.toHaveBeenCalled();
   });
 

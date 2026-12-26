@@ -153,7 +153,7 @@ export function parseSubpromptContent(
 ): Subprompt {
   const parsed = parseFrontmatter(raw);
   const data = parsed.data ?? {};
-  const body = raw.slice(parsed.bodyStartOffset).replace(/^\n+/, '').trimEnd();
+  const body = raw.slice(parsed.bodyStartOffset).replace(/^(?:\r?\n)+/, '').trimEnd();
   const id = isValidSubpromptId(data.id) ? data.id : fileId;
   const title = typeof data.title === 'string' && data.title.trim().length > 0
     ? data.title.trim()

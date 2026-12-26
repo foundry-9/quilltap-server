@@ -230,7 +230,7 @@ describe.each(['database', 'filesystem'] as const)('an uploaded file in a %s sto
 
   it('is still not found where there is none', async () => {
     expect(await moveWithTool('Maps/gone.webp', 'Archive/gone.webp'))
-      .toMatchObject({ success: false, error: 'Source file not found: Maps/gone.webp' });
+      .toMatchObject({ success: false, error: 'File not found: Maps/gone.webp' });
   });
 
   it('is deleted', async () => {
@@ -360,6 +360,88 @@ describe.each(['database', 'filesystem'] as const)('an uploaded file in a %s sto
       expect(await folders()).toEqual([]);
       expect(await linkAt('harbor.webp')).not.toBeNull();
       await expect(deleteFolder({ mountPointId: store, relativePath: 'Maps', recursive: true })).rejects.toMatchObject({ code: 'SOURCE_NOT_FOUND' });
+    });
+
+    describe('once deleted, leaves a folder that is only rows', () => {
+      const foldersOf = async (id = store) =>
+        (await getRepositories().docMountFolders.findByMountPointId(id)).map((row) => row.path).sort();
+      const rowsOnly = async (folder: string) => {
+        await upload(`${folder}/Old/quay.webp`, 'image/webp');
+        expect(await deleteDocument(await at(`${folder}/Old/quay.webp`))).toBe('deleted');
+      };
+      beforeEach(() => rowsOnly('Maps'));
+
+      it('which is renamed, by letter case too, and by doc_move_folder (#1146)', async () => {
+        await moveFolder({ mountPointId: store, fromPath: 'Maps', toPath: 'maps' });
+        expect(await foldersOf()).toEqual(['maps', 'maps/Old']);
+        await moveFolder({ mountPointId: store, fromPath: 'maps', toPath: 'Charts' });
+        expect(await foldersOf()).toEqual(['Charts', 'Charts/Old']);
+        expect(await useTool('doc_move_folder', { path: 'Charts/Old', new_path: 'Older' })).toMatchObject({ success: true });
+        expect(await foldersOf()).toEqual(['Charts', 'Older']);
+        expect(await fs.readdir(root)).toEqual([]);
+      });
+
+      it.each(['database', 'filesystem'] as const)('which is copied and moved to a %s store, and deleted', async (otherType) => {
+        const otherRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'uploaded-file-moves-other-'));
+        const other = await createStore(`Annex ${counter}`, otherType, otherType === 'database' ? '' : otherRoot);
+        const there = async () => (otherType === 'database'
+          ? foldersOf(other)
+          : (await fs.readdir(otherRoot, { recursive: true })).sort());
+        try {
+          await copyFolder({ mountPointId: store, fromPath: 'Maps', toPath: 'Copies' });
+          expect(await fs.readdir(path.join(root, 'Copies'))).toEqual(['Old']);
+          await copyFolder({ mountPointId: store, fromPath: 'Maps', destMountPointId: other, toPath: 'Copies' });
+          expect(await foldersOf()).toEqual(expect.arrayContaining(['Maps', 'Maps/Old']));
+
+          await moveFolder({ mountPointId: store, fromPath: 'Maps', destMountPointId: other, toPath: 'Maps' });
+          expect(await there()).toEqual(['Copies', 'Copies/Old', 'Maps', 'Maps/Old']);
+          expect((await foldersOf()).filter((row) => row.startsWith('Maps'))).toEqual([]);
+
+          for (const relativePath of ['Copies', 'Maps']) await deleteFolder({ mountPointId: other, relativePath, recursive: true });
+          await deleteFolder({ mountPointId: store, relativePath: 'Copies', recursive: true });
+          expect([await there(), await foldersOf()]).toEqual([[], []]);
+        } finally {
+          await getRepositories().docMountPoints.update(other, { enabled: false });
+          await fs.rm(otherRoot, { recursive: true, force: true });
+        }
+      });
+
+      it('which is joined by a folder copied or moved to its path, but not by another that is only rows', async () => {
+        await rowsOnly('Tides');
+        await expect(moveFolder({ mountPointId: store, fromPath: 'Tides', toPath: 'Maps' })).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+        expect(await foldersOf()).toEqual(['Maps', 'Maps/Old', 'Tides', 'Tides/Old']);
+
+        await fs.mkdir(path.join(root, 'Lore'));
+        await copyFolder({ mountPointId: store, fromPath: 'Lore', toPath: 'Maps' });
+        await moveFolder({ mountPointId: store, fromPath: 'Lore', toPath: 'Tides' });
+        expect((await fs.readdir(root)).sort()).toEqual(['Maps', 'Tides']);
+        await expect(copyFolder({ mountPointId: store, fromPath: 'Tides', toPath: 'Maps' })).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+      });
+
+      it('which is left alone while the store\'s folder is away', async () => {
+        const act = [
+          () => moveFolder({ mountPointId: store, fromPath: 'Maps', toPath: 'Charts' }),
+          () => copyFolder({ mountPointId: store, fromPath: 'Maps', toPath: 'Charts' }),
+          () => deleteFolder({ mountPointId: store, relativePath: 'Maps', recursive: true }),
+        ];
+        await fs.rename(root, `${root}-away`);
+        try {
+          for (const each of act) await expect(each()).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining("The store's folder") });
+        } finally {
+          await fs.rename(`${root}-away`, root);
+        }
+        expect(await foldersOf()).toEqual(['Maps', 'Maps/Old']);
+      });
+
+      it('unlike one taken off the disk whose files the index still has', async () => {
+        await fs.mkdir(path.join(root, 'Lore'));
+        await fs.writeFile(path.join(root, 'Lore/tides.md'), 'The tides at the quay.');
+        const mount = (await getRepositories().docMountPoints.findById(store))!;
+        await processMountFile(mount, path.join(root, 'Lore/tides.md'), 'Lore/tides.md');
+        await fs.rm(path.join(root, 'Lore'), { recursive: true });
+        await expect(moveFolder({ mountPointId: store, fromPath: 'Lore', toPath: 'Tales' })).rejects.toMatchObject({ code: 'SOURCE_NOT_FOUND' });
+        expect(await linkAt('Lore/tides.md')).not.toBeNull();
+      });
     });
 
     it('does not take the name of a folder the store lists', async () => {

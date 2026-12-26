@@ -36,7 +36,9 @@ jest.mock('@/lib/mount-index/scanner', () => ({ createFilesystemFolder: jest.fn(
 jest.mock('@/lib/mount-index/db-store-events', () => ({ emitDocumentMoved: jest.fn() }))
 jest.mock('@/lib/mount-index/realtime', () => ({ publishMountChange: jest.fn() }))
 const mockSweep = jest.fn(async () => 0)
+const mockOpenBefore = jest.fn(async () => ({ ownPath: 'Notes', throughLinks: [] }))
 jest.mock('@/lib/documents/core', () => ({
+  openDocumentsBeforeMove: (...args: unknown[]) => mockOpenBefore(...(args as [])),
   sweepChatDocumentsAfterFolderMove: (...args: unknown[]) => mockSweep(...(args as [])),
 }))
 const mockEnsureFolderPath = jest.fn(async (_id: string, p: string) => `row:${p}`)
@@ -124,7 +126,17 @@ describe('moveFolder on a filesystem store', () => {
       mountPointId: 'fs',
       oldFolderPath: 'Notes',
       newFolderPath: 'Archive',
+      before: { ownPath: 'Notes', throughLinks: [] },
     })
+  })
+
+  it('asks for the open documents of the chat the move was asked for in (#1141)', async () => {
+    await moveFolder({ mountPointId: 'fs', fromPath: 'Notes', toPath: 'Archive', chatId: 'chat-1' })
+
+    expect(mockOpenBefore).toHaveBeenCalledWith(
+      { scope: 'document_store', mountPoint: 'fs', mountPointId: 'fs', folderPath: 'Notes' },
+      { chatId: 'chat-1' },
+    )
   })
 
   it('moves a nested folder to the top, leaving its old parent row alone', async () => {

@@ -12,8 +12,8 @@
  * here, on the candidates only. A filesystem-backed file's text is read
  * through the document core (`readDocument`, via `resolveDocEditPath`). Under
  * a `pool` scope the per-document policy `doc_grep` applies is applied
- * (`getCharacterBlockedReadPaths`); under `everything` the operator is
- * unrestricted.
+ * (`characterReadRuleFor`, which asks the file on disk as well as its row);
+ * under `everything` the operator is unrestricted.
  *
  * Results name stores and carry `qtap://` URIs from the URI producers, never
  * a bare mount id and never `self`.
@@ -27,7 +27,7 @@ import type { AccessibleMountPoint } from '@/lib/doc-edit/path-resolver'
 import { resolveDocEditPath, isTextFile } from '@/lib/doc-edit/path-resolver'
 import { buildDocStoreUriResolver } from '@/lib/doc-edit/uri-producers'
 import { readDocument } from '@/lib/documents/core'
-import { getCharacterBlockedReadPaths } from '@/lib/tools/handlers/doc-edit/shared'
+import { characterReadRuleFor } from '@/lib/tools/handlers/doc-edit/shared'
 import type { DocMountResearchRow } from '@/lib/database/repositories/doc-mount-file-links.repository'
 import {
   clipLine,
@@ -102,23 +102,31 @@ async function targetStores(
   return { ok: true, stores: await storesInScope(scope) }
 }
 
-/** Paths a pool scope may not read (character_read:false), per store. */
-async function blockedPathsFor(
+/**
+ * The rows a scope may be told of: under a pool, none that is closed to
+ * characters, by its row or by the file on disk, which may have been closed since
+ * the last scan. Asked before a file is named or its text read.
+ */
+async function openRows(
   scope: ResearchScope,
-  stores: AccessibleMountPoint[],
+  rows: DocMountResearchRow[],
   userId: string,
-): Promise<Map<string, Set<string>>> {
-  const out = new Map<string, Set<string>>()
-  if (scope.kind === 'everything') return out
-  for (const store of stores) {
-    const blocked = await getCharacterBlockedReadPaths(store.id, {
-      chatId: '',
-      userId,
-      mountPool: scope.pool,
-    })
-    if (blocked.size > 0) out.set(store.id, blocked)
+): Promise<DocMountResearchRow[]> {
+  if (scope.kind === 'everything') return rows
+  const rules = new Map<string, Awaited<ReturnType<typeof characterReadRuleFor>>>()
+  const open: DocMountResearchRow[] = []
+  for (const row of rows) {
+    let rule = rules.get(row.mountPointId)
+    if (!rule) {
+      rule = await characterReadRuleFor(row.mountPointId, { chatId: '', userId, mountPool: scope.pool })
+      rules.set(row.mountPointId, rule)
+    }
+    if (!(await rule.isClosedOnDisk(row.relativePath))) open.push(row)
   }
-  return out
+  logger.debug('Left the files closed to characters out of a pool search', {
+    stores: rules.size, rows: rows.length, closed: rows.length - open.length,
+  })
+  return open
 }
 
 /** A filesystem-backed file's text, through the path resolver and the document core. */
@@ -204,14 +212,11 @@ export async function findDocuments(
     stores.map((s) => s.id),
     { modifiedSince: query.modified_since, withText: !!text },
   )
-  const blocked = await blockedPathsFor(scope, stores, ctx.userId)
 
   const terms = text ? searchTerms(text) : []
   const nameWords = name ? name.split(/\s+/).filter(Boolean) : []
 
-  const visible = rows.filter((row) =>
-    inFolder(row.relativePath, folder) && !blocked.get(row.mountPointId)?.has(row.relativePath.toLowerCase()),
-  )
+  const visible = await openRows(scope, rows.filter((row) => inFolder(row.relativePath, folder)), ctx.userId)
 
   // Name filter first (cheap), then content.
   const byName = nameWords.length > 0 ? visible.filter((row) => nameMatches(row.relativePath, nameWords)) : visible
@@ -387,10 +392,8 @@ export async function listDocuments(
   if (!resolved.ok) return resolved
   const store = resolved.store
   const folder = normalizeFolder(query.folder)
-  const blocked = await blockedPathsFor(scope, [store], ctx.userId)
-  const rows = (await repos.docMountFileLinks.scanForResearch([store.id], { withText: false })).filter(
-    (row) => !blocked.get(store.id)?.has(row.relativePath.toLowerCase()),
-  )
+  const rows = await openRows(
+    scope, await repos.docMountFileLinks.scanForResearch([store.id], { withText: false }), ctx.userId)
   const inside = rows.filter((row) => inFolder(row.relativePath, folder))
   if (inside.length === 0) {
     const folders = [...new Set(rows.map((r) => r.relativePath.split('/').slice(0, -1).join('/')).filter(Boolean))]

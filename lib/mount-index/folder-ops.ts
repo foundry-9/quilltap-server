@@ -40,6 +40,8 @@
  * with no directory. Whether a folder is empty, and whether a path is free for
  * one, is therefore asked of the index too ({@link uploadsHeldUnder}), and so is
  * whether the path is at or below an upload ({@link assertNoUploadAlong}).
+ * When its last upload has gone the folder is only its row, and is an empty
+ * folder all the same ({@link folderIsOnlyRows}, #1146).
  *
  * @module mount-index/folder-ops
  */
@@ -49,10 +51,11 @@ import { promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import type { OpenBeforeMove } from '@/lib/documents/core';
 import { FileOpError } from './file-op-error';
 import { FolderInUseError } from './folder-in-use-error';
 import { normaliseRelativePath } from './path-utils';
-import { copyFile, deleteFile, moveFile, resolveFsAbsolute } from './file-ops';
+import { copyFile, deleteFile, moveFile, moveFilesBetweenStorage, resolveFsAbsolute } from './file-ops';
 import { assertStoreFolderReachable, resolveFsEntry } from './resolve-fs-absolute';
 import { isPathHeld, moveFolderOnDisk } from './move-file-on-disk';
 import { createDatabaseFolder, deleteDatabaseFolder, moveDatabaseFolder } from './database-store';
@@ -64,6 +67,7 @@ import { BasePathUnavailableError } from './base-path-availability';
 import { guardStoreWrite } from './store-write-guard';
 import { assertNoUploadAlong, indexedEntryPathAt, indexedEntryPathOf, indexedPlaceOf } from './indexed-place';
 import { sameStorePath } from './store-path-fold';
+import { foldDiskPath } from './same-disk-file';
 import { isOsCruftName } from '@/lib/files/folder-utils';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -103,15 +107,63 @@ async function indexedDestinationPath(mp: DocMountPoint, rel: string): Promise<s
 }
 
 /**
- * The uploads a folder-backed store keeps in the database at a folder's path or
- * under it: the path as typed, and the one the index holds the folder under.
+ * The uploads a folder-backed store keeps in the database under a folder: under
+ * the path as typed, and the one the index holds the folder under. An upload at
+ * the path itself is a file, and nothing a folder there holds.
  */
 async function uploadsHeldUnder(mp: DocMountPoint, ...folderPaths: string[]): Promise<string[]> {
   if (!isFilesystemMount(mp)) return [];
   const links = await getRepositories().docMountFileLinks.findByMountPointId(mp.id);
   return links
-    .filter((l) => l.source === 'database' && folderPaths.some((f) => sameStorePath(l.relativePath, f) || under(l.relativePath, f)))
+    .filter((l) => l.source === 'database' && folderPaths.some((f) => under(l.relativePath, f)))
     .map((l) => l.relativePath);
+}
+
+/**
+ * The uploads that hold a path against a folder about to be put there: one at
+ * the path, or under it. Compared as a disk that ignores letter case and Unicode
+ * form does (`foldDiskPath`), since the folder would hide an upload `Café.webp`
+ * as much when it is called `CAFÉ.webp`.
+ */
+async function uploadsHeldAgainst(mp: DocMountPoint, ...folderPaths: string[]): Promise<string[]> {
+  if (!isFilesystemMount(mp)) return [];
+  const asked = folderPaths.map(foldDiskPath);
+  const links = await getRepositories().docMountFileLinks.findByMountPointId(mp.id);
+  return links
+    .filter((l) => l.source === 'database')
+    .map((l) => l.relativePath)
+    .filter((p) => asked.some((folder) => foldDiskPath(p) === folder || foldDiskPath(p).startsWith(`${folder}/`)));
+}
+
+/** The rows the index has for a folder: under its path as typed, and under its real one. */
+async function folderRowsAt(mp: DocMountPoint, ...folderPaths: string[]): Promise<Array<{ id: string; path: string }>> {
+  const { docMountFolders } = getRepositories();
+  const rows = new Map<string, { id: string; path: string }>();
+  for (const folderPath of new Set(folderPaths)) {
+    const row = await docMountFolders.findByMountPointAndPath(mp.id, folderPath);
+    if (row) rows.set(row.id, { id: row.id, path: row.path });
+  }
+  return [...rows.values()];
+}
+
+/**
+ * Whether a folder of a folder-backed store is only rows in the index: made for
+ * an upload kept in the database, and left when that upload went. Such a folder
+ * is an empty one. Any other answer from the disk than "nothing there" is a no,
+ * and so is a file from the disk still indexed under it, which means that the
+ * folder was taken away outside Quilltap. Ask only once
+ * {@link assertStoreFolderReachable} has: with the drive away every folder looks
+ * like this.
+ */
+async function folderIsOnlyRows(mp: DocMountPoint, rel: string, at: string): Promise<boolean> {
+  if (!isFilesystemMount(mp)) return false;
+  const nothingThere = await fs.lstat(resolveFsAbsolute(mp, rel))
+    .then(() => false, (err: NodeJS.ErrnoException) => err.code === 'ENOENT');
+  if (!nothingThere || (await folderRowsAt(mp, rel, at)).length === 0) return false;
+  const links = await getRepositories().docMountFileLinks.findByMountPointId(mp.id);
+  if (links.some((l) => l.source !== 'database' && (under(l.relativePath, rel) || under(l.relativePath, at)))) return false;
+  logger.debug('A folder is only rows in the index, with no directory', { mountPointId: mp.id, path: rel, indexedAt: at });
+  return true;
 }
 
 /** The first three of a list of paths, for a refusal to name. */
@@ -169,16 +221,11 @@ async function deleteEmptyFolder(input: {
   }
 
   const abs = await resolveFsEntry(mp, rel);
-  const repos = getRepositories();
   // The scanner's row for the folder goes with it, or the listing keeps it. It
   // is under the folder's real path; another can be under the path as typed,
   // made for an upload kept there in the database.
   const at = await indexedFolderPath(mp, rel);
-  const rows: Array<{ id: string; path: string }> = [];
-  for (const rowPath of new Set([at, rel])) {
-    const row = await repos.docMountFolders.findByMountPointAndPath(mp.id, rowPath);
-    if (row) rows.push({ id: row.id, path: rowPath });
-  }
+  const rows = await folderRowsAt(mp, at, rel);
   const removeRow = (rowPath: string) =>
     changeFolderStoreIndex({ kind: 'folder-removed', folder: { mountPointId: mp.id, relativePath: rowPath } });
 
@@ -211,7 +258,7 @@ async function deleteEmptyFolder(input: {
   if (entries.length > 0) throw folderNotEmpty(rel);
   await fs.rmdir(abs);
   for (const row of rows) {
-    if (row.path === at || !(await folderHasContents(mp.id, row.id))) await removeRow(row.path);
+    if (sameStorePath(row.path, at) || !(await folderHasContents(mp.id, row.id))) await removeRow(row.path);
   }
   return { mountPointId: mp.id, path: rel };
 }
@@ -224,14 +271,11 @@ async function deleteEmptyFolder(input: {
 async function deleteFolderLink(mp: DocMountPoint, rel: string): Promise<void> {
   const abs = await resolveFsEntry(mp, rel);
   const at = await indexedFolderPath(mp, rel);
-  const { docMountFolders } = getRepositories();
-  const uploads = await uploadsHeldUnder(mp, rel, at);
+  const uploads = await uploadsHeldAgainst(mp, rel, at);
   if (uploads.length > 0) throw folderHoldsUploads(rel, uploads);
   await fs.unlink(abs);
-  for (const rowPath of new Set([at, rel])) {
-    if (await docMountFolders.findByMountPointAndPath(mp.id, rowPath)) {
-      await changeFolderStoreIndex({ kind: 'folder-removed', folder: { mountPointId: mp.id, relativePath: rowPath } });
-    }
+  for (const row of await folderRowsAt(mp, at, rel)) {
+    await changeFolderStoreIndex({ kind: 'folder-removed', folder: { mountPointId: mp.id, relativePath: row.path } });
   }
   logger.info('Deleted a symbolic link to a folder; the folder it led to stays', { mountPointId: mp.id, path: rel });
 }
@@ -243,6 +287,7 @@ async function moveFolderWithinMount(input: {
   mountPointId: string;
   fromPath: string;
   toPath: string;
+  chatId?: string;
 }): Promise<{ mountPointId: string; fromPath: string; toPath: string }> {
   const mp = await loadMount(input.mountPointId);
   const fromRel = normaliseRelativePath(input.fromPath);
@@ -277,20 +322,33 @@ async function moveFolderWithinMount(input: {
   // its entry at the next scan, and the upload's bytes would go. A rename that
   // changes only the letter case finds the folder's own.
   const moving = (p: string) => under(p, fromRel) || under(p, fromAt);
-  if ((await uploadsHeldUnder(mp, toRel, toAt)).some((p) => !moving(p))) throw destTaken();
+  if ((await uploadsHeldAgainst(mp, toRel, toAt)).some((p) => !moving(p))) throw destTaken();
   await assertNoUploadAlong(mp, path.posix.dirname(toRel), path.posix.dirname(toAt));
+
+  // Asked while a link to the folder, or to one in it, still leads there (#1141).
+  const { openDocumentsBeforeMove } = await import('@/lib/documents/core');
+  const before = await openDocumentsBeforeMove({
+    scope: 'document_store', mountPoint: mp.name, mountPointId: mp.id, folderPath: fromRel,
+  }, { chatId: input.chatId });
 
   // A folder, or a link to one. A file or a broken link is no folder to move.
   if (await fs.stat(fromAbs).then((st) => st.isDirectory(), () => false)) {
     if ((await moveFolderOnDisk(fromAbs, toAbs)) === 'destination-taken') throw destTaken();
   } else {
-    // One that holds only uploads kept in the database has no directory, and
-    // its rows are all there is to move.
-    if ((await isEntryOnDisk(fromAbs)) || (await uploadsHeldUnder(mp, fromRel, fromAt)).length === 0) {
-      throw new FileOpError(`Folder not found: ${fromRel}`, 'SOURCE_NOT_FOUND');
+    // One that holds only uploads kept in the database, or nothing any more, has
+    // no directory, and its rows are all there is to move.
+    const held = !(await isEntryOnDisk(fromAbs)) && (await uploadsHeldUnder(mp, fromRel, fromAt)).length > 0;
+    if (!held) {
+      if (!(await folderIsOnlyRows(mp, fromRel, fromAt))) {
+        throw new FileOpError(`Folder not found: ${fromRel}`, 'SOURCE_NOT_FOUND');
+      }
+      // Files join a row that is already at their new path, but this folder has
+      // only its rows, and those would go.
+      const isSource = (p: string) => sameStorePath(p, fromRel) || sameStorePath(p, fromAt);
+      if ((await folderRowsAt(mp, toRel, toAt)).some((row) => !isSource(row.path))) throw destTaken();
     }
     if (await isPathHeld(toAbs)) throw destTaken();
-    logger.debug('Moving a folder that holds only uploads kept in the database', { mountPointId: mp.id, fromPath: fromRel, toPath: toRel });
+    logger.debug('Moving a folder that has no directory', { mountPointId: mp.id, fromPath: fromRel, toPath: toRel });
   }
 
   // The index follows at once, in the job child too: the watcher sees the disk
@@ -300,17 +358,18 @@ async function moveFolderWithinMount(input: {
   // the history, take the place of any double.
   for (const fromPath of new Set([fromRel, fromAt])) {
     await changeFolderStoreIndex({ kind: 'folder-moved', mountPointId: mp.id, fromPath, toPath: toAt });
-    await sweepOpenDocuments(mp, fromPath, toRel);
   }
+  await sweepOpenDocuments(mp, fromRel, toRel, before);
   return { mountPointId: mp.id, fromPath: fromRel, toPath: toRel };
 }
 
 /**
  * Carry the Document-Mode rows open under a moved folder to its new path, as
- * the doc tools' folder moves do. Best-effort (the sweep logs and swallows its
+ * the doc tools' folder moves do; `before` is where a folder-backed store's were
+ * before the move. Best-effort (the sweep logs and swallows its
  * own failures). Loaded lazily: the document core sits above this module.
  */
-async function sweepOpenDocuments(mp: DocMountPoint, fromRel: string, toRel: string): Promise<void> {
+async function sweepOpenDocuments(mp: DocMountPoint, fromRel: string, toRel: string, before?: OpenBeforeMove): Promise<void> {
   const { sweepChatDocumentsAfterFolderMove } = await import('@/lib/documents/core');
   const swept = await sweepChatDocumentsAfterFolderMove({
     scope: 'document_store',
@@ -318,6 +377,7 @@ async function sweepOpenDocuments(mp: DocMountPoint, fromRel: string, toRel: str
     mountPointId: mp.id,
     oldFolderPath: fromRel,
     newFolderPath: toRel,
+    before,
   });
   logger.debug('Swept open documents after a store-browser folder move', {
     mountPointId: mp.id,
@@ -327,33 +387,16 @@ async function sweepOpenDocuments(mp: DocMountPoint, fromRel: string, toRel: str
   });
 }
 
-/**
- * The same for files moved one by one to another store out of a linked folder.
- * `moveFile` re-points the documents open under a file's real path; these are
- * open under the path through the link.
- */
-async function sweepOpenedThroughLink(
-  source: DocMountPoint,
-  dest: DocMountPoint,
-  files: ReadonlyArray<{ opened: string; to: string }>,
-): Promise<void> {
-  const { sweepChatDocumentsAfterMove } = await import('@/lib/documents/core');
-  let swept = 0;
-  for (const { opened, to } of files) {
-    swept += await sweepChatDocumentsAfterMove({
-      scope: 'document_store', mountPoint: source.name, mountPointId: source.id,
-      oldFilePath: opened, newFilePath: to, newMountPointId: dest.id,
-    });
-  }
-  logger.debug('Swept documents opened through a linked folder after its files moved', { mountPointId: source.id, destMountPointId: dest.id, files: files.length, rowsUpdated: swept });
-}
-
 // ============================================================================
 // Whole-folder walks: recursive delete, copy, move between stores
 // ============================================================================
 
 interface FolderTree {
-  /** The folder itself exists (a folder row / a directory, or files under it). */
+  /**
+   * The folder itself exists: a folder row / a directory, or files under it. In
+   * a folder-backed store a row with no directory is an empty folder
+   * ({@link folderIsOnlyRows}).
+   */
   exists: boolean;
   /** Where the index holds the folder's contents ({@link folderContentsPath}). */
   at: string;
@@ -388,13 +431,19 @@ async function readFolderTree(mp: DocMountPoint, rel: string): Promise<FolderTre
     const rows = await repos.docMountFolders.findByMountPointId(mp.id);
     folders = [...onDisk, ...rows.map((r) => r.path).filter((p) =>
       typeof p === 'string' && !known.has(p.toLowerCase()) && (under(p, at) || under(p, rel)))];
-    folderItself = await fs.stat(resolveFsAbsolute(mp, rel)).then((st) => st.isDirectory(), () => false);
+    folderItself = (await fs.stat(resolveFsAbsolute(mp, rel)).then((st) => st.isDirectory(), () => false))
+      || (await folderIsOnlyRows(mp, rel, at));
   } else {
     const rows = await repos.docMountFolders.findByMountPointId(mp.id);
     folders = rows.map((r) => r.path).filter((p): p is string => typeof p === 'string' && under(p, rel));
     folderItself = (await repos.docMountFolders.findByMountPointAndPath(mp.id, rel)) !== null;
   }
   return { exists: folderItself || files.length > 0, at, files, linkIds: links.map((l) => l.id), folders };
+}
+
+/** Whether a store has a folder at a path: a directory, a row, or files under it. */
+export async function folderExists(input: { mountPointId: string; relativePath: string }): Promise<boolean> {
+  return (await readFolderTree(await loadMount(input.mountPointId), normaliseRelativePath(input.relativePath))).exists;
 }
 
 async function createFolderAt(mp: DocMountPoint, rel: string): Promise<void> {
@@ -492,11 +541,8 @@ export async function deleteFolder(input: {
   const tree = await readFolderTree(mp, rel);
   if (!tree.exists) {
     if (!isFilesystemMount(mp)) throw new FileOpError(`Folder not found: ${rel}`, 'SOURCE_NOT_FOUND');
-    // Its row may be all that is left of it, and its subfolders' theirs, and the
-    // browser lists those.
-    if (tree.folders.length > 0) await removeEmptyFolders(mp, rel, tree.folders);
-    else await deleteEmptyFolder(input);
-    logger.debug('Deleted a folder that was only rows', { mountPointId: mp.id, path: rel, folders: tree.folders.length });
+    // Not found either, unless a broken link has taken its place and left its row.
+    await deleteEmptyFolder(input);
     publishMountChange(mp.id);
     return { mountPointId: mp.id, path: rel, deletedFiles: 0 };
   }
@@ -553,6 +599,11 @@ interface FolderTransferInput {
   fromPath: string;
   destMountPointId?: string;
   toPath: string;
+  /**
+   * For a move asked for in a chat. Its first open document may be a write the
+   * job child still holds (`openDocumentsBeforeMove`).
+   */
+  chatId?: string;
 }
 
 /**
@@ -597,7 +648,9 @@ async function planFolderTransfer(input: FolderTransferInput, kind: 'copy' | 'mo
   }
   // On disk anything at the path holds it, a file or a broken link too (#1138).
   const held = isFilesystemMount(dest) && (await isPathHeld(await resolveFsEntry(dest, toRel)));
-  if (held || (await uploadsHeldUnder(dest, toRel, toAt)).length > 0 || (await readFolderTree(dest, toRel)).exists) {
+  // A row with no directory does not: what arrives joins it, as in a move within a store.
+  const taken = async () => (await readFolderTree(dest, toRel)).exists && !(await folderIsOnlyRows(dest, toRel, toAt));
+  if (held || (await uploadsHeldAgainst(dest, toRel, toAt)).length > 0 || (await taken())) {
     throw new FileOpError(`Destination already exists: ${toRel}`, 'DEST_EXISTS');
   }
   await assertNoUploadAlong(dest, path.posix.dirname(toRel), path.posix.dirname(toAt));
@@ -656,7 +709,11 @@ export async function copyFolder(input: FolderTransferInput): Promise<FolderCopy
  * database rows or the directory, every link following). Into another store
  * each file is a per-file move — a database → database move keeps every link's
  * identity and hard-link group — then the emptied source folders go; a move
- * that fails part-way moves what it had moved back.
+ * that fails part-way moves what it had moved back. Between a folder-backed and
+ * a database-backed store a file moved and moved back would not be the one it
+ * was (an upload kept in the database would come back as a file on disk, or not
+ * at all when it has a caption), so there every file is copied before the first
+ * is removed (`moveFilesBetweenStorage`).
  */
 export async function moveFolder(input: FolderTransferInput): Promise<FolderTransferResult> {
   if (!input.destMountPointId || input.destMountPointId === input.mountPointId) {
@@ -676,10 +733,18 @@ export async function moveFolder(input: FolderTransferInput): Promise<FolderTran
   }
   const madeFolders = await makeDestFolders(dest, toRel, tree.folders.map(rebase));
   const moved: Array<{ from: string; to: string }> = [];
+  const moves = tree.files.map((file) => ({
+    sourceMountPointId: source.id, sourcePath: file, destMountPointId: dest.id, destPath: rebase(file),
+  }));
   try {
-    for (const file of tree.files) {
-      const result = await moveFile({ sourceMountPointId: source.id, sourcePath: file, destMountPointId: dest.id, destPath: rebase(file) });
-      moved.push({ from: file, to: result.destPath });
+    if (isFilesystemMount(source) !== isFilesystemMount(dest)) {
+      const results = await moveFilesBetweenStorage(moves);
+      moved.push(...results.map((result) => ({ from: result.sourcePath, to: result.destPath })));
+    } else {
+      for (const move of moves) {
+        const result = await moveFile(move);
+        moved.push({ from: move.sourcePath, to: result.destPath });
+      }
     }
   } catch (err) {
     logger.warn('Folder move failed; moving back', { mountPointId: source.id, fromRel, destMountPointId: dest.id, toRel, moved: moved.length, error: getErrorMessage(err) });
@@ -694,10 +759,6 @@ export async function moveFolder(input: FolderTransferInput): Promise<FolderTran
     throw err;
   }
   await removeEmptyFolders(source, fromRel, tree.folders);
-  if (tree.at !== fromRel) {
-    const throughLink = moved.map(({ from, to }) => ({ opened: `${fromRel}${rebase(from).slice(toRel.length)}`, to }));
-    await sweepOpenedThroughLink(source, dest, throughLink);
-  }
   publishMountChange(source.id);
   publishMountChange(dest.id);
   logger.info('Moved folder between stores', { mountPointId: source.id, fromRel, destMountPointId: dest.id, toRel, files: moved.length, folders: madeFolders.length });

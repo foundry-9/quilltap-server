@@ -33,7 +33,7 @@ import {
   resolveGeneralLibrary,
   resolveOperatorDocPath,
 } from '@/lib/documents/operator-doc-actions';
-import { documentExists, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
+import { documentExists, openDocumentsBeforeMove, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import {
   documentTargetFields,
   openDocumentFields,
@@ -354,6 +354,12 @@ async function handleRenameDocument(
     return resolution.response;
   }
 
+  // Asked before the rename, as every move asks it (#1141): where a link leads
+  // is sure only while the file is still in its old place.
+  const before = await openDocumentsBeforeMove(
+    { scope: data.scope, mountPoint: data.mountPoint, mountPointId: resolution.resolved.mountPointId, filePath: data.filePath },
+    { repos },
+  );
   const renamed = await renameDocumentResponse(
     STANDALONE_ACCESS_CONTEXT,
     resolution.resolved,
@@ -373,6 +379,7 @@ async function handleRenameDocument(
       oldFilePath: data.filePath,
       newFilePath,
       newDisplayTitle,
+      before,
     },
     { repos },
   );

@@ -21,10 +21,11 @@ import { convertBufferToPlainText, type SupportedFileType } from './converters';
 import { chunkStoreFile } from './chunker';
 import { textFileTypeFor } from './text-file-types';
 import { DocMountPoint } from '@/lib/schemas/mount-index.types';
-import { policyFor } from '@/lib/doc-edit/document-policy';
+import { strictestPolicy } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { assertBasePathAvailable, checkBasePathAvailability } from './base-path-availability';
 import { foldStorePath } from './store-path-fold';
+import { closeOtherNames, otherNamesOf, policyAmongNames } from './hard-link-names';
 import { withIndexPathLock } from './index-path-lock';
 import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import { walkTree } from '@/lib/files/walk';
@@ -571,6 +572,11 @@ async function indexFileOnDisk(
     mountPoint.id,
     relativePath
   );
+  // The file's hard links: one with a Markdown name gives the text frontmatter
+  // under every name. The text is what that is read from.
+  const names = await otherNamesOf({ absolutePath, bytes, sha256, nlink: stat.nlink, entry: existing });
+  const hasFrontmatter = fileType === 'markdown' || names.hasMarkdown;
+  const rawText = hasFrontmatter ? bytes.toString('utf8') : '';
 
   if (existing && existing.sha256 === sha256 && force) {
     logger.debug('Indexing a file with unchanged bytes again: forced', {
@@ -594,50 +600,31 @@ async function indexFileOnDisk(
         to: relativePath,
       });
     }
-    // Unchanged bytes keep their flags — unless the path closes them: a file
-    // already under `Disguises/` when the folder became closed to characters
-    // is closed by its next scan, not only by its next write.
-    if (isUnderDisguisesFolder(relativePath) && (existing.allowCharacterRead || existing.allowCharacterWrite || existing.allowEmbed)) {
-      const closed = policyFor(relativePath, fileType, null);
-      await repos.docMountFileLinks.updatePolicyFlags(existing.id, {
-        allowEmbed: closed.embed,
-        allowCharacterRead: closed.characterRead,
-        allowCharacterWrite: closed.characterWrite,
-      });
-      logger.debug('Closed an unchanged file under Disguises/ to characters', {
-        mountPointId: mountPoint.id,
-        relativePath,
-      });
-    }
-    // Elsewhere, an unchanged Markdown file is closed where its own
-    // frontmatter closes it and the link does not: a file moved out of
-    // `Disguises/` is re-opened by its path alone (the link kept no record of
-    // what the file asked for), and this pass is what applies the file's own
-    // settings again (#429). It only ever closes; it never opens a flag.
-    else if (fileType === 'markdown' && (existing.allowCharacterRead || existing.allowCharacterWrite || existing.allowEmbed)) {
-      const asked = policyFor(relativePath, fileType, bytes.toString('utf8'));
-      const allowEmbed = existing.allowEmbed && asked.embed;
-      const allowCharacterRead = existing.allowCharacterRead && asked.characterRead;
-      const allowCharacterWrite = existing.allowCharacterWrite && asked.characterWrite;
-      if (
-        allowEmbed !== existing.allowEmbed ||
-        allowCharacterRead !== existing.allowCharacterRead ||
-        allowCharacterWrite !== existing.allowCharacterWrite
-      ) {
+    // Unchanged bytes keep their flags, unless the path or the text closes
+    // them: a file already under `Disguises/` when the folder became closed to
+    // characters is closed by its next scan, not only by its next write; and one
+    // moved out of there is re-opened by its path alone (the link kept no record
+    // of what the file asked for), so its own frontmatter is applied again here
+    // (#429). It only ever closes; it never opens a flag.
+    const now = { embed: existing.allowEmbed, characterRead: existing.allowCharacterRead, characterWrite: existing.allowCharacterWrite };
+    if ((hasFrontmatter || isUnderDisguisesFolder(relativePath)) && (now.embed || now.characterRead || now.characterWrite)) {
+      const { embed, characterRead, characterWrite } = strictestPolicy(now, policyAmongNames(relativePath, fileType, rawText, names.hasMarkdown));
+      if (embed !== now.embed || characterRead !== now.characterRead || characterWrite !== now.characterWrite) {
         await repos.docMountFileLinks.updatePolicyFlags(existing.id, {
-          allowEmbed,
-          allowCharacterRead,
-          allowCharacterWrite,
+          allowEmbed: embed,
+          allowCharacterRead: characterRead,
+          allowCharacterWrite: characterWrite,
         });
-        logger.debug('Closed an unchanged Markdown file as its frontmatter asks', {
+        logger.debug('Closed an unchanged file as its path or its frontmatter asks', {
           mountPointId: mountPoint.id,
           relativePath,
-          allowEmbed,
-          allowCharacterRead,
-          allowCharacterWrite,
+          embed,
+          characterRead,
+          characterWrite,
         });
       }
     }
+    await closeOtherNames(relativePath, rawText, names.sameFile);
     return { status: 'unchanged' };
   }
 
@@ -682,8 +669,8 @@ async function indexFileOnDisk(
 
   // Per-document policy (`policyFor`): closed under `Disguises/`; elsewhere
   // the markdown frontmatter, which the text still carries. Non-markdown files
-  // keep the permissive defaults.
-  const policy = policyFor(relativePath, fileType, text);
+  // keep the permissive defaults, unless they are a hard link of a Markdown one.
+  const policy = policyAmongNames(relativePath, fileType, rawText, names.hasMarkdown);
 
   // linkFilesystemFile finds-or-creates the content row by sha (keeping its
   // UUID stable across rewrites) and (re)points the link at the new content.
@@ -694,6 +681,7 @@ async function indexFileOnDisk(
     allowCharacterRead: policy.characterRead,
     allowCharacterWrite: policy.characterWrite,
   }, chunks);
+  await closeOtherNames(relativePath, rawText, names.sameFile);
 
   const outcome: 'new' | 'modified' = existing ? 'modified' : 'new';
   logger.debug('Indexed a file on disk', {

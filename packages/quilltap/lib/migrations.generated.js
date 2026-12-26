@@ -1211,5 +1211,9 @@ module.exports = [
   {
     "id": "add-annotation-participant-id-v1",
     "description": "Scriptorium: annotations record the seat that wrote them, and are keyed by it (#1017)"
+  },
+  {
+    "id": "close-held-markdown-by-frontmatter-v1",
+    "description": "Scriptorium: Markdown files kept in the database are closed to characters as their frontmatter asks"
   }
 ];

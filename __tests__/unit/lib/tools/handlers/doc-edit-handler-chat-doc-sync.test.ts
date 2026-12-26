@@ -97,6 +97,13 @@ jest.mock('@/lib/mount-index/document-search', () => ({
   searchDocumentChunks: jest.fn(),
 }))
 
+jest.mock('@/lib/mount-index/folder-ops', () => ({
+  createFolder: jest.fn(),
+  deleteFolder: jest.fn(),
+  moveFolder: jest.fn(),
+  folderExists: jest.fn().mockResolvedValue(true),
+}))
+
 jest.mock('fs/promises', () => ({
   stat: jest.fn(),
   mkdir: jest.fn(),

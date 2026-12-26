@@ -21,6 +21,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { chunkDocument, chunkStoreFile } from '@/lib/mount-index/chunker';
 import { indexedFileType, processMountFile } from '@/lib/mount-index/scanner';
 import { isExtractableBlobPath } from '@/lib/mount-index/path-utils';
+import { isUploadWithoutFile } from '@/lib/mount-index/indexed-place';
 import { withIndexPathLock } from '@/lib/mount-index/index-path-lock';
 import { policyFor } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
@@ -105,9 +106,11 @@ async function reindexDatabaseDocument(
   let plainText: string;
   let lastModifiedIso: string;
   let isPictureRecord = false;
+  let policyText: string;
   const doc = await repos.docMountDocuments.findByMountPointAndPath(mountPointId, relativePath);
   if (doc) {
     plainText = doc.content;
+    policyText = doc.content;
     lastModifiedIso = doc.lastModified;
   } else {
     const blob = await repos.docMountBlobs.findByMountPointAndPath(mountPointId, relativePath);
@@ -120,6 +123,10 @@ async function reindexDatabaseDocument(
     // mtime its save returned must still match it after this pass.
     lastModifiedIso = blob.lastModified;
     isPictureRecord = !isExtractableBlobPath(relativePath);
+    // What an upload asks for is in its own bytes. The text on its link was
+    // derived from them, and need not have kept the frontmatter.
+    const bytes = fileType === 'markdown' ? await repos.docMountBlobs.readDataByFileId(blob.fileId) : null;
+    policyText = bytes ? bytes.toString('utf-8') : plainText;
   }
 
   // The file row + link of a database-backed store are written by the content
@@ -147,9 +154,8 @@ async function reindexDatabaseDocument(
   const chunks = isPictureRecord ? chunkDocument(plainText) : chunkStoreFile(relativePath, plainText);
 
   // Per-document policy (`policyFor`): closed under `Disguises/`; elsewhere
-  // the markdown frontmatter — `plainText` IS the raw markdown here
-  // (doc.content still carries the frontmatter block).
-  const policy = policyFor(relativePath, fileType, plainText);
+  // the markdown frontmatter of the file's own text.
+  const policy = policyFor(relativePath, fileType, policyText);
 
   // The chunks and the link's count change together, in one transaction.
   await repos.docMountChunks.replaceForLink(existingLink.id, mountPointId, chunks);
@@ -185,7 +191,8 @@ async function reindexDatabaseDocument(
  * theme-draft rule, then the re-chunk from the text the index holds, with the
  * link's policy flags (`policyFor`), behind the file's indexing lock.
  *
- * This is the one way a database store's file is indexed. `reindexSingleFile`
+ * This is the one way a database store's file is indexed, and an upload whose
+ * bytes a folder-backed store keeps in the database. `reindexSingleFile`
  * comes here after a write and swallows a failure; the operator reindex
  * (`lib/mount-index/reindex.ts`) comes here too and counts one, so this
  * throws what the repositories throw.
@@ -225,7 +232,7 @@ export async function reindexDatabaseStoreFile(
  *
  * @param mountPointId - The mount point this file belongs to
  * @param relativePath - Path relative to mount point basePath (or virtual path for database-backed stores)
- * @param absolutePath - Absolute filesystem path to the file, or empty string for database-backed stores
+ * @param absolutePath - Absolute filesystem path to the file, or empty string for a file whose bytes are in the database
  */
 export async function reindexSingleFile(
   mountPointId: string,
@@ -241,11 +248,12 @@ export async function reindexSingleFile(
       return;
     }
 
-    if (mountPoint.mountType === 'database') {
+    if (mountPoint.mountType === 'database' || await isUploadWithoutFile(mountPointId, relativePath, absolutePath)) {
       const outcome = await reindexDatabaseStoreFile(mountPoint, relativePath);
       logger.debug('Re-indexed a database-backed file after an edit', {
         mountPointId,
         relativePath,
+        mountType: mountPoint.mountType,
         status: outcome.status,
       });
       return;

@@ -2,14 +2,14 @@
  * NanoGPT LoRA dialects and per-model image options.
  *
  * NanoGPT's image route takes **flat, model-specific body keys** alongside the
- * common OpenAI-compatible fields — the same passthrough class as the
- * documented `guidance_scale` / `num_inference_steps` / `strength` / `seed`
- * controls. LoRAs ride that channel, and three different families spell them
+ * common OpenAI-compatible fields — the same class as the documented
+ * `guidance_scale` / `num_inference_steps` (see `image-dials.ts`) / `strength` /
+ * `seed` controls. LoRAs ride that channel, and three different families spell them
  * three different ways:
  *
  *   - `indexed`  — `lora_url_1`/`lora_scale_1` … up to 3 or 4 pairs
- *                  (the Flux 2 / Klein / Z-Image / Krea / MiniMax H3 set,
- *                  most of it wavespeed-hosted)
+ *                  (the Flux 2 / Klein / Z-Image / Krea / Qwen Image 2.1 /
+ *                  Anima / MOSS / P-H3 / MiniMax H3 set)
  *   - `weights`  — a single `lora_weights` + `lora_scale`, plus an optional
  *                  `hf_api_token` for private or gated HuggingFace weights
  *                  (the pruna p-image set)
@@ -28,15 +28,20 @@
  * which is the one failure mode nobody can see. The catalog fetch logs a
  * warning naming any model with the tag or the field that is missing here.
  *
- * The models of {@link UNCONFIRMED_LORA_MODELS} take adapters by NanoGPT's own
- * account, and their spelling is only inferred: NanoGPT's web studio posts the
- * `indexed` fields for them (or for the ids they were renamed from), and neither
- * the documentation nor the listing names any. They are sent no LoRA field, and
- * the profile says why ({@link loraFormatUnconfirmed}).
+ * **Where the fields come from.** NanoGPT publishes them in its web studio
+ * (nano-gpt.com/media). Its settings table gives, for each model, the LoRA
+ * fields, the strength's range and what a source may be. Its "API Request"
+ * dialog shows the request the settings make: `POST /api/v1/images/generations`
+ * with the model's public id and those same fields in the body. Both were read
+ * from the studio's public scripts on 2026-12-26 for every `indexed` family
+ * below that is not `retired` (#1143). The listing agrees where it says
+ * anything: `supported_parameters.loras.url_fields` for MiniMax H3, and "up to
+ * three" at "strengths from 0 to 4" in the descriptions of Krea 3, P-H3 and
+ * FLUX.3 Klein.
  *
- * To add a model, or to move one from that list to the table, have its fields
- * from its `supported_parameters.loras`, from the API documentation, or from a
- * picture made with an adapter that shows.
+ * To add a model, have its fields from one of those places, from the API
+ * documentation, or from a picture made with an adapter that shows. Until then
+ * its profile says that the adapters cannot be sent ({@link listsLoras}).
  *
  * @module qtap-plugin-nanogpt/image-loras
  */
@@ -52,10 +57,10 @@ export type NanoGPTLoraDialect = 'indexed' | 'weights' | 'url';
 export interface NanoGPTLoraFamily {
   /** Model-id prefix; the longest matching prefix wins. */
   prefix: string;
+  /** The entry is for the one model whose id is `prefix`: NanoGPT names no LoRA field for the longer ids. */
+  exact?: true;
   dialect: NanoGPTLoraDialect;
   support: ImageLoraSupport;
-  /** NanoGPT names the family's source fields and not the one for the strength, so none is sent. */
-  strengthFieldUnnamed?: true;
   /**
    * NanoGPT's catalog no longer lists the family's ids. It is kept for the
    * profiles that name one, and is not offered to a new one.
@@ -70,14 +75,16 @@ export interface NanoGPTLoraFamily {
  */
 const INDEXED_SCALE = { min: 0, max: 4, default: 1, step: 0.1 } as const;
 
-/**
- * The MiniMax H3 pair, as their `supported_parameters.loras` has it: three HTTPS
- * URLs. It says that an adapter has a strength and not what its field is called.
- */
-const MINIMAX_H3: Pick<NanoGPTLoraFamily, 'dialect' | 'support' | 'strengthFieldUnnamed'> = {
+/** Three adapters, each a HuggingFace `owner/model-name` or a link to the weights file. */
+const THREE_FROM_ANYWHERE: Pick<NanoGPTLoraFamily, 'dialect' | 'support'> = {
   dialect: 'indexed',
-  support: { maxLoras: 3, scale: { min: 1, max: 1, default: 1 }, sourceKinds: ['url'] },
-  strengthFieldUnnamed: true,
+  support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ['url', 'hf-repo'] },
+};
+
+/** Three adapters, each an `https://` link to the weights file and nothing else. */
+const THREE_BY_URL: Pick<NanoGPTLoraFamily, 'dialect' | 'support'> = {
+  dialect: 'indexed',
+  support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ['url'] },
 };
 
 /**
@@ -126,8 +133,23 @@ export const NANOGPT_LORA_FAMILIES: NanoGPTLoraFamily[] = [
     support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ['url', 'hf-repo'] },
     retired: true,
   },
-  { prefix: 'minimax-h3/text-to-image', ...MINIMAX_H3 },
-  { prefix: 'minimax-h3/image-edit', ...MINIMAX_H3 },
+  { prefix: 'flux-2-klein-base-4b/text-to-image-lora', ...THREE_FROM_ANYWHERE },
+  { prefix: 'flux-2-klein-base-4b/edit-lora', ...THREE_FROM_ANYWHERE },
+  { prefix: 'flux-2-klein-base-9b/text-to-image-lora', ...THREE_FROM_ANYWHERE },
+  { prefix: 'flux-2-klein-base-9b/edit-lora', ...THREE_FROM_ANYWHERE },
+  { prefix: 'krea-v2/turbo-lora', ...THREE_FROM_ANYWHERE },
+  { prefix: 'minimax-h3/text-to-image', ...THREE_BY_URL },
+  { prefix: 'minimax-h3/image-edit', ...THREE_BY_URL },
+  { prefix: 'krea/v3/lora', ...THREE_BY_URL },
+  { prefix: 'qwen-image-2.1/text-to-image-lora', ...THREE_BY_URL },
+  { prefix: 'qwen-image-2.1/edit-lora', ...THREE_BY_URL },
+  { prefix: 'anima/text-to-image-lora', ...THREE_BY_URL },
+  { prefix: 'moss-image/text-to-image-lora', ...THREE_BY_URL },
+  { prefix: 'p-h3-image', ...THREE_BY_URL },
+  { prefix: 'blackforestlabs/flux-3/klein/text-to-image', ...THREE_BY_URL },
+  { prefix: 'blackforestlabs/flux-3/klein/edit-image', ...THREE_BY_URL },
+  { prefix: 'blackforestlabs/flux-3/klein/base/text-to-image', ...THREE_BY_URL },
+  { prefix: 'blackforestlabs/flux-3/klein/base/edit-image', ...THREE_BY_URL },
 
   // ---- weights: lora_weights / lora_scale / hf_api_token ------------------
   {
@@ -154,6 +176,9 @@ export const NANOGPT_LORA_FAMILIES: NanoGPTLoraFamily[] = [
   // ---- url: lora_url / lora_strength / lora_preset ------------------------
   {
     prefix: 'flux-lora',
+    // `flux-lora/inpainting` has no LoRA field in NanoGPT's own studio, only a
+    // description that mentions adapters.
+    exact: true,
     dialect: 'url',
     support: {
       maxLoras: 1,
@@ -167,43 +192,25 @@ export const NANOGPT_LORA_FAMILIES: NanoGPTLoraFamily[] = [
 
 /**
  * The family whose dialect applies to `model` — exact prefix match, longest
- * first, so `flux-lora/inpainting` lands on `flux-lora` and
- * `wavespeed-ai/flux-2-klein-base-4b/edit-lora` lands on its own base entry
- * rather than on some shorter neighbour.
+ * first, so `wavespeed-ai/flux-2-klein-base-4b/edit-lora` lands on its own base
+ * entry rather than on some shorter neighbour. An `exact` entry takes no longer
+ * id, so `flux-lora/inpainting` has none.
  */
 export function matchLoraFamily(model: string | undefined): NanoGPTLoraFamily | undefined {
   if (!model) return undefined;
   return NANOGPT_LORA_FAMILIES
-    .filter((family) => model === family.prefix || model.startsWith(family.prefix))
+    .filter((family) => model === family.prefix || (!family.exact && model.startsWith(family.prefix)))
     .sort((a, b) => b.prefix.length - a.prefix.length)[0];
 }
 
 /**
- * Models NanoGPT says take adapters, whose request format is not confirmed. Each
- * id is listed whole: the plain `qwen-image-2.1/text-to-image` and
- * `anima/text-to-image` beside them take none. The Flux 2 Klein Base and Krea V2
- * ids are the `wavespeed-ai/` ones of the table under the names they have now.
+ * Whether NanoGPT's listing says the model takes adapters: by a tag on most
+ * models and by a field on others.
  */
-export const UNCONFIRMED_LORA_MODELS: readonly string[] = [
-  'flux-2-klein-base-4b/text-to-image-lora',
-  'flux-2-klein-base-4b/edit-lora',
-  'flux-2-klein-base-9b/text-to-image-lora',
-  'flux-2-klein-base-9b/edit-lora',
-  'krea-v2/turbo-lora',
-  'qwen-image-2.1/text-to-image-lora',
-  'qwen-image-2.1/edit-lora',
-  'anima/text-to-image-lora',
-  'krea/v3/lora',
-  'p-h3-image',
-  'blackforestlabs/flux-3/klein/text-to-image',
-  'blackforestlabs/flux-3/klein/edit-image',
-  'blackforestlabs/flux-3/klein/base/text-to-image',
-  'blackforestlabs/flux-3/klein/base/edit-image',
-];
-
-/** Whether NanoGPT says the model takes adapters and nothing confirms how they are sent. */
-export function loraFormatUnconfirmed(model: string | undefined): boolean {
-  return model !== undefined && UNCONFIRMED_LORA_MODELS.includes(model);
+export function listsLoras(
+  entry: { tags?: string[]; supported_parameters?: { loras?: unknown } } | undefined,
+): boolean {
+  return Boolean(entry?.tags?.includes('lora') || entry?.supported_parameters?.loras);
 }
 
 /**
@@ -211,14 +218,10 @@ export function loraFormatUnconfirmed(model: string | undefined): boolean {
  * else. The host hands over the profile's whole residual bag on purpose —
  * deciding what reaches the wire is the plugin's job, and an allow-list is the
  * only version of that decision that cannot leak a stray key into someone's
- * bill.
+ * bill. `num_inference_steps` and `guidance_scale` are not here: they go only
+ * to a model that has them (`applyImageDials` in `image-dials.ts`).
  */
-export const NANOGPT_PASSTHROUGH_KEYS: readonly string[] = [
-  'num_inference_steps',
-  'guidance_scale',
-  'steps',
-  'strength',
-];
+export const NANOGPT_PASSTHROUGH_KEYS: readonly string[] = ['strength'];
 
 /**
  * The two LoRA-adjacent keys deliberately *absent* from the list above.
@@ -330,7 +333,7 @@ export function applyLoras(
       const urlKey = `lora_url_${index + 1}`;
       body[urlKey] = lora.source;
       keys.push(urlKey);
-      if (lora.scale !== undefined && !family.strengthFieldUnnamed) {
+      if (lora.scale !== undefined) {
         const scaleKey = `lora_scale_${index + 1}`;
         body[scaleKey] = lora.scale;
         keys.push(scaleKey);

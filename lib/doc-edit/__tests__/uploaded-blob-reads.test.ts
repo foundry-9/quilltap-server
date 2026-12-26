@@ -186,7 +186,7 @@ describe('doc_read_file reads an uploaded text blob (bug 260)', () => {
   it('still reports a missing file when there is no blob either', async () => {
     await expect(
       handleReadFile({ uri: 'qtap://project/MISSING.md' } as never, toolContext),
-    ).rejects.toMatchObject({ code: 'ENOENT' });
+    ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'File not found: MISSING.md' });
   });
 });
 

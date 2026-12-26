@@ -590,6 +590,8 @@ describe('deleteDocument', () => {
 
     jest.mocked(statResolvedFile).mockResolvedValueOnce(DIR)
     await expect(deleteDocument(disk('Notes'))).resolves.toBe('not-a-file')
+    // A store whose own folder is there, so that the file is what is missing.
+    mockFindStoreById.mockResolvedValue({ id: 'mp-fs', enabled: true, conversionStatus: 'idle', mountType: 'filesystem', basePath: process.cwd() })
     await expect(deleteDocument(disk('gone.md'))).resolves.toBe('not-found')
     expect(deleteFile).toHaveBeenCalledTimes(1)
   })

@@ -30,10 +30,11 @@ import { NANOGPT_BASE_URL, STATIC_IMAGE_MODEL_IDS } from './models';
 import {
   applyLoras,
   applyPassthroughParameters,
-  loraFormatUnconfirmed,
+  listsLoras,
   matchLoraFamily,
   NANOGPT_LORA_FAMILIES,
 } from './image-loras';
+import { applyImageDials, imageDials, type CatalogDial, type ImageDial } from './image-dials';
 import { fitImageShape } from './image-sizes';
 
 const logger = createPluginLogger('qtap-plugin-nanogpt');
@@ -51,6 +52,9 @@ export interface NanoGPTImageModelEntry {
     quality?: string[] | { values?: string[]; default?: string };
     /** Present on the few models that name their LoRA fields. */
     loras?: { max_items?: number; url_fields?: string[] };
+    /** Present on the few models whose entry names them. */
+    num_inference_steps?: CatalogDial;
+    guidance_scale?: CatalogDial;
   };
   capabilities?: {
     image_generation?: boolean;
@@ -212,12 +216,6 @@ export class NanoGPTImageProvider implements ImageProviderBase {
     if (params.seed !== undefined) {
       extraBody.seed = params.seed;
     }
-    if (params.guidanceScale !== undefined) {
-      extraBody.guidance_scale = params.guidanceScale;
-    }
-    if (params.steps !== undefined) {
-      extraBody.num_inference_steps = params.steps;
-    }
     if (params.negativePrompt) {
       extraBody.negative_prompt = params.negativePrompt;
     }
@@ -235,7 +233,28 @@ export class NanoGPTImageProvider implements ImageProviderBase {
       }
     }
 
-    const passthroughKeys = applyPassthroughParameters(extraBody, params.profileParameters);
+    // A profile keeps its steps and guidance when its model changes, so a value
+    // saved for another model is left out here rather than sent.
+    const dials = applyImageDials(extraBody, imageDials(model, sizeCatalog), params);
+    if (dials.dropped.length > 0) {
+      logger.debug('Leaving out steps or guidance the model does not take', {
+        context: 'NanoGPTImageProvider.generateImage',
+        model,
+        dropped: dials.dropped,
+      });
+    }
+    if (dials.fitted.length > 0) {
+      logger.debug('Bringing steps or guidance into the range the model takes', {
+        context: 'NanoGPTImageProvider.generateImage',
+        model,
+        fitted: dials.fitted,
+      });
+    }
+
+    const passthroughKeys = [
+      ...dials.keys,
+      ...applyPassthroughParameters(extraBody, params.profileParameters),
+    ];
     const applied = applyLoras(extraBody, model, params.loras, params.profileParameters);
 
     // Named rather than counted: when the dogfood run checks whether the flat
@@ -430,10 +449,7 @@ export class NanoGPTImageProvider implements ImageProviderBase {
     const payload = (await response.json()) as { data?: NanoGPTImageModelEntry[] };
     const entries = Array.isArray(payload.data) ? payload.data : [];
 
-    // NanoGPT announces adapters by a tag on most models and by a field on others.
-    const loraModels = entries.filter(
-      (e) => e.tags?.includes('lora') || Boolean(e.supported_parameters?.loras),
-    );
+    const loraModels = entries.filter(listsLoras);
 
     detailedCatalog = new Map(entries.map((entry) => [entry.id, entry]));
     detailedCatalogFetchedAt = Date.now();
@@ -447,7 +463,7 @@ export class NanoGPTImageProvider implements ImageProviderBase {
     // profile cannot send adapters. Name it: this line is how the table is
     // found to be out of date.
     const unmapped = loraModels
-      .filter((e) => !matchLoraFamily(e.id) && !loraFormatUnconfirmed(e.id))
+      .filter((e) => !matchLoraFamily(e.id))
       .map((e) => e.id);
     if (unmapped.length > 0) {
       logger.warn('NanoGPT lists LoRA models whose request format this plugin does not know', {
@@ -460,12 +476,18 @@ export class NanoGPTImageProvider implements ImageProviderBase {
   }
 }
 
-const UNCONFIRMED_LORA_GROUP: ProviderOptionGroup = {
+const UNKNOWN_LORA_GROUP: ProviderOptionGroup = {
   title: 'LoRA Adapters',
   helpText:
-    "NanoGPT assures us that this model takes LoRA adapters, but the form in which it wishes to receive them is not confirmed. Until it is, none will be sent, and pictures are painted without. Any adapters this profile keeps remain in its possession, quite unharmed.",
+    "NanoGPT assures us that this model takes LoRA adapters, but the form in which it wishes to receive them is not known to this establishment. Until it is, none will be sent, and pictures are painted without. Any adapters this profile keeps remain in its possession, quite unharmed.",
   fields: [],
 };
+
+/** The range a model takes and what a blank field gets, as far as NanoGPT states them. */
+function describeDial(dial: ImageDial): string {
+  const range = dial.min !== undefined && dial.max !== undefined ? `This model takes ${dial.min} to ${dial.max}. ` : '';
+  return range + (dial.default !== undefined ? `Blank leaves it at the model's own ${dial.default}.` : 'Blank leaves it to the model.');
+}
 
 /**
  * Build the image-profile options schema for a model.
@@ -473,14 +495,15 @@ const UNCONFIRMED_LORA_GROUP: ProviderOptionGroup = {
  * Sizes and the image count come from the cached detailed catalog when it has
  * the model, so the picker offers what this model actually accepts rather than
  * one hardcoded list for two hundred models. The per-family extras
- * (steps, guidance, the fal preset, the pruna token) are gated with
- * `appliesToModels`, so a profile pointed at `hidream` is not offered a
- * `lora_preset` box it has no use for.
+ * (the fal preset, the pruna token) are gated with `appliesToModels`, so a
+ * profile pointed at `hidream` is not offered a `lora_preset` box it has no use
+ * for. Steps and guidance are in the schema only for a model that has them
+ * (`imageDials`).
  *
  * LoRA URLs and scales are deliberately absent: they are a structured
  * repeating pair with their own editor, declared through `loraSupport`. A model
- * whose LoRA format is not confirmed declares none, and a group with no fields
- * says why its profile has no such editor.
+ * NanoGPT lists as taking adapters in a format this plugin does not know declares
+ * none, and a group with no fields says why its profile has no such editor.
  */
 export function getNanoGPTImageOptionsSchema(model?: string): ProviderOptionsSchema {
   const entry = catalogEntry(model);
@@ -531,37 +554,27 @@ export function getNanoGPTImageOptionsSchema(model?: string): ProviderOptionsSch
     });
   }
 
-  // Diffusion dials. NanoGPT documents these as model-specific generation
-  // controls; they mean nothing to the routed API models (GPT Image, Recraft),
-  // so they are offered only to the open-weight families that read them.
-  const diffusionModels = [
-    'flux-lora',
-    'flux-2-dev',
-    'flux-2-klein-4b',
-    'flux-2-klein-9b',
-    'z-image-turbo-lora',
-    'hidream',
-    'wavespeed-ai/*',
-    'pruna-ai/*',
-  ];
-
-  fields.push(
-    {
+  // Steps and guidance, only for a model that has them: anywhere else a value
+  // typed here would do nothing, and nobody would be told (#1142).
+  const dials = imageDials(model, entry?.supported_parameters);
+  if (dials.steps) {
+    fields.push({
       key: 'num_inference_steps',
       label: 'Inference Steps',
       type: 'number',
-      helpText: 'More steps, more refinement, more time and money. Blank leaves it to the model.',
-      appliesToModels: diffusionModels,
-    },
-    {
+      helpText: `More steps, more refinement, more time. ${describeDial(dials.steps)}`,
+      default: dials.steps.default,
+    });
+  }
+  if (dials.guidance) {
+    fields.push({
       key: 'guidance_scale',
       label: 'Guidance Scale',
       type: 'number',
-      helpText:
-        'How closely the model is held to the prompt. Low wanders and invents; high obeys and stiffens. Blank leaves it to the model.',
-      appliesToModels: diffusionModels,
-    },
-  );
+      helpText: `How closely the model is held to the prompt. Low wanders and invents; high obeys and stiffens. ${describeDial(dials.guidance)}`,
+      default: dials.guidance.default,
+    });
+  }
 
   // The fal-hosted flux-lora family is the only one that takes a named preset.
   fields.push({
@@ -595,7 +608,7 @@ export function getNanoGPTImageOptionsSchema(model?: string): ProviderOptionsSch
           "NanoGPT routes each request to the named model's own atelier, so these controls mean whatever that establishment takes them to mean — and the ones it has no use for are simply not offered. Sizes and the image count come from the model's own advertised capabilities where NanoGPT publishes them.",
         fields,
       },
-      ...(loraFormatUnconfirmed(model) ? [UNCONFIRMED_LORA_GROUP] : []),
+      ...(listsLoras(entry) && !matchLoraFamily(model) ? [UNKNOWN_LORA_GROUP] : []),
     ],
   };
 }

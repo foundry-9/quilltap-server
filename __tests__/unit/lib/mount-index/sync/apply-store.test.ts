@@ -42,7 +42,7 @@ describe('apply-store', () => {
     blobs = {
       readDataByFileId: jest.fn().mockResolvedValue(null),
       findByFileId: jest.fn(),
-      updateDescription: jest.fn().mockResolvedValue(undefined),
+      updateDescription: jest.fn().mockResolvedValue({ id: 'blob-1' }),
     };
     ensureFolderPath.mockResolvedValue('folder-id');
     extractBlobText.mockResolvedValue(true);

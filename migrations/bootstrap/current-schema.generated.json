@@ -301,7 +301,8 @@
     "add-courier-pending-delivery-field-v1",
     "add-wardrobe-wear-stats-created-at-index-v1",
     "repair-doc-mount-missing-folder-refs-v1",
-    "add-annotation-participant-id-v1"
+    "add-annotation-participant-id-v1",
+    "close-held-markdown-by-frontmatter-v1"
   ],
   "databases": {
     "main": {

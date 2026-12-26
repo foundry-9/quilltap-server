@@ -156,7 +156,7 @@ export function composeLetterContent(frontmatter: MailFrontmatter, body: string)
 export function parseLetter(content: string): ParsedLetter {
   const parsed = parseFrontmatter(content);
   const data = parsed.data ?? {};
-  const body = content.slice(parsed.bodyStartOffset).replace(/^\n+/, '');
+  const body = content.slice(parsed.bodyStartOffset).replace(/^(?:\r?\n)+/, '');
   return {
     frontmatter: {
       from: typeof data.from === 'string' ? data.from : 'Someone',

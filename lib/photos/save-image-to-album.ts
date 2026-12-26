@@ -19,6 +19,7 @@
  * @module photos/save-image-to-album
  */
 
+import path from 'path';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -36,7 +37,7 @@ import {
 } from './keep-image-markdown';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
 import { albumPictureFor, runAlbumSave, withAlbumPath } from './album-picture';
-import { isPhotosRelativePath, PHOTOS_FOLDER } from './photos-paths';
+import { albumPathTester } from './album-places';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { findStoredFilesBySha256, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import type { DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
@@ -134,9 +135,8 @@ async function findExistingPhotosLink(
 ): Promise<{ id: string; relativePath: string; createdAt: string } | null> {
   const repos = getRepositories();
   const links = await repos.docMountFileLinks.findByMountPointId(mountPointId);
-  const copies = links.filter(
-    l => hashes.includes(l.sha256) && isPhotosRelativePath(l.relativePath)
-  );
+  const isInAlbum = await albumPathTester(await repos.docMountPoints.findById(mountPointId));
+  const copies = links.filter(l => hashes.includes(l.sha256) && isInAlbum(l.relativePath));
   const collision = copies.find(l => !leavingLinkIds.includes(l.id));
   if (copies.length > 0 && !collision) {
     logger.debug('[saveImageToAlbum] The caller has already deleted or moved every copy out of the album; saving again', {
@@ -297,7 +297,7 @@ export async function saveImageToAlbum(
     }
 
     return withAlbumPath(mountPointId, filename, picture, async (requestedPath) => {
-      const folderId = await ensureFolderPath(mountPointId, PHOTOS_FOLDER);
+      const folderId = await ensureFolderPath(mountPointId, path.posix.dirname(requestedPath));
       return repos.docMountFileLinks.linkBlobContent({
         mountPointId,
         relativePath: requestedPath,

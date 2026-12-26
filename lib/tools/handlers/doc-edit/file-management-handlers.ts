@@ -21,6 +21,7 @@ import {
   type DocEditScope,
   type ResolvedPath,
 } from '@/lib/doc-edit';
+import { FileNotFoundError } from '@/lib/doc-edit/path-resolver';
 import type { DocMoveFileInput, DocMoveFileOutput } from '../../doc-move-file-tool';
 import type { DocCopyFileInput, DocCopyFileOutput } from '../../doc-copy-file-tool';
 import type { DocDeleteFileInput, DocDeleteFileOutput } from '../../doc-delete-file-tool';
@@ -34,7 +35,7 @@ import {
   deleteDatabaseFolder,
   moveDatabaseFolder,
 } from '@/lib/mount-index/database-store';
-import { createFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
+import { createFolder, deleteFolder, folderExists, moveFolder } from '@/lib/mount-index/folder-ops';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import {
   postLibrarianDeleteAnnouncement,
@@ -45,6 +46,7 @@ import {
   documentHiddenFromCharacters,
 } from '@/lib/services/librarian-notifications/writer';
 import {
+  assertMissingNotUnreachable,
   readDocument,
   createDocument,
   statDocument,
@@ -52,9 +54,11 @@ import {
   pictureWithoutText,
   renameDocument,
   deleteDocument,
+  openDocumentsBeforeMove,
   sweepChatDocumentsAfterMove,
   sweepChatDocumentsAfterFolderMove,
 } from '@/lib/documents/core';
+import { fileHiddenAtNewPath, textHiddenAtNewPath } from '@/lib/services/librarian-notifications/hidden-at-new-path';
 import {
   logger,
   type DocEditToolContext,
@@ -65,10 +69,16 @@ import {
   uriForResolvedPath,
   assertCharacterMayRead,
   assertCharacterMayWrite,
+  assertNoClosedFileAlong,
+  isFileClosedToCharacter,
   assertFolderHasNoWriteProtectedDescendants,
   assertPeerVaultCoreClosedToWrites,
   publishedMountPoint,
   ownMoveBoundFor,
+  answerFileNotFound,
+  assertSomethingAt,
+  isNothingThere,
+  isSomethingAt,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -95,14 +105,16 @@ export async function handleMoveFile(
   // destination is gated too in case it would overwrite a protected file
   // (assertCharacterMayWrite is a no-op when the destination doesn't exist yet).
   await assertCharacterMayWrite(resolvedSource, context);
+  await assertSomethingAt(resolvedSource);
   await assertCharacterMayWrite(resolvedDest, context);
 
   // Capture the source's read-policy before the move relocates its link, so a
   // character_read:false document isn't announced to characters (operator path).
+  // The new path can close it too.
   const hiddenFromCharacters = await documentHiddenFromCharacters(
     resolvedSource.mountPointId,
     resolvedSource.relativePath,
-  );
+  ) || await fileHiddenAtNewPath(resolvedSource, resolvedDest);
 
   const destinationTaken = {
     success: false,
@@ -119,13 +131,25 @@ export async function handleMoveFile(
     return destinationTaken;
   }
 
+  // Where the store's open documents are, asked before the move: one open by a
+  // path through a linked folder follows its file too (#1141).
+  const openAt = {
+    scope,
+    mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
+    mountPointId: resolvedSource.mountPointId,
+  };
+  const before = await openDocumentsBeforeMove(
+    { ...openAt, filePath: resolvedSource.relativePath },
+    { chatId: context.chatId },
+  );
+
   // The core checks the source and the destination, moves the link row or
   // the file, and refreshes a moved file on disk.
   const moved = await renameDocument(resolvedSource, resolvedDest);
   if (!moved.ok) {
     switch (moved.reason) {
       case 'source-missing':
-        return { success: false, error: `Source file not found: ${input.path}` };
+        return answerFileNotFound(resolvedSource);
       case 'source-not-a-file':
         logger.debug('doc_move_file: refused a folder', {
           mountPointId: resolvedSource.mountPointId,
@@ -151,11 +175,10 @@ export async function handleMoveFile(
   // canonical paths: a row holds the path the store holds, not the spelling
   // this call happened to type.
   await sweepChatDocumentsAfterMove({
-    scope,
-    mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
-    mountPointId: resolvedSource.mountPointId,
+    ...openAt,
     oldFilePath: resolvedSource.relativePath,
     newFilePath: resolvedDest.relativePath,
+    before,
   }, { logFields: { chatId: context.chatId } });
 
   logger.info('Moved document', {
@@ -280,6 +303,7 @@ export async function handleCopyFile(
   const resolvedSource = await resolveDocEditPath('document_store', sourcePath, readContext);
   // You can't copy what you can't read — gate the source by character_read.
   await assertCharacterMayRead(resolvedSource, context);
+  await assertSomethingAt(resolvedSource);
 
   // Initial destination resolve is against the raw dest_path; we re-resolve
   // below once we know whether to append the source basename.
@@ -350,13 +374,13 @@ export async function handleCopyFile(
     }
     content = source.content;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+    if (isNothingThere(error)) {
       // A picture with nothing to read is there all the same (#1096).
       if (await pictureWithoutText(resolvedSource)) {
         logger.info('doc_copy_file: refused to copy a file kept as a picture, which has no text', { path: sourcePath });
         return { success: false, error: `Source file is kept as a picture, so it cannot be copied as text: ${sourcePath}.` };
       }
-      return { success: false, error: `Source file not found: ${sourcePath}` };
+      return answerFileNotFound(resolvedSource);
     }
     throw error;
   }
@@ -396,11 +420,12 @@ export async function handleCopyFile(
     destUri: copiedUri,
     origin: await resolveActorOrigin(context),
     // Gate by the source's read-policy: a character_read:false source must not
-    // be named in an announcement to characters (operator path).
+    // be named in an announcement to characters (operator path). Nor must a copy
+    // that its new name or folder closes.
     hiddenFromCharacters: await documentHiddenFromCharacters(
       resolvedSource.mountPointId,
       resolvedSource.relativePath,
-    ),
+    ) || textHiddenAtNewPath(content, resolvedDest),
   });
 
   const result: DocCopyFileOutput = {
@@ -442,9 +467,7 @@ export async function handleDeleteFile(
   );
 
   const outcome = await deleteDocument(resolved);
-  if (outcome === 'not-found') {
-    return { success: false, error: `File not found: ${input.path}` };
-  }
+  if (outcome === 'not-found') return answerFileNotFound(resolved);
   if (outcome === 'not-a-file') {
     return { success: false, error: `Path is a folder, not a file: ${input.path}. doc_delete_file deletes files only; nothing was deleted.` };
   }
@@ -488,6 +511,10 @@ export async function handleCreateFolder(
   const resolved = await resolveDocEditPath(scope, input.path, await buildWriteResolutionContext(input, context));
   // No folder is made inside another character's core.
   await assertPeerVaultCoreClosedToWrites(resolved, context, 'folder');
+  // Nor one at or below a file the character may not know of: the store would
+  // refuse it by naming that file.
+  await assertNoClosedFileAlong(resolved, context);
+  if (await isFileClosedToCharacter(resolved, context)) return answerFileNotFound(resolved);
 
   // Database-backed mounts: create explicit folder rows
   if (resolved.mountType === 'database' && resolved.mountPointId) {
@@ -554,6 +581,42 @@ export async function handleCreateFolder(
   };
 }
 
+/**
+ * The place of a path given as a folder, or null when it is in `Disguises/` or
+ * leads there: the resolver answers a character with a missing file's words, and
+ * a folder tool has its own for a folder that is not there.
+ */
+async function resolveFolderOrNothing(...args: Parameters<typeof resolveDocEditPath>): Promise<ResolvedPath | null> {
+  try {
+    return await resolveDocEditPath(...args);
+  } catch (error) {
+    if (!(error instanceof FileNotFoundError)) throw error;
+    logger.debug('A path given as a folder is closed to the caller; answered as missing', { scope: args[0] });
+    return null;
+  }
+}
+
+/**
+ * Whether a path given as a folder is, to the caller, one where nothing is: truly
+ * nothing, or a file closed to characters. Asked in one place, before anything
+ * else is looked up, so the two get the same answer whatever else is wrong with
+ * the call. A project's legacy directory is in no store and closes nothing.
+ *
+ * @throws FileOpError `CONFLICT` when the store's own folder is not there
+ */
+async function isNothingToCaller(resolved: ResolvedPath, context: DocEditToolContext): Promise<boolean> {
+  if (!resolved.mountPointId) return false;
+  const nothing = await isFileClosedToCharacter(resolved, context)
+    // A link at the end of the path is there even when it leads nowhere.
+    || !(resolved.entryPath !== undefined || await isSomethingAt(resolved)
+      || await folderExists({ mountPointId: resolved.mountPointId, relativePath: resolved.relativePath }));
+  if (nothing) {
+    await assertMissingNotUnreachable(resolved);
+    logger.debug('No folder at the path for this caller', { mountPointId: resolved.mountPointId, relativePath: resolved.relativePath });
+  }
+  return nothing;
+}
+
 // --- doc_delete_folder ---
 
 export async function handleDeleteFolder(
@@ -565,10 +628,14 @@ export async function handleDeleteFolder(
     return { success: false, error: 'A `path` or a `uri` is required.' };
   }
   const scope = (input.scope || 'document_store') as DocEditScope;
-  const resolved = await resolveDocEditPath(scope, input.path, await buildWriteResolutionContext(input, context));
+  const resolved = await resolveFolderOrNothing(scope, input.path, await buildWriteResolutionContext(input, context));
+  if (resolved) await assertPeerVaultCoreClosedToWrites(resolved, context, 'folder');
+  // A file closed to characters is no folder and no file to them.
+  if (!resolved || await isNothingToCaller(resolved, context)) {
+    return { success: false, error: `Folder not found: ${input.path}` };
+  }
   // A character may not delete a folder that holds a protected document.
   await assertFolderHasNoWriteProtectedDescendants(resolved, context);
-  await assertPeerVaultCoreClosedToWrites(resolved, context, 'folder');
 
   // Database-backed mount: delete explicit folder rows
   if (resolved.mountType === 'database' && resolved.mountPointId) {
@@ -696,15 +763,23 @@ export async function handleMoveFolder(
 
   // Resolve source path
   const writeContext = await buildWriteResolutionContext(input, context);
-  const resolvedSource = await resolveDocEditPath(scope, input.path, writeContext);
-  const resolvedDest = await resolveDocEditPath(scope, input.new_path, writeContext);
+  const resolvedSource = await resolveFolderOrNothing(scope, input.path, writeContext);
 
+  // Neither end of a folder move may lie in another character's core.
+  if (resolvedSource) await assertPeerVaultCoreClosedToWrites(resolvedSource, context, 'folder');
+  // As in doc_delete_folder: a closed file at the source is answered as nothing
+  // there, and before anything is said of the destination, which is refused as
+  // every write to such a file is.
+  if (!resolvedSource || await isNothingToCaller(resolvedSource, context)) {
+    return { success: false, error: `Source folder not found: ${input.path}` };
+  }
+  const resolvedDest = await resolveDocEditPath(scope, input.new_path, writeContext);
+  await assertPeerVaultCoreClosedToWrites(resolvedDest, context, 'folder');
+  await assertNoClosedFileAlong(resolvedDest, context);
+  if (await isFileClosedToCharacter(resolvedDest, context)) return answerFileNotFound(resolvedDest);
   // Moving a folder relocates everything under it — a character may not move a
   // folder that holds a protected document.
   await assertFolderHasNoWriteProtectedDescendants(resolvedSource, context);
-  // Neither end of a folder move may lie in another character's core.
-  await assertPeerVaultCoreClosedToWrites(resolvedSource, context, 'folder');
-  await assertPeerVaultCoreClosedToWrites(resolvedDest, context, 'folder');
 
   // Database-backed mount: route move through the database-store module
   if (resolvedSource.mountType === 'database' && resolvedSource.mountPointId) {
@@ -778,6 +853,7 @@ export async function handleMoveFolder(
         fromPath: resolvedSource.relativePath,
         destMountPointId: resolvedDest.mountPointId,
         toPath: resolvedDest.relativePath,
+        chatId: context.chatId,
       });
     } else {
       // A project's legacy directory, in no store: nothing is indexed, so the

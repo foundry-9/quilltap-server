@@ -9,9 +9,11 @@ import { logger } from '@/lib/logger';
 import { writeFileWithMtimeCheck, reindexSingleFile, type ResolvedPath } from '@/lib/doc-edit';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { getRepositories } from '@/lib/repositories/factory';
+import { assertNoUploadAbove } from '@/lib/mount-index/indexed-place';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { getErrorMessage } from '@/lib/error-utils';
 import { DocumentConflictError } from './errors';
-import { documentExists, encodingRefusal, heldInAnotherEncoding, pathTaken } from './read';
+import { documentExists, encodingRefusal, heldInAnotherEncoding, pathTaken, takenByOtherSpelling, uploadHoldingPath } from './read';
 import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 import { runDetached } from '@/lib/process/stoppable-runs';
 import { isJobChild } from '@/lib/process/runtime';
@@ -158,6 +160,29 @@ export async function afterDocumentWrite(resolved: ResolvedPath): Promise<void> 
 }
 
 /**
+ * Refuse to put a file below an upload whose bytes a folder-backed store keeps
+ * in the database: the folder made for it would hide the upload (#1144). Asked
+ * before a write or a move makes the parent folder. A path in a database-backed
+ * store, or in none, has nothing to ask.
+ *
+ * Nor is a new file put at an upload's accented name in other letter case or
+ * Unicode form: on a disk that takes the two names for one, the file would hide
+ * the upload. A write over the upload by its own name, or over a file that is on
+ * disk already, is let through.
+ *
+ * @throws FileOpError('INVALID_PATH') below an upload
+ * @throws FileOpError('DEST_EXISTS') at another spelling of an upload's name
+ */
+export async function assertRoomForFile(resolved: ResolvedPath): Promise<void> {
+  if (!resolved.mountPointId || resolved.mountType === 'database') return;
+  const store = await getRepositories().docMountPoints.findById(resolved.mountPointId);
+  if (!store) return;
+  await assertNoUploadAbove(store, resolved.relativePath);
+  const taken = await takenByOtherSpelling(resolved);
+  if (taken) throw new FileOpError(taken, 'DEST_EXISTS');
+}
+
+/**
  * Write a document's content, with the mtime precondition when
  * `expectedMtime` is given, then {@link afterDocumentWrite} — which re-chunks
  * only a write to disk ({@link storeWriterOwnsChunking}). A stale
@@ -167,7 +192,8 @@ export async function afterDocumentWrite(resolved: ResolvedPath): Promise<void> 
  * Refused, before anything is written, when the store is being converted or
  * is disabled ({@link guardDocumentWrite}), and when the file there is not
  * valid UTF-8 (`DocumentEncodingError`): whatever text the caller holds was
- * read from it with replacement characters, or not read at all.
+ * read from it with replacement characters, or not read at all. A path below an
+ * upload is refused too ({@link assertRoomForFile}).
  */
 export async function writeDocument(
   resolved: ResolvedPath,
@@ -192,6 +218,7 @@ async function writeThroughStore(
   create: CreateDocumentOptions | null,
   mergeBase?: string | null,
 ): Promise<{ mtime: number }> {
+  await assertRoomForFile(resolved);
   let mtime: number;
   try {
     ({ mtime } = create
@@ -285,13 +312,14 @@ export async function ensureDocument(
  * only the index being behind: the file was moved or deleted outside Quilltap.
  * Such a row does not hold the path (#1090). An
  * upload's does, since its bytes are in the database ({@link documentExists}),
- * one reached through a linked folder too.
+ * one reached through a linked folder too, and one whose accented name is this
+ * one in another spelling ({@link uploadHoldingPath}).
  * A move or a copy still asks {@link pathTaken}: a moved link needs a path no
  * other row has.
  */
 async function heldAgainstCreate(resolved: ResolvedPath): Promise<boolean> {
   if (resolved.mountType === 'database') return pathTaken(resolved);
-  return documentExists(resolved);
+  return (await documentExists(resolved)) || (await uploadHoldingPath(resolved)) !== null;
 }
 
 /** The creation itself, after the guard. */

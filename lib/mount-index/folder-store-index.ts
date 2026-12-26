@@ -43,8 +43,9 @@ import { reindexLinkGroupSiblings } from './link-groups';
 import { publishMountChange } from './realtime';
 import { resolveFsAbsolute } from './resolve-fs-absolute';
 import { detectFileType, indexedFileType, processMountFile, removeMountFile } from './scanner';
+import { detectNativeText } from './path-utils';
 import { foldStorePath, sameStorePath } from './store-path-fold';
-import { indexedEntryPathAt, indexedPlaceOf, type IndexedPlace } from './indexed-place';
+import { findUploadHiddenBy, indexedEntryPathAt, indexedPlaceOf, type IndexedPlace } from './indexed-place';
 
 const logger = createServiceLogger('MountIndex:FolderStoreIndex');
 
@@ -178,17 +179,59 @@ function entryCanMoveTo(store: DocMountPoint, from: string, to: string): boolean
 }
 
 /**
+ * A file written over an upload kept in the database takes the upload's entry,
+ * as the index does by itself for a name in other ASCII letters. For an accented
+ * name in another letter case or Unicode form it would make a second entry
+ * instead, and leave the upload's behind a file that answers to both names. So
+ * the upload's entry gets the file's spelling first, when the disk takes the two
+ * names for one file and the file has no entry of its own yet.
+ *
+ * Only for a write that was asked to replace what is there (`overUpload`): the
+ * upload's bytes go with its entry. No other write may land on such a name, and
+ * one that did so all the same (a file that arrived meanwhile, one another
+ * program made) leaves the upload's row and bytes where they are.
+ */
+async function takeHiddenUpload(store: DocMountPoint, place: IndexedPlace): Promise<void> {
+  const upload = await findUploadHiddenBy(store, place);
+  if (!upload) return;
+  const from: StorePath = { mountPointId: store.id, relativePath: upload.relativePath };
+  const to: StorePath = { mountPointId: store.id, relativePath: place.relativePath };
+  await withBothPathLocks(from, to, async () => {
+    const { docMountFileLinks } = getRepositories();
+    const current = await docMountFileLinks.findByIdWithContent(upload.id);
+    const taken = await docMountFileLinks.findByMountPointAndPath(store.id, to.relativePath);
+    if (current?.relativePath !== from.relativePath || current.source !== 'database' || taken) return;
+    const dir = path.posix.dirname(to.relativePath);
+    await docMountFileLinks.moveLink(upload.id, {
+      ...to,
+      fileName: path.posix.basename(to.relativePath),
+      folderId: dir === '.' ? null : await ensureFolderPath(store.id, dir),
+    });
+    logger.debug('A file written over an upload under another spelling of its name takes its entry', {
+      mountPointId: store.id, linkId: upload.id, from: from.relativePath, to: to.relativePath,
+    });
+  });
+}
+
+/**
  * Where to index a file just written at `relativePath`, with the index made
  * ready for it. For a path through a symbolic link that is the place of the file
  * it leads to, and an entry an earlier version made under the path as typed goes
  * (#1135): a scan would drop it. When the file has no entry of its own yet, that
  * entry moves to it instead, chunks and caption with it, provided the store
  * indexes the file there ({@link entryCanMoveTo}). An upload whose bytes the
- * store keeps in the database is a file of its own and stays. Parent only: it
- * changes the index at once.
+ * store keeps in the database is a file of its own and stays, but not one whose
+ * accented name the file took in another spelling ({@link takeHiddenUpload}).
+ * That is only for a write told to replace what is there (`overUpload`).
+ * Parent only: it changes the index at once.
  */
-export async function settleWrittenPlace(store: DocMountPoint, relativePath: string): Promise<IndexedPlace> {
+export async function settleWrittenPlace(
+  store: DocMountPoint,
+  relativePath: string,
+  { overUpload = false }: { overUpload?: boolean } = {},
+): Promise<IndexedPlace> {
   const place = await indexedPlaceOf(store, relativePath);
+  if (overUpload) await takeHiddenUpload(store, place);
   // Paths the index cannot tell apart have one entry, and it is the file's.
   if (!place.elsewhere || sameStorePath(place.relativePath, relativePath)) return place;
   const typed: StorePath = { mountPointId: store.id, relativePath };
@@ -242,7 +285,7 @@ async function indexWrittenFile({ mountPointId, relativePath: writtenPath }: Sto
     // Loaded when needed, as `link-groups.ts` and `readAgain` load them.
     const { reindexSingleFile } = await import('@/lib/doc-edit/reindex-file');
     const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
-    const { relativePath, absolutePath } = await settleWrittenPlace(store, writtenPath);
+    const { relativePath, absolutePath } = await settleWrittenPlace(store, writtenPath, { overUpload });
     if (indexedFileType(store, relativePath)) {
       await reindexSingleFile(mountPointId, relativePath, absolutePath);
     } else {
@@ -312,7 +355,15 @@ async function moveFileLink(linkId: string, from: StorePath, to: StorePath, fold
     });
     logger.debug('Moved link to its new location', { ...where, replaced });
   });
-  if (!replaced) return;
+  // A file that is Markdown only by its new name has frontmatter nobody has read,
+  // and one out of `Disguises/` was re-opened by its path alone. One pass of the
+  // indexer over the unchanged bytes applies what the file says before the move
+  // is reported, so characters never find it open.
+  const maySayMore = !isUnderDisguisesFolder(to.relativePath) && (isUnderDisguisesFolder(from.relativePath)
+    || (detectNativeText(to.relativePath) === 'markdown' && detectNativeText(from.relativePath) !== 'markdown'));
+  // `moveLink` has read the text of an upload, whose bytes the database holds.
+  const unread = maySayMore && (await docMountFileLinks.findByIdWithContent(linkId))?.source === 'filesystem';
+  if (!replaced && !unread) return;
   const store = await docMountPoints.findById(to.mountPointId);
   if (store) await readAgain(store, to.relativePath);
 }
@@ -384,12 +435,6 @@ async function moveFolderRows(mountPointId: string, fromRel: string, toRel: stri
       link.folderId ?? null,
     );
     emitDocumentMoved({ mountPointId, fromRelativePath: link.relativePath, toRelativePath: newPath });
-    // Out of `Disguises/` the link was re-opened by its path alone; the file's
-    // own frontmatter may still close it. One pass of the indexer over the
-    // unchanged bytes applies it now, not at the next scan (#429).
-    if (isUnderDisguisesFolder(link.relativePath) && !isUnderDisguisesFolder(newPath)) {
-      await readAgain(store, newPath);
-    }
   }
 
   if (joins) {

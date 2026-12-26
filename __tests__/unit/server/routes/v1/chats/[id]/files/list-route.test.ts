@@ -112,8 +112,8 @@ beforeEach(() => {
       findByIdsWithContent: jest.fn(async (ids: string[]) => LINKS.filter((l) => ids.includes(l.id))),
     },
     docMountBlobs: {
-      findByFileId: jest.fn(async (fileId: string) =>
-        fileId === ATTACHED.fileId ? { id: 'blob-chart', storedMimeType: 'image/webp', sizeBytes: 1024, sha256: 'sha-chart' } : null),
+      findByLinkId: jest.fn(async (linkId: string) =>
+        linkId === ATTACHED.id ? { id: 'blob-chart', storedMimeType: 'image/webp', sizeBytes: 1024, sha256: 'sha-chart' } : null),
     },
     docMountFiles: { findByFileId: jest.fn(async () => null) },
     docMountDocuments: { findByFileId: jest.fn(async () => null) },

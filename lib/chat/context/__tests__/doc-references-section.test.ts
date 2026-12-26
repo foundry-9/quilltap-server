@@ -18,6 +18,7 @@ import {
 } from '@/lib/chat/context/doc-references-section'
 import { resolveDocEditPath, PathResolutionError } from '@/lib/doc-edit/path-resolver'
 import { logger } from '@/lib/logger'
+import { isFileClosedToCharacter } from '@/lib/tools/handlers/doc-edit/shared'
 
 jest.mock('@/lib/doc-edit/path-resolver', () => {
   class PathResolutionError extends Error {
@@ -27,6 +28,9 @@ jest.mock('@/lib/doc-edit/path-resolver', () => {
   }
   return { resolveDocEditPath: jest.fn(), PathResolutionError }
 })
+
+// The gate itself is held by uploads-closed-to-characters.integration.test.ts.
+jest.mock('@/lib/tools/handlers/doc-edit/shared', () => ({ isFileClosedToCharacter: jest.fn() }))
 
 const mockResolve = resolveDocEditPath as jest.MockedFunction<typeof resolveDocEditPath>
 
@@ -61,6 +65,7 @@ function link(relativePath: string, overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  jest.mocked(isFileClosedToCharacter).mockResolvedValue(false)
   mockResolve.mockImplementation(async (_scope, relativePath, context) => {
     if (context.mountPoint !== 'Novel Drafts') {
       throw new PathResolutionError(`No such store: ${context.mountPoint}`, 'NOT_FOUND')
@@ -209,6 +214,13 @@ describe('resolveDocReference', () => {
 
   it('reports a document marked character_read: false', async () => {
     const repos = makeRepos({ 'secret.md': link('secret.md', { allowCharacterRead: false }) })
+    const found = await resolveDocReference({ uri: 'qtap://Novel%20Drafts/secret.md', displayName: 'secret.md' }, { repos })
+    expect(found?.characterReadable).toBe(false)
+  })
+
+  it('reports a document the gate says is closed on disk, though its index entry is open', async () => {
+    jest.mocked(isFileClosedToCharacter).mockResolvedValue(true)
+    const repos = makeRepos({ 'secret.md': link('secret.md') })
     const found = await resolveDocReference({ uri: 'qtap://Novel%20Drafts/secret.md', displayName: 'secret.md' }, { repos })
     expect(found?.characterReadable).toBe(false)
   })

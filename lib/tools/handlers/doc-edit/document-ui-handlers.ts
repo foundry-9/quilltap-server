@@ -21,13 +21,14 @@ import {
 } from '@/lib/doc-edit';
 import { docOpenDocumentTargetPath, type DocOpenDocumentInput, type DocOpenDocumentOutput } from '../../doc-open-document-tool';
 import type { DocFocusInput } from '../../doc-focus-tool';
+import { FileNotFoundError } from '@/lib/doc-edit/path-resolver';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
   postLibrarianOpenAnnouncement,
   documentHiddenFromCharacters,
   toLibrarianOpenKind,
 } from '@/lib/services/librarian-notifications/writer';
-import { ensureDocument, pathTaken, readDocument, viewTargetFor } from '@/lib/documents/core';
+import { ensureDocument, pathTaken, readDocument, takenByOtherSpelling, viewTargetFor } from '@/lib/documents/core';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import { recordedMountPoint, sameStoreRef } from '@/lib/chat-documents/store-ref';
 import {
@@ -169,11 +170,12 @@ export async function handleOpenDocument(
         filePath,
         await buildWriteResolutionContext({ mount_point: input.mount_point }, context),
       );
-      // character_write:false, a peer's vault, an owner-managed file → refused.
-      await assertCharacterMayWrite(resolved, context);
+      // By the name alone, so before the gate: a closed file is not told from a missing one.
       if (!isTextFile(resolved.relativePath)) {
         return { success: false, error: `A new document must be a text file, such as a .md file: ${filePath}` };
       }
+      // character_write:false, a peer's vault, an owner-managed file → refused.
+      await assertCharacterMayWrite(resolved, context);
       if (await movedHereUnread(resolved, context.chatId)) {
         return {
           success: false,
@@ -200,6 +202,9 @@ export async function handleOpenDocument(
           mountPoint: storeName,
         });
       } else {
+        // Nothing can be opened by a name an upload has in another spelling.
+        const taken = await takenByOtherSpelling(resolved);
+        if (taken) return { success: false, error: taken };
         logger.debug('doc_open_document: create asked for a path that is taken; opening what is there', {
           chatId: context.chatId,
           filePath,
@@ -249,7 +254,8 @@ export async function handleOpenDocument(
         displayTitle = path.basename(filePath);
       }
     } catch (error) {
-      if (error instanceof PathResolutionError) {
+      // A closed file gets the answer a missing one does, below.
+      if (error instanceof PathResolutionError && !(error instanceof FileNotFoundError)) {
         return { success: false, error: error.message };
       }
       // Not missing, only not there yet; `create: true` would be refused.

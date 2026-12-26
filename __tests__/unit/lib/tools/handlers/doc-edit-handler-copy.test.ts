@@ -418,6 +418,7 @@ describe('doc_copy_file handler', () => {
     it('rejects when source and destination resolve to the same mountPointId', async () => {
       const source = fsResolved({ mountPointId: 'mp-same', mountPointName: 'Alpha', relativePath: 'a.md' });
       const dest = fsResolved({ mountPointId: 'mp-same', mountPointName: 'Alpha', relativePath: 'b.md' });
+      mockStat.mockResolvedValue({ isDirectory: () => false, isFile: () => true });
 
       mockResolveDocEditPath
         .mockResolvedValueOnce(source)
@@ -484,6 +485,9 @@ describe('doc_copy_file handler', () => {
         .mockResolvedValueOnce(source)
         .mockResolvedValueOnce(dest)
         .mockResolvedValueOnce(dest);
+      mockStat.mockImplementation((p: string) => p === source.absolutePath
+        ? Promise.resolve({ isFile: () => true, isDirectory: () => false })
+        : Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' })));
       mockReadFileWithMtime.mockResolvedValue({ content: 'text', mtime: 1, size: 4 });
       mockWriteFileWithMtimeCheck.mockRejectedValueOnce(
         Object.assign(new Error('Something is already at notes.md; nothing was written.'), { code: 'PATH_TAKEN' }),
@@ -573,7 +577,7 @@ describe('doc_copy_file handler', () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.error).toMatch(/source file not found/i);
+      expect(result.error).toMatch(/^File not found: /);
       expect(mockWriteFileWithMtimeCheck).not.toHaveBeenCalled();
     });
   });

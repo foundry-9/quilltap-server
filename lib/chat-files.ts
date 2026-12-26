@@ -594,7 +594,7 @@ async function loadMountFileAsAttachment(
   const repos = getRepositories();
   const mountFileId = requestedId;
 
-  const blob = await repos.docMountBlobs.findByFileId(mountLink.fileId);
+  const blob = await repos.docMountBlobs.findByLinkId(mountLink.id);
   if (!blob) {
     // Native-text documents (.md/.txt/.json in a database store) have no blob;
     // their bytes live in doc_mount_documents. Serve the document text so an

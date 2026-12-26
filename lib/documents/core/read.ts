@@ -20,7 +20,8 @@ import {
   databaseDocumentExists,
   databaseFolderExists,
 } from '@/lib/mount-index/database-store';
-import { findHeldUpload } from '@/lib/mount-index/indexed-place';
+import { findHeldUpload, findUploadHoldingPath } from '@/lib/mount-index/indexed-place';
+import { assertStoreFolderReachable } from '@/lib/mount-index/resolve-fs-absolute';
 import { BINARY_CONTENT_FILE_TYPES } from '@/lib/mount-index/path-utils';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
@@ -277,6 +278,52 @@ export async function uploadedFileAt(resolved: ResolvedPath): Promise<DocMountFi
 }
 
 /**
+ * The upload a folder-backed store keeps in the database that holds a path
+ * against a new file: the one there, or one whose accented name is this one in
+ * other letter case or Unicode form (`findUploadHoldingPath`). Only for whether a
+ * path is free: a read, a move or a delete asks {@link uploadedFileAt}.
+ */
+export async function uploadHoldingPath(resolved: ResolvedPath): Promise<DocMountFileLinkWithContent | null> {
+  if (!resolved.mountPointId || resolved.mountType === 'database') return null;
+  const store = await getRepositories().docMountPoints.findById(resolved.mountPointId);
+  const holder = store ? await findUploadHoldingPath(store, resolved.relativePath) : null;
+  return holder && BINARY_CONTENT_FILE_TYPES.includes(holder.fileType) ? holder : null;
+}
+
+/**
+ * Why a path at which nothing can be read is taken all the same: an upload has
+ * its name in another spelling ({@link uploadHoldingPath}). Null when a file or
+ * an upload of the path's own name is there, or nothing is.
+ */
+export async function takenByOtherSpelling(resolved: ResolvedPath): Promise<string | null> {
+  const holder = await uploadHoldingPath(resolved);
+  if (!holder || (await statDocument(resolved)) !== null || (await uploadedFileAt(resolved)) !== null) return null;
+  logger.debug('An upload has the name of a new file in another spelling', {
+    mountPointId: resolved.mountPointId, relativePath: resolved.relativePath, uploadLinkId: holder.id,
+  });
+  return `Nothing was written to ${resolved.relativePath}: the uploaded file ${holder.relativePath} has the same name `
+    + 'in other letter case or accents. Choose another name, or use that one.';
+}
+
+/**
+ * For a caller about to say that nothing is at a path: refuse when it is the
+ * folder of a folder-backed store that is not there (an unplugged drive), since
+ * every file in the store then reads as missing (#1148).
+ *
+ * @throws FileOpError('CONFLICT') when the store's folder cannot be reached
+ */
+export async function assertMissingNotUnreachable(resolved: ResolvedPath): Promise<void> {
+  if (!resolved.mountPointId || resolved.mountType === 'database') return;
+  const store = await getRepositories().docMountPoints.findById(resolved.mountPointId);
+  if (!store) return;
+  logger.debug('Nothing is at the path; asking whether the store\'s folder is there', {
+    mountPointId: store.id,
+    relativePath: resolved.relativePath,
+  });
+  await assertStoreFolderReachable(store, resolved.relativePath);
+}
+
+/**
  * Whether a file a link can point at is at a path: a document, or an uploaded
  * file (a picture, a PDF). A database store answers for its documents and its
  * uploaded files, not its folders; on disk, anything at the path counts (a
@@ -303,7 +350,8 @@ export async function documentExists(resolved: ResolvedPath): Promise<boolean> {
  * free (to it a blob is not a document); the same goes for a blob filed in a
  * filesystem-backed store, which has a link row and nothing on disk. Beyond
  * the link, a folder holds its path, and on disk anything at the path does. So
- * does an upload that the path leads to through a linked folder ({@link uploadedFileAt}).
+ * does an upload that the path leads to through a linked folder, or whose
+ * accented name is only spelled otherwise ({@link uploadHoldingPath}).
  */
 export async function pathTaken(resolved: ResolvedPath): Promise<boolean> {
   if (resolved.mountPointId) {
@@ -326,5 +374,5 @@ export async function pathTaken(resolved: ResolvedPath): Promise<boolean> {
     relativePath: resolved.relativePath,
     occupant,
   });
-  return occupant !== null || (await uploadedFileAt(resolved)) !== null;
+  return occupant !== null || (await uploadHoldingPath(resolved)) !== null;
 }

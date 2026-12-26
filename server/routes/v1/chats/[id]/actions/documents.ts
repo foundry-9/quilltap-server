@@ -33,7 +33,7 @@ import {
   type AccessibleStoreOption,
   type LibraryTarget,
 } from '@/lib/documents/operator-doc-actions';
-import { documentExists, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
+import { documentExists, openDocumentsBeforeMove, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import {
   documentTargetFields,
   openDocumentFields,
@@ -59,6 +59,7 @@ import {
   contentHiddenFromCharacters,
   documentHiddenFromCharacters,
 } from '@/lib/services/librarian-notifications/writer';
+import { fileHiddenAtNewPath } from '@/lib/services/librarian-notifications/hidden-at-new-path';
 import { getErrorMessage } from '@/lib/error-utils';
 import { MAX_RECENT_DOCUMENTS } from '@/lib/chat-documents/constants';
 import { recordedMountPoint, storeNameLookup } from '@/lib/chat-documents/store-ref';
@@ -657,12 +658,19 @@ export async function handleRenameDocument(
   }
   const resolvedOld = resolution.resolved;
   // Capture the read-policy BEFORE the rename moves the link off the old path,
-  // so a character_read:false document isn't announced to characters.
+  // so a character_read:false document isn't announced to characters. Nor is one
+  // that its new name closes (`notes.txt` renamed `notes.md`).
   const hiddenFromCharacters = await documentHiddenFromCharacters(
     resolvedOld.mountPointId,
     resolvedOld.relativePath,
-  );
+  ) || await fileHiddenAtNewPath(resolvedOld, { relativePath: newFilePath });
 
+  // Asked before the rename, as every move asks it (#1141): where a link leads
+  // is sure only while the file is still in its old place.
+  const before = await openDocumentsBeforeMove(
+    { scope: doc.scope, mountPoint: doc.mountPoint, mountPointId: resolvedOld.mountPointId, filePath: doc.filePath },
+    { repos },
+  );
   const renamed = await renameDocumentResponse(
     chatContext,
     resolvedOld,
@@ -690,6 +698,7 @@ export async function handleRenameDocument(
       oldFilePath: doc.filePath,
       newFilePath,
       newDisplayTitle,
+      before,
     },
     { repos, logFields: { chatId } },
   );

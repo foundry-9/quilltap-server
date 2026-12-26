@@ -17,14 +17,14 @@ import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import { resolveProjectStore } from '@/lib/mount-index/reach';
 import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
-import { sameStorePath } from '@/lib/mount-index/store-path-fold';
+import { isInsideStoreFolder, sameStorePath } from '@/lib/mount-index/store-path-fold';
 import { publishMountChange } from '@/lib/mount-index/realtime';
 import { foldDiskPath, isAnotherFileOnDisk } from '@/lib/mount-index/same-disk-file';
-import { findIndexedEntry, indexedEntryPathAt } from '@/lib/mount-index/indexed-place';
+import { findIndexedEntry, findUploadApartFromDisk, indexedEntryPathAt } from '@/lib/mount-index/indexed-place';
 import { recordedMountPoint } from '@/lib/chat-documents/store-ref';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
-import { statDocument, pathTaken, uploadedFileAt } from './read';
-import { afterDocumentWrite, isPathTakenError } from './write';
+import { assertMissingNotUnreachable, statDocument, pathTaken, uploadedFileAt } from './read';
+import { afterDocumentWrite, assertRoomForFile, isPathTakenError } from './write';
 import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 
 export type RenameDocumentResult =
@@ -140,7 +140,9 @@ async function renameUploadInFolderStore(
  * itself. `DatabaseStoreError` UNSUPPORTED (a new name that does not suit the
  * content) bubbles, and so does the `FileOpError` CONFLICT of a move
  * on disk that something else saved over while it was under way
- * (`moveFileOnDisk`). A symbolic link in a folder-backed store is moved as a
+ * (`moveFileOnDisk`), the CONFLICT of a source that cannot be found because the
+ * store's own folder is away, and the INVALID_PATH of a destination below an
+ * upload ({@link assertRoomForFile}). A symbolic link in a folder-backed store is moved as a
  * link: the file it leads to, and that file's index entry, stay as they are, and
  * the moved link gets no entry of its own, since scans skip links (#1126).
  * Refused, before anything is looked up, when the store is being converted or is disabled
@@ -153,9 +155,17 @@ export async function renameDocument(
 ): Promise<RenameDocumentResult> {
   await guardDocumentWrite({ ...to, mountPointId: to.mountPointId ?? from.mountPointId }, 'moveIn', 'renameDocument', opts);
   await guardDocumentWrite(from, 'moveOut', 'renameDocument', opts);
-  const source = await statDocument(from);
-  const upload = source === null ? await uploadedFileAt(from) : null;
-  if (source === null && !upload) return { ok: false, reason: 'source-missing' };
+  // An upload whose folder is now a link is what is moved, though the path leads
+  // on disk to another file, which stays with its own entry.
+  const store = from.mountPointId && from.mountType !== 'database'
+    ? await getRepositories().docMountPoints.findById(from.mountPointId) : null;
+  const apart = store ? await findUploadApartFromDisk(store, from.relativePath) : null;
+  const source = apart ? null : await statDocument(from);
+  const upload = apart ?? (source === null ? await uploadedFileAt(from) : null);
+  if (source === null && !upload) {
+    await assertMissingNotUnreachable(from);
+    return { ok: false, reason: 'source-missing' };
+  }
   if (source === 'folder') return { ok: false, reason: 'source-not-a-file' };
 
   if (from.mountType === 'database' && from.mountPointId) {
@@ -202,13 +212,13 @@ export async function renameDocument(
     logger.debug('renameDocument: destination taken', { from: from.relativePath, to: to.relativePath });
     return { ok: false, reason: 'destination-taken' };
   }
+  await assertRoomForFile(to);
   // A file in a folder-backed store keeps its index entry: its link is found
   // before the disk move and re-pointed after it (`updateLinkLocation`, at once
   // in the job child too, #1116), so its chunks, embeddings, caption and hard-link group move
   // with it. Indexed afresh, the new path was a new file and the old one stayed
   // in search until the watcher saw it go. Named through a linked folder, the
   // file has its entry under its own path (#1135).
-  const store = from.mountPointId ? await getRepositories().docMountPoints.findById(from.mountPointId) : null;
   const link = store ? await findIndexedEntry(store, from.relativePath) : null;
   let movedAsLink = false;
   try {
@@ -358,7 +368,11 @@ function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer) {
  * store is only buffered, and the parent may yet leave it out, so nothing is
  * saved here: the job's own reads show the new path (`followMove`), and the
  * parent sweeps for the moves it made (`followOpenDocuments`, #1115). A file in
- * a folder-backed store has moved on disk by now, in the child too.
+ * a folder-backed store has moved on disk by now, in the child too, and its rows
+ * are updated from there.
+ *
+ * Answers whether the row moved. In the child an update is only buffered and
+ * answers nothing, so one that was sent counts as made.
  */
 async function rowMover(
   store: SweepStore,
@@ -372,22 +386,103 @@ async function rowMover(
       return true;
     };
   }
-  return async (row, patch) => !!(await repos.chatDocuments.update(row.id, patch));
+  return async (row, patch) => {
+    const updated = await repos.chatDocuments.update(row.id, patch);
+    return isJobChild() || !!updated;
+  };
+}
+
+/** An open document whose path runs through a linked folder, and where its file really is. */
+interface OpenThroughLink {
+  id: string;
+  filePath: string;
+  ownPath: string;
+}
+
+/** What a move has to know of the open documents before it changes the disk ({@link openDocumentsBeforeMove}). */
+export interface OpenBeforeMove {
+  /** The moved file's or folder's own path: the path named, or where a linked folder along it leads. */
+  ownPath: string;
+  throughLinks: OpenThroughLink[];
 }
 
 /**
- * The paths a moved file may be open under: the one it was named by and, where
- * that runs through a linked folder of a folder-backed store, the file's own.
+ * Every `chat_documents` row. The job child buffers its writes, and only the
+ * reads of one chat, one path or one folder answer with them, so there the rows
+ * are read again chat by chat. A chat whose first document this job opened has
+ * no row in the database yet: the caller names it.
  */
-async function pathsLeftBehind(store: SweepStore, oldFilePath: string, repos: RepositoryContainer): Promise<string[]> {
-  const mountPoint = store.mountPointId ? await repos.docMountPoints.findById(store.mountPointId) : null;
-  if (!mountPoint || mountPoint.mountType === 'database') return [oldFilePath];
-  const own = await indexedEntryPathAt(mountPoint, oldFilePath);
-  if (sameStorePath(own, oldFilePath)) return [oldFilePath];
-  logger.debug('A file moved through a linked folder may be open under its own path too', {
-    mountPointId: mountPoint.id, oldFilePath, own,
-  });
-  return [oldFilePath, own];
+async function everyChatDocument(repos: RepositoryContainer, chatId?: string): Promise<ChatDocument[]> {
+  const rows = await repos.chatDocuments.findAll();
+  if (!isJobChild()) return rows;
+  const chatIds = new Set([...rows.map((row) => row.chatId), ...(chatId ? [chatId] : [])]);
+  const byChat = await Promise.all([...chatIds].map((id) => repos.chatDocuments.findByChatId(id)));
+  return byChat.flat();
+}
+
+/** Where the file of an open document really is, or null when its path cannot be followed. */
+async function ownPathOfRow(
+  mountPoint: DocMountPoint,
+  row: Pick<ChatDocument, 'id' | 'filePath'>,
+): Promise<string | null> {
+  try {
+    return await indexedEntryPathAt(mountPoint, row.filePath);
+  } catch (error) {
+    logger.debug('The path of an open document cannot be followed on disk', {
+      mountPointId: mountPoint.id, chatDocumentId: row.id, filePath: row.filePath, error: getErrorMessage(error),
+    });
+    return null;
+  }
+}
+
+/**
+ * Where the open documents of a folder-backed store really are, asked before a
+ * file or a folder in it is moved and handed to the sweep after it. A document
+ * can be open by a path through a linked folder, which says nothing of the file
+ * it leads to, and once a folder has moved a link to it leads nowhere (#1141).
+ *
+ * `filePath` is for the move of a file: only a path that ends in the file's own
+ * name can lead to it through a linked folder, so no other is looked up.
+ * `folderPath` is for the move of a folder. Nothing is looked up in a database
+ * store, which has no links. Best-effort, as the sweeps are: a failure is
+ * logged, and the move goes on. A document whose path cannot be followed (its
+ * links go round in a circle) is left out, and the others are still found.
+ */
+export async function openDocumentsBeforeMove(
+  params: SweepStore & ({ filePath: string } | { folderPath: string }),
+  opts: { repos?: RepositoryContainer; chatId?: string } = {},
+): Promise<OpenBeforeMove> {
+  const moved = 'filePath' in params ? params.filePath : params.folderPath;
+  const fileName = 'filePath' in params ? foldDiskPath(path.posix.basename(moved)) : null;
+  const throughLinks: OpenThroughLink[] = [];
+  let ownPath = moved;
+  try {
+    const repos = opts.repos ?? getRepositories();
+    const mountPoint = params.mountPointId ? await repos.docMountPoints.findById(params.mountPointId) : null;
+    if (!mountPoint || mountPoint.mountType === 'database') return { ownPath, throughLinks };
+    ownPath = await indexedEntryPathAt(mountPoint, moved);
+    const sameStore = sameStoreMatcher(params, repos);
+    for (const row of await everyChatDocument(repos, opts.chatId)) {
+      if (!row.filePath.includes('/')) continue;
+      if (fileName !== null && foldDiskPath(path.posix.basename(row.filePath)) !== fileName) continue;
+      if (!(await sameStore(row))) continue;
+      const own = await ownPathOfRow(mountPoint, row);
+      if (own !== null && !sameStorePath(own, row.filePath)) throughLinks.push({ id: row.id, filePath: row.filePath, ownPath: own });
+    }
+    logger.debug('Looked up where the open documents are before a move', {
+      mountPointId: mountPoint.id, moved, ownPath, throughLinks: throughLinks.length,
+    });
+  } catch (error) {
+    logger.warn('Could not look up the documents open through a linked folder before a move', {
+      mountPointId: params.mountPointId, moved, error: getErrorMessage(error),
+    });
+  }
+  return { ownPath, throughLinks };
+}
+
+/** A row as it is now, or null when it has gone or has another path than it had before the move. */
+async function rowStillAt(repos: RepositoryContainer, { id, filePath }: OpenThroughLink): Promise<ChatDocument | null> {
+  return (await repos.chatDocuments.findByFilePath(filePath)).find((row) => row.id === id) ?? null;
 }
 
 /**
@@ -397,9 +492,16 @@ async function pathsLeftBehind(store: SweepStore, oldFilePath: string, repos: Re
  * Rows are matched by the store they reach, not the words they were recorded
  * with, so a file opened as `project` in one chat and by store name in another
  * follows a move made through either; so does one opened by its own path when
- * the move named it through a linked folder. Best-effort: the move already landed (or
+ * the move named it through a linked folder, or through any linked folder when
+ * the move named another path (#1141). They all get `newFilePath`, whichever
+ * path they had. Best-effort: the move already landed (or
  * is buffered, {@link rowMover}), so a tracking failure is logged and never
- * thrown. Returns how many rows moved.
+ * thrown. Returns how many rows moved, or in the job child how many will when
+ * its writes are applied.
+ *
+ * `before` is what {@link openDocumentsBeforeMove} answered before the move.
+ * Without it the links are looked up now, which a file's move leaves in place;
+ * only the disk's own spelling of a name with an accented letter may be lost.
  *
  * `mountPoint` is the store the caller addressed — the resolved store's id or
  * name, never a caller's `self` (bug 256).
@@ -417,6 +519,7 @@ export async function sweepChatDocumentsAfterMove(
     newDisplayTitle?: string;
     /** The store the file moved into, when it left the one it was in. */
     newMountPointId?: string | null;
+    before?: OpenBeforeMove;
   },
   opts: { repos?: RepositoryContainer; logFields?: Record<string, unknown> } = {},
 ): Promise<number> {
@@ -432,17 +535,28 @@ export async function sweepChatDocumentsAfterMove(
           mountPoint: recordedMountPoint('document_store', { mountPointId: params.newMountPointId }),
         }
       : {};
+    const before = params.before ?? await openDocumentsBeforeMove({ ...params, filePath: params.oldFilePath }, { repos });
+    const seen = new Set<string>();
     let rowsUpdated = 0;
-    for (const oldFilePath of await pathsLeftBehind(params, params.oldFilePath, repos)) {
+    const follow = async (row: ChatDocument): Promise<void> => {
+      if (seen.has(row.id)) return;
+      seen.add(row.id);
+      const updated = await moveRow(row, {
+        filePath: params.newFilePath,
+        displayTitle: newDisplayTitle,
+        ...newAddress,
+      });
+      if (updated) rowsUpdated++;
+    };
+    for (const oldFilePath of new Set([params.oldFilePath, before.ownPath])) {
       for (const row of await repos.chatDocuments.findByFilePath(oldFilePath)) {
-        if (!(await sameStore(row))) continue;
-        const updated = await moveRow(row, {
-          filePath: params.newFilePath,
-          displayTitle: newDisplayTitle,
-          ...newAddress,
-        });
-        if (updated) rowsUpdated++;
+        if (await sameStore(row)) await follow(row);
       }
+    }
+    for (const open of before.throughLinks) {
+      if (!sameStorePath(open.ownPath, before.ownPath)) continue;
+      const row = await rowStillAt(repos, open);
+      if (row) await follow(row);
     }
     if (rowsUpdated > 0) {
       logger.info('Swept chat_documents after a document move', {
@@ -481,26 +595,59 @@ export async function sweepChatDocumentsAfterMove(
  * The folder counterpart of {@link sweepChatDocumentsAfterMove}: rewrites the
  * `oldFolderPath/` prefix on every row under it that reaches the same store,
  * titling each by its new basename. Best-effort; returns how many rows moved.
+ *
+ * A folder-backed store's caller passes `before`, which only
+ * {@link openDocumentsBeforeMove} could answer before the move. A row under the
+ * folder by its own path, or through a linked folder, then moves the same way.
+ * A row whose file is elsewhere but whose link went through the moved folder,
+ * and leads there no more, gets the file's own path.
  */
 export async function sweepChatDocumentsAfterFolderMove(
-  params: SweepStore & { oldFolderPath: string; newFolderPath: string },
+  params: SweepStore & { oldFolderPath: string; newFolderPath: string; before?: OpenBeforeMove },
   opts: { repos?: RepositoryContainer; logFields?: Record<string, unknown> } = {},
 ): Promise<number> {
   try {
     const repos = opts.repos ?? getRepositories();
     const sameStore = sameStoreMatcher(params, repos);
     const moveRow = await rowMover(params, repos);
-    const oldPrefix = params.oldFolderPath.endsWith('/') ? params.oldFolderPath : `${params.oldFolderPath}/`;
-    const newPrefix = params.newFolderPath.endsWith('/') ? params.newFolderPath : `${params.newFolderPath}/`;
+    const withSlash = (folder: string) => (folder.endsWith('/') ? folder : `${folder}/`);
+    const newPrefix = withSlash(params.newFolderPath);
+    const ownFolder = params.before?.ownPath ?? params.oldFolderPath;
+    const seen = new Set<string>();
     let rowsUpdated = 0;
-    for (const row of await repos.chatDocuments.findUnderFolder(params.oldFolderPath)) {
-      if (!(await sameStore(row))) continue;
-      const newFilePath = newPrefix + row.filePath.slice(oldPrefix.length);
+    const follow = async (row: ChatDocument, newFilePath: string): Promise<void> => {
+      seen.add(row.id);
       const updated = await moveRow(row, {
         filePath: newFilePath,
         displayTitle: path.basename(newFilePath),
       });
       if (updated) rowsUpdated++;
+    };
+    for (const oldFolder of new Set([params.oldFolderPath, ownFolder])) {
+      for (const row of await repos.chatDocuments.findUnderFolder(oldFolder)) {
+        if (seen.has(row.id) || !(await sameStore(row))) continue;
+        await follow(row, newPrefix + row.filePath.slice(withSlash(oldFolder).length));
+      }
+    }
+    const throughLinks = params.before?.throughLinks ?? [];
+    const mountPoint = throughLinks.length > 0 && params.mountPointId
+      ? await repos.docMountPoints.findById(params.mountPointId)
+      : null;
+    for (const open of throughLinks) {
+      const row = seen.has(open.id) ? null : await rowStillAt(repos, open);
+      if (!row) continue;
+      if (isInsideStoreFolder(open.ownPath, ownFolder)) {
+        await follow(row, newPrefix + open.ownPath.slice(withSlash(ownFolder).length));
+        continue;
+      }
+      if (!mountPoint) continue;
+      const leadsTo = await ownPathOfRow(mountPoint, row);
+      if (leadsTo === null || !sameStorePath(leadsTo, open.ownPath)) {
+        logger.debug('A document was open through a link that led through the moved folder; it is open by its own path now', {
+          mountPointId: mountPoint.id, chatDocumentId: row.id, from: open.filePath, to: open.ownPath,
+        });
+        await follow(row, open.ownPath);
+      }
     }
     if (rowsUpdated > 0) {
       logger.info('Swept chat_documents after a folder move', {

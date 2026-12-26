@@ -292,6 +292,29 @@ describe('POST ?action=save-output', () => {
     await expect(res.json()).resolves.toMatchObject({ error: refusal })
     expect(writeDocument).not.toHaveBeenCalled()
   })
+
+  it('answers 400 with the reason when the folder runs through an uploaded file (#1144)', async () => {
+    const { FileOpError } = jest.requireActual('@/lib/mount-index/file-op-error') as typeof import('@/lib/mount-index/file-op-error')
+    const refusal = 'The destination cannot be made: harbor.webp, which is part of its path, is an uploaded file, not a folder.'
+    jest.mocked(ensureDocument).mockRejectedValue(new FileOpError(refusal, 'INVALID_PATH'))
+    const res = await save({ folderPath: 'maps/harbor.webp' })
+    expect(res.status).toBe(400)
+    await expect(res.json()).resolves.toMatchObject({ error: refusal })
+  })
+})
+
+describe('POST ?action=save-output over an uploaded file', () => {
+  it('answers an overwrite with the reason, not a 409 that offers it again', async () => {
+    const { FileOpError } = jest.requireActual('@/lib/mount-index/file-op-error') as typeof import('@/lib/mount-index/file-op-error')
+    const refusal = 'An uploaded file has this name in another spelling: Caf\u00e9.md. Choose another name.'
+    jest.mocked(ensureDocument).mockResolvedValue({ created: false })
+    jest.mocked(writeDocument).mockRejectedValueOnce(new FileOpError(refusal, 'DEST_EXISTS'))
+    const res = await itemPOST(jsonReq(`/api/v1/brahma-console/${CHAT}?action=save-output`, 'POST', {
+      messageId: 'out-1', mountPointId: STORE, folderPath: 'Drafts', filename: 'CAF\u00c9', onConflict: 'overwrite',
+    }), params(CHAT))
+    expect(res.status).toBe(400)
+    await expect(res.json()).resolves.toMatchObject({ error: refusal })
+  })
 })
 
 describe('messages route', () => {

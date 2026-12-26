@@ -321,7 +321,7 @@ function stripFrontmatterBody(content: string): string {
   if (parsed.data === null || parsed.bodyStartOffset === 0) {
     return content.replace(/^\n+/, '').replace(/\s+$/, '');
   }
-  return content.slice(parsed.bodyStartOffset).replace(/^\n+/, '').replace(/\s+$/, '');
+  return content.slice(parsed.bodyStartOffset).replace(/^(?:\r?\n)+/, '').replace(/\s+$/, '');
 }
 
 function renderPacketBodies(files: CoreFile[]): string {

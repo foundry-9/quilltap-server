@@ -89,6 +89,8 @@ import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
 import { soleWriterSeats } from '@/migrations/lib/annotation-seats';
 import { hasMissingFolderRefs, repairMissingFolderRefs } from '@/migrations/lib/missing-folder-refs';
+import { closeHeldMarkdownByFrontmatter } from '@/migrations/lib/held-markdown-policy';
+import { invalidateAll } from '@/lib/mount-index/mount-chunk-cache';
 import { convertWrittenSvgBlobs, svgConversionWarning } from '@/lib/mount-index/svg-blob-conversion';
 import { reconcileStoreNames } from '@/lib/mount-index/reconcile-store-names';
 import { reconcileChatDocumentStores } from '@/lib/chat-documents/store-ref';
@@ -1268,6 +1270,34 @@ export async function restore(
         const { id, createdAt, updatedAt, ...chunkData } = chunk;
         await globalRepos.docMountChunks.create(chunkData as unknown as Parameters<typeof globalRepos.docMountChunks.create>[0], { id: chunk.id, ...archivedTimestamps(chunk) });
       });
+    }
+
+    // 22g-bis. What characters may do with the Markdown files a store keeps in
+    // the database. The links went in with the flags the backup held, and one
+    // made before 5.0.4 can call an uploaded file open whose own frontmatter says
+    // `character_read: false`. The migration that closed those has run here
+    // already and does not run again, so the same pass runs now that the text and
+    // the bytes are in place. It only ever closes a flag.
+    try {
+      const mountIndexDb = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
+      if (mountIndexDb) {
+        const closed = closeHeldMarkdownByFrontmatter(mountIndexDb, {
+          stampUpdatedAt: false,
+          onSkipped: (linkId, error) =>
+            moduleLogger.warn('Could not read the frontmatter of a restored Markdown file', { linkId, error: getErrorMessage(error) }),
+        });
+        // The pass takes the vectors of a file that is not to be embedded, below the repositories.
+        if (closed.closed > 0) invalidateAll();
+        moduleLogger.info('Checked restored Markdown files for the access their frontmatter allows', closed);
+        if (closed.skipped > 0) {
+          warnings.push(`${closed.skipped} Markdown file(s) could not be read to see what characters may do with them, so they kept the setting in the backup`);
+        }
+      } else {
+        moduleLogger.debug('No mount index to check restored Markdown files in');
+      }
+    } catch (error) {
+      warnings.push(`Failed to check what characters may do with the restored Markdown files: ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to check restored Markdown files for the access their frontmatter allows', { error });
     }
 
     // 22h. Project ↔ document-store links.

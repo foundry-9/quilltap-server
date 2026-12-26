@@ -7,7 +7,7 @@
 import { logger } from '@/lib/logger';
 import { deleteResolvedFile, type ResolvedPath } from '@/lib/doc-edit';
 import { deleteDatabaseDocument } from '@/lib/mount-index/database-store';
-import { statDocument, uploadedFileAt } from './read';
+import { assertMissingNotUnreachable, statDocument, uploadedFileAt } from './read';
 import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 
 /**
@@ -17,7 +17,9 @@ import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
  * drops its index row as well as the file: the folder watcher used to be the
  * only thing that did, so a store with no watcher running kept a row for a
  * file that was gone. A path outside any store is unlinked. `not-a-file`
- * means a folder sits there.
+ * means a folder sits there. With the store's own folder away nothing can be
+ * said to be missing, and it is a `FileOpError('CONFLICT')` instead
+ * ({@link assertMissingNotUnreachable}).
  * Refused, before anything is looked up, when the store is being converted or
  * is disabled ({@link guardDocumentWrite}).
  */
@@ -41,7 +43,10 @@ export async function deleteDocument(
   // An upload whose bytes the store keeps in the database has nothing on disk;
   // the store's own delete takes its link row away (#1131).
   const upload = existing === null ? await uploadedFileAt(resolved) : null;
-  if (existing === null && !upload) return 'not-found';
+  if (existing === null && !upload) {
+    await assertMissingNotUnreachable(resolved);
+    return 'not-found';
+  }
   if (existing === 'folder') return 'not-a-file';
   if (resolved.mountPointId) {
     // Loaded here, not at the top: file-ops brings the converters with it,

@@ -19,6 +19,7 @@ import {
   findAllMatches,
   parseQtapUri,
   type DocEditScope,
+  type ResolvedPath,
 } from '@/lib/doc-edit';
 import { postLibrarianWriteAnnouncement, contentHiddenFromCharacters } from '@/lib/services/librarian-notifications/writer';
 import {
@@ -42,9 +43,11 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { findStoreByRef } from '@/lib/mount-index/store-ref';
 import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { listDatabaseFiles, listDatabaseBlobTexts } from '@/lib/mount-index/database-store';
-import { createDocument, pathTaken, pictureWithoutText, readDocument, readDocumentForEdit, writeDocument, type DocumentRead } from '@/lib/documents/core';
-import { svgFitsAsTextDocument } from '@/lib/mount-index/path-utils';
-import { diskPathOf } from '@/lib/mount-index/indexed-place';
+import { createDocument, pathTaken, pictureWithoutText, readDocument, readDocumentForEdit, statDocument, takenByOtherSpelling, uploadedFileAt, writeDocument, type DocumentRead } from '@/lib/documents/core';
+import { BINARY_CONTENT_FILE_TYPES, detectNativeText, svgFitsAsTextDocument } from '@/lib/mount-index/path-utils';
+import { diskPathOf, indexedEntryPathAt, indexedPlaceOf, type IndexedPlace } from '@/lib/mount-index/indexed-place';
+import { foldStorePath, isInsideStoreFolder } from '@/lib/mount-index/store-path-fold';
+import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { compilePathGlob } from '@/lib/doc-edit/path-glob';
 // Imported from the module, not the barrel: the canonical-path rule is the
 // resolver's own, and the handler tests that mock the barrel must still get it.
@@ -69,10 +72,15 @@ import {
   assertCharacterMayRead,
   assertCharacterMayWrite,
   managedFieldNoteFor,
-  getCharacterBlockedReadPaths,
+  characterReadRuleFor,
   publishedMountPoint,
+  answerFileNotFound,
+  assertSomethingAt,
+  isNothingThere,
+  readOrNotFound,
 } from './shared';
 import { truncateText } from '@/lib/utils/truncate-text';
+import { getErrorMessage } from '@/lib/error-utils';
 import { toolFailureText } from '@/lib/tool-failure';
 import { glyphHiddenUnifiedDiff, hideGlyphSvg, restoreHiddenGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
 
@@ -87,7 +95,116 @@ function getLineNumber(content: string, offset: number): number {
   return line;
 }
 
+// --- uploads a folder-backed store keeps in the database ---
+
+/** The folders along a store path, outermost first, the path itself left out. */
+function foldersAlong(relativePath: string): string[] {
+  const names = relativePath.split('/').slice(0, -1);
+  return names.map((_, i) => names.slice(0, i + 1).join('/'));
+}
+
+/** Whether following a path met symbolic links that go round in a circle. */
+function isLinkLoop(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | null)?.code === 'ELOOP';
+}
+
+/** The refusal for a path or folder, named with its store, that is such a link. */
+function linkLoopRefusal(at: string, storeName: string | undefined, notDone: 'searched' | 'listed'): PathResolutionError {
+  return new PathResolutionError(
+    `"${at}" in ${storeName ? `the document store "${storeName}"` : 'the files'} is a symbolic link that goes round in a circle; nothing was ${notDone}.`,
+    'NOT_FOUND',
+  );
+}
+
+/** An upload the store keeps in the database, and where its path leads on disk. */
+interface HeldUploadEntry {
+  link: DocMountFileLinkWithContent;
+  place: IndexedPlace;
+}
+
+/**
+ * The uploads a folder-backed store keeps in the database that this caller may
+ * know of (#1140). Nothing on disk shows them, so a walk of the store's folder
+ * is followed by a look here. One whose path has a file on disk is left out: a
+ * read opens that file, and the walk has already dealt with it. `isLeftOut` is
+ * the walk's own rule for what to hide; it is asked about the upload's path, the
+ * place that path leads to through a linked folder, and every folder above them.
+ */
+async function heldUploadsFor(
+  store: { id: string; mountType: OfficialProjectMount['mountType']; basePath: string },
+  isLeftOut: (relativePath: string, kind: 'file' | 'folder') => boolean,
+): Promise<HeldUploadEntry[]> {
+  if (store.mountType === 'database') return [];
+  const links = (await getRepositories().docMountFileLinks.findByMountPointId(store.id))
+    .filter((link) => link.source === 'database' && BINARY_CONTENT_FILE_TYPES.includes(link.fileType));
+  if (links.length === 0) return [];
+
+  const isHidden = (relativePath: string): boolean =>
+    isLeftOut(relativePath, 'file') || foldersAlong(relativePath).some((folder) => isLeftOut(folder, 'folder'));
+
+  const uploads: HeldUploadEntry[] = [];
+  for (const link of links) {
+    if (isHidden(link.relativePath)) continue;
+    let place: IndexedPlace;
+    let entryPath: string;
+    try {
+      place = await indexedPlaceOf(store, link.relativePath);
+      entryPath = await indexedEntryPathAt(store, link.relativePath);
+    } catch (error) {
+      // A folder on disk now leads out of the store there, or its links go round
+      // in a circle. A read is refused too, and one such path must not cost the
+      // answer every other file in it.
+      if (!isPathOutsideBaseError(error)) {
+        logger.warn('Left out an upload whose place on disk could not be followed', {
+          mountPointId: store.id, relativePath: link.relativePath, error: getErrorMessage(error),
+        });
+      }
+      continue;
+    }
+    if (isHidden(place.relativePath) || isHidden(entryPath)) continue;
+    const absent = await fs.stat(place.absolutePath).then(() => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT');
+    if (!absent) continue;
+    uploads.push({ link, place });
+  }
+  logger.debug('Found the uploads a folder-backed store keeps in the database', {
+    mountPointId: store.id, held: links.length, shown: uploads.length,
+  });
+  return uploads;
+}
+
+/**
+ * An upload's own bytes as text, as `doc_read_file` answers them, for one with no
+ * extracted text on record: an `.svg` never has any. Null when it has no text of
+ * its own, or cannot be read.
+ */
+async function ownTextOfUpload(mountPointId: string, relativePath: string): Promise<string | null> {
+  if (!detectNativeText(relativePath)) return null;
+  try {
+    // The caller has already left out what it may not read.
+    const resolved = await resolveDocEditPath('document_store', relativePath, { mountPoint: mountPointId, operatorOverride: true });
+    const read = await readDocument(resolved);
+    logger.debug('doc_grep: read an upload by its own bytes', { mountPointId, relativePath, source: read.source });
+    return read.source === 'blob-bytes' ? read.content : null;
+  } catch (error) {
+    logger.warn('doc_grep: could not read an upload to search it', { mountPointId, relativePath, error: getErrorMessage(error) });
+    return null;
+  }
+}
+
 // --- doc_read_file ---
+
+/**
+ * Whether a path without a text extension is an upload whose extracted text can
+ * be asked for: any in a database-backed store, and in a folder-backed one an
+ * upload kept in the database. A file on disk is not, and is not opened to find
+ * out.
+ */
+async function mayHaveExtractedText(resolved: ResolvedPath): Promise<boolean> {
+  if (!resolved.mountPointId) return false;
+  if (resolved.mountType === 'database') return true;
+  if ((await statDocument(resolved)) !== null) return false;
+  return (await uploadedFileAt(resolved)) !== null;
+}
 
 /**
  * The answer for a file read by its derived text (`source: 'blob-text'`): a
@@ -160,20 +277,21 @@ export async function handleReadFile(
   await assertCharacterMayRead(resolved, context);
   const uri = await uriForResolvedPath(resolved);
 
-  // For database-backed stores, a non-text file (pdf/docx/arbitrary binary)
-  // may still be readable if the blob has an extractedText representation.
+  // An uploaded non-text file (pdf/docx/arbitrary binary) may still be
+  // readable if the blob has an extractedText representation.
   // Return that derived text with derivedFromBlob=true so callers know the
   // original bytes aren't what they're seeing.
   if (!isTextFile(resolved.relativePath)) {
-    if (resolved.mountType === 'database' && resolved.mountPointId) {
+    if (await mayHaveExtractedText(resolved)) {
       const blob = await readDocument(resolved).catch((error: NodeJS.ErrnoException) => {
-        if (error?.code === 'ENOENT') return null;
+        if (isNothingThere(error)) return null;
         throw error;
       });
       if (blob?.source === 'blob-text') {
         return derivedTextResult(input, uri, blob);
       }
     }
+    await assertSomethingAt(resolved);
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
 
@@ -184,11 +302,11 @@ export async function handleReadFile(
   try {
     read = await readDocument(resolved);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if (!isNothingThere(error)) throw error;
     // "Nothing to read" is not "nothing there": an .svg kept as a picture may
     // have only a typed caption, or no text at all (#1096).
     const picture = await pictureWithoutText(resolved);
-    if (!picture) throw error;
+    if (!picture) return answerFileNotFound(resolved);
     const { description, ...facts } = picture;
     if (description !== null) {
       return derivedTextResult(input, uri, { ...facts, content: description, source: 'blob-text' }, 'description');
@@ -325,12 +443,11 @@ export async function handleWriteFile(
   }
   const scope = (input.scope || 'document_store') as DocEditScope;
   const resolved = await resolveDocEditPath(scope, input.path, await buildWriteResolutionContext(input, context));
-  // character_write:false (or character_read:false) → blocked for characters.
-  await assertCharacterMayWrite(resolved, context);
-
   if (!isTextFile(resolved.relativePath)) {
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
+  // character_write:false (or character_read:false) → blocked for characters.
+  await assertCharacterMayWrite(resolved, context);
 
   const mime = detectMimeFromExtension(resolved.relativePath);
   let contentToWrite: string;
@@ -465,7 +582,7 @@ export async function handleWriteFile(
       logger.info('doc_write_file refused to create a file where one now exists', { path: input.path, scope });
       return {
         success: false,
-        error:
+        error: (await takenByOtherSpelling(resolved)) ??
           `Refused: ${input.path} did not exist when this call began, but something is there now. ` +
           `Nothing was written, and what is there was not changed. Read it with doc_read_file before ` +
           `deciding whether to change it, or write to a different path.`,
@@ -481,7 +598,7 @@ export async function handleWriteFile(
   const origin = await resolveActorOrigin(context);
   // Derived from the content just written — a character_read:false document
   // (including a brand-new one) must not be announced to characters.
-  const hiddenFromCharacters = contentHiddenFromCharacters(contentToWrite, resolved.relativePath, resolved.diskRelativePath);
+  const hiddenFromCharacters = contentHiddenFromCharacters(contentToWrite, resolved.relativePath, resolved.diskRelativePath, resolved.entryRelativePath);
   if (previousContent === null) {
     await postLibrarianWriteAnnouncement({
       chatId: context.chatId,
@@ -554,13 +671,12 @@ export async function handleStrReplace(
 
   const scope = (input.scope || 'document_store') as DocEditScope;
   const resolved = await resolveDocEditPath(scope, input.path, await buildWriteResolutionContext(input, context));
-  await assertCharacterMayWrite(resolved, context);
-
   if (!isTextFile(resolved.relativePath)) {
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
+  await assertCharacterMayWrite(resolved, context);
 
-  const { content, mtime: readMtime } = await readDocumentForEdit(resolved);
+  const { content, mtime: readMtime } = await readOrNotFound(resolved, readDocumentForEdit(resolved));
 
   const matchResult = findUniqueMatch(content, input.find, {
     caseSensitive: input.case_sensitive !== false,
@@ -624,7 +740,7 @@ export async function handleStrReplace(
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
     change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, content, newContent, displayTitle) },
-    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath, resolved.diskRelativePath),
+    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath, resolved.diskRelativePath, resolved.entryRelativePath),
   });
 
   const result: DocStrReplaceOutput = {
@@ -656,14 +772,6 @@ export async function handleInsertText(
   if (typeof input.path !== 'string') {
     return { success: false, error: 'A `path` or a `uri` is required.' };
   }
-  const scope = (input.scope || 'document_store') as DocEditScope;
-  const resolved = await resolveDocEditPath(scope, input.path, await buildWriteResolutionContext(input, context));
-  await assertCharacterMayWrite(resolved, context);
-
-  if (!isTextFile(resolved.relativePath)) {
-    return { success: false, error: `File is not a supported text format: ${input.path}` };
-  }
-
   // Same raw-input fallback as doc_str_replace: an omitted `position` reaches
   // this handler as undefined and would throw a TypeError reading `.at`, which
   // the dispatcher reports as a file error rather than a call error (bug 108).
@@ -680,7 +788,14 @@ export async function handleInsertText(
     };
   }
 
-  const { content, mtime: readMtime } = await readDocumentForEdit(resolved);
+  const scope = (input.scope || 'document_store') as DocEditScope;
+  const resolved = await resolveDocEditPath(scope, input.path, await buildWriteResolutionContext(input, context));
+  if (!isTextFile(resolved.relativePath)) {
+    return { success: false, error: `File is not a supported text format: ${input.path}` };
+  }
+  await assertCharacterMayWrite(resolved, context);
+
+  const { content, mtime: readMtime } = await readOrNotFound(resolved, readDocumentForEdit(resolved));
 
   let insertOffset: number;
   let description: string;
@@ -749,7 +864,7 @@ export async function handleInsertText(
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
     change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, content, newContent, displayTitle) },
-    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath, resolved.diskRelativePath),
+    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath, resolved.diskRelativePath, resolved.entryRelativePath),
   });
 
   const result: DocInsertTextOutput = {
@@ -884,7 +999,8 @@ export async function handleGrep(
 
   // What a path must start with to be searched, as the disk has it. The walk
   // does not enter a linked folder: what is in one is found where it really is,
-  // so a path through one is followed there first. Null when it leaves the store.
+  // so a path through one is followed there first. Null when it leaves the store
+  // or its links go round in a circle.
   const onDiskPrefix = async (baseDir: string, mountPointName?: string): Promise<string | null> => {
     if (!input.path) return '';
     try {
@@ -892,11 +1008,15 @@ export async function handleGrep(
       logger.debug('doc_grep: limiting the search to a path on disk', { mountPoint: mountPointName, path: input.path, onDisk });
       return onDisk !== '' && input.path.endsWith('/') ? `${onDisk}/` : onDisk;
     } catch (error) {
-      if (!isPathOutsideBaseError(error)) throw error;
-      logger.warn('doc_grep: a path to search leaves its store', { mountPoint: mountPointName, path: input.path, reason: error.reason });
+      const reason = isLinkLoop(error) ? 'link-loop' : isPathOutsideBaseError(error) ? error.reason : null;
+      if (reason === null) throw error;
+      logger.warn('doc_grep: a path to search leads nowhere in its store', {
+        mountPoint: mountPointName, path: input.path, reason,
+      });
       // Named with its store, the path is a mistake worth saying; otherwise the
       // other stores may still have it.
       if (!input.mount_point) return null;
+      if (reason === 'link-loop') throw linkLoopRefusal(input.path, mountPointName, 'searched');
       throw new PathResolutionError(
         `The path "${input.path}" is not inside the document store "${mountPointName}"; nothing was searched.`,
         'TRAVERSAL_ATTEMPT'
@@ -905,16 +1025,18 @@ export async function handleGrep(
   };
 
   // Walk a directory and search files. `isBlocked` drops files hidden from
-  // characters by character_read:false (keyed by mount-relative path).
+  // characters by character_read:false (keyed by mount-relative path), those the
+  // store does not index included. Answers
+  // what a path had to start with, or null when the path left the store.
   const walkAndSearch = async (
     baseDir: string,
     displayPrefix: string,
     mountPointName?: string,
     makeUri?: (relPath: string) => string,
-    isBlocked?: (relativePath: string) => boolean
-  ): Promise<void> => {
+    isBlocked?: (relativePath: string) => Promise<boolean>
+  ): Promise<string | null> => {
     const startsWith = await onDiskPrefix(baseDir, mountPointName);
-    if (startsWith === null) return;
+    if (startsWith === null) return null;
     try {
       const walkRecursive = async (dir: string): Promise<void> => {
         if (matches.length >= maxResults) return;
@@ -932,7 +1054,7 @@ export async function handleGrep(
             await walkRecursive(fullPath);
           } else if (entry.isFile()) {
             if (!relativePath.startsWith(startsWith)) continue;
-            if (isBlocked && isBlocked(relativePath)) continue;
+            if (isBlocked && await isBlocked(relativePath)) continue;
             const displayPath = displayPrefix ? `${displayPrefix}/${relativePath}` : relativePath;
             await searchFile(fullPath, displayPath, mountPointName, makeUri, relativePath);
           }
@@ -942,6 +1064,7 @@ export async function handleGrep(
       await walkRecursive(baseDir);
     } catch {
     }
+    return startsWith;
   };
 
   // Helper to search a blob of in-memory content (used for DB-backed stores
@@ -1032,11 +1155,9 @@ export async function handleGrep(
       }
       // Hide character_read:false documents from characters (operator
       // unaffected), and the core of an opaque character's own vault.
-      const blockedPaths = await getCharacterBlockedReadPaths(mp.id, context);
+      const { isClosed, isClosedOnDisk } = await characterReadRuleFor(mp.id, context);
       const isOwnVaultCore = ownVaultEntryFilter(mp);
-      const isBlocked = blockedPaths.size > 0 || mp.ownVaultGuarded
-        ? (rel: string) => blockedPaths.has(rel.toLowerCase()) || isOwnVaultCore(rel, 'file')
-        : undefined;
+      const isBlocked = (rel: string) => isClosed(rel) || isOwnVaultCore(rel, 'file');
       const makeUri = (relPath: string) => uriResolver.uriForMount(mp.name, mp.id, relPath);
       if (mp.mountType === 'database') {
         const repos = getRepositories();
@@ -1044,7 +1165,7 @@ export async function handleGrep(
         for (const doc of documents) {
           if (matches.length >= maxResults) break;
           if (input.path && !doc.relativePath.startsWith(input.path)) continue;
-          if (isBlocked && isBlocked(doc.relativePath)) continue;
+          if (isBlocked(doc.relativePath)) continue;
           searchContent(doc.content, doc.relativePath, mp.name, makeUri);
         }
         // Uploads are blobs, not documents; search their extracted text too
@@ -1055,12 +1176,29 @@ export async function handleGrep(
           if (matches.length >= maxResults) break;
           if (documentPaths.has(blob.relativePath.toLowerCase())) continue;
           if (input.path && !blob.relativePath.startsWith(input.path)) continue;
-          if (isBlocked && isBlocked(blob.relativePath)) continue;
+          if (isBlocked(blob.relativePath)) continue;
           searchContent(blob.content, blob.relativePath, mp.name, makeUri);
         }
         continue;
       }
-      await walkAndSearch(mp.basePath, '', mp.name, makeUri, isBlocked);
+      const startsWith = await walkAndSearch(mp.basePath, '', mp.name, makeUri,
+        async (rel) => isBlocked(rel) || isClosedOnDisk(rel));
+      if (startsWith === null || matches.length >= maxResults) continue;
+      // Then the uploads the store keeps in the database, which no walk meets.
+      const prefix = foldStorePath(startsWith);
+      const uploads = (await heldUploadsFor(mp, (rel, kind) =>
+        isHiddenFromCharacterCaller(rel, context) || (kind === 'file' ? isBlocked(rel) : isOwnVaultCore(rel, kind))
+      )).filter(({ link, place }) =>
+        [link.relativePath, place.relativePath].some((p) => foldStorePath(p).startsWith(prefix))
+        // The walk enters no hidden folder.
+        && !foldersAlong(link.relativePath).some((dir) => path.posix.basename(dir).startsWith('.')));
+      if (uploads.length === 0) continue;
+      const texts = new Map((await listDatabaseBlobTexts(mp.id)).map((blob) => [blob.relativePath, blob.content]));
+      for (const { link } of uploads) {
+        if (matches.length >= maxResults) break;
+        const text = texts.get(link.relativePath) ?? await ownTextOfUpload(mp.id, link.relativePath);
+        if (text !== null) searchContent(text, link.relativePath, mp.name, makeUri);
+      }
     }
   }
 
@@ -1182,15 +1320,17 @@ export async function handleListFiles(
   const matchesPattern = input.pattern ? compilePathGlob(input.pattern) : null;
 
   // Walk directory and collect file info. `isBlocked` drops files hidden from
-  // characters by character_read:false (keyed by mount-relative path).
+  // characters by character_read:false (keyed by mount-relative path). Answers
+  // false when the folder asked for is a link that goes round in a circle, so
+  // this place has nothing to list and the others still do.
   const collectFiles = async (
     baseDir: string,
     scope: DocFileInfo['scope'],
     mountPointName?: string,
     makeUri?: (relPath: string) => string,
-    isBlocked?: (relativePath: string) => boolean,
+    isBlocked?: (relativePath: string) => Promise<boolean>,
     isHiddenEntry?: (relativePath: string, kind: 'file' | 'folder') => boolean
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     // The walk starts at the base or at the folder inside it — placed there by
     // the containment rule, symlinks resolved, never by joining the two.
     let startDir = baseDir;
@@ -1202,6 +1342,13 @@ export async function handleListFiles(
         startDir = await resolveInside(baseDir, folder, { realpath: true });
         startOnDisk = await diskPathOf({ basePath: baseDir }, folder);
       } catch (error) {
+        if (isLinkLoop(error)) {
+          logger.warn('doc_list_files: a folder to list is a link that goes round in a circle', {
+            scope, mountPoint: mountPointName, folder,
+          });
+          if (!input.mount_point) return false;
+          throw linkLoopRefusal(folder, mountPointName, 'listed');
+        }
         if (!isPathOutsideBaseError(error)) throw error;
         logger.warn('doc_list_files: refused a folder outside its base directory', {
           scope,
@@ -1216,12 +1363,13 @@ export async function handleListFiles(
       }
     }
 
-    const isLeftOut = (fullPath: string, kind: 'file' | 'folder'): boolean => {
+    const isLeftOut = async (fullPath: string, kind: 'file' | 'folder'): Promise<boolean> => {
       const onDisk = path.join(startOnDisk, path.relative(startDir, fullPath));
-      return [path.relative(baseDir, fullPath), onDisk].some((p) =>
-        isHiddenFromCharacterCaller(p, context)
-        || (kind === 'file' && !!isBlocked?.(p))
-        || !!isHiddenEntry?.(p, kind));
+      for (const p of new Set([path.relative(baseDir, fullPath), onDisk])) {
+        if (isHiddenFromCharacterCaller(p, context) || isHiddenEntry?.(p, kind)) return true;
+        if (kind === 'file' && await isBlocked?.(p)) return true;
+      }
+      return false;
     };
 
     try {
@@ -1233,7 +1381,7 @@ export async function handleListFiles(
 
           if (entry.isDirectory()) {
             if (entry.name.startsWith('.')) continue; // Skip hidden dirs
-            if (isLeftOut(fullPath, 'folder')) continue;
+            if (await isLeftOut(fullPath, 'folder')) continue;
             // Add folder entry
             files.push({
               path: relativePath,
@@ -1247,7 +1395,7 @@ export async function handleListFiles(
             if (recursive) await walkRecursive(fullPath);
           } else if (entry.isFile()) {
             if (matchesPattern && !matchesPattern(relativePath)) continue;
-            if (isLeftOut(fullPath, 'file')) continue;
+            if (await isLeftOut(fullPath, 'file')) continue;
 
             try {
               const stat = await fs.stat(fullPath);
@@ -1270,6 +1418,71 @@ export async function handleListFiles(
       await walkRecursive(startDir);
     } catch {
       // Directory doesn't exist or can't be read
+    }
+    return true;
+  };
+
+  // The uploads a folder-backed store keeps in the database, listed after the
+  // walk of its folder and by the walk's rules: the same folder, depth and
+  // pattern, no hidden folders below the one listed. A folder that only such an
+  // upload has is listed too, or nothing would lead to it; one on disk has been.
+  const collectHeldUploads = async (
+    store: Pick<OfficialProjectMount, 'id' | 'name' | 'mountType' | 'basePath'>,
+    scope: DocFileInfo['scope'],
+    makeUri: (relPath: string) => string,
+    isBlocked?: (relativePath: string) => boolean,
+    isHiddenEntry?: (relativePath: string, kind: 'file' | 'folder') => boolean
+  ): Promise<void> => {
+    const isLeftOut = (rel: string, kind: 'file' | 'folder'): boolean =>
+      isHiddenFromCharacterCaller(rel, context) || (kind === 'file' && !!isBlocked?.(rel)) || !!isHiddenEntry?.(rel, kind);
+    const uploads = await heldUploadsFor(store, isLeftOut);
+    if (uploads.length === 0) return;
+
+    // An upload is filed under its own path; the folder named may lead there
+    // through a link. Null when it is not in the folder.
+    const folderOnDisk = folder ? await diskPathOf(store, folder) : '';
+    const belowFolder = (rel: string): string | null => {
+      if (!folder) return rel;
+      if (isInsideStoreFolder(rel, folder)) return rel.slice(folder.length + 1);
+      if (folderOnDisk === '') return rel;
+      return isInsideStoreFolder(rel, folderOnDisk) ? rel.slice(folderOnDisk.length + 1) : null;
+    };
+    const shownAs = (below: string): string => (folder ? `${folder}/${below}` : below);
+
+    const foldersSeen = new Set<string>();
+    for (const { link } of uploads) {
+      const below = belowFolder(link.relativePath);
+      if (below === null) continue;
+      const foldersBelow = foldersAlong(below);
+      if (foldersBelow.some((dir) => path.posix.basename(dir).startsWith('.'))) continue;
+      const relativePath = shownAs(below);
+
+      for (const [depth, dir] of foldersBelow.entries()) {
+        if (!recursive && depth > 0) break;
+        const folderPath = shownAs(dir);
+        if (foldersSeen.has(foldStorePath(folderPath))) continue;
+        foldersSeen.add(foldStorePath(folderPath));
+        if (isLeftOut(folderPath, 'folder')) continue;
+        const ownNames = link.relativePath.split('/');
+        const ownPath = ownNames.slice(0, ownNames.length - foldersBelow.length + depth).join('/');
+        const onDisk = await resolveInside(store.basePath, ownPath, { realpath: true }).catch(() => null);
+        if (onDisk === null || (await fs.stat(onDisk).then(() => true, () => false))) continue;
+        files.push({
+          path: folderPath, mount_point: store.name, uri: makeUri(folderPath), scope, size: 0, modified: 0, kind: 'folder',
+        });
+      }
+
+      if (!recursive && foldersBelow.length > 0) continue;
+      if (matchesPattern && !matchesPattern(relativePath)) continue;
+      files.push({
+        path: relativePath,
+        mount_point: store.name,
+        uri: makeUri(relativePath),
+        scope,
+        size: link.fileSizeBytes,
+        modified: new Date(link.lastModified).getTime(),
+        kind: 'file',
+      });
     }
   };
 
@@ -1316,10 +1529,7 @@ export async function handleListFiles(
       }
       const mpScope = groupMountIds.has(mp.id) ? 'group' : 'document_store';
       // Hide character_read:false documents from characters (operator unaffected).
-      const blockedPaths = await getCharacterBlockedReadPaths(mp.id, context);
-      const isBlocked = blockedPaths.size > 0
-        ? (rel: string) => blockedPaths.has(rel.toLowerCase())
-        : undefined;
+      const { isClosed, isClosedOnDisk } = await characterReadRuleFor(mp.id, context);
       // The core of an opaque character's own vault: root files, core folders
       // and their contents are left out of the listing entirely.
       const isOwnVaultCore = ownVaultEntryFilter(mp);
@@ -1336,7 +1546,7 @@ export async function handleListFiles(
         const dbEntries = await listDatabaseFiles(mp.id, folder ? { folder } : {});
         for (const entry of dbEntries) {
           if (matchesPattern && !matchesPattern(entry.relativePath)) continue;
-          if (entry.kind !== 'folder' && isBlocked && isBlocked(entry.relativePath)) continue;
+          if (entry.kind !== 'folder' && isClosed(entry.relativePath)) continue;
           if (isOwnVaultCore(entry.relativePath, entry.kind === 'folder' ? 'folder' : 'file')) continue;
           files.push({
             path: entry.relativePath,
@@ -1350,7 +1560,8 @@ export async function handleListFiles(
         }
         continue;
       }
-      await collectFiles(mp.basePath, mpScope, mp.name, makeUri, isBlocked, isOwnVaultCore);
+      if (!(await collectFiles(mp.basePath, mpScope, mp.name, makeUri, isClosedOnDisk, isOwnVaultCore))) continue;
+      await collectHeldUploads(mp, mpScope, makeUri, isClosed, isOwnVaultCore);
     }
   }
 
@@ -1360,16 +1571,13 @@ export async function handleListFiles(
   // scope has already emitted the store in the document-store branch above.
   const listScopeStore = async (mount: OfficialProjectMount, scope: 'project' | 'general'): Promise<void> => {
     const makeScopeUri = (relPath: string) => uriResolver.uriForScope(scope, relPath);
-    const blockedPaths = await getCharacterBlockedReadPaths(mount.id, context);
-    const isBlocked = blockedPaths.size > 0
-      ? (rel: string) => blockedPaths.has(rel.toLowerCase())
-      : undefined;
+    const { isClosed, isClosedOnDisk } = await characterReadRuleFor(mount.id, context);
     logger.debug('doc_list_files: listing a store under its scope', { scope, mountPointId: mount.id, folder: folder ?? '' });
     if (mount.mountType === 'database') {
       const dbEntries = await listDatabaseFiles(mount.id, folder ? { folder } : {});
       for (const entry of dbEntries) {
         if (matchesPattern && !matchesPattern(entry.relativePath)) continue;
-        if (entry.kind !== 'folder' && isBlocked && isBlocked(entry.relativePath)) continue;
+        if (entry.kind !== 'folder' && isClosed(entry.relativePath)) continue;
         files.push({
           path: entry.relativePath,
           mount_point: mount.name,
@@ -1381,7 +1589,8 @@ export async function handleListFiles(
         });
       }
     } else if (mount.basePath) {
-      await collectFiles(mount.basePath, scope, mount.name, makeScopeUri, isBlocked);
+      if (!(await collectFiles(mount.basePath, scope, mount.name, makeScopeUri, isClosedOnDisk))) return;
+      await collectHeldUploads(mount, scope, makeScopeUri, isClosed);
     }
   };
 

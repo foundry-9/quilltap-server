@@ -48,8 +48,8 @@ export async function assertStoreFolderReachable(mp: DocMountPoint, relativePath
  * For a read or an in-place write, which follow a link. An operation on the
  * directory entry itself takes {@link resolveFsEntry}.
  *
- * @throws FileOpError('INVALID_PATH') when the store has no folder, or the
- *   path leaves it
+ * @throws FileOpError('INVALID_PATH') when the store has no folder, the path
+ *   leaves it, or its symbolic links go round in a circle
  */
 export function resolveFsAbsolute(mp: DocMountPoint, relativePath: string): string {
   if (!mp.basePath) {
@@ -71,6 +71,10 @@ export function resolveFsAbsolute(mp: DocMountPoint, relativePath: string): stri
         `Path escapes mount boundary: ${relativePath}`,
         'INVALID_PATH'
       );
+    }
+    if ((err as NodeJS.ErrnoException).code === 'ELOOP') {
+      logger.debug('Refusing a mount path whose links go round in a circle', { mountPointId: mp.id, relativePath });
+      throw new FileOpError(`Path goes round in a circle of symbolic links: ${relativePath}`, 'INVALID_PATH');
     }
     throw err;
   }

@@ -32,9 +32,10 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
-import { captionTargetOf, writeCaption } from '@/lib/mount-index/link-caption';
+import { captionTargetOf } from '@/lib/mount-index/link-caption';
 import { wardrobeItemImagePath } from '@/lib/file-storage/wardrobe-image-bridge';
 import type { ExportedCharacter } from '@/lib/export/types';
+import { importCaption } from './import-caption';
 import type { IdMappingState } from './types';
 
 const moduleLogger = logger.child({ module: 'import:wardrobe-images' });
@@ -84,6 +85,12 @@ export async function importWardrobeItemImages(
             continue;
           }
 
+          // The item, and any reference the bundle carries, names the picture
+          // by the link that holds it (refactor 4.17 Phase 5). The picture is
+          // here whatever becomes of its details below.
+          fileIdMap.set(image.id, link.id);
+          idMaps.storedFiles.set(image.id, link.id);
+
           const rowFields = {
             width: image.width ?? null,
             height: image.height ?? null,
@@ -104,12 +111,8 @@ export async function importWardrobeItemImages(
           // (file identity spec §5.9: old `_imageFiles` become the vault
           // links' meta, and a caption lives on the link).
           if (image.description?.trim() && !link.description?.trim()) {
-            await writeCaption(captionTarget, image.description, repos);
+            await importCaption(captionTarget, { name: image.originalFilename, description: image.description }, repos, warnings);
           }
-          // The item, and any reference the bundle carries, names the picture
-          // by the link that holds it (refactor 4.17 Phase 5).
-          fileIdMap.set(image.id, link.id);
-          idMaps.storedFiles.set(image.id, link.id);
           moduleLogger.debug('Wardrobe picture carried onto its vault link', { itemId: item.id, linkId: link.id });
           created++;
         } catch (error) {

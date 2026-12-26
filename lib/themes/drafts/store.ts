@@ -25,10 +25,10 @@ import { listDatabaseFiles } from '@/lib/mount-index/database-store';
 import { deleteFolder } from '@/lib/mount-index/folder-ops';
 import { detectNativeText, mimeForExtension } from '@/lib/mount-index/path-utils';
 import { resolveInsideSync } from '@/lib/paths/resolve-inside';
-import { deleteDocument, readDocument, readDocumentBytes, writeDocument } from '@/lib/documents/core';
+import { deleteDocument, readDocument, readDocumentBytes, statDocument, writeDocument } from '@/lib/documents/core';
 import { resolveOperatorDocPath, STANDALONE_ACCESS_CONTEXT } from '@/lib/documents/operator-doc-actions';
 import type { ResolvedPath } from '@/lib/doc-edit';
-import { draftFolderPath, isValidDraftId, THEME_DRAFTS_FOLDER } from './location';
+import { draftFolderPath, isValidDraftId, themeDraftPlaces, THEME_DRAFTS_FOLDER } from './location';
 
 const logger = createServiceLogger('ThemeDraftStore');
 
@@ -64,9 +64,24 @@ export interface DraftFileEntry {
   size: number;
 }
 
+/**
+ * What the store's index lists of the drafts, each by the path the drafts module
+ * knows it by, also when `Themes` or a draft in it is a link and the index files
+ * it elsewhere (`themeDraftPlaces`).
+ */
+async function draftEntries(store: DraftsStore) {
+  const entries: Awaited<ReturnType<typeof listDatabaseFiles>> = [];
+  for (const { folder, standsFor } of await themeDraftPlaces(store.mountPointId)) {
+    for (const entry of await listDatabaseFiles(store.mountPointId, { folder })) {
+      entries.push(folder === standsFor ? entry : { ...entry, relativePath: `${standsFor}${entry.relativePath.slice(folder.length)}` });
+    }
+  }
+  return entries;
+}
+
 /** Every draft folder's files, keyed by folder name (which may not be a valid id). */
 export async function listDraftFolders(store: DraftsStore): Promise<Map<string, DraftFileEntry[]>> {
-  const entries = await listDatabaseFiles(store.mountPointId, { folder: THEME_DRAFTS_FOLDER });
+  const entries = await draftEntries(store);
   const folders = new Map<string, DraftFileEntry[]>();
   const prefix = `${THEME_DRAFTS_FOLDER}/`;
   for (const entry of entries) {
@@ -90,7 +105,7 @@ export async function listDraftFolders(store: DraftsStore): Promise<Map<string, 
 /** The files of one draft (empty when the folder is absent). */
 export async function listDraftFiles(store: DraftsStore, id: string): Promise<DraftFileEntry[]> {
   const folder = draftFolderPath(id);
-  const entries = await listDatabaseFiles(store.mountPointId, { folder });
+  const entries = await draftEntries(store);
   const prefix = `${folder}/`;
   return entries
     .filter((e) => e.kind !== 'folder' && e.relativePath.startsWith(prefix))
@@ -152,7 +167,9 @@ export async function writeDraftDocument(
 /**
  * Write any file into a draft: text documents through the document core,
  * everything else as a blob through `storeMountFile` (replacing what is
- * there). Images are kept byte for byte by the blob chokepoint.
+ * there). Images are kept byte for byte by the blob chokepoint. A folder-backed
+ * General store keeps a new one in the database too, but one that is a file on disk
+ * (every one is after a Deconvert) is written where it is, since reads prefer it.
  */
 export async function writeDraftFile(store: DraftsStore, id: string, file: string, data: Buffer): Promise<void> {
   const resolved = await resolveDraftFile(store, id, file);
@@ -160,7 +177,8 @@ export async function writeDraftFile(store: DraftsStore, id: string, file: strin
     await writeDocument(resolved, data.toString('utf-8'));
     return;
   }
-  logger.debug('Writing theme draft blob', { draftId: id, file, bytes: data.length });
+  const onDisk = resolved.mountType !== 'database' && (await statDocument(resolved)) === 'file';
+  logger.debug('Writing theme draft blob', { draftId: id, file, bytes: data.length, onDisk });
   await storeMountFile({
     mountPointId: store.mountPointId,
     relativePath: resolved.relativePath,
@@ -171,7 +189,7 @@ export async function writeDraftFile(store: DraftsStore, id: string, file: strin
     treatNativeTextAsDocument: false,
     extractText: false,
     enqueueEmbedding: false,
-    assetStorage: 'database',
+    assetStorage: onDisk ? 'auto' : 'database',
   });
 }
 

@@ -49,7 +49,7 @@ jest.mock('@/lib/mount-index/db-store-events', () => ({
   emitDocumentMoved: jest.fn(),
   emitDocumentWritten: jest.fn(),
 }));
-jest.mock('@/lib/documents/core', () => ({ sweepChatDocumentsAfterMove: jest.fn(async () => 0) }));
+jest.mock('@/lib/documents/core', () => ({ openDocumentsBeforeMove: jest.fn(async () => ({ ownPath: '', throughLinks: [] })), sweepChatDocumentsAfterMove: jest.fn(async () => 0) }));
 jest.mock('@/lib/mount-index/normalize-blob-image', () => {
   const { createHash: hash } = jest.requireActual('crypto') as typeof import('crypto');
   return {

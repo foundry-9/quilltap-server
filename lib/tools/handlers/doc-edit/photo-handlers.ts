@@ -39,6 +39,7 @@ import {
   collectPeerCharacterIdsForReads,
   actingCharacterIsOpaqueToVaults,
 } from './shared';
+import { pathsThroughLinks } from '@/lib/mount-index/indexed-place';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
@@ -53,12 +54,14 @@ import { isCharacterCaller, isHiddenFromCharacterCaller } from '@/lib/doc-edit/p
  * not found, so the refusal does not confirm it exists. The operator's own
  * gallery saves call `saveImageToAlbum` directly and never pass here.
  */
-function storedPictureClosedToCaller(
-  link: Pick<DocMountFileLinkWithContent, 'id' | 'relativePath' | 'allowCharacterRead'>,
+async function storedPictureClosedToCaller(
+  link: Pick<DocMountFileLinkWithContent, 'id' | 'mountPointId' | 'relativePath' | 'allowCharacterRead'>,
   context: DocEditToolContext
-): boolean {
+): Promise<boolean> {
+  if (!isCharacterCaller(context)) return false;
   const closed = isHiddenFromCharacterCaller(link.relativePath, context)
-    || (isCharacterCaller(context) && link.allowCharacterRead === false);
+    || link.allowCharacterRead === false
+    || await closedWhereItReallyIs(link, context);
   if (closed) {
     logger.debug('Picture tools: picture closed to this character; answered as not found', {
       linkId: link.id,
@@ -66,6 +69,32 @@ function storedPictureClosedToCaller(
     });
   }
   return closed;
+}
+
+/**
+ * Whether the place a picture's path leads to on disk closes it: one an earlier
+ * version filed under a linked folder has an open entry at a path that does not
+ * name `Disguises/`.
+ */
+async function closedWhereItReallyIs(
+  link: Pick<DocMountFileLinkWithContent, 'id' | 'mountPointId' | 'relativePath'>,
+  context: DocEditToolContext
+): Promise<boolean> {
+  const { docMountPoints, docMountFileLinks } = getRepositories();
+  try {
+    const store = await docMountPoints.findById(link.mountPointId);
+    for (const at of Object.values(await pathsThroughLinks(store, link.relativePath))) {
+      if (isHiddenFromCharacterCaller(at, context)) return true;
+      if ((await docMountFileLinks.findByMountPointAndPath(link.mountPointId, at))?.allowCharacterRead === false) return true;
+    }
+    return false;
+  } catch (error) {
+    logger.warn('Picture tools: a picture\'s place on disk could not be followed; answered as not found', {
+      linkId: link.id,
+      error: getErrorMessage(error),
+    });
+    return true;
+  }
 }
 
 interface ResolvedCharacterVault {
@@ -146,7 +175,7 @@ export async function handleKeepImage(
   const vault = resolved.vault;
 
   const source = await resolveStoredFile(input.uuid, getRepositories(), { fromText: true });
-  if (source && storedPictureClosedToCaller(source.link, context)) {
+  if (source && await storedPictureClosedToCaller(source.link, context)) {
     // The same words saveImageToAlbum uses for a picture that is not there.
     return { success: false, error: `Image not found: ${input.uuid}` };
   }
@@ -609,7 +638,7 @@ export async function handleDescribeImage(
   formattedText?: string;
 }> {
   const resolvedFound = await resolveDescribableImage(input.uuid);
-  const found = resolvedFound && storedPictureClosedToCaller(resolvedFound.link, context) ? null : resolvedFound;
+  const found = resolvedFound && await storedPictureClosedToCaller(resolvedFound.link, context) ? null : resolvedFound;
   if (!found) {
     return {
       success: false,

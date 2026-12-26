@@ -8,7 +8,7 @@
  *
  *   - assertCharacterMayRead  (doc_read_*, doc_open_document, copy source)
  *   - assertCharacterMayWrite (doc_write/str_replace/insert/update_*, delete, move, copy dest)
- *   - getCharacterBlockedReadPaths (doc_list_files / doc_grep filtering)
+ *   - characterReadRuleFor (doc_list_files / doc_grep filtering)
  *   - assertFolderHasNoWriteProtectedDescendants (doc_delete_folder / doc_move_folder)
  *
  * Security-critical invariants pinned here:
@@ -28,24 +28,13 @@ jest.mock('@/lib/logging/create-logger', () => ({
   }),
 }));
 
-// Mock the doc-edit barrel so we don't drag in native converters; supply a
-// local PathResolutionError so `new`/`instanceof`/`.code` work against the
-// same class the helpers throw.
-jest.mock('@/lib/doc-edit', () => {
-  class PathResolutionError extends Error {
-    code: string;
-    constructor(message: string, code: string) {
-      super(message);
-      this.name = 'PathResolutionError';
-      this.code = code;
-    }
-  }
-  return {
-    PathResolutionError,
-    resolveDocEditPath: jest.fn(),
-    reindexSingleFile: jest.fn(),
-  };
-});
+// Mock the doc-edit barrel so we don't drag in native converters; supply the
+// resolver's own error class, which the helpers throw a kind of.
+jest.mock('@/lib/doc-edit', () => ({
+  PathResolutionError: jest.requireActual<typeof import('@/lib/doc-edit/path-resolver')>('@/lib/doc-edit/path-resolver').PathResolutionError,
+  resolveDocEditPath: jest.fn(),
+  reindexSingleFile: jest.fn(),
+}));
 
 jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
   enqueueEmbeddingJobsForMountPoint: jest.fn(),
@@ -58,7 +47,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 import {
   assertCharacterMayRead,
   assertCharacterMayWrite,
-  getCharacterBlockedReadPaths,
+  characterReadRuleFor,
   assertFolderHasNoWriteProtectedDescendants,
   type DocEditToolContext,
 } from '@/lib/tools/handlers/doc-edit/shared';
@@ -79,6 +68,7 @@ function wireRepos(links: PolicyLink[]) {
   const byPath = async (_mp: string, rel: string) =>
     links.find(l => l.relativePath.toLowerCase() === rel.toLowerCase()) ?? null;
   mockGetRepositories.mockReturnValue({
+    docMountPoints: { findById: jest.fn(async () => null) },
     docMountFileLinks: {
       findByMountPointAndPath: jest.fn(byPath),
       findByMountPointId: jest.fn(async () => links),
@@ -185,39 +175,43 @@ describe('assertCharacterMayWrite', () => {
   });
 });
 
-describe('getCharacterBlockedReadPaths', () => {
+describe('characterReadRuleFor', () => {
   beforeEach(() => { jest.clearAllMocks(); });
 
-  it('returns the lowercased relativePaths of character_read:false links', async () => {
+  it('closes the character_read:false links, in any letter case', async () => {
     wireRepos([
       { id: 'a', relativePath: 'Roleplay/Secret.md', allowCharacterRead: false },
       { id: 'b', relativePath: 'Notes/open.md', allowCharacterRead: true },
       { id: 'c', relativePath: 'Vault/Hidden.md', allowCharacterRead: false },
     ]);
-    const blocked = await getCharacterBlockedReadPaths('mp-1', charCtx);
-    expect([...blocked].sort()).toEqual(['roleplay/secret.md', 'vault/hidden.md']);
+    const { isClosed } = await characterReadRuleFor('mp-1', charCtx);
+    expect(['roleplay/secret.md', 'Vault/Hidden.md', 'Notes/open.md'].map(isClosed)).toEqual([true, true, false]);
   });
 
-  it('returns an empty set for the operator', async () => {
+  it('closes nothing to the operator', async () => {
     wireRepos([{ id: 'a', relativePath: 'Roleplay/secret.md', allowCharacterRead: false }]);
-    const blocked = await getCharacterBlockedReadPaths('mp-1', operatorCtx);
-    expect(blocked.size).toBe(0);
+    const { isClosed, isClosedOnDisk } = await characterReadRuleFor('mp-1', operatorCtx);
+    expect([isClosed('Roleplay/secret.md'), await isClosedOnDisk('Roleplay/secret.md')]).toEqual([false, false]);
   });
 });
 
 describe('assertFolderHasNoWriteProtectedDescendants', () => {
   beforeEach(() => { jest.clearAllMocks(); });
 
-  it('throws ACCESS_DENIED naming a protected document inside the folder', async () => {
+  it.each([
+    ['naming a protected document inside the folder that may be read', true],
+    ['and does not name one that may not be read', false],
+  ])('throws ACCESS_DENIED %s', async (_what, readable) => {
     wireRepos([
       { id: 'a', relativePath: 'Roleplay/notes.md', allowCharacterRead: true, allowCharacterWrite: true },
-      { id: 'b', relativePath: 'Roleplay/secret.md', allowCharacterRead: false, allowCharacterWrite: false },
+      { id: 'b', relativePath: 'Roleplay/secret.md', allowCharacterRead: readable, allowCharacterWrite: false },
     ]);
     const err = await expectPathError(
       assertFolderHasNoWriteProtectedDescendants(resolved('Roleplay'), charCtx),
       'ACCESS_DENIED'
     );
-    expect(err.message).toContain('Roleplay/secret.md');
+    expect(err.message).toContain('protected document');
+    expect(err.message.includes('Roleplay/secret.md')).toBe(readable);
   });
 
   it('resolves when the folder contains only open documents', async () => {
@@ -263,6 +257,7 @@ describe('a path the disk spells differently from the caller', () => {
 
   function wireStore(links: PolicyLink[]) {
     mockGetRepositories.mockReturnValue({
+      docMountPoints: { findById: jest.fn(async () => null) },
       docMountFileLinks: {
         findByMountPointAndPath: jest.fn(async (_mp: string, rel: string) =>
           links.find(l => asciiFold(l.relativePath) === asciiFold(rel)) ?? null),

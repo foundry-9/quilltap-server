@@ -4,7 +4,7 @@
 import { backfillUploadBlobText } from '../backfill-upload-blob-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { extractBlobText } from '@/lib/mount-index/store-file';
-import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
+import { reindexDatabaseStoreFile } from '@/lib/doc-edit/reindex-file';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { EXTRACTABLE_BLOB_EXTENSIONS } from '@/lib/mount-index/path-utils';
 
@@ -15,7 +15,7 @@ jest.mock('@/lib/logging/create-logger', () => ({
 }));
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
 jest.mock('@/lib/mount-index/store-file', () => ({ extractBlobText: jest.fn() }));
-jest.mock('@/lib/doc-edit/reindex-file', () => ({ reindexSingleFile: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('@/lib/doc-edit/reindex-file', () => ({ reindexDatabaseStoreFile: jest.fn().mockResolvedValue({ status: 'rechunked', chunks: 1 }) }));
 jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
   enqueueEmbeddingJobsForMountPoint: jest.fn().mockResolvedValue(1),
 }));
@@ -31,9 +31,13 @@ beforeEach(() => {
   repos = {
     docMountBlobs: {
       listUnextractedByExtensions: jest.fn(),
+      listExtractedWithoutChunks: jest.fn().mockResolvedValue([]),
       readData: jest.fn().mockImplementation(async (id: string) => (id === 'gone' ? null : Buffer.from(`bytes of ${id}`))),
     },
-    docMountPoints: { refreshStats: jest.fn().mockResolvedValue(undefined) },
+    docMountPoints: {
+      findById: jest.fn().mockImplementation(async (id: string) => ({ id, mountType: 'database' })),
+      refreshStats: jest.fn().mockResolvedValue(undefined),
+    },
   };
   jest.mocked(getRepositories).mockReturnValue(repos);
 });
@@ -45,7 +49,7 @@ describe('backfillUploadBlobText', () => {
     const result = await backfillUploadBlobText();
 
     expect(repos.docMountBlobs.listUnextractedByExtensions).toHaveBeenCalledWith([...EXTRACTABLE_BLOB_EXTENSIONS]);
-    expect(result).toEqual({ candidates: 0, extracted: 0, failed: 0, storesTouched: 0 });
+    expect(result).toEqual({ candidates: 0, extracted: 0, failed: 0, storesTouched: 0, chunked: 0 });
     expect(extractBlobText).not.toHaveBeenCalled();
   });
 
@@ -66,10 +70,10 @@ describe('backfillUploadBlobText', () => {
       data: Buffer.from('bytes of b1'),
       mountPointId: 'mp-project',
     });
-    expect(reindexSingleFile).toHaveBeenCalledTimes(3);
-    expect(reindexSingleFile).toHaveBeenCalledWith('mp-project', 'CHANGELOG.md', '');
+    expect(reindexDatabaseStoreFile).toHaveBeenCalledTimes(3);
+    expect(reindexDatabaseStoreFile).toHaveBeenCalledWith({ id: 'mp-project', mountType: 'database' }, 'CHANGELOG.md');
     expect(enqueueEmbeddingJobsForMountPoint).toHaveBeenCalledTimes(2);
-    expect(result).toEqual({ candidates: 3, extracted: 3, failed: 0, storesTouched: 2 });
+    expect(result).toEqual({ candidates: 3, extracted: 3, failed: 0, storesTouched: 2, chunked: 0 });
   });
 
   it('counts missing bytes and failed conversions without chunking them', async () => {
@@ -82,9 +86,9 @@ describe('backfillUploadBlobText', () => {
     const result = await backfillUploadBlobText();
 
     expect(extractBlobText).toHaveBeenCalledTimes(1);
-    expect(reindexSingleFile).not.toHaveBeenCalled();
+    expect(reindexDatabaseStoreFile).not.toHaveBeenCalled();
     expect(enqueueEmbeddingJobsForMountPoint).not.toHaveBeenCalled();
-    expect(result).toEqual({ candidates: 2, extracted: 0, failed: 2, storesTouched: 0 });
+    expect(result).toEqual({ candidates: 2, extracted: 0, failed: 2, storesTouched: 0, chunked: 0 });
   });
 
   it('never throws', async () => {

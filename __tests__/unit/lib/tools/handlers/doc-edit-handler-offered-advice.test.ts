@@ -27,6 +27,7 @@ jest.mock('@/lib/mount-index/database-store', () => ({
 }))
 jest.mock('@/lib/services/librarian-notifications/writer', () => ({
   documentHiddenFromCharacters: jest.fn(async () => false),
+  contentHiddenFromCharacters: jest.fn(() => false),
 }))
 
 const context = { userId: 'user-1', chatId: 'chat-1', characterId: 'char-1' } as never

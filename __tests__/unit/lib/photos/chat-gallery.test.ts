@@ -214,7 +214,8 @@ function makeRepos(world: FakeWorld): RepositoryContainer {
       findModerationBySha256s: jest.fn(async () => []),
     },
     docMountBlobs: {
-      findByFileId: jest.fn(async (fileId: string) => blobs.find((b) => b.fileId === fileId) ?? null),
+      findByLinkId: jest.fn(async (linkId: string) =>
+        blobs.find((b) => b.fileId === links.find((l) => l.id === linkId)?.fileId) ?? null),
     },
     docMountDocuments: {
       findByFileId: jest.fn(async () => null),

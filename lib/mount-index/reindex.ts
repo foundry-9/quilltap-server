@@ -23,6 +23,8 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { reindexDatabaseStoreFile } from '@/lib/doc-edit/reindex-file';
 import { resolveFsAbsolute } from './file-ops';
+import { findUploadApartFromDisk, isUploadWithoutFile } from './indexed-place';
+import { FileOpError } from './file-op-error';
 import { isExtractableBlobPath, normaliseRelativePath } from './path-utils';
 import { indexedFileType, processMountFile } from './scanner';
 import { extractBlobText } from './store-file';
@@ -151,7 +153,8 @@ async function reindexFolderLink(
 }
 
 /**
- * A file in a database-backed store. A blob's text (a PDF, a DOCX, an
+ * A file in a database-backed store, or an upload a folder-backed store keeps in
+ * the database. A blob's text (a PDF, a DOCX, an
  * uploaded text file) is derived from its bytes again where it is missing or
  * the operator forces it — `extractBlobText`, the one place that happens —
  * and then the store's one indexer chunks the text the index holds and sets
@@ -213,9 +216,33 @@ async function reindexDatabaseLink(
 }
 
 /**
- * Hand one link to its store's indexer. Where the bytes are is a fact about
- * the store, not about the content row: a row's `source` is shared by every
- * store that links the same bytes. Each indexer takes the file's indexing
+ * Whether a link's text is read from the database. In a folder-backed store that
+ * is an upload with nothing on disk at its path, or whose path now leads to another
+ * file. The entry's `source` alone does not say so: the conversion of another store
+ * re-points a hard link's entry at the database while its file stays on disk here.
+ */
+async function isReadFromDatabase(mountPoint: DocMountPoint, link: DocMountFileLinkWithContent): Promise<boolean> {
+  if (mountPoint.mountType === 'database') return true;
+  if (link.source !== 'database') return false;
+  if (await findUploadApartFromDisk(mountPoint, link.relativePath)) return true;
+  let absolutePath = '';
+  try {
+    absolutePath = resolveFsAbsolute(mountPoint, link.relativePath);
+  } catch (err) {
+    // The path leads nowhere in the store, so no file on disk stands in for the upload.
+    if (!(err instanceof FileOpError) || err.code !== 'INVALID_PATH') throw err;
+  }
+  const held = await isUploadWithoutFile(mountPoint.id, link.relativePath, absolutePath);
+  logger.debug('Asked the disk about an entry that says its bytes are in the database', {
+    mountPointId: mountPoint.id, relativePath: link.relativePath, held,
+  });
+  return held;
+}
+
+/**
+ * Hand one link to its store's indexer. A folder-backed store's files are on
+ * disk, but for the uploads it keeps in the database, which are read from there
+ * as a database store's are. Each indexer takes the file's indexing
  * lock itself, so it is not taken here.
  */
 async function reindexLink(
@@ -224,7 +251,7 @@ async function reindexLink(
   force: boolean,
 ): Promise<LinkOutcome> {
   try {
-    return mountPoint.mountType === 'database'
+    return await isReadFromDatabase(mountPoint, link)
       ? await reindexDatabaseLink(mountPoint, link, force)
       : await reindexFolderLink(mountPoint, link, force);
   } catch (err) {

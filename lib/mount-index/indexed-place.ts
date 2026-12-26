@@ -17,7 +17,8 @@ import path from 'path';
 import { promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { locateEntry, PathOutsideBaseError, realpathDeepest, resolveInsideDetailed } from '@/lib/paths/resolve-inside';
-import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
+import { getErrorMessage } from '@/lib/error-utils';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/locator';
 import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { FileOpError } from './file-op-error';
 import { foldDiskPath } from './same-disk-file';
@@ -51,6 +52,14 @@ async function runsThroughLink(basePath: string, relativePath: string): Promise<
   return false;
 }
 
+/** Whether a path failed to resolve because it leaves the store, or because its links go round in a circle. */
+function leadsNowhere(err: unknown): boolean {
+  return err instanceof PathOutsideBaseError || (err as NodeJS.ErrnoException | null)?.code === 'ELOOP';
+}
+
+/** Whether the index's fold is the whole of what a disk can fold in a name or a path. */
+const isAsciiName = (name: string): boolean => /^[\x20-\x7e]*$/.test(name);
+
 /**
  * The name the disk has for the entry `name` leads to in a folder. An ASCII name
  * is answered as given: the disk's can differ from it only in what the index
@@ -58,7 +67,7 @@ async function runsThroughLink(basePath: string, relativePath: string): Promise<
  * given.
  */
 export async function nameOnDisk(folder: string, name: string): Promise<string> {
-  if (/^[\x20-\x7e]*$/.test(name) || !(await fs.lstat(path.join(folder, name)).catch(() => null))) return name;
+  if (isAsciiName(name) || !(await fs.lstat(path.join(folder, name)).catch(() => null))) return name;
   const listed = await fs.readdir(folder).catch((): string[] => []);
   if (listed.includes(name)) return name;
   const folded = foldDiskPath(name);
@@ -119,8 +128,8 @@ export async function indexedEntryPathOf(
 
 /**
  * {@link indexedEntryPathOf} for a path as typed. One the index would not tell
- * from the entry's own, or whose entry is outside the store, comes back as it
- * was given.
+ * from the entry's own, whose entry is outside the store, or whose links go
+ * round in a circle, comes back as it was given.
  */
 export async function indexedEntryPathAt(
   store: Pick<DocMountPoint, 'basePath'>,
@@ -134,19 +143,53 @@ export async function indexedEntryPathAt(
     const own = relativeTo(realBase, path.join(realPath, await nameOnDisk(realPath, path.posix.basename(relativePath))));
     return sameStorePath(own, relativePath) ? relativePath : own;
   } catch (err) {
+    if (!leadsNowhere(err)) throw err;
+    logger.debug('A path leads nowhere in its store; it is taken as typed', { relativePath, error: getErrorMessage(err) });
+    return relativePath;
+  }
+}
+
+/** The other paths of a store that a path names a file by ({@link pathsThroughLinks}). */
+export interface PathsThroughLinks {
+  /** Every link followed, the last one too, and the disk's spelling ({@link diskPathOf}). */
+  diskRelativePath?: string;
+  /** Linked folders followed and a link at the end not ({@link indexedEntryPathAt}). */
+  entryRelativePath?: string;
+}
+
+/**
+ * The other paths a rule that goes by path must ask about, each only when it is
+ * another one than was given. Both are needed: a read, a write and a file on disk
+ * go by the first, while an upload kept in the database, and a link that is moved
+ * or deleted, are at the second. They differ where the path ends in a link, a
+ * broken one included. A path that leaves the store on disk has no first one.
+ *
+ * @throws the `ELOOP` of links that go round in a circle
+ */
+export async function pathsThroughLinks(
+  store: Pick<DocMountPoint, 'mountType' | 'basePath'> | null,
+  relativePath: string,
+): Promise<PathsThroughLinks> {
+  if (!store?.basePath || store.mountType === 'database') return {};
+  const entry = await indexedEntryPathAt(store, relativePath);
+  const onDisk = await diskPathOf(store, relativePath).catch((err: unknown) => {
     if (err instanceof PathOutsideBaseError) return relativePath;
     throw err;
-  }
+  });
+  return {
+    ...(onDisk === relativePath ? {} : { diskRelativePath: onDisk }),
+    ...(entry === relativePath || entry === onDisk ? {} : { entryRelativePath: entry }),
+  };
 }
 
 /**
  * The upload the store keeps in the database at the place a path through a
  * linked folder leads to, or null. Nothing on disk shows it, and nothing in the
  * index is under the path as typed, so whoever asks whether that path is free
- * has to ask this too: a file written there is indexed on the upload's own
- * entry, and its bytes would be gone.
+ * has to count this too ({@link findUploadHoldingPath}): a file written there is
+ * indexed on the upload's own entry, and its bytes would be gone.
  */
-export async function findUploadBehindLink(
+async function findUploadBehindLink(
   store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
   relativePath: string,
   repos: Pick<RepositoryContainer, 'docMountFileLinks'> = getRepositories(),
@@ -177,6 +220,117 @@ export async function findHeldUpload(
   if (store.mountType === 'database') return null;
   const typed = await repos.docMountFileLinks.findByMountPointAndPath(store.id, relativePath);
   return typed?.source === 'database' ? typed : findUploadBehindLink(store, relativePath, repos);
+}
+
+/**
+ * The upload kept in the database whose path is `relativePath` to a disk that
+ * ignores letter case and Unicode form (`foldDiskPath`) and not to the index,
+ * which folds ASCII letters only. Nothing on disk shows the upload, so the disk
+ * cannot be asked how its name is spelled. Null for an ASCII path, without
+ * reading the store's links: the index finds an upload there by itself.
+ */
+async function findUploadSpelledOtherwise(
+  relativePath: string,
+  linksOfStore: () => Promise<DocMountFileLinkWithContent[]>,
+  exceptLinkId?: string,
+): Promise<DocMountFileLinkWithContent | null> {
+  if (isAsciiName(relativePath)) return null;
+  const folded = foldDiskPath(relativePath);
+  return (await linksOfStore()).find((link) => link.source === 'database' && link.id !== exceptLinkId
+    && !sameStorePath(link.relativePath, relativePath)
+    && foldDiskPath(link.relativePath) === folded) ?? null;
+}
+
+/**
+ * The upload that a new file at a path would take the place of: the one there
+ * ({@link findHeldUpload}), or one whose accented name is the same to a disk
+ * that ignores letter case and Unicode form (`Café.webp` for `CAFÉ.webp`): on
+ * such a disk every read of the upload would then find the new file. For the
+ * question whether a path is free, and only for that: a read, a move or a delete
+ * must not act on a file of another name. On a disk that tells the two names
+ * apart the path counts as taken too, as the index's own fold has it there for
+ * `Harbor.webp` and `HARBOR.webp`. `exceptLinkId` is an upload that is itself
+ * about to move there.
+ */
+export async function findUploadHoldingPath(
+  store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
+  relativePath: string,
+  { exceptLinkId }: { exceptLinkId?: string } = {},
+): Promise<DocMountFileLinkWithContent | null> {
+  if (store.mountType === 'database') return null;
+  const { docMountFileLinks } = getRepositories();
+  const held = await findHeldUpload(store, relativePath);
+  if (held && held.id !== exceptLinkId) return held;
+  if (isAsciiName(relativePath)) return null;
+  const respelled = await findUploadSpelledOtherwise(
+    await indexedEntryPathAt(store, relativePath), () => docMountFileLinks.findByMountPointId(store.id), exceptLinkId);
+  if (respelled) {
+    logger.debug('An upload kept in the database holds a path in another spelling', {
+      mountPointId: store.id, linkId: respelled.id, relativePath, upload: respelled.relativePath,
+    });
+  }
+  return respelled;
+}
+
+/**
+ * Whether the file of a folder-backed store that an index entry names is an
+ * upload whose bytes are in the database, with nothing on disk to index. A file
+ * that has just been written over one is on disk, though its entry says
+ * `database` until it is indexed.
+ */
+export async function isUploadWithoutFile(mountPointId: string, relativePath: string, absolutePath: string): Promise<boolean> {
+  if (absolutePath !== '' && await fs.stat(absolutePath).then(() => true, () => false)) return false;
+  return (await getRepositories().docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath))?.source === 'database';
+}
+
+/** The names of the symbolic links directly in a folder of a store; none when the folder cannot be read. */
+export async function linksIn(store: Pick<DocMountPoint, 'basePath'>, folder: string): Promise<string[]> {
+  try {
+    const { absolutePath } = await resolveInsideDetailed(store.basePath, folder, { realpath: true });
+    return (await fs.readdir(absolutePath, { withFileTypes: true })).filter((entry) => entry.isSymbolicLink()).map((entry) => entry.name);
+  } catch (err) {
+    logger.debug('No folder to look for symbolic links in', { folder, error: getErrorMessage(err) });
+    return [];
+  }
+}
+
+/**
+ * The upload filed at a path whose folder has since become a link, so that the
+ * path leads on disk to another entry than the upload's. A file there has its own
+ * index entry, and the two must never be taken for one: what moves, copies or
+ * deletes the upload acts on its row alone. Null for any other path.
+ */
+export async function findUploadApartFromDisk(
+  store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
+  relativePath: string,
+): Promise<DocMountFileLinkWithContent | null> {
+  if (store.mountType === 'database') return null;
+  const typed = await getRepositories().docMountFileLinks.findByMountPointAndPath(store.id, relativePath);
+  if (typed?.source !== 'database') return null;
+  const onDisk = await indexedEntryPathAt(store, relativePath);
+  if (sameStorePath(onDisk, relativePath)) return null;
+  logger.debug('An upload is filed at a path that leads to another entry on disk', {
+    mountPointId: store.id, linkId: typed.id, relativePath, onDisk,
+  });
+  return typed;
+}
+
+/**
+ * The upload that a file just written on disk hides: its accented name is
+ * another spelling of the file's, and on this disk the two are one file. Null
+ * where the disk keeps the two names apart, since both files can then be read.
+ */
+export async function findUploadHiddenBy(
+  store: Pick<DocMountPoint, 'id' | 'basePath'>,
+  written: Pick<IndexedPlace, 'relativePath' | 'absolutePath'>,
+  repos: Pick<RepositoryContainer, 'docMountFileLinks'> = getRepositories(),
+): Promise<DocMountFileLinkWithContent | null> {
+  const upload = await findUploadSpelledOtherwise(
+    written.relativePath, () => repos.docMountFileLinks.findByMountPointId(store.id));
+  if (!upload) return null;
+  const identity = (absolutePath: string) => fs.stat(absolutePath, { bigint: true }).catch(() => null);
+  const [there, file] = await Promise.all([identity(path.join(store.basePath, upload.relativePath)), identity(written.absolutePath)]);
+  return there && file && there.dev === file.dev && there.ino === file.ino ? upload : null;
 }
 
 /**
@@ -221,9 +375,18 @@ export async function findFileEntry(
   if (store.mountType === 'database' || entry?.source === 'database') return entry;
   const upload = await findUploadBehindLink(store, relativePath, repos);
   if (!upload) return entry;
-  // The upload's path is where the path as typed leads, so one look answers for both.
-  const { absolutePath } = await resolveInsideDetailed(store.basePath, upload.relativePath, { realpath: true });
-  return (await fs.stat(absolutePath).then(() => true, () => false)) ? entry : upload;
+  try {
+    // The upload's path is where the path as typed leads, so one look answers for both.
+    const { absolutePath } = await resolveInsideDetailed(store.basePath, upload.relativePath, { realpath: true });
+    return (await fs.stat(absolutePath).then(() => true, () => false)) ? entry : upload;
+  } catch (err) {
+    // A link there that leaves the store, or leads to itself, is no file on disk.
+    if (!leadsNowhere(err)) throw err;
+    logger.debug('A link at the path of an upload leads to no file of the store; the upload answers', {
+      mountPointId: store.id, linkId: upload.id, relativePath,
+    });
+    return upload;
+  }
 }
 
 /**
@@ -232,6 +395,12 @@ export async function findFileEntry(
  * upload from every read. The disk refuses the same below a file it holds
  * (`isPathHeld`), but shows no upload. Each path given is one that is, or is to
  * become, a folder; pass the path as typed and the one the index holds it under.
+ *
+ * A name with an accented letter is also compared as a disk that ignores letter
+ * case and Unicode form does (`foldDiskPath`): the index folds ASCII letters
+ * only, and no upload is on disk to ask which spelling it has. On a disk that
+ * tells the two names apart this refuses a folder it need not, as the index's
+ * own fold does there for `Harbor.webp` and `HARBOR.webp`.
  *
  * @throws FileOpError `INVALID_PATH`
  */
@@ -242,16 +411,38 @@ export async function assertNoUploadAlong(
   if (store.mountType === 'database') return;
   const { docMountFileLinks } = getRepositories();
   const asked = new Set<string>();
+  let links: Promise<DocMountFileLinkWithContent[]> | null = null;
+  const linksOfStore = () => (links ??= docMountFileLinks.findByMountPointId(store.id));
   for (const folderPath of folderPaths) {
     for (let at = folderPath; at !== '' && at !== '.' && !asked.has(at); at = path.posix.dirname(at)) {
       asked.add(at);
-      const link = await docMountFileLinks.findByMountPointAndPath(store.id, at);
-      if (link?.source !== 'database') continue;
+      const found = await docMountFileLinks.findByMountPointAndPath(store.id, at);
+      const link = found?.source === 'database' ? found : await findUploadSpelledOtherwise(at, linksOfStore);
+      if (!link) continue;
       logger.debug('A destination is at or below an upload kept in the database', { mountPointId: store.id, folderPath, uploadLinkId: link.id });
       throw new FileOpError(
-        `The destination cannot be made: ${path.posix.basename(at)}, which is part of its path, is an uploaded file, not a folder.`,
+        `The destination cannot be made: ${path.posix.basename(link.relativePath)}, which is part of its path, is an uploaded file, not a folder.`,
         'INVALID_PATH',
       );
     }
   }
+}
+
+/**
+ * {@link assertNoUploadAlong} for a file about to be put at a path: asked of the
+ * folders above it, as typed and where they really are, before any of them is
+ * made (#1144). A file that is already on disk at the path has its folder, so
+ * writing over it hides nothing more and is let through.
+ *
+ * @throws FileOpError `INVALID_PATH`
+ * @throws PathOutsideBaseError when the path leaves the store
+ */
+export async function assertNoUploadAbove(
+  store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
+  relativePath: string,
+): Promise<void> {
+  if (store.mountType === 'database' || !store.basePath) return;
+  const { realBase, realPath } = await resolveInsideDetailed(store.basePath, relativePath, { realpath: true });
+  if (await fs.stat(realPath).then(() => true, () => false)) return;
+  await assertNoUploadAlong(store, path.posix.dirname(relativePath), path.posix.dirname(relativeTo(realBase, realPath)));
 }

@@ -44,7 +44,7 @@ jest.mock('@/lib/mount-index/db-store-events', () => ({
   emitDocumentWritten: jest.fn(),
 }));
 jest.mock('@/lib/mount-index/realtime', () => ({ publishMountChange: jest.fn() }));
-jest.mock('@/lib/documents/core', () => ({ sweepChatDocumentsAfterFolderMove: jest.fn(async () => 0) }));
+jest.mock('@/lib/documents/core', () => ({ openDocumentsBeforeMove: jest.fn(async () => ({ ownPath: '', throughLinks: [] })), sweepChatDocumentsAfterFolderMove: jest.fn(async () => 0) }));
 
 function loadDriver() {
   const repoRoot = process.cwd();

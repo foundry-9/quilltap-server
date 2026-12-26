@@ -153,6 +153,7 @@ const PATH_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'MISSING_CONTEXT',
   'UNSUPPORTED',
   'INVALID',
+  'DEST_EXISTS',
 ]);
 
 /** Reasons whose own messages name a place on disk, so they are never sent: a path no file can have, and a store whose folder is not there. */

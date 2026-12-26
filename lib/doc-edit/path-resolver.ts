@@ -218,6 +218,14 @@ export interface ResolvedPath {
    */
   entryPath?: string;
   /**
+   * `entryPath` as a path of the store, when it is inside and is not
+   * `relativePath` itself (a linked folder leads to it). A rule that goes by path
+   * asks about this one too: `diskRelativePath` is where the link leads, which
+   * says nothing of the folder the link is in, nor of an upload kept in the
+   * database at the link's own path.
+   */
+  entryRelativePath?: string;
+  /**
    * True when `entryPath` is outside the store, reached through a linked folder,
    * though the file it leads to is inside. Such a link can be read through, and
    * is refused a move or a delete.
@@ -238,6 +246,17 @@ export class PathResolutionError extends Error {
   ) {
     super(message);
     this.name = 'PathResolutionError';
+  }
+}
+
+/**
+ * No file is at a path, as far as the caller may know: nothing is there, or what
+ * is there is closed to characters. The two must read the same, so both are this
+ * one error, with the path in its canonical form.
+ */
+export class FileNotFoundError extends PathResolutionError {
+  constructor(relativePath: string) {
+    super(`File not found: ${relativePath}`, 'NOT_FOUND');
   }
 }
 
@@ -354,16 +373,22 @@ const GENERAL_BOUNDARY: BoundaryWording = {
   refusal: 'Path escapes the Quilltap General store',
 };
 
+/** The fields of {@link ResolvedPath} that say where a link at the end of the path is. */
+type LinkEntry = Pick<ResolvedPath, 'entryPath' | 'entryRelativePath' | 'entryOutsideBase'>;
+
 /** The entry fields of {@link ResolvedPath} for a path whose leaf is a symbolic link; none for any other. */
 async function linkEntryAt(
   absolutePath: string,
-  realBase: string
-): Promise<Pick<ResolvedPath, 'entryPath' | 'entryOutsideBase'>> {
+  realBase: string,
+  relativePath: string
+): Promise<LinkEntry> {
   const leaf = await fs.lstat(absolutePath).catch(() => null);
   if (!leaf?.isSymbolicLink()) return {};
   const { entryPath, inside } = await locateEntry(realBase, absolutePath);
   logger.debug('A path on disk ends in a symbolic link', { entryPath, outside: !inside });
-  return { entryPath, ...(inside ? {} : { entryOutsideBase: true }) };
+  if (!inside) return { entryPath, entryOutsideBase: true };
+  const entryRelativePath = path.relative(realBase, entryPath).split(path.sep).join('/');
+  return { entryPath, ...(entryRelativePath === relativePath ? {} : { entryRelativePath }) };
 }
 
 /**
@@ -379,7 +404,7 @@ async function resolveContained(
   baseDir: string,
   relativePath: string,
   boundary: BoundaryWording
-): Promise<{ realPath: string } & Pick<ResolvedPath, 'diskRelativePath' | 'entryPath' | 'entryOutsideBase'>> {
+): Promise<{ realPath: string } & LinkEntry & Pick<ResolvedPath, 'diskRelativePath'>> {
   try {
     const { absolutePath, realBase, realPath } = await resolveInsideDetailed(baseDir, relativePath, { realpath: true });
     // Both ends come back as the disk spells them, so what lies between them
@@ -390,7 +415,7 @@ async function resolveContained(
       realPath,
       ...(spelledOtherwise ? { diskRelativePath: onDisk } : {}),
       // A path whose real location is the one it spells has no link in it.
-      ...(onDisk !== relativePath ? await linkEntryAt(absolutePath, realBase) : {}),
+      ...(onDisk !== relativePath ? await linkEntryAt(absolutePath, realBase, relativePath) : {}),
     };
   } catch (err) {
     if (!(err instanceof PathOutsideBaseError)) throw err;
@@ -493,19 +518,20 @@ export async function resolveDocEditPath(
       characterId: context.characterId,
       context: 'disguises',
     });
-    throw new PathResolutionError(`File not found: ${canonicalPath}`, 'NOT_FOUND');
+    throw new FileNotFoundError(canonicalPath);
   }
 
   const resolved = await resolveInScope(scope, canonicalPath, context);
   // A linked folder, or a link at the end, can lead into Disguises/ from a path
-  // that does not name it.
-  if (isHiddenFromCharacterCaller(resolved.diskRelativePath, context)) {
+  // that does not name it; so can a linked folder to a link that is in there.
+  if (isHiddenFromCharacterCaller(resolved.diskRelativePath, context)
+    || isHiddenFromCharacterCaller(resolved.entryRelativePath, context)) {
     logger.debug('Path resolver: a path leads into Disguises/ through a link; answered as not found', {
       scope,
       characterId: context.characterId,
       context: 'disguises',
     });
-    throw new PathResolutionError(`File not found: ${canonicalPath}`, 'NOT_FOUND');
+    throw new FileNotFoundError(canonicalPath);
   }
   return resolved;
 }
@@ -759,7 +785,7 @@ async function resolveDocumentStorePath(
     if (ownVaultId && ownVaultId === mountPoint.id) {
       ownVaultGuarded = true;
       // The path as typed, and where it leads on disk when that is another one.
-      const closed = [relativePath, resolved.diskRelativePath].some((p) =>
+      const closed = [relativePath, resolved.diskRelativePath, resolved.entryRelativePath].some((p) =>
         p !== undefined && (ownVaultPathSegments(p).length === 0 || isUnderCoreFolder(p)));
       if (closed) {
         logger.info('Refused own-vault core path for an opaque character', {

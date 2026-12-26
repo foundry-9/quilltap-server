@@ -10,6 +10,7 @@
  * folder-ensure, reindex, fs writer). No real database or filesystem.
  */
 
+import os from 'os';
 import { describe, it, expect, beforeEach } from '@jest/globals';
 
 jest.mock('@/lib/logging/create-logger', () => ({
@@ -73,7 +74,7 @@ const reindexMock = reindexSingleFile as jest.Mock;
 let repos: any;
 
 function makeMount(mountType: 'database' | 'filesystem') {
-  return { id: MOUNT_ID, name: 'Test Mount', enabled: true, conversionStatus: 'idle', mountType, basePath: mountType === 'filesystem' ? '/tmp/mnt' : '' };
+  return { id: MOUNT_ID, name: 'Test Mount', enabled: true, conversionStatus: 'idle', mountType, basePath: mountType === 'filesystem' ? os.tmpdir() : '' };
 }
 
 beforeEach(() => {
@@ -94,6 +95,7 @@ beforeEach(() => {
       }),
       update: jest.fn().mockResolvedValue(undefined),
     },
+    docMountFolders: { findByMountPointAndPath: jest.fn().mockResolvedValue(null) },
     docMountChunks: { deleteByLinkId: jest.fn().mockResolvedValue(undefined) },
     docMountBlobs: {
       updateExtractedText: jest.fn().mockResolvedValue(null),

@@ -1469,8 +1469,8 @@ describe('a move of a document that was there before the turn (#1114)', () => {
       });
       // The same file may be sent there again, and a missing one is still missing.
       expect(await toolMove(FROM, TO)).toMatchObject({ success: true });
-      expect(await toolMove('Drafts/None.md', TO)).toEqual({
-        success: false, error: 'Source file not found: Drafts/None.md',
+      await expect(toolMove('Drafts/None.md', TO)).rejects.toMatchObject({
+        code: 'NOT_FOUND', message: 'File not found: Drafts/None.md',
       });
       await editPlan();
     }));

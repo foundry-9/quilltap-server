@@ -63,8 +63,8 @@ function repos() {
       findByFileId: jest.fn(async () => []),
     },
     docMountBlobs: {
-      findByFileId: jest.fn(async (fileId: string) =>
-        fileId === LINK.fileId ? { id: 'blob-lighthouse', storedMimeType: 'image/webp' } : null),
+      findByLinkId: jest.fn(async (linkId: string) =>
+        linkId === LINK.id ? { id: 'blob-lighthouse', storedMimeType: 'image/webp' } : null),
     },
   };
 }

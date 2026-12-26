@@ -19,6 +19,7 @@
  * @module photos/character-gallery-service
  */
 
+import path from 'path';
 import { logger } from '@/lib/logger';
 import { deleteStoredFile } from '@/lib/files/delete-stored-file';
 import type { FileAssociation } from '@/lib/files/get-file-associations';
@@ -37,11 +38,7 @@ import {
 } from './keep-image-markdown';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
 import { albumPictureFor, findPhotoLinkerByHashes, runAlbumSave, withAlbumPath } from './album-picture';
-import {
-  PHOTOS_FOLDER,
-  isPhotosRelativePath,
-  isCharacterAlbumRelativePath,
-} from './photos-paths';
+import { isCharacterAlbumRelativePath } from './photos-paths';
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
 import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { withGenerationModeration } from './uncensored-images';
@@ -165,7 +162,7 @@ export async function saveToCharacterGallery(
     // character's photos/ folder.
     const existingInVault = await findPhotoLinkerByHashes(
       picture.knownHashes,
-      l => l.mountPointId === vault.mountPointId && isPhotosRelativePath(l.relativePath),
+      l => l.mountPointId === vault.mountPointId && l.isPhotoAlbum,
       repos
     );
     if (existingInVault) {
@@ -175,7 +172,7 @@ export async function saveToCharacterGallery(
     }
 
     return withAlbumPath(vault.mountPointId, albumFilename, picture, async (requestedPath) => {
-      const folderId = await ensureFolderPath(vault.mountPointId, PHOTOS_FOLDER);
+      const folderId = await ensureFolderPath(vault.mountPointId, path.posix.dirname(requestedPath));
       return repos.docMountFileLinks.linkBlobContent({
         mountPointId: vault.mountPointId,
         relativePath: requestedPath,

@@ -107,6 +107,9 @@ export function policyFromFrontmatterData(
  *
  * IMPORTANT: pass the RAW file content that still contains the frontmatter
  * block, not the frontmatter-stripped plain text used for chunking.
+ *
+ * A file saved on Windows (a byte order mark, `\r\n` line ends) says the same
+ * as any other: `parseFrontmatter` reads those too.
  */
 export function policyFromContent(content: string): DocumentPolicy {
   try {
@@ -123,6 +126,15 @@ export const CLOSED_DOCUMENT_POLICY: DocumentPolicy = {
   characterRead: false,
   characterWrite: false,
 };
+
+/** Both policies at once: whatever either of them closes is closed. */
+export function strictestPolicy(a: DocumentPolicy, b: DocumentPolicy): DocumentPolicy {
+  return {
+    embed: a.embed && b.embed,
+    characterRead: a.characterRead && b.characterRead,
+    characterWrite: a.characterWrite && b.characterWrite,
+  };
+}
 
 /**
  * What a diagram file gets: characters read and edit it with the doc tools

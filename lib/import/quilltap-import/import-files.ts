@@ -44,7 +44,8 @@ import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import type { ExportedFileWithBytes, ExportedLibraryFileWithBytes } from '@/lib/export/types';
 import type { LegacyFileRow } from '@/lib/files/legacy-file-row';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
-import { captionTargetOf, writeCaption } from '@/lib/mount-index/link-caption';
+import { captionTargetOf } from '@/lib/mount-index/link-caption';
+import { importCaption } from './import-caption';
 import type { ImportOptions, IdMappingState } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
@@ -422,6 +423,8 @@ async function importIncomingStoredFile(
     findExisting: () => findExistingStoredFile(file, repos),
     update: async (existing: ExistingStoredFile) => {
       const linkId = existing.linkId;
+      // The file is here whatever becomes of its details below.
+      idMaps.storedFiles.set(file.bundleId, linkId);
       const kept = await subjectsOf();
       const write = linkMetaWriteFor(file, tags, kept);
       if (write) {
@@ -431,9 +434,8 @@ async function importIncomingStoredFile(
       // The bundle's caption too, on the link.
       if (file.description && file.description !== existing.link.description) {
         const target = await captionTargetOf(existing.link, repos);
-        if (target) await writeCaption(target, file.description, repos);
+        if (target) await importCaption(target, { name: file.fileName, description: file.description }, repos, warnings);
       }
-      idMaps.storedFiles.set(file.bundleId, linkId);
       const theirs = file.dataBase64 ? sha256OfBuffer(Buffer.from(file.dataBase64, 'base64')) : null;
       if (theirs && existing.sha256 && theirs !== existing.sha256) {
         warnings.push(`File "${file.fileName}" is already here with other contents; its contents were kept and its details overwritten.`);
@@ -457,6 +459,7 @@ async function importIncomingStoredFile(
       if (targetStoreId) {
         const same = await findSameContent(sha256OfBuffer(bytes), targetStoreId, repos, state.written);
         if (same) {
+          idMaps.storedFiles.set(file.bundleId, same.linkId);
           const write = linkMetaWriteFor(file, tags, kept);
           if (write && (!same.meta || options.conflictStrategy === 'overwrite')) {
             await repos.docMountLinkMeta.upsertLinkMeta(same.linkId, { meta: write.meta });
@@ -465,9 +468,8 @@ async function importIncomingStoredFile(
           const replaceCaption = options.conflictStrategy === 'overwrite' && file.description !== same.link.description;
           if (file.description && (!same.link.description || replaceCaption)) {
             const target = await captionTargetOf(same.link, repos);
-            if (target) await writeCaption(target, file.description, repos);
+            if (target) await importCaption(target, { name: file.fileName, description: file.description }, repos, warnings);
           }
-          idMaps.storedFiles.set(file.bundleId, same.linkId);
           state.reusedByContent += 1;
           moduleLogger.debug('Imported file is already stored here; using the link that holds it', {
             bundleId: file.bundleId,

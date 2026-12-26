@@ -41,6 +41,7 @@ jest.mock('@/lib/doc-edit', () => {
 jest.mock('@/lib/documents/core', () => ({
   ensureDocument: jest.fn(),
   readDocument: jest.fn(),
+  takenByOtherSpelling: jest.fn(async () => null),
   viewTargetFor: jest.fn(),
 }));
 

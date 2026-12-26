@@ -48,9 +48,10 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { AtomicWriteChecksumError, writeFileAtomic } from '@/lib/files/atomic-write';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import type { OpenBeforeMove } from '@/lib/documents/core';
 import { changeFolderStoreIndex, settleWrittenPlace } from './folder-store-index';
 import {
-  assertNoUploadAlong, findFileEntry, findUploadBehindLink, indexedEntryPathAt, indexedEntryPathOf, indexedPlaceOf, nameOnDisk,
+  assertNoUploadAbove, assertNoUploadAlong, findFileEntry, findUploadApartFromDisk, findUploadHoldingPath, indexedEntryPathAt, indexedEntryPathOf, indexedPlaceOf, nameOnDisk,
 } from './indexed-place';
 import { processMountFile } from './scanner';
 import { publishMountChange } from './realtime';
@@ -63,6 +64,8 @@ import { assertStoreFolderReachable, resolveFsAbsolute, resolveFsEntry } from '.
 import { reindexLinkGroupSiblings } from './link-groups';
 import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
+import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
+import { keepClosedAsHardLink, otherNamesOf, policyAsHardLink } from './hard-link-names';
 import { getErrorMessage } from '@/lib/error-utils';
 
 // Re-exported so existing imports from '@/lib/mount-index/file-ops' keep
@@ -137,7 +140,8 @@ function samePathIgnoringCase(mp: DocMountPoint, a: string, b: string): boolean 
  * directory made. The store's own folder has to be there first: `mkdir -p`
  * would otherwise build the missing tree of an unplugged drive or an unshared
  * host path, the write would succeed into it, and a move would then delete
- * its source.
+ * its source. Nor is a directory made where an upload is that the store keeps in
+ * the database ({@link assertNoUploadAbove}, `INVALID_PATH`).
  *
  * `through-link` is for a write in place, which follows a symbolic link at the
  * path. Everything else makes or replaces the entry there, so the entry itself
@@ -150,6 +154,7 @@ async function prepareFsDestination(
 ): Promise<string> {
   const abs = acts === 'on-entry' ? await resolveFsEntry(mp, relativePath) : resolveFsAbsolute(mp, relativePath);
   await assertStoreFolderReachable(mp, relativePath);
+  await assertNoUploadAbove(mp, relativePath);
   await fs.mkdir(path.dirname(abs), { recursive: true });
   return abs;
 }
@@ -186,7 +191,7 @@ async function indexFsDestination(
       await changeFolderStoreIndex({ kind: 'file-written', file: { mountPointId: mp.id, relativePath }, ...(overUpload ? { overUpload } : {}) });
       return indexedPath;
     }
-    const place = await settleWrittenPlace(mp, relativePath);
+    const place = await settleWrittenPlace(mp, relativePath, { overUpload });
     indexedPath = place.relativePath;
     const outcome = await processMountFile(mp, place.elsewhere ? place.absolutePath : abs, indexedPath, { overUpload });
     const chunksCreated = outcome.status === 'new' || outcome.status === 'modified' ? outcome.chunksCreated : 0;
@@ -231,6 +236,19 @@ interface SourceInfo {
   heldInDatabase?: boolean;
 }
 
+/** `false` for a `stat` that found nothing at a path; any other failure is thrown. */
+function isNotThere(err: NodeJS.ErrnoException): false {
+  if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return false;
+  throw err;
+}
+
+/**
+ * The source of a copy, a move or a hard link. A folder-backed store whose own
+ * folder is not there is a `CONFLICT` ({@link assertStoreFolderReachable}), not a
+ * missing file; an upload it keeps in the database can still be read (#1148). An
+ * upload whose folder is now a link is the source itself, and not the other file
+ * the path leads to on disk ({@link findUploadApartFromDisk}).
+ */
 async function sourceExistsOrThrow(
   mp: DocMountPoint,
   relativePath: string
@@ -239,8 +257,14 @@ async function sourceExistsOrThrow(
   const link = await findFileEntry(mp, relativePath);
   if (link) {
     const absolutePath = isFilesystemMount(mp) ? resolveFsAbsolute(mp, relativePath) : undefined;
-    const heldInDatabase = absolutePath !== undefined && link.source === 'database'
-      && !(await fs.stat(absolutePath).then(() => true, () => false));
+    const missingOnDisk = absolutePath !== undefined && !(await fs.stat(absolutePath).then(() => true, isNotThere));
+    const heldInDatabase = link.source === 'database'
+      && (missingOnDisk || (await findUploadApartFromDisk(mp, relativePath)) !== null);
+    if (missingOnDisk && !heldInDatabase) {
+      await assertStoreFolderReachable(mp, relativePath);
+      logger.debug('The source is in the index and no longer on disk', { mountPointId: mp.id, relativePath, linkId: link.id });
+      throw new FileOpError(`Source not found: ${relativePath}`, 'SOURCE_NOT_FOUND');
+    }
     if (heldInDatabase) {
       logger.debug('The source is an upload whose bytes the store keeps in the database', { mountPointId: mp.id, relativePath });
     }
@@ -273,6 +297,7 @@ async function sourceExistsOrThrow(
       };
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        await assertStoreFolderReachable(mp, relativePath);
         throw new FileOpError(`Source not found: ${relativePath}`, 'SOURCE_NOT_FOUND');
       }
       throw err;
@@ -283,10 +308,10 @@ async function sourceExistsOrThrow(
 
 /**
  * Whether something is at a path a file is about to be put at, an upload that
- * only the index shows included ({@link findUploadBehindLink}).
+ * only the index shows included ({@link findUploadHoldingPath}).
  */
 export async function destExists(mp: DocMountPoint, relativePath: string): Promise<boolean> {
-  return (await isAtPath(mp, relativePath)) || (await findUploadBehindLink(mp, relativePath)) !== null;
+  return (await isAtPath(mp, relativePath)) || (await findUploadHoldingPath(mp, relativePath)) !== null;
 }
 
 /** Whether a file is at a path, by the name it was given: in the index, or on disk. */
@@ -413,6 +438,13 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
 
   const sourceIsFs = isFilesystemMount(sourceMount);
   const destIsFs = isFilesystemMount(destMount);
+  // Written into a database-backed store, the copy is no hard link of the source.
+  const writeCopy = async (bytes: Buffer, write: Parameters<typeof writeDestBytes>[3]): Promise<WrittenDest> => {
+    const closedAs = destIsFs ? null : await policyOfSource(sourceRel, sourceInfo, bytes, sourceSha);
+    const copy = await writeDestBytes(destMount, destRel, bytes, write);
+    if (closedAs) await keepClosedAsHardLink(closedAs.relativePath, closedAs.policy, { mountPointId: destMount.id, relativePath: copy.relativePath });
+    return copy;
+  };
 
   let strategy: FileOpStrategy;
   let sourceSha = sourceInfo.sha256;
@@ -421,7 +453,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
   if (destTaken) {
     const bytes = await readSourceBytes(sourceMount, sourceRel, sourceInfo);
     sourceSha = sha256OfBuffer(bytes);
-    written = await writeDestBytes(destMount, destRel, bytes, {
+    written = await writeCopy(bytes, {
       overwrite: true,
       createOnly: false,
       description: destIsFs ? undefined : sourceInfo.description || undefined,
@@ -490,7 +522,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
     // two database-backed stores does; a folder has nowhere to keep one.
     const bytes = await readSourceBytes(sourceMount, sourceRel, sourceInfo);
     sourceSha = sha256OfBuffer(bytes);
-    written = await writeDestBytes(destMount, destRel, bytes, {
+    written = await writeCopy(bytes, {
       overwrite: !!opts.force,
       createOnly: !opts.force,
       description: sourceInfo.description || undefined,
@@ -520,7 +552,18 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
   };
 }
 
-async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
+/** What {@link moveFileUnpublished} settles before it changes anything. */
+interface PlannedMove {
+  sourceMount: DocMountPoint;
+  destMount: DocMountPoint;
+  sourceRel: string;
+  destRel: string;
+  sourceInfo: SourceInfo;
+  /** The source is an upload kept in the database, and the destination a folder-backed store: only its row moves. */
+  movesUploadRow: boolean;
+}
+
+async function planMove(opts: MoveOpts): Promise<PlannedMove> {
   const sourceMount = await loadMount(opts.sourceMountPointId);
   const destMount = await loadMount(opts.destMountPointId);
   const sourceRel = normaliseRelativePath(opts.sourcePath);
@@ -556,7 +599,105 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
   if (taken) {
     throw moveDestExists(destRel);
   }
+  return { sourceMount, destMount, sourceRel, destRel, sourceInfo, movesUploadRow };
+}
 
+/**
+ * The first half of a move between a folder-backed and a database-backed store:
+ * the source's bytes at the destination, with the source untouched. A write that
+ * fails or does not verify throws.
+ *
+ * A caption is the link's, not the bytes'. A database-backed destination
+ * takes it with the bytes. A folder has nowhere to keep one (a picture
+ * there has no index entry at all), so a captioned file is refused rather
+ * than moved without it; copying it leaves the original captioned.
+ */
+async function copyToMoveDestination(
+  { sourceMount, destMount, sourceRel, destRel, sourceInfo }: PlannedMove,
+): Promise<{ sourceSha: string; written: WrittenDest }> {
+  if (isFilesystemMount(destMount) && sourceInfo.description.trim()) {
+    throw new FileOpError(
+      `${sourceRel} has a caption, and a folder-backed store has nowhere to keep it. ` +
+      `Copy it instead (the original keeps its caption), or clear the caption first.`,
+      'UNSUPPORTED'
+    );
+  }
+  const bytes = await readSourceBytes(sourceMount, sourceRel, sourceInfo);
+  const sourceSha = sha256OfBuffer(bytes);
+  const closedAs = isFilesystemMount(destMount) ? null : await policyOfSource(sourceRel, sourceInfo, bytes, sourceSha);
+  const written = await writeDestBytes(destMount, destRel, bytes, {
+    overwrite: false,
+    createOnly: true,
+    description: sourceInfo.description || undefined,
+  });
+  if (closedAs) {
+    await keepClosedAsHardLink(closedAs.relativePath, closedAs.policy, { mountPointId: destMount.id, relativePath: written.relativePath });
+  }
+  return { sourceSha, written };
+}
+
+/**
+ * What closes the source of a move or a copy into a database-backed store:
+ * `notes.txt` is closed because it is `notes.md` too, and the new file is not. The disk is asked,
+ * as a conversion asks it, because the entry can be older than the file, or missing.
+ */
+async function policyOfSource(
+  sourceRel: string,
+  { absolutePath, linkId, indexedPath, heldInDatabase }: SourceInfo,
+  bytes: Buffer,
+  sha256: string,
+): Promise<{ relativePath: string; policy: DocumentPolicy }> {
+  const entry = linkId ? await getRepositories().docMountFileLinks.findByIdWithContent(linkId) : null;
+  const names = absolutePath && !heldInDatabase
+    ? await otherNamesOf({ absolutePath, bytes, sha256, nlink: (await fs.stat(absolutePath)).nlink, entry, anyHash: true })
+    : { hasMarkdown: false, sameFile: [] };
+  const relativePath = entry?.relativePath ?? indexedPath ?? sourceRel;
+  const policy = policyAsHardLink(relativePath, { bytes, sha256 }, entry, names);
+  logger.debug('Asked what closes a file that is moved or copied into the database', { relativePath, indexed: entry !== null, ...policy });
+  return { relativePath, policy };
+}
+
+/** Take the copy a move made back out of its destination: a move that failed is no move. */
+async function removeMoveCopy({ destMount }: PlannedMove, written: WrittenDest): Promise<void> {
+  await deleteAtDest(destMount, written.relativePath).catch((cleanupErr: unknown) => {
+    logger.error('Could not remove the copy a failed move left behind', {
+      destMountPointId: destMount.id,
+      destPath: written.relativePath,
+      error: getErrorMessage(cleanupErr),
+    });
+  });
+}
+
+function moveResult(
+  { sourceMount, destMount, sourceRel }: PlannedMove,
+  strategy: FileOpStrategy,
+  sourceSha: string,
+  written: WrittenDest,
+): FileOpResult {
+  logger.info('Moved file', {
+    sourceMountPointId: sourceMount.id,
+    sourcePath: sourceRel,
+    destMountPointId: destMount.id,
+    destPath: written.relativePath,
+    strategy,
+    sizeBytes: written.sizeBytes,
+  });
+  return {
+    strategy,
+    sourceSha256: sourceSha,
+    destSha256: written.sha256,
+    converted: written.converted,
+    sizeBytes: written.sizeBytes,
+    sourcePath: sourceRel,
+    destPath: written.relativePath,
+    sourceMountPointId: sourceMount.id,
+    destMountPointId: destMount.id,
+  };
+}
+
+async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
+  const plan = await planMove(opts);
+  const { sourceMount, destMount, sourceRel, destRel, sourceInfo, movesUploadRow } = plan;
   const sourceIsFs = isFilesystemMount(sourceMount);
   const destIsFs = isFilesystemMount(destMount);
 
@@ -632,25 +773,7 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     // Cross-storage move: write the destination, and only when that has
     // succeeded delete the source. A write that fails or does not verify
     // throws before the source is touched.
-    //
-    // A caption is the link's, not the bytes'. A database-backed destination
-    // takes it with the bytes. A folder has nowhere to keep one (a picture
-    // there has no index entry at all), so a captioned file is refused rather
-    // than moved without it; copying it leaves the original captioned.
-    if (destIsFs && sourceInfo.description.trim()) {
-      throw new FileOpError(
-        `${sourceRel} has a caption, and a folder-backed store has nowhere to keep it. ` +
-        `Copy it instead (the original keeps its caption), or clear the caption first.`,
-        'UNSUPPORTED'
-      );
-    }
-    const bytes = await readSourceBytes(sourceMount, sourceRel, sourceInfo);
-    sourceSha = sha256OfBuffer(bytes);
-    written = await writeDestBytes(destMount, destRel, bytes, {
-      overwrite: false,
-      createOnly: true,
-      description: sourceInfo.description || undefined,
-    });
+    ({ sourceSha, written } = await copyToMoveDestination(plan));
     try {
       await deleteAtSource(sourceMount, sourceRel, sourceInfo);
     } catch (err) {
@@ -663,38 +786,13 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
         destPath: written.relativePath,
         error: getErrorMessage(err),
       });
-      await deleteAtDest(destMount, written.relativePath).catch((cleanupErr: unknown) => {
-        logger.error('Could not remove the copy a failed move left behind', {
-          destMountPointId: destMount.id,
-          destPath: written.relativePath,
-          error: getErrorMessage(cleanupErr),
-        });
-      });
+      await removeMoveCopy(plan, written);
       throw err;
     }
     strategy = 'byte-copy';
   }
 
-  logger.info('Moved file', {
-    sourceMountPointId: sourceMount.id,
-    sourcePath: sourceRel,
-    destMountPointId: destMount.id,
-    destPath: written.relativePath,
-    strategy,
-    sizeBytes: written.sizeBytes,
-  });
-
-  return {
-    strategy,
-    sourceSha256: sourceSha,
-    destSha256: written.sha256,
-    converted: written.converted,
-    sizeBytes: written.sizeBytes,
-    sourcePath: sourceRel,
-    destPath: written.relativePath,
-    sourceMountPointId: sourceMount.id,
-    destMountPointId: destMount.id,
-  };
+  return moveResult(plan, strategy, sourceSha, written);
 }
 
 /**
@@ -1255,10 +1353,15 @@ export async function moveHeldUpload(
     return (link !== null && link.id !== input.linkId)
       || (await docMountFolders.findByMountPointAndPath(destMount.id, place)) !== null;
   };
+  // On a disk that ignores letter case or Unicode form, a file that later takes
+  // one of two spellings would hide the upload at the other.
+  const heldInAnotherSpelling = async () =>
+    (await findUploadHoldingPath(destMount, input.destRelativePath, { exceptLinkId: input.linkId })) !== null;
   const staysPut = input.sourceMountPointId === destMount.id && input.sourceRelativePath === destRelativePath;
   if (staysPut
     || (await isHeldAt(destRelativePath))
     || (places.length > 1 && (await isHeldAt(input.destRelativePath)))
+    || (await heldInAnotherSpelling())
     || (await isPathHeld(await resolveFsEntry(destMount, input.destRelativePath)))) {
     logger.debug('The destination of an upload kept in the database is taken; nothing moved', { ...input });
     return 'destination-taken';
@@ -1345,6 +1448,8 @@ async function deleteFileUnpublished(input: {
   guardStoreWrite(mp, 'delete', { door: 'file-ops.deleteFile', relativePath: rel });
   const existed = await isAtPath(mp, rel);
   if (!existed) {
+    // With the store's folder away, everything in it reads as missing (#1148).
+    if (isFilesystemMount(mp)) await assertStoreFolderReachable(mp, rel);
     return { deleted: false, mountPointId: mp.id, path: rel };
   }
   const outcome = await deleteAtDest(mp, rel);
@@ -1384,11 +1489,13 @@ export async function copyFile(opts: CopyOpts): Promise<FileOpResult> {
  * path, failed on its next read, and its next autosave wrote the old path back
  * as a second file. Rows are found by the store the file left; a move into
  * another store re-addresses them to the store it arrived in (#399), so the
- * open document names the new store and path. Best-effort (the sweep logs and
+ * open document names the new store and path. `before` is where the open
+ * documents were before the move (`openDocumentsBeforeMove`), so one open
+ * through a linked folder follows too (#1141). Best-effort (the sweep logs and
  * swallows its own failures). Loaded lazily: the document core sits above
  * this module.
  */
-async function sweepOpenDocumentsAfterMove(result: FileOpResult): Promise<void> {
+async function sweepOpenDocumentsAfterMove(result: FileOpResult, before: OpenBeforeMove): Promise<void> {
   const from = await getRepositories().docMountPoints.findById(result.sourceMountPointId);
   const crossStore = result.sourceMountPointId !== result.destMountPointId;
   const { sweepChatDocumentsAfterMove } = await import('@/lib/documents/core');
@@ -1398,6 +1505,7 @@ async function sweepOpenDocumentsAfterMove(result: FileOpResult): Promise<void> 
     mountPointId: result.sourceMountPointId,
     oldFilePath: result.sourcePath,
     newFilePath: result.destPath,
+    before,
     ...(crossStore ? { newMountPointId: result.destMountPointId } : {}),
   });
   logger.debug('Swept open documents after a store-browser file move', {
@@ -1409,9 +1517,72 @@ async function sweepOpenDocumentsAfterMove(result: FileOpResult): Promise<void> 
   });
 }
 
+async function openDocumentsOf(opts: MoveOpts): Promise<OpenBeforeMove> {
+  const { openDocumentsBeforeMove } = await import('@/lib/documents/core');
+  return openDocumentsBeforeMove({
+    scope: 'document_store',
+    mountPoint: opts.sourceMountPointId,
+    mountPointId: opts.sourceMountPointId,
+    filePath: normaliseRelativePath(opts.sourcePath),
+  });
+}
+
+/**
+ * Move several files between a folder-backed and a database-backed store as one:
+ * every file is copied before the first source is removed, so a file that cannot
+ * be moved leaves all the sources as they were, with their entries, captions and
+ * the way each is stored. Moving the earlier ones back could not do that.
+ *
+ * A source that cannot be removed ends the move there. The files already moved
+ * stay at the destination, and the error names them; the copies of the others go.
+ */
+export async function moveFilesBetweenStorage(moves: readonly MoveOpts[]): Promise<FileOpResult[]> {
+  const copies: Array<{ plan: PlannedMove; before: OpenBeforeMove; sourceSha: string; written: WrittenDest }> = [];
+  const removeCopies = async (from: number) => {
+    for (const { plan, written } of copies.slice(from)) await removeMoveCopy(plan, written);
+  };
+  try {
+    for (const move of moves) {
+      const plan = await planMove(move);
+      copies.push({ plan, before: await openDocumentsOf(move), ...(await copyToMoveDestination(plan)) });
+    }
+  } catch (err) {
+    logger.warn('A file could not be moved to another store; the copies made before it are removed', {
+      copied: copies.length, of: moves.length, error: getErrorMessage(err),
+    });
+    await removeCopies(0);
+    throw err;
+  }
+  logger.debug('Copied every file of a move between stores; removing the sources', { files: copies.length });
+
+  const results: FileOpResult[] = [];
+  for (const { plan, before, sourceSha, written } of copies) {
+    try {
+      await deleteAtSource(plan.sourceMount, plan.sourceRel, plan.sourceInfo);
+    } catch (err) {
+      logger.warn('A source could not be removed after its copy to another store', {
+        sourceMountPointId: plan.sourceMount.id, sourcePath: plan.sourceRel, moved: results.length, error: getErrorMessage(err),
+      });
+      await removeCopies(results.length);
+      if (results.length === 0) throw err;
+      throw new FileOpError(
+        `${plan.sourceRel} could not be removed from its store, so it and the files after it were not moved. `
+        + `These had been moved already and are now in the other store: ${results.map((result) => result.destPath).join(', ')}.`,
+        'CONFLICT',
+      );
+    }
+    const result = moveResult(plan, 'byte-copy', sourceSha, written);
+    results.push(result);
+    await sweepOpenDocumentsAfterMove(result, before);
+  }
+  if (results.length > 0) publishBoth(results[0]);
+  return results;
+}
+
 export async function moveFile(opts: MoveOpts): Promise<FileOpResult> {
+  const before = await openDocumentsOf(opts);
   const result = await moveFileUnpublished(opts);
-  await sweepOpenDocumentsAfterMove(result);
+  await sweepOpenDocumentsAfterMove(result, before);
   publishBoth(result);
   return result;
 }

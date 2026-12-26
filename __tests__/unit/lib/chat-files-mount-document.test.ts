@@ -41,7 +41,7 @@ function reposWithDocument(overrides: Record<string, unknown> = {}) {
       })),
       findByFileId: jest.fn(async () => []),
     },
-    docMountBlobs: { findByFileId: jest.fn(async () => null) },
+    docMountBlobs: { findByLinkId: jest.fn(async () => null) },
     docMountDocuments: { findByFileId: jest.fn(async () => ({ content: DOC_CONTENT })) },
     ...overrides,
   };
@@ -89,7 +89,7 @@ describe('Bug 38 — mount document resolves to a text FileAttachment', () => {
           findByFileId: jest.fn(async () => []),
         },
         docMountBlobs: {
-          findByFileId: jest.fn(async () => ({ id: 'blob-2', storedMimeType: 'image/webp' })),
+          findByLinkId: jest.fn(async () => ({ id: 'blob-2', storedMimeType: 'image/webp' })),
           readData: jest.fn(async () => bytes),
         },
       }),

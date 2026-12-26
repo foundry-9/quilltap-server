@@ -42,6 +42,7 @@ jest.mock('@/lib/doc-edit', () => {
     findUniqueMatch: jest.fn(),
     findAllMatches: jest.fn(),
     reindexSingleFile: jest.fn(),
+    statResolvedFile: jest.fn().mockResolvedValue({ isFile: false }),
     parseFrontmatter: jest.fn(),
     updateFrontmatterInContent: jest.fn(),
     findHeadingSection: jest.fn(),
@@ -126,20 +127,21 @@ jest.mock('@/lib/mount-index/folder-ops', () => ({
   createFolder: jest.fn(),
   deleteFolder: jest.fn(),
   moveFolder: jest.fn(),
+  folderExists: jest.fn(),
 }))
 
 import fs from 'fs/promises'
 import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler'
 import { moveResolvedFolder, PathResolutionError, resolveDocEditPath } from '@/lib/doc-edit'
 import { getRepositories } from '@/lib/repositories/factory'
-import { createFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops'
+import { createFolder, deleteFolder, folderExists, moveFolder } from '@/lib/mount-index/folder-ops'
 import { FileOpError } from '@/lib/mount-index/file-op-error'
 
 const mockRepos = {
   chats: { findById: jest.fn().mockResolvedValue(null) },
   characters: { findById: jest.fn().mockResolvedValue(null), findByStorePointerRaw: jest.fn().mockResolvedValue(null) },
   projects: { findById: jest.fn().mockResolvedValue(null) },
-  docMountPoints: { findAll: jest.fn().mockResolvedValue([]) },
+  docMountPoints: { findAll: jest.fn().mockResolvedValue([]), findById: jest.fn().mockResolvedValue(null) },
   chatDocuments: {
     findByFilePath: jest.fn().mockResolvedValue([]),
     findUnderFolder: jest.fn().mockResolvedValue([]),
@@ -172,6 +174,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   jest.mocked(getRepositories).mockReturnValue(mockRepos as never)
   jest.mocked(fs.stat).mockResolvedValue(DIR as never)
+  jest.mocked(folderExists).mockResolvedValue(true)
 })
 
 describe('doc_create_folder', () => {
@@ -242,6 +245,7 @@ describe('doc_move_folder', () => {
       fromPath: 'Lore',
       destMountPointId: 'mp-fs',
       toPath: 'Archive/Lore',
+      chatId: 'chat-1',
     })
     expect(fs.rename).not.toHaveBeenCalled()
   })

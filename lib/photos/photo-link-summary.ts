@@ -21,7 +21,7 @@
 
 import { getRepositories } from '@/lib/repositories/factory';
 import { parseKeptImageFrontmatter } from './keep-image-markdown';
-import { isPhotosRelativePath } from './photos-paths';
+import { albumPathTester } from './album-places';
 import type { PhotoLinker, PhotoLinkSummary } from './photo-link-summary.types';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -49,7 +49,9 @@ export async function getPhotoLinkSummaryBySha256(
     const links = await repos.docMountFileLinks.findByFileId(file.id);
     if (links.length === 0) return EMPTY_SUMMARY;
 
-    const mountPointCache = new Map<string, { name: string; storeType: 'character' | 'documents' }>();
+    const mountPointCache = new Map<string, {
+      name: string; storeType: 'character' | 'documents'; isInAlbum: (relativePath: string) => boolean;
+    }>();
 
     const linkers: PhotoLinker[] = [];
     for (const link of links) {
@@ -57,7 +59,7 @@ export async function getPhotoLinkSummaryBySha256(
       if (!mp) {
         const row = await repos.docMountPoints.findById(link.mountPointId);
         if (!row) continue;
-        mp = { name: row.name, storeType: row.storeType };
+        mp = { name: row.name, storeType: row.storeType, isInAlbum: await albumPathTester(row) };
         mountPointCache.set(link.mountPointId, mp);
       }
 
@@ -69,7 +71,7 @@ export async function getPhotoLinkSummaryBySha256(
         mountPointName: mp.name,
         mountStoreType: mp.storeType,
         relativePath: link.relativePath,
-        isPhotoAlbum: isPhotosRelativePath(link.relativePath),
+        isPhotoAlbum: mp.isInAlbum(link.relativePath),
         linkedAt: link.createdAt,
         linkedBy: frontmatter.linkedBy,
         linkedById: frontmatter.linkedById,

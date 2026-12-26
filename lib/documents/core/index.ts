@@ -17,13 +17,15 @@
  */
 
 export { DocumentConflictError, DocumentEncodingError, DocumentKeptAsPictureError, DocumentMissingError, DocumentReadOnlyError } from './errors';
-export { readDocument, readDocumentForEdit, readDocumentBytes, statDocument, uploadedFileAt, documentExists, pathTaken, pictureWithoutText, type DocumentRead, type DocumentBytes, type PictureWithoutText } from './read';
+export { assertMissingNotUnreachable, readDocument, readDocumentForEdit, readDocumentBytes, statDocument, uploadedFileAt, documentExists, pathTaken, pictureWithoutText, takenByOtherSpelling, type DocumentRead, type DocumentBytes, type PictureWithoutText } from './read';
 export { writeDocument, afterDocumentWrite, createDocument, ensureDocument } from './write';
 export {
   renameDocument,
   computeRenameTarget,
+  openDocumentsBeforeMove,
   sweepChatDocumentsAfterMove,
   sweepChatDocumentsAfterFolderMove,
+  type OpenBeforeMove,
   type RenameDocumentResult,
   type RenameTarget,
 } from './move';
