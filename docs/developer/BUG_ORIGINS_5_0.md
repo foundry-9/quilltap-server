@@ -45,6 +45,61 @@ How they were found: 136 by the bug hunt, 132 while fixing or reviewing another 
 | new in the port | Introduced by the port to Angular | 1 |
 | not dated | No origin found | 8 |
 
+## What the faults have in common
+
+Added 2026-12-26. The categories above say when each fault was written. This section says what kind of fault each one is and why it was not caught sooner, from the Root cause and Why it survived sections of the issues. The questions these classes lead to, and what to do about each, are in [rules/fault-classes.md](rules/fault-classes.md).
+
+Each issue was read once and given one class. A second reader would move some between neighboring classes (Time and Context above all), so read the counts as proportions.
+
+| Class | Meaning | Issues | Found by the hunt | Found while fixing |
+|---|---|---|---|---|
+| Sibling paths | A rule, guard or door applied on some paths and not on their siblings: another way in, another surface, provider or tool, a client list and a server list, text that describes code | 60 | 26 | 34 |
+| Time | The world changed while the work ran: a write from a stale read, a check and a separate act, a double submit, an answer that arrives late | 44 | 20 | 24 |
+| Unusual input | Valid but unusual: empty, two of what is usually one, a boundary, another platform, a link, one thing under two names | 38 | 22 | 16 |
+| Failure read as empty | A failed, refused or cut-off read taken for nothing, for "clear" or for success; an error lost; a silent cut | 28 | 19 | 9 |
+| Context | Code run where its assumptions do not hold: the job child, a second window, no chat, rows from an older version, a restore | 24 | 7 | 17 |
+| Derived copy | A cache, index, mirror, title, vector or other window not refreshed on some write path | 24 | 10 | 14 |
+| Unwired | Written and never read; a wrong constant or label | 11 | 10 | 1 |
+| Accessibility and display | Contrast, headings, forced colors | 10 | 7 | 3 |
+| Order | A destructive step before the one that can fail; a change left half done | 8 | 3 | 5 |
+| Guard | A dedupe, wait or filter that drops, blocks or starves legitimate work | 7 | 2 | 5 |
+| Blocking | Unbounded synchronous work on the server's one thread | 5 | 3 | 2 |
+| Other | Logic faults with nothing in common | 11 | 7 | 4 |
+
+Sibling paths and Derived copy are two halves of one fault, a fact with several writers and several copies, and together they are 84 issues (31%). With Time, Failure read as empty, Order, Context, Unusual input and Blocking they are 231 of the 270.
+
+Eighteen issues have a single cause: tools written for a Salon turn in the server process were offered to autonomous rooms, whose turns run in the job child with their writes buffered until the turn ends (#869, #967, #1005, #1007, #1045, #1072, #1100, #1106, #1108, #1110, #1111, #1114 to #1117, #1120, #1121, #1136). Fifteen are counted under Context and three under Time.
+
+### Why they were not caught
+
+Counted by keyword in the 270 Why it survived sections, so approximate. An issue can be in several rows.
+
+| The section says | Issues |
+|---|---|
+| What the tests covered: another case, a mock in place of the part that fails, or the faulty result asserted | 124 |
+| An earlier fix or refactor, by number: it covered a neighboring case and stopped, or it made this fault reachable | 80 |
+| The usual case hides it: rare input, small data, a fast local server, macOS | 62 |
+| Nothing reports it: no error, a result that looks right, or it heals later | 52 |
+| It needs a timing window, or two actions at once | 48 |
+| A comment, a spec, a help page or a developer document recorded the gap, was worded to match it, or stated something no longer true | 28 |
+
+Of the 80 that name an earlier fix, 6 are among the 136 the bug hunt found and 74 are among the 134 found during the work on 5.0.1 to 5.0.3. More than half of what the fix rounds turned up was a neighbor of something already fixed.
+
+### The issues in each class
+
+- **Sibling paths (60):** #870, #875, #876, #878, #881, #889, #912, #913, #915, #930, #936, #940, #947, #949, #952, #953, #955, #957, #958, #960, #964, #970, #974, #989, #992, #999, #1006, #1008, #1014, #1018, #1023, #1024, #1025, #1027, #1030, #1033, #1035, #1039, #1052, #1055, #1067, #1073, #1081, #1082, #1083, #1085, #1089, #1092, #1096, #1097, #1103, #1104, #1105, #1107, #1112, #1124, #1128, #1131, #1132, #1133
+- **Time (44):** #869, #872, #873, #877, #879, #880, #883, #887, #892, #893, #894, #895, #897, #900, #907, #929, #935, #939, #941, #963, #1005, #1007, #1009, #1012, #1047, #1048, #1050, #1051, #1056, #1057, #1058, #1061, #1062, #1070, #1076, #1090, #1095, #1101, #1102, #1109, #1119, #1123, #1127, #1130
+- **Unusual input (38):** #882, #888, #890, #891, #898, #903, #906, #909, #925, #926, #928, #931, #932, #937, #938, #944, #945, #948, #950, #961, #991, #997, #1013, #1016, #1017, #1034, #1054, #1065, #1071, #1075, #1087, #1088, #1094, #1126, #1134, #1135, #1137, #1138
+- **Failure read as empty (28):** #871, #884, #885, #896, #904, #905, #908, #916, #919, #920, #921, #933, #943, #946, #969, #973, #977, #1000, #1001, #1029, #1046, #1049, #1059, #1060, #1066, #1080, #1084, #1091
+- **Context (24):** #886, #922, #967, #972, #978, #987, #1002, #1045, #1069, #1072, #1100, #1106, #1108, #1110, #1111, #1114, #1115, #1116, #1117, #1118, #1120, #1121, #1129, #1136
+- **Derived copy (24):** #874, #899, #902, #910, #918, #927, #951, #954, #994, #995, #1015, #1032, #1036, #1040, #1063, #1064, #1074, #1078, #1079, #1086, #1093, #1098, #1122, #1125
+- **Unwired (11):** #914, #917, #923, #959, #971, #982, #990, #993, #1003, #1004, #1037
+- **Accessibility and display (10):** #979, #980, #981, #983, #984, #985, #986, #1042, #1043, #1044
+- **Order (8):** #911, #942, #968, #1019, #1020, #1099, #1113, #1139
+- **Guard (7):** #901, #956, #1010, #1011, #1026, #1041, #1053
+- **Blocking (5):** #965, #966, #976, #1031, #1077
+- **Other (11):** #924, #934, #962, #975, #988, #996, #998, #1021, #1022, #1028, #1038
+
 ## The table
 
 Age is in days, from the origin commit to the day the issue was filed.

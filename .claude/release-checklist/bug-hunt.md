@@ -26,11 +26,12 @@ Split a slice in two if its area is too large for one agent to read properly; me
 
 ## What a hunter is told
 
-- Read the area's rules file first, then the code. Read whole files along the paths that matter — a hunt by grep alone finds style, not bugs.
+- Read the area's rules file first, then [fault-classes.md](../../docs/developer/rules/fault-classes.md), then the code. Read whole files along the paths that matter — a hunt by grep alone finds style, not bugs.
+- Put the five questions of that file to each path you read: what can change while it runs, what a failed step leaves behind, who else writes the data and who else reads it or keeps a copy, where else the code runs and on what older data, and the empty, doubled, very large and slow cases. Most of what earlier hunts found falls under one of the five.
 - Look for **real defects**: wrong results, lost or corrupted data, races and ordering mistakes (job handlers run in a forked child and their writes are buffered — never read-your-writes), unhandled failures that leave a half-done state, a chokepoint bypassed, a path a user can reach that throws, a security hole. Not style, not naming, not "could be cleaner", not missing tests.
 - Give special attention to code changed since the last release (`git diff --stat "$(scripts/last-release-tag.sh)"..HEAD -- <area>`), but do not stop there.
 - Edit nothing. Run read-only commands and existing tests only.
-- Return at most ten findings, most severe first. For each: a one-line title; severity (blocker / serious / minor); `file:line`; the concrete scenario — the inputs or state, and the wrong outcome; why it has survived (no test, rare path, masked by something); and the fix site. A finding without a concrete scenario is not a finding.
+- Return at most ten findings, most severe first. For each: a one-line title; severity (blocker / serious / minor); `file:line`; the concrete scenario — the inputs or state, and the wrong outcome; why it has survived (no test, rare path, masked by something); the rule it breaks, in a sentence that does not name the place, with any other place you saw the same rule broken; its class, as one option of the Bug form's Class field (`.github/ISSUE_TEMPLATE/bug.yml`); and the fix site. A finding without a concrete scenario is not a finding. Siblings of one rule are one finding with several sites, not several findings, so they do not use up the ten.
 
 ## Verify
 

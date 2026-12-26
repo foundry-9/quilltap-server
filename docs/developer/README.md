@@ -25,7 +25,7 @@ It explains how the system is put together, which rules the code follows and why
 
 ## How the code is organized
 
-Quilltap is built on **chokepoints**: for most decisions (deleting a memory, building a prompt, fetching a URL, joining a file path, opening a modal) there is exactly one function allowed to make it, and usually a test that fails when a second one appears. The [rules](rules/README.md) are a map of those doors, one file per area. Read the file for an area before you change code in it.
+Quilltap is built on **chokepoints**: for most decisions (deleting a memory, building a prompt, fetching a URL, joining a file path, opening a modal) there is exactly one function allowed to make it, and usually a test that fails when a second one appears. The [rules](rules/README.md) are a map of those doors, one file per area. Read the file for an area before you change code in it. [fault-classes.md](rules/fault-classes.md) holds the questions that tell you which doors a change has to go through.
 
 ## The guides
 
@@ -34,6 +34,7 @@ Quilltap is built on **chokepoints**: for most decisions (deleting a memory, bui
 - [DEVELOPMENT.md](DEVELOPMENT.md): repository structure, prerequisites, running the app, linting, logging, data storage and the wiki mirror.
 - [TESTING_GUIDE.md](TESTING_GUIDE.md): test conventions, mocks and infrastructure.
 - [rules/](rules/README.md): the chokepoints and conventions for each area of the code.
+- [rules/fault-classes.md](rules/fault-classes.md): the questions to ask of every change, how to fix a bug as a class and not as one report, and when a door is finished.
 - [GLOSSARY.md](GLOSSARY.md): house names, routes and code locations.
 - [DOCKER_TEST_PLAN.md](DOCKER_TEST_PLAN.md): a repeatable test of the production Docker image.
 
@@ -70,7 +71,7 @@ Quilltap is built on **chokepoints**: for most decisions (deleting a memory, bui
 - [CLI.md](CLI.md): developer notes on the `quilltap` command line.
 - [DDL.md](DDL.md): the schema of every database table.
 - [DEAD_CODE_REPORT.md](DEAD_CODE_REPORT.md): the latest unused-code sweep.
-- [BUG_ORIGINS_5_0.md](BUG_ORIGINS_5_0.md): where each bug fixed or filed since 5.0.0 came from, and how old it was.
+- [BUG_ORIGINS_5_0.md](BUG_ORIGINS_5_0.md): where each bug fixed or filed since 5.0.0 came from, how old it was, what kind of fault it was and why it was not caught sooner.
 
 ## Plans and decisions
 
