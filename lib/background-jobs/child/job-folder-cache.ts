@@ -29,6 +29,11 @@ import { processSingleton } from '@/lib/utils/process-singleton';
 export interface EnsuredFolderMemo {
   id: string;
   path: string;
+  /**
+   * The list of folders made for one move alone that this folder is on, while
+   * nothing else in the job has asked for it (`ensureFolder`'s `made`, #1120).
+   */
+  madeForMove?: string[];
 }
 
 type JobFilledFolder = (mountPointId: string, folderId: string, folderPath: string) => boolean;

@@ -6,6 +6,31 @@
 
 (empty — new development starts here)
 
+### 5.0.3
+
+#### Fixes
+
+- Deleting a reply while its memory job is running, or deleting back into an earlier turn and continuing it, no longer makes memory extraction read the turn's other lines again and form duplicate memories. In a room with no user message, the whole room is no longer read again.
+- Deleting only a user message no longer loses the previous turn's memories when that turn's memory job is still waiting, running, paused or due for a retry.
+- Closing a scene while the chat's summary update or episode catch-up is running no longer makes Quilltap read later messages again and form their episode memories twice.
+- When a character tries to move a folder with `doc_move_file`, or copy a picture or PDF with `doc_copy_file`, the error no longer tells it to use tools it does not have. The folder error now explains how to do the job by moving each file and then deleting the empty folder. The copy error says that only text files are copied and that nothing was copied.
+- Moving or renaming a symbolic link in a folder-backed store, with `doc_move_file` or in Document Mode, now moves the link. It used to move the file the link pointed to and leave the link broken.
+- A relative symbolic link moved to another folder, including from the store browser, is rewritten so that it still opens the same file. Moving a link into a store that does not contain the file it points to is refused.
+- A file can no longer be moved onto a broken symbolic link. The move is refused as "Destination already exists" instead of creating a file where the link points.
+- In an autonomous room, when a character moves a document in a database-backed store and someone else deletes that document before the turn ends, the Librarian now posts a note saying the move was not made. Before, the chat went on saying the document was at its new path. If a different file is at the new path by then, the note says so. An empty folder made only for that move is no longer left behind.
+- In an autonomous room, when a character's folder move could not be made because the new name was taken, and someone had deleted a file from the folder during the turn, the remaining files now stay in their folder. Before, they could be moved to the other folder.
+- Two characters with the same name in one chat can now each keep and edit their own annotation on a message. Annotations record which character wrote them, so renaming a character no longer lets another character replace its notes. For an older annotation whose writer is not certain, Quilltap still goes by the name.
+- Editing, regenerating or re-attributing a message no longer loses names, dates and amounts that a later message added about something already remembered. Such a detail now gets a memory of its own instead of a footnote on the earlier message's memory, and memory maintenance no longer merges the two. Details added to a memory before 5.0.3 are not protected: they still go with that memory.
+- A short name or a number is no longer taken as already remembered because it occurs inside a longer one ("Ann" in "planned", "5 years" in "25 years").
+- Security: deleting, moving or overwriting a file through a linked folder can no longer change a folder outside the store. If a folder-backed store held a link to an outside folder, and that folder held a symbolic link leading back into the store, a delete or move removed the outside link, and a forced overwrite put a regular file in its place. These operations now check where the link itself is and refuse one that is outside the store. The same check covers hard links, folder create, move and delete, and `quilltap stores sync` when it writes to a folder. Reading and saving through such a link still work, and so do linked folders that stay inside the store.
+- Security: saving through a broken symbolic link can no longer create a file outside the store. A link whose text went up (`..`) from a linked folder was checked against the wrong location, so an overwriting upload could write next to the outside folder. Such a link is now followed the way the disk follows it, and refused when it leaves the store.
+- Security: a symbolic link in a folder-backed store or a theme folder whose text goes up (`..`) from a linked folder can no longer be read or written through to a file outside, when a file of the same name exists inside. One of the two path checks placed such a link by its text instead of asking the disk.
+- An upload kept in the database of a folder-backed store can be deleted without an error when its folder on disk has become a link that leaves the store. Nothing outside the store is touched.
+
+#### Developer tooling
+
+- `/tag-for-release` now ends by copying the release notes to the website checkout beside the server's, when it is there (`scripts/copy-release-notes.sh`). `RELEASE_NOTES_DESTINATIONS` in `.env.local` lists other places to copy them and can rename the file, for example to `v{version}.md`; `.env.example` has the format.
+
 ### 5.0.2
 
 #### Fixes

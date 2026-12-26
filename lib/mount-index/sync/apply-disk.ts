@@ -15,7 +15,7 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { logger } from '@/lib/logger';
 import { writeFileAtomic } from '@/lib/files/atomic-write';
-import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
+import { locateEntry, PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { renderSidecar, sidecarPathFor } from './sidecar';
 import { DISK_TEMP_SUFFIX, type SyncAction } from './types';
 
@@ -39,6 +39,21 @@ export function resolveInTarget(targetPath: string, relativePath: string): strin
     }
     throw err;
   }
+}
+
+/**
+ * {@link resolveInTarget} for a write, a removal or a new directory, which act
+ * on the directory entry (every write is temp-then-rename). The entry itself
+ * must be in the target: a linked folder can leave it and hold a link that
+ * leads back in.
+ */
+async function resolveEntryInTarget(targetPath: string, relativePath: string): Promise<string> {
+  const absolute = resolveInTarget(targetPath, relativePath);
+  if (!(await locateEntry(targetPath, absolute)).inside) {
+    logger.warn('Sync refused to change a directory entry outside the target', { relativePath });
+    throw new DiskPathEscapeError(relativePath);
+  }
+  return absolute;
 }
 
 /**
@@ -72,7 +87,7 @@ export async function writeDiskFile(
   bytes: Buffer,
   times: { lastModified?: string; createdAt?: string | null }
 ): Promise<void> {
-  const absolute = resolveInTarget(targetPath, relativePath);
+  const absolute = await resolveEntryInTarget(targetPath, relativePath);
   await fs.mkdir(path.dirname(absolute), { recursive: true });
 
   // The temporary name keeps DISK_TEMP_SUFFIX, so a walk never reads an
@@ -117,7 +132,7 @@ export async function makeDiskDirectory(
   relativePath: string,
   times: { lastModified?: string; createdAt?: string | null }
 ): Promise<void> {
-  const absolute = resolveInTarget(targetPath, relativePath);
+  const absolute = await resolveEntryInTarget(targetPath, relativePath);
   await fs.mkdir(absolute, { recursive: true });
   await applyDiskTimes(absolute, times);
 }
@@ -127,9 +142,10 @@ export async function makeDiskDirectory(
  * is litter, and on the next run it would read as an orphan warning forever.
  */
 export async function removeDiskFile(targetPath: string, relativePath: string): Promise<void> {
-  const absolute = resolveInTarget(targetPath, relativePath);
+  const absolute = await resolveEntryInTarget(targetPath, relativePath);
+  const sidecar = await resolveEntryInTarget(targetPath, sidecarPathFor(relativePath));
   await fs.rm(absolute, { force: true });
-  await fs.rm(resolveInTarget(targetPath, sidecarPathFor(relativePath)), { force: true });
+  await fs.rm(sidecar, { force: true });
 }
 
 /**
@@ -137,7 +153,7 @@ export async function removeDiskFile(targetPath: string, relativePath: string): 
  * loudly rather than taking unplanned content with it.
  */
 export async function removeDiskDirectory(targetPath: string, relativePath: string): Promise<void> {
-  const absolute = resolveInTarget(targetPath, relativePath);
+  const absolute = await resolveEntryInTarget(targetPath, relativePath);
   try {
     await fs.rmdir(absolute);
   } catch (err) {
@@ -157,7 +173,7 @@ export async function writeDiskSidecar(
   const relativePath = sidecarPathFor(partnerRelativePath);
   const body = renderSidecar(description);
   if (body.length === 0) {
-    await fs.rm(resolveInTarget(targetPath, relativePath), { force: true });
+    await fs.rm(await resolveEntryInTarget(targetPath, relativePath), { force: true });
     return;
   }
   await writeDiskFile(targetPath, relativePath, Buffer.from(body, 'utf-8'), {

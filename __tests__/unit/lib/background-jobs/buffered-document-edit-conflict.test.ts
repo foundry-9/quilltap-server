@@ -72,6 +72,7 @@ import {
 import { applyWritesUnsafe } from '@/lib/background-jobs/host/job-dispatcher';
 import type { ChildWritePayload } from '@/lib/background-jobs/ipc-types';
 import {
+  createDatabaseFolder,
   deleteDatabaseDocument,
   deleteDatabaseFolder,
   moveDatabaseDocument,
@@ -1569,6 +1570,214 @@ describe('a move of a document that was there before the turn (#1114)', () => {
       await turn(async () => { await deleteDatabaseDocument(STORE, FROM); });
       expect(await everything()).toEqual({ [PLAN]: TEXT, [OTHER]: QUAY, [TO]: THEIRS });
       expect(refusal).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deleted by somebody else during the turn (#1120)', () => {
+    const lostNote = (over: object = {}) => [{
+      chatId: 'chat-1', displayTitle: 'Harbor.md', filePath: FROM, mountPoint: STORE,
+      reason: 'lost', movedTo: TO, hiddenFromCharacters: false, ...over,
+    }];
+    const folders = () => db.prepare('SELECT path FROM doc_mount_folders ORDER BY path').all().map((r: { path: string }) => r.path);
+    const remove = async (relativePath = FROM) => expect(await deleteDatabaseDocument(STORE, relativePath)).toBe(true);
+    /** The turn's work, then somebody else's, then the replay. */
+    const turn = async (work: () => Promise<unknown>, meanwhile: () => Promise<unknown> = remove) => {
+      const writes = await buffered(async () => { await work(); });
+      await meanwhile();
+      await apply(writes);
+    };
+
+    it('is at neither path, and the chat is told, with the rest of the turn saved', async () => {
+      await turn(async () => {
+        expect(await toolMove(FROM, TO)).toMatchObject({ success: true });
+        await editPlan();
+      });
+      expect(await everything()).toEqual({ [PLAN]: EDITED, [OTHER]: QUAY });
+      expect(refusal.mock.calls).toEqual([lostNote()]);
+      expect(lost).not.toHaveBeenCalled();
+    });
+
+    it('leaves alone a new document made at its old path meanwhile', async () => {
+      await turn(() => move(FROM, TO), async () => {
+        await remove();
+        await writeDatabaseDocument(STORE, FROM, THEIRS);
+      });
+      expect(await everything()).toEqual({ [PLAN]: TEXT, [FROM]: THEIRS, [OTHER]: QUAY });
+      expect(refusal.mock.calls).toEqual([lostNote()]);
+    });
+
+    const night = () => edit(FROM, t => t.replace('night', 'noon'));
+    it.each<[string, () => Promise<unknown>]>([
+      ['before the move', async () => { await night(); await move(FROM, TO); }],
+      ['after the move', async () => { await move(FROM, TO); await night(); }],
+      ['before the first of two moves', async () => { await night(); await move(FROM, NEW); await move(FROM, TO); }],
+    ])('is told of once when the turn edited it %s', async (_what, work) => {
+      await turn(work);
+      expect(await everything()).toEqual({ [PLAN]: TEXT, [OTHER]: QUAY });
+      expect(refusal.mock.calls).toEqual([lostNote({ editLost: true })]);
+    });
+
+    it('is told of once, by its last destination, when it was moved twice', async () => {
+      await turn(async () => { await move(FROM, NEW); await move(FROM, TO); });
+      expect(refusal.mock.calls).toEqual([lostNote()]);
+    });
+
+    it('is told of apart from a new document the turn wrote at its old path', async () => {
+      await turn(async () => { await move(FROM, TO); await toolWrite('A second harbor.\n', FROM); });
+      expect(refusal.mock.calls).toEqual([lostNote(), [expect.objectContaining({ filePath: FROM, reason: 'gone' })]]);
+    });
+
+    it.each<[string, boolean, () => Promise<unknown>]>([
+      ['not edited', false, async () => { await move(FROM, TO); }],
+      ['edited before the move', true, async () => { await night(); await move(FROM, TO); }],
+      ['edited after the move', true, async () => { await move(FROM, TO); await night(); }],
+    ])('is not said to have lost an edit made to the new document at its old path, when it was %s', async (_what, edited, work) => {
+      await turn(async () => {
+        await work();
+        await toolWrite('A second harbor.\n', FROM);
+        await edit(FROM, t => `${t}\nWith a line more.\n`);
+      });
+      expect(refusal.mock.calls).toEqual([
+        lostNote(edited ? { editLost: true } : {}), [expect.objectContaining({ filePath: FROM, reason: 'gone' })],
+      ]);
+    });
+
+    describe('with another file at its new path', () => {
+      it.each<[string, string, () => Promise<unknown>, () => Promise<unknown>]>([
+        ['the turn wrote there', 'A new harbor.\n', async () => { await toolMove(FROM, TO); await toolWrite('A new harbor.\n', TO); }, remove],
+        ['the turn moved there', QUAY, async () => { await move(FROM, TO); await move(OTHER, TO); }, remove],
+        ['somebody else put there', THEIRS, () => move(FROM, TO), async () => { await remove(); await writeDatabaseDocument(STORE, TO, THEIRS); }],
+      ])('is told of without calling that path empty: one %s', async (_what, text, work, meanwhile) => {
+        await turn(work, meanwhile);
+        expect((await stored(TO)).content).toBe(text);
+        expect(refusal.mock.calls).toEqual([lostNote({ newPathFilled: true })]);
+      });
+
+      it('does not mention one that is hidden from characters', async () => {
+        await turn(() => move(FROM, TO), async () => {
+          await remove();
+          await writeDatabaseDocument(STORE, TO, `---\ncharacter_read: false\n---\n${THEIRS}`);
+        });
+        expect(refusal.mock.calls).toEqual([lostNote()]);
+      });
+    });
+
+    it('is told of apart from an edit refused because another document is at its old path', async () => {
+      await turn(async () => { await toolWrite('Rewritten.\n', FROM); await move(FROM, TO); }, async () => {
+        await remove();
+        await writeDatabaseDocument(STORE, FROM, THEIRS);
+      });
+      expect((await stored(FROM)).content).toBe(THEIRS);
+      expect(refusal.mock.calls).toEqual([[expect.objectContaining({ filePath: FROM, reason: 'changed' })], lostNote()]);
+    });
+
+    it('is not told of when the turn deleted it too, after the move or before', async () => {
+      await turn(async () => { await move(FROM, TO); await remove(); });
+      const deletes = await buffered(() => remove(OTHER));
+      const moves = await buffered(() => move(OTHER, TO));
+      await remove(OTHER);
+      await apply([...deletes, ...moves]);
+      expect(await everything()).toEqual({ [PLAN]: TEXT });
+      expect(refusal).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['its own front matter', FROM, TO, `---\ncharacter_read: false\n---\n${HARBOR}`],
+      ['the folder it was in', 'Disguises/Mask.md', TO, HARBOR],
+      ['the folder it was going to', FROM, 'Disguises/Harbor.md', HARBOR],
+    ])('is not named when it is hidden from characters by %s', async (_what, from, to, text) => {
+      await writeDatabaseDocument(STORE, from, text);
+      await pause();
+      await turn(() => move(from, to), () => remove(from));
+      expect(refusal.mock.calls).toEqual([[expect.objectContaining({ reason: 'lost', hiddenFromCharacters: true })]]);
+    });
+
+    it('is not named when the turn itself had closed it to characters', async () => {
+      await turn(async () => { await edit(FROM, t => `---\ncharacter_read: false\n---\n${t}`); await move(FROM, TO); });
+      expect(refusal.mock.calls).toEqual([[expect.objectContaining({ reason: 'lost', hiddenFromCharacters: true })]]);
+    });
+
+    it('is gone, with nothing to tell, when the turn only deleted it', async () => {
+      await turn(async () => { await remove(); await editPlan(); });
+      expect(await everything()).toEqual({ [PLAN]: EDITED, [OTHER]: QUAY });
+      expect(refusal).not.toHaveBeenCalled();
+      expect(lost).not.toHaveBeenCalled();
+    });
+
+    it('keeps its entry in Document Mode at the old path', async () => {
+      await repos.chatDocuments.openDocument(randomUUID(), {
+        filePath: FROM, scope: 'document_store', mountPoint: STORE, displayTitle: 'Harbor.md',
+      });
+      const rows = () => mockMainDb.prepare('SELECT * FROM chat_documents').all();
+      const before = rows();
+      await turn(() => toolMove(FROM, TO));
+      expect(rows()).toEqual(before);
+      expect(before).toHaveLength(1);
+      expect(refusal).toHaveBeenCalledTimes(1);
+    });
+
+    it('is passed over without a note in a folder-backed store', async () => {
+      const writes = await buffered(() => move(FROM, TO));
+      await remove();
+      const { findById } = repos.docMountPoints;
+      repos.docMountPoints.findById = async (id: string) => ({ ...(await findById(id)), mountType: 'filesystem' });
+      await apply(writes);
+      expect(refusal).not.toHaveBeenCalled();
+    });
+
+    it('is not told of when it was moved with its folder', async () => {
+      await turn(() => moveDatabaseFolder(STORE, 'Drafts', 'Archive'));
+      expect(paths()).toEqual(['Archive/Plan.md', 'Archive/Quay.md']);
+      expect(refusal).not.toHaveBeenCalled();
+    });
+
+    it('does not take the other files out of a folder that was not moved', async () => {
+      await turn(() => moveDatabaseFolder(STORE, 'Drafts', 'Archive'), async () => {
+        await remove();
+        await writeDatabaseDocument(STORE, 'Archive/Other.md', THEIRS);
+      });
+      expect(await everything()).toEqual({ [PLAN]: TEXT, [OTHER]: QUAY, 'Archive/Other.md': THEIRS });
+      expect(refusal.mock.calls).toEqual([[expect.objectContaining({ reason: 'unmoved', isFolder: true })]]);
+    });
+
+    describe('and the folder made for it', () => {
+      const DEEP = 'Archive/Old/Harbor.md';
+
+      it('is not left behind empty, nor the folder around that', async () => {
+        await turn(() => move(FROM, DEEP));
+        expect(folders()).toEqual(['Drafts']);
+      });
+
+      it('stays when the turn put another file in it', async () => {
+        await turn(async () => { await move(FROM, DEEP); await move(OTHER, 'Archive/Quay.md'); });
+        expect(folders()).toEqual(['Archive', 'Drafts']);
+        expect(paths()).toEqual(['Archive/Quay.md', PLAN]);
+      });
+
+      it('stays when it was there before, or somebody else made it meanwhile', async () => {
+        await createDatabaseFolder(STORE, 'Archive');
+        await turn(() => move(FROM, DEEP), async () => {
+          await remove();
+          await createDatabaseFolder(STORE, 'Archive/Old');
+        });
+        expect(folders()).toEqual(['Archive', 'Archive/Old', 'Drafts']);
+      });
+
+      it.each<[string, () => Promise<unknown>]>([
+        ['before the move', async () => { await createDatabaseFolder(STORE, 'Archive'); await move(FROM, DEEP); }],
+        ['after the move', async () => { await move(FROM, DEEP); await createDatabaseFolder(STORE, 'archive'); }],
+      ])('stays when the turn had also made it for itself %s', async (_when, work) => {
+        await turn(work);
+        expect(folders()).toEqual(['Archive', 'Drafts']);
+      });
+
+      it('goes when two lost moves were to it', async () => {
+        await turn(async () => { await move(FROM, DEEP); await move(OTHER, 'Archive/Old/Quay.md'); }, async () => {
+          await remove();
+          await remove(OTHER);
+        });
+        expect(folders()).toEqual(['Drafts']);
+      });
     });
   });
 

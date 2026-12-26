@@ -205,9 +205,9 @@ export interface ChildShutdownAckMessage {
  *   - `remirrorContextSummary` — the regenerate job's step for one chat
  *     (`remirrorContextSummaryOnHost`): the parent reads the summary the chat
  *     has now and writes the vault copies under the same lock (#1102)
- *   - `advanceFoldCursor` — a fold pass's cursor moved past a slice it has read
- *     (`advanceFoldCursorOnHost`): committed with the slice's memories, and
- *     only ever forward; where it then stands comes back (#1119)
+ *   - `advanceFoldCursor` — a fold pass's cursor moved past a slice it has read,
+ *     or past a closed scene (#1123) (`advanceFoldCursorOnHost`): committed with
+ *     the memories, and only ever forward; where it then stands comes back (#1119)
  *   - `linkFragments` — an episode's links to its fragments
  *     (`linkFragmentsOnHost`): its stretch is not read again, so they commit
  *     with the episode (#1119)

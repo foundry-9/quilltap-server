@@ -8,7 +8,7 @@
 
 import { decideAdmission, type AdmissionCandidateView } from '../admission/decide'
 import type { AdmissionAction, AdmissionNeighbour } from '../admission/types'
-import { ADMISSION_THRESHOLDS } from '../settings-defaults'
+import { ADMISSION_THRESHOLDS, ADMISSION_THRESHOLDS_TFIDF } from '../settings-defaults'
 import type { Memory } from '@/lib/schemas/types'
 
 const HOLDER = 'char-holder'
@@ -50,6 +50,7 @@ const AUTO_SELF: AdmissionCandidateView = {
   kind: 'semantic',
   source: 'AUTO',
   occurredAt: null,
+  content: 'content',
 }
 
 function decide(neighbours: AdmissionNeighbour[], candidate: Partial<AdmissionCandidateView> = {}): AdmissionAction {
@@ -154,10 +155,14 @@ describe('decideAdmission — a stretch\'s candidate beside a turn memory (#1022
   it.each<[string, Partial<Memory>]>([
     ['a keystone', { keystone: true }],
     ['a closed scene\'s memory', { sceneCloseId: 'close-1' }],
-    ['a hand-written memory', { source: 'MANUAL' }],
+    ['a hand-written memory with no line', { source: 'MANUAL', sourceMessageId: null }],
     ['a memory with no line', { sourceMessageId: null }],
   ])('reinforces %s as before', (_label, over) => {
     expect(decide([n(turnRow(over), 0.87)], stretch)).toEqual({ kind: 'reinforce', into: 'turn' })
+  })
+
+  it('is linked to a hand-written memory that goes with its line, an established fact\'s', () => {
+    expect(decide([n(turnRow({ source: 'MANUAL' }), 0.87)], stretch)).toEqual({ kind: 'insert-linked', linkTo: ['turn'], reason: 'mismatch' })
   })
 
   describe('and the other way round: a turn\'s candidate beside a stretch\'s row', () => {
@@ -192,7 +197,63 @@ describe('decideAdmission — a stretch\'s candidate beside a turn memory (#1022
   })
 
   it('leaves a turn\'s own candidate alone', () => {
-    expect(decide([n(turnRow(), 0.87)], { keywords: ['clock'] })).toEqual({ kind: 'reinforce', into: 'turn' })
+    expect(decide([n(turnRow(), 0.87)], { keywords: ['clock'], sourceMessageId: 'msg-1' })).toEqual({ kind: 'reinforce', into: 'turn' })
+  })
+})
+
+describe('decideAdmission — a row that goes with its line takes no words from another (#1022)', () => {
+  const row = (over: Partial<Memory> = {}) =>
+    mem('row', { sourceMessageId: 'msg-1', content: 'Bram will repair the clock.', ...over })
+  const REPEAT = { content: 'Bram will repair the clock.' }
+  const DETAIL = { content: 'Bram will repair the clock with a spring from Tamsin.' }
+  const LINKED = { kind: 'insert-linked', linkTo: ['row'], reason: 'mismatch' }
+  const REINFORCED = { kind: 'reinforce', into: 'row' }
+
+  it.each<[string, number, Partial<AdmissionCandidateView>, object]>([
+    ['another line with a new name is linked', 0.87, { ...DETAIL, sourceMessageId: 'msg-2' }, LINKED],
+    ['another line with a new entity is linked', 0.87, { ...REPEAT, entities: ['Tamsin'], sourceMessageId: 'msg-2' }, LINKED],
+    ['another line with an in-story time is linked', 0.87, { ...REPEAT, narrativeTime: 'dawn', sourceMessageId: 'msg-2' }, LINKED],
+    ['another line with nothing new reinforces', 0.87, { ...REPEAT, sourceMessageId: 'msg-2' }, REINFORCED],
+    ['the same line with a new name reinforces', 0.87, { ...DETAIL, sourceMessageId: 'msg-1' }, REINFORCED],
+    ['another line at a near-duplicate is absorbed', 0.93, { ...DETAIL, sourceMessageId: 'msg-2' }, { kind: 'absorb', into: 'row' }],
+  ])('%s', (_label, cosine, candidate, expected) => {
+    expect(decide([n(row(), cosine)], candidate)).toEqual(expected)
+  })
+
+  it('passes a nearer row of another line over for one of its own', () => {
+    const own = mem('own', { sourceMessageId: 'msg-2', content: 'Bram repairs clocks.' })
+    expect(decide([n(row(), 0.89), n(own, 0.86)], { ...DETAIL, sourceMessageId: 'msg-2' })).toEqual({ kind: 'reinforce', into: 'own' })
+  })
+
+  it('links a cold row of another line instead of promoting it', () => {
+    expect(decide([n(row({ tier: 'cold' }), 0.87)], { ...DETAIL, sourceMessageId: 'msg-2' })).toEqual(LINKED)
+  })
+
+  it.each<[string, Partial<AdmissionCandidateView>]>([
+    ['an automatic episode', { kind: 'episodic', sourceMessageId: 'msg-1', keywords: ['automatic episode'] }],
+    ['a closed scene\'s memory', { kind: 'episodic', sourceMessageId: 'msg-1', sceneCloseId: 'close-1' }],
+    ['a candidate with no line', { kind: 'episodic', sourceMessageId: null }],
+  ])('links %s to a turn\'s event even when it adds nothing', (_label, over) => {
+    expect(decide([n(row({ kind: 'episodic' }), 0.87)], { ...REPEAT, ...over })).toEqual(LINKED)
+  })
+
+  it.each<[string, Partial<Memory>]>([
+    ['a closed scene\'s memory', { sceneCloseId: 'close-1' }],
+    ['an automatic episode', { keywords: ['automatic episode'] }],
+  ])('%s counts a turn\'s event told again, and is only linked to one with a new name', (_label, over) => {
+    const lasting = row({ kind: 'episodic', ...over })
+    const turn = { kind: 'episodic' as const, sourceMessageId: 'msg-1' }
+    expect(decide([n(lasting, 0.87)], { ...turn, ...DETAIL })).toEqual(LINKED)
+    expect(decide([n(lasting, 0.87)], { ...turn, ...REPEAT })).toEqual(REINFORCED)
+  })
+
+  it('still counts a restatement on the Built-in profile\'s scale, so the book does not grow', () => {
+    const { action } = decideAdmission({
+      candidate: { ...AUTO_SELF, ...REPEAT, sourceMessageId: 'msg-2' },
+      neighbours: [n(row(), 0.55)],
+      thresholds: ADMISSION_THRESHOLDS_TFIDF,
+    })
+    expect(action).toEqual(REINFORCED)
   })
 })
 

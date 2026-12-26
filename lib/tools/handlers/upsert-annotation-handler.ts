@@ -32,7 +32,7 @@ export interface UpsertAnnotationToolContext {
   chatId: string;
   /** The name the calling seat goes by now; a new note is signed with it */
   characterName: string;
-  /** The calling seat and the chat's names, to find a note it left under another name */
+  /** The calling seat, which a note is filed under, and the chat's names, for notes with no seat on record */
   seat?: AnnotatingSeat;
 }
 
@@ -41,7 +41,39 @@ interface AnnotatingSeat {
   names: SpeakerNames;
 }
 
-/** The note this seat left on a message while it went by another name, or null. */
+/**
+ * The note on record as this seat's, whatever name it is signed with, or null.
+ * Two seats of one character (a merge can seat it again) are one writer.
+ */
+async function findNoteOfSeat(
+  chatId: string,
+  seat: AnnotatingSeat,
+  seats: ReadonlyArray<SignatureSeat>,
+  messageIndex: number
+): Promise<ConversationAnnotation | null> {
+  const { conversationAnnotations } = getRepositories();
+  const characterId = seats.find((s) => s.id === seat.participantId)?.characterId;
+  const twins = characterId
+    ? seats.filter((s) => s.id !== seat.participantId && s.characterId === characterId)
+    : [];
+  for (const id of [seat.participantId, ...twins.map((s) => s.id)]) {
+    const note = await conversationAnnotations.findBySeat(chatId, messageIndex, id);
+    if (note) {
+      logger.debug('Found the note on record as this seat\'s', {
+        context: 'upsert-annotation-handler',
+        chatId,
+        participantId: seat.participantId,
+        writtenFrom: id,
+        messageIndex,
+        annotationId: note.id,
+      });
+      return note;
+    }
+  }
+  return null;
+}
+
+/** The note with no seat on record that this seat left while it went by another name, or null. */
 async function findNoteUnderAnotherName(
   context: UpsertAnnotationToolContext,
   seat: AnnotatingSeat,
@@ -51,7 +83,7 @@ async function findNoteUnderAnotherName(
   const { conversationAnnotations } = getRepositories();
   for (const name of namesOfSeat(seat.names, seat.participantId)) {
     if (name === context.characterName) continue;
-    const note = await conversationAnnotations.findByMessageIndex(context.chatId, messageIndex, name);
+    const note = await conversationAnnotations.findUnseatedByName(context.chatId, messageIndex, name);
     if (note && isSignedBySeat(seat.names, seat.participantId, name, note.createdAt, seats)) {
       logger.debug('Found the note this seat left under another name', {
         context: 'upsert-annotation-handler',
@@ -151,11 +183,15 @@ export async function executeUpsertAnnotationTool(
       };
     }
 
-    // A note under the name in force now, unless another seat wrote it, or may
-    // have, while going by that name: the key is the name, so writing would
-    // replace theirs.
+    // A note is its seat's, so one on record as this seat's settles it: nobody
+    // else's is touched, whatever name either is signed with (#1017).
     const { seat } = context;
-    const signed = await repos.conversationAnnotations.findByMessageIndex(
+    const own = seat ? await findNoteOfSeat(context.chatId, seat, chat.participants, message_index) : null;
+
+    // Otherwise a note with no seat on record (from before 5.0.3), which has
+    // only its name to go by: one under the name in force now, unless another
+    // seat wrote it, or may have, while going by that name.
+    const signed = own ? null : await repos.conversationAnnotations.findUnseatedByName(
       context.chatId,
       message_index,
       context.characterName
@@ -175,26 +211,35 @@ export async function executeUpsertAnnotationTool(
       };
     }
 
-    // Otherwise the note this seat left while it went by another name. It is
+    // Otherwise one this seat left while it went by another name. A note is
     // edited in place and keeps the name it was written under: relabeling it
     // would tie the two names together for anyone reading.
-    const existing = signed ?? (seat ? await findNoteUnderAnotherName(context, seat, chat.participants, message_index) : null);
+    const existing = own ?? signed ?? (seat ? await findNoteUnderAnotherName(context, seat, chat.participants, message_index) : null);
     const action: 'created' | 'updated' = existing ? 'updated' : 'created';
     const signedAs = existing?.characterName ?? context.characterName;
 
-    // Upsert the annotation
-    await repos.conversationAnnotations.upsert({
-      chatId: context.chatId,
-      messageIndex: message_index,
-      characterName: signedAs,
-      content,
-    });
+    if (existing && seat) {
+      // The text is this seat's now, so a note with no seat on record gets one.
+      await repos.conversationAnnotations.update(existing.id, {
+        content,
+        participantId: existing.participantId ?? seat.participantId,
+      });
+    } else {
+      await repos.conversationAnnotations.upsert({
+        chatId: context.chatId,
+        messageIndex: message_index,
+        participantId: seat?.participantId ?? null,
+        characterName: signedAs,
+        content,
+      });
+    }
 
     logger.info('Upsert annotation tool completed', {
       context: 'upsert-annotation-handler',
       userId: context.userId,
       chatId: context.chatId,
       characterName: context.characterName,
+      participantId: seat?.participantId,
       signedAs,
       messageIndex: message_index,
       action,

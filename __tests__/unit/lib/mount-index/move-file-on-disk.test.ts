@@ -282,6 +282,42 @@ describe('moveFileOnDisk', () => {
       expect((await fs.stat(at('target.md'))).nlink).toBe(1);
     });
 
+    it('goes up from where a linked folder is when the file it leads to is not there either', async () => {
+      await fs.mkdir(at('far/off'), { recursive: true });
+      await fs.mkdir(at('sub'));
+      await fs.symlink('far/off', at('near'));
+      await fs.symlink('near/../gone/beacon.md', at('broken.md'));
+
+      expect(await moveFileOnDisk(at('broken.md'), at('sub/broken.md'))).toBe('renamed');
+
+      expect(await fs.readlink(at('sub/broken.md'))).toBe('../far/gone/beacon.md');
+    });
+
+    it('is rewritten in another folder to lead to the same file, a `..` after a linked folder included', async () => {
+      await fs.mkdir(at('far/off'), { recursive: true });
+      await fs.symlink('far/off', at('near'));
+      await fs.writeFile(at('far/beacon.md'), 'beacon');
+      await fs.symlink('near/../beacon.md', at('c.md'));
+      expect(await read('c.md')).toBe('beacon');
+
+      await expect(moveFileOnDisk(at('a.md'), at('far/off/b.md'), { within: at('.') })).resolves.toBe('renamed');
+      await expect(moveFileOnDisk(at('c.md'), at('far/off/c.md'))).resolves.toBe('renamed');
+
+      expect(await fs.readlink(at('far/off/b.md'))).toBe(path.join('..', '..', 'target.md'));
+      expect(await fs.readlink(at('far/off/c.md'))).toBe(path.join('..', 'beacon.md'));
+      expect(await read('far/off/c.md')).toBe('beacon');
+    });
+
+    it('is refused a store that does not hold what it leads to', async () => {
+      await fs.mkdir(at('store'));
+
+      await expect(moveFileOnDisk(at('a.md'), at('store/a.md'), { within: at('store') }))
+        .rejects.toMatchObject({ name: 'FileOpError', code: 'UNSUPPORTED' });
+
+      expect(await fs.readdir(at('store'))).toEqual([]);
+      expect(await fs.readlink(at('a.md'))).toBe('target.md');
+    });
+
     it('is taken back when a file was saved over the link meanwhile', async () => {
       const realSymlink = fs.symlink.bind(fs);
       jest.spyOn(fs, 'symlink').mockImplementation(async (target, to) => {

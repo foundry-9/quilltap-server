@@ -121,6 +121,7 @@ function passResult(overrides: Record<string, unknown> = {}) {
     debugLogs: [],
     sourceMessageId: 'assistant-msg-1',
     hadContributions: true,
+    readMessageIds: ['user-msg-1', 'assistant-msg-1'],
     ...overrides,
   };
 }
@@ -219,12 +220,12 @@ describe('handleMemoryExtraction (per-turn)', () => {
   });
 
   it('notes how far it read the turn, and lets the extraction ask how far an earlier job did (#956)', async () => {
-    mockRunTurn.mockResolvedValue(passResult({ sourceMessageId: 'line-2' }));
+    mockRunTurn.mockResolvedValue(passResult({ sourceMessageId: 'line-2', readMessageIds: ['user-msg-1', 'line-1', 'line-2'] }));
     const job = buildJob();
 
     await handleMemoryExtraction(job as any);
 
-    expect(recordTurnReadThrough).toHaveBeenCalledWith(job, 'line-2');
+    expect(recordTurnReadThrough).toHaveBeenCalledWith(job, ['user-msg-1', 'line-1', 'line-2']);
     await expect(mockRunTurn.mock.calls[0][1].earlierReadThrough()).resolves.toBe('line-1');
     expect(turnReadThrough).toHaveBeenCalledWith(job);
   });

@@ -118,6 +118,7 @@ beforeEach(() => {
     debugLogs: ['[Memory] created'],
     sourceMessageId: 'carina-msg-1',
     hadContributions: true,
+    readMessageIds: [],
   });
 });
 

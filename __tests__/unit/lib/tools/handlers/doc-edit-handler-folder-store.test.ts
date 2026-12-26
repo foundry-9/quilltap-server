@@ -32,6 +32,7 @@ jest.mock('@/lib/doc-edit', () => {
 
   return {
     resolveDocEditPath: jest.fn(),
+    assertDiskEntryInStore: jest.fn(),
     readFileWithMtime: jest.fn(),
     writeFileWithMtimeCheck: jest.fn(),
     getAccessibleMountPoints: jest.fn().mockResolvedValue([]),
@@ -128,7 +129,7 @@ jest.mock('@/lib/mount-index/folder-ops', () => ({
 
 import fs from 'fs/promises'
 import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler'
-import { resolveDocEditPath } from '@/lib/doc-edit'
+import { assertDiskEntryInStore, PathResolutionError, resolveDocEditPath } from '@/lib/doc-edit'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops'
 import { FileOpError } from '@/lib/mount-index/file-op-error'
@@ -267,5 +268,20 @@ describe('doc_move_folder', () => {
     expect(result.success).toBe(true)
     expect(fs.rename).toHaveBeenCalledWith('/files/p-1/Lore', '/files/p-1/Canon')
     expect(moveFolder).not.toHaveBeenCalled()
+  })
+
+  it('leaves a legacy folder alone when its entry is outside the directory', async () => {
+    jest.mocked(resolveDocEditPath)
+      .mockResolvedValueOnce(legacy('annex/Lore') as never)
+      .mockResolvedValueOnce(legacy('Canon') as never)
+    jest.mocked(fs.access).mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))
+    jest.mocked(assertDiskEntryInStore).mockImplementationOnce(() => {
+      throw new PathResolutionError('annex/Lore is a symbolic link in a folder outside the store.', 'ACCESS_DENIED')
+    })
+
+    const result = await executeDocEditTool('doc_move_folder', { scope: 'project', path: 'annex/Lore', new_path: 'Canon' }, context)
+
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining('outside the store') })
+    expect(fs.rename).not.toHaveBeenCalled()
   })
 })

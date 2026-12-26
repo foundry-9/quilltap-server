@@ -34,7 +34,7 @@ A memory moves to the archive in one of two ways: it is over the cap and among t
 
 A maintenance round runs the steps below in this order. A step that is switched off is skipped.
 
-1. **Fold near-duplicates.** Automatic notes that say the same thing about the same person on the same occasion are merged into the sturdiest one, with stray details kept as a footnote. This is arithmetic only. No model is called.
+1. **Fold near-duplicates.** Automatic notes that say the same thing about the same person on the same occasion are merged into the sturdiest one. Two notes from different messages are merged only when the note being merged away has no name, date or amount that the other lacks, so that editing one message does not lose what another one added. A difference in ordinary wording does not keep them apart: if one note adds only "with a brass spring", they are merged and those words are not kept. A different in-story time does not keep them apart either, if both notes have one. A stray detail is kept as a footnote only between notes from the same message, or between notes drawn from longer stretches of a chat. This is arithmetic only. No model is called.
 2. **Consolidate.** A model combines clusters of related notes into digests (see the section on consolidation).
 3. **Demote over the cap.** If the character has more automatic notes in active use than the cap allows, the least protected ones go to the archive until the count is back inside the cap.
 4. **Retire old archive notes.** Archived notes that a digest replaced, and that have been archived longer than your retention window, are deleted. This only happens if you set a window.

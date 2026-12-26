@@ -219,6 +219,18 @@ git push
 git push --tags
 ```
 
+### Step 11: Copy the release notes out
+
+```bash
+scripts/copy-release-notes.sh NEWRELEASE
+```
+
+(Replace NEWRELEASE with the actual version, e.g., `4.1.0`.)
+
+This copies `docs/releases/NEWRELEASE.md` to each place that keeps its own copy. With no configuration that is the website checkout beside this one (`../quilltap-website/src/content/releases/`); the human's `.env.local` can list others, and rename the file on the way, in `RELEASE_NOTES_DESTINATIONS` (see `.env.example`). A destination whose folder isn't there is reported as `skipped` and is not an error: the script checks before copying, so a machine without the website checkout just has nowhere to put that copy.
+
+Tell the human what was copied and what was skipped. The script only writes the files: don't commit or push in the website checkout, or anywhere else it copied to, unless the human asks.
+
 ---
 
 ## If current branch is `bugfix`
@@ -347,3 +359,15 @@ comm -12 \
 (Replace NEWRELEASE with the actual version, e.g., `4.0.2`.) The range is what the merge back brought into main: from main just before it to the release commit.
 
 No output means they all closed. Otherwise show the human the list, and with their yes close each one with `gh issue close N --reason completed --comment "Fixed in NEWRELEASE."`. Leave open any issue they say was reopened or only partly fixed.
+
+### Step 9: Copy the release notes out
+
+```bash
+scripts/copy-release-notes.sh NEWRELEASE
+```
+
+(Replace NEWRELEASE with the actual version, e.g., `4.0.2`.)
+
+This copies `docs/releases/NEWRELEASE.md` to each place that keeps its own copy. With no configuration that is the website checkout beside this one (`../quilltap-website/src/content/releases/`); the human's `.env.local` can list others, and rename the file on the way, in `RELEASE_NOTES_DESTINATIONS` (see `.env.example`). A destination whose folder isn't there is reported as `skipped` and is not an error: the script checks before copying, so a machine without the website checkout just has nowhere to put that copy.
+
+Tell the human what was copied and what was skipped. The script only writes the files: don't commit or push in the website checkout, or anywhere else it copied to, unless the human asks.

@@ -15,7 +15,11 @@
  *   (a linked fragment from before it) is left. Admission searches past the
  *   doomed episodes, so a close memory never folds into one of them.
  * - When at least one memory was admitted, it moves the `episode-fold` cursor
- *   to the close's last message if the cursor is behind it. A close that
+ *   to the close's last message if the cursor is behind it. The parent
+ *   compares and writes in one step and commits at once (`liveCursorStore`),
+ *   so a fold or catch-up that reads further meanwhile is never taken back
+ *   (#1123), and the cursor stands if the job then fails: the retry retires
+ *   the episodes. A close that
  *   admitted nothing (the embedding provider down, every witness archived)
  *   retires nothing and leaves the cursor, so the automatic episodes stand.
  *
@@ -42,7 +46,7 @@ import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { closeEndIndex, loadChatLedgerView } from './stretch'
 import { runFoldPass, type FoldResult } from '@/lib/memory/extraction/fold'
-import { memoryCursorStore } from '@/lib/memory/extraction/cursors'
+import { liveCursorStore, memoryCursorStore } from '@/lib/memory/extraction/cursors'
 import { emptyPassResult } from '@/lib/memory/extraction/run'
 import type { ExtractionContext } from '@/lib/memory/extraction/context'
 import type { EpisodeRangePayload } from '@/lib/background-jobs/queue-service'
@@ -240,10 +244,15 @@ export async function runSceneClosePass(sceneCloseId: string): Promise<SceneClos
     return result
   }
   try {
-    const cursor = await repos.memoryExtractionCursors.findCursor(close.chatId, 'episode-fold')
-    const cursorIdx = cursor ? order.get(cursor) ?? -1 : -1
-    if (cursorIdx < endIndex && endIndex >= 0) {
-      await repos.memoryExtractionCursors.setCursor(close.chatId, 'episode-fold', view.messages[endIndex].id)
+    if (endIndex >= 0) {
+      const cursorStandsAt = await liveCursorStore(close.chatId)
+        .advance('episode-fold', view.messages[endIndex].id, stretch.map(m => m.id))
+      moduleLogger.debug('Episode cursor moved past the close, or already further on', {
+        sceneCloseId,
+        chatId: close.chatId,
+        closeEndsAt: view.messages[endIndex].id,
+        cursorStandsAt,
+      })
     }
   } catch (error) {
     moduleLogger.warn('Could not move the episode cursor past the close', { sceneCloseId, error: getErrorMessage(error) })

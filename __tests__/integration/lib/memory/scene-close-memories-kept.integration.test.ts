@@ -56,6 +56,8 @@ jest.mock('@/lib/startup/startup-state', () => ({
     getStructuralProblems: () => [], getStartupStop: () => null,
   },
 }));
+// The message route reaches the theme tools, whose font reader is an ESM package Jest cannot load.
+jest.mock('fontkit', () => ({}));
 // Nothing here may claim a job: the queue is what the tests read.
 jest.mock('@/lib/background-jobs/processor', () => ({ ensureProcessorRunning: jest.fn() }));
 
@@ -63,12 +65,14 @@ import { startRealInstance, type RealInstance } from '../../../helpers/real-inst
 import { getRepositories } from '@/lib/repositories/factory';
 import { handleMemoryRegenerateChat } from '@/lib/background-jobs/handlers/memory-regenerate-chat';
 import { enqueueMemoryExtraction } from '@/lib/background-jobs/queue-service';
-import { admitPrepared, updateMemory } from '@/lib/memory/admission';
+import { admitPrepared, updateMemory, type AdmissionRow } from '@/lib/memory/admission';
 import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/extraction/parse';
 import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags';
+import { applyNearDuplicateFolds } from '@/lib/memory/maintenance/fold-near-duplicates';
 import { retireChatMemories } from '@/lib/memory/retire';
 import { regenerateEditedMessageMemories, retireTurnMemoriesBeforeReread } from '@/lib/services/chat-message/message-edit-impact';
 import { POST as memoriesPost } from '@/server/routes/v1/memories/route';
+import { POST as messagePost } from '@/server/routes/v1/messages/[id]/route';
 
 let instance: RealInstance;
 let profileId: string;
@@ -225,6 +229,134 @@ it('what a stretch added about a turn memory outlives an edit of the turn, and a
   await editLine();
   expect(await remaining({ reread: reread.memory!.id, fold })).toEqual(['fold']);
   expect((await repos().memories.findByIds([fold]))[0].content).toBe(kept.content);
+});
+
+describe('what another line added about a memory outlives an edit of the memory\'s own line (#1022)', () => {
+  const CLOCK = new Float32Array([0, 0, 1]);
+  /** cos(CLOCK, SPRING) ≈ 0.87: close enough to reinforce, not a near-duplicate. */
+  const SPRING = new Float32Array([0, Math.sqrt(1 - 0.87 ** 2), 0.87]);
+  const PROMISE = 'Bram will repair the clock.';
+  const DETAIL = 'Bram will repair the clock with a brass spring from Tamsin.';
+
+  /** A fresh holder, whose book holds nothing but what the case puts there. */
+  async function newBook() {
+    const chat = await newChat();
+    const holder = (await repos().characters.create({ name: 'Odalys' } as any)).id;
+    const seed = (sourceMessageId: string, content: string, extra: Record<string, unknown> = {}) =>
+      memory(chat.chatId, sourceMessageId, content, { characterId: holder, aboutCharacterId: bram, embedding: CLOCK, ...extra });
+    const admit = (sourceMessageId: string, content: string, embedding: Float32Array, extra: Partial<AdmissionRow> = {}) =>
+      admitPrepared({
+        row: {
+          characterId: holder, aboutCharacterId: bram, chatId: chat.chatId, sourceMessageId, source: 'AUTO', kind: 'semantic',
+          content, summary: content, keywords: ['clock'], ...extra,
+        },
+        embedding, userId: 'user-1', embeddingAttempts: 1, notes: [],
+      });
+    const editLine = async (messageId: string) => {
+      const row = (await repos().chats.findById(chat.chatId))!;
+      const messages = (await repos().chats.getMessages(chat.chatId)).filter((m) => m.type === 'message') as any[];
+      return regenerateEditedMessageMemories(row, messages, messages.find((m) => m.id === messageId));
+    };
+    return { ...chat, holder, seed, admit, editLine };
+  }
+  const read = async (id: string) => (await repos().memories.findByIds([id]))[0];
+
+  it('a later turn\'s detail has its own row, through two edits of the first line', async () => {
+    const { a1, a2, seed, admit, editLine } = await newBook();
+    const first = await seed(a1, PROMISE);
+    const later = await admit(a2, DETAIL, SPRING);
+    expect(later.action).toEqual({ kind: 'insert-linked', linkTo: [first], reason: 'mismatch' });
+    expect(await read(first)).toMatchObject({ content: PROMISE, reinforcementCount: 1 });
+    const detail = later.memory!.id;
+    const before = await read(detail);
+    expect(before.relatedMemoryIds).toEqual([first]);
+
+    const edited = await editLine(a1);
+    expect(edited.memoriesRetired).toBe(1);
+    expect(await remaining({ first, detail })).toEqual(['detail']);
+    const kept = await read(detail);
+    expect(kept).toMatchObject({ content: DETAIL, sourceMessageId: a2, reinforcementCount: 1, relatedMemoryIds: [] });
+    expect(kept.embedding).toEqual(before.embedding);
+    const job = (await repos().backgroundJobs.findById(edited.jobId!))!;
+    expect(await retireTurnMemoriesBeforeReread(job.payload as any)).toBe(0);
+
+    // The reread names someone new: a row of its own again, which the next edit retires.
+    const reread = await admit(a1, 'Bram will repair the clock for Marguerite.', CLOCK);
+    expect(reread.action).toEqual({ kind: 'insert-linked', linkTo: [detail], reason: 'mismatch' });
+    expect(reread.memory!.sourceMessageId).toBe(a1);
+    await editLine(a1);
+    expect(await remaining({ reread: reread.memory!.id, detail })).toEqual(['detail']);
+    expect((await read(detail)).content).toBe(DETAIL);
+  });
+
+  it('editing the later line retires its detail and leaves the first memory as written', async () => {
+    const { a1, a2, seed, admit, editLine } = await newBook();
+    const first = await seed(a1, PROMISE);
+    const detail = (await admit(a2, DETAIL, SPRING)).memory!.id;
+    await editLine(a2);
+    expect(await remaining({ first, detail })).toEqual(['first']);
+    expect(await read(first)).toMatchObject({ content: PROMISE, reinforcementCount: 1 });
+  });
+
+  it('a detail added about an established fact survives an edit of the fact', async () => {
+    const { chatId, a2, seed, admit, editLine } = await newBook();
+    const factLine = crypto.randomUUID();
+    await repos().chats.addMessage(chatId, {
+      type: 'message', id: factLine, role: 'ASSISTANT', content: PROMISE, createdAt: at(6),
+      systemSender: 'host', systemKind: 'established-fact', attachments: [],
+    } as any);
+    const fact = await seed(factLine, PROMISE, { source: 'MANUAL' });
+    const later = await admit(a2, DETAIL, SPRING);
+    expect(later.action).toEqual({ kind: 'insert-linked', linkTo: [fact], reason: 'mismatch' });
+    await editLine(factLine);
+    expect(await remaining({ fact, detail: later.memory!.id })).toEqual(['detail']);
+  });
+
+  it('a closed scene\'s memory is never folded into a turn\'s event', async () => {
+    const { a1, seed, admit, editLine } = await newBook();
+    const event = await seed(a1, PROMISE, { kind: 'episodic' });
+    const sceneCloseId = crypto.randomUUID();
+    const close = await admit(a1, PROMISE, SPRING, { kind: 'episodic', sceneCloseId });
+    expect(close.action).toEqual({ kind: 'insert-linked', linkTo: [event], reason: 'mismatch' });
+    expect((await read(close.memory!.id)).sceneCloseId).toBe(sceneCloseId);
+    await editLine(a1);
+    expect(await remaining({ event, close: close.memory!.id })).toEqual(['close']);
+  });
+
+  it('survives re-attributing the first line', async () => {
+    const { chatId, a1, a2, seed, admit } = await newBook();
+    const first = await seed(a1, PROMISE);
+    const detail = (await admit(a2, DETAIL, SPRING)).memory!.id;
+    const [seat] = (await repos().chats.findById(chatId))!.participants;
+    const other = { ...seat, id: crypto.randomUUID(), characterId: bram, displayOrder: 1 };
+    await repos().chats.update(chatId, { participants: [seat, other] } as any);
+
+    const res = await (messagePost as any)(
+      new Request(`http://localhost/api/v1/messages/${a1}?action=reattribute`, {
+        method: 'POST', body: JSON.stringify({ newParticipantId: other.id }),
+      }),
+      { params: Promise.resolve({ id: a1 }) },
+    );
+    expect(res.status).toBe(200);
+    expect(await remaining({ first, detail })).toEqual(['detail']);
+    expect((await read(detail)).content).toBe(DETAIL);
+  });
+
+  it('maintenance folds two lines\' near-duplicates only when neither detail would move', async () => {
+    const near = new Float32Array([0, Math.sqrt(1 - 0.95 ** 2), 0.95]);
+    const fold = async (content: string) => {
+      const { a1, a2, holder, seed } = await newBook();
+      const ids = { first: await seed(a1, PROMISE), second: await seed(a2, content, { embedding: near }) };
+      // The group as planned, before either row was edited by hand.
+      const groups = [{ survivorId: ids.first, absorbedIds: [ids.second], minCosine: 0.95 }];
+      const applied = await applyNearDuplicateFolds({ characterId: holder, groups, userId: 'user-1' });
+      return { left: await remaining(ids), retired: applied.retiredIds.length, first: await read(ids.first) };
+    };
+    expect(await fold(DETAIL)).toMatchObject({
+      left: ['first', 'second'], retired: 0, first: { content: PROMISE, reinforcementCount: 1 },
+    });
+    expect(await fold(PROMISE)).toMatchObject({ left: ['first'], retired: 1, first: { content: PROMISE, reinforcementCount: 2 } });
+  });
 });
 
 it('regenerating everything clears the extraction queue but leaves a queued scene close', async () => {

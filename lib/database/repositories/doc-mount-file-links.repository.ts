@@ -96,6 +96,26 @@ export interface LinkLocation {
 }
 
 /**
+ * What `moveDatabaseFile` knows of the file it moves, sent along with the move.
+ * The move itself uses none of it. In the job child the move is only buffered,
+ * and by the time the parent makes it the link may have been deleted, taking
+ * its old path and policy with it; the parent needs both to tell the chat that
+ * the file was not moved (`refuseLostMove`, job dispatcher, #1120).
+ */
+export interface MovedFileOrigin {
+  mountPointId: string;
+  relativePath: string;
+  /** Whether characters may read the file, as the mover saw it. */
+  characterRead: boolean;
+  /**
+   * Folder rows made for this move alone, outermost first. In the job child
+   * `ensureFolder` takes one off again if the job asks for it later, so the
+   * list must reach the buffered write as it is, not as a copy.
+   */
+  madeFolderIds: string[];
+}
+
+/**
  * Delete every chunk row belonging to `linkIds`; returns how many went.
  *
  * Tolerates a mount index whose `doc_mount_chunks` table has not been created
@@ -1621,9 +1641,15 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * for the content writers; `dest.folderId` is not stored. A move replayed from
    * the job child may name a folder that is gone by now (#1110).
    *
+   * `origin` changes nothing here; see {@link MovedFileOrigin}.
+   *
    * Returns the moved link, or null when there is no such link.
    */
-  async moveLink(linkId: string, dest: LinkLocation): Promise<DocMountFileLinkWithContent | null> {
+  async moveLink(
+    linkId: string,
+    dest: LinkLocation,
+    origin?: MovedFileOrigin,
+  ): Promise<DocMountFileLinkWithContent | null> {
     if (!dest.relativePath || !dest.fileName) {
       throw new Error(`moveLink: a destination needs a path and a file name (link ${linkId})`);
     }
@@ -1670,7 +1696,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     );
 
     if (!moved) {
-      logger.debug('moveLink: no such link', { linkId });
+      logger.debug('moveLink: no such link', { linkId, from: origin?.relativePath });
       return null;
     }
     if (moved.fromMountPointId !== dest.mountPointId) {

@@ -551,10 +551,10 @@ async function lintArrival(file: FoundDatabaseFile, to: DatabaseFileLocation): P
   });
 }
 
-/** The folder a destination path sits in, made if it is not there. */
-async function destinationFolderId(mountPointId: string, rel: string): Promise<string | null> {
+/** The folder a destination path sits in, made if it is not there (`made`: {@link ensureFolderPath}). */
+async function destinationFolderId(mountPointId: string, rel: string, made?: string[]): Promise<string | null> {
   const dir = path.dirname(rel);
-  return dir !== '.' ? ensureFolderPath(mountPointId, dir) : null;
+  return dir !== '.' ? ensureFolderPath(mountPointId, dir, made) : null;
 }
 
 /**
@@ -573,6 +573,9 @@ async function destinationFolderId(mountPointId: string, rel: string): Promise<s
  *   chunks go with it. The type the file reports follows its new name
  *   (`locationFileType`); nothing shared with other copies of the bytes is
  *   rewritten (#398).
+ * - The old path and the file's policy go with the move (`MovedFileOrigin`):
+ *   in the job child it is only buffered, and the parent has nothing else to
+ *   name the file by if it is deleted before the job commits (#1120).
  */
 export async function moveDatabaseFile(
   from: DatabaseFileLocation,
@@ -616,12 +619,18 @@ export async function moveDatabaseFile(
     afterLint = () => { leaving(); arriving(); };
   }
 
-  const folderId = await destinationFolderId(to.mountPointId, toRel);
+  const madeFolderIds: string[] = [];
+  const folderId = await destinationFolderId(to.mountPointId, toRel, madeFolderIds);
   const moved = await repos.docMountFileLinks.moveLink(file.link.id, {
     mountPointId: to.mountPointId,
     relativePath: toRel,
     fileName: path.basename(toRel),
     folderId,
+  }, {
+    mountPointId: from.mountPointId,
+    relativePath: file.link.relativePath,
+    characterRead: file.link.allowCharacterRead !== false,
+    madeFolderIds,
   });
 
   if (sameStore) {

@@ -34,7 +34,7 @@ export interface TurnLocator {
    * A live job's fallback for when the chat's `turn` cursor says nothing about
    * this turn: how far an earlier job of this turn read it, or null. Asked only
    * when the cursor has moved on to a later turn (#956), or the chat has none,
-   * as when that later turn was deleted (#1122).
+   * as when that later turn was deleted (#1122) or joined to this one (#1125).
    */
   earlierReadThrough?: () => Promise<string | null>
   /**
@@ -49,6 +49,12 @@ export interface TurnExtractionResult extends PassResult {
   sourceMessageId: string | null
   /** False when the turn held no character contribution. */
   hadContributions: boolean
+  /**
+   * The turn's messages up to the last line read, in the chat's order, opener
+   * included ({@link messagesRead}): the turn's position is placed by whichever
+   * of them is left, should the last one be deleted (#1127).
+   */
+  readMessageIds: string[]
 }
 
 /** The cast as the transcript builder takes it. */
@@ -89,6 +95,7 @@ export async function runTurnPasses(
     ...emptyPassResult('self-turn'),
     sourceMessageId: transcript.latestAssistantMessageId,
     hadContributions: transcript.characterSlices.length > 0,
+    readMessageIds: [],
   }
   if (!result.hadContributions) {
     result.debugLogs.push('[Memory] Turn has no character contributions — nothing to extract')
@@ -185,11 +192,35 @@ async function liveTurnTranscript(ctx: ExtractionContext, locator: TurnLocator, 
 }
 
 /**
+ * The most messages a turn's position is kept with. A turn without a user
+ * message can be a whole room, and the list goes onto every job's row.
+ */
+const READ_MESSAGE_IDS_MAX = 100
+
+/**
+ * The messages of the turn from its opener (or the chat's first message) to
+ * its latest line, staff rows included, as a cursor may rest on one. All of
+ * them have been read once the turn's passes have run. Past
+ * {@link READ_MESSAGE_IDS_MAX}, the first and the newest are kept.
+ */
+async function messagesRead(ctx: ExtractionContext, transcript: TurnTranscript): Promise<string[]> {
+  const ids = (await ctx.messages()).map(m => m.id)
+  const start = transcript.turnOpenerMessageId ? ids.indexOf(transcript.turnOpenerMessageId) : 0
+  const end = transcript.latestAssistantMessageId ? ids.indexOf(transcript.latestAssistantMessageId) : -1
+  if (start === -1 || end === -1) return []
+  const read = ids.slice(start, end + 1)
+  return read.length > READ_MESSAGE_IDS_MAX ? [read[0], ...read.slice(1 - READ_MESSAGE_IDS_MAX)] : read
+}
+
+/**
  * Move the `turn` cursor to the turn's latest line, never backwards: a
  * regenerate's turns, and an autonomous room's speakers, can commit out of
- * order. A dry run moves nothing.
+ * order. The write is applied when the job completes, and is placed then by
+ * what is left of `readMessageIds` (`setCursor`, #1127). A dry run moves
+ * nothing.
  */
-async function advanceTurnCursor(ctx: ExtractionContext, messageId: string | null): Promise<void> {
+async function advanceTurnCursor(ctx: ExtractionContext, transcript: TurnTranscript, readMessageIds: string[]): Promise<void> {
+  const messageId = transcript.latestAssistantMessageId
   if (ctx.dryRun || !messageId) return
   const current = (await ctx.cursors.read('turn')).afterMessageId
   if (current === messageId) return
@@ -198,7 +229,7 @@ async function advanceTurnCursor(ctx: ExtractionContext, messageId: string | nul
     const at = (id: string) => messages.findIndex(m => m.id === id)
     if (at(current) > at(messageId)) return
   }
-  await ctx.cursors.advance('turn', messageId)
+  await ctx.cursors.advance('turn', messageId, readMessageIds, transcript.turnOpenerMessageId)
 }
 
 /**
@@ -219,8 +250,9 @@ export async function runTurnExtraction(ctx: ExtractionContext, locator: TurnLoc
     })
   }
   const result = await runTurnPasses(ctx, transcript, { keepPartial: locator.lastAttempt === true })
-  await advanceTurnCursor(ctx, transcript.latestAssistantMessageId)
-  return result
+  const readMessageIds = await messagesRead(ctx, transcript)
+  await advanceTurnCursor(ctx, transcript, readMessageIds)
+  return { ...result, readMessageIds }
 }
 
 /**

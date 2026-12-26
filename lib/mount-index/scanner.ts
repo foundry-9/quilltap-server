@@ -28,7 +28,7 @@ import { foldStorePath } from './store-path-fold';
 import { withIndexPathLock } from './index-path-lock';
 import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import { walkTree } from '@/lib/files/walk';
-import { PathOutsideBaseError, resolveInside } from '@/lib/paths/resolve-inside';
+import { locateEntry, PathOutsideBaseError, resolveInside } from '@/lib/paths/resolve-inside';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -1063,6 +1063,11 @@ export async function createFilesystemFolder(
   let target: string;
   try {
     target = await resolveInside(basePath, relativePath, { realpath: true });
+    // The folder is a directory entry, so its own place must be in the store
+    // too, not only the place a link there leads to.
+    if (!(await locateEntry(basePath, target)).inside) {
+      throw new PathOutsideBaseError('outside-base', basePath, relativePath);
+    }
   } catch (err) {
     if (!(err instanceof PathOutsideBaseError)) throw err;
     logger.warn('Folder path escapes mount base — refusing to create', {

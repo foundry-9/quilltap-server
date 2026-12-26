@@ -134,6 +134,37 @@ describe("a store's folder is entered by real location", () => {
   })
 })
 
+/**
+ * An unlink, a rename or a replace acts on the directory entry, which can be
+ * outside the store though the path leads into it. `locateEntry` answers that
+ * for everyone; the store code asks it through `resolveFsEntry`.
+ */
+describe('a directory entry is located before it is changed', () => {
+  const ENTRY_OPERATION = /\b(?:fs\.(?:unlink|rm|rmdir|rename|link|symlink)|writeFileAtomic|moveFileOnDisk)\(/
+
+  /** Functions of `src`, cut at each top-level declaration. */
+  const functionsOf = (src: string) => src.split(/\n(?=(?:export )?(?:async )?function )/)
+
+  it.each([
+    ['lib/mount-index/file-ops.ts', /resolveFsEntry\(|prepareFsDestination\(/],
+    ['lib/mount-index/folder-ops.ts', /resolveFsEntry\(/],
+    ['lib/mount-index/sync/apply-disk.ts', /resolveEntryInTarget\(/],
+  ])('%s asks in every function that changes one', (file, asks) => {
+    const changing = functionsOf(code(file)).filter(fn => ENTRY_OPERATION.test(fn))
+    expect(changing.length).toBeGreaterThan(0)
+    expect(changing.filter(fn => !asks.test(fn)).map(fn => fn.split('\n')[0])).toEqual([])
+    expect(code(file)).not.toMatch(
+      /(?:fs\.(?:unlink|rm|rmdir|rename|link)|writeFileAtomic|moveFileOnDisk)\(\s*(?:await )?(?:resolveFsAbsolute|resolveInTarget)\(/
+    )
+  })
+
+  it('and nobody works out the place of an entry beside locateEntry', () => {
+    for (const file of listSourceFiles({ roots: ['lib/mount-index', 'lib/doc-edit'] })) {
+      expect({ file, byHand: /realpathDeepest(?:Sync)?\(\s*path\.dirname/.test(code(file)) }).toEqual({ file, byHand: false })
+    }
+  })
+})
+
 describe('stored bytes are served through serveStoredBytes', () => {
   it.each(STORED_BYTES_SITES)('%s uses the helper', (rel) => {
     const src = code(rel)

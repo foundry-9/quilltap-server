@@ -71,7 +71,9 @@ Which memories are counted depends on the message:
 
 Some memories are not counted and always stay, because re-reading the exchange would not write them again: memories from a scene you closed (see [Closing a Scene](scene-closing.md)), episodes (see [Memories With Dates and Places](episodic-memory.md)), memories of other characters that Quilltap drew from a longer stretch of the chat rather than from one turn, keystones, and memories you wrote by hand. If one of these repeats the words you changed, edit it in the character's memory list.
 
-There is one exception. Memories drawn from a longer stretch and saved before version 5.0.1 look the same as the turn's own memories, so Quilltap counts and replaces them too.
+A name, date or amount that Quilltap learned from another message normally has a memory of its own, so it stays too. The exception is a detail that was added to one of the counted memories before version 5.0.3: it is part of that memory, and is replaced with it.
+
+There is one more exception. Memories drawn from a longer stretch and saved before version 5.0.1 look the same as the turn's own memories, so Quilltap counts and replaces them too.
 
 If no connection profile is available to draw new memories with, the notice says so and the old memories stay as written.
 

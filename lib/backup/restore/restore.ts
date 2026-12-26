@@ -87,6 +87,7 @@ import { assertReplaceKeepsNothingUnread } from '../unread-parts';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
 import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store-claims';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
+import { soleWriterSeats } from '@/migrations/lib/annotation-seats';
 import { hasMissingFolderRefs, repairMissingFolderRefs } from '@/migrations/lib/missing-folder-refs';
 import { convertWrittenSvgBlobs, svgConversionWarning } from '@/lib/mount-index/svg-blob-conversion';
 import { reconcileStoreNames } from '@/lib/mount-index/reconcile-store-names';
@@ -649,12 +650,23 @@ export async function restore(
       });
     }
 
-    // 22. Conversation Annotations (depends on chats)
+    // 22. Conversation Annotations (depends on chats). A backup made before
+    // 5.0.3 names no writers' seats; those the migration would have filled in
+    // are filled in here, since a restore runs no migrations (#1017).
     const conversationAnnotationsTally = new OutcomeTally();
+    const writerSeats = soleWriterSeats(
+      data.conversationAnnotations || [],
+      new Map(data.chats.map((chat) => [chat.id, chat.participants])),
+    );
+    moduleLogger.debug('Restoring conversation annotations', {
+      annotations: data.conversationAnnotations?.length ?? 0,
+      seatsFilledIn: writerSeats.size,
+    });
     for (const annotation of data.conversationAnnotations || []) {
       await restoreRow(conversationAnnotationsTally, 'conversation annotation', String(annotation.id), annotation.id, async () => {
         const { id, createdAt, updatedAt, ...annotationData } = annotation;
-        await globalRepos.conversationAnnotations.create(annotationData, { id: annotation.id, ...archivedTimestamps(annotation) });
+        const participantId = annotation.participantId ?? writerSeats.get(annotation.id) ?? null;
+        await globalRepos.conversationAnnotations.create({ ...annotationData, participantId }, { id: annotation.id, ...archivedTimestamps(annotation) });
       });
     }
 

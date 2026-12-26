@@ -351,6 +351,8 @@ import { addCourierPendingDeliveryFieldMigration } from './add-courier-pending-d
 import { addWardrobeWearStatsCreatedAtIndexMigration } from './add-wardrobe-wear-stats-created-at-index-v1';
 // Scriptorium: links and folders whose folder row was deleted from under them are filed again by path (#1110)
 import { repairDocMountMissingFolderRefsMigration } from './repair-doc-mount-missing-folder-refs-v1';
+// Scriptorium: annotations record the seat that wrote them, and are keyed by it (#1017)
+import { addAnnotationParticipantIdMigration } from './add-annotation-participant-id-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -1175,6 +1177,8 @@ export const migrations: Migration[] = [
   addWardrobeWearStatsCreatedAtIndexMigration,
   // Scriptorium: links and folders whose folder row was deleted from under them are filed again by path (#1110)
   repairDocMountMissingFolderRefsMigration,
+  // Scriptorium: annotations record the seat that wrote them, and are keyed by it (#1017)
+  addAnnotationParticipantIdMigration,
 ];
 
 export {
@@ -1699,5 +1703,6 @@ export {
   addCourierPendingDeliveryFieldMigration,
   addWardrobeWearStatsCreatedAtIndexMigration,
   repairDocMountMissingFolderRefsMigration,
+  addAnnotationParticipantIdMigration,
 };
 

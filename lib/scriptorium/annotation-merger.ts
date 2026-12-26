@@ -14,7 +14,8 @@ import type { ConversationAnnotation } from '@/lib/schemas/types'
  *
  * After each `### Message {n}` section (and its content), inserts any matching
  * annotations as fenced code blocks. Multiple annotations on the same message
- * are inserted in order by characterName.
+ * are inserted in order by characterName; two signed with one name (two seats
+ * can share it, #1017) both show, the older first.
  *
  * @param markdown - Rendered conversation Markdown from renderConversationMarkdown
  * @param annotations - Array of conversation annotations to merge in
@@ -26,7 +27,7 @@ export function mergeAnnotations(
 ): string {
   if (annotations.length === 0) return markdown
 
-  // Group annotations by messageIndex, sorted by characterName within each group
+  // Group annotations by messageIndex, sorted by characterName, then age, within each group
   const byIndex = new Map<number, ConversationAnnotation[]>()
   for (const ann of annotations) {
     const existing = byIndex.get(ann.messageIndex) || []
@@ -34,7 +35,10 @@ export function mergeAnnotations(
     byIndex.set(ann.messageIndex, existing)
   }
   for (const group of byIndex.values()) {
-    group.sort((a, b) => a.characterName.localeCompare(b.characterName))
+    group.sort((a, b) =>
+      a.characterName.localeCompare(b.characterName)
+      || a.createdAt.localeCompare(b.createdAt)
+      || a.id.localeCompare(b.id))
   }
 
   // Split markdown into sections by message headers

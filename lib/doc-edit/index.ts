@@ -30,6 +30,7 @@ export {
   readResolvedFileBytes,
   moveResolvedFile,
   deleteResolvedFile,
+  assertDiskEntryInStore,
   getAccessibleMountPoints,
   isTextFile,
   resolveSelfVaultMountPointId,

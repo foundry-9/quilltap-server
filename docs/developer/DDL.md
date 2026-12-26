@@ -1033,16 +1033,22 @@ missing message all the same counts as none.
 
 The `turn` row (4.10, bug 245; no migration — `pass` is free text) is the
 per-turn grain's: the last assistant message a committed turn extraction
-covered. An advance only moves it forward. A live turn job reads past it, so a turn
+covered. An advance only moves it forward, and is placed when the job's writes
+are applied: if that message was deleted meanwhile, on the furthest message of
+the turn the job read that is still in the chat, and if none is left the row is
+not touched (#1127). A live turn job reads past it, so a turn
 reopened by a skip, nudge or continue — or an autonomous room's next speaker —
 is not extracted again from its first line; regenerating the chat's memories
 clears it with the rest and does not read it. The row speaks only for the turn it
 stands in, as an earlier turn may still be unread, so when a deletion would step
-it back into the turn before, the row is deleted instead (#1122). When the cursor
-stands in a later turn, or the chat has none, a live job reads past the
-`readThroughMessageId` that its turn's last finished extraction job noted in its
-own `background_jobs.payload` (#956), or reads the turn whole when there is no
-such note.
+it back into the turn before, the row is deleted instead (#1122). It is also
+deleted when its turn's opener is deleted while the turn before, which its turn
+then joins, still has an unfinished extraction job (#1125). When the cursor
+stands in a later turn, or the chat has none, a live job reads past what its
+turn's finished extraction jobs noted in their own `background_jobs.payload`
+(#956): the furthest message of `readThroughMessageIds` still in the chat
+(#1127; jobs finished before 5.0.3 noted one `readThroughMessageId`). It reads
+the turn whole when there is no such note.
 The cursor travels in bundles as `turnExtractionWatermarkMessageId`.
 
 ### storyteller_rounds
@@ -1296,15 +1302,18 @@ CREATE TABLE "conversation_annotations" (
   "chatId" TEXT NOT NULL,
   "messageIndex" INTEGER NOT NULL,
   "sourceMessageId" TEXT,
+  "participantId" TEXT,
   "characterName" TEXT NOT NULL,
   "content" TEXT NOT NULL,
   "createdAt" TEXT NOT NULL,
   "updatedAt" TEXT NOT NULL,
-  UNIQUE("chatId", "messageIndex", "characterName"),
   FOREIGN KEY ("chatId") REFERENCES "chats"("id") ON DELETE CASCADE
 );
 
 CREATE INDEX "idx_conversation_annotations_chatId" ON "conversation_annotations"("chatId");
+CREATE INDEX "idx_conversation_annotations_createdAt" ON "conversation_annotations" ("createdAt" DESC);
+CREATE UNIQUE INDEX "idx_conversation_annotations_seat" ON "conversation_annotations" ("chatId", "messageIndex", "participantId") WHERE "participantId" IS NOT NULL;
+CREATE UNIQUE INDEX "idx_conversation_annotations_unseated_name" ON "conversation_annotations" ("chatId", "messageIndex", "characterName") WHERE "participantId" IS NULL;
 ```
 
 | Column | Type | Description |
@@ -1313,10 +1322,13 @@ CREATE INDEX "idx_conversation_annotations_chatId" ON "conversation_annotations"
 | chatId | TEXT (UUID) | Chat this annotation belongs to |
 | messageIndex | INTEGER | 0-based message number in rendered output |
 | sourceMessageId | TEXT (UUID, nullable) | Original message UUID for resilience |
-| characterName | TEXT | Annotation author |
+| participantId | TEXT (UUID, nullable) | The seat that wrote it (`chats.participants[].id`), since 5.0.3. A seat has one note on a message. No foreign key, and a note stays when its seat leaves the chat. `null` for a call with no seat and for an older note whose writer is not certain; such notes are one per name |
+| characterName | TEXT | The name the annotation is signed with. A label only: two seats can share it |
 | content | TEXT | Annotation text |
 | createdAt | TEXT (ISO 8601) | Creation timestamp |
 | updatedAt | TEXT (ISO 8601) | Last update timestamp |
+
+`add-annotation-participant-id-v1` (5.0.3, #1017) added `participantId`, replaced `UNIQUE("chatId", "messageIndex", "characterName")` with the two unique indexes, and filled in the seat only where a single character had been seated in the chat when the note was written (`soleWriterSeats`, `migrations/lib/annotation-seats.ts`; a restore and a `.qtap` import do the same for rows from an older file).
 
 ### conversation_chunks
 

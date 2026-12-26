@@ -9,6 +9,7 @@
 
 import { describe, it, expect } from '@jest/globals'
 import { extractNovelDetails } from '@/lib/memory/admission'
+import { textHolds } from '@/lib/memory/admission/novel-details'
 import { calculateReinforcedImportance } from '@/lib/memory/scoring'
 import { ADMISSION_THRESHOLDS } from '@/lib/memory/settings-defaults'
 
@@ -122,6 +123,37 @@ describe('extractNovelDetails', () => {
 
     expect(result).toContain('Marcus')
     expect(result).toContain('Paris')
+  })
+
+  it('finds a detail that the existing text has only inside another word or number (#1022)', () => {
+    expect(extractNovelDetails('The clock needs a spring from Ann.', 'Bram planned to repair the clock.')).toEqual(['Ann'])
+    expect(extractNovelDetails('It took 5 years.', 'It took 25 years.')).toEqual(['5 years'])
+    expect(extractNovelDetails('It cost $100 then.', 'It cost $100,000 then.')).toEqual(['$100'])
+  })
+
+  it.each([
+    'He walked 1,234 miles and paid US$100, then $1.5 million.',
+    'They read the ÉTAT notice, and FBIが来た.',
+    "It was Ann's, said (Bram), on January 5, 2024.",
+  ])('finds nothing novel in a text told again: %s', (text) => {
+    expect(extractNovelDetails(text, text)).toEqual([])
+  })
+})
+
+describe('textHolds', () => {
+  it.each([
+    ['Bram planned to repair the clock.', 'Ann', false],
+    ['Every clock started late.', 'Eve', false],
+    ['Every clock started late.', 'Art', false],
+    ["ann's clock", 'Ann', true],
+    ['Zoë keeps it', 'Zo', false],
+    ['He met Tamsin Vole.', 'tamsin vole', true],
+    // Unspaced scripts write particles against a name.
+    ['田中さんが時計を直す', '田中', true],
+    ['Bramは時計を直す', 'Bram', true],
+    ['田中さんが時計を直す', '佐藤', false],
+  ])('%s / %s: %s', (text, detail, held) => {
+    expect(textHolds(text, detail)).toBe(held)
   })
 })
 

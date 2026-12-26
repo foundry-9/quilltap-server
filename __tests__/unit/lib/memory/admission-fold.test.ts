@@ -36,7 +36,7 @@ jest.mock('@/lib/logger', () => {
 })
 
 import type { Memory } from '@/lib/schemas/types'
-import { foldInto, type FoldCaps } from '@/lib/memory/admission/fold'
+import { foldAddsDetails, foldInto, mayTakeIn, type FoldCaps } from '@/lib/memory/admission/fold'
 import { applyFold } from '@/lib/memory/admission/apply'
 import { calculateReinforcedImportance } from '@/lib/memory/scoring'
 import {
@@ -76,6 +76,67 @@ function makeMemory(overrides: Partial<Memory> = {}): Memory {
     ...overrides,
   } as Memory
 }
+
+// =============================================================================
+// foldAddsDetails — pure
+// =============================================================================
+
+describe('foldAddsDetails (#1022)', () => {
+  const adds = (survivor: Partial<Memory>, source: Parameters<typeof foldAddsDetails>[1]) =>
+    foldAddsDetails(makeMemory(survivor), source)
+
+  it('is true for a detail that would become a footnote', () => {
+    expect(adds({}, { content: 'Friday keeps the ledger for Tamsin.' })).toBe(true)
+    expect(adds({}, { content: 'Friday keeps the ledger.' })).toBe(false)
+  })
+
+  it('is true for a name at the start of a sentence, found only among the entities', () => {
+    const content = 'Tamsin has the spring.'
+    expect(foldInto(makeMemory(), [{ content }], CAPS).footnotes).toEqual([])
+    expect(adds({}, { content, entities: ['Tamsin'] })).toBe(true)
+  })
+
+  it('is false for an entity the text or the entities already name', () => {
+    expect(adds({}, { content: 'Friday keeps it.', entities: ['Friday'] })).toBe(false)
+    expect(adds({ entities: ['Tamsin'] }, { content: 'Tamsin keeps it.', entities: ['tamsin'] })).toBe(false)
+  })
+
+  it('is true for a short name the text has only inside another word', () => {
+    const content = 'Bram planned to repair the clock.'
+    // Listed as an entity at the start of a sentence, and unlisted in the middle of one.
+    const listed = { content: 'Ann has the spring.', entities: ['Ann'] }
+    const unlisted = { content: 'The clock needs a spring from Ann.' }
+    for (const source of [listed, unlisted]) {
+      expect(adds({ content }, source)).toBe(true)
+      const from = (sourceMessageId: string) => ({ source: 'AUTO' as const, sourceMessageId })
+      expect(mayTakeIn(makeMemory({ content, ...from('a1') }), { ...source, ...from('a2') })).toBe(false)
+      expect(mayTakeIn(makeMemory({ content, ...from('a1') }), { ...source, ...from('a1') })).toBe(true)
+    }
+  })
+
+  it('is true for an in-story time the survivor lacks, and false when it has one', () => {
+    const source = { content: 'Friday keeps the ledger.', narrativeTime: 'the third bell' }
+    expect(adds({}, source)).toBe(true)
+    expect(adds({ narrativeTime: 'dawn' }, source)).toBe(false)
+  })
+
+  it('is false for nothing but an earlier event time', () => {
+    const source = { content: 'Friday keeps the ledger.', occurredAt: '2026-03-08T00:00:00.000Z' }
+    expect(adds({ occurredAt: '2026-03-10T00:00:00.000Z' }, source)).toBe(false)
+  })
+
+  it('is true for a survivor at either cap, which would drop the detail', () => {
+    const content = `Friday keeps the ledger.\n${footnotes(MAX_REINFORCEMENT_FOOTNOTES)}`
+    expect(adds({ content }, { content: 'Friday keeps the ledger for Tamsin.' })).toBe(true)
+    const entities = Array.from({ length: CAPS.entityCap }, (_, i) => `Place${i}`)
+    expect(adds({ entities }, { content: 'Tamsin has the spring.', entities: ['Tamsin'] })).toBe(true)
+  })
+
+  it('is false for a keystone, which takes no words', () => {
+    const source = { content: 'Friday keeps it for Tamsin.', entities: ['Tamsin'], narrativeTime: 'dawn' }
+    expect(adds({ keystone: true }, source)).toBe(false)
+  })
+})
 
 // =============================================================================
 // foldInto — pure

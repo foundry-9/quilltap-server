@@ -19,6 +19,7 @@ import os from 'os';
 import path from 'path';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveDocEditPath, type ResolvedPath } from '@/lib/doc-edit';
+import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { postLibrarianMoveAnnouncement } from '@/lib/services/librarian-notifications/writer';
 
 jest.mock('@/lib/doc-edit', () => ({
@@ -202,19 +203,21 @@ describe('a rename on disk that changes only letter case', () => {
     await fs.writeFile(path.join(dir, 'kept/quay.md'), 'kept');
     await fs.symlink('../kept/quay.md', path.join(dir, 'drafts/quay.md'));
 
-    // Where the disk keeps `quay.md` and `Quay.md` apart (Linux, CI), this is
-    // no respelling but an ordinary move to a free name, and not this rule's
-    // business.
+    // The link takes the new spelling, whether or not the disk tells `quay.md`
+    // and `Quay.md` apart, and nothing is indexed for it (#1126).
+    expect(await rename('drafts/quay.md', 'drafts/Quay.md')).toMatchObject({ success: true });
+    expect(await fs.readdir(path.join(dir, 'kept'))).toEqual(['quay.md']);
+    expect(await inDrafts()).toEqual(['Quay.md', 'harbor.md']);
+    expect(await fs.readlink(path.join(dir, 'drafts/Quay.md'))).toBe('../kept/quay.md');
+    expect(reindexSingleFile).not.toHaveBeenCalled();
+    expect(moveLink).not.toHaveBeenCalled();
+
+    // Moved beside the file it leads to, under that file's name in another
+    // case, it is refused where the two names are one, and is a second entry
+    // where they are not. The file keeps its name and text either way.
     const diskFoldsCase = await fs.access(path.join(dir, 'kept/QUAY.md')).then(() => true, () => false);
-    if (!diskFoldsCase) return;
-
-    const result = await rename('drafts/quay.md', 'drafts/Quay.md');
-
-    expect(result).toMatchObject({ success: false, error: expect.stringContaining('Destination already exists') });
-    expect(await fs.readdir(path.join(dir, 'kept'))).toEqual(['quay.md']);
-
-    // Asked for by another name than the link's, it is still not the file to rename.
-    expect(await rename('drafts/quay.md', 'kept/Quay.md')).toMatchObject({ success: false });
-    expect(await fs.readdir(path.join(dir, 'kept'))).toEqual(['quay.md']);
+    expect(await rename('drafts/Quay.md', 'kept/Quay.md')).toMatchObject({ success: !diskFoldsCase });
+    expect((await fs.readdir(path.join(dir, 'kept'))).sort()).toEqual(diskFoldsCase ? ['quay.md'] : ['Quay.md', 'quay.md']);
+    expect(await read('kept/quay.md')).toBe('kept');
   });
 });

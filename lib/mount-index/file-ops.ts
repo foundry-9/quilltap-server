@@ -57,7 +57,7 @@ import { normaliseRelativePath } from './path-utils';
 import { sameStorePath } from './store-path-fold';
 import { copyDatabaseFile, deleteDatabaseDocument, moveDatabaseFile } from './database-store';
 import { assertBasePathAvailable, BasePathUnavailableError } from './base-path-availability';
-import { resolveFsAbsolute } from './resolve-fs-absolute';
+import { resolveFsAbsolute, resolveFsEntry } from './resolve-fs-absolute';
 import { reindexLinkGroupSiblings } from './link-groups';
 import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
@@ -136,9 +136,17 @@ function samePathIgnoringCase(mp: DocMountPoint, a: string, b: string): boolean 
  * would otherwise build the missing tree of an unplugged drive or an unshared
  * host path, the write would succeed into it, and a move would then delete
  * its source.
+ *
+ * `through-link` is for a write in place, which follows a symbolic link at the
+ * path. Everything else makes or replaces the entry there, so the entry itself
+ * has to be in the store (`resolveFsEntry`).
  */
-async function prepareFsDestination(mp: DocMountPoint, relativePath: string): Promise<string> {
-  const abs = resolveFsAbsolute(mp, relativePath);
+async function prepareFsDestination(
+  mp: DocMountPoint,
+  relativePath: string,
+  acts: 'on-entry' | 'through-link' = 'on-entry'
+): Promise<string> {
+  const abs = acts === 'on-entry' ? await resolveFsEntry(mp, relativePath) : resolveFsAbsolute(mp, relativePath);
   try {
     await assertBasePathAvailable(mp.basePath);
   } catch (err) {
@@ -502,6 +510,9 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
   }
 
   const sourceInfo = await sourceExistsOrThrow(sourceMount, sourceRel);
+  // The source's entry is what goes, so it must be in the store. Asked before
+  // anything is written at the destination.
+  if (isFilesystemMount(sourceMount)) await resolveFsEntry(sourceMount, sourceRel);
 
   // A case-only rename (notes.md → Notes.md on the same mount) is legal: the
   // case-insensitive existence check would find the source itself, so skip it.
@@ -547,7 +558,8 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
 
     // A file that arrived at the destination after the check above is refused
     // too, not replaced (#1109).
-    const moved = await moveFileOnDisk(sourceAbs, destAbs);
+    const sourceIsSymlink = (await fs.lstat(sourceAbs)).isSymbolicLink();
+    const moved = await moveFileOnDisk(sourceAbs, destAbs, { within: destMount.basePath });
     if (moved === 'destination-taken') throw moveDestExists(destRel);
     // The file's index entry moves with it. Re-pointing the link, where
     // deleting it and indexing the new path afresh used to stand, keeps its
@@ -563,7 +575,13 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
         destRelativePath: destRel,
       });
     }
-    await indexFsDestination(destMount, destAbs, destRel, 'a move');
+    // A symbolic link that moved as a link gets no entry: scans skip links, and
+    // what it leads to is indexed under its own path (#1126).
+    if (sourceIsSymlink && moved === 'renamed') {
+      logger.debug('Moved a symbolic link; not indexing it', { destMountPointId: destMount.id, destPath: destRel });
+    } else {
+      await indexFsDestination(destMount, destAbs, destRel, 'a move');
+    }
     const destBytes = await fs.readFile(destAbs);
     const destSha = sha256OfBuffer(destBytes);
     // A rename moves the file itself; what is at the destination is the source.
@@ -662,6 +680,9 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
   }
 
   const sourceInfo = await sourceExistsOrThrow(sourceMount, sourceRel);
+  // On Linux a hard link to a symbolic link is a link to the entry, not to
+  // what it leads to, so the source's entry must be in the store too.
+  if (isFilesystemMount(sourceMount)) await resolveFsEntry(sourceMount, sourceRel);
 
   if (await destExists(destMount, destRel)) {
     throw linkDestExists(destRel);
@@ -846,6 +867,9 @@ interface WrittenDest {
  * a free path and the write are one step (an exclusive create), so a file
  * that arrived after the caller's own check is refused with `DEST_EXISTS` and
  * left as it is.
+ *
+ * `replace` and `createOnly` act on the entry at the path, so it has to be in
+ * the store; a plain write follows a symbolic link there.
  */
 export async function writeFsFileBytes(
   mp: DocMountPoint,
@@ -853,7 +877,7 @@ export async function writeFsFileBytes(
   bytes: Buffer,
   opts: { replace?: boolean; createOnly?: boolean } = {},
 ): Promise<{ sha256: string; sizeBytes: number; mtime: number }> {
-  const abs = await prepareFsDestination(mp, relativePath);
+  const abs = await prepareFsDestination(mp, relativePath, opts.replace || opts.createOnly ? 'on-entry' : 'through-link');
   const expected = sha256OfBuffer(bytes);
   if (opts.replace) {
     try {
@@ -962,15 +986,14 @@ async function writeDestBytes(
 async function deleteAtSource(
   mp: DocMountPoint,
   relativePath: string,
-  sourceInfo: { linkId?: string; absolutePath?: string }
+  sourceInfo: { linkId?: string }
 ): Promise<void> {
   if (isFilesystemMount(mp)) {
-    if (sourceInfo.absolutePath) {
-      try {
-        await fs.unlink(sourceInfo.absolutePath);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-      }
+    const abs = await resolveFsEntry(mp, relativePath);
+    try {
+      await fs.unlink(abs);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     }
     if (sourceInfo.linkId) {
       await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath } });
@@ -984,17 +1007,34 @@ async function deleteAtSource(
 /**
  * Remove whatever is at a path, in either kind of store. A database-backed
  * store's file goes through the store's own delete (`deleteDatabaseDocument`),
- * so the Inventory title lint sees a delete from the browser too.
+ * so the Inventory title lint sees a delete from the browser too. In a folder
+ * it is the entry that goes, so one outside the store is refused, before the
+ * index is touched.
+ *
+ * An upload whose bytes a folder-backed store keeps in the database has nothing
+ * on disk, so it goes even when its path is not in the store on disk (its folder
+ * became a link that leaves). Whatever is there on disk stays, and the answer is
+ * `upload-only`.
  */
-export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Promise<void> {
+export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Promise<'path-cleared' | 'upload-only'> {
   if (!isFilesystemMount(mp)) {
     const deleted = await deleteDatabaseDocument(mp.id, relativePath);
     logger.debug('Deleted a file in a database-backed store', { mountPointId: mp.id, relativePath, deleted });
-    return;
+    return 'path-cleared';
   }
   const repos = getRepositories();
   const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, relativePath);
-  if (link?.source === 'database') {
+  const isUpload = link?.source === 'database';
+  const abs = await resolveFsEntry(mp, relativePath).catch((err: unknown) => {
+    if (!isUpload) throw err;
+    logger.debug('Deleting an upload whose path is not in the store on disk; nothing on disk is removed', {
+      mountPointId: mp.id,
+      relativePath,
+      error: getErrorMessage(err),
+    });
+    return null;
+  });
+  if (isUpload) {
     // An upload whose bytes the store keeps in the database: nothing on disk
     // goes, so in the job child the delete waits for the job like any other.
     await repos.docMountFileLinks.deleteWithGC(link.id);
@@ -1002,7 +1042,7 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
     await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath } });
   }
   try {
-    await fs.unlink(resolveFsAbsolute(mp, relativePath));
+    if (abs !== null) await fs.unlink(abs);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
   }
@@ -1018,6 +1058,7 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
       });
     });
   }
+  return abs === null ? 'upload-only' : 'path-cleared';
 }
 
 /**
@@ -1147,9 +1188,13 @@ async function deleteFileUnpublished(input: {
   if (!existed) {
     return { deleted: false, mountPointId: mp.id, path: rel };
   }
-  await deleteAtDest(mp, rel);
-  // Verify the path is actually gone.
-  if (await destExists(mp, rel)) {
+  const outcome = await deleteAtDest(mp, rel);
+  // Verify the path is actually gone. After `upload-only`, a file seen at the
+  // path is one outside the store, which was never this delete's to remove.
+  const stillThere = outcome === 'upload-only'
+    ? (await getRepositories().docMountFileLinks.findByMountPointAndPath(mp.id, rel)) !== null
+    : await destExists(mp, rel);
+  if (stillThere) {
     throw new FileOpError(
       `Path still present after delete: ${rel}`,
       'VERIFY_FAILED'

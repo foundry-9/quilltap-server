@@ -677,7 +677,8 @@ export function buildWriteOpaqueContent(params: LibrarianWriteAnnouncement): str
  * edit could not be put onto the new text, or it had been deleted, renamed or
  * moved, or something else had been filed where the turn made a new document
  * (`applyDocumentWrite`, job dispatcher), or where it moved one
- * (`refuseTakenMove`, `refuseTakenFolderMove`).
+ * (`refuseTakenMove`, `refuseTakenFolderMove`), or the document it moved had
+ * been deleted (`refuseLostMove`).
  * The turn's own `edited-by-character`, `created-by-character` or move note is
  * already in the chat, so this one takes it back.
  */
@@ -692,13 +693,20 @@ export interface LibrarianEditRefusedAnnouncement {
    * was a new one whose address something else had taken. `unmoved`: it was not
    * moved to `filePath`, which something else had taken. `kept`: it was a new
    * one for the old address of a document that was to be moved away, and whose
-   * move was not made.
+   * move was not made. `lost`: it was not moved from `filePath`, because it
+   * had been deleted; it is at neither path, though another file may be.
    */
-  reason?: 'changed' | 'gone' | 'taken' | 'unmoved' | 'kept';
+  reason?: 'changed' | 'gone' | 'taken' | 'unmoved' | 'kept' | 'lost';
   /** For `unmoved`: the path the document is still at. */
   stillAt?: string;
   /** For `unmoved`: it is a folder that was not moved. */
   isFolder?: boolean;
+  /** For `lost`: the path in the same store it was to be moved to. */
+  movedTo?: string;
+  /** For `lost`: another file is at the new path, and it stands. */
+  newPathFilled?: boolean;
+  /** For `lost`: an edit of it was announced too, and was not saved either. */
+  editLost?: boolean;
   /** When true, suppress the announcement (the document is character_read:false). */
   hiddenFromCharacters?: boolean;
 }
@@ -722,6 +730,14 @@ export function buildEditRefusedContent(params: LibrarianEditRefusedAnnouncement
     }
     return `The Librarian regrets to report that the removal lately announced of "${displayTitle}" to a new address in ${scopeLabel('document_store', mountPoint)} (${pathDetails}) never, in the event, took place. Another volume had settled upon that very spot in the interval, and a librarian does not evict a sitting tenant. The book remains, quite unharmed, at its former address${still}; pray choose it some less sought-after lodging.`;
   }
+  if (params.reason === 'lost') {
+    const to = params.movedTo ? ` (${librarianUri('document_store', mountPoint, params.movedTo)})` : '';
+    const edit = params.editLost ? ' The alteration lately announced to the departed volume has, I fear, perished along with it.' : '';
+    const after = params.newPathFilled
+      ? `Another volume does stand at the new address, having been placed there on its own account; it is quite safe, and may be consulted in the ordinary way, but it is not the one that was to be carried. Should any be found at the old address (${pathDetails}), that too is a different book altogether.${edit}`
+      : `It is not to be found at the new address, nor at the old one (${pathDetails}), and should any volume turn up at either, it is a different book altogether.${edit} Pray send nobody to either address in search of the departed.`;
+    return `The Librarian regrets to report that the removal lately announced of "${displayTitle}" to a new address in ${scopeLabel('document_store', mountPoint)}${to} never, in the event, took place. The volume had been struck from the catalogue in the interval, and not even a librarian can carry a book which is no longer there to be carried. ${after}`;
+  }
   return `The Librarian regrets to report that an alteration lately announced to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} was never, in the event, bound into the volume. Another hand had been at work upon it in the interval, and a librarian does not scribble over fresh ink. The text on the shelf stands as that other hand left it; pray read it afresh before attempting the change again (${pathDetails}).`;
 }
 
@@ -743,6 +759,14 @@ export function buildEditRefusedOpaqueContent(params: LibrarianEditRefusedAnnoun
       return `Folder not moved: the move of the folder "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not made, because another folder had been made at the new path in the meantime (${pathDetails}). The folder there was kept as it was. The folder that was to be moved is still at its old path${still}, with everything in it. Move it to a different path if it still needs moving.`;
     }
     return `File not moved: the move of "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not made, because another file had been put at the new path in the meantime (${pathDetails}). The file there was kept as it was. The document is still at its old path${still}. Move it to a different path if it still needs moving.`;
+  }
+  if (params.reason === 'lost') {
+    const to = params.movedTo ? ` (${librarianUri('document_store', mountPoint, params.movedTo)})` : '';
+    const edit = params.editLost ? ' An edit to the deleted document announced earlier was not saved either.' : '';
+    const after = params.newPathFilled
+      ? `The file now at the new path${to} was put there separately. It is saved and can be used, but it is not the document that was to be moved. The deleted document is no longer at its old path (${pathDetails}) either; any file there now is a different one.${edit}`
+      : `The document is not at the new path${to}, and it is no longer at its old path (${pathDetails}). Any file at either path now is a different one.${edit} Do not use either path to refer to the deleted document.`;
+    return `File not moved: the move of "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not made, because the document had been deleted in the meantime. ${after}`;
   }
   return `Edit not saved: an edit to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not saved, because the document had been changed by someone else in the meantime. The text on file was kept as it was. Read the document again before editing it (${pathDetails}).`;
 }

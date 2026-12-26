@@ -13,7 +13,8 @@
  * would drop it, and the slice would be read, and remembered, twice (#1119).
  * The `turn` cursor stays with its job's buffered writes: the next job of the
  * turn waits for that job to finish and relies on the two landing together
- * (#956).
+ * (#956). A message can be deleted before then, so the repository places the
+ * cursor as the write is applied (`setCursor`'s `advance`, #1127).
  *
  * @module memory/extraction/cursors
  */
@@ -37,17 +38,23 @@ export interface CursorStore {
   /**
    * Move the cursor to `messageId` — only ever past messages the pass's window
    * covered. `readMessageIds` are the messages just read: should `messageId`
-   * have been deleted meanwhile, the live fold cursor goes to the furthest of
-   * them still in the chat.
+   * have been deleted meanwhile, a live cursor goes to the furthest of them
+   * still in the chat, and never backwards. `turnOpenerMessageId` is the
+   * opener of the turn read, for the `turn` cursor.
    *
    * Answers where the live fold cursor stands afterwards: normally
    * `messageId`, the version that replaced it when it was regenerated
    * meanwhile, an earlier message when it is gone, or a later one when another
    * job had already read further. Null when none of the messages read is left
-   * in the chat, so the cursor was not touched. The `turn` cursor and the
-   * in-memory store answer `messageId` as given.
+   * in the chat, so the cursor was not touched. The `turn` cursor, whose write
+   * is applied later, and the in-memory store answer `messageId` as given.
    */
-  advance(pass: ExtractionCursorPass, messageId: string, readMessageIds?: readonly string[]): Promise<string | null>
+  advance(
+    pass: ExtractionCursorPass,
+    messageId: string,
+    readMessageIds?: readonly string[],
+    turnOpenerMessageId?: string | null,
+  ): Promise<string | null>
   clear(pass: ExtractionCursorPass): Promise<void>
 }
 
@@ -120,12 +127,14 @@ export function liveCursorStore(chatId: string): CursorStore {
     async read(pass) {
       return { chatId, pass, afterMessageId: await repo().findCursor(chatId, pass) }
     },
-    async advance(pass, messageId, readMessageIds = []) {
+    async advance(pass, messageId, readMessageIds = [], turnOpenerMessageId = null) {
       if (pass !== 'turn') {
         return advanceFoldCursor({ chatId, pass, messageId, readMessageIds: [...readMessageIds] })
       }
-      await repo().setCursor(chatId, pass, messageId)
-      logger.debug('[ExtractionCursors] Advanced', { chatId, pass, messageId })
+      await repo().setCursor(chatId, pass, messageId, {
+        advance: { readMessageIds: [...readMessageIds], turnOpenerMessageId },
+      })
+      logger.debug('[ExtractionCursors] Turn cursor advance written', { chatId, pass, messageId, read: readMessageIds.length })
       return messageId
     },
     async clear(pass) {

@@ -18,6 +18,9 @@
  *    cap stops the prose from growing; it never leaves a changed anchor line
  *    on an old vector (bug 204).
  *
+ * Whether a fold may happen at all is {@link mayTakeIn}, asked by admission and
+ * by maintenance before they plan one.
+ *
  * Pure: `applyFold` (`apply.ts`) writes the plan.
  *
  * @module memory/admission/fold
@@ -27,7 +30,8 @@ import type { Memory } from '@/lib/schemas/types'
 import { appendCappedFootnotes, countReinforcementFootnotes } from '../reinforcement-footnotes'
 import { ADMISSION_THRESHOLDS } from '../settings-defaults'
 import { MEMORY_ENTITY_CAP } from '../candidate'
-import { extractNovelDetails } from './novel-details'
+import { foldRelation, type LineFields } from '../origin-keywords'
+import { extractNovelDetails, textHolds } from './novel-details'
 
 /** Bounds a fold respects. */
 export interface FoldCaps {
@@ -181,4 +185,31 @@ export function foldInto(
     atCap,
     reembed,
   }
+}
+
+/** No caps: a detail a full row would drop still counts as one it lacks. */
+const UNCAPPED: FoldCaps = Object.freeze({ footnoteCap: Infinity, entityCap: Infinity })
+
+/**
+ * Would folding `source` into `survivor` add words: a footnote, a name the text
+ * lacks, or an in-story time the survivor has none of? Entities are checked as
+ * well as footnotes because `extractNovelDetails` skips the first word of a
+ * sentence. A name already in the survivor's text is no new detail, and neither
+ * is an earlier `occurredAt`.
+ */
+export function foldAddsDetails(survivor: FoldSurvivor, source: FoldSource): boolean {
+  const plan = foldInto(survivor, [source], UNCAPPED)
+  if (plan.footnotes.length > 0 || plan.patch.narrativeTime) return true
+  const had = new Set((survivor.entities ?? []).map((e) => e.toLowerCase()))
+  return (plan.patch.entities ?? []).some((e) => !had.has(e.toLowerCase()) && !textHolds(survivor.content, e))
+}
+
+/**
+ * May `survivor` take in `source`? The one question admission and the
+ * maintenance fold both ask, so a memory that goes when its line is rewritten
+ * never holds words from another line (#1022).
+ */
+export function mayTakeIn(survivor: FoldSurvivor & LineFields, source: FoldSource & LineFields): boolean {
+  const relation = foldRelation(survivor, source)
+  return relation === 'free' || (relation === 'count-only' && !foldAddsDetails(survivor, source))
 }

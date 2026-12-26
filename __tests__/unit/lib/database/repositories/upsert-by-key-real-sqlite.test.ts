@@ -444,7 +444,7 @@ describe('conversation annotations (#414)', () => {
     const input = { chatId: CHAT, messageIndex: 4, characterName: 'Mira', content: 'first' };
     const winner = await repo.upsert(input);
     mockDb.exec(
-      'CREATE UNIQUE INDEX "ux_annotations" ON "conversation_annotations" ("chatId", "messageIndex", "characterName")',
+      'CREATE UNIQUE INDEX "ux_annotations" ON "conversation_annotations" ("chatId", "messageIndex", "characterName") WHERE "participantId" IS NULL',
     );
     missOneRead(repo, 'findOneByFilterOrThrow');
 
@@ -453,6 +453,25 @@ describe('conversation annotations (#414)', () => {
     expect(result.id).toBe(winner.id);
     expect(result.content).toBe('second');
     expect(rowCount('conversation_annotations')).toBe(1);
+  });
+
+  it('keeps one note per seat, and one per name among those with no seat (#1017)', async () => {
+    const repo = new ConversationAnnotationsRepository();
+    const [SEAT_A, SEAT_B] = ['66666666-6666-4666-8666-666666666666', '77777777-7777-4777-8777-777777777777'];
+    const note = (participantId: string | null, content: string, characterName = 'Mira') =>
+      repo.upsert({ chatId: CHAT, messageIndex: 4, characterName, content, participantId });
+
+    await note(null, 'no seat');
+    await Promise.all([note(SEAT_A, 'a'), note(SEAT_A, 'a, again'), note(SEAT_B, 'b')]);
+    // A seat's note is found under any name, and keeps the one it was signed with.
+    const renamed = await note(SEAT_A, 'a, revised', 'Mirabel');
+    expect(renamed).toMatchObject({ participantId: SEAT_A, characterName: 'Mira', content: 'a, revised' });
+    await note(null, 'no seat, revised');
+
+    expect(rowCount('conversation_annotations')).toBe(3);
+    expect(await repo.findBySeat(CHAT, 4, SEAT_B)).toMatchObject({ content: 'b' });
+    expect(await repo.findUnseatedByName(CHAT, 4, 'Mira')).toMatchObject({ content: 'no seat, revised' });
+    expect(await repo.findUnseatedByName(CHAT, 4, 'Mirabel')).toBeNull();
   });
 });
 

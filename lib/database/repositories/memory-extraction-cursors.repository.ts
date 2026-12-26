@@ -25,11 +25,14 @@
  * again, for a catch-up the whole chat (#1122). When its message is deleted,
  * {@link moveCursorsOffDoomedMessages} steps the cursor back or clears it; a
  * regenerated reply hands its cursor to the new version
- * ({@link MemoryExtractionCursorsRepository.updateForSwipeGroup}).
+ * ({@link MemoryExtractionCursorsRepository.updateForSwipeGroup}). A `turn`
+ * advance is applied when its job completes, so its place is worked out then
+ * ({@link placeOfAdvance}, #1127).
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3'
 import { runAtomicallyOnMainDb } from './main-db'
+import { hasUnfinishedTurnExtraction } from './background-jobs.repository'
 import { sqlInList } from '../backends/sqlite/in-list'
 import { tableExists } from '../backends/sqlite/introspection'
 import { liveSwipeVariantIds, withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
@@ -79,6 +82,60 @@ function standingMessageId(db: DatabaseType, chatId: string, messageId: string):
   return liveSwipeVariantIds(messagePlaces(db, chatId, row.swipeGroupId)).get(row.swipeGroupId) ?? messageId
 }
 
+/** The place of the user message that opens the turn holding the message at `index`; -1 for the greeting, or a chat with none. */
+function turnOpenerAt(places: readonly MessagePlace[], index: number): number {
+  return places.slice(0, index + 1).findLastIndex(m => m.role === 'USER' && !m.systemSender)
+}
+
+/** What a turn's extraction read, for {@link MemoryExtractionCursorsRepository.setCursor} to place its cursor by. */
+export interface CursorAdvance {
+  /** The turn's messages up to the one named, its opener included. */
+  readMessageIds: readonly string[]
+  /** The user message that opened the turn; null for a turn without one. */
+  turnOpenerMessageId?: string | null
+}
+
+/**
+ * Where an advance to `messageId` puts a cursor as the chat stands now (#1127):
+ * on that message, or the version that replaced it; when it is gone, on the
+ * furthest message read that is still in the chat. Null leaves the cursor
+ * alone: nothing read is left, the cursor already stands as far on, or the
+ * turn's opener was deleted meanwhile and the turn has joined one a job has
+ * still to read, for which the cursor must not vouch (#1125).
+ */
+function placeOfAdvance(db: DatabaseType, chatId: string, cursorId: string, messageId: string, advance: CursorAdvance): string | null {
+  const log = (outcome: string, more: object = {}) =>
+    logger.debug(`[ExtractionCursors] ${outcome}`, { chatId, cursorId, messageId, ...more })
+  const places = tableExists(db, 'chat_messages') ? messagePlaces(db, chatId) : []
+  const order = new Map(places.map((m, i) => [m.id, i]))
+  const live = liveSwipeVariantIds(places)
+  /** Where the version of a message that stands is; -1 when the message is gone. */
+  const standingAt = (id: string): number => {
+    const group = places[order.get(id) ?? -1]?.swipeGroupId
+    return order.get((group && live.get(group)) || id) ?? -1
+  }
+  const named = standingAt(messageId)
+  const target = named !== -1 ? named : Math.max(-1, ...advance.readMessageIds.map(standingAt))
+  if (target === -1) {
+    log('None of the messages read is in the chat any more; cursor left')
+    return null
+  }
+  const current = db.prepare('SELECT "messageId" FROM "memory_extraction_cursors" WHERE "id" = ?')
+    .get(cursorId) as Pick<MemoryExtractionCursor, 'messageId'> | undefined
+  if (current && (order.get(current.messageId) ?? -1) >= target) {
+    log('Cursor already as far on; left', { current: current.messageId })
+    return null
+  }
+  const opener = advance.turnOpenerMessageId
+  if (opener && !order.has(opener)
+    && hasUnfinishedTurnExtraction(db, chatId, places[turnOpenerAt(places, target)]?.id ?? null)) {
+    log('The turn read has joined one still to be read; cursor left', { turnOpenerMessageId: opener })
+    return null
+  }
+  if (named === -1) log('The message was deleted; advancing to the furthest one read that is left', { setTo: places[target].id })
+  return places[target].id
+}
+
 /**
  * Step every cursor of a chat that names one of `doomedIds` back to the nearest
  * earlier message that stays, or clear it when none does (#1122). A fold pass
@@ -88,7 +145,11 @@ function standingMessageId(db: DatabaseType, chatId: string, messageId: string):
  * for each other, so an earlier one may still be unread, its job waiting for a
  * retry. It never steps back past its turn's opener into the turn before; it
  * is cleared instead, and a job then goes by what its own turn's jobs noted
- * (`liveTurnTranscript`, `lib/memory/extraction/turn.ts`).
+ * (`liveTurnTranscript`, `lib/memory/extraction/turn.ts`). It is cleared too
+ * when its turn's opener is deleted, so that the turn joins the one before,
+ * while a job has still to read that one (#1125); the cursor need not name a
+ * deleted message for that. With no such job it stays: the turn before was
+ * read, and clearing the cursor would have the joined lines read again.
  *
  * Call it before the rows go, in the transaction that deletes them: afterwards
  * the cursor's place in the chat is no longer known. Synchronous, so an advance
@@ -100,7 +161,8 @@ export function moveCursorsOffDoomedMessages(db: DatabaseType, chatId: string, d
   if (doomedIds.length === 0 || !tableExists(db, 'memory_extraction_cursors')) return 0
   const list = sqlInList(doomedIds)
   const cursors = db.prepare(
-    `SELECT "id", "pass", "messageId" FROM "memory_extraction_cursors" WHERE "chatId" = ? AND "messageId" IN ${list.sql}`,
+    `SELECT "id", "pass", "messageId" FROM "memory_extraction_cursors"
+      WHERE "chatId" = ? AND ("messageId" IN ${list.sql} OR "pass" = 'turn')`,
   ).all(chatId, ...list.params) as Array<Pick<MemoryExtractionCursor, 'id' | 'pass' | 'messageId'>>
   if (cursors.length === 0) return 0
 
@@ -112,10 +174,17 @@ export function moveCursorsOffDoomedMessages(db: DatabaseType, chatId: string, d
   for (const cursor of cursors) {
     const from = order.get(cursor.messageId)
     if (from === undefined) continue
-    const nearest = staying.findLast(m => order.get(m.id)! < from)?.id ?? null
-    const leavesTurn = cursor.pass === 'turn' && nearest !== null
-      && places.slice(order.get(nearest)! + 1, from + 1).some(m => m.role === 'USER' && !m.systemSender)
-    const target = leavesTurn ? null : nearest
+    const nearest = doomed.has(cursor.messageId)
+      ? staying.findLast(m => order.get(m.id)! < from)?.id ?? null
+      : cursor.messageId
+    const openerAt = cursor.pass === 'turn' ? turnOpenerAt(places, from) : -1
+    const leavesTurn = nearest !== null && order.get(nearest)! < openerAt
+    const joinsUnreadTurn = nearest !== null && !leavesTurn && openerAt !== -1 && doomed.has(places[openerAt].id)
+      && hasUnfinishedTurnExtraction(
+        db, chatId, places.slice(0, openerAt).findLast(m => m.role === 'USER' && !m.systemSender && !doomed.has(m.id))?.id ?? null,
+      )
+    const target = leavesTurn || joinsUnreadTurn ? null : nearest
+    if (target === cursor.messageId) continue
     if (target) {
       db.prepare('UPDATE "memory_extraction_cursors" SET "messageId" = ?, "updatedAt" = ? WHERE "id" = ?')
         .run(target, new Date().toISOString(), cursor.id)
@@ -123,8 +192,8 @@ export function moveCursorsOffDoomedMessages(db: DatabaseType, chatId: string, d
       db.prepare('DELETE FROM "memory_extraction_cursors" WHERE "id" = ?').run(cursor.id)
     }
     moved++
-    logger.debug('[ExtractionCursors] Cursor moved off a message being deleted', {
-      chatId, pass: cursor.pass, from: cursor.messageId, messageId: target, leavesTurn,
+    logger.debug('[ExtractionCursors] Cursor moved for messages being deleted', {
+      chatId, pass: cursor.pass, from: cursor.messageId, messageId: target, leavesTurn, joinsUnreadTurn,
     })
   }
   return moved
@@ -183,14 +252,16 @@ export class MemoryExtractionCursorsRepository extends AbstractBaseRepository<Me
    *
    * A reply regenerated since it was read is stored as the version that
    * replaced it. With `onlyIfInChat`, a message the chat no longer has moves
-   * nothing. Answers the message the cursor was set to, or null when it was
-   * not.
+   * nothing. With `advance`, the write is an advance past what a turn's job
+   * read: it only moves the cursor forward, and is placed by the chat as it is
+   * when the write is applied ({@link placeOfAdvance}, #1127). Answers the
+   * message the cursor was set to, or null when it was not.
    */
   async setCursor(
     chatId: string,
     pass: ExtractionCursorPass,
     messageId: string,
-    options: { onlyIfInChat?: boolean } = {},
+    options: { onlyIfInChat?: boolean; advance?: CursorAdvance } = {},
   ): Promise<string | null> {
     return this.safeQuery(
       async () => {
@@ -198,8 +269,10 @@ export class MemoryExtractionCursorsRepository extends AbstractBaseRepository<Me
         await this.getCollection()
         const now = this.getCurrentTimestamp()
         const setTo = runAtomicallyOnMainDb('Extraction cursor', (db) => {
-          const standing = standingMessageId(db, chatId, messageId)
-          if (!standing && options.onlyIfInChat) return null
+          const standing = options.advance
+            ? placeOfAdvance(db, chatId, extractionCursorId(chatId, pass), messageId, options.advance)
+            : standingMessageId(db, chatId, messageId)
+          if (!standing && (options.onlyIfInChat || options.advance)) return null
           const target = standing ?? messageId
           db.prepare(
             `INSERT INTO "memory_extraction_cursors" ("id", "chatId", "pass", "messageId", "createdAt", "updatedAt")

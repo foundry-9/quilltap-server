@@ -263,6 +263,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'add-profile-capability-fields-v1': 'Asking each connection how strong an arm it has, and re-measuring those fitted for a hat by the tailor…',
   'add-courier-pending-delivery-field-v1': 'Furnishing the Courier with a ledger of confidences and letters yet to be signed for…',
   'add-wardrobe-wear-stats-created-at-index-v1': 'Slipping a dated ribbon into the ledger of who has worn what…',
+  'add-annotation-participant-id-v1': 'Noting beside each marginal remark whose hand it is in, lest two gentlemen of one name quarrel over it…',
   'repair-doc-mount-missing-folder-refs-v1': 'Finding new pigeonholes for papers whose old ones were carried off with the furniture…',
   'recompute-chat-last-message-at-v1': 'Re-reading each conversation to find when a soul last actually spoke in it…',
   'collapse-duplicate-folders-v1': 'Sweeping up the duplicate folders that crept into the filing cabinet…',

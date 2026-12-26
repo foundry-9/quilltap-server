@@ -27,6 +27,7 @@ import { isRetiredChatEventType } from '@/lib/schemas/types';
 import { isUniqueConstraintError } from '@/lib/database/sqlite-errors';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
+import { soleWriterSeats } from '@/migrations/lib/annotation-seats';
 import type { AnyExportData, IdMappingState } from './types';
 import type { AttachedRowsWriter } from './import-entities';
 import { importWardrobeHistory } from './import-wardrobe-history';
@@ -154,16 +155,22 @@ const destinationChatId = (scope: ChatSidecarScope, sourceChatId: string): strin
 
 /**
  * Conversation annotations. `sourceMessageId` goes through `idMaps.messages`
- * for a chat whose message ids were reminted (bug 228).
+ * for a chat whose message ids were reminted (bug 228). `participantId` needs no
+ * remap, because a chat's seats keep their ids here. A file from before 5.0.3
+ * names no seats, so it gets those the migration would have filled in; that is
+ * judged on the file's own times, which the rows do not keep.
  */
 async function writeAnnotations(scope: ChatSidecarScope): Promise<number> {
   let written = 0;
-  for (const annotation of rowsOf(scope, 'conversationAnnotations', scope.data.conversationAnnotations ?? [])) {
+  const rows = rowsOf(scope, 'conversationAnnotations', scope.data.conversationAnnotations ?? []);
+  const writerSeats = soleWriterSeats(rows, new Map(scope.chats.map((chat) => [chat.id, chat.participants])));
+  for (const annotation of rows) {
     try {
       const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...annotationData } = annotation;
       await scope.repos.conversationAnnotations.create({
         ...annotationData,
         chatId: destinationChatId(scope, annotation.chatId),
+        participantId: annotation.participantId ?? writerSeats.get(annotation.id) ?? null,
         ...(annotation.sourceMessageId && {
           sourceMessageId: remapImportedMessageId(scope.idMaps, annotation.chatId, annotation.sourceMessageId),
         }),

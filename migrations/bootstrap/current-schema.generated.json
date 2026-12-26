@@ -300,7 +300,8 @@
     "add-profile-capability-fields-v1",
     "add-courier-pending-delivery-field-v1",
     "add-wardrobe-wear-stats-created-at-index-v1",
-    "repair-doc-mount-missing-folder-refs-v1"
+    "repair-doc-mount-missing-folder-refs-v1",
+    "add-annotation-participant-id-v1"
   ],
   "databases": {
     "main": {
@@ -401,18 +402,6 @@
           "name": "idx_terminal_sessions_startedAt",
           "table": "terminal_sessions",
           "sql": "CREATE INDEX \"idx_terminal_sessions_startedAt\" ON \"terminal_sessions\" (\"startedAt\" DESC)"
-        },
-        {
-          "type": "table",
-          "name": "conversation_annotations",
-          "table": "conversation_annotations",
-          "sql": "CREATE TABLE \"conversation_annotations\" (\n      \"id\" TEXT PRIMARY KEY,\n      \"chatId\" TEXT NOT NULL,\n      \"messageIndex\" INTEGER NOT NULL,\n      \"sourceMessageId\" TEXT,\n      \"characterName\" TEXT NOT NULL,\n      \"content\" TEXT NOT NULL,\n      \"createdAt\" TEXT NOT NULL,\n      \"updatedAt\" TEXT NOT NULL,\n      UNIQUE(\"chatId\", \"messageIndex\", \"characterName\"),\n      FOREIGN KEY (\"chatId\") REFERENCES \"chats\"(\"id\") ON DELETE CASCADE\n    )"
-        },
-        {
-          "type": "index",
-          "name": "idx_conversation_annotations_chatId",
-          "table": "conversation_annotations",
-          "sql": "CREATE INDEX \"idx_conversation_annotations_chatId\" ON \"conversation_annotations\"(\"chatId\")"
         },
         {
           "type": "table",
@@ -1057,6 +1046,36 @@
           "sql": "CREATE INDEX \"idx_memories_sceneCloseId\" ON \"memories\" (\"sceneCloseId\")"
         },
         {
+          "type": "table",
+          "name": "conversation_annotations",
+          "table": "conversation_annotations",
+          "sql": "CREATE TABLE \"conversation_annotations\" (\n  \"id\" TEXT PRIMARY KEY,\n  \"chatId\" TEXT NOT NULL,\n  \"messageIndex\" INTEGER NOT NULL,\n  \"sourceMessageId\" TEXT,\n  \"participantId\" TEXT,\n  \"characterName\" TEXT NOT NULL,\n  \"content\" TEXT NOT NULL,\n  \"createdAt\" TEXT NOT NULL,\n  \"updatedAt\" TEXT NOT NULL,\n  FOREIGN KEY (\"chatId\") REFERENCES \"chats\"(\"id\") ON DELETE CASCADE\n)"
+        },
+        {
+          "type": "index",
+          "name": "idx_conversation_annotations_chatId",
+          "table": "conversation_annotations",
+          "sql": "CREATE INDEX \"idx_conversation_annotations_chatId\" ON \"conversation_annotations\"(\"chatId\")"
+        },
+        {
+          "type": "index",
+          "name": "idx_conversation_annotations_createdAt",
+          "table": "conversation_annotations",
+          "sql": "CREATE INDEX \"idx_conversation_annotations_createdAt\" ON \"conversation_annotations\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_conversation_annotations_seat",
+          "table": "conversation_annotations",
+          "sql": "CREATE UNIQUE INDEX \"idx_conversation_annotations_seat\" ON \"conversation_annotations\" (\"chatId\", \"messageIndex\", \"participantId\") WHERE \"participantId\" IS NOT NULL"
+        },
+        {
+          "type": "index",
+          "name": "idx_conversation_annotations_unseated_name",
+          "table": "conversation_annotations",
+          "sql": "CREATE UNIQUE INDEX \"idx_conversation_annotations_unseated_name\" ON \"conversation_annotations\" (\"chatId\", \"messageIndex\", \"characterName\") WHERE \"participantId\" IS NULL"
+        },
+        {
           "type": "index",
           "name": "idx_background_jobs_createdAt",
           "table": "background_jobs",
@@ -1151,12 +1170,6 @@
           "name": "idx_character_plugin_data_createdAt",
           "table": "character_plugin_data",
           "sql": "CREATE INDEX \"idx_character_plugin_data_createdAt\" ON \"character_plugin_data\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_conversation_annotations_createdAt",
-          "table": "conversation_annotations",
-          "sql": "CREATE INDEX \"idx_conversation_annotations_createdAt\" ON \"conversation_annotations\" (\"createdAt\" DESC)"
         },
         {
           "type": "index",

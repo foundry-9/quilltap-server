@@ -7,7 +7,7 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
+import { locateEntry, PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { FileOpError } from './file-op-error';
 
@@ -20,6 +20,9 @@ const logger = createServiceLogger('MountIndex:ResolveFsAbsolute');
  * one, so a link inside the mount cannot carry a read or write to a location
  * outside it. The lexical path is returned so stored link paths keep the
  * mount's own spelling of its base.
+ *
+ * For a read or an in-place write, which follow a link. An operation on the
+ * directory entry itself takes {@link resolveFsEntry}.
  *
  * @throws FileOpError('INVALID_PATH') when the store has no folder, or the
  *   path leaves it
@@ -47,4 +50,32 @@ export function resolveFsAbsolute(mp: DocMountPoint, relativePath: string): stri
     }
     throw err;
   }
+}
+
+/**
+ * {@link resolveFsAbsolute} for an operation on the directory entry itself:
+ * one that makes, removes, renames, hard-links or replaces what is at the path
+ * instead of reading or writing through it. The entry has to be in the store as
+ * well as what it leads to. A linked folder may leave the store and hold a link
+ * that leads back in; a read through that link is fine, but deleting, moving or
+ * replacing it would change a folder outside the store.
+ *
+ * A linked folder that stays inside the store is followed as usual. The path
+ * comes back in the store's own spelling.
+ *
+ * @throws FileOpError('INVALID_PATH') as `resolveFsAbsolute` does, and when the
+ *   entry is outside the store
+ */
+export async function resolveFsEntry(mp: DocMountPoint, relativePath: string): Promise<string> {
+  const absolutePath = resolveFsAbsolute(mp, relativePath);
+  const { inside } = await locateEntry(mp.basePath, absolutePath);
+  if (!inside) {
+    logger.warn('Refusing to change a directory entry outside its store', { mountPointId: mp.id, relativePath });
+    throw new FileOpError(
+      `${relativePath} is a symbolic link in a folder outside the store, so it cannot be moved, replaced or deleted from here.`,
+      'INVALID_PATH'
+    );
+  }
+  logger.debug('Resolved a directory entry inside its store', { mountPointId: mp.id, relativePath });
+  return absolutePath;
 }
