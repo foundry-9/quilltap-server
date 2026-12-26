@@ -29,11 +29,13 @@ jest.mock('@/lib/realtime/bus', () => ({
 }));
 
 const mockUpdate = jest.fn();
+const mockFindById = jest.fn();
 const mockGetMessages = jest.fn();
 const mockDeleteMessagesByIds = jest.fn();
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
     chats: {
+      findById: mockFindById,
       update: mockUpdate,
       getMessages: mockGetMessages,
       deleteMessagesByIds: mockDeleteMessagesByIds,
@@ -93,6 +95,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   enqueue.mockResolvedValue('job-1');
   mockUpdate.mockReset().mockResolvedValue(undefined);
+  mockFindById.mockReset().mockResolvedValue(makeChat());
   mockGetMessages.mockReset().mockResolvedValue([]);
   mockDeleteMessagesByIds.mockReset().mockResolvedValue(1);
   mockRemoveFromVaults.mockReset().mockResolvedValue(undefined);
@@ -246,6 +249,24 @@ describe('handleRebuildSummary', () => {
     expect(mockDeleteMessagesByIds.mock.invocationCallOrder[0]).toBeLessThan(
       enqueue.mock.invocationCallOrder[0]
     );
+  });
+
+  it('withdraws a summary stored after the request read the chat (#1102)', async () => {
+    const { ctx, update } = makeCtx();
+    // A fold landed in between: the row is a generation further on.
+    mockFindById.mockResolvedValue(makeChat({ compactionGeneration: 4 }));
+    mockGetMessages.mockResolvedValue([
+      {
+        type: 'message', id: 'w-4', role: 'ASSISTANT', systemSender: 'librarian',
+        content: 'The story so far', summaryAnchor: { compactionGeneration: 4 },
+      },
+    ]);
+
+    await handleRebuildSummary(CHAT_ID, makeChat(), ctx);
+
+    const [, patch] = update.mock.calls[0] as unknown as [string, AnyRecord];
+    expect(patch.compactionGeneration).toBe(5);
+    expect(mockDeleteMessagesByIds).toHaveBeenCalledWith(CHAT_ID, ['w-4']);
   });
 
   it('still queues the rebuild when the whisper and the copies cannot be removed', async () => {

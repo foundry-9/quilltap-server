@@ -198,6 +198,13 @@ export interface ChildShutdownAckMessage {
  *     (`releaseHeldMailOnHost`): serialised per disguise in the parent and
  *     struck from the queue on real rows, so a child release and a parent
  *     release never deliver the same letter twice (#451)
+ *   - `storeFoldedSummary` — a finished context-summary fold
+ *     (`storeFoldedSummaryOnHost`): the parent checks that the summary and the
+ *     folded lines are still the ones the fold read, then writes the row, the
+ *     whisper and the vault copies, or nothing; the answer comes back (#1102)
+ *   - `remirrorContextSummary` — the regenerate job's step for one chat
+ *     (`remirrorContextSummaryOnHost`): the parent reads the summary the chat
+ *     has now and writes the vault copies under the same lock (#1102)
  * `writeCharacterAvatarToVault`/`writeLanternBackgroundToMountStore`/
  * `writeWardrobeItemImage` embed a
  * server-generated `blobId`/`linkId` (deduped by sha, so the id may reference a
@@ -229,7 +236,9 @@ export interface ChildHostRpcRequestMessage {
     | 'applyConsolidation'
     | 'editMemory'
     | 'supersedeStaleMemories'
-    | 'releaseHeldMail';
+    | 'releaseHeldMail'
+    | 'storeFoldedSummary'
+    | 'remirrorContextSummary';
   args: unknown[];
 }
 

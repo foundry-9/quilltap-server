@@ -167,6 +167,8 @@ Long chats rely on a running summary, a short account of the earlier messages. I
 
 Changing a message that the summary does not cover yet leaves the summary and its copies as they are.
 
+Quilltap may be updating the summary at the moment you change a message. If that update has already read the old message, or builds on the discarded summary, Quilltap throws its result away. The summary is updated again as the chat goes on.
+
 ## Save an image to a photo album
 
 When a message has an image attached, the **bookmark** icon opens a window for keeping it.

@@ -18,7 +18,12 @@
 import type { BackgroundJob, ChatMetadata } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
-import { generateContextSummary } from '@/lib/chat/context-summary';
+import {
+  generateContextSummary,
+  isContextSummaryFoldInFlight,
+  type GenerateSummaryOptions,
+  type SummaryGenerationResult,
+} from '@/lib/chat/context-summary';
 import { throwIfLostToTimeout } from '@/lib/memory/cheap-llm-tasks';
 import { enqueueChatDangerClassification } from '../queue-service';
 import { laneOfJob } from '../job-lanes';
@@ -66,6 +71,60 @@ async function chainDangerClassification(
   }
 }
 
+/** How often one job folds again after the chat changed under its fold. */
+const MAX_FOLDS_PER_JOB = 3;
+
+/**
+ * Fold, and fold again when the result did not last: the chat changed during
+ * the fold and it was dropped, or the summary was withdrawn after it was stored
+ * (#1102). The fold may be another job's that this one joined, begun before
+ * "Rebuild Summary" cleared the summary and queued this job; without a second
+ * fold the rebuild would end with no summary. So a joined fold that failed, for
+ * whatever reason, is followed by one of this job's own; a failure of its own
+ * is the answer. Each fold reads the chat afresh.
+ *
+ * @throws when no fold of its own could be made or kept, so that the queue
+ * tries again later
+ */
+async function foldUntilKept(
+  jobId: string,
+  options: GenerateSummaryOptions,
+): Promise<SummaryGenerationResult> {
+  let joinedFailure = false;
+  for (let attempt = 1; attempt <= MAX_FOLDS_PER_JOB; attempt++) {
+    // Asked just before the call, with no await between: whether it will join.
+    const joined = isContextSummaryFoldInFlight(options.chatId);
+    const result = await generateContextSummary(options);
+    let lost = result.superseded === true;
+    if (result.success && result.wasGenerated) {
+      const chat = await getRepositories().chats.findById(options.chatId);
+      lost = chat !== null && chat.contextSummary == null;
+    }
+    joinedFailure = !lost && joined && !result.success;
+    if (joinedFailure) {
+      logger.info('[ContextSummary] The fold this job joined failed; folding again', {
+        jobId,
+        chatId: options.chatId,
+        attempt,
+        maxAttempts: MAX_FOLDS_PER_JOB,
+        error: result.error,
+        timedOut: result.timedOut === true,
+      });
+      continue;
+    }
+    if (!lost) return result;
+    logger.info('[ContextSummary] The chat changed under the fold; its summary was not kept', {
+      jobId,
+      chatId: options.chatId,
+      attempt,
+      maxAttempts: MAX_FOLDS_PER_JOB,
+    });
+  }
+  throw new Error(joinedFailure
+    ? 'The summary updates this job joined kept failing'
+    : 'The chat kept changing while its summary was being written');
+}
+
 /**
  * Handle a context summary update job
  */
@@ -87,7 +146,7 @@ export async function handleContextSummary(job: BackgroundJob): Promise<void> {
 
   const availableProfiles = await repos.connections.findAll();
 
-  const result = await generateContextSummary({
+  const result = await foldUntilKept(job.id, {
     userId: SINGLE_USER_ID,
     chatId: payload.chatId,
     connectionProfile,

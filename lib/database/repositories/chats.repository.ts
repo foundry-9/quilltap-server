@@ -68,6 +68,20 @@ const EQUIPPED_INVENTORY_FIELD = 'equippedInventory';
  */
 const TURN_MODE_FIELD = 'turnMode';
 
+/**
+ * The running summary and what goes with it. Written only by
+ * `lib/chat/context-summary.ts`, one writer at a time per chat; patch-only, so
+ * that an unrelated update which read the row before a withdrawal cannot put
+ * the withdrawn summary back (#1102).
+ */
+const RUNNING_SUMMARY_FIELDS: readonly string[] = [
+  'contextSummary',
+  'compactionGeneration',
+  'lastSummaryTurn',
+  'summaryAnchorMessageIds',
+  'lastFullRebuildTurn',
+];
+
 /** How far a chat's opening has got (`lib/chat/opening/run.ts`). */
 export type OpeningState = 'pending' | 'running' | 'done';
 
@@ -681,7 +695,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   // `setConciergeMode` below.
 
   protected override patchOnlyFields(): readonly string[] {
-    return [...CONCIERGE_MODE_FIELDS, EQUIPPED_INVENTORY_FIELD, TURN_MODE_FIELD, ...CHAT_USAGE_AGGREGATE_FIELDS];
+    return [...CONCIERGE_MODE_FIELDS, EQUIPPED_INVENTORY_FIELD, TURN_MODE_FIELD, ...RUNNING_SUMMARY_FIELDS, ...CHAT_USAGE_AGGREGATE_FIELDS];
   }
 
   /**

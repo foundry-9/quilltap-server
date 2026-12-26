@@ -352,6 +352,7 @@ As a chat grows, the Librarian folds older messages into a running summary so th
 To fix it, expand **Organize** in the Chat Sidebar and press **Rebuild Summary…**, then click **Rebuild summary** in the confirmation. This deletes the summary, its markers and the record of how far it had read. It also removes the Librarian's message that holds the summary in the chat, and the copy kept in the `Conversation Summaries` folder of each character's vault. The Librarian then rebuilds it from the first message in small batches.
 
 - For a while the chat has no summary. It fills back in over the next several exchanges.
+- If Quilltap was already updating the summary when you pressed the button, that update is thrown away, so the old summary does not come back.
 - The messages you and the characters wrote are not touched.
 - An autonomous room that is running declines the request. Pause the room first.
 

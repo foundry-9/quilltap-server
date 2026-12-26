@@ -6,6 +6,7 @@
  * Uses the cheap LLM system for efficient summarization.
  */
 
+import { createHash } from 'node:crypto'
 import { countEstablishedFacts, establishedFactKindOf, frameEstablishedFact, isEstablishedFactAnnouncement } from '@/lib/chat/established-fact'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
@@ -35,6 +36,8 @@ import { getChatParallelCallsSettings, getInstanceSettings } from '@/lib/instanc
 import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
 import { getErrorMessage } from '@/lib/error-utils'
 import { runDetached } from '@/lib/process/stoppable-runs'
+import { isJobChild } from '@/lib/process/runtime'
+import { createKeyedLock } from '@/lib/utils/keyed-lock'
 
 /**
  * Rolling-window summarization cadence.
@@ -239,6 +242,12 @@ export interface SummaryGenerationResult {
    * (bug 107).
    */
   timedOut?: boolean
+  /**
+   * True when the summary was made but not kept: while the model worked, the
+   * stored summary or a line the fold had read was changed (#1102). Nothing
+   * was written; a caller that owes the chat a summary folds again.
+   */
+  superseded?: boolean
   /** Token usage for the generation */
   usage?: {
     promptTokens: number
@@ -630,59 +639,41 @@ async function runContextSummaryFold(
       usage: foldResult.usage,
     }
 
-    const newGeneration = (chat.compactionGeneration ?? 0) + 1
-    const newLastFoldedTurn = foldThroughTurn
-
-    // Anchor every conversation message in turns 1 through newLastFoldedTurn
+    // Anchor every conversation message in turns 1 through foldThroughTurn
     // so the edit-aware invalidation hook clears the summary when a covered
     // message is touched. Recompute (don't append) so the set is always
     // consistent with the current fold boundary.
     const summaryAnchorMessageIds = allTurns
-      .slice(0, newLastFoldedTurn)
+      .slice(0, foldThroughTurn)
       .flatMap(t => t.ids)
 
-    await repos.chats.update(chatId, {
-      contextSummary: newSummary,
-      compactionGeneration: newGeneration,
-      lastSummaryTurn: newLastFoldedTurn,
+    // Row, whisper and vault copies go together or not at all, decided in the
+    // parent against the rows as they are now.
+    const stored = await storeFoldedSummary({
+      chatId,
+      summary: newSummary,
+      expectedGeneration: chat.compactionGeneration ?? 0,
+      ...(isHardRebuild ? {} : { expectedPriorSummary: priorSummary }),
       summaryAnchorMessageIds,
+      coveredLinesDigest: coveredLinesDigest(roomMessages, summaryAnchorMessageIds),
+      lastSummaryTurn: foldThroughTurn,
       ...(isHardRebuild ? { lastFullRebuildTurn: currentTurn } : {}),
-      updatedAt: new Date().toISOString(),
     })
-
-    logger.debug('[Context Summary] Fold stored on the chat', {
-      chatId, newGeneration, lastSummaryTurn: newLastFoldedTurn, summaryLength: newSummary.length,
-    })
-
-    // Sweep prior Librarian summary whispers from older generations, then
-    // post the fresh one. Whispers from the new generation are left
-    // untouched. Legacy unanchored whispers are identified by content prefix.
-    try {
-      await sweepSummaryWhispers(chatId, newGeneration)
-      await postLibrarianSummaryAnnouncement({
+    if (!stored.stored) {
+      logger.info('[Context Summary] Dropped a summary that was out of date before it was finished', {
         chatId,
-        summary: newSummary,
-        targetParticipantIds: null,
-        summaryAnchor: { compactionGeneration: newGeneration },
+        reason: stored.reason,
+        foldFromTurn,
+        foldThroughTurn,
       })
-    } catch (e) {
-      logger.error('[Context Summary] Failed to post broadcast summary whisper:', { chatId }, e instanceof Error ? e : new Error(String(e)))
-    }
-
-    // Mirror the fresh summary into the participant characters' vaults under
-    // "Conversation Summaries/" (Commonplace Book retrieval — Part A), except
-    // for one that has no access to the history it covers (#1024). The UUID
-    // in the file's frontmatter lets this replace its own prior file across
-    // renames. Best-effort: a vault-write failure must never fail the summary.
-    try {
-      await mirrorSummaryToVaults({
-        chat: { ...chat, summaryAnchorMessageIds },
-        summary: newSummary,
-        summaryGeneration: newGeneration,
-        events: allChatMessages,
-      })
-    } catch (e) {
-      logger.error('[Context Summary] Failed to mirror summary into character vaults:', { chatId }, e instanceof Error ? e : new Error(String(e)))
+      // The call was still made and paid for.
+      await recordFoldCost(chatId, cheapLLM, foldResult.usage)
+      return {
+        success: false,
+        error: 'The chat changed while its summary was being written',
+        wasGenerated: false,
+        superseded: true,
+      }
     }
 
     // Relevance drifts as the conversation advances, so re-run ONLY the
@@ -704,25 +695,7 @@ async function runContextSummaryFold(
 
     // The summary's own cost event goes down first: it needs nothing below,
     // and the work below finishes in no fixed order.
-    if (result.usage && (result.usage.promptTokens > 0 || result.usage.completionTokens > 0)) {
-      try {
-        const costResult = await estimateMessageCost(
-          cheapLLM.provider,
-          cheapLLM.modelName,
-          result.usage.promptTokens,
-          result.usage.completionTokens
-        )
-        await createContextSummaryEvent(
-          chatId,
-          result.usage,
-          cheapLLM.provider,
-          cheapLLM.modelName,
-          costResult.cost
-        )
-      } catch (e) {
-        logger.error('[Context Summary] Failed to create system event:', {}, e instanceof Error ? e : new Error(String(e)))
-      }
-    }
+    await recordFoldCost(chatId, cheapLLM, result.usage)
 
     // What follows the summary — the two fold memory passes and the title —
     // reads the summary just written and nothing of each other's, so their
@@ -780,6 +753,170 @@ async function runContextSummaryFold(
   }
 }
 
+/** File what the fold's model call cost. Best-effort: never throws. */
+async function recordFoldCost(
+  chatId: string,
+  cheapLLM: { provider: Parameters<typeof estimateMessageCost>[0]; modelName: string },
+  usage: SummaryGenerationResult['usage'],
+): Promise<void> {
+  if (!usage || (usage.promptTokens <= 0 && usage.completionTokens <= 0)) return
+  try {
+    const costResult = await estimateMessageCost(
+      cheapLLM.provider,
+      cheapLLM.modelName,
+      usage.promptTokens,
+      usage.completionTokens
+    )
+    await createContextSummaryEvent(chatId, usage, cheapLLM.provider, cheapLLM.modelName, costResult.cost)
+  } catch (e) {
+    logger.error('[Context Summary] Failed to create system event:', {}, e instanceof Error ? e : new Error(String(e)))
+  }
+}
+
+/**
+ * One at a time per chat, in the parent: storing a fold, withdrawing the
+ * summary, rewriting it in place and copying it out again. Each reads the row, decides, and then
+ * writes the row, the whisper and the vault copies; run together, one would
+ * put back what the other had just taken out (#1102). A withdrawal that waits
+ * here behind a fold sees the summary that fold stored and withdraws that.
+ */
+const summaryWriteLock = createKeyedLock('chat.contextSummary.write')
+
+/** What a fold hands over to be stored. Plain data: it may cross the host-RPC wire. */
+export interface FoldedSummary {
+  chatId: string
+  summary: string
+  /** The row's `compactionGeneration` when the fold read it. */
+  expectedGeneration: number
+  /**
+   * The stored summary the fold extended. Left out by a rebuild from scratch,
+   * which read none.
+   */
+  expectedPriorSummary?: string | null
+  /** Every line the new summary covers. */
+  summaryAnchorMessageIds: string[]
+  /** `coveredLinesDigest` of those lines as the fold read them. */
+  coveredLinesDigest: string | null
+  lastSummaryTurn: number
+  lastFullRebuildTurn?: number
+}
+
+export type StoreFoldedSummaryResult =
+  | { stored: true; generation: number }
+  | { stored: false; reason: 'chat-gone' | 'summary-changed' | 'lines-changed' }
+
+/**
+ * A fingerprint of what the fold reads of each covered line: who said it, its
+ * words, and whether it is an established fact. Null when a line is no longer
+ * among `roomMessages` (deleted, replaced by a newer version, or whispered).
+ */
+function coveredLinesDigest(roomMessages: readonly ChatEvent[], ids: readonly string[]): string | null {
+  const byId = new Map(roomMessages.map(m => [m.id, m]))
+  const hash = createHash('sha256')
+  for (const id of ids) {
+    const m = byId.get(id) as MessageEvent | undefined
+    if (!m) return null
+    hash.update(JSON.stringify([m.id, m.role, m.participantId ?? null, establishedFactKindOf(m) ?? null, m.content]))
+  }
+  return hash.digest('hex')
+}
+
+/**
+ * Store a finished fold: the chat row, the Librarian's whisper and the vault
+ * copies, unless the summary or a covered line changed while the model worked;
+ * then nothing is written. The only way a fold's result is stored.
+ *
+ * It always runs in the parent. A fold in the job child (an autonomous room's
+ * turn, a CONTEXT_SUMMARY job) sends it over host-RPC, so it commits at once
+ * and is not part of the job's buffered writes: those are applied when the job
+ * ends, unchecked, and the child could not learn the answer.
+ */
+async function storeFoldedSummary(fold: FoldedSummary): Promise<StoreFoldedSummaryResult> {
+  if (!isJobChild()) return storeFoldedSummaryOnHost(fold)
+  logger.debug('[Context Summary] Job child: asking the parent to store the fold', { chatId: fold.chatId })
+  const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client')
+  return callHost<StoreFoldedSummaryResult>('storeFoldedSummary', fold)
+}
+
+/** The parent's half of `storeFoldedSummary` (the host-RPC entry point). */
+export function storeFoldedSummaryOnHost(fold: FoldedSummary): Promise<StoreFoldedSummaryResult> {
+  const { chatId, summary, summaryAnchorMessageIds } = fold
+  return summaryWriteLock(chatId, async () => {
+    const repos = getRepositories()
+    const chat = await repos.chats.findById(chatId)
+    if (!chat) return { stored: false, reason: 'chat-gone' }
+
+    const generation = chat.compactionGeneration ?? 0
+    // The words are compared too: search and replace rewrites a summary in
+    // place and leaves its generation alone.
+    const rewritten = fold.expectedPriorSummary !== undefined
+      && (chat.contextSummary ?? null) !== fold.expectedPriorSummary
+    if (generation !== fold.expectedGeneration || rewritten) {
+      logger.debug('[Context Summary] The stored summary changed during the fold', {
+        chatId, generation, expectedGeneration: fold.expectedGeneration, rewritten,
+      })
+      return { stored: false, reason: 'summary-changed' }
+    }
+
+    // A line only this fold has read is no anchor of the stored summary, so
+    // the invalidation hook had nothing to withdraw when it changed. An edit
+    // that lands after this read finds the new anchors: its hook waits for
+    // this lock.
+    const events = withoutSupersededSwipes(await repos.chats.getMessages(chatId))
+    const digest = coveredLinesDigest(withoutWhispers(events), summaryAnchorMessageIds)
+    if (digest === null || digest !== fold.coveredLinesDigest) {
+      logger.debug('[Context Summary] A line changed during the fold that read it', {
+        chatId, coveredCount: summaryAnchorMessageIds.length, lineGone: digest === null,
+      })
+      return { stored: false, reason: 'lines-changed' }
+    }
+
+    const newGeneration = generation + 1
+    await repos.chats.update(chatId, {
+      contextSummary: summary,
+      compactionGeneration: newGeneration,
+      lastSummaryTurn: fold.lastSummaryTurn,
+      summaryAnchorMessageIds,
+      ...(fold.lastFullRebuildTurn !== undefined ? { lastFullRebuildTurn: fold.lastFullRebuildTurn } : {}),
+      updatedAt: new Date().toISOString(),
+    })
+    logger.debug('[Context Summary] Fold stored on the chat', {
+      chatId, newGeneration, lastSummaryTurn: fold.lastSummaryTurn, summaryLength: summary.length,
+    })
+
+    // Sweep prior Librarian summary whispers from older generations, then
+    // post the fresh one. Whispers from the new generation are left
+    // untouched. Legacy unanchored whispers are identified by content prefix.
+    try {
+      await sweepSummaryWhispers(chatId, newGeneration, events)
+      await postLibrarianSummaryAnnouncement({
+        chatId,
+        summary,
+        targetParticipantIds: null,
+        summaryAnchor: { compactionGeneration: newGeneration },
+      })
+    } catch (e) {
+      logger.error('[Context Summary] Failed to post broadcast summary whisper:', { chatId }, e instanceof Error ? e : new Error(String(e)))
+    }
+
+    // Mirror the fresh summary into the participant characters' vaults under
+    // "Conversation Summaries/" (Commonplace Book retrieval — Part A), except
+    // for one that has no access to the history it covers (#1024). The UUID
+    // in the file's frontmatter lets this replace its own prior file across
+    // renames. Best-effort: a vault-write failure must never fail the summary.
+    try {
+      await mirrorSummaryToVaults({
+        chat: { ...chat, summaryAnchorMessageIds },
+        summary,
+        summaryGeneration: newGeneration,
+        events,
+      })
+    } catch (e) {
+      logger.error('[Context Summary] Failed to mirror summary into character vaults:', { chatId }, e instanceof Error ? e : new Error(String(e)))
+    }
+    return { stored: true, generation: newGeneration }
+  })
+}
 
 /**
  * The rows of turns `fromTurn`..`throughTurn` with everything stored between
@@ -903,11 +1040,12 @@ async function generateFoldTitle(input: {
  * Take the Librarian's summary whispers older than `generation` out of the
  * chat. They ride at the head of the model's history, so one left behind goes
  * on telling what its summary told. A whisper from before generations were
- * recorded is known by its opening words.
+ * recorded is known by its opening words. `events` is the transcript, when the
+ * caller has just read it.
  */
-async function sweepSummaryWhispers(chatId: string, generation: number): Promise<void> {
+async function sweepSummaryWhispers(chatId: string, generation: number, events?: readonly ChatEvent[]): Promise<void> {
   const repos = getRepositories()
-  const priorSummaryIds = (await repos.chats.getMessages(chatId))
+  const priorSummaryIds = (events ?? await repos.chats.getMessages(chatId))
     .filter((m): m is MessageEvent => m.type === 'message')
     .filter(m => {
       if (m.systemSender !== 'librarian') return false
@@ -971,9 +1109,23 @@ async function removeSummaryCopiesFromVaults(chat: ChatMetadata): Promise<void> 
  * an earlier failure go too. Throws when the row cannot be cleared, and then
  * touches nothing else; the whisper and the copies are best-effort.
  *
+ * A fold already running is not stopped. It finds the generation moved when it
+ * comes to store its result, and drops it (`storeFoldedSummaryOnHost`). One that
+ * is storing right now is waited for and withdrawn with the rest, which is why
+ * the row is read again here: `chat` may be from before it. Runs in the parent.
+ *
  * @returns the chat's new `compactionGeneration`
  */
-export async function withdrawContextSummary(
+export function withdrawContextSummary(
+  chat: ChatMetadata,
+  options: { resetFullRebuildTurn: boolean },
+): Promise<number> {
+  return summaryWriteLock(chat.id, async () =>
+    withdrawUnderLock((await getRepositories().chats.findById(chat.id)) ?? chat, options))
+}
+
+/** `withdrawContextSummary` for a caller that holds the lock and has just read `chat`. */
+async function withdrawUnderLock(
   chat: ChatMetadata,
   options: { resetFullRebuildTurn: boolean },
 ): Promise<number> {
@@ -1016,35 +1168,38 @@ export async function withdrawContextSummary(
  *
  * Called with one or more message IDs (a single edit, the swipe-group IDs the
  * delete and regenerate paths collect, or every line a bulk re-attribution
- * moved, in one call). Returns true when the summary was
- * invalidated; false when none of the IDs were covered.
+ * moved, in one call), after the change is written. Returns true when the
+ * summary was invalidated; false when none of the IDs were covered. A line that
+ * only a running fold has read is not covered yet: that fold sees the line has
+ * changed and drops its own result (`storeFoldedSummaryOnHost`).
  */
 export async function invalidateContextSummaryIfMessageCovered(
   chatId: string,
   messageIds: string[],
 ): Promise<boolean> {
   if (messageIds.length === 0) return false
-  const repos = getRepositories()
 
   try {
-    const chat = await repos.chats.findById(chatId)
-    if (!chat || !chat.contextSummary) return false
+    return await summaryWriteLock(chatId, async () => {
+      const chat = await getRepositories().chats.findById(chatId)
+      if (!chat || !chat.contextSummary) return false
 
-    const covered = chat.summaryAnchorMessageIds ?? []
-    if (covered.length === 0) return false
+      const covered = chat.summaryAnchorMessageIds ?? []
+      if (covered.length === 0) return false
 
-    const coveredSet = new Set(covered)
-    const intersects = messageIds.some(id => coveredSet.has(id))
-    if (!intersects) return false
+      const coveredSet = new Set(covered)
+      const intersects = messageIds.some(id => coveredSet.has(id))
+      if (!intersects) return false
 
-    const newGeneration = await withdrawContextSummary(chat, { resetFullRebuildTurn: true })
-    logger.info('[Context Summary] Invalidated on covered message change', {
-      chatId,
-      changedMessageCount: messageIds.length,
-      coveredCount: covered.length,
-      newGeneration,
+      const newGeneration = await withdrawUnderLock(chat, { resetFullRebuildTurn: true })
+      logger.info('[Context Summary] Invalidated on covered message change', {
+        chatId,
+        changedMessageCount: messageIds.length,
+        coveredCount: covered.length,
+        newGeneration,
+      })
+      return true
     })
-    return true
   } catch (error) {
     logger.error('[Context Summary] Invalidation hook failed', { chatId },
       error instanceof Error ? error : new Error(String(error)))
@@ -1069,9 +1224,19 @@ export async function invalidateContextSummaryIfMessageCovered(
  * The Librarian's whisper that carries the summary into the transcript is a
  * chat message and is rewritten with the staff's other lines, not here.
  *
+ * A fold that is running over the old words drops its result when it finishes
+ * (`storeFoldedSummaryOnHost`).
+ *
  * @returns true when the summary was rewritten
  */
-export async function rewriteContextSummary(
+export function rewriteContextSummary(
+  chatId: string,
+  rewrite: (summary: string) => string,
+): Promise<boolean> {
+  return summaryWriteLock(chatId, () => rewriteUnderLock(chatId, rewrite))
+}
+
+async function rewriteUnderLock(
   chatId: string,
   rewrite: (summary: string) => string,
 ): Promise<boolean> {
@@ -1104,6 +1269,54 @@ export async function rewriteContextSummary(
   return true
 }
 
+export interface RemirrorSummaryResult {
+  /** False when the chat has no summary now, or nobody to give it to. */
+  mirrored: boolean
+  /** Characters given a copy. */
+  written: number
+  /** Characters without the history the summary covers, whose copy was taken away. */
+  withheld: number
+}
+
+/**
+ * Copy the summary a chat has now into its characters' vaults again: the
+ * regenerate job's step for one chat. The summary is read and the copies
+ * written under the lock, always in the parent, so a summary withdrawn or
+ * replaced since the job listed its chats is not put back (#1102). Throws when
+ * the write fails as a whole.
+ */
+export async function remirrorContextSummary(chatId: string): Promise<RemirrorSummaryResult> {
+  if (!isJobChild()) return remirrorContextSummaryOnHost(chatId)
+  logger.debug('[Context Summary] Job child: asking the parent to copy the summary to the vaults', { chatId })
+  const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client')
+  return callHost<RemirrorSummaryResult>('remirrorContextSummary', chatId)
+}
+
+/** The parent's half of `remirrorContextSummary` (the host-RPC entry point). */
+export function remirrorContextSummaryOnHost(chatId: string): Promise<RemirrorSummaryResult> {
+  return summaryWriteLock(chatId, async () => {
+    const repos = getRepositories()
+    const chat = await repos.chats.findById(chatId)
+    if (!chat?.contextSummary?.trim() || chat.participants.length === 0) {
+      logger.debug('[Context Summary] No summary to copy to the vaults', {
+        chatId, chatGone: !chat, hasSummary: Boolean(chat?.contextSummary?.trim()),
+      })
+      return { mirrored: false, written: 0, withheld: 0 }
+    }
+    const summaryGeneration = chat.compactionGeneration ?? 0
+    const { written, withheld } = await mirrorSummaryToVaults({
+      chat,
+      summary: chat.contextSummary,
+      summaryGeneration,
+      events: await repos.chats.getMessages(chatId),
+    })
+    logger.debug('[Context Summary] Copied the summary to the vaults again', {
+      chatId, summaryGeneration, written, withheld,
+    })
+    return { mirrored: true, written, withheld }
+  })
+}
+
 /**
  * Generate summary in the background (non-blocking)
  * Used after message exchanges to keep summaries up to date
@@ -1115,7 +1328,8 @@ export function generateContextSummaryAsync(options: GenerateSummaryOptions): vo
     .then(result => {
       if (result.success && result.wasGenerated) {
         logger.info(`[Context Summary] Generated summary for chat ${options.chatId}`)
-      } else if (!result.success) {
+      } else if (!result.success && !result.superseded) {
+        // A superseded fold is no failure, and the fold has logged it at info.
         logger.warn(`[Context Summary] Failed for chat ${options.chatId}: ${result.error}`)
       }
     })
@@ -1217,9 +1431,9 @@ export async function checkAndGenerateSummaryIfNeeded(
     if (options.awaitFold) {
       // Autonomous rooms call this from the forked job child, where a
       // fire-and-forget fold settles *after* the job's write-buffer flush and
-      // its writes are silently dropped (the fold anchor then never advances).
-      // Awaiting the fold keeps `repos.chats.update`/`addMessage`/`delete...`
-      // inside the buffer so they reach the parent. The caller invokes this
+      // what it buffers (the memory passes' cursors, the title) is silently
+      // dropped. The summary itself is stored through the parent at once, but
+      // the room's next turn should find it there. The caller invokes this
       // OUTSIDE the autonomous-run-id scope, so the fold's cheap-LLM tokens are
       // not billed against the per-run budget.
       await generateContextSummary(summaryOptions)

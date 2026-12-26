@@ -52,6 +52,13 @@
  * the child that strike is buffered, so a child release could re-deliver what
  * the parent just delivered (#451). Every release runs here instead.
  *
+ * `storeFoldedSummary` is CHECK AT THE MOMENT OF THE WRITE: a summary may be
+ * withdrawn, or a folded line edited, while the fold's model call runs. A
+ * buffered write would land unchecked when the job ends, so the parent checks
+ * and stores here, and tells the child whether it did (#1102).
+ * `remirrorContextSummary` is the same rule for the regenerate job: the summary
+ * is read and copied to the vaults in one step, under the same lock.
+ *
  * Each bridge short-circuits to `callHost(...)` when running in the child;
  * the parent re-enters the same bridge here on its RW connection (where
  * `QUILLTAP_JOB_CHILD` is unset, so there is no re-dispatch loop).
@@ -218,6 +225,21 @@ async function runMethod(
       const params = args[0] as Parameters<typeof releaseHeldMailOnHost>[0];
       log.debug('Host RPC: releasing held letters', { disguiseId: params.disguiseId });
       return releaseHeldMailOnHost(params);
+    }
+    case 'storeFoldedSummary': {
+      const { storeFoldedSummaryOnHost } = await import('@/lib/chat/context-summary');
+      const fold = args[0] as Parameters<typeof storeFoldedSummaryOnHost>[0];
+      log.debug('Host RPC: storing a context-summary fold', {
+        chatId: fold.chatId,
+        lastSummaryTurn: fold.lastSummaryTurn,
+      });
+      return storeFoldedSummaryOnHost(fold);
+    }
+    case 'remirrorContextSummary': {
+      const { remirrorContextSummaryOnHost } = await import('@/lib/chat/context-summary');
+      const chatId = args[0] as string;
+      log.debug('Host RPC: copying a summary to the vaults again', { chatId });
+      return remirrorContextSummaryOnHost(chatId);
     }
     default: {
       const exhaustive: never = method;
