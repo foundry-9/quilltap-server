@@ -15,7 +15,7 @@ import type { DocEditScope } from './doc-edit-scope.types';
 import path from 'path';
 import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { isInside, PathOutsideBaseError, realpathDeepest, resolveInsideDetailed } from '@/lib/paths/resolve-inside';
+import { locateEntry, PathOutsideBaseError, resolveInsideDetailed } from '@/lib/paths/resolve-inside';
 import { getFilesDir } from '@/lib/paths';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
@@ -359,10 +359,9 @@ async function linkEntryAt(
 ): Promise<Pick<ResolvedPath, 'entryPath' | 'entryOutsideBase'>> {
   const leaf = await fs.lstat(absolutePath).catch(() => null);
   if (!leaf?.isSymbolicLink()) return {};
-  const entryPath = path.join(await realpathDeepest(path.dirname(absolutePath)), path.basename(absolutePath));
-  const outside = !isInside(realBase, entryPath, false);
-  logger.debug('A path on disk ends in a symbolic link', { entryPath, outside });
-  return { entryPath, ...(outside ? { entryOutsideBase: true } : {}) };
+  const { entryPath, inside } = await locateEntry(realBase, absolutePath);
+  logger.debug('A path on disk ends in a symbolic link', { entryPath, outside: !inside });
+  return { entryPath, ...(inside ? {} : { entryOutsideBase: true }) };
 }
 
 /**
@@ -1007,10 +1006,11 @@ async function assertStoreFolderReachable(target: ResolvedPath): Promise<string 
 }
 
 /**
- * The directory entry a move or a delete acts on: the symbolic link itself where
- * the path ends in one, and otherwise the file (`ResolvedPath.entryPath`, #1126).
+ * Refuse a path whose last part is a symbolic link that is itself outside the
+ * store (`ResolvedPath.entryOutsideBase`). For anything that moves or removes
+ * what is at the path; a read or a write goes through such a link.
  */
-function diskEntryOf(resolved: ResolvedPath): string {
+export function assertDiskEntryInStore(resolved: ResolvedPath): void {
   if (resolved.entryOutsideBase) {
     logger.warn('Refusing to move or delete a symbolic link that is outside its store', { relativePath: resolved.relativePath });
     throw new PathResolutionError(
@@ -1018,6 +1018,14 @@ function diskEntryOf(resolved: ResolvedPath): string {
       'ACCESS_DENIED'
     );
   }
+}
+
+/**
+ * The directory entry a move or a delete acts on: the symbolic link itself where
+ * the path ends in one, and otherwise the file (`ResolvedPath.entryPath`, #1126).
+ */
+function diskEntryOf(resolved: ResolvedPath): string {
+  assertDiskEntryInStore(resolved);
   return resolved.entryPath ?? resolved.absolutePath;
 }
 

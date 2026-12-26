@@ -56,7 +56,10 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { deleteDocument, readDocument, renameDocument, writeDocument } from '@/lib/documents/core';
 import { resolveOperatorDocPathInStore, STANDALONE_ACCESS_CONTEXT } from '@/lib/documents/operator-doc-actions';
 import { renameDocumentResponse } from '@/lib/documents/operator-doc-http';
-import { deleteFile, moveFile } from '@/lib/mount-index/file-ops';
+import { storeMountFile } from '@/lib/mount-index/store-file';
+import { copyFile, deleteFile, linkFile, moveFile, writeFile } from '@/lib/mount-index/file-ops';
+import { createFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
+import { applyDiskAction } from '@/lib/mount-index/sync/apply-disk';
 import { processMountFile, scanMountPoint } from '@/lib/mount-index/scanner';
 import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler';
 
@@ -304,5 +307,205 @@ const canLinkSymbolically = process.platform !== 'win32';
     expect(await names('kept')).toEqual(['mole.md']);
     expect(await isLink('kept/mole.md')).toBe(false);
     expect(await isLink('alias')).toBe(true);
+  });
+
+  describe('that is outside the store itself, in a linked folder, and leads back in', () => {
+    const OUTSIDE = { code: 'INVALID_PATH', message: expect.stringContaining('outside the store') };
+    const quay = () => path.join(shelfDir, 'kept/quay.md');
+    let database: string;
+
+    /** The outside folder and the files in the store are as `beforeEach` left them. */
+    async function expectNothingChanged() {
+      expect((await fs.readdir(annexDir)).sort()).toEqual(['back.md', 'backdir', 'gone.md']);
+      expect(await fs.readlink(path.join(annexDir, 'back.md'))).toBe(quay());
+      expect(await fs.readlink(path.join(annexDir, 'backdir'))).toBe(inShelf('hollow'));
+      expect(await names('kept')).toEqual(['quay.md']);
+      expect(await names('drafts')).toEqual(['quay.md']);
+      expect(await names('.')).toEqual(['annex', 'drafts', 'hollow', 'kept']);
+      expect(await read('kept/quay.md')).toBe(TEXT);
+      expect(await indexedQuay()).toEqual(before);
+    }
+
+    beforeEach(async () => {
+      await fs.mkdir(inShelf('hollow'));
+      await fs.symlink(quay(), path.join(annexDir, 'back.md'));
+      await fs.symlink(inShelf('kept/gone.md'), path.join(annexDir, 'gone.md'));
+      await fs.symlink(inShelf('hollow'), path.join(annexDir, 'backdir'));
+      await fs.symlink(annexDir, inShelf('annex'));
+      database = await makeStore(`Ledger ${counter}`, '');
+      await getRepositories().docMountPoints.update(database, { mountType: 'database' });
+    });
+
+    it('is not deleted, by any door', async () => {
+      await expect(deleteFile({ mountPointId: shelf, relativePath: 'annex/back.md' })).rejects.toMatchObject(OUTSIDE);
+      await expect(deleteDocument(await at('annex/back.md'))).rejects.toMatchObject(OUTSIDE);
+      const answer = await executeDocEditTool(
+        'doc_delete_file',
+        { scope: 'document_store', mount_point: shelf, path: 'annex/back.md' },
+        { userId: 'user-1', operatorOverride: true } as never,
+      );
+      expect(answer).toMatchObject({ success: false, error: expect.stringContaining('outside the store') });
+      expect(JSON.stringify(answer)).not.toContain(root);
+      await expectNothingChanged();
+    });
+
+    it('keeps an index entry at its path when its delete is refused', async () => {
+      const row = (await links().findByMountPointAndPath(shelf, 'kept/quay.md'))!;
+      await links().addLinkAt(row.id, { mountPointId: shelf, relativePath: 'annex/back.md', fileName: 'back.md', folderId: null });
+      const held = await links().findByMountPointAndPath(shelf, 'annex/back.md');
+      expect(held).not.toBeNull();
+
+      await expect(deleteFile({ mountPointId: shelf, relativePath: 'annex/back.md' })).rejects.toMatchObject(OUTSIDE);
+
+      expect(await links().findByMountPointAndPath(shelf, 'annex/back.md')).toMatchObject({ id: held!.id });
+    });
+
+    it('is not moved, within the store or to a store of either kind', async () => {
+      const other = path.join(root, 'other');
+      await fs.mkdir(other);
+      const otherStore = await makeStore(`Other ${counter}`, other);
+
+      for (const dest of [shelf, otherStore, database]) {
+        await expect(moveInBrowser('annex/back.md', 'drafts/back.md', dest)).rejects.toMatchObject(OUTSIDE);
+        expect(await links().findByMountPointAndPath(dest, 'drafts/back.md')).toBeNull();
+      }
+      expect(await fs.readdir(other)).toEqual([]);
+      await getRepositories().docMountPoints.update(otherStore, { enabled: false });
+      await expectNothingChanged();
+    });
+
+    it('is not replaced by a forced write, copy or upload', async () => {
+      await fs.writeFile(inShelf('hollow/tide.md'), 'tide');
+
+      await expect(writeFile({ mountPointId: shelf, relativePath: 'annex/back.md', data: Buffer.from('new'), force: true }))
+        .rejects.toMatchObject(OUTSIDE);
+      await expect(copyFile({
+        sourceMountPointId: shelf, sourcePath: 'hollow/tide.md', destMountPointId: shelf, destPath: 'annex/back.md', force: true,
+      })).rejects.toMatchObject(OUTSIDE);
+      await expect(storeMountFile({ mountPointId: shelf, relativePath: 'annex/back.md', data: Buffer.from('new'), force: true }))
+        .rejects.toMatchObject(OUTSIDE);
+      await expectNothingChanged();
+    });
+
+    it('is not taken as a free place by a move, a copy or a hard link, when it is broken', async () => {
+      const ends = { sourceMountPointId: shelf, sourcePath: 'kept/quay.md', destMountPointId: shelf, destPath: 'annex/gone.md' };
+      for (const operation of [moveFile, copyFile, linkFile]) await expect(operation(ends)).rejects.toMatchObject(OUTSIDE);
+      await expect(linkFile({ ...ends, sourcePath: 'annex/back.md', destPath: 'drafts/back.md' })).rejects.toMatchObject(OUTSIDE);
+      await expectNothingChanged();
+    });
+
+    it('is not moved, deleted or made as a folder', async () => {
+      await expect(moveFolder({ mountPointId: shelf, fromPath: 'annex/backdir', toPath: 'moved' })).rejects.toMatchObject(OUTSIDE);
+      await expect(moveFolder({ mountPointId: shelf, fromPath: 'hollow', toPath: 'annex/backdir' })).rejects.toMatchObject(OUTSIDE);
+      for (const destMountPointId of [annex, database]) {
+        await expect(moveFolder({ mountPointId: shelf, fromPath: 'annex/backdir', destMountPointId, toPath: 'moved' }))
+          .rejects.toMatchObject(OUTSIDE);
+      }
+      for (const recursive of [false, true]) {
+        await expect(deleteFolder({ mountPointId: shelf, relativePath: 'annex/backdir', recursive })).rejects.toMatchObject(OUTSIDE);
+      }
+      await expect(createFolder({ mountPointId: shelf, relativePath: 'annex/backdir' })).rejects.toThrow('escapes mount point boundary');
+      expect(await getRepositories().docMountFolders.findByMountPointAndPath(database, 'moved')).toBeNull();
+      await expectNothingChanged();
+    });
+
+    it('is not written, removed or made by a sync to the folder', async () => {
+      const act = (kind: string, relativePath: string, bytes: Buffer | null = null) =>
+        applyDiskAction(shelfDir, { kind, side: 'disk', relativePath } as never, bytes);
+
+      await expect(act('modify', 'annex/back.md', Buffer.from('new'))).rejects.toThrow('outside the target');
+      await expect(act('delete', 'annex/back.md')).rejects.toThrow('outside the target');
+      await expect(act('rmdir', 'annex/backdir')).rejects.toThrow('outside the target');
+      await expect(act('mkdir', 'annex/backdir')).rejects.toThrow('outside the target');
+      await expectNothingChanged();
+    });
+
+    it('can still be read, copied from and written through', async () => {
+      expect((await readDocument(await at('annex/back.md'))).content).toBe(TEXT);
+      await copyFile({ sourceMountPointId: shelf, sourcePath: 'annex/back.md', destMountPointId: shelf, destPath: 'hollow/copy.md' });
+      expect(await read('hollow/copy.md')).toBe(TEXT);
+
+      await writeDocument(await at('annex/back.md'), 'rewritten');
+      expect(await read('kept/quay.md')).toBe('rewritten');
+      await storeMountFile({
+        mountPointId: shelf, relativePath: 'annex/back.md', data: Buffer.from('again'), collisionStrategy: 'overwrite',
+      });
+      expect(await read('kept/quay.md')).toBe('again');
+      expect(await fs.readlink(path.join(annexDir, 'back.md'))).toBe(quay());
+    });
+  });
+
+  it('that is broken and goes up from a linked folder makes no file outside the store', async () => {
+    await fs.symlink(annexDir, inShelf('annex'));
+    await fs.symlink('annex/../new.md', inShelf('drafts-new.md'));
+
+    await expect(storeMountFile({
+      mountPointId: shelf, relativePath: 'drafts-new.md', data: Buffer.from('new'), collisionStrategy: 'overwrite',
+    })).rejects.toMatchObject({ code: 'INVALID_PATH' });
+    await expect(writeFile({ mountPointId: shelf, relativePath: 'drafts-new.md', data: Buffer.from('new'), force: true }))
+      .rejects.toMatchObject({ code: 'INVALID_PATH' });
+    await expect(at('drafts-new.md')).rejects.toMatchObject({ code: 'TRAVERSAL_ATTEMPT' });
+
+    expect((await fs.readdir(root)).sort()).toEqual(['annex', 'shelf']);
+    expect(await names('.')).toEqual(['annex', 'drafts', 'drafts-new.md', 'kept']);
+  });
+
+  it('does not keep an upload held in the database from being deleted when its folder now leaves the store', async () => {
+    const upload = (relativePath: string) => storeMountFile({
+      mountPointId: shelf, relativePath, data: Buffer.from([0, 1, 2, 3]), assetStorage: 'database',
+    });
+    const remove = (relativePath: string) => deleteFile({ mountPointId: shelf, relativePath });
+    for (const name of ['pic.bin', 'held.bin', 'back.bin']) await upload(`annex/${name}`);
+    await fs.rm(inShelf('annex'), { recursive: true, force: true });
+    await fs.symlink(annexDir, inShelf('annex'));
+    await fs.writeFile(path.join(annexDir, 'held.bin'), 'outside');
+    await fs.symlink(inShelf('kept/quay.md'), path.join(annexDir, 'back.bin'));
+
+    for (const name of ['pic.bin', 'held.bin', 'back.bin']) {
+      expect((await links().findByMountPointAndPath(shelf, `annex/${name}`))?.source).toBe('database');
+      expect(await remove(`annex/${name}`)).toMatchObject({ deleted: true });
+      expect(await links().findByMountPointAndPath(shelf, `annex/${name}`)).toBeNull();
+    }
+
+    expect((await fs.readdir(annexDir)).sort()).toEqual(['back.bin', 'held.bin']);
+    expect(await fs.readFile(path.join(annexDir, 'held.bin'), 'utf-8')).toBe('outside');
+    await expect(remove('annex/back.bin')).rejects.toMatchObject({ code: 'INVALID_PATH' });
+    expect(await read('kept/quay.md')).toBe(TEXT);
+  });
+
+  it('leaves every operation working in a linked folder that stays in the store, and in a store reached through a link', async () => {
+    await fs.symlink('kept', inShelf('alias'));
+    await fs.symlink(shelfDir, path.join(root, 'doorway'));
+    const doorway = await makeStore(`Doorway ${counter}`, path.join(root, 'doorway'));
+
+    for (const store of [shelf, doorway]) {
+      const file = (relativePath: string) => ({ mountPointId: store, relativePath });
+      const ends = (from: string, to: string) =>
+        ({ sourceMountPointId: store, sourcePath: from, destMountPointId: store, destPath: to });
+      await writeFile({ ...file('alias/tide.md'), data: Buffer.from('tide') });
+      await writeFile({ ...file('alias/tide.md'), data: Buffer.from('ebb'), force: true });
+      expect(await read('kept/tide.md')).toBe('ebb');
+      await copyFile({ ...ends('kept/quay.md', 'alias/tide.md'), force: true });
+      expect(await read('kept/tide.md')).toBe(TEXT);
+      await linkFile(ends('alias/tide.md', 'alias/twin.md'));
+      await moveFile(ends('alias/tide.md', 'alias/moved.md'));
+      expect(await names('kept')).toEqual(['moved.md', 'quay.md', 'twin.md']);
+      expect(await deleteFile(file('alias/moved.md'))).toMatchObject({ deleted: true });
+      expect(await deleteDocument(await resolveOperatorDocPathInStore(store, 'alias/twin.md'))).toBe('deleted');
+
+      await createFolder(file('alias/late'));
+      await moveFolder({ mountPointId: store, fromPath: 'alias/late', toPath: 'alias/later' });
+      await deleteFolder(file('alias/later'));
+      expect(await names('kept')).toEqual(['quay.md']);
+      expect(await isLink('alias')).toBe(true);
+
+      await moveFile(ends('drafts/quay.md', 'drafts/other.md'));
+      expect(await isLink('drafts/other.md')).toBe(true);
+      expect(await deleteFile(file('drafts/other.md'))).toMatchObject({ deleted: true });
+      await fs.symlink('../kept/quay.md', inShelf('drafts/quay.md'));
+    }
+
+    await getRepositories().docMountPoints.update(doorway, { enabled: false });
+    expect(await read('kept/quay.md')).toBe(TEXT);
   });
 });

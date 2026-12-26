@@ -40,7 +40,7 @@ import { constants as fsConstants, promises as fs } from 'fs';
 import type { BigIntStats } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getErrorMessage } from '@/lib/error-utils';
-import { isInside, realpathDeepest } from '@/lib/paths/resolve-inside';
+import { followLinkText, isInside, realpathDeepest } from '@/lib/paths/resolve-inside';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { FileOpError } from './file-op-error';
 import { foldDiskPath } from './same-disk-file';
@@ -201,10 +201,9 @@ async function linkTextFor(from: string, to: string, within: string | undefined)
   if (path.isAbsolute(written)) return written;
   const [fromFolder, toFolder] = await Promise.all([fs.realpath(path.dirname(from)), fs.realpath(path.dirname(to))]);
   if (fromFolder === toFolder) return written;
-  // Joined as text and resolved by the disk: a `..` after a linked folder goes
-  // up from where that folder really is, which `path.resolve` does not know.
-  const targetFolder = await fs.realpath(`${fromFolder}${path.sep}${path.dirname(written)}`)
-    .catch(() => path.resolve(fromFolder, path.dirname(written)));
+  // Followed name by name: a `..` after a linked folder goes up from where that
+  // folder really is, which `path.resolve` does not know.
+  const targetFolder = await followLinkText(fromFolder, path.dirname(written));
   const rewritten = path.relative(toFolder, path.join(targetFolder, path.basename(written))) || '.';
   if (rewritten !== written) logger.debug('Rewrote a relative symbolic link for its new folder', { from, to, written, rewritten });
   return rewritten;

@@ -282,6 +282,17 @@ describe('moveFileOnDisk', () => {
       expect((await fs.stat(at('target.md'))).nlink).toBe(1);
     });
 
+    it('goes up from where a linked folder is when the file it leads to is not there either', async () => {
+      await fs.mkdir(at('far/off'), { recursive: true });
+      await fs.mkdir(at('sub'));
+      await fs.symlink('far/off', at('near'));
+      await fs.symlink('near/../gone/beacon.md', at('broken.md'));
+
+      expect(await moveFileOnDisk(at('broken.md'), at('sub/broken.md'))).toBe('renamed');
+
+      expect(await fs.readlink(at('sub/broken.md'))).toBe('../far/gone/beacon.md');
+    });
+
     it('is rewritten in another folder to lead to the same file, a `..` after a linked folder included', async () => {
       await fs.mkdir(at('far/off'), { recursive: true });
       await fs.symlink('far/off', at('near'));

@@ -12,6 +12,7 @@ import path from 'path';
 import fs from 'fs/promises';
 import {
   resolveDocEditPath,
+  assertDiskEntryInStore,
   isTextFile,
   parseQtapUri,
   type DocEditScope,
@@ -639,6 +640,7 @@ export async function handleDeleteFolder(
         formattedText: `Error: Folder "${input.path}" is not empty (${entries.length} item${entries.length === 1 ? '' : 's'}). Only empty folders can be deleted.`,
       };
     }
+    assertDiskEntryInStore(resolved);
     await fs.rmdir(resolved.absolutePath);
   }
 
@@ -790,6 +792,8 @@ export async function handleMoveFolder(
       }
     }
 
+    assertDiskEntryInStore(resolvedSource);
+    assertDiskEntryInStore(resolvedDest);
     await fs.mkdir(path.dirname(resolvedDest.absolutePath), { recursive: true });
     await fs.rename(resolvedSource.absolutePath, resolvedDest.absolutePath);
 

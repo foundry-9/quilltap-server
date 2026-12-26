@@ -18,6 +18,9 @@ import path from 'path'
 import {
   PathOutsideBaseError,
   isInside,
+  locateEntry,
+  realpathDeepest,
+  realpathDeepestSync,
   resolveInside,
   resolveInsideDetailed,
   resolveInsideSync,
@@ -149,6 +152,98 @@ describe('resolveInside (realpath)', () => {
   })
 })
 
+describe('a broken link is followed as the disk follows it', () => {
+  let shelf: string
+  let annex: string
+
+  beforeEach(() => {
+    const yard = fs.mkdtempSync(path.join(root, 'yard-'))
+    shelf = path.join(yard, 'shelf')
+    annex = path.join(yard, 'other', 'annex')
+    fs.mkdirSync(path.join(shelf, 'deep', 'er'), { recursive: true })
+    fs.mkdirSync(annex, { recursive: true })
+    fs.symlinkSync(annex, path.join(shelf, 'annex'))
+    fs.symlinkSync(path.join('deep', 'er'), path.join(shelf, 'short'))
+  })
+
+  it.each([
+    ['annex/../new.md', '../new.md'],
+    ['./annex/..//new.md', '../new.md'],
+    ['annex/../gone/new.md', '../gone/new.md'],
+  ])('`%s` goes up from where the linked folder really is, and is refused', async (text, fromAnnex) => {
+    fs.symlinkSync(text, path.join(shelf, 'l.md'))
+    const real = path.join(annex, fromAnnex)
+    expect(await realpathDeepest(path.join(shelf, 'l.md'))).toBe(real)
+    expect(realpathDeepestSync(path.join(shelf, 'l.md'))).toBe(real)
+    expect(await asyncReasonOf(resolveInside(shelf, 'l.md', { realpath: true }))).toBe('outside-base')
+    expect(reasonOf(() => resolveInsideSync(shelf, 'l.md', { realpath: true }))).toBe('outside-base')
+  })
+
+  it('refuses an absolute text and a chain of broken links that do the same', async () => {
+    fs.symlinkSync(`${shelf}/annex/../new.md`, path.join(shelf, 'absolute.md'))
+    fs.symlinkSync('absolute.md', path.join(shelf, 'chain.md'))
+    for (const rel of ['absolute.md', 'chain.md']) {
+      expect(await asyncReasonOf(resolveInside(shelf, rel, { realpath: true }))).toBe('outside-base')
+      expect(reasonOf(() => resolveInsideSync(shelf, rel, { realpath: true }))).toBe('outside-base')
+    }
+  })
+
+  it('names the file the disk would make', async () => {
+    fs.symlinkSync('short/../new.md', path.join(shelf, 'l.md'))
+    const { absolutePath, realPath } = await resolveInsideDetailed(shelf, 'l.md', { realpath: true })
+    expect(realPath).toBe(path.join(shelf, 'deep', 'new.md'))
+    expect(realpathDeepestSync(absolutePath)).toBe(realPath)
+    fs.writeFileSync(absolutePath, 'new')
+    expect(fs.readFileSync(realPath, 'utf-8')).toBe('new')
+  })
+
+  it('gives up on links in a circle, and on links that multiply', async () => {
+    fs.symlinkSync('b.md', path.join(shelf, 'a.md'))
+    fs.symlinkSync('a.md', path.join(shelf, 'b.md'))
+    fs.symlinkSync('missing', path.join(shelf, 'm0'))
+    for (let i = 1; i <= 30; i++) fs.symlinkSync(`m${i - 1}/../m${i - 1}`, path.join(shelf, `m${i}`))
+    for (const rel of ['a.md', 'm30']) {
+      expect(await asyncReasonOf(resolveInside(shelf, rel, { realpath: true }))).toBe('other:ELOOP')
+      expect(reasonOf(() => resolveInsideSync(shelf, rel, { realpath: true }))).toMatch(/^other:ELOOP/)
+    }
+  })
+})
+
+describe('an existing link is followed as the disk follows it, by both versions', () => {
+  let shelf: string
+  let far: string
+
+  beforeAll(() => {
+    shelf = path.join(root, 'decoy-shelf')
+    far = path.join(root, 'decoy-far')
+    fs.mkdirSync(shelf, { recursive: true })
+    fs.mkdirSync(path.join(far, 'deep'), { recursive: true })
+    // The same name inside and outside: text that drops `annex/..` lands on the inside one.
+    fs.writeFileSync(path.join(shelf, 'note.md'), 'inside')
+    fs.writeFileSync(path.join(far, 'note.md'), 'outside')
+    fs.symlinkSync(path.join(far, 'deep'), path.join(shelf, 'annex'))
+    fs.symlinkSync('annex/../note.md', path.join(shelf, 'l.md'))
+  })
+
+  it('refuses a link whose text goes up from a linked folder to a file outside', async () => {
+    expect(fs.readFileSync(path.join(shelf, 'l.md'), 'utf8')).toBe('outside')
+    expect(realpathDeepestSync(path.join(shelf, 'l.md'))).toBe(path.join(far, 'note.md'))
+    expect(await realpathDeepest(path.join(shelf, 'l.md'))).toBe(path.join(far, 'note.md'))
+    expect(() => resolveInsideSync(shelf, 'l.md', { realpath: true })).toThrow(PathOutsideBaseError)
+    await expect(resolveInside(shelf, 'l.md', { realpath: true })).rejects.toBeInstanceOf(PathOutsideBaseError)
+  })
+
+  it('agrees, sync and async, on a base spelled in another letter case', async () => {
+    const respelled = path.join(root, 'DECOY-SHELF')
+    // Only a disk that ignores case reaches the same folder by this spelling.
+    if (!fs.existsSync(respelled)) return
+    fs.mkdirSync(path.join(shelf, 'sub'), { recursive: true })
+    fs.symlinkSync(path.join(shelf, 'sub'), path.join(shelf, 'inhop'))
+    const viaAsync = await resolveInside(respelled, 'inhop/new.md', { realpath: true })
+    expect(resolveInsideSync(respelled, 'inhop/new.md', { realpath: true })).toBe(viaAsync)
+  })
+})
+
 describe('mustExist', () => {
   it('throws ENOENT for a missing path after containment passes', async () => {
     expect(await asyncReasonOf(resolveInside(base, 'fonts/missing.woff2', { mustExist: true }))).toBe('other:ENOENT')
@@ -156,5 +251,31 @@ describe('mustExist', () => {
       path.join(base, 'fonts', 'a.woff2')
     )
     expect(reasonOf(() => resolveInsideSync(base, 'fonts/missing.woff2', { mustExist: true }))).toMatch(/^other:ENOENT/)
+  })
+})
+
+describe('locateEntry', () => {
+  it('follows the links in the folder and not the entry itself', async () => {
+    await expect(locateEntry(base, path.join(base, 'escape-file')))
+      .resolves.toEqual({ entryPath: path.join(base, 'escape-file'), inside: true })
+    await expect(locateEntry(base, path.join(base, 'fonts-alias', 'new.woff2')))
+      .resolves.toEqual({ entryPath: path.join(base, 'fonts', 'new.woff2'), inside: true })
+  })
+
+  it('finds an entry outside the base though it leads back in', async () => {
+    const back = path.join(outside, 'back.woff2')
+    fs.symlinkSync(path.join(base, 'fonts', 'a.woff2'), back)
+    // The entry is under a link that leaves the base, so what it leads to passes and it does not.
+    await expect(resolveInside(base, 'escape-dir/back.woff2', { realpath: true })).resolves.toBeTruthy()
+    await expect(locateEntry(base, path.join(base, 'escape-dir', 'back.woff2')))
+      .resolves.toEqual({ entryPath: back, inside: false })
+    fs.unlinkSync(back)
+  })
+
+  it('compares with the real base, and the base is not an entry inside itself', async () => {
+    const doorway = path.join(root, 'doorway')
+    fs.symlinkSync(base, doorway)
+    expect((await locateEntry(doorway, path.join(doorway, 'fonts'))).inside).toBe(true)
+    expect((await locateEntry(base, base)).inside).toBe(false)
   })
 })
