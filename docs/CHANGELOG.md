@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- In an autonomous room, a file a character writes, edits or copies in a folder-backed document store is indexed and queued for embedding right away. Before, the end of the turn could remove it from semantic search or leave it searchable by outdated text.
 - Unit tests: the test that a letter-case rename never renames the file a symbolic link leads to now runs only on a disk that ignores letter case. On Linux the same request is an ordinary move to a free name, so the test failed in CI.
 - Characters no longer form the same memories twice from a stretch of chat when its summary is discarded while a background job is still updating it, or when that job or an autonomous room turn fails afterward
 - Restoring a backup made before 5.0.2 no longer brings back document-store files and folders whose folder record is missing; the restore files each one by its path and keeps its date. Bringing back an archived character, or importing a `.qtap` file, now files a subfolder under its parent by path when the parent it names is not there.

@@ -172,7 +172,7 @@ export async function renameDocument(
     to: to.relativePath,
     linkMoved: !!link,
   });
-  afterDocumentWrite(target);
+  await afterDocumentWrite(target);
   return { ok: true };
 }
 

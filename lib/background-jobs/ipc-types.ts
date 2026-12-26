@@ -211,9 +211,9 @@ export interface ChildShutdownAckMessage {
  *   - `linkFragments` — an episode's links to its fragments
  *     (`linkFragmentsOnHost`): its stretch is not read again, so they commit
  *     with the episode (#1119)
- *   - `changeFolderStoreIndex` — the index half of a move or delete in a
- *     folder-backed store (`changeFolderStoreIndexOnHost`): the file has moved
- *     on disk already, so its row does not wait for the job (#1116). Sent
+ *   - `changeFolderStoreIndex` — the index half of a write, move or delete in
+ *     a folder-backed store (`changeFolderStoreIndexOnHost`): the disk has
+ *     changed already, so the index does not wait for the job (#1116, #1121). Sent
  *     through `callParent` (`lib/process/parent-call.ts`)
  * `writeCharacterAvatarToVault`/`writeLanternBackgroundToMountStore`/
  * `writeWardrobeItemImage` embed a

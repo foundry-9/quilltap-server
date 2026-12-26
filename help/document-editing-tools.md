@@ -186,7 +186,7 @@ In an autonomous room, a character may move or rename a file in a database-backe
 
 If the character also wrote a new file at the old path in the same turn, that new file is not saved, because the original is still there. Neither is anything the character then did to the new file, such as adding text to it, moving it or deleting it. The original keeps its own text and stays where it is. The Librarian posts a second note saying that the new file was not saved.
 
-In a store kept in a folder on your computer, moving, renaming or deleting a file or folder takes effect at once, even in an autonomous room. The change stays if the rest of the turn fails.
+In a store kept in a folder on your computer, writing, moving, renaming or deleting a file takes effect at once, even in an autonomous room. So does moving, renaming or deleting a folder. The search index follows right away. The change stays if the rest of the turn fails.
 
 A character cannot move two files to the same path in one turn. The second move is refused, and the character is told at once.
 

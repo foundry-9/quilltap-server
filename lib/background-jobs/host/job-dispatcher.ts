@@ -704,7 +704,11 @@ const LINK_DELETE = 'docMountFileLinks.deleteWithGC';
 /** The buffered write that moves a file to another path or store. */
 const LINK_MOVE = 'docMountFileLinks.moveLink';
 
-/** The buffered write that replaces the chunks of a file on disk the job edited. */
+/**
+ * The buffered write that replaces a link's chunks. Only a picture described
+ * during the job buffers one: the parent indexes a document the job wrote,
+ * after the commit in a database-backed store and at once on disk (#1121).
+ */
 const CHUNKS_REPLACE = 'docMountChunks.replaceForLink';
 
 /** The buffered write that renames or moves a store folder's row. */
@@ -1062,12 +1066,12 @@ function resolveBufferedLink(w: ChildWritePayload, addresses: BatchAddresses, jo
  * free or held by the document itself (a case-only rename), or the document is
  * gone, which the replay passes over.
  *
- * In a folder-backed store the index follows a move at once
- * (`changeFolderStoreIndex`), so a buffered one is only the indexer taking an
- * unchanged file's path in another letter case. It is left out where the link
- * is no longer at that path, the job having moved the file on since: replayed,
- * it would take the link back to a path the file has left (#1116). There is
- * nothing to tell then, so the refusal is null.
+ * In a folder-backed store the index follows the disk at once
+ * (`changeFolderStoreIndex`), so no move there is buffered any more. As a
+ * backstop, one that is met is left out unless it changes letter case alone:
+ * the disk says where the file is, and replayed it could take the link to a
+ * path the file has left (#1116). There is nothing to tell then, so the
+ * refusal is null.
  */
 async function refuseTakenMove(
   w: ChildWritePayload,
@@ -1673,10 +1677,9 @@ async function applyPartition(
         noLongerUnmoved(w.args[0]);
       }
 
-      // The file went after the job edited it: deleted by the job itself or
-      // outside Quilltap, either of which takes its link at once in a
-      // folder-backed store. Its chunks would fail on the missing link and
-      // take the whole partition with them (#1116).
+      // The picture went after the job described it, deleted by somebody else
+      // or, on disk, by the job itself. Its chunks would fail on the missing
+      // link and take the whole partition with them (#1116).
       if (w.method === CHUNKS_REPLACE
         && !(await getRepositories().docMountFileLinks.findByIdWithContent(w.args[0] as string))) {
         log.debug('Chunks of a file that is no longer indexed were left out', { jobId, linkId: w.args[0] });

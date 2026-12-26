@@ -65,11 +65,12 @@
  * they buffered, a second fold in the job or a retry would read the slice again
  * and form its memories twice (#1119).
  *
- * `changeFolderStoreIndex` is IN STEP WITH THE DISK: a file or folder moved or
- * deleted in a folder-backed store is changed on disk at once, and the store's
- * watcher indexes what it finds there within a second. A buffered index change
+ * `changeFolderStoreIndex` is IN STEP WITH THE DISK: a file or folder written,
+ * moved or deleted in a folder-backed store is changed on disk at once, and the
+ * store's watcher indexes what it finds there within a second. A buffered move
  * replayed when the job ends met rows that had come to mean other files, and
- * its failure took the turn's other document changes with it (#1116).
+ * its failure took the turn's other document changes with it (#1116); buffered
+ * chunks replaced the watcher's newer, embedded ones (#1121).
  *
  * Each bridge short-circuits to `callHost(...)` when running in the child;
  * the parent re-enters the same bridge here on its RW connection (where

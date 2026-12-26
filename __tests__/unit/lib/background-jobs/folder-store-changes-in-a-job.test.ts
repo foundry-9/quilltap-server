@@ -1,22 +1,24 @@
 /**
- * A character in an autonomous room moves and deletes files in a folder-backed
- * store (#1116), end to end over a real mount index and a real folder: the job
- * child's repository proxy, the host-RPC joined to the real dispatcher, and the
- * parent applying the batch. The store's watcher is stood in for by its own
- * two calls, `processMountFile` and `removeMountFile`.
+ * A character in an autonomous room writes, moves and deletes files in a
+ * folder-backed store (#1116, #1121), end to end over a real mount index and a
+ * real folder: the job child's repository proxy, the host-RPC joined to the
+ * real dispatcher, and the parent applying the batch. The store's watcher is
+ * stood in for by its own two calls, `processMountFile` and `removeMountFile`.
  *
  * Before the fix the index half of a move waited for the job to end, by which
  * time the watcher had given the link to a newer file at the old path. The
  * replayed move failed and took every other document change of the turn along.
+ * An edited file's chunks waited too, and replaced the ones the watcher had
+ * made of the disk, with their embeddings.
  */
 
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 
-// Which process a piece of work runs in follows the work: the document core
-// indexes a written file in the background, while the parent answers an RPC.
+// Which process a piece of work runs in follows the work: the child waits
+// while the parent answers an RPC.
 jest.mock('@/lib/process/runtime', () => {
   const { AsyncLocalStorage } = require('node:async_hooks');
   const side = new AsyncLocalStorage();
@@ -56,8 +58,12 @@ import { readDatabaseDocument, writeDatabaseDocument } from '@/lib/mount-index/d
 import { deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
 import { changeFolderStoreIndex } from '@/lib/mount-index/folder-store-index';
 import { publishMountChange } from '@/lib/mount-index/realtime';
+import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
+import { copyFile, linkFile, moveFile } from '@/lib/mount-index/file-ops';
+import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
 import { processMountFile, removeMountFile } from '@/lib/mount-index/scanner';
 import { createDocument, deleteDocument, renameDocument, writeDocument } from '@/lib/documents/core';
+import { reindexSingleFile } from '@/lib/doc-edit';
 import {
   postLibrarianChangesLostAnnouncement,
   postLibrarianEditRefusedAnnouncement,
@@ -236,12 +242,7 @@ describe('a file moved by a turn in a folder-backed store', () => {
       await write('a.md', NEW_TEXT);
       await move('a.md', 'c.md');
     });
-    // The new file is not in the index yet: a job child indexes no new file on
-    // disk. The watcher's pass gives it an entry of its own.
-    expect(paths()).toEqual(['b.md']);
-    expectOriginalAt('b.md');
-
-    await watcher('a.md', 'b.md', 'c.md');
+    // The parent indexed the new file as it was written, so it has an entry of its own.
     expect(paths()).toEqual(['b.md', 'c.md']);
     expectOriginalAt('b.md');
     expect(textOf('c.md')).toBe(NEW_TEXT.trim());
@@ -257,8 +258,8 @@ describe('a file moved by a turn in a folder-backed store', () => {
     expect(mockRepos.docMountPoints.refreshStats).toHaveBeenCalledWith(FOLDER);
   });
 
-  // Saving the same text under another casing buffers a move of the link to
-  // that spelling. The file is re-cased on disk first, so that a case-sensitive
+  // Saving the same text under another casing moves the link to that spelling.
+  // The file is re-cased on disk first, so that a case-sensitive
   // disk (CI) holds one file here too.
   const saveRecased = async () => {
     await fs.rename(path.join(dir, 'a.md'), path.join(dir, 'A.md'));
@@ -271,14 +272,17 @@ describe('a file moved by a turn in a folder-backed store', () => {
       await saveRecased();
       await move('A.md', 'b.md');
     }, () => watcher('a.md', 'A.md', 'b.md'));
-    expect(buffered).toContain('docMountFileLinks.moveLink');
+    expect(buffered).not.toContain('docMountFileLinks.moveLink');
     expect(paths()).toEqual(['b.md']);
     expectOriginalAt('b.md');
   });
 
   it('takes the spelling of an unchanged save under another letter case when it stays put', async () => {
-    const buffered = await turn(saveRecased);
-    expect(buffered).toContain('docMountFileLinks.moveLink');
+    const buffered = await turn(async () => {
+      await saveRecased();
+      expect(paths()).toEqual(['A.md']);
+    });
+    expect(buffered).not.toContain('docMountFileLinks.moveLink');
     expectOriginalAt('A.md');
   });
 
@@ -289,20 +293,184 @@ describe('a file moved by a turn in a folder-backed store', () => {
   });
 });
 
+describe('a file written by a turn in a folder-backed store', () => {
+  const EDITED = 'The harbor log, corrected by the pilot.\n';
+  const LATER = 'The harbor log, rewritten ashore.\n';
+  const CHUNKS_REPLACE = 'docMountChunks.replaceForLink';
+  const chunksOf = (rel: string) => db.prepare(
+    `SELECT c.id, c.content, c.embedding FROM doc_mount_chunks c JOIN doc_mount_file_links l ON l.id = c.linkId
+      WHERE l.mountPointId = ? AND l.relativePath = ? ORDER BY c.chunkIndex`,
+  ).all(FOLDER, rel) as Array<{ id: string; content: string; embedding: Buffer | null }>;
+  const edit = async (rel: string, text: string) => { await writeDocument(at(rel), text); };
+  /** What the index says of a file is what is on disk: its text, and the checksum recorded with it. */
+  const expectIndexed = async (rel: string, text: string) => {
+    expect(textOf(rel)).toBe(text.trim());
+    expect(await fs.readFile(path.join(dir, rel), 'utf8')).toBe(text);
+    const link = await mockRepos.docMountFileLinks.findByMountPointAndPath(FOLDER, rel);
+    expect(link.sha256).toBe(createHash('sha256').update(text).digest('hex'));
+    expect(link.chunkCount).toBe(chunksOf(rel).length);
+  };
+
+  it('keeps the embedding its new text was given before the commit', async () => {
+    let embedded: string[] = [];
+    const buffered = await turn(() => edit('a.md', EDITED), async () => {
+      await watcher('a.md');
+      for (const chunk of chunksOf('a.md')) await mockRepos.docMountChunks.updateEmbedding(chunk.id, new Float32Array([0.6, 0.8]));
+      embedded = chunksOf('a.md').map(c => c.id);
+    });
+    expect(buffered).not.toContain(CHUNKS_REPLACE);
+    await expectIndexed('a.md', EDITED);
+    expect(embedded).toHaveLength(1);
+    expect(chunksOf('a.md').map(c => c.id)).toEqual(embedded);
+    expect(chunksOf('a.md').every(c => c.embedding !== null)).toBe(true);
+    expect(rows()).toEqual([{ id: original, relativePath: 'a.md', description: CAPTION }]);
+  });
+
+  it('keeps the text saved outside the room after the edit', async () => {
+    await turn(() => edit('a.md', EDITED), async () => {
+      await fs.writeFile(path.join(dir, 'a.md'), LATER);
+      await watcher('a.md');
+    });
+    await expectIndexed('a.md', LATER);
+  });
+
+  it('is indexed as it is written, edited or new, with no watcher', async () => {
+    const buffered = await turn(async () => {
+      await edit('a.md', EDITED);
+      await expectIndexed('a.md', EDITED);
+      // Its embeddings are asked for in the parent, once the chunks are there.
+      expect(enqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith(FOLDER);
+      await write('Drafts/new.md', NEW_TEXT);
+      await expectIndexed('Drafts/new.md', NEW_TEXT);
+    });
+    expect(buffered).not.toContain(CHUNKS_REPLACE);
+    expect(buffered.filter(m => m.startsWith('docMountFileLinks.') && m !== 'docMountFileLinks.linkDocumentContent')).toEqual([]);
+    await expectIndexed('a.md', EDITED);
+    await expectIndexed('Drafts/new.md', NEW_TEXT);
+    expect(publishMountChange).toHaveBeenCalledWith(FOLDER);
+    expect(mockRepos.docMountPoints.refreshStats).toHaveBeenCalledWith(FOLDER);
+  });
+
+  it('asks for embeddings after the last chunk write', async () => {
+    const replace = jest.spyOn(mockRepos.docMountChunks, 'replaceForLink');
+    // The vault document of every turn is chunked and queued after the commit; only this store is asked about.
+    await turn(() => edit('a.md', EDITED));
+    const wrote = replace.mock.calls.flatMap((call, i) => (call[1] === FOLDER ? [replace.mock.invocationCallOrder[i]] : []));
+    const asked = jest.mocked(enqueueEmbeddingJobsForMountPoint).mock;
+    const queued = asked.calls.flatMap((call, i) => (call[0] === FOLDER ? [asked.invocationCallOrder[i]] : []));
+    expect(wrote).toHaveLength(1);
+    expect(Math.max(...queued)).toBeGreaterThan(wrote[0]);
+  });
+
+  it('loses the chunks of its old text when it is emptied', async () => {
+    await turn(async () => { await edit('a.md', ''); }, () => watcher('a.md'));
+    expect(chunksOf('a.md')).toEqual([]);
+    await expectIndexed('a.md', '');
+  });
+
+  it('brings the file\'s hard-linked names along', async () => {
+    await linkFile({ sourceMountPointId: FOLDER, sourcePath: 'a.md', destMountPointId: FOLDER, destPath: 'twin.md' });
+    await turn(() => edit('a.md', EDITED));
+    await expectIndexed('a.md', EDITED);
+    await expectIndexed('twin.md', EDITED);
+  });
+
+  it('is left to the next scan when the parent cannot be asked, and the write stands', async () => {
+    const buffered = await turn(async () => {
+      provideParentCaller(async () => { throw new Error('the line is down'); });
+      await edit('a.md', EDITED);
+    });
+    expect(buffered).not.toContain(CHUNKS_REPLACE);
+    expect(textOf('a.md')).toBe(OLD_TEXT.trim());
+    await watcher('a.md');
+    await expectIndexed('a.md', EDITED);
+  });
+
+  it('is indexed at once when it is placed by a copy or a move', async () => {
+    const inStore = (sourcePath: string, destPath: string) => ({ sourceMountPointId: FOLDER, sourcePath, destMountPointId: FOLDER, destPath });
+    await fs.writeFile(path.join(dir, 'b.md'), NEW_TEXT);
+    await watcher('b.md');
+    const twin = rows().find(r => r.relativePath === 'b.md')!.id;
+    const buffered = await turn(async () => {
+      await copyFile({ ...inStore('a.md', 'b.md'), force: true });
+      await expectIndexed('b.md', OLD_TEXT);
+      await copyFile(inStore('a.md', 'copy.md'));
+      await moveFile(inStore('copy.md', 'moved.md'));
+      await expectIndexed('moved.md', OLD_TEXT);
+    }, () => watcher('a.md', 'b.md', 'copy.md', 'moved.md'));
+    expect(buffered).not.toContain(CHUNKS_REPLACE);
+    expect(paths()).toEqual(['a.md', 'b.md', 'moved.md']);
+    expect(rows().find(r => r.relativePath === 'b.md')?.id).toBe(twin);
+    await expectIndexed('b.md', OLD_TEXT);
+    await expectIndexed('moved.md', OLD_TEXT);
+  });
+
+  it('has its recorded checksum refreshed when it is a picture with an entry, and gets no entry when it has none', async () => {
+    const inStore = (sourcePath: string, destPath: string) => ({ sourceMountPointId: FOLDER, sourcePath, destMountPointId: FOLDER, destPath });
+    const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+    const old = Buffer.from('the old picture');
+    const next = Buffer.from('another picture altogether');
+    await fs.writeFile(path.join(dir, 'map.webp'), old);
+    await fs.writeFile(path.join(dir, 'chart.webp'), next);
+    // The entry a deconversion leaves behind.
+    const before = await mockRepos.docMountFileLinks.linkFilesystemFile({
+      mountPointId: FOLDER, relativePath: 'map.webp', fileName: 'map.webp', fileType: 'blob',
+      sha256: sha(old), fileSizeBytes: old.length, lastModified: new Date().toISOString(), conversionStatus: 'skipped',
+    });
+
+    // No watcher passes.
+    await turn(async () => {
+      await copyFile({ ...inStore('chart.webp', 'map.webp'), force: true });
+      await copyFile(inStore('chart.webp', 'spare.webp'));
+    });
+
+    expect(await mockRepos.docMountFileLinks.findByMountPointAndPath(FOLDER, 'map.webp')).toMatchObject({
+      id: before.id, sha256: sha(next), fileSizeBytes: next.length, conversionStatus: 'skipped',
+    });
+    expect(paths()).toEqual(['a.md', 'map.webp']);
+    expect(chunksOf('map.webp')).toEqual([]);
+  });
+
+  it('is never indexed by the job child itself', async () => {
+    const buffered = await turn(async () => {
+      await fs.writeFile(path.join(dir, 'a.md'), EDITED);
+      await expect(processMountFile(store(FOLDER), path.join(dir, 'a.md'), 'a.md')).rejects.toThrow('runs in the parent');
+      await reindexSingleFile(FOLDER, 'a.md', path.join(dir, 'a.md'));
+    });
+    expect(buffered).not.toContain(CHUNKS_REPLACE);
+    expect(textOf('a.md')).toBe(OLD_TEXT.trim());
+  });
+});
+
 describe('a file the turn deleted in a folder-backed store', () => {
-  it('leaves the index at once, and an edit made before it costs the turn nothing', async () => {
-    // A store upgraded from an old version holds chunks to their link by a foreign key.
+  // A store upgraded from an old version holds chunks to their link by a foreign key.
+  const bindChunksToLinks = () => {
     const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'doc_mount_chunks'").get();
     db.exec('DROP TABLE doc_mount_chunks');
     db.exec(sql.replace(/\)\s*$/, ', FOREIGN KEY ("linkId") REFERENCES "doc_mount_file_links" ("id") ON DELETE CASCADE)'));
+  };
 
+  it('takes the text the job recorded for a picture with it', async () => {
+    bindChunksToLinks();
+    const buffered = await turn(async () => {
+      await chunkAndInsertExtractedText({
+        linkId: original, mountPointId: FOLDER, relativePath: 'a.md', extractedText: 'A lighthouse at dusk.', repos: mockContainer(),
+      });
+      await remove('a.md');
+    });
+    expect(buffered).toContain('docMountChunks.replaceForLink');
+    expect(paths()).toEqual([]);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM doc_mount_chunks WHERE mountPointId = ?').get(FOLDER).n).toBe(0);
+  });
+
+  it('leaves the index at once, and an edit made before it costs the turn nothing', async () => {
+    bindChunksToLinks();
     const buffered = await turn(async () => {
       await writeDocument(at('a.md'), 'Edited before it went.\n');
-      await settle();
       await remove('a.md');
       expect(paths()).toEqual([]);
     });
-    expect(buffered).toContain('docMountChunks.replaceForLink');
+    expect(buffered).not.toContain('docMountChunks.replaceForLink');
     expect(paths()).toEqual([]);
     expect(db.prepare('SELECT COUNT(*) AS n FROM doc_mount_chunks WHERE mountPointId = ?').get(FOLDER).n).toBe(0);
   });

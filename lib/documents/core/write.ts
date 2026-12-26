@@ -14,6 +14,7 @@ import { DocumentConflictError } from './errors';
 import { documentExists, encodingRefusal, heldInAnotherEncoding, pathTaken } from './read';
 import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 import { runDetached } from '@/lib/process/stoppable-runs';
+import { isJobChild } from '@/lib/process/runtime';
 
 /**
  * The mtime precondition failure as minted by the three store writers
@@ -55,16 +56,42 @@ export function isPathTakenError(error: unknown): boolean {
  *    (`rechunkDocumentsAfterCommit` in the job dispatcher).
  *
  * A write to disk is on disk at once in either process, and nothing has
- * chunked it.
+ * chunked it. In the job child it is the parent that does
+ * ({@link indexInParent}).
  */
 function storeWriterOwnsChunking(resolved: ResolvedPath): boolean {
   return resolved.mountType === 'database';
 }
 
 /**
+ * Have the parent index a file the job child just wrote on disk: the file, its
+ * hard-linked names, the embedding jobs and the store's stats. Chunks made here
+ * would be buffered until the job ends and then replace the ones the store's
+ * watcher had made from the disk meanwhile (#1121).
+ *
+ * Waited for, unlike the refresh in the parent: no response is held up in a
+ * job, and the job's next step on the file (a move, a delete) then finds its
+ * index entry settled. A failure is logged, not thrown.
+ */
+async function indexInParent(mountPointId: string, relativePath: string): Promise<void> {
+  logger.debug('afterDocumentWrite: having the parent index a file on disk', { mountPointId, relativePath });
+  try {
+    const { changeFolderStoreIndex } = await import('@/lib/mount-index/folder-store-index');
+    await changeFolderStoreIndex({ kind: 'file-written', file: { mountPointId, relativePath } });
+  } catch (err) {
+    logger.warn('The parent could not index a file after a document write', {
+      mountPointId,
+      path: relativePath,
+      error: getErrorMessage(err),
+    });
+  }
+}
+
+/**
  * Re-index, embed and refresh store stats after a write lands in a store.
  * Fire-and-forget: the caller's response never waits on it, and a failure is
- * logged, not thrown.
+ * logged, not thrown. The one thing the returned promise waits for is a file on
+ * disk written in the job child ({@link indexInParent}).
  *
  * The gate is `mountPointId`, not `scope`: a `scope: 'project'` write into a
  * project's official store needs the same chunk/embed pass as a
@@ -79,10 +106,11 @@ function storeWriterOwnsChunking(resolved: ResolvedPath): boolean {
  * here, not by the caller, so no caller can ask for the pass that would be
  * wrong.
  */
-export function afterDocumentWrite(resolved: ResolvedPath): void {
+export async function afterDocumentWrite(resolved: ResolvedPath): Promise<void> {
   const mountPointId = resolved.mountPointId;
   if (!mountPointId) return;
   const writerChunks = storeWriterOwnsChunking(resolved);
+  if (!writerChunks && isJobChild()) return indexInParent(mountPointId, resolved.relativePath);
   logger.debug('afterDocumentWrite: scheduling store refresh', {
     mountPointId,
     relativePath: resolved.relativePath,
@@ -171,7 +199,7 @@ async function writeThroughStore(
     mountPointId: resolved.mountPointId,
     bytes: content.length,
   });
-  afterDocumentWrite(resolved);
+  await afterDocumentWrite(resolved);
   return { mtime };
 }
 

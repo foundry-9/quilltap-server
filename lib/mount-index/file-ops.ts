@@ -162,9 +162,18 @@ async function prepareFsDestination(mp: DocMountPoint, relativePath: string): Pr
  * stop before its own enqueue, so nobody else schedules these chunks.
  * Best-effort: the bytes are on disk, and the next scan picks up what this
  * missed.
+ *
+ * In the job child the parent does it, at once (`changeFolderStoreIndex`, which
+ * takes the file's hard-linked names along): chunks buffered here would replace
+ * whatever the watcher had indexed by the time the job ends (#1121).
  */
 async function indexFsDestination(mp: DocMountPoint, abs: string, relativePath: string, after: string): Promise<void> {
   try {
+    if (isJobChild()) {
+      logger.debug('Having the parent index a file placed in a folder-backed store', { mountPointId: mp.id, relativePath, after });
+      await changeFolderStoreIndex({ kind: 'file-written', file: { mountPointId: mp.id, relativePath } });
+      return;
+    }
     const outcome = await processMountFile(mp, abs, relativePath);
     const chunksCreated = outcome.status === 'new' || outcome.status === 'modified' ? outcome.chunksCreated : 0;
     logger.debug('Indexed a file placed in a folder-backed store', {

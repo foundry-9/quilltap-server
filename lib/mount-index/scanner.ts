@@ -30,6 +30,7 @@ import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import { walkTree } from '@/lib/files/walk';
 import { PathOutsideBaseError, resolveInside } from '@/lib/paths/resolve-inside';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isJobChild } from '@/lib/process/runtime';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
 const logger = createServiceLogger('MountIndex:Scanner');
@@ -434,6 +435,11 @@ async function recordIndexedFile(
  * anything reads it — hashing it would make iCloud or OneDrive download it.
  * Its index entry, if any, is left as it was.
  *
+ * Parent process only. In the job child the index writes would wait for the
+ * job to end and then undo what the watcher had recorded meanwhile, so it
+ * throws before the first one; the child sends a `file-written` change through
+ * `changeFolderStoreIndex` (`folder-store-index.ts`) instead (#1121).
+ *
  * @param mountPoint   - The mount point this file belongs to
  * @param absolutePath - Full path to the file on disk
  * @param relativePath - Path relative to the mount point's basePath
@@ -445,6 +451,9 @@ export async function processMountFile(
   relativePath: string,
   options: { force?: boolean } = {},
 ): Promise<ProcessFileOutcome> {
+  if (isJobChild()) {
+    throw new Error('processMountFile runs in the parent; the job child goes through changeFolderStoreIndex');
+  }
   const fileType = indexedFileType(mountPoint, relativePath);
   if (!fileType) {
     // A type the indexer reads was turned away by the store's patterns, and a

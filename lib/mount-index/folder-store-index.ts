@@ -1,21 +1,23 @@
 /**
  * The index half of a change to a folder-backed store's files.
  *
- * A move or delete in such a store happens on disk the moment it is asked for,
- * in either process, so its index entry has to change then too. In the job
- * child a repository write is only buffered until the job ends, and by that
- * time the store's folder watcher has indexed the disk as it is: the link the
- * job meant to move may stand for a newer file at the old path, and replaying
- * the move failed and took every other document change of the turn with it
- * (#1116). So {@link changeFolderStoreIndex} sends the change to the parent,
- * which makes it at once on the live rows, outside the job's batch. A job that
- * fails afterwards leaves the index changed, as it leaves the disk.
+ * A write, move or delete in such a store happens on disk the moment it is
+ * asked for, in either process, so its index entry has to change then too. In
+ * the job child a repository write is only buffered until the job ends, and by
+ * that time the store's folder watcher has indexed the disk as it is. The link
+ * the job meant to move may stand for a newer file at the old path, and
+ * replaying the move failed and took every other document change of the turn
+ * with it (#1116). The chunks the job made of an edited file replaced the
+ * watcher's newer ones, embeddings and all (#1121). So
+ * {@link changeFolderStoreIndex} sends the change to the parent, which makes
+ * it at once on the live rows, outside the job's batch. A job that fails
+ * afterwards leaves the index changed, as it leaves the disk.
  *
  * In a database-backed store the index is the store, and a job's changes stay
  * buffered with the rest of its work; nothing here is for one.
  *
- * The callers (`file-ops.ts`, `folder-ops.ts`) have asked the writers' guard
- * and changed the disk.
+ * The callers (`file-ops.ts`, `folder-ops.ts`, the document core's
+ * `write.ts`) have asked the writers' guard and changed the disk.
  *
  * @module mount-index/folder-store-index
  */
@@ -31,9 +33,10 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { emitDocumentMoved } from './db-store-events';
 import { ensureFolderPath } from './folder-paths';
 import { withIndexPathLock } from './index-path-lock';
+import { reindexLinkGroupSiblings } from './link-groups';
 import { publishMountChange } from './realtime';
 import { resolveFsAbsolute } from './resolve-fs-absolute';
-import { processMountFile, removeMountFile } from './scanner';
+import { indexedFileType, processMountFile, removeMountFile } from './scanner';
 import { foldStorePath } from './store-path-fold';
 
 const logger = createServiceLogger('MountIndex:FolderStoreIndex');
@@ -45,6 +48,7 @@ interface StorePath {
 
 /** What happened on disk, for the index to follow. Plain data: it crosses to the parent. */
 export type FolderStoreIndexChange =
+  | { kind: 'file-written'; file: StorePath }
   | { kind: 'file-moved'; linkId: string; from: StorePath; to: StorePath }
   | { kind: 'file-removed'; file: StorePath }
   | { kind: 'folder-moved'; mountPointId: string; fromPath: string; toPath: string }
@@ -53,6 +57,7 @@ export type FolderStoreIndexChange =
 function storesOf(change: FolderStoreIndexChange): string[] {
   switch (change.kind) {
     case 'file-moved': return [...new Set([change.from.mountPointId, change.to.mountPointId])];
+    case 'file-written':
     case 'file-removed': return [change.file.mountPointId];
     case 'folder-moved': return [change.mountPointId];
     case 'folder-removed': return [change.folder.mountPointId];
@@ -83,6 +88,9 @@ export async function changeFolderStoreIndexOnHost(change: FolderStoreIndexChang
 
 async function applyChange(change: FolderStoreIndexChange): Promise<void> {
   switch (change.kind) {
+    case 'file-written':
+      await indexWrittenFile(change.file);
+      return;
     case 'file-moved': {
       const { linkId, from, to } = change;
       const dir = path.posix.dirname(to.relativePath);
@@ -105,6 +113,48 @@ async function applyChange(change: FolderStoreIndexChange): Promise<void> {
       logger.debug('Removed filesystem folder row with the folder', { mountPointId, path: relativePath });
       return;
     }
+  }
+}
+
+/**
+ * Index a file just written on disk, new or edited, from the disk: its own
+ * entry through the document indexer (the indexing lock and the theme-draft
+ * rule included), then its hard-linked names, then a pass that queues whatever
+ * the store has without an embedding. The pass is asked for even when the file
+ * was found unchanged, since whoever indexed it first may not have asked yet.
+ *
+ * A file the store does not index goes to `processMountFile` directly, because
+ * the document indexer passes it over: a picture that has an entry all the same
+ * (a deconversion leaves them) needs its recorded checksum to follow the bytes.
+ *
+ * Best-effort: the bytes are on disk, and the next scan picks up what this missed.
+ */
+async function indexWrittenFile({ mountPointId, relativePath }: StorePath): Promise<void> {
+  const store = await getRepositories().docMountPoints.findById(mountPointId);
+  if (!store || store.mountType === 'database') {
+    logger.debug('No folder-backed store to index a written file in', { mountPointId, relativePath });
+    return;
+  }
+  try {
+    // Loaded when needed, as `link-groups.ts` and `readAgain` load them.
+    const { reindexSingleFile } = await import('@/lib/doc-edit/reindex-file');
+    const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
+    const absolutePath = resolveFsAbsolute(store, relativePath);
+    if (indexedFileType(store, relativePath)) {
+      await reindexSingleFile(mountPointId, relativePath, absolutePath);
+    } else {
+      const { status } = await processMountFile(store, absolutePath, relativePath);
+      logger.debug('Checked the entry of a written file its store does not index', { mountPointId, relativePath, status });
+    }
+    const siblings = await reindexLinkGroupSiblings(mountPointId, relativePath);
+    const queued = await enqueueEmbeddingJobsForMountPoint(mountPointId);
+    logger.debug('Indexed a file written in a folder-backed store', { mountPointId, relativePath, siblings, queued });
+  } catch (err) {
+    logger.warn('Could not finish indexing a written file; the next scan of its store will', {
+      mountPointId,
+      relativePath,
+      error: getErrorMessage(err),
+    });
   }
 }
 

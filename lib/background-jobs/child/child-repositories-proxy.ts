@@ -1650,22 +1650,23 @@ function applyCreatedJobsOverlay(scope: JobScope, args: unknown[], result: unkno
  * would actively corrupt state rather than fail loudly.
  *
  * `linkFilesystemFile` find-or-creates a file row + link row and returns their
- * ids; its in-child callers (`scanner.processMountFile`, `reindexSingleFile`'s
- * filesystem branch — both reached via doc_copy/doc_move to a *filesystem* mount
- * and fire-and-forget reindex during a turn) immediately read `link.id` to insert
+ * ids, which the indexer (`scanner.processMountFile`) immediately reads to insert
  * chunk rows. A buffered write returns `undefined` (so `.id` throws) and, even
  * with a synthetic id, the parent's real `linkFilesystemFile` mints its own link
  * id, so the buffered chunks would dangle and the link's `chunkCount` would lie.
- * This path must run on the parent (host-RPC) or be deferred; it is not
- * child-safe. The throw is always caught by those best-effort callers, so the
- * file is written but left unindexed — the same soft-fail as before this entry.
+ * No child path calls it: a file a job writes, copies or moves on disk is
+ * indexed by the parent at once, over the `changeFolderStoreIndex` host-RPC
+ * (`lib/mount-index/folder-store-index.ts`), and `processMountFile` refuses to
+ * run in the child. The throw here is the backstop. Do not catch it and carry
+ * on: an index write buffered just before it is still replayed, over whatever
+ * the store's watcher has recorded by then (#1121).
  */
 const CHILD_UNSUPPORTED_METHODS: Record<string, string> = {
   'docMountFileLinks.linkFilesystemFile':
     'it find-or-creates a file+link row and returns ids that its callers ' +
     '(scanner.processMountFile, reindexSingleFile) consume to insert chunk rows; ' +
     'a buffered write cannot supply the parent-generated id, so chunks would ' +
-    'dangle. Run it on the parent (host-RPC) or defer it — see ' +
+    'dangle. Have the parent index the file (changeFolderStoreIndex) — see ' +
     'docs/developer/BACKGROUND_JOBS_CHILD.md.',
 };
 
