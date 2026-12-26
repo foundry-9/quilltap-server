@@ -488,7 +488,7 @@ Walk this before every release. In Claude Code, `/release-checklist` walks it: a
 
 ## Git and Github release instructions
 
-Releases are cut with [`/tag-for-release`](../../.claude/commands/tag-for-release.md), in the owner's local checkout on `main` or `bugfix`, after the [checklist above](#checklist-before-release) has been walked (`/release-checklist`). It covers both the dev-to-release and the bugfix-to-release paths: the tree-copy onto `release`, the signed tag, the merge back into `main` and `bugfix`, the `rel/` anchor tag and the next dev and bugfix versions.
+Releases are cut with [`/tag-for-release`](../../.claude/commands/tag-for-release.md), in the owner's local checkout on `main` or `bugfix`, after the [checklist above](#checklist-before-release) has been walked (`/release-checklist`). It covers both the dev-to-release and the bugfix-to-release paths: the merge onto `release` (its content set by a tree-copy), the signed tag, the merge back into `main` and `bugfix`, the `rel/` anchor tag and the next dev and bugfix versions.
 
 Version fields (root `package.json`, `packages/quilltap/package.json` and the README badge) are written only by `scripts/update_version.sh`: with no argument on every commit, and with `--set <version>` in the release steps. Never edit them by hand or with `sed`; a second writer is how the CLI's version drifted from the app's (#527). `.github/workflows/release.yml` refuses a tag whose three fields disagree with it.
 

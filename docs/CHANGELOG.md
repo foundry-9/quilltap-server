@@ -127,6 +127,7 @@
 
 #### Docs
 
+- `/tag-for-release` now makes each release commit a merge of the branch it is cut from, so `bugfix`'s commits become part of `release` and `main` history. A release from `main` first checks for fixes on `bugfix` that `main` does not have, and so does `/release-checklist`. A release from `bugfix` ends by listing any issue its commits fix that GitHub did not close.
 - The developer docs (`BACKGROUND_JOBS_CHILD.md`, `DDL.md` and the document-store and memory rules) describe the behavior added by the fixes for #1121 and #1122.
 - The developer docs (`BACKGROUND_JOBS_CHILD.md`, `DDL.md` and four rules files) describe the behavior added by the fixes for #1114 through #1119.
 - The developer docs (`API.md`, `BACKGROUND_JOBS_CHILD.md`, `DDL.md` and five rules files) describe the behavior added by the fixes for #1108 through #1113.

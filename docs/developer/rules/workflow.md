@@ -4,7 +4,7 @@ Read before working out what changed since a release, filing or fixing a bug, fi
 
 ## The last release
 
-"Since the last release" means since the last production release this code descends from — never a dev tag (`4.14.0-dev.67` also matches `[0-9]*.[0-9]*.[0-9]*`). Use **`scripts/last-release-tag.sh`**: on `main` and branches cut from it, the newest `rel/X.Y.Z` anchor (the release's merge back into main); on `bugfix`, the commit where `X.Y.Z` merged in. Never range from the bare `X.Y.Z` tag — the release commit is a squash, so `git log X.Y.Z..main` lists the whole history. `--name` prints the version. It unshallows and fetches tags in a cloud checkout. For a minor release's notes, the base is `rel/X.(Y-1).0`, not the last patch.
+"Since the last release" means since the last production release this code descends from — never a dev tag (`4.14.0-dev.67` also matches `[0-9]*.[0-9]*.[0-9]*`). Use **`scripts/last-release-tag.sh`**: on `main` and branches cut from it, the newest `rel/X.Y.Z` anchor (the release's merge back into main); on `bugfix`, the commit where `X.Y.Z` merged in. Never range from the bare `X.Y.Z` tag — release commits up to 5.0.1 are squashes, so `git log 5.0.1..main` lists the whole history, and a later patch release doesn't contain main's work in progress. From 5.0.2 on, a release commit is a merge whose second parent is the branch it was cut from, so `bugfix`'s commits reach `main` through the release; add `--first-parent` to a range on `main` to leave them out. `--name` prints the version. It unshallows and fetches tags in a cloud checkout. For a minor release's notes, the base is `rel/X.(Y-1).0`, not the last patch.
 
 ## Filing bugs
 
