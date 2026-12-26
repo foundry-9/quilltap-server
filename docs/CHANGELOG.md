@@ -23,6 +23,10 @@
 - Security: a symbolic link in a folder-backed store or a theme folder whose text goes up (`..`) from a linked folder can no longer be read or written through to a file outside, when a file of the same name exists inside. One of the two path checks placed such a link by its text instead of asking the disk.
 - An upload kept in the database of a folder-backed store can be deleted without an error when its folder on disk has become a link that leaves the store. Nothing outside the store is touched.
 
+#### Developer tooling
+
+- `/tag-for-release` now ends by copying the release notes to the website checkout beside the server's, when it is there (`scripts/copy-release-notes.sh`). `RELEASE_NOTES_DESTINATIONS` in `.env.local` lists other places to copy them and can rename the file, for example to `v{version}.md`; `.env.example` has the format.
+
 ### 5.0.2
 
 #### Fixes
