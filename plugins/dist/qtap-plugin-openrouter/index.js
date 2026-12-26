@@ -448,7 +448,7 @@ var OpenRouterProvider = class {
     const contentStr = typeof content === "string" ? content : "";
     const refusal = typeof choice?.message?.refusal === "string" ? choice.message.refusal : "";
     const hasToolCalls = Array.isArray(choice?.message?.tool_calls) && choice.message.tool_calls.length > 0;
-    const finishReason = !hasToolCalls && refusal ? "refusal" : choice?.finish_reason || "stop";
+    const finishReason = !hasToolCalls && refusal ? "refusal" : choice?.finish_reason || null;
     const reasoningContent = reasoningDeltaText(choice?.message);
     const { usage, cacheUsage } = readOpenRouterUsage(data.usage);
     logger2.debug("OpenRouter Chat Completions send finished", {
@@ -589,7 +589,7 @@ var OpenRouterProvider = class {
         if (done) break;
       }
       const finalToolCalls = withoutNamelessToolCalls(toolCalls.filter(Boolean), "streamViaChatCompletions");
-      const finalFinishReason = finalToolCalls.length > 0 ? streamFinishReason === "length" ? "length" : "tool_calls" : refusalText ? "refusal" : streamFinishReason ?? "stop";
+      const finalFinishReason = finalToolCalls.length > 0 ? streamFinishReason && streamFinishReason !== "length" ? "tool_calls" : streamFinishReason : refusalText ? "refusal" : streamFinishReason;
       logger2.debug("OpenRouter stream finished", {
         context: "OpenRouterProvider.streamViaChatCompletions",
         finishReason: finalFinishReason,

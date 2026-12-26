@@ -42,13 +42,20 @@ type DocMap = Record<string, Record<string, string>>;
 /** projects: projectId -> officialMountPointId | null */
 type ProjectMap = Record<string, string | null>;
 
-function makeRepos(docs: DocMap, projects: ProjectMap = {}) {
+/** `uploads`: paths held by an upload that is not a document, in every mount. */
+function makeRepos(docs: DocMap, projects: ProjectMap = {}, uploads: string[] = []) {
+  const read = async (mountId: string, relPath: string) => {
+    const content = docs[mountId]?.[relPath.toLowerCase()];
+    return content === undefined ? null : { content };
+  };
   return {
     docMountDocuments: {
-      findByMountPointAndPath: jest.fn(async (mountId: string, relPath: string) => {
-        const content = docs[mountId]?.[relPath.toLowerCase()];
-        return content === undefined ? null : { content };
-      }),
+      findByMountPointAndPath: jest.fn(read),
+      findByMountPointAndPathOrThrow: jest.fn(read),
+    },
+    docMountFileLinks: {
+      findByMountPointAndPath: jest.fn(async (mountId: string, relPath: string) =>
+        uploads.includes(relPath) || docs[mountId]?.[relPath.toLowerCase()] !== undefined ? { id: 'link' } : null),
     },
     projects: {
       findByIdRaw: jest.fn(async (id: string) =>
@@ -179,6 +186,13 @@ describe('readAestheticForMount', () => {
     const result = await readAestheticForMount(PROJECT_MOUNT, 'lantern');
     expect(result).toBe('');
   });
+
+  it('rejects when the read fails, never answering as if the file were absent (#1059)', async () => {
+    const repos = makeRepos({});
+    repos.docMountDocuments.findByMountPointAndPathOrThrow.mockRejectedValue(new Error('disk I/O error'));
+    setRepos(repos);
+    await expect(readAestheticForMount(PROJECT_MOUNT, 'lantern')).rejects.toThrow('disk I/O error');
+  });
 });
 
 describe('writeAestheticForMount', () => {
@@ -198,6 +212,16 @@ describe('writeAestheticForMount', () => {
     await writeAestheticForMount(PROJECT_MOUNT, 'aurora', '   ');
     expect(deleteDatabaseDocument).toHaveBeenCalledWith(PROJECT_MOUNT, AURORA_AESTHETICS_FILENAME);
     expect(writeDatabaseDocument).not.toHaveBeenCalled();
+  });
+
+  it.each(['new look', '  '])('refuses %j when an upload that is not a document holds the path (#1033)', async (content) => {
+    setRepos(makeRepos({}, {}, [LANTERN_AESTHETICS_FILENAME]));
+    await expect(writeAestheticForMount(PROJECT_MOUNT, 'lantern', content)).rejects.toMatchObject({
+      name: 'FixedPathOccupiedError',
+      relativePath: LANTERN_AESTHETICS_FILENAME,
+    });
+    expect(writeDatabaseDocument).not.toHaveBeenCalled();
+    expect(deleteDatabaseDocument).not.toHaveBeenCalled();
   });
 });
 

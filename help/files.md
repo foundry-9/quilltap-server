@@ -108,7 +108,7 @@ It is in the folder you were looking at when you clicked **Upload here**. Use **
 
 ### Why did my PNG become a WebP?
 
-Quilltap converts bitmap images (PNG, JPEG, GIF, HEIC, TIFF and AVIF) to WebP when it stores them. This saves space. The conversion is lossy (quality 85), so the stored picture is not byte-for-byte the original, though it looks the same at normal sizes. The file name ends in `.webp`. SVG and BMP files are kept as they are, and a WebP that is already compressed is left alone. An animated GIF becomes an animated WebP.
+Quilltap converts bitmap images (PNG, JPEG, GIF, HEIC, TIFF and AVIF) to WebP when it stores them. This saves space. The conversion is lossy (quality 85), so the stored picture is not byte-for-byte the original, though it looks the same at normal sizes. The file name ends in `.webp`. SVG and BMP files are kept as they are, and most WebP files are left alone. A large lossless WebP (512 KB or more) is re-compressed. An animated GIF becomes an animated WebP.
 
 ### The page says Quilltap Uploads has not been built
 

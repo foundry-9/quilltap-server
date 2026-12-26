@@ -14,7 +14,7 @@ import {
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 
-import type { ConsoleAttachments } from '../data/console-attachments';
+import type { ConsoleAttachments, PendingConsoleAttachment } from '../data/console-attachments';
 import { Icon } from './icon';
 
 /** Text to put in the composer; a new `nonce` replaces what is there. */
@@ -27,7 +27,8 @@ export interface ComposerSeed {
  * Sends a message. `fileIds` is given only when attachments are enabled and
  * any are ready. Return a promise to hold the text and attachments until it
  * settles: they are cleared when it resolves true and kept when it resolves
- * false. Send is off while it is pending.
+ * false. While it is pending Send is off and the attachments given to it cannot
+ * be removed; one added meanwhile can, and stays for the next message.
  */
 export type ComposerSend = (content: string, fileIds?: string[]) => void | Promise<boolean>;
 
@@ -117,7 +118,14 @@ const MAX_HEIGHT = 120;
                 @if (chip.status === 'error') {
                   <span class="text-xs qt-text-destructive" role="alert">{{ chip.error }}</span>
                 }
-                <button type="button" class="qt-console-attachment-remove" [attr.aria-label]="'Remove ' + chip.filename" (click)="files.remove(chip.key)">
+                <button
+                  type="button"
+                  class="qt-console-attachment-remove"
+                  [attr.aria-label]="'Remove ' + chip.filename"
+                  [disabled]="beingSent(chip)"
+                  [attr.title]="beingSent(chip) ? 'Already on its way with your message' : null"
+                  (click)="files.remove(chip.key)"
+                >
                   <qt-icon name="close" class="w-3 h-3" />
                 </button>
               </li>
@@ -174,6 +182,8 @@ export class HelpChatComposer implements OnInit {
   protected readonly dragOver = signal(false);
   /** A Send whose outcome decides whether the text stays. */
   private readonly holding = signal(false);
+  /** The attachments that Send was given: its message names them, so they are not to be discarded. */
+  private readonly sendingIds = signal<ReadonlySet<string>>(new Set());
   protected readonly canSend = computed(() => {
     const files = this.attachments();
     if (this.disabled() || this.holding() || files?.uploading()) return false;
@@ -210,18 +220,25 @@ export class HelpChatComposer implements OnInit {
     if (!this.canSend()) return;
     const content = this.text().trim();
     const ids = this.attachments()?.readyIds() ?? [];
-    const withAttachments = ids.length > 0;
-    const outcome = withAttachments ? this.send()(content, ids) : this.send()(content);
+    const outcome = ids.length > 0 ? this.send()(content, ids) : this.send()(content);
     if (!outcome) {
-      this.clear(withAttachments);
+      this.clear(ids);
       return;
     }
     this.holding.set(true);
+    this.sendingIds.set(new Set(ids));
     void outcome
       .then((sent) => {
-        if (sent) this.clear(withAttachments);
+        if (sent) this.clear(ids);
       })
-      .finally(() => this.holding.set(false));
+      .finally(() => {
+        this.holding.set(false);
+        this.sendingIds.set(new Set());
+      });
+  }
+
+  protected beingSent(chip: PendingConsoleAttachment): boolean {
+    return chip.id !== null && this.sendingIds().has(chip.id);
   }
 
   protected typed(field: HTMLTextAreaElement): void {
@@ -263,8 +280,8 @@ export class HelpChatComposer implements OnInit {
     if (files.length > 0) this.attachments()?.addFiles(files);
   }
 
-  private clear(withAttachments: boolean): void {
-    if (withAttachments) this.attachments()?.clearAfterSend();
+  private clear(sentIds: readonly string[]): void {
+    if (sentIds.length > 0) this.attachments()?.clearAfterSend(sentIds);
     this.text.set('');
     this.textChanged.emit('');
     const field = this.field()?.nativeElement;

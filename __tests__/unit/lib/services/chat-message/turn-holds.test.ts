@@ -97,6 +97,11 @@ describe('qualifiesForFairRotationCheck', () => {
     expect(qualifiesForFairRotationCheck(room, { content: 'hi' }, null)).toBe(true)
   })
 
+  it('looks at a file sent with no words (#1094)', () => {
+    expect(qualifiesForFairRotationCheck(room, { content: '', fileIds: ['f1'] }, null)).toBe(true)
+    expect(qualifiesForFairRotationCheck(room, { content: '', fileIds: [] }, null)).toBe(false)
+  })
+
   it.each([
     ['a whisper', { content: 'hi', targetParticipantIds: ['b'] }],
     ['a nudge', { content: 'hi', nudge: true }],
@@ -264,6 +269,16 @@ describe('leaveFloorWithOperator (#672)', () => {
     expect(recordOperatorPost).toHaveBeenCalledTimes(1)
     expect(frames(controller)).toContain('"paused":true')
     expect(result).toMatchObject({ isPaused: true, hasContent: false, messageId: 'msg-user' })
+  })
+
+  it('hands a file sent with no words to the recorder (#1094)', async () => {
+    const result = await run({ content: '', fileIds: ['f1'] }, 'storyteller', { enqueue: jest.fn() })
+    expect(jest.mocked(recordOperatorPost).mock.calls[0][0]).toMatchObject({
+      content: '',
+      fileIds: ['f1'],
+      attachedFiles: [{ id: 'f1' }],
+    })
+    expect(result.storytellerHold).toEqual({ triggerMessageId: 'msg-user', carina: false })
   })
 
   it('a summons records nothing and ends without a frame', async () => {

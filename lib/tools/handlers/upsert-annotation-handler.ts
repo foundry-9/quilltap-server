@@ -14,7 +14,7 @@ import {
 } from '../upsert-annotation-tool';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { isSignedBySeat, namesOfSeat, type SpeakerNames } from '@/lib/chat/speaker-name-book';
+import { isSignedBySeat, namesOfSeat, type SignatureSeat, type SpeakerNames } from '@/lib/chat/speaker-name-book';
 import type { ConversationAnnotation } from '@/lib/schemas/types';
 import { renderChatConversation } from '@/lib/scriptorium/render-chat';
 import { toError } from '@/lib/error-utils';
@@ -45,13 +45,14 @@ interface AnnotatingSeat {
 async function findNoteUnderAnotherName(
   context: UpsertAnnotationToolContext,
   seat: AnnotatingSeat,
+  seats: ReadonlyArray<SignatureSeat>,
   messageIndex: number
 ): Promise<ConversationAnnotation | null> {
   const { conversationAnnotations } = getRepositories();
   for (const name of namesOfSeat(seat.names, seat.participantId)) {
     if (name === context.characterName) continue;
     const note = await conversationAnnotations.findByMessageIndex(context.chatId, messageIndex, name);
-    if (note && isSignedBySeat(seat.names, seat.participantId, name, note.createdAt)) {
+    if (note && isSignedBySeat(seat.names, seat.participantId, name, note.createdAt, seats)) {
       logger.debug('Found the note this seat left under another name', {
         context: 'upsert-annotation-handler',
         chatId: context.chatId,
@@ -150,16 +151,17 @@ export async function executeUpsertAnnotationTool(
       };
     }
 
-    // A note under the name in force now, unless another seat wrote it while
-    // going by that name: the key is the name, so writing would replace theirs.
+    // A note under the name in force now, unless another seat wrote it, or may
+    // have, while going by that name: the key is the name, so writing would
+    // replace theirs.
     const { seat } = context;
     const signed = await repos.conversationAnnotations.findByMessageIndex(
       context.chatId,
       message_index,
       context.characterName
     );
-    if (signed && seat && !isSignedBySeat(seat.names, seat.participantId, signed.characterName, signed.createdAt)) {
-      logger.warn('Upsert annotation tool: the note under this name is another seat\'s', {
+    if (signed && seat && !isSignedBySeat(seat.names, seat.participantId, signed.characterName, signed.createdAt, chat.participants)) {
+      logger.warn('Upsert annotation tool: the note under this name is not known to be this seat\'s', {
         context: 'upsert-annotation-handler',
         chatId: context.chatId,
         participantId: seat.participantId,
@@ -169,14 +171,14 @@ export async function executeUpsertAnnotationTool(
       return {
         success: false,
         message_index,
-        error: `Message ${message_index} already has a note signed ${context.characterName} that you did not write, so it was left as it is.`,
+        error: `Message ${message_index} already has a note signed ${context.characterName} that you did not write, or that another character of the same name may have written, so it was left as it is.`,
       };
     }
 
     // Otherwise the note this seat left while it went by another name. It is
     // edited in place and keeps the name it was written under: relabeling it
     // would tie the two names together for anyone reading.
-    const existing = signed ?? (seat ? await findNoteUnderAnotherName(context, seat, message_index) : null);
+    const existing = signed ?? (seat ? await findNoteUnderAnotherName(context, seat, chat.participants, message_index) : null);
     const action: 'created' | 'updated' = existing ? 'updated' : 'created';
     const signedAs = existing?.characterName ?? context.characterName;
 

@@ -31,7 +31,7 @@ import {
 } from '@/lib/memory/recall/conversations'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { buildRecentHistoryBlock } from '@/lib/memory/recall/recent-history'
-import type { Memory } from '@/lib/schemas/types'
+import type { ChatMetadata, Memory } from '@/lib/schemas/types'
 import { logger } from '@/lib/logger'
 import { getErrorMessage, toError } from '@/lib/error-utils'
 
@@ -84,14 +84,18 @@ export interface ConversationRecallListsParams {
   relevanceEmbedding?: Float32Array | null
   /** Connection profile maxContext, scales both list sizes (3→10 over 4K→32K). */
   maxContext?: number | null
+  /** See {@link MemoryRecapRequest.summaryWithheld}. */
+  summaryWithheld?: (chat: ChatMetadata) => Promise<boolean>
 }
 
 /**
  * Build the recap's two conversation lists from the character's vault summaries:
  *
  * - **Relevant Past Conversations** — semantic retrieval over the embedded vault
- *   summaries against the current moment.
- * - **Recent Conversations** — recency-ordered, with a short gist.
+ *   summaries against the current moment. It prints a title, a date and an ID,
+ *   never a summary's text, so it has nothing to withhold.
+ * - **Recent Conversations** — recency-ordered, with a short gist. A summary the
+ *   character may not read (`summaryWithheld`) leaves the title and ID alone.
  *
  * Each entry surfaces its conversation UUID in backticks; a closing note tells
  * the LLM the UUID is callable via the `read_conversation` tool. A conversation
@@ -171,9 +175,18 @@ export async function buildConversationRecallLists(
     sections.push(relevantBlock)
   }
   if (recentFiltered.length > 0) {
+    const gists = await Promise.all(recentFiltered.map(async c => {
+      const gist = (c.contextSummary ?? '').trim()
+      if (gist.length === 0 || !(await params.summaryWithheld?.(c))) return gist
+      recapLogger.debug('Recent conversation listed without its summary: it covers what the character has no access to', {
+        characterId,
+        chatId: c.id,
+      })
+      return ''
+    }))
     const entries = recentFiltered
-      .map(c => {
-        const gist = (c.contextSummary ?? '').trim()
+      .map((c, i) => {
+        const gist = gists[i]
         return gist.length > 0
           ? `#### ${c.title} (\`${c.id}\`)\n${truncateGist(gist)}`
           : `#### ${c.title} (\`${c.id}\`)`
@@ -244,6 +257,13 @@ export interface MemoryRecapRequest {
    * contradicts ("Tobias does not know yet") never reaches the narrative as true.
    */
   settled?: readonly Memory[]
+  /**
+   * Must a past chat's summary be kept from this character, because it covers
+   * what was said before the character came (#1024)? The rule is
+   * `isSummaryWithheldFrom` (`lib/chat/summary-vault-copies.ts`), passed in
+   * because this layer may not import it. A live turn always passes it.
+   */
+  summaryWithheld?: (chat: ChatMetadata) => Promise<boolean>
 }
 
 /** Most settled facts sent to the summariser (the archive is budget-sized; this is a ceiling). */
@@ -317,6 +337,7 @@ export async function generateMemoryRecap(req: MemoryRecapRequest): Promise<Memo
       relevanceQuery: relevanceQuery ?? '',
       relevanceEmbedding: req.relevanceEmbedding,
       maxContext,
+      summaryWithheld: req.summaryWithheld,
     })
 
     let narrative = ''

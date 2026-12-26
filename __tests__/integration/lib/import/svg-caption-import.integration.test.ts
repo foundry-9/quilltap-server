@@ -1,7 +1,9 @@
 /**
  * A Files bundle's caption reaches an SVG the store keeps as a document, which
  * has no blob: when the bundle's own file is already here (Overwrite), and when
- * another file here holds the same contents. A real instance.
+ * another file here holds the same contents. An SVG a Files bundle brings in
+ * is kept as a document, as it was where it was exported (#1014). A real
+ * instance.
  */
 
 // --- Mocks (hoisted). The block a real-instance suite copies; see
@@ -84,7 +86,7 @@ async function exportFile(id: string): Promise<any> {
   })() as any);
 }
 
-const importFile = (file: any, conflictStrategy: 'overwrite' | 'skip') =>
+const importFile = (file: any, conflictStrategy: 'overwrite' | 'skip' | 'duplicate') =>
   executeImport(SINGLE_USER_ID, file, { conflictStrategy, includeMemories: false, includeRelatedEntities: false } as any);
 
 beforeAll(async () => { instance = await startRealInstance('svg-caption-import'); }, 240_000);
@@ -115,4 +117,23 @@ it('captions an SVG document that already holds the same contents', async () => 
 
   expect(await uploadsLinks(mountPointId)).toHaveLength(before);
   expect((await link(id)).description).toBe('The lighthouse');
+});
+
+it('brings an SVG document in as a document, with its caption and meta (#1014)', async () => {
+  const id = await fileSvg('causeway.svg', 6);
+  await getRepositories().docMountFileLinks.update(id, { description: 'The causeway' });
+  const file = await exportFile(id);
+  const { mountPointId } = await link(id);
+  const before = new Set((await uploadsLinks(mountPointId)).map((one) => one.id));
+
+  const result = await importFile(file, 'duplicate');
+
+  expect(result.warnings).toEqual([]);
+  const added = (await uploadsLinks(mountPointId)).filter((one) => !before.has(one.id));
+  expect(added).toEqual([
+    expect.objectContaining({ fileType: 'txt', description: 'The causeway', originalFileName: 'causeway.svg', originalMimeType: 'image/svg+xml' }),
+  ]);
+  const document = await getRepositories().docMountDocuments.findByMountPointAndPath(mountPointId, added[0]!.relativePath);
+  expect(document!.content).toBe('<svg xmlns="http://www.w3.org/2000/svg"><circle r="6"/></svg>');
+  expect((await getRepositories().docMountLinkMeta.findByLinkIds([added[0]!.id])).get(added[0]!.id)).toMatchObject({ source: 'UPLOADED' });
 });

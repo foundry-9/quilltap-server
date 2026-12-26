@@ -10,8 +10,13 @@
  *     {@link FOLD_MAX_WINDOW_MESSAGES}, at most `maxSlices` per run (the rest
  *     waits for the next fold or catch-up job, from the advanced cursor).
  *  3. **Cursor.** Advanced past each slice as it is read — only ever past
- *     messages the window covered (bugs 206, 207). A slice lost to a timeout
- *     stops the run there and leaves the cursor before it.
+ *     messages the window covered (bugs 206, 207). A slice that lost a call to
+ *     a timeout stops the run there, admits nothing (`runPass` reads a window
+ *     whole or not at all, #1113) and leaves the cursor before it, so the next
+ *     run asks all of its calls again without forming any memory twice. A dry
+ *     run stops there too, but keeps the candidates of the answered calls.
+ *     The chat's real cursor moves in the parent at once, with the slice's
+ *     memories, even from the job child (`cursors.ts`, #1119).
  *
  * Best-effort: never throws into the fold; the result says what happened.
  *
@@ -60,8 +65,8 @@ export interface RunFoldInput {
 export interface FoldResult extends PassResult {
   /**
    * Set when the pass did nothing on purpose or could not run: `mode-turn`, `empty-window`,
-   * `behind-cursor`, `nothing-to-observe`, `nobody-present`, `rate-limited` (a slice's holders
-   * were all at the hourly cap; it and the rest are left unread), `error`; catch-ups add
+   * `behind-cursor`, `nothing-to-observe`, `nobody-present`, `rate-limited` (the holders of a
+   * slice's call, or for episodes of all its calls, were at the hourly cap; it and the rest are left unread), `error`; catch-ups add
    * `not-idle` and `never-folded`.
    */
   skippedReason?: string
@@ -69,7 +74,11 @@ export interface FoldResult extends PassResult {
   slices: number
   /** Slices left unread because the run hit `maxSlices`. */
   slicesDeferred: number
-  /** Where the cursor now stands, when this run moved it. */
+  /**
+   * Where the cursor stood after this run's last advance. That can be earlier
+   * than what the run read (its last message was deleted meanwhile) or later
+   * (another job had read further). Null when no advance found a place for it.
+   */
   cursorAdvancedTo: string | null
 }
 
@@ -87,11 +96,25 @@ function passFor(name: FoldCursorPass, input: RunFoldInput): ExtractionPass {
   return name === 'other-fold' ? otherFoldPass() : episodeFoldPass({ skipHolderIds: input.skipHolderIds })
 }
 
-async function advance(ctx: ExtractionContext, pass: FoldCursorPass, messageId: string | null, result: FoldResult): Promise<void> {
+async function advance(
+  ctx: ExtractionContext,
+  pass: FoldCursorPass,
+  messageId: string | null,
+  result: FoldResult,
+  read: readonly MessageEvent[] = [],
+): Promise<void> {
   if (!messageId) return
   try {
-    await ctx.cursors.advance(pass, messageId)
-    result.cursorAdvancedTo = messageId
+    const standsAt = await ctx.cursors.advance(pass, messageId, read.map(m => m.id))
+    if (standsAt) result.cursorAdvancedTo = standsAt
+    if (standsAt !== messageId) {
+      logger.debug('[Memory] Fold cursor does not stand where this run read to', {
+        chatId: ctx.chat.id,
+        pass,
+        readThrough: messageId,
+        standsAt,
+      })
+    }
   } catch (error) {
     logger.warn('[Memory] Failed to advance extraction cursor', {
       chatId: ctx.chat.id,
@@ -197,7 +220,7 @@ export async function runFoldPass(
         })
         break
       }
-      await advance(ctx, passName, slice.coverThroughMessageId, result)
+      await advance(ctx, passName, slice.coverThroughMessageId, result, slice.messages)
     }
     if (!result.rateDeferred && slicesWithNoCalls === result.slices && result.timedOut === 0) {
       result.skippedReason = passName === 'episode-fold' ? 'nobody-present' : 'nothing-to-observe'

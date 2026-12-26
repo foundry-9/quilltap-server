@@ -53,8 +53,27 @@ const BADGES = [
   'wardrobe-hair', 'wardrobe-shared', 'capability',
 ] as const;
 
-/** Badges worn on an item's row in the Wardrobe and the item browsers, which is a card. */
-const CARD_BADGES = BADGES.filter((b) => b.startsWith('wardrobe-'));
+type Badge = (typeof BADGES)[number];
+
+/**
+ * Badges drawn on something other than the page, by the surface under them.
+ * A badge's background is a tint, so each surface gives it another colour.
+ */
+const BADGES_ON_SURFACES: ReadonlyArray<readonly [over: `--${string}`, badges: readonly Badge[]]> = [
+  [
+    '--qt-card-bg',
+    [
+      // an item's row in the Wardrobe and the item browsers
+      'wardrobe-top', 'wardrobe-bottom', 'wardrobe-footwear', 'wardrobe-accessories', 'wardrobe-hair', 'wardrobe-shared',
+      // the field badge on a Character Optimizer suggestion (`OPTIMIZER_FIELD_BADGE_CLASS`)
+      'primary', 'secondary', 'character', 'user-character', 'chat', 'memory', 'message', 'project',
+    ],
+  ],
+  // the search dialog's results (a memory's "Manual" badge wears the user-character colours)
+  ['--theme-popover', ['character', 'user-character', 'chat', 'tag', 'memory', 'message', 'related']],
+  // the origin badge in the outfit component picker: a chip, and a row under the pointer
+  ['--theme-muted', ['wardrobe-shared']],
+];
 
 export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   // ---- colors: page text and each surface's own foreground
@@ -90,8 +109,8 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
   pair('--qt-rp-button-ooc-fg', '--qt-rp-button-ooc-bg'),
   // ---- category: badge text on the badge's tinted surface
   ...BADGES.map((b) => pair(`--qt-badge-${b}-fg`, `--qt-badge-${b}-bg`)),
-  // the tint lets the surface through, so on a card it is another colour than on the page
-  ...CARD_BADGES.map((b) => pair(`--qt-badge-${b}-fg`, `--qt-badge-${b}-bg`, 'text', '--qt-card-bg')),
+  // the tint lets the surface through, so on a card, popover or muted fill it is another colour than on the page
+  ...BADGES_ON_SURFACES.flatMap(([over, badges]) => badges.map((b) => pair(`--qt-badge-${b}-fg`, `--qt-badge-${b}-bg`, 'text', over))),
   // the project colour is also drawn as plain text on the page
   pair('--theme-category-project-foreground', '--theme-background'),
   pair('--theme-category-project-foreground', '--theme-card'),

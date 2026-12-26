@@ -1,3 +1,8 @@
+import { TestBed } from '@angular/core/testing';
+import { QueryClient } from '@tanstack/angular-query';
+
+import { queryKeys } from '@/lib/query/keys';
+
 import { clearBody, pressKey } from '../../../testing/dom';
 import { jsonResponse, type RecordedRequest } from '../../../testing/query-harness';
 import { button, type } from '../../settings/spec-harness';
@@ -7,8 +12,12 @@ import { TextReplacementCard } from './text-replacement-card';
 const RULES = '/api/v1/settings/text-replacements';
 const rule = (id: string, fromText: string, toText: string) => ({ id, fromText, toText, caseSensitive: false, enabled: true });
 
+/** Replace the stored rules, as a save in another window does. */
+let elsewhere: (changed: ReturnType<typeof rule>[]) => void;
+
 async function card(first = [rule('one', 'teh', 'the')], refuse?: string) {
   let rules = first;
+  elsewhere = (changed) => (rules = changed);
   const keep = (change: () => void) => () => {
     if (refuse) return jsonResponse({ error: refuse }, 409);
     change();
@@ -59,6 +68,20 @@ describe('the Text Replacement card', () => {
     const { until, requests } = await card();
     blur(control('With this text'));
     type(control('With this text'), 'thee');
+    blur(control('With this text'));
+    await until(() => expect(requests.filter((one) => one.url === `${RULES}/one`).map((one) => one.body)).toEqual([{ toText: 'thee' }]));
+  });
+
+  it('follows a rule another window changed, and does not write the old text back (#1064)', async () => {
+    const { until, requests } = await card();
+    type(control('With this text'), 'thee');
+    elsewhere([rule('one', 'tehn', 'then')]);
+    await TestBed.inject(QueryClient).invalidateQueries({ queryKey: queryKeys.settings.textReplacements });
+
+    await until(() => expect(control('Replace this text').value).toBe('tehn'));
+    // What is being typed here stays.
+    expect(control('With this text').value).toBe('thee');
+    blur(control('Replace this text'));
     blur(control('With this text'));
     await until(() => expect(requests.filter((one) => one.url === `${RULES}/one`).map((one) => one.body)).toEqual([{ toText: 'thee' }]));
   });

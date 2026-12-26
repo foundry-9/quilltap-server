@@ -17,6 +17,7 @@ import {
   resolveRequestTimeoutMs,
 } from '@quilltap/plugin-sdk/runtime';
 import { listInstalledModels } from './model-catalog';
+import { cutOffToolName, refusalReason, refusalReasonFromText } from './server-error';
 import { ThinkTagStreamParser, extractThinkBlocks } from './think-parser';
 import {
   applyOllamaProfileParameters,
@@ -30,10 +31,11 @@ const logger = createPluginLogger('qtap-plugin-ollama');
  * parameter — e.g. `"<model> does not support thinking"` on models whose
  * template Ollama can't drive either way, or an effort level on a server too
  * old to know them. The caller retries once without the parameter so such
- * models keep working with the default profile.
+ * models keep working with the default profile. A tool call that was cut off is
+ * no such complaint, even when the tool it names has "think" in its name.
  */
 function isThinkRejection(errorText: string): boolean {
-  return /think/i.test(errorText);
+  return /think/i.test(errorText) && !cutOffToolName(refusalReasonFromText(errorText));
 }
 
 /**
@@ -83,6 +85,80 @@ export function toOllamaToolArguments(args: unknown, toolName?: string): Record<
     });
   }
   return {};
+}
+
+/** What a streamed reply amounted to, for its closing chunk. */
+interface FinishedReply {
+  model: string;
+  finishReason: 'length' | 'tool_calls' | 'stop';
+  /** The visible text of the whole reply. */
+  content: string;
+  reasoning: string;
+  /** The whole tool calls, as Ollama sent them. */
+  toolCalls: any[];
+  /** The tool whose call the reply was still writing when it was cut off. */
+  cutOffTool?: string;
+  promptTokens: number;
+  completionTokens: number;
+  attachmentResults: StreamChunk['attachmentResults'];
+}
+
+/**
+ * The closing chunk of a streamed reply. Its raw response is in the OpenAI
+ * shape, where the host's tool-call parser and finish-reason reader look.
+ *
+ * A cut-off call goes in with arguments that are not whole JSON, as a provider
+ * that passes the partial call along would send it: the parser never runs such
+ * a call, and the host tells the model that it was cut off (#1084).
+ */
+function closingChunk(reply: FinishedReply): StreamChunk {
+  const { cutOffTool } = reply;
+  // Ollama: { id, function: { name, arguments: object } }
+  // OpenAI: { id, type: 'function', function: { name, arguments: string } }
+  const toolCalls = reply.toolCalls.map((tc: any) => ({
+    // Beside a cut-off call, which has an id, every call needs one to be paired.
+    id: tc.id ?? (cutOffTool ? `call_${crypto.randomUUID()}` : undefined),
+    type: 'function',
+    function: {
+      name: tc.function?.name,
+      // Arguments may already be an object (Ollama) or string (OpenAI)
+      arguments: typeof tc.function?.arguments === 'string'
+        ? tc.function.arguments
+        : JSON.stringify(tc.function?.arguments || {}),
+    },
+  }));
+  if (cutOffTool) {
+    toolCalls.push({
+      id: `call_${crypto.randomUUID()}`,
+      type: 'function',
+      function: { name: cutOffTool, arguments: '{' },
+    });
+  }
+
+  // A reply that ended in an error usually came without its token counts.
+  const hasUsage = !cutOffTool || reply.promptTokens > 0 || reply.completionTokens > 0;
+  return {
+    content: '',
+    done: true,
+    ...(hasUsage
+      ? {
+          usage: {
+            promptTokens: reply.promptTokens,
+            completionTokens: reply.completionTokens,
+            totalTokens: reply.promptTokens + reply.completionTokens,
+          },
+        }
+      : {}),
+    attachmentResults: reply.attachmentResults,
+    rawResponse: {
+      model: reply.model,
+      choices: [{ finish_reason: reply.finishReason }],
+      message: { role: 'assistant', content: reply.content },
+      // At the top level, where parseOpenAIToolCalls looks.
+      ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+    },
+    ...(reply.reasoning ? { reasoningContent: reply.reasoning } : {}),
+  };
 }
 
 /**
@@ -267,6 +343,9 @@ export class OllamaProvider implements TextProvider {
       }
 
       const data = await response.json();
+      if (data?.error) {
+        throw new Error(`Ollama API error: ${refusalReason(data, 'unknown error')}`);
+      }
       // Reasoning may arrive on the dedicated `thinking` field (Ollama parsed
       // the template) or as inline `<think>` blocks in the content (it did
       // not). Route both into reasoningContent and keep the message clean.
@@ -352,6 +431,30 @@ export class OllamaProvider implements TextProvider {
         enableThinking,
       });
       if (!response.ok) {
+        // A call cut off before the reply had shown anything: the server can
+        // still refuse the whole request, but it is the same cut-off reply.
+        const cutOffTool = cutOffToolName(refusalReasonFromText(errorText));
+        if (cutOffTool) {
+          logger.warn('Ollama reply ended partway through a tool call', {
+            context: 'OllamaProvider.streamMessage',
+            model: params.model,
+            toolName: cutOffTool,
+            status: response.status,
+            error: errorText,
+          });
+          yield closingChunk({
+            model: params.model,
+            finishReason: 'length',
+            content: '',
+            reasoning: '',
+            toolCalls: [],
+            cutOffTool,
+            promptTokens: 0,
+            completionTokens: 0,
+            attachmentResults,
+          });
+          return;
+        }
         logger.error('Ollama streaming API error', { context: 'OllamaProvider.streamMessage', status: response.status, error: errorText });
         throw new Error(`Ollama API error: ${response.status} ${errorText}`);
       }
@@ -405,143 +508,9 @@ export class OllamaProvider implements TextProvider {
           for (const line of lines) {
             const trimmedLine = line.trim();
             if (!trimmedLine) continue;
+            let data: any;
             try {
-              const data = JSON.parse(trimmedLine);
-
-              // Log parsed data structure
-              // Track model name for raw response
-              if (data.model) {
-                lastModel = data.model;
-              }
-
-              // Capture tool calls from the message
-              if (data.message?.tool_calls && Array.isArray(data.message.tool_calls)) {
-                toolCalls = [...toolCalls, ...data.message.tool_calls];
-              }
-
-              let reasoningGrew = false;
-              if (typeof data.message?.thinking === 'string' && data.message.thinking) {
-                reasoningSoFar += data.message.thinking;
-                reasoningGrew = true;
-              }
-
-              if (data.message?.content) {
-                const visible = thinkParser.push(data.message.content);
-                if (thinkParser.reasoning.length > inlineReasoningSeen) {
-                  reasoningSoFar += thinkParser.reasoning.slice(inlineReasoningSeen);
-                  inlineReasoningSeen = thinkParser.reasoning.length;
-                  reasoningGrew = true;
-                }
-                if (visible) {
-                  chunkCount++;
-                  totalContent += visible;
-                  yield {
-                    content: visible,
-                    done: false,
-                    ...(reasoningGrew ? { reasoningContent: reasoningSoFar } : {}),
-                  };
-                  reasoningGrew = false;
-                }
-              } else if (data.message && !data.message.content && !data.done && !data.message.tool_calls) {
-                // Log cases where message exists but has no content and no tool calls
-              }
-
-              if (reasoningGrew) {
-                yield {
-                  content: '',
-                  done: false,
-                  reasoningContent: reasoningSoFar,
-                };
-              }
-
-              // Track token usage
-              if (data.prompt_eval_count) {
-                totalPromptTokens = data.prompt_eval_count;
-              }
-              if (data.eval_count) {
-                totalCompletionTokens = data.eval_count;
-              }
-
-              // Final chunk
-              if (data.done) {
-                streamEnded = true;
-                // Release anything the think parser held back (a trailing
-                // partial tag, or an unterminated think block's reasoning).
-                const tail = thinkParser.flush();
-                if (thinkParser.reasoning.length > inlineReasoningSeen) {
-                  reasoningSoFar += thinkParser.reasoning.slice(inlineReasoningSeen);
-                  inlineReasoningSeen = thinkParser.reasoning.length;
-                }
-                if (tail) {
-                  chunkCount++;
-                  totalContent += tail;
-                  yield { content: tail, done: false };
-                }
-                if (reasoningSoFar) {
-                  logger.debug('Ollama stream carried reasoning', {
-                    context: 'OllamaProvider.streamMessage',
-                    model: lastModel,
-                    enableThinking,
-                    reasoningChars: reasoningSoFar.length,
-                    inlineChars: inlineReasoningSeen,
-                  });
-                }
-
-                // Build rawResponse object in OpenAI format for tool detection
-                // This allows the tool-executor to parse tool calls
-                const finishReason = ollamaFinishReason(data, toolCalls.length > 0);
-                logger.debug('Ollama stream finished', {
-                  context: 'OllamaProvider.streamMessage',
-                  model: lastModel,
-                  finishReason,
-                  doneReason: data.done_reason,
-                  toolCallCount: toolCalls.length,
-                });
-                const rawResponse: any = {
-                  model: lastModel,
-                  // Where the host's finish-reason reader looks.
-                  choices: [{ finish_reason: finishReason }],
-                  message: {
-                    role: 'assistant',
-                    content: totalContent,
-                  },
-                };
-
-                // Include tool_calls in the response if present
-                // Normalize Ollama format to OpenAI format for parseOpenAIToolCalls compatibility
-                if (toolCalls.length > 0) {
-                  // Convert Ollama tool call format to OpenAI format
-                  // Ollama: { id, function: { name, arguments: object } }
-                  // OpenAI: { id, type: 'function', function: { name, arguments: string } }
-                  const normalizedToolCalls = toolCalls.map((tc: any) => ({
-                    id: tc.id,
-                    type: 'function',
-                    function: {
-                      name: tc.function?.name,
-                      // Arguments may already be an object (Ollama) or string (OpenAI)
-                      arguments: typeof tc.function?.arguments === 'string'
-                        ? tc.function.arguments
-                        : JSON.stringify(tc.function?.arguments || {}),
-                    },
-                  }));
-
-                  // Put tool_calls at top level for parseOpenAIToolCalls to find
-                  rawResponse.tool_calls = normalizedToolCalls;
-                }
-
-                yield {
-                  content: '',
-                  done: true,
-                  usage: {
-                    promptTokens: totalPromptTokens,
-                    completionTokens: totalCompletionTokens,
-                    totalTokens: totalPromptTokens + totalCompletionTokens,
-                  },
-                  attachmentResults,
-                  rawResponse,
-                  ...(reasoningSoFar ? { reasoningContent: reasoningSoFar } : {}),
-                };
-              }
+              data = JSON.parse(trimmedLine);
             } catch (e) {
               // A line that won't parse. At end-of-stream it's the final
               // buffered tail — a partial or empty trailing fragment is normal,
@@ -562,6 +531,135 @@ export class OllamaProvider implements TextProvider {
                   error: e instanceof Error ? e.message : String(e),
                 });
               }
+              continue;
+            }
+            if (!data || typeof data !== 'object') {
+              logger.warn('Skipping an Ollama stream line that is not an object', {
+                context: 'OllamaProvider.streamMessage',
+                line: trimmedLine.substring(0, 100),
+              });
+              continue;
+            }
+
+            // Once a reply has started its status is already 200, so the
+            // server reports a failure as a line of the stream. A call cut off
+            // partway is reported this way too, and it ends the reply as an
+            // output limit does; anything else fails the turn (#1084).
+            let cutOffTool: string | undefined;
+            if (data.error) {
+              const reason = refusalReason(data, 'unknown error');
+              cutOffTool = cutOffToolName(reason);
+              if (!cutOffTool) throw new Error(`Ollama API error: ${reason}`);
+              // The server does not say why the reply stopped there; the
+              // output limit is the usual cause.
+              logger.warn('Ollama reply ended partway through a tool call', {
+                context: 'OllamaProvider.streamMessage',
+                model: lastModel,
+                toolName: cutOffTool,
+                contentChars: totalContent.length,
+                error: reason,
+              });
+            }
+
+            // Track model name for raw response
+            if (data.model) {
+              lastModel = data.model;
+            }
+
+            // Capture tool calls from the message
+            if (data.message?.tool_calls && Array.isArray(data.message.tool_calls)) {
+              toolCalls = [...toolCalls, ...data.message.tool_calls];
+            }
+
+            let reasoningGrew = false;
+            if (typeof data.message?.thinking === 'string' && data.message.thinking) {
+              reasoningSoFar += data.message.thinking;
+              reasoningGrew = true;
+            }
+
+            if (data.message?.content) {
+              const visible = thinkParser.push(data.message.content);
+              if (thinkParser.reasoning.length > inlineReasoningSeen) {
+                reasoningSoFar += thinkParser.reasoning.slice(inlineReasoningSeen);
+                inlineReasoningSeen = thinkParser.reasoning.length;
+                reasoningGrew = true;
+              }
+              if (visible) {
+                chunkCount++;
+                totalContent += visible;
+                yield {
+                  content: visible,
+                  done: false,
+                  ...(reasoningGrew ? { reasoningContent: reasoningSoFar } : {}),
+                };
+                reasoningGrew = false;
+              }
+            } else if (data.message && !data.message.content && !data.done && !data.message.tool_calls) {
+              // Log cases where message exists but has no content and no tool calls
+            }
+
+            if (reasoningGrew) {
+              yield {
+                content: '',
+                done: false,
+                reasoningContent: reasoningSoFar,
+              };
+            }
+
+            // Track token usage
+            if (data.prompt_eval_count) {
+              totalPromptTokens = data.prompt_eval_count;
+            }
+            if (data.eval_count) {
+              totalCompletionTokens = data.eval_count;
+            }
+
+            // Final chunk
+            if (data.done || cutOffTool) {
+              // After an error the rest is not read, so the request is hung up.
+              streamEnded = !cutOffTool;
+              // Release anything the think parser held back (a trailing
+              // partial tag, or an unterminated think block's reasoning).
+              const tail = thinkParser.flush();
+              if (thinkParser.reasoning.length > inlineReasoningSeen) {
+                reasoningSoFar += thinkParser.reasoning.slice(inlineReasoningSeen);
+                inlineReasoningSeen = thinkParser.reasoning.length;
+              }
+              if (tail) {
+                chunkCount++;
+                totalContent += tail;
+                yield { content: tail, done: false };
+              }
+              if (reasoningSoFar) {
+                logger.debug('Ollama stream carried reasoning', {
+                  context: 'OllamaProvider.streamMessage',
+                  model: lastModel,
+                  enableThinking,
+                  reasoningChars: reasoningSoFar.length,
+                  inlineChars: inlineReasoningSeen,
+                });
+              }
+
+              const finishReason = cutOffTool ? 'length' : ollamaFinishReason(data, toolCalls.length > 0);
+              logger.debug('Ollama stream finished', {
+                context: 'OllamaProvider.streamMessage',
+                model: lastModel,
+                finishReason,
+                doneReason: data.done_reason,
+                toolCallCount: toolCalls.length,
+              });
+              yield closingChunk({
+                model: lastModel,
+                finishReason,
+                content: totalContent,
+                reasoning: reasoningSoFar,
+                toolCalls,
+                cutOffTool,
+                promptTokens: totalPromptTokens,
+                completionTokens: totalCompletionTokens,
+                attachmentResults,
+              });
+              if (cutOffTool) return;
             }
           }
           if (done) {

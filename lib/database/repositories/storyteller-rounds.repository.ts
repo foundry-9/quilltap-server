@@ -30,15 +30,44 @@ export class StorytellerRoundsRepository extends AbstractBaseRepository<Storytel
     super('storyteller_rounds', StorytellerRoundSchema);
   }
 
-  /** The chat's latest round that is not closed (open or running), if any. */
+  /** Every round of the chat that is not closed (open or running), newest first. */
+  async findUnclosedForChat(chatId: string): Promise<StorytellerRound[]> {
+    return this.safeQuery(
+      async () => {
+        const rows = await this.findByFilter({ chatId } as TypedQueryFilter<StorytellerRound>);
+        return rows
+          .filter((row) => row.status !== 'closed')
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      },
+      'Error finding unclosed storyteller rounds',
+      { chatId },
+      []
+    );
+  }
+
+  /**
+   * The chat's current round, if it is not closed (open or running). An
+   * unclosed round with a later round after it was left behind, not in play,
+   * so it is not returned (#1071); `findUnclosedForChat` still finds it.
+   */
   async findActiveForChat(chatId: string): Promise<StorytellerRound | null> {
     return this.safeQuery(
       async () => {
         const rows = await this.findByFilter({ chatId } as TypedQueryFilter<StorytellerRound>);
-        const active = rows
+        const [active] = rows
           .filter((row) => row.status !== 'closed')
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-        return active[0] ?? null;
+        if (!active) return null;
+        if (rows.some((row) => row.createdAt > active.createdAt)) {
+          logger.debug('Storyteller round left unclosed behind a later one — not active', {
+            context: 'storyteller-rounds.repository',
+            chatId,
+            roundId: active.id,
+            status: active.status,
+          });
+          return null;
+        }
+        return active;
       },
       'Error finding active storyteller round',
       { chatId },

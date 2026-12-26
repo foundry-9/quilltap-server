@@ -51,7 +51,7 @@ const logger = createServiceLogger('TurnHolds')
 export type TurnHold = 'paused' | 'storyteller' | null
 
 type HoldOptions = Pick<SendMessageOptions,
-  'continueMode' | 'neverPauseForUser' | 'targetParticipantIds' | 'respondingParticipantId' | 'nudge' | 'content'>
+  'continueMode' | 'neverPauseForUser' | 'targetParticipantIds' | 'respondingParticipantId' | 'nudge' | 'content' | 'fileIds'>
 
 /**
  * Decide whether this send's post is held (pure).
@@ -87,7 +87,9 @@ export function resolveTurnHold(
  * Whether a send is one the fair-rotation guard should look at (pure). A
  * whisper, a nudge, an explicit responding participant or a continue-mode turn
  * name their own speaker; a held post is already held (and a storyteller round
- * asks every LLM seat at once); a single-character chat has no rotation.
+ * asks every LLM seat at once); a single-character chat has no rotation. A file
+ * sent with no words is a post like any other (#1094); tool results alone are
+ * nobody's turn.
  */
 export function qualifiesForFairRotationCheck(
   chat: Pick<ChatMetadataBase, 'participants'>,
@@ -99,7 +101,7 @@ export function qualifiesForFairRotationCheck(
     && !options.respondingParticipantId
     && !isOperatorWhisperSend(options)
     && !options.nudge
-    && !!options.content
+    && (!!options.content || (options.fileIds?.length ?? 0) > 0)
     && isMultiCharacterChat(chat.participants)
 }
 

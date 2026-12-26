@@ -44,7 +44,7 @@ Turn this on if a character often fails to recall something that is clearly conn
 
 ## Consult past conversations every turn
 
-Every conversation a character takes part in is summarized and the summary is filed in the character's vault (the document store Quilltap keeps for that character), in a folder called `Conversation Summaries`. Quilltap uses those files to give the character a short list of related past conversations, with an ID the character can pass to the `read_conversation` tool to read the full transcript.
+Every conversation a character takes part in is summarized and the summary is filed in the character's vault (the document store Quilltap keeps for that character), in a folder called `Conversation Summaries`. Quilltap uses those files to give the character a short list of related past conversations, with an ID the character can pass to the `read_conversation` tool to read the full transcript. A character who joined a chat without its history gets no copy of a summary that covers what was said before they joined, and reads only the part of the transcript from when they joined. See [Chat Sidebar](chat-participants.md).
 
 By default Quilltap updates that list at three moments only: when a chat opens (or a character joins), when a new summary is written, and when someone speaks about the past. If the conversation drifts to a new subject in between, the list is out of date.
 

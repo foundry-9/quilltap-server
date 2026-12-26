@@ -5,7 +5,7 @@
 
 import { LogTransport, ConsoleTransport, getFileTransport, ParentChannelTransport } from '@/lib/logging/transports';
 import { env } from '@/lib/env';
-import { getLogsDir, isDockerEnvironment } from '@/lib/paths';
+import { fileLogTarget } from '@/lib/logging/file-log-target';
 import { hasParentChannel, isJobChild } from '@/lib/process/runtime';
 import { LogLevel, LOG_LEVELS } from '@/lib/logging/level';
 
@@ -23,8 +23,8 @@ interface LogContext {
 /**
  * Initialize transports based on environment configuration
  *
- * Uses centralized path resolution from lib/paths.ts for log directory,
- * with fallback to LOG_FILE_PATH env var if explicitly set to a custom value.
+ * The log directory and the size limits come from `fileLogTarget`, which the
+ * migration logger shares.
  *
  * The file transport is the process's one transport for its directory
  * (`getFileTransport`), however many bundle copies of this module build a
@@ -46,20 +46,8 @@ function initializeTransports(): LogTransport[] {
   }
 
   if (output === 'file' || output === 'both') {
-    const maxFileSize = env.LOG_FILE_MAX_SIZE ? Number.parseInt(env.LOG_FILE_MAX_SIZE) : undefined;
-    const maxFiles = env.LOG_FILE_MAX_FILES ? Number.parseInt(env.LOG_FILE_MAX_FILES) : undefined;
-
-    // Use explicit LOG_FILE_PATH if set to a non-default value, otherwise use centralized path
-    // Default value from env schema is './logs', so check if it's been explicitly changed
-    const logPath = env.LOG_FILE_PATH && env.LOG_FILE_PATH !== './logs'
-      ? env.LOG_FILE_PATH
-      : getLogsDir();
-
-    transports.push(getFileTransport(
-      logPath,
-      maxFileSize,
-      maxFiles
-    ));
+    const { dir, maxFileSize, maxFiles } = fileLogTarget(env);
+    transports.push(getFileTransport(dir, maxFileSize, maxFiles));
   }
 
   return transports;

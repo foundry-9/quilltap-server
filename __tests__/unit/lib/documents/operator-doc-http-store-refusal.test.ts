@@ -94,6 +94,21 @@ describe('a document whose store refuses the write', () => {
     ) as never)
   })
 
+  it('a rename undone because a file was saved over meanwhile is a 423 that says so (#1109)', async () => {
+    const reason = 'Another file was saved at the destination while a.md was being moved. Both files were kept, and a.md is still where it was.'
+    jest.mocked(renameDocument).mockRejectedValue(new FileOpError(reason, 'CONFLICT'))
+    const outcome = await renameDocumentResponse(
+      ctx,
+      resolved,
+      { scope: 'document_store', mountPoint: 'mp-1', oldFilePath: 'notes/a.md', newFilePath: 'notes/b.md' },
+      log,
+    )
+    expect(outcome.ok).toBe(false)
+    const { response } = outcome as { response: Response }
+    expect(response.status).toBe(423)
+    expect((await response.json()).error).toBe(reason)
+  })
+
   it('a delete is a 423', async () => {
     jest.mocked(deleteDocument).mockRejectedValue(refusal())
     await expectStoreRefusal(await deleteDocumentResponse(resolved, target, log) as never)

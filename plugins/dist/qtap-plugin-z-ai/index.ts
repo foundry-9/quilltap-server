@@ -14,7 +14,7 @@ import type { ImageProviderConstraints, ProviderOptionsSchema } from '@quilltap/
 import { defineProvider } from '@quilltap/plugin-sdk/runtime';
 import { ZAIProvider } from './provider';
 import { ZAIImageProvider } from './image-provider';
-import { STATIC_MODELS } from './models';
+import { STATIC_CHAT_MODEL_IDS, STATIC_MODELS } from './models';
 
 /**
  * Image generation constraints for Z.AI's CogView / GLM-Image models.
@@ -180,8 +180,11 @@ export const plugin = defineProvider({
     ],
   },
 
-  // The provider unions the live list with the static chat catalog itself.
+  // The provider unions a live list with the static chat catalog itself, and
+  // answers nothing when there is none; `staticModelIds` then stands in where
+  // a list is only shown, never saved.
   provider: () => new ZAIProvider(),
+  staticModelIds: STATIC_CHAT_MODEL_IDS,
 
   text: {
     capabilities,

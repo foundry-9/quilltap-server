@@ -8,7 +8,8 @@
  *   2. dice / coin / bottle patterns auto-detected in the text, rolled and
  *      saved as TOOL rows (they precede the words that asked for them);
  *   3. the USER message itself, its attachment links, the Librarian's note of
- *      any image uploads, and the Concierge's danger flags;
+ *      any image uploads, and the Concierge's danger flags. A send with a file
+ *      and no words has one too, with an empty body (#1094);
  *   4. Pascal's trigger-phrase outcomes (they follow the words that caused
  *      them);
  *   5. an inline `@Name:` / `@Name?` Carina query and its answer.
@@ -66,7 +67,7 @@ export interface OperatorPostParams {
 }
 
 export interface OperatorPostResult {
-  /** The USER row's id, or null when the send carried no words. */
+  /** The USER row's id, or null when the send carried neither words nor a file. */
   userMessageId: string | null
 }
 
@@ -81,7 +82,8 @@ export async function recordOperatorPost(params: OperatorPostParams): Promise<Op
   await rollDetectedRng(params)
 
   let userMessageId: string | null = null
-  if (content) {
+  const fileCount = Math.max(params.fileIds?.length ?? 0, params.attachedFiles.length)
+  if (content || fileCount > 0) {
     userMessageId = crypto.randomUUID()
     await repos.chats.addMessage(chatId, {
       id: userMessageId,
@@ -95,7 +97,13 @@ export async function recordOperatorPost(params: OperatorPostParams): Promise<Op
       ...(params.isEstablishedFact ? { isEstablishedFact: true } : {}),
     })
     ledger.userMessagePersisted = true
-    logger.debug('[OperatorPost] User message persisted', { chatId, userMessageId, isEstablishedFact: !!params.isEstablishedFact })
+    logger.debug('[OperatorPost] User message persisted', {
+      chatId,
+      userMessageId,
+      hasContent: !!content,
+      fileCount,
+      isEstablishedFact: !!params.isEstablishedFact,
+    })
     if (params.isEstablishedFact) {
       logger.info('[OperatorPost] Operator line posted as established fact', { chatId, userMessageId })
     }
@@ -138,7 +146,7 @@ export async function recordOperatorPost(params: OperatorPostParams): Promise<Op
       logLabels: { detected: 'user message', failed: 'user-message' },
       onConsulting: (characterName) => params.status('gathering', `Consulting ${characterName}...`),
       // Surfaced the instant it returns, before any character starts responding.
-      onPosted: (msg) => safeEnqueue(controller, encodeCarinaAnswerEvent(encoder, msg)),
+      onPosted: (msg, endedWithoutReason) => safeEnqueue(controller, encodeCarinaAnswerEvent(encoder, msg, endedWithoutReason)),
       // A PUBLIC answer joins this turn's context so the first character to
       // respond in the same cycle hears it.
       onPublicAnswer: (msg) => context.push(msg),

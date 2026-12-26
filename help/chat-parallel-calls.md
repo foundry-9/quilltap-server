@@ -38,7 +38,7 @@ A call that changes anything always runs by itself, in the order the model asked
 
 Almost never. The same calls are made and the same number of tokens (the units of text a provider bills for) is used. Only the waiting time changes.
 
-There is one small exception. If you have turned on the hourly limit on the **Extraction Grain** card (see [Memory Maintenance](memory-maintenance.md)), a character can reach that limit partway through a turn. With a setting above 1, a question for that character may already have been sent. Quilltap does not use the answer, but the call was still made. With a setting of 1 the call is not made.
+There is one small exception. If you have turned on the hourly limit on the **Extraction Grain** card (see [Memory Maintenance](memory-maintenance.md)), the first memories saved after a summary can bring a character to that limit. With a setting above 1, the remaining memory questions have already been sent. Quilltap does not use their answers and asks again later. With a setting of 1 those questions are not sent until the limit allows it.
 
 ## How this differs from the other two limits
 

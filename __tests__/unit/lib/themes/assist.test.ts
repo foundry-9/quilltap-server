@@ -257,9 +257,9 @@ describe('judgeChangeSet', () => {
       expect.objectContaining({ over: '--qt-card-bg', before: expect.objectContaining({ status: 'pass' }), after: expect.objectContaining({ status: 'fail' }) }),
     ])
 
-    // Broken on both surfaces, it is two findings.
+    // Broken on every surface, it is one finding for each.
     const both = judgeChangeSet(judgeInput(), { operations: [{ op: 'set-token', token: '--qt-badge-wardrobe-shared-fg', value: '#ffffff' }] })
-    expect(both.ok && both.contrastWorse.filter((c) => c.foreground === '--qt-badge-wardrobe-shared-fg' && c.mode === 'light').map((c) => c.over)).toEqual([undefined, '--qt-card-bg'])
+    expect(both.ok && both.contrastWorse.filter((c) => c.foreground === '--qt-badge-wardrobe-shared-fg' && c.mode === 'light').map((c) => c.over)).toEqual([undefined, '--qt-card-bg', '--theme-muted'])
   })
 
   it('issue keys ignore line numbers', () => {

@@ -19,7 +19,8 @@ import {
   databaseDocumentExists,
   databaseFolderExists,
 } from '@/lib/mount-index/database-store';
-import { DocumentEncodingError } from './errors';
+import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
+import { DocumentEncodingError, DocumentKeptAsPictureError } from './errors';
 
 /** What {@link readDocument} found, and where the text came from. */
 export interface DocumentRead {
@@ -45,7 +46,9 @@ export interface DocumentRead {
 /**
  * Read a document: the document (or disk file) at the path, else — in a
  * database store — the uploaded blob there. Throws an `ENOENT`-coded error,
- * as {@link readFileWithMtime} does, when neither is there.
+ * as {@link readFileWithMtime} does, when neither is there, and also when the
+ * blob there has no text to read: a caller that tells anyone the path is empty
+ * asks {@link pictureWithoutText} first.
  */
 export async function readDocument(resolved: ResolvedPath): Promise<DocumentRead> {
   try {
@@ -75,12 +78,76 @@ export async function readDocument(resolved: ResolvedPath): Promise<DocumentRead
 
 /**
  * {@link readDocument} for a caller about to change the text and write it
- * back: a file that is not valid UTF-8 is a {@link DocumentEncodingError}.
+ * back: a file that is not valid UTF-8 is a {@link DocumentEncodingError}, and
+ * one whose text is not its own content (`blob-text`), or that is a picture
+ * with no text at all ({@link pictureWithoutText}), is a
+ * {@link DocumentKeptAsPictureError}. `ENOENT` is left for a path that is
+ * really empty.
  */
 export async function readDocumentForEdit(resolved: ResolvedPath): Promise<DocumentRead> {
-  const read = await readDocument(resolved);
+  let read: DocumentRead;
+  try {
+    read = await readDocument(resolved);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    const picture = await pictureWithoutText(resolved);
+    if (!picture) throw error;
+    logger.info('readDocumentForEdit: refused to edit a file kept as a picture, which has no text', {
+      mountPointId: resolved.mountPointId,
+      relativePath: resolved.relativePath,
+      storedMimeType: picture.storedMimeType,
+    });
+    throw new DocumentKeptAsPictureError(resolved.relativePath, picture.description !== null);
+  }
   if (read.notUtf8) throw encodingRefusal(resolved, 'readDocumentForEdit');
+  if (read.source === 'blob-text') {
+    logger.info('readDocumentForEdit: refused to edit the text derived from a file kept as a picture', {
+      mountPointId: resolved.mountPointId,
+      relativePath: resolved.relativePath,
+      storedMimeType: read.storedMimeType,
+    });
+    throw new DocumentKeptAsPictureError(resolved.relativePath);
+  }
   return read;
+}
+
+/** What {@link pictureWithoutText} found. */
+export interface PictureWithoutText {
+  /** The picture's modification time, which a write over it must check. */
+  mtime: number;
+  /** The picture's own size in bytes. */
+  size: number;
+  storedMimeType: string;
+  /** The caption on its link (**Edit description…**), or null when it has none. */
+  description: string | null;
+}
+
+/**
+ * The `.svg` at a path in a database store that is kept as a picture and has
+ * no album record or automatic description, so {@link readDocument} finds
+ * nothing to read and says nothing is there. Null when the path really is
+ * free. Only for a caller whose read failed with `ENOENT`, before it writes to
+ * the path or tells anyone the file is missing (#1096).
+ */
+export async function pictureWithoutText(resolved: ResolvedPath): Promise<PictureWithoutText | null> {
+  if (resolved.mountType !== 'database' || !resolved.mountPointId || !isSvgFilePath(resolved.relativePath)) return null;
+  const repos = getRepositories();
+  const link = await repos.docMountFileLinks.findByMountPointAndPath(resolved.mountPointId, resolved.relativePath);
+  if (link?.fileType !== 'blob') return null;
+  // The stored type is on the blob's own row, not the link's.
+  const blob = await repos.docMountBlobs.findByMountPointAndPath(resolved.mountPointId, resolved.relativePath);
+  const description = link.description?.trim() ? link.description : null;
+  logger.debug('pictureWithoutText: a picture with no readable text holds the path', {
+    mountPointId: resolved.mountPointId,
+    relativePath: resolved.relativePath,
+    hasDescription: description !== null,
+  });
+  return {
+    mtime: new Date(link.lastModified).getTime(),
+    size: link.fileSizeBytes,
+    storedMimeType: blob?.storedMimeType ?? 'image/svg+xml',
+    description,
+  };
 }
 
 /**
@@ -171,8 +238,9 @@ export async function statDocument(resolved: ResolvedPath): Promise<'file' | 'fo
  * uploaded files, not its folders; on disk, anything at the path counts (a
  * directory too). An uploaded file has a link row and no document, in a
  * database store and in a filesystem-backed one alike, so the link row answers
- * for it. A caller about to create, copy or move a file to the path asks
- * {@link pathTaken} instead.
+ * for it. A caller about to copy or move a file to the path asks
+ * {@link pathTaken} instead; `createDocument` asks this of a folder-backed
+ * store, where a document's link row with no file on disk holds nothing.
  */
 export async function documentExists(resolved: ResolvedPath): Promise<boolean> {
   const occupant = await statDocument(resolved);

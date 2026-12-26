@@ -36,12 +36,11 @@ jest.mock('@/lib/logging/create-logger', () => ({
 }))
 
 const { searchConversationChunks: search } = require('@/lib/scriptorium/conversation-search') as typeof import('@/lib/scriptorium/conversation-search')
-const { filterWhisperMessages } = require('@/lib/chat/context/message-attribution') as typeof import('@/lib/chat/context/message-attribution')
+const { heardBySeat } = require('@/lib/chat/context/seat-reach') as typeof import('@/lib/chat/context/seat-reach')
 
 type Options = Parameters<typeof search>[1]
 /** The search as the search tool calls it: with the one visibility rule. */
-const seatHears: Options['seatHears'] = (seatId, message) => filterWhisperMessages([message], seatId).length > 0
-const searchConversationChunks = (q: Float32Array, options: Options) => search(q, { seatHears, ...options })
+const searchConversationChunks = (q: Float32Array, options: Options) => search(q, { seatHears: heardBySeat, ...options })
 
 const t = (n: number) => `2026-12-01T10:0${n}:00.000Z`
 const events = [
@@ -139,6 +138,26 @@ describe('conversation search whisper visibility', () => {
     ])
     const results = await searchConversationChunks(query, { characterId: 'char-ada', limit: 2 })
     expect(results.map(r => r.interchangeIndex)).toEqual([2])
+  })
+
+  it('keeps from a late joiner without the history what was said before it came', async () => {
+    const lateChat = {
+      ...chat,
+      participants: [
+        { ...chat.participants[0], createdAt: t(0), hasHistoryAccess: false },
+        { ...chat.participants[1], createdAt: t(7), hasHistoryAccess: false },
+        { ...chat.participants[2], createdAt: t(0), hasHistoryAccess: false },
+      ],
+    }
+    mockFindByCharacterId.mockResolvedValue([lateChat])
+    const late = await searchConversationChunks(query, { characterId: 'char-basil', limit: 3 })
+    expect(late.map(r => r.interchangeIndex)).toEqual([2])
+    expect(late[0].content).toContain('Ada mentions rain.')
+    expect(late[0].content).not.toContain('And the weather?')
+    // A seat that was there from the start still finds all it heard.
+    const first = await searchConversationChunks(query, { characterId: 'char-ada', limit: 3 })
+    expect(first.map(r => r.interchangeIndex)).toEqual([0, 2])
+    expect(first[1].content).toBe(chunks[2].content)
   })
 
   it('without a rule, a character hears only the room', async () => {

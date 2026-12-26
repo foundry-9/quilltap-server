@@ -11,7 +11,8 @@
  *
  * Dot-paths are dropped before planning: a link or folder whose path has a
  * segment beginning with `.` is invisible to the sync in both directions, so
- * it is neither materialised on disk nor deleted from the store.
+ * it is neither materialised on disk nor deleted from the store. Its path is
+ * listed (`ignored`), because a folder that holds one cannot be removed.
  *
  * @module mount-index/sync/walk-store
  */
@@ -37,6 +38,8 @@ export interface StoreWalkResult {
    * rather than fought over.
    */
   reservedPaths: string[];
+  /** Store paths (folders and files) with a dot-segment: in the store, and in no entry. */
+  ignored: string[];
 }
 
 /**
@@ -58,12 +61,13 @@ export async function walkStore(mountPoint: DocMountPoint): Promise<StoreWalkRes
   const entries: SyncEntryMap = new Map();
   const warnings: string[] = [];
   const reservedPaths: string[] = [];
+  const ignored: string[] = [];
 
   const folders = await repos.docMountFolders.findByMountPointId(mountPoint.id);
   assertWholeList(mountPoint, 'folders', folders.length, countStoreFolders(mountPoint.id));
   for (const folder of folders) {
     if (!folder.path) continue; // the root is the target directory itself
-    if (hasDotSegment(folder.path)) continue;
+    if (hasDotSegment(folder.path)) { ignored.push(folder.path); continue; }
     entries.set(folder.path.toLowerCase(), {
       relativePath: folder.path,
       kind: 'folder',
@@ -76,7 +80,7 @@ export async function walkStore(mountPoint: DocMountPoint): Promise<StoreWalkRes
   const links = await repos.docMountFileLinks.findByMountPointId(mountPoint.id);
   assertWholeList(mountPoint, 'files', links.length, countStoreLinks(mountPoint.id));
   for (const link of links) {
-    if (hasDotSegment(link.relativePath)) continue;
+    if (hasDotSegment(link.relativePath)) { ignored.push(link.relativePath); continue; }
 
     // A store file whose own name ends in `.description.md` would collide with
     // the sidecar convention: the disk walk cannot tell the two apart, and a
@@ -109,7 +113,9 @@ export async function walkStore(mountPoint: DocMountPoint): Promise<StoreWalkRes
     files: links.length,
     folders: folders.length,
     planned: entries.size,
+    reserved: reservedPaths.length,
+    ignored: ignored.length,
   });
 
-  return { entries, warnings, reservedPaths };
+  return { entries, warnings, reservedPaths, ignored };
 }

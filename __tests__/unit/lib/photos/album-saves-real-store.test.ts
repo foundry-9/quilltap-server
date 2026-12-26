@@ -17,12 +17,17 @@ jest.mock('@/lib/photos/chunk-extracted-text', () => ({ chunkAndInsertExtractedT
 jest.mock('@/lib/mount-index/db-store-events', () => ({ emitDocumentWritten: jest.fn() }))
 jest.mock('@/lib/chat/file-attachment-fallback', () => ({ generateImageDescription: jest.fn() }))
 
+jest.mock('@/lib/background-jobs/child/host-rpc-client', () => ({ callHost: jest.fn() }))
+
 import { getRepositories } from '@/lib/repositories/factory'
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge'
 import { generateImageDescription } from '@/lib/chat/file-attachment-fallback'
 import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text'
 import { saveToCharacterGallery, saveLinkToCharacterGallery } from '@/lib/photos/character-gallery-service'
 import { saveImageToAlbum } from '@/lib/photos/save-image-to-album'
+import { saveImageToAlbumInParent } from '@/lib/background-jobs/album-save-bridge'
+import { callHost } from '@/lib/background-jobs/child/host-rpc-client'
+import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher'
 import { saveToUserGallery } from '@/lib/photos/user-gallery-service'
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge'
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events'
@@ -270,6 +275,61 @@ describe('two album saves at once (#963)', () => {
 
     await expect(upload(data)).rejects.toThrow('disk full')
     await expect(upload(data)).resolves.toMatchObject({ relativePath: 'photos/cover.webp' })
+  })
+})
+
+describe('a picture kept from an autonomous room (#1072)', () => {
+  const keep = (fileId: string) =>
+    saveImageToAlbumInParent({ mountPointId: VAULT, fileId, idFromText: true, attribution: { name: 'Olive', id: 'c', role: 'character' } })
+
+  let source: { link: { id: string } }
+
+  /** What the job child gets of a buffered link write, and the parent's real one behind the RPC. */
+  beforeEach(async () => {
+    source = await putPng(STORE_A, await png(200))
+    const parentRepos = repos
+    const childRepos = {
+      ...repos,
+      docMountFileLinks: Object.assign(Object.create(repos.docMountFileLinks), { linkBlobContent: async () => undefined }),
+    }
+    const beChild = () => {
+      process.env.QUILLTAP_JOB_CHILD = '1'
+      jest.mocked(getRepositories).mockReturnValue(childRepos)
+    }
+    const beParent = () => {
+      delete process.env.QUILLTAP_JOB_CHILD
+      jest.mocked(getRepositories).mockReturnValue(parentRepos)
+    }
+    jest.mocked(callHost).mockImplementation(async (method, ...args) => {
+      beParent()
+      try {
+        const res = await dispatchHostRpc({ type: 'host-rpc', requestId: 'r', method, args: structuredClone(args) })
+        if (!res.ok) throw new Error(res.error?.message)
+        return structuredClone(res.result) as never
+      } finally {
+        beChild()
+      }
+    })
+    beChild()
+  })
+  afterEach(() => {
+    delete process.env.QUILLTAP_JOB_CHILD
+  })
+
+  it('reports the real link, indexes its text, and refuses a second save in the same turn', async () => {
+    const saved = await keep(source.link.id)
+
+    const rows = albumRows()
+    expect(rows).toHaveLength(1)
+    expect(saved).toMatchObject({ linkId: rows[0].id, relativePath: rows[0].relativePath, sha256: rows[0].sha256 })
+    expect(jest.mocked(chunkAndInsertExtractedText).mock.calls.map(([c]) => c.linkId)).toEqual([rows[0].id])
+
+    await expect(keep(source.link.id)).rejects.toMatchObject({
+      code: 'ALREADY_SAVED',
+      existingRelativePath: rows[0].relativePath,
+      existingCreatedAt: expect.any(String),
+    })
+    expect(albumRows()).toHaveLength(1)
   })
 })
 

@@ -129,6 +129,21 @@ describe('admitCandidate (parent)', () => {
     expect(store.writes).not.toContain('create')
   })
 
+  it('gives a stretch\'s details a row of their own beside a turn memory, live and in a dry run (#1022)', async () => {
+    seedMemory(store, { id: 'clock', content: 'Odalys will repair the clock.', embedding: LEDGER, sourceMessageId: 'msg-1' })
+    vectors.set('Odalys needs a brass spring from Tamsin', NEAR_LEDGER)
+    const drafted = candidate('Odalys needs a brass spring from Tamsin', { keywords: ['from a stretch'] })
+
+    const dry = await admitCandidate(drafted, NO_TIME, { ...OPTS, dryRun: true })
+    expect(dry.action).toEqual({ kind: 'insert-linked', linkTo: ['clock'], reason: 'mismatch' })
+    expect(store.rows.size).toBe(1)
+
+    const outcome = await admitCandidate(drafted, NO_TIME, OPTS)
+    expect(outcome.action).toEqual(dry.action)
+    expect(store.rows.get('clock')).toMatchObject({ content: 'Odalys will repair the clock.', reinforcementCount: 1 })
+    expect(outcome.memory!.content).toContain('brass spring')
+  })
+
   it('links a related-band row both ways and returns the post-link row (bug 26)', async () => {
     seedMemory(store, { id: 'ledger', content: 'Friday keeps the ledger.', embedding: LEDGER })
     vectors.set('Friday audits the books', BAND_LEDGER)

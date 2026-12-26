@@ -440,8 +440,8 @@ describe('a store that is enabled and idle', () => {
       docMountLinkMeta: { findSubjectsByLinkIds: async () => new Map() },
       chats: { findAll: async () => [] },
       characters: {
-        findByDefaultImageId: async (id: string) => (ottoline.defaultImageId === id ? [ottoline] : []),
-        findByAvatarOverrideImageId: async () => [],
+        findByDefaultImageIds: async (ids: readonly string[]) => (ids.includes(ottoline.defaultImageId ?? '') ? [ottoline] : []),
+        findByAvatarOverrideImageIds: async () => [],
         update: async (_id: string, patch: object) => Object.assign(ottoline, patch),
       },
     } as never);

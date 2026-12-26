@@ -58,6 +58,7 @@ jest.mock('@/lib/realtime/bus', () => ({
 import { BackgroundJobsRepository } from '@/lib/database/repositories/background-jobs.repository';
 import {
   enqueueAutonomousRoomTurn,
+  enqueueContextSummary,
   enqueueMemoryExtraction,
   enqueueMemoryRegenerateChat,
   enqueueStoryBackgroundGeneration,
@@ -166,6 +167,49 @@ describe('claim order follows the lanes', () => {
     expect((await repo.claimNextJob())?.id).toBe(title);
     await repo.markFailed(title, 'transient');
     expect((await repo.findById(title))?.priority).toBe(400);
+  });
+});
+
+describe('a request absorbed by a waiting job in a lower lane (#1010)', () => {
+  const summary = { chatId: 'quiet-chat', connectionProfileId: PROFILE, forceRegenerate: false };
+  const rows = () => mockDb.prepare("SELECT id, priority FROM background_jobs WHERE type = 'CONTEXT_SUMMARY'").all();
+
+  it('raises that job, so the claimer takes it ahead of older work', async () => {
+    const older = stamp(await enqueueMemoryRegenerateChat({ chatId: 'old-chat', connectionProfileId: PROFILE }));
+    const live = stamp(await enqueueMemoryExtraction({ chatId: 'busy', turnOpenerMessageId: 'u1', connectionProfileId: PROFILE }));
+    const scanned = stamp(await enqueueContextSummary(summary, { lane: 'backfill' }));
+
+    expect(await enqueueContextSummary(summary)).toBe(scanned);
+    expect(rows()).toEqual([{ id: scanned, priority: 400 }]);
+    expect(await claimAll()).toEqual([scanned, live, older]);
+  });
+
+  it('never lowers it when the lower lane asks second', async () => {
+    const asked = await enqueueContextSummary(summary);
+    expect(await enqueueContextSummary(summary, { lane: 'backfill' })).toBe(asked);
+    expect(rows()).toEqual([{ id: asked, priority: 400 }]);
+  });
+
+  it('updateQueuedPriority leaves a claimed job, and one that ranks as high, as they are', async () => {
+    const held = await legacyRow({ status: 'HELD', priority: 100 });
+    expect(await repo.updateQueuedPriority(held.id, 'HELD', 300)).toBe(true);
+    expect(await repo.updateQueuedPriority(held.id, 'HELD', 300)).toBe(false);
+    expect(await repo.updateQueuedPriority(held.id, 'HELD', 200)).toBe(false);
+    const running = await legacyRow({ status: 'PROCESSING', priority: 100 });
+    expect(await repo.updateQueuedPriority(running.id, 'PENDING', 400)).toBe(false);
+    expect((await repo.findById(held.id))?.priority).toBe(300);
+    expect((await repo.findById(running.id))?.priority).toBe(100);
+  });
+});
+
+describe('a rewritten line whose turn has a waiting job (#1009)', () => {
+  it('leaves one job that reads the turn whole, in the live lane', async () => {
+    const turn = { chatId: 'salon', turnOpenerMessageId: 'u1', extractionAnchorMessageId: null, connectionProfileId: PROFILE };
+    const waiting = await enqueueMemoryExtraction(turn);
+    const reread = { ...turn, backfill: true, reread: { messageIds: ['a1'], reason: 'message-edit' as const } };
+    expect(await enqueueMemoryExtraction(reread)).toBe(waiting);
+    expect(await claimAll()).toEqual([waiting]);
+    expect(await repo.findById(waiting)).toMatchObject({ payload: reread, priority: 200 });
   });
 });
 

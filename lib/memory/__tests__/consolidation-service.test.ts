@@ -405,11 +405,72 @@ describe('the consolidate phase', () => {
       const report = await runConsolidation(HOLDER, { now: NOW })
       expect(consolidateMemoryCluster).not.toHaveBeenCalled()
       expect(report.clusters[0]).toMatchObject({ existingDigestId: 'digest-1', status: 'failed', error: expect.stringContaining('too long to revise') })
-      expect(report.stats.clustersFailed).toBe(1)
+      expect(report.stats).toMatchObject({ clustersFailed: 1, clustersAttempted: 0 })
       expect(repos.memories.create).not.toHaveBeenCalled()
       expect(repos.memories.updateForCharacter).not.toHaveBeenCalled()
       expect(memoryIndex.setTier).not.toHaveBeenCalled()
       expect(repos.memories.markConsidered.mock.calls[0][1]).toEqual(['self-1'])
+    })
+
+    describe('#1011: a digest too long to revise', () => {
+      const second = ['s1', 's2', 's3'].map((id, i) =>
+        mem(id, { aboutCharacterId: HOLDER, embedding: at(150 + i), reinforcedImportance: 0.3 }),
+      )
+
+      beforeEach(async () => {
+        const digest = withDigest('x'.repeat(CONSOLIDATION_MAX_DIGEST_CHARS + 1))
+        const rows = [...corpus, digest, ...second]
+        repos.memories.findByCharacterIdInBatches.mockImplementation(async function* () {
+          yield rows
+        })
+        liveRows = () => rows
+        const settings = await getMemoryConsolidationSettings()
+        ;(getMemoryConsolidationSettings as jest.Mock).mockResolvedValue({ ...settings, maxClustersPerRun: 1 })
+      })
+
+      const tooLong = {
+        existingDigestId: 'digest-1',
+        status: 'failed',
+        error: expect.stringContaining('too long to revise'),
+        bucket: expect.objectContaining({ subjectName: 'Laura' }),
+      }
+
+      it("does not take the run's place from a cluster that can be folded", async () => {
+        const report = await runConsolidation(HOLDER, { now: NOW })
+        expect(consolidateMemoryCluster).toHaveBeenCalledTimes(1)
+        expect((consolidateMemoryCluster as jest.Mock).mock.calls[0][0].members.map((m: any) => m.content)).toEqual([
+          'content s1', 'content s2', 'content s3',
+        ])
+        expect(report.clusters).toHaveLength(2)
+        expect(report.clusters[0]).toMatchObject(tooLong)
+        // The digest lands on its own cluster's report, not the set-aside one's.
+        expect(report.clusters[0].digests).toEqual([])
+        expect(report.clusters[1]).toMatchObject({ status: 'written', memberIds: ['s1', 's2', 's3'] })
+        expect(report.clusters[1].digests).toHaveLength(1)
+        expect(report.stats).toMatchObject({
+          clustersQualified: 2, clustersSelected: 1, clustersDeferred: 0, clustersAttempted: 1, clustersSucceeded: 1, clustersFailed: 1,
+        })
+        // Its notes stay unconsidered, so the next run takes them up again.
+        const considered = repos.memories.markConsidered.mock.calls.flatMap((c: any[]) => c[1])
+        expect(considered).toContain('self-1')
+        expect(considered.filter((id: string) => ['l1', 'l2', 'l3', 'digest-1'].includes(id))).toEqual([])
+      })
+
+      it('is still reported by subject when there is no model', async () => {
+        ;(selectCheapLLMFromProfiles as jest.Mock).mockReturnValue(null)
+        const report = await runConsolidation(HOLDER, { now: NOW })
+        expect(report.skippedReason).toBe('no-llm')
+        expect(report.clusters).toHaveLength(1)
+        expect(report.clusters[0]).toMatchObject(tooLong)
+      })
+
+      it('is still reported when the time budget is spent', async () => {
+        const report = await runConsolidation(HOLDER, { now: NOW, timeBudgetMs: -1 })
+        expect(consolidateMemoryCluster).not.toHaveBeenCalled()
+        expect(report.stats).toMatchObject({ budgetExhausted: true, clustersDeferred: 1, clustersFailed: 1 })
+        expect(report.clusters).toHaveLength(1)
+        expect(report.clusters[0]).toMatchObject(tooLong)
+      })
     })
 
     const answer = (revisesExisting: boolean, contradictions: unknown[] = []) =>

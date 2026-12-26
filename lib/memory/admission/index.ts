@@ -16,6 +16,8 @@ export {
   admitRow,
   admitPrepared,
   admissionContentKey,
+  askMemoryHost,
+  withAdmissionLock,
   type AdmitOptions,
   type AdmitPreparedRequest,
 } from './admit'
@@ -54,5 +56,7 @@ export {
   editMemoryOnHost,
   type MemoryEditRequest,
   type MemoryEditPatch,
+  type MemoryEditPlanner,
+  type MemoryLoadedValues,
   type UpdateMemoryResult,
 } from './update-memory'

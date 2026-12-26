@@ -62,14 +62,14 @@ Older single-object JSON exports from before version 4.3 still import. Very larg
 6. Choose a **Conflict Strategy** (explained below).
 7. If the file has memories, **Import associated memories** appears and is ticked for you. Untick it to leave the memories out.
 8. Click **Import**. Large imports can take several minutes. Keep the tab open.
-9. The **Import Complete** screen lists how many items of each kind were added and skipped, and any **Warnings**. Lists and settings you already have open update to match what was imported. You do not need to reload the page, except to see an imported theme or color mode.
+9. The **Import Complete** screen lists how many items of each kind were added and skipped, and any **Warnings**. Lists and settings you already have open update to match what was imported, and an imported theme or color mode is applied at once. You do not need to reload the page.
 
 ## Conflict strategy
 
 The conflict strategy decides what happens when an item in the file matches one you already have.
 
 - **Skip existing entities** (the default). Your current item is kept as is, and the imported one is ignored. This is the safe choice for adding new items without risking existing work. A kept chat also keeps its own annotations and Document Mode panes, and importing the same file twice does not add them twice.
-- **Overwrite existing entities.** The imported version replaces yours. Use it to update something with a newer copy. The item keeps its identity, so chats, memories, projects and groups that refer to it still find it. A profile keeps the API key it already had. Built-in roleplay templates are never overwritten, and a file's copy of one is passed over.
+- **Overwrite existing entities.** The imported version replaces yours. Use it to update something with a newer copy. The item keeps its identity, so chats, memories, projects and groups that refer to it still find it. A profile keeps the API key it already had. Built-in roleplay templates are never overwritten, and a file's copy of one is passed over. If a chat or character cannot be replaced, yours stays as it was, and the warnings name it. A chat is replaced together with everything attached to it, such as its annotations, informs, open documents, scene closes, outfit history, avatars and disguises. If any of that cannot be saved, the whole chat stays as it was. A chat whose messages in the file are all damaged is not overwritten. If only some of them are damaged, the chat is overwritten without those messages, and there is a warning for each one.
 - **Import as duplicates.** Quilltap creates a copy even if the item exists. Names get " (imported)" added, for example a character "Alice" becomes "Alice (imported)", and a chat gets the same suffix after its title. The copy is complete, and references inside the import are updated to point at the copies.
 
 ## Imported profiles and your defaults
@@ -173,6 +173,7 @@ Check that you selected at least one item and that the disk has room. Exports ar
 - An error that mentions "doc_mount_blob_chunk received without preceding doc_mount_blob" means an older build wrote or read a large attachment badly. The file is fine. Import it again on a current build.
 - A file edited by hand or written by other tools may hold a record in the wrong shape. That record is named in the warnings and skipped, and the rest imports. The same goes for a document, stored file or folder whose path is missing or points outside its document store. If a whole import fails because of one such item, update Quilltap.
 - If an import declines to start with a message about identifiers already in use, nothing was written. Nothing needs to be undone.
+- If an import stops partway, what it had already brought in stays. The warnings name the chats it had not replaced yet, which are unchanged, and any new chat that arrived without some of its attached records, such as open documents or outfit history. Fix the reported problem, delete any new chat the warnings name as incomplete (a second import makes another copy of it; a copy's title ends in "(imported)", so your original keeps its plain title), and import the file again.
 
 **The import warns that it could not read something.**
 The import asked your database whether an item already existed and got an error. Rather than guess, it skipped the item and named it. This usually points at the database, not the file: an interrupted upgrade, a damaged copy, or another process holding it. Restart Quilltap and try again. If the warnings keep appearing, restore from a backup and import into the restored copy.

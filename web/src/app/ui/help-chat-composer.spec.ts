@@ -1,4 +1,4 @@
-import { Component, signal, viewChild } from '@angular/core';
+import { Component, computed, signal, viewChild } from '@angular/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ConsoleAttachments, PendingConsoleAttachment } from '../data/console-attachments';
@@ -10,10 +10,11 @@ afterEach(clearBody);
 @Component({
   selector: 'qt-composer-host',
   imports: [HelpChatComposer],
-  template: `<qt-help-chat-composer [send]="send" [seed]="seed()" [attachments]="attachments()" attachmentNote="Where it goes" />`,
+  template: `<qt-help-chat-composer [send]="send" [disabled]="disabled()" [seed]="seed()" [attachments]="attachments()" attachmentNote="Where it goes" />`,
 })
 class Host {
   send: ComposerSend = vi.fn();
+  readonly disabled = signal(false);
   readonly seed = signal<ComposerSeed | null>(null);
   readonly attachments = signal<ConsoleAttachments | undefined>(undefined);
   readonly composer = viewChild.required(HelpChatComposer);
@@ -41,12 +42,12 @@ function files(...chips: PendingConsoleAttachment[]) {
   const pending = signal<readonly PendingConsoleAttachment[]>(chips);
   return {
     pending,
-    uploading: () => pending().some((c) => c.status === 'uploading'),
-    readyIds: () => pending().flatMap((c) => (c.status === 'ready' && c.id ? [c.id] : [])),
+    uploading: computed(() => pending().some((c) => c.status === 'uploading')),
+    readyIds: computed(() => pending().flatMap((c) => (c.status === 'ready' && c.id ? [c.id] : []))),
     addFiles: vi.fn(),
     remove: vi.fn(),
-    clearAfterSend: vi.fn(() => pending.set([])),
-  } as unknown as ConsoleAttachments & { addFiles: ReturnType<typeof vi.fn>; clearAfterSend: ReturnType<typeof vi.fn> };
+    clearAfterSend: vi.fn((sentIds: readonly string[]) => pending.update((all) => all.filter((c) => c.id === null || !sentIds.includes(c.id)))),
+  };
 }
 
 describe('the help chat composer', () => {
@@ -112,6 +113,84 @@ describe('the help chat composer', () => {
     expect(view.element.querySelector('.qt-console-attachment-note')!.textContent).toBe('Where it goes');
     view.sendButton().click();
     expect(view.host.send).toHaveBeenCalledWith('', ['f1']);
-    expect(ready.clearAfterSend).toHaveBeenCalled();
+    expect(ready.clearAfterSend).toHaveBeenCalledWith(['f1']);
+  });
+
+  /** One ready attachment, sent, and the send not yet answered. */
+  async function sending() {
+    const view = compose();
+    const answers: Array<(sent: boolean) => void> = [];
+    const send = vi.fn((_content: string, _fileIds?: string[]) => new Promise<boolean>((resolve) => answers.push(resolve)));
+    const attached = files(chip({ key: 'map', filename: 'map.png', id: 'f1' }));
+    view.host.send = send;
+    view.host.attachments.set(attached);
+    await view.settled();
+    view.sendButton().click();
+    await view.settled();
+    expect(send).toHaveBeenCalledWith('', ['f1']);
+    return {
+      ...view,
+      send,
+      attached,
+      add: async (added: PendingConsoleAttachment) => {
+        attached.pending.update((all) => [...all, added]);
+        await view.settled();
+      },
+      answer: async (sent: boolean) => {
+        answers.shift()!(sent);
+        await new Promise((resolve) => setTimeout(resolve));
+        await view.settled();
+      },
+      names: () => attached.pending().map((c) => c.filename),
+      removeButton: (name: string) => view.element.querySelector<HTMLButtonElement>(`button[aria-label="Remove ${name}"]`)!,
+    };
+  }
+
+  it('keeps a file added while a message is on its way for the next one (#1056)', async () => {
+    const view = await sending();
+    await view.add(chip({ key: 'notes', filename: 'notes.txt', id: 'f2' }));
+    await view.answer(true);
+    expect(view.names()).toEqual(['notes.txt']);
+    view.sendButton().click();
+    expect(view.send).toHaveBeenLastCalledWith('', ['f2']);
+  });
+
+  it('takes a dropped file while the box and the paperclip are off, as the help pages say (#1056)', async () => {
+    const view = await sending();
+    view.host.disabled.set(true);
+    await view.settled();
+    expect(view.field().disabled).toBe(true);
+    expect(view.element.querySelector<HTMLButtonElement>('button[aria-label="Attach files"]')!.disabled).toBe(true);
+    const notes = new File(['x'], 'notes.txt', { type: 'text/plain' });
+    const drop = Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: { files: [notes] } });
+    view.element.querySelector('.qt-console-composer')!.dispatchEvent(drop);
+    expect(view.attached.addFiles).toHaveBeenCalledWith([notes]);
+  });
+
+  it('keeps one still uploading when the message goes, and sends it once it is ready (#1056)', async () => {
+    const view = await sending();
+    await view.add(chip({ key: 'notes', filename: 'notes.txt', id: null, status: 'uploading' }));
+    await view.answer(true);
+    expect(view.names()).toEqual(['notes.txt']);
+    expect(view.sendButton().disabled).toBe(true);
+    view.attached.pending.set([chip({ key: 'notes', filename: 'notes.txt', id: 'f2' })]);
+    await view.settled();
+    view.sendButton().click();
+    expect(view.send).toHaveBeenLastCalledWith('', ['f2']);
+  });
+
+  it('will not remove an attachment its message already names, until the message fails to go (#1057)', async () => {
+    const view = await sending();
+    await view.add(chip({ key: 'notes', filename: 'notes.txt', id: 'f2' }));
+    expect(view.removeButton('map.png').disabled).toBe(true);
+    view.removeButton('map.png').click();
+    expect(view.attached.remove).not.toHaveBeenCalled();
+    expect(view.names()).toEqual(['map.png', 'notes.txt']);
+    view.removeButton('notes.txt').click();
+    expect(view.attached.remove.mock.calls).toEqual([['notes']]);
+    await view.answer(false);
+    expect(view.removeButton('map.png').disabled).toBe(false);
+    view.removeButton('map.png').click();
+    expect(view.attached.remove).toHaveBeenLastCalledWith('map');
   });
 });

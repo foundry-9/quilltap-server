@@ -4,7 +4,7 @@
  * Handles importing of SillyTavern chat format files.
  */
 
-import { chosenSwipeIndex, importedSwipeIndexes, importSTChat, type STChat } from '@/lib/sillytavern/chat'
+import { chosenSwipeIndex, importedSwipeIndexes, swipeExtra, importSTChat, type STChat } from '@/lib/sillytavern/chat'
 import { logger } from '@/lib/logger'
 import { generateContextSummaryAsync } from '@/lib/chat/context-summary'
 import { enqueueMemoryExtractionBatch, ensureProcessorRunning } from '@/lib/background-jobs'
@@ -417,19 +417,21 @@ export async function importMultiCharacterChat(
     const swipeGroupId = hasSwipes ? `swipe-${index}` : null
 
     if (hasSwipes) {
-      const chosenSwipe = chosenSwipeIndex(msg)
       const swipeIndexes = importedSwipeIndexes(msg)
+      const swipeExtras = msg.swipes!.map((_, position) => swipeExtra(msg, position))
       importLogger.debug('Importing a line with swipes', {
         chatId: chat.id,
         line: index,
         swipeCount: msg.swipes!.length,
-        chosenSwipe,
+        chosenSwipe: chosenSwipeIndex(msg),
+        swipesWithExtra: swipeExtras.filter(Boolean).length,
       })
       for (let swipeIdx = 0; swipeIdx < msg.swipes!.length; swipeIdx++) {
         const swipeContent = msg.swipes![swipeIdx]
         if (!swipeContent && swipeContent !== '') continue
 
         const swipeInfo = msg.swipe_info?.[swipeIdx]
+        const extra = swipeExtras[swipeIdx]
         await repos.chats.addMessage(chat.id, {
           id: crypto.randomUUID(),
           type: 'message',
@@ -438,10 +440,10 @@ export async function importMultiCharacterChat(
           swipeGroupId,
           swipeIndex: swipeIndexes[swipeIdx],
           participantId: entityInfo.participantId,
-          ...stMessageExtras(swipeInfo?.extra ?? (swipeIdx === chosenSwipe ? msg.extra : undefined)),
+          ...stMessageExtras(extra),
           rawResponse: {
             speakerName,
-            ...msg.extra,
+            ...extra,
             swipe_info: swipeInfo,
           },
           attachments: [],

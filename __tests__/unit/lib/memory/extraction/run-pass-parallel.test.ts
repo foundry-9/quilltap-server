@@ -167,8 +167,8 @@ describe('a turn\'s model calls go out together', () => {
   })
 })
 
-describe('a gate of one is the old behaviour to the letter', () => {
-  it('makes each call only when its turn to be admitted comes', async () => {
+describe('a gate of one', () => {
+  it('makes the calls one after another, all of them before the first admission (#1113)', async () => {
     const order: string[] = []
     mockExecute.mockImplementation(async (_sel, _msgs, _user, parse, taskType, _chat, _a, _b, _c, logCharacterId) => {
       order.push(`call ${taskType}:${logCharacterId}`)
@@ -179,47 +179,28 @@ describe('a gate of one is the old behaviour to the letter', () => {
       return { action: { kind: 'insert' }, memory: { id: 'm' }, novelDetails: [], linkedIds: [], trace: { assessments: [], notes: [] } } as never
     })
     await runTurnPasses(makeExtractionContext({ seats: [AMY, CHARLIE], modelCallsAtOnce: 1 }), transcript())
-    // Amy's SELF call, her SELF memories, and only then her OTHER call.
-    const selfCall = order.indexOf('call memory-extraction-self:amy')
-    const lastSelfAdmit = order.lastIndexOf('admit amy', order.findIndex(o => o.startsWith('call memory-extraction-other')))
-    const otherCall = order.findIndex(o => o.startsWith('call memory-extraction-other'))
-    expect(selfCall).toBe(0)
-    expect(lastSelfAdmit).toBeGreaterThan(selfCall)
-    expect(otherCall).toBeGreaterThan(lastSelfAdmit)
-  })
-
-  it('does not make a call whose holder reached the hourly cap earlier in the same turn', async () => {
-    promptModel()
-    everythingInserts()
-    const ctx = makeExtractionContext({
-      seats: [AMY, CHARLIE],
-      modelCallsAtOnce: 1,
-      limits: { enabled: true, maxPerHour: 2, softStartFraction: 1, softFloor: 0.7 },
-    })
-    const result = await runTurnPasses(ctx, transcript())
-    // SELF's two inserts put Amy at the cap; her OTHER call is never made.
-    expect(mockExecute).toHaveBeenCalledTimes(1)
-    expect(result.calls).toBe(1)
-    expect(admissions()).toEqual(['amy: promised the sextant', 'amy: will check the tides'])
+    expect(order.slice(0, 2)).toEqual(['call memory-extraction-self:amy', 'call memory-extraction-other:amy'])
+    expect(order.length).toBeGreaterThan(2)
+    expect(order.slice(2).every(o => o === 'admit amy')).toBe(true)
   })
 })
 
 describe('the rate limit decides the same memories at any gate width', () => {
-  it('does not use an answer whose holder reached the cap while the call was in flight', async () => {
+  it.each([1, 4])('does not use an answer whose holder reached the cap after the call was made (%i at once)', async (modelCallsAtOnce) => {
     promptModel()
     everythingInserts()
     const ctx = makeExtractionContext({
       seats: [AMY, CHARLIE],
-      modelCallsAtOnce: 4,
+      modelCallsAtOnce,
       limits: { enabled: true, maxPerHour: 2, softStartFraction: 1, softFloor: 0.7 },
     })
     const result = await runTurnPasses(ctx, transcript())
-    // Same memories as one at a time: SELF's two, and nothing from OTHER.
+    // SELF's two, and nothing from OTHER.
     expect(admissions()).toEqual(['amy: promised the sextant', 'amy: will check the tides'])
     // The OTHER call had already gone out; it is counted, and said to be unused.
     expect(mockExecute).toHaveBeenCalledTimes(2)
     expect(result.calls).toBe(2)
-    expect(result.debugLogs.some(l => l.includes('while the call was in flight'))).toBe(true)
+    expect(result.debugLogs.some(l => l.includes('after the call was made'))).toBe(true)
   })
 
   it('still makes no call for a holder who was at the cap before the turn', async () => {
@@ -239,7 +220,7 @@ describe('the rate limit decides the same memories at any gate width', () => {
 })
 
 describe('a call that throws', () => {
-  it('is thrown at its own place: earlier calls\' memories are admitted, and nothing is left unhandled', async () => {
+  it('fails the turn before anything is admitted, and nothing is left unhandled (#1113)', async () => {
     const unhandled = jest.fn()
     process.on('unhandledRejection', unhandled)
     try {
@@ -250,8 +231,8 @@ describe('a call that throws', () => {
       everythingInserts()
       const run = runTurnPasses(makeExtractionContext({ seats: [AMY, BOB, CHARLIE], modelCallsAtOnce: 8 }), transcript())
       await expect(run).rejects.toThrow('socket hang up')
-      // Amy's SELF call came before Bob's and was admitted; nothing after Bob's was.
-      expect(admissions()).toEqual(['amy: promised the sextant', 'amy: will check the tides'])
+      // Amy's SELF call came before Bob's and answered; the retry will ask it again.
+      expect(admissions()).toEqual([])
       await tick()
       expect(unhandled).not.toHaveBeenCalled()
     } finally {

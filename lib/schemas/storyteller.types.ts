@@ -127,8 +127,8 @@ export type StorytellerRoundStatus = z.infer<typeof StorytellerRoundStatusSchema
 export const StorytellerRoundSchema = z.object({
   id: z.string(),
   chatId: z.string(),
-  /** The operator post that opened the round. */
-  triggerMessageId: z.string().nullable(),
+  /** The operator post that opened the round; none when the post had no text (only a file, or tool results). */
+  triggerMessageId: z.string().nullable().optional(),
   status: StorytellerRoundStatusSchema,
   bids: z.array(StorytellerBidSchema).default([]),
   selection: StorytellerSelectionSchema.nullable().optional(),

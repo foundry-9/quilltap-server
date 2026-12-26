@@ -9,7 +9,8 @@
  * candidate becomes (`toAdmissionRow`) — so a test asserts on the fields that
  * would be written. Its resolved value is the outcome; build one with
  * {@link admissionOutcome}. The pure helpers (`admissionInserted`,
- * `describeAdmission`) and `linkBothWays` are the real ones.
+ * `describeAdmission`) and `linkBothWays` are the real ones; the admission lock
+ * just runs its work. A suite that plays the job child needs the real module.
  */
 
 import type { Memory } from '@/lib/schemas/types'
@@ -31,6 +32,7 @@ export function admissionModuleMock() {
     admissionReinforced: outcome.admissionReinforced,
     describeAdmission,
     linkBothWays,
+    withAdmissionLock: (_characterId: string, fn: () => Promise<unknown>) => fn(),
   }
 }
 

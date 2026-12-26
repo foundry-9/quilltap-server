@@ -76,10 +76,11 @@ const OCCUPYING = [
 ].join(', ');
 
 /**
- * Whether the keyboard is in use somewhere already. The end of a reply gives the
- * composer the focus; taken from a line being edited, a dialog, or the edge of a
- * drawer being widened (#988), the next keys would go in the wrong place. A plain
- * button does not count: after Send, Nudge or Skip the caret goes to the composer.
+ * Whether the keyboard is in use somewhere already. A chat opening and the
+ * end of a reply give the composer the focus; taken from a line being edited, a
+ * dialog, or the edge of a drawer being widened (#988), the next keys would go in
+ * the wrong place. A plain button does not count: after Send, Nudge or Skip the
+ * caret goes to the composer.
  */
 function isOccupiedElsewhere(): boolean {
   return !!document.activeElement?.closest(OCCUPYING);
@@ -323,9 +324,6 @@ export class SalonSession {
     this.chatIdState.set(chatId);
     this.data.connect(chatId);
     this.composer.connect(chatId);
-    const focusComposer = () => {
-      if (!isOccupiedElsewhere()) this.composer.focus({ preventScroll: true });
-    };
     this.streams.connect({
       chatId,
       isMultiChar: this.isMultiChar,
@@ -338,7 +336,7 @@ export class SalonSession {
       setPauseState: (paused) => void this.setPauseState(paused),
       scrollOnUserMessage: page.scrollOnUserMessage,
       scrollOnStreamComplete: page.scrollOnStreamComplete,
-      focusComposer,
+      focusComposer: () => void this.focusComposerIfFree({ preventScroll: true }),
       clearComposer: () => this.composer.clear(),
       restoreToComposer: (unsaved) => this.composer.restore(unsaved),
       onStorytellerEvent: (event) => this.storyteller(event),
@@ -354,6 +352,16 @@ export class SalonSession {
 
     void this.data.fetchChat().then(() => this.openIfCast());
     void this.data.fetchChatMemoryCount();
+  }
+
+  /**
+   * Give the composer the caret when nobody asked for it (a chat opens, a turn
+   * ends): only if the keyboard is not in use elsewhere. Answers whether it was free.
+   */
+  focusComposerIfFree(options?: FocusOptions): boolean {
+    if (isOccupiedElsewhere()) return false;
+    this.composer.focus(options);
+    return true;
   }
 
   /** Open or fold away an announcement: on the Call Board its entry there, else its chip in the column. */

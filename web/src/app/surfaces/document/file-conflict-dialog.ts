@@ -57,7 +57,7 @@ export type { ConflictResolution, FileConflictInfo } from '@/lib/ui/file-conflic
       </div>
       <ng-container qtModalFooter>
         <div class="flex flex-col sm:flex-row justify-end gap-2">
-          <button type="button" class="qt-button qt-button-secondary" [disabled]="resolving()" (click)="closed.emit()">Cancel</button>
+          <button type="button" class="qt-button qt-button-secondary" (click)="closed.emit()">Cancel</button>
           <button type="button" class="qt-button qt-button-secondary" [disabled]="resolving()" (click)="resolve('skip')">{{ busy('skip') ? 'Skipping...' : 'Skip Upload' }}</button>
           <button type="button" class="qt-button qt-button-secondary" [disabled]="resolving()" (click)="resolve('keepBoth')">{{ busy('keepBoth') ? 'Uploading...' : 'Keep Both' }}</button>
           <button type="button" class="qt-button qt-button-primary" [disabled]="resolving()" (click)="resolve('replace')">{{ busy('replace') ? 'Replacing...' : 'Replace' }}</button>
@@ -68,7 +68,7 @@ export type { ConflictResolution, FileConflictInfo } from '@/lib/ui/file-conflic
 })
 export class FileConflictDialog {
   readonly conflict = input.required<FileConflictInfo>();
-  /** The chosen resolution is being carried out. */
+  /** The chosen resolution is being carried out. Cancel still works, since the upload may hang (#1026). */
   readonly resolving = input(false);
 
   readonly resolved = output<ConflictResolution>();

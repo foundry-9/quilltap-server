@@ -64,8 +64,8 @@ describe('syncMountPoint', () => {
     applyDisk.birthtimeIsSettable.mockReturnValue(true);
     manifest.readManifest.mockResolvedValue(null);
     manifest.baseFromManifest.mockReturnValue(new Map());
-    walkStore.mockResolvedValue({ entries: new Map(), warnings: [], reservedPaths: [] });
-    walkDisk.mockResolvedValue({ entries: new Map(), warnings: [], orphanSidecars: [], unreadable: [], collisions: [], notSynced: [] });
+    walkStore.mockResolvedValue({ entries: new Map(), warnings: [], reservedPaths: [], ignored: [] });
+    walkDisk.mockResolvedValue({ entries: new Map(), warnings: [], orphanSidecars: [], unreadable: [], collisions: [], notSynced: [], ignored: [] });
     planSync.mockReturnValue({ actions: [], warnings: [] });
   });
 
@@ -109,7 +109,7 @@ describe('syncMountPoint', () => {
     it('frees the slot when a run throws', async () => {
       walkStore.mockRejectedValueOnce(new Error('boom'));
       await expect(syncMountPoint(mp(), opts())).rejects.toThrow('boom');
-      walkStore.mockResolvedValue({ entries: new Map(), warnings: [], reservedPaths: [] });
+      walkStore.mockResolvedValue({ entries: new Map(), warnings: [], reservedPaths: [], ignored: [] });
       await expect(syncMountPoint(mp(), opts())).resolves.toBeDefined();
     });
   });
@@ -168,8 +168,8 @@ describe('syncMountPoint', () => {
     });
 
     it('does not apply conflicts/skips, and surfaces reserved store paths as skipped conflicts', async () => {
-      walkStore.mockResolvedValue({ entries: new Map(), warnings: ['sw'], reservedPaths: ['p.png.description.md'] });
-      walkDisk.mockResolvedValue({ entries: new Map(), warnings: ['dw'], orphanSidecars: [], unreadable: [], collisions: [], notSynced: [] });
+      walkStore.mockResolvedValue({ entries: new Map(), warnings: ['sw'], reservedPaths: ['p.png.description.md'], ignored: [] });
+      walkDisk.mockResolvedValue({ entries: new Map(), warnings: ['dw'], orphanSidecars: [], unreadable: [], collisions: [], notSynced: [], ignored: [] });
       const conflict: SyncAction = { kind: 'conflict', side: null, relativePath: 'x.md', entryKind: 'file' };
       planSync.mockReturnValue({ actions: [conflict], warnings: ['pw'] });
 
@@ -259,8 +259,8 @@ describe('syncMountPoint', () => {
         ['pic.png', file('pic.png', 'h4', { description: 'cap' })],
         ['diskonly.md', file('diskonly.md', 'h5')],
       ]);
-      walkStore.mockResolvedValue({ entries: store, warnings: [], reservedPaths: [] });
-      walkDisk.mockResolvedValue({ entries: disk, warnings: [], orphanSidecars: [], unreadable: [], collisions: [], notSynced: [] });
+      walkStore.mockResolvedValue({ entries: store, warnings: [], reservedPaths: [], ignored: [] });
+      walkDisk.mockResolvedValue({ entries: disk, warnings: [], orphanSidecars: [], unreadable: [], collisions: [], notSynced: [], ignored: [] });
 
       await syncMountPoint(mp(), opts());
 
@@ -290,8 +290,8 @@ describe('syncMountPoint', () => {
     const folder = (relativePath: string): SyncEntry => ({ relativePath, kind: 'folder', lastModified: 'LM', createdAt: null });
     const recordedAfter = async (store: SyncEntry[], disk: SyncEntry[], previous: Record<string, unknown>) => {
       const byKey = (list: SyncEntry[]) => new Map(list.map(e => [e.relativePath.toLowerCase(), e]));
-      walkStore.mockResolvedValue({ entries: byKey(store), warnings: [], reservedPaths: [] });
-      walkDisk.mockResolvedValue({ entries: byKey(disk), warnings: [], orphanSidecars: [], unreadable: [], collisions: [], notSynced: [] });
+      walkStore.mockResolvedValue({ entries: byKey(store), warnings: [], reservedPaths: [], ignored: [] });
+      walkDisk.mockResolvedValue({ entries: byKey(disk), warnings: [], orphanSidecars: [], unreadable: [], collisions: [], notSynced: [], ignored: [] });
       manifest.readManifest.mockResolvedValue({ version: 1, storeId: 'mp-1', storeName: 'Lore', lastSyncAt: 'T', entries: previous });
       manifest.baseFromManifest.mockImplementation(jest.requireActual('@/lib/mount-index/sync/manifest').baseFromManifest);
       await syncMountPoint(mp(), opts());
@@ -321,7 +321,7 @@ describe('syncMountPoint', () => {
 
   describe('what the disk walk could not take', () => {
     it('reports two names that differ only by case as a conflict, and keeps their record', async () => {
-      walkDisk.mockResolvedValue({ entries: new Map(), warnings: [], orphanSidecars: [], unreadable: [], collisions: ['notes.md'], notSynced: [] });
+      walkDisk.mockResolvedValue({ entries: new Map(), warnings: [], orphanSidecars: [], unreadable: [], collisions: ['notes.md'], notSynced: [], ignored: [] });
       const kept = { kind: 'file' as const, sha256: 'h1' };
       manifest.readManifest.mockResolvedValue({ version: 1, storeId: 'mp-1', storeName: 'Lore', lastSyncAt: 'T', entries: { 'Notes.md': kept, 'gone.md': kept } });
 

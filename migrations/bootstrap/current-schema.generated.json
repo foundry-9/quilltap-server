@@ -299,7 +299,8 @@
     "convert-svg-blobs-to-documents-v1",
     "add-profile-capability-fields-v1",
     "add-courier-pending-delivery-field-v1",
-    "add-wardrobe-wear-stats-created-at-index-v1"
+    "add-wardrobe-wear-stats-created-at-index-v1",
+    "repair-doc-mount-missing-folder-refs-v1"
   ],
   "databases": {
     "main": {

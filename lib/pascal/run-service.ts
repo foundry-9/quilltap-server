@@ -350,7 +350,10 @@ interface EffectBases {
  *
  * A cascade that was unreadable at the start stays null and its effects skip:
  * the values were computed from the fallbacks, and writing those over real
- * state would lose it.
+ * state would lose it. A single tier is treated the same way (#1046): one that
+ * could not be read in either reading stays marked unreadable, so no effect
+ * writes to it or takes its keys for missing. That includes a tier that failed
+ * only now: the first copy of it would write back over whatever changed since.
  */
 async function freshEffectBases(
   params: RunCustomToolParams,
@@ -389,13 +392,17 @@ async function freshEffectBases(
           return character ? (character.metadata ?? {}) : null;
         })
       : start.metadataSnapshot;
+  const started = start.cascade;
   const cascade =
-    start.cascade && kinds.has('state')
-      ? await refresh('state', start.cascade, async () => {
+    started && kinds.has('state')
+      ? await refresh('state', started, async () => {
           const chat = await getRepositories().chats.findById(chatId);
-          return chat ? resolveStateCascade({ chat, groupScope: groupScopeOf(characterId) }) : null;
+          if (!chat) return null;
+          const fresh = await resolveStateCascade({ chat, groupScope: groupScopeOf(characterId) });
+          const unreadableTiers = [...new Set([...started.unreadableTiers, ...fresh.unreadableTiers])];
+          return { ...fresh, unreadableTiers };
         })
-      : start.cascade;
+      : started;
   return { cascade, metadataSnapshot };
 }
 

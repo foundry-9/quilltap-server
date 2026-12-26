@@ -8,7 +8,7 @@
 
 import { pickProfile } from '@/lib/profiles/pick'
 import { BUILTIN_PROVIDER } from '@/lib/ui/profiles/embedding-form'
-import { backgroundProfileOf, existingProfilesFrom, type StackSaveInput } from './save-configuration'
+import { backgroundProfileOf, existingProfilesFrom, profileAddressesFrom, type StackSaveInput } from './save-configuration'
 import {
   EXISTING_KEY_MASK,
   type ChatConfig,
@@ -82,6 +82,11 @@ export interface WizardState {
    * those found in Settings mode, and those found or written by a save.
    */
   connectionProfileProviders: string[]
+  /**
+   * The addresses each provider's saved embedding and image profiles hold:
+   * those found in Settings mode, and those found or written by a save (#1085).
+   */
+  profileAddresses: Record<string, string[]>
 }
 
 // ============================================================================
@@ -129,6 +134,7 @@ export const INITIAL_WIZARD_STATE: WizardState = {
   foundConnections: { apiKeyIds: {}, baseUrls: {} },
   foundCheapConfig: null,
   connectionProfileProviders: [],
+  profileAddresses: {},
 }
 
 // ============================================================================
@@ -377,6 +383,19 @@ export function providersWithoutProfile(state: WizardState): ProviderInfo[] {
   return providersWithCapability(state, 'chat').filter((p) => !hasOne.has(p.id) && isProviderReady(state, p))
 }
 
+/**
+ * Whether the address now shown for a provider without a connection profile is
+ * lost when the wizard closes. It is not when a saved embedding or image
+ * profile holds it, for clearing that choice leaves the profile alone (#1085).
+ */
+export function losesAddress(
+  state: Pick<WizardState, 'availableProviders' | 'baseUrls' | 'profileAddresses'>,
+  providerId: string,
+): boolean {
+  const address = addressOf(state, providerId)
+  return !!address && !state.profileAddresses[providerId]?.includes(address)
+}
+
 /** The providers with a connection profile once Save has run over the profiles it found. */
 export function connectionProfileProvidersAfterSave(
   { chatConfig, cheapConfig }: Pick<WizardState, 'chatConfig' | 'cheapConfig'>,
@@ -479,6 +498,7 @@ export function preloadedWizardState(config: Awaited<ReturnType<typeof loadExist
     existingProfiles: found.existingProfiles,
     takenProfileNames: found.takenProfileNames,
     connectionProfileProviders: [...new Set(config.connectionProfiles.map((p) => p.provider))],
+    profileAddresses: profileAddressesFrom(config),
   }
 }
 

@@ -52,6 +52,11 @@ describe('writeUserUploadToMountStore — the folder a file lands in', () => {
     expect(writtenPath()).toBe('imported/story-backgrounds/notes.md')
   })
 
+  it('asks for a plain SVG to be kept as a document (#1014)', async () => {
+    await writeUserUploadToMountStore(input({ filename: 'map.svg' }))
+    expect(writeStoreBlob).toHaveBeenCalledWith(expect.objectContaining({ svgAsDocument: true }))
+  })
+
   it('makes the folder\'s names safe and refuses traversal', async () => {
     await writeUserUploadToMountStore(input({ folder: '/Odd:Name/' }))
     expect(writtenPath()).toBe('Odd_Name/notes.md')

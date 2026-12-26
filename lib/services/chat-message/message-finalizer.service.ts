@@ -21,6 +21,7 @@ import {
   loneCharacterHasAnswered,
   turnClosesCycle,
 } from '@/lib/chat/turn-manager'
+import { endedWithoutFinishReason } from '@/lib/llm/extract-finish-reason'
 import { calculateMaxAvailable, CONTEXT_HISTORY_BUDGET_RATIO } from '@/lib/llm/model-context-data'
 import { executeRngTool, formatRngResults } from '@/lib/tools/handlers/rng-handler'
 
@@ -501,7 +502,7 @@ export async function finalizeMessageResponse({
       logLabels: { detected: 'assistant response', failed: 'assistant-markup' },
       // Surface the answer live (before this turn's done event) so the Salon
       // renders the card immediately rather than at the post-turn refresh.
-      onPosted: (msg) => safeEnqueue(controller, encodeCarinaAnswerEvent(encoder, msg)),
+      onPosted: (msg, endedWithoutReason) => safeEnqueue(controller, encodeCarinaAnswerEvent(encoder, msg, endedWithoutReason)),
       effectCeiling,
     })
   }
@@ -529,6 +530,8 @@ export async function finalizeMessageResponse({
       cacheUsage,
       attachmentResults,
       toolsExecuted: toolMessages.length > 0,
+      // A stopped reply was cut off by the operator, who knows it.
+      endedWithoutReason: (!turnStopped && endedWithoutFinishReason(rawResponse, effectiveProfile.provider)) || undefined,
       routeTrail,
       reasoningContent: reasoningContent || null,
       reasoningSegments: rebasedReasoning,
@@ -542,6 +545,8 @@ interface PersistedReplyDone {
   cacheUsage: StreamingState['cacheUsage']
   attachmentResults: StreamingState['attachmentResults']
   toolsExecuted: boolean
+  /** The provider never said why the reply stopped (see the `done` frame). */
+  endedWithoutReason?: boolean
   routeTrail: ReturnType<typeof buildRouteTrail>
   reasoningContent: string | null
   reasoningSegments: ReasoningSegment[] | null | undefined
@@ -618,6 +623,7 @@ async function closePersistedReply({
     turn: turnInfo,
     provider: effectiveProfile.provider,
     modelName: effectiveProfile.modelName,
+    endedWithoutReason: done.endedWithoutReason,
     // Ride the done event so the client's optimistic message carries the trail
     // without waiting for the post-turn fetchChat().
     routeTrail: done.routeTrail,

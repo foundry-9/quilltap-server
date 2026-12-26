@@ -4,6 +4,7 @@ const mockEnqueueCharacterAvatarGeneration = jest.fn()
 const mockLogger = {
   debug: jest.fn(),
   warn: jest.fn(),
+  child: jest.fn().mockReturnThis(),
 }
 
 jest.mock('@/lib/background-jobs/queue-service', () => ({

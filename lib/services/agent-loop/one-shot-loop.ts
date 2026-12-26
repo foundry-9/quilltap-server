@@ -96,19 +96,32 @@ export type OneShotLoopResult =
        * scene — treats that as a failure rather than as the piece.
        */
       salvaged?: true
+      /**
+       * The provider never said why the answering reply stopped, though it
+       * always does: `answer` may be missing its ending (#1107). Never set on a
+       * salvaged answer, which is not the model's.
+       */
+      endedWithoutReason?: true
     }
   | { ok: false; detail: string }
 
 /**
  * The `agentResult` frame that ends a successful one-shot run: the surface's
- * own payload, the model that produced it, and what the loop spent.
+ * own payload, the model that produced it, what the loop spent, and whether
+ * the answer may be missing its ending. Pass the whole loop result.
  */
 export function encodeAgentResultEvent(
   encoder: TextEncoder,
   result: AgentResultPayload,
   connectionProfile: Pick<ConnectionProfile, 'provider' | 'modelName'>,
-  loop: { toolsExecuted: number; usage: OneShotUsage },
+  loop: { toolsExecuted: number; usage: OneShotUsage; endedWithoutReason?: true },
 ): Uint8Array {
+  if (loop.endedWithoutReason) {
+    logger.debug('Agent result sent with a notice that it may be missing its ending', {
+      provider: connectionProfile.provider,
+      model: connectionProfile.modelName,
+    })
+  }
   return encodeFrame(encoder, {
     kind: 'agentResult',
     result,
@@ -116,6 +129,7 @@ export function encodeAgentResultEvent(
     modelName: connectionProfile.modelName,
     usage: loop.usage,
     toolsExecuted: loop.toolsExecuted,
+    endedWithoutReason: loop.endedWithoutReason,
   })
 }
 
@@ -336,12 +350,22 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
     return { ok: false, detail: 'empty response' }
   }
 
+  const endedWithoutReason = !salvaged && loop.endedWithoutReason
   logger.debug(`${logLabel}: finished`, {
     chatId,
     turns: agentTurnCount,
     toolsExecuted,
     answerLength: finalAnswer.length,
+    endedWithoutReason,
     guardsFired: researchGuard?.history ?? [],
   })
-  return { ok: true, answer: finalAnswer, toolsExecuted, usage, turns: agentTurnCount, ...(salvaged ? { salvaged: true as const } : {}) }
+  return {
+    ok: true,
+    answer: finalAnswer,
+    toolsExecuted,
+    usage,
+    turns: agentTurnCount,
+    ...(salvaged ? { salvaged: true as const } : {}),
+    ...(endedWithoutReason ? { endedWithoutReason: true as const } : {}),
+  }
 }

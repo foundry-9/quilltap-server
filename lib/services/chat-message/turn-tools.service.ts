@@ -428,7 +428,7 @@ export function buildTurnToolContext(params: {
   browserUserAgent?: string
   builtContext: Pick<BuiltContext, 'debugMemories' | 'debugInterCharacterMemories' | 'debugMemoryRecap'>
   slate: Pick<TurnToolSlate, 'customToolEffects' | 'pluginToolEffects' | 'effectCeiling' | 'toolOffer'>
-  emitCarinaAnswer: (message: MessageEvent) => void
+  emitCarinaAnswer: NonNullable<ToolExecutionContext['emitCarinaAnswer']>
   emitPascalResult: (message: MessageEvent) => void
 }): ToolExecutionContext {
   const { chat, character, slate } = params

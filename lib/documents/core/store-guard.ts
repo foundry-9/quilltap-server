@@ -33,6 +33,10 @@ export interface DocumentWriteOptions {
    * alone and says so in the job's chat (#869). `null` is a write that must
    * not be merged (a whole-file replacement) and whose refusal is still to be
    * told. Left out, a refused buffered write is only logged.
+   *
+   * Either value also says that something was at the path when the caller read
+   * it, so in a database store a write that finds the path empty is refused
+   * like one that finds it changed (#1007). Never pass it when creating a file.
    */
   mergeBase?: string | null;
 }

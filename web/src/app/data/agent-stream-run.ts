@@ -6,7 +6,9 @@
  * the terminal `agentResult` or `error`) into signals and resolves with the
  * result; `stop` aborts the request, which the server sees and ends the loop.
  * `readDone` picks the surface's result out of the `agentResult` frame, or
- * returns null when the frame does not carry a readable one. Destroying the
+ * returns null when the frame does not carry a readable one. A result that may
+ * be missing its ending is still the result: `onWarning` hears the notice, and
+ * `endedWithoutReason` says so until the next run. Destroying the
  * caller aborts a run under way, so a closed dialog leaves none going.
  *
  * Nothing is cached: a run is a stream, not a query.
@@ -17,6 +19,7 @@ import { DestroyRef, inject, signal, type Signal } from '@angular/core';
 import { errorSentence } from '@/lib/api/contract/errors';
 import type { AgentResultFrame } from '@/lib/chat/stream-frame-schema';
 import { getErrorMessage } from '@/lib/error-utils';
+import { ENDED_WITHOUT_REASON_DRAFT_WARNING } from '@/lib/ui/salon/stream-helpers';
 
 import {
   applyToolCallFrame,
@@ -38,7 +41,11 @@ export interface AgentStreamRunOptions<T> {
     noBody: string;
     wentQuiet: string;
     failed: string;
+    /** The notice for a result that may be missing its ending, where the shared one does not fit the surface. */
+    mayBeCutShort?: string;
   };
+  /** Heard when there is something to warn about a result that was kept: that it may be missing its ending. */
+  onWarning: (message: string) => void;
 }
 
 export interface AgentStreamRun<TInput, T> {
@@ -47,6 +54,8 @@ export interface AgentStreamRun<TInput, T> {
   /** Cumulative reasoning for the current turn. DISPLAY ONLY. */
   readonly reasoning: Signal<string>;
   readonly error: Signal<string | null>;
+  /** The result just returned may be missing its ending. */
+  readonly endedWithoutReason: Signal<boolean>;
   /** Resolves with the result, or null when the run failed or was stopped. */
   run(input: TInput): Promise<T | null>;
   stop(): void;
@@ -58,11 +67,13 @@ export function injectAgentStreamRun<TInput, T>({
   url,
   readDone,
   messages,
+  onWarning,
 }: AgentStreamRunOptions<T>): AgentStreamRun<TInput, T> {
   const phase = signal<AgentStreamPhase>('idle');
   const toolCalls = signal<AgentStreamToolCall[]>([]);
   const reasoning = signal('');
   const error = signal<string | null>(null);
+  const endedWithoutReason = signal(false);
   let controller: AbortController | null = null;
 
   inject(DestroyRef).onDestroy(() => controller?.abort());
@@ -72,6 +83,7 @@ export function injectAgentStreamRun<TInput, T>({
     toolCalls.set([]);
     reasoning.set('');
     error.set(null);
+    endedWithoutReason.set(false);
   };
 
   const run = async (input: TInput): Promise<T | null> => {
@@ -118,6 +130,10 @@ export function injectAgentStreamRun<TInput, T>({
           if (outcome === null) return;
           phase.set('done');
           error.set(null);
+          if (frame.endedWithoutReason) {
+            endedWithoutReason.set(true);
+            onWarning(messages.mayBeCutShort ?? ENDED_WITHOUT_REASON_DRAFT_WARNING);
+          }
           return true;
         }
         return;
@@ -140,6 +156,7 @@ export function injectAgentStreamRun<TInput, T>({
     toolCalls: toolCalls.asReadonly(),
     reasoning: reasoning.asReadonly(),
     error: error.asReadonly(),
+    endedWithoutReason: endedWithoutReason.asReadonly(),
     run,
     stop: () => {
       controller?.abort();

@@ -34,6 +34,12 @@ Each project's store always has four files at its top level. Quilltap creates an
 
 You can open and edit `description.md` and `instructions.md` in the Scriptorium like any other document. Whatever you save becomes the project's description and instructions. Changing them in the project's settings rewrites the same files. Leave `state.json` and `properties.json` to the project page and its dialogs unless you know what you are doing. A broken `properties.json` can stop the project from loading.
 
+### Quilltap says an uploaded file already occupies one of these names
+
+This happens when you upload a file with one of these names that Quilltap cannot read as text, such as a text file saved in an encoding other than UTF-8. The upload is kept as it is, but it cannot serve as the project's file, so the matching field looks empty. Saving that field is refused, with a message that names the file. Rename or move the upload in the Scriptorium, then save again.
+
+An upload named `properties.json` is more serious, because the project cannot open without its settings file. The next time Quilltap starts, it renames the upload (to `properties-1.json`, for example) and writes all four files again with default settings and a blank description, instructions and state. Before you restart, copy anything you want to keep out of `description.md`, `instructions.md` and `state.json` in the Scriptorium.
+
 ## Adding Files
 
 1. Open the project and open the **Files** card.

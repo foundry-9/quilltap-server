@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/angular-query';
 
+import { INSTANCE_READY_POLL_MS } from '../data/instance-ready';
 import { byText, clearBody, mount } from '../testing/dom';
 import {
   configureQueryTestBed,
@@ -317,12 +318,113 @@ describe('qt-unlock-page', () => {
     answer = LOCKED;
     await vi.advanceTimersByTimeAsync(UNLOCK_RETRY_MS);
     fixture.detectChanges();
-    expect(requests).toHaveLength(3);
     expect(element.querySelector('[role="status"]')).toBeNull();
     expect(element.querySelector('h1')?.textContent?.trim()).toBe('Quilltap Awaits Your Credentials');
 
-    await vi.advanceTimersByTimeAsync(UNLOCK_RETRY_MS * 3);
-    expect(requests).toHaveLength(3);
+    // The form is up; the page goes on asking, in case another tab unlocks it.
+    const shown = requests.length;
+    await vi.advanceTimersByTimeAsync(INSTANCE_READY_POLL_MS * 3);
+    expect(requests.length).toBeGreaterThan(shown);
+    expect(go).not.toHaveBeenCalled();
+
+    answer = { state: 'resolved' };
+    await vi.advanceTimersByTimeAsync(INSTANCE_READY_POLL_MS);
+    fixture.detectChanges();
+    expect(go).toHaveBeenCalledTimes(1);
+    const answered = requests.length;
+    await vi.advanceTimersByTimeAsync(INSTANCE_READY_POLL_MS * 3);
+    expect(requests).toHaveLength(answered);
+  });
+
+  describe('while the form is showing, another tab unlocks it', () => {
+    /** The form on fake timers, with the state answer and the unlock answer in the test's hands. */
+    async function showForm(unlock: RouteAnswer = jsonResponse({ error: 'Incorrect passphrase' }, 401)) {
+      vi.useFakeTimers();
+      sessionStorage.setItem(RETURN_KEY, '/salon?chat=c9');
+      const answers: { state: RouteAnswer } = { state: LOCKED };
+      const page = render({ [STATE]: () => answers.state, [UNLOCK]: unlock });
+      const pass = async (ms: number) => {
+        await vi.advanceTimersByTimeAsync(ms);
+        page.fixture.detectChanges();
+      };
+      await pass(0);
+      const field = page.element.querySelector('input[type="password"]') as HTMLInputElement;
+      expect(field).not.toBeNull();
+      return { ...page, answers, pass, field, submit: byText('Unlock', page.element) as HTMLButtonElement };
+    }
+
+    it('returns to the app without a submit after three wrong passphrases have stopped the form', async () => {
+      const { fixture, answers, pass, field, submit, posts } = await showForm();
+      type(field, 'wrong-guess');
+      fixture.detectChanges();
+      for (let attempt = 0; attempt < 3; attempt++) {
+        submit.click();
+        await pass(0);
+      }
+      expect(submit.disabled).toBe(true);
+      expect(field.disabled).toBe(true);
+      await pass(INSTANCE_READY_POLL_MS * 2);
+      expect(go).not.toHaveBeenCalled();
+
+      answers.state = { state: 'resolved' };
+      await pass(INSTANCE_READY_POLL_MS);
+
+      expect(go.mock.calls).toEqual([['/salon?chat=c9']]);
+      expect(sessionStorage.getItem(RETURN_KEY)).toBeNull();
+      expect(posts()).toHaveLength(3);
+    });
+
+    it('returns to the app from an untouched form', async () => {
+      const { answers, pass, posts } = await showForm();
+
+      answers.state = { state: 'needs-vault-storage' };
+      await pass(INSTANCE_READY_POLL_MS);
+
+      expect(go.mock.calls).toEqual([['/salon?chat=c9']]);
+      expect(posts()).toEqual([]);
+    });
+
+    it('goes once, to the address left for it, when it hears of its own unlock before the answer to it', async () => {
+      let answerUnlock!: (answer: Response) => void;
+      const pending = new Promise<Response>((resolve) => (answerUnlock = resolve));
+      const { fixture, answers, pass, field, submit, posts } = await showForm(() => pending);
+      type(field, 'copper-kettle');
+      fixture.detectChanges();
+      submit.click();
+      await pass(0);
+      expect(posts()).toHaveLength(1);
+
+      answers.state = { state: 'resolved' };
+      await pass(INSTANCE_READY_POLL_MS);
+      answerUnlock(jsonResponse({ success: true }));
+      await pass(INSTANCE_READY_POLL_MS);
+
+      expect(go.mock.calls).toEqual([['/salon?chat=c9']]);
+    });
+
+    it('leaves the form alone when the state cannot be read, and goes on asking', async () => {
+      const { element, answers, pass, alert } = await showForm();
+
+      answers.state = jsonResponse({ error: 'Compiling' }, 503);
+      await pass(INSTANCE_READY_POLL_MS * 2);
+      expect(element.querySelector('input[type="password"]')).not.toBeNull();
+      expect(alert()).toBeUndefined();
+      expect(go).not.toHaveBeenCalled();
+
+      answers.state = { state: 'resolved' };
+      await pass(INSTANCE_READY_POLL_MS);
+      expect(go).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops asking once the page is gone', async () => {
+      const { requests, pass } = await showForm();
+      await pass(INSTANCE_READY_POLL_MS);
+      clearBody();
+      const asked = requests.length;
+
+      await vi.advanceTimersByTimeAsync(INSTANCE_READY_POLL_MS * 3);
+      expect(requests).toHaveLength(asked);
+    });
   });
 
   it('stops ringing once the page is gone', async () => {

@@ -336,11 +336,10 @@ describe('quilltap-import-service', () => {
 
       expect(result.success).toBe(true);
       expect(result.imported.characters).toBe(1);
-      expect(mockUserRepos.characters.delete).toHaveBeenCalledWith(existingChar.id);
-      // Recreated under the same id, so chats and memories naming it still resolve.
-      expect(characterCreate).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'New Name' }),
-        { id: existingChar.id }
+      // Replaced under the same id, so chats and memories naming it still resolve.
+      expect(mockUserRepos.characters.replaceWith).toHaveBeenCalledWith(
+        existingChar.id,
+        expect.objectContaining({ name: 'New Name' })
       );
       expect(result.importedCharacterIds).toEqual([existingChar.id]);
     });
@@ -358,14 +357,11 @@ describe('quilltap-import-service', () => {
         includeRelatedEntities: false,
       });
 
-      expect(characterCreate).toHaveBeenCalledWith(
-        expect.anything(),
-        { id: existingChar.id }
-      );
+      expect(mockUserRepos.characters.replaceWith).toHaveBeenCalledWith(existingChar.id, expect.anything());
       expect(result.importedCharacterIds).toEqual([existingChar.id]);
     });
 
-    it('should delete existing before creating new', async () => {
+    it('should never delete the existing character itself (#1020)', async () => {
       const existingChar = createMockCharacter();
       const exportData = createMockQuilltapExport({
         characters: [createMockExportedCharacter({ id: existingChar.id })],
@@ -373,23 +369,15 @@ describe('quilltap-import-service', () => {
 
       configureFindById(mockUserRepos.characters.findById, [existingChar]);
 
-      const order: string[] = [];
-      mockUserRepos.characters.delete.mockImplementation(async () => {
-        order.push('delete');
-        return true;
-      });
-      characterCreate.mockImplementation(async (data, options) => {
-        order.push('create');
-        return { ...data, id: (options as { id?: string } | undefined)?.id ?? 'fresh' } as any;
-      });
-
       await executeImport(testUserId, exportData, {
         conflictStrategy: 'overwrite',
         includeMemories: false,
         includeRelatedEntities: false,
       });
 
-      expect(order).toEqual(['delete', 'create']);
+      expect(mockUserRepos.characters.replaceWith).toHaveBeenCalledTimes(1);
+      expect(mockUserRepos.characters.delete).not.toHaveBeenCalled();
+      expect(characterCreate).not.toHaveBeenCalled();
     });
 
     it('should import new entities without deletion', async () => {

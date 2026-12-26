@@ -84,7 +84,10 @@ export interface GroupSibling {
   relativePath: string;
 }
 
-/** Where a link sits: its store, its path there, and the folder row that path names. */
+/**
+ * Where a link sits: its store, its path there, and the folder row that path
+ * names. `moveLink` finds that row itself and does not store `folderId`.
+ */
 export interface LinkLocation {
   mountPointId: string;
   relativePath: string;
@@ -813,16 +816,27 @@ interface LinkDocumentInput {
    * a link whose `lastModified` differs, nothing is written and the write is
    * answered `{ mtimeConflict: true }`. Checked inside the write's own
    * transaction, so two writers holding the same mtime cannot both land
-   * (#443). A path that holds nothing is written.
+   * (#443). A path that holds nothing is written, unless `mergeBase` is
+   * given too.
    */
   expectedMtime?: number;
   /**
-   * Not read here. It rides a write buffered in the job child to the parent,
-   * whose replay reads it when the document changed meanwhile (#869): see
-   * `DocumentWriteOptions.mergeBase` and `applyDocumentWrite` in the job
-   * dispatcher.
+   * Its value is not read here. It rides a write buffered in the job child to
+   * the parent, whose replay reads it when the document changed meanwhile
+   * (#869): see `DocumentWriteOptions.mergeBase` and `applyDocumentWrite` in
+   * the job dispatcher. Given at all (null included) beside `expectedMtime`,
+   * it says the write was made from something read at the path, so a path that
+   * holds nothing by now is answered `{ pathGone: true }` with nothing
+   * written: a deleted or moved document is not brought back (#1007).
    */
   mergeBase?: string | null;
+  /**
+   * Neither is read here. They ride a create buffered in the job child to the
+   * parent's replay (#1101, #1111): see `CreateDocumentOptions` and
+   * `applyDocumentWrite` in the job dispatcher.
+   */
+  neverReplace?: boolean;
+  announced?: boolean;
 }
 
 /** What a document write hands back. */
@@ -849,6 +863,12 @@ class PathTakenRollback extends Error {}
 class MtimeConflictRollback extends Error {}
 
 /**
+ * Thrown inside `linkDocumentContent`'s transaction to roll it back when an
+ * edit of a document finds its path empty. Never leaves the method.
+ */
+class PathGoneRollback extends Error {}
+
+/**
  * The mtime precondition both writers check inside their transaction: a held
  * path whose link has another `lastModified` than the writer read throws
  * {@link MtimeConflictRollback}, carrying the current one.
@@ -864,6 +884,11 @@ export interface MtimeConflict {
   mtimeConflict: true;
   /** The document's mtime (ms) when the write was refused. */
   currentMtime: number;
+}
+
+/** What an edit is answered whose document was deleted or moved since it was read. */
+export interface PathGone {
+  pathGone: true;
 }
 
 interface LinkFilesystemFileInput {
@@ -1592,6 +1617,10 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * `(mountPointId, relativePath NOCASE)` index and nothing moves. The link
    * keeps its id, content row, hard-link group and `lastModified`.
    *
+   * The folder row comes from the destination path, made if it is missing, as
+   * for the content writers; `dest.folderId` is not stored. A move replayed from
+   * the job child may name a folder that is gone by now (#1110).
+   *
    * Returns the moved link, or null when there is no such link.
    */
   async moveLink(linkId: string, dest: LinkLocation): Promise<DocMountFileLinkWithContent | null> {
@@ -1607,11 +1636,21 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         ).get(linkId) as { mountPointId: string; relativePath: string } | undefined;
         if (!before) return null;
 
+        const now = new Date().toISOString();
+        const { folderId } = ensureLinkFolderId(db, dest.mountPointId, dest.relativePath, now);
+        if (folderId !== dest.folderId) {
+          logger.debug('moveLink: caller folderId disagrees with relativePath; using derived', {
+            linkId,
+            toRelativePath: dest.relativePath,
+            callerFolderId: dest.folderId,
+            derivedFolderId: folderId,
+          });
+        }
         db.prepare(
           `UPDATE doc_mount_file_links
               SET mountPointId = ?, relativePath = ?, fileName = ?, folderId = ?, updatedAt = ?
             WHERE id = ?`
-        ).run(dest.mountPointId, dest.relativePath, dest.fileName, dest.folderId, new Date().toISOString(), linkId);
+        ).run(dest.mountPointId, dest.relativePath, dest.fileName, folderId, now, linkId);
 
         // The policy follows the path: into `Disguises/` closes the file, out
         // of it re-derives the flags from what the file says.
@@ -2081,9 +2120,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * record has no other home, and a document link has nowhere to keep it.
    */
   async linkDocumentContent(input: LinkDocumentInput & { createOnly: true }): Promise<LinkedDocument | { pathTaken: true }>;
-  async linkDocumentContent(input: LinkDocumentInput & { expectedMtime: number }): Promise<LinkedDocument | MtimeConflict>;
+  async linkDocumentContent(input: LinkDocumentInput & { expectedMtime: number }): Promise<LinkedDocument | MtimeConflict | PathGone>;
   async linkDocumentContent(input: Omit<LinkDocumentInput, 'expectedMtime'>): Promise<LinkedDocument>;
-  async linkDocumentContent(input: LinkDocumentInput & { createOnly?: boolean }): Promise<LinkedDocument | { pathTaken: true } | MtimeConflict> {
+  async linkDocumentContent(input: LinkDocumentInput & { createOnly?: boolean }): Promise<LinkedDocument | { pathTaken: true } | MtimeConflict | PathGone> {
     const db = await this.ensureRawDb();
 
     const picture = findPictureRecordLink(db, input.mountPointId, input.relativePath);
@@ -2151,6 +2190,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       }
       // Rolls back the content rows and folders made above on a mismatch.
       assertExpectedMtime(existingLink, input.expectedMtime);
+      if (!existingLink && input.expectedMtime !== undefined && input.mergeBase !== undefined) {
+        throw new PathGoneRollback();
+      }
 
       // Per-document policy (`policyFor`): closed under `Disguises/` whatever
       // the caller says; for markdown elsewhere, the frontmatter in `content`
@@ -2274,6 +2316,14 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
           relativePath: input.relativePath,
         });
         return { pathTaken: true };
+      }
+      if (error instanceof PathGoneRollback) {
+        logger.debug('linkDocumentContent: the document was deleted or moved since the writer read it; nothing written', {
+          mountPointId: input.mountPointId,
+          relativePath: input.relativePath,
+          expectedMtime: input.expectedMtime,
+        });
+        return { pathGone: true };
       }
       if (error instanceof MtimeConflictRollback) {
         logger.debug('linkDocumentContent: the document changed since the writer read it; nothing written', {

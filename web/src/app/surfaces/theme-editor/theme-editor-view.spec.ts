@@ -325,6 +325,36 @@ describe('editing a draft', () => {
     expect(named<HTMLInputElement>('input', 'Name').value).toBe('Other');
   });
 
+  it('opens the same draft again when asked twice, from the list or from another draft (#1039)', async () => {
+    const other = draftDetail({ id: 'other', manifest: { name: 'Other' } });
+    drafts = [...drafts, { ...drafts[0], id: 'other', name: 'Other' }];
+    first = ({ method, url }) => (method === 'GET' && url === `${BASE}/other` ? { json: { draft: other } } : undefined);
+    const name = () => named<HTMLInputElement>('input', 'Name').value;
+    const view = await atelier('my-theme');
+
+    view.button('All drafts').click();
+    await view.settled();
+    expect(hasNamed('ul', 'Theme drafts')).toBe(true);
+    view.payload.set({ draftId: 'my-theme' });
+    await view.settled();
+    expect(name()).toBe('My Theme');
+
+    view.button('All drafts').click();
+    await view.settled();
+    view.button('Open Other').click();
+    await view.settled();
+    expect(name()).toBe('Other');
+    view.payload.set({ draftId: 'my-theme' });
+    await view.settled();
+    expect(name()).toBe('My Theme');
+
+    // Asked for while it is already open, its editor is left as it stands.
+    const field = named<HTMLInputElement>('input', 'Name');
+    view.payload.set({ draftId: 'my-theme' });
+    await view.settled();
+    expect(named<HTMLInputElement>('input', 'Name')).toBe(field);
+  });
+
   it('keeps an open draft when it cannot be refreshed', async () => {
     const view = await atelier('my-theme');
     const name = named<HTMLInputElement>('input', 'Name');
@@ -651,7 +681,7 @@ describe('a save that fails', () => {
 
 /** A draft on a stand-in server that keeps the real one's revisions: a stale one is refused, and each save makes a new one. */
 describe('edits that cross with a save or with another writer', () => {
-  type Held = { request: Asked; answer: (status?: number) => void };
+  type Held = { request: Asked; answer: (status?: number) => void; lose: () => void; writeAndLose: (how: 'error' | 'dropped') => void };
   let held: Held[];
   /** Whether saves wait to be answered. */
   let holding: boolean;
@@ -696,10 +726,18 @@ describe('edits that cross with a save or with another writer', () => {
       const request: Asked = { method: init!.method!, url, body: JSON.parse(String(init!.body)), keepalive: init?.keepalive ?? false };
       asked.push(request);
       if (!holding) return perform(request);
-      return new Promise<Response>((resolve) => {
+      return new Promise<Response>((resolve, reject) => {
+        const ailing = (status: number) => resolve(new Response(JSON.stringify({ error: 'The ink ran dry' }), { status }));
+        const lose = () => reject(new TypeError('Failed to fetch'));
         held.push({
           request,
-          answer: (failing) => resolve(failing ? new Response(JSON.stringify({ error: 'The ink ran dry' }), { status: failing }) : perform(request)),
+          lose,
+          writeAndLose: (how) => {
+            perform(request);
+            if (how === 'error') ailing(500);
+            else lose();
+          },
+          answer: (failing) => (failing ? ailing(failing) : resolve(perform(request))),
         });
       });
     });
@@ -921,6 +959,180 @@ describe('edits that cross with a save or with another writer', () => {
     await vi.waitFor(() => expect(view.toast.warning).toHaveBeenCalledWith(expect.stringMatching(CHANGED)), { timeout: 3000 });
     expect(current.styles?.text).toBe('.theirs{}');
     expect(current.tokens).toEqual(colours('#aa3344'));
+  });
+
+  describe('when a save is written and its answer lost (#1058)', () => {
+    const TWO: ThemeTokensDocument = { primitives: {}, tokens: { '--theme-card': '#aa3344', '--theme-primary': '#bb4455' }, choices: {} };
+    const retry = async (view: Atelier) => {
+      holding = false;
+      view.button('Retry').click();
+      await view.settled();
+    };
+    const lost = async (view: Atelier, which = 0, how: 'error' | 'dropped' = 'dropped') => {
+      held[which].writeAndLose(how);
+      await view.settled();
+      expect(status(view)).toContain('Could not save');
+    };
+
+    async function lostColour(how?: 'error' | 'dropped'): Promise<Atelier> {
+      const view = await atelier('my-theme');
+      holding = true;
+      await commit(view, 'Card, light value', '#aa3344');
+      await saveHeld();
+      await lost(view, 0, how);
+      return view;
+    }
+
+    it.each(['error', 'dropped'] as const)('sends what was edited since, and blames nobody (%s)', async (how) => {
+      const view = await lostColour(how);
+      await commit(view, 'Primary, light value', '#bb4455');
+      await retry(view);
+      expect(current.tokens).toEqual(TWO);
+      expect(view.toast.warning).not.toHaveBeenCalled();
+      expect(status(view)).toBe('All changes saved');
+      expect(card().value).toBe('#aa3344');
+      expect(view.button('Undo').disabled).toBe(false);
+      await pause();
+      expect(saves()).toHaveLength(3);
+    });
+
+    it('is settled with nothing more written when nothing was edited since', async () => {
+      const view = await lostColour();
+      const { revision } = current;
+      await retry(view);
+      expect(status(view)).toBe('All changes saved');
+      expect(view.toast.warning).not.toHaveBeenCalled();
+      await pause();
+      expect(saves()).toHaveLength(2);
+      expect(current.revision).toBe(revision);
+
+      // The version found is the one followed from here on.
+      current = { ...current, tokens: colours('#777777'), revision: 'outside' };
+      await refetch(view);
+      expect(card().value).toBe('#777777');
+    });
+
+    it('is found among several that failed', async () => {
+      const view = await atelier('my-theme');
+      holding = true;
+      await commit(view, 'Card, light value', '#aa3344');
+      await saveHeld();
+      held[0].lose();
+      await view.settled();
+      await commit(view, 'Primary, light value', '#bb4455');
+      await saveHeld(2);
+      await lost(view, 1);
+      await commit(view, 'Primary, light value', '#cc5566');
+      await saveHeld(3);
+      held[2].lose();
+      // The third was sent under the old revision, as the second was not known to have been written.
+      await view.settled();
+      await retry(view);
+      expect(current.tokens?.tokens).toEqual({ '--theme-card': '#aa3344', '--theme-primary': '#cc5566' });
+      expect(view.toast.warning).not.toHaveBeenCalled();
+      expect(status(view)).toBe('All changes saved');
+    });
+
+    it('still finds out a change made elsewhere after it', async () => {
+      const view = await lostColour();
+      await commit(view, 'Primary, light value', '#bb4455');
+      current = { ...current, tokens: colours('#999999'), revision: 'outside' };
+      await retry(view);
+      expect(view.toast.warning).toHaveBeenCalledWith(expect.stringMatching(CHANGED));
+      expect(card().value).toBe('#999999');
+      await pause();
+      expect(current.tokens).toEqual(colours('#999999'));
+    });
+
+    it('still finds out a change made elsewhere between the reading and the sending again', async () => {
+      const view = await lostColour();
+      await commit(view, 'Primary, light value', '#bb4455');
+      await saveHeld(2);
+      held[1].answer();
+      await saveHeld(3);
+      expect(held[2].request.body).toMatchObject({ revision: 'r1', tokens: TWO });
+      current = { ...current, tokens: colours('#999999'), revision: 'outside' };
+      await answered(view, 2);
+      expect(view.toast.warning).toHaveBeenCalledWith(expect.stringMatching(CHANGED));
+      expect(current.tokens).toEqual(colours('#999999'));
+    });
+
+    it('keeps the edits, and blames nobody, while the draft cannot be read again', async () => {
+      const view = await lostColour();
+      first = ({ method }) => (method === 'GET' ? { status: 500, json: {} } : undefined);
+      await commit(view, 'Primary, light value', '#bb4455');
+      await retry(view);
+      expect(status(view)).toContain('Could not save');
+      expect(view.toast.error).toHaveBeenCalledTimes(1);
+      first = () => undefined;
+      await retry(view);
+      expect(current.tokens).toEqual(TWO);
+      expect(view.toast.warning).not.toHaveBeenCalled();
+    });
+
+    it('is known again after the edit was undone and another made', async () => {
+      const view = await lostColour();
+      view.button('Undo').click();
+      await view.settled();
+      holding = false;
+      await commit(view, 'Card, light value', '#cc5566');
+      await vi.waitFor(() => expect(current.tokens).toEqual(colours('#cc5566')), { timeout: 3000 });
+      await view.settled();
+      expect(view.toast.warning).not.toHaveBeenCalled();
+    });
+
+    it('does not pass over a description changed elsewhere after the save of a name', async () => {
+      const view = await atelier('my-theme');
+      holding = true;
+      await typeIn(view, 'Name', 'Another');
+      await saveHeld();
+      await lost(view);
+      current = { ...current, manifest: { ...current.manifest, description: 'Theirs' }, manifestRevision: 'outside' };
+      await retry(view);
+      expect(view.toast.warning).toHaveBeenCalledWith(expect.stringMatching(CHANGED));
+      expect(current.manifest?.['description']).toBe('Theirs');
+    });
+
+    it('puts back a name undone since, with the description that was kept', async () => {
+      const view = await atelier('my-theme');
+      holding = true;
+      await typeIn(view, 'Name', 'Another');
+      await typeIn(view, 'Description', 'Fancy');
+      await saveHeld();
+      await lost(view);
+      await typeIn(view, 'Name', 'My Theme');
+      await retry(view);
+      expect(current.manifest).toMatchObject({ name: 'My Theme', description: 'Fancy' });
+      expect(view.toast.warning).not.toHaveBeenCalled();
+      expect(status(view)).toBe('All changes saved');
+    });
+
+    it('saves a stylesheet typed in since, and leaves the edits of other parts alone', async () => {
+      current = { ...current, styles: { path: 'styles.css', text: '', revision: 's0' } };
+      const view = await atelier('my-theme');
+      named('button', 'Custom CSS', named('nav', 'Sections')).click();
+      await view.settled();
+      holding = true;
+      const editor = view.fixture.debugElement.query(By.directive(CodeEditor)).componentInstance as CodeEditor;
+      const typeCss = async (css: string) => {
+        editor.insertAtCursor(css);
+        editor.flush();
+        await view.settled();
+      };
+      await typeCss('.one{}');
+      await saveHeld();
+      await lost(view);
+      await typeCss('.two{}');
+      await commit(view, 'Card, light value', '#aa3344');
+      await typeIn(view, 'Name', 'Another');
+      await retry(view);
+      expect(current.styles?.text).toContain('.one{}');
+      expect(current.styles?.text).toContain('.two{}');
+      expect(current.tokens).toEqual(colours('#aa3344'));
+      expect(current.manifest?.['name']).toBe('Another');
+      expect(view.toast.warning).not.toHaveBeenCalled();
+      expect(status(view)).toBe('All changes saved');
+    });
   });
 
   it('does not offer to undo across a version taken from elsewhere', async () => {

@@ -1481,9 +1481,49 @@ function renderPersonae(push: Push, data: AlmanackReportData): void {
 // Phase 6 — Reading the wire records
 // ============================================================================
 
-/** A per-profile retention-window table, or the `empty` note when there are no rows. */
-function renderWindow(push: Push, heading: string, rows: ProfileWindowRow[], empty: string): void {
+/** What stands in for a table whose query failed, so it does not pass for an empty one. */
+const UNREAD_TABLE = '*These figures could not be read*';
+
+/** A figure from the logs database, or that its query failed. */
+function figureOrUnread(value: number | undefined | null): string {
+  return value === undefined || value === null ? 'could not be read' : value.toLocaleString();
+}
+
+/** Whether any query of the section failed, in a database that could otherwise be read. */
+function hasUnreadWireRecords(wire: AlmanackReportData['wireRecords']): boolean {
+  return (
+    [
+      wire.logEntries,
+      wire.tokenUsage,
+      wire.exactProfileAttribution,
+      wire.byType,
+      wire.connectionProfileWindow,
+      wire.imageProfileWindow,
+      wire.cacheByProvider,
+      wire.cacheByProfile,
+    ].includes(null) ||
+    !wire.connectionMediansRead ||
+    !wire.imageMediansRead
+  );
+}
+
+/**
+ * A per-profile retention-window table, the `empty` note when there are no
+ * rows, or that it could not be read. `mediansRead` is false when only the
+ * medians are missing.
+ */
+function renderWindow(
+  push: Push,
+  heading: string,
+  rows: ProfileWindowRow[] | null,
+  mediansRead: boolean,
+  empty: string,
+): void {
   push(`### ${heading}`, '');
+  if (rows === null) {
+    push(UNREAD_TABLE, '');
+    return;
+  }
   if (rows.length === 0) {
     push(`*${empty}*`, '');
     return;
@@ -1503,11 +1543,16 @@ function renderWindow(push: Push, heading: string, rows: ProfileWindowRow[], emp
     ]),
   );
   push('');
+  if (!mediansRead) push('*The medians could not be read*', '');
 }
 
-/** A prompt-cache table keyed by provider or profile, or the `empty` note. */
-function renderCache(push: Push, heading: string, rows: CacheRow[], empty: string): void {
+/** A prompt-cache table keyed by provider or profile, the `empty` note, or that it could not be read. */
+function renderCache(push: Push, heading: string, rows: CacheRow[] | null, empty: string): void {
   push(`### ${heading}`, '');
+  if (rows === null) {
+    push(UNREAD_TABLE, '');
+    return;
+  }
   if (rows.length === 0) {
     push(`*${empty}*`, '');
     return;
@@ -1580,7 +1625,21 @@ function renderWireRecords(push: Push, data: AlmanackReportData): void {
     '> arithmetic grows correspondingly richer.',
     '',
   );
-  if (!data.wireRecords.exactProfileAttribution) {
+  if (hasUnreadWireRecords(data.wireRecords)) {
+    push(
+      '> **Some of these figures could not be read.** Their queries failed, so part of the LLM-logs database may',
+      '> be damaged. A figure marked that way is unknown, not zero. This is worth reporting: the server log gives',
+      '> the reason.',
+      '',
+    );
+  }
+  if (data.wireRecords.exactProfileAttribution === null) {
+    push(
+      '> **Attribution is approximate.** The check for the per-row profile columns failed, so requests are',
+      '> grouped by provider and model. Two profiles sharing a provider and model appear as one line.',
+      '',
+    );
+  } else if (!data.wireRecords.exactProfileAttribution) {
     push(
       '> **Attribution is approximate.** This database predates the per-row profile columns, so requests are',
       '> grouped by provider and model. Two profiles sharing a provider and model appear as one line.',
@@ -1590,17 +1649,19 @@ function renderWireRecords(push: Push, data: AlmanackReportData): void {
 
   push('### Totals', '');
   push(`- **Log entries**: ${data.wireRecords.totalEntries.toLocaleString()}`);
-  push(`- **Prompt tokens**: ${data.wireRecords.tokenUsage.promptTokens.toLocaleString()}`);
-  push(`- **Completion tokens**: ${data.wireRecords.tokenUsage.completionTokens.toLocaleString()}`);
-  push(`- **Total tokens**: ${data.wireRecords.tokenUsage.totalTokens.toLocaleString()}`);
+  push(`- **Prompt tokens**: ${figureOrUnread(data.wireRecords.tokenUsage?.promptTokens)}`);
+  push(`- **Completion tokens**: ${figureOrUnread(data.wireRecords.tokenUsage?.completionTokens)}`);
+  push(`- **Total tokens**: ${figureOrUnread(data.wireRecords.tokenUsage?.totalTokens)}`);
   push(
-    `- **Lines in the Log**: ${data.wireRecords.logEntries.toLocaleString()} ` +
+    `- **Lines in the Log**: ${figureOrUnread(data.wireRecords.logEntries)} ` +
       '_(kept in this database, on a retention window of their own: see Log retention)_',
     '',
   );
 
   push('### Requests by Type', '');
-  if (data.wireRecords.byType.length === 0) {
+  if (data.wireRecords.byType === null) {
+    push(UNREAD_TABLE, '');
+  } else if (data.wireRecords.byType.length === 0) {
     push('*No logged requests*', '');
   } else {
     table(
@@ -1631,6 +1692,7 @@ function renderWireRecords(push: Push, data: AlmanackReportData): void {
     push,
     'Connection Profiles — Within the Retention Window',
     data.wireRecords.connectionProfileWindow,
+    data.wireRecords.connectionMediansRead,
     'No logged requests',
   );
 
@@ -1638,9 +1700,10 @@ function renderWireRecords(push: Push, data: AlmanackReportData): void {
     push,
     'Image Profiles — Within the Retention Window',
     data.wireRecords.imageProfileWindow,
+    data.wireRecords.imageMediansRead,
     'No logged image generations',
   );
-  if (data.wireRecords.imageProfileWindow.length > 0) {
+  if (data.wireRecords.imageProfileWindow !== null && data.wireRecords.imageProfileWindow.length > 0) {
     push(
       'A Concierge reroute logs a second row under the fallback profile, so a rerouted generation appears',
       'once under the profile that refused it and once under the profile that produced it. Naive totals',

@@ -51,6 +51,7 @@ export async function getFileAssociations(
   opts: FileAssociationOptions = {}
 ): Promise<FileAssociation> {
   const refIds = Array.from(new Set(typeof fileIds === 'string' ? [fileIds] : fileIds)).filter(Boolean);
+  const refIdSet = new Set(refIds);
   const fileId = refIds.join(',');
 
   let subjects: string[];
@@ -75,10 +76,10 @@ export async function getFileAssociations(
   // Get base repositories for accessing character queries
   const baseRepos = getRepositories();
 
-  // Query characters using this file as default image
-  const defaultImageCharacters = (await Promise.all(refIds.map(id => baseRepos.characters.findByDefaultImageId(id)))).flat();
-  // Query characters using this file in avatar overrides
-  const overrideImageCharacters = (await Promise.all(refIds.map(id => baseRepos.characters.findByAvatarOverrideImageId(id)))).flat();
+  // One lookup each for all the ids: neither column is indexed, so a lookup
+  // for each file of a large folder would scan every character again.
+  const defaultImageCharacters = await baseRepos.characters.findByDefaultImageIds(refIds);
+  const overrideImageCharacters = await baseRepos.characters.findByAvatarOverrideImageIds(refIds);
   // Build a map to deduplicate characters by ID
   const characterMap = new Map<string, { id: string; name: string; usage: 'default' | 'override' }>();
 
@@ -123,7 +124,7 @@ export async function getFileAssociations(
           if (message.type !== 'message') {
             continue;
           }
-          if (message.attachments?.some(id => refIds.includes(id))) {
+          if (message.attachments?.some(id => refIdSet.has(id))) {
             if (chatIsSubject || subjectSet.has(message.id)) {
               result.messages.push({
                 chatId: chat.id,

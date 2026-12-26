@@ -37,6 +37,7 @@ interface LockFields {
   hostname?: string;
   environment?: string;
   heartbeatAgoMs?: number | null;
+  host?: string;
   port?: number;
   history?: unknown[];
 }
@@ -46,6 +47,7 @@ function writeLock({
   hostname = os.hostname(),
   environment = 'local',
   heartbeatAgoMs = 10 * 60_000,
+  host,
   port,
   history = [],
 }: LockFields = {}) {
@@ -60,6 +62,7 @@ function writeLock({
       ...(heartbeatAgoMs === null
         ? {}
         : { lastHeartbeat: new Date(Date.now() - heartbeatAgoMs).toISOString() }),
+      ...(host === undefined ? {} : { host }),
       ...(port === undefined ? {} : { port }),
       history,
     })
@@ -78,6 +81,16 @@ function run(verb: 'status' | 'clean' | 'override'): { output: string; status: n
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   return { output: `${r.stdout ?? ''}${r.stderr ?? ''}`, status: r.status ?? -1 };
+}
+
+/** Run a lock command under --json and return the envelope's `data`. */
+function runJson(...line: string[]): Record<string, unknown> {
+  const r = spawnSync(process.execPath, [CLI, '--data-dir', dataDir, 'lock', ...line, '--json'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  expect(r.status).toBe(0);
+  return JSON.parse(r.stdout).data;
 }
 
 const lockExists = () => fs.existsSync(lockPath);
@@ -115,6 +128,29 @@ describe('quilltap lock status', () => {
     expect(output).toContain('  Port:         3005');
     expect(output).toContain(`  Lock file:    ${lockPath}`);
     expect(lockExists()).toBe(true);
+  });
+
+  // #1037: a server started with `--host 192.168.1.20` does not answer at
+  // localhost, so the port alone sent the operator to the wrong place.
+  it('shows the address the server listens on beside its port', () => {
+    writeLock({ pid: process.pid, heartbeatAgoMs: 20_000, host: '192.168.1.20', port: 3000 });
+
+    const { output, status } = run('status');
+
+    expect(status).toBe(0);
+    expect(output).toContain('  Address:      192.168.1.20\n  Port:         3000\n');
+    expect(runJson('status')).toMatchObject({ host: '192.168.1.20', port: 3000 });
+  });
+
+  it('prints no address for a lock that records none, and gives null under --json', () => {
+    writeLock({ pid: process.pid, heartbeatAgoMs: 20_000, port: 3000 });
+
+    const { output, status } = run('status');
+
+    expect(status).toBe(0);
+    expect(output).toContain('  Port:         3000');
+    expect(output).not.toContain('Address:');
+    expect(runJson('status')).toMatchObject({ host: null, port: 3000 });
   });
 
   it('reports a live Node process as ACTIVE when only the recorded hostname differs (bug 126)', () => {
@@ -261,6 +297,20 @@ describe('quilltap lock clean', () => {
     expect(status).toBe(5); // LOCKED: the lock is held or changing hands
     expect(output).toMatch(/Lock heartbeat is still fresh \(8[2-5]s ago\)\. Cannot clean\./);
     expect(lockExists()).toBe(true);
+  });
+});
+
+// #1037: the commands that remove a lock give the same facts as lock status.
+describe('the address under --json when a lock is removed', () => {
+  it.each([
+    ['lock clean', ['clean'], true],
+    ['lock override, applied', ['override', '--write'], true],
+    ['lock override, previewed', ['override', '--dry-run'], false],
+  ])('%s gives it', (_name, line, removed) => {
+    writeLock({ host: '192.168.1.20', port: 3000 });
+
+    expect(runJson(...line)).toMatchObject({ host: '192.168.1.20', port: 3000, removed });
+    expect(lockExists()).toBe(!removed);
   });
 });
 

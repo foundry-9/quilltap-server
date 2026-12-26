@@ -133,7 +133,7 @@ Newly extracted memories have three tags added to their keywords, which you will
 
 Recall uses these tags to decide what to bring forward. If the extractor does not give a clean value, the defaults are `present`, `scope: wide` and `information`. Memories written before these tags existed may not have them until the chat is regenerated.
 
-You may also see `from a stretch`. Quilltap adds it to a memory of another character that it drew from a longer stretch of the chat rather than from one turn. It tells Quilltap to keep the memory when you edit, regenerate or re-attribute the message it is attached to (see [Message Actions](chat-message-actions.md)), so leave it in place if you edit the memory's keywords.
+You may also see `from a stretch`. Quilltap adds it to a memory of another character that it drew from a longer stretch of the chat rather than from one turn. It tells Quilltap to keep the memory when you edit, regenerate or re-attribute the message it is attached to (see [Message Actions](chat-message-actions.md)). In the same way, `automatic episode` marks an episode Quilltap wrote from a stretch of the chat (see [Memories With Dates and Places](episodic-memory.md)). You cannot remove or add these two markers: the memory editor does not show them, and changing a memory's keywords there, with a character's `edit_memory` tool or with [Search & Replace](search-and-replace.md) leaves them as they were.
 
 ## Checking memory health: status and validate
 

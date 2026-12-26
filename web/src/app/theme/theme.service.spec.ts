@@ -477,6 +477,194 @@ describe('ThemeService', () => {
     });
   });
 
+  describe('refreshPreference, after something else has written the preference (#1063)', () => {
+    type Preference = { activeThemeId: string | null; colorMode: string };
+
+    /** A service over a stored preference the spec can change behind its back; saves are kept in it. */
+    async function over(first: Preference, routes: Record<string, RouteAnswer> = {}) {
+      const kept = { preference: first };
+      const bed = start({
+        [`GET ${PREFERENCE_URL}`]: () => kept.preference,
+        [`PUT ${PREFERENCE_URL}`]: (request: { body: unknown }) => {
+          kept.preference = { ...kept.preference, ...(request.body as Partial<Preference>) };
+          return { success: true };
+        },
+        [`GET ${tokensUrl('gaslight')}`]: GASLIGHT,
+        [`GET ${tokensUrl('verdigris')}`]: VERDIGRIS,
+        ...routes,
+      });
+      await loaded(bed.theme);
+      return { ...bed, kept };
+    }
+
+    function held<T>() {
+      let release!: (value: T) => void;
+      const promise = new Promise<T>((resolve) => (release = resolve));
+      return { promise, release };
+    }
+
+    it('wears a changed theme and colour mode without a reload, and saves nothing', async () => {
+      const { theme, requests, kept } = await over({ activeThemeId: 'gaslight', colorMode: 'light' });
+
+      kept.preference = { activeThemeId: 'verdigris', colorMode: 'dark' };
+      await theme.refreshPreference();
+      TestBed.tick();
+
+      expect(theme.activeThemeId()).toBe('verdigris');
+      expect(theme.colorMode()).toBe('dark');
+      expect(root().getAttribute('data-theme')).toBe('verdigris');
+      expect(root().classList.contains('dark')).toBe(true);
+      expect(root().hasAttribute('data-qt-focus-ring')).toBe(false);
+      expect(styleElement()?.textContent).toBe(VERDIGRIS.css);
+      expect(requests.some((request) => request.method === 'PUT')).toBe(false);
+    });
+
+    it('takes the worn theme off when the default is stored', async () => {
+      const { theme, kept } = await over({ activeThemeId: 'gaslight', colorMode: 'light' });
+
+      kept.preference = { activeThemeId: null, colorMode: 'light' };
+      await theme.refreshPreference();
+      TestBed.tick();
+
+      expect(theme.activeThemeId()).toBeNull();
+      expect(root().getAttribute('data-theme')).toBe('default');
+      expect(root().hasAttribute('data-qt-focus-ring')).toBe(false);
+      expect(styleElement()).toBeNull();
+    });
+
+    it('does not load the worn theme again when it has not changed', async () => {
+      const { theme, requests } = await over({ activeThemeId: 'gaslight', colorMode: 'light' });
+      const reads = requests.length;
+
+      await theme.refreshPreference();
+      TestBed.tick();
+
+      expect(requests.slice(reads).map((request) => request.url)).toEqual([PREFERENCE_URL]);
+      expect(styleElement()?.textContent).toBe(GASLIGHT.css);
+    });
+
+    it('falls back to the default when the stored theme cannot be worn', async () => {
+      const { theme, kept } = await over({ activeThemeId: 'gaslight', colorMode: 'light' });
+
+      kept.preference = { activeThemeId: 'antimacassar', colorMode: 'light' };
+      await theme.refreshPreference();
+      TestBed.tick();
+
+      expect(theme.activeThemeId()).toBeNull();
+      expect(styleElement()).toBeNull();
+      expect(theme.fallbackNotice()).toContain('Antimacassar was cut for an earlier Quilltap.');
+    });
+
+    it('keeps a theme chosen while the read is under way, and still takes the colour mode', async () => {
+      const answer = held<Preference>();
+      let reads = 0;
+      const { theme } = await over(
+        { activeThemeId: null, colorMode: 'light' },
+        { [`GET ${PREFERENCE_URL}`]: () => (reads++ === 0 ? { activeThemeId: null, colorMode: 'light' } : answer.promise) },
+      );
+
+      const refresh = theme.refreshPreference();
+      await vi.waitFor(() => expect(reads).toBe(2));
+      await theme.setTheme('verdigris');
+      answer.release({ activeThemeId: 'gaslight', colorMode: 'dark' });
+      await refresh;
+      TestBed.tick();
+
+      expect(theme.activeThemeId()).toBe('verdigris');
+      expect(styleElement()?.textContent).toBe(VERDIGRIS.css);
+      expect(theme.colorMode()).toBe('dark');
+    });
+
+    it('keeps a colour mode chosen while the read is under way, and still takes the theme', async () => {
+      const answer = held<Preference>();
+      let reads = 0;
+      const { theme } = await over(
+        { activeThemeId: null, colorMode: 'light' },
+        { [`GET ${PREFERENCE_URL}`]: () => (reads++ === 0 ? { activeThemeId: null, colorMode: 'light' } : answer.promise) },
+      );
+
+      const refresh = theme.refreshPreference();
+      await vi.waitFor(() => expect(reads).toBe(2));
+      await theme.setColorMode('dark');
+      answer.release({ activeThemeId: 'gaslight', colorMode: 'system' });
+      await refresh;
+
+      expect(theme.colorMode()).toBe('dark');
+      expect(theme.activeThemeId()).toBe('gaslight');
+    });
+
+    it('waits for choices still loading or being saved, one made during the wait included', async () => {
+      const css = held<unknown>();
+      const { theme, requests } = await over(
+        { activeThemeId: null, colorMode: 'light' },
+        { [`GET ${tokensUrl('gaslight')}`]: () => css.promise },
+      );
+      const reads = requests.length;
+
+      const choice = theme.setTheme('gaslight');
+      const refresh = theme.refreshPreference();
+      const mode = theme.setColorMode('dark');
+      await mode;
+      expect(requests.slice(reads).some((request) => request.method === 'GET' && request.url === PREFERENCE_URL)).toBe(false);
+      css.release(GASLIGHT);
+      await Promise.all([choice, refresh]);
+      TestBed.tick();
+
+      expect(requests.slice(reads).filter((request) => request.url === PREFERENCE_URL).map((request) => request.method)).toEqual(['PUT', 'PUT', 'GET']);
+      expect(theme.activeThemeId()).toBe('gaslight');
+      expect(theme.colorMode()).toBe('dark');
+      expect(styleElement()?.textContent).toBe(GASLIGHT.css);
+    });
+
+    it('takes the newest of two reads, whichever answers first', async () => {
+      const older = held<Preference>();
+      const newer = held<Preference>();
+      const answers: unknown[] = [{ activeThemeId: null, colorMode: 'light' }, older.promise, newer.promise];
+      const { theme } = await over({ activeThemeId: null, colorMode: 'light' }, { [`GET ${PREFERENCE_URL}`]: () => answers.shift() });
+
+      const first = theme.refreshPreference();
+      const second = theme.refreshPreference();
+      older.release({ activeThemeId: 'gaslight', colorMode: 'system' });
+      await first;
+      newer.release({ activeThemeId: 'verdigris', colorMode: 'dark' });
+      await second;
+
+      expect(theme.activeThemeId()).toBe('verdigris');
+      expect(theme.colorMode()).toBe('dark');
+    });
+
+    it('leaves what is shown when the read fails', async () => {
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      let reads = 0;
+      const { theme } = await over(
+        { activeThemeId: 'gaslight', colorMode: 'dark' },
+        {
+          [`GET ${PREFERENCE_URL}`]: () =>
+            reads++ === 0 ? { activeThemeId: 'gaslight', colorMode: 'dark' } : jsonResponse({ error: 'No' }, 500),
+        },
+      );
+
+      await expect(theme.refreshPreference()).resolves.toBeUndefined();
+      TestBed.tick();
+
+      expect(theme.activeThemeId()).toBe('gaslight');
+      expect(theme.colorMode()).toBe('dark');
+      expect(theme.error()).toBeNull();
+      expect(styleElement()?.textContent).toBe(GASLIGHT.css);
+      expect(warned).toHaveBeenCalledTimes(1);
+      warned.mockRestore();
+    });
+
+    it('asks nothing before the session has answered', async () => {
+      status.set('loading');
+      const { theme, requests } = await over({ activeThemeId: 'gaslight', colorMode: 'dark' });
+
+      await theme.refreshPreference();
+
+      expect(requests.some((request) => request.url === PREFERENCE_URL)).toBe(false);
+    });
+  });
+
   it('reads the list again on refreshThemes', async () => {
     let themes = THEMES.themes;
     const { theme } = start({

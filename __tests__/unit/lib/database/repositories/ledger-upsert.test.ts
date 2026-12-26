@@ -121,6 +121,16 @@ describe('upsertLedgerRows', () => {
     }));
   });
 
+  it('rethrows a failure the caller aborts on, and still skips the others', async () => {
+    const rows = [
+      { id: 'bad', owner: 'owner-a', label: null as unknown as string, note: null },
+      { id: 'good', owner: 'owner-a', label: 'ok', note: null },
+    ];
+    await expect(upsertLedgerRows(spec(), rows, { abortOn: () => true })).rejects.toThrow(/NOT NULL/);
+    expect(db.prepare('SELECT "id" FROM "rows"').all()).toEqual([]);
+    expect(await upsertLedgerRows(spec(), rows, { abortOn: () => false })).toBe(1);
+  });
+
   it('writes nothing for no rows', async () => {
     expect(await upsertLedgerRows(spec(), [])).toBe(0);
     expect(rawQuery).not.toHaveBeenCalled();

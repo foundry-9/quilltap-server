@@ -362,6 +362,19 @@ describe('OpenRouterProvider.streamMessage — one Chat Completions path (#145)'
     expect(final.rawResponse.choices[0].finishReason).toBe('refusal')
   })
 
+  it.each([
+    ['prose', { content: 'The ledger reads the' }],
+    ['a tool call', { tool_calls: [{ index: 0, id: 'c1', function: { name: 'roll', arguments: '{"si' } }] }],
+  ])('claims no finish reason when a stream of %s ends without one (#1091)', async (_what, delta) => {
+    fetchMock.mockResolvedValue(sseResponse([{ choices: [{ delta, finish_reason: null }] }]))
+    const chunks = await collect(provider.streamMessage(
+      { model: 'x/y', messages: [{ role: 'user', content: 'q' }] } as unknown as LLMParams, 'sk-test'))
+    const final = chunks[chunks.length - 1]
+    expect(final.done).toBe(true)
+    expect(final.rawResponse.choices[0].finish_reason).toBeNull()
+    expect(final.rawResponse.choices[0].finishReason).toBeNull()
+  })
+
   it('passes a content_filter finish reason through', async () => {
     fetchMock.mockResolvedValue(sseResponse([
       { choices: [{ delta: { content: 'partial' }, finish_reason: 'content_filter' }] },

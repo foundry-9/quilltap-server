@@ -148,21 +148,23 @@ export function isMainPrimaryJobType(jobType: string | undefined): boolean {
 }
 
 /**
- * Rewrite folder-id references in a write's data object (`args[0]`) using a
+ * Rewrite folder-id references in a write's data object (`args[0]`, or
+ * `args[1]` when the row's id comes first, as in `moveLink(linkId, dest)`) using a
  * remap of `bufferedFolderId → existingFolderId`. Used by the mount-index
  * partition apply when a concurrent folder create was reconciled to an
  * already-existing row, so later writes in the same batch that point at the
  * (now-discarded) buffered folder id are redirected to the surviving row.
  *
  * Pure and non-mutating: returns the same payload reference when nothing
- * changed, or a shallow copy with a rewritten `args[0]` when it did.
+ * changed, or a shallow copy with a rewritten data object when it did.
  */
 export function rewriteFolderRefs(
   write: ChildWritePayload,
   remap: ReadonlyMap<string, string>,
 ): ChildWritePayload {
   if (remap.size === 0) return write;
-  const data = write.args[0];
+  const at = typeof write.args[0] === 'string' ? 1 : 0;
+  const data = write.args[at];
   if (!data || typeof data !== 'object' || Array.isArray(data)) return write;
 
   let changed = false;
@@ -177,7 +179,7 @@ export function rewriteFolderRefs(
   if (!changed) return write;
 
   const args = write.args.slice();
-  args[0] = next;
+  args[at] = next;
   return { method: write.method, args };
 }
 

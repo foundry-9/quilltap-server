@@ -1,4 +1,4 @@
-import { extractFinishReason, extractRefusalText, isTruncatedFinishReason } from '../extract-finish-reason';
+import { extractFinishReason, extractRefusalText, isTruncatedFinishReason, endedWithoutFinishReason } from '../extract-finish-reason';
 
 describe('extractFinishReason', () => {
   it('reads OpenAI Chat Completions / Z.AI / OpenRouter shape', () => {
@@ -70,5 +70,22 @@ describe('extractRefusalText (#640)', () => {
     expect(extractRefusalText({ stop_reason: 'refusal' })).toBeNull();
     expect(extractRefusalText(null)).toBeNull();
     expect(extractRefusalText('refusal')).toBeNull();
+  });
+});
+
+describe('endedWithoutFinishReason (#1091)', () => {
+  const unstated = { choices: [{ finish_reason: null }] };
+
+  it.each(['OPENROUTER', 'LLAMA_CPP'])('is true for a %s reply that gives no reason', (provider) => {
+    expect(endedWithoutFinishReason(unstated, provider)).toBe(true);
+    expect(endedWithoutFinishReason({ choices: [{ finish_reason: 'stop' }] }, provider)).toBe(false);
+    expect(endedWithoutFinishReason({ choices: [{ finish_reason: 'length' }] }, provider)).toBe(false);
+  });
+
+  it('is false for a provider that may never give one, and with nothing to judge by', () => {
+    expect(endedWithoutFinishReason(unstated, 'OPENAI_COMPATIBLE')).toBe(false);
+    expect(endedWithoutFinishReason(unstated, undefined)).toBe(false);
+    expect(endedWithoutFinishReason(null, 'OPENROUTER')).toBe(false);
+    expect(endedWithoutFinishReason(undefined, 'LLAMA_CPP')).toBe(false);
   });
 });

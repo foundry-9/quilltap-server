@@ -31,6 +31,7 @@ import {
   triggerTurnMemoryExtraction,
   triggerChatDangerClassification,
   triggerContextSummaryCheck,
+  triggerConversationRender,
   type MemoryChatSettings,
 } from '@/lib/services/chat-message/memory-trigger.service';
 import {
@@ -109,8 +110,9 @@ async function handleOverrideDangerFlag(
  * The informs are tied to the reply, so a swipe of it re-applies them. A
  * failure costs a repeat on the next turn, never the saved reply.
  *
- * Only this chat's own informs are spent: an imported copy of a parked turn
- * still names the original chat's rows, which are not the copy's to use up.
+ * Only this chat's own informs are spent: a parked turn imported before the
+ * import remapped these ids (#1023) still names the original chat's rows,
+ * which are not the copy's to use up.
  */
 async function spendCourierDelivery(
   repos: RequestContext['repos'],
@@ -153,8 +155,8 @@ async function spendCourierDelivery(
  * Resolve a Courier (manual / clipboard) placeholder turn.
  * Clears the pending fields, attaches the pasted reply as the message
  * content, marks the informs and letters the bundle carried as delivered,
- * unpauses the chat, and fires the same memory/danger triggers a normal turn
- * would.
+ * queues the conversation render, unpauses the chat, and fires the same
+ * memory/danger triggers a normal turn would.
  */
 async function handleResolveExternalTurn(
   req: Request,
@@ -196,6 +198,10 @@ async function handleResolveExternalTurn(
       pendingExternalDelivery: null,
     });
     await spendCourierDelivery(repos, id, messageId, message.pendingExternalDelivery);
+    // A parked turn queues no render of its own, so this one puts both the
+    // reply and the user's line before it into conversation search. It needs no
+    // model, so it does not wait on the profile below.
+    await triggerConversationRender(repos, { chatId: id, userId: user.id });
 
     // The Courier — advance the per-character delta-mode checkpoint so the
     // NEXT Courier turn for this character renders only what's new since now.
@@ -297,10 +303,12 @@ async function handleResolveExternalTurn(
  * unpauses the chat. Does not chain a next turn — the user explicitly chose
  * to abort this one. What the bundle carried (`pendingExternalDelivery`) goes
  * with the row unspent, so its informs and letters wait for the next turn.
+ * The user's line that asked for the turn stays, and the parked send queued no
+ * render for it, so one is queued here.
  */
 async function handleCancelExternalTurn(
   _req: Request,
-  { repos }: RequestContext,
+  { user, repos }: RequestContext,
   { id, messageId }: { id: string; messageId: string }
 ) {
   try {
@@ -319,6 +327,7 @@ async function handleCancelExternalTurn(
     }
 
     await repos.chats.deleteMessagesByIds(id, [messageId]);
+    await triggerConversationRender(repos, { chatId: id, userId: user.id });
     await repos.chats.update(id, { isPaused: false, updatedAt: new Date().toISOString() });
 
     logger.info('[Courier] External turn cancelled', {

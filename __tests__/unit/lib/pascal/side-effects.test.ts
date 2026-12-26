@@ -22,6 +22,7 @@ jest.mock('@/lib/pascal/wardrobe-effects', () => ({
 }))
 
 import { getRepositories } from '@/lib/repositories/factory'
+import { logger } from '@/lib/logger'
 import { writeGeneralState } from '@/lib/mount-index/general-state'
 import { applyWardrobeEffects } from '@/lib/pascal/wardrobe-effects'
 
@@ -55,6 +56,7 @@ function cascade(overrides: Partial<StateCascadeResult> = {}): StateCascadeResul
     generalState: {},
     merged: {},
     groupTier: { status: 'none', candidates: [] },
+    unreadableTiers: [],
     ...overrides,
   }
 }
@@ -332,5 +334,67 @@ describe('log effects', () => {
     logs().create.mockRejectedValueOnce(new Error('degraded'))
     const applied = await apply([{ index: 0, log: 'Lost' }, stateEffect(1, ['kept'], 1)])
     expect(applied).toEqual([{ target: 'state.kept', next: 1, tier: 'chat' }])
+  })
+})
+
+describe('a state tier that could not be read (#1046)', () => {
+  const single = { status: 'single' as const, candidates: [{ id: 'grp-1', name: 'Armada' }], appliedGroupId: 'grp-1' }
+
+  function expectNoStateWrite() {
+    expect(db.chats.update).not.toHaveBeenCalled()
+    expect(db.projects.update).not.toHaveBeenCalled()
+    expect(db.groups.update).not.toHaveBeenCalled()
+    expect(mockWriteGeneralState).not.toHaveBeenCalled()
+  }
+
+  it.each(['project', 'group', 'general'] as const)('skips a key found nowhere while the %s tier is unreadable', async (tier) => {
+    const warn = jest.spyOn(logger, 'warn')
+    const applied = await apply([stateEffect(0, ['lanternOil'], 3)], {
+      cascade: cascade({ projectId: 'proj-1', unreadableTiers: [tier] }),
+    })
+    expect(applied).toEqual([])
+    expectNoStateWrite()
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('could not be read'),
+      expect.objectContaining({ target: 'state.lanternOil', unreadableTiers: [tier] }),
+    )
+  })
+
+  it('still updates a key already in chat state, whatever else is unreadable', async () => {
+    const applied = await apply([stateEffect(0, ['lanternOil'], 3)], {
+      cascade: cascade({
+        chatState: { lanternOil: 9 }, projectId: 'proj-1', unreadableTiers: ['project', 'group', 'general'],
+      }),
+    })
+    expect(applied).toEqual([{ target: 'state.lanternOil', previous: 9, next: 3, tier: 'chat' }])
+    expect(db.chats.update).toHaveBeenCalledWith('chat-1', { state: { lanternOil: 3 } })
+  })
+
+  it('still writes a readable project\'s key while a lower tier is unreadable', async () => {
+    await apply([stateEffect(0, ['lanternOil'], 3)], {
+      cascade: cascade({ projectId: 'proj-1', projectState: { lanternOil: 9 }, unreadableTiers: ['general'] }),
+    })
+    expect(db.projects.update).toHaveBeenCalledWith('proj-1', { state: { lanternOil: 3 } })
+  })
+
+  it('does not write below the unreadable tier, where the found value may be the hidden one', async () => {
+    await apply([stateEffect(0, ['lanternOil'], 3)], {
+      cascade: cascade({ projectId: 'proj-1', generalState: { lanternOil: 9 }, unreadableTiers: ['project'] }),
+    })
+    expectNoStateWrite()
+  })
+
+  it('does not write the one group that loaded when another did not', async () => {
+    await apply([stateEffect(0, ['lanternOil'], 3)], {
+      cascade: cascade({ groupState: { lanternOil: 9 }, groupTier: single, unreadableTiers: ['group'] }),
+    })
+    expectNoStateWrite()
+  })
+
+  it('keeps the run\'s other effects', async () => {
+    const applied = await apply([stateEffect(0, ['lanternOil'], 3), metadataEffect(1, 'tired', true)], {
+      cascade: cascade({ projectId: 'proj-1', unreadableTiers: ['project'] }),
+    })
+    expect(applied.map((entry) => entry.target)).toEqual(['metadata.tired'])
   })
 })

@@ -19,11 +19,14 @@
 
 import { logger } from '@/lib/logger';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
-import { getRepositories } from '@/lib/repositories/factory';
+// The store modules below reach the repositories through the locator, which
+// needs the factory loaded wherever this module is.
+import '@/lib/repositories/factory';
 import {
   readDatabaseDocumentIfExists,
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
+import { assertFixedPathsFree, isPathLinked } from '@/lib/mount-index/vault-projection';
 import { getErrorMessage } from '@/lib/error-utils';
 import { readStateJsonBody, findUnreadableStateJson, type UnreadableStateJson } from '@/lib/utils/state-json';
 
@@ -38,7 +41,8 @@ export const GENERAL_STATE_JSON_PATH = 'state.json';
  * or the mount is not yet provisioned. Existence is checked directly rather
  * than by parsing: a body the user has hand-edited into invalid JSON is still
  * their state and must never be "healed" into an empty one — mirroring
- * `ensureCharacterMetadataFile`.
+ * `ensureCharacterMetadataFile`. Any file at the path counts, an upload that is
+ * not a document included: seeding would replace it (#1033).
  */
 export async function ensureGeneralStateFile(): Promise<boolean> {
   const mountPointId = await getGeneralMountPointId();
@@ -46,15 +50,20 @@ export async function ensureGeneralStateFile(): Promise<boolean> {
     return false;
   }
 
-  const repos = getRepositories();
-  const existing = await repos.docMountDocuments.findByMountPointAndPath(
-    mountPointId,
-    GENERAL_STATE_JSON_PATH,
-  );
-  if (existing) return false;
+  if (await isPathLinked(mountPointId, GENERAL_STATE_JSON_PATH)) {
+    logger.debug('[GeneralState] state.json already present; not seeded', { mountPointId });
+    return false;
+  }
 
   await writeDatabaseDocument(mountPointId, GENERAL_STATE_JSON_PATH, '{}');
   return true;
+}
+
+/** General state as read, and whether the file could be used at all. */
+export interface GeneralStateTier {
+  state: Record<string, unknown>;
+  /** False when `state` is `{}` only because the file could not be read or used (#1046). */
+  readable: boolean;
 }
 
 /**
@@ -64,15 +73,24 @@ export async function ensureGeneralStateFile(): Promise<boolean> {
  * behaviour (state is not the keystone document).
  */
 export async function readGeneralState(): Promise<Record<string, unknown>> {
+  return (await readGeneralStateTier()).state;
+}
+
+/**
+ * {@link readGeneralState} for a caller that must tell an empty tier from one
+ * it could not read: a failed read, an unparseable body and a body that is not
+ * an object are `readable: false`; a missing file or mount is just empty.
+ */
+export async function readGeneralStateTier(): Promise<GeneralStateTier> {
   const mountPointId = await getGeneralMountPointId();
   if (!mountPointId) {
-    return {};
+    return { state: {}, readable: true };
   }
 
   try {
     const content = await readDatabaseDocumentIfExists(mountPointId, GENERAL_STATE_JSON_PATH);
     if (content === null) {
-      return {};
+      return { state: {}, readable: true };
     }
     // The one verdict on a state.json body, shared with the group/project
     // store overlay and the Almanack's content-problems check.
@@ -82,21 +100,21 @@ export async function readGeneralState(): Promise<Record<string, unknown>> {
         mountPointId,
         error: reading.error,
       });
-      return {};
+      return { state: {}, readable: false };
     }
     if (reading.kind === 'not-object') {
       logger.warn('[GeneralState] state.json is not a JSON object; defaulting to {}', {
         mountPointId,
       });
-      return {};
+      return { state: {}, readable: false };
     }
-    return reading.state;
+    return { state: reading.state, readable: true };
   } catch (error) {
-    logger.warn('[GeneralState] state.json unparseable; defaulting to {}', {
+    logger.warn('[GeneralState] state.json could not be read; defaulting to {}', {
       mountPointId,
       error: getErrorMessage(error),
     });
-    return {};
+    return { state: {}, readable: false };
   }
 }
 
@@ -122,13 +140,16 @@ export async function readGeneralStateUnreadable(): Promise<UnreadableStateJson 
 /**
  * Overwrite general state wholesale. Throws when the mount has not yet been
  * provisioned, since this only fires from authenticated write paths where the
- * mount should already exist (matching `setGeneralScenarioDefault`).
+ * mount should already exist (matching `setGeneralScenarioDefault`), and with
+ * `FixedPathOccupiedError` when an upload that is not a document holds the
+ * path (#1033).
  */
 export async function writeGeneralState(state: Record<string, unknown>): Promise<void> {
   const mountPointId = await getGeneralMountPointId();
   if (!mountPointId) {
     throw new Error('Quilltap General mount has not been provisioned yet');
   }
+  await assertFixedPathsFree(mountPointId, [GENERAL_STATE_JSON_PATH]);
   await writeDatabaseDocument(
     mountPointId,
     GENERAL_STATE_JSON_PATH,

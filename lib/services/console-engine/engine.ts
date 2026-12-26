@@ -636,6 +636,10 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
     safeEnqueue(controller, encodeContentChunk(encoder, fullResponse))
   }
 
+  // The model's own answer, from a provider that always says why it stopped and
+  // did not: the client says it may be missing its ending (#1107).
+  const endedWithoutReason = !salvaged && loop.endedWithoutReason
+
   // The answer as the persona stores it (a mark, a light normalisation).
   const answer = persona.finishAnswer({ text: fullResponse, salvaged, plan })
   fullResponse = answer.content
@@ -666,6 +670,7 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
       chatId,
       systemKind: answer.systemKind ?? null,
       salvaged,
+      endedWithoutReason,
       chars: fullResponse.length,
       turns: agentTurnCount,
       guardsFired: researchGuard?.history ?? [],
@@ -679,6 +684,7 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
       cacheUsage: null,
       attachmentResults: null,
       toolsExecuted: agentTurnCount > 1,
+      endedWithoutReason: endedWithoutReason || undefined,
       provider: connectionProfile.provider,
       modelName: connectionProfile.modelName,
       reasoningContent: runReasoning.trim() || null,

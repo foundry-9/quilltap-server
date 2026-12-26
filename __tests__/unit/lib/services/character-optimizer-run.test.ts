@@ -15,6 +15,7 @@ import { isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { logLLMCall } from '@/lib/services/llm-logging.service';
 import { createMockCharacter, createMockMemory } from '../fixtures/test-factories';
+import { answerAsStream, streamingProvider } from '@/__tests__/helpers/cheap-llm-stream';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 
@@ -44,6 +45,9 @@ const ANALYSIS_JSON = JSON.stringify({
   behavioralPatterns: [{ pattern: 'Runs a bookshop', evidence: 'instruction', frequency: "Author's instruction" }],
   summary: 'The author moves her to Bath.',
 });
+
+// Every pass quotes the analysis; the analysis call itself does not.
+const isAnalysis = (instruction: string) => !instruction.includes('=== Behavioural Analysis ===');
 
 function makeRepos(memories = [] as ReturnType<typeof createMockMemory>[], fields: Record<string, unknown> = {}) {
   const character = createMockCharacter({ id: CHARACTER_ID, scenarios: [], systemPrompts: [], ...fields } as never);
@@ -75,13 +79,13 @@ describe('runCharacterOptimizer — memories and instructions', () => {
     sendMessage = jest.fn(async (req: { messages: Array<{ content: string }> }) => {
       const instruction = req.messages[2].content;
       return {
-        content: instruction.includes('"behavioralPatterns"') ? ANALYSIS_JSON : '[]',
+        content: isAnalysis(instruction) ? ANALYSIS_JSON : '[]',
         usage: { promptTokens: 100, completionTokens: 20, totalTokens: 120 },
         cacheUsage: { cacheCreationInputTokens: 0, cacheReadInputTokens: 5000 },
         raw: { usage: { input_tokens: 100, cache_read_input_tokens: 5000, output_tokens: 20 } },
       };
     });
-    jest.mocked(createLLMProvider).mockResolvedValue({ sendMessage } as never);
+    jest.mocked(createLLMProvider).mockResolvedValue(streamingProvider(sendMessage) as never);
     jest.mocked(isPluginSystemInitialized).mockReturnValue(true);
     jest.mocked(providerRegistry.isInitialized).mockReturnValue(true);
   });
@@ -213,8 +217,6 @@ describe('runCharacterOptimizer — memories and instructions', () => {
     const PASS = 'System prompt: Default';
     const OPTIONS = { useMemories: false, instructions: 'She now keeps a lighthouse.' };
     const isPromptPass = (instruction: string) => instruction.includes('ID: sp-1');
-    // Every pass quotes the analysis; the analysis call itself does not.
-    const isAnalysis = (instruction: string) => !instruction.includes('=== Behavioural Analysis ===');
 
     type Answer = { content: string; finishReason?: string };
     function answerWhere(matches: (instruction: string) => boolean, answer: Answer) {
@@ -254,6 +256,49 @@ describe('runCharacterOptimizer — memories and instructions', () => {
       answerWhere(isPromptPass, { content: 'I would rather not.', finishReason: 'end_turn' });
       const events = await run(repos(), OPTIONS);
       expect(events.at(-1)?.failedPasses).toEqual([{ label: PASS, error: expect.stringContaining('could not be read') }]);
+    });
+
+    describe('answers of an unexpected shape (#1066)', () => {
+      const suggestion = (proposedValue: string, significance?: unknown) => ({
+        field: 'systemPrompt', subId: 'sp-1', currentValue: 'old', proposedValue, rationale: 'r', significance, memoryExcerpts: [],
+      });
+      const alias = { ...suggestion('Wick', 0.7), field: 'aliases', subId: undefined };
+
+      /** Runs with the prompt pass answering `answer`, and the alias pass with a good suggestion. */
+      async function runWith(answer: unknown) {
+        answerWhere((instruction) => instruction.includes("Focus solely on the character's ALIASES"), { content: JSON.stringify([alias]) });
+        answerWhere(isPromptPass, { content: JSON.stringify(answer) });
+        const done = (await run(repos(), OPTIONS)).at(-1);
+        expect(done?.type).toBe('done');
+        expect(done?.suggestions?.at(-1)).toMatchObject({ field: 'aliases', proposedValue: 'Wick' });
+        return { failedPasses: done?.failedPasses ?? [], offered: done?.suggestions?.slice(0, -1) };
+      }
+
+      it.each([
+        ['an unknown wrapper', { changes: [suggestion('new', 0.8)] }],
+        ['a bare string', 'No changes.'],
+        ['only entries with no significance', [suggestion('new'), suggestion('newer', 'high'), suggestion('newest', ' '), null]],
+      ])('reports a pass that answers with %s as failed, and keeps the others', async (_name, answer) => {
+        expect(await runWith(answer)).toEqual({
+          failedPasses: [{ label: PASS, error: `The model's answer for "${PASS}" could not be read as suggestions` }],
+          offered: [],
+        });
+      });
+
+      it.each([
+        ['an empty array', []],
+        ['a wrapper around an empty array', { suggestions: [] }],
+        ['an empty object', {}],
+        ['only entries below the threshold', [suggestion('new', 0.01)]],
+      ])('takes %s as nothing to suggest', async (_name, answer) => {
+        expect(await runWith(answer)).toEqual({ failedPasses: [], offered: [] });
+      });
+
+      it('reads a quoted significance as a number, and drops only the entries without one', async () => {
+        const { failedPasses, offered } = await runWith([suggestion('unrated'), suggestion('quoted', '0.8'), null, suggestion('plain', 0.6)]);
+        expect(failedPasses).toEqual([]);
+        expect(offered?.map((s) => [s.proposedValue, s.significance])).toEqual([['quoted', 0.8], ['plain', 0.6]]);
+      });
     });
 
     it('names no place on disk in a failure', async () => {
@@ -310,6 +355,66 @@ describe('runCharacterOptimizer — memories and instructions', () => {
       );
       expect(sent[0].maxTokens).toBe(8000 + REASONING_HEADROOM_TOKENS);
     });
+  });
+});
+
+describe('runCharacterOptimizer — a pass on a slow model (#1065)', () => {
+  const MINUTE = 60_000;
+  const SUGGESTION = JSON.stringify([
+    { field: 'description', significance: 0.9, currentValue: '', proposedValue: 'Keeps a lighthouse.', rationale: 'r', memoryExcerpts: [] },
+  ]);
+  const isSlowPass = (instruction: string) => instruction.includes("Focus solely on the character's ALIASES");
+
+  beforeEach(() => {
+    jest.mocked(isPluginSystemInitialized).mockReturnValue(true);
+    jest.mocked(providerRegistry.isInitialized).mockReturnValue(true);
+    jest.useFakeTimers();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  /** Every call answers at once but one pass, whose stream is `slow`. */
+  async function runWith(slow: () => AsyncGenerator<unknown>, minutes: number) {
+    const streamMessage = jest.fn((req: { messages: Array<{ content: string }> }) => {
+      const instruction = req.messages[2].content;
+      if (isSlowPass(instruction)) return slow();
+      return answerAsStream({ content: isAnalysis(instruction) ? ANALYSIS_JSON : '[]' });
+    });
+    jest.mocked(createLLMProvider).mockResolvedValue({ streamMessage } as never);
+    const events: OptimizerProgressEvent[] = [];
+    const finished = runCharacterOptimizer(CHARACTER_ID, PROFILE_ID, USER_ID, makeRepos(), (e) => events.push(e), {
+      useMemories: false,
+      instructions: 'She now keeps a lighthouse.',
+    });
+    await jest.advanceTimersByTimeAsync(minutes * MINUTE);
+    await finished;
+    const slowCalls = streamMessage.mock.calls.filter(([req]) => isSlowPass(req.messages[2].content));
+    return { done: events.at(-1), slowCalls: slowCalls.length };
+  }
+
+  it('offers what a pass proposed after more than five minutes of writing, asked for once', async () => {
+    const { done, slowCalls } = await runWith(async function* () {
+      const size = Math.ceil(SUGGESTION.length / 8);
+      for (let at = 0; at < SUGGESTION.length; at += size) {
+        await new Promise((resolve) => setTimeout(resolve, MINUTE));
+        yield { content: SUGGESTION.slice(at, at + size), done: false };
+      }
+      yield { content: '', done: true, rawResponse: { choices: [{ finish_reason: 'stop' }] } };
+    }, 9);
+    expect(done).toMatchObject({ type: 'done' });
+    expect(done?.failedPasses ?? []).toEqual([]);
+    expect(done?.suggestions).toEqual([expect.objectContaining({ proposedValue: 'Keeps a lighthouse.' })]);
+    expect(slowCalls).toBe(1);
+  });
+
+  it('reports a pass whose model goes silent as failed, asked for once', async () => {
+    const { done, slowCalls } = await runWith(async function* () {
+      yield { content: SUGGESTION.slice(0, 40), done: false };
+      await new Promise(() => {});
+    }, 3);
+    expect(done?.type).toBe('done');
+    expect(done?.suggestions).toEqual([]);
+    expect(done?.failedPasses).toHaveLength(1);
+    expect(slowCalls).toBe(1);
   });
 });
 

@@ -53,8 +53,9 @@ export interface AdmissionRow {
  *  - `insert` — a new row, nothing near it.
  *  - `insert-linked` — a new row, linked both ways to `linkTo`: neighbours in
  *    the related band, and closer ones it may not fold into (a different
- *    occasion, subject or kind, or an extracted row a hand-written memory
- *    must not disappear into). `reason` names the strongest of those.
+ *    occasion, subject or kind, an extracted row a hand-written memory must not
+ *    disappear into, or a turn memory and a stretch's, which do not outlive an
+ *    edited line alike). `reason` names the strongest of those.
  *  - `reinforce` — fold the candidate into `into` (footnotes, anchors, count).
  *  - `absorb` — count the observation on `into` and change nothing else: a
  *    near-duplicate, or a reinforcement redirected from a superseded member
@@ -89,7 +90,7 @@ export interface AdmissionNeighbour {
 }
 
 /** Why a close neighbour (≥ the reinforce threshold) could not take the candidate. */
-export type NeighbourExclusion = 'subject' | 'kind' | 'manual-over-auto' | 'date-guard'
+export type NeighbourExclusion = 'subject' | 'kind' | 'manual-over-auto' | 'date-guard' | 'line-bound'
 
 /** The decider's verdict on one neighbour, for the trace. */
 export interface NeighbourAssessment {

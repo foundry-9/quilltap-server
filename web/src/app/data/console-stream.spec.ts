@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ENDED_WITHOUT_REASON_ASK_AGAIN_WARNING } from '@/lib/ui/salon/stream-helpers';
+
 import { consoleStream } from './console-stream';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -32,7 +34,7 @@ describe('a console’s turn', () => {
   it('folds the reply, the reasoning and the tools, and clears them when it settles', async () => {
     const reply = openReply();
     const onMessageComplete = vi.fn();
-    const stream = consoleStream({ apiBase: '/api/v1/calliope', onMessageComplete });
+    const stream = consoleStream({ apiBase: '/api/v1/calliope', onMessageComplete, onWarning: vi.fn() });
     const sent = stream.send('c1', 'Hello', ['f1'], { body: { extra: 1 } });
     await reply.tick();
     expect(reply.fetcher.mock.calls[0][0]).toBe('/api/v1/calliope/c1/messages');
@@ -63,9 +65,25 @@ describe('a console’s turn', () => {
     expect(stream.error()).toBeNull();
   });
 
+  it.each([true, undefined])('warns that a reply may be missing its ending when its done frame says so: %s (#1107)', async (endedWithoutReason) => {
+    const reply = openReply();
+    const onMessageComplete = vi.fn();
+    const onWarning = vi.fn();
+    const stream = consoleStream({ apiBase: '/x', onMessageComplete, onWarning });
+    const sent = stream.send('c1', 'Hello');
+    await reply.tick();
+    await reply.frame({ kind: 'content', text: 'Good eve' });
+    await reply.frame({ kind: 'done', outcome: 'finished', messageId: 'm1', usage: null, cacheUsage: null, attachmentResults: null, toolsExecuted: false, endedWithoutReason });
+    await reply.close();
+    await sent;
+    expect(onWarning.mock.calls).toEqual(endedWithoutReason ? [[ENDED_WITHOUT_REASON_ASK_AGAIN_WARNING]] : []);
+    expect(onMessageComplete).toHaveBeenCalledWith('m1');
+    expect(stream.error()).toBeNull();
+  });
+
   it('says a failure that came in the stream', async () => {
     const reply = openReply();
-    const stream = consoleStream({ apiBase: '/x' });
+    const stream = consoleStream({ apiBase: '/x', onWarning: vi.fn() });
     const sent = stream.send('c1', 'Hello');
     await reply.tick();
     await reply.frame({ kind: 'error', message: 'The line went dead', errorType: 'provider', details: '' });
@@ -76,7 +94,7 @@ describe('a console’s turn', () => {
 
   it('says the server’s reason, unless the caller takes the refusal', async () => {
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: 'No tools here' }), { status: 422 }));
-    const stream = consoleStream({ apiBase: '/x' });
+    const stream = consoleStream({ apiBase: '/x', onWarning: vi.fn() });
     await stream.send('c1', 'Hello');
     expect(stream.error()).toBe('No tools here');
     const onRefused = vi.fn(() => true);
@@ -101,7 +119,7 @@ describe('a console’s turn', () => {
         signal = init.signal;
         return answer();
       });
-      const stream = consoleStream({ apiBase: '/api/v1/calliope' });
+      const stream = consoleStream({ apiBase: '/api/v1/calliope', onWarning: vi.fn() });
       return { stream, stops, sent: stream.send('c1', 'Hello'), aborted: () => signal?.aborted };
     }
     const says = (count: number) => () => new Response(JSON.stringify({ stopped: count, settled: true }));

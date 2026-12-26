@@ -12,6 +12,7 @@ import type { FileSource, FileCategory } from './schemas/types';
 import { logger } from './logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getInheritedTags, mergeTags } from './files/tag-inheritance';
+import { ACCEPTED_IMAGE_FORMATS, isAcceptedImageType } from './files/accepted-image-types';
 import { convertToWebP } from './files/webp-conversion';
 import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
@@ -28,19 +29,6 @@ export interface ImageUploadResult {
   url?: string;
   sha256: string;
 }
-
-/**
- * Allowed image MIME types
- */
-const ALLOWED_IMAGE_TYPES = [
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/gif',
-  'image/webp',
-  'image/avif',
-  'image/svg+xml',
-];
 
 /**
  * Maximum file size in bytes (10 MB)
@@ -207,11 +195,13 @@ async function createFile(params: CreateFileParams): Promise<StoredFileRecord> {
  * Validate image file. Throws `ImageRefusedError` for a type or size not taken.
  */
 export function validateImageFile(file: File): void {
-  if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-    throw new ImageRefusedError(`Invalid file type. Allowed types: ${ALLOWED_IMAGE_TYPES.join(', ')}`);
+  if (!isAcceptedImageType(file.type)) {
+    logger.debug('Image upload refused: type not taken', { mimeType: file.type, sizeBytes: file.size });
+    throw new ImageRefusedError(`Invalid file type. Choose a ${ACCEPTED_IMAGE_FORMATS} picture.`);
   }
 
   if (file.size > MAX_FILE_SIZE) {
+    logger.debug('Image upload refused: too large', { mimeType: file.type, sizeBytes: file.size });
     throw new ImageRefusedError(`File size exceeds maximum allowed size of ${MAX_FILE_SIZE / 1024 / 1024} MB`);
   }
 }
@@ -266,8 +256,9 @@ export async function importImageFromUrl(url: string, userId: string, linkedTo: 
 
   const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
 
-  if (!ALLOWED_IMAGE_TYPES.includes(contentType)) {
-    throw new ImageRefusedError(`Invalid image type from URL. Allowed types: ${ALLOWED_IMAGE_TYPES.join(', ')}`);
+  if (!isAcceptedImageType(contentType)) {
+    logger.debug('Image import refused: type not taken', { contentType });
+    throw new ImageRefusedError(`That address did not answer with a picture Quilltap can use. It must be a ${ACCEPTED_IMAGE_FORMATS}.`);
   }
 
   const buffer = response.body;

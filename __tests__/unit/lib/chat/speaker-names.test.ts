@@ -207,4 +207,31 @@ describe('the names one seat has gone by', () => {
     expect(isSignedBySeat(shared, 'p-friday', 'Count Orlov', '2026-12-05T12:00:00.000Z')).toBe(false)
     expect(isSignedBySeat(shared, 'p-charlie', 'Count Orlov', '2026-12-05T12:00:00.000Z')).toBe(true)
   })
+  it('gives a name two seats share at once to neither, unless only one was seated (#1017)', () => {
+    const twins = new Map([['p-1', 'Tobias Wren'], ['p-2', 'Tobias Wren']])
+    const twinBook = new SpeakerNameBook(twins, twins, new Map())
+    const at = '2026-12-02T12:00:00.000Z'
+    const ask = (id: string, seats?: Parameters<typeof isSignedBySeat>[4], time: string | null = at) =>
+      isSignedBySeat(twinBook, id, 'Tobias Wren', time, seats)
+    expect([ask('p-1'), ask('p-2')]).toEqual([false, false])
+
+    const early = '2026-12-01T10:00:00.000Z'
+    const late = '2026-12-03T10:00:00.000Z'
+    const both = [{ id: 'p-1', characterId: 'c-1', createdAt: early }, { id: 'p-2', characterId: 'c-2', createdAt: early }]
+    expect([ask('p-1', both), ask('p-2', both)]).toEqual([false, false])
+
+    const joined = [both[0], { ...both[1], createdAt: late }]
+    expect([ask('p-1', joined), ask('p-2', joined)]).toEqual([true, false])
+    // A time that says nothing leaves both possible.
+    expect([ask('p-1', joined, null), ask('p-2', joined, null)]).toEqual([false, false])
+    // Two seats of one character are one writer.
+    const again = [both[0], { ...both[1], characterId: 'c-1', createdAt: late }]
+    expect([ask('p-1', again), ask('p-2', again)]).toEqual([true, true])
+  })
+
+  it('gives nothing to a seat added after it was written (#1017)', () => {
+    const seats = [{ id: 'p-charlie', characterId: 'char-charlie', createdAt: '2026-12-03T10:00:00.000Z' }]
+    expect(isSignedBySeat(book, 'p-charlie', 'Charlie', '2026-12-02T12:00:00.000Z', seats)).toBe(false)
+    expect(isSignedBySeat(book, 'p-charlie', 'Charlie', '2026-12-04T12:00:00.000Z', seats)).toBe(true)
+  })
 })

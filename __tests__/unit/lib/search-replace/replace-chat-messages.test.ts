@@ -6,6 +6,7 @@
  */
 
 import { replaceInChatMessages } from '@/lib/search-replace/replace-chat-messages';
+import { PartialMessageReplaceError } from '@/lib/search-replace/message-plan';
 import { createTextMatcher } from '@/lib/search-replace/text-matcher';
 import { enqueueConversationRender } from '@/lib/background-jobs/queue-service';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -62,4 +63,36 @@ it('still reports the rewrite when the render cannot be queued', async () => {
 
   expect(outcome.messagesUpdated).toBe(1);
   expect(outcome.renderQueued).toBe(false);
+});
+
+describe('a replace that fails partway (#1078)', () => {
+  it('queues the render for the rows already written and passes the error on', async () => {
+    const partial = new PartialMessageReplaceError(new Error('disk full'), counts(1));
+    replaceInMessages.mockRejectedValue(partial);
+
+    await expect(replaceInChatMessages('chat-1', matcher)).rejects.toBe(partial);
+
+    expect(enqueueConversationRender).toHaveBeenCalledTimes(1);
+    expect(enqueueConversationRender).toHaveBeenCalledWith({ chatId: 'chat-1' }, { lane: 'backfill' });
+    expect(partial.message).toBe('disk full');
+    expect(partial.renderQueued).toBe(true);
+  });
+
+  it('queues nothing when no row had been written', async () => {
+    replaceInMessages.mockRejectedValue(new Error('disk full'));
+
+    await expect(replaceInChatMessages('chat-1', matcher)).rejects.toThrow('disk full');
+
+    expect(enqueueConversationRender).not.toHaveBeenCalled();
+  });
+
+  it('still passes on the original error when the render cannot be queued', async () => {
+    const partial = new PartialMessageReplaceError(new Error('disk full'), counts(1));
+    replaceInMessages.mockRejectedValue(partial);
+    jest.mocked(enqueueConversationRender).mockRejectedValue(new Error('queue closed'));
+
+    await expect(replaceInChatMessages('chat-1', matcher)).rejects.toBe(partial);
+
+    expect(partial.renderQueued).toBe(false);
+  });
 });

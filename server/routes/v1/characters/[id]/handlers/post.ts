@@ -47,6 +47,7 @@ import {
 } from '@/lib/characters/archive-crypto';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { Character } from '@/lib/schemas/types';
+import { FixedPathOccupiedError } from '@/lib/mount-index/fixed-path-occupied-error';
 import { repairCharacterVault } from '@/lib/characters/vault/health';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { publishRealtime } from '@/lib/realtime/bus';
@@ -514,6 +515,8 @@ function hydratedPostHandlers(
         logger.error('[Characters v1] Error processing rename', { characterId: id }, toError(error));
         // The character's fields are written first, so a run that failed later may have renamed it.
         if (!dryRun) announceCharacterChange(id, 'rename');
+        // An upload holds one of her vault files' paths: the middleware answers the 409.
+        if (error instanceof FixedPathOccupiedError) throw error;
         return serverError('Failed to process rename request');
       }
     },

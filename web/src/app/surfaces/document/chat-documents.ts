@@ -214,11 +214,12 @@ export class ChatDocuments {
   async closeDocument(docId?: string): Promise<void> {
     const targetId = docId ?? this.focused();
     if (!targetId) return;
+    const errorToastId = toastIdFor('document-close', targetId);
 
     // Never close over edits the store refused (#175): the pane stays open
     // with its text, and the operator is told why.
     if (!(await this.settle(targetId))) {
-      this.toasts.error(this.heldMessage([targetId]));
+      this.toasts.error(this.heldMessage([targetId]), { id: errorToastId });
       return;
     }
     try {
@@ -228,11 +229,13 @@ export class ChatDocuments {
       // reconcile bring it back unexplained (#306).
       console.error('[DocumentMode] Failed to close document', { docId: targetId, error: getErrorMessage(error) });
       this.toasts.error(apiErrorMessage(error, 'The document could not be closed. Please try again.'), {
+        id: errorToastId,
         action: { label: 'Retry', onClick: () => void this.closeDocument(targetId) },
       });
       return;
     }
     this.remove(targetId);
+    this.toasts.dismiss(errorToastId);
     // The mode returns to normal only once the last document closes.
     if (this.entries().length === 0) {
       this.mode.set('normal');

@@ -37,7 +37,7 @@ export const editMemoryToolInputSchema = z.object({
   keywords: z
     .array(z.string().min(1).max(100))
     .max(50)
-    .describe('Words and short phrases the memory should be found by in a keyword search. May be empty.'),
+    .describe('Words and short phrases the memory should be found by in a keyword search. May be empty. System markers such as `from a stretch` always stay.'),
   importance: z
     .number()
     .min(0)

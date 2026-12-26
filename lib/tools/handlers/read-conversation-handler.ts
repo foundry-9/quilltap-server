@@ -17,8 +17,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveSceneStretch } from '@/lib/scene-close/resolve';
 import { renderChatConversation } from '@/lib/scriptorium/render-chat';
-import { filterWhisperMessages } from '@/lib/chat/context/message-attribution';
-import type { MessageEvent } from '@/lib/schemas/types';
+import { heardBySeat } from '@/lib/chat/context/seat-reach';
 import { toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
@@ -122,13 +121,14 @@ export async function executeReadConversationTool(
     // A character reads the chat as its own seat heard it: whispers it was no
     // party to (the operator's asides to someone else, another seat's
     // Commonplace Book notes) are left out on every path — the current chat,
-    // another chat by id, and a closed scene. The operator reads everything.
+    // another chat by id, and a closed scene. So is what was said before a seat
+    // without access to the history arrived (#1024). The operator reads everything.
     // A caller with no seat in the chat hears only the room (public lines).
     const viewerParticipantId = context.characterId
       ? chat.participants.find((p) => p.characterId === context.characterId)?.id ?? null
       : null;
     const heard = context.characterId
-      ? (message: MessageEvent) => filterWhisperMessages([message], viewerParticipantId ?? '').length > 0
+      ? heardBySeat(chat, viewerParticipantId ?? '', await repos.chats.getMessages(targetChatId))
       : undefined;
     logger.debug('Read conversation tool: rendering', {
       context: 'read-conversation-handler',
@@ -166,7 +166,9 @@ export async function executeReadConversationTool(
 
     // Interchange-range slicing: a character drilling into a very long chat
     // can pull just the relevant slice instead of the whole transcript.
-    const totalInterchanges = (markdown.match(/^## Interchange \d+/gm) ?? []).length;
+    // Interchanges keep their whole-chat numbers, so a reader who hears only
+    // part of the chat has numbers that do not start at the beginning and may
+    // skip: the bounds are read from the headings, never from their count.
     if (interchange_start !== undefined || interchange_end !== undefined) {
       const start = interchange_start ?? 1;
       const end = interchange_end ?? Number.POSITIVE_INFINITY;
@@ -178,21 +180,30 @@ export async function executeReadConversationTool(
       }
       const sections = markdown.split(/^(?=## Interchange \d+)/m);
       const preamble = /^## Interchange \d+/.test(sections[0] ?? '') ? '' : (sections.shift() ?? '');
-      const kept = sections.filter(section => {
-        const m = section.match(/^## Interchange (\d+)/);
-        if (!m) return false;
-        const n = parseInt(m[1], 10);
-        return n >= start && n <= end;
+      const numbered = sections.map(section => ({
+        section,
+        n: parseInt(/^## Interchange (\d+)/.exec(section)?.[1] ?? '', 10),
+      }));
+      const first = numbered[0]?.n;
+      const last = numbered[numbered.length - 1]?.n;
+      const kept = numbered.filter(({ n }) => n >= start && n <= end);
+      logger.debug('Read conversation tool: slicing', {
+        context: 'read-conversation-handler',
+        chatId: targetChatId,
+        start,
+        end: interchange_end ?? null,
+        first,
+        last,
+        kept: kept.length,
       });
       if (kept.length === 0) {
         return {
           success: false,
-          error: `No interchanges in range ${start}–${interchange_end ?? totalInterchanges} (conversation has ${totalInterchanges}).`,
+          error: `No interchanges in range ${start}–${interchange_end ?? 'end'} (the interchanges you can read are numbered ${first}–${last}).`,
         };
       }
-      const lastShown = Math.min(end, totalInterchanges);
-      markdown = `${preamble}${kept.join('')}`.trimEnd() +
-        `\n\n_Showing interchanges ${start}–${lastShown} of ${totalInterchanges}._\n`;
+      markdown = `${preamble}${kept.map(({ section }) => section).join('')}`.trimEnd() +
+        `\n\n_Showing interchanges ${kept[0].n}–${kept[kept.length - 1].n}. The ones you can read are numbered ${first}–${last}._\n`;
     }
 
     // Count messages and interchanges from the (possibly sliced) markdown

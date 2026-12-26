@@ -42,6 +42,7 @@ beforeEach(() => {
     kind: 'blob',
     fileType: 'pdf',
     sha256: 'sha-stored',
+    converted: false,
     sizeBytes: args.data.length,
     storedMimeType: args.originalMimeType ?? 'application/octet-stream',
     mtime: 0,
@@ -99,7 +100,7 @@ describe('writeDocToolBlob', () => {
   it('answers with the path the pipeline stored, which may not be the one asked for', async () => {
     mockStore.mockResolvedValueOnce({
       mountPointId: 'mp-1', relativePath: 'images/map.webp', kind: 'blob', fileType: 'blob',
-      sha256: 'sha-webp', sizeBytes: 7, storedMimeType: 'image/webp', mtime: 0,
+      sha256: 'sha-webp', converted: true, sizeBytes: 7, storedMimeType: 'image/webp', mtime: 0,
       fileId: 'f', linkId: 'l', blobId: 'b',
     });
 

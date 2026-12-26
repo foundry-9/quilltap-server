@@ -99,6 +99,7 @@ const buildRepos = (overrides: Record<string, unknown> = {}) => wireInstanceSett
   },
   memories: {
   },
+  memoryExtractionCursors: { updateForSwipeGroup: jest.fn(async () => 0) },
   ...overrides,
 }) as never
 
@@ -184,6 +185,22 @@ describe('regenerateMessageAsSwipe', () => {
   // line's generation saw — and it must not spend a brand-new passage that was
   // meant for the character's next real turn.
   describe('inform re-apply', () => {
+    it('hands the memory cursors on the replaced line to the new version, once it is filed (#1122)', async () => {
+      const order: string[] = []
+      const updateForSwipeGroup = jest.fn(async (..._args: unknown[]) => { order.push('cursors'); return 1 })
+      const addMessage = jest.fn(async () => { order.push('swipe') })
+      const repos = buildRepos({
+        chats: { addMessage, updateMessage: jest.fn(async () => {}), update: jest.fn(async () => {}), getMessages: jest.fn(async () => []) },
+        memoryExtractionCursors: { updateForSwipeGroup },
+      })
+      const target = makeMessage('msg-abigail', 'ASSISTANT', now + 100, 'p-abigail')
+
+      await regenerateMessageAsSwipe({ repos, userId: 'user-1', chat, targetMessage: target, allMessages: [target] })
+
+      expect(updateForSwipeGroup).toHaveBeenCalledWith('chat-1', 'swipe-msg-abigail')
+      expect(order).toEqual(['swipe', 'cursors'])
+    })
+
     it('passes the target and its whole swipe group to the context builder', async () => {
       const { buildMessageContext } = require('@/lib/services/chat-message/context-builder.service')
       const repos = buildRepos()

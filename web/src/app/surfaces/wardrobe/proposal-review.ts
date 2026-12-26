@@ -22,10 +22,7 @@ const NOTHING_REUSED: readonly ReusedPiece[] = [];
     @let look = outfit();
     <div class="space-y-4">
       @for (item of items(); track $index; let index = $index) {
-        <div
-          class="border qt-border-default rounded-lg p-4 space-y-3 transition-opacity"
-          [class.opacity-50]="!item.selected"
-        >
+        <div class="border qt-border-default rounded-lg p-4 space-y-3">
           <div class="flex items-start gap-3">
             <input
               type="checkbox"
@@ -104,10 +101,7 @@ const NOTHING_REUSED: readonly ReusedPiece[] = [];
       }
     </div>
 
-    <div
-      class="border qt-border-default rounded-lg p-4 space-y-3 transition-opacity"
-      [class.opacity-50]="!summary().willCreateOutfit"
-    >
+    <div class="border qt-border-default rounded-lg p-4 space-y-3">
       <label class="flex items-start gap-3 cursor-pointer">
         <input
           type="checkbox"

@@ -32,6 +32,8 @@ export interface TranscriptRead {
   version?: number;
   /** A reply is being written now, on this page's stream or another's. */
   runOpen?: boolean;
+  /** The chat's title, in the "unchanged" answer too: a retitle alone adds no line. */
+  title?: string;
   messages?: Message[];
   offSceneCharacters?: Chat['offSceneCharacters'];
 }

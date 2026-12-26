@@ -165,11 +165,24 @@ function readDocMountBlobBytes(id: string): Buffer | null {
 }
 
 /**
- * Collects all user data from database repositories
+ * Collects all user data from database repositories.
+ *
+ * @param options.compact Do not read the derived search tables a compact
+ *   backup leaves out (see {@link compactBackupData}). A table that is not
+ *   read cannot be recorded as unread, so damage to one neither marks the
+ *   backup incomplete nor stops it (#1013).
  */
-async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; gaps: BackupGaps }> {
+async function collectUserData(
+  options?: { compact?: boolean }
+): Promise<{ data: Omit<BackupData, 'manifest'>; gaps: BackupGaps }> {
   const repos = getRepositories();
   const globalRepos = getRepositories();
+  const compact = options?.compact ?? false;
+  if (compact) {
+    moduleLogger.debug('Compact backup: derived search tables not read', {
+      skipped: ['conversation_chunks', 'tfidf_vocabularies', 'embedding_status', 'doc_mount_chunks'],
+    });
+  }
 
   // Collect all entities in parallel
   const [
@@ -314,7 +327,7 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
   // Collect conversation chunks for every user chat, encoding embeddings as
   // number arrays so they survive JSON. Chunks include the embedding so the
   // restored instance does not have to re-embed an entire chat history.
-  const conversationChunksArrays = await Promise.all(
+  const conversationChunksArrays = compact ? [] : await Promise.all(
     chatMetadatas.map((chat) => globalRepos.conversationChunks.findByChatId(chat.id))
   );
   const conversationChunks: SerializedConversationChunk[] = conversationChunksArrays.flat().map((chunk) => ({
@@ -335,11 +348,11 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
 
   // TF-IDF vocabularies for BUILTIN embedding profiles. Cheap to dump and
   // means BUILTIN search keeps working after restore without a refit.
-  const tfidfVocabularies = await globalRepos.tfidfVocabularies.findAll();
+  const tfidfVocabularies = compact ? [] : await globalRepos.tfidfVocabularies.findAll();
 
   // Per-entity embedding sync flags. These are status records; restoring them
   // tells the background queue not to redo work that was already complete.
-  const embeddingStatus = await globalRepos.embeddingStatus.findAll();
+  const embeddingStatus = compact ? [] : await globalRepos.embeddingStatus.findAll();
 
   // Global text replacement rules (no userId). Ordinary user content — the
   // master switch (chat_settings.textReplacementsEnabled) is already backed
@@ -422,7 +435,7 @@ async function collectUserData(): Promise<{ data: Omit<BackupData, 'manifest'>; 
   // Chunk embeddings are BLOBs in SQLite; the raw rows come back with Buffer
   // values for the embedding column. Normalise into number[] so JSON can hold
   // them without base64 plumbing.
-  const docMountChunkRows = dumpMountIndexTable<Record<string, unknown> & {
+  const docMountChunkRows = compact ? [] : dumpMountIndexTable<Record<string, unknown> & {
     id: string;
     linkId: string;
     mountPointId: string;
@@ -703,7 +716,9 @@ function compactBackupData(
     ...data,
     // Memories keep every word; only the vector goes.
     memories: data.memories.map((memory) => ({ ...memory, embedding: null })),
-    // Wholly derived collections — regenerable from the content above.
+    // Wholly derived collections — regenerable from the content above. For a
+    // compact backup collectUserData does not read them in the first place, so
+    // they are empty already; this is the statement of what compact drops.
     conversationChunks: [],
     tfidfVocabularies: [],
     embeddingStatus: [],
@@ -750,15 +765,13 @@ export async function createBackup(
   }
 
   // Collect all user data
-  const { data: collected, gaps } = await collectUserData();
+  const { data: collected, gaps } = await collectUserData(options);
   const data = options?.compact ? compactBackupData(collected) : collected;
   const manifest = createManifest(userId, data, options);
   if (options?.compact) {
     moduleLogger.debug('Compact backup — embeddings and derived tables omitted', {
       userId,
       memories: data.memories.length,
-      droppedConversationChunks: collected.conversationChunks?.length ?? 0,
-      droppedDocMountChunks: collected.docMountChunks?.length ?? 0,
     });
   }
 

@@ -1,6 +1,8 @@
 # Tag for Production Release
 
-This command builds the release commit with a tree-copy strategy (immune to stale merge bases) and then merges the tagged release back into main — and into the freshly restarted bugfix branch — so history stays connected. After a release is tagged, `git log rel/<version>..main` reflects everything done on main since that release. Range from the `rel/` anchor, **not** the bare `<version>` tag: the release commit is a squash that contains none of main's or bugfix's commits, so `git log 4.13.0..main` lists the whole history (about 3,100 commits at 4.13.0, against 71 from `rel/4.13.0`). For "since the last release" anywhere, use `scripts/last-release-tag.sh`, which picks the right base on main-line and bugfix branches alike.
+This command builds the release commit as a merge of the branch being released, with the content decided by a tree-copy (immune to stale merge bases), and then merges the tagged release back into main — and into the freshly restarted bugfix branch — so history stays connected. The release commit's first parent is the previous release and its second is the tip of `main` or `bugfix`, so every commit on the released branch is an ancestor of the release and, through the merge back, of main. `git log --first-parent release` still shows one commit per release.
+
+After a release is tagged, `git log rel/<version>..main` reflects everything done on main since that release. Range from the `rel/` anchor, **not** the bare `<version>` tag: releases up to 5.0.1 were one-parent squashes that contain none of main's or bugfix's commits, so `git log 4.13.0..main` lists the whole history (about 3,100 commits at 4.13.0, against 71 from `rel/4.13.0`), and a patch release cut from bugfix doesn't contain main's work in progress. A range that crosses a patch release's merge back also lists the bugfix commits it brought in; add `--first-parent` to leave them out. For "since the last release" anywhere, use `scripts/last-release-tag.sh`, which picks the right base on main-line and bugfix branches alike.
 
 **Where this runs:** only in the human's local checkout, on `main` or `bugfix` itself, after they have confirmed the [release checklist](../../docs/developer/DEVELOPMENT.md#checklist-before-release) is walked ([/release-checklist](release-checklist.md)). Before anything else, read the ledger that walk left at `.claude/release-checklist/ledgers/<release version>.md` and tell the human what it says: any step that is `pending`, `waiting`, `failed` or `skipped`, and anything under "Open after this walk". If there is no ledger for this version, say so. Either way the decision to go on is the human's — ask, and carry on only on their yes. Never in a cloud session, a worktree, or on any other branch — it rewrites `release`, `main` and `bugfix`, signs a tag with the human's key and pushes all three. If you are anywhere else, stop and say so.
 
@@ -38,15 +40,29 @@ Ask the developer: "Would you like to write the release notes yourself, or shall
 
 This is how we tag a commit in main for release.
 
+### Step 0: Check for unreleased bugfix work
+
+```bash
+git log --oneline --no-merges main..bugfix
+```
+
+The only commit this should list is `bugfix: started X.Y.Z bug branch`. Anything else is work on `bugfix` that main doesn't have. Step 9 replaces bugfix's files with the release's, so that work would be dropped, and the next release cut from bugfix would record it in main's history as merged.
+
+If there is any, stop and show the human the list. With their yes, merge it into main (`git checkout main && git merge --no-ff bugfix`), resolving conflicts by the rules in the bugfix flow's [Step 5](#step-5-merge-the-release-back-into-main-1). That changes the code being released, so the checklist's `verify` step has to pass again before the release goes on.
+
 ### Step 1: Set up the release branch
 
 ```bash
 git checkout release
-# Tree-copy: make release's working tree identical to main's
+# Record main as the release commit's second parent without applying anything yet...
+git merge --no-ff --no-commit -s ours main
+# ...then tree-copy: make release's working tree identical to main's
 git rm -rf .
 git checkout main -- .
 git add -A
 ```
+
+The merge stays open until Step 4's `git commit` concludes it. Don't run `git merge --abort`, `git reset` or `git stash` in between: the commit would lose its second parent. The tree-copy, not the merge strategy, decides the content.
 
 Now determine the release version. The version in `package.json` will look like `X.Y.0-dev.N`. The release version is `X.Y.0` (strip the `-dev.N` suffix); for example, `4.1.0-dev.3` gives `4.1.0`. Note it — you'll need it for all remaining steps. Call it NEWRELEASE.
 
@@ -98,10 +114,12 @@ Create `docs/releases/NEWRELEASE.md` following the release notes instructions ab
 ```bash
 git add package.json packages/quilltap/package.json package-lock.json README.md docs/CHANGELOG.md docs/changes/ docs/releases/NEWRELEASE.md
 git commit --no-verify -m "release: NEWRELEASE"
-git tag -s -m "NEWRELEASE" NEWRELEASE
+git merge-base --is-ancestor main HEAD && git tag -s -m "NEWRELEASE" NEWRELEASE
 ```
 
 (Replace NEWRELEASE with the actual version string, e.g., `4.1.0`)
+
+If no tag was made because the ancestry check failed, the commit lost its second parent. Stop and redo it from Step 1 (nothing has been pushed yet); don't tag it.
 
 ### Step 5: Merge the release back into main
 
@@ -113,9 +131,9 @@ git tag "rel/NEWRELEASE"
 
 (Replace NEWRELEASE with the actual version, e.g., `4.1.0`.)
 
-This brings the release commit and tag into main's history. (It does **not** make `git log NEWRELEASE..main` a useful range — see the top of this file; the `rel/` anchor below is what does.) Conflicts are rare in this direction — release was tree-copied from main — but if any appear, take release's version. The next step bumps version files anyway, so the merge's version-file state on main is transient.
+This brings the release commit and tag into main's history. (For "since this release" ranges use the `rel/` anchor below — see the top of this file.) Main's tip is an ancestor of the release commit, so this merge cannot conflict. If it does, main moved after Step 1 or the release commit lost its second parent: stop and find out which. The next step bumps version files anyway, so the merge's version-file state on main is transient.
 
-**The `rel/NEWRELEASE` anchor tag** is a lightweight tag placed on the merge-back commit, which lives on main's first-parent line. The official `NEWRELEASE` version tag lives on the squashed release branch, so `git describe` can't measure a meaningful distance against it (the squash severs ancestry, putting every release tag on a merge's *second* parent). The `rel/*` anchor fixes this: `git describe --tags --first-parent --match 'rel/*'` yields a real "commits on main since the release" distance, which the shell prompt uses. Keep the `rel/` prefix and namespace exactly — the prompt strips it for display and filters on it.
+**The `rel/NEWRELEASE` anchor tag** is a lightweight tag placed on the merge-back commit, which lives on main's first-parent line. The official `NEWRELEASE` version tag lives on the release branch, which main reaches only through a merge's *second* parent, so a first-parent `git describe` never sees it. The `rel/*` anchor fixes this: `git describe --tags --first-parent --match 'rel/*'` yields a real "commits on main since the release" distance, which the shell prompt uses. Keep the `rel/` prefix and namespace exactly — the prompt strips it for display and filters on it.
 
 ### Step 6: Start the new dev branch on main
 
@@ -178,7 +196,7 @@ git commit --no-verify -m "merge: NEWRELEASE into bugfix"
 
 (Replace NEWRELEASE with the actual version, e.g., `4.1.0`.)
 
-This is the bugfix counterpart of Step 5's merge-back: afterwards `git merge-base --is-ancestor NEWRELEASE bugfix` holds, and this merge commit is where the release entered bugfix's first-parent line — `scripts/last-release-tag.sh` finds it and uses it as the "since the release" base on bugfix (the `rel/` anchors live on main and aren't reachable from here; `git log NEWRELEASE..bugfix` has the same squash problem as on main). The merge resolves to release's tree exactly (the tree-copy, not the merge strategy, decides the content), so a stale merge base can never leak old bugfix code into the new branch. Never resolve this merge any other way.
+This is the bugfix counterpart of Step 5's merge-back: afterwards `git merge-base --is-ancestor NEWRELEASE bugfix` holds, and this merge commit is where the release entered bugfix's first-parent line — `scripts/last-release-tag.sh` finds it and uses it as the "since the release" base on bugfix (the `rel/` anchors live on main and aren't on bugfix's first-parent line). The merge resolves to release's tree exactly (the tree-copy, not the merge strategy, decides the content), so a stale merge base can never leak old bugfix code into the new branch. Never resolve this merge any other way.
 
 Stamp the next patch with the bugfix suffix into all three version fields (the badge turns yellow again), rebuild the plugin bundles so they carry the new patch version (see the `main`-branch flow's Step 6), then commit:
 
@@ -209,11 +227,15 @@ git push --tags
 
 ```bash
 git checkout release
-# Tree-copy: make release's working tree identical to bugfix's
+# Record bugfix as the release commit's second parent without applying anything yet...
+git merge --no-ff --no-commit -s ours bugfix
+# ...then tree-copy: make release's working tree identical to bugfix's
 git rm -rf .
 git checkout bugfix -- .
 git add -A
 ```
+
+The merge stays open until Step 4's `git commit` concludes it. Don't run `git merge --abort`, `git reset` or `git stash` in between: the commit would lose its second parent. The tree-copy, not the merge strategy, decides the content.
 
 Now determine the release version. The version in `package.json` will look like `X.Y.Z-bugfix.N`. The release version is `X.Y.Z` (strip the `-bugfix.N` suffix); for example, `4.0.2-bugfix.0` gives `4.0.2`. Note it — you'll need it for all remaining steps. Call it NEWRELEASE.
 
@@ -240,12 +262,14 @@ Create `docs/releases/NEWRELEASE.md` following the release notes instructions ab
 ```bash
 git add package.json packages/quilltap/package.json package-lock.json README.md docs/CHANGELOG.md docs/releases/NEWRELEASE.md
 git commit --no-verify -m "release: NEWRELEASE"
-git tag -s -m "NEWRELEASE" NEWRELEASE
+git merge-base --is-ancestor bugfix HEAD && git tag -s -m "NEWRELEASE" NEWRELEASE
 ```
 
 (Replace NEWRELEASE with the actual version, e.g., `4.0.2`)
 
 If `git tag -s` fails due to signing issues, fall back to `git tag -a -m "NEWRELEASE" NEWRELEASE`.
+
+If no tag was made because the ancestry check failed, the commit lost its second parent. Stop and redo it from Step 1 (nothing has been pushed yet); don't tag it.
 
 ### Step 5: Merge the release back into main
 
@@ -256,7 +280,7 @@ git merge --no-ff release -m "merge: NEWRELEASE back into main"
 
 (Replace NEWRELEASE with the actual version, e.g., `4.0.2`.)
 
-This brings the release commit and tag into main's history; the `rel/` anchor placed below is the base for "since this release" ranges. Expect conflicts here — main has been moving forward on its dev branch while the bugfix was prepared. Resolve them as follows:
+This brings the release commit and tag, and bugfix's own commits, into main's history; the `rel/` anchor placed below is the base for "since this release" ranges. Expect conflicts here — main has been moving forward on its dev branch while the bugfix was prepared. Resolve them as follows:
 
 - **package.json, packages/quilltap/package.json, package-lock.json, README.md**: keep main's version (the in-progress dev version, e.g. `4.1.0-dev.N`). Do not downgrade main to the bugfix release version.
 - **docs/CHANGELOG.md**: keep both sets of entries — main's dev-cycle section first, then this bugfix release's section, then the rest of the current line (e.g. `### 4.1-dev`, `### 4.0.2`, `### 4.0.1`, `### 4.0.0`). Nothing in `docs/changes/` conflicts: only a minor release from `main` moves sections there.
@@ -269,7 +293,7 @@ Commit the merge resolution before moving on. Then place the anchor tag on the m
 git tag "rel/NEWRELEASE"
 ```
 
-(Replace NEWRELEASE with the actual version, e.g., `4.0.2`.) See the explanation of the `rel/*` anchor tag in the `main`-branch flow's Step 5 — it gives the shell prompt a meaningful "commits since release" distance that the official version tag (on the squashed release branch) cannot.
+(Replace NEWRELEASE with the actual version, e.g., `4.0.2`.) See the explanation of the `rel/*` anchor tag in the `main`-branch flow's Step 5 — it gives the shell prompt a meaningful "commits since release" distance that the official version tag (on the release branch) cannot.
 
 ### Step 6: Restart bugfix from the new release
 
@@ -309,3 +333,17 @@ git checkout release
 git push
 git push --tags
 ```
+
+### Step 8: Check that the fixed issues closed
+
+GitHub closes an issue when a commit saying `Fixes #N` reaches the default branch. Bugfix's commits reach `main` all at once, with Step 7's push of the merge back, so that push should close every issue they name. Give GitHub a minute or two, then list the ones still open:
+
+```bash
+comm -12 \
+  <(git log --format=%B "rel/NEWRELEASE^1..NEWRELEASE" | grep -oiE '(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#[0-9]+' | grep -oE '[0-9]+$' | sort -u) \
+  <(gh issue list --state open --limit 1000 --json number --jq '.[].number' | sort -u)
+```
+
+(Replace NEWRELEASE with the actual version, e.g., `4.0.2`.) The range is what the merge back brought into main: from main just before it to the release commit.
+
+No output means they all closed. Otherwise show the human the list, and with their yes close each one with `gh issue close N --reason completed --comment "Fixed in NEWRELEASE."`. Leave open any issue they say was reopened or only partly fixed.

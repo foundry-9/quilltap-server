@@ -149,6 +149,7 @@ const SCENARIO_SOURCE = 'remapScenarioSource: a source whose store is gone is dr
 const CONSOLE_CONTEXT = 'remapConsoleContext: polymorphic by kind (chat / project / store); an entry whose target is missing is dropped';
 const IMPORT_MEMORY = 'importMemories: pre-minted memory ids and local-character fallback (bug 240)';
 const IMPORT_INFORM = 'remapChatInform: verified against the seats and messages that landed';
+const IMPORT_DELIVERY_INFORMS = 'reconcileCourierDeliveries: through the ids the informs were created under; an inform that did not land is dropped';
 const WARDROBE_ITEMS = 'wardrobe item ids live in vault frontmatter (buildWardrobeItemIdRemap / buildImportedWardrobeItemIdMap)';
 const LINKED_TO = 'polymorphic; restore remapLinkId (wardrobe and verbatim item ids), import remapLinkedTo';
 const RESTORE_TIMELINE_CHARACTER = 'uuid-remap.ts: a row for a character the backup does not carry is dropped';
@@ -241,9 +242,10 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'message', path: 'pascalMeta.callerParticipantId', target: 'participant', onMissing: 'keep' },
   { entity: 'message', path: 'pendingExternalAttachments[].fileId', target: 'docMountFileLink', onMissing: 'keep' },
   // Inform rows have no target of their own; restore issues them new ids, which
-  // `any` finds. Import leaves them: resolving the turn spends only informs of
-  // its own chat, so one that names no row there is a no-op.
-  { entity: 'message', path: 'pendingExternalDelivery.informRowIds[]', target: 'any', onMissing: 'keep' },
+  // `any` finds. Import creates each inform under a new id after the messages,
+  // then points the message at it: resolving the turn spends only informs of
+  // its own chat, so a stale id would leave the copy's inform pending.
+  { entity: 'message', path: 'pendingExternalDelivery.informRowIds[]', target: 'any', onMissing: 'keep', bespoke: { import: IMPORT_DELIVERY_INFORMS } },
   { entity: 'message', path: 'pendingExternalDelivery.mailAlertsOwed.vaultId', target: 'mountPoint', onMissing: 'keep' },
 
   // ── profiles, tags, templates ─────────────────────────────────────────
@@ -303,7 +305,7 @@ export const ID_FIELDS: readonly IdField[] = [
   // The store a document_store row points at, by id. A row from an older
   // archive holds the store's name instead: no resolver knows it, so it is
   // kept and `reconcileChatDocumentStores` points it at the id afterwards.
-  { entity: 'chatDocument', path: 'mountPoint', target: 'mountPoint', onMissing: 'keep', bespoke: { import: 'execute.ts: remapped at create through idMaps.mountPoints, once the stores are in' } },
+  { entity: 'chatDocument', path: 'mountPoint', target: 'mountPoint', onMissing: 'keep', bespoke: { import: 'import-chat-sidecars.ts (writeOpenDocuments): remapped at create through idMaps.mountPoints, once the stores are in' } },
   { entity: 'chatInform', path: 'chatId', target: 'chat', onMissing: 'drop-row', bespoke: { import: IMPORT_INFORM } },
   { entity: 'chatInform', path: 'participantId', target: 'participant', onMissing: 'keep', bespoke: { import: IMPORT_INFORM } },
   { entity: 'chatInform', path: 'recordMessageId', target: 'message', onMissing: 'keep', bespoke: { import: IMPORT_INFORM } },

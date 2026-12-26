@@ -29,6 +29,7 @@ import {
   JOB_LANES,
   LANE_PRIORITY,
   laneForJob,
+  laneForPriority,
   memoryExtractionPassOf,
   priorityForLane,
   type JobLane,
@@ -147,12 +148,31 @@ export interface MemoryExtractionPayload {
    * hit the hourly cap after a handful of turns and lose every later turn.
    */
   backfill?: boolean;
+  /**
+   * Set beside `backfill` when a line of the turn was rewritten and its
+   * memories are to be formed again. See {@link TurnRereadPayload}.
+   */
+  reread?: TurnRereadPayload;
   /** @deprecated Rows queued before Phase D: `pass: 'other-fold'`. Read by {@link memoryExtractionPassOf} only. */
   foldOtherCatchup?: boolean;
   /** @deprecated Rows queued before Phase D: `ignoreIdle`. */
   foldOtherIgnoreIdle?: boolean;
   /** @deprecated Rows queued before Phase D: `pass: 'episode-fold'`. */
   foldEpisodeCatchup?: boolean;
+}
+
+/**
+ * Marks a turn extraction asked for by an edited line or a swipe re-roll
+ * (#1009). The turn is read whole and exactly once, so such a request takes
+ * the place of a waiting job of the turn, waits for a running one, and retires
+ * what that one wrote before it reads (`retireTurnMemoriesBeforeReread`,
+ * `lib/services/chat-message/message-edit-impact.ts`).
+ */
+export interface TurnRereadPayload {
+  /** The rewritten lines: the edited message, or the variant a re-roll replaced. */
+  messageIds: string[];
+  /** Why the old memories go, for `retireMemories`. */
+  reason: 'message-edit' | 'swipe-regenerate';
 }
 
 /**
@@ -636,6 +656,11 @@ export interface DedupeRule<P> {
    * rule without it leaves the waiting payload as it is.
    */
   replaces?: (incoming: P, waiting: P) => boolean;
+  /**
+   * With `replaces`: the payload the waiting job is given, when it must keep
+   * something of its own. The incoming payload as it is when absent.
+   */
+  replacement?: (incoming: P, waiting: P) => P;
   /** Log prefix. */
   label: string;
 }
@@ -677,9 +702,51 @@ async function replaceWaitingPayload(
 }
 
 /**
+ * Raise a waiting job to the lane the request it absorbs would have had, when
+ * that lane ranks higher (#1010); never lower one. A job claimed since it was
+ * read is left as it is. A failed write is logged and changes nothing else:
+ * the request is still absorbed, in the lane the job already had. In the job
+ * child the write is buffered.
+ */
+async function raiseWaitingLane(
+  waiting: BackgroundJob,
+  payload: Record<string, unknown>,
+  options: EnqueueJobOptions | undefined,
+  label: string,
+): Promise<void> {
+  if (waiting.status !== 'PENDING' && waiting.status !== 'HELD') return;
+  const lane = options?.lane ?? laneForJob(waiting.type, payload);
+  const wanted = priorityForLane(lane);
+  if (!(waiting.priority < wanted)) return;
+  const context = {
+    context: 'background-jobs.queue',
+    type: waiting.type,
+    existingJobId: waiting.id,
+    fromLane: laneForPriority(waiting.priority),
+    toLane: lane,
+  };
+  try {
+    const raised = await getRepositories().backgroundJobs.updateQueuedPriority(waiting.id, waiting.status, wanted);
+    if (raised === false) {
+      logger.debug(`[${label}] The waiting job was claimed or already ranks as high; lane kept`, context);
+      return;
+    }
+    logger.debug(`[${label}] Raised the waiting job to the newer request's lane`, context);
+    publishRealtime('jobs');
+  } catch (error) {
+    logger.warn(`[${label}] Failed to raise a waiting job's lane; it keeps its own`, {
+      ...context,
+      error: getErrorMessage(error),
+    });
+  }
+}
+
+/**
  * Enqueue a job unless one that absorbs it is already queued, by the rule's
  * key and absorption rule. A rule with `replaces` may hand the waiting job the
  * new payload; when that job can no longer take it, a new job is queued.
+ * A waiting job in a lower lane than the request would have had is raised to
+ * that lane ({@link raiseWaitingLane}).
  * `options.skipDedupCheck` skips the read (for a caller that owns its own
  * in-flight set). A failed read enqueues anyway: a duplicate job is wasteful,
  * a lost one is not recoverable.
@@ -700,10 +767,14 @@ export async function enqueueDeduped<P extends object>(
       const wanted = rule.key(payload);
       const existing = candidates.find(job => rule.key(job.payload as unknown as P) === wanted);
       const superseded = !!existing && rule.replaces?.(payload, existing.payload as unknown as P) === true;
+      const replacement = existing && superseded && rule.replacement
+        ? rule.replacement(payload, existing.payload as unknown as P)
+        : payload;
       if (
         existing
-        && (!superseded || await replaceWaitingPayload(existing, payload as unknown as Record<string, unknown>, rule.label))
+        && (!superseded || await replaceWaitingPayload(existing, replacement as unknown as Record<string, unknown>, rule.label))
       ) {
+        await raiseWaitingLane(existing, payload as unknown as Record<string, unknown>, options, rule.label);
         logger.debug(`[${rule.label}] Reusing a queued job`, {
           context: 'background-jobs.queue',
           type,
@@ -825,12 +896,15 @@ function isOpenEndedTurnExtraction(p: MemoryExtractionPayload): boolean {
 const TURN_EXTRACTION_WAIT_MS = 15_000;
 
 /**
- * When a live turn's job must wait because another job of the same turn is
- * ahead of it, the time to try again; null when it may run now (#956).
+ * When a live turn's job, or a reread of a rewritten line's turn (#1009), must
+ * wait because another job of the same turn is ahead of it, the time to try
+ * again; null when it may run now (#956).
  *
  * A live job reads past the chat's `turn` cursor, which a running job commits
  * only as it completes. Two jobs of one turn side by side would both read the
  * first lines and count their memories twice, so they run one at a time.
+ * A reread waits so that what the job ahead writes is there to be retired
+ * before the turn is read whole.
  * Ahead is a PROCESSING job that started earlier (by start, not by creation,
  * so that of two running jobs exactly one waits), or an older FAILED job that
  * will be retried. A failed read answers null: a repeated memory is better
@@ -838,7 +912,7 @@ const TURN_EXTRACTION_WAIT_MS = 15_000;
  */
 export async function turnExtractionWaitUntil(job: BackgroundJob): Promise<Date | null> {
   const payload = job.payload as unknown as MemoryExtractionPayload;
-  if (!isOpenEndedTurnExtraction(payload)) return null;
+  if (!isOpenEndedTurnExtraction(payload) && !payload.reread) return null;
   try {
     const others = await getRepositories().backgroundJobs.findAbsorbers('MEMORY_EXTRACTION', ['PROCESSING', 'FAILED'], {
       payloadField: 'chatId',
@@ -955,6 +1029,13 @@ export async function turnReadThrough(job: BackgroundJob): Promise<string | null
  * earlier job noted ({@link turnReadThrough}) when a later turn has moved the
  * cursor on, so nothing is counted twice.
  *
+ * A reread (an edited line, a swipe re-roll) absorbs `'pending'` too, since a
+ * running job may have read the old text (#1009). It takes the place of the
+ * waiting job's payload: a whole read covers the lines that job was for. Beside
+ * a running job it gets a job of its own, which waits for that one and retires
+ * what it wrote. A running reread that queues its own follow-up passes
+ * `skipDedupCheck`: in the job child a replacement that misses goes unseen.
+ *
  * Everything else absorbs `'active'`: an anchored turn, a backfill, a fold and
  * a scene close cover a fixed stretch, and a second job for the same key would
  * extract it again and count its memories twice (admission is keyed per job
@@ -966,8 +1047,20 @@ export async function enqueueMemoryExtraction(
 ): Promise<string> {
   const { jobId } = await enqueueDeduped('MEMORY_EXTRACTION', payload, {
     key: memoryExtractionKey,
-    absorbs: isOpenEndedTurnExtraction(payload) ? 'pending' : 'active',
+    absorbs: isOpenEndedTurnExtraction(payload) || payload.reread ? 'pending' : 'active',
     scope: 'chatId',
+    replaces: incoming => !!incoming.reread,
+    // Two re-rolls of one line name two replaced variants, and a running job
+    // may still write memories stamped with either.
+    replacement: (incoming, waiting) => incoming.reread && waiting.reread
+      ? {
+          ...incoming,
+          reread: {
+            ...incoming.reread,
+            messageIds: Array.from(new Set([...waiting.reread.messageIds, ...incoming.reread.messageIds])),
+          },
+        }
+      : incoming,
     label: 'MemoryExtraction',
   }, options);
   return jobId;

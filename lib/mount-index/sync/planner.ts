@@ -24,6 +24,9 @@
  *   - **What could not be read is not absent.** A disk path that is there and
  *     has no entry (`held`) is left as it is on both sides, with everything
  *     beneath it: no deletion, and no copy written over it.
+ *   - **A folder that holds something the sync ignores is not removed.** It is
+ *     not empty, so the removal could only fail, on every run. It is a `skip`
+ *     that names what is in the way.
  *   - **`createdAt` takes the older of the two.** A file's creation date must
  *     not move later merely because a copy of it was made.
  *
@@ -59,16 +62,22 @@ export const CHARACTER_VAULT_KEYSTONES: readonly string[] = [
   'wardrobe/instructions.md',
 ];
 
-/** Disk paths that are there but have no entry, and how the keys around them stand. */
+/** Paths that are there but have no entry, and how the keys around them stand. */
 export class HeldPaths {
   private readonly keys: ReadonlySet<string>;
-  private readonly ancestors = new Set<string>();
+  /** Folder key → the first path beneath it, spelt as it was given. */
+  private readonly ancestors = new Map<string, string>();
 
   constructor(relativePaths: Iterable<string> = []) {
-    this.keys = new Set(Array.from(relativePaths, p => p.toLowerCase()));
-    for (const key of this.keys) {
-      for (const parent of parentsOf(key)) this.ancestors.add(parent);
+    const keys = new Set<string>();
+    for (const relativePath of relativePaths) {
+      const key = relativePath.toLowerCase();
+      keys.add(key);
+      for (const parent of parentsOf(key)) {
+        if (!this.ancestors.has(parent)) this.ancestors.set(parent, relativePath);
+      }
     }
+    this.keys = keys;
   }
 
   /** True when `path` is held, or lies beneath a folder that is. */
@@ -80,7 +89,12 @@ export class HeldPaths {
 
   /** True when something held lies beneath the folder `path`. */
   isWithin(path: string): boolean {
-    return this.ancestors.has(path.toLowerCase());
+    return this.firstWithin(path) !== undefined;
+  }
+
+  /** A held path beneath the folder `path`, to name in a report. */
+  firstWithin(path: string): string | undefined {
+    return this.ancestors.get(path.toLowerCase());
   }
 }
 
@@ -96,6 +110,14 @@ export interface PlanInput {
   base: Map<string, ManifestEntry>;
   /** What is on disk and in no entry of `disk`. The caller reports each one. */
   held: HeldPaths;
+  /**
+   * What the sync does not see on disk (dot-entries, leftover temporary files, a
+   * sidecar with no partner). Unlike `held` it freezes nothing: it only keeps
+   * the folder it is in from being removed.
+   */
+  ignoredOnDisk: HeldPaths;
+  /** The same for the store: dot-paths, and documents with a reserved name. */
+  ignoredInStore: HeldPaths;
   options: SyncOptions;
   /** True for a `storeType = 'character'` store: keystone deletions are refused. */
   isCharacterVault: boolean;
@@ -155,7 +177,7 @@ function humanGap(aIso: string, bIso: string): string {
 // ============================================================================
 
 export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: string[] } {
-  const { store, disk, base, held, options, isCharacterVault, canSetDiskBirthtime } = input;
+  const { store, disk, base, held, ignoredOnDisk, ignoredInStore, options, isCharacterVault, canSetDiskBirthtime } = input;
   const warnings: string[] = [];
   const actions: SyncAction[] = [];
 
@@ -210,6 +232,7 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
     // ---- present on one side only -------------------------------------
     if (s && !d) {
       const storeChanged = !b || b.sha256 !== s.sha256;
+      const inTheWay = kind === 'folder' ? ignoredInStore.firstWithin(key) : undefined;
       if (!b) {
         pushRestore(sink, 'disk', s, captionHeld, options);
       } else if (storeChanged && kind === 'file') {
@@ -227,6 +250,11 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
           s.relativePath, kind,
           'a character vault keystone cannot be deleted by a sync; --prefer store to restore it'
         ));
+      } else if (inTheWay !== undefined) {
+        sink.push(skipAction(
+          s.relativePath, kind,
+          `deleted on disk, but in the store it still holds ${inTheWay}, which the sync leaves alone`
+        ));
       } else {
         push(sink, removal('store', s, 'deleted on disk since last sync'), options);
       }
@@ -235,6 +263,7 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
 
     if (d && !s) {
       const diskChanged = !b || b.sha256 !== d.sha256;
+      const inTheWay = kind === 'folder' ? held.firstWithin(key) ?? ignoredOnDisk.firstWithin(key) : undefined;
       if (!b) {
         pushRestore(sink, 'store', d, captionHeld, options);
       } else if (diskChanged && kind === 'file') {
@@ -245,8 +274,11 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
         ));
       } else if (!options.propagateDeletes) {
         sink.push(skipAction(d.relativePath, kind, 'deleted in the store (--no-delete)'));
-      } else if (kind === 'folder' && held.isWithin(key)) {
-        sink.push(skipAction(d.relativePath, kind, 'deleted in the store, but it holds something the sync leaves alone'));
+      } else if (inTheWay !== undefined) {
+        sink.push(skipAction(
+          d.relativePath, kind,
+          `deleted in the store, but on disk it still holds ${inTheWay}, which the sync leaves alone`
+        ));
       } else {
         push(sink, removal('disk', d, 'deleted in the store since last sync'), options);
       }

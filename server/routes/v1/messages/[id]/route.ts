@@ -511,6 +511,16 @@ async function handleReattributeAction(
     return badRequest('Target participant not found in chat');
   }
 
+  // The line's memories and the running summary already credit this speaker.
+  if (result.message.participantId === newParticipantId) {
+    logger.debug('[Messages API v1] Re-attribution refused: the message already has that participant', {
+      messageId,
+      chatId: result.chat.id,
+      participantId: newParticipantId,
+    });
+    return badRequest('The message already belongs to that participant');
+  }
+
   // Find and delete memories associated with this message: they were
   // extracted for the old speaker. A closed scene's memory, an episode and a
   // keystone are not the line's own, and stay.

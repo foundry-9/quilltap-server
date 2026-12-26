@@ -20,6 +20,7 @@ import { createTextMatcher, EXACT_MATCH, type TextMatchOptions } from '@/lib/sea
 import {
   emptyMessageReplaceCounts,
   planMessageReplacement,
+  PartialMessageReplaceError,
   MESSAGE_REPLACE_CLASSES,
   MESSAGES_PER_TURN,
   type MessageReplaceClass,
@@ -432,6 +433,9 @@ export class ChatSearchReplaceOps {
    * @param searchText Text to find
    * @param replaceText Text to replace with
    * @returns Per class, the messages updated and the occurrences replaced
+   * @throws PartialMessageReplaceError when it fails after rows were written:
+   *   it carries their counts, so the caller can still render and count them.
+   *   A failure before the first write is thrown as it is.
    */
   async replaceInMessages(
     chatId: string,
@@ -460,6 +464,7 @@ export class ChatSearchReplaceOps {
       }
 
       const messagesCollection = await this.ctx.getMessagesCollection();
+      let failure: { error: unknown } | null = null;
       try {
         for (const [i, messageId] of plannedIds.entries()) {
           if (i > 0 && i % MESSAGES_PER_TURN === 0) await yieldToEventLoop();
@@ -488,7 +493,11 @@ export class ChatSearchReplaceOps {
           counts[plan.class].occurrences += plan.occurrences;
           updatedCount++;
         }
-      } finally {
+      } catch (error) {
+        failure = { error };
+      }
+
+      if (updatedCount > 0) {
         // Note: We intentionally don't update chat.updatedAt here since message edits
         // are not considered "new messages" for sorting purposes
 
@@ -497,7 +506,27 @@ export class ChatSearchReplaceOps {
         // open Salon tab would go on being told "unchanged" while every line it
         // is displaying had its text rewritten underneath it. A write that fails
         // partway has still changed the rows before it, so it announces too.
-        if (updatedCount > 0) await this.messagesOps.announceTranscriptChange(chatId);
+        try {
+          await this.messagesOps.announceTranscriptChange(chatId);
+        } catch (error) {
+          logger.warn('Could not announce the messages whose text was replaced', {
+            chatId,
+            updatedCount,
+            error: getErrorMessage(error),
+          });
+          // The write's own error is the one to report when both failed.
+          failure ??= { error };
+        }
+      }
+
+      if (failure) {
+        if (updatedCount === 0) throw failure.error;
+        logger.debug('Replacing text failed after some messages were written', {
+          chatId,
+          updatedCount,
+          planned: plannedIds.length,
+        });
+        throw new PartialMessageReplaceError(failure.error, counts);
       }
 
       if (skippedCount > 0) {

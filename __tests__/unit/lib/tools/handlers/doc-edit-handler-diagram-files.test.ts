@@ -36,6 +36,8 @@ jest.mock('@/lib/doc-edit', () => {
   return {
     resolveDocEditPath: jest.fn(),
     readFileWithMtime: jest.fn(),
+    // Nothing is on disk at a new file's path.
+    statResolvedFile: jest.fn(async () => null),
     writeFileWithMtimeCheck: jest.fn().mockResolvedValue({ mtime: 1700000000000 }),
     getAccessibleMountPoints: jest.fn().mockResolvedValue([]),
     resolveMountPointRef: jest.fn(),

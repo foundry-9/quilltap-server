@@ -200,7 +200,9 @@ describe('a new document at a path the caller names (create: true)', () => {
 
     expect(opened.success).toBe(true);
     expect(opened.result).toEqual(expect.objectContaining({ filePath: 'Journal/first.md', isNew: true, mtime: 5, displayTitle: 'first.md' }));
-    expect(ensureDocument).toHaveBeenCalledWith(expect.objectContaining({ relativePath: 'Journal/first.md', mountPointId: STORE_ID }));
+    expect(ensureDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ relativePath: 'Journal/first.md', mountPointId: STORE_ID }), { neverReplace: true },
+    );
     // In the job child the write is only buffered: the new file is not read back.
     expect(readDocument).not.toHaveBeenCalled();
     expect(writes.map((w) => w.method)).toEqual(['chatDocuments.openDocument', 'chats.update']);

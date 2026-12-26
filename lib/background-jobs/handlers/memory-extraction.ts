@@ -8,9 +8,12 @@
  *  - `'turn'` (the default) — the turn the payload's opener (and, in
  *    autonomous rooms, anchor) locate, through `self-turn` and `other-turn`.
  *    A live turn's jobs run one at a time: one that finds another ahead of it
- *    queues itself again for later and ends (#956).
+ *    queues itself again for later and ends (#956). A `reread` (an edited
+ *    line, a swipe re-roll) waits the same way, and retires what the job ahead
+ *    wrote before it reads the turn whole (#1009).
  *  - `'other-fold'` / `'episode-fold'` — a fold pass's catch-up over the
  *    chat's backlog past that pass's cursor. A job that leaves slices unread
+ *    (the slice cap, or a slice lost to a timeout after others were read)
  *    enqueues its successor, keyed on the cursor it advanced to.
  *  - `'episode-fold'` with `episodeRange` — the automatic episodes written
  *    again for one removed scene close's stretch, the chat's cursor untouched
@@ -19,7 +22,13 @@
  *
  * A pass lost to a cheap-LLM timeout is work that never happened, and nothing
  * else re-queues it, so the job fails for a retry rather than reporting a
- * clean finish over the hole (bug 107).
+ * clean finish over the hole (bug 107). Admission commits in the parent at
+ * once while the job's own writes are dropped when it fails (the `turn` cursor
+ * among them; a fold pass's cursor commits with its memories, #1119), so a job
+ * fails only when it admitted nothing (#1113): a window that lost a call is
+ * not admitted, and a fold job that read a slice before the lost one completes
+ * and leaves the rest to its successor. The exception is a turn job's last
+ * attempt, which keeps what was answered because no retry follows.
  */
 
 import { runRemovedStretchEpisodes, runSceneClosePass } from '@/lib/scene-close/pass';
@@ -38,6 +47,7 @@ import { createMemoryExtractionEvent } from '@/lib/services/system-events.servic
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service';
 import { logger } from '@/lib/logger';
 import { withRecallLines } from '@/lib/memory/recall/deliver';
+import { retireTurnMemoriesBeforeReread } from '@/lib/services/chat-message/message-edit-impact';
 import {
   enqueueMemoryExtraction,
   memoryExtractionPassOf,
@@ -48,6 +58,7 @@ import {
 } from '../queue-service';
 import { laneOfJob } from '../job-lanes';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { summaryReaders } from '@/lib/chat/context/seat-reach';
 import { getErrorMessage } from '@/lib/error-utils';
 
 /**
@@ -120,7 +131,7 @@ export async function extractionContextForJob(
   const connectionProfile = await getRepositories().connections.findById(connectionProfileId);
   if (!connectionProfile) throw new Error(`Connection profile not found: ${connectionProfileId}`);
   try {
-    return await buildExtractionContext(chatId, SINGLE_USER_ID, { connectionProfile, ...extra });
+    return await buildExtractionContext(chatId, SINGLE_USER_ID, { connectionProfile, summaryReaders, ...extra });
   } catch (error) {
     if (error instanceof ExtractionContextError && error.reason === 'no-chat') {
       logger.warn('[MemoryExtraction] Chat not found at job execution; skipping', { jobId: job.id, chatId });
@@ -148,7 +159,12 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
   // that would extract its lines a second time.
   const waitUntil = pass === 'turn' ? await turnExtractionWaitUntil(job) : null;
   if (waitUntil) {
-    const followUpJobId = await enqueueMemoryExtraction(payload, { scheduledAt: waitUntil, lane: laneOfJob(job) });
+    const followUpJobId = await enqueueMemoryExtraction(payload, {
+      scheduledAt: waitUntil,
+      lane: laneOfJob(job),
+      // A reread's follow-up is always a job of its own; see requeueRereadAfterRetiring.
+      ...(payload.reread ? { skipDedupCheck: true } : {}),
+    });
     logger.debug('[MemoryExtraction] Another job of this turn is ahead; deferred to a follow-up', {
       jobId: job.id,
       chatId: payload.chatId,
@@ -158,6 +174,7 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
     });
     return;
   }
+  if (pass === 'turn' && payload.reread && await requeueRereadAfterRetiring(job, payload)) return;
   const ctx = await extractionContextForJob(job, payload.chatId, payload.connectionProfileId, {
     backfill: payload.backfill === true,
   });
@@ -181,20 +198,25 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
       reinforced: result.reinforcedIds.length,
       cursorAdvancedTo: result.cursorAdvancedTo,
       slicesDeferred: result.slicesDeferred,
+      timedOut: result.timedOut,
     });
-    await finishExtractionJob(job, ctx, result, { taskLabel: `${pass}-catchup` });
+    // The slices read stand, memories and cursor alike (#1119), so once a
+    // slice was read the job has done its work: one lost to a timeout is the
+    // successor's, not a reason to fail (#1113).
+    const readThrough = result.cursorAdvancedTo;
+    await finishExtractionJob(job, ctx, readThrough ? { ...result, timedOut: 0 } : result, { taskLabel: `${pass}-catchup` });
     // The rest of a long backlog is the next job's, keyed on the cursor this
     // one advanced to so successive steps never dedupe into each other.
     // A slice deferred by the rate limit waits for the next fold or sweep, not
     // a successor that would meet the same cap at once.
-    if (result.slicesDeferred > 0 && result.cursorAdvancedTo && result.skippedReason !== 'rate-limited') {
+    if ((result.slicesDeferred > 0 || result.timedOut > 0) && readThrough && result.skippedReason !== 'rate-limited') {
       await enqueueMemoryExtraction({
         chatId: payload.chatId,
         turnOpenerMessageId: null,
         extractionAnchorMessageId: null,
         connectionProfileId: payload.connectionProfileId,
         pass,
-        cursor: result.cursorAdvancedTo,
+        cursor: readThrough,
         ...(ignoreIdle ? { ignoreIdle: true } : {}),
         ...(payload.backfill ? { backfill: true } : {}),
       });
@@ -202,8 +224,9 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
         jobId: job.id,
         chatId: payload.chatId,
         pass,
-        from: result.cursorAdvancedTo,
+        from: readThrough,
         slicesDeferred: result.slicesDeferred,
+        timedOut: result.timedOut,
       });
     }
     return;
@@ -214,6 +237,7 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
     extractionAnchorMessageId: payload.extractionAnchorMessageId ?? null,
     extractAfterMessageId: payload.extractAfterMessageId ?? null,
     earlierReadThrough: () => turnReadThrough(job),
+    ...(job.attempts >= job.maxAttempts ? { lastAttempt: true } : {}),
   });
   if (!result.hadContributions) {
     logger.info('[MemoryExtraction] Turn has no character contributions; skipping', {
@@ -236,6 +260,42 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
   // debug panel shows what the turn's extraction did.
   await finishExtractionJob(job, ctx, result, { taskLabel: 'memory-extraction', debugMessageId: result.sourceMessageId });
   await recordTurnReadThrough(job, result.sourceMessageId);
+}
+
+/**
+ * Before a turn is read whole again for a rewritten line: retire what another
+ * job of the turn wrote after the line's memories were retired. True when it
+ * retired any; the reading is then a follow-up job's (#1009).
+ *
+ * It cannot be this job's. The deletions are buffered until it completes while
+ * admission runs at once in the parent, so new memories would be folded into
+ * rows about to be deleted. The follow-up keeps `reread`: should yet another
+ * job of the turn run in between, it is waited for and cleared up after in the
+ * same way. It is given the attempts this job has left, since a retry that
+ * retires its own first attempt's memories must not start the count afresh.
+ *
+ * It is always a new row, never a waiting job's payload replaced. In the job
+ * child that replacement is a buffered compare-and-set: a waiting job claimed
+ * before the parent applies it keeps its old payload, and the reread would be
+ * lost with the retirement committed. A live job left waiting is harmless, as
+ * the two run one at a time ({@link turnExtractionWaitUntil}).
+ */
+async function requeueRereadAfterRetiring(job: BackgroundJob, payload: MemoryExtractionPayload): Promise<boolean> {
+  const retired = await retireTurnMemoriesBeforeReread(payload);
+  if (retired === 0) return false;
+  const followUpJobId = await enqueueMemoryExtraction(payload, {
+    lane: laneOfJob(job),
+    maxAttempts: Math.max(1, job.maxAttempts - job.attempts + 1),
+    skipDedupCheck: true,
+  });
+  logger.debug('[MemoryExtraction] Retired what an earlier job of the turn wrote; a follow-up reads it whole', {
+    jobId: job.id,
+    chatId: payload.chatId,
+    turnOpenerMessageId: payload.turnOpenerMessageId,
+    memoriesRetired: retired,
+    followUpJobId,
+  });
+  return true;
 }
 
 /**

@@ -3,6 +3,7 @@ import { QueryClient } from '@tanstack/angular-query';
 
 import type { CharacterCreatedResponse } from '@/lib/api/contract/responses/characters';
 import type { ImageCreatedResponse } from '@/lib/api/contract/responses/images';
+import { ACCEPTED_IMAGE_ACCEPT, ACCEPTED_IMAGE_FORMATS, isAcceptedImageType } from '@/lib/files/accepted-image-types';
 import { orderProfilesByChatUse, resolveDefaultConnectionProfileId } from '@/lib/llm/profile-usage';
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
@@ -94,7 +95,7 @@ const postJson = (body: unknown): RequestInit => ({
                 <qt-icon name="image" class="w-4 h-4 mr-2" />
                 Choose Image
               </button>
-              <input #files type="file" accept="image/*" class="hidden" aria-label="Avatar image" tabindex="-1" [disabled]="creating()" (change)="chooseAvatar(files)" />
+              <input #files type="file" [accept]="accept" class="hidden" aria-label="Avatar image" tabindex="-1" [disabled]="creating()" (change)="chooseAvatar(files)" />
               @if (avatar(); as file) {
                 <span class="text-sm qt-text-success flex items-center gap-2"><qt-icon name="check" class="w-4 h-4" />{{ file.name }}</span>
               } @else {
@@ -126,6 +127,7 @@ export class CreateNpcDialog {
   private readonly toasts = inject(ToastService);
   private readonly queryClient = inject(QueryClient);
 
+  protected readonly accept = ACCEPTED_IMAGE_ACCEPT;
   protected readonly name = signal('');
   protected readonly description = signal('');
   protected readonly looks = signal('');
@@ -151,8 +153,9 @@ export class CreateNpcDialog {
   protected chooseAvatar(input: HTMLInputElement): void {
     const file = input.files?.[0];
     if (!file) return;
-    if (file.type.startsWith('image/')) this.avatar.set(file);
-    else this.toasts.error('Please select an image file');
+    // Refused here, as the server would refuse it on Create.
+    if (isAcceptedImageType(file.type)) this.avatar.set(file);
+    else this.toasts.error(`That portrait will not hang, I fear. Pray choose a ${ACCEPTED_IMAGE_FORMATS} picture.`);
   }
 
   protected async create(): Promise<void> {

@@ -5,6 +5,8 @@
  * - An unreadable logs database is reported as unreadable (#946): every read
  *   of it fails soft, which used to pass for an empty database from before the
  *   per-row profile columns.
+ * - A query that fails in a database that can still be counted is reported as
+ *   failed, not as zero or an empty table (#1029).
  * - Each model a profile has used gets its own median latency (#947).
  */
 
@@ -107,13 +109,94 @@ describe('collectWireRecords: is the database readable', () => {
   })
 })
 
+describe('collectWireRecords: one query fails', () => {
+  const breakRow = async (column: 'usage' | 'cacheUsage', overrides: Record<string, unknown> = {}) => {
+    await call({ connectionProfileId: PROFILE, durationMs: 1000 })
+    const broken = await call({ connectionProfileId: PROFILE, durationMs: 1000, ...overrides })
+    mockDb!.prepare(`UPDATE llm_logs SET "${column}" = 'not json' WHERE id = ?`).run(broken.id)
+  }
+  /** Make every statement whose SQL contains `text` fail. */
+  const failStatements = (text: string) => {
+    const prepare = mockDb!.prepare.bind(mockDb!)
+    jest.spyOn(mockDb!, 'prepare').mockImplementation(((sql: string) => {
+      if (sql.includes(text)) throw new Error('database disk image is malformed')
+      return prepare(sql)
+    }) as never)
+  }
+
+  it('marks what reads a malformed usage value, and keeps the rest', async () => {
+    await breakRow('usage')
+    await expect(collectWireRecords('user-1')).resolves.toMatchObject({
+      available: true,
+      totalEntries: 2,
+      logEntries: 0,
+      exactProfileAttribution: true,
+      tokenUsage: null,
+      byType: null,
+      connectionProfileWindow: null,
+      connectionMediansRead: true,
+      // The broken row is neither an image call nor one with cache data.
+      imageProfileWindow: [],
+      cacheByProvider: [],
+      cacheByProfile: [],
+    })
+  })
+
+  it('marks only the cache tables when only a cacheUsage value is malformed', async () => {
+    await breakRow('cacheUsage')
+    const records = await collectWireRecords('user-1')
+    expect(records).toMatchObject({ cacheByProvider: null, cacheByProfile: null, tokenUsage: { totalTokens: 30 } })
+    expect(records.byType).toHaveLength(1)
+    expect(records.connectionProfileWindow).toHaveLength(1)
+  })
+
+  it('does not take a failed column check for a database without the columns', async () => {
+    await call({ connectionProfileId: PROFILE })
+    failStatements('PRAGMA table_info')
+    const records = await collectWireRecords('user-1')
+    expect(records).toMatchObject({ exactProfileAttribution: null, cacheByProfile: null, cacheByProvider: [] })
+    expect(records.connectionProfileWindow!.map((row) => row.label)).toEqual(['openai/new-model'])
+  })
+
+  it('keeps a table whose medians alone failed', async () => {
+    await call({ connectionProfileId: PROFILE, durationMs: 1000 })
+    failStatements('ROW_NUMBER()')
+    const records = await collectWireRecords('user-1')
+    expect(records).toMatchObject({ connectionMediansRead: false, imageMediansRead: false, imageProfileWindow: [] })
+    expect(records.connectionProfileWindow).toEqual([expect.objectContaining({ avgDurationMs: 1000, medianDurationMs: null })])
+  })
+
+  it('marks the line count of the Log when it fails', async () => {
+    failStatements('FROM log_entries')
+    await expect(collectWireRecords('user-1')).resolves.toMatchObject({ available: true, logEntries: null, byType: [] })
+  })
+
+  it('reports an empty database as empty', async () => {
+    await llmLogs.count({}) // creates the table, as the start-up check does
+    await expect(collectWireRecords('user-1')).resolves.toMatchObject({
+      available: true,
+      totalEntries: 0,
+      logEntries: 0,
+      tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      exactProfileAttribution: true,
+      byType: [],
+      connectionProfileWindow: [],
+      connectionMediansRead: true,
+      imageProfileWindow: [],
+      imageMediansRead: true,
+      cacheByProvider: [],
+      cacheByProfile: [],
+    })
+  })
+})
+
 describe('collectWireRecords: median latency', () => {
   it('gives each model of a profile its own median', async () => {
     for (const durationMs of [1000, 1000]) await call({ connectionProfileId: PROFILE, modelName: 'old-model', durationMs })
     for (const durationMs of [9000, 9000, 9000]) await call({ connectionProfileId: PROFILE, durationMs })
 
     const { connectionProfileWindow } = await collectWireRecords('user-1')
-    expect(connectionProfileWindow.map((row) => [row.label, row.modelName, row.avgDurationMs, row.medianDurationMs])).toEqual([
+    expect(connectionProfileWindow!.map((row) => [row.label, row.modelName, row.avgDurationMs, row.medianDurationMs])).toEqual([
       ['The Parlour', 'new-model', 9000, 9000],
       ['The Parlour', 'old-model', 1000, 1000],
     ])

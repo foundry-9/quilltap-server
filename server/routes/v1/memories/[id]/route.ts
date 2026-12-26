@@ -8,7 +8,7 @@
 
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { badRequest, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, conflict, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
 import type { MemoryUpdatedResponse } from '@/lib/api/contract/responses/memories';
 import { scheduleRefit, handleEntityDeletion } from '@/lib/embedding/embedding-job-scheduler';
 import { retireMemories } from '@/lib/memory/retire';
@@ -79,14 +79,15 @@ export const PUT = createContextParamsHandler<{ id: string }>(
     }
 
     const body = await req.json();
-    const validatedData = updateMemorySchema.parse(body);
+    const { loaded, ...patch } = updateMemorySchema.parse(body);
 
     // Through the edit chokepoint, not a raw row update: it re-embeds changed
     // text, recomputes reinforcedImportance, links both sides, invalidates the
     // frozen archive, publishes `memories` and refreshes a digest's
     // Commonplace mirror (bug 203).
-    const result = await updateMemory(existingMemory.characterId, memoryId, validatedData, {
+    const result = await updateMemory(existingMemory.characterId, memoryId, patch, {
       userId: user.id,
+      loaded,
     });
 
     if (!result.ok) {
@@ -100,6 +101,24 @@ export const PUT = createContextParamsHandler<{ id: string }>(
         return errorResponse(
           `The memory was not saved because its new text could not be embedded. ${result.message}`,
           502
+        );
+      }
+      if (result.reason === 'changed-meanwhile') {
+        logger.warn('[Memories API v1] Memory edit refused: the memory kept changing', {
+          memoryId,
+          characterId: existingMemory.characterId,
+        });
+        return conflict(`The memory was not saved. ${result.message} Try saving it again.`);
+      }
+      if (result.reason === 'edited-elsewhere') {
+        logger.warn('[Memories API v1] Memory edit refused: a field was changed elsewhere since it was opened', {
+          memoryId,
+          characterId: existingMemory.characterId,
+          fields: result.fields,
+        });
+        return conflict(
+          `The memory was not saved, for another hand has been at it since you opened it (${result.fields.join(', ')}). ` +
+            'Copy out whatever you wish to keep, close the editor, and open the memory afresh.'
         );
       }
       if (result.reason === 'keystone-refused') {
@@ -117,7 +136,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(
     logger.debug('[Memories API v1] Memory updated', {
       memoryId,
       characterId: existingMemory.characterId,
-      fields: Object.keys(validatedData),
+      fields: Object.keys(patch),
     });
 
     // Schedule refit for BUILTIN profiles (non-blocking)

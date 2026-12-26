@@ -382,6 +382,14 @@ describe('closing a scene', () => {
         expect(toasts.error).not.toHaveBeenCalled();
       });
 
+      it('say nothing of a failure once the dialog is shut', async () => {
+        const { host, toasts, until, release } = await held();
+        host.dialogs.close('scene-close');
+        await until(() => expect(dialog()).toBeNull());
+        await release(0, jsonResponse({ error: 'The record-keeper has dozed off.' }, 502));
+        expect(toasts.error).not.toHaveBeenCalled();
+      });
+
       it('are those of the items as they last stood, whichever answer comes last', async () => {
         const { answers, sent, until, next, back, release, nowTrue } = await held();
         await back();

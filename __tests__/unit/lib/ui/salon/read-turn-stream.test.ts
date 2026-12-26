@@ -6,7 +6,7 @@
 
 import { encodeFrame, parseFrame, type StreamFrame, type FrameOf } from '@/lib/chat/stream-frames'
 import { readGreenRoomFramesWith, readTurnStreamWith, type TurnStreamHandlers } from '@/lib/ui/salon/read-turn-stream'
-import { SalonSendError, StreamClosedEarlyError, type ConcurrentStream } from '@/lib/ui/salon/stream-helpers'
+import { ENDED_WITHOUT_REASON_ASK_AGAIN_WARNING, ENDED_WITHOUT_REASON_WARNING, SalonSendError, StreamClosedEarlyError, type ConcurrentStream } from '@/lib/ui/salon/stream-helpers'
 import type { Message } from '@/lib/ui/salon/types'
 
 const showError = jest.fn()
@@ -90,6 +90,37 @@ function handlers() {
 
 beforeEach(() => {
   jest.clearAllMocks()
+})
+
+describe('a reply whose provider never said why it stopped (#1091)', () => {
+  it.each([
+    ['the stream’s own turn', done({ endedWithoutReason: true })],
+    ['a concurrent seat', done({ endedWithoutReason: true, seat: { participantId: 'p-2', concurrent: true } })],
+  ])('warns, and keeps the reply: %s', async (_who, frame) => {
+    const { h } = handlers()
+    await readTurnStream(readerOf([{ kind: 'content', text: 'The ledger reads the' }, frame, done()]), h)
+    expect(showWarning).toHaveBeenCalledTimes(1)
+    expect(showWarning).toHaveBeenCalledWith(ENDED_WITHOUT_REASON_WARNING)
+    expect(showError).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the stream’s own turn', undefined],
+    ['a concurrent seat', { participantId: 'p-2', concurrent: true as const }],
+  ])('says to ask again when it is a Carina answer (#1107): %s', async (_who, seat) => {
+    const { h } = handlers()
+    const posted = (id: string, endedWithoutReason?: boolean) =>
+      ({ kind: 'posted', what: 'carinaAnswer', message: { id, type: 'message', role: 'ASSISTANT', content: 'Paris, wh', createdAt: '2026-11-02T09:00:00.000Z', attachments: [] }, endedWithoutReason, seat }) as never
+    await readTurnStream(readerOf([posted('m-1', true), posted('m-2'), done()]), h)
+    expect(seat ? h.surfaceMessage : h.onSurfacedMessage).toHaveBeenCalledTimes(2)
+    expect(showWarning.mock.calls).toEqual([[ENDED_WITHOUT_REASON_ASK_AGAIN_WARNING]])
+  })
+
+  it('says nothing about an ordinary ending', async () => {
+    const { h } = handlers()
+    await readTurnStream(readerOf([done()]), h)
+    expect(showWarning).not.toHaveBeenCalled()
+  })
 })
 
 describe('readTurnStream — the stream’s own frames', () => {

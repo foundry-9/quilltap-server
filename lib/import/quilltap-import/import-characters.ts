@@ -144,7 +144,6 @@ export async function importCharacters(
 
     const { id: _, userId: __, createdAt, updatedAt, ...charData } = character;
 
-    let refusedByShape = false;
     const outcome = await insertUnderPolicy<Character>({
       kind: 'character',
       label: character.name,
@@ -167,21 +166,16 @@ export async function importCharacters(
       },
       // An archived character is a tombstone; only rehydration revives it.
       refuseOverwrite: (existing) => (existing.archivedAt ? 'it is archived; rehydrate it instead' : null),
-      assertCreatable: () => {
-        try {
-          repos.characters.assertCreatable(charData);
-        } catch (error) {
-          refusedByShape = true;
-          throw error;
-        }
-      },
-      // `update()` cannot take the prompt and scenario collections, so an
-      // overwrite removes the row and creates it again under the same id.
-      // Chats, memories and memberships name that id and keep resolving; the
-      // bundle's vault replaces the old one in reconciliation (bundle wins,
-      // whole-store), exactly as for a new character.
-      remove: async (existing) => {
-        await repos.characters.delete(existing.id);
+      assertCreatable: () => repos.characters.assertCreatable(charData),
+      // The repository's `update()` cannot take the prompt and scenario
+      // collections, so an overwrite replaces the whole character: the new one
+      // is built with its vault first and then takes the old one's id, so a
+      // failure leaves the old one whole (#1020). Chats, memories and
+      // memberships name that id and keep resolving; the bundle's vault
+      // replaces the new one in reconciliation (bundle wins, whole-store),
+      // exactly as for a new character.
+      update: async (existing) => {
+        await repos.characters.replaceWith(existing.id, charData);
         existingByName.delete(existing.name.toLowerCase());
       },
       // create() provisions the vault and projects every managed field
@@ -197,17 +191,21 @@ export async function importCharacters(
     tally.add(outcome);
     noteWritten(idMaps, outcome);
 
-    if (outcome.status === 'skipped' || refusedByShape) {
+    if (outcome.status === 'skipped' || outcome.status === 'failed' || !outcome.id) {
       // The existing character keeps its own vault untouched, so the
       // bundle's store must not be imported at all — it would land as a
-      // store nothing points at. The same for a character refused as
-      // malformed: its store would replace the one the existing row keeps.
+      // store nothing points at. The same for a character that failed: an
+      // overwrite would write the bundle's store over the vault the surviving
+      // character still uses.
       if (character.characterDocumentMountPointId) {
         idMaps.skippedCharacterVaults.add(character.characterDocumentMountPointId);
+        moduleLogger.debug('Leaving out the vault of a character this import did not write', {
+          characterId: character.id,
+          status: outcome.status,
+        });
       }
       continue;
     }
-    if (outcome.status === 'failed' || !outcome.id) continue;
 
     rememberBundleVault(idMaps, character, outcome.id);
 

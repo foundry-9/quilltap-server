@@ -16,6 +16,7 @@ import { isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
 import { createMockCharacter } from '../fixtures/test-factories';
+import { streamingProvider } from '@/__tests__/helpers/cheap-llm-stream';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 
 jest.mock('@/lib/llm', () => ({ createLLMProvider: jest.fn() }));
@@ -131,7 +132,7 @@ describe('runCharacterOptimizer — parallel suggestion passes', () => {
         inFlight--;
       }
     });
-    jest.mocked(createLLMProvider).mockResolvedValue({ sendMessage } as never);
+    jest.mocked(createLLMProvider).mockResolvedValue(streamingProvider(sendMessage) as never);
     jest.mocked(isPluginSystemInitialized).mockReturnValue(true);
     jest.mocked(providerRegistry.isInitialized).mockReturnValue(true);
   });

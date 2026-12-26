@@ -213,13 +213,15 @@ describe("runFoldPass('other-fold') — wide windows are read in slices (bug 206
 
   it('stops at a slice lost to a timeout, leaving the cursor at the last slice read', async () => {
     allMessages = history(150)
-    model(n => (n === 3 ? { timedOut: true } : { raw: JSON.stringify([draft('a')]) }))
+    // Call 5 is call 3 made once more.
+    model(n => (n === 3 || n === 5 ? { timedOut: true } : { raw: JSON.stringify([draft('a')]) }))
     const ctx = ctxFor(allMessages)
     const advance = jest.spyOn(ctx.cursors, 'advance')
     const r = await runFoldPass(ctx, 'other-fold', { windowMessages: allMessages })
     expect(r.timedOut).toBe(1)
-    // Slice 2's other observer still ran; slice 3 was never read.
-    expect(mockExecute).toHaveBeenCalledTimes(4)
+    // Slice 2's other observer was asked but not admitted; slice 3 was never read.
+    expect(mockExecute).toHaveBeenCalledTimes(5)
+    expect(new Set(rows().map(row => row.sourceMessageId))).toEqual(new Set(['h59', 'h60']))
     expect(advance.mock.calls.map(c => c[1])).toEqual(['h60'])
     expect(r.cursorAdvancedTo).toBe('h60')
   })
@@ -258,7 +260,7 @@ describe("runFoldPass('other-fold') — route and project (bugs 213, 222)", () =
 describe("runFoldPass('other-fold') — review findings 4, 7, 13", () => {
   it('#4: a slice lost to a timeout is read by the next fold even when that fold only covers newer turns', async () => {
     allMessages = history(250)
-    model(n => (n === 3 ? { timedOut: true } : { raw: '[]' }))
+    model(n => (n === 3 || n === 5 ? { timedOut: true } : { raw: '[]' }))
     const ctx = ctxFor(allMessages)
     await runFoldPass(ctx, 'other-fold', { windowMessages: allMessages.slice(0, 240) })
     expect((await ctx.cursors.read('other-fold')).afterMessageId).toBe('h60')

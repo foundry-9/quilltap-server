@@ -113,7 +113,7 @@ let invoke: jest.Mock;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  cascadeMock.mockResolvedValue({ merged: {}, chatState: {}, projectState: {}, groupState: {}, generalState: {} });
+  cascadeMock.mockResolvedValue({ merged: {}, chatState: {}, projectState: {}, groupState: {}, generalState: {}, unreadableTiers: [] });
   applyMock.mockResolvedValue([]);
   postMock.mockResolvedValue({ id: 'pascal-msg' });
   invoke = jest.fn(async () => ({

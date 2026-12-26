@@ -28,7 +28,6 @@ jest.mock('@/lib/mount-index/scanner', () => {
   const actual = jest.requireActual('@/lib/mount-index/scanner');
   return {
     detectFileType: actual.detectFileType,
-    indexedFileType: actual.indexedFileType,
     matchesPattern: actual.matchesPattern,
     processMountFile: jest.fn(),
     removeMountFile: jest.fn(),
@@ -39,6 +38,10 @@ jest.mock('@/lib/mount-index/scanner', () => {
 
 jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
   enqueueEmbeddingJobsForMountPoint: jest.fn().mockResolvedValue(0),
+}));
+
+jest.mock('@/lib/mount-index/link-groups', () => ({
+  reindexLinkGroupSiblings: jest.fn().mockResolvedValue(0),
 }));
 
 jest.mock('@/lib/mount-index/db-store-events', () => ({
@@ -63,6 +66,7 @@ import {
   removeMountFile,
   walkDirectory,
 } from '@/lib/mount-index/scanner';
+import { reindexLinkGroupSiblings } from '@/lib/mount-index/link-groups';
 import { getRepositories } from '@/lib/repositories/factory';
 import { publishMountChange } from '@/lib/mount-index/realtime';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
@@ -246,6 +250,31 @@ describe('document-store watcher domain', () => {
   });
 });
 
+describe('an outside edit to a hard-linked file (#1036)', () => {
+  async function change(status: string) {
+    const mp = makeMountPoint();
+    const listener = await attachTracked(mp);
+    mockLstat.mockResolvedValue(fileStat);
+    mockProcess.mockResolvedValue({ status, chunksCreated: 1 });
+    listener('change', 'notes/plan.md');
+    await jest.advanceTimersByTimeAsync(1100);
+    expect(mockProcess).toHaveBeenCalledTimes(1);
+    return mp;
+  }
+
+  it('is carried to the file\'s other names', async () => {
+    const mp = await change('modified');
+
+    expect((reindexLinkGroupSiblings as jest.Mock).mock.calls).toEqual([[mp.id, 'notes/plan.md']]);
+  });
+
+  it.each(['new', 'unchanged', 'in-cloud', 'empty', 'unsupported'])('asks for nothing when the file is %s', async (status) => {
+    await change(status);
+
+    expect(reindexLinkGroupSiblings).not.toHaveBeenCalled();
+  });
+});
+
 describe('realtime hints for outside changes', () => {
   it('announces a changed file once per burst', async () => {
     const mp = makeMountPoint();
@@ -259,6 +288,30 @@ describe('realtime hints for outside changes', () => {
 
     expect(mockPublish).toHaveBeenCalledTimes(1);
     expect(mockPublish).toHaveBeenCalledWith(mp.id);
+  });
+
+  it('hands an edited picture to the indexer, and announces it when its entry changed (#1032)', async () => {
+    const mp = makeMountPoint();
+    const listener = await attachTracked(mp);
+    mockLstat.mockResolvedValue(fileStat);
+    mockProcess.mockResolvedValue({ status: 'modified', chunksCreated: 0 });
+
+    listener('change', 'images/lighthouse.webp');
+    await jest.advanceTimersByTimeAsync(1100);
+
+    expect(mockProcess).toHaveBeenCalledWith(mp, `${BASE}/images/lighthouse.webp`, 'images/lighthouse.webp');
+    expect(mockPublish).toHaveBeenCalledWith(mp.id);
+  });
+
+  it('says nothing of a picture that has no entry', async () => {
+    const listener = await attachTracked(makeMountPoint());
+    mockLstat.mockResolvedValue(fileStat);
+    mockProcess.mockResolvedValue({ status: 'unsupported' });
+
+    listener('change', 'images/lighthouse.webp');
+    await jest.advanceTimersByTimeAsync(1100);
+
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 
   it('announces a removed file and a folder that arrived or left', async () => {

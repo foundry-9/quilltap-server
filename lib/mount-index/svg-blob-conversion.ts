@@ -6,15 +6,18 @@
  * character can read and edit, when its bytes are UTF-8 XML no larger than
  * `SVG_TEXT_DOCUMENT_MAX_BYTES` (`svgFitsAsTextDocument`), the test
  * `storeMountFile` applies on every write. Older versions kept every `.svg` as
- * a blob. Three callers bring such blobs up to the rule, and this is the one
- * conversion they share:
+ * a blob, and the storage bridges still write one first. These callers bring
+ * such blobs up to the rule, and this is the one conversion they share:
  *
  *   - the migration `convert-svg-blobs-to-documents-v1`, for every store of an
  *     instance that upgrades;
  *   - a restore and a document-store import (a character rehydrated from its
  *     archive among them), for the links they themselves wrote
  *     ({@link convertWrittenSvgBlobs}): the migration does not run again for
- *     what an older backup, `.qtap` file or archive brings in later.
+ *     what an older backup, `.qtap` file or archive brings in later;
+ *   - `writeStoreBlob` with `svgAsDocument`, for the one link a chat
+ *     attachment, an upload or a file import has just written (#1014), and
+ *     `storeConsoleAttachment` for one attached in a console.
  *
  * What the conversion does to one link:
  *
@@ -261,10 +264,11 @@ export async function convertSvgBlobLinks(
 }
 
 /**
- * Convert the `.svg` blobs among the links a restore or an import has just
- * written, and no others: a link that was already here is not this caller's to
- * change. Call it once every row the links lean on is in place, their
- * `extractedText` above all, since that is what marks a picture to leave alone.
+ * Convert the `.svg` blobs among the links a restore, an import or an upload
+ * has just written, and no others: a link that was already here is not this
+ * caller's to change. Call it once every row the links lean on is in place,
+ * their `extractedText` above all, since that is what marks a picture to leave
+ * alone.
  *
  * Never throws. Returns how many files should have been converted and could
  * not be: they are pictures still, and lose nothing.
@@ -281,7 +285,7 @@ export async function convertWrittenSvgBlobs(linkIds: Iterable<string>): Promise
       return { converted: 0, failed: 0 };
     }
     const result = await convertSvgBlobLinks(links, { log: logger, context: LOG_CONTEXT });
-    logger.info('Converted the SVG blobs of an older archive', { ...LOG_CONTEXT, ...result });
+    logger.info('Converted the SVG blobs just written', { ...LOG_CONTEXT, ...result });
     return { converted: result.converted, failed: result.errors + result.unreadable };
   } catch (error) {
     logger.warn('Could not look for SVG blobs among the links just written; they stay pictures', {

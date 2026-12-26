@@ -34,7 +34,7 @@ jest.mock('@/lib/research/scope', () => ({
   ...jest.requireActual('@/lib/research/scope'),
   storesInScope: jest.fn(async () => [{ id: 'm1' }, { id: 'm2' }]),
 }))
-jest.mock('@/lib/services/chat-message/streaming.service', () => ({ buildTools: jest.fn() }))
+jest.mock('@/lib/services/chat-message/streaming.service', () => ({ buildTools: jest.fn(), streamMessage: jest.fn() }))
 jest.mock('@/lib/services/agent-loop/one-shot-loop', () => ({
   buildOneShotToolInstructions: jest.fn(() => 'TOOL INSTRUCTIONS'),
   runOneShotToolLoop: jest.fn(),
@@ -77,7 +77,7 @@ import { currentTurnKeepAlive, currentTurnStopSignal } from '@/lib/chat/turn-con
 import { resolveTieredMountPool } from '@/lib/mount-index/tiered-mount-pool'
 import { resolveCastPool } from '@/lib/mount-index/reach'
 import { resolveResearchScope } from '@/lib/research/scope'
-import { buildTools } from '@/lib/services/chat-message/streaming.service'
+import { buildTools, streamMessage } from '@/lib/services/chat-message/streaming.service'
 import { buildOneShotToolInstructions, runOneShotToolLoop } from '@/lib/services/agent-loop/one-shot-loop'
 import { resolveConnectionProfileApiKey } from '@/lib/services/api-key.service'
 import {
@@ -610,6 +610,22 @@ describe('failure is still an outcome', () => {
       ok: false,
       reason: 'the researcher ran out of turns before it wrote an answer',
     })
+  })
+
+  it.each([
+    ['OPENROUTER', null, { ok: false, reason: 'the provider never said why the answer stopped, so it may be missing its ending' }],
+    ['OPENROUTER', 'stop', { ok: true, output: 'Three signatures, one' }],
+    ['OPENAI_COMPATIBLE', null, { ok: true, output: 'Three signatures, one' }],
+  ])('refuses an answer that may be cut short, for nobody reads it first: %s ending with %s (#1112)', async (provider, finish_reason, expected) => {
+    mockInlineProfile.mockResolvedValue({ ...PROFILE, provider })
+    mockLoop.mockImplementation(jest.requireActual('@/lib/services/agent-loop/one-shot-loop').runOneShotToolLoop)
+    ;(streamMessage as jest.Mock).mockImplementation(async function* () {
+      yield { content: 'Three signatures, one' }
+      yield { done: true, rawResponse: { choices: [{ finish_reason }] } }
+    })
+    const result = await consult()
+    expect(result).toMatchObject(expected)
+    if (!expected.ok) expect(result).not.toHaveProperty('output')
   })
 
   it('fails when the chat it was run from cannot be read', async () => {

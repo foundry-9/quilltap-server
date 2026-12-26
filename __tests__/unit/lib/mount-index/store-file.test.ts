@@ -98,6 +98,7 @@ beforeEach(() => {
     docMountBlobs: {
       updateExtractedText: jest.fn().mockResolvedValue(null),
       findByMountPointAndPath: jest.fn().mockResolvedValue({ id: 'blob-1' }),
+      findByFileId: jest.fn().mockResolvedValue({ id: 'blob-1' }),
     },
   };
   getRepositoriesMock.mockReturnValue(repos);
@@ -123,6 +124,32 @@ describe('storeMountFile — native-text documents', () => {
     expect(result.fileType).toBe('markdown');
     expect(result.mtime).toBe(1700000000000);
     expect(result.fileId).toBe('file-1');
+  });
+
+  it('answers what the store holds when an .svg is written: a blob where the picture was kept as one (#1008)', async () => {
+    writeDocMock.mockResolvedValue({ mtime: 5 });
+    const write = () => storeMountFile({
+      mountPointId: MOUNT_ID,
+      relativePath: 'photos/chart.svg',
+      data: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+      collisionStrategy: 'overwrite',
+      enqueueEmbedding: false,
+    });
+
+    repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue({
+      id: 'link-1', fileId: 'file-1', sha256: 'abc', fileType: 'blob',
+    });
+    expect(await write()).toMatchObject({
+      kind: 'blob', fileType: 'blob', blobId: 'blob-1', linkId: 'link-1', fileId: 'file-1', sha256: 'abc', mtime: 5,
+    });
+    expect(repos.docMountBlobs.findByFileId).toHaveBeenCalledWith('file-1');
+
+    for (const link of [{ id: 'link-1', fileId: 'file-1', sha256: 'abc', fileType: 'txt' }, null]) {
+      repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue(link);
+      const result = await write();
+      expect(result).toMatchObject({ kind: 'document', fileType: 'txt' });
+      expect(result).not.toHaveProperty('blobId');
+    }
   });
 
   it('passes expectedMtime through for optimistic concurrency', async () => {
@@ -191,6 +218,25 @@ describe('storeMountFile — binary blobs', () => {
     expect(result.kind).toBe('blob');
     expect(result.blobId).toBe('blob-1');
     expect(result.relativePath).toBe('images/portrait.webp');
+    expect(result.converted).toBe(true);
+  });
+
+  it('reports a WebP re-compressed under its own name as converted, and one kept as it was as not (#1097)', async () => {
+    const given = Buffer.from('lossless-bytes');
+    const write = () => storeMountFile({
+      mountPointId: MOUNT_ID, relativePath: 'images/map.webp', data: given,
+      originalMimeType: 'image/webp', collisionStrategy: 'overwrite', enqueueEmbedding: false,
+    });
+
+    transcodeMock.mockResolvedValue({
+      data: Buffer.from('lossy'), storedMimeType: 'image/webp', sizeBytes: 5, sha256: 'sha-lossy',
+    });
+    expect(await write()).toMatchObject({ relativePath: 'images/map.webp', sha256: 'sha-lossy', converted: true });
+
+    transcodeMock.mockResolvedValue({
+      data: given, storedMimeType: 'image/webp', sizeBytes: given.length, sha256: 'sha-given',
+    });
+    expect(await write()).toMatchObject({ relativePath: 'images/map.webp', sha256: 'sha-given', converted: false });
   });
 
   it('error-if-exists refuses a bitmap whose transcoded path (.webp) is already occupied (#396)', async () => {
@@ -444,7 +490,7 @@ describe('storeMountFile — filesystem mounts', () => {
       relativePath: 'notes/a.txt',
       data: Buffer.from('content'),
     });
-    expect(writeFsMock).toHaveBeenCalledWith(expect.objectContaining({ id: MOUNT_ID }), 'notes/a.txt', Buffer.from('content'), { replace: false });
+    expect(writeFsMock).toHaveBeenCalledWith(expect.objectContaining({ id: MOUNT_ID }), 'notes/a.txt', Buffer.from('content'), { replace: false, createOnly: true });
     expect(writeDocMock).not.toHaveBeenCalled();
     expect(result.kind).toBe('filesystem');
     expect(result.sha256).toBe('sha-fs');
@@ -484,7 +530,7 @@ describe('storeMountFile — filesystem mounts', () => {
     writeFsMock.mockResolvedValue({ sha256: 's', sizeBytes: 1, mtime: 1 });
     await storeMountFile({ mountPointId: MOUNT_ID, relativePath: 'a.txt', data: Buffer.from('x'), force: true });
     expect(deleteAtDestMock).not.toHaveBeenCalled();
-    expect(writeFsMock).toHaveBeenCalledWith(expect.objectContaining({ id: MOUNT_ID }), 'a.txt', Buffer.from('x'), { replace: true });
+    expect(writeFsMock).toHaveBeenCalledWith(expect.objectContaining({ id: MOUNT_ID }), 'a.txt', Buffer.from('x'), { replace: true, createOnly: false });
   });
 });
 

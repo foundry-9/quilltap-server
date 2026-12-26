@@ -78,13 +78,13 @@ beforeEach(() => {
     messages: [{ id: 'm1', role: 'ASSISTANT', content: 'As you like.' }],
     offSceneCharacters: [],
   })
-  setChat({ id: CHAT_ID })
+  setChat({ id: CHAT_ID, title: 'Tea at the Lighthouse' })
 })
 
 describe('transcript action', () => {
   it('answers "unchanged" without projecting anything', async () => {
     const res: any = await GET(transcriptRequest(5))
-    expect(res.body).toEqual({ unchanged: true, version: 5, runOpen: false })
+    expect(res.body).toEqual({ unchanged: true, version: 5, runOpen: false, title: 'Tea at the Lighthouse' })
     expect(projectChatTranscript).not.toHaveBeenCalled()
   })
 
@@ -92,6 +92,7 @@ describe('transcript action', () => {
     const res: any = await GET(transcriptRequest(4))
     expect(res.body.unchanged).toBe(false)
     expect(res.body.version).toBe(5)
+    expect(res.body.title).toBe('Tea at the Lighthouse')
     expect(res.body.messages).toHaveLength(1)
     expect(res.body.count).toBe(1)
   })
@@ -109,9 +110,9 @@ describe('transcript action', () => {
   })
 
   it('treats a chat row with no counter yet as version 0', async () => {
-    setChat({ id: CHAT_ID }, 0)
+    setChat({ id: CHAT_ID, title: 'New Chat' }, 0)
     const res: any = await GET(transcriptRequest(0))
-    expect(res.body).toEqual({ unchanged: true, version: 0, runOpen: false })
+    expect(res.body).toEqual({ unchanged: true, version: 0, runOpen: false, title: 'New Chat' })
   })
 
   it('reads the counter before projecting, never after', async () => {

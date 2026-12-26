@@ -13,7 +13,7 @@ if (!globalThis.TextDecoder) {
 }
 
 import { handleHelpChatMessage } from '@/lib/services/help-chat/orchestrator.service'
-import { buildTools, streamMessage } from '@/lib/services/chat-message/streaming.service'
+import { buildTools, encodeDoneEvent, streamMessage } from '@/lib/services/chat-message/streaming.service'
 import {
   detectToolCallsInResponse,
   processToolCalls,
@@ -73,7 +73,7 @@ jest.mock('@/lib/services/chat-message/streaming.service', () => {
 jest.mock('@/lib/services/chat-message/tool-execution.service', () => ({
   processToolCalls: jest.fn().mockResolvedValue({ toolMessages: [], generatedImagePaths: [] }),
   saveToolMessages: jest.fn().mockResolvedValue(undefined),
-  detectToolCallsInResponse: jest.fn().mockReturnValue(null),
+  detectToolCallsInResponse: jest.fn().mockReturnValue([]),
   createToolContext: jest.fn().mockReturnValue({}),
 }))
 
@@ -403,7 +403,7 @@ describe('handleHelpChatMessage', () => {
 
       mockDetectToolCalls
         .mockReturnValueOnce([{ name: 'help_search', arguments: { query: 'theme' }, callId }])
-        .mockReturnValueOnce(null as never)
+        .mockReturnValueOnce([])
 
       mockProcessToolCalls.mockResolvedValueOnce({
         toolMessages: [
@@ -473,6 +473,160 @@ describe('handleHelpChatMessage', () => {
     })
   })
 
+  // ─── 10: A reply cut off at the output limit (#1083) ────────────────────────
+
+  describe('a reply cut off at the output limit (#1083)', () => {
+    const WHOLE = { id: 'call-whole', type: 'function', function: { name: 'help_search', arguments: '{"query":"theme"}' } }
+    const HALF = { id: 'call-half', type: 'function', function: { name: 'help_settings', arguments: '{"category":"app' } }
+    const HALF_SUBMIT = { id: 'call-submit', type: 'function', function: { name: 'submit_final_response', arguments: '{"response":"It is' } }
+    const WHOLE_READ = { name: 'help_search', arguments: { query: 'theme' }, callId: 'call-whole' }
+    const cutOff = (...toolCalls: unknown[]) => ({ choices: [{ finish_reason: 'length', message: { tool_calls: toolCalls } }] })
+    const ANSWER = { text: 'Under Appearance.', raw: { choices: [{ finish_reason: 'stop' }] } }
+
+    /** Run one help turn over these replies; `calls` is what the provider's parser reads. */
+    async function run(...replies: Array<{ text?: string; raw: unknown; calls?: unknown[] }>) {
+      mockBuildTools.mockResolvedValueOnce({
+        tools: [{ name: 'help_search' }],
+        modelSupportsNativeTools: true,
+      } as unknown as Awaited<ReturnType<typeof buildTools>>)
+      const sent: Array<Array<Record<string, unknown>>> = []
+      for (const { text, raw, calls } of replies) {
+        mockStreamMessage.mockImplementationOnce((async function* (opts: { messages: never[] }) {
+          sent.push([...opts.messages])
+          yield { content: text ?? '', rawResponse: raw }
+        }) as never)
+        mockDetectToolCalls.mockReturnValueOnce((calls ?? []) as never)
+      }
+      const stream = await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', { content: 'Where is the theme?' })
+      const output = await drainStream(stream)
+      const saved = repos.chats.addMessage.mock.calls.map(([, message]: any[]) => [message.role, message.content])
+      return { output, sent, saved }
+    }
+
+    const toolRows = (messages: Array<Record<string, unknown>>) => messages.filter((m) => m.role === 'tool')
+
+    it('runs neither the whole call nor the half-written one, tells the model, and asks again', async () => {
+      const { output, sent, saved } = await run({ raw: cutOff(WHOLE, HALF), calls: [WHOLE_READ] }, ANSWER)
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(mockStreamMessage).toHaveBeenCalledTimes(2)
+      const rows = toolRows(sent[1])
+      expect(rows.map((m) => m.toolCallId)).toEqual(['call-whole', 'call-half'])
+      for (const row of rows) expect(row.content).toContain('cut off')
+      expect(output).toContain('Under Appearance.')
+      expect(saved.at(-1)).toEqual(['ASSISTANT', 'Under Appearance.'])
+    })
+
+    it('asks again when the half-written call is the only one', async () => {
+      const { sent, output } = await run({ raw: cutOff(HALF) }, ANSWER)
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(toolRows(sent[1]).map((m) => m.toolCallId)).toEqual(['call-half'])
+      expect(output).toContain('Under Appearance.')
+    })
+
+    it('does not run an Anthropic call left with empty arguments', async () => {
+      const { sent } = await run(
+        {
+          raw: { stop_reason: 'max_tokens', content: [{ type: 'tool_use', id: 'toolu-1', name: 'help_search', input: {} }] },
+          calls: [{ name: 'help_search', arguments: {}, callId: 'toolu-1' }],
+        },
+        ANSWER,
+      )
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(toolRows(sent[1])[0]).toMatchObject({ toolCallId: 'toolu-1', content: expect.stringContaining('cut off') })
+    })
+
+    it('asks again after a cut-off submit_final_response instead of taking it as the answer', async () => {
+      const { saved } = await run({ text: 'Let me see.', raw: cutOff(HALF_SUBMIT) }, ANSWER)
+      expect(mockStreamMessage).toHaveBeenCalledTimes(2)
+      expect(saved.at(-1)).toEqual(['ASSISTANT', 'Under Appearance.'])
+    })
+
+    it('does not tell the model it has the data after repeated cut-offs', async () => {
+      const again = { raw: cutOff(HALF) }
+      const { sent } = await run(again, again, again, again, ANSWER)
+      expect(sent).toHaveLength(5)
+      expect(toolRows(sent[4])).toHaveLength(4)
+      expect(JSON.stringify(sent[4])).not.toContain('You already have all the data')
+    })
+
+    it('says the output limit was reached when every turn is cut off, and saves no blank reply at the end', async () => {
+      const { output, saved } = await run(...Array.from({ length: 10 }, () => ({ raw: cutOff(HALF) })))
+      expect(mockStreamMessage).toHaveBeenCalledTimes(10)
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(output).toContain('Raise Max Tokens')
+      expect(output).not.toContain('[DONE]')
+      // The question, and one tool-call turn for each of the nine retries.
+      expect(saved).toHaveLength(10)
+    })
+
+    it('says so when a turn ends with no text and no limit was reached', async () => {
+      const { output, saved } = await run({ raw: { choices: [{ finish_reason: 'stop' }] } })
+      expect(output).toContain('"error"')
+      expect(output).not.toContain('Max Tokens')
+      expect(saved).toEqual([['USER', 'Where is the theme?']])
+    })
+
+    const ANSWERED_THEN_NAVIGATED = {
+      text: 'Under Appearance.',
+      raw: { choices: [{ finish_reason: 'tool_calls' }] },
+      calls: [{ name: 'help_navigate', arguments: { url: '/settings?tab=appearance' }, callId: 'call-nav' }],
+    }
+
+    it('ends normally on a blank reply when the answer was written beside an earlier tool call', async () => {
+      const { output, saved } = await run(ANSWERED_THEN_NAVIGATED, { raw: { choices: [{ finish_reason: 'stop' }] } })
+      expect(mockProcessToolCalls).toHaveBeenCalledTimes(1)
+      expect(output).not.toContain('"error"')
+      expect(output).toContain('[DONE]')
+      expect(saved).toEqual([['USER', 'Where is the theme?'], ['ASSISTANT', 'Under Appearance.']])
+      // The done frame names the saved answer, so the Ask tab reads it back.
+      const answer = repos.chats.addMessage.mock.calls[1][1]
+      expect(encodeDoneEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ messageId: answer.id }))
+    })
+
+    it('says the rest was cut off, not that nothing was written, when earlier prose stands', async () => {
+      const { output, saved } = await run(ANSWERED_THEN_NAVIGATED, { raw: { choices: [{ finish_reason: 'length' }] } })
+      expect(output).toContain('what it had already written is safe in the conversation')
+      expect(output).not.toContain('before a word of the answer')
+      expect(saved).toEqual([['USER', 'Where is the theme?'], ['ASSISTANT', 'Under Appearance.']])
+    })
+
+    it('says the rest was lost when a blank last reply gave no finish reason (#1091)', async () => {
+      repos.connections.findById.mockResolvedValue({ ...(await repos.connections.findById('conn-1')), provider: 'OPENROUTER' })
+      const { output } = await run(ANSWERED_THEN_NAVIGATED, { raw: { choices: [{ finish_reason: null }] } })
+      expect(output).toContain('The line went dead')
+      expect(output).not.toContain('Max Tokens')
+    })
+
+    it.each([
+      ['OPENROUTER', null, true],
+      ['LLAMA_CPP', null, true],
+      ['OPENROUTER', 'stop', undefined],
+      ['OPENAI_COMPATIBLE', null, undefined],
+    ])('keeps a %s reply that ended with %s, and marks its done event %s (#1107)', async (provider, finish_reason, marked) => {
+      repos.connections.findById.mockResolvedValue({ ...baseConnectionProfile, provider })
+      const { saved } = await run({ text: 'Under Appear', raw: { choices: [{ finish_reason }] } })
+      expect(saved.at(-1)).toEqual(['ASSISTANT', 'Under Appear'])
+      const [, done] = (encodeDoneEvent as jest.Mock).mock.calls.at(-1)!
+      expect(done.endedWithoutReason).toBe(marked)
+    })
+
+    it('answers a half-written call in a reply that gave no finish reason, and asks again (#1091)', async () => {
+      const raw = { choices: [{ finish_reason: null, message: { tool_calls: [WHOLE, HALF] } }] }
+      const { output, sent } = await run({ raw, calls: [WHOLE_READ] }, ANSWER)
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      const rows = toolRows(sent[1])
+      expect(rows.map((m) => m.toolCallId)).toEqual(['call-whole', 'call-half'])
+      for (const row of rows) expect(row.content).not.toContain('output token limit')
+      expect(output).toContain('Under Appearance.')
+    })
+
+    it('does not count blank text beside a tool call as an answer', async () => {
+      const { output } = await run({ ...ANSWERED_THEN_NAVIGATED, text: ' ' }, { raw: { choices: [{ finish_reason: 'stop' }] } })
+      expect(output).toContain('said nothing whatever')
+      expect(output).not.toContain('[DONE]')
+    })
+  })
+
   it('keeps what streamed when a lock stops the reply, and asks no further character', async () => {
     const participant = makeHelpChat().participants[0]
     repos.chats.findById.mockResolvedValue(makeHelpChat({
@@ -498,6 +652,28 @@ describe('handleHelpChatMessage', () => {
     } finally {
       allowRunsAfterUnlock()
     }
+  })
+
+  it('does not mark a stopped reply as possibly cut off, whatever the reply before it said (#1107)', async () => {
+    repos.connections.findById.mockResolvedValue({ ...baseConnectionProfile, provider: 'OPENROUTER' })
+    mockBuildTools.mockResolvedValueOnce({ tools: [{ name: 'help_search' }], modelSupportsNativeTools: true } as never)
+    mockDetectToolCalls.mockReturnValueOnce([{ name: 'help_search', arguments: { query: 'x' }, callId: 'c1' }] as never)
+    mockStreamMessage.mockImplementationOnce((async function* () {
+      yield { content: '', rawResponse: { choices: [{ finish_reason: null }] } }
+    }) as never)
+    mockStreamMessage.mockImplementationOnce((async function* () {
+      yield { content: 'The Salon is' }
+      const signal = currentTurnStopSignal()!
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()))
+    }) as never)
+    const drained = drainStream(await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', { content: 'What is it?' }))
+    while (mockStreamMessage.mock.calls.length < 2) await new Promise((resolve) => setImmediate(resolve))
+    await new Promise((resolve) => setImmediate(resolve))
+    await stopActiveTurns('chat-1')
+    await drained
+    const [, done] = (encodeDoneEvent as jest.Mock).mock.calls.at(-1)!
+    expect(done.messageId).toBeTruthy()
+    expect(done.endedWithoutReason).toBeUndefined()
   })
 
   it('keeps what streamed when the operator stops the reply, and asks no further character', async () => {

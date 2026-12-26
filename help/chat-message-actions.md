@@ -153,9 +153,21 @@ Re-attributing changes which character a message belongs to. Use it when the wro
 
 The avatar and name change, and later replies treat the message as that character's. The window warns that memories associated with the message will be deleted. Keystones, episodes, memories drawn from a longer stretch of the chat (if saved by version 5.0.1 or later) and the memories of a closed scene are kept. The icon appears only when the chat has another participant to choose.
 
-If the chat's running summary (the short account of earlier messages that long chats rely on) already covered the message, the summary is discarded, because it credits the old speaker. Quilltap writes a new one as the chat goes on.
+If the chat's running summary (the short account of earlier messages that long chats rely on) already covered the message, the summary is discarded, because it credits the old speaker. See the **What happens to the chat's summary when a message changes** section of this page.
 
 To move many messages at once, use **Bulk Replace** (see below).
+
+## What happens to the chat's summary when a message changes
+
+Long chats rely on a running summary, a short account of the earlier messages. If you edit, delete, regenerate or re-attribute a message that the summary already covers, Quilltap discards the summary, because it may still tell what the old message said.
+
+- The copy of the summary in each character's vault (the document store Quilltap keeps for that character), in the `Conversation Summaries` folder, is removed too.
+- Quilltap writes a new summary, and new copies, as the chat goes on. A chat that you do not continue, or that is now too short to need a summary, stays without one.
+- Until there is a new summary, Quilltap does not offer this chat to its characters as a related past conversation.
+
+Changing a message that the summary does not cover yet leaves the summary and its copies as they are.
+
+Quilltap may be updating the summary at the moment you change a message. If that update has already read the old message, or builds on the discarded summary, Quilltap throws its result away. The summary is updated again as the chat goes on.
 
 ## Save an image to a photo album
 
@@ -195,7 +207,7 @@ To change a term in every chat, and in memories, characters and documents too, u
 
 Memories linked to the changed messages are deleted, except keystones, episodes, memories drawn from a longer stretch of the chat (if saved by version 5.0.1 or later) and the memories of a closed scene. A message tells you how many were deleted.
 
-If the chat's running summary (the short account of earlier messages that long chats rely on) already covered any of the changed messages, the summary is discarded, because it credits the old speaker. Quilltap writes a new one as the chat goes on.
+If the chat's running summary (the short account of earlier messages that long chats rely on) already covered any of the changed messages, the summary is discarded, because it credits the old speaker. See the **What happens to the chat's summary when a message changes** section of this page.
 
 ### Export
 

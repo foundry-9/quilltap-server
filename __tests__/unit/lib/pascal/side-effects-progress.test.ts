@@ -63,6 +63,7 @@ const cascade = (): StateCascadeResult => ({
   generalState: {},
   merged: {},
   groupTier: { status: 'none', candidates: [] },
+  unreadableTiers: [],
 })
 
 function progressEffect(

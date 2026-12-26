@@ -24,10 +24,10 @@ __export(qtap_plugin_google_exports, {
   plugin: () => plugin
 });
 module.exports = __toCommonJS(qtap_plugin_google_exports);
-var import_runtime5 = require("@quilltap/plugin-sdk/runtime");
+var import_runtime6 = require("@quilltap/plugin-sdk/runtime");
 
 // plugins/dist/qtap-plugin-google/provider.ts
-var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
+var import_runtime3 = require("@quilltap/plugin-sdk/runtime");
 
 // plugins/dist/qtap-plugin-google/gemini-api.ts
 var import_runtime = require("@quilltap/plugin-sdk/runtime");
@@ -592,8 +592,171 @@ async function* listModels(apiKey) {
   }
 }
 
-// plugins/dist/qtap-plugin-google/provider.ts
+// plugins/dist/qtap-plugin-google/schema-shape.ts
+var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
 var logger = (0, import_runtime2.createPluginLogger)("qtap-plugin-google");
+var FORMATS = {
+  string: ["enum", "date-time"],
+  integer: ["int32", "int64"],
+  number: ["float", "double"]
+};
+var BESIDE_UNION = ["title", "description", "nullable", "anyOf"];
+function isObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isNullType(type) {
+  return typeof type === "string" && type.toLowerCase() === "null";
+}
+function typesOf(values) {
+  const types = values.map((value) => {
+    if (Array.isArray(value)) return "array";
+    return typeof value === "number" && Number.isInteger(value) ? "integer" : typeof value;
+  });
+  return [...new Set(types)];
+}
+function resolveValues(schema) {
+  const { const: only, enum: listed, ...shape } = schema;
+  const values = only !== void 0 ? [only] : listed;
+  if (!Array.isArray(values) || values.length === 0) return shape;
+  const stated = values.filter((value) => value !== null);
+  if (stated.length === 0) return { ...shape, type: "null" };
+  const types = typesOf(stated);
+  if (shape.type !== void 0) return { ...shape, type: commonType(shape.type, types), enum: stated };
+  return {
+    ...shape,
+    ...stated.length < values.length ? { nullable: true } : {},
+    type: types.length === 1 ? types[0] : types,
+    enum: stated
+  };
+}
+function bothSchemas(first, second) {
+  return isObject(first) && isObject(second) ? { allOf: [first, second] } : first;
+}
+function commonType(first, second) {
+  const wanted = [first].flat();
+  const allowed = [second].flat().map((type) => String(type).toLowerCase());
+  const common = wanted.flatMap((type) => {
+    const name = String(type).toLowerCase();
+    if (allowed.includes(name) || name === "integer" && allowed.includes("number")) return [type];
+    return name === "number" && allowed.includes("integer") ? ["integer"] : [];
+  });
+  if (common.length === 0) return first;
+  return common.length === 1 ? common[0] : common;
+}
+function mergeShapes(first, second) {
+  const merged = { ...second, ...first };
+  if (first.type !== void 0 && second.type !== void 0) {
+    merged.type = commonType(first.type, second.type);
+  }
+  if (isObject(first.properties) && isObject(second.properties)) {
+    const own = first.properties;
+    const other = second.properties;
+    merged.properties = {
+      ...other,
+      ...Object.fromEntries(
+        Object.entries(own).map(([name, schema]) => [
+          name,
+          Object.hasOwn(other, name) ? bothSchemas(schema, other[name]) : schema
+        ])
+      )
+    };
+  }
+  if (first.items !== void 0 && second.items !== void 0) {
+    merged.items = bothSchemas(first.items, second.items);
+  }
+  if (Array.isArray(first.required) && Array.isArray(second.required)) {
+    merged.required = [.../* @__PURE__ */ new Set([...first.required, ...second.required])];
+  }
+  if (Array.isArray(first.enum) && Array.isArray(second.enum)) {
+    const common = first.enum.filter((value) => second.enum.includes(value));
+    merged.enum = common.length > 0 ? common : first.enum;
+  }
+  if (first.anyOf && second.anyOf) {
+    logger.debug("Tool schema combines two unions; only the first is sent to Gemini", {
+      context: "schema-shape.mergeShapes",
+      kept: first.anyOf.length,
+      dropped: second.anyOf.length
+    });
+  }
+  return moveShapeIntoUnion(merged);
+}
+function moveShapeIntoUnion(shape) {
+  if (!shape.anyOf) return shape;
+  const entries = Object.entries(shape);
+  const rest = Object.fromEntries(entries.filter(([key]) => !BESIDE_UNION.includes(key)));
+  if (Object.keys(rest).length === 0) return shape;
+  return {
+    ...Object.fromEntries(entries.filter(([key]) => BESIDE_UNION.includes(key))),
+    anyOf: shape.anyOf.map((branch) => mergeShapes(branch, rest))
+  };
+}
+function saysShape(branch) {
+  return ["type", "properties", "items", "enum", "anyOf"].some((key) => branch[key] !== void 0);
+}
+function applyUnion(shape, alternatives) {
+  if (!Array.isArray(alternatives)) return shape;
+  const resolved = alternatives.filter(isObject).map(resolveSchemaShape);
+  const branches = resolved.filter((branch) => !isNullType(branch.type));
+  const holder = branches.length < resolved.length ? { ...shape, nullable: true } : shape;
+  if (branches.length === 1) return mergeShapes(holder, branches[0]);
+  if (!branches.some(saysShape)) {
+    if (branches.length > 0) {
+      logger.debug("Tool schema union says nothing about the shape; leaving it out for Gemini", {
+        context: "schema-shape.applyUnion",
+        branches: branches.length
+      });
+    }
+    return holder;
+  }
+  return mergeShapes(holder, { anyOf: branches });
+}
+function resolveSchemaShape(schema) {
+  const { allOf, anyOf, oneOf, ...own } = schema;
+  let shape = own;
+  if (Array.isArray(shape.type)) {
+    const types = shape.type.filter((type) => !isNullType(type));
+    if (types.length < shape.type.length) {
+      shape = types.length > 0 ? { ...shape, nullable: true } : { ...shape, type: "null" };
+    }
+    if (types.length > 0) shape = { ...shape, type: types.length === 1 ? types[0] : types };
+  }
+  shape = resolveValues(shape);
+  if (Array.isArray(allOf)) {
+    for (const part of allOf.filter(isObject)) shape = mergeShapes(shape, resolveSchemaShape(part));
+  }
+  return applyUnion(applyUnion(shape, anyOf), oneOf);
+}
+function arrayItems(shape) {
+  const { items, prefixItems } = shape;
+  const members = Array.isArray(items) ? items : Array.isArray(prefixItems) ? [...prefixItems, items] : void 0;
+  const distinct = members && [...new Map(members.filter(isObject).map((m) => [JSON.stringify(m), m])).values()];
+  const element = resolveSchemaShape(distinct ? { anyOf: distinct } : isObject(items) ? items : {});
+  if (saysShape(element)) return element;
+  logger.debug("Tool schema array does not say what it holds; sending its items to Gemini as strings", {
+    context: "schema-shape.arrayItems"
+  });
+  return { ...element, type: "string" };
+}
+function fitValuesToGemini(shape) {
+  const fitted = { ...shape };
+  const type = typeof shape.type === "string" ? shape.type.toLowerCase() : "";
+  const isStringEnum = type === "string" && Array.isArray(shape.enum) && shape.enum.every((value) => typeof value === "string" && value !== "");
+  if (!isStringEnum) delete fitted.enum;
+  if (!FORMATS[type]?.includes(shape.format)) delete fitted.format;
+  const dropped = ["enum", "format"].filter((key) => shape[key] !== void 0 && !(key in fitted));
+  if (dropped.length > 0) {
+    logger.debug("Tool schema has values Gemini refuses; leaving them out", {
+      context: "schema-shape.fitValuesToGemini",
+      type: shape.type,
+      dropped
+    });
+  }
+  if (type === "array") fitted.items = arrayItems(shape);
+  return fitted;
+}
+
+// plugins/dist/qtap-plugin-google/provider.ts
+var logger2 = (0, import_runtime3.createPluginLogger)("qtap-plugin-google");
 var GOOGLE_SUPPORTED_MIME_TYPES = [
   "image/jpeg",
   "image/png",
@@ -621,9 +784,6 @@ var UNSUPPORTED_SCHEMA_FIELDS = [
   "if",
   "then",
   "else",
-  "allOf",
-  "anyOf",
-  "oneOf",
   "not",
   "$schema",
   "$id",
@@ -669,7 +829,8 @@ function sanitizeSchemaForGoogle(schema) {
     return schema.map(sanitizeSchemaForGoogle);
   }
   const sanitized = {};
-  for (const [key, value] of Object.entries(schema)) {
+  const shape = fitValuesToGemini(resolveSchemaShape(schema));
+  for (const [key, value] of Object.entries(shape)) {
     if (UNSUPPORTED_SCHEMA_FIELDS.includes(key)) {
       continue;
     }
@@ -684,6 +845,17 @@ function sanitizeSchemaForGoogle(schema) {
     }
     if (key === "properties" && value && typeof value === "object" && !Array.isArray(value)) {
       sanitized[key] = sanitizePropertiesForGoogle(value);
+      continue;
+    }
+    if (key === "required" && Array.isArray(value)) {
+      const declared = value.filter((name) => Object.hasOwn(shape.properties ?? {}, name));
+      if (declared.length < value.length) {
+        logger2.debug("Tool schema requires undeclared properties; leaving their names out for Gemini", {
+          context: "sanitizeSchemaForGoogle",
+          undeclared: value.length - declared.length
+        });
+      }
+      if (declared.length > 0) sanitized[key] = declared;
       continue;
     }
     if (value && typeof value === "object") {
@@ -800,7 +972,7 @@ var GoogleProvider = class {
       }
       return void 0;
     } catch (error) {
-      logger.warn("Error extracting thought signature", {
+      logger2.warn("Error extracting thought signature", {
         context: "GoogleProvider.extractThoughtSignature",
         error: error instanceof Error ? error.message : String(error)
       });
@@ -816,7 +988,7 @@ var GoogleProvider = class {
     const feedback = raw.promptFeedback ?? promptFeedback;
     const blockReason = feedback?.blockReason;
     if (!blockReason) return raw;
-    logger.warn("Google blocked the prompt (streaming)", {
+    logger2.warn("Google blocked the prompt (streaming)", {
       context: "GoogleProvider.streamMessage",
       blockReason
     });
@@ -832,7 +1004,7 @@ var GoogleProvider = class {
    */
   withEarlierCalls(raw, earlierCallParts) {
     if (earlierCallParts.length === 0) return raw;
-    logger.debug("Carrying function calls from earlier streamed chunks onto the final response", {
+    logger2.debug("Carrying function calls from earlier streamed chunks onto the final response", {
       context: "GoogleProvider.streamMessage",
       earlierCallCount: earlierCallParts.length
     });
@@ -860,7 +1032,7 @@ var GoogleProvider = class {
       }
       const candidates = response?.candidates;
       if (!candidates || !Array.isArray(candidates) || candidates.length === 0) {
-        logger.warn("No candidates found in Google response", {
+        logger2.warn("No candidates found in Google response", {
           context: "GoogleProvider.extractTextFromResponse",
           modelName,
           blockReason: response?.promptFeedback?.blockReason
@@ -871,7 +1043,7 @@ var GoogleProvider = class {
       const parts = firstCandidate?.content?.parts;
       if (!parts || !Array.isArray(parts) || parts.length === 0) {
         const content = firstCandidate?.content;
-        logger.warn("No parts found in Google response candidate", {
+        logger2.warn("No parts found in Google response candidate", {
           context: "GoogleProvider.extractTextFromResponse",
           modelName,
           finishReason: firstCandidate?.finishReason
@@ -892,7 +1064,7 @@ var GoogleProvider = class {
       }
       return textParts.join("");
     } catch (error) {
-      logger.warn("Error extracting text from response", {
+      logger2.warn("Error extracting text from response", {
         context: "GoogleProvider.extractTextFromResponse",
         modelName,
         error: error instanceof Error ? error.message : String(error)
@@ -918,7 +1090,7 @@ var GoogleProvider = class {
     let shouldDisableTools = false;
     if (hasTools && !this.supportsToolCalling(modelName)) {
       shouldDisableTools = true;
-      logger.info("Disabling tools - model does not support function calling", {
+      logger2.info("Disabling tools - model does not support function calling", {
         context: "GoogleProvider.formatMessagesForGoogle",
         modelName
       });
@@ -930,14 +1102,14 @@ var GoogleProvider = class {
       );
       if (unsignedCallTurns.length > 0) {
         shouldDisableTools = true;
-        logger.warn("Disabling tools for thinking model: replayed function calls have no thought signature", {
+        logger2.warn("Disabling tools for thinking model: replayed function calls have no thought signature", {
           context: "GoogleProvider.formatMessagesForGoogle",
           unsignedCallTurns: unsignedCallTurns.length,
           totalAssistantMessages: assistantMessages.length,
           modelName
         });
       } else {
-        logger.debug("Thinking model keeps its tools: no unsigned function-call turns in history", {
+        logger2.debug("Thinking model keeps its tools: no unsigned function-call turns in history", {
           context: "GoogleProvider.formatMessagesForGoogle",
           unsignedTextTurns: assistantMessages.filter((m) => !m.thoughtSignature).length,
           totalAssistantMessages: assistantMessages.length,
@@ -1027,7 +1199,7 @@ var GoogleProvider = class {
       if (msg.attachments && msg.attachments.length > 0) {
         for (const attachment of msg.attachments) {
           if (!this.supportedMimeTypes.includes(attachment.mimeType)) {
-            logger.warn("Unsupported attachment type", {
+            logger2.warn("Unsupported attachment type", {
               context: "GoogleProvider.formatMessagesForGoogle",
               mimeType: attachment.mimeType
             });
@@ -1038,7 +1210,7 @@ var GoogleProvider = class {
             continue;
           }
           if (!attachment.data) {
-            logger.warn("Attachment data not loaded", {
+            logger2.warn("Attachment data not loaded", {
               context: "GoogleProvider.formatMessagesForGoogle",
               attachmentId: attachment.id
             });
@@ -1103,7 +1275,7 @@ var GoogleProvider = class {
     if (hasTools && !shouldDisableTools) {
       config2.tools = tools;
     } else if (shouldDisableTools) {
-      logger.info("Tools disabled for this request due to model limitations or legacy messages", {
+      logger2.info("Tools disabled for this request due to model limitations or legacy messages", {
         context: "GoogleProvider.sendMessage",
         toolCount: tools.length
       });
@@ -1126,14 +1298,14 @@ var GoogleProvider = class {
         model: params.model,
         contents,
         config: config2,
-        makeSignal: () => (0, import_runtime2.buildRequestAbortSignal)(params),
-        timeoutMs: (0, import_runtime2.resolveRequestTimeoutMs)(params)
+        makeSignal: () => (0, import_runtime3.buildRequestAbortSignal)(params),
+        timeoutMs: (0, import_runtime3.resolveRequestTimeoutMs)(params)
       });
       const text = this.extractTextFromResponse(response, params.model);
       const blockReason = response?.promptFeedback?.blockReason;
       const finishReason = blockReason ?? response.candidates?.[0]?.finishReason ?? "STOP";
       if (blockReason) {
-        logger.warn("Google blocked the prompt", {
+        logger2.warn("Google blocked the prompt", {
           context: "GoogleProvider.sendMessage",
           model: params.model,
           blockReason
@@ -1153,7 +1325,7 @@ var GoogleProvider = class {
         }
       } catch {
       }
-      const { usage: tokenUsage, cacheUsage } = (0, import_runtime2.normalizeCacheUsage)({
+      const { usage: tokenUsage, cacheUsage } = (0, import_runtime3.normalizeCacheUsage)({
         prompt: usage?.promptTokenCount,
         completion: usage?.candidatesTokenCount,
         total: usage?.totalTokenCount,
@@ -1174,7 +1346,7 @@ var GoogleProvider = class {
         ...sendReasoningContent ? { reasoningContent: sendReasoningContent } : {}
       };
     } catch (error) {
-      logger.error("Error calling Google Gemini API", {
+      logger2.error("Error calling Google Gemini API", {
         context: "GoogleProvider.sendMessage",
         model: params.model,
         error: error instanceof Error ? error.message : String(error)
@@ -1220,7 +1392,7 @@ var GoogleProvider = class {
     if (hasTools && !shouldDisableTools) {
       config2.tools = tools;
     } else if (shouldDisableTools) {
-      logger.info("Tools disabled for this stream request due to model limitations or legacy messages", {
+      logger2.info("Tools disabled for this stream request due to model limitations or legacy messages", {
         context: "GoogleProvider.streamMessage",
         toolCount: tools.length
       });
@@ -1244,7 +1416,7 @@ var GoogleProvider = class {
         model: params.model,
         contents,
         config: config2,
-        makeSignal: () => hasBudget ? (0, import_runtime2.buildRequestAbortSignal)(params) : void 0,
+        makeSignal: () => hasBudget ? (0, import_runtime3.buildRequestAbortSignal)(params) : void 0,
         timeoutMs: hasBudget ? params.requestTimeoutMs : void 0
       });
       let totalStreamedContent = "";
@@ -1306,7 +1478,7 @@ var GoogleProvider = class {
       if (isThinking && !totalStreamedContent && lastResponse) {
         finalContent = this.extractTextFromResponse(lastResponse, params.model);
       }
-      const { usage: tokenUsage, cacheUsage } = (0, import_runtime2.normalizeCacheUsage)({
+      const { usage: tokenUsage, cacheUsage } = (0, import_runtime3.normalizeCacheUsage)({
         prompt: usage?.promptTokenCount,
         completion: usage?.candidatesTokenCount,
         total: usage?.totalTokenCount,
@@ -1332,7 +1504,7 @@ var GoogleProvider = class {
         ...streamReasoning ? { reasoningContent: streamReasoning } : {}
       };
     } catch (error) {
-      logger.error("Error streaming from Google Gemini API", {
+      logger2.error("Error streaming from Google Gemini API", {
         context: "GoogleProvider.streamMessage",
         model: params.model,
         error: error instanceof Error ? error.message : String(error)
@@ -1345,10 +1517,15 @@ var GoogleProvider = class {
       await checkKeyWithModelList(apiKey);
       return true;
     } catch (error) {
-      logger.error("Google API key validation failed", { context: "GoogleProvider.validateApiKey" }, error instanceof Error ? error : void 0);
+      logger2.error("Google API key validation failed", { context: "GoogleProvider.validateApiKey" }, error instanceof Error ? error : void 0);
       return false;
     }
   }
+  /**
+   * The key's chat models, or `[]` when the list cannot be fetched whole.
+   * Never a built-in list in its place: the host saves what this answers as
+   * all that Google offers (#1086).
+   */
   async getAvailableModels(apiKey) {
     try {
       const modelList = [];
@@ -1360,34 +1537,14 @@ var GoogleProvider = class {
           }
         }
       }
-      logger.info("Fetched available Google models", {
+      logger2.info("Fetched available Google models", {
         context: "GoogleProvider.getAvailableModels",
         count: modelList.length
       });
-      if (modelList.length === 0) {
-        logger.warn("No models returned from API, using fallback list", {
-          context: "GoogleProvider.getAvailableModels"
-        });
-        return [
-          "gemini-3-flash-preview",
-          "gemini-3-pro-preview",
-          "gemini-3-pro-image-preview",
-          "gemini-2.5-flash",
-          "gemini-2.5-pro",
-          "gemini-2.5-flash-image"
-        ];
-      }
       return modelList;
     } catch (error) {
-      logger.error("Failed to fetch Google models", { context: "GoogleProvider.getAvailableModels" }, error instanceof Error ? error : void 0);
-      return [
-        "gemini-3-flash-preview",
-        "gemini-3-pro-preview",
-        "gemini-3-pro-image-preview",
-        "gemini-2.5-flash",
-        "gemini-2.5-pro",
-        "gemini-2.5-flash-image"
-      ];
+      logger2.error("Failed to fetch Google models", { context: "GoogleProvider.getAvailableModels" }, error instanceof Error ? error : void 0);
+      return [];
     }
   }
   /**
@@ -1504,8 +1661,8 @@ var GoogleProvider = class {
 };
 
 // plugins/dist/qtap-plugin-google/model-catalog.ts
-var import_runtime3 = require("@quilltap/plugin-sdk/runtime");
-var logger2 = (0, import_runtime3.createPluginLogger)("qtap-plugin-google");
+var import_runtime4 = require("@quilltap/plugin-sdk/runtime");
+var logger3 = (0, import_runtime4.createPluginLogger)("qtap-plugin-google");
 var MODELS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 var PAGE_SIZE = 1e3;
 var MAX_PAGES = 20;
@@ -1523,12 +1680,12 @@ async function fetchGoogleModelCatalog(apiKey) {
       headers: {
         // Key goes in a header so it never lands in a URL or a log line
         "x-goog-api-key": apiKey,
-        "User-Agent": (0, import_runtime3.getQuilltapUserAgent)()
+        "User-Agent": (0, import_runtime4.getQuilltapUserAgent)()
       },
-      signal: (0, import_runtime3.callSignal)("modelList")
+      signal: (0, import_runtime4.callSignal)("modelList")
     });
     if (!response.ok) {
-      logger2.error("Google model catalog request failed", {
+      logger3.error("Google model catalog request failed", {
         context: "getModelCatalog",
         status: response.status,
         page
@@ -1553,16 +1710,16 @@ async function fetchGoogleModelCatalog(apiKey) {
     pageToken = data.nextPageToken || void 0;
     if (!pageToken) break;
   }
-  logger2.debug("Fetched Google model catalog", { context: "getModelCatalog", count: catalog.length });
+  logger3.debug("Fetched Google model catalog", { context: "getModelCatalog", count: catalog.length });
   return catalog;
 }
 
 // plugins/dist/qtap-plugin-google/image-provider.ts
-var import_runtime4 = require("@quilltap/plugin-sdk/runtime");
-var logger3 = (0, import_runtime4.createPluginLogger)("qtap-plugin-google");
+var import_runtime5 = require("@quilltap/plugin-sdk/runtime");
+var logger4 = (0, import_runtime5.createPluginLogger)("qtap-plugin-google");
 var GEMINI_IMAGE_SAFETY_FINISH_REASONS = /* @__PURE__ */ new Set(["IMAGE_SAFETY", "SAFETY", "PROHIBITED_CONTENT"]);
 function googleImageError(message, status, reason) {
-  const rejection = (0, import_runtime4.toModerationRejection)(
+  const rejection = (0, import_runtime5.toModerationRejection)(
     { message, status, code: reason },
     {
       pluginName: "qtap-plugin-google",
@@ -1600,7 +1757,7 @@ var GoogleImagenProvider = class {
   }
   async generateImage(params, apiKey) {
     const model = params.model ?? DEFAULT_IMAGE_MODEL;
-    logger3.debug("Google image generation model chosen", {
+    logger4.debug("Google image generation model chosen", {
       context: "GoogleImagenProvider.generateImage",
       model,
       named: params.model !== void 0
@@ -1646,11 +1803,11 @@ var GoogleImagenProvider = class {
         "Content-Type": "application/json"
       },
       body: JSON.stringify(requestBody),
-      signal: (0, import_runtime4.callSignal)("image")
+      signal: (0, import_runtime5.callSignal)("image")
     });
     if (!response.ok) {
       const error = await response.json();
-      logger3.error("Gemini API error", {
+      logger4.error("Gemini API error", {
         context: "GoogleImagenProvider.generateWithGemini",
         status: response.status,
         errorMessage: error.error?.message
@@ -1679,12 +1836,12 @@ var GoogleImagenProvider = class {
       const blockReason = data.promptFeedback?.blockReason;
       if (finishReason && GEMINI_IMAGE_SAFETY_FINISH_REASONS.has(finishReason) || blockReason) {
         const reason = blockReason || finishReason;
-        logger3.warn("Gemini withheld the image on safety grounds", {
+        logger4.warn("Gemini withheld the image on safety grounds", {
           context: "GoogleImagenProvider.generateWithGemini",
           finishReason,
           blockReason
         });
-        throw new import_runtime4.ModerationRejectionError(
+        throw new import_runtime5.ModerationRejectionError(
           `Gemini declined to generate this image (${reason})${textResponse ? `: ${textResponse}` : ""}`,
           void 0,
           reason,
@@ -1733,11 +1890,11 @@ var GoogleImagenProvider = class {
         "Content-Type": "application/json"
       },
       body: JSON.stringify(requestBody),
-      signal: (0, import_runtime4.callSignal)("image")
+      signal: (0, import_runtime5.callSignal)("image")
     });
     if (!response.ok) {
       const error = await response.json();
-      logger3.error("Google Imagen API error", {
+      logger4.error("Google Imagen API error", {
         context: "GoogleImagenProvider.generateWithImagen",
         status: response.status,
         errorMessage: error.error?.message
@@ -1752,12 +1909,12 @@ var GoogleImagenProvider = class {
     );
     if (usable.length === 0) {
       const filterReason = predictions.find((p) => typeof p.raiFilteredReason === "string")?.raiFilteredReason ?? data.raiFilteredReason ?? data.filteredReason ?? null;
-      logger3.warn("Google Imagen returned no usable images (likely safety filter)", {
+      logger4.warn("Google Imagen returned no usable images (likely safety filter)", {
         context: "GoogleImagenProvider.generateWithImagen",
         predictionCount: predictions.length,
         filterReason
       });
-      throw new import_runtime4.ModerationRejectionError(
+      throw new import_runtime5.ModerationRejectionError(
         `Google Imagen rejected prompt by content policy${filterReason ? `: ${filterReason}` : ""}`,
         void 0,
         filterReason ?? void 0,
@@ -1779,12 +1936,12 @@ var GoogleImagenProvider = class {
         headers: {
           "x-goog-api-key": apiKey
         },
-        signal: (0, import_runtime4.callSignal)("keyCheck")
+        signal: (0, import_runtime5.callSignal)("keyCheck")
       });
       const isValid = response.ok;
       return isValid;
     } catch (error) {
-      logger3.error("Google API key validation failed for image generation", {
+      logger4.error("Google API key validation failed for image generation", {
         context: "GoogleImagenProvider.validateApiKey"
       }, error instanceof Error ? error : void 0);
       return false;
@@ -1817,7 +1974,7 @@ var GoogleImagenProvider = class {
       const response = await fetch(url.toString(), {
         method: "GET",
         headers: { "x-goog-api-key": apiKey },
-        signal: (0, import_runtime4.callSignal)("modelList")
+        signal: (0, import_runtime5.callSignal)("modelList")
       });
       if (!response.ok) {
         throw new Error(`Google models list failed: HTTP ${response.status}`);
@@ -1839,7 +1996,7 @@ var GoogleImagenProvider = class {
       throw new Error("Google models list contained no image-generation models for this API key");
     }
     imageModels.sort();
-    logger3.debug("Discovered Google image-generation models", {
+    logger4.debug("Discovered Google image-generation models", {
       context: "GoogleImagenProvider.getAvailableModels",
       count: imageModels.length
     });
@@ -1848,7 +2005,7 @@ var GoogleImagenProvider = class {
 };
 
 // plugins/dist/qtap-plugin-google/index.ts
-var logger4 = (0, import_runtime5.createPluginLogger)("qtap-plugin-google");
+var logger5 = (0, import_runtime6.createPluginLogger)("qtap-plugin-google");
 var metadata = {
   providerName: "GOOGLE",
   displayName: "Google Gemini",
@@ -1905,7 +2062,7 @@ var imageOptionsSchema = {
     }
   ]
 };
-var plugin = (0, import_runtime5.defineProvider)({
+var plugin = (0, import_runtime6.defineProvider)({
   pluginName: "qtap-plugin-google",
   metadata,
   config,
@@ -1929,7 +2086,7 @@ var plugin = (0, import_runtime5.defineProvider)({
      * Throws on failure so the host does not cache a partial list.
      */
     getModelCatalog: async (apiKey, _baseUrl) => {
-      logger4.debug("Fetching Google model catalog", { context: "plugin.getModelCatalog" });
+      logger5.debug("Fetching Google model catalog", { context: "plugin.getModelCatalog" });
       return fetchGoogleModelCatalog(apiKey);
     },
     /**

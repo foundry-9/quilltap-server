@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
-import { searchableQuery, type ConversationMatch } from '@/lib/chat/conversation-search';
+import { conversationQueryPattern, searchableQuery, type ConversationMatch } from '@/lib/chat/conversation-search';
 import { formatWhen } from '@/lib/ui/search';
 
 import { HighlightedText } from './highlighted-text';
@@ -52,7 +52,7 @@ export { formatWhen };
                 <span class="qt-text-xs ml-auto">{{ when(match.createdAt) }}</span>
               </div>
               <p class="qt-text-small mt-1 line-clamp-2">
-                <qt-highlighted-text [text]="match.snippet" [query]="excerptQuery()" />
+                <qt-highlighted-text [text]="match.snippet" [query]="excerptQuery(match.snippet)" />
               </p>
             </div>
           }
@@ -74,12 +74,16 @@ export class ConversationMatches {
   /** A match was picked: its message id. */
   readonly selected = output<string>();
 
-  /** The query as the excerpts hold it, which is without emphasis marks. */
-  protected readonly excerptQuery = computed(() => searchableQuery(this.query()));
   /** The shown matches against the whole count, or the count alone when all are shown. */
   protected readonly count = computed(() =>
     this.matches().length < this.total() ? `${this.matches().length}/${this.total()}` : `${this.total()}`,
   );
+
+  /** The query as this excerpt holds it: as typed, or else without its formatting. */
+  protected excerptQuery(snippet: string): string {
+    const typed = conversationQueryPattern(this.query());
+    return typed?.test(snippet) ? this.query().trim() : searchableQuery(this.query());
+  }
 
   protected optionId(messageId: string): string {
     return searchOptionId(this.listboxId(), 'conversation', messageId);

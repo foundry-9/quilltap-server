@@ -3,10 +3,12 @@ import type { ComponentFixture } from '@angular/core/testing';
 
 import type { AtlasContainer } from '@/lib/atlas/container';
 import type { AtlasLoreDraft } from '@/lib/atlas/lore-draft/request-schema';
+import { ENDED_WITHOUT_REASON_DRAFT_WARNING } from '@/lib/ui/salon/stream-helpers';
 
 import { expectDiscardQuestion } from '../../testing/discard-question';
 import { clearBody, mount, pressKey, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient } from '../../testing/query-harness';
+import { ToastService } from '../../ui/toast.service';
 import { atlasFetch } from './atlas-fixtures';
 import { AtlasLoreWizard } from './atlas-lore-wizard';
 
@@ -33,6 +35,7 @@ class Host {
 
 let fixture: ComponentFixture<Host>;
 let server: ReturnType<typeof atlasFetch>;
+const warning = vi.fn();
 
 /** Each run is answered with the next of `runs`; a run given null stays open. */
 async function show(...runs: (object[] | null)[]) {
@@ -57,7 +60,7 @@ async function show(...runs: (object[] | null)[]) {
       }),
     );
   });
-  configureQueryTestBed(createTestQueryClient());
+  configureQueryTestBed(createTestQueryClient(), [{ provide: ToastService, useValue: { warning } }]);
   ({ fixture } = mount(Host));
   await vi.waitFor(async () => {
     await settle(fixture);
@@ -86,6 +89,7 @@ const SUBJECT = 'What shall Brahma write up?';
 afterEach(() => {
   clearBody();
   vi.unstubAllGlobals();
+  warning.mockReset();
 });
 
 describe('AtlasLoreWizard', () => {
@@ -157,6 +161,22 @@ describe('AtlasLoreWizard', () => {
     button('Start over').click();
     await sees('Name the thing');
     expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('warns of a draft that may be cut short, and keeps the draft a cut-off revision replaced (#1112)', async () => {
+    await show([done()], [{ ...done({ ...DRAFT, knowledge: 'Won at c' }), endedWithoutReason: true }]);
+    await type(labelled(SUBJECT), 'the Convertible');
+    button('Draft the entry').click();
+    await sees('Won at cards.');
+    expect(warning).not.toHaveBeenCalled();
+    await type(labelled('Revise'), 'shorter');
+    button('Revise').click();
+    await sees('This revision may be missing its ending.');
+    expect(warning).toHaveBeenCalledExactlyOnceWith(ENDED_WITHOUT_REASON_DRAFT_WARNING);
+    button('Show the previous draft').click();
+    await sees('Won at cards.');
+    button('Open in the editor').click();
+    expect(fixture.componentInstance.drafted).toHaveBeenCalledWith(DRAFT);
   });
 
   it('an error lands back on the inputs; an unstructured answer is flagged', async () => {

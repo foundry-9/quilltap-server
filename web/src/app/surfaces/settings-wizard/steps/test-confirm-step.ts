@@ -3,12 +3,13 @@ import { QueryClient } from '@tanstack/angular-query';
 
 import { getErrorMessage } from '@/lib/error-utils';
 import { queryKeys } from '@/lib/query/keys';
-import { existingProfilesFrom, saveStackConfiguration } from '@/lib/ui/first-run/save-configuration';
+import { existingProfilesFrom, profileAddressesAfterSave, saveStackConfiguration } from '@/lib/ui/first-run/save-configuration';
 import { loadExistingConfig, testEmbedding, testMessage } from '@/lib/ui/first-run/wizard-api';
 import { BUILTIN_PROVIDER } from '@/lib/ui/profiles/embedding-form';
 import {
   addressOf,
   connectionProfileProvidersAfterSave,
+  losesAddress,
   providersWithoutProfile,
   stackSaveInput,
   testedSummary,
@@ -64,7 +65,8 @@ export class TestStatusIndicator {
  * model on the key the chat test just proved.
  *
  * A chat provider that was set up and chosen for nothing gets no profile, so
- * the step names it and says where to add one (#991).
+ * the step names it and says where to add one (#991), and whether its address
+ * is kept: a saved embedding or image profile may hold it (#1085).
  */
 @Component({
   selector: 'qt-test-confirm-step',
@@ -155,14 +157,16 @@ export class TestStatusIndicator {
       @if (leftOver().length) {
         <div class="qt-alert qt-alert-info space-y-2">
           <p class="qt-text-small">
-            Engaged, but given no part to play, and so to receive no connection profile:
+            Engaged, but given no part to play among these choices, and so to receive no connection profile:
           </p>
           <ul class="qt-text-small list-disc pl-5">
             @for (provider of leftOver(); track provider.id) {
               <li>
                 <strong>{{ provider.displayName }}</strong>
-                @if (provider.configRequirements.requiresBaseUrl) {
+                @if (losesAddress(provider.id)) {
                   &mdash; its address is not kept, and must be given again
+                } @else if (provider.configRequirements.requiresBaseUrl) {
+                  &mdash; its address is safely on file, in an embedding or image profile that stays just as it is
                 } @else if (provider.configRequirements.requiresApiKey) {
                   &mdash; its key is safely on file
                 }
@@ -251,6 +255,10 @@ export class TestConfirmStep {
   protected readonly embeddingTestable = computed(() => !!this.state().embeddingConfig && !this.builtinEmbedding());
 
   protected readonly leftOver = computed(() => providersWithoutProfile(this.state()));
+
+  protected losesAddress(providerId: string): boolean {
+    return losesAddress(this.state(), providerId);
+  }
 
   private readonly statuses = computed(() => {
     const parts: TestedPart[] = ['chat'];
@@ -341,11 +349,13 @@ export class TestConfirmStep {
       // some of them, and making those again under a taken name is refused.
       const chosen = this.state();
       const found = await loadExistingConfig();
-      await saveStackConfiguration({ ...stackSaveInput(chosen), ...existingProfilesFrom(found) });
+      const input = { ...stackSaveInput(chosen), ...existingProfilesFrom(found) };
+      await saveStackConfiguration(input);
 
-      // Someone may go Back and choose again: what now has a profile keeps it.
+      // Someone may go Back and choose again: what now has a profile keeps it, address and all.
       const connectionProfileProviders = connectionProfileProvidersAfterSave(chosen, found.connectionProfiles);
-      this.wizard.dispatch({ type: 'LOAD_EXISTING_CONFIG', state: { connectionProfileProviders } });
+      const profileAddresses = profileAddressesAfterSave(input, found);
+      this.wizard.dispatch({ type: 'LOAD_EXISTING_CONFIG', state: { connectionProfileProviders, profileAddresses } });
 
       // Every picker and settings view now has new rows to show.
       void this.invalidateProfileLists('apiKeys', 'connectionProfiles', 'embeddingProfiles', 'imageProfiles');

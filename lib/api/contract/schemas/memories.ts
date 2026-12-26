@@ -88,6 +88,17 @@ export const updateMemorySchema = z.object({
   relatedMemoryIds: z.array(z.uuid()).optional(),
   /** Standing fact: always remembered in full (inner-circle-recall.md Part C). */
   keystone: z.boolean().optional(),
+  /**
+   * What the caller had read in the fields it changes, exactly as read. A field
+   * someone else has changed since is not overwritten: the edit is a 409 (#1095).
+   */
+  loaded: z.object({
+    content: z.string().optional(),
+    summary: z.string().optional(),
+    keywords: z.array(z.string()).optional(),
+    importance: z.number().optional(),
+    keystone: z.boolean().optional(),
+  }).optional(),
 });
 
 /** Describes what `GET /api/v1/memories` reads; the handler does not parse with it. */

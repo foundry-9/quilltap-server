@@ -16,13 +16,14 @@ jest.mock('@/lib/instance-settings', () => ({
   getInstanceSettings: jest.fn(async () => ({ customTools: true, customToolIntervention: true })),
 }));
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }));
-jest.mock('@/lib/mount-index/general-state', () => ({ readGeneralState: jest.fn(async () => ({})), writeGeneralState: jest.fn() }));
+jest.mock('@/lib/mount-index/general-state', () => ({ readGeneralStateTier: jest.fn(), writeGeneralState: jest.fn() }));
 jest.mock('@/lib/pascal/llm-consult', () => ({ buildCustomToolLlmInvoker: jest.fn() }));
 jest.mock('@/lib/services/pascal/writer', () => ({
   buildPascalResultContent: jest.fn(() => ({ content: 'x', opaqueContent: 'x' })),
   postPascalResult: jest.fn(async () => ({ id: 'message-1' })),
 }));
 
+import { readGeneralStateTier, writeGeneralState } from '@/lib/mount-index/general-state';
 import type { DiscoveredCustomTool } from '@/lib/pascal/custom-tools';
 import { QtapCustomToolSchema } from '@/lib/pascal/custom-tool.types';
 import { recomputeRun } from '@/lib/pascal/intervention/recompute';
@@ -36,6 +37,10 @@ type Sheet = Record<string, unknown>;
 let stores: { chat: Sheet; project: Sheet; sheet: Sheet };
 let chatFindById: jest.Mock;
 let characterFindById: jest.Mock;
+let projectFindById: jest.Mock;
+let groupFindById: jest.Mock;
+let groupUpdate: jest.Mock;
+let memberships: Array<{ groupId: string }>;
 
 const DEFINITION = {
   name: 'climb',
@@ -100,14 +105,20 @@ beforeEach(() => {
   stores = { chat: { climbs: 0 }, project: { height: 10 }, sheet: { faction: 'Guild' } };
   chatFindById = jest.fn(async (id: string) => ({ id, chatType: 'salon', projectId: 'project-1', state: structuredClone(stores.chat) }));
   characterFindById = jest.fn(async (id: string) => ({ id, name: 'Ottoline', metadata: structuredClone(stores.sheet) }));
+  projectFindById = jest.fn(async (id: string) => ({ id, state: structuredClone(stores.project) }));
+  groupFindById = jest.fn(async (id: string) => ({ id, name: 'The Guild', state: { height: 10 } }));
+  groupUpdate = jest.fn();
+  memberships = [];
+  jest.mocked(readGeneralStateTier).mockResolvedValue({ state: {}, readable: true });
   mockGetRepositories.mockReturnValue({
     chats: { findById: chatFindById, update: async (_id: string, patch: { state: Sheet }) => { stores.chat = patch.state; } },
     projects: {
-      findById: async (id: string) => ({ id, state: structuredClone(stores.project) }),
+      findById: projectFindById,
       update: async (_id: string, patch: { state: Sheet }) => { stores.project = patch.state; },
     },
     characters: { findById: characterFindById, update: async (_id: string, patch: { metadata: Sheet }) => { stores.sheet = patch.metadata; } },
-    groupCharacterMembers: { findByCharacterId: async () => [] },
+    groups: { findById: groupFindById, update: groupUpdate },
+    groupCharacterMembers: { findByCharacterId: async () => memberships },
   });
 });
 afterEach(() => {
@@ -180,4 +191,44 @@ it('never reads again in the job child', async () => {
   expect((await run()).ok).toBe(true);
   expect(chatFindById).not.toHaveBeenCalled();
   expect(characterFindById).not.toHaveBeenCalled();
+});
+
+describe('a tier that cannot be read (#1046)', () => {
+  const lost = new Error('store gone');
+
+  /** Makes `state.height` live in one tier, and that tier's `nth` reading fail. */
+  const failReading: Record<string, (nth: 1 | 2) => void> = {
+    project: (nth) => {
+      if (nth === 2) projectFindById.mockResolvedValueOnce({ id: 'project-1', state: { height: 10 } });
+      projectFindById.mockRejectedValueOnce(lost);
+    },
+    group: (nth) => {
+      stores.project = { season: 'spring' };
+      memberships = [{ groupId: 'group-1' }];
+      if (nth === 2) groupFindById.mockResolvedValueOnce({ id: 'group-1', name: 'The Guild', state: { height: 10 } });
+      groupFindById.mockRejectedValueOnce(lost);
+    },
+    general: (nth) => {
+      stores.project = { season: 'spring' };
+      const good = { state: { height: 10 }, readable: true };
+      const bad = { state: {}, readable: false };
+      jest.mocked(readGeneralStateTier)
+        .mockResolvedValue(good)
+        .mockResolvedValueOnce(nth === 1 ? bad : good)
+        .mockResolvedValueOnce(nth === 1 ? good : bad);
+    },
+  };
+
+  it.each([
+    ['project', 1], ['project', 2], ['group', 1], ['group', 2], ['general', 1], ['general', 2],
+  ] as const)('%s, reading %i: its key is written nowhere, and the chat\'s own key still is', async (tier, nth) => {
+    failReading[tier](nth);
+    const project = structuredClone(stores.project);
+    const outcome = await run({ ...DEFINITION, intervention: { enabled: false } });
+    expect(outcome.ok === true && outcome.appliedEffects.map((effect) => effect.target)).toEqual(['state.climbs', 'metadata.tired']);
+    expect(stores.chat).toEqual({ climbs: 1 });
+    expect(stores.project).toEqual(project);
+    expect(groupUpdate).not.toHaveBeenCalled();
+    expect(writeGeneralState).not.toHaveBeenCalled();
+  });
 });

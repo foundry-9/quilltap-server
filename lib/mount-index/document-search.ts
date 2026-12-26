@@ -142,7 +142,9 @@ export async function searchDocumentChunks(
   //
   // The `character_read:false` policy is enforced here too: any chunk whose
   // link is hidden from characters is dropped before scoring (unless the
-  // operator opted in via includeBlocked). `embed:false` usually erases the
+  // operator opted in via includeBlocked), and so is one whose link the store
+  // no longer lists: nothing says that chunk may be read. In the job child
+  // that is a file the turn has deleted (#1106). `embed:false` usually erases the
   // vectors already, so this is the suspenders to that belt — it covers the
   // window between a flag flip and the next scheduler run. Both constraints
   // are gathered in a single pass over the target mounts' link rows.
@@ -150,33 +152,24 @@ export async function searchDocumentChunks(
   const pathPrefix = options.pathPrefix
   const lowerPrefix = pathPrefix ? pathPrefix.toLowerCase() : null
 
-  let allowedLinkIds: Set<string> | null = null
-  let blockedLinkIds: Set<string> | null = null
+  let chunksInScope = allChunks
   if (lowerPrefix || !includeBlocked) {
-    allowedLinkIds = lowerPrefix ? new Set<string>() : null
-    blockedLinkIds = includeBlocked ? null : new Set<string>()
+    const allowedLinkIds = new Set<string>()
     for (const mpId of mountPointIds) {
       const links = await repos.docMountFileLinks.findByMountPointId(mpId)
       for (const link of links) {
-        if (allowedLinkIds && link.relativePath.toLowerCase().startsWith(lowerPrefix!)) {
-          allowedLinkIds.add(link.id)
-        }
-        if (blockedLinkIds && link.allowCharacterRead === false) {
-          blockedLinkIds.add(link.id)
-        }
+        if (lowerPrefix && !link.relativePath.toLowerCase().startsWith(lowerPrefix)) continue
+        if (!includeBlocked && link.allowCharacterRead === false) continue
+        allowedLinkIds.add(link.id)
       }
     }
-  }
-
-  let chunksInScope = allChunks
-  if (allowedLinkIds) {
-    if (allowedLinkIds.size === 0) {
-      return []
-    }
-    chunksInScope = chunksInScope.filter(c => allowedLinkIds!.has(c.linkId))
-  }
-  if (blockedLinkIds && blockedLinkIds.size > 0) {
-    chunksInScope = chunksInScope.filter(c => !blockedLinkIds!.has(c.linkId))
+    chunksInScope = allChunks.filter(c => allowedLinkIds.has(c.linkId))
+    logger.debug('Document search limited to the links it may read', {
+      mountPoints: mountPointIds.length,
+      links: allowedLinkIds.size,
+      chunks: chunksInScope.length,
+      chunksLeftOut: allChunks.length - chunksInScope.length,
+    })
   }
   if (chunksInScope.length === 0) {
     return []

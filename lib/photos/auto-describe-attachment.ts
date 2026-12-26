@@ -9,12 +9,15 @@
  *  - **doc_mount_file_links.description** — every "blank" link to the same
  *    bytes (chat upload, project upload, etc.) gets the description as its
  *    caption and its per-link text. A link that has a caption keeps it, and
- *    kept-image links carry rich Markdown: both are left alone. The caption is the stored file's description (refactor
- *    4.17 file identity spec §5.5); no `files` row is written (Phase 8 part 2).
+ *    kept-image links carry rich Markdown: both are left alone. An SVG its
+ *    store keeps as a document gets the caption only. The caption is the
+ *    stored file's description (refactor 4.17 file identity spec §5.5); no
+ *    `files` row is written (Phase 8 part 2).
  *  - **chunks + embeddings** — the description is chunked, written into the
  *    mount-index chunks table, and queued for embedding so search ("the
  *    photo of the kettle on the windowsill") surfaces the image even though
- *    it's not a text document.
+ *    it's not a text document. A diagram file is never chunked, so an SVG kept
+ *    as a document is left out.
  *
  * The function is fire-and-forget from the upload path: callers should
  * `void autoDescribeChatImageAttachment(...)` and not await the result —
@@ -30,6 +33,7 @@ import { storedFileCaption } from '@/lib/files/stored-file-caption';
 import { readStoredFileBytes, storedFileUrl } from '@/lib/files/stored-file-ref';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
 import { sha256OfString } from './keep-image-markdown';
+import { isStoredSvgDocument } from '@/lib/mount-index/path-utils';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import type { getRepositories } from '@/lib/database/repositories';
 import type { FileAttachment } from '@/lib/llm/base';
@@ -155,11 +159,16 @@ export async function autoDescribeChatImageAttachment(
   // already carry rich Markdown and are left untouched, and so is a link with
   // a caption: a person may have typed it, on another copy or on this one
   // while the picture was being described.
-  const file = await repos.docMountFiles.findBySha256(link.sha256);
+  //
+  // An SVG kept as a document and a blob of the same bytes have content rows
+  // of their own, and the lookup by hash finds one of them: the described
+  // file's own row is always asked too.
+  const sameBytes = await repos.docMountFiles.findBySha256(link.sha256);
+  const contentIds = new Set([link.fileId, ...(sameBytes ? [sameBytes.id] : [])]);
   let linksUpdated = 0;
   const touchedMountPoints = new Set<string>();
-  if (file) {
-    const links = await repos.docMountFileLinks.findByFileId(file.id);
+  for (const contentId of contentIds) {
+    const links = await repos.docMountFileLinks.findByFileId(contentId);
     const extractedTextSha256 = sha256OfString(description);
     const now = new Date().toISOString();
     for (const link of links) {
@@ -173,6 +182,15 @@ export async function autoDescribeChatImageAttachment(
         continue;
       }
       try {
+        if (isStoredSvgDocument(link)) {
+          // The caption only. Text on an SVG's link marks a picture with a
+          // record: the next edit would turn the document back into a blob
+          // (`findPictureRecordLink`). Its own text is its code.
+          await repos.docMountFileLinks.update(link.id, { description, descriptionUpdatedAt: now });
+          linksUpdated += 1;
+          logger.debug('auto-describe: captioned an SVG kept as a document', { describedLinkId: linkId, linkId: link.id });
+          continue;
+        }
         await repos.docMountFileLinks.update(link.id, {
           description,
           descriptionUpdatedAt: now,

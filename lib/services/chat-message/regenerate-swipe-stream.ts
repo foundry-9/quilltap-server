@@ -13,6 +13,7 @@
  * @module services/chat-message/regenerate-swipe-stream
  */
 
+import { endedWithoutFinishReason } from '@/lib/llm/extract-finish-reason'
 import { logger } from '@/lib/logger'
 import type { MessageEvent } from '@/lib/schemas/types'
 import { regenerateMessageAsSwipe, SwipeStoppedError, type RegenerateSwipeOptions } from './regenerate-swipe.service'
@@ -66,7 +67,11 @@ export function streamSwipeRegeneration(
           },
         }, () => safeClose(controller))
 
-        safeEnqueue(controller, encodeFrame(encoder, { kind: 'swipeDone', message: newSwipe }))
+        safeEnqueue(controller, encodeFrame(encoder, {
+          kind: 'swipeDone',
+          message: newSwipe,
+          endedWithoutReason: endedWithoutFinishReason(newSwipe.rawResponse, newSwipe.provider) || undefined,
+        }))
       } catch (error) {
         if (error instanceof SwipeStoppedError) {
           safeEnqueue(controller, encodeErrorEvent(encoder, 'Stopped', 'stopped', error.message))

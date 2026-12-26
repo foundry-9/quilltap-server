@@ -13,11 +13,14 @@
  * @module cli-core/plugins/load-module
  */
 
-import { realpathSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import NodeModuleObject from 'node:module';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { types } from 'node:util';
 
 import { nodeRequire } from '../../utils/node-require';
+import { parseJsonOr } from '../../utils/safe-json';
 
 // ============================================================================
 // THE NATIVE REQUIRE
@@ -131,7 +134,9 @@ export interface LoadModuleOptions {
    * The plugin's folder. With `fresh`, every module cached from inside it is
    * dropped, not only the main file, so the files the main file requires are
    * read afresh as well. Modules lent to the plugin stay, and so do native
-   * addons (`.node`), which cannot always be loaded twice. Leave it out to
+   * addons (`.node`), which cannot always be loaded twice. ES modules (with
+   * the files they loaded) and `package.json` files Node keeps whatever is dropped here
+   * ({@link checkHeldFiles} finds the ones that changed). Leave it out to
    * load one more file of a plugin that is already running: dropping the
    * folder then would give that file its own copies of the inner modules the
    * running plugin holds.
@@ -205,14 +210,31 @@ function realPathOf(path: string): string {
 }
 
 /**
- * Drop every module cached from inside a plugin's folder, except what was
- * lent to it and native addons. Returns how many were dropped.
- *
+ * The real path of a module file about to be required. A path with no file of
+ * its own (Node will add the extension, or report it missing) gets its
+ * folder's real path.
+ */
+function realModulePath(modulePath: string): string {
+  const real = realPathOf(modulePath);
+  return real === modulePath ? join(realPathOf(dirname(modulePath)), basename(modulePath)) : real;
+}
+
+/** Which files are a plugin's own, given its folder. */
+interface PluginFolder {
+  /** The folder's real path, with a trailing separator. */
+  realPrefix: string;
+  /** The file is inside the folder, not only linked from it. */
+  isInside(file: string): boolean;
+  /** The file belongs to a package lent to the plugin from its own folder. */
+  isLent(file: string): boolean;
+}
+
+/**
  * Node caches a file under its real path, and a linked plugin's folder is a
  * symlink, so both forms of the folder are matched. A module reached through
- * a link that leads out of the folder is not the plugin's own and stays.
+ * a link that leads out of the folder is not the plugin's own.
  */
-function clearPluginFolder(pluginDir: string): number {
+function pluginFolder(pluginDir: string): PluginFolder {
   const linkPrefix = resolve(pluginDir) + sep;
   const realPrefix = realPathOf(resolve(pluginDir)) + sep;
   const lentPrefixes = [...LENT_PACKAGES].map((name) => join(realPrefix, 'node_modules', name) + sep);
@@ -222,6 +244,16 @@ function clearPluginFolder(pluginDir: string): number {
     // A file that is gone keeps the path it was cached under, link and all.
     return real.startsWith(realPrefix) || real === file;
   };
+  const isLent = (file: string): boolean => lentPrefixes.some((prefix) => realPathOf(file).startsWith(prefix));
+  return { realPrefix, isInside, isLent };
+}
+
+/**
+ * Drop every module cached from inside a plugin's folder, except what was
+ * lent to it and native addons. Returns how many were dropped.
+ */
+function clearPluginFolder(pluginDir: string): number {
+  const { isInside, isLent } = pluginFolder(pluginDir);
 
   // Where Node found each request, or an inner module that moved
   // (`lib/a.js` to `lib/a/index.js`) would be looked for at its old place.
@@ -232,12 +264,201 @@ function clearPluginFolder(pluginDir: string): number {
 
   let dropped = 0;
   for (const file of Object.keys(nativeRequire.cache)) {
-    if (file.endsWith('.node') || !isInside(file)) continue;
-    if (lentPrefixes.some((prefix) => realPathOf(file).startsWith(prefix))) continue;
+    if (file.endsWith('.node') || !isInside(file) || isLent(file)) continue;
     delete nativeRequire.cache[file];
     dropped += 1;
   }
   return dropped;
+}
+
+// ============================================================================
+// FILES NODE CANNOT READ AGAIN
+// ============================================================================
+
+/**
+ * What Node holds of each file it cannot read again in this process, by real
+ * path: a fingerprint of the first version loaded. The caller keeps one for
+ * the life of the process and hands it to {@link checkHeldFiles}.
+ */
+export type HeldFiles = Map<string, string>;
+
+/** The `package.json` fields Node resolves and loads modules by. */
+const RESOLUTION_FIELDS = ['main', 'exports', 'imports', 'type'] as const;
+
+/** A relative path to a script, quoted, as an `import`, `import()` or `require` names it. */
+const RELATIVE_SCRIPT = /(['"`])(\.{1,2}\/[^'"`\n]+\.[cm]?js)\1/g;
+
+/** Any relative path given to `import`, `import()`, `require` or `from`: JSON, or no extension, too. */
+const RELATIVE_LOAD = /\b(?:from|import|require)\s*\(?\s*(['"`])(\.{1,2}(?:\/[^'"`\n]*)?)\1/g;
+
+/** What Node's `require` adds, in turn, to a path that names no file. */
+const REQUIRE_SUFFIXES = ['', '.js', '.json', '.node', '/index.js', '/index.json'] as const;
+
+function readPackageJson(file: string): Record<string, unknown> | null {
+  let raw: string;
+  try {
+    raw = readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+  const parsed = parseJsonOr<unknown>(raw, null);
+  return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+}
+
+/**
+ * A fingerprint of a held file as it is on disk, or null when it cannot be
+ * read. Of a `package.json` only the fields Node goes by count, so a new
+ * version number alone is no change. The plugin's own `main` does not count
+ * either: its main file is required by path.
+ */
+function heldFingerprint(file: string, realPrefix: string): string | null {
+  if (basename(file) === 'package.json') {
+    const manifest = readPackageJson(file);
+    if (!manifest) return null;
+    const isOwn = dirname(file) + sep === realPrefix;
+    return JSON.stringify(RESOLUTION_FIELDS.map((field) => (isOwn && field === 'main' ? null : (manifest[field] ?? null))));
+  }
+  try {
+    return createHash('sha256').update(readFileSync(file)).digest('hex');
+  } catch {
+    return null;
+  }
+}
+
+/** The `package.json` files from a module's folder up to the plugin's own. */
+function packageJsonsAbove(file: string, realPrefix: string): string[] {
+  const found: string[] = [];
+  for (let dir = dirname(file); (dir + sep).startsWith(realPrefix); dir = dirname(dir)) {
+    const manifest = join(dir, 'package.json');
+    if (readPackageJson(manifest)) found.push(manifest);
+  }
+  return found;
+}
+
+/**
+ * Whether Node loads this script as an ES module. A `.js` file in the require
+ * cache shows it by what it exports (a CommonJS build may tag its exports
+ * `Module`, so the tag does not settle it). Of one that is not there, the
+ * nearest `package.json` says.
+ */
+function isEsModule(file: string, realPrefix: string): boolean {
+  const extension = extname(file);
+  if (extension !== '.js') return extension === '.mjs';
+  const cached = nativeRequire.cache[file];
+  if (cached) return types.isModuleNamespaceObject(cached.exports);
+  const [nearest] = packageJsonsAbove(file, realPrefix);
+  return nearest !== undefined && readPackageJson(nearest)?.type === 'module';
+}
+
+/** The file a relative path in `fromFile` leads to, by real path, or null when there is none. */
+function relativeTarget(fromFile: string, relative: string): string | null {
+  const named = resolve(dirname(fromFile), relative);
+  for (const suffix of REQUIRE_SUFFIXES) {
+    if (statSync(named + suffix, { throwIfNoEntry: false })?.isFile()) return realPathOf(named + suffix);
+  }
+  return null;
+}
+
+/**
+ * The files of a plugin that Node reads once and keeps: the ES modules it
+ * uses with every file they load, native addons, and the `package.json` of
+ * each package it uses. An ES module is never run again, so a CommonJS or
+ * JSON file it loaded stays old in it, whatever leaves the require cache, and
+ * so does what that CommonJS file required in turn.
+ *
+ * Node does not say which ES modules it has loaded, so they are found from
+ * the modules in the require cache by the relative paths the sources name. A
+ * failed load leaves `entry` and what led to the failure out of that cache, so
+ * then every script named from `entry` on is followed. A script no loaded file
+ * names, such as a build configuration, is not counted.
+ */
+function filesNodeKeeps(
+  entry: string,
+  folder: PluginFolder,
+  loadFailed: boolean,
+): { esModuleFiles: Set<string>; others: Set<string> } {
+  const isOwn = (file: string): boolean => folder.isInside(file) && !folder.isLent(file);
+  const esModuleFiles = new Set<string>();
+  const others = new Set<string>();
+  const seen = new Set<string>();
+  const queue = [entry, ...Object.keys(nativeRequire.cache)]
+    .filter(isOwn)
+    .map((file) => ({ file: realPathOf(file), fromEsModule: false }));
+
+  for (let next = queue.pop(); next; next = queue.pop()) {
+    const { file, fromEsModule } = next;
+    // A file seen in the require cache is looked at again if an ES module leads to it.
+    if (seen.has(file) && (!fromEsModule || esModuleFiles.has(file))) continue;
+    seen.add(file);
+    for (const manifest of packageJsonsAbove(file, folder.realPrefix)) others.add(manifest);
+    if (basename(file) === 'package.json') continue;
+    if (file.endsWith('.node')) {
+      others.add(file);
+      continue;
+    }
+    const isKept = fromEsModule || isEsModule(file, folder.realPrefix);
+    if (isKept) esModuleFiles.add(file);
+    if (!/\.[cm]?js$/.test(file)) continue;
+    let source: string;
+    try {
+      source = readFileSync(file, 'utf8');
+    } catch {
+      continue;
+    }
+    const named = [...source.matchAll(RELATIVE_SCRIPT), ...(isKept ? source.matchAll(RELATIVE_LOAD) : [])];
+    for (const [, , relative] of named) {
+      const target = relativeTarget(file, relative);
+      if (target === null || !isOwn(target)) continue;
+      // After a load that worked, a CommonJS file in use is in the require cache.
+      if (loadFailed || isKept || isEsModule(target, folder.realPrefix)) {
+        queue.push({ file: target, fromEsModule: isKept });
+      }
+    }
+  }
+  return { esModuleFiles, others };
+}
+
+/** Whether a load failed before Node ran the ES modules, in which case it reads them again next time. */
+function failedBeforeRunning(error: unknown): boolean {
+  const { name, code } = (error ?? {}) as { name?: unknown; code?: unknown };
+  return name === 'SyntaxError' || (typeof code === 'string' && /^(ERR_|MODULE_NOT_FOUND$)/.test(code));
+}
+
+/**
+ * The files of a plugin that changed since Node loaded them and that it cannot
+ * read again: an ES module or a file one loaded, a `package.json` or a native
+ * addon, none of which Node has a public way to drop. The plugin runs on their old version until
+ * the process restarts. Call it right after a fresh load of `modulePath`,
+ * with the error if the load threw. A file seen for the first time is added
+ * to `held`; one already there is never replaced, since Node keeps the first.
+ */
+export function checkHeldFiles(
+  modulePath: string,
+  pluginDir: string,
+  held: HeldFiles,
+  failure?: { error: unknown },
+): string[] {
+  const folder = pluginFolder(pluginDir);
+  const { esModuleFiles, others } = filesNodeKeeps(realModulePath(modulePath), folder, failure !== undefined);
+  if (failure) {
+    // A package whose main file could not be found is not in the require cache.
+    for (const file of held.keys()) {
+      if (basename(file) === 'package.json' && file.startsWith(folder.realPrefix)) others.add(file);
+    }
+  }
+
+  const stale: string[] = [];
+  for (const file of [...others, ...esModuleFiles]) {
+    const current = heldFingerprint(file, folder.realPrefix);
+    if (current === null) continue;
+    const loaded = held.get(file);
+    if (loaded !== undefined) {
+      if (loaded !== current) stale.push(file);
+    } else if (!failure || !esModuleFiles.has(file) || !failedBeforeRunning(failure.error)) {
+      held.set(file, current);
+    }
+  }
+  return stale.sort();
 }
 
 type ResolveFilename = NodeModuleInternal['_resolveFilename'];
@@ -354,12 +575,17 @@ const TYPESCRIPT_SOURCE = /\.[cm]?tsx?$/;
  * request resolves as Node would resolve it for
  * the plugin. The resolver is restored when the require returns or throws.
  *
+ * The file is required by its real path. Node remembers where a link led when
+ * it was first followed, for the life of the process, so a development link
+ * pointed at another folder would go on loading the first one (#1074).
+ *
  * @param modulePath - Absolute path to the plugin's main file
  * @returns The module's exports
  * @throws Whatever the require throws (a missing file, a syntax error, a
  *   module that throws while loading)
  */
 export function loadPluginModuleFile(modulePath: string, options: LoadModuleOptions): unknown {
+  const file = realModulePath(modulePath);
   const originalResolveFilename = NodeModule._resolveFilename;
   const resolveLent = lentResolver(options, originalResolveFilename);
 
@@ -385,9 +611,9 @@ export function loadPluginModuleFile(modulePath: string, options: LoadModuleOpti
     // with a sibling `.ts`, and a bundled plugin keeps its sources beside
     // its bundle: without this the host would run `index.ts`, whose SDK
     // imports are not installed anywhere, instead of the built `index.js`.
-    if (request === modulePath && resolved !== modulePath && TYPESCRIPT_SOURCE.test(resolved)) {
-      options.log?.('Loading the named main file, not its TypeScript sibling', { modulePath, offered: resolved });
-      return modulePath;
+    if (request === file && resolved !== file && TYPESCRIPT_SOURCE.test(resolved)) {
+      options.log?.('Loading the named main file, not its TypeScript sibling', { modulePath: file, offered: resolved });
+      return file;
     }
     return resolved;
   };
@@ -397,11 +623,12 @@ export function loadPluginModuleFile(modulePath: string, options: LoadModuleOpti
       const dropped = clearPluginFolder(options.pluginDir);
       options.log?.('Dropped the cached modules of the plugin folder', { pluginDir: options.pluginDir, dropped });
     }
-    clearRequireCache(modulePath);
+    clearRequireCache(file);
   }
+  if (file !== modulePath) options.log?.('Loading the plugin file by its real path', { modulePath, file });
 
   try {
-    return nativeRequire(modulePath);
+    return nativeRequire(file);
   } finally {
     NodeModule._resolveFilename = originalResolveFilename;
   }

@@ -27,6 +27,8 @@ const NAMES = new Map([
   [OPERATOR, 'Charlie'],
 ])
 
+const CHAT = { id: 'chat-1', participants: [] }
+
 let clock = 0
 function message(over: Partial<MessageEvent> & { content: string }): MessageEvent {
   clock += 1
@@ -44,7 +46,7 @@ const said = (participantId: string, content: string, over: Partial<MessageEvent
   message({ participantId, content, role: participantId === OPERATOR ? 'USER' : 'ASSISTANT', ...over })
 
 const view = (events: ChatEvent[], callerParticipantId: string | null, over: Partial<Parameters<typeof buildResearchTranscript>[0]> = {}) =>
-  buildResearchTranscript({ events, callerParticipantId, opaqueAnywhere: false, speakerNames: NAMES, ...over })
+  buildResearchTranscript({ chat: CHAT, events, callerParticipantId, opaqueAnywhere: false, speakerNames: NAMES, ...over })
 
 beforeEach(() => {
   clock = 0
@@ -72,6 +74,27 @@ describe('which messages the researcher sees', () => {
     const result = view(events, MARCUS)
     expect(result.text).toContain('Do not let her see the ledger')
     expect(result.text).toContain('the seal is false')
+  })
+
+  it('shows a seat without the chat history only what was said since it joined (#1024)', () => {
+    const rows = [
+      said(OPERATOR, 'The silver goes on Friday.'),
+      said(OPERATOR, 'The bridge is down.', { isEstablishedFact: true }),
+      said(RIYA, 'Marcus, do come in.'),
+    ]
+    const chat = (hasHistoryAccess: boolean) => ({
+      id: 'chat-1',
+      participants: [
+        { id: RIYA, characterId: 'char-riya', hasHistoryAccess: false, createdAt: new Date(1_700_000_000_000).toISOString() },
+        { id: MARCUS, characterId: 'char-marcus', hasHistoryAccess, createdAt: rows[2].createdAt },
+      ],
+    }) as never
+    const late = view(rows, MARCUS, { chat: chat(false) })
+    expect(late.text).not.toContain('silver')
+    expect(late.text).toContain('The bridge is down.')
+    expect(late.text).toContain('do come in')
+    expect(view(rows, MARCUS, { chat: chat(true) }).text).toContain('silver')
+    expect(view(rows, RIYA, { chat: chat(false) }).text).toContain('silver')
   })
 
   it('shows a run with no seat the public messages only', () => {

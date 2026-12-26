@@ -493,12 +493,13 @@ export class OpenRouterProvider implements TextProvider {
     const content = choice?.message?.content;
     const contentStr = typeof content === 'string' ? content : '';
     // The stream's rules: tool calls win, then an OpenAI-schema refusal
-    // (`message.refusal`), then the provider's own finish reason.
+    // (`message.refusal`), then the provider's own finish reason;
+    // null when it gave none, so the host can tell that from a real stop (#1091).
     const refusal = typeof choice?.message?.refusal === 'string' ? choice.message.refusal : '';
     const hasToolCalls = Array.isArray(choice?.message?.tool_calls) && choice.message.tool_calls.length > 0;
     const finishReason = !hasToolCalls && refusal
       ? 'refusal'
-      : (choice?.finish_reason || 'stop');
+      : (choice?.finish_reason || null);
     // `message.reasoning` (a string) or the documented `reasoning_details`
     // entries, read as the stream reads each delta.
     const reasoningContent = reasoningDeltaText(choice?.message);
@@ -687,12 +688,13 @@ export class OpenRouterProvider implements TextProvider {
       const finalToolCalls = withoutNamelessToolCalls(toolCalls.filter(Boolean), 'streamViaChatCompletions');
       // A reply that reached the output limit says so even when it carries tool
       // calls: the last one was cut off, and the host must know that before it
-      // runs any of them.
+      // runs any of them. A stream that never gave a reason reports null, calls
+      // or not: it may have been closed partway, and the host decides (#1091).
       const finalFinishReason = finalToolCalls.length > 0
-        ? (streamFinishReason === 'length' ? 'length' : 'tool_calls')
+        ? (streamFinishReason && streamFinishReason !== 'length' ? 'tool_calls' : streamFinishReason)
         : refusalText
           ? 'refusal'
-          : (streamFinishReason ?? 'stop');
+          : streamFinishReason;
       logger.debug('OpenRouter stream finished', {
         context: 'OpenRouterProvider.streamViaChatCompletions',
         finishReason: finalFinishReason,

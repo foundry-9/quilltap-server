@@ -1,7 +1,8 @@
 /**
  * Unit tests for the shared four-tier state cascade resolver.
  *
- * Strategy: mock getRepositories and readGeneralState. No real database.
+ * Strategy: mock getRepositories, readGeneralStateTier and the two stores'
+ * "is state.json usable" checks. No real database.
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
@@ -13,8 +14,10 @@ jest.mock('@/lib/logger', () => ({
 jest.mock('@/lib/repositories/factory');
 
 jest.mock('@/lib/mount-index/general-state', () => ({
-  readGeneralState: jest.fn(),
+  readGeneralStateTier: jest.fn(),
 }));
+jest.mock('@/lib/projects/project-store/overlay', () => ({ readProjectStoreUnreadableState: jest.fn() }));
+jest.mock('@/lib/groups/group-store/overlay', () => ({ readGroupStoreUnreadableState: jest.fn() }));
 
 import {
   resolveStateCascade,
@@ -23,16 +26,21 @@ import {
   StateGroupResolutionError,
   type GroupScope,
 } from '@/lib/state/state-cascade';
-import { readGeneralState } from '@/lib/mount-index/general-state';
+import { strictRepositoryFailuresActive } from '@/lib/database/repositories/strict-failures';
+import { readGroupStoreUnreadableState } from '@/lib/groups/group-store/overlay';
+import { readGeneralStateTier } from '@/lib/mount-index/general-state';
+import { readProjectStoreUnreadableState } from '@/lib/projects/project-store/overlay';
 
 const getRepositoriesMock = jest.requireMock('@/lib/repositories/factory').getRepositories as jest.Mock;
-const readGeneralStateMock = readGeneralState as jest.MockedFunction<typeof readGeneralState>;
+const generalTierMock = jest.mocked(readGeneralStateTier);
+const projectUnreadableMock = jest.mocked(readProjectStoreUnreadableState);
+const groupUnreadableMock = jest.mocked(readGroupStoreUnreadableState);
 
 interface Membership { groupId: string; characterId: string; }
 interface FakeGroup { id: string; name: string; state?: Record<string, unknown>; }
 
 function setupRepos(opts: {
-  project?: { id: string; state?: Record<string, unknown> } | null;
+  project?: { id: string; state?: unknown } | null;
   projectThrows?: boolean;
   memberships?: Record<string, Membership[]>; // by characterId
   groups?: Record<string, FakeGroup>;         // by id
@@ -72,12 +80,14 @@ function chat(overrides: Partial<{ id: string; state: Record<string, unknown>; p
 
 beforeEach(() => {
   jest.clearAllMocks();
-  readGeneralStateMock.mockResolvedValue({});
+  generalTierMock.mockResolvedValue({ state: {}, readable: true });
+  projectUnreadableMock.mockResolvedValue(null);
+  groupUnreadableMock.mockResolvedValue(null);
 });
 
 describe('resolveStateCascade — precedence', () => {
   it('merges general < group < project < chat on colliding keys', async () => {
-    readGeneralStateMock.mockResolvedValue({ k: 'general', g: 1 });
+    generalTierMock.mockResolvedValue({ state: { k: 'general', g: 1 }, readable: true });
     setupRepos({
       project: { id: 'p1', state: { k: 'project', p: 1 } },
       memberships: { 'char-1': [{ groupId: 'grp-1', characterId: 'char-1' }] },
@@ -180,6 +190,100 @@ describe('resolveStateCascade — degradation', () => {
     // grp-1 dropped → only grp-2 survives → single
     expect(result.groupTier.status).toBe('single');
     expect(result.groupState).toEqual({ b: 2 });
+  });
+});
+
+describe('resolveStateCascade — unreadable tiers (#1046)', () => {
+  const BROKEN = { raw: '{ lanternOil: 12 }', error: 'not JSON' };
+  const character: GroupScope = { kind: 'character', characterId: 'char-1' };
+  const memberOf = (...ids: string[]) => ({
+    'char-1': ids.map((groupId) => ({ groupId, characterId: 'char-1' })),
+  });
+  const alpha = { id: 'grp-1', name: 'Alpha', state: {} };
+  const resolve = (groupScope: GroupScope = character) =>
+    resolveStateCascade({ chat: chat({ projectId: 'p1' }), groupScope });
+
+  it('names none when every tier answers, empty or absent ones included', async () => {
+    setupRepos({ project: { id: 'p1', state: {} }, memberships: memberOf('grp-1', 'grp-gone'), groups: { 'grp-1': alpha } });
+    expect((await resolve()).unreadableTiers).toEqual([]);
+    setupRepos({ project: null });
+    expect((await resolve()).unreadableTiers).toEqual([]);
+  });
+
+  it('does not check the file again when state came through', async () => {
+    setupRepos({
+      project: { id: 'p1', state: { a: 1 } },
+      memberships: memberOf('grp-1'), groups: { 'grp-1': { ...alpha, state: { b: 1 } } },
+    });
+    await resolve();
+    expect(projectUnreadableMock).not.toHaveBeenCalled();
+    expect(groupUnreadableMock).not.toHaveBeenCalled();
+  });
+
+  it('names the project when its read fails, its state.json is unusable, or that cannot be told', async () => {
+    setupRepos({ projectThrows: true });
+    expect((await resolve()).unreadableTiers).toEqual(['project']);
+
+    setupRepos({ project: { id: 'p1', state: {} } });
+    projectUnreadableMock.mockResolvedValueOnce(BROKEN);
+    expect((await resolve()).unreadableTiers).toEqual(['project']);
+    projectUnreadableMock.mockRejectedValueOnce(new Error('index locked'));
+    expect((await resolve()).unreadableTiers).toEqual(['project']);
+
+    setupRepos({ project: { id: 'p1', state: [1, 2] } });
+    projectUnreadableMock.mockResolvedValueOnce(BROKEN);
+    const result = await resolve();
+    expect(result.unreadableTiers).toEqual(['project']);
+    expect(result.projectState).toEqual({});
+  });
+
+  it('names the group when the applied one\'s state.json is unusable or that cannot be told', async () => {
+    setupRepos({ memberships: memberOf('grp-1'), groups: { 'grp-1': alpha } });
+    groupUnreadableMock.mockResolvedValueOnce(BROKEN);
+    expect((await resolve()).unreadableTiers).toEqual(['group']);
+    groupUnreadableMock.mockRejectedValueOnce(new Error('index locked'));
+    expect((await resolve()).unreadableTiers).toEqual(['group']);
+  });
+
+  it('names the group when one of two fails to load, and when the only one does', async () => {
+    const groups = { 'grp-2': { id: 'grp-2', name: 'Beta', state: { b: 2 } } };
+    setupRepos({ memberships: memberOf('grp-1', 'grp-2'), groups, groupThrowsFor: ['grp-1'] });
+    const one = await resolve();
+    expect(one.groupTier.status).toBe('single');
+    expect(one.unreadableTiers).toEqual(['group']);
+
+    setupRepos({ memberships: memberOf('grp-1'), groupThrowsFor: ['grp-1'] });
+    expect((await resolve()).unreadableTiers).toEqual(['group']);
+  });
+
+  it('does not name the group when two others already rule the tier out', async () => {
+    const groups = { 'grp-2': { ...alpha, id: 'grp-2' }, 'grp-3': { ...alpha, id: 'grp-3' } };
+    setupRepos({ memberships: memberOf('grp-1', 'grp-2', 'grp-3'), groups, groupThrowsFor: ['grp-1'] });
+    const result = await resolve();
+    expect(result.groupTier.status).toBe('ambiguous');
+    expect(result.unreadableTiers).toEqual([]);
+  });
+
+  it('names general when its file could not be used', async () => {
+    setupRepos({});
+    generalTierMock.mockResolvedValue({ state: {}, readable: false });
+    expect((await resolve()).unreadableTiers).toEqual(['general']);
+  });
+
+  it('reads the stores so that a failed query is not taken for "no row"', async () => {
+    // What a repository does with a failed read: its fallback, or a throw when asked to be strict.
+    const failedRead = <T>(fallback: T) => async () => {
+      if (strictRepositoryFailuresActive()) throw new Error('disk I/O error');
+      return fallback;
+    };
+    getRepositoriesMock.mockReturnValue({
+      projects: { findById: failedRead(null) },
+      groupCharacterMembers: { findByCharacterId: failedRead([]) },
+      groups: { findById: failedRead(null) },
+    });
+    const result = await resolve();
+    expect(result.unreadableTiers).toEqual(['project', 'group']);
+    expect(result.merged).toEqual({});
   });
 });
 

@@ -140,16 +140,18 @@ export const GET = createContextHandler(async (req: Request, { user, repos }) =>
     }
 
     // Add plugin tools from the tool registry
-    const pluginToolConfigs = new Map<string, Record<string, unknown>>();
+    let pluginToolConfigs = new Map<string, Record<string, unknown>>();
+    let allPlugins: ReturnType<typeof toolRegistry.getAllPlugins> = [];
 
     // Load user's plugin configurations to get properly configured tools,
-    // keyed by each plugin's registry key through the plugin that owns it (#578)
+    // keyed by each plugin's registry key through the plugin that owns it (#578).
+    // When they cannot be read, no plugin is called and only the built-in tools
+    // are listed: a plugin's defaults are not its settings (#1080).
     try {
-      for (const [pluginKey, config] of await loadSavedToolConfigs()) {
-        pluginToolConfigs.set(pluginKey, config);
-      }
+      pluginToolConfigs = await loadSavedToolConfigs();
+      allPlugins = toolRegistry.getAllPlugins();
     } catch (configError) {
-      logger.warn('[Tools v1] Failed to load user plugin configs', {
+      logger.warn('[Tools v1] Failed to load user plugin configs; plugin tools left out of the list', {
         userId: user.id,
         error: getErrorMessage(configError),
       });
@@ -159,7 +161,6 @@ export const GET = createContextHandler(async (req: Request, { user, repos }) =>
     // (Previously used getConfiguredToolDefinitions which lost the plugin→tool mapping,
     // causing multi-tool plugins to have tools without pluginName, which were then
     // silently dropped by the UI hierarchy builder)
-    const allPlugins = toolRegistry.getAllPlugins();
     const pluginMetadataMap = new Map<string, { displayName?: string; description?: string; category?: string }>();
 
     for (const plugin of allPlugins) {

@@ -37,6 +37,7 @@ jest.mock('@/lib/repositories/factory', () => {
 import {
   postLibrarianWriteAnnouncement,
   postLibrarianEditRefusedAnnouncement,
+  postLibrarianChangesLostAnnouncement,
   postLibrarianMoveAnnouncement,
   postLibrarianCopyAnnouncement,
   postLibrarianBlobWriteAnnouncement,
@@ -110,6 +111,46 @@ describe('Librarian doc-change announcements', () => {
     expect(msg.content).toContain('"Plan.md" in the document store "Novel"');
     expect(msg.content).toContain('qtap://Novel/Drafts/Plan.md');
     expect(msg.opaqueContent).toMatch(/^Edit not saved: .*Read the document again/);
+
+    await postLibrarianEditRefusedAnnouncement({ ...refused, reason: 'gone' });
+    const gone = lastMessage();
+    expect(gone.systemKind).toBe('edit-refused');
+    expect(gone.content).toContain('"Plan.md" in the document store "Novel"');
+    expect(gone.content).toContain('qtap://Novel/Drafts/Plan.md');
+    expect(gone.opaqueContent).toMatch(/^Edit not saved: .*deleted, renamed or moved in the meantime\. Nothing was written/);
+    expect(gone.opaqueContent).not.toContain('kept as it was');
+
+    await postLibrarianEditRefusedAnnouncement({ ...refused, reason: 'taken' });
+    const taken = lastMessage();
+    expect(taken.systemKind).toBe('edit-refused');
+    expect(taken.content).toContain('"Plan.md" in the document store "Novel"');
+    expect(taken.content).toContain('qtap://Novel/Drafts/Plan.md');
+    expect(taken.opaqueContent).toMatch(/^File not saved: .*someone else had put a file at the same path.*kept as it was/);
+
+    await postLibrarianEditRefusedAnnouncement({ ...refused, reason: 'unmoved', stillAt: 'Drafts/Old.md' });
+    const unmoved = lastMessage();
+    expect(unmoved.systemKind).toBe('edit-refused');
+    for (const text of [unmoved.content, unmoved.opaqueContent]) {
+      expect(text).toContain('"Plan.md"');
+      expect(text).toContain('qtap://Novel/Drafts/Plan.md');
+      expect(text).toContain('qtap://Novel/Drafts/Old.md');
+    }
+    expect(unmoved.opaqueContent).toMatch(/^File not moved: .*still at its old path/);
+
+    await postLibrarianEditRefusedAnnouncement({ ...refused, reason: 'unmoved', stillAt: 'Old', isFolder: true });
+    expect(lastMessage().opaqueContent).toMatch(/^Folder not moved: .*still at its old path \(qtap:\/\/Novel\/Old/);
+
+    await postLibrarianEditRefusedAnnouncement({ ...refused, reason: 'kept' });
+    expect(lastMessage().content).toContain('qtap://Novel/Drafts/Plan.md');
+    expect(lastMessage().opaqueContent).toMatch(/^File not saved: .*that move was not made\. The older file is still there/);
+  });
+
+  it('a turn none of whose document changes were saved is told of in one note that names no document', async () => {
+    await postLibrarianChangesLostAnnouncement({ chatId: 'c-1' });
+    expect(addMessage).toHaveBeenCalledTimes(1);
+    const msg = lastMessage();
+    expect(msg.systemKind).toBe('edit-refused');
+    expect(msg.opaqueContent).toMatch(/^Document changes not saved: none of the changes/);
   });
 
   it('write/edited with a real diff → edited-by-character, embeds the diff', async () => {

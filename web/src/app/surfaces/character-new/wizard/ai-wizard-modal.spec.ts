@@ -1,7 +1,11 @@
+import { TestBed } from '@angular/core/testing';
+
+import { VISION_IMAGE_ACCEPT, VISION_IMAGE_FORMATS } from '@/lib/files/accepted-image-types';
 import type { GeneratedCharacterData, WizardCharacterData } from '@/lib/ui/character/ai-wizard';
 
 import { clearBody } from '../../../testing/dom';
 import { jsonResponse } from '../../../testing/query-harness';
+import { ToastService } from '../../../ui/toast.service';
 import { button, buttons, dialog, text, type } from '../../aurora/spec-harness';
 import { answerConfirmations, eventStream, show, streamed, tick } from '../spec-harness';
 import { AiWizardModal } from './ai-wizard-modal';
@@ -97,6 +101,10 @@ describe('AiWizardModal', () => {
     await bed.until(() => expect(text(dialog())).toContain('Click to upload image'));
     expect(button('Next').disabled).toBe(true);
     const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
+    // Every picture the upload takes but SVG, which no vision model can be sent (#1089).
+    expect(input.accept).toBe(VISION_IMAGE_ACCEPT);
+    expect(input.accept.split(',')).toContain('image/avif');
+    expect(input.accept).not.toContain('svg');
     Object.defineProperty(input, 'files', { value: [new File(['x'], 'face.png', { type: 'image/png' })] });
     input.dispatchEvent(new Event('change'));
     await bed.until(() => expect(document.querySelector('img[alt=Uploaded]')?.getAttribute('src')).toBe('/api/v1/files/pic1'));
@@ -104,7 +112,59 @@ describe('AiWizardModal', () => {
     expect(text(dialog())).toContain('No vision-capable profiles available.');
     expect(button('Next').disabled).toBe(true);
     button('Remove image').click();
-    await bed.until(() => expect(text(dialog())).toContain('JPEG, PNG, GIF, WebP'));
+    await bed.until(() => expect(text(dialog())).toContain(VISION_IMAGE_FORMATS));
+  });
+
+  it('refuses a gallery picture no vision model can be sent, and takes one it can (#1104)', async () => {
+    const kept = (linkId: string, fileName: string, mimeType: string) => ({
+      linkId, fileName, mimeType, mountPointId: 'mp-1', relativePath: `photos/${fileName}`, sha256: linkId, fileSizeBytes: 1,
+      keptAt: '2026-11-02T12:00:00.000Z', caption: null,
+    });
+    const bed = await open({
+      'GET /api/v1/mount-points': { mountPoints: [] },
+      'GET /api/v1/photos?limit=60&offset=0': {
+        // The second was handed over as a TIFF and is stored as WebP: the stored type is what counts.
+        entries: [kept('link-svg', 'crest.svg', 'image/svg+xml'), kept('link-webp', 'face.webp', 'image/tiff')],
+        total: 2,
+        hasMore: false,
+      },
+    });
+    await bed.next();
+    tick('Select from gallery').click();
+    await bed.until(() => expect(text(dialog())).toContain('Browse Gallery'));
+    button('Browse Gallery').click();
+    const picture = (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="Open ${name}"]`);
+    await bed.until(() => expect(picture('crest.svg')).not.toBeNull());
+    picture('crest.svg')!.click();
+    await bed.until(() => expect(TestBed.inject(ToastService).toasts()[0]?.message).toContain('No vision model can be shown'));
+    expect(document.querySelector('img[alt=Selected]')).toBeNull();
+    // The picker is still open for another choice.
+    picture('face.webp')!.click();
+    await bed.until(() => expect(document.querySelector('img[alt=Selected]')?.getAttribute('src')).toContain('face.webp'));
+    expect(picture('face.webp')).toBeNull();
+  });
+
+  it('lists only the vision profiles whose provider sends pictures (#1104)', async () => {
+    const profile = (id: string, provider: string, supportsImageUpload: boolean, isDefault = false) => ({
+      id, name: `Model ${id}`, provider, modelName: id, supportsImageUpload, isDefault,
+    });
+    const bed = await open({
+      'GET /api/v1/connection-profiles': {
+        profiles: [profile('local', 'OLLAMA', true, true), profile('blind', 'OPENAI', false), profile('eyes', 'OPENAI', true)],
+      },
+      'GET /api/v1/providers': {
+        providers: [
+          { name: 'OLLAMA', attachmentSupport: { supportsAttachments: false, supportedMimeTypes: [] } },
+          { name: 'OPENAI', attachmentSupport: { supportsAttachments: true, supportedMimeTypes: ['image/jpeg', 'image/webp'] } },
+        ],
+      },
+    });
+    await bed.next();
+    tick('Upload a new image').click();
+    // The model in force is Ollama with its vision box ticked, and still a second one is wanted.
+    await bed.until(() => expect(text(dialog())).toContain('Vision Profile Required'));
+    const offered = [...document.querySelectorAll<HTMLOptionElement>('select[id$="-vision"] option')].map((one) => one.value);
+    expect(offered).toEqual(['', 'eyes']);
   });
 
   it('says why a picture could not be taken in', async () => {

@@ -34,7 +34,13 @@ import type { Character } from '@/lib/schemas/character.types';
 import type { ChatEvent, Memory, MessageEvent } from '@/lib/schemas/types';
 import { planMemoryRewrite } from '@/lib/search-replace/memory-plan';
 import { embeddingStopNote, rewriteMemories } from '@/lib/search-replace/memory-rewrite';
-import { planMessageReplacement, type MessageReplaceClass } from '@/lib/search-replace/message-plan';
+import {
+  MESSAGES_PER_TURN,
+  PartialMessageReplaceError,
+  partialReplaceNote,
+  planMessageReplacement,
+  type MessageReplaceClass,
+} from '@/lib/search-replace/message-plan';
 import { replaceInChatMessages } from '@/lib/search-replace/replace-chat-messages';
 import { withScopedReplace } from '@/lib/search-replace/run-lock';
 import { createTextMatcher, type TextMatcher } from '@/lib/search-replace/text-matcher';
@@ -262,7 +268,9 @@ export async function runCharacterRename(
 
     let messagesToChange = 0;
     const messages = await repos.chats.getMessages(chat.id);
-    for (const message of messages) {
+    for (const [i, message] of messages.entries()) {
+      // One very large chat would otherwise hold the server until it is read (#1077).
+      if (i > 0 && i % MESSAGES_PER_TURN === 0) await yieldToEventLoop();
       let current: ChatEvent = message;
       let changed = false;
       for (const matcher of matchers) {
@@ -376,8 +384,13 @@ export async function runCharacterRename(
             });
           } catch (err) {
             const message = getErrorMessage(err);
-            logger.error('[CharacterRename] Failed to replace in chat messages', { characterId, chatId, error: message });
-            errors.push(`Failed to update messages in chat ${chatId}: ${publicErrorMessage(err)}`);
+            logger.error('[CharacterRename] Failed to replace in chat messages', {
+              characterId,
+              chatId,
+              messagesUpdated: err instanceof PartialMessageReplaceError ? err.messagesUpdated : 0,
+              error: message,
+            });
+            errors.push(`Failed to update messages in chat ${chatId}: ${publicErrorMessage(err)}${partialReplaceNote(err)}`);
           }
         }
       }

@@ -18,6 +18,9 @@
  *   - `writeDocToolBlob` — `doc_write_blob` called by a character in an
  *     autonomous room's turn; the ingest pipeline (transcode, text extraction,
  *     chunks) is parent-only, and the tool reports the path and size stored
+ *   - `saveImageToAlbum` — `keep_image` called by a character in an autonomous
+ *     room's turn; the tool reports the new link, and the duplicate check and
+ *     the album's lock must also cover the parent's own saves (#1072)
  *
  * `startScheduledAutonomousRun` is here for a different reason: ORDERING. The
  * scheduled run-start must commit `currentRunId`/`runState` on the RW connection
@@ -48,6 +51,26 @@
  * released under a per-process lock and struck from the queue afterwards; in
  * the child that strike is buffered, so a child release could re-deliver what
  * the parent just delivered (#451). Every release runs here instead.
+ *
+ * `storeFoldedSummary` is CHECK AT THE MOMENT OF THE WRITE: a summary may be
+ * withdrawn, or a folded line edited, while the fold's model call runs. A
+ * buffered write would land unchecked when the job ends, so the parent checks
+ * and stores here, and tells the child whether it did (#1102).
+ * `remirrorContextSummary` is the same rule for the regenerate job: the summary
+ * is read and copied to the vaults in one step, under the same lock.
+ *
+ * `advanceFoldCursor` and `linkFragments` are COMMITTED WITH THE MEMORIES: the
+ * memories of a slice a fold pass read stand whatever becomes of the job, so
+ * the record that it was read, and the links of its episodes, must too. Were
+ * they buffered, a second fold in the job or a retry would read the slice again
+ * and form its memories twice (#1119).
+ *
+ * `changeFolderStoreIndex` is IN STEP WITH THE DISK: a file or folder written,
+ * moved or deleted in a folder-backed store is changed on disk at once, and the
+ * store's watcher indexes what it finds there within a second. A buffered move
+ * replayed when the job ends met rows that had come to mean other files, and
+ * its failure took the turn's other document changes with it (#1116); buffered
+ * chunks replaced the watcher's newer, embedded ones (#1121).
  *
  * Each bridge short-circuits to `callHost(...)` when running in the child;
  * the parent re-enters the same bridge here on its RW connection (where
@@ -138,6 +161,15 @@ async function runMethod(
       // hashes, converts and stores it, so hand it a real Buffer.
       return writeDocToolBlob({ ...params, content: Buffer.from(params.content) });
     }
+    case 'saveImageToAlbum': {
+      const { saveImageToAlbumOnHost } = await import('../album-save-bridge');
+      const input = args[0] as Parameters<typeof saveImageToAlbumOnHost>[0];
+      log.debug('Host RPC: saving a picture to an album', {
+        mountPointId: input.mountPointId,
+        fileId: input.fileId,
+      });
+      return saveImageToAlbumOnHost(input);
+    }
     case 'writeConversationSummaryToVaults': {
       const { writeConversationSummaryToVaults } = await import(
         '@/lib/file-storage/conversation-summary-vault-bridge'
@@ -206,6 +238,42 @@ async function runMethod(
       const params = args[0] as Parameters<typeof releaseHeldMailOnHost>[0];
       log.debug('Host RPC: releasing held letters', { disguiseId: params.disguiseId });
       return releaseHeldMailOnHost(params);
+    }
+    case 'storeFoldedSummary': {
+      const { storeFoldedSummaryOnHost } = await import('@/lib/chat/context-summary');
+      const fold = args[0] as Parameters<typeof storeFoldedSummaryOnHost>[0];
+      log.debug('Host RPC: storing a context-summary fold', {
+        chatId: fold.chatId,
+        lastSummaryTurn: fold.lastSummaryTurn,
+      });
+      return storeFoldedSummaryOnHost(fold);
+    }
+    case 'remirrorContextSummary': {
+      const { remirrorContextSummaryOnHost } = await import('@/lib/chat/context-summary');
+      const chatId = args[0] as string;
+      log.debug('Host RPC: copying a summary to the vaults again', { chatId });
+      return remirrorContextSummaryOnHost(chatId);
+    }
+    case 'advanceFoldCursor': {
+      const { advanceFoldCursorOnHost } = await import('@/lib/memory/extraction/cursors');
+      const move = args[0] as Parameters<typeof advanceFoldCursorOnHost>[0];
+      log.debug('Host RPC: moving a fold cursor', { chatId: move.chatId, pass: move.pass, messageId: move.messageId });
+      return advanceFoldCursorOnHost(move);
+    }
+    case 'linkFragments': {
+      const { linkFragmentsOnHost } = await import('@/lib/memory/extraction/fragments');
+      const request = args[0] as Parameters<typeof linkFragmentsOnHost>[0];
+      log.debug('Host RPC: linking an episode to its fragments', {
+        characterId: request.characterId,
+        episodeId: request.episodeId,
+      });
+      return linkFragmentsOnHost(request);
+    }
+    case 'changeFolderStoreIndex': {
+      const { changeFolderStoreIndexOnHost } = await import('@/lib/mount-index/folder-store-index');
+      const change = args[0] as Parameters<typeof changeFolderStoreIndexOnHost>[0];
+      log.debug('Host RPC: following a change on disk in a folder-backed store', { ...change });
+      return changeFolderStoreIndexOnHost(change);
     }
     default: {
       const exhaustive: never = method;

@@ -6,7 +6,7 @@ url: /settings?section=conversation-summaries-regenerate
 
 > **[Open this page in Quilltap](/settings?section=conversation-summaries-regenerate)**
 
-Long chats are summarized as they grow (a cheap LLM writes a running summary that stands in for the older messages, which costs a model call each time and is part of how Quilltap keeps long chats inside the model's context window). Each summary is copied into the vault of every character in the chat (a vault is the character's own private store of files). Before a character speaks, Quilltap searches those copies for past conversations that relate to the current one, and hands the character a short list of them. The **Regenerate Conversation Summaries** button copies every existing summary into the vaults again. Use it to fill in older chats or to repair the copies.
+Long chats are summarized as they grow (a cheap LLM writes a running summary that stands in for the older messages, which costs a model call each time and is part of how Quilltap keeps long chats inside the model's context window). Each summary is copied into the vault of every character in the chat who may read it (a vault is the character's own private store of files). Before a character speaks, Quilltap searches those copies for past conversations that relate to the current one, and hands the character a short list of them. The **Regenerate Conversation Summaries** button copies every existing summary into the vaults again. Use it to fill in older chats or to repair the copies.
 
 This is a one-time repair tool, not routine upkeep. The copies stay current on their own.
 
@@ -17,10 +17,10 @@ This is a one-time repair tool, not routine upkeep. The copies stay current on t
 
 ## What the button does
 
-When you click **Regenerate conversation summaries**, Quilltap goes through every chat that already has a summary. For each one it writes the summary into the `Conversation Summaries/` folder of every character who took part, whether the character is played by an AI or by you.
+When you click **Regenerate conversation summaries**, Quilltap goes through every chat that already has a summary. For each one it writes the summary into the `Conversation Summaries/` folder of every character who took part, whether the character is played by an AI or by you. The exception is a character who joined without **Include chat history in context**: if the summary covers anything said before they joined, they get no copy, and any copy they already have is removed.
 
-- **It does not write new summaries.** It copies the summary the chat already has. A chat that has never been summarized has nothing to copy and is skipped.
-- **It is safe to run more than once.** Each copy is filed under the chat's permanent identifier, so a second run replaces the files instead of adding duplicates. Nothing is deleted that is not replaced.
+- **It does not write new summaries.** It copies the summary the chat already has. A chat that has never been summarized has nothing to copy and is skipped. So is a chat whose summary was discarded because you changed a message it covered, until the chat goes on and is summarized again.
+- **It is safe to run more than once.** Each copy is filed under the chat's permanent identifier, so a second run replaces the files instead of adding duplicates. The only files it deletes without replacing are copies a character should not have, as described above.
 - **It does not ask for confirmation, and it does not call a paid model.** The copies are then split up and embedded (turned into searchable numbers) with your active embedding profile, so an embedding provider that charges per request will see some usage.
 - **It runs in the background.** You can leave the page or close the tab.
 
@@ -32,6 +32,7 @@ Use the button when:
 
 - You have chats from before Quilltap kept these copies, and you want their characters to be able to recall them.
 - The summary file format changed in an update and you want the old files brought up to date.
+- A character added without the chat history still has a summary copy from version 5.0.1 or earlier, and you want it removed now.
 - You think the copies have drifted from the chats, for example after restoring a backup or importing chats.
 
 If none of these apply, leave it alone.
@@ -50,7 +51,7 @@ A chat's title can change over time, and the file name in the vault is based on 
 
 **A message says a regeneration is already in progress.** A previous run has not finished. The existing run continues; wait for it.
 
-**A chat's past conversations never show up for a character.** Check that the chat has a summary at all (very short chats may not), that the character was a participant in it, and that an embedding profile is set up. See [Embedding Profiles](embedding-profiles.md). Then run the button once.
+**A chat's past conversations never show up for a character.** Check that the chat has a summary at all (very short chats may not), that the character was a participant in it, that they were not added without the chat history (see [Chat Sidebar](chat-participants.md)), and that an embedding profile is set up. See [Embedding Profiles](embedding-profiles.md). Then run the button once.
 
 **Characters are not offered past conversations on every turn.** By default the list is refreshed when a chat opens, when a new summary is written, and when someone refers to the past. To refresh it every turn, turn on **Consult past conversations every turn** on the **Recall Relevance** card (see [Recall Relevance](memory-recall-relevance.md)).
 

@@ -687,6 +687,37 @@ describe('Memory Recap Service', () => {
       expect(block).not.toContain('…')
     })
 
+    it('lists a chat by title and ID alone when its summary is withheld (#1024)', async () => {
+      mockFindRecentByImportanceTier.mockResolvedValue({ high: [], medium: [], low: [] })
+      mockFindRecentSummarizedByCharacter.mockResolvedValue([
+        { id: 'chat-late', title: 'The Silver', contextSummary: 'They planned a theft.' },
+        { id: 'chat-own', title: 'The Wrong Wall', contextSummary: 'They argued about a wall.' },
+      ])
+      const { content } = await generateMemoryRecap({
+        characterId: testCharacterId, characterName: testCharacterName, selection: testSelection, userId: testUserId, chatId: testChatId,
+        summaryWithheld: async chat => chat.id === 'chat-late',
+      })
+      expect(content).toContain('#### The Silver (`chat-late`)')
+      expect(content).not.toContain('theft')
+      expect(content).toContain('They argued about a wall.')
+    })
+
+    it('lists a withheld chat found by an old vault copy by title and ID alone too (#1024)', async () => {
+      mockSearchVaultConversationSummaries.mockResolvedValueOnce([
+        { conversationId: 'chat-late', conversationTitle: 'The Silver', relativePath: 'Conversation Summaries/The Silver.md', score: 0.9, firstMessageAt: null, lastMessageAt: null },
+      ])
+      mockFindRecentByImportanceTier.mockResolvedValue({ high: [], medium: [], low: [] })
+      mockFindRecentSummarizedByCharacter.mockResolvedValue([
+        { id: 'chat-late', title: 'The Silver', contextSummary: 'They planned a theft.' },
+      ])
+      const { content } = await generateMemoryRecap({
+        characterId: testCharacterId, characterName: testCharacterName, selection: testSelection, userId: testUserId, chatId: testChatId,
+        relevanceQuery: 'the silver', summaryWithheld: async () => true,
+      })
+      expect(content).toContain('### Relevant Past Conversations\n\n#### The Silver (`chat-late`)\n\n_Pass any')
+      expect(content).not.toContain('theft')
+    })
+
     it('renders a heading alone when a summary is empty, rather than a blank line', async () => {
       mockFindRecentSummarizedByCharacter.mockResolvedValue([
         { id: 'chat-1', title: 'Untold', contextSummary: '   ' },

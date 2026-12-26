@@ -1,7 +1,8 @@
 /**
  * A Courier turn's debts: the informs and letters its bundle carried are marked
  * delivered when the pasted reply is saved, and stay pending when the turn is
- * cancelled (#870).
+ * cancelled (#870). Either way the conversation render is queued, because the
+ * send that parked the turn queued none (#1018).
  */
 
 jest.mock('@/lib/logger', () => {
@@ -20,6 +21,7 @@ jest.mock('@/lib/services/chat-message/memory-trigger.service', () => ({
   triggerTurnMemoryExtraction: jest.fn(),
   triggerChatDangerClassification: jest.fn(),
   triggerContextSummaryCheck: jest.fn(),
+  triggerConversationRender: jest.fn(),
 }))
 jest.mock('@/lib/instance-settings', () => ({ getInstanceSettings: jest.fn(async () => ({})) }))
 jest.mock('@/lib/services/chat-message', () => ({
@@ -30,8 +32,14 @@ jest.mock('@/lib/post-office/mailbox', () => ({ markMailAlertsDelivered: jest.fn
 
 import { POST } from '@/server/routes/v1/chats/[id]/messages/[messageId]/route'
 import { markMailAlertsDelivered } from '@/lib/post-office/mailbox'
+import {
+  triggerConversationRender,
+  triggerTurnMemoryExtraction,
+} from '@/lib/services/chat-message/memory-trigger.service'
 
 const mockMail = jest.mocked(markMailAlertsDelivered)
+const mockRender = jest.mocked(triggerConversationRender)
+const mockExtraction = jest.mocked(triggerTurnMemoryExtraction)
 const MAIL = { vaultId: 'vault-1', paths: ['Mail/1-from-ottoline.md'] }
 const OWED = { informRowIds: ['inform-1', 'inform-2'], mailAlertsOwed: MAIL }
 
@@ -114,4 +122,49 @@ it('still answers that the reply was saved when neither can be marked', async ()
   mockMail.mockRejectedValue(new Error('gone'))
   expect((await resolve()).status).toBe(200)
   expect(mockCtx.repos.chats.update).toHaveBeenCalledWith('chat-1', expect.objectContaining({ isPaused: false }))
+})
+
+describe('conversation search (#1018)', () => {
+  const RENDER = { chatId: 'chat-1', userId: 'user-1' }
+
+  beforeEach(() => {
+    setUp(null)
+    mockRender.mockImplementation(async () => { happened.push('render') })
+    mockCtx.repos.chats.deleteMessagesByIds.mockImplementation(async () => { happened.push('deleted'); return 1 })
+  })
+
+  it('queues a render once the pasted reply is saved', async () => {
+    mockCtx.repos.characters.findById.mockResolvedValue({ id: 'char-1', defaultConnectionProfileId: 'profile-1' })
+    mockCtx.repos.connections.findById.mockResolvedValue({ id: 'profile-1', provider: 'COURIER', modelName: 'courier' })
+    expect((await resolve()).status).toBe(200)
+
+    expect(happened).toEqual(['saved', 'render'])
+    expect(mockRender).toHaveBeenCalledWith(mockCtx.repos, RENDER)
+    expect(mockExtraction).toHaveBeenCalledTimes(1)
+  })
+
+  it('queues it when the connection profile has since been deleted', async () => {
+    mockCtx.repos.characters.findById.mockResolvedValue({ id: 'char-1', defaultConnectionProfileId: 'profile-1' })
+    expect((await resolve()).status).toBe(200)
+
+    expect(mockCtx.repos.connections.findById).toHaveBeenCalledWith('profile-1')
+    expect(mockRender).toHaveBeenCalledTimes(1)
+    expect(mockExtraction).not.toHaveBeenCalled()
+  })
+
+  it("queues it when the turn is cancelled, for the user's own line", async () => {
+    expect((await call('cancel-external-turn')).status).toBe(200)
+
+    expect(happened).toEqual(['deleted', 'render'])
+    expect(mockRender).toHaveBeenCalledWith(mockCtx.repos, RENDER)
+  })
+
+  it.each(['resolve-external-turn', 'cancel-external-turn'])('queues nothing when %s finds no parked turn', async (action) => {
+    mockCtx.repos.chats.getMessages.mockResolvedValue([{ ...placeholder(null), pendingExternalPrompt: null }])
+    expect((await call(action, { replyContent: 'Too late.' })).status).toBe(400)
+    mockCtx.repos.chats.getMessages.mockResolvedValue([])
+    expect((await call(action, { replyContent: 'Too late.' })).status).toBe(404)
+
+    expect(mockRender).not.toHaveBeenCalled()
+  })
 })

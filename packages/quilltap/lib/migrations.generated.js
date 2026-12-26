@@ -1203,5 +1203,9 @@ module.exports = [
   {
     "id": "add-wardrobe-wear-stats-created-at-index-v1",
     "description": "wardrobe_wear_stats: the createdAt index an upgraded instance could lack (#987)"
+  },
+  {
+    "id": "repair-doc-mount-missing-folder-refs-v1",
+    "description": "Scriptorium: links and folders whose folder row was deleted from under them are filed again by path (#1110)"
   }
 ];

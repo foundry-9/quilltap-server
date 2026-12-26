@@ -188,7 +188,11 @@ export class CalliopePanel {
   protected readonly messages = injectCalliopeMessages(() => this.chatId());
 
   protected readonly attachments = injectConsoleAttachments(CALLIOPE_API);
-  protected readonly stream = consoleStream({ apiBase: CALLIOPE_API, onMessageComplete: () => this.refresh(this.chatId()) });
+  protected readonly stream = consoleStream({
+    apiBase: CALLIOPE_API,
+    onMessageComplete: () => this.refresh(this.chatId()),
+    onWarning: (message) => void this.toast.warning(message),
+  });
 
   /** The server is writing a reply this panel holds no stream of: the page was read again mid-reply, or another page asked. */
   private readonly found = computed(() => !this.stream.isStreaming() && (this.messages.data()?.runOpen ?? false));

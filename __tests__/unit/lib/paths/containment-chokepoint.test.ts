@@ -19,7 +19,7 @@ import { listSourceFiles } from '../../../helpers/source-tree'
 const ROOT = path.resolve(__dirname, '../../../..')
 
 const CONTAINMENT_SITES = [
-  'lib/mount-index/file-ops.ts',
+  'lib/mount-index/resolve-fs-absolute.ts',
   'lib/mount-index/sync/apply-disk.ts',
   'lib/mount-index/scanner.ts',
   'lib/file-storage/backends/local/index.ts',
@@ -104,7 +104,7 @@ describe("a store's folder is entered by real location", () => {
   const files = listSourceFiles({ roots: STORE_CODE_DIRS })
 
   it('finds the store code', () => {
-    expect(files).toContain('lib/mount-index/file-ops.ts')
+    expect(files).toContain('lib/mount-index/resolve-fs-absolute.ts')
     expect(files).toContain('lib/doc-edit/path-resolver.ts')
   })
 

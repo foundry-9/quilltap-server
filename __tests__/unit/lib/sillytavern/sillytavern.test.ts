@@ -7,7 +7,7 @@ import {
   exportSTCharacter,
   STCharacterV2,
 } from '@/lib/sillytavern/character'
-import { chosenSwipeIndex, importSTChat, exportSTChat, exportSTChatAsJSONL } from '@/lib/sillytavern/chat'
+import { chosenSwipeIndex, importSTChat, exportSTChat, exportSTChatAsJSONL, swipeExtra } from '@/lib/sillytavern/chat'
 import { parseSTFile } from '@/lib/sillytavern/multi-char-parser'
 
 describe('SillyTavern Character Import/Export', () => {
@@ -258,6 +258,49 @@ describe('SillyTavern Chat Import/Export', () => {
 
     it('does not choose a swipe the file left empty', () => {
       expect(chosenSwipeIndex({ mes: 'Two.', swipes: [null as unknown as string, 'Two.', 'Three.'], swipe_id: 0 })).toBe(1)
+    })
+  })
+
+  // A line's `extra` belongs to the swipe being shown (#1028).
+  describe('swipeExtra', () => {
+    const line = { mes: 'One.', swipes: ['One.', 'Two.'], swipe_id: 0, extra: { model: 'line-model', bookmark_link: 'b' } }
+    const info = (extra?: Record<string, unknown>) => ({ send_date: 1, gen_started: 1, gen_finished: 1, extra })
+
+    it.each([
+      ['no swipe_info', undefined, line.extra, undefined],
+      ['an empty extra for each swipe', [info({}), info({})], line.extra, undefined],
+      ['no extra for either swipe', [info(), info()], line.extra, undefined],
+      [
+        'an extra for each swipe',
+        [info({ model: 'own-one' }), info({ model: 'own-two' })],
+        { model: 'own-one', bookmark_link: 'b' },
+        { model: 'own-two' },
+      ],
+    ])('gives the line extra to the chosen swipe only: %s', (_label, swipe_info, chosen, rejected) => {
+      expect(swipeExtra({ ...line, swipe_info }, 0)).toEqual(chosen)
+      expect(swipeExtra({ ...line, swipe_info }, 1)).toEqual(rejected)
+    })
+  })
+
+  describe('importSTChat swipe_info', () => {
+    it("takes each swipe's own time, else the line's, and skips a swipe that is not text", () => {
+      const { messages } = importSTChat(
+        {
+          messages: [
+            {
+              name: 'Ada', is_user: false, is_name: true, send_date: 1000, mes: 'One.',
+              swipes: ['One.', null as unknown as string, 'Three.'],
+              swipe_id: 0,
+              swipe_info: [{ send_date: 5000, gen_started: 5000, gen_finished: 5000 }],
+            },
+          ],
+        },
+        'char-1'
+      )
+      expect(messages.map((m: any) => [m.content, m.createdAt.getTime(), m.rawResponse])).toEqual([
+        ['One.', 5000, null],
+        ['Three.', 1000, null],
+      ])
     })
   })
 

@@ -856,6 +856,35 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   }
 
   /**
+   * Raise the priority of a job that has not started, for an enqueue it
+   * absorbed whose lane ranks higher (#1010). A compare-and-set on the status
+   * the caller read and on the stored priority, so a job claimed since is left
+   * as it is and none is ever lowered. Returns whether the row changed; a
+   * failed write throws, and in the job child the write is buffered and the
+   * return is `undefined`.
+   */
+  async updateQueuedPriority(id: string, status: 'PENDING' | 'HELD', priority: number): Promise<boolean> {
+    return this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        const result = await collection.updateOne(
+          { id, status, priority: { $lt: priority } } as TypedQueryFilter<BackgroundJob>,
+          { $set: { priority, updatedAt: this.getCurrentTimestamp() } }
+        );
+        const raised = result.modifiedCount > 0;
+        logger.debug(raised ? 'Raised a waiting job\'s priority' : 'Job no longer waiting or already ranked as high; priority kept', {
+          jobId: id,
+          status,
+          priority,
+        });
+        return raised;
+      },
+      'Error raising a waiting background job\'s priority',
+      { jobId: id, status, priority }
+    );
+  }
+
+  /**
    * Release a job held for its chat's next turn: HELD becomes PENDING,
    * scheduled now, so the claimer takes it. A compare-and-set on HELD, so a
    * job cancelled (or already released) since the caller read it is left as

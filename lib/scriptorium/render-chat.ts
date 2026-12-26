@@ -45,8 +45,8 @@ export async function renderChatConversation(
     /**
      * Render the chat as one reader heard it: a message this says the reader
      * did not hear is left out, though it keeps its number. The caller states
-     * the rule (a character's seat: `filterWhisperMessages`, the one
-     * visibility rule). Omitted, the render is the operator's: everything.
+     * the rule (a character's seat: `heardBySeat`, the one visibility
+     * rule). Omitted, the render is the operator's: everything.
      */
     heard?: (message: MessageEvent) => boolean;
   } = {},

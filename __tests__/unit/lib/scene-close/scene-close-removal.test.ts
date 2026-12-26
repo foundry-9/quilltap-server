@@ -201,7 +201,7 @@ describe('runRemovedStretchEpisodes', () => {
 describe('episodeFoldPass skipHolderIds', () => {
   const member = (characterId: string) => ({ characterId, participantId: `p-${characterId}`, present: true })
   const ctx = {
-    chat: { id: 'chat-1' },
+    chat: { id: 'chat-1', participants: [] },
     cast: new Map([['char-a', member('char-a')], ['char-b', member('char-b')]]),
     clock: { timelineMode: 'realtime' },
   } as unknown as ExtractionContext

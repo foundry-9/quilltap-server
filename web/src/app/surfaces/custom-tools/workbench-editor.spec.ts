@@ -324,6 +324,21 @@ describe('a new definition', () => {
   });
 });
 
+describe('the outcome state', () => {
+  it('colors the one chosen and outlines the rest, dimming none (#1042)', async () => {
+    const { redraw } = await open();
+    const states = () => [...document.querySelector('[role="radiogroup"][aria-label="Outcome state"]')!.querySelectorAll<HTMLElement>('[role="radio"]')];
+    const looks = () => Object.fromEntries(states().map((one) => [one.getAttribute('aria-checked') === 'true' ? 'chosen' : words(one), one.className]));
+    const outlined = 'qt-badge qt-badge-outline';
+    states()[0].click();
+    await redraw();
+    expect(looks()).toEqual({ chosen: 'qt-badge qt-badge-success', partial: outlined, failure: outlined, info: outlined });
+    states()[2].click();
+    await redraw();
+    expect(looks()).toEqual({ chosen: 'qt-badge qt-badge-destructive', success: outlined, partial: outlined, info: outlined });
+  });
+});
+
 describe('leaving', () => {
   it('goes at once when nothing is unsaved', async () => {
     const { closeTab } = await open();

@@ -188,6 +188,8 @@ describe('one walker for the grep-tests', () => {
     '__tests__/unit/lib/llm/image-transport.test.ts',
     // The theme scaffolder's temporary output directory.
     '__tests__/unit/packages/quilltap-themes-create.test.ts',
+    // Lists the built plugins and reads each `manifest.json` to find the chat providers; it runs them, it does not grep them.
+    '__tests__/unit/plugins/chat-model-list-failure.test.ts',
     // Reads the plugin's prompt files (Markdown content), not source.
     '__tests__/unit/plugins/default-system-prompts-content.test.ts',
   ])

@@ -87,27 +87,51 @@ export function heldValue<T>(state: () => AutosaveFieldState, stored: () => T, d
 }
 
 /**
+ * True while a save of the field has landed and `stored` still holds what it
+ * held before: the cached row reaches the page a tick after the save resolves.
+ * It ends when the stored value moves.
+ *
+ * It compares with what it saw when it was last read, so it must be read as
+ * the row is drawn and on every change, not only when the answer matters.
+ */
+function overtakenBySave(autosave: CharacterAutosave, key: string, state: () => AutosaveFieldState, stored: () => unknown): Signal<boolean> {
+  type Landed = ReturnType<CharacterAutosave['engine']['lastLanded']>;
+  return linkedSignal<{ landed: Landed; stored: unknown }, boolean>({
+    source: () => {
+      state(); // The engine is no signal; the field's state says when to read it again.
+      return { landed: autosave.engine.lastLanded(key), stored: stored() };
+    },
+    computation: (now, previous) => {
+      if (!previous || !sameValue(previous.source.stored, now.stored)) return false;
+      if (now.landed === previous.source.landed) return previous.value;
+      return !sameValue(now.landed?.value, now.stored);
+    },
+  }).asReadonly();
+}
+
+/**
  * One field's draft over the page's engine.
  *
  * A value typed back to what is stored needs no save, so its draft is given
  * up, unless a save has overtaken `stored`: one is in flight for this field, or
- * one has landed and its row has not reached the page yet (there is no draft
- * left, but the field still shows the text that was sent). Then the old value
- * is an edit like any other, and is sent.
+ * one has landed and its row has not reached the page yet. Then the old value
+ * is an edit like any other, and is sent. A draft proves nothing either way: it
+ * may have been typed while the save was out.
  */
 function draftBinding<T>(autosave: CharacterAutosave, key: string, stored: () => T, idle: boolean) {
   const state = computed(() => autosave.field(key));
   const discarded = signal(0);
   const shown = heldValue(state, stored, discarded);
-  const storedIsCurrent = (): boolean => {
-    if (autosave.engine.isSending(key)) return false;
-    return autosave.engine.hasDraft(key) || sameValue(untracked(shown), untracked(stored));
-  };
+  const overtaken = overtakenBySave(autosave, key, state, stored);
   return {
     state,
-    value: shown,
+    value: computed(() => {
+      overtaken(); // Keeps it abreast of every row the page draws.
+      return shown();
+    }),
     change: (value: T) => {
-      if (sameValue(value, untracked(stored)) && storedIsCurrent()) {
+      const storedIsCurrent = !untracked(overtaken) && !autosave.engine.isSending(key);
+      if (storedIsCurrent && sameValue(value, untracked(stored))) {
         discarded.update((n) => n + 1);
         autosave.engine.discard(key);
       } else {

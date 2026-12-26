@@ -8,6 +8,7 @@
  * by the ceiling is reported as a failed field.
  */
 
+import { streamingProvider } from '@/__tests__/helpers/cheap-llm-stream'
 import { REASONING_HEADROOM_TOKENS } from '@/lib/llm/reasoning-headroom'
 import {
   generateField,
@@ -46,7 +47,8 @@ describe('requireCompleteWizardAnswer', () => {
 
 describe('generateField', () => {
   function providerReturning(response: { content: string; finishReason: string }) {
-    return { sendMessage: jest.fn().mockResolvedValue(response) }
+    const sendMessage = jest.fn().mockResolvedValue(response)
+    return { sendMessage, ...streamingProvider(sendMessage) }
   }
 
   it('sends the answer budget plus reasoning headroom as max_tokens', async () => {

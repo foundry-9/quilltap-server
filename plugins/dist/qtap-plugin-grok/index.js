@@ -362,7 +362,7 @@ ${textContent}`
     if (this.refusalOf(response).refused) return "refusal";
     if (response.status === "completed") return "stop";
     if (response.status === "failed") return "error";
-    return "stop";
+    return null;
   }
   /**
    * Quilltap's usage from a Responses API usage block. Grok folds

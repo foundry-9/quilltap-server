@@ -1,3 +1,5 @@
+import { ENDED_WITHOUT_REASON_ASK_AGAIN_WARNING } from '@/lib/ui/salon/stream-helpers';
+
 import { helpStream } from './help-stream';
 import { done, heldReply, reply, server } from './testing';
 
@@ -33,7 +35,7 @@ describe('a help chat’s turn', () => {
       ),
     });
     const completed = vi.fn();
-    const stream = helpStream(completed);
+    const stream = helpStream(completed, vi.fn());
     expect(await stream.send('chat-1', 'Where are the characters?')).toBe('finished');
 
     expect(to(POST)[0].body).toEqual({ content: 'Where are the characters?' });
@@ -46,10 +48,21 @@ describe('a help chat’s turn', () => {
     expect(stream.error()).toBeNull();
   });
 
+  it.each([true, undefined])('warns that a reply may be missing its ending when its done frame says so: %s (#1107)', async (endedWithoutReason) => {
+    server({ [POST]: reply({ kind: 'content', text: 'Right this' }, { ...done('m-1'), endedWithoutReason }) });
+    const completed = vi.fn();
+    const warned = vi.fn();
+    const stream = helpStream(completed, warned);
+    expect(await stream.send('chat-1', 'Where are the characters?')).toBe('finished');
+    expect(warned.mock.calls).toEqual(endedWithoutReason ? [[ENDED_WITHOUT_REASON_ASK_AGAIN_WARNING]] : []);
+    expect(completed).toHaveBeenCalledWith('chat-1');
+    expect(stream.error()).toBeNull();
+  });
+
   it('shows the words as they come, and clears them when tools go to work', async () => {
     const held = heldReply();
     server({ [POST]: () => held.response });
-    const stream = helpStream(() => {});
+    const stream = helpStream(() => {}, vi.fn());
     const sent = stream.send('chat-1', 'Hello?');
     held.frame({ kind: 'content', text: 'Let me ' });
     held.frame({ kind: 'content', text: 'look.' });
@@ -63,7 +76,7 @@ describe('a help chat’s turn', () => {
 
   it('ends on an error frame with its message, and on a refusal with the server’s', async () => {
     const { table } = server({ [POST]: reply({ kind: 'error', message: 'No help characters', errorType: 'fatal_error', details: '' }) });
-    const stream = helpStream(() => {});
+    const stream = helpStream(() => {}, vi.fn());
     expect(await stream.send('chat-1', 'Hello?')).toBe('failed');
     expect(stream.error()).toBe('No help characters');
     expect(stream.isStreaming()).toBe(false);
@@ -80,7 +93,7 @@ describe('a help chat’s turn', () => {
     const held = heldReply();
     const { to } = server({ [POST]: () => held.response, [STOP]: { stopped: 1, settled: true } });
     const completed = vi.fn();
-    const stream = helpStream(completed);
+    const stream = helpStream(completed, vi.fn());
     const sent = stream.send('chat-1', 'Hello?');
     held.frame({ kind: 'content', text: 'Let me' });
     await vi.waitFor(() => expect(stream.content()).toBe('Let me'));
@@ -98,7 +111,7 @@ describe('a help chat’s turn', () => {
     let open!: (response: Response) => void;
     let stopped = 0;
     const { to } = server({ [POST]: () => new Promise((resolve) => (open = resolve)), [STOP]: () => ({ stopped, settled: true }) });
-    const stream = helpStream(() => {});
+    const stream = helpStream(() => {}, vi.fn());
     const sent = stream.send('chat-1', 'Hello?');
     await vi.waitFor(() => expect(to(POST)).toHaveLength(1));
     stream.leave();
@@ -115,7 +128,7 @@ describe('a help chat’s turn', () => {
     const held = heldReply();
     const { to } = server({ [POST]: () => held.response, [STOP]: { stopped: 1, settled: true } });
     const completed = vi.fn();
-    const stream = helpStream(completed);
+    const stream = helpStream(completed, vi.fn());
     const sent = stream.send('chat-1', 'Hello?');
     held.frame({ kind: 'toolResult', index: 0, name: 'help_navigate', success: true, result: { url: '/aurora' } });
     await vi.waitFor(() => expect(stream.navigationLinks()).toHaveLength(1));

@@ -17,7 +17,7 @@ jest.mock('@/lib/logging/create-logger', () => ({
 let base = ''
 const mockRepos = {
   docMountPoints: { findById: jest.fn() },
-  docMountFileLinks: { findByMountPointId: jest.fn(), update: jest.fn(), moveLink: jest.fn() },
+  docMountFileLinks: { findByMountPointId: jest.fn(), findByMountPointAndPath: jest.fn(async () => null), update: jest.fn(), moveLink: jest.fn() },
   docMountFolders: { findByMountPointId: jest.fn(), findByMountPointAndPath: jest.fn(), update: jest.fn(), delete: jest.fn() },
 }
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: () => mockRepos }))

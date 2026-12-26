@@ -155,6 +155,8 @@ When a Carina question fails, a system message from Prospero (the part of Quillt
 
 **My `@Name` line was posted as ordinary text.** The `@` was not at the start of a line, the name was not followed directly by `:` or `?`, there was no question, or an earlier line in the same message already fired.
 
+**A notice says the reply may be missing its ending.** The answerer's provider ended the answer without saying why, which usually means the connection closed partway. The answer is posted as it arrived. If it breaks off, ask again. A character that asked with the `ask_carina` tool is told the same thing with the answer. See [Connection Profiles](connection-profiles.md).
+
 **The answerer talks as if it had missed the conversation.** It did, by design. It cannot see the chat. Put the context you want into the question.
 
 **The answer is long or uses tools slowly.** The answerer may use up to five tool rounds. A fast model gives quicker answers. The progress panel above the composer shows which tool it is using at the moment.

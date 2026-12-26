@@ -6,6 +6,7 @@ import { queryKeys } from '@/lib/query/keys';
 
 import { clearBody, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, jsonResponse } from '../../testing/query-harness';
+import { ThemeService } from '../../theme/theme.service';
 import { ChatSettingsState } from '../settings/chat-settings-state';
 import { choose, control, SPOKEN } from '../settings-cards/card-spec-harness';
 import { AgentModeCard } from '../settings-cards/chat/agent-mode-card';
@@ -30,9 +31,11 @@ const HELD = {
 const legacy = (name: string) => new File([JSON.stringify({ manifest: { format: 'quilltap-export' }, data: {} })], name);
 
 let client: QueryClient;
+let refreshPreference: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   client = createTestQueryClient();
-  configureQueryTestBed(client, [ChatSettingsState, SPOKEN]);
+  refreshPreference = vi.fn(() => Promise.resolve());
+  configureQueryTestBed(client, [ChatSettingsState, SPOKEN, { provide: ThemeService, useValue: { refreshPreference } }]);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -274,6 +277,8 @@ describe('what the app had read, after an import (#899)', () => {
     button('Import').click();
     await bed.until(() => expect(words()).toContain('Import Complete'));
     await untilCard(() => expect(turns().value).toBe('25'));
+    // The theme is not in the query cache; its service reads it again (#1063).
+    expect(refreshPreference).toHaveBeenCalledTimes(1);
 
     choose(turns(), '5');
     const saves = () => asked.filter((one) => one.method === 'PUT').map((one) => JSON.parse(String(one.body)) as unknown);
@@ -290,9 +295,11 @@ describe('what the app had read, after an import (#899)', () => {
     const bed = openDialog(ImportDialog);
     await toOptions(bed);
     expect(isStale()).toBe(false);
+    expect(refreshPreference).not.toHaveBeenCalled();
     button('Import').click();
     await bed.until(() => expect(words()).toContain('Import Failed'));
     expect(isStale()).toBe(true);
+    expect(refreshPreference).toHaveBeenCalledTimes(1);
   });
 
   it('stands when the file was only looked at', async () => {
@@ -303,5 +310,6 @@ describe('what the app had read, after an import (#899)', () => {
     button('Cancel').click();
     expect(bed.closed).toHaveBeenCalledTimes(1);
     expect(isStale()).toBe(false);
+    expect(refreshPreference).not.toHaveBeenCalled();
   });
 });

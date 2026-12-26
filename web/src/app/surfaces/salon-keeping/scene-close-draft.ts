@@ -241,11 +241,15 @@ export class SceneCloseDraft {
     this.proposedFor = drawnFrom;
     this.proposing.set(true);
     try {
-      const { proposals } = await this.post<{ proposals: StandingProposal[] }>('scene-close-standing', { items });
-      if (run !== this.proposalRun) return;
+      const { proposals } = await this.post<{ proposals: StandingProposal[] }>(
+        'scene-close-standing',
+        { items },
+        this.abort.signal,
+      );
+      if (this.abort.signal.aborted || run !== this.proposalRun) return;
       this.proposals.set(proposals);
     } catch (err) {
-      if (run !== this.proposalRun) return;
+      if (this.abort.signal.aborted || run !== this.proposalRun) return;
       this.proposedFor = '';
       this.toasts.error(apiErrorMessage(err, 'The standing facts could not be proposed'));
     } finally {

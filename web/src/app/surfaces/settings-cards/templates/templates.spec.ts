@@ -128,7 +128,7 @@ describe('the Prompts card', () => {
     await until(() => expect(control('Name', dialog()).value).toBe('Half written'));
   });
 
-  it('says why a save was refused inside the dialog, with no Retry (#252)', async () => {
+  it('says why a save was refused in the dialog\'s footer, where a long prompt cannot scroll it away, with no Retry (#252, #1049)', async () => {
     const { until } = await card({ [`PUT ${PROMPTS}/mine`]: () => jsonResponse({ error: 'The ink has run.' }, 400) });
     button('Edit').click();
     await until(() => expect(control('Name', dialog()).value).toBe('Lighthouse keeper'));
@@ -136,6 +136,12 @@ describe('the Prompts card', () => {
     await until(() => expect(button('Save Changes', dialog()).disabled).toBe(false));
     button('Save Changes', dialog()).click();
     await until(() => expect(dialog().textContent).toContain('The ink has run.'));
+    const alert = dialog().querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('The ink has run.');
+    const footer = dialog().querySelector('.qt-dialog-footer')!;
+    expect(footer.contains(button('Save Changes', dialog()))).toBe(true);
+    expect(footer.contains(control('Name', dialog()))).toBe(false);
+    expect(footer.contains(alert)).toBe(true);
     expect(() => button('Retry', dialog())).toThrow();
   });
 

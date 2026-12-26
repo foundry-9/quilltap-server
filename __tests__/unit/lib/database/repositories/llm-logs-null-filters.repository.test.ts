@@ -27,6 +27,7 @@ jest.mock('@/lib/database/backends/sqlite/llm-logs-guard', () => ({
 }));
 
 import { LLMLogsRepository } from '@/lib/database/repositories/llm-logs.repository';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { LLMLog } from '@/lib/schemas/types';
 
 // The jest moduleNameMapper mocks bare `better-sqlite3`; require the real
@@ -127,6 +128,15 @@ describe('LLMLogsRepository null filters (real SQLite)', () => {
       mockDb.exec('DROP TABLE llm_logs');
       await expect(repo.getTotalTokenUsage()).resolves.toEqual(NONE);
       await expect(repo.getUsageByModelForRun(RUN)).resolves.toEqual([]);
+    });
+
+    it('answers a malformed row with the fallback, and throws only in a strict scope', async () => {
+      mockDb.prepare(`UPDATE llm_logs SET "usage" = 'not json' WHERE "autonomousRunId" = ?`).run(OTHER_RUN);
+      await expect(repo.count({})).resolves.toBe(5);
+      await expect(repo.getTotalTokenUsage()).resolves.toEqual(NONE);
+      await expect(repo.getStatsByProfile('providerModel')).resolves.toEqual([]);
+      await expect(withStrictRepositoryFailures(() => repo.getTotalTokenUsage())).rejects.toThrow('malformed JSON');
+      await expect(withStrictRepositoryFailures(() => repo.getStatsByProfile('providerModel'))).rejects.toThrow();
     });
 
     it('covers one run by model, capping each row\'s cache writes at its own prompt', async () => {

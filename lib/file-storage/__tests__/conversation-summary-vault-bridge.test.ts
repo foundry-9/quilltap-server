@@ -179,6 +179,13 @@ describe('writeConversationSummaryToVaults', () => {
     expect(body).toContain('They went on a quest.');
   });
 
+  it('names the whole cast in the file when not everybody is given one (#1024)', async () => {
+    await writeConversationSummaryToVaults({ ...baseWriteInput, participantCharacterIds: ['c1'], castCharacterIds: ['c1', 'c2'] });
+
+    expect(mockWriteDatabaseDocument).toHaveBeenCalledTimes(1);
+    expect(parseFrontmatter(mockWriteDatabaseDocument.mock.calls[0][2]).data).toMatchObject({ characterIds: ['c1', 'c2'] });
+  });
+
   it('replaces a prior file for the same conversation even under a different name', async () => {
     const priorContent = serializeFrontmatter({ conversationId: 'chat-123' }) + '\nold summary\n';
     mockListDatabaseFiles.mockResolvedValue([
@@ -267,5 +274,24 @@ describe('removeConversationSummariesFromVaults', () => {
 
     expect(mockDeleteDatabaseDocument).toHaveBeenCalledWith('vault-1', `${SUMMARIES_FOLDER}/Mine.md`);
     expect(mockDeleteDatabaseDocument).not.toHaveBeenCalledWith('vault-1', `${SUMMARIES_FOLDER}/Theirs.md`);
+  });
+
+  it('removes the file from an archived character’s vault, which the write skips', async () => {
+    mockGetRepositories.mockReturnValue({
+      characters: {
+        findByIdRaw: jest.fn(async (id: string) => ({ id, name: `Char ${id}`, archivedAt: '2026-06-01T00:00:00.000Z' })),
+      },
+    } as unknown as ReturnType<typeof getRepositories>);
+    mockListDatabaseFiles.mockResolvedValue([
+      { kind: 'file', relativePath: `${SUMMARIES_FOLDER}/Mine.md` },
+    ] as never);
+    mockReadDatabaseDocument.mockResolvedValue({
+      content: serializeFrontmatter({ conversationId: 'chat-123' }) + '\n', mtime: 0, size: 0,
+    });
+
+    await removeConversationSummariesFromVaults({ chatId: 'chat-123', participantCharacterIds: ['c1'] });
+
+    expect(mockDeleteDatabaseDocument).toHaveBeenCalledWith('vault-1', `${SUMMARIES_FOLDER}/Mine.md`);
+    expect(mockWriteDatabaseDocument).not.toHaveBeenCalled();
   });
 });

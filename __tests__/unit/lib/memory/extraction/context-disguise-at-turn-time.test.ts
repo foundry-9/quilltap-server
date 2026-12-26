@@ -15,6 +15,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { resolveMemorySettings } from '@/lib/memory/settings'
 import { buildExtractionContext } from '@/lib/memory/extraction'
+import { summaryReaders } from '@/lib/chat/context/seat-reach'
 import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types'
 import type { DisguiseSnapshot } from '@/lib/schemas/disguise.types'
 import type { TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
@@ -205,7 +206,7 @@ beforeEach(() => {
 describe('a turn spoken under a disguise that has since come off', () => {
   it('is told to a holder who was not in on it under the disguise name', async () => {
     prime(WORN_THEN_OFF)
-    const ctx = await buildExtractionContext(CHAT_ID, 'u1', { connectionProfileId: 'prof-1' })
+    const ctx = await buildExtractionContext(CHAT_ID, 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
 
     const heardByBen = await ctx.transcriptFor('char-ben', transcriptAt(WHILE_WORN))
 
@@ -216,7 +217,7 @@ describe('a turn spoken under a disguise that has since come off', () => {
 
   it('is told to a holder who was in on it under both names', async () => {
     prime(WORN_THEN_OFF)
-    const ctx = await buildExtractionContext(CHAT_ID, 'u1', { connectionProfileId: 'prof-1' })
+    const ctx = await buildExtractionContext(CHAT_ID, 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
 
     const heardByCleo = await ctx.transcriptFor('char-cleo', transcriptAt(WHILE_WORN))
 
@@ -225,7 +226,7 @@ describe('a turn spoken under a disguise that has since come off', () => {
 
   it('leaves the wearer out of the cast of a holder who could not place them then', async () => {
     prime(WORN_THEN_OFF)
-    const ctx = await buildExtractionContext(CHAT_ID, 'u1', { connectionProfileId: 'prof-1' })
+    const ctx = await buildExtractionContext(CHAT_ID, 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
 
     const bensCastThen = await ctx.castFor('char-ben', WHILE_WORN)
     const cleosCastThen = await ctx.castFor('char-cleo', WHILE_WORN)
@@ -239,7 +240,7 @@ describe('a turn spoken under a disguise that has since come off', () => {
 describe('a turn spoken with no disguise on', () => {
   it('keeps the real name for a turn from after the disguise came off', async () => {
     prime(WORN_THEN_OFF)
-    const ctx = await buildExtractionContext(CHAT_ID, 'u1', { connectionProfileId: 'prof-1' })
+    const ctx = await buildExtractionContext(CHAT_ID, 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
 
     const heardByBen = await ctx.transcriptFor('char-ben', transcriptAt(AFTER_IT_CAME_OFF))
 
@@ -250,7 +251,7 @@ describe('a turn spoken with no disguise on', () => {
   it('keeps the real name for a turn from before a disguise that is on now', async () => {
     // Still worn: only the `on` row.
     prime([WORN_THEN_OFF[0]])
-    const ctx = await buildExtractionContext(CHAT_ID, 'u1', { connectionProfileId: 'prof-1' })
+    const ctx = await buildExtractionContext(CHAT_ID, 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
 
     const before = await ctx.transcriptFor('char-ben', transcriptAt(BEFORE_IT_WENT_ON))
     const now = await ctx.transcriptFor('char-ben', transcriptAt(null))
@@ -262,7 +263,7 @@ describe('a turn spoken with no disguise on', () => {
 
   it('answers the same view for every moment in a chat nobody has worn a disguise in', async () => {
     prime([])
-    const ctx = await buildExtractionContext(CHAT_ID, 'u1', { connectionProfileId: 'prof-1' })
+    const ctx = await buildExtractionContext(CHAT_ID, 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
 
     const then = await ctx.castFor('char-ben', BEFORE_IT_WENT_ON)
     const later = await ctx.castFor('char-ben', AFTER_IT_CAME_OFF)
@@ -298,7 +299,7 @@ describe('a whisper in the turn', () => {
 
   it('is left out of the transcript of a holder who neither sent nor received it', async () => {
     prime([])
-    const ctx = await buildExtractionContext(CHAT_ID, 'u1', { connectionProfileId: 'prof-1' })
+    const ctx = await buildExtractionContext(CHAT_ID, 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
 
     const heardByCleo = await ctx.transcriptFor('char-cleo', whisperedTurn())
     const heardByBen = await ctx.transcriptFor('char-ben', whisperedTurn())

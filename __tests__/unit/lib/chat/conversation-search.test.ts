@@ -4,6 +4,7 @@
  */
 
 import {
+  conversationQueryInForce,
   conversationQueryPattern,
   findConversationMatches,
   searchableQuery,
@@ -35,6 +36,33 @@ describe('toSearchableText', () => {
     ['config\\_path is 2 \\* 3, \\*not emphasis\\*', 'config_path is 2 * 3, *not emphasis*'],
     ['for _ in list, and ____ too', 'for _ in list, and ____ too'],
     ['cre\u0300_me', 'cre\u0300_me'],
+    ['Work out 5*3 first', 'Work out 5*3 first'],
+    ['the _id of *.ts files', 'the _id of *.ts files'],
+    ['Call `__init__` on `*.ts`', 'Call __init__ on *.ts'],
+    ['Use `` a`*b*`c `` here', 'Use a`*b*`c here'],
+    ['*see `a*b` now*', 'see a*b now'],
+    ['*`code`* and *<b>bold</b>*', 'code and bold'],
+    ['a ` b *c* ` d', 'a b *c* d'],
+    ['one ` tick and *fine*', 'one ` tick and fine'],
+    ['\\`*fine*\\`', '`fine`'],
+    ['C:\\\\*fine*', 'C:\\fine'],
+    ['1\\. \\[so\\]', '1. [so]'],
+    ['**fine*', '*fine'],
+    ['~one~ ~~two~~ ~~~three~~~ ~5', 'one two ~~~three~~~ ~5'],
+    ['*one\n\ntwo*', '*one two*'],
+    ['- *one\n- two*', '*one two*'],
+    ['# *one\ntwo*', '*one two*'],
+    ['> *one\n>\n> two*', '*one two*'],
+    ['> *one\n> two*', 'one two'],
+    ['| a | b |\n|---|---|\n| 5*3 | 4*2 |\n| *x* | y |', '| a | b | |---|---| | 5*3 | 4*2 | | x | y |'],
+    ['```\n*.ts and __init__\n\n# *kept*\n```\n*fine*', '*.ts and __init__ # *kept* fine'],
+    ['~~~\n```\n*a*\n~~~\n*b*', '``` *a* b'],
+    ['```js\n*a*', '*a*'],
+    ['> ```\n> *a*\n> ```\n> *b*', '*a* b'],
+    ['> ```\n> *a*\n*b*', '*a* b'],
+    ['- ```\n  *a*\n  ```\n- *b*', '*a* b'],
+    ['Say ```*a*``` now', 'Say *a* now'],
+    ['a\uFDD00\uFDD1b `c`', 'a0b c'],
   ])('keeps marks that are text and drops those that are emphasis: %j', (source, expected) => {
     expect(toSearchableText(source)).toBe(expected)
   })
@@ -63,7 +91,13 @@ describe('conversationQueryPattern', () => {
 describe('searchableQuery', () => {
   it.each([
     [' *fine* ', 'fine'],
-    ['*fi', 'fi'],
+    ['*fi', '*fi'],
+    ['_id', '_id'],
+    ['5*3', '5*3'],
+    ['*.ts', '*.ts'],
+    ['__init__', 'init'],
+    ['`__init__`', '__init__'],
+    ['two   words', 'two words'],
     ['`config_path`', 'config_path'],
     ['2 * 3', '2 * 3'],
     ['a _ b', 'a _ b'],
@@ -113,13 +147,43 @@ describe('findConversationMatches', () => {
     ['__init__', 'Call `__init__` first'],
     ['*fine*', 'a *fine* morning'],
     ['*fine*', 'a fine morning'],
-    ['*fi', 'a *fine* morning'],
+    ['_id', 'Use the `_id` column'],
+    ['_id', 'Use the _id column'],
+    ['5*3', 'Work out 5*3 first'],
+    ['*.ts', 'Open `*.ts` now'],
+    ['*.ts', '```\n*.ts\n```'],
     ['_fine_', 'a _fine_ morning'],
     ['**fine** morning', 'a **fine** morning'],
     ['fine morning', 'a _fine_ morning'],
   ])('finds %j once in %j', (query, content) => {
     const { matches } = findConversationMatches([msg('1', content)], query, { limit: 10 })
     expect(matches.map(m => m.occurrences)).toEqual([1])
+  })
+
+  it.each([
+    ['_id', 'She said the candid idea was hers.'],
+    ['53', 'Work out 5*3 first'],
+    ['*fi', 'a *fine* morning'],
+  ])('does not find %j in %j', (query, content) => {
+    expect(findConversationMatches([msg('1', content)], query, { limit: 10 })).toEqual({ matches: [], total: 0 })
+  })
+
+  it.each([
+    ['5*3', 'Work out 5*3 first'],
+    ['__init__', 'Call `__init__` first'],
+    ['ts', 'Open `*.ts` now'],
+  ])('excerpts for %j what %j shows', (query, content) => {
+    const { matches } = findConversationMatches([msg('1', content)], query, { limit: 10 })
+    expect(matches[0].snippet).toBe(content.replace(/`/g, ''))
+  })
+
+  it('takes a query as typed when a message holds it so, and only then', () => {
+    const plain = msg('1', 'The initial plan')
+    const literal = msg('2', 'Call `__init__` first')
+    const search = (of: SearchableMessage[]) =>
+      findConversationMatches(of, '__init__', { limit: 10 }).matches.map(m => m.messageId)
+    expect(search([literal, plain])).toEqual(['2'])
+    expect(search([plain])).toEqual(['1'])
   })
 
   it('caps the list at the limit but reports the full total', () => {
@@ -142,5 +206,20 @@ describe('findConversationMatches', () => {
     expect(matches[0].snippet.startsWith('…')).toBe(true)
     expect(matches[0].snippet.endsWith('…')).toBe(true)
     expect(matches[0].snippet).toContain('needle')
+  })
+})
+
+describe('conversationQueryInForce', () => {
+  const literal = msg('1', 'Call `__INIT__` first')
+
+  it.each([
+    ['__init__', [literal], '__init__'],
+    ['__init__', [msg('1', 'The initial plan')], 'init'],
+    ['__init__', [{ ...literal, role: 'TOOL' }], 'init'],
+    ['*fine*', [msg('1', 'a *fine* morning')], 'fine'],
+    [' _id ', [], '_id'],
+    [' a ', [literal], null],
+  ])('gives for %j over %j the form %j', (query, messages, expected) => {
+    expect(conversationQueryInForce(messages, query)).toBe(expected)
   })
 })

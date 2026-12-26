@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
+import { ENDED_WITHOUT_REASON_DRAFT_WARNING } from '@/lib/ui/salon/stream-helpers';
+
 import { inContext, jsonResponse } from '../testing/query-harness';
 import { injectAgentStreamRun, type AgentStreamRun } from './agent-stream-run';
 
@@ -25,6 +27,7 @@ function stream(frames: object[], { open = false, signal }: { open?: boolean; si
 }
 
 let run: AgentStreamRun<{ subject: string }, string>;
+const onWarning = vi.fn();
 const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 
 beforeEach(() => {
@@ -34,6 +37,7 @@ beforeEach(() => {
       url: '/draft',
       readDone: ({ result }) => (typeof result['text'] === 'string' ? result['text'] : null),
       messages: WORDS,
+      onWarning,
     }),
   );
 });
@@ -41,6 +45,7 @@ afterEach(() => {
   TestBed.resetTestingModule();
   vi.unstubAllGlobals();
   fetchMock.mockReset();
+  onWarning.mockReset();
 });
 
 describe('injectAgentStreamRun', () => {
@@ -63,6 +68,19 @@ describe('injectAgentStreamRun', () => {
     expect(run.toolCalls()).toMatchObject([{ name: 'search', pending: false, success: false }]);
     expect(fetchMock.mock.calls[0][0]).toBe('/draft');
     expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({ subject: 'car' });
+  });
+
+  it('returns a result that may be missing its ending, and warns of it until the next run (#1112)', async () => {
+    fetchMock.mockResolvedValueOnce(stream([{ kind: 'agentResult', result: { text: 'Rain on the' }, endedWithoutReason: true }]));
+    expect(await run.run({ subject: 'car' })).toBe('Rain on the');
+    expect(run.phase()).toBe('done');
+    expect(run.endedWithoutReason()).toBe(true);
+    expect(onWarning.mock.calls).toEqual([[ENDED_WITHOUT_REASON_DRAFT_WARNING]]);
+
+    fetchMock.mockResolvedValueOnce(stream([{ kind: 'agentResult', result: { text: 'Rain on the cobbles.' } }]));
+    expect(await run.run({ subject: 'car' })).toBe('Rain on the cobbles.');
+    expect(run.endedWithoutReason()).toBe(false);
+    expect(onWarning).toHaveBeenCalledTimes(1);
   });
 
   it.each([

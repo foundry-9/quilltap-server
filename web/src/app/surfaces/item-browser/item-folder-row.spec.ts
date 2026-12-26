@@ -129,6 +129,63 @@ describe('ItemFolderRow', () => {
     expect(rename).toHaveBeenCalledTimes(2);
   });
 
+  describe.each([
+    ['row', false],
+    ['tile', true],
+  ])('while a rename from its %s is being saved', (_where, tile) => {
+    let answers: ((renamed: boolean) => void)[];
+    const answer = async (renamed: boolean) => {
+      answers.shift()!(renamed);
+      await settle(fixture);
+    };
+
+    beforeEach(async () => {
+      answers = [];
+      await show((host) => {
+        host.tile.set(tile);
+        host.extra.set([{ key: 'copy', label: 'Copy to…' }]);
+        host.rename.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+      });
+      await choose('rename');
+      expect(box()!.readOnly).toBe(false);
+      type('Evening');
+      pressKey('Enter', box()!);
+      await settle(fixture);
+    });
+
+    it('holds the box read-only with its focus, and frees it for another name if refused', async () => {
+      expect(box()!.readOnly).toBe(true);
+      expect(box()!.disabled).toBe(false);
+      expect(document.activeElement).toBe(box());
+
+      await answer(false);
+      expect(box()!.readOnly).toBe(false);
+      type('Gala');
+      pressKey('Enter', box()!);
+      expect(fixture.componentInstance.rename.mock.calls).toEqual([['Evening'], ['Gala']]);
+      await answer(true);
+      expect(box()).toBeNull();
+    });
+
+    it.each([true, false])('does not offer Rename again after Escape until the answer (%s) arrives', async (renamed) => {
+      const offered = () => [...element.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent);
+      pressKey('Escape', box()!);
+      await settle(fixture);
+      expect(box()).toBeNull();
+      menuButton()!.click();
+      await settle(fixture);
+      expect(offered()).toEqual(['Copy to…', 'Delete']);
+
+      await answer(renamed);
+      expect(box()).toBeNull();
+      expect(offered()).toEqual(['Rename', 'Copy to…', 'Delete']);
+      element.querySelector<HTMLButtonElement>('[data-action="rename"]')!.click();
+      await settle(fixture);
+      expect(box()!.readOnly).toBe(false);
+      expect(box()!.value).toBe('Formal');
+    });
+  });
+
   it('keeps the box open when the rename is refused', async () => {
     await show((host) => host.rename.mockResolvedValue(false));
     await choose('rename');

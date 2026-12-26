@@ -24,7 +24,7 @@ A tag with no style shows only its name, in gray. To give it a look:
 2. Choose **Add Style**. A card for that tag appears, with a live preview.
 3. Adjust the options below.
 
-Every change saves automatically, and a short message confirms it. There is no Save button. Color changes save after you stop dragging for half a second, or at once if you leave the Tags card before then. The new look appears everywhere that tag is shown.
+Every change saves automatically, and a short message confirms it. There is no Save button. Color changes save after you stop dragging for half a second, or at once if you leave the Tags card, close or reload the page, or switch to another browser tab before then. The new look appears everywhere that tag is shown.
 
 | Option | What it does |
 |---|---|
@@ -108,7 +108,7 @@ The Tags card cannot rename a tag. To change a name, create a new tag with the n
 ## If something goes wrong
 
 **A change does not appear.**
-A small message confirms each save. If a style change cannot be saved, a message says so and the tag goes back to its last saved look. Check your connection and make the change again. A color you pick just before leaving the card is still saved, but without the confirming message.
+A small message confirms each save. If a style change cannot be saved, a message says so and the tag goes back to its last saved look. Check your connection and make the change again. A color you pick just before leaving the card or the page is still saved, but without the confirming message.
 
 **The Add Style menu is empty.**
 Every tag already has a style, or there are no tags yet. Add a tag to a character or connection profile first.

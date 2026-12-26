@@ -6,6 +6,8 @@
  *
  *   - provider models keep the base URL in the key: an upsert without one
  *     never matches (or wipes the URL from) a row stored with one;
+ *   - a fetched model list removes the saved rows it no longer names, for the
+ *     same provider, model type and base URL only (#1086);
  *   - concurrent upserts of one key leave one row, whether or not the table
  *     carries its unique index (tables minted from the Zod schema do not);
  *   - a lost race on the unique index resolves to the winning row;
@@ -147,13 +149,97 @@ describe('provider models (#414)', () => {
     const repo = new ProviderModelsRepository();
     const fetched = [{ modelId: 'llama3' }, { modelId: 'qwen3', contextWindow: 32768 }];
 
-    expect(await repo.upsertModelsForProvider('OLLAMA', fetched, 'chat', OLLAMA_URL)).toEqual({ created: 2, updated: 0 });
-    expect(await repo.upsertModelsForProvider('OLLAMA', fetched, 'chat', OLLAMA_URL)).toEqual({ created: 0, updated: 2 });
-    expect(await repo.upsertModelsForProvider('OLLAMA', fetched, 'chat')).toEqual({ created: 2, updated: 0 });
+    expect(await repo.upsertModelsForProvider('OLLAMA', fetched, 'chat', OLLAMA_URL)).toEqual({ created: 2, updated: 0, removed: 0 });
+    expect(await repo.upsertModelsForProvider('OLLAMA', fetched, 'chat', OLLAMA_URL)).toEqual({ created: 0, updated: 2, removed: 0 });
+    expect(await repo.upsertModelsForProvider('OLLAMA', fetched, 'chat')).toEqual({ created: 2, updated: 0, removed: 0 });
 
     expect(rowCount('provider_models')).toBe(4);
     const withUrl = mockDb.prepare('SELECT COUNT(*) AS c FROM provider_models WHERE baseUrl = ?').get(OLLAMA_URL) as { c: number };
     expect(withUrl.c).toBe(2);
+  });
+
+  describe('a fetched list replaces the saved one (#1086)', () => {
+    const A = { modelId: 'llama3' };
+    const B = { modelId: 'nomic-embed-text' };
+    const saved = () =>
+      (
+        mockDb
+          .prepare('SELECT provider, modelType, baseUrl, modelId FROM provider_models')
+          .all() as Array<Record<string, string | null>>
+      )
+        .map((r) => [r.provider, r.modelType, r.baseUrl ?? 'none', r.modelId].join(' '))
+        .sort();
+
+    /** A and B saved under every combination the prune must tell apart. */
+    async function seed() {
+      const repo = new ProviderModelsRepository();
+      await repo.upsertModelsForProvider('OLLAMA', [A, B], 'chat', OLLAMA_URL);
+      await repo.upsertModelsForProvider('OLLAMA', [A, B], 'chat', 'http://attic.example:11434');
+      await repo.upsertModelsForProvider('OLLAMA', [A, B], 'chat');
+      await repo.upsertModelsForProvider('OLLAMA', [A, B], 'embedding', OLLAMA_URL);
+      await repo.upsertModelsForProvider('OLLAMA', [A, B], 'embedding');
+      await repo.upsertModelsForProvider('LLAMACPP', [A, B], 'chat', OLLAMA_URL);
+      await repo.upsertModelsForProvider('LLAMACPP', [A, B], 'chat');
+      return repo;
+    }
+
+    it.each([
+      ['with a base URL', OLLAMA_URL, `OLLAMA chat ${OLLAMA_URL} nomic-embed-text`],
+      ['without one', undefined, 'OLLAMA chat none nomic-embed-text'],
+      ['with an empty one', '', 'OLLAMA chat none nomic-embed-text'],
+    ])('%s: only the unlisted row of that provider, type and address goes', async (_name, baseUrl, gone) => {
+      const repo = await seed();
+      const before = saved();
+      expect(before).toHaveLength(14);
+
+      expect(await repo.upsertModelsForProvider('OLLAMA', [A], 'chat', baseUrl)).toEqual({
+        created: 0,
+        updated: 1,
+        removed: 1,
+      });
+
+      expect(saved()).toEqual(before.filter((row) => row !== gone));
+    });
+
+    it('an empty list changes nothing', async () => {
+      const repo = await seed();
+      const before = saved();
+
+      expect(await repo.upsertModelsForProvider('OLLAMA', [], 'chat', OLLAMA_URL)).toEqual({
+        created: 0,
+        updated: 0,
+        removed: 0,
+      });
+
+      expect(saved()).toEqual(before);
+    });
+
+    it('a listed model whose upsert failed keeps its row', async () => {
+      const repo = await seed();
+      const before = saved();
+      mockFailFinds = true;
+
+      const result = await repo.upsertModelsForProvider('OLLAMA', [A, B], 'chat', OLLAMA_URL);
+
+      expect(result).toEqual({ created: 0, updated: 0, removed: 0 });
+      expect(saved()).toEqual(before);
+    });
+
+    it('a failed delete still counts the refreshed rows', async () => {
+      const repo = await seed();
+      const before = saved();
+      mockDb.exec(
+        `CREATE TRIGGER refuse_delete BEFORE DELETE ON provider_models BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+      );
+
+      expect(await repo.upsertModelsForProvider('OLLAMA', [A], 'chat', OLLAMA_URL)).toEqual({
+        created: 0,
+        updated: 1,
+        removed: 0,
+      });
+
+      expect(saved()).toEqual(before);
+    });
   });
 
   it('an empty base URL is stored as none and is the same key as none', async () => {

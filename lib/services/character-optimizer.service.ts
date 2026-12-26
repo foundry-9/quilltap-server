@@ -257,11 +257,15 @@ function coerceSuggestionText(value: unknown): string {
  * cleanly, so the parse guard never fires — and the array operations that
  * follow then threw a TypeError that aborted the whole optimization run,
  * discarding every suggestion the earlier sub-steps had already produced
- * (bug 119). Anything genuinely unusable becomes an empty array.
+ * (bug 119).
+ *
+ * An empty array, a known wrapper around one, and an empty object all mean
+ * "nothing to suggest". `null` means the answer is not a list of suggestions
+ * at all, which the caller must report as a failed pass (#1066).
  */
-export function coerceSuggestionArray(value: unknown): OptimizerSuggestion[] {
+export function coerceSuggestionArray(value: unknown): OptimizerSuggestion[] | null {
   if (Array.isArray(value)) return value as OptimizerSuggestion[];
-  if (!value || typeof value !== 'object') return [];
+  if (!value || typeof value !== 'object') return null;
   const record = value as Record<string, unknown>;
   // A wrapper object: take the first plausibly-named array property.
   for (const key of ['suggestions', 'items', 'results', 'data', 'amendments']) {
@@ -269,7 +273,13 @@ export function coerceSuggestionArray(value: unknown): OptimizerSuggestion[] {
   }
   // A lone suggestion object, un-arrayed. `field` is the shape's fingerprint.
   if (typeof record.field === 'string') return [record as unknown as OptimizerSuggestion];
-  return [];
+  return Object.keys(record).length === 0 ? [] : null;
+}
+
+/** A suggestion's significance as a number, also when the model quoted it; null when it gave none. */
+function readSignificance(value: unknown): number | null {
+  const read = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return typeof read === 'number' && Number.isFinite(read) ? read : null;
 }
 
 /**
@@ -1257,6 +1267,9 @@ export async function runCharacterOptimizer(
         profileParams(profile),
       );
 
+      const unreadable = (cause?: unknown) =>
+        new Error(`The model's answer for "${label}" could not be read as suggestions`, { cause });
+
       let rawParsed: unknown;
       try {
         rawParsed = parseLLMJson<unknown>(raw);
@@ -1268,9 +1281,18 @@ export async function runCharacterOptimizer(
           rawTail: raw.slice(-200),
           error: getErrorMessage(parseError),
         });
-        throw new Error(`The model's answer for "${label}" could not be read as suggestions`, { cause: parseError });
+        throw unreadable(parseError);
       }
       const parsed = coerceSuggestionArray(rawParsed);
+      if (parsed === null) {
+        logger.warn('[CharacterOptimizer] Sub-step answered with something other than a list of suggestions', {
+          characterId,
+          subStep: label,
+          parsedType: rawParsed === null ? 'null' : typeof rawParsed,
+          topLevelKeys: rawParsed && typeof rawParsed === 'object' ? Object.keys(rawParsed).slice(0, 20) : [],
+        });
+        throw unreadable();
+      }
       if (!Array.isArray(rawParsed)) {
         logger.warn('[CharacterOptimizer] Sub-step answered with a non-array; coerced', {
           characterId,
@@ -1280,8 +1302,25 @@ export async function runCharacterOptimizer(
         });
       }
 
-      const filtered = parsed
-        .filter((s) => s && typeof s.significance === 'number' && s.significance >= MIN_SIGNIFICANCE_THRESHOLD)
+      // An entry without a significance cannot be judged, so it is dropped; a
+      // list of nothing else was not read, which is not "nothing to suggest".
+      const readable = parsed.flatMap((s) => {
+        const significance = readSignificance(s?.significance);
+        return significance === null ? [] : [{ ...s, significance }];
+      });
+      const dropped = parsed.length - readable.length;
+      if (dropped > 0) {
+        logger.warn('[CharacterOptimizer] Dropped suggestions without a readable significance', {
+          characterId,
+          subStep: label,
+          dropped,
+          total: parsed.length,
+        });
+        if (readable.length === 0) throw unreadable();
+      }
+
+      const filtered = readable
+        .filter((s) => s.significance >= MIN_SIGNIFICANCE_THRESHOLD)
         .map((s) => ({
           ...s,
           id: crypto.randomUUID(),

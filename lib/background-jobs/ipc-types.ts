@@ -166,6 +166,9 @@ export interface ChildShutdownAckMessage {
  *   - `writeDocToolBlob` — `doc_write_blob`'s write (`writeDocToolBlob`): the
  *     byte pipeline transcodes, extracts text and chunks on real rows, and
  *     the tool reports the path and size of what was stored (#427)
+ *   - `saveImageToAlbum` — a character's `keep_image` (`saveImageToAlbumOnHost`):
+ *     the duplicate check, the album's lock and the link write run on real
+ *     rows in one process; a refusal comes back as data (#1072)
  *   - `writeConversationSummaryToVaults` — mirror a context summary into every
  *     participant character's vault
  *   - `removeConversationSummariesFromVaults` — sweep a deleted conversation's
@@ -195,6 +198,23 @@ export interface ChildShutdownAckMessage {
  *     (`releaseHeldMailOnHost`): serialised per disguise in the parent and
  *     struck from the queue on real rows, so a child release and a parent
  *     release never deliver the same letter twice (#451)
+ *   - `storeFoldedSummary` — a finished context-summary fold
+ *     (`storeFoldedSummaryOnHost`): the parent checks that the summary and the
+ *     folded lines are still the ones the fold read, then writes the row, the
+ *     whisper and the vault copies, or nothing; the answer comes back (#1102)
+ *   - `remirrorContextSummary` — the regenerate job's step for one chat
+ *     (`remirrorContextSummaryOnHost`): the parent reads the summary the chat
+ *     has now and writes the vault copies under the same lock (#1102)
+ *   - `advanceFoldCursor` — a fold pass's cursor moved past a slice it has read
+ *     (`advanceFoldCursorOnHost`): committed with the slice's memories, and
+ *     only ever forward; where it then stands comes back (#1119)
+ *   - `linkFragments` — an episode's links to its fragments
+ *     (`linkFragmentsOnHost`): its stretch is not read again, so they commit
+ *     with the episode (#1119)
+ *   - `changeFolderStoreIndex` — the index half of a write, move or delete in
+ *     a folder-backed store (`changeFolderStoreIndexOnHost`): the disk has
+ *     changed already, so the index does not wait for the job (#1116, #1121). Sent
+ *     through `callParent` (`lib/process/parent-call.ts`)
  * `writeCharacterAvatarToVault`/`writeLanternBackgroundToMountStore`/
  * `writeWardrobeItemImage` embed a
  * server-generated `blobId`/`linkId` (deduped by sha, so the id may reference a
@@ -215,6 +235,7 @@ export interface ChildHostRpcRequestMessage {
     | 'writeLanternBackgroundToMountStore'
     | 'writeWardrobeItemImage'
     | 'writeDocToolBlob'
+    | 'saveImageToAlbum'
     | 'writeConversationSummaryToVaults'
     | 'removeConversationSummariesFromVaults'
     | 'startScheduledAutonomousRun'
@@ -225,7 +246,12 @@ export interface ChildHostRpcRequestMessage {
     | 'applyConsolidation'
     | 'editMemory'
     | 'supersedeStaleMemories'
-    | 'releaseHeldMail';
+    | 'releaseHeldMail'
+    | 'storeFoldedSummary'
+    | 'remirrorContextSummary'
+    | 'advanceFoldCursor'
+    | 'linkFragments'
+    | 'changeFolderStoreIndex';
   args: unknown[];
 }
 

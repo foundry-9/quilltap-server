@@ -11,6 +11,7 @@
 
 import type { Memory } from '@/lib/schemas/types';
 import type { MemoryEditPatch } from '@/lib/memory/admission';
+import { isOriginKeyword } from '@/lib/memory/origin-keywords';
 import type { MatchExcerpt, TextMatcher } from './text-matcher';
 
 export interface MemoryRewrite {
@@ -24,7 +25,9 @@ export interface MemoryRewrite {
 
 /**
  * The fields of one memory a replace would rewrite: content, summary and
- * keywords. Null when the term appears in none of them.
+ * keywords. Null when the term appears in none of them. A marker of origin
+ * among the keywords is not text to rewrite: `updateMemory` would put it back,
+ * so it is neither changed nor counted.
  */
 export function planMemoryRewrite(
   memory: Pick<Memory, 'content' | 'summary' | 'keywords'>,
@@ -58,6 +61,7 @@ export function planMemoryRewrite(
   if (memory.keywords && memory.keywords.length > 0) {
     let keywordHits = 0;
     const keywords = memory.keywords.map((keyword) => {
+      if (isOriginKeyword(keyword)) return keyword;
       const replaced = matcher.replace(keyword);
       if (replaced.count > 0) {
         keywordHits += replaced.count;

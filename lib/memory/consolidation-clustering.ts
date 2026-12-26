@@ -29,7 +29,8 @@
  *      occasions stay distinct — at a one-day grain, and like the date guard
  *      it never blocks on a missing timestamp.
  *
- * {@link selectClusters} then applies the size floor and the run budget.
+ * {@link selectClusters} then applies the size floor, sets aside the clusters
+ * the caller cannot fold, and applies the run budget to the rest.
  *
  * @module memory/consolidation-clustering
  */
@@ -305,17 +306,25 @@ export interface ClusterSelection<C extends Cluster = Cluster> {
   selected: C[]
   /** Qualified clusters past the budget — left for the next run, untouched. */
   deferred: C[]
+  /** Qualified clusters the caller's `setAside` turned away, best score first — they use none of the budget. */
+  setAside: C[]
   /** Clusters below the size floor; their never-considered rows get `consolidatedAt`. */
   belowMin: C[]
   /** Clusters with nothing new since every member was last considered — skipped silently. */
   stale: C[]
 }
 
-export interface SelectClustersOptions {
+export interface SelectClustersOptions<C extends Cluster = Cluster> {
   minClusterSize: number
   matureAfterDays: number
   maxClusters: number
   nowMs: number
+  /**
+   * True for a cluster the caller knows it cannot fold. Asked only of clusters
+   * that qualify, and before the budget, so such a cluster never takes the
+   * place of one that can be folded (#1011).
+   */
+  setAside?: (cluster: C) => boolean
 }
 
 /**
@@ -350,16 +359,17 @@ export function clusterHasNewMaterial(members: readonly ClusterItem[]): boolean 
 }
 
 /**
- * Apply the size floor, the "anything new?" check, and the per-run budget:
- * qualified clusters are ordered by total member `reinforcedImportance` and the
- * top `maxClusters` are selected.
+ * Apply the size floor, the "anything new?" check, the caller's `setAside`, and
+ * the per-run budget: the remaining qualified clusters are ordered by total
+ * member `reinforcedImportance` and the top `maxClusters` are selected.
  */
 export function selectClusters<C extends Cluster>(
   clusters: readonly C[],
   itemsById: ReadonlyMap<string, ClusterItem>,
-  opts: SelectClustersOptions,
+  opts: SelectClustersOptions<C>,
 ): ClusterSelection<C> {
   const qualified: C[] = []
+  const setAside: C[] = []
   const belowMin: C[] = []
   const stale: C[] = []
 
@@ -377,14 +387,20 @@ export function selectClusters<C extends Cluster>(
       belowMin.push(cluster)
       continue
     }
+    if (opts.setAside?.(cluster)) {
+      setAside.push(cluster)
+      continue
+    }
     qualified.push(cluster)
   }
 
   qualified.sort((a, b) => b.score - a.score)
+  setAside.sort((a, b) => b.score - a.score)
   const budget = Math.max(0, Math.floor(opts.maxClusters))
   return {
     selected: qualified.slice(0, budget),
     deferred: qualified.slice(budget),
+    setAside,
     belowMin,
     stale,
   }

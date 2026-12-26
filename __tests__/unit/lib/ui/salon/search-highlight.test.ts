@@ -52,7 +52,9 @@ describe('paintSearchHighlight', () => {
     ['config_path', '<p>Set <code>config_path</code> or config_path</p>', ['config_path', 'config_path']],
     ['__init__', '<p>Call <code>__init__</code></p>', ['__init__']],
     ['a*b', '<p>So a*b is c</p>', ['a*b']],
-    ['*fine*', '<p>a <em>fine</em> morning</p>', ['fine']],
+    ['fine', '<p>a <em>fine</em> morning</p>', ['fine']],
+    ['__init__', '<p>The initial <code>__init__</code></p>', ['__init__']],
+    ['_id', '<p>A candid idea</p>', []],
   ])('paints %j over the page as it is shown', (query, html, expected) => {
     paintSearchHighlight(container(html), query)
     expect(painted()).toEqual(expected)

@@ -185,6 +185,25 @@ describe('the composer', () => {
     await finish();
   });
 
+  it('shows an upload on its way, and sends without the file once it is cancelled (#1026)', async () => {
+    const server = new SalonServer([], {}, { [`POST /api/v1/chats/${CHAT_ID}/files`]: () => new Promise<Response>(() => {}) });
+    const { write, element, editor, sent, until, finish } = await compose(server);
+    editor.imagePaste.emit(new File(['x'], 'map.png', { type: 'image/png' }));
+    await write('Never mind the picture.');
+    await until(() => expect(element.querySelector('.qt-chat-attachment-chip')?.textContent).toContain('map.png'));
+    expect(button(element, 'Send message').disabled).toBe(true);
+
+    button(element, 'Cancel upload of map.png').click();
+    await until(() => expect(button(element, 'Send message').disabled).toBe(false));
+    expect(element.querySelector('.qt-chat-attachment-chip')).toBeNull();
+    expect(button(element, 'Attach file').disabled).toBe(false);
+    button(element, 'Send message').click();
+    await until(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].body).toMatchObject({ content: 'Never mind the picture.' });
+    expect((sent()[0].body as { linkIds?: string[] }).linkIds ?? []).toEqual([]);
+    await finish();
+  });
+
   it('is shut in a chat with nobody in it', async () => {
     const { element } = await compose(new SalonServer([], { participants: [seat('seat-percival', 'Percival Quoin', 'llm', { isActive: false })] }));
     expect(element.textContent).toContain('No characters in this chat');

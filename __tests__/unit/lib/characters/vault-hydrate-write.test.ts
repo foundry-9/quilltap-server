@@ -1393,6 +1393,7 @@ describe('applyDocumentStoreWriteOverlay — corrupt properties.json (Bug 8)', (
 
   function wireVaultCharacter() {
     getRepositoriesMock.mockReturnValue({
+      docMountFileLinks: { findByMountPointAndPath: async () => null },
       characters: {
         findByIdRaw: jest.fn().mockResolvedValue({
           id: CHAR_ID,
@@ -1504,6 +1505,7 @@ describe('properties.json — diagram settings (canDrawDiagrams, diagramStyle)',
   beforeEach(() => {
     jest.clearAllMocks();
     getRepositoriesMock.mockReturnValue({
+      docMountFileLinks: { findByMountPointAndPath: async () => null },
       characters: {
         findByIdRaw: jest.fn().mockResolvedValue({
           id: CHAR_ID,
@@ -1584,6 +1586,7 @@ describe('properties.json — character kind', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     getRepositoriesMock.mockReturnValue({
+      docMountFileLinks: { findByMountPointAndPath: async () => null },
       characters: {
         findByIdRaw: jest.fn().mockResolvedValue({
           id: CHAR_ID,
@@ -1655,6 +1658,7 @@ describe('applyDocumentStoreWriteOverlay — physical-prompts.json humanoid flag
   beforeEach(() => {
     jest.clearAllMocks();
     getRepositoriesMock.mockReturnValue({
+      docMountFileLinks: { findByMountPointAndPath: async () => null },
       characters: {
         findByIdRaw: jest.fn().mockResolvedValue({
           id: CHAR_ID,

@@ -8,7 +8,7 @@ jest.mock('@/lib/instance-settings', () => ({
   getInstanceSettings: jest.fn(),
 }))
 jest.mock('@/lib/logger', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn().mockReturnThis() },
 }))
 
 import { defaultInstanceSettings, getInstanceSettings } from '@/lib/instance-settings'

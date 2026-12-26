@@ -236,6 +236,74 @@ describe('file transport synchronous flush', () => {
   });
 });
 
+// #1073: the migration logger writes past the queue, since its caller may exit next.
+describe('file transport synchronous append', () => {
+  let root: string;
+
+  const numbers = (file: string) => lines(file).map((l) => (JSON.parse(l) as LogData).context.n);
+  const counted = (transport: object) => (transport as { fileSizes: Map<string, number> }).fileSizes.get('combined');
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-file-append-'));
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('writes nothing twice while a queued append is under way, and counts every byte', async () => {
+    const dir = path.join(root, 'logs');
+    const mod = freshCopy<FileModule>('@/lib/logging/transports/file');
+    const transport = new mod.FileTransport(dir);
+    await transport.write(record(0, 'info'));
+
+    let finish!: () => void;
+    let begun!: () => void;
+    const started = new Promise<void>((resolve) => { begun = resolve; });
+    jest.spyOn(fs.promises, 'appendFile').mockImplementationOnce(async (file, data) => {
+      begun();
+      await new Promise<void>((resolve) => { finish = resolve; });
+      fs.appendFileSync(file as string, data as string);
+    });
+    const queued = [transport.write(record(1, 'info')), transport.write(record(2, 'info'))];
+    await started;
+
+    expect(transport.appendSync(record(3, 'error'))).toBe(true);
+    expect(numbers(path.join(dir, 'combined.log'))).toEqual([0, 3]);
+    expect(numbers(path.join(dir, 'error.log'))).toEqual([3]);
+
+    finish();
+    await Promise.all(queued);
+    expect(numbers(path.join(dir, 'combined.log'))).toEqual([0, 3, 1, 2]);
+    expect(counted(transport)).toBe(fs.statSync(path.join(dir, 'combined.log')).size);
+  });
+
+  it('counts lines written before the directory set-up has finished, so the next line rotates', async () => {
+    const dir = path.join(root, 'not', 'there', 'yet');
+    const mod = freshCopy<FileModule>('@/lib/logging/transports/file');
+    const size = Buffer.byteLength(JSON.stringify(record(0, 'info')) + '\n');
+    const transport = new mod.FileTransport(dir, size * 2, 3);
+
+    for (const n of [0, 1, 2]) expect(transport.appendSync(record(n, 'info'))).toBe(true);
+    expect(numbers(path.join(dir, 'combined.log'))).toEqual([0, 1, 2]);
+
+    await transport.write(record(3, 'info'));
+    expect(numbers(path.join(dir, 'combined.0.log'))).toEqual([0, 1, 2]);
+    expect(numbers(path.join(dir, 'combined.log'))).toEqual([3]);
+  });
+
+  it('answers false, and does not throw, when the folder cannot be written', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const blocked = path.join(root, 'a-file');
+    fs.writeFileSync(blocked, '');
+    const mod = freshCopy<FileModule>('@/lib/logging/transports/file');
+    const transport = new mod.FileTransport(path.join(blocked, 'logs'));
+    expect(transport.appendSync(record(1, 'info'))).toBe(false);
+    await (transport as unknown as { initPromise: Promise<void> }).initPromise;
+  });
+});
+
 describe('logger transports in the job child', () => {
   const saved = { ...process.env };
   let root: string;

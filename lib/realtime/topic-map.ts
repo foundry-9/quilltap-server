@@ -57,6 +57,13 @@ export const ALL_REALTIME_PREFIXES: readonly QueryKeyPrefix[] = [
   queryKeys.chats.sceneClosesAll,
   queryKeys.brahmaConsole.all,
   queryKeys.calliope.all,
+  // The settings kept under other namespaces (the memory documents, the job
+  // cap) are reached by `memories.all` and `system.tasksQueue` above.
+  queryKeys.settings.all,
+  queryKeys.connectionProfiles.all,
+  queryKeys.imageProfiles.all,
+  queryKeys.embeddingProfiles.all,
+  queryKeys.apiKeys.all,
 ]
 
 /**
@@ -166,6 +173,38 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
     case 'histories':
       // History cards, and the Salon's close dividers (a close publishes this).
       return [queryKeys.histories.all, queryKeys.chats.sceneClosesAll]
+
+    case 'settings':
+      // An instance-wide setting or a text-replacement rule was written. The
+      // Commonplace Book's settings documents sit under `memories`, and the
+      // job cap is read with the tasks queue; the memories themselves are left
+      // alone.
+      return [
+        queryKeys.settings.all,
+        queryKeys.memories.recallConfig,
+        queryKeys.memories.consolidationConfig,
+        queryKeys.memories.extractionModeConfig,
+        queryKeys.memories.maintenanceConfig,
+        queryKeys.memories.extractionLimitsConfig,
+        queryKeys.system.tasksQueue,
+      ]
+
+    case 'profiles':
+    case 'apiKeys':
+      // A connection, image or embedding profile was written, or another made
+      // the default. Each prefix also reaches what hangs under its list. The API
+      // keys re-read too: a new profile may use a key this window has not seen,
+      // which `findTroubledProfiles` would report as missing.
+      //
+      // An API key added, changed or deleted (#1098) reaches the same lists: a
+      // profile's row carries its key's label and whether it has one at all
+      // (`ProfileRow.apiKey`), and a key write does not write the profile.
+      return [
+        queryKeys.connectionProfiles.all,
+        queryKeys.imageProfiles.all,
+        queryKeys.embeddingProfiles.all,
+        queryKeys.apiKeys.all,
+      ]
 
     case 'themes':
       // Installed themes and the drafts (an install bumps a draft's version).

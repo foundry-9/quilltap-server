@@ -87,6 +87,7 @@ import { searchMemories } from '@/lib/memory/recall/search';
 import { renderRelevant } from '@/lib/memory/recall/render';
 import { enqueueCarinaMemoryExtraction } from '@/lib/background-jobs/queue-service';
 import { runBrahmaQuery } from '@/lib/services/brahma-console/one-shot.service';
+import { runWithTurnControl, stopActiveTurns } from '@/lib/chat/turn-control';
 import { fitRequestToWindow } from '@/lib/services/chat-message/turn-fit';
 import { BRAHMA_CARINA_ANSWERER_ID } from '../brahma-answerer';
 
@@ -977,6 +978,70 @@ describe('runCarinaQuery', () => {
     });
   });
 
+  // ── 5.6 A reply cut off at the output limit (#1083) ───────────────────────
+
+  describe('a reply cut off at the output limit (#1083)', () => {
+    const WHOLE = { id: 'call-whole', type: 'function', function: { name: 'web_search', arguments: '{"query":"Paris"}' } };
+    const HALF = { id: 'call-half', type: 'function', function: { name: 'web_search', arguments: '{"query":"Par' } };
+    const cutOff = (...toolCalls: unknown[]) => ({ choices: [{ finish_reason: 'length', message: { tool_calls: toolCalls } }] });
+
+    /** One cut-off reply; the default stream answers "Paris." after it. */
+    function firstReply(raw: unknown, calls: unknown[]): void {
+      jest.mocked(streamMessage).mockImplementationOnce(async function* () {
+        yield { done: true, rawResponse: raw };
+      } as never);
+      jest.mocked(detectToolCallsInResponse).mockReturnValueOnce(calls as never);
+    }
+
+    const secondRequestToolRows = () =>
+      (jest.mocked(streamMessage).mock.calls[1][0] as { messages: Array<Record<string, unknown>> }).messages.filter(
+        (m) => m.role === 'tool',
+      );
+
+    it('runs neither the whole call nor the half-written one, tells the model, and asks again', async () => {
+      firstReply(cutOff(WHOLE, HALF), [{ name: 'web_search', arguments: { query: 'Paris' }, callId: 'call-whole' }]);
+      const result = await runCarinaQuery(BASE_OPTS);
+      expect(processToolCalls).not.toHaveBeenCalled();
+      expect(streamMessage).toHaveBeenCalledTimes(2);
+      const rows = secondRequestToolRows();
+      expect(rows.map((m) => m.toolCallId)).toEqual(['call-whole', 'call-half']);
+      for (const row of rows) expect(row.content).toContain('cut off');
+      expect(result).toMatchObject({ ok: true, answer: 'Paris.' });
+    });
+
+    it('asks again when the half-written call is the only one', async () => {
+      firstReply(cutOff(HALF), []);
+      const result = await runCarinaQuery(BASE_OPTS);
+      expect(processToolCalls).not.toHaveBeenCalled();
+      expect(secondRequestToolRows().map((m) => m.toolCallId)).toEqual(['call-half']);
+      expect(result).toMatchObject({ ok: true, answer: 'Paris.' });
+    });
+
+    it('does not run an Anthropic call left with empty arguments', async () => {
+      firstReply(
+        { stop_reason: 'max_tokens', content: [{ type: 'tool_use', id: 'toolu-1', name: 'web_search', input: {} }] },
+        [{ name: 'web_search', arguments: {}, callId: 'toolu-1' }],
+      );
+      const result = await runCarinaQuery(BASE_OPTS);
+      expect(processToolCalls).not.toHaveBeenCalled();
+      expect(secondRequestToolRows()[0]).toMatchObject({
+        toolCallId: 'toolu-1',
+        content: expect.stringContaining('cut off'),
+      });
+      expect(result).toMatchObject({ ok: true, answer: 'Paris.' });
+    });
+
+    it('forces the tools-off answer when every round was cut off mid-call', async () => {
+      for (let i = 0; i < 6; i++) firstReply(cutOff(HALF), []);
+      const result = await runCarinaQuery(BASE_OPTS);
+      expect(processToolCalls).not.toHaveBeenCalled();
+      // 1 initial + 5 rounds + the forced turn, which is offered no tools.
+      expect(streamMessage).toHaveBeenCalledTimes(7);
+      expect((jest.mocked(streamMessage).mock.calls[6][0] as { tools?: unknown[] }).tools).toEqual([]);
+      expect(result).toMatchObject({ ok: true, answer: 'Paris.' });
+    });
+  });
+
   // ── 6. Empty answer → llm-failed ─────────────────────────────────────────
 
   describe('empty answer', () => {
@@ -1542,6 +1607,57 @@ describe('runCarinaQuery — the agent run', () => {
     const result = await runCarinaQuery({ ...BASE_OPTS, characterName: 'Nobody By That Name' });
     expect(result).toMatchObject({ ok: false });
     expect(listAgentRuns('chat-1')).toEqual([]);
+  });
+});
+
+// ── An answer whose provider never said why it stopped (#1107) ────────────────
+
+describe('runCarinaQuery — an answer with no finish reason (#1107)', () => {
+  function answering(provider: string, finish_reason: string | null) {
+    const repos = makeMockRepos();
+    repos.connections.findDefault.mockResolvedValue({ ...MOCK_CONNECTION_PROFILE, provider });
+    jest.mocked(getRepositories).mockReturnValue(repos as never);
+    jest.mocked(streamMessage).mockImplementation(async function* () {
+      yield { content: 'Paris, which' };
+      yield { done: true, rawResponse: { choices: [{ finish_reason }] } };
+    } as never);
+  }
+
+  it.each(['OPENROUTER', 'LLAMA_CPP'])('posts a %s answer and says it may be missing its ending', async (provider) => {
+    answering(provider, null);
+    const onPosted = jest.fn();
+    const result = await runCarinaQuery({ ...BASE_OPTS, onPosted });
+    expect(result).toMatchObject({ ok: true, answer: 'Paris, which', endedWithoutReason: true });
+    expect(postCarinaResponse).toHaveBeenCalledTimes(1);
+    expect(onPosted).toHaveBeenCalledWith(expect.objectContaining({ id: 'msg-123' }), true);
+  });
+
+  it.each([['OPENROUTER', 'stop'], ['OPENAI_COMPATIBLE', null]])('says nothing of a %s answer that ended with %s', async (provider, reason) => {
+    answering(provider, reason);
+    const onPosted = jest.fn();
+    const result = await runCarinaQuery({ ...BASE_OPTS, onPosted });
+    expect(result).not.toHaveProperty('endedWithoutReason');
+    expect(onPosted).toHaveBeenCalledWith(expect.anything(), false);
+  });
+
+  it('says nothing of an answer the operator stopped', async () => {
+    answering('OPENROUTER', null);
+    jest.mocked(streamMessage).mockImplementation(async function* () {
+      yield { content: 'Paris, which' };
+      void stopActiveTurns('chat-1');
+      yield { done: true, rawResponse: { choices: [{ finish_reason: null }] } };
+    } as never);
+    const onPosted = jest.fn();
+    await runWithTurnControl('chat-1', () => runCarinaQuery({ ...BASE_OPTS, onPosted }));
+    expect(onPosted).toHaveBeenCalledWith(expect.anything(), false);
+  });
+
+  it('passes on what the Brahma engine said of its own answer', async () => {
+    jest.mocked(runBrahmaQuery).mockResolvedValue({ ok: true, answer: 'Twelve ta', endedWithoutReason: true });
+    const onPosted = jest.fn();
+    const result = await runCarinaQuery({ ...BASE_OPTS, characterName: 'Brahma', operatorInitiated: true, onPosted });
+    expect(result).toMatchObject({ ok: true, answererName: 'Brahma', endedWithoutReason: true });
+    expect(onPosted).toHaveBeenCalledWith(expect.anything(), true);
   });
 });
 

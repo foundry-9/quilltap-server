@@ -110,6 +110,7 @@ A character also has a kind. **Roleplay character** is the default: a person in 
 The **Memories** card in **History** lists everything the character remembers. Each entry can be searched, sorted by created date, updated date or importance, and filtered by source (**Auto-generated**, **Manual**, **Consolidated (digests)**), by tier (**Active** or **Archived**) and by **Keystones only**. A keystone is a standing fact that is always remembered in full.
 
 - **Add Memory** lets you write an entry. It has a summary, full content, keywords, an importance level and a **Keystone — always remembered** checkbox. Entries you write by hand are never removed by maintenance. If the character already holds the same thing, Quilltap does not file a duplicate. It reinforces the existing memory and tells you so.
+- **Edit** on an entry opens it so you can correct it. Saving changes only the fields you edited, so if a character, a chat or another window changes a different part of the memory while you have it open, that change is kept. If the same field was changed in both places, your edit is not saved and a message names the field. Your text stays in the window: copy what you want to keep, close the editor, and open the memory again to see the current version.
 - **Maintenance** tidies a crowded Commonplace Book. Some of its steps ask a model to fold related notes into digests, which costs model calls. See [Memory Maintenance](memory-maintenance.md).
 - Looking at a memory does not count as the character recalling it.
 

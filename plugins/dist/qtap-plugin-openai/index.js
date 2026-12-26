@@ -458,7 +458,7 @@ var OpenAIProvider = class {
     if (this.refusalOf(response).refused) return "refusal";
     if (response.status === "completed") return "stop";
     if (response.status === "failed") return "error";
-    return "stop";
+    return null;
   }
   /**
    * Build the text format configuration for structured output

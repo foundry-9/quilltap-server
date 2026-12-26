@@ -1,15 +1,14 @@
 /**
  * Import orchestrator: drive every entity importer in dependency order,
- * thread the shared id maps and warnings through them, run the inline
- * chat-sidecar imports (conversation annotations + Document Mode pane state),
- * and finish with a reconciliation pass.
+ * thread the shared id maps and warnings through them, write each chat's
+ * attached rows (`import-chat-sidecars.ts`), and finish with a reconciliation pass.
  *
  * @module import/quilltap-import/execute
  */
 
 import { logger } from '@/lib/logger';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
-import type { QuilltapExport, QuilltapExportCounts } from '@/lib/export/types';
+import type { ExportedChat, QuilltapExport, QuilltapExportCounts } from '@/lib/export/types';
 import {
   type ImportOptions,
   type ImportResult,
@@ -29,13 +28,23 @@ import {
   importProjects,
   importGroups,
   importChats,
+  splitReplacedChats,
   importMemories,
 } from './import-entities';
 import { importDocumentStores } from './import-document-stores';
 import { buildImportedWardrobeItemIdMap, importWardrobeWear } from './import-wardrobe-wear';
-import { importWardrobeHistory } from './import-wardrobe-history';
-import { importAvatarTimeline } from './import-avatar-timeline';
-import { importDisguiseTimeline } from './import-disguise-timeline';
+import {
+  CHAT_SIDECAR_KINDS,
+  TRANSCRIPT_SIDECARS,
+  addSidecarCounts,
+  replacedChatSidecarWriter,
+  transcriptMessageIds,
+  unfinishedChatWarnings,
+  unattributableRowWarnings,
+  writeChatSidecars,
+  type ChatSidecarKind,
+  type ChatSidecarScope,
+} from './import-chat-sidecars';
 import { importHeldMail } from './import-held-mail';
 import { importWardrobeItemImages, mapWardrobePictureLinks } from './import-wardrobe-images';
 import { repointImportedItemPictures } from './import-item-pictures';
@@ -46,9 +55,7 @@ import {
   importPluginConfigs,
   importInstanceSettings,
 } from './import-configuration';
-import { reconcileRelationships, remapChatInform } from './reconcile';
-import { remapImportedMessageId } from './message-id-remap';
-import type { ChatSceneClose, SceneScope } from '@/lib/schemas/history.types';
+import { reconcileRelationships } from './reconcile';
 import { applyImportSelection } from './selection';
 import { enqueueEmbeddingGenerate } from '@/lib/background-jobs/queue-service';
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service';
@@ -516,6 +523,12 @@ async function executeImportStrict(
    */
   let importedMemoryRefs: Array<{ id: string; characterId: string }> = [];
 
+  // Where the chats stand, for the warnings of an import that stops partway.
+  let freshChats: ExportedChat[] = [];
+  let awaitingReplacement: ExportedChat[] = [];
+  /** The kinds of attached rows not yet written for the fresh chats. */
+  const unattached = new Set<ChatSidecarKind>(CHAT_SIDECAR_KINDS);
+
   try {
     // Import in dependency order
     // 1. Tags (no dependencies)
@@ -622,211 +635,40 @@ async function executeImportStrict(
       skipped.characters = counts.skipped;
     }
 
-    // 7. Chats
-    if (data.chats && data.chats.length > 0) {
-      const counts = await importChats(
-        data.chats,
-        options,
-        idMaps,
-        repos,
-        warnings
-      );
-      imported.chats = counts.imported;
-      imported.messages = counts.messages;
-      skipped.chats = counts.skipped;
-    }
-
-    // 7a–7b-ii. Chat sidecars. Each is inserted only for a chat whose row
-    // this import wrote: a skipped chat keeps the sidecars it already has,
-    // and inserting the bundle's again duplicated them on every re-import
-    // (#193). An overwritten chat was removed with its sidecars, so it takes
-    // the bundle's.
-    const sidecarsOfWrittenChats = <S extends { chatId: string }>(rows: S[], noun: string): S[] => {
-      const kept = rows.filter((row) => idMaps.writtenChats.has(row.chatId));
-      if (kept.length < rows.length) {
-        moduleLogger.debug('Left chat sidecars of chats this import did not write', {
-          kind: noun,
-          total: rows.length,
-          kept: kept.length,
-        });
-      }
-      return kept;
+    // 7. Chats, except those that replace one already here (7f-iv).
+    warnings.push(...unattributableRowWarnings(data));
+    const split = await splitReplacedChats(data.chats ?? [], options, idMaps, repos);
+    freshChats = split.fresh;
+    awaitingReplacement = split.replacements;
+    const addChatCounts = (counts: Awaited<ReturnType<typeof importChats>>) => {
+      imported.chats = (imported.chats ?? 0) + counts.imported;
+      imported.messages = (imported.messages ?? 0) + (counts.messages ?? 0);
+      skipped.chats = (skipped.chats ?? 0) + counts.skipped;
     };
-
-    // 7a. Conversation annotations attached to imported chats. Remap chatId
-    // through idMaps.chats, and sourceMessageId through idMaps.messages for a
-    // chat whose message ids were reminted (bug 228).
-    if (data.conversationAnnotations && data.conversationAnnotations.length > 0) {
-      const globalRepos = getRepositories();
-      let annotationsImported = 0;
-      for (const annotation of sidecarsOfWrittenChats(data.conversationAnnotations, 'conversation annotation')) {
-        const remappedChatId = idMaps.chats.get(annotation.chatId) ?? annotation.chatId;
-        try {
-          const { id, createdAt, updatedAt, ...annotationData } = annotation;
-          await globalRepos.conversationAnnotations.create({
-            ...annotationData,
-            chatId: remappedChatId,
-            ...(annotation.sourceMessageId && {
-              sourceMessageId: remapImportedMessageId(idMaps, annotation.chatId, annotation.sourceMessageId),
-            }),
-          });
-          annotationsImported++;
-        } catch (error) {
-          moduleLogger.warn('Failed to import conversation annotation', { error: getErrorMessage(error) });
-          warnings.push(
-            `Failed to import conversation annotation: ${
-              publicErrorMessage(error)
-            }`
-          );
-        }
-      }
-      imported.conversationAnnotations = annotationsImported;
+    if (freshChats.length > 0) {
+      addChatCounts(await importChats(freshChats, options, idMaps, repos, warnings));
     }
 
-    // 7b-ii. Inform rows (`chat_informs`), consumed ones included — a consumed
-    //    row is what lets a swipe of the turn that consumed it re-apply the
-    //    same passage in this instance.
-    //
-    //    Must follow both the chat *and* its messages: the row points at a
-    //    chat participant, at the Host record message documenting the post,
-    //    and (when consumed) at the assistant message that carried it. Every
-    //    one of those is verified before a row is written — an inform aimed at
-    //    a seat that is not here would sit pending forever, and a record
-    //    pointer into empty space is a transcript lie. `remapChatInform` owns
-    //    that judgement; here we only gather the sets it checks against.
-    if (data.chatInforms && data.chatInforms.length > 0) {
-      const globalRepos = getRepositories();
-      /** Per destination chat: the seats and the message ids it actually has. */
-      const knownByChatId = new Map<
-        string,
-        { participantIds: Set<string>; messageIds: Set<string> }
-      >();
-
-      const knownFor = async (chatId: string) => {
-        const cached = knownByChatId.get(chatId);
-        if (cached) return cached;
-        const participantIds = new Set<string>();
-        const messageIds = new Set<string>();
-        try {
-          const chat = await repos.chats.findById(chatId);
-          for (const participant of chat?.participants ?? []) {
-            if (participant.id) participantIds.add(participant.id);
-          }
-          const events = await repos.chats.getMessages(chatId);
-          for (const event of events) {
-            const id = (event as { id?: string }).id;
-            if (id) messageIds.add(id);
-          }
-        } catch (error) {
-          moduleLogger.warn('Failed to read chat while importing informs', {
-            chatId,
-            error: getErrorMessage(error),
-          });
-        }
-        const known = { participantIds, messageIds };
-        knownByChatId.set(chatId, known);
-        return known;
-      };
-
-      let informsImported = 0;
-      let informsDropped = 0;
-      for (const inform of sidecarsOfWrittenChats(data.chatInforms, 'inform')) {
-        const remappedChatId = idMaps.chats.get(inform.chatId) ?? inform.chatId;
-        const result = remapChatInform(inform, idMaps, await knownFor(remappedChatId));
-
-        if (!result.ok) {
-          informsDropped++;
-          warnings.push(`Dropped an imported inform: ${result.reason}`);
-          moduleLogger.warn('Dropped imported inform with an unresolvable reference', {
-            informId: inform.id,
-            chatId: remappedChatId,
-            reason: result.reason,
-          });
-          continue;
-        }
-
-        if (result.consumedByMessageIdCleared) {
-          moduleLogger.warn('Imported inform lost its consumedByMessageId', {
-            informId: inform.id,
-            chatId: remappedChatId,
-            consumedByMessageId: inform.consumedByMessageId,
-          });
-        }
-
-        try {
-          await globalRepos.chatInforms.create(result.data);
-          informsImported++;
-        } catch (error) {
-          informsDropped++;
-          moduleLogger.warn('Failed to import an inform', { error: getErrorMessage(error) });
-          warnings.push(
-            `Failed to import inform: ${
-              publicErrorMessage(error)
-            }`
-          );
-        }
+    // The rows attached to those chats (`import-chat-sidecars.ts`), each kind
+    // as soon as the ids it names are settled. Only for a chat whose row this
+    // import wrote: a skipped chat keeps the rows it already has, and
+    // inserting the bundle's again duplicated them on every re-import (#193).
+    const written = freshChats.filter((chat) => idMaps.writtenChats.has(chat.id));
+    const freshScope: ChatSidecarScope = {
+      data,
+      chats: written,
+      idMaps,
+      repos,
+      warnings,
+      replacing: false,
+    };
+    const attach = async (kinds: readonly ChatSidecarKind[]) => {
+      for (const kind of kinds) {
+        addSidecarCounts(imported, await writeChatSidecars(freshScope, [kind]));
+        unattached.delete(kind);
       }
-
-      imported.chatInforms = informsImported;
-      moduleLogger.debug('Imported chat informs', {
-        total: data.chatInforms.length,
-        imported: informsImported,
-        dropped: informsDropped,
-      });
-    }
-
-    // 7b-iii. Scene closes (`chat_scene_closes`). After the chat and its
-    //    messages: a close points at the message it closed through and each
-    //    item at its range. A pointer that did not land is kept (the close's
-    //    `throughAt` places it); a witness or a scope whose character, group
-    //    or project is not here is dropped from the item. The close keeps its
-    //    id when it is free; a taken id gets a new one, recorded in
-    //    `idMaps.sceneCloses`, which the memory import (step 8) remaps
-    //    `sceneCloseId` through.
-    if (data.chatSceneCloses && data.chatSceneCloses.length > 0) {
-      const globalRepos = getRepositories();
-      let closesImported = 0;
-      const remapMessage = (chatId: string, messageId: string | null | undefined) =>
-        messageId ? remapImportedMessageId(idMaps, chatId, messageId) ?? messageId : messageId ?? null;
-      for (const close of sidecarsOfWrittenChats(data.chatSceneCloses, 'scene close')) {
-        const chatId = idMaps.chats.get(close.chatId) ?? close.chatId;
-        const record = (close.record ?? []).map((item) => ({
-          ...item,
-          firstMessageId: remapMessage(close.chatId, item.firstMessageId),
-          lastMessageId: remapMessage(close.chatId, item.lastMessageId),
-          witnessCharacterIds: (item.witnessCharacterIds ?? [])
-            .map((id) => idMaps.characters.get(id) ?? id),
-          scopes: (item.scopes ?? []).flatMap((scope): SceneScope[] => {
-            if (scope.kind === 'general') return [scope];
-            const mapped = scope.kind === 'group' ? idMaps.groups.get(scope.id) : idMaps.projects.get(scope.id);
-            return mapped ? [{ kind: scope.kind, id: mapped }] : [];
-          }),
-        }));
-        const row: Omit<ChatSceneClose, 'id' | 'createdAt' | 'updatedAt'> = {
-          chatId,
-          seq: close.seq,
-          kind: close.kind,
-          throughMessageId: remapMessage(close.chatId, close.throughMessageId) ?? close.throughMessageId,
-          throughAt: close.throughAt,
-          title: close.title ?? '',
-          record,
-        };
-        try {
-          const taken = await globalRepos.chatSceneCloses.findById(close.id);
-          const created = await globalRepos.chatSceneCloses.create(row, taken ? undefined : { id: close.id });
-          idMaps.sceneCloses.set(close.id, created.id);
-          if (created.id !== close.id) {
-            moduleLogger.debug('Scene close id was taken; imported under a new id', { sourceId: close.id, id: created.id });
-          }
-          closesImported++;
-        } catch (error) {
-          moduleLogger.warn('Failed to import a scene close', { error: getErrorMessage(error) });
-          warnings.push(`Failed to import a scene close: ${publicErrorMessage(error)}`);
-        }
-      }
-      imported.chatSceneCloses = closesImported;
-      moduleLogger.debug('Imported scene closes', { total: data.chatSceneCloses.length, imported: closesImported });
-    }
+    };
+    await attach(TRANSCRIPT_SIDECARS);
 
     // 7c. Document stores (Scriptorium) — mount point configs plus, for
     //    database-backed mounts, folder structures, document bodies and blobs.
@@ -867,37 +709,8 @@ async function executeImportStrict(
       imported.documentStoreLinkMeta = counts.linkMeta;
     }
 
-    // 7c-ii. Chat documents (Document Mode pane state). After the document
-    //    stores, because a row names its store by id and that id is remapped
-    //    through idMaps.mountPoints, which only the store import fills. A store
-    //    this archive does not carry keeps its id (it may be this instance's
-    //    own). A row from an older archive names its store by name; it is kept
-    //    as written and pointed at the store's id by the reconcile that follows
-    //    the import. Path and scope survive without remapping.
-    if (data.chatDocuments && data.chatDocuments.length > 0) {
-      const globalRepos = getRepositories();
-      let chatDocsImported = 0;
-      for (const cd of sidecarsOfWrittenChats(data.chatDocuments, 'chat document')) {
-        const remappedChatId = idMaps.chats.get(cd.chatId) ?? cd.chatId;
-        try {
-          const { id, createdAt, updatedAt, ...cdData } = cd;
-          await globalRepos.chatDocuments.create({
-            ...cdData,
-            chatId: remappedChatId,
-            mountPoint: cd.mountPoint ? idMaps.mountPoints.get(cd.mountPoint) ?? cd.mountPoint : cd.mountPoint,
-          });
-          chatDocsImported++;
-        } catch (error) {
-          moduleLogger.warn('Failed to import a chat document', { error: getErrorMessage(error) });
-          warnings.push(
-            `Failed to import chat document: ${
-              publicErrorMessage(error)
-            }`
-          );
-        }
-      }
-      imported.chatDocuments = chatDocsImported;
-    }
+    // 7c-ii. Open documents. After the document stores: a row names its store.
+    await attach(['chatDocuments']);
 
     // 7d. Group character membership and linked document stores. A member or
     // store resolves to the row this import gave it, else to the instance's
@@ -998,26 +811,9 @@ async function executeImportStrict(
       }
     }
 
-    // 7f. Outfit history. After the chats and characters (whose id maps it
-    //    reads) and the wardrobe phases (whose item-id map remaps the slots).
-    //    A timeline already live on this instance is never merged into.
-    if (data.wardrobeHistory && data.wardrobeHistory.length > 0) {
-      try {
-        imported.wardrobeHistory = await importWardrobeHistory(
-          sidecarsOfWrittenChats(data.wardrobeHistory, 'outfit history'),
-          data.documents ?? [],
-          idMaps,
-          warnings
-        );
-      } catch (error) {
-        const msg = getErrorMessage(error);
-        warnings.push(`Failed to import the outfit history: ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to import outfit history', {
-          rowCount: data.wardrobeHistory.length,
-          error: msg,
-        });
-      }
-    }
+    // 7f. Outfit history. After the wardrobe phases, whose item-id map remaps
+    //    the slots.
+    await attach(['wardrobeHistory']);
 
     // 7f-ii. General file library. Runs after projects (files remap
     //    projectId) and after characters/chats (linkedTo resolution), and
@@ -1040,7 +836,8 @@ async function executeImportStrict(
         repos,
         idMaps,
         warnings,
-        data.libraryFiles ?? []
+        data.libraryFiles ?? [],
+        transcriptMessageIds(awaitingReplacement)
       );
       imported.files = counts.files;
       skipped.files = counts.skipped;
@@ -1053,45 +850,22 @@ async function executeImportStrict(
       await mapWardrobePictureLinks(data.characters, idMaps);
     }
 
-    // 7g. Avatar timeline. After the chats, characters and document stores
-    //    (whose id maps it reads). A timeline already live is never merged into.
-    if (data.avatarTimeline && data.avatarTimeline.length > 0) {
-      try {
-        imported.avatarTimeline = await importAvatarTimeline(
-          sidecarsOfWrittenChats(data.avatarTimeline, 'avatar timeline'),
-          idMaps,
-          warnings
-        );
-      } catch (error) {
-        const msg = getErrorMessage(error);
-        warnings.push(`Failed to import the avatar timeline: ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to import avatar timeline', {
-          rowCount: data.avatarTimeline.length,
-          error: msg,
-        });
-      }
+    // 7f-iv. The chats that replace one already here. This late because every
+    //    id their attached rows can name is settled now, so the chat, its
+    //    messages and those rows go in as one transaction: a failed write or a
+    //    stopped server leaves the old chat whole or the new one, never a chat
+    //    whose rows were deleted with the old copy (#1099). A phase that
+    //    throws before this point has replaced nothing.
+    if (awaitingReplacement.length > 0) {
+      const replacements = awaitingReplacement;
+      const writer = await replacedChatSidecarWriter(replacements, data, idMaps, repos, imported);
+      awaitingReplacement = [];
+      addChatCounts(await importChats(replacements, options, idMaps, repos, warnings, writer));
     }
 
-    // 7h. Disguise ledger. After the chats (with their seats and messages),
-    //    characters and document stores, whose id maps it reads. A seat that
-    //    already has a ledger here is never merged into.
-    if (data.disguiseTimeline && data.disguiseTimeline.length > 0) {
-      try {
-        imported.disguiseTimeline = await importDisguiseTimeline(
-          sidecarsOfWrittenChats(data.disguiseTimeline, 'disguise ledger'),
-          idMaps,
-          repos,
-          warnings
-        );
-      } catch (error) {
-        const msg = getErrorMessage(error);
-        warnings.push(`Failed to import the disguise ledger: ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to import disguise ledger', {
-          rowCount: data.disguiseTimeline.length,
-          error: msg,
-        });
-      }
-    }
+    // 7g–7h. Avatar timeline and disguise ledger of the other chats. After the
+    //    file library, whose ids their pictures follow.
+    await attach(['avatarTimeline', 'disguiseTimeline']);
 
     // 7i. Held mail. After the characters (a sender id follows its character)
     //    and the document stores (the disguises the letters wait for).
@@ -1231,6 +1005,13 @@ async function executeImportStrict(
       skipped,
       warnings: [
         ...warnings,
+        ...unfinishedChatWarnings(
+          data,
+          freshChats.filter((chat) => idMaps.writtenChats.has(chat.id)),
+          idMaps.writtenChatTitles,
+          unattached,
+          awaitingReplacement
+        ),
         `Import failed: ${publicErrorMessage(error)}`,
       ],
       importedCharacterIds: Array.from(idMaps.characters.values()),

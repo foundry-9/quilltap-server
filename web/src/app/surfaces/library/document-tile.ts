@@ -55,7 +55,7 @@ import { UncensoredBadge } from './uncensored-badge';
       </button>
       @if (item.renaming()) {
         <div class="absolute inset-x-1 bottom-1 z-10">
-          <qt-document-rename-input [fileName]="entry().fileName" [name]="item.name()" (named)="item.name.set($event)" (submitted)="item.submit()" (cancelled)="item.cancel()" />
+          <qt-document-rename-input [fileName]="entry().fileName" [name]="item.name()" [pending]="item.pending()" (named)="item.name.set($event)" (submitted)="item.submit()" (cancelled)="item.cancel()" />
         </div>
       }
       @if (selectMode()) {

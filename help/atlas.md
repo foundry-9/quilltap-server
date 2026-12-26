@@ -90,7 +90,7 @@ Avatars, wardrobe and Inventory pictures, and an entry's own picture never use t
 
 ## Pictures of an entry
 
-Each entry has a small gallery. In the editor, **Upload…** adds a picture. **Generate** draws one from the graphic prompt, which calls a paid image model, and [the Concierge](the-concierge.md) can retry on another image profile if the provider refuses. **Delete** asks before removing a picture permanently. Choose which picture is current. The current one appears on the entry's row, in the editor, full screen and in the chip's card. These pictures are for you. They are never given to an image model as a reference.
+Each entry has a small gallery. In the editor, **Upload…** adds a picture. JPEG, PNG, GIF, WebP, AVIF and SVG files up to 10 MB are accepted. **Generate** draws one from the graphic prompt, which calls a paid image model, and [the Concierge](the-concierge.md) can retry on another image profile if the provider refuses. **Delete** asks before removing a picture permanently. Choose which picture is current. The current one appears on the entry's row, in the editor, full screen and in the chip's card. These pictures are for you. They are never given to an image model as a reference.
 
 To see a picture full screen, click the thumbnail on the entry's row, or click any picture in the editor's Pictures section, where the arrows move through the gallery. Three buttons appear in the corner:
 
@@ -198,6 +198,8 @@ Each entry's name becomes the title and a key, its aliases become the other keys
 **The picture looks different from the entry's description.** Atlas appearances are references for the prompt-writing model, so image providers may still vary. Make the graphic prompt specific: colors, period, materials, condition.
 
 **The draft from Brahma is poor.** Add detail in **Further details (optional)**, point it to where the facts are, or use **Revise**. Pick a stronger model in **Model**.
+
+**A notice says the draft may be missing its ending.** The provider ended the draft without saying why, which usually means the connection closed partway. The draft is kept as it arrived. If it breaks off, run it again or use **Revise**. If it was a revision, **Show the previous draft** brings back the draft you had before. See [Connection Profiles](connection-profiles.md).
 
 **The lorebook file is refused.** Quilltap reads SillyTavern World Info files and character cards saved as `.json`. A character card saved as a PNG is not read here: import the character in Aurora first, then use **Bring In the Card's Lorebook**. Lorebooks from other apps (NovelAI, Agnai, RisuAI) are not read.
 

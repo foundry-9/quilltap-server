@@ -547,17 +547,34 @@ export async function consolidate(
   }
   stats.clustersFound = allClusters.length
 
+  // The answer would replace the whole digest, so one too long to rewrite
+  // safely is left alone, and its members with it (#904).
+  const digestTooLong = (cluster: Cluster): boolean =>
+    cluster.digestId !== null &&
+    (digestsById.get(cluster.digestId)?.content.length ?? 0) > CONSOLIDATION_MAX_DIGEST_CHARS
+
   const selection = selectClusters(allClusters, itemsById, {
     minClusterSize: settings.minClusterSize,
     matureAfterDays: settings.matureAfterDays,
     maxClusters,
     nowMs,
+    setAside: digestTooLong,
   })
-  stats.clustersQualified = selection.selected.length + selection.deferred.length
+  stats.clustersQualified = selection.selected.length + selection.deferred.length + selection.setAside.length
   stats.clustersSelected = selection.selected.length
   stats.clustersDeferred = selection.deferred.length
   stats.clustersBelowMin = selection.belowMin.length
   stats.clustersStale = selection.stale.length
+  log.debug('Clusters selected', {
+    characterId,
+    qualified: stats.clustersQualified,
+    selected: selection.selected.length,
+    deferred: selection.deferred.length,
+    setAside: selection.setAside.length,
+    belowMin: selection.belowMin.length,
+    stale: selection.stale.length,
+    maxClusters,
+  })
 
   // Rows in clusters too small to fold: stamp them so they are not rescanned.
   const belowMinConsidered = selection.belowMin.flatMap((c) =>
@@ -576,12 +593,54 @@ export async function consolidate(
     }
   }
 
-  const canonByBucket = route
-    ? await describeBuckets(holder, buckets, new Set(selection.selected.map((c) => c.bucketKey)))
-    : new Map<string, string | null>()
+  // The set-aside clusters are reported by subject name too, model or no model.
+  const describedClusters = route ? [...selection.selected, ...selection.setAside] : selection.setAside
+  const canonByBucket = await describeBuckets(holder, buckets, new Set(describedClusters.map((c) => c.bucketKey)))
   const chatCache = new Map<string, ChatMetadata | null>()
   // Member dates print on the memory calendar (#187; cold cache in the child).
   const memoryTimeZoneForPrompts = route ? await refreshMemoryTimeZone() : undefined
+
+  /** File a cluster's report ('failed' until something better happens) and hand back its rows. */
+  const openClusterReport = (cluster: TaggedCluster) => {
+    const bucket = buckets.get(cluster.bucketKey)!
+    const members = cluster.memberIds
+      .map((id) => rowsById.get(id))
+      .filter((m): m is Memory => m !== undefined)
+      .sort((a, b) => (eventTimeMs(a) ?? 0) - (eventTimeMs(b) ?? 0))
+    const existingDigest = cluster.digestId ? digestsById.get(cluster.digestId) ?? null : null
+    const report: ConsolidationClusterReport = {
+      bucket: { ...bucket.ref },
+      clusterKind: cluster.kind,
+      memberIds: members.map((m) => m.id),
+      memberContents: members.map((m) => m.content),
+      existingDigestId: existingDigest?.id ?? null,
+      existingDigestContent: existingDigest?.content ?? null,
+      digests: [],
+      keepStandalone: [],
+      contradictions: [],
+      status: 'failed',
+    }
+    clusterReports.push(report)
+    return { bucket, members, existingDigest, report }
+  }
+
+  // Set aside before the run's limit, so these cost no other cluster its place
+  // (#1011). Their members are not stamped considered: once the digest is
+  // shortened, the next run takes them up again.
+  for (const cluster of selection.setAside) {
+    const { bucket, members, existingDigest, report } = openClusterReport(cluster)
+    const digestChars = existingDigest?.content.length ?? 0
+    report.error = `the existing digest is too long to revise (${digestChars} characters; the limit is ${CONSOLIDATION_MAX_DIGEST_CHARS})`
+    stats.clustersFailed++
+    log.warn('Existing digest too long to revise; cluster skipped', {
+      characterId,
+      bucket: bucket.key,
+      digestId: cluster.digestId,
+      digestChars,
+      maxChars: CONSOLIDATION_MAX_DIGEST_CHARS,
+      members: members.length,
+    })
+  }
 
   for (let i = 0; route && i < selection.selected.length; i++) {
     // `>=`, not `>`: a budget the fold already spent arrives here as 0, and a
@@ -598,12 +657,8 @@ export async function consolidate(
       break
     }
     const cluster = selection.selected[i]
-    const bucket = buckets.get(cluster.bucketKey)!
-    const members = cluster.memberIds
-      .map((id) => rowsById.get(id))
-      .filter((m): m is Memory => m !== undefined)
-      .sort((a, b) => (eventTimeMs(a) ?? 0) - (eventTimeMs(b) ?? 0))
-    const existingDigest = cluster.digestId ? digestsById.get(cluster.digestId) ?? null : null
+    const { bucket, members, existingDigest, report } = openClusterReport(cluster)
+    stats.clustersAttempted++
     const handleToId = new Map<string, string>()
     const callInput: ConsolidationCallInput = {
       timeZone: memoryTimeZoneForPrompts,
@@ -624,38 +679,6 @@ export async function consolidate(
           content: m.content,
         }
       }),
-    }
-
-    const report: ConsolidationClusterReport = {
-      bucket: { ...bucket.ref },
-      clusterKind: cluster.kind,
-      memberIds: members.map((m) => m.id),
-      memberContents: members.map((m) => m.content),
-      existingDigestId: existingDigest?.id ?? null,
-      existingDigestContent: existingDigest?.content ?? null,
-      digests: [],
-      keepStandalone: [],
-      contradictions: [],
-      status: 'failed',
-    }
-    clusterReports.push(report)
-    stats.clustersAttempted++
-
-    // The answer would replace the whole digest, so one too long to rewrite
-    // safely is left alone, and its members with it (#904).
-    if (existingDigest && existingDigest.content.length > CONSOLIDATION_MAX_DIGEST_CHARS) {
-      report.status = 'failed'
-      report.error = `the existing digest is too long to revise (${existingDigest.content.length} characters; the limit is ${CONSOLIDATION_MAX_DIGEST_CHARS})`
-      stats.clustersFailed++
-      log.warn('Existing digest too long to revise; cluster skipped', {
-        characterId,
-        bucket: bucket.key,
-        digestId: existingDigest.id,
-        digestChars: existingDigest.content.length,
-        maxChars: CONSOLIDATION_MAX_DIGEST_CHARS,
-        members: members.length,
-      })
-      continue
     }
 
     const routed = await routeForCluster(route, existingDigest ? [existingDigest, ...members] : members, chatCache)

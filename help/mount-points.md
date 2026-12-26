@@ -98,7 +98,7 @@ Database-backed stores accept more:
 - Text files are kept as editable text: Markdown, plain text, JSON and JSONL, and also YAML, XML, HTML, CSS, CSV, TOML, code files and the other text kinds a character's document tools accept.
 - Diagram files (`.mmd`, `.mermaid`, `.dot`, `.gv` and `.svg`) are kept as editable text too. They are not indexed for search or embedded, but `doc_grep` searches them. An `.svg` larger than 1 MB, or one that is not text, is kept as a picture. See [Diagrams](diagrams.md).
 - PDF and Word files are kept as the original file plus an extracted text copy, which is what gets indexed and searched.
-- Images (PNG, JPEG, GIF, TIFF, HEIC, HEIF and AVIF) are converted to WebP when uploaded, and when they are moved or copied in from a store that reads a folder. WebP images are kept as they are. The exception is [sync](cli-sync.md), which keeps every file exactly as it is on disk.
+- Images (PNG, JPEG, GIF, TIFF, HEIC, HEIF and AVIF) are converted to WebP when uploaded, and when they are moved or copied in from a store that reads a folder. Most WebP images are kept as they are. A large lossless WebP (512 KB or more) is re-compressed with some loss of detail and keeps its name. [Sync](cli-sync.md) does not convert images of any kind: it keeps every file exactly as it is on disk.
 - When a character reads a PDF or Word file with `doc_read_file`, it receives the extracted text with a note saying the text was taken from the original file.
 - Any other file type can be uploaded. It is stored as is, with no text, so it does not appear in searches. It is still backed up and can be downloaded.
 
@@ -127,7 +127,7 @@ To index such a file, open it or tell the provider to keep it downloaded (**Keep
 
 ## Network drives and unreliable file events
 
-Some network shares do not report file changes. Quilltap falls back to polling by itself when a filesystem refuses to report changes. To force polling, set the environment variable `QUILLTAP_WATCHER_POLLING=1` before starting Quilltap. Polling works everywhere but uses a little more CPU. If the store's folder goes away while Quilltap is running, for example because a drive is unplugged, the store keeps its list of files and picks up any changes when the folder comes back.
+Some network shares do not report file changes. Quilltap falls back to polling by itself when a filesystem refuses to report changes. To force polling, set the environment variable `QUILLTAP_WATCHER_POLLING=1` before starting Quilltap. Polling works everywhere but uses a little more CPU. With polling, a change to a picture that **Deconvert** wrote into the folder is picked up by the next scan, so click **Scan** if you still see the old picture. If the store's folder goes away while Quilltap is running, for example because a drive is unplugged, the store keeps its list of files and picks up any changes when the folder comes back.
 
 ## Browsing a store
 

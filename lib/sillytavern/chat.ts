@@ -97,6 +97,28 @@ export function importedSwipeIndexes(msg: Pick<STMessage, 'mes' | 'swipes' | 'sw
   })
 }
 
+function recordedExtra(extra: unknown): Record<string, any> | undefined {
+  if (!extra || typeof extra !== 'object' || Array.isArray(extra)) return undefined
+  return Object.keys(extra).length > 0 ? (extra as Record<string, any>) : undefined
+}
+
+/**
+ * The `extra` that belongs to one swipe of a line, by file position: what
+ * `swipe_info` records for it. The line's own `extra` describes the swipe being
+ * shown, so only the chosen swipe takes it, under anything `swipe_info` says.
+ * An empty object counts as nothing recorded. Both importers read a swipe's
+ * `extra` here.
+ */
+export function swipeExtra(
+  msg: Pick<STMessage, 'mes' | 'swipes' | 'swipe_id' | 'swipe_info' | 'extra'>,
+  position: number
+): Record<string, any> | undefined {
+  const own = recordedExtra(msg.swipe_info?.[position]?.extra)
+  if (position !== chosenSwipeIndex(msg)) return own
+  const line = recordedExtra(msg.extra)
+  return own && line ? { ...line, ...own } : own ?? line
+}
+
 /**
  * Import SillyTavern chat to internal format
  */
@@ -118,12 +140,25 @@ export function importSTChat(
     if (msg.swipes && msg.swipes.length > 1) {
       // Create a message for each swipe
       const swipeIndexes = importedSwipeIndexes(msg)
+      let swipesWithExtra = 0
       msg.swipes.forEach((swipe, swipeIdx) => {
+        if (typeof swipe !== 'string') return
+        const extra = swipeExtra(msg, swipeIdx)
+        if (extra) swipesWithExtra++
         allMessages.push({
           ...baseMessage,
           content: swipe,
           swipeIndex: swipeIndexes[swipeIdx],
+          createdAt: parseSendDate(msg.swipe_info?.[swipeIdx]?.send_date ?? msg.send_date),
+          rawResponse: extra ?? null,
         })
+      })
+      logger.debug('Read a SillyTavern line with swipes', {
+        context: 'sillytavern-chat',
+        characterId,
+        line: index,
+        swipeCount: msg.swipes.length,
+        swipesWithExtra,
       })
     } else {
       // Single message

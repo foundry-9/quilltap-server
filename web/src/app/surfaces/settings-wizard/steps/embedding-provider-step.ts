@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 
 import { getErrorMessage } from '@/lib/error-utils';
-import { withoutLatestTag } from '@/lib/llm/model-entry';
+import { sameModel } from '@/lib/llm/model-entry';
 import { fetchEmbeddingModels, testEmbedding, type EmbeddingModelChoice } from '@/lib/ui/first-run/wizard-api';
 import { BUILTIN_MODEL, BUILTIN_PROVIDER } from '@/lib/ui/profiles/embedding-form';
 import type { EmbeddingConfig } from '@/lib/ui/first-run/types';
@@ -9,9 +9,6 @@ import { addressOf, providersWithCapability } from '@/lib/ui/first-run/wizard-st
 
 import { ProviderTile } from '../../../startup/first-run/provider-tile';
 import { ProviderWizardState } from '../provider-wizard-state';
-
-/** One model under two names: Ollama lists `name` as `name:latest`. */
-const sameModel = (a: string, b: string): boolean => withoutLatestTag(a) === withoutLatestTag(b);
 
 /** Each instance's own ids for its labels. */
 let instances = 0;

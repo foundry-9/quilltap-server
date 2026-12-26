@@ -28,6 +28,7 @@ import {
   hashPepper,
 } from './pepper-crypto';
 import { getErrorMessage } from '@/lib/error-utils';
+import { flushFileTransportsSync } from '@/lib/logging/transports/file';
 
 // ============================================================================
 // Types
@@ -199,6 +200,9 @@ export async function provisionPepper(): Promise<PepperState> {
         storedHashPrefix: stored.pepper_hash.substring(0, 12),
       });
       closeSQLite();
+      // This exit does not go through lib/process-lifecycle.ts, so lines the main
+      // logger still has queued are written here. Log nothing after it (#1073).
+      flushFileTransportsSync();
       process.exit(1);
     }
 

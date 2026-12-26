@@ -230,7 +230,9 @@ export class AuroraView {
   protected readonly disguises = inject(DisguisesDialog);
   protected readonly backgroundStyle = injectSubsystemBackgroundStyle('aurora');
 
-  private readonly drilldown = inTabDrilldown(() => (this.tab?.tab().payload as AuroraTabPayload | undefined)?.groupId);
+  /** Apart from the tab: an open character renames the tab, and a new title is not a link followed again (#1038). */
+  private readonly payload = computed(() => this.tab?.tab().payload as AuroraTabPayload | undefined);
+  private readonly drilldown = inTabDrilldown(() => this.payload()?.groupId);
   /** The group drawn. It follows the drill-down, once the page it would replace has been asked. */
   protected readonly openGroup = signal(this.drilldown.selectedId());
   /** By its name in the template: by its class, the page would be loaded with the shelf. */
@@ -268,10 +270,15 @@ export class AuroraView {
     });
   }
 
-  /** Opens a group in place of the shelf, or the shelf again with null. */
+  /**
+   * Opens a group in place of the shelf, or the shelf again with null. A group
+   * takes the place of an open character too: a badge on that character's own
+   * page leads here (#1038), and the page saves its fields as it goes.
+   */
   protected showGroup(id: string | null): void {
     this.drilldown.selectedId.set(id);
     this.openGroup.set(id);
+    if (id !== null) this.openCharacter.set(null);
   }
 
   /** Back to the shelf, unless a link asked for another group while the question stood: that is where the page goes. */

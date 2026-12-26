@@ -10,7 +10,10 @@
  *      every later message — into the new chat, with participant IDs remapped
  *      by characterId. Then name anyone seated in the source chat who did not
  *      come along (bug 171): their own lines are dropped from the replay, but
- *      the rest of the cast's lines to them are not.
+ *      the rest of the cast's lines to them are not. A travelling seat that
+ *      joined the source chat without its history is dated in the new chat at
+ *      the first copied row it may read, so the usual history cut keeps the
+ *      rest from it (#1025).
  *   3. Replicate turn state (isPaused, turnQueue, cycle rotation, lastTurnParticipantId,
  *      activeTypingParticipantId, allLLMPauseTurnCount), again with
  *      participant ID remapping. Who plays whom is not replicated: the New
@@ -40,6 +43,10 @@ import {
   postHostOffSceneCharactersAnnouncement,
   type OffSceneCharacterCard,
 } from '@/lib/services/host-notifications/writer';
+import { historyCutFor, lateJoinCutFor } from '@/lib/chat/context/message-attribution';
+import { isRunningSummaryRow, summaryReachesPastCut } from '@/lib/chat/context/running-summary';
+import { isEstablishedFact } from '@/lib/chat/established-fact';
+import { sleep } from '@/lib/utils/sleep';
 import { isUserDrivenSeat } from '@/lib/schemas/participant-seats';
 import {
   isUserPersonaInRoom,
@@ -214,10 +221,15 @@ function findLibrarianSummaryAnchorIndex(events: ChatEvent[]): number {
  * Returns null when the message has an old participantId that isn't in the
  * map (i.e. its author isn't in the new chat) or when its targetParticipantIds
  * remap leaves it pointed at nobody.
+ *
+ * `createdAt` is the copy's own date. `freshSeatIds` are the source seats that
+ * were removed there and are cast here anew.
  */
 function projectMessageForNewChat(
   source: MessageEvent,
   participantMap: Map<string, string>,
+  freshSeatIds: ReadonlySet<string>,
+  createdAt: string,
 ): MessageEvent | null {
   // Drop participant-authored messages whose character isn't in the new chat.
   let newParticipantId: string | null | undefined = source.participantId ?? null;
@@ -246,6 +258,10 @@ function projectMessageForNewChat(
     // this chat's: its seat marker is dropped, never remapped, so the new
     // chat's opening still introduces the seat itself (#690).
     newHostEvent = null;
+  } else if (source.hostEvent?.participantId && freshSeatIds.has(source.hostEvent.participantId)) {
+    // So are the comings and goings of a seat that was removed there: kept as
+    // a marker, its old farewell would say the new seat had left this chat.
+    newHostEvent = null;
   } else if (source.hostEvent && typeof source.hostEvent === 'object') {
     const remapped: NonNullable<MessageEvent['hostEvent']> = { ...source.hostEvent };
     if (source.hostEvent.participantId) {
@@ -266,7 +282,7 @@ function projectMessageForNewChat(
     role: source.role,
     content: source.content,
     attachments: source.attachments ?? [],
-    createdAt: new Date().toISOString(),
+    createdAt,
     participantId: newParticipantId,
     swipeGroupId: source.swipeGroupId ?? null,
     swipeIndex: source.swipeIndex ?? null,
@@ -287,6 +303,89 @@ function projectMessageForNewChat(
     // - summaryAnchor (compactionGeneration is bogus in the new chat — its
     //   summarisation lifecycle starts fresh)
   };
+}
+
+/** A source row and the row it became in the new chat. */
+interface CopiedRow {
+  source: MessageEvent;
+  copy: MessageEvent;
+}
+
+/**
+ * Carry each travelling seat's history cut into the new chat (#1025).
+ *
+ * Every copied row is newer than every new seat, so the rule that a seat
+ * without the history reads a chat from the time it joined would let all of
+ * them through. A seat with a cut in the source chat is therefore dated at the
+ * first copied row it may read, or just after the last one when it may read
+ * none; whatever reads a seat's cut then works here as in any chat. A seat
+ * from which nothing copied is hidden keeps its date.
+ *
+ * A seat that had the history reads the whole carryover. It is given the
+ * access here only when a copied farewell of its own would cut it off.
+ *
+ * This is the one place a seat's `createdAt` is moved: at casting, before
+ * anybody has spoken in the new chat.
+ */
+async function carryHistoryCuts(
+  newChatId: string,
+  sourceChat: ChatMetadata,
+  sourceRows: MessageEvent[],
+  copied: CopiedRow[],
+  participantMap: Map<string, string>,
+  repos: Repos,
+): Promise<void> {
+  const last = copied.at(-1);
+  if (!last) return;
+  const newChat = await repos.chats.findById(newChatId);
+  if (!newChat) throw new Error('The new chat could not be read back');
+
+  const copies = copied.map((row) => row.copy);
+  const changes = new Map<string, { createdAt: string } | { hasHistoryAccess: true }>();
+  for (const seat of sourceChat.participants) {
+    const newId = participantMap.get(seat.id);
+    const newSeat = newChat.participants.find((p) => p.id === newId);
+    // A seat removed there and cast here is a newcomer, who reads everything.
+    if (!newSeat || seat.status === 'removed') continue;
+
+    const cut = lateJoinCutFor(sourceChat, seat, sourceRows);
+    if (cut === null) {
+      if (historyCutFor(newSeat, copies) !== (newSeat.hasHistoryAccess ? null : newSeat.createdAt)) {
+        changes.set(newSeat.id, { hasHistoryAccess: true });
+      }
+      logger.debug('[ChatContinuation] The seat reads the whole carryover', {
+        newChatId,
+        participantId: newSeat.id,
+        grantedAccess: changes.has(newSeat.id),
+      });
+      continue;
+    }
+
+    const cutAt = Date.parse(cut);
+    const summaryWithheld = summaryReachesPastCut(sourceRows, cut, sourceChat.summaryAnchorMessageIds ?? []);
+    const readable = ({ source }: CopiedRow) =>
+      Date.parse(source.createdAt) >= cutAt && !(summaryWithheld && isRunningSummaryRow(source));
+    const hiddenRows = copied.filter((row) => !readable(row) && !isEstablishedFact(row.source)).length;
+    if (hiddenRows > 0) {
+      const createdAt = copied.find(readable)?.copy.createdAt
+        ?? new Date(Date.parse(last.copy.createdAt) + 1).toISOString();
+      changes.set(newSeat.id, { createdAt });
+    }
+    logger.debug('[ChatContinuation] The seat has no access to the history; its cut comes along', {
+      newChatId,
+      participantId: newSeat.id,
+      sourceCut: cut,
+      summaryWithheld,
+      hiddenRows,
+      copiedRows: copied.length,
+    });
+  }
+  if (changes.size === 0) return;
+
+  const participants = newChat.participants.map((p) => ({ ...p, ...changes.get(p.id) }));
+  if (!(await repos.chats.update(newChatId, { participants }))) {
+    throw new Error('The new chat\'s seats could not be written');
+  }
 }
 
 /**
@@ -406,7 +505,7 @@ export async function applyChatContinuation(
 
   // 1. Post the Host link bubble in the new chat first, so the carryover
   //    appears beneath it.
-  await postHostContinuationFromAnnouncement({
+  const linkBubble = await postHostContinuationFromAnnouncement({
     chatId: newChatId,
     sourceChatId,
     sourceTitle: sourceChat.title ?? null,
@@ -419,13 +518,22 @@ export async function applyChatContinuation(
   const hadLibrarianSummary = anchorIndex >= 0;
   const carryover = anchorIndex >= 0 ? messageEvents.slice(anchorIndex) : messageEvents;
 
-  let replayedMessageCount = 0;
+  const freshSeatIds = new Set(
+    sourceChat.participants.filter((p) => p.status === 'removed').map((p) => p.id),
+  );
+
+  // Each copy is dated after the one before it, never in the same millisecond:
+  // a seat's history may begin between any two of them.
+  let lastCopyAt = Date.parse(linkBubble?.createdAt ?? '') || 0;
+  const copied: CopiedRow[] = [];
   for (const source of carryover) {
-    const projected = projectMessageForNewChat(source, participantMap);
+    const copyAt = Math.max(Date.now(), lastCopyAt + 1);
+    const projected = projectMessageForNewChat(source, participantMap, freshSeatIds, new Date(copyAt).toISOString());
     if (!projected) continue;
     try {
       await repos.chats.addMessage(newChatId, projected);
-      replayedMessageCount++;
+      lastCopyAt = copyAt;
+      copied.push({ source, copy: projected });
     } catch (err) {
       logger.error('[ChatContinuation] Failed to replay carried message', {
         newChatId,
@@ -434,6 +542,25 @@ export async function applyChatContinuation(
         error: getErrorMessage(err),
       });
     }
+  }
+
+  const replayedMessageCount = copied.length;
+
+  // Fast writes can date the last copies a little ahead of the clock. Let it
+  // catch up, so that whatever is posted next sorts below the carryover.
+  // The lead is at most a millisecond a row; more means the clock was set back.
+  const lead = lastCopyAt - Date.now();
+  if (lead >= 0 && lead <= copied.length) await sleep(lead + 2);
+
+  // 2a. What a seat could not read in the source chat, it cannot read here.
+  try {
+    await carryHistoryCuts(newChatId, sourceChat, messageEvents, copied, participantMap, repos);
+  } catch (err) {
+    logger.error('[ChatContinuation] Failed to carry the seats\' history cuts; every seat reads the whole carryover', {
+      newChatId,
+      sourceChatId,
+      error: getErrorMessage(err),
+    });
   }
 
   // 2b. Name whoever stayed behind, at the tail of the carryover — the last

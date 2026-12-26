@@ -17,7 +17,13 @@
  * Filesystem groups need this too, for the opposite reason: the OS shares the
  * bytes through the inode (so no content fan-out is required), but the index
  * rows are per-path and would otherwise keep a stale sha, size, and chunk set
- * for every path except the one written.
+ * for every path except the one written. That holds whoever wrote the bytes: an
+ * edit made in another program reaches the siblings from the watcher, and one
+ * first noticed while making a new link reaches them from `linkFile` (#1036).
+ *
+ * A sibling may live in another store, which the caller knows nothing about, so
+ * this module also queues the embeddings, refreshes the stats and tells the open
+ * browsers of every store it re-indexed a sibling in.
  *
  * @module mount-index/link-groups
  */
@@ -26,10 +32,11 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { publishMountChange } from './realtime';
 import { normaliseRelativePath } from './path-utils';
-import { resolveFsAbsolute } from './file-ops';
+import { resolveFsAbsolute } from './resolve-fs-absolute';
 import { FileOpError } from './file-op-error';
 import { guardStoreWriteById } from './store-write-guard';
 import { getErrorMessage } from '@/lib/error-utils';
+import { runDetached } from '@/lib/process/stoppable-runs';
 
 /** What {@link unlinkFileFromGroup} did. */
 export interface UnlinkFromGroupResult {
@@ -85,8 +92,52 @@ export async function unlinkFileFromGroup(
 }
 
 /**
+ * The other members of the hard-link group containing
+ * `(mountPointId, relativePath)`, or null when it has none.
+ */
+async function findLinkGroupSiblings(mountPointId: string, relativePath: string) {
+  const { docMountFileLinks } = getRepositories();
+  const link = await docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+  if (!link?.linkGroupId) return null;
+  const members = await docMountFileLinks.findByLinkGroupId(link.linkGroupId);
+  const siblings = members.filter(m => m.id !== link.id);
+  return siblings.length > 0 ? { linkGroupId: link.linkGroupId, siblings } : null;
+}
+
+/**
+ * What each store a sibling was re-indexed in needs next: open browsers told,
+ * then its new chunks queued for embedding and its stats recounted. The passes
+ * read the whole store, so nobody waits for them (they are coalesced per
+ * store). The caller's own store is included when a sibling lives there: its
+ * caller may have queued its pass before the sibling's chunks existed.
+ */
+function followUpSiblingStores(mountPointIds: ReadonlySet<string>): void {
+  for (const mountPointId of mountPointIds) {
+    publishMountChange(mountPointId);
+    runDetached('document-reindex', async () => {
+      try {
+        const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
+        await Promise.all([
+          enqueueEmbeddingJobsForMountPoint(mountPointId),
+          getRepositories().docMountPoints.refreshStats(mountPointId),
+        ]);
+      } catch (err) {
+        logger.warn('Embedding or stats refresh failed after re-indexing hard-link group siblings', {
+          mountPointId,
+          error: getErrorMessage(err),
+        });
+      }
+    });
+  }
+}
+
+/**
  * Re-index every other member of the hard-link group containing
- * `(mountPointId, relativePath)`.
+ * `(mountPointId, relativePath)`, then queue embeddings, refresh the stats and
+ * publish the change for each store a sibling was re-indexed in.
+ *
+ * Call it wherever a file's bytes are found to have changed: after Quilltap's
+ * own writes, and after an edit made outside it.
  *
  * No-op — and cheap, one indexed lookup — when the link isn't grouped, which is
  * the overwhelmingly common case. Never throws: a sibling that fails to
@@ -107,16 +158,24 @@ export async function reindexLinkGroupSiblings(
 ): Promise<number> {
   const repos = getRepositories();
 
-  const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
-  if (!link?.linkGroupId) return 0;
-
-  const members = await repos.docMountFileLinks.findByLinkGroupId(link.linkGroupId);
-  const siblings = members.filter(m => m.id !== link.id);
-  if (siblings.length === 0) return 0;
+  let group;
+  try {
+    group = await findLinkGroupSiblings(mountPointId, relativePath);
+  } catch (err) {
+    logger.warn('Could not look up the hard-link group of a changed file', {
+      mountPointId,
+      relativePath,
+      error: getErrorMessage(err),
+    });
+    return 0;
+  }
+  if (!group) return 0;
+  const { linkGroupId, siblings } = group;
 
   const { reindexSingleFile } = await import('@/lib/doc-edit/reindex-file');
 
   let reindexed = 0;
+  const touchedStores = new Set<string>();
   for (const sibling of siblings) {
     try {
       // Database-backed siblings read their bytes out of doc_mount_documents,
@@ -133,7 +192,7 @@ export async function reindexLinkGroupSiblings(
         } catch (err) {
           if (!(err instanceof FileOpError)) throw err;
           logger.warn('Skipped a hard-link group sibling whose path leaves its store', {
-            linkGroupId: link.linkGroupId,
+            linkGroupId,
             siblingLinkId: sibling.id,
             siblingMountPointId: sibling.mountPointId,
             siblingPath: sibling.relativePath,
@@ -145,9 +204,10 @@ export async function reindexLinkGroupSiblings(
 
       await reindexSingleFile(sibling.mountPointId, sibling.relativePath, absolutePath);
       reindexed += 1;
+      touchedStores.add(sibling.mountPointId);
     } catch (err) {
       logger.warn('Failed to re-index hard-link group sibling', {
-        linkGroupId: link.linkGroupId,
+        linkGroupId,
         siblingLinkId: sibling.id,
         siblingMountPointId: sibling.mountPointId,
         siblingPath: sibling.relativePath,
@@ -159,10 +219,12 @@ export async function reindexLinkGroupSiblings(
   logger.debug('Re-indexed hard-link group siblings', {
     mountPointId,
     relativePath,
-    linkGroupId: link.linkGroupId,
+    linkGroupId,
     siblings: siblings.length,
     reindexed,
+    stores: [...touchedStores],
   });
+  followUpSiblingStores(touchedStores);
 
   return reindexed;
 }

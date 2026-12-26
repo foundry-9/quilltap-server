@@ -16,7 +16,7 @@ import type { Character, MessageEvent } from '@/lib/schemas/types'
 import { buildTurnTranscript, type TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
 import { logger } from '@/lib/logger'
 import type { ExtractionContext } from './context'
-import { admitPass, emptyPassResult, mergePassResult, planPass, sendPass, type CalledPass, type PassResult } from './run'
+import { admitPass, emptyPassResult, mergePassResult, planPass, sendPass, settlePasses, withholdPass, type PassResult } from './run'
 import { selfTurnPass } from './passes/self-turn'
 import { otherTurnPass } from './passes/other-turn'
 import { turnWindow } from './window'
@@ -31,11 +31,17 @@ export interface TurnLocator {
    */
   extractAfterMessageId?: string | null
   /**
-   * A live job's fallback for a chat whose `turn` cursor has moved on to a
-   * later turn: how far an earlier job of this turn read it, or null. Asked
-   * only then (#956).
+   * A live job's fallback for when the chat's `turn` cursor says nothing about
+   * this turn: how far an earlier job of this turn read it, or null. Asked only
+   * when the cursor has moved on to a later turn (#956), or the chat has none,
+   * as when that later turn was deleted (#1122).
    */
   earlierReadThrough?: () => Promise<string | null>
+  /**
+   * This is the turn's last reading (its job has no attempt left): should a
+   * call be lost, what the others answered is saved all the same (#1113).
+   */
+  lastAttempt?: boolean
 }
 
 export interface TurnExtractionResult extends PassResult {
@@ -68,11 +74,16 @@ export async function turnTranscriptFor(ctx: ExtractionContext, locator: TurnLoc
  * OTHER (by mode). The two passes' model calls go out together (SELF's first
  * into the gate); SELF's memories are admitted before OTHER's, as when the
  * passes ran one after the other.
+ *
+ * The turn is read whole or not at all: a lost call fails the job, whose retry
+ * asks every call of the turn again, so nothing of either pass is admitted
+ * (#1113). With `keepPartial`, or in a dry run, no reading follows, and what
+ * was answered is kept.
  */
 export async function runTurnPasses(
   ctx: ExtractionContext,
   transcript: TurnTranscript,
-  opts: { candidatePass?: 'self-turn' | 'carina' } = {},
+  opts: { candidatePass?: 'self-turn' | 'carina'; keepPartial?: boolean } = {},
 ): Promise<TurnExtractionResult> {
   const result: TurnExtractionResult = {
     ...emptyPassResult('self-turn'),
@@ -86,23 +97,38 @@ export async function runTurnPasses(
   const window = turnWindow(transcript)
   const runOther = ctx.settings.mode.otherPass !== 'fold'
   const selfSent = sendPass(await planPass(selfTurnPass(opts.candidatePass ?? 'self-turn'), ctx, window), ctx)
+  const keepPartial = opts.keepPartial === true || ctx.dryRun
   // OTHER is planned and sent while SELF's calls are in flight. Should the
-  // planning fail, SELF's memories are still admitted first, as they were when
-  // OTHER was not looked at until SELF had finished.
-  let otherSent: CalledPass | null = null
+  // planning fail, the turn fails with it, as for a lost call: before anything
+  // is admitted, unless what was answered is to be kept.
+  const called = [selfSent]
   let otherPlanFailure: { error: unknown } | null = null
   if (runOther) {
     try {
-      otherSent = sendPass(await planPass(otherTurnPass(), ctx, window), ctx)
+      called.push(sendPass(await planPass(otherTurnPass(), ctx, window), ctx))
     } catch (error) {
+      if (!keepPartial) {
+        // Not left running beside the retry.
+        await Promise.all(selfSent.sent)
+        throw error
+      }
       otherPlanFailure = { error }
     }
   }
-  mergePassResult(result, await admitPass(selfSent, ctx))
+
+  const { passes, whole } = await settlePasses(called, ctx)
+  if (!whole && keepPartial) {
+    logger.info('[Memory] A call over the turn was lost and nothing will read it again; keeping what was answered', {
+      chatId: ctx.chat.id,
+      turnOpenerMessageId: transcript.turnOpenerMessageId,
+      dryRun: ctx.dryRun,
+    })
+  }
+  for (const settled of passes) {
+    mergePassResult(result, whole || keepPartial ? await admitPass(settled, ctx) : withholdPass(settled, ctx))
+  }
   if (otherPlanFailure) throw otherPlanFailure.error
-  if (otherSent) {
-    mergePassResult(result, await admitPass(otherSent, ctx))
-  } else {
+  if (!runOther) {
     result.debugLogs.push('[Memory] OTHER pass runs at fold grain only (otherPass=fold); skipping per-turn OTHER')
   }
   logger.debug('[Memory] Turn extraction complete', {
@@ -122,7 +148,8 @@ export async function runTurnPasses(
  * a backfill (regenerate) read each turn whole and never consult it — a
  * regenerate's turns run in parallel, and a later turn's cursor must not hide
  * an earlier one's lines. The bound is ignored anyway unless it falls inside
- * the turn (`buildTurnTranscript`), so a stale or foreign cursor is harmless.
+ * the turn (`buildTurnTranscript`), so a cursor in another turn hides nothing;
+ * one inside the turn is taken to mean its lines up to there were read.
  */
 async function liveTurnBound(ctx: ExtractionContext): Promise<string | null> {
   if (ctx.dryRun || ctx.backfill) return null
@@ -130,19 +157,25 @@ async function liveTurnBound(ctx: ExtractionContext): Promise<string | null> {
 }
 
 /**
- * The transcript a live job reads: past `cursor`, or, when the cursor stands in
- * a later turn and so says nothing about this one, past what an earlier job of
- * this turn read. With neither, the turn whole.
+ * The transcript a live job reads: past `cursor`, or, when the cursor says
+ * nothing about this turn (it stands in a later one, or the chat has none),
+ * past what an earlier job of this turn read. With neither, the turn whole; so
+ * too for a dry run and a backfill, which ask for neither.
  */
 async function liveTurnTranscript(ctx: ExtractionContext, locator: TurnLocator, cursor: string | null): Promise<TurnTranscript> {
   const transcript = await turnTranscriptFor(ctx, { ...locator, extractAfterMessageId: cursor })
   const last = transcript.latestAssistantMessageId
-  if (!cursor || !last || !locator.earlierReadThrough) return transcript
+  if (ctx.dryRun || ctx.backfill || !last || !locator.earlierReadThrough) return transcript
   const messages = await ctx.messages()
   const at = (id: string) => messages.findIndex(m => m.id === id)
-  if (at(cursor) <= at(last)) return transcript
+  // A cursor naming a message the chat no longer has counts as none.
+  const cursorAt = cursor ? at(cursor) : -1
+  if (cursorAt !== -1 && cursorAt <= at(last)) return transcript
+  // Past the turn's last line but still inside the turn: a line after it was
+  // read and then deleted, so the whole turn has been read (#1122).
+  if (transcript.characterSlices.length === 0) return transcript
   const readThrough = await locator.earlierReadThrough()
-  logger.debug('[Memory] The turn cursor stands in a later turn', {
+  logger.debug('[Memory] The turn cursor says nothing about this turn', {
     chatId: ctx.chat.id,
     turnOpenerMessageId: transcript.turnOpenerMessageId,
     cursor,
@@ -185,7 +218,7 @@ export async function runTurnExtraction(ctx: ExtractionContext, locator: TurnLoc
       newSpeakers: transcript.characterSlices.length,
     })
   }
-  const result = await runTurnPasses(ctx, transcript)
+  const result = await runTurnPasses(ctx, transcript, { keepPartial: locator.lastAttempt === true })
   await advanceTurnCursor(ctx, transcript.latestAssistantMessageId)
   return result
 }

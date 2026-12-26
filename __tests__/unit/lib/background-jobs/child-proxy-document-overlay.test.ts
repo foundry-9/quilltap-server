@@ -8,6 +8,9 @@
  *   - two edits of one database document in one autonomous turn: the second
  *     read the pre-turn text and its whole-content write dropped the first;
  *   - `pathTaken` called a path the job had just created free.
+ *
+ * The reads that list a whole store follow the job's deletes (#1106), and
+ * nothing else.
  */
 jest.mock('@/lib/database/repositories', () => ({ getRepositories: jest.fn() }));
 jest.mock('@/lib/logger', () => {
@@ -17,6 +20,7 @@ jest.mock('@/lib/logger', () => {
 });
 
 import { getRepositories as mockedRealRepositories } from '@/lib/database/repositories';
+import { logger } from '@/lib/logger';
 import {
   runWithJobScope,
   flushPendingWrites,
@@ -118,5 +122,67 @@ describe('child proxy — single-path document reads see the job\'s own writes',
       await repos.docMountFileLinks.deleteWithGC('link-n');
       expect(await repos.docMountDocuments.findByMountPointAndPath('mp-1', 'notes.md')).toBeNull();
     });
+  });
+});
+
+describe('child proxy — whole-store reads follow the job\'s deletes (#1106)', () => {
+  const other = { ...snapshotLink, id: 'link-o', relativePath: 'other.md' };
+  const warnings = () => jest.mocked(logger.warn).mock.calls.filter(([message]) => String(message).includes('read-your-writes'));
+
+  beforeEach(() => {
+    jest.mocked(logger.warn).mockClear();
+    mockedRepoSource.mockReturnValue({
+      docMountDocuments: { findByMountPointId: jest.fn(async () => [snapshotDoc, { ...snapshotDoc, linkId: 'link-o', relativePath: 'other.md' }]) },
+      docMountBlobs: { listByMountPoint: jest.fn(async () => [{ id: 'link-o', linkId: 'link-n' }, { id: 'link-n', linkId: 'link-o' }]) },
+      docMountFileLinks: {
+        findByMountPointId: jest.fn(async () => [snapshotLink, other]),
+        linkDocumentContent: jest.fn(),
+        deleteWithGC: jest.fn(),
+      },
+      docMountFiles: { findByMountPointId: jest.fn(async () => [snapshotLink, other]) },
+    } as never);
+  });
+
+  const listed = async () => {
+    const repos = getChildRepositoriesProxy();
+    return {
+      links: (await repos.docMountFileLinks.findByMountPointId('mp-1')).map((l) => l.id),
+      files: (await repos.docMountFiles.findByMountPointId('mp-1')).map((l) => l.id),
+      documents: (await repos.docMountDocuments.findByMountPointId('mp-1')).map((d) => d.linkId),
+      blobs: (await repos.docMountBlobs.listByMountPoint('mp-1')).map((b) => b.linkId),
+    };
+  };
+
+  it('drops only the deleted link, by its link id, without a read-after-write warning', async () => {
+    await runWithJobScope('job-list', async () => {
+      const both = ['link-n', 'link-o'];
+      expect(await listed()).toEqual({ links: both, files: both, documents: both, blobs: both });
+      await getChildRepositoriesProxy().docMountFileLinks.deleteWithGC('link-n');
+      expect(await listed()).toEqual({ links: ['link-o'], files: ['link-o'], documents: ['link-o'], blobs: ['link-o'] });
+    });
+    expect(warnings()).toEqual([]);
+  });
+
+  it('keeps a path written again after the delete, not one written before it', async () => {
+    await runWithJobScope('job-rewrite', async () => {
+      const repos = getChildRepositoriesProxy();
+      await repos.docMountFileLinks.linkDocumentContent(write('before') as never);
+      await repos.docMountFileLinks.deleteWithGC('link-n');
+      expect((await repos.docMountFileLinks.findByMountPointId('mp-1')).map((l) => l.id)).toEqual(['link-o']);
+
+      await repos.docMountFileLinks.linkDocumentContent(write('after') as never);
+      const documents = await repos.docMountDocuments.findByMountPointId('mp-1');
+      expect(documents.map((d) => [d.relativePath, d.content])).toEqual([['notes.md', 'after'], ['other.md', snapshotDoc.content]]);
+      expect((await repos.docMountFileLinks.findByMountPointId('mp-1')).map((l) => l.relativePath)).toEqual(['notes.md', 'other.md']);
+    });
+  });
+
+  it('still warns when the job wrote a document, which a listing does not add', async () => {
+    await runWithJobScope('job-create-list', async () => {
+      const repos = getChildRepositoriesProxy();
+      await repos.docMountFileLinks.linkDocumentContent(write('new', 'fresh.md') as never);
+      expect(await repos.docMountFileLinks.findByMountPointId('mp-1')).toHaveLength(2);
+    });
+    expect(warnings()).toHaveLength(1);
   });
 });

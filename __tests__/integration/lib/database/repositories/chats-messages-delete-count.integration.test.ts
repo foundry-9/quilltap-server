@@ -34,6 +34,13 @@ jest.mock('@/lib/realtime/bus', () => ({
   publishRealtime: (...args: unknown[]) => mockPublishRealtime(...args),
 }));
 
+// The delete goes to the main connection itself, in one transaction (#1122).
+let mockDb: any;
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  ...jest.requireActual('@/lib/database/backends/sqlite/client'),
+  getRawDatabase: () => mockDb,
+}));
+
 function loadDriver(): any {
   try {
     return require(path.join(
@@ -101,6 +108,7 @@ beforeEach(async () => {
   chatRowWrites = [];
 
   db = new Database(':memory:');
+  mockDb = db;
   db.exec(DDL);
 
   // The real collection, with the column classification production gives it.

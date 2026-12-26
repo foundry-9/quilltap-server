@@ -102,6 +102,14 @@ describe('qt-conversation-matches', () => {
     expect([...first.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['lantern', 'lantern']);
   });
 
+  it('marks a query with its marks where the snippet holds them', async () => {
+    const { fixture, element } = mount(Host);
+    fixture.componentInstance.query.set('__init__');
+    fixture.componentInstance.matches.set([{ ...MATCHES[0], snippet: 'The initial call is __init__ here.' }]);
+    await settle(fixture);
+    expect([...element.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['__init__']);
+  });
+
   it('shows the shown matches against the whole count when there are more', async () => {
     const { fixture, element } = mount(Host);
     fixture.componentInstance.total.set(7);

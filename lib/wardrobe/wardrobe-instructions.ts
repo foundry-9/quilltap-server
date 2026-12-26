@@ -22,6 +22,7 @@ import {
   deleteDatabaseDocumentIfExists,
 } from '@/lib/mount-index/database-store';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
+import { assertFixedPathsFree } from '@/lib/mount-index/vault-projection';
 import { orderMounts } from '@/lib/mount-index/reach';
 
 export type WardrobeInstructionsTier = 'character' | 'group' | 'project' | 'general';
@@ -90,12 +91,15 @@ export async function readWardrobeInstructionsFile(mountPointId: string): Promis
 /**
  * Write (or, for null/blank content, remove) one container's
  * `Wardrobe/instructions.md`. Deleting a file that isn't there is a no-op, so
- * clearing an already-empty editor never errors.
+ * clearing an already-empty editor never errors. An upload that is not a
+ * document at that path is never replaced or removed: both a save and a clear
+ * throw `FixedPathOccupiedError` (#1033).
  */
 export async function writeWardrobeInstructionsFile(
   mountPointId: string,
   instructions: string | null,
 ): Promise<void> {
+  await assertFixedPathsFree(mountPointId, [WARDROBE_INSTRUCTIONS_PATH]);
   const content = instructions?.trim() ?? '';
   if (content.length === 0) {
     await deleteDatabaseDocumentIfExists(mountPointId, WARDROBE_INSTRUCTIONS_PATH);

@@ -408,9 +408,19 @@ var ZAIProvider = class extends import_openai_compatible.OpenAICompatibleProvide
    * (e.g. glm-4.5v, glm-4.6v family). Union the API list with our static
    * chat-model catalog, filtering image-generation IDs, which are owned by
    * the image provider.
+   *
+   * The base class answers `[]` when the list cannot be fetched, and so does
+   * this: the host saves a list as all that Z.AI offers, so the catalog alone
+   * would remove the saved models it does not name (#1086).
    */
   async getAvailableModels(apiKey) {
     const listed = await super.getAvailableModels(apiKey);
+    if (listed.length === 0) {
+      logger.debug("Z.AI listed no models; static catalog not added", {
+        context: "ZAIProvider.getAvailableModels"
+      });
+      return [];
+    }
     const merged = new Set(listed.filter((id) => !IMAGE_GEN_MODEL_PATTERN.test(id)));
     for (const id of STATIC_CHAT_MODEL_IDS) merged.add(id);
     return Array.from(merged).sort();
@@ -664,8 +674,11 @@ var plugin = (0, import_runtime3.defineProvider)({
       { d: "M5 4h14v3l-9 10h9v3H5v-3l9-10H5V4z", fill: "currentColor" }
     ]
   },
-  // The provider unions the live list with the static chat catalog itself.
+  // The provider unions a live list with the static chat catalog itself, and
+  // answers nothing when there is none; `staticModelIds` then stands in where
+  // a list is only shown, never saved.
   provider: () => new ZAIProvider(),
+  staticModelIds: STATIC_CHAT_MODEL_IDS,
   text: {
     capabilities,
     attachmentSupport,

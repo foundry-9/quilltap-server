@@ -5,8 +5,9 @@
  * FOLD_MAX_SLICES_PER_JOB slices. A backlog longer than that must not wait a
  * day per step (or forever, for a chat older than the sweep's lookback): the
  * handler enqueues the next step from the advanced cursor, keyed on it so
- * steps never collapse together. A slice lost to a timeout fails the job for
- * a retry instead.
+ * steps never collapse together. A slice lost to a timeout is the next step's
+ * too once an earlier one was read (#1113); with none read the job fails for a
+ * retry.
  */
 
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
@@ -103,8 +104,15 @@ describe.each(['other-fold', 'episode-fold'] as const)('%s catch-up job', pass =
     expect(mockEnqueue).not.toHaveBeenCalled()
   })
 
-  it('enqueues nothing (and fails for retry) when a slice timed out', async () => {
-    mockCatchup.mockResolvedValue(result({ pass, slicesDeferred: 6, timedOut: 1 }))
+  it('leaves a timed-out slice to the next step, without failing, once a slice was read', async () => {
+    mockCatchup.mockResolvedValue(result({ pass, timedOut: 1, cursorAdvancedTo: 'h120' }))
+    await expect(handleMemoryExtraction(job({ pass }))).resolves.toBeUndefined()
+    expect(mockEnqueue).toHaveBeenCalledTimes(1)
+    expect(mockEnqueue.mock.calls[0][0]).toMatchObject({ pass, cursor: 'h120' })
+  })
+
+  it('enqueues nothing (and fails for retry) when a slice timed out and none was read', async () => {
+    mockCatchup.mockResolvedValue(result({ pass, slicesDeferred: 6, timedOut: 1, cursorAdvancedTo: null }))
     await expect(handleMemoryExtraction(job({ pass }))).rejects.toBeInstanceOf(CheapLLMTaskLostError)
     expect(mockEnqueue).not.toHaveBeenCalled()
   })

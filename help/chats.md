@@ -220,7 +220,7 @@ The Chat Sidebar on the right holds the controls for this one chat. Its drawers 
 
 If you press **Enter** while a reply is still coming in, Quilltap does not send your message. It shows "One moment — the room is still speaking. Your remark waits in the composer." Your text stays where it is. The **Nudge**, **Continue** and **Skip** controls give the same answer if used too early.
 
-Quilltap also holds your message while a file you attached is still uploading. Pressing **Enter** then shows "One moment — your attachment is still in transit. Send again once it arrives." Send again when the file appears in the composer.
+Quilltap also holds your message while a file you attached is still uploading. Pressing **Enter** then shows "One moment — your attachment is still in transit. Send again once it arrives." Send again when the upload ends. To send without the file, click the **×** beside its name above the message box to cancel the upload. See [Using Files with AI](files-with-ai.md).
 
 If a send fails before the message is saved, for example because a connection profile has no API key, a red notice appears. Your words go back into the composer, with any attachments, so you can fix the problem and send again. If the message was saved before the failure, it stays in the transcript and the composer is left empty, and a line under the message gives the reason, next to the **Resend** button. Use **Resend** on that message instead of typing it again. The line goes away when you resend, send another message or reload. Error notices stay in the corner until you close them.
 
@@ -323,7 +323,7 @@ Quilltap then:
 
 - Creates a new chat with your choices.
 - Posts a Host notice at the top of the new chat linking back, and one in the old chat linking forward.
-- Copies the Librarian's latest summary and every message after it into the new chat, so characters continue mid-thought.
+- Copies the Librarian's latest summary and every message after it into the new chat, so characters continue mid-thought. A character who was added to the old chat without **Include chat history in context** still does not see what was said before they joined, nor a summary that covers it. A character who is new to the cast sees everything that was copied.
 - Names any character from the old chat who did not come along, at the end of the carried history, so the others know they are gone. Their own lines are left out of the carryover. Other people's lines to them are kept. See [The Host's Introductions](salon-host-introductions.md).
 - Keeps the turn order, whose turn it is and whether the chat is paused.
 - Gives every character you did not tick under **Chat as…** to the AI, also one you had taken over in the old chat.
@@ -349,10 +349,11 @@ Each newcomer joins as an LLM-controlled character. If the other chat had a char
 
 As a chat grows, the Librarian folds older messages into a running summary so they still fit in the model's context window. The context window is the amount of text a model can read at once. If you find the summary is wrong, for example a wrong name or a misremembered event, the error is carried forward each time the summary is updated.
 
-To fix it, expand **Organize** in the Chat Sidebar and press **Rebuild Summary…**, then click **Rebuild summary** in the confirmation. This deletes the summary, its markers and the record of how far it had read. The Librarian then rebuilds it from the first message in small batches.
+To fix it, expand **Organize** in the Chat Sidebar and press **Rebuild Summary…**, then click **Rebuild summary** in the confirmation. This deletes the summary, its markers and the record of how far it had read. It also removes the Librarian's message that holds the summary in the chat, and the copy kept in the `Conversation Summaries` folder of each character's vault. The Librarian then rebuilds it from the first message in small batches.
 
 - For a while the chat has no summary. It fills back in over the next several exchanges.
-- The messages themselves are not touched.
+- If Quilltap was already updating the summary when you pressed the button, that update is thrown away, so the old summary does not come back.
+- The messages you and the characters wrote are not touched.
 - An autonomous room that is running declines the request. Pause the room first.
 
 ## Memory and context

@@ -13,8 +13,9 @@
 
 import { getRepositories } from '@/lib/repositories/locator';
 import { logger } from '@/lib/logger';
-import { getJobFolderEnsureCache } from '@/lib/background-jobs/child/job-folder-cache';
+import { getJobFolderEnsureCache, jobFilledFolder, type EnsuredFolderMemo } from '@/lib/background-jobs/child/job-folder-cache';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isJobChild } from '@/lib/process/runtime';
 
 /**
  * Idempotently create all missing folder segments along a path.
@@ -34,6 +35,18 @@ export async function ensureFolderPath(
   mountPointId: string,
   folderPath: string,
 ): Promise<string | null> {
+  return (await ensureFolder(mountPointId, folderPath))?.id ?? null;
+}
+
+/**
+ * {@link ensureFolderPath}, answering the leaf folder's stored-casing path as
+ * well as its id. For a caller that needs both: in the job child a folder made
+ * here is only buffered, so reading it back by path finds nothing (#1110).
+ */
+export async function ensureFolder(
+  mountPointId: string,
+  folderPath: string,
+): Promise<EnsuredFolderMemo | null> {
   const normalized = normalizePath(folderPath);
 
   // Empty path = root
@@ -56,22 +69,20 @@ export async function ensureFolderPath(
 
   // The folder namespace is case-insensitive and case-preserving: a segment
   // that matches an existing folder except for casing reuses that folder, and
-  // the walk continues under the folder's STORED casing (`currentPath` tracks
+  // the walk continues under the folder's STORED casing (`current` holds
   // the canonical prefix) so newly-created deeper segments get consistent
   // `path` values.
-  let currentParentId: string | null = null;
-  let currentPath = '';
+  let current: EnsuredFolderMemo | null = null;
 
   for (const segment of segments) {
     // Build the path for this segment (canonical prefix + requested leaf)
-    const requestedPath = currentPath ? `${currentPath}/${segment}` : segment;
+    const requestedPath: string = current ? `${current.path}/${segment}` : segment;
     const cacheKey = `${mountPointId}:${requestedPath.toLowerCase()}`;
 
     // Already ensured (found or created) this folder earlier in the same job?
     const memoized = folderCache?.get(cacheKey);
     if (memoized) {
-      currentParentId = memoized.id;
-      currentPath = memoized.path;
+      current = memoized;
       continue;
     }
 
@@ -83,7 +94,7 @@ export async function ensureFolderPath(
       try {
         folder = await repos.docMountFolders.create({
           mountPointId,
-          parentId: currentParentId,
+          parentId: current?.id ?? null,
           name: segment,
           path: requestedPath,
         });
@@ -105,19 +116,20 @@ export async function ensureFolderPath(
       }
     }
 
-    folderCache?.set(cacheKey, { id: folder.id, path: folder.path });
-    currentParentId = folder.id;
-    currentPath = folder.path;
+    current = { id: folder.id, path: folder.path };
+    folderCache?.set(cacheKey, current);
   }
 
-  return currentParentId;
+  return current;
 }
 
 /**
  * Check if a folder has any contents (child folders, documents, or blobs).
  *
  * Returns true if the folder has at least one child folder, document, or blob.
- * Used to determine whether a folder can be safely deleted.
+ * Used to determine whether a folder can be safely deleted. In the job child
+ * that includes a document the job wrote there, a file it moved there and a
+ * folder it made or moved there, none of them committed yet.
  *
  * @param mountPointId The mount point ID
  * @param folderId The folder ID
@@ -141,6 +153,24 @@ export async function folderHasContents(
   const links = await repos.docMountFileLinks.findByMountPointId(mountPointId);
   if (links.some(l => l.folderId === folderId)) {
     return true;
+  }
+
+  // The listing above drops the files the job has deleted but does not show
+  // the documents it created, so without this a folder emptied and written to
+  // again in one job looked empty, and its row was deleted from under the new
+  // document (#1106). The folder read answers through the job's own writes.
+  // No read shows what the job moved, or a folder it made, so the job itself
+  // is asked for those (#1110).
+  const folder = isJobChild() ? await repos.docMountFolders.findById(folderId) : null;
+  if (folder) {
+    if (jobFilledFolder(mountPointId, folderId, folder.path)) return true;
+    const documents = await repos.docMountDocuments.findManyByMountPointsInFolder(
+      [mountPointId], folder.path, '', { recursive: true },
+    );
+    if (documents.length > 0) {
+      logger.debug('Folder holds documents this job wrote', { mountPointId, folderId, documents: documents.length });
+      return true;
+    }
   }
 
   // Check for blobs with this folderId (if repo exists)

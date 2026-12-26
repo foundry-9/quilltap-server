@@ -17,6 +17,7 @@
 // ── Subject ─────────────────────────────────────────────────────────────────
 import { handleGrep, handleListFiles, handleWriteFile } from '@/lib/tools/handlers/doc-edit/text-handlers';
 import { resolveDocEditPath } from '@/lib/doc-edit/path-resolver';
+import { renameDocument } from '@/lib/documents/core';
 import { resolveProjectUploadTarget, writeProjectFileToMountStore } from '@/lib/file-storage/project-store-bridge';
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
@@ -240,5 +241,13 @@ describe('a project that names no official store', () => {
 
     const found = await handleGrep({ query: 'needle' } as never, context);
     expect(found.result?.total_matches).toBe(1);
+  });
+
+  it('renames a file there by letter case only (#1109)', async () => {
+    const at = (name: string) => resolveDocEditPath('project', name, { projectId: PROJECT_ID, characterId: ACTING });
+
+    await expect(renameDocument(await at('old.md'), await at('Old.md'))).resolves.toEqual({ ok: true });
+
+    expect(await fs.readdir(legacyDir)).toEqual(['Old.md']);
   });
 });

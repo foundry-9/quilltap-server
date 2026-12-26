@@ -36,6 +36,20 @@ export class PluginConfigRepository extends AbstractBaseRepository<PluginConfig>
   }
 
   /**
+   * Every plugin's saved configuration, or a throw when the table cannot be
+   * read: for a caller that must not mistake "could not be read" for "nothing
+   * saved" (`loadSavedToolConfigs`, #1080). Rows that fail validation are
+   * dropped, as in `findAll`.
+   *
+   * @throws whatever the underlying query threw
+   */
+  async findAllOrThrow(): Promise<PluginConfig[]> {
+    const configs = await this._findAllOrThrow();
+    logger.debug('Read every saved plugin configuration (strict)', { found: configs.length });
+    return configs;
+  }
+
+  /**
    * The saved on/off choice of every plugin that has one, read from the
    * `pluginName` and `enabled` columns alone, or a throw when the table cannot
    * be read. The plugin loader reads the choices through this, for two

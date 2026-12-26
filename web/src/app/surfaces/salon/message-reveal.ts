@@ -1,6 +1,6 @@
-import { DestroyRef, Injectable, effect, inject, signal, untracked } from '@angular/core';
+import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 
-import { findConversationMatches, type ConversationSearchSource } from '@/lib/chat/conversation-search';
+import { conversationQueryInForce, findConversationMatches, type ConversationSearchSource } from '@/lib/chat/conversation-search';
 import { MESSAGE_REVEAL_EVENT, takePendingMessageReveal, type MessageRevealRequest } from '@/lib/chat/message-navigation';
 import { renderItemMessageIds, renderItemNotices } from '@/lib/ui/salon/announcement-render-items';
 import { paintSearchHighlight } from '@/lib/ui/salon/search-highlight';
@@ -35,6 +35,11 @@ export class MessageReveal {
   private readonly toolbar = inject(PageToolbar, { optional: true });
   private readonly destroyRef = inject(DestroyRef);
   private readonly query = signal<string | null>(null);
+  /** The query in the form the search finds it by, so the paint and the list agree. */
+  private readonly paintedQuery = computed(() => {
+    const query = this.query();
+    return query === null ? null : conversationQueryInForce(this.session.renderMessages(), query);
+  });
   private target!: RevealTarget;
   private frame = 0;
 
@@ -43,7 +48,7 @@ export class MessageReveal {
     this.target = target;
     const chatId = this.session.chatId();
 
-    effect((onCleanup) => onCleanup(paintSearchHighlight(target.element(), this.query())));
+    effect((onCleanup) => onCleanup(paintSearchHighlight(target.element(), this.paintedQuery())));
 
     const source: ConversationSearchSource = {
       chatId,

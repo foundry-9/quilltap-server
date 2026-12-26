@@ -7,6 +7,7 @@ import { EXISTING_KEY_MASK, type ProviderInfo } from '@/lib/ui/first-run/types'
 import {
   INITIAL_WIZARD_STATE,
   canLeaveStep,
+  losesAddress,
   preloadedWizardState,
   providersWithoutProfile,
   stackSaveInput,
@@ -188,6 +189,50 @@ describe('providersWithoutProfile (#991)', () => {
     expect(names({ connectionProfileProviders })).toEqual([])
     // The chat moved to the other provider: the old default is still there.
     expect(names({ connectionProfileProviders: ['KEYED'], chatConfig: { provider: 'SECOND', model: 'm' } })).toEqual([])
+  })
+})
+
+describe('losesAddress (#1085)', () => {
+  const ATTIC = 'http://attic.local'
+  const chat = { id: 'p-1', name: 'Main', provider: 'KEYED', apiKeyId: 'k-1', baseUrl: null, modelName: 'large', isDefault: true, isCheap: false }
+  const local = { id: 'x-1', name: 'Attic', provider: 'LOCAL', apiKeyId: null, baseUrl: ATTIC, modelName: 'm', isDefault: true }
+  const found = (config: Partial<Config>, after: Partial<WizardState> = {}) =>
+    at({ ...preloadedWizardState({ ...EMPTY, connectionProfiles: [chat], ...config }), embeddingConfig: null, imageConfig: null, ...after })
+  const listed = (state: WizardState) => providersWithoutProfile(state).map((p) => p.id)
+
+  it('keeps the address a saved embedding or image profile holds, though its choice was cleared', () => {
+    for (const config of [
+      { embeddingProfiles: [{ ...local, dimensions: 768 }] },
+      { imageProfiles: [local] },
+    ]) {
+      const state = found(config)
+      expect(listed(state)).toEqual(['LOCAL'])
+      expect(losesAddress(state, 'LOCAL')).toBe(false)
+    }
+  })
+
+  it('counts a profile that is not the default', () => {
+    const state = found(
+      {
+        embeddingProfiles: [
+          { ...local, id: 'x-0', name: 'Built-in', provider: 'BUILTIN', baseUrl: null, dimensions: null },
+          { ...local, isDefault: false, dimensions: 768 },
+        ],
+      },
+      { selectedProviders: ['KEYED', 'LOCAL'], baseUrls: { LOCAL: ATTIC }, apiKeys: { LOCAL: { label: '', key: '', validated: true } } },
+    )
+    expect(listed(state)).toEqual(['LOCAL'])
+    expect(losesAddress(state, 'LOCAL')).toBe(false)
+  })
+
+  it('loses an address changed in this run, and one no profile has', () => {
+    const embeddingProfiles = [{ ...local, dimensions: 768 }]
+    expect(losesAddress(found({ embeddingProfiles }, { baseUrls: { LOCAL: 'http://cellar.local' } }), 'LOCAL')).toBe(true)
+    expect(losesAddress(found({}, { baseUrls: { LOCAL: ATTIC } }), 'LOCAL')).toBe(true)
+  })
+
+  it('has none to lose for a provider that takes no address', () => {
+    expect(losesAddress(found({}, { baseUrls: { KEYED: 'http://hidden' } }), 'KEYED')).toBe(false)
   })
 })
 

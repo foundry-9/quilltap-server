@@ -38,8 +38,11 @@
  * `function-call-signature-after-text`, `tool-loop`, `thinking-2-5` and
  * `continuation-two-hops`, with `function-call-first-chunk-signed` built (not
  * recorded) from Gemini's documented layout. Phase 13 (#629) also took the
- * retired Imagen names out of the chat model list's fallback, re-recording
- * the `empty`, `refused` and `second-page-fails` model-list cases.
+ * retired Imagen names out of the chat model list's fallback, and #1086 took
+ * the fallback out: the `empty`, `refused` and `second-page-fails` model-list
+ * cases now answer an empty list.
+ * `tool-schemas` was re-recorded the same way for #1081, which sends the shape
+ * of an optional or union parameter; only its tool declarations changed.
  */
 
 import fs from 'node:fs'

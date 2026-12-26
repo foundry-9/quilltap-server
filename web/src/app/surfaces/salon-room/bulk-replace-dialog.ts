@@ -83,7 +83,7 @@ const ROLES = [
               <qt-icon name="alert-triangle" class="w-5 h-5 flex-shrink-0 mt-0.5" />
               <div class="text-sm">
                 <p class="font-medium">{{ affected() }} {{ affected() === 1 ? 'message' : 'messages' }} will be re-attributed</p>
-                <p class="mt-1 opacity-80">Memories extracted from these messages will be permanently deleted.</p>
+                <p class="mt-1">Memories extracted from these messages will be permanently deleted.</p>
               </div>
             </div>
           </div>

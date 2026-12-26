@@ -55,7 +55,7 @@ export function selfTurnPass(candidatePass: 'self-turn' | 'carina' = 'self-turn'
           canonBlock: await ctx.canonForSelf(slice.characterId),
           cap,
           inAutonomousRoom: ctx.inAutonomousRoom,
-          orienting: ctx.orienting,
+          orienting: await ctx.orientingFor(slice.characterId),
           clock,
           statedParticulars,
           priorTellings: statedParticulars ? await ctx.priorTellings(slice.characterId) : [],

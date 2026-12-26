@@ -133,6 +133,18 @@ describe('API Context Middleware', () => {
       const response = await createContextHandler(handler)(new Request('http://localhost/api/v1/things'));
       expect(response.status).toBe(500);
     });
+
+    it('answers 409, naming the file, when an upload holds a fixed path (#1033)', async () => {
+      const { FixedPathOccupiedError } = require('@/lib/mount-index/fixed-path-occupied-error');
+      const handler = jest.fn().mockRejectedValue(new FixedPathOccupiedError('store-1', 'Wardrobe/instructions.md'));
+
+      const response = await createContextHandler(handler)(new Request('http://localhost/api/v1/things'));
+      expect(response.status).toBe(409);
+      const body = await response.json();
+      expect(body.code).toBe('FIXED_PATH_OCCUPIED');
+      expect(body.error).toContain('Wardrobe/instructions.md');
+      expect(body.error).toContain('Scriptorium');
+    });
   });
 
   describe('unresolved database key', () => {

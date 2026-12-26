@@ -1,7 +1,8 @@
 /**
  * The job child's read-your-writes overlay for persistent state (#967): state
  * is written whole, so a second change to a chat's, project's or group's state
- * in one job has to start from the first one's buffered write.
+ * in one job has to start from the first one's buffered write. A character's
+ * fact sheet (`metadata`) is written whole too, and answered the same way (#1045).
  */
 
 jest.mock('@/lib/database/repositories', () => ({ getRepositories: jest.fn() }));
@@ -31,13 +32,18 @@ const repo = () => ({
   setEquippedInventory: jest.fn(),
 });
 
+const characterRepo = () => ({
+  findById: jest.fn(async (id: string) => (id === 'gone' ? null : { id, name: 'Ottoline', metadata: { lockpicks: 3 } })),
+  update: jest.fn(),
+});
+
 const stateRepo = (key: string) => (getChildRepositoriesProxy() as unknown as Record<string, StateRepo>)[key];
 
 beforeEach(() => {
   jest.clearAllMocks();
   __resetProxyCacheForTesting();
   process.env.QUILLTAP_JOB_CHILD = '1';
-  jest.mocked(mockedRealRepositories).mockReturnValue({ chats: repo(), projects: repo(), groups: repo() } as never);
+  jest.mocked(mockedRealRepositories).mockReturnValue({ chats: repo(), projects: repo(), groups: repo(), characters: characterRepo() } as never);
 });
 afterAll(() => {
   delete process.env.QUILLTAP_JOB_CHILD;
@@ -95,5 +101,45 @@ it('nothing reaches the next job', async () => {
   await runWithJobScope('job-1', () => stateRepo('chats').update('row-1', { state: { tolls: 2 } }));
   await runWithJobScope('job-2', async () => {
     expect((await stateRepo('chats').findById('row-1'))!.state).toEqual({ old: 1 });
+  });
+});
+
+describe('characters: the fact sheet (#1045)', () => {
+  interface SheetRepo {
+    findById: (id: string) => Promise<{ name: string; metadata: Record<string, any> } | null>;
+    update: (id: string, patch: Record<string, unknown>) => Promise<unknown>;
+  }
+  const characters = () => (getChildRepositoriesProxy() as unknown as { characters: SheetRepo }).characters;
+
+  it('a later read sees the sheet this job wrote, on that character alone', async () => {
+    await runWithJobScope('job-1', async () => {
+      await characters().update('char-1', { metadata: { lockpicks: 2 } });
+      expect(await characters().findById('char-1')).toEqual({ id: 'char-1', name: 'Ottoline', metadata: { lockpicks: 2 } });
+      expect((await characters().findById('char-2'))!.metadata).toEqual({ lockpicks: 3 });
+      expect(await characters().findById('gone')).toBeNull();
+    });
+  });
+
+  it('keeps the overlay and the buffered write apart from what callers hold', async () => {
+    await runWithJobScope('job-1', async () => {
+      const written = { progressions: { lantern: { name: 'Lantern' } } };
+      await characters().update('char-1', { metadata: written });
+      (await characters().findById('char-1'))!.metadata.progressions.lantern.name = 'Snuffed';
+      expect((await characters().findById('char-1'))!.metadata).toEqual({ progressions: { lantern: { name: 'Lantern' } } });
+      expect(flushPendingWrites()).toEqual([
+        { method: 'characters.update', args: ['char-1', { metadata: { progressions: { lantern: { name: 'Lantern' } } } }] },
+      ]);
+    });
+  });
+
+  it('an update that carries no sheet leaves the read alone, and nothing reaches the next job', async () => {
+    await runWithJobScope('job-1', async () => {
+      await characters().update('char-1', { state: { lockpicks: 0 }, name: 'Renamed' });
+      expect((await characters().findById('char-1'))!.metadata).toEqual({ lockpicks: 3 });
+      await characters().update('char-1', { metadata: { lockpicks: 1 } });
+    });
+    await runWithJobScope('job-2', async () => {
+      expect((await characters().findById('char-1'))!.metadata).toEqual({ lockpicks: 3 });
+    });
   });
 });

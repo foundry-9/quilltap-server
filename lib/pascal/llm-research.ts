@@ -286,6 +286,7 @@ async function readConversation(
     const opaqueAnywhere = chatIsOpaqueAnywhere(chat.participants, (id) => transparency.get(id));
 
     const view = buildResearchTranscript({
+      chat,
       events,
       callerParticipantId,
       opaqueAnywhere,
@@ -515,11 +516,19 @@ export async function researchConsult(
       usage: result.usage,
       elapsedMs,
       salvaged: result.salvaged === true,
+      endedWithoutReason: result.endedWithoutReason === true,
     });
 
     // The loop's salvage text is its own account of running dry, with raw tool
     // results under it. That is for an operator, never for a scene.
     if (result.salvaged) return { ok: false, reason: 'the researcher ran out of turns before it wrote an answer' };
+
+    // An answer that may be cut short is refused too (#1112). Nobody reads it
+    // before it is posted, picks an outcome or is filed where later runs take
+    // it for fact.
+    if (result.endedWithoutReason) {
+      return { ok: false, reason: 'the provider never said why the answer stopped, so it may be missing its ending' };
+    }
 
     return {
       ok: true,
