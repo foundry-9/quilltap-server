@@ -144,6 +144,29 @@ describe('admitCandidate (parent)', () => {
     expect(outcome.memory!.content).toContain('brass spring')
   })
 
+  it('gives a later line\'s details one row of their own, however often the job is retried (#1022)', async () => {
+    seedMemory(store, { id: 'clock', content: 'Odalys will repair the clock.', embedding: LEDGER, sourceMessageId: 'msg-1' })
+    const request = {
+      row: {
+        characterId: 'char-1', content: 'Odalys needs a brass spring from Tamsin', summary: 'A brass spring',
+        source: 'AUTO' as const, sourceMessageId: 'msg-2',
+      },
+      embedding: NEAR_LEDGER, userId: 'user-1', embeddingAttempts: 1, notes: [], idempotencyKey: 'job-1:spring:0',
+    }
+    const first = await admitPrepared(request)
+    expect(first.action).toEqual({ kind: 'insert-linked', linkTo: ['clock'], reason: 'mismatch' })
+    const writes = store.writes.length
+
+    expect((await admitPrepared(request)).memory?.id).toBe(first.memory!.id)
+    expect(store.writes).toHaveLength(writes)
+
+    // The ledger is lost in a restart: the candidate meets its own row.
+    resetAdmissionStateForTests()
+    expect((await admitPrepared(request)).action).toEqual({ kind: 'absorb', into: first.memory!.id })
+    expect(store.rows.size).toBe(2)
+    expect(store.rows.get('clock')).toMatchObject({ content: 'Odalys will repair the clock.', reinforcementCount: 1 })
+  })
+
   it('links a related-band row both ways and returns the post-link row (bug 26)', async () => {
     seedMemory(store, { id: 'ledger', content: 'Friday keeps the ledger.', embedding: LEDGER })
     vectors.set('Friday audits the books', BAND_LEDGER)

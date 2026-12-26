@@ -54,8 +54,9 @@ export interface AdmissionRow {
  *  - `insert-linked` — a new row, linked both ways to `linkTo`: neighbours in
  *    the related band, and closer ones it may not fold into (a different
  *    occasion, subject or kind, an extracted row a hand-written memory must not
- *    disappear into, or a turn memory and a stretch's, which do not outlive an
- *    edited line alike). `reason` names the strongest of those.
+ *    disappear into, or a row that may not hold the candidate's words because
+ *    the two do not go with the same edited line). `reason` names the strongest
+ *    of those.
  *  - `reinforce` — fold the candidate into `into` (footnotes, anchors, count).
  *  - `absorb` — count the observation on `into` and change nothing else: a
  *    near-duplicate, or a reinforcement redirected from a superseded member

@@ -7,9 +7,12 @@
  * least `nearDuplicate` (0.90) apart by cosine. MANUAL rows, digests and cold
  * rows are never touched (bug 201, decision 4).
  *
- * A memory drawn from a longer stretch (`FOLD_MEMORY_KEYWORD`) folds only with
- * its like: a turn memory is retired when its line is rewritten, and would take
- * the stretch's details with it (#1022).
+ * A row that is retired when its line is rewritten takes in another line's row
+ * only when that adds no detail to it, and never one that outlives its line
+ * (`mayTakeIn`, the question admission asks too, #1022). Otherwise editing the
+ * one line would lose what the other told. Rows kept apart here still meet in
+ * consolidation. Memories drawn from a longer stretch (`FOLD_MEMORY_KEYWORD`)
+ * are bucketed apart from the start.
  *
  * Grouping is survivor-first rather than transitive: rows are visited by
  * `protection` (the worth-of-keeping score) descending, and each unclaimed row
@@ -34,7 +37,7 @@ import { cosineSimilarity } from '@/lib/embedding/embedding-service'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { occasionsAreDistinct } from '../admission/decide'
-import { foldInto, FOLD_CAPS } from '../admission/fold'
+import { foldInto, mayTakeIn, FOLD_CAPS } from '../admission/fold'
 import { applyFold } from '../admission/apply'
 import { withAdmissionLock } from '../admission/admit'
 import { dropChildMemoryIndex } from '../index-store/child-cache'
@@ -121,6 +124,7 @@ export async function planNearDuplicateFolds(
         if (occasionsAreDistinct(survivor.occurredAt, other.occurredAt, thresholds.dateGuardDays)) continue
         const cosine = cosineSimilarity(survivor.embedding, other.embedding)
         if (cosine < thresholds.nearDuplicate) continue
+        if (!mayTakeIn(survivor, other)) continue
         absorbedIds.push(other.id)
         minCosine = Math.min(minCosine, cosine)
       }
@@ -172,7 +176,19 @@ async function foldOneGroup(
       (await getRepositories().memories.findByIds(ids)).filter((m) => m.characterId === characterId).map((m) => [m.id, m]),
     )
     const survivor = rows.get(group.survivorId)
-    const absorbed = group.absorbedIds.map((id) => rows.get(id)).filter((m): m is Memory => !!m && isFoldEligible(m))
+    let absorbed = group.absorbedIds.map((id) => rows.get(id)).filter((m): m is Memory => !!m && isFoldEligible(m))
+    if (survivor && isFoldEligible(survivor)) {
+      // A hand edit since planning may have given a row a detail of its own.
+      const allowed = absorbed.filter((m) => mayTakeIn(survivor, m))
+      if (allowed.length < absorbed.length) {
+        log.debug('Near-duplicate rows left out: the survivor may no longer take them in', {
+          characterId,
+          survivorId: survivor.id,
+          leftOut: absorbed.length - allowed.length,
+        })
+      }
+      absorbed = allowed
+    }
     if (!survivor || !isFoldEligible(survivor) || absorbed.length === 0) {
       log.debug('Near-duplicate group no longer applies; skipped', {
         characterId,
@@ -203,10 +219,11 @@ async function foldOneGroup(
 
 /**
  * Apply planned folds in the parent, one group at a time. Each group re-reads
- * its rows first: a row gone, gone cold, or no longer AUTO since planning is
- * left out, and a group whose survivor is no longer eligible is skipped whole.
- * Absorbed rows are retired only after their survivor has taken them in. Past
- * `deadlineAt` no further group is started; the rest are deferred.
+ * its rows first: a row gone, gone cold, no longer AUTO, or no longer one the
+ * survivor may take in since planning is left out, and a group whose survivor
+ * is no longer eligible is skipped whole. Absorbed rows are retired only after
+ * their survivor has taken them in. Past `deadlineAt` no further group is
+ * started; the rest are deferred.
  */
 export async function applyNearDuplicateFolds(
   request: ApplyNearDuplicateFoldsRequest,

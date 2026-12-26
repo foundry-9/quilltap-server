@@ -199,9 +199,9 @@ flowchart TD
         SIM --> THRESH{"decideAdmission (pure)<br/>closest eligible neighbour?"}
 
         THRESH -->|">= 0.90 same subject/kind/occasion"| ABSORB
-        THRESH -->|"0.85 - 0.90 same subject/kind/occasion"| REINFORCE
+        THRESH -->|"0.85 - 0.90 same subject/kind/occasion,<br/>and no new detail from another line (mayTakeIn)"| REINFORCE
         THRESH -->|"cold, not superseded"| PROMOTE
-        THRESH -->|"0.70 - 0.85, or close but ineligible"| RELATED
+        THRESH -->|"0.70 - 0.85, or close but ineligible<br/>(another line's new details included)"| RELATED
         THRESH -->|"< 0.70"| INSERT
     end
 

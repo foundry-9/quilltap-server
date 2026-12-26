@@ -5,7 +5,8 @@
  *  - `admitCandidate` — the one way a candidate becomes (or reinforces) a row;
  *    decides in the parent, over host-RPC from the job child.
  *  - `decideAdmission` — the pure decision.
- *  - `foldInto` / `applyFold` — the one combine, and its writes.
+ *  - `foldInto` / `applyFold` — the one combine, and its writes; `mayTakeIn`
+ *    says whether one memory may take in another at all.
  *  - `updateMemory` — a hand edit.
  *
  * @module memory/admission
@@ -23,7 +24,7 @@ export {
 } from './admit'
 export { admissionInserted, admissionReinforced, isNearDuplicateDecision } from './outcome'
 export { decideAdmission, occasionsAreDistinct, type AdmissionCandidateView } from './decide'
-export { foldInto, FOLD_CAPS, type FoldPlan, type FoldSource, type FoldSurvivor, type FoldCaps } from './fold'
+export { foldInto, foldAddsDetails, mayTakeIn, FOLD_CAPS, type FoldPlan, type FoldSource, type FoldSurvivor, type FoldCaps } from './fold'
 export { applyFold } from './apply'
 export { linkBothWays } from './links'
 export {

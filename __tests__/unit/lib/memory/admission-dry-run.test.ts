@@ -197,6 +197,86 @@ describe('the dry-run book: deciding as a regenerate would (review of PR 94)', (
   })
 })
 
+describe('two lines telling of one thing (#1022)', () => {
+  it.each([[0, 1], [1, 0]])('live and dry run give the second its own row (order %i, %i)', async (first, second) => {
+    jest.clearAllMocks()
+    resetAdmissionStateForTests()
+    const store = createFakeMemoryStore()
+    factoryMock.getRepositories.mockReturnValue(fakeRepositories(store))
+    Object.assign(indexMock.memoryIndex, fakeMemoryIndex(store))
+    embedMock.generateEmbeddingForUser.mockImplementation(async (text: string) => ({
+      embedding: text.includes('Tamsin') ? NEAR_LEDGER : LEDGER,
+    }))
+    const from = (text: string, sourceMessageId: string) => {
+      const drafted = candidate(text)
+      return { ...drafted, provenance: { ...drafted.provenance, sourceMessageId } }
+    }
+    // Each names someone the other does not.
+    const told = [from('He will repair the clock for Odalys', 'msg-1'), from('He needs a spring from Tamsin', 'msg-2')]
+    const dry = { ...OPTS, dryRun: true, dryRunBook: createDryRunBook() }
+    expect((await admitCandidate(told[first], NO_TIME, dry)).action.kind).toBe('insert')
+    const planned = await admitCandidate(told[second], NO_TIME, dry)
+    expect(planned.action).toEqual({ kind: 'insert-linked', linkTo: ['dry-run:char-1:1'], reason: 'mismatch' })
+    expect(store.writes).toEqual([])
+
+    const earlier = await admitCandidate(told[first], NO_TIME, OPTS)
+    const later = await admitCandidate(told[second], NO_TIME, OPTS)
+    expect(earlier.action.kind).toBe('insert')
+    expect(later.action).toEqual({ kind: 'insert-linked', linkTo: [earlier.memory!.id], reason: 'mismatch' })
+    expect(store.rows.get(earlier.memory!.id)).toMatchObject({ content: told[first].content, reinforcementCount: 1 })
+  })
+})
+
+describe('a dry run judges a row by the words its earlier folds gave it (#1022)', () => {
+  const from = (text: string, sourceMessageId: string, overrides: Partial<MemoryCandidate> = {}) => {
+    const drafted = candidate(text, overrides)
+    return { ...drafted, provenance: { ...drafted.provenance, sourceMessageId } }
+  }
+  // The second is a restatement by the same line, and gives the row Tamsin's name.
+  const own = from('He will repair the clock', 'msg-1')
+  const grown = from('He will repair the clock with a spring from Tamsin', 'msg-1')
+  const other = from('He gets the clock spring from Tamsin', 'msg-2')
+  let store: FakeMemoryStore
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    resetAdmissionStateForTests()
+    store = createFakeMemoryStore()
+    factoryMock.getRepositories.mockReturnValue(fakeRepositories(store))
+    Object.assign(indexMock.memoryIndex, fakeMemoryIndex(store))
+    // The row keeps its vector when it is re-embedded, so only the words differ.
+    embedMock.generateEmbeddingForUser.mockImplementation(async (text: string) => ({
+      embedding: text.startsWith(grown.content) || text.startsWith(other.content) ? NEAR_LEDGER : LEDGER,
+    }))
+  })
+
+  async function kindsOf(told: MemoryCandidate[], opts: Parameters<typeof admitCandidate>[2]) {
+    const kinds: string[] = []
+    for (const c of told) kinds.push((await admitCandidate(c, NO_TIME, opts)).action.kind)
+    return kinds
+  }
+
+  it('for a would-be row', async () => {
+    const told = [own, grown, other]
+    const dry = await kindsOf(told, { ...OPTS, dryRun: true, dryRunBook: createDryRunBook() })
+    expect(store.writes).toEqual([])
+    expect(dry).toEqual(['insert', 'reinforce', 'reinforce'])
+    expect(await kindsOf(told, OPTS)).toEqual(dry)
+  })
+
+  it('for a stored row, a cold one included', async () => {
+    seedMemory(store, {
+      id: 'clock', content: own.content, summary: own.summary, sourceMessageId: 'msg-1', source: 'AUTO', tier: 'cold', embedding: LEDGER,
+    })
+    const told = [grown, other]
+    const dry = await kindsOf(told, { ...OPTS, dryRun: true, dryRunBook: createDryRunBook() })
+    expect(store.writes).toEqual([])
+    expect(store.rows.get('clock')).toMatchObject({ content: own.content, tier: 'cold' })
+    expect(dry).toEqual(['promote-and-reinforce', 'reinforce'])
+    expect(await kindsOf(told, OPTS)).toEqual(dry)
+  })
+})
+
 describe('the admission rate ledger', () => {
   beforeEach(() => {
     jest.clearAllMocks()

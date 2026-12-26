@@ -15,13 +15,17 @@
  *     reading as the holder) and **kind**, is not an extracted (AUTO) row
  *     under a hand-written (MANUAL) candidate, and is not a **different
  *     occasion** (both carry an `occurredAt`, more than `dateGuardDays` apart).
- *     A candidate drawn from a longer stretch (`FOLD_MEMORY_KEYWORD`) may not
- *     reinforce a **line-bound** row either: rewriting that row's line retires
- *     it, and the stretch is never read again to bring the details back
- *     (#1022). Nor may a line-bound candidate reinforce a stretch's row: that
- *     row outlives the line, and would keep the turn's old wording after an
- *     edit. At or above `nearDuplicate` either is absorbed as usual, since an
- *     absorb adds no text to lose or to leave behind.
+ *     Below `nearDuplicate` it must also be allowed the candidate's words
+ *     (`mayTakeIn`, exclusion `line-bound`, #1022). A **line-bound** row, one
+ *     retired when its line is rewritten, takes in freely only what is stamped
+ *     with the same line; from another line it takes a restatement that adds no
+ *     detail, and from anything that outlives a line (a stretch, an episode, a
+ *     closed scene, no line) nothing. The other way round, a stretch's row
+ *     takes nothing from a line-bound candidate, and an episode or a closed
+ *     scene's memory only what adds no detail. Keystones, digests and
+ *     hand-written rows with no line take anything. At or above
+ *     `nearDuplicate` the candidate is absorbed as usual, since an absorb adds
+ *     no text to lose or to leave behind.
  *     Every such neighbour is checked, not only the closest; an ineligible
  *     one becomes a link target.
  *  3. The closest eligible neighbour takes the candidate: a cold row nothing
@@ -36,7 +40,7 @@
 
 import type { Memory } from '@/lib/schemas/types'
 import type { AdmissionThresholds } from '../settings-defaults'
-import { isFoldMemory, isLineBound } from '../origin-keywords'
+import { mayTakeIn } from './fold'
 import type {
   AdmissionAction,
   AdmissionDecision,
@@ -52,6 +56,10 @@ export interface AdmissionCandidateView {
   kind: 'semantic' | 'episodic' | undefined
   source: 'AUTO' | 'MANUAL' | 'CONSOLIDATED' | undefined
   occurredAt: string | null | undefined
+  /** With `entities` and `narrativeTime`, tells whether a row would gain words it lacks. */
+  content: string
+  entities?: string[] | null
+  narrativeTime?: string | null
   /** Read only for the markers of origin (`../origin-keywords.ts`). */
   keywords?: readonly string[] | null
   /** With `sceneCloseId`, tells a candidate that would be bound to its line. */
@@ -80,11 +88,6 @@ function subjectOf(holderId: string, aboutId: string | null | undefined): string
   return aboutId || holderId
 }
 
-/** One of the two goes when its line is rewritten, and the other, drawn from a stretch, stays. */
-function pairsLineWithStretch(candidate: AdmissionCandidateView, m: Memory): boolean {
-  return (isFoldMemory(candidate) && isLineBound(m)) || (isLineBound(candidate) && isFoldMemory(m))
-}
-
 function exclusionFor(
   candidate: AdmissionCandidateView,
   neighbour: AdmissionNeighbour,
@@ -97,7 +100,7 @@ function exclusionFor(
   if ((m.kind ?? 'semantic') !== (candidate.kind ?? 'semantic')) return 'kind'
   if (candidate.source === 'MANUAL' && (m.source ?? 'MANUAL') === 'AUTO') return 'manual-over-auto'
   if (occasionsAreDistinct(candidate.occurredAt, m.occurredAt, thresholds.dateGuardDays)) return 'date-guard'
-  if (neighbour.cosine < thresholds.nearDuplicate && pairsLineWithStretch(candidate, m)) return 'line-bound'
+  if (neighbour.cosine < thresholds.nearDuplicate && !mayTakeIn(m, candidate)) return 'line-bound'
   return null
 }
 

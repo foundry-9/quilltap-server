@@ -91,7 +91,7 @@ describe('gatherNeighbours', () => {
   const put = (...ms: Memory[]) => ms.forEach((m) => rows.set(m.id, m))
   const decide = (neighbours: Awaited<ReturnType<typeof gatherNeighbours>>['neighbours']) =>
     decideAdmission({
-      candidate: { holderId: 'char-1', aboutId: null, kind: 'semantic', source: 'AUTO', occurredAt: null },
+      candidate: { holderId: 'char-1', aboutId: null, kind: 'semantic', source: 'AUTO', occurredAt: null, content: 'content' },
       neighbours,
       thresholds: ADMISSION_THRESHOLDS,
     }).action
