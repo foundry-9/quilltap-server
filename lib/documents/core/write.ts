@@ -29,11 +29,11 @@ function isWriteConflict(error: unknown): boolean {
 }
 
 /**
- * A create-only write that found something at the path: the disk writer's
+ * A create-only write (or a move on disk) that found something at the path: the disk writer's
  * `PathResolutionError` and the database store's `DatabaseStoreError` both
  * carry the code `PATH_TAKEN`.
  */
-function isPathTakenError(error: unknown): boolean {
+export function isPathTakenError(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === 'PATH_TAKEN';
 }
 
@@ -150,6 +150,7 @@ async function writeThroughStore(
       ? await writeFileWithMtimeCheck(resolved, content, expectedMtime, {
         createOnly: true,
         ...(create.neverReplace ? { neverReplace: true } : {}),
+        ...(create.announced ? { announced: true } : {}),
       })
       : mergeBase !== undefined
         ? await writeFileWithMtimeCheck(resolved, content, expectedMtime, { mergeBase })
@@ -178,13 +179,21 @@ async function writeThroughStore(
 export interface CreateDocumentOptions extends DocumentWriteOptions {
   /**
    * For a caller that promises never to overwrite, and announces what it made
-   * (`doc_copy_file`, #1101). It matters only to a create buffered in the job
-   * child. The parent then keeps whatever file it finds at the path, one the
-   * same job put there included, where a plain create replaces the job's own;
-   * and it always tells the chat, where a plain blank create is dropped in
-   * silence.
+   * (`doc_copy_file`, #1101; a new blank from `doc_open_document`, #1111). It
+   * matters only to a create buffered in the job child. The parent then keeps
+   * whatever file it finds at the path, one the same job put there included,
+   * where a plain create replaces the job's own; and it always tells the chat,
+   * where a plain blank create is dropped in silence.
    */
   neverReplace?: boolean;
+  /**
+   * For a caller that tells the chat what it made, a blank document included
+   * (`doc_write_file`, #1111). Like `neverReplace` it matters only to a create
+   * buffered in the job child, and has the parent always tell of a refusal and
+   * refuse the job's later edits of the document with it. Unlike
+   * `neverReplace`, a file the same job put at the path is still replaced.
+   */
+  announced?: boolean;
 }
 
 /**
@@ -192,14 +201,15 @@ export interface CreateDocumentOptions extends DocumentWriteOptions {
  * writer as {@link writeDocument} (never raw `fs`), so a database store gets a
  * document row and every store its refresh.
  * `created: false` means something was already there (a document, a folder or
- * an uploaded blob, {@link heldAgainstCreate}) and was left untouched. The write is
- * create-only: a file that takes the path after the {@link heldAgainstCreate} check
- * is kept, never written over, and the answer is `created: false`. In the job
- * child a database store's write is only buffered, so the answer there can be
- * `created: true` for a path taken meanwhile; the parent still leaves that
- * file alone, and says so in the job's chat when the new document had any
- * content to lose (#1090) or was made with `neverReplace`. Refused outright when the store is being converted or is
- * disabled ({@link guardDocumentWrite}).
+ * an uploaded blob, {@link heldAgainstCreate}) and was left untouched. The
+ * write is create-only: a file that takes the path after the
+ * {@link heldAgainstCreate} check is kept, never written over, and the answer
+ * is `created: false`. In the job child a database store's write is only
+ * buffered, so the answer there can be `created: true` for a path taken
+ * meanwhile; the parent still leaves that file alone, and says so in the job's
+ * chat when the new document had any content to lose (#1090) or was made with
+ * `neverReplace` or `announced`. Refused outright when the store is being
+ * converted or is disabled ({@link guardDocumentWrite}).
  */
 export async function createDocument(
   resolved: ResolvedPath,
@@ -213,7 +223,7 @@ export async function createDocument(
 /** Make sure a document exists at the path: {@link createDocument}, blank. */
 export async function ensureDocument(
   resolved: ResolvedPath,
-  opts: DocumentWriteOptions = {},
+  opts: CreateDocumentOptions = {},
 ): Promise<{ created: true; mtime: number } | { created: false }> {
   await guardDocumentWrite(resolved, 'write', 'ensureDocument', opts);
   return createThroughStore(resolved, '', 'ensureDocument', opts);

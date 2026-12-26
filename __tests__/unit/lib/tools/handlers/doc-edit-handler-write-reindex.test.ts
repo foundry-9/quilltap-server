@@ -227,7 +227,7 @@ describe('doc_write_file → afterDocumentWrite', () => {
     await flushMicrotasks();
 
     // The store's writer chunks what it writes; the core does not chunk again.
-    expect(mockWriteFileWithMtimeCheck).toHaveBeenCalledWith(resolved, expect.any(String), undefined, { createOnly: true });
+    expect(mockWriteFileWithMtimeCheck).toHaveBeenCalledWith(resolved, expect.any(String), undefined, { createOnly: true, announced: true });
     expect(mockReindexSingleFile).not.toHaveBeenCalled();
     expect(mockEnqueueEmbeddingJobsForMountPoint).toHaveBeenCalledTimes(1);
     expect(mockEnqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith('mp-project-official-1');
@@ -259,7 +259,7 @@ describe('doc_write_file → afterDocumentWrite', () => {
 
     await flushMicrotasks();
 
-    expect(mockWriteFileWithMtimeCheck).toHaveBeenCalledWith(resolved, expect.any(String), undefined, { createOnly: true });
+    expect(mockWriteFileWithMtimeCheck).toHaveBeenCalledWith(resolved, expect.any(String), undefined, { createOnly: true, announced: true });
     expect(mockReindexSingleFile).not.toHaveBeenCalled();
     expect(mockEnqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith('mp-vault-1');
   });

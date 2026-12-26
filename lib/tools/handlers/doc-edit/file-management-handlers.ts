@@ -64,9 +64,9 @@ import {
   assertFolderHasNoWriteProtectedDescendants,
   assertPeerVaultCoreClosedToWrites,
   publishedMountPoint,
+  ownMoveBoundFor,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
-import { isJobChild } from '@/lib/process/runtime';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { toolFailureText } from '@/lib/tool-failure';
 
@@ -162,19 +162,6 @@ export async function handleMoveFile(
 }
 
 // --- doc_copy_file ---
-
-/**
- * Whether this turn has itself moved a file to the path, in the job child,
- * where a database store's move is only buffered and `pathTaken` still calls
- * the path free (#1101). A file the turn wrote there `pathTaken` does see, and
- * an upload lands at once. A move on disk does too, so only a database store
- * is asked about.
- */
-async function ownMoveBoundFor(resolved: ResolvedPath): Promise<boolean> {
-  if (!isJobChild() || resolved.mountType !== 'database' || !resolved.mountPointId) return false;
-  const { movedFileBoundFor } = await import('@/lib/background-jobs/child/child-repositories-proxy');
-  return movedFileBoundFor(resolved.mountPointId, resolved.relativePath);
-}
 
 /**
  * Given a resolved destination and the source basename, decide whether the

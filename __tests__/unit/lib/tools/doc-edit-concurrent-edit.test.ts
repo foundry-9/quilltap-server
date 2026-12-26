@@ -218,7 +218,7 @@ describe('doc_write_file with no expected_mtime (#1005)', () => {
     nothingThere();
     expect((await rewrite()).success).toBe(true);
     expect((await rewrite({ expected_mtime: 99 })).success).toBe(true);
-    const create = [expect.anything(), `${TEXT}More.\n`, undefined, { createOnly: true }];
+    const create = [expect.anything(), `${TEXT}More.\n`, undefined, { createOnly: true, announced: true }];
     expect(mockWrite.mock.calls).toEqual([create, create]);
   });
 

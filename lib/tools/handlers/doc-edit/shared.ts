@@ -70,6 +70,21 @@ export function publishedMountPoint(
 }
 
 /**
+ * Whether this turn has itself moved a file to the path, in the job child,
+ * where a database store's move is only buffered and `pathTaken` still calls
+ * the path free (#1101). A file the turn wrote there `pathTaken` does see, and
+ * an upload lands at once. A move on disk does too, so only a database store
+ * is asked about. A tool that promises never to replace a file (`doc_copy_file`,
+ * `doc_open_document` with `create`, #1111) asks this beside `pathTaken`, so
+ * the refusal comes in the tool call and not when the parent applies the write.
+ */
+export async function ownMoveBoundFor(resolved: ResolvedPath): Promise<boolean> {
+  if (!isJobChild() || resolved.mountType !== 'database' || !resolved.mountPointId) return false;
+  const { movedFileBoundFor } = await import('@/lib/background-jobs/child/child-repositories-proxy');
+  return movedFileBoundFor(resolved.mountPointId, resolved.relativePath);
+}
+
+/**
  * Resolve the LibrarianActorOrigin for a doc-tool call so a change
  * announcement can name who effected it. Characters are preferred; if the
  * context carries no characterId (operator / Document-Mode surfaces) or the

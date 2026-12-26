@@ -443,7 +443,8 @@ export async function handleWriteFile(
   // `mergeBase: null` has the refusal told instead.
   // Where nothing was found there is no time to carry, nor any earlier file for
   // the model's own to describe: the write is a create, and lands only if the
-  // path is still free (#1090).
+  // path is still free (#1090). The new file is announced below even when it is
+  // empty, so a create the parent refuses later is told then too (#1111).
   const ownRead = existing ?? unreadPicture;
   const expectedMtime = input.expected_mtime ?? ownRead?.mtime;
   const replacesFile = ownRead !== null
@@ -458,7 +459,7 @@ export async function handleWriteFile(
   if (replacesFile) {
     ({ mtime } = await writeDocument(resolved, contentToWrite, expectedMtime, { mergeBase: null }));
   } else {
-    const made = await createDocument(resolved, contentToWrite);
+    const made = await createDocument(resolved, contentToWrite, { announced: true });
     if (!made.created) {
       logger.info('doc_write_file refused to create a file where one now exists', { path: input.path, scope });
       return {

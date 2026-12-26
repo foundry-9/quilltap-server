@@ -41,6 +41,7 @@ import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { isValidUtf8, normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { assertBasePathAvailable, BasePathUnavailableError } from '@/lib/mount-index/base-path-availability';
+import { moveFileOnDisk } from '@/lib/mount-index/move-file-on-disk';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -194,13 +195,16 @@ export interface ResolvedPath {
    */
   relativePath: string;
   /**
-   * For a folder-backed store only, and only when it differs from
-   * `relativePath`: the same path as the disk spells it. A disk that ignores
-   * letter case or Unicode form opens `CAFÉ.md` as the file stored `Café.md`,
-   * while the index, which holds the disk's spelling and folds ASCII only,
-   * has no row under the name as typed. Anything that looks a file's policy up
-   * by path must try this spelling too (`policyLinkFor`), or the file is read
-   * under a name its policy was never asked about.
+   * For a path on disk only (a folder-backed store, or a project's legacy
+   * directory), and only when it differs from `relativePath`: the same path as
+   * the disk spells it. A disk that ignores letter case or Unicode form opens
+   * `CAFÉ.md` as the file stored `Café.md`, while the index, which holds the
+   * disk's spelling and folds ASCII only, has no row under the name as typed.
+   * Anything that looks a file's policy up by path must try this spelling too
+   * (`policyLinkFor`), or the file is read under a name its policy was never
+   * asked about. `absolutePath` has the disk's spelling as well, so it does not
+   * show that a rename to `CAFÉ.md` changes only letter case; `renameDocument`
+   * asks this one (#1109).
    */
   diskRelativePath?: string;
   /**
@@ -339,16 +343,21 @@ const GENERAL_BOUNDARY: BoundaryWording = {
  * (`resolveInsideDetailed`), or refuse it. A leaf that does not exist yet is
  * resolved through its deepest existing ancestor, so data directories behind a
  * symlink (e.g. `~/iCloud` on macOS) compare correctly, and a link inside the
- * base that points elsewhere is outside it.
+ * base that points elsewhere is outside it. `diskRelativePath` is there only
+ * when the disk spells the path otherwise ({@link ResolvedPath}).
  */
 async function resolveContained(
   baseDir: string,
   relativePath: string,
   boundary: BoundaryWording
-): Promise<{ realBase: string; realPath: string }> {
+): Promise<{ realPath: string; diskRelativePath?: string }> {
   try {
-    const resolved = await resolveInsideDetailed(baseDir, relativePath, { realpath: true });
-    return { realBase: resolved.realBase, realPath: resolved.realPath };
+    const { realBase, realPath } = await resolveInsideDetailed(baseDir, relativePath, { realpath: true });
+    // Both ends come back as the disk spells them, so what lies between them
+    // is the disk's spelling of the path inside the base.
+    const onDisk = path.relative(realBase, realPath).split(path.sep).join('/');
+    const spelledOtherwise = onDisk !== '' && onDisk !== relativePath && !onDisk.startsWith('..');
+    return { realPath, ...(spelledOtherwise ? { diskRelativePath: onDisk } : {}) };
   } catch (err) {
     if (!(err instanceof PathOutsideBaseError)) throw err;
     logger.warn(
@@ -381,23 +390,19 @@ async function resolveInMount(
   if (mountPoint.mountType === 'database') {
     return { ...inStore, absolutePath: '', mountType: 'database' };
   }
-  const { realBase, realPath } = await resolveContained(mountPoint.basePath, relativePath, boundary);
-  // Both ends come back as the disk spells them, so what lies between them is
-  // the disk's spelling of the path inside the store.
-  const onDisk = path.relative(realBase, realPath).split(path.sep).join('/');
-  const spelledOtherwise = onDisk !== '' && onDisk !== relativePath && !onDisk.startsWith('..');
-  if (spelledOtherwise) {
+  const { realPath, diskRelativePath } = await resolveContained(mountPoint.basePath, relativePath, boundary);
+  if (diskRelativePath) {
     logger.debug('The disk spells this store path differently from the caller', {
       mountPointId: mountPoint.id,
       typed: relativePath,
-      onDisk,
+      onDisk: diskRelativePath,
     });
   }
   return {
     ...inStore,
     absolutePath: realPath,
     mountType: mountPoint.mountType,
-    ...(spelledOtherwise ? { diskRelativePath: onDisk } : {}),
+    ...(diskRelativePath ? { diskRelativePath } : {}),
   };
 }
 
@@ -775,12 +780,12 @@ async function resolveProjectPath(
   logger.debug('project scope resolved to the legacy project directory: the project names no official store', {
     projectId: context.projectId,
   });
-  const { realPath } = await resolveContained(
+  const { realPath, diskRelativePath } = await resolveContained(
     path.join(getFilesDir(), context.projectId),
     relativePath,
     PROJECT_DIRECTORY_BOUNDARY
   );
-  return { absolutePath: realPath, scope: 'project', relativePath };
+  return { absolutePath: realPath, scope: 'project', relativePath, ...(diskRelativePath ? { diskRelativePath } : {}) };
 }
 
 /**
@@ -968,14 +973,19 @@ async function assertStoreFolderReachable(target: ResolvedPath): Promise<void> {
 
 /**
  * Move a file between two filesystem-backed ResolvedPaths, creating the
- * destination's parent directory. The caller checks for a taken destination.
- * Refused when the destination's store folder cannot be reached.
+ * destination's parent directory. Never replaces a file (`moveFileOnDisk`): one
+ * that arrived after the caller's own check throws with the code `PATH_TAKEN`
+ * and nothing moved. Refused when the destination's store folder cannot be
+ * reached.
  */
 export async function moveResolvedFile(from: ResolvedPath, to: ResolvedPath): Promise<void> {
   logger.debug('Moving resolved file', { from: from.relativePath, to: to.relativePath });
   await assertStoreFolderReachable(to);
   await fs.mkdir(path.dirname(to.absolutePath), { recursive: true });
-  await fs.rename(from.absolutePath, to.absolutePath);
+  if ((await moveFileOnDisk(from.absolutePath, to.absolutePath)) === 'destination-taken') {
+    logger.debug('Move found the destination held; nothing was moved', { from: from.relativePath, to: to.relativePath });
+    throw new PathResolutionError(`Something is already at ${to.relativePath}; nothing was moved.`, 'PATH_TAKEN');
+  }
 }
 
 /** Delete the on-disk file behind a filesystem-backed ResolvedPath. */
@@ -1005,15 +1015,15 @@ const runFileWriteSerialized = createKeyedLock('doc-edit.fileWriteChains');
  * `PATH_TAKEN` and nothing written.
  *
  * `mergeBase` goes with a write to a database store that may only be buffered
- * (`DocumentWriteOptions.mergeBase`), and `neverReplace` with such a create
- * (`CreateDocumentOptions.neverReplace`); a write to disk lands at once and has
+ * (`DocumentWriteOptions.mergeBase`), and `neverReplace` and `announced` with
+ * such a create (`CreateDocumentOptions`); a write to disk lands at once and has
  * no use for either.
  */
 export async function writeFileWithMtimeCheck(
   target: ResolvedPath,
   content: string,
   expectedMtime?: number,
-  opts: { createOnly?: boolean; neverReplace?: boolean; mergeBase?: string | null } = {}
+  opts: { createOnly?: boolean; neverReplace?: boolean; announced?: boolean; mergeBase?: string | null } = {}
 ): Promise<{ mtime: number }> {
   if (isDatabaseBacked(target)) {
     if (!target.mountPointId) {
@@ -1023,6 +1033,7 @@ export async function writeFileWithMtimeCheck(
       return await writeDatabaseDocument(target.mountPointId, target.relativePath, content, expectedMtime, {
         createOnly: true,
         ...(opts.neverReplace ? { neverReplace: true } : {}),
+        ...(opts.announced ? { announced: true } : {}),
       });
     }
     if (opts.mergeBase !== undefined) {
