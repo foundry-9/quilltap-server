@@ -21,6 +21,8 @@ import type { ChatOpsContext } from './chats-ops-context';
 import { rawQuery } from '../manager';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { safeQuery } from './safe-query';
+import { runAtomicallyOnMainDb } from './main-db';
+import { moveCursorsOffDoomedMessages } from './memory-extraction-cursors.repository';
 import {
   computeSpokenThisCycleAfterMessage,
   computeCycleOrderAfterMessage,
@@ -609,20 +611,25 @@ export class ChatMessagesOps {
    * of messages actually removed. Used by the per-character Librarian
    * summary pipeline to sweep prior summary whispers when a fresh one is
    * about to be posted.
+   *
+   * A memory extraction cursor on one of them steps back to an earlier message
+   * that stays, or is cleared, in the same transaction (#1122;
+   * {@link moveCursorsOffDoomedMessages}).
    */
   async deleteMessagesByIds(chatId: string, messageIds: string[]): Promise<number> {
     if (messageIds.length === 0) return 0;
 
     return safeQuery(async () => {
-      let removed = 0;
-
-      const messagesCollection = await this.ctx.getMessagesCollection();
-      for (const messageId of messageIds) {
-        const result = await messagesCollection.deleteOne({ id: messageId, chatId } as QueryFilter);
-        // `DeleteResult`, always — an id that was not there reports 0, and a
-        // delete that removed nothing must not announce a transcript change.
-        removed += result.deletedCount;
-      }
+      // Ensures the table exists before the raw write.
+      await this.ctx.getMessagesCollection();
+      const list = sqlInList(messageIds);
+      // The rows that went: an id that was not there counts for nothing, and a
+      // delete that removed nothing must not announce a transcript change.
+      const removed = runAtomicallyOnMainDb('Message delete', (db) => {
+        moveCursorsOffDoomedMessages(db, chatId, messageIds);
+        return db.prepare(`DELETE FROM "chat_messages" WHERE "chatId" = ? AND "id" IN ${list.sql}`)
+          .run(chatId, ...list.params).changes;
+      });
 
       if (removed > 0) {
         const chat = await this.ctx.findById(chatId);

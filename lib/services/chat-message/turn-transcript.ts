@@ -205,9 +205,11 @@ interface BuildTurnTranscriptOptions {
    */
   extractionAnchorMessageId?: string | null
   /**
-   * The last message an earlier extraction of this stretch covered. When it is
-   * one of the turn's own assistant lines, everything up to and including it
-   * (the opener's slice too) becomes `priorSlices` — context, not material.
+   * The last message an earlier extraction of this stretch covered. When it
+   * falls inside the turn, everything up to and including it (the opener's
+   * slice too) becomes `priorSlices` — context, not material. It need not be a
+   * character's line: when the line read last is deleted, the bound steps back
+   * to whatever came before it, a staff row or the opener itself (#1122).
    * A bound outside the turn (an older turn's line, or a later one from a
    * concurrent job) is ignored, so it can never hide a turn's own lines (bug 245).
    */
@@ -219,6 +221,8 @@ interface BuildTurnTranscriptOptions {
 
 interface TurnLine {
   message: MessageEvent
+  /** The line's place in the message list. */
+  index: number
   character: Character
 }
 
@@ -332,12 +336,16 @@ export function buildTurnTranscript(
   let turnTimestamp: string | null = null
 
   let scanning = options.turnOpenerMessageId === null
-  for (const m of messages) {
+  // The turn's stretch of the message list, half-open; -1 until it begins.
+  let start = scanning ? 0 : -1
+  let end = messages.length
+  for (const [index, m] of messages.entries()) {
     if (m.type !== 'message') continue
 
     if (!scanning) {
       if (m.id === options.turnOpenerMessageId && m.role === 'USER') {
         scanning = true
+        start = index
         turnTimestamp = m.createdAt ?? turnTimestamp
         // Files sent with no words (#1094) open the turn, but nobody said
         // anything: no user message, and no slice to form a memory from.
@@ -377,6 +385,7 @@ export function buildTurnTranscript(
     }
 
     if (m.role === 'USER' && !m.systemSender) {
+      end = index
       break
     }
 
@@ -391,26 +400,28 @@ export function buildTurnTranscript(
     const character = participantCharacters.get(participant.characterId)
     if (!character) continue
 
-    lines.push({ message: m, character })
+    lines.push({ message: m, index, character })
     latestAssistantMessageId = m.id
     turnTimestamp = m.createdAt ?? turnTimestamp
 
     if (options.extractionAnchorMessageId && m.id === options.extractionAnchorMessageId) {
+      end = index + 1
       break
     }
   }
 
-  // Split at the bound when it is one of this turn's own lines (bug 245).
+  // Split at the bound when it falls inside this turn (bug 245, #1122).
   const boundIndex = options.extractAfterMessageId
-    ? lines.findIndex(l => l.message.id === options.extractAfterMessageId)
+    ? messages.findIndex(m => m.id === options.extractAfterMessageId)
     : -1
-  const material = boundIndex >= 0 ? lines.slice(boundIndex + 1) : lines
-  const prior = boundIndex >= 0 ? lines.slice(0, boundIndex + 1).slice(-PRIOR_CONTEXT_MAX_MESSAGES) : []
+  const bounded = boundIndex !== -1 && start !== -1 && boundIndex >= start && boundIndex < end
+  const material = bounded ? lines.filter(l => l.index > boundIndex) : lines
+  const prior = bounded ? lines.filter(l => l.index <= boundIndex).slice(-PRIOR_CONTEXT_MAX_MESSAGES) : []
   const materialSlices = groupIntoSlices(material)
   const priorSlices = groupIntoSlices(prior)
   // The opener was read with the turn's first extraction; once the bound is
   // inside the turn it is context too.
-  if (userSlice) (boundIndex >= 0 ? priorSlices : materialSlices).unshift(userSlice)
+  if (userSlice) (bounded ? priorSlices : materialSlices).unshift(userSlice)
 
   return {
     turnOpenerMessageId: options.turnOpenerMessageId,

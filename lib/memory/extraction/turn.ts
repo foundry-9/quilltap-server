@@ -31,9 +31,10 @@ export interface TurnLocator {
    */
   extractAfterMessageId?: string | null
   /**
-   * A live job's fallback for a chat whose `turn` cursor has moved on to a
-   * later turn: how far an earlier job of this turn read it, or null. Asked
-   * only then (#956).
+   * A live job's fallback for when the chat's `turn` cursor says nothing about
+   * this turn: how far an earlier job of this turn read it, or null. Asked only
+   * when the cursor has moved on to a later turn (#956), or the chat has none,
+   * as when that later turn was deleted (#1122).
    */
   earlierReadThrough?: () => Promise<string | null>
   /**
@@ -147,7 +148,8 @@ export async function runTurnPasses(
  * a backfill (regenerate) read each turn whole and never consult it — a
  * regenerate's turns run in parallel, and a later turn's cursor must not hide
  * an earlier one's lines. The bound is ignored anyway unless it falls inside
- * the turn (`buildTurnTranscript`), so a stale or foreign cursor is harmless.
+ * the turn (`buildTurnTranscript`), so a cursor in another turn hides nothing;
+ * one inside the turn is taken to mean its lines up to there were read.
  */
 async function liveTurnBound(ctx: ExtractionContext): Promise<string | null> {
   if (ctx.dryRun || ctx.backfill) return null
@@ -155,19 +157,25 @@ async function liveTurnBound(ctx: ExtractionContext): Promise<string | null> {
 }
 
 /**
- * The transcript a live job reads: past `cursor`, or, when the cursor stands in
- * a later turn and so says nothing about this one, past what an earlier job of
- * this turn read. With neither, the turn whole.
+ * The transcript a live job reads: past `cursor`, or, when the cursor says
+ * nothing about this turn (it stands in a later one, or the chat has none),
+ * past what an earlier job of this turn read. With neither, the turn whole; so
+ * too for a dry run and a backfill, which ask for neither.
  */
 async function liveTurnTranscript(ctx: ExtractionContext, locator: TurnLocator, cursor: string | null): Promise<TurnTranscript> {
   const transcript = await turnTranscriptFor(ctx, { ...locator, extractAfterMessageId: cursor })
   const last = transcript.latestAssistantMessageId
-  if (!cursor || !last || !locator.earlierReadThrough) return transcript
+  if (ctx.dryRun || ctx.backfill || !last || !locator.earlierReadThrough) return transcript
   const messages = await ctx.messages()
   const at = (id: string) => messages.findIndex(m => m.id === id)
-  if (at(cursor) <= at(last)) return transcript
+  // A cursor naming a message the chat no longer has counts as none.
+  const cursorAt = cursor ? at(cursor) : -1
+  if (cursorAt !== -1 && cursorAt <= at(last)) return transcript
+  // Past the turn's last line but still inside the turn: a line after it was
+  // read and then deleted, so the whole turn has been read (#1122).
+  if (transcript.characterSlices.length === 0) return transcript
   const readThrough = await locator.earlierReadThrough()
-  logger.debug('[Memory] The turn cursor stands in a later turn', {
+  logger.debug('[Memory] The turn cursor says nothing about this turn', {
     chatId: ctx.chat.id,
     turnOpenerMessageId: transcript.turnOpenerMessageId,
     cursor,

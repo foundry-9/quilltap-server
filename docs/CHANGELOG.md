@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Deleting or regenerating the last message that memory extraction had read no longer makes it read the whole chat again and form duplicate memories
 - In an autonomous room, a file a character writes, edits or copies in a folder-backed document store is indexed and queued for embedding right away. Before, the end of the turn could remove it from semantic search or leave it searchable by outdated text.
 - Unit tests: the test that a letter-case rename never renames the file a symbolic link leads to now runs only on a disk that ignores letter case. On Linux the same request is an ordinary move to a free name, so the test failed in CI.
 - Characters no longer form the same memories twice from a stretch of chat when its summary is discarded while a background job is still updating it, or when that job or an autonomous room turn fails afterward

@@ -17,8 +17,10 @@
  * - **Cursor.** A pass reads the messages strictly after its own cursor
  *   through the end of the window it was handed, ordered by the chat's own
  *   message order (`foldPassRange`) — so a stretch an earlier run lost to a
- *   timeout is read before the window, never jumped. A cursor that names a
- *   message no longer in the chat is treated as absent.
+ *   timeout is read before the window, never jumped. When a cursor's message
+ *   is deleted or regenerated the cursor is moved, or cleared if nothing before
+ *   it stays (#1122); one that names a message no longer in the chat all the
+ *   same is treated as absent.
  * - **Slicing.** A window wider than the pass's prompt bound is processed in
  *   consecutive slices, oldest first, and the cursor advances only past a
  *   slice that was read (bugs 206, 207). Nothing is marked covered unread.
@@ -378,8 +380,10 @@ export function isFoldEligibleMessage(m: MessageEvent): boolean {
 
 /**
  * Messages strictly after the cursor. A cursor that names a message no
- * longer in the chat (deleted) is treated as absent — better to re-read the
- * tail once than to go blind forever.
+ * longer in the chat is treated as absent, and the whole chat is read again:
+ * better that once than to go blind forever. It is the last resort: deleting
+ * or regenerating a message moves the cursors that name it (#1122), so only one
+ * lost before that was so, or brought in by a bundle, still names none.
  */
 export function messagesPastCursor<T extends { id: string }>(
   allMessages: ReadonlyArray<T>,

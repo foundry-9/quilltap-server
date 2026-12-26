@@ -30,6 +30,21 @@ jest.mock('@/lib/realtime/bus', () => ({
   publishRealtime: (...args: unknown[]) => publishRealtime(...args),
 }))
 
+// The delete goes to the main connection itself, in one transaction (#1122);
+// this stands for it over `rows`, with no extraction cursors in the database.
+jest.mock('@/lib/database/repositories/main-db', () => ({
+  runAtomicallyOnMainDb: (_who: string, work: (db: unknown) => unknown) => work({
+    prepare: () => ({
+      get: () => undefined,
+      run: (_chatId: string, ...ids: string[]) => {
+        const before = rows.length
+        rows = rows.filter((r) => !ids.includes(r.id as string))
+        return { changes: before - rows.length }
+      },
+    }),
+  }),
+}))
+
 const NOW = '2026-09-11T12:49:25.818Z'
 const CHAT_ID = '00000000-0000-4000-8000-00000000c0a7'
 const MESSAGE_ID = '00000000-0000-4000-8000-000000000001'
@@ -56,15 +71,6 @@ function makeOps(startingVersion: number | null = 7): ChatMessagesOps {
     find: jest.fn(async () => rows),
     findOne: jest.fn(async () => rows.find((r) => r.id === MESSAGE_ID) ?? null),
     updateOne: jest.fn(async () => ({})),
-    // `DatabaseCollection.deleteOne` returns a `DeleteResult`, never a number
-    // or a boolean — a mock that returns anything else lets a caller that
-    // mishandles the real shape pass here (bug 142).
-    deleteOne: jest.fn(async (filter: { id: string }) => {
-      const at = rows.findIndex((r) => r.id === filter.id)
-      if (at < 0) return { deletedCount: 0, acknowledged: true }
-      rows.splice(at, 1)
-      return { deletedCount: 1, acknowledged: true }
-    }),
     deleteMany: jest.fn(async () => {
       const deletedCount = rows.length
       rows = []

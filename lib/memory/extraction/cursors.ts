@@ -40,10 +40,12 @@ export interface CursorStore {
    * have been deleted meanwhile, the live fold cursor goes to the furthest of
    * them still in the chat.
    *
-   * Answers where the cursor stands afterwards: normally `messageId`, an
-   * earlier message when that one is gone, or a later one when another job had
-   * already read further. Null when none of the messages read is left in the
-   * chat, so the cursor was not touched.
+   * Answers where the live fold cursor stands afterwards: normally
+   * `messageId`, the version that replaced it when it was regenerated
+   * meanwhile, an earlier message when it is gone, or a later one when another
+   * job had already read further. Null when none of the messages read is left
+   * in the chat, so the cursor was not touched. The `turn` cursor and the
+   * in-memory store answer `messageId` as given.
    */
   advance(pass: ExtractionCursorPass, messageId: string, readMessageIds?: readonly string[]): Promise<string | null>
   clear(pass: ExtractionCursorPass): Promise<void>
@@ -63,15 +65,21 @@ const foldCursorLock = createKeyedLock('memory.extraction.foldCursors')
 
 /**
  * The parent's half of {@link advanceFoldCursor} (the host-RPC entry point).
- * The cursor only moves forward in the chat's message order, so a fold over
- * early turns cannot take back what another job has read. A cursor naming a
- * message the chat no longer has counts as absent, as the passes treat it.
+ * An advance only moves the cursor forward in the chat's message order, so a
+ * fold over early turns cannot take back what another job has read. A cursor
+ * naming a message the chat no longer has counts as absent, as the passes treat
+ * it; one whose message is deleted or regenerated is moved, or cleared, as that
+ * happens (#1122).
  * Answers where the cursor stands afterwards (see {@link CursorStore.advance}).
  */
 export function advanceFoldCursorOnHost(move: FoldCursorAdvance): Promise<string | null> {
+  return foldCursorLock(`${move.chatId}:${move.pass}`, () => advanceUnderLock(move))
+}
+
+async function advanceUnderLock(move: FoldCursorAdvance): Promise<string | null> {
   const { chatId, pass, messageId, readMessageIds } = move
-  return foldCursorLock(`${chatId}:${pass}`, async () => {
-    const repos = getRepositories()
+  const repos = getRepositories()
+  for (;;) {
     const order = new Map((await repos.chats.getMessages(chatId)).map((m, i) => [m.id, i]))
     const at = (id: string | null) => (id ? order.get(id) ?? -1 : -1)
     const target = [messageId, ...readMessageIds].reduce((furthest, id) => (at(id) > at(furthest) ? id : furthest))
@@ -85,10 +93,13 @@ export function advanceFoldCursorOnHost(move: FoldCursorAdvance): Promise<string
       logger.debug('[ExtractionCursors] Cursor already as far on; left', { chatId, pass, current, messageId: target })
       return current
     }
-    await repos.memoryExtractionCursors.setCursor(chatId, pass, target)
-    logger.debug('[ExtractionCursors] Advanced', { chatId, pass, from: current, messageId: target })
-    return target
-  })
+    const standsAt = await repos.memoryExtractionCursors.setCursor(chatId, pass, target, { onlyIfInChat: true })
+    if (standsAt) {
+      logger.debug('[ExtractionCursors] Advanced', { chatId, pass, from: current, messageId: standsAt })
+      return standsAt
+    }
+    logger.debug('[ExtractionCursors] The message was deleted at that moment; placing the cursor again', { chatId, pass, messageId: target })
+  }
 }
 
 /** Move a chat's fold-grain cursor forward, committed at once from either process: over host-RPC from the job child. */
