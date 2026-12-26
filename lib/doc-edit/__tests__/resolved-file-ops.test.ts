@@ -88,6 +88,18 @@ describe('deleteResolvedFile', () => {
     await deleteResolvedFile(resolvedAt('a.md'));
     expect(await statResolvedFile(resolvedAt('a.md'))).toBeNull();
   });
+
+  // The project's legacy directory, which is in no store, has only this delete (#1126).
+  (process.platform === 'win32' ? it.skip : it)('removes a symbolic link and not the file it leads to', async () => {
+    await fs.writeFile(path.join(dir, 'kept.md'), 'kept');
+    await fs.symlink('kept.md', path.join(dir, 'a.md'));
+    const link = resolvedAt('a.md', { absolutePath: path.join(dir, 'kept.md'), entryPath: path.join(dir, 'a.md') });
+
+    await expect(deleteResolvedFile({ ...link, entryOutsideBase: true })).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    await deleteResolvedFile(link);
+
+    expect(await fs.readdir(dir)).toEqual(['kept.md']);
+  });
 });
 
 /**

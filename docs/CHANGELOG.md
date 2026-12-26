@@ -10,6 +10,9 @@
 - Deleting only a user message no longer loses the previous turn's memories when that turn's memory job is still waiting, running, paused or due for a retry.
 - Closing a scene while the chat's summary update or episode catch-up is running no longer makes Quilltap read later messages again and form their episode memories twice.
 - When a character tries to move a folder with `doc_move_file`, or copy a picture or PDF with `doc_copy_file`, the error no longer tells it to use tools it does not have. The folder error now explains how to do the job by moving each file and then deleting the empty folder. The copy error says that only text files are copied and that nothing was copied.
+- Moving or renaming a symbolic link in a folder-backed store, with `doc_move_file` or in Document Mode, now moves the link. It used to move the file the link pointed to and leave the link broken.
+- A relative symbolic link moved to another folder, including from the store browser, is rewritten so that it still opens the same file. Moving a link into a store that does not contain the file it points to is refused.
+- A file can no longer be moved onto a broken symbolic link. The move is refused as "Destination already exists" instead of creating a file where the link points.
 
 ### 5.0.2
 

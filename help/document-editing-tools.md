@@ -60,7 +60,7 @@ Details that matter:
 
 | Tool | What it does |
 |---|---|
-| `doc_move_file` | Moves or renames a file. A new name in the same folder is a rename, and the new name may differ only in capital letters (`notes.md` to `Notes.md`). It will not overwrite an existing file, even if another file appears at the destination while the move is under way |
+| `doc_move_file` | Moves or renames a file. A new name in the same folder is a rename, and the new name may differ only in capital letters (`notes.md` to `Notes.md`). It will not overwrite an existing file, even if another file appears at the destination while the move is under way. In a store kept in a folder on your computer, moving a symbolic link (a file that only points to another file) moves the link. The file it points to stays where it is, and the link still opens it |
 | `doc_copy_file` | Copies a file to a different document store. It will not overwrite, even if another file appears at the destination while the copy is under way. It creates folders as needed and works for text files only. If the destination is an existing folder, the file keeps its name |
 | `doc_delete_file` | Permanently deletes a file. It cannot be undone |
 | `doc_create_folder` | Creates a folder and any missing parent folders. It succeeds quietly if the folder exists |

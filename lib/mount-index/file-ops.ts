@@ -547,7 +547,8 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
 
     // A file that arrived at the destination after the check above is refused
     // too, not replaced (#1109).
-    const moved = await moveFileOnDisk(sourceAbs, destAbs);
+    const sourceIsSymlink = (await fs.lstat(sourceAbs)).isSymbolicLink();
+    const moved = await moveFileOnDisk(sourceAbs, destAbs, { within: destMount.basePath });
     if (moved === 'destination-taken') throw moveDestExists(destRel);
     // The file's index entry moves with it. Re-pointing the link, where
     // deleting it and indexing the new path afresh used to stand, keeps its
@@ -563,7 +564,13 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
         destRelativePath: destRel,
       });
     }
-    await indexFsDestination(destMount, destAbs, destRel, 'a move');
+    // A symbolic link that moved as a link gets no entry: scans skip links, and
+    // what it leads to is indexed under its own path (#1126).
+    if (sourceIsSymlink && moved === 'renamed') {
+      logger.debug('Moved a symbolic link; not indexing it', { destMountPointId: destMount.id, destPath: destRel });
+    } else {
+      await indexFsDestination(destMount, destAbs, destRel, 'a move');
+    }
     const destBytes = await fs.readFile(destAbs);
     const destSha = sha256OfBuffer(destBytes);
     // A rename moves the file itself; what is at the destination is the source.

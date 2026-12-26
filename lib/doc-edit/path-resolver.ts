@@ -15,7 +15,7 @@ import type { DocEditScope } from './doc-edit-scope.types';
 import path from 'path';
 import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { PathOutsideBaseError, resolveInsideDetailed } from '@/lib/paths/resolve-inside';
+import { isInside, PathOutsideBaseError, realpathDeepest, resolveInsideDetailed } from '@/lib/paths/resolve-inside';
 import { getFilesDir } from '@/lib/paths';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
@@ -41,7 +41,7 @@ import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { isValidUtf8, normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { assertBasePathAvailable, BasePathUnavailableError } from '@/lib/mount-index/base-path-availability';
-import { moveFileOnDisk } from '@/lib/mount-index/move-file-on-disk';
+import { moveFileOnDisk, type DiskMoveOutcome } from '@/lib/mount-index/move-file-on-disk';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -208,6 +208,20 @@ export interface ResolvedPath {
    */
   diskRelativePath?: string;
   /**
+   * For a path on disk whose last part is a symbolic link, and only then: where
+   * the link itself is (the real path of its folder, and its name).
+   * `absolutePath` is the file it leads to, which is what a read or a write
+   * needs. A move or a delete acts on the link, or it would take away a file
+   * nobody named (#1126), so `moveResolvedFile` and `deleteResolvedFile` use this.
+   */
+  entryPath?: string;
+  /**
+   * True when `entryPath` is outside the store, reached through a linked folder,
+   * though the file it leads to is inside. Such a link can be read through, and
+   * is refused a move or a delete.
+   */
+  entryOutsideBase?: boolean;
+  /**
    * True when this is the acting character's own vault resolved under
    * `guardOwnVault`: the per-file gates must then refuse a root-level file
    * (see `lib/characters/vault/core-guard.ts`).
@@ -338,26 +352,45 @@ const GENERAL_BOUNDARY: BoundaryWording = {
   refusal: 'Path escapes the Quilltap General store',
 };
 
+/** The entry fields of {@link ResolvedPath} for a path whose leaf is a symbolic link; none for any other. */
+async function linkEntryAt(
+  absolutePath: string,
+  realBase: string
+): Promise<Pick<ResolvedPath, 'entryPath' | 'entryOutsideBase'>> {
+  const leaf = await fs.lstat(absolutePath).catch(() => null);
+  if (!leaf?.isSymbolicLink()) return {};
+  const entryPath = path.join(await realpathDeepest(path.dirname(absolutePath)), path.basename(absolutePath));
+  const outside = !isInside(realBase, entryPath, false);
+  logger.debug('A path on disk ends in a symbolic link', { entryPath, outside });
+  return { entryPath, ...(outside ? { entryOutsideBase: true } : {}) };
+}
+
 /**
  * Place `relativePath` inside `baseDir` with symlinks resolved on both sides
  * (`resolveInsideDetailed`), or refuse it. A leaf that does not exist yet is
  * resolved through its deepest existing ancestor, so data directories behind a
  * symlink (e.g. `~/iCloud` on macOS) compare correctly, and a link inside the
  * base that points elsewhere is outside it. `diskRelativePath` is there only
- * when the disk spells the path otherwise ({@link ResolvedPath}).
+ * when the disk spells the path otherwise, and the entry fields only when the
+ * leaf is itself a symbolic link ({@link ResolvedPath}).
  */
 async function resolveContained(
   baseDir: string,
   relativePath: string,
   boundary: BoundaryWording
-): Promise<{ realPath: string; diskRelativePath?: string }> {
+): Promise<{ realPath: string } & Pick<ResolvedPath, 'diskRelativePath' | 'entryPath' | 'entryOutsideBase'>> {
   try {
-    const { realBase, realPath } = await resolveInsideDetailed(baseDir, relativePath, { realpath: true });
+    const { absolutePath, realBase, realPath } = await resolveInsideDetailed(baseDir, relativePath, { realpath: true });
     // Both ends come back as the disk spells them, so what lies between them
     // is the disk's spelling of the path inside the base.
     const onDisk = path.relative(realBase, realPath).split(path.sep).join('/');
     const spelledOtherwise = onDisk !== '' && onDisk !== relativePath && !onDisk.startsWith('..');
-    return { realPath, ...(spelledOtherwise ? { diskRelativePath: onDisk } : {}) };
+    return {
+      realPath,
+      ...(spelledOtherwise ? { diskRelativePath: onDisk } : {}),
+      // A path whose real location is the one it spells has no link in it.
+      ...(onDisk !== relativePath ? await linkEntryAt(absolutePath, realBase) : {}),
+    };
   } catch (err) {
     if (!(err instanceof PathOutsideBaseError)) throw err;
     logger.warn(
@@ -390,7 +423,7 @@ async function resolveInMount(
   if (mountPoint.mountType === 'database') {
     return { ...inStore, absolutePath: '', mountType: 'database' };
   }
-  const { realPath, diskRelativePath } = await resolveContained(mountPoint.basePath, relativePath, boundary);
+  const { realPath, diskRelativePath, ...entry } = await resolveContained(mountPoint.basePath, relativePath, boundary);
   if (diskRelativePath) {
     logger.debug('The disk spells this store path differently from the caller', {
       mountPointId: mountPoint.id,
@@ -403,6 +436,7 @@ async function resolveInMount(
     absolutePath: realPath,
     mountType: mountPoint.mountType,
     ...(diskRelativePath ? { diskRelativePath } : {}),
+    ...entry,
   };
 }
 
@@ -780,12 +814,12 @@ async function resolveProjectPath(
   logger.debug('project scope resolved to the legacy project directory: the project names no official store', {
     projectId: context.projectId,
   });
-  const { realPath, diskRelativePath } = await resolveContained(
+  const { realPath, ...onDisk } = await resolveContained(
     path.join(getFilesDir(), context.projectId),
     relativePath,
     PROJECT_DIRECTORY_BOUNDARY
   );
-  return { absolutePath: realPath, scope: 'project', relativePath, ...(diskRelativePath ? { diskRelativePath } : {}) };
+  return { absolutePath: realPath, scope: 'project', relativePath, ...onDisk };
 }
 
 /**
@@ -952,14 +986,15 @@ export async function statResolvedFile(resolved: ResolvedPath): Promise<Resolved
  * call the write a success. The same guard `prepareFsDestination`
  * (`lib/mount-index/file-ops.ts`) puts on the store browser's writes, as a
  * `PathResolutionError('STORE_UNAVAILABLE')`. A path in no store (a project's
- * legacy directory) has nothing to check.
+ * legacy directory) has nothing to check. Answers with the store's folder.
  */
-async function assertStoreFolderReachable(target: ResolvedPath): Promise<void> {
-  if (!target.mountPointId || isDatabaseBacked(target)) return;
+async function assertStoreFolderReachable(target: ResolvedPath): Promise<string | undefined> {
+  if (!target.mountPointId || isDatabaseBacked(target)) return undefined;
   const mp = await getRepositories().docMountPoints.findById(target.mountPointId);
-  if (!mp?.basePath) return;
+  if (!mp?.basePath) return undefined;
   try {
     await assertBasePathAvailable(mp.basePath);
+    return mp.basePath;
   } catch (error) {
     if (!(error instanceof BasePathUnavailableError)) throw error;
     logger.warn('Refusing to write into a store whose folder cannot be reached', {
@@ -972,26 +1007,51 @@ async function assertStoreFolderReachable(target: ResolvedPath): Promise<void> {
 }
 
 /**
+ * The directory entry a move or a delete acts on: the symbolic link itself where
+ * the path ends in one, and otherwise the file (`ResolvedPath.entryPath`, #1126).
+ */
+function diskEntryOf(resolved: ResolvedPath): string {
+  if (resolved.entryOutsideBase) {
+    logger.warn('Refusing to move or delete a symbolic link that is outside its store', { relativePath: resolved.relativePath });
+    throw new PathResolutionError(
+      `${resolved.relativePath} is a symbolic link in a folder outside the store, so it cannot be moved or deleted from here.`,
+      'ACCESS_DENIED'
+    );
+  }
+  return resolved.entryPath ?? resolved.absolutePath;
+}
+
+/**
  * Move a file between two filesystem-backed ResolvedPaths, creating the
  * destination's parent directory. Never replaces a file (`moveFileOnDisk`): one
  * that arrived after the caller's own check throws with the code `PATH_TAKEN`
  * and nothing moved. Refused when the destination's store folder cannot be
- * reached.
+ * reached. A symbolic link at either path is taken as the link it is, never as
+ * the file it leads to: one at the source moves, and one at the destination,
+ * broken or not, holds the path. Answers how the file was moved; a link that was
+ * `copied` (to another device) is a regular file now.
  */
-export async function moveResolvedFile(from: ResolvedPath, to: ResolvedPath): Promise<void> {
-  logger.debug('Moving resolved file', { from: from.relativePath, to: to.relativePath });
-  await assertStoreFolderReachable(to);
-  await fs.mkdir(path.dirname(to.absolutePath), { recursive: true });
-  if ((await moveFileOnDisk(from.absolutePath, to.absolutePath)) === 'destination-taken') {
+export async function moveResolvedFile(
+  from: ResolvedPath,
+  to: ResolvedPath
+): Promise<Exclude<DiskMoveOutcome, 'destination-taken'>> {
+  logger.debug('Moving resolved file', { from: from.relativePath, to: to.relativePath, link: from.entryPath !== undefined });
+  const fromEntry = diskEntryOf(from);
+  const toEntry = diskEntryOf(to);
+  const within = await assertStoreFolderReachable(to);
+  await fs.mkdir(path.dirname(toEntry), { recursive: true });
+  const outcome = await moveFileOnDisk(fromEntry, toEntry, { within });
+  if (outcome === 'destination-taken') {
     logger.debug('Move found the destination held; nothing was moved', { from: from.relativePath, to: to.relativePath });
     throw new PathResolutionError(`Something is already at ${to.relativePath}; nothing was moved.`, 'PATH_TAKEN');
   }
+  return outcome;
 }
 
-/** Delete the on-disk file behind a filesystem-backed ResolvedPath. */
+/** Delete the on-disk file behind a filesystem-backed ResolvedPath: the link, where the path is a symbolic link. */
 export async function deleteResolvedFile(resolved: ResolvedPath): Promise<void> {
   logger.debug('Deleting resolved file', { path: resolved.relativePath });
-  await fs.unlink(resolved.absolutePath);
+  await fs.unlink(diskEntryOf(resolved));
 }
 
 /**

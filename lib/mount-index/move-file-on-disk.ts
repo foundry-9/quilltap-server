@@ -14,8 +14,9 @@
  *   links), the file is copied with `COPYFILE_EXCL`, the copy is checked, and
  *   it is given the original's modification time.
  * - A symbolic link is made again at the destination, because `link` follows
- *   one on macOS and not on Linux. On another device the file it leads to is
- *   copied instead.
+ *   one on macOS and not on Linux. A relative one that goes to another folder
+ *   is rewritten to lead to the same file from there (#1126). On another device
+ *   the file it leads to is copied instead.
  * - A rename that changes only letter case (or Unicode form), on a disk where
  *   both spellings are one file, is a plain `fs.rename`: nothing else can be
  *   at that name.
@@ -39,6 +40,7 @@ import { constants as fsConstants, promises as fs } from 'fs';
 import type { BigIntStats } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isInside, realpathDeepest } from '@/lib/paths/resolve-inside';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { FileOpError } from './file-op-error';
 import { foldDiskPath } from './same-disk-file';
@@ -176,10 +178,43 @@ async function moveByCopy(from: string, to: string, source: BigIntStats): Promis
   return 'copied';
 }
 
-/** Make a symbolic link again at `to`, as it is written, and remove the one at `from`. */
-async function moveSymlink(from: string, to: string, source: BigIntStats): Promise<DiskMoveOutcome> {
+/**
+ * What the symbolic link at `from` has to say at `to` to lead to the same
+ * place. A relative link is read from the folder it is in, so in another folder
+ * it needs another text (#1126). An absolute one, or one that stays in its
+ * folder, is kept as written. Refused when what it leads to is not in `within`,
+ * the store the link is going to, where nothing could be read through it.
+ */
+async function linkTextFor(from: string, to: string, within: string | undefined): Promise<string> {
+  const written = await fs.readlink(from);
+  if (within !== undefined) {
+    const [root, target] = await Promise.all([realpathDeepest(within), realpathDeepest(from)]);
+    if (!isInside(root, target)) {
+      logger.debug('Refusing to move a symbolic link into a store that does not hold its target', { from, to });
+      throw new FileOpError(
+        `${path.basename(from)} is a symbolic link, and the file it points to is not in the destination store, ` +
+        `so the moved link could not be used there. Nothing was moved. Copy the file instead.`,
+        'UNSUPPORTED'
+      );
+    }
+  }
+  if (path.isAbsolute(written)) return written;
+  const [fromFolder, toFolder] = await Promise.all([fs.realpath(path.dirname(from)), fs.realpath(path.dirname(to))]);
+  if (fromFolder === toFolder) return written;
+  // Joined as text and resolved by the disk: a `..` after a linked folder goes
+  // up from where that folder really is, which `path.resolve` does not know.
+  const targetFolder = await fs.realpath(`${fromFolder}${path.sep}${path.dirname(written)}`)
+    .catch(() => path.resolve(fromFolder, path.dirname(written)));
+  const rewritten = path.relative(toFolder, path.join(targetFolder, path.basename(written))) || '.';
+  if (rewritten !== written) logger.debug('Rewrote a relative symbolic link for its new folder', { from, to, written, rewritten });
+  return rewritten;
+}
+
+/** Make a symbolic link again at `to`, leading where it did ({@link linkTextFor}), and remove the one at `from`. */
+async function moveSymlink(from: string, to: string, source: BigIntStats, within?: string): Promise<DiskMoveOutcome> {
+  const text = await linkTextFor(from, to, within);
   try {
-    await fs.symlink(await fs.readlink(from), to);
+    await fs.symlink(text, to);
   } catch (err) {
     if (errorCode(err) === 'EEXIST') return 'destination-taken';
     throw err;
@@ -189,7 +224,7 @@ async function moveSymlink(from: string, to: string, source: BigIntStats): Promi
   return 'renamed';
 }
 
-async function moveWithoutReplacing(from: string, to: string): Promise<DiskMoveOutcome> {
+async function moveWithoutReplacing(from: string, to: string, within?: string): Promise<DiskMoveOutcome> {
   if (await isSameEntryInAnotherCase(from, to)) {
     await fs.rename(from, to);
     return 'renamed';
@@ -198,7 +233,7 @@ async function moveWithoutReplacing(from: string, to: string): Promise<DiskMoveO
   const source = await fs.lstat(from, { bigint: true });
   if (source.isSymbolicLink()) {
     const destFolder = await fs.stat(path.dirname(to), { bigint: true });
-    return destFolder.dev === source.dev ? moveSymlink(from, to, source) : moveByCopy(from, to, source);
+    return destFolder.dev === source.dev ? moveSymlink(from, to, source, within) : moveByCopy(from, to, source);
   }
 
   try {
@@ -234,9 +269,14 @@ async function moveWithoutReplacing(from: string, to: string): Promise<DiskMoveO
  * again during the move, or a new name another file took over, is a
  * `CONFLICT`. The source stays in every case.
  * A system error is thrown as it is.
+ *
+ * A symbolic link at `from` is itself what moves, so a caller passes the path
+ * of the link and not of the file it leads to. `within` is the folder of the
+ * store the file is going to: a link whose target is outside it is refused
+ * (`UNSUPPORTED`).
  */
-export async function moveFileOnDisk(from: string, to: string): Promise<DiskMoveOutcome> {
-  const outcome = await moveWithoutReplacing(from, to);
+export async function moveFileOnDisk(from: string, to: string, opts: { within?: string } = {}): Promise<DiskMoveOutcome> {
+  const outcome = await moveWithoutReplacing(from, to, opts.within);
   if (outcome === 'destination-taken') {
     logger.debug('Something is at the destination of a move on disk; nothing was moved', { from, to });
   } else {

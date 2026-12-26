@@ -51,18 +51,45 @@ function mayBeCaseOnlyDiskRename(from: string, to: string): boolean {
  * such a target resolves to the source itself: it looked taken, and the
  * rename was refused (#1109). The name asked for is put back here.
  *
- * Null too when either path goes through a symbolic link (what is on disk then
- * differs from it by more than its spelling): the file a link leads to is not
- * the one to rename.
+ * Null too when either path is a symbolic link ({@link respellsLink} is for
+ * those) or goes through a linked folder (what is on disk then differs from it
+ * by more than its spelling).
  */
 function respelledOnDisk(from: ResolvedPath, to: ResolvedPath): ResolvedPath | null {
-  if (from.absolutePath !== to.absolutePath) return null;
+  if (from.absolutePath !== to.absolutePath || from.entryPath !== undefined || to.entryPath !== undefined) return null;
   const newName = path.posix.basename(to.relativePath);
   if (path.posix.basename(from.relativePath) === newName) return null;
   const { diskRelativePath, ...target } = to;
   const asked = foldDiskPath(to.relativePath);
   if (foldDiskPath(from.relativePath) !== asked || foldDiskPath(diskRelativePath ?? to.relativePath) !== asked) return null;
   return { ...target, absolutePath: path.join(path.dirname(to.absolutePath), newName) };
+}
+
+/**
+ * Whether a rename changes only the spelling of a symbolic link's own name
+ * (`entryPath`, #1126). Where the disk keeps the two names apart, a link at the
+ * second one is another entry, and the move itself refuses it.
+ */
+function respellsLink(from: ResolvedPath, to: ResolvedPath): boolean {
+  return from.entryPath !== undefined && to.entryPath !== undefined
+    && from.entryPath !== to.entryPath
+    && foldDiskPath(from.entryPath) === foldDiskPath(to.entryPath);
+}
+
+/**
+ * Whether something holds the destination of a move on disk. `target` is `to`,
+ * or the respelled path ({@link respelledOnDisk}). A symbolic link there holds
+ * it, even a broken one, whose path reads as free because a check follows it.
+ */
+async function destinationTakenOnDisk(from: ResolvedPath, to: ResolvedPath, target: ResolvedPath): Promise<boolean> {
+  if (respellsLink(from, to)) return false;
+  if (to.entryPath !== undefined) return true;
+  // On a case-sensitive disk `notes.md` and `Notes.md` are two files, and the
+  // rename would replace the second. A link's own path says nothing of its
+  // target's, so only a regular file is compared.
+  const sameFile = from.entryPath === undefined
+    && (target !== to || mayBeCaseOnlyDiskRename(from.absolutePath, to.absolutePath));
+  return sameFile ? isAnotherFileOnDisk(from.absolutePath, target.absolutePath) : pathTaken(to);
 }
 
 /**
@@ -78,8 +105,10 @@ function respelledOnDisk(from: ResolvedPath, to: ResolvedPath): ResolvedPath | n
  * itself. `DatabaseStoreError` UNSUPPORTED (a target extension the database
  * store cannot hold) bubbles, and so does the `FileOpError` CONFLICT of a move
  * on disk that something else saved over while it was under way
- * (`moveFileOnDisk`). Refused, before anything
- * is looked up, when the store is being converted or is disabled
+ * (`moveFileOnDisk`). A symbolic link in a folder-backed store is moved as a
+ * link: the file it leads to, and that file's index entry, stay as they are, and
+ * the moved link gets no entry of its own, since scans skip links (#1126).
+ * Refused, before anything is looked up, when the store is being converted or is disabled
  * ({@link guardDocumentWrite}).
  */
 export async function renameDocument(
@@ -128,12 +157,7 @@ export async function renameDocument(
     });
   }
   const target = respelled ?? to;
-  // On a case-sensitive disk `notes.md` and `Notes.md` are two files, and the
-  // rename would replace the second.
-  const taken = respelled || mayBeCaseOnlyDiskRename(from.absolutePath, to.absolutePath)
-    ? await isAnotherFileOnDisk(from.absolutePath, target.absolutePath)
-    : await pathTaken(to);
-  if (taken) {
+  if (await destinationTakenOnDisk(from, to, target)) {
     logger.debug('renameDocument: destination taken', { from: from.relativePath, to: to.relativePath });
     return { ok: false, reason: 'destination-taken' };
   }
@@ -145,9 +169,13 @@ export async function renameDocument(
   const link = from.mountPointId
     ? await getRepositories().docMountFileLinks.findByMountPointAndPath(from.mountPointId, from.relativePath)
     : null;
+  let movedAsLink = false;
   try {
     // The disk may have the new spelling already, and only the index not.
-    if (target.absolutePath !== from.absolutePath) await moveResolvedFile(from, target);
+    if (from.entryPath !== undefined || target.absolutePath !== from.absolutePath) {
+      const outcome = await moveResolvedFile(from, target);
+      movedAsLink = from.entryPath !== undefined && outcome !== 'copied';
+    }
   } catch (error) {
     if (!isPathTakenError(error)) throw error;
     logger.debug('renameDocument: a file arrived at the destination before the move', {
@@ -171,8 +199,9 @@ export async function renameDocument(
     from: from.relativePath,
     to: to.relativePath,
     linkMoved: !!link,
+    movedAsLink,
   });
-  await afterDocumentWrite(target);
+  if (!movedAsLink) await afterDocumentWrite(target);
   return { ok: true };
 }
 
