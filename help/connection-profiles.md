@@ -549,9 +549,11 @@ A provider normally says why a reply stopped: the model was done, or it reached 
 
 The notice appears in the Salon (Quilltap's chat screen), in the Brahma Console, in a conversation with Calliope (the theme editor's assistant), in a help chat, and when a Carina answer is posted. If a character's reply in the Salon breaks off, regenerate it (see [Message Actions](chat-message-actions.md)). Anywhere else, ask your question again. An autonomous room (a chat where characters talk among themselves) shows no notice when a character's turn ends this way.
 
+The notice also appears when a draft ends this way in the [Scenario Builder](scenario-builder.md), in **New Entry from Lore…** in the [Atlas](atlas.md), or in **Import from instructions** in the [Wardrobe](wardrobe.md). The draft is kept as it arrived. If it breaks off, use **Revise**, or run it again from the start: click **Start over** in the Atlas or the Wardrobe, or close the Scenario Builder and open it again. If it was a revision, click **Show the previous draft** to go back to the draft you had before.
+
 If the notice keeps coming back, try another model, or check the server or the proxy in front of it.
 
-The AI Wizard, Summon from Lore and the Character Optimizer do not use such an answer. They report that the provider closed the connection before the model finished, and you can run that part again.
+The AI Wizard, Summon from Lore and the Character Optimizer do not use such an answer. They report that the provider closed the connection before the model finished, and you can run that part again. A [custom tool](custom-tools.md) that uses `research` does not use one either: it gives its `errorMessage` instead.
 
 ### A character's reply fails, or comes back as garbage, with a Claude or gateway model
 

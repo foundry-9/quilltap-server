@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import type { ComponentFixture } from '@angular/core/testing';
 
 import type { SaveScenarioTargetKey } from '@/lib/ui/scenario/save-scene';
+import { SCENARIO_BUILDER_MESSAGES } from '@/lib/ui/scenario/scenario-builder';
 
 import { expectDiscardQuestion } from '../../testing/discard-question';
 import { clearBody, mount, pressKey, settle } from '../../testing/dom';
@@ -51,6 +52,7 @@ let fixture: ComponentFixture<Host>;
 let host: Host;
 let server: ReturnType<typeof stubServer>;
 let success: ReturnType<typeof vi.fn>;
+let warning: ReturnType<typeof vi.fn>;
 
 async function show(
   runs: (object[] | null)[] = [],
@@ -69,7 +71,8 @@ async function show(
     runs,
   );
   success = vi.fn();
-  configureQueryTestBed(createTestQueryClient(), [{ provide: ToastService, useValue: { success } }]);
+  warning = vi.fn();
+  configureQueryTestBed(createTestQueryClient(), [{ provide: ToastService, useValue: { success, warning } }]);
   ({ fixture } = mount(Host));
   host = fixture.componentInstance;
   configure(host);
@@ -210,6 +213,23 @@ describe('ScenarioBuilderDialog: a run', () => {
     expect(scene()!.textContent).toBe(LATER);
     expect(button('Use this scene').disabled).toBe(false);
   });
+
+  it('warns of a scene that may be cut short, and keeps the draft a cut-off revision replaced (#1112)', async () => {
+    const CUT = 'Rain on the cob';
+    await show([[sceneFrame(RAIN)], [{ ...sceneFrame(CUT), endedWithoutReason: true }]]);
+    await toReview();
+    expect(warning).not.toHaveBeenCalled();
+    expect(button('Show the previous draft')).toBeUndefined();
+    await type(fixture, labelled('Revise'), 'two hours later');
+    button('Revise').click();
+    await until(fixture, () => expect(scene()?.textContent).toBe(CUT));
+    expect(warning).toHaveBeenCalledExactlyOnceWith(SCENARIO_BUILDER_MESSAGES.mayBeCutShort);
+    button('Show the previous draft').click();
+    await until(fixture, () => expect(scene()?.textContent).toBe(RAIN));
+    expect(button('Show the revision')).toBeDefined();
+    button('Use this scene').click();
+    expect(host.used).toHaveBeenCalledExactlyOnceWith(RAIN);
+  });
 });
 
 describe('ScenarioBuilderDialog: filing the scene', () => {
@@ -249,6 +269,37 @@ describe('ScenarioBuilderDialog: filing the scene', () => {
     button('Save', dialogNamed('File this scene as a scenario')!).click();
     await until(fixture, () => expect(host.saved).toHaveBeenCalledTimes(1));
     await until(fixture, () => expect(dialogNamed('File this scene as a scenario')).toBeUndefined());
+    pressKey('Escape', dialogNamed('The Host sets the scene')!);
+    expect(host.closed).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks while a kept draft is not filed, whichever is on show, and not once both are (#1112)', async () => {
+    const CUT = 'Rain on the cob';
+    let made = 0;
+    await show([[sceneFrame(RAIN)], [{ ...sceneFrame(CUT), endedWithoutReason: true }]], {
+      routes: { 'POST /api/v1/scenarios': () => ({ path: `Scenarios/inn-${++made}.md` }) },
+    });
+    const file = async (times: number) => {
+      button('Save as scenario…').click();
+      await until(fixture, () => expect(dialogNamed('File this scene as a scenario')).toBeDefined());
+      button('Save', dialogNamed('File this scene as a scenario')!).click();
+      await until(fixture, () => expect(host.saved).toHaveBeenCalledTimes(times));
+      await until(fixture, () => expect(dialogNamed('File this scene as a scenario')).toBeUndefined());
+    };
+    await toReview();
+    await file(1);
+    await type(fixture, labelled('Revise'), 'two hours later');
+    button('Revise').click();
+    await until(fixture, () => expect(scene()?.textContent).toBe(CUT));
+    button('Show the previous draft').click();
+    await until(fixture, () => expect(scene()?.textContent).toBe(RAIN));
+    await expectDiscardQuestion();
+    button('Keep editing').click();
+    await until(fixture, () => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
+    expect(host.closed).not.toHaveBeenCalled();
+    button('Show the revision').click();
+    await until(fixture, () => expect(scene()?.textContent).toBe(CUT));
+    await file(2);
     pressKey('Escape', dialogNamed('The Host sets the scene')!);
     expect(host.closed).toHaveBeenCalledTimes(1);
   });

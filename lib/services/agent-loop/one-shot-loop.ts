@@ -107,14 +107,21 @@ export type OneShotLoopResult =
 
 /**
  * The `agentResult` frame that ends a successful one-shot run: the surface's
- * own payload, the model that produced it, and what the loop spent.
+ * own payload, the model that produced it, what the loop spent, and whether
+ * the answer may be missing its ending. Pass the whole loop result.
  */
 export function encodeAgentResultEvent(
   encoder: TextEncoder,
   result: AgentResultPayload,
   connectionProfile: Pick<ConnectionProfile, 'provider' | 'modelName'>,
-  loop: { toolsExecuted: number; usage: OneShotUsage },
+  loop: { toolsExecuted: number; usage: OneShotUsage; endedWithoutReason?: true },
 ): Uint8Array {
+  if (loop.endedWithoutReason) {
+    logger.debug('Agent result sent with a notice that it may be missing its ending', {
+      provider: connectionProfile.provider,
+      model: connectionProfile.modelName,
+    })
+  }
   return encodeFrame(encoder, {
     kind: 'agentResult',
     result,
@@ -122,6 +129,7 @@ export function encodeAgentResultEvent(
     modelName: connectionProfile.modelName,
     usage: loop.usage,
     toolsExecuted: loop.toolsExecuted,
+    endedWithoutReason: loop.endedWithoutReason,
   })
 }
 

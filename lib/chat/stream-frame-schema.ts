@@ -335,7 +335,8 @@ export const StreamFrameSchema = z.discriminatedUnion('kind', [
    * wardrobe designer). `result` is the surface's own payload — e.g.
    * `{ scenario, webAvailable }`, `{ draft, structured }`,
    * `{ proposal, reach }` — which its client reads; `toolsExecuted` counts
-   * the tool calls the run made. Never sent on a Salon turn.
+   * the tool calls the run made. `endedWithoutReason` as on `done`: the draft
+   * may be missing its ending (#1112). Never sent on a Salon turn.
    */
   z.object({
     kind: z.literal('agentResult'),
@@ -344,6 +345,7 @@ export const StreamFrameSchema = z.discriminatedUnion('kind', [
     modelName: z.string().optional(),
     usage: UsageSchema.optional(),
     toolsExecuted: z.number().optional(),
+    endedWithoutReason: z.boolean().optional(),
     ...seat,
   }),
 ])

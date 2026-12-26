@@ -72,13 +72,19 @@ The Host aims for about 1,000 tokens or fewer. A paragraph or two is usual. You 
 
 While the Host is working, the dialog lists each lookup, such as "Consulting the wider world about…", "Leafing through the stores for…", or "Opening…". Each line gets a tick or a cross when the result comes back. Models that show their reasoning display it below.
 
-Press **Stop** to call the Host back. You return to your four inputs as you left them, or to your draft untouched if it was a revision. Closing the window during a run does the same, and no further lookups are made.
+Press **Stop** to call the Host back. You return to your four inputs as you left them, or to your draft untouched if it was a revision. No further lookups are made. The dialog stays open during a run, so **Stop** is the way to end one.
 
 ## Reviewing and revising
 
 When the Host finishes, the scene appears in an editor. You can change it by hand.
 
 To ask for changes, type an instruction in the **Revise** box, for example "make it raining, and two hours later", and press **Revise**. The Host goes round again using your current draft and returns the whole scene revised. If a revision fails, your draft is left as it was.
+
+If a notice says the draft may be missing its ending, the connection to the provider probably closed before the scene was finished. The draft is kept as it arrived. Read it through, and if it breaks off, finish it by hand or use **Revise**. To start afresh instead, close the dialog, open it again and enter the location and time again.
+
+When this happens to a revision, the scene you had before is kept too, with any changes you made to it. Click **Show the previous draft** above the editor to go back to it, and **Show the revision** to return. If several revisions in a row end this way, all the earlier drafts are kept, and **Show the previous draft** goes back one at a time. The kept drafts are dropped when a revision arrives complete. The one you can see is the one that is used, saved or revised. See [Connection Profiles](connection-profiles.md).
+
+If you close the dialog with the Escape key while a scene is not saved, Quilltap asks first. This includes a kept draft that is not on screen. **Cancel** (or **Close**) and **Use this scene** close the dialog without asking.
 
 ## Using and saving the scene
 

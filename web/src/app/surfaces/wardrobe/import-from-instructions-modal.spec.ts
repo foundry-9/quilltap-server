@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import type { ComponentFixture } from '@angular/core/testing';
 
+import { ENDED_WITHOUT_REASON_DRAFT_WARNING } from '@/lib/ui/salon/stream-helpers';
+
 import { clearBody, mount, pressKey, pressMouse, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, type RecordedRequest } from '../../testing/query-harness';
 import { ToastService } from '../../ui/toast.service';
@@ -189,6 +191,26 @@ describe('Import from Instructions', () => {
     await settle(fixture);
     await click(button('Start over'));
     expect(brief().value).toBe('a business outfit');
+  });
+
+  it('warns of a design that may be cut short, and keeps the design a cut-off revision replaced (#1112)', async () => {
+    const cut = { ...DONE, result: { proposal: { items: [piece('Pencil Sk', ['bottom'])], outfit: null, reuse: [], notes: '' } }, endedWithoutReason: true };
+    await show([stream(DONE), stream(cut)]);
+    await design();
+    expect(toasts.warning).not.toHaveBeenCalled();
+    await type(field('Item title', review()!), 'Long Skirt');
+    await type(field('Revise'), 'longer still');
+    await click(button('Revise'));
+    await vi.waitFor(async () => {
+      await settle(fixture);
+      expect(review()?.textContent).toContain('1 piece designed');
+    });
+    expect(toasts.warning.mock.calls).toEqual([[ENDED_WITHOUT_REASON_DRAFT_WARNING]]);
+    await click(button('Show the previous draft'));
+    expect(field('Item title', review()!).value).toBe('Long Skirt');
+    expect(review()!.textContent).toContain('2 pieces designed');
+    await click(button('Show the revision'));
+    expect(field('Item title', review()!).value).toBe('Pencil Sk');
   });
 
   it('makes the pieces in the wardrobe and folder, and an outfit that borrows what is there', async () => {

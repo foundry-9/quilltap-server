@@ -199,6 +199,8 @@ Each entry's name becomes the title and a key, its aliases become the other keys
 
 **The draft from Brahma is poor.** Add detail in **Further details (optional)**, point it to where the facts are, or use **Revise**. Pick a stronger model in **Model**.
 
+**A notice says the draft may be missing its ending.** The provider ended the draft without saying why, which usually means the connection closed partway. The draft is kept as it arrived. If it breaks off, run it again or use **Revise**. If it was a revision, **Show the previous draft** brings back the draft you had before. See [Connection Profiles](connection-profiles.md).
+
 **The lorebook file is refused.** Quilltap reads SillyTavern World Info files and character cards saved as `.json`. A character card saved as a PNG is not read here: import the character in Aurora first, then use **Bring In the Card's Lorebook**. Lorebooks from other apps (NovelAI, Agnai, RisuAI) are not read.
 
 **Imported entries never come up in chat.** An entry comes up when its name or an alias is said as a whole word. Add the words people actually say as aliases, or tick **Always on** for something every turn needs. An entry imported as archived was turned off in SillyTavern; restore it if you want it.

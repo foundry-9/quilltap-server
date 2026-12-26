@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 
 import { GENERAL_ATLAS_CONTAINER, atlasActionUrl, type AtlasContainer } from '@/lib/atlas/container';
 import {
@@ -23,6 +23,8 @@ import { AgentRunProgress } from '../../ui/agent-run-progress';
 import { Icon } from '../../ui/icon';
 import { MarkdownField } from '../../ui/markdown-field';
 import { Modal, ModalFooter } from '../../ui/modal';
+import { PreviousDraft, PreviousDraftNotice } from '../../ui/previous-draft';
+import { ToastService } from '../../ui/toast.service';
 import { injectBrahmaProfileId } from './atlas-data';
 
 /** What the Model select reads of a connection profile's row. */
@@ -50,7 +52,7 @@ let nextWizardId = 0;
 @Component({
   selector: 'qt-atlas-lore-wizard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AgentRunProgress, Icon, MarkdownField, Modal, ModalFooter],
+  imports: [AgentRunProgress, Icon, MarkdownField, Modal, ModalFooter, PreviousDraftNotice],
   host: { class: 'contents' },
   template: `
     <qt-modal
@@ -165,6 +167,7 @@ let nextWizardId = 0;
 
       @if (view() === 'review' && result(); as done) {
         <div class="space-y-4" data-testid="atlas-lore-draft">
+          <qt-previous-draft-notice [previous]="previous" />
           @if (!done.structured) {
             <p role="status" class="qt-alert-warning text-sm">
               Brahma&rsquo;s answer did not come back in proper order, so all of it has been kept as what is known, under
@@ -280,6 +283,7 @@ export class AtlasLoreWizard {
   /** "Open in the editor": the draft goes to the entry editor, which files it. */
   readonly drafted = output<AtlasLoreDraft>();
 
+  private readonly toasts = inject(ToastService);
   protected readonly id = `qt-atlas-lore-${++nextWizardId}`;
   protected readonly avatar = BRAHMA_AVATAR;
   protected readonly describe = describeBrahmaActivity;
@@ -291,6 +295,7 @@ export class AtlasLoreWizard {
     url: atlasActionUrl(GENERAL_ATLAS_CONTAINER, 'draft-from-lore'),
     readDone: readAtlasLoreResult,
     messages: ATLAS_LORE_MESSAGES,
+    onWarning: (message) => void this.toasts.warning(message),
   });
 
   protected readonly allProfiles = injectConnectionProfiles<ProfileRow>({ staleTime: Infinity });
@@ -309,6 +314,7 @@ export class AtlasLoreWizard {
   protected readonly searchStores = signal(true);
   protected readonly chosenProfileId = signal<string | null>(null);
   protected readonly result = signal<AtlasLoreResult | null>(null);
+  protected readonly previous = new PreviousDraft(this.result);
   protected readonly revision = signal('');
 
   // Null until the operator picks: Brahma's own profile stands in, else the
@@ -365,7 +371,7 @@ export class AtlasLoreWizard {
       ...(revise ?? {}),
     });
     if (done === null) return;
-    this.result.set(done);
+    this.previous.take(done, this.runner.endedWithoutReason());
     this.revision.set('');
   }
 

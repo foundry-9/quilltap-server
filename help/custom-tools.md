@@ -476,7 +476,7 @@ The panel appears wherever the run was started from:
 
 The panel disappears when the research ends. It is for you only: nothing in it is saved, no character sees it, and it is not sent to a model.
 
-If research fails, runs out of time or steps, or comes back empty, the result is the same as for any oracle: the answer becomes your `errorMessage` and the run continues.
+If research fails, runs out of time or steps, comes back empty, or the provider ends the answer without saying why, the result is the same as for any oracle: the answer becomes your `errorMessage` and the run continues. An answer that ended without a reason may be cut short, so Quilltap does not post it or file it.
 
 ## Message placeholders
 
@@ -1028,7 +1028,7 @@ Other common problems:
 - **A trigger phrase does nothing.** Turn on **Auto-Run Custom Tools on Trigger Phrases**, make sure Custom Tools is on, and check that the phrase is in a message from you or a character (not from Pascal, Carina or other staff), and that it is not on a `Carina` question line. In Storyteller Mode, check the bid tier.
 - **A tool is the wrong version for a character.** Check the nearest store: the character's own vault wins over groups, projects and General.
 - **A roll is stuck waiting.** An intervenable tool is holding it for you. Look for the dialog, or turn off **Hold intervenable rolls for me**.
-- **A researched tool always gives its error line.** The technical reason is kept in the roll's record and in the logs. Common causes: the engine for `@Brahma` has no API key or cannot use tools, the research passed the 5-minute limit, or it used all its steps without writing an answer. Try a more capable model, or a simpler prompt.
+- **A researched tool always gives its error line.** The technical reason is kept in the roll's record and in the logs. Common causes: the engine for `@Brahma` has no API key or cannot use tools, the research passed the 5-minute limit, it used all its steps without writing an answer, or the provider ended the answer without saying why (see [Connection Profiles](connection-profiles.md)). Try a more capable model, or a simpler prompt.
 - **A researched tool is slow or expensive.** Each run makes several model calls. Lower **Let the Console take up to N turns**, choose a faster engine for `@Brahma`, or keep `research` for the tools that need it.
 - **A researched tool does not know something that is in a store.** With `"research": "chat"`, check that the character who ran it can read that store (see "What each reach can read"). Remember that a character with System Transparency off has no vaults read.
 - **A researched tool gives a different answer each time.** It invents what your stores do not say. File its answers with a `file` effect so later runs find them.

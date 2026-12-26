@@ -4,6 +4,7 @@ import {
   OnInit,
   booleanAttribute,
   computed,
+  inject,
   input,
   output,
   signal,
@@ -31,6 +32,8 @@ import { AgentRunProgress } from '../../ui/agent-run-progress';
 import { Icon } from '../../ui/icon';
 import { MarkdownField } from '../../ui/markdown-field';
 import { Modal, ModalFooter } from '../../ui/modal';
+import { PreviousDraft, PreviousDraftNotice } from '../../ui/previous-draft';
+import { ToastService } from '../../ui/toast.service';
 import { SaveScenarioDialog } from './save-scenario-dialog';
 
 /** What the dialog reads of a connection profile's row. */
@@ -68,7 +71,7 @@ interface ProfileRow {
 @Component({
   selector: 'qt-scenario-builder-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AgentRunProgress, Icon, MarkdownField, Modal, ModalFooter, SaveScenarioDialog],
+  imports: [AgentRunProgress, Icon, MarkdownField, Modal, ModalFooter, PreviousDraftNotice, SaveScenarioDialog],
   host: { class: 'contents' },
   template: `
     <qt-modal
@@ -220,6 +223,7 @@ interface ProfileRow {
 
       @if (view() === 'review') {
         <div class="space-y-4">
+          <qt-previous-draft-notice [previous]="previous" />
           <qt-markdown-field
             ariaLabel="The scene"
             minHeight="12rem"
@@ -323,6 +327,7 @@ export class ScenarioBuilderDialog implements OnInit {
   readonly saved = output<SavedScenarioTarget>();
   readonly closed = output<void>();
 
+  private readonly toasts = inject(ToastService);
   protected readonly avatar = HOST_AVATAR;
   protected readonly describe = describeHostActivity;
   protected readonly listLabel = "The Host's enquiries";
@@ -331,6 +336,7 @@ export class ScenarioBuilderDialog implements OnInit {
     url: '/api/v1/scenario-builder?action=build',
     readDone: readScene,
     messages: SCENARIO_BUILDER_MESSAGES,
+    onWarning: (message) => void this.toasts.warning(message),
   });
 
   protected readonly profilesQuery = injectConnectionProfiles<ProfileRow>({ staleTime: Infinity });
@@ -355,6 +361,7 @@ export class ScenarioBuilderDialog implements OnInit {
   /** Null until the operator picks: the default profile, else the first with tools, stands in. */
   protected readonly chosenProfileId = signal<string | null>(null);
   protected readonly draft = signal<string | null>(null);
+  protected readonly previous = new PreviousDraft(this.draft);
   protected readonly revision = signal('');
   /** The Save dialog is open. */
   protected readonly saving = signal(false);
@@ -381,11 +388,15 @@ export class ScenarioBuilderDialog implements OnInit {
   protected readonly canRevise = computed(() => this.revision().trim().length > 0 && this.profileId() !== '');
   protected readonly saveName = computed(() => defaultSceneName(this.location(), this.time()));
 
-  /** The scene as it was last filed: what is filed is not lost by closing. */
-  private readonly filedScene = signal<string | null>(null);
+  /** The scenes as they were filed: what is filed is not lost by closing. */
+  private readonly filedScenes = signal<readonly string[]>([]);
   protected readonly dirty = computed(() => {
     const scene = this.draft();
-    const words = scene === null ? [this.location(), this.time(), this.details()] : [scene === this.filedScene() ? '' : scene, this.revision()];
+    // A draft kept behind the one on show is lost by closing just the same.
+    const words =
+      scene === null
+        ? [this.location(), this.time(), this.details()]
+        : [...[scene, ...this.previous.kept()].filter((one) => !this.filedScenes().includes(one)), this.revision()];
     return words.some((one) => one.trim() !== '');
   });
 
@@ -410,7 +421,7 @@ export class ScenarioBuilderDialog implements OnInit {
       ...(revise ?? {}),
     });
     if (scene === null) return;
-    this.draft.set(scene);
+    this.previous.take(scene, this.runner.endedWithoutReason());
     this.revision.set('');
   }
 
@@ -429,7 +440,8 @@ export class ScenarioBuilderDialog implements OnInit {
   }
 
   protected filed(target: SavedScenarioTarget): void {
-    this.filedScene.set(this.draft());
+    const scene = this.draft();
+    if (scene !== null) this.filedScenes.update((filed) => [...filed, scene]);
     this.saved.emit(target);
   }
 

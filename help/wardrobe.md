@@ -453,6 +453,7 @@ Characters created before the Wardrobe existed had a single clothing description
 - **A character created an item but the picture ignores it.** Open the item and add a **Portrait Cue**. Image models see only the cue or the title.
 - **Import from image says no model can read pictures.** You need a connection profile whose model supports images, such as a current Claude, GPT-4o class, Gemini or Grok model. Set an **Image Description Profile** in the chat settings to choose which one.
 - **Import from instructions cannot use the web.** See the requirements under that heading. Aurora still works from what it already knows.
+- **A notice says Aurora's design may be missing its ending.** The provider ended the design without saying why, which usually means the connection closed partway. Items, the outfit or Aurora's note may be missing, or a description may stop short. If so, run it again or use **Revise**. If it was a revision, **Show the previous draft** brings back the design you had before. See [Connection Profiles](connection-profiles.md).
 - **An outfit does not clear what the character was wearing.** Tick **Replace everything in its designated slots** on the outfit.
 - **The portrait did not change after an outfit change.** Auto-generation must be on, and the portrait appears only after the image model finishes. Reuse of a saved portrait for a repeated outfit is normal.
 - **Let character choose picks poorly.** Set a stronger **Green Room Wardrobe Model** and add Dressing Instructions.
