@@ -1044,11 +1044,17 @@ stands in, as an earlier turn may still be unread, so when a deletion would step
 it back into the turn before, the row is deleted instead (#1122). It is also
 deleted when its turn's opener is deleted while the turn before, which its turn
 then joins, still has an unfinished extraction job (#1125). When the cursor
-stands in a later turn, or the chat has none, a live job reads past what its
+stands in another turn, or the chat has none, a live job reads past what its
 turn's finished extraction jobs noted in their own `background_jobs.payload`
 (#956): the furthest message of `readThroughMessageIds` still in the chat
 (#1127; jobs finished before 5.0.3 noted one `readThroughMessageId`). It reads
-the turn whole when there is no such note.
+the turn whole when there is no such note. From there, or from a cursor inside
+the turn, it goes on over the lines that follow without a gap and that a
+finished job of any turn noted (#1130). Two more notes are written into the
+payload of `MEMORY_EXTRACTION` rows: `joinedTurn` (`{ turnOpenerMessageId,
+lineIds }`), by the deletion of a turn's opener, on every job of that turn, says
+which turn the lines that stayed are in now; `putOff`, by an anchored job on its
+own row, says that it left its turn to a follow-up and read nothing (#1130).
 The cursor travels in bundles as `turnExtractionWatermarkMessageId`.
 
 ### storyteller_rounds

@@ -2,8 +2,9 @@
  * Reading a document in a store, and asking whether one is there.
  *
  * `readDocument` is the one read with the one blob fallback (#134): a path in
- * a database store with no document may still hold an uploaded blob — every
- * upload is one, `.md` included — and it is read through
+ * a store with no document may still hold an uploaded blob — every upload is
+ * one in a database store, `.md` included, and a folder-backed store can keep
+ * some in the database too ({@link uploadedFileAt}) — and it is read through
  * `readDatabaseBlobForDocument` (a native-text upload's own bytes, otherwise
  * its converted text).
  *
@@ -19,7 +20,10 @@ import {
   databaseDocumentExists,
   databaseFolderExists,
 } from '@/lib/mount-index/database-store';
+import { findHeldUpload } from '@/lib/mount-index/indexed-place';
+import { BINARY_CONTENT_FILE_TYPES } from '@/lib/mount-index/path-utils';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
+import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { DocumentEncodingError, DocumentKeptAsPictureError } from './errors';
 
 /** What {@link readDocument} found, and where the text came from. */
@@ -44,8 +48,10 @@ export interface DocumentRead {
 }
 
 /**
- * Read a document: the document (or disk file) at the path, else — in a
- * database store — the uploaded blob there. Throws an `ENOENT`-coded error,
+ * Read a document: the document (or disk file) at the path, else the uploaded
+ * blob there, whose bytes a folder-backed store may keep in the database as a
+ * database store does (#1131). A write over such an upload in a folder-backed
+ * store makes it a file on disk, and its index entry follows. Throws an `ENOENT`-coded error,
  * as {@link readFileWithMtime} does, when neither is there, and also when the
  * blob there has no text to read: a caller that tells anyone the path is empty
  * asks {@link pictureWithoutText} first.
@@ -56,8 +62,11 @@ export async function readDocument(resolved: ResolvedPath): Promise<DocumentRead
     return { ...read, source: 'document' };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    if (resolved.mountType !== 'database' || !resolved.mountPointId) throw error;
-    const blob = await readDatabaseBlobForDocument(resolved.mountPointId, resolved.relativePath);
+    if (!resolved.mountPointId) throw error;
+    // A row with no file on disk may only be out of date in a folder-backed store.
+    const upload = resolved.mountType === 'database' ? null : await uploadedFileAt(resolved);
+    if (resolved.mountType !== 'database' && !upload) throw error;
+    const blob = await readDatabaseBlobForDocument(resolved.mountPointId, upload?.relativePath ?? resolved.relativePath);
     if (!blob) throw error;
     logger.debug('readDocument: no document at path; reading the uploaded blob', {
       mountPointId: resolved.mountPointId,
@@ -123,19 +132,18 @@ export interface PictureWithoutText {
 }
 
 /**
- * The `.svg` at a path in a database store that is kept as a picture and has
+ * The `.svg` at a path in a store that is kept as a picture and has
  * no album record or automatic description, so {@link readDocument} finds
  * nothing to read and says nothing is there. Null when the path really is
  * free. Only for a caller whose read failed with `ENOENT`, before it writes to
  * the path or tells anyone the file is missing (#1096).
  */
 export async function pictureWithoutText(resolved: ResolvedPath): Promise<PictureWithoutText | null> {
-  if (resolved.mountType !== 'database' || !resolved.mountPointId || !isSvgFilePath(resolved.relativePath)) return null;
-  const repos = getRepositories();
-  const link = await repos.docMountFileLinks.findByMountPointAndPath(resolved.mountPointId, resolved.relativePath);
+  if (!resolved.mountPointId || !isSvgFilePath(resolved.relativePath)) return null;
+  const link = await uploadedFileAt(resolved);
   if (link?.fileType !== 'blob') return null;
   // The stored type is on the blob's own row, not the link's.
-  const blob = await repos.docMountBlobs.findByMountPointAndPath(resolved.mountPointId, resolved.relativePath);
+  const blob = await getRepositories().docMountBlobs.findByMountPointAndPath(resolved.mountPointId, link.relativePath);
   const description = link.description?.trim() ? link.description : null;
   logger.debug('pictureWithoutText: a picture with no readable text holds the path', {
     mountPointId: resolved.mountPointId,
@@ -186,7 +194,7 @@ export interface DocumentBytes {
 /**
  * Read the bytes at a path, for files that are not text (fonts, images): in
  * a database store, the document there as UTF-8, else the uploaded blob's
- * own bytes; on disk, the file. Throws an `ENOENT`-coded error when nothing
+ * own bytes; on disk, the file, else an upload the store keeps in the database. Throws an `ENOENT`-coded error when nothing
  * is there.
  */
 export async function readDocumentBytes(resolved: ResolvedPath): Promise<DocumentBytes> {
@@ -207,16 +215,24 @@ export async function readDocumentBytes(resolved: ResolvedPath): Promise<Documen
     });
     return { data, mtime: doc.mtime, size: data.length, source: 'document' };
   }
-  const file = await readResolvedFileBytes(resolved);
-  return { ...file, source: 'document' };
+  try {
+    return { ...(await readResolvedFileBytes(resolved)), source: 'document' };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || !resolved.mountPointId) throw error;
+    const upload = await uploadedFileAt(resolved);
+    const blob = upload ? await readDatabaseBlobBytes(resolved.mountPointId, upload.relativePath) : null;
+    if (!blob) throw error;
+    return { ...blob, source: 'blob' };
+  }
 }
 
 /**
  * What sits at a path: a `file` (a document in a database store, any regular
  * file on disk), a `folder` (a database folder row, or anything on disk that
  * is not a regular file), or nothing (`null`). An uploaded blob is not a
- * document here: it can be read and deleted, but not moved. Errors other than
- * absence (permissions, I/O) bubble.
+ * document here and answers `null`, though it can be read, moved and deleted:
+ * a caller that must not call it missing asks {@link uploadedFileAt} next.
+ * Errors other than absence (permissions, I/O) bubble.
  */
 export async function statDocument(resolved: ResolvedPath): Promise<'file' | 'folder' | null> {
   if (resolved.mountType === 'database') {
@@ -233,12 +249,40 @@ export async function statDocument(resolved: ResolvedPath): Promise<'file' | 'fo
 }
 
 /**
+ * The link row of the uploaded file at a path where {@link statDocument} found
+ * nothing: a picture, a PDF, a Word document, or a text file kept as it was
+ * uploaded. Null when no uploaded file is there. Its type is any of the kinds
+ * whose bytes are kept whole, `pdf` and `docx` as well as `blob` (#1131). In a
+ * folder-backed store its bytes must also be in the database (`source`): any
+ * other row with no file on disk is only out of date. There a path through a
+ * linked folder leads to the upload filed under its own path, so a caller goes
+ * on with the row's `relativePath`, not the one it asked about.
+ */
+export async function uploadedFileAt(resolved: ResolvedPath): Promise<DocMountFileLinkWithContent | null> {
+  if (!resolved.mountPointId) return null;
+  const { docMountFileLinks, docMountPoints } = getRepositories();
+  let link = await docMountFileLinks.findByMountPointAndPath(resolved.mountPointId, resolved.relativePath);
+  if (resolved.mountType !== 'database' && link?.source !== 'database') {
+    // Only a path the disk spells otherwise can lead to another entry.
+    const store = resolved.diskRelativePath === undefined ? null : await docMountPoints.findById(resolved.mountPointId);
+    link = store ? await findHeldUpload(store, resolved.relativePath) : null;
+  }
+  const uploaded = !!link && BINARY_CONTENT_FILE_TYPES.includes(link.fileType);
+  logger.debug('uploadedFileAt: no document at the path; asked the link row for an uploaded file', {
+    mountPointId: resolved.mountPointId,
+    relativePath: resolved.relativePath,
+    uploaded,
+  });
+  return uploaded ? link : null;
+}
+
+/**
  * Whether a file a link can point at is at a path: a document, or an uploaded
  * file (a picture, a PDF). A database store answers for its documents and its
  * uploaded files, not its folders; on disk, anything at the path counts (a
  * directory too). An uploaded file has a link row and no document, in a
  * database store and in a filesystem-backed one alike, so the link row answers
- * for it. A caller about to copy or move a file to the path asks
+ * for it ({@link uploadedFileAt}). A caller about to copy or move a file to the path asks
  * {@link pathTaken} instead; `createDocument` asks this of a folder-backed
  * store, where a document's link row with no file on disk holds nothing.
  */
@@ -247,18 +291,7 @@ export async function documentExists(resolved: ResolvedPath): Promise<boolean> {
   if (resolved.mountType === 'database' ? occupant === 'file' : occupant !== null) {
     return true;
   }
-  if (!resolved.mountPointId) return false;
-  const link = await getRepositories().docMountFileLinks.findByMountPointAndPath(
-    resolved.mountPointId,
-    resolved.relativePath,
-  );
-  const uploaded = link?.fileType === 'blob';
-  logger.debug('documentExists: no document at the path; asked the link row for an uploaded file', {
-    mountPointId: resolved.mountPointId,
-    relativePath: resolved.relativePath,
-    uploaded,
-  });
-  return uploaded;
+  return (await uploadedFileAt(resolved)) !== null;
 }
 
 /**
@@ -269,7 +302,8 @@ export async function documentExists(resolved: ResolvedPath): Promise<boolean> {
  * their paths alike, and {@link statDocument} alone would call a blob's path
  * free (to it a blob is not a document); the same goes for a blob filed in a
  * filesystem-backed store, which has a link row and nothing on disk. Beyond
- * the link, a folder holds its path, and on disk anything at the path does.
+ * the link, a folder holds its path, and on disk anything at the path does. So
+ * does an upload that the path leads to through a linked folder ({@link uploadedFileAt}).
  */
 export async function pathTaken(resolved: ResolvedPath): Promise<boolean> {
   if (resolved.mountPointId) {
@@ -292,5 +326,5 @@ export async function pathTaken(resolved: ResolvedPath): Promise<boolean> {
     relativePath: resolved.relativePath,
     occupant,
   });
-  return occupant !== null;
+  return occupant !== null || (await uploadedFileAt(resolved)) !== null;
 }

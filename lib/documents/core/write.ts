@@ -88,6 +88,25 @@ async function indexInParent(mountPointId: string, relativePath: string): Promis
 }
 
 /**
+ * Where to index a file on disk that was just written. Through a symbolic link,
+ * at the end of the path or as a folder along it, that is the file it leads to:
+ * scans skip links, so an entry under the path as typed would list the file
+ * twice and leave its own entry behind (`settleWrittenPlace`, #1135). The disk
+ * spells such a path otherwise (`diskRelativePath`), so no other path asks.
+ */
+async function placeToIndex(
+  mountPointId: string,
+  resolved: ResolvedPath,
+): Promise<Pick<ResolvedPath, 'relativePath' | 'absolutePath'>> {
+  if (resolved.diskRelativePath === undefined && resolved.entryPath === undefined) return resolved;
+  const store = await getRepositories().docMountPoints.findById(mountPointId);
+  if (!store) return resolved;
+  const { settleWrittenPlace } = await import('@/lib/mount-index/folder-store-index');
+  const place = await settleWrittenPlace(store, resolved.relativePath);
+  return place.elsewhere ? place : resolved;
+}
+
+/**
  * Re-index, embed and refresh store stats after a write lands in a store.
  * Fire-and-forget: the caller's response never waits on it, and a failure is
  * logged, not thrown. The one thing the returned promise waits for is a file on
@@ -119,9 +138,10 @@ export async function afterDocumentWrite(resolved: ResolvedPath): Promise<void> 
   runDetached('document-reindex', async () => {
     try {
       if (!writerChunks) {
-        await reindexSingleFile(mountPointId, resolved.relativePath, resolved.absolutePath);
+        const { relativePath, absolutePath } = await placeToIndex(mountPointId, resolved);
+        await reindexSingleFile(mountPointId, relativePath, absolutePath);
         const { reindexLinkGroupSiblings } = await import('@/lib/mount-index/link-groups');
-        await reindexLinkGroupSiblings(mountPointId, resolved.relativePath);
+        await reindexLinkGroupSiblings(mountPointId, relativePath);
       }
       await Promise.all([
         enqueueEmbeddingJobsForMountPoint(mountPointId),
@@ -264,12 +284,14 @@ export async function ensureDocument(
  * disk holds the documents, and a document's link row with no file behind it is
  * only the index being behind: the file was moved or deleted outside Quilltap.
  * Such a row does not hold the path (#1090). An
- * upload's does, since its bytes are in the database ({@link documentExists}).
+ * upload's does, since its bytes are in the database ({@link documentExists}),
+ * one reached through a linked folder too.
  * A move or a copy still asks {@link pathTaken}: a moved link needs a path no
  * other row has.
  */
 async function heldAgainstCreate(resolved: ResolvedPath): Promise<boolean> {
-  return resolved.mountType === 'database' ? pathTaken(resolved) : documentExists(resolved);
+  if (resolved.mountType === 'database') return pathTaken(resolved);
+  return documentExists(resolved);
 }
 
 /** The creation itself, after the guard. */

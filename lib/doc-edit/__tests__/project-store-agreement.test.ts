@@ -16,6 +16,7 @@
 
 // ── Subject ─────────────────────────────────────────────────────────────────
 import { handleGrep, handleListFiles, handleWriteFile } from '@/lib/tools/handlers/doc-edit/text-handlers';
+import { handleDeleteFolder, handleMoveFolder } from '@/lib/tools/handlers/doc-edit/file-management-handlers';
 import { resolveDocEditPath } from '@/lib/doc-edit/path-resolver';
 import { renameDocument } from '@/lib/documents/core';
 import { resolveProjectUploadTarget, writeProjectFileToMountStore } from '@/lib/file-storage/project-store-bridge';
@@ -249,5 +250,66 @@ describe('a project that names no official store', () => {
     await expect(renameDocument(await at('old.md'), await at('Old.md'))).resolves.toEqual({ ok: true });
 
     expect(await fs.readdir(legacyDir)).toEqual(['Old.md']);
+  });
+});
+
+/** The legacy directory is in no store, so the move and the delete on disk are all there is. */
+(process.platform === 'win32' ? describe.skip : describe)('a folder in the legacy directory of a project', () => {
+  beforeEach(() => mockWorld({ stores: [], officialMountPointId: null }));
+
+  const inLegacy = (relativePath: string) => path.join(legacyDir, relativePath);
+  const move = (from: string, to: string) => handleMoveFolder({ scope: 'project', path: from, new_path: to } as never, context);
+  const remove = (relativePath: string) => handleDeleteFolder({ scope: 'project', path: relativePath } as never, context);
+  const names = async (relativePath = '') => (await fs.readdir(inLegacy(relativePath))).sort();
+  const taken = (to: string) => ({ success: false, error: expect.stringContaining(`Destination already exists: ${to}`) });
+
+  beforeEach(async () => {
+    await fs.mkdir(inLegacy('kept'));
+    await fs.mkdir(inLegacy('drafts'));
+    await fs.writeFile(inLegacy('kept/quay.md'), 'Lanterns.');
+    await fs.symlink('../kept/quay.md', inLegacy('drafts/quay.md'));
+  });
+
+  it('is moved with its symbolic links still leading where they did (#1134)', async () => {
+    expect(await move('drafts', 'archive/old/drafts')).toMatchObject({ success: true });
+    expect(await fs.readlink(inLegacy('archive/old/drafts/quay.md'))).toBe('../../../kept/quay.md');
+    expect(await fs.readFile(inLegacy('archive/old/drafts/quay.md'), 'utf-8')).toBe('Lanterns.');
+    expect(await names()).toEqual(['archive', 'kept', 'old.md']);
+  });
+
+  it('is moved as the link when it is one, and the folder it leads to stays (#1137)', async () => {
+    await fs.symlink('kept', inLegacy('alias'));
+    expect(await move('alias', 'archive/alias')).toMatchObject({ success: true });
+    expect(await fs.readlink(inLegacy('archive/alias'))).toBe('../kept');
+    expect(await names('kept')).toEqual(['quay.md']);
+    expect(await names()).toEqual(['archive', 'drafts', 'kept', 'old.md']);
+  });
+
+  it('is not moved onto anything, a broken link included (#1138), nor below a file or into itself', async () => {
+    await fs.symlink('gone', inLegacy('broken'));
+    await fs.mkdir(inLegacy('empty'));
+    for (const to of ['broken', 'empty', 'kept', 'old.md']) expect(await move('drafts', to)).toMatchObject(taken(to));
+    for (const to of ['old.md/drafts', 'drafts/deeper']) {
+      const refused = await move('drafts', to);
+      expect(refused).toMatchObject({ success: false });
+      expect(refused.error).not.toContain(tmp);
+    }
+    expect(await fs.readlink(inLegacy('broken'))).toBe('gone');
+    expect(await names()).toEqual(['broken', 'drafts', 'empty', 'kept', 'old.md']);
+    expect(await names('drafts')).toEqual(['quay.md']);
+  });
+
+  it('is renamed by letter case only', async () => {
+    expect(await move('drafts', 'Drafts')).toMatchObject({ success: true });
+    expect(await names()).toEqual(['Drafts', 'kept', 'old.md']);
+  });
+
+  it('is deleted as the link when it is one', async () => {
+    await fs.mkdir(inLegacy('hollow'));
+    await fs.symlink('hollow', inLegacy('empty'));
+    await fs.symlink('kept', inLegacy('alias'));
+    for (const link of ['empty', 'alias']) expect(await remove(link)).toMatchObject({ success: true });
+    expect(await names()).toEqual(['drafts', 'hollow', 'kept', 'old.md']);
+    expect(await names('kept')).toEqual(['quay.md']);
   });
 });

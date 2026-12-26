@@ -265,6 +265,34 @@ describe('LoRA resolution', () => {
   it('caps against a null support by stripping everything', () => {
     expect(capLoras([{ source: 'a/one' }], null, { provider: 'OPENAI' })).toEqual([]);
   });
+
+  it('leaves out a source of a kind the model does not take, before counting the cap', () => {
+    givenProvider({ constraints: { loraSupport: SINGLE_SUPPORT } });
+    const url = 'https://example.test/ink-wash.safetensors';
+    const built = buildImageGenParams({
+      profile: {
+        provider: 'NANOGPT',
+        modelName: 'url-only-lora',
+        parameters: { loras: [{ source: 'inkwell/wash-style', triggerPhrase: 'inkwash' }, { source: url }] },
+      },
+      prompt: 'a pier',
+    });
+    expect(built.params.loras).toEqual([{ source: url }]);
+    // An adapter that is not sent leaves no trigger phrase behind.
+    expect(built.params.prompt).toBe('a pier');
+  });
+
+  it('brings a stored strength inside the range the model declares', () => {
+    const support: ImageLoraSupport = { ...INDEXED_SUPPORT, scale: { min: 0.1, max: 4, default: 1 } };
+    const loras = [{ source: 'a/one', scale: 0 }, { source: 'a/two', scale: 9 }, { source: 'a/three' }];
+    expect(capLoras(loras, support, { provider: 'NANOGPT' })).toEqual([
+      { source: 'a/one', scale: 0.1 },
+      { source: 'a/two', scale: 4 },
+      { source: 'a/three' },
+    ]);
+    // With no declared range the strength goes as stored.
+    expect(capLoras([{ source: 'https://example.test/a.safetensors', scale: 9 }], SINGLE_SUPPORT, { provider: 'NANOGPT' })[0].scale).toBe(9);
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

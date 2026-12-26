@@ -65,7 +65,7 @@ describe('saveImageToAlbumInParent', () => {
       })
       expect(jest.mocked(callHost).mock.calls).toEqual([
         ['saveImageToAlbum', input],
-        ['saveImageToAlbum', { ...input, pendingDeleteLinkIds: ['old-link'] }],
+        ['saveImageToAlbum', { ...input, leavingLinkIds: ['old-link'] }],
       ])
     })
 

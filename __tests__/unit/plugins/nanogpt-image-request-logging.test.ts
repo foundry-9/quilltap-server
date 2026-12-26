@@ -195,3 +195,32 @@ describe('the success path stays quiet', () => {
     expect(logRecords().filter(r => r.level === 'error')).toHaveLength(1);
   });
 });
+
+describe('#1128 — a LoRA model the dialect table lacks is named when the catalog is read', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it('warns with the unmapped ids only', async () => {
+    const entry = (id: string, tags: string[]) => ({ id, tags, capabilities: { image_generation: true } });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: [
+          entry('qwen-image-2.1/text-to-image-lora', ['lora']),
+          entry('hidream', ['text-to-image']),
+          entry('novelty/brand-new-lora', ['lora']),
+          // Untagged, but the listing names its fields, as MiniMax H3's does.
+          { ...entry('novelty/untagged', ['text-to-image']), supported_parameters: { loras: { max_items: 3 } } },
+        ],
+      }),
+    }) as never;
+
+    await new NanoGPTImageProvider().getAvailableModels('test-key');
+
+    const warnings = logRecords().filter(r => r.level === 'warn');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].context.models).toEqual(['novelty/brand-new-lora', 'novelty/untagged']);
+  });
+});

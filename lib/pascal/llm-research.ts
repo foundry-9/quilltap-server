@@ -333,10 +333,10 @@ export async function researchConsult(
 
   const chat = context.chatId ? await repos.chats.findById(context.chatId) : null;
   if (context.chatId && !chat) return { ok: false, reason: 'the chat this tool was run from could not be read' };
-  // Tools need a chat id only for scoping and log attribution. A bench run
-  // has no chat, so it gets a synthetic id, as the other chat-less loop
-  // surfaces do: the LLM log refuses anything that is not a UUID.
-  const chatId = chat?.id ?? randomUUID();
+  // Tools need a chat id for scoping. A bench run has no chat, so its tools get
+  // a made-up one, as on the other chat-less loop surfaces; its model calls are
+  // logged and accounted to no chat.
+  const toolScopeId = chat?.id ?? randomUUID();
 
   // Reach → scope. `resolveResearchScope` is the one door; a context it
   // refuses is a failed consult, not a wider search.
@@ -425,7 +425,7 @@ export async function researchConsult(
   // The executor admits only the slate built above, and nothing above a read,
   // whatever the turn that ran the tool was allowed.
   const toolContext: ToolExecutionContext = {
-    chatId,
+    chatId: toolScopeId,
     userId,
     ...('operatorSurface' in consultReach ? { operatorSurface: true } : { mountPool: consultReach.mountPool }),
     toolOffer: built.offer,
@@ -466,7 +466,7 @@ export async function researchConsult(
         repos,
         agentKind: 'drafting',
         userId,
-        chatId,
+        chatId: chat?.id ?? null,
         connectionProfile,
         apiKey,
         systemPrompt,

@@ -34,7 +34,8 @@ jest.mock('@/lib/mount-index/database-store', () => {
     readDatabaseBlobForDocument: jest.fn(),
     databaseDocumentExists: jest.fn(),
     databaseFolderExists: jest.fn(),
-    moveDatabaseDocument: jest.fn(),
+    assertNameSuitsContent: jest.fn(),
+    moveDatabaseFile: jest.fn(),
     deleteDatabaseDocument: jest.fn(),
   }
 })
@@ -76,7 +77,7 @@ import {
   readDatabaseBlobForDocument,
   databaseDocumentExists,
   databaseFolderExists,
-  moveDatabaseDocument,
+  moveDatabaseFile,
   deleteDatabaseDocument,
   DatabaseStoreError,
 } from '@/lib/mount-index/database-store'
@@ -145,7 +146,7 @@ beforeEach(() => {
 })
 
 /** The link row of an uploaded blob: it holds its path, and is no document. */
-const BLOB_LINK = { id: 'link-blob', fileId: 'file-blob', fileType: 'blob' }
+const BLOB_LINK = { id: 'link-blob', fileId: 'file-blob', fileType: 'blob', source: 'database' }
 
 describe('readDocument', () => {
   it('reads the document at the path', async () => {
@@ -229,9 +230,19 @@ describe('statDocument / documentExists', () => {
     mockFindLink.mockResolvedValueOnce({ ...BLOB_LINK, relativePath: 'art/map.png' })
     await expect(documentExists(disk('art/map.png'))).resolves.toBe(true)
 
+    // A PDF and a Word document have types of their own (#1131).
+    for (const fileType of ['pdf', 'docx']) {
+      mockFindLink.mockResolvedValueOnce({ ...BLOB_LINK, fileType, relativePath: `scan.${fileType}` })
+      await expect(documentExists(db(`scan.${fileType}`))).resolves.toBe(true)
+    }
+
+    // A picture a folder-backed store keeps on disk is gone with its file.
+    mockFindLink.mockResolvedValueOnce({ ...BLOB_LINK, source: 'filesystem', relativePath: 'art/old.png' })
+    await expect(documentExists(disk('art/old.png'))).resolves.toBe(false)
+
     // No link row, or a link that is no uploaded file: nothing is there.
     await expect(documentExists(db('art/gone.png'))).resolves.toBe(false)
-    mockFindLink.mockResolvedValueOnce({ ...BLOB_LINK, fileType: 'markdown', relativePath: 'stale.md' })
+    mockFindLink.mockResolvedValueOnce({ ...BLOB_LINK, source: 'filesystem', fileType: 'markdown', relativePath: 'stale.md' })
     await expect(documentExists(db('stale.md'))).resolves.toBe(false)
   })
 })
@@ -443,14 +454,16 @@ describe('renameDocument', () => {
       jest.mocked(databaseDocumentExists).mockImplementation(async (_mp, rel) => rel === 'a.md')
 
       await expect(renameDocument(db('a.md'), db('b.md'))).resolves.toEqual({ ok: true })
-      expect(moveDatabaseDocument).toHaveBeenCalledWith('mp-db', 'a.md', 'b.md')
+      expect(moveDatabaseFile).toHaveBeenCalledWith(
+        { mountPointId: 'mp-db', relativePath: 'a.md' }, { mountPointId: 'mp-db', relativePath: 'b.md' },
+      )
     })
 
     it('refuses a taken destination', async () => {
       jest.mocked(databaseDocumentExists).mockResolvedValue(true)
 
       await expect(renameDocument(db('a.md'), db('b.md'))).resolves.toEqual({ ok: false, reason: 'destination-taken' })
-      expect(moveDatabaseDocument).not.toHaveBeenCalled()
+      expect(moveDatabaseFile).not.toHaveBeenCalled()
     })
 
     it('refuses a destination an uploaded blob holds, before the store is asked to move', async () => {
@@ -459,26 +472,28 @@ describe('renameDocument', () => {
         rel === 'scan.md' ? { ...BLOB_LINK, relativePath: 'scan.md' } : null)
 
       await expect(renameDocument(db('a.md'), db('scan.md'))).resolves.toEqual({ ok: false, reason: 'destination-taken' })
-      expect(moveDatabaseDocument).not.toHaveBeenCalled()
+      expect(moveDatabaseFile).not.toHaveBeenCalled()
     })
 
     it('allows a case-only rename', async () => {
       jest.mocked(databaseDocumentExists).mockResolvedValue(true)
 
       await expect(renameDocument(db('notes.md'), db('Notes.md'))).resolves.toEqual({ ok: true })
-      expect(moveDatabaseDocument).toHaveBeenCalledWith('mp-db', 'notes.md', 'Notes.md')
+      expect(moveDatabaseFile).toHaveBeenCalledWith(
+        { mountPointId: 'mp-db', relativePath: 'notes.md' }, { mountPointId: 'mp-db', relativePath: 'Notes.md' },
+      )
     })
 
     it('reports a store CONFLICT as a taken destination', async () => {
       jest.mocked(databaseDocumentExists).mockImplementation(async (_mp, rel) => rel === 'a.md')
-      jest.mocked(moveDatabaseDocument).mockRejectedValue(new DatabaseStoreError('taken', 'CONFLICT'))
+      jest.mocked(moveDatabaseFile).mockRejectedValue(new DatabaseStoreError('taken', 'CONFLICT'))
 
       await expect(renameDocument(db('a.md'), db('b.md'))).resolves.toEqual({ ok: false, reason: 'destination-taken' })
     })
 
     it('lets UNSUPPORTED bubble', async () => {
       jest.mocked(databaseDocumentExists).mockImplementation(async (_mp, rel) => rel === 'a.md')
-      jest.mocked(moveDatabaseDocument).mockRejectedValue(new DatabaseStoreError('no .pdf', 'UNSUPPORTED'))
+      jest.mocked(moveDatabaseFile).mockRejectedValue(new DatabaseStoreError('no .pdf', 'UNSUPPORTED'))
 
       await expect(renameDocument(db('a.md'), db('b.pdf'))).rejects.toMatchObject({ code: 'UNSUPPORTED' })
     })

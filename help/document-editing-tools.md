@@ -42,7 +42,7 @@ Details that matter:
 - `doc_list_files` leaves out clutter by default: hidden system files such as `.DS_Store`, and the automatic images Quilltap generates in `character-avatars` and `story-backgrounds` folders. Pass `includeAutomaticImages: true` to include them. Images a character saved on purpose to an album are always listed.
 - `doc_grep` ignores case by default (`case_sensitive`), matches literal text unless `is_regex` is true, can show `context_lines` lines around each match, and returns at most 100 matching lines unless `max_results` says otherwise. Searching for plain words also ignores the difference between curly and straight quotes.
 - `doc_read_heading` takes the heading text without the `#` marks. If the same heading text appears at more than one level, `level` (1 to 6) chooses which.
-- A file you attached to a chat is readable and searchable too, by `doc_read_file` and `doc_grep` alike. A Markdown, text or JSON upload is returned as it arrived. For a PDF or Word document, the tool returns the text extracted when it was uploaded, with a short note saying so. A Markdown or text upload can also be edited like any other document, and the first edit files it as an ordinary document.
+- A file you attached to a chat is readable and searchable too, by `doc_read_file` and `doc_grep` alike. A Markdown, text or JSON upload is returned as it arrived. For a PDF or Word document, the tool returns the text extracted when it was uploaded, with a short note saying so. A Markdown or text upload can also be edited like any other document, and the first edit files it as an ordinary document. In a store kept in a folder on your computer, that edit saves it into the folder. Such a store can also hold uploads that are kept in the database and not in the folder. Characters can read, edit, move and delete a Markdown or text upload of that kind by its path, but `doc_list_files` and `doc_grep` do not show or search these uploads, and `doc_read_file` cannot read the text of a PDF or Word document among them.
 
 ### Editing
 
@@ -60,11 +60,11 @@ Details that matter:
 
 | Tool | What it does |
 |---|---|
-| `doc_move_file` | Moves or renames a file. A new name in the same folder is a rename, and the new name may differ only in capital letters (`notes.md` to `Notes.md`). It will not overwrite an existing file, even if another file appears at the destination while the move is under way. In a store kept in a folder on your computer, moving a symbolic link (a file that only points to another file) moves the link. The file it points to stays where it is, and the link still opens it |
-| `doc_copy_file` | Copies a file to a different document store. It will not overwrite, even if another file appears at the destination while the copy is under way. It creates folders as needed and works for text files only. If the destination is an existing folder, the file keeps its name |
+| `doc_move_file` | Moves or renames a file of any kind, including an uploaded picture or PDF. In a database-backed store, a picture or PDF cannot be given a text file's extension, such as `.md`, and a text document must keep one. The first rule also holds for an upload that a store on your computer keeps in the database. A new name in the same folder is a rename, and the new name may differ only in capital letters (`notes.md` to `Notes.md`). It will not overwrite an existing file, even if another file appears at the destination while the move is under way. In a store kept in a folder on your computer, moving a symbolic link (a file that only points to another file) moves the link. The file it points to stays where it is, and the link still opens it |
+| `doc_copy_file` | Copies a file to a different document store. It will not overwrite, even if another file appears at the destination while the copy is under way. It creates folders as needed. It works for text files only, so it cannot copy pictures or PDFs. If the destination is an existing folder, the file keeps its name |
 | `doc_delete_file` | Permanently deletes a file. It cannot be undone |
 | `doc_create_folder` | Creates a folder and any missing parent folders. It succeeds quietly if the folder exists |
-| `doc_delete_folder` | Deletes an empty folder only. A folder with anything in it is refused |
+| `doc_delete_folder` | Deletes an empty folder only. A folder with anything in it is refused, including one that holds only uploads kept in the database. In a store kept in a folder on your computer, a folder that is a symbolic link (it only points to another folder) is removed as the link, and the folder it points to stays |
 
 ### Document Mode Tools
 
@@ -167,7 +167,7 @@ Whenever a character creates, edits, moves, renames, copies or deletes a file or
 - **Move, rename or copy:** the note gives the old and new addresses.
 - **Folder created, moved or deleted:** the note says so.
 
-A very long new file or diff is cut to about 150 lines or 6,000 characters in the note, with a marker and a link to the full file. The file itself is never shortened. When a character moves a file that you have open in Document Mode, your open copy follows it to the new address.
+A very long new file or diff is cut to about 150 lines or 6,000 characters in the note, with a marker and a link to the full file. The file itself is never shortened. When a character moves a file that you have open in Document Mode, your open copy follows it to the new address. In an autonomous room, a file that the character opens and moves in the same turn is open at its new address, even if you had moved it somewhere else before the turn ended.
 
 ## When You and a Character Edit the Same Document
 
@@ -186,7 +186,7 @@ In an autonomous room, a character may move or rename a file in a database-backe
 
 If you, another character or a background task delete the file before the turn ends, the file stays deleted and the move is not made, so the file is not at the new path. The Librarian posts a note in the chat saying so, unless the file was hidden from characters with `character_read: false`. If a different file is at the new path by then, for example one the character saved there in the same turn, that file is kept and the note mentions it. Any change the character made to the file in the same turn is lost with it, and the same note says so. If someone has made a new file at the old path in the meantime, that file is not moved.
 
-If the character also wrote a new file at the old path in the same turn, that new file is not saved, because the original is still there. Neither is anything the character then did to the new file, such as adding text to it, moving it or deleting it. The original keeps its own text and stays where it is. The Librarian posts a second note saying that the new file was not saved.
+The character may also write a new file at the old path in the same turn. If you, another character or a background task deleted the original, or moved it somewhere else, before the turn ends, the old path is free and the new file is saved there. If the move was not made because something else is at the new path, and the original is still at the old path, the new file is not saved. Neither is anything the character then did to the new file, such as adding text to it, moving it or deleting it. The original keeps its own text and stays where it is. The Librarian posts a second note saying that the new file was not saved.
 
 In a store kept in a folder on your computer, writing, moving, renaming or deleting a file takes effect at once, even in an autonomous room. So does moving, renaming or deleting a folder. The search index follows right away. The change stays if the rest of the turn fails.
 

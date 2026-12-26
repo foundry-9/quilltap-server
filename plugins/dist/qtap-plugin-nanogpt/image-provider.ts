@@ -15,9 +15,8 @@ import type {
   ImageProvider as ImageProviderBase,
   ImageGenParams,
   ImageGenResponse,
-  ImageGenerationModelInfo,
-  ImageLoraSupport,
   ProviderOptionField,
+  ProviderOptionGroup,
   ProviderOptionsSchema,
 } from '@quilltap/plugin-sdk';
 import {
@@ -27,10 +26,11 @@ import {
   getQuilltapUserAgent,
 } from '@quilltap/plugin-sdk/runtime';
 import { openAIClient } from '@quilltap/plugin-sdk/openai-compatible';
-import { NANOGPT_BASE_URL, STATIC_IMAGE_MODELS, STATIC_IMAGE_MODEL_IDS } from './models';
+import { NANOGPT_BASE_URL, STATIC_IMAGE_MODEL_IDS } from './models';
 import {
   applyLoras,
   applyPassthroughParameters,
+  loraFormatUnconfirmed,
   matchLoraFamily,
   NANOGPT_LORA_FAMILIES,
 } from './image-loras';
@@ -49,6 +49,8 @@ export interface NanoGPTImageModelEntry {
     aspect_ratio?: string[];
     /** A bare list of tiers, or `{ values, default }` — both appear live. */
     quality?: string[] | { values?: string[]; default?: string };
+    /** Present on the few models that name their LoRA fields. */
+    loras?: { max_items?: number; url_fields?: string[] };
   };
   capabilities?: {
     image_generation?: boolean;
@@ -428,58 +430,42 @@ export class NanoGPTImageProvider implements ImageProviderBase {
     const payload = (await response.json()) as { data?: NanoGPTImageModelEntry[] };
     const entries = Array.isArray(payload.data) ? payload.data : [];
 
+    // NanoGPT announces adapters by a tag on most models and by a field on others.
+    const loraModels = entries.filter(
+      (e) => e.tags?.includes('lora') || Boolean(e.supported_parameters?.loras),
+    );
+
     detailedCatalog = new Map(entries.map((entry) => [entry.id, entry]));
     detailedCatalogFetchedAt = Date.now();
     logger.debug('Cached the detailed NanoGPT image catalog', {
       context: 'NanoGPTImageProvider.fetchDetailedCatalog',
       count: entries.length,
-      loraTagged: entries.filter((e) => e.tags?.includes('lora')).length,
+      loraModels: loraModels.length,
     });
+
+    // A LoRA model the dialect table lacks declares no LoRA support, so its
+    // profile cannot send adapters. Name it: this line is how the table is
+    // found to be out of date.
+    const unmapped = loraModels
+      .filter((e) => !matchLoraFamily(e.id) && !loraFormatUnconfirmed(e.id))
+      .map((e) => e.id);
+    if (unmapped.length > 0) {
+      logger.warn('NanoGPT lists LoRA models whose request format this plugin does not know', {
+        context: 'NanoGPTImageProvider.fetchDetailedCatalog',
+        models: unmapped,
+      });
+    }
 
     return entries;
   }
 }
 
-/**
- * The image-generation models this plugin declares statically, enriched from
- * the cached live catalog where it has something to add.
- *
- * The static families carry a real `loraSupport` — cap, scale range and all —
- * because their wire dialect is known. A model the live catalog merely *tags*
- * `lora` gets capability without a dialect: one adapter, permissive scale, and
- * `applyLoras` will refuse to guess a spelling for it and say so. That is
- * deliberately better than inventing an indexed body the model would ignore.
- */
-export function getNanoGPTImageModels(): ImageGenerationModelInfo[] {
-  const models: ImageGenerationModelInfo[] = STATIC_IMAGE_MODELS.map((model) => ({ ...model }));
-
-  if (!catalogIsFresh()) {
-    return models;
-  }
-
-  const known = new Set(models.map((m) => m.id));
-  for (const entry of detailedCatalog!.values()) {
-    if (known.has(entry.id)) continue;
-    if (entry.capabilities?.image_generation !== true) continue;
-    if (!entry.tags?.includes('lora')) continue;
-    // A family the dialect table already covers by prefix needs no entry of
-    // its own — the host's longest-prefix match finds the declared one.
-    if (matchLoraFamily(entry.id)) continue;
-
-    models.push({
-      id: entry.id,
-      name: entry.name ?? entry.id,
-      description: entry.description,
-      supportedSizes: entry.supported_parameters?.resolutions,
-      loraSupport: {
-        maxLoras: 1,
-        sourceKinds: ['url', 'hf-repo'],
-      } satisfies ImageLoraSupport,
-    });
-  }
-
-  return models;
-}
+const UNCONFIRMED_LORA_GROUP: ProviderOptionGroup = {
+  title: 'LoRA Adapters',
+  helpText:
+    "NanoGPT assures us that this model takes LoRA adapters, but the form in which it wishes to receive them is not confirmed. Until it is, none will be sent, and pictures are painted without. Any adapters this profile keeps remain in its possession, quite unharmed.",
+  fields: [],
+};
 
 /**
  * Build the image-profile options schema for a model.
@@ -492,7 +478,9 @@ export function getNanoGPTImageModels(): ImageGenerationModelInfo[] {
  * `lora_preset` box it has no use for.
  *
  * LoRA URLs and scales are deliberately absent: they are a structured
- * repeating pair with their own editor, declared through `loraSupport`.
+ * repeating pair with their own editor, declared through `loraSupport`. A model
+ * whose LoRA format is not confirmed declares none, and a group with no fields
+ * says why its profile has no such editor.
  */
 export function getNanoGPTImageOptionsSchema(model?: string): ProviderOptionsSchema {
   const entry = catalogEntry(model);
@@ -607,6 +595,7 @@ export function getNanoGPTImageOptionsSchema(model?: string): ProviderOptionsSch
           "NanoGPT routes each request to the named model's own atelier, so these controls mean whatever that establishment takes them to mean — and the ones it has no use for are simply not offered. Sizes and the image count come from the model's own advertised capabilities where NanoGPT publishes them.",
         fields,
       },
+      ...(loraFormatUnconfirmed(model) ? [UNCONFIRMED_LORA_GROUP] : []),
     ],
   };
 }

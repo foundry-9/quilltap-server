@@ -29,6 +29,7 @@ export {
   statResolvedFile,
   readResolvedFileBytes,
   moveResolvedFile,
+  moveResolvedFolder,
   deleteResolvedFile,
   assertDiskEntryInStore,
   getAccessibleMountPoints,

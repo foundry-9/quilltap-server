@@ -10,8 +10,9 @@
  * `doc_write_blob`'s does. It commits at once, outside the job's buffered batch.
  *
  * So the save runs before any delete the job buffered earlier: the parent still
- * finds a copy the character has just deleted. The child sends the ids of those
- * links along, and the duplicate check skips them (#1100).
+ * finds a copy the character has just deleted, or moved out of the album. The
+ * child sends the ids of those links along, and the duplicate check skips them
+ * (#1100).
  *
  * An error crosses the channel as its message alone, so the parent answers an
  * expected refusal as data and the child throws it again as the
@@ -31,6 +32,7 @@ import {
   type SaveImageToAlbumInput,
   type SaveImageToAlbumOutput,
 } from '@/lib/photos/save-image-to-album';
+import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import { isJobChild } from '@/lib/process/runtime';
 
 const log = logger.child({ module: 'jobs:album-save-bridge' });
@@ -46,27 +48,32 @@ export type SaveImageToAlbumAnswer =
     };
 
 /**
- * The links (in an album or not) the running job has deleted, whose rows stay until
- * it commits. Always empty in the parent, where a delete has already happened.
+ * The links (in an album or not) that will not be in this store's album once the
+ * running job commits, though their rows say so until then: the ones it deleted,
+ * and the ones it moved to a path outside `photos/` or to another store. Always
+ * empty in the parent, where the change has already happened.
  */
-export async function linksAwaitingDelete(): Promise<string[]> {
+export async function linksLeavingAlbum(mountPointId: string): Promise<string[]> {
   if (!isJobChild()) return [];
-  const { pendingLinkDeletes } = await import('./child/child-repositories-proxy');
-  return pendingLinkDeletes();
+  const { pendingLinkDeletes, pendingLinkMoves } = await import('./child/child-repositories-proxy');
+  const movedOut = pendingLinkMoves()
+    .filter((move) => move.mountPointId !== mountPointId || !isPhotosRelativePath(move.relativePath))
+    .map((move) => move.linkId);
+  return [...pendingLinkDeletes(), ...movedOut];
 }
 
 /** Save a picture to an album from either process. Throws what `saveImageToAlbum` throws. */
 export async function saveImageToAlbumInParent(input: SaveImageToAlbumInput): Promise<SaveImageToAlbumOutput> {
   if (!isJobChild()) return saveImageToAlbum(input);
 
-  const pendingDeletes = await linksAwaitingDelete();
+  const leaving = await linksLeavingAlbum(input.mountPointId);
   const request: SaveImageToAlbumInput =
-    pendingDeletes.length > 0 ? { ...input, pendingDeleteLinkIds: pendingDeletes } : input;
+    leaving.length > 0 ? { ...input, leavingLinkIds: leaving } : input;
   log.debug('Routing an album save to the parent', {
     mountPointId: input.mountPointId,
     fileId: input.fileId,
     chatId: input.chatId ?? null,
-    pendingDeletes: pendingDeletes.length,
+    leaving: leaving.length,
   });
   const { callHost } = await import('./child/host-rpc-client');
   const answer = await callHost<SaveImageToAlbumAnswer>('saveImageToAlbum', request);

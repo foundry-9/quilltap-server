@@ -33,6 +33,7 @@ import { logger } from '@/lib/logger';
 import { publishMountChange } from './realtime';
 import { normaliseRelativePath } from './path-utils';
 import { resolveFsAbsolute } from './resolve-fs-absolute';
+import { findIndexedEntry } from './indexed-place';
 import { FileOpError } from './file-op-error';
 import { guardStoreWriteById } from './store-write-guard';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -50,7 +51,8 @@ export interface UnlinkFromGroupResult {
 }
 
 /**
- * Take the file at `(mountPointId, relativePath)` out of its hard-link group.
+ * Take the file at `(mountPointId, relativePath)` out of its hard-link group. A
+ * path through a linked folder names the file it leads to ({@link findIndexedEntry}).
  * It keeps its content and forks on its next write; a group left with one
  * member dissolves. Open browsers of every store the change touched are told.
  *
@@ -68,7 +70,8 @@ export async function unlinkFileFromGroup(
   // `notes/a.md`); a traversing one is a FileOpError('INVALID_PATH').
   const rel = normaliseRelativePath(relativePath);
   await guardStoreWriteById(mountPointId, 'write', { door: 'unlinkFileFromGroup', relativePath: rel });
-  const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, rel);
+  const store = await repos.docMountPoints.findById(mountPointId);
+  const link = store ? await findIndexedEntry(store, rel, repos) : null;
   if (!link) {
     logger.debug('No file to take out of a hard-link group', { mountPointId, relativePath: rel });
     return null;

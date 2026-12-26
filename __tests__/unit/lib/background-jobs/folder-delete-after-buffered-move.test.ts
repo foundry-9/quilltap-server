@@ -8,7 +8,7 @@
  */
 
 import path from 'path';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 
 jest.mock('@/lib/database/repositories', () => ({ getRepositories: jest.fn() }));
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
@@ -40,6 +40,7 @@ import {
   moveDatabaseFolder,
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
+import { renameDocument } from '@/lib/documents/core';
 import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { DocMountFilesRepository } from '@/lib/database/repositories/doc-mount-files.repository';
 import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount-folders.repository';
@@ -190,6 +191,31 @@ describe('a folder the turn has put something in', () => {
       await refuseNotEmpty('Archive');
     });
     expect(folderPaths()).toEqual(['Archive', 'Archive/Drafts', 'notes']);
+  });
+});
+
+describe('an uploaded picture moved in the turn (#1131)', () => {
+  const at = (relativePath: string) => ({
+    absolutePath: '', scope: 'document_store', mountPointId: STORE, mountPointName: 'Papers', mountType: 'database', relativePath,
+  }) as never;
+
+  it('lands when the turn ends, with its link and caption', async () => {
+    const data = Buffer.from('a picture of the harbor');
+    const { link } = await repos.docMountFileLinks.linkBlobContent({
+      mountPointId: STORE, relativePath: 'Maps/harbor.webp', fileName: 'harbor.webp', folderId: null, fileType: 'blob',
+      originalFileName: 'harbor.webp', originalMimeType: 'image/webp', storedMimeType: 'image/webp',
+      sha256: createHash('sha256').update(data).digest('hex'), data, description: 'The harbor at dusk',
+    });
+
+    const buffered = await turn(async () => {
+      expect(await renameDocument(at('Maps/harbor.webp'), at('Archive/harbor.webp'))).toEqual({ ok: true });
+      expect(filePaths()).toContain('Maps/harbor.webp');
+    });
+
+    expect(buffered).toContain('docMountFileLinks.moveLink');
+    expect(filePaths()).toEqual(['Archive/harbor.webp', HARBOR]);
+    expect(await repos.docMountFileLinks.findByMountPointAndPath(STORE, 'Archive/harbor.webp'))
+      .toMatchObject({ id: link.id, description: 'The harbor at dusk' });
   });
 });
 

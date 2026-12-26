@@ -153,7 +153,7 @@ export async function handleUpdateFrontmatter(
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
     change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, content, newContent, displayTitle) },
-    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
+    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath, resolved.diskRelativePath),
   });
 
   const result: DocUpdateFrontmatterOutput = {
@@ -278,7 +278,7 @@ export async function handleUpdateHeading(
       mountPoint: publishedMountPoint(resolved, input.mount_point),
       origin: await resolveActorOrigin(context),
       change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, content, newContent, displayTitle) },
-      hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
+      hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath, resolved.diskRelativePath),
     });
 
     const result: DocUpdateHeadingOutput = {

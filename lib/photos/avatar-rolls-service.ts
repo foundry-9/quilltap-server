@@ -54,6 +54,7 @@ import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { withGenerationModeration } from './uncensored-images';
 import { deleteStoredFile } from '@/lib/files/delete-stored-file';
 import type { FileAssociation } from '@/lib/files/get-file-associations';
+import { getErrorMessage } from '@/lib/error-utils';
 
 const LOG_CONTEXT = 'photos.avatar-rolls';
 
@@ -303,10 +304,11 @@ export interface DeleteAvatarRollOutput {
  * The door asks first what uses the roll's own link: a portrait, a per-chat
  * override, a message it is attached to. In use and not told to
  * `dissociate`, nothing is deleted and the uses come back as `inUse` (the
- * route answers `FILE_HAS_ASSOCIATIONS`). Otherwise, once those uses are
- * cleared, the chats whose seat shows the roll (`chats.characterAvatars`,
- * where the avatar job binds a roll) are unbound, and only then does the link
- * go, its meta with it; the bytes go when no other link holds them.
+ * route answers `FILE_HAS_ASSOCIATIONS`). Otherwise the link goes,
+ * its meta with it, and the bytes when no other link holds them. Only then are
+ * those uses cleared and the chats whose seat shows the roll
+ * (`chats.characterAvatars`, where the avatar job binds a roll) unbound: a
+ * delete that fails leaves the roll showing where it was.
  *
  * An album copy is never a casualty. If the operator kept this plate in the
  * character's `photos/` folder, that link stays and the bytes stay with it.
@@ -336,7 +338,7 @@ export async function deleteAvatarRoll(
       rollLink.linkId,
       {
         dissociate: input.dissociate,
-        beforeRemove: async () => {
+        afterRemove: async () => {
           chatsScrubbed = await scrubChatAvatars(characterId, [rollLink.linkId], repos);
         },
       },
@@ -525,17 +527,30 @@ async function countChatAvatarUsage(
 
 /**
  * Drop every `chats.characterAvatars[characterId]` entry pointing at a roll
- * that is about to stop existing. Without this the Salon keeps rendering a
+ * that has just been deleted. Without this the Salon keeps rendering a
  * link id nothing backs until the next avatar job rebinds the seat.
+ *
+ * Best-effort: the roll is gone, so a second attempt would find none and never
+ * come here. A chat that cannot be updated is logged and passed over.
  */
 async function scrubChatAvatars(
   characterId: string,
   refIds: readonly string[],
   repos: ReturnType<typeof getRepositories>
 ): Promise<number> {
-  const chats = await repos.chats.findByCharacterId(characterId);
   let scrubbed = 0;
+  const passOver = (chatId: string | null, error: unknown): void => {
+    logger.warn('[AvatarRolls] Could not unbind a deleted roll from a chat', {
+      context: LOG_CONTEXT, characterId, chatId, linkId: refIds[0], error: getErrorMessage(error),
+    });
+  };
 
+  let chats: Awaited<ReturnType<typeof repos.chats.findByCharacterId>> = [];
+  try {
+    chats = await repos.chats.findByCharacterId(characterId);
+  } catch (error) {
+    passOver(null, error);
+  }
   for (const chat of chats) {
     const bound = readBoundAvatarId(chat.characterAvatars, characterId);
     if (!bound || !refIds.includes(bound)) continue;
@@ -544,8 +559,12 @@ async function scrubChatAvatars(
     const next: Record<string, unknown> = { ...existing };
     delete next[characterId];
 
-    await repos.chats.update(chat.id, { characterAvatars: next });
-    scrubbed += 1;
+    try {
+      await repos.chats.update(chat.id, { characterAvatars: next });
+      scrubbed += 1;
+    } catch (error) {
+      passOver(chat.id, error);
+    }
   }
 
   return scrubbed;

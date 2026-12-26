@@ -3,9 +3,10 @@ import type { ImageLoraSpec, ImageLoraSupport } from '@quilltap/plugin-sdk';
 
 import type { HuggingFaceLookupResult } from '@/lib/image-gen/huggingface-lookup.types';
 import { extractHuggingFaceRepoId } from '@/lib/image-gen/huggingface-repo-id';
-import { resolveLoraScaleBounds } from '@/lib/image-gen/lora-scale';
+import { clampLoraScale, resolveLoraScaleBounds } from '@/lib/image-gen/lora-scale';
+import { loraStandings } from '@/lib/image-gen/lora-standing';
 import { apiFetch } from '@/lib/query/fetcher';
-import { sourceHint } from '@/lib/ui/profiles/lora-copy';
+import { sourceHint, sourcePlaceholder } from '@/lib/ui/profiles/lora-copy';
 
 import { LoraQueryResult } from './lora-query-result';
 
@@ -22,8 +23,9 @@ interface RowQuery {
  * Rows write straight into `parameters.loras` in the canonical
  * `{ source, scale, triggerPhrase }` shape. Over-cap rows (a profile saved
  * against a four-adapter model, then pointed at a one-adapter model) are
- * flagged, not deleted: switching the model back must lose nothing, and the
- * request builder caps the list again at generation time anyway.
+ * flagged, not deleted, and so are rows whose source is a kind the model does
+ * not take: switching the model back must lose nothing. The request builder
+ * leaves out the same rows, by the same `loraStandings`.
  *
  * Each row can Query its source against HuggingFace. That is a read-out, not
  * a gate: it never blocks saving and never rewrites the Source field. A stale
@@ -49,13 +51,21 @@ interface RowQuery {
     }
 
     @for (row of rows(); track $index; let index = $index) {
-      <div class="space-y-2 rounded border p-3" [class]="row.overCap ? 'qt-border-warning' : 'qt-border-default'">
+      <div class="space-y-2 rounded border p-3" [class]="row.standing === 'sent' ? 'qt-border-default' : 'qt-border-warning'">
         <div class="flex items-center justify-between gap-2">
           <span class="qt-text-label-xs">Adapter {{ index + 1 }}{{ row.lora.label ? ' — ' + row.lora.label : '' }}</span>
           <button type="button" class="qt-button px-2 py-1 qt-button-secondary text-xs" (click)="remove(index)">Remove</button>
         </div>
 
-        @if (row.overCap) {
+        @if (row.standing === 'wrong-source') {
+          <p class="qt-text-warning text-xs">
+            This model has no use for a source of this kind — the adapter is kept on the profile, but left behind on every request. What it will accept: {{ hint() }}
+            @if (row.repoId) {
+              A HuggingFace page only describes the weights; the model wants the file itself, by the download link with /resolve/ in it.
+            }
+          </p>
+        }
+        @if (row.standing === 'over-cap') {
           <p class="qt-text-warning text-xs">
             Beyond this model's limit of {{ max() }} — kept on the profile, but left behind on every request until you remove an earlier adapter or return to a model that takes more.
           </p>
@@ -68,7 +78,7 @@ interface RowQuery {
               #source
               type="text"
               class="qt-input text-sm"
-              placeholder="owner/model-name or https://…/weights.safetensors"
+              [attr.placeholder]="placeholder()"
               [id]="'lora-source-' + index"
               [value]="row.lora.source"
               (input)="change(index, { source: source.value })"
@@ -88,6 +98,11 @@ interface RowQuery {
           </p>
         </div>
 
+        @if (strengthFixed()) {
+          <p class="qt-text-xs">
+            Strength is not Quilltap's to set for this model: the adapter is applied in whatever measure the model favors.
+          </p>
+        } @else {
         <div>
           <label class="qt-text-label-xs" [attr.for]="'lora-scale-' + index">Strength — {{ row.scale.toFixed(2) }}</label>
           <input
@@ -105,6 +120,7 @@ interface RowQuery {
             {{ bounds().min }} to {{ bounds().max }}; this model's own default is {{ bounds().default }}.
           </p>
         </div>
+        }
 
         <div>
           <label class="qt-text-label-xs" [attr.for]="'lora-trigger-' + index">Trigger Phrase (optional)</label>
@@ -143,7 +159,7 @@ interface RowQuery {
       >
         Add LoRA
       </button>
-      <span class="qt-text-xs">{{ loras().length }} of {{ max() }}</span>
+      <span class="qt-text-xs">{{ counted() }} of {{ max() }}</span>
     </div>
   `,
 })
@@ -164,13 +180,20 @@ export class LoraListEditor {
 
   protected readonly bounds = computed(() => resolveLoraScaleBounds(this.support()));
   protected readonly max = computed(() => this.support().maxLoras);
-  protected readonly atCap = computed(() => this.loras().length >= this.max());
+  /** A plugin that declares one value only can send no other. */
+  protected readonly strengthFixed = computed(() => this.bounds().min === this.bounds().max);
+  /** The rows that take a slot. One of a kind the model does not take has none, so it closes the list to no other. */
+  protected readonly counted = computed(() => this.standings().filter((standing) => standing !== 'wrong-source').length);
+  protected readonly atCap = computed(() => this.counted() >= this.max());
   protected readonly hint = computed(() => sourceHint(this.support()));
+  protected readonly placeholder = computed(() => sourcePlaceholder(this.support()));
+  private readonly standings = computed(() => loraStandings(this.loras(), this.support()));
   protected readonly rows = computed(() =>
     this.loras().map((lora, index) => ({
       lora,
-      overCap: index >= this.max(),
-      scale: typeof lora.scale === 'number' ? lora.scale : this.bounds().default,
+      standing: this.standings()[index],
+      // The strength the request will carry, which is not always the one stored.
+      scale: typeof lora.scale === 'number' ? clampLoraScale(lora.scale, this.support()) : this.bounds().default,
       // The button is offered only when there is a repository to ask about.
       // A weights URL on some other host has no card behind it.
       repoId: extractHuggingFaceRepoId(lora.source),

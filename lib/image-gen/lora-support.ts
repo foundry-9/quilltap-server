@@ -29,6 +29,8 @@ import {
   getImageGenerationModels,
 } from '@/lib/plugins/provider-registry';
 import { logger } from '@/lib/logger';
+import { clampLoraScale } from './lora-scale';
+import { loraStandings, type LoraStanding } from './lora-standing';
 import { matchModel } from './orientation';
 import type { ImageLoraSpec, ImageLoraSupport } from '@quilltap/plugin-sdk';
 
@@ -124,10 +126,11 @@ export function readLorasFromParameters(
 }
 
 /**
- * Cap a stored LoRA list against the resolved support, naming anything that
- * falls off. Never silently drops: an over-cap profile (saved against a
- * four-adapter model, then pointed at a one-adapter model) logs the sources
- * it is leaving behind, and the profile itself keeps them so switching the
+ * Fit a stored LoRA list to the resolved support: leave out sources of a kind
+ * the model does not take, cap what remains, and bring each strength inside
+ * the model's range. Never silently: a profile saved against one model and
+ * then pointed at another logs every source it leaves behind and every
+ * strength it adjusts, and the profile itself keeps them so switching the
  * model back loses nothing.
  */
 export function capLoras(
@@ -146,19 +149,41 @@ export function capLoras(
     return [];
   }
 
-  const max = Math.max(0, Math.floor(support.maxLoras));
-  if (loras.length <= max) {
-    return loras;
+  const standings = loraStandings(loras, support);
+  const having = (standing: LoraStanding) => loras.filter((_, i) => standings[i] === standing);
+  const kept = having('sent');
+
+  const wrongSource = having('wrong-source');
+  if (wrongSource.length > 0) {
+    logger.warn('[Image LoRA] Leaving out LoRAs whose source is not a kind this model takes', {
+      ...logContext,
+      sourceKinds: support.sourceKinds,
+      dropped: wrongSource.map(l => l.source),
+    });
   }
 
-  const kept = loras.slice(0, max);
-  logger.warn('[Image LoRA] Capping the LoRA list to the model\'s limit', {
-    ...logContext,
-    maxLoras: max,
-    kept: kept.map(l => l.source),
-    dropped: loras.slice(max).map(l => l.source),
+  const overCap = having('over-cap');
+  if (overCap.length > 0) {
+    logger.warn('[Image LoRA] Capping the LoRA list to the model\'s limit', {
+      ...logContext,
+      maxLoras: support.maxLoras,
+      kept: kept.map(l => l.source),
+      dropped: overCap.map(l => l.source),
+    });
+  }
+
+  return kept.map(lora => {
+    if (lora.scale === undefined) return lora;
+    const scale = clampLoraScale(lora.scale, support);
+    if (scale === lora.scale) return lora;
+    logger.warn('[Image LoRA] Adjusting a strength to the model\'s range', {
+      ...logContext,
+      source: lora.source,
+      storedScale: lora.scale,
+      sentScale: scale,
+    });
+    return { ...lora, scale };
   });
-  return kept;
 }
 
 /**

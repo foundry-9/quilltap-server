@@ -114,6 +114,11 @@ export async function loadChatMessageEvents(chatId: string): Promise<MessageEven
   return withoutSupersededSwipes(messages)
 }
 
+/** Whether a message opens a turn: a USER message that is not a staff row. */
+export function opensTurn(m: MessageEvent): boolean {
+  return m.type === 'message' && m.role === 'USER' && !m.systemSender
+}
+
 /**
  * Find the most recent non-system USER message in chat history.
  * Returns null if no qualifying user message exists (fresh chat, greeting-only).
@@ -121,10 +126,7 @@ export async function loadChatMessageEvents(chatId: string): Promise<MessageEven
 export function findTurnOpenerMessageId(messages: MessageEvent[]): string | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]
-    if (m.type !== 'message') continue
-    if (m.role !== 'USER') continue
-    if (m.systemSender) continue
-    return m.id
+    if (opensTurn(m)) return m.id
   }
   return null
 }
@@ -186,11 +188,10 @@ export function listExtractionTurns(
       extractAfterMessageId: i > 0 ? anchors[i - 1].id : null,
     }))
   }
-  const isOpener = (m: MessageEvent) => m.type === 'message' && m.role === 'USER' && !m.systemSender
-  const firstOpener = messages.findIndex(isOpener)
+  const firstOpener = messages.findIndex(opensTurn)
   const beforeFirstOpener = firstOpener === -1 ? messages : messages.slice(0, firstOpener)
   const turns: ExtractionTurnLocator[] = beforeFirstOpener.some(isAutonomousTurnAnchor) ? [{ turnOpenerMessageId: null }] : []
-  for (const m of messages) if (isOpener(m)) turns.push({ turnOpenerMessageId: m.id })
+  for (const m of messages) if (opensTurn(m)) turns.push({ turnOpenerMessageId: m.id })
   return turns
 }
 

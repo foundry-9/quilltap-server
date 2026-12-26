@@ -4,6 +4,48 @@
 
 ### 5.0.4
 
+#### Fixes
+
+- Deleting your own message before its turn's memory job has read the turn no longer leaves the reply you kept without memories. The reply is now read as part of the turn before it.
+- In an autonomous room, a memory job that runs after the next speaker's no longer reads the room again from its first line, and the memory jobs of different speakers now run one at a time. Lines could be read, and remembered, twice.
+- Editing or regenerating a chat's greeting while its memory job is running no longer leaves memories of the old text beside the new ones.
+- Characters can now move and rename uploaded files (pictures, PDFs, Word documents, and text files kept as they were uploaded) with `doc_move_file`, and Document Mode can rename them. Both used to answer that the file was not found.
+- A link in a chat to an uploaded PDF or Word document is no longer treated as pointing to a missing file.
+- Uploads that a folder-backed store keeps in the database can now be viewed, downloaded, moved, renamed, copied and deleted like other files. Most of these used to fail with "File not found" or a raw disk error. Characters can read and edit a Markdown or text upload of this kind by its path, and Document Mode can open it. `doc_list_files` and `doc_grep` still leave these uploads out, and `doc_read_file` still cannot read a PDF or Word document among them.
+- In a folder-backed store, deleting a folder that looks empty on disk but holds uploads kept in the database is now refused, and the message names the uploads. Before, the folder was deleted and the uploads were left without one. A folder that holds only such uploads can now be renamed, copied, moved to another store, or deleted with its contents.
+- In a folder-backed store, a folder can no longer be moved onto, or to a path below, an upload kept in the database. The next scan could replace the upload with a file of the same name from the moved folder.
+- A forced overwrite of an uploaded picture that a folder-backed store keeps in the database no longer leaves the old picture in the index.
+- Deleting an upload kept in the database, when its folder on disk has become a symbolic link to another folder in the store, no longer deletes the file that is now at that path.
+- The description of `doc_copy_file` given to characters now says that it copies text files only. Characters used to find out from a failed call.
+- When a character uses `doc_move_file` or `doc_delete_file` on a folder, the error no longer tells it to use `doc_delete_folder`, which it may not have. The error of `doc_delete_folder` for a file no longer names `doc_delete_file`.
+- Moving a folder within a folder-backed store no longer breaks the symbolic links inside it, or the folder itself when it is a symbolic link. Links that would lead somewhere else from the new place are rewritten, and the rest keep their text.
+- Moving or copying a folder in a folder-backed store onto a broken symbolic link now answers "Destination already exists". It used to fail with a raw disk error or replace the link. A path inside the folder itself, or below a file, is refused with a clear message, and a refused move no longer leaves empty folders behind.
+- A folder that is itself a symbolic link can now be deleted. Only the link goes, and the folder it leads to stays. Moving one to another store is refused with a clear message instead of failing halfway and leaving an empty folder there.
+- Copying a folder from a folder-backed store in the store browser now names the files and symbolic links it did not copy. Before, it left out what the store does not index without saying so.
+- Editing a document through a symbolic link, or through a linked folder in the same store, no longer lists its text in search twice, and the real file's search entry is updated right away.
+- Moving, renaming or deleting a file or folder through a linked folder in the same store now takes its search entries along. A moved file keeps its caption and embeddings, and no old entry is left in search. A rename that changes only capital letters works there too, and a document open under its real path follows the move.
+- Copying a folder through a linked folder, moving it to another store or deleting it with its contents now finds the files in it.
+- Deleting a file by a path through a linked folder now asks first when the file is in use. Before, it was deleted without the question.
+- `doc_grep` now searches a path that runs through a linked folder instead of finding nothing, and a `qtap://` reference through a symbolic link finds its document.
+- A new, moved or copied file can no longer take the place of an upload kept in the database when its path runs through a linked folder.
+- In a folder-backed store, a file named in another Unicode form, or with another case of an accented letter, keeps its one search entry when it is written, renamed or deleted.
+- If deleting a file that is in use fails, characters now keep their portraits and avatars and messages keep their attachments. They used to be cleared before the file was deleted. A folder delete that stops partway clears only the uses of the files that were deleted.
+- If the disk refuses to delete a file in a folder-backed store, the file now keeps its search entry and caption.
+- If a file is moved while Quilltap is preparing to delete it, the delete now follows it to its new place. Before, the file stayed and its uses were cleared. A file moved out of a folder that is being deleted is kept, along with its uses.
+- In an autonomous room, a new file that a character writes where it has just moved a document away is now saved when someone else deletes or moves the original before the turn ends. Before, the new file was lost.
+- In an autonomous room, a new document written where the character has just deleted an uploaded text file is no longer refused or lost.
+- In an autonomous room, a document that a character opens and moves in the same turn now stays open where the file ends up, even when someone else moved the file first. Before, the chat was left with an open document at a path with no file.
+- When NanoGPT says a model takes LoRAs but how to send them is not confirmed, the image profile now says that none will be sent. This covers Qwen Image 2.1 LoRA, Flux 2 Klein Base, Krea V2 Turbo LoRA, Krea 3 LoRA, Anima LoRA, P-H3 and FLUX.3 Klein. Before, a profile could offer LoRAs for such a model, and pictures were made without them and without a word.
+- NanoGPT's MiniMax H3 image models now accept a profile's LoRAs, up to three, from direct links to the weights files. They are applied at the model's own strength.
+- The image profile form now warns you when a profile has LoRAs and the chosen model accepts none. The LoRAs stay saved.
+- A LoRA whose source is a kind the chosen model does not accept, such as a HuggingFace `owner/model-name` or page address on a model that needs a direct link to the file, is now left out of the request and marked in the image profile. It does not count toward the model's limit.
+- A LoRA strength outside the chosen model's range is now sent as the nearest value the model allows.
+- The NanoGPT image model list no longer offers four names that NanoGPT does not list, and `gpt-image-2` replaces `gpt-image-1.5`. Saved profiles that use the old names keep them.
+- The Scenario Builder no longer logs "Chat not found" warnings when it runs without a chat, and its LLM log entries no longer name a chat that does not exist. The same goes for Atlas lore drafts, wardrobe designs, and custom tool research run from the Workbench.
+- A document tool that refuses an unsuitable file name no longer logs it as an unexpected error.
+- Deleting a file from a folder-backed document store while the store's folder cannot be reached (an unplugged drive, a disconnected network share) is now refused. It used to report success and drop the file's index entry, so the file came back at the next scan as a new one, without its caption, chunks or embeddings. An uploaded file kept in the database can still be deleted.
+- Security: in a folder-backed store, a file hidden from characters now stays hidden when it is reached through a symbolic link or a linked folder. `doc_list_files` could name such a file, a character could read a disguise file that the store had not indexed yet, and a note in the chat could name a hidden file or show the text of a disguise. The limits on what characters can open or change in a character's vault now also apply through a link.
+
 #### Documentation
 
 - Added `docs/developer/BUG_ORIGINS_5_0.md`: for each of the 270 bug issues fixed in 5.0.1 to 5.0.3 or filed since 5.0.0, the commit that introduced the fault, its age when found, and how it was dated.

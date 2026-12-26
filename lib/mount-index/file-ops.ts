@@ -48,16 +48,18 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { AtomicWriteChecksumError, writeFileAtomic } from '@/lib/files/atomic-write';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
-import { changeFolderStoreIndex } from './folder-store-index';
+import { changeFolderStoreIndex, settleWrittenPlace } from './folder-store-index';
+import {
+  assertNoUploadAlong, findFileEntry, findUploadBehindLink, indexedEntryPathAt, indexedEntryPathOf, indexedPlaceOf, nameOnDisk,
+} from './indexed-place';
 import { processMountFile } from './scanner';
 import { publishMountChange } from './realtime';
 import { FileOpError } from './file-op-error';
-import { moveFileOnDisk } from './move-file-on-disk';
+import { isPathHeld, moveFileOnDisk } from './move-file-on-disk';
 import { normaliseRelativePath } from './path-utils';
 import { sameStorePath } from './store-path-fold';
-import { copyDatabaseFile, deleteDatabaseDocument, moveDatabaseFile } from './database-store';
-import { assertBasePathAvailable, BasePathUnavailableError } from './base-path-availability';
-import { resolveFsAbsolute, resolveFsEntry } from './resolve-fs-absolute';
+import { assertNameSuitsContent, copyDatabaseFile, deleteDatabaseDocument, moveDatabaseFile } from './database-store';
+import { assertStoreFolderReachable, resolveFsAbsolute, resolveFsEntry } from './resolve-fs-absolute';
 import { reindexLinkGroupSiblings } from './link-groups';
 import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
@@ -147,19 +149,7 @@ async function prepareFsDestination(
   acts: 'on-entry' | 'through-link' = 'on-entry'
 ): Promise<string> {
   const abs = acts === 'on-entry' ? await resolveFsEntry(mp, relativePath) : resolveFsAbsolute(mp, relativePath);
-  try {
-    await assertBasePathAvailable(mp.basePath);
-  } catch (err) {
-    if (err instanceof BasePathUnavailableError) {
-      logger.warn('Refusing to write into a store whose folder cannot be reached', {
-        mountPointId: mp.id,
-        relativePath,
-        reason: err.reason,
-      });
-      throw new FileOpError(err.message, 'CONFLICT');
-    }
-    throw err;
-  }
+  await assertStoreFolderReachable(mp, relativePath);
   await fs.mkdir(path.dirname(abs), { recursive: true });
   return abs;
 }
@@ -174,19 +164,35 @@ async function prepareFsDestination(
  * In the job child the parent does it, at once (`changeFolderStoreIndex`, which
  * takes the file's hard-linked names along): chunks buffered here would replace
  * whatever the watcher had indexed by the time the job ends (#1121).
+ *
+ * A path through a symbolic link is indexed where the file really is
+ * (`settleWrittenPlace`, #1135). Answers the path the file's entry is under.
+ *
+ * `overUpload` is for a write that may have replaced an upload kept in the
+ * database: its entry then stands for the file on disk, whatever the type.
  */
-async function indexFsDestination(mp: DocMountPoint, abs: string, relativePath: string, after: string): Promise<void> {
+async function indexFsDestination(
+  mp: DocMountPoint,
+  abs: string,
+  relativePath: string,
+  after: string,
+  { overUpload = false }: { overUpload?: boolean } = {},
+): Promise<string> {
+  let indexedPath = relativePath;
   try {
     if (isJobChild()) {
       logger.debug('Having the parent index a file placed in a folder-backed store', { mountPointId: mp.id, relativePath, after });
-      await changeFolderStoreIndex({ kind: 'file-written', file: { mountPointId: mp.id, relativePath } });
-      return;
+      indexedPath = (await indexedPlaceOf(mp, relativePath)).relativePath;
+      await changeFolderStoreIndex({ kind: 'file-written', file: { mountPointId: mp.id, relativePath }, ...(overUpload ? { overUpload } : {}) });
+      return indexedPath;
     }
-    const outcome = await processMountFile(mp, abs, relativePath);
+    const place = await settleWrittenPlace(mp, relativePath);
+    indexedPath = place.relativePath;
+    const outcome = await processMountFile(mp, place.elsewhere ? place.absolutePath : abs, indexedPath, { overUpload });
     const chunksCreated = outcome.status === 'new' || outcome.status === 'modified' ? outcome.chunksCreated : 0;
     logger.debug('Indexed a file placed in a folder-backed store', {
       mountPointId: mp.id,
-      relativePath,
+      relativePath: indexedPath,
       after,
       status: outcome.status,
       chunksCreated,
@@ -202,6 +208,7 @@ async function indexFsDestination(mp: DocMountPoint, abs: string, relativePath: 
       error: getErrorMessage(err),
     });
   }
+  return indexedPath;
 }
 
 // ============================================================================
@@ -213,22 +220,30 @@ interface SourceInfo {
   absolutePath?: string;
   linkId?: string;
   fileId?: string;
-  /** The path as the index spells it, when it is indexed. */
+  /** The path the index holds it under, when it is indexed: another one than was typed, through a linked folder. */
   indexedPath?: string;
   /** From the index when the source is indexed: a folder's file may have been edited since. */
   sha256: string;
   sizeBytes: number;
   /** The link's caption, `''` when it has none (or no link). */
   description: string;
+  /** An upload whose bytes a folder-backed store keeps in the database: nothing is on disk. */
+  heldInDatabase?: boolean;
 }
 
 async function sourceExistsOrThrow(
   mp: DocMountPoint,
   relativePath: string
 ): Promise<SourceInfo> {
-  const repos = getRepositories();
-  const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, relativePath);
+  // Named through a linked folder, the file's entry is under its own path.
+  const link = await findFileEntry(mp, relativePath);
   if (link) {
+    const absolutePath = isFilesystemMount(mp) ? resolveFsAbsolute(mp, relativePath) : undefined;
+    const heldInDatabase = absolutePath !== undefined && link.source === 'database'
+      && !(await fs.stat(absolutePath).then(() => true, () => false));
+    if (heldInDatabase) {
+      logger.debug('The source is an upload whose bytes the store keeps in the database', { mountPointId: mp.id, relativePath });
+    }
     return {
       linkId: link.id,
       fileId: link.fileId,
@@ -236,7 +251,8 @@ async function sourceExistsOrThrow(
       sha256: link.sha256,
       sizeBytes: link.fileSizeBytes,
       description: link.description ?? '',
-      absolutePath: isFilesystemMount(mp) ? resolveFsAbsolute(mp, relativePath) : undefined,
+      absolutePath,
+      heldInDatabase,
     };
   }
   // Filesystem source may not yet be indexed (file dropped on disk between
@@ -265,7 +281,16 @@ async function sourceExistsOrThrow(
   throw new FileOpError(`Source not found: ${relativePath}`, 'SOURCE_NOT_FOUND');
 }
 
+/**
+ * Whether something is at a path a file is about to be put at, an upload that
+ * only the index shows included ({@link findUploadBehindLink}).
+ */
 export async function destExists(mp: DocMountPoint, relativePath: string): Promise<boolean> {
+  return (await isAtPath(mp, relativePath)) || (await findUploadBehindLink(mp, relativePath)) !== null;
+}
+
+/** Whether a file is at a path, by the name it was given: in the index, or on disk. */
+async function isAtPath(mp: DocMountPoint, relativePath: string): Promise<boolean> {
   const repos = getRepositories();
   const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, relativePath);
   if (link) return true;
@@ -287,13 +312,13 @@ export async function destExists(mp: DocMountPoint, relativePath: string): Promi
 async function readSourceBytes(
   mp: DocMountPoint,
   relativePath: string,
-  link: { fileId?: string; sha256: string; absolutePath?: string } | null
+  link: Pick<SourceInfo, 'fileId' | 'sha256' | 'absolutePath' | 'heldInDatabase'> | null
 ): Promise<Buffer> {
-  if (isFilesystemMount(mp)) {
+  if (isFilesystemMount(mp) && !link?.heldInDatabase) {
     const abs = link?.absolutePath ?? resolveFsAbsolute(mp, relativePath);
     return fs.readFile(abs);
   }
-  // Database-backed: pull from documents (text) or blobs (binary).
+  // In the database: pull from documents (text) or blobs (binary).
   const repos = getRepositories();
   if (link?.fileId) {
     const doc = await repos.docMountDocuments.findByFileId(link.fileId);
@@ -427,7 +452,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
     });
     written = { relativePath: destRel, sha256: sourceInfo.sha256, converted: false, sizeBytes: sourceInfo.sizeBytes };
     strategy = 'db-link';
-  } else if (sourceIsFs && destIsFs) {
+  } else if (sourceIsFs && destIsFs && !sourceInfo.heldInDatabase) {
     // FS -> FS: a copy, never a hard link. A hard link is one file under two
     // names, so an edit to the "copy" rewrote the original. Where the disk can
     // clone (APFS, btrfs, XFS) the copy shares blocks until one side changes,
@@ -459,7 +484,8 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
     written = { relativePath: destRel, sha256: destSha, converted: false, sizeBytes: destBytes.length };
     strategy = 'byte-copy';
   } else {
-    // Cross-storage (FS <-> DB): byte copy through the destination's writer.
+    // Cross-storage (FS <-> DB, or an upload a folder-backed store keeps in
+    // the database): byte copy through the destination's writer.
     // A database-backed destination takes the caption too, as a copy between
     // two database-backed stores does; a folder has nowhere to keep one.
     const bytes = await readSourceBytes(sourceMount, sourceRel, sourceInfo);
@@ -520,7 +546,10 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
   // a case-sensitive disk they are two, and the move would replace the second.
   const caseOnlyRename =
     sourceMount.id === destMount.id && samePathIgnoringCase(sourceMount, sourceRel, destRel);
-  const taken = caseOnlyRename
+  // An upload with nothing on disk moves between folder-backed stores as its
+  // row, and `moveHeldUpload` asks about the destination itself.
+  const movesUploadRow = Boolean(sourceInfo.heldInDatabase) && isFilesystemMount(destMount);
+  const taken = movesUploadRow ? false : caseOnlyRename
     ? isFilesystemMount(sourceMount) &&
       (await isAnotherFileOnDisk(resolveFsAbsolute(sourceMount, sourceRel), resolveFsAbsolute(destMount, destRel)))
     : await destExists(destMount, destRel);
@@ -535,7 +564,18 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
   let sourceSha = sourceInfo.sha256;
   let written: WrittenDest;
 
-  if (!sourceIsFs && !destIsFs) {
+  if (movesUploadRow) {
+    const outcome = await moveHeldUpload({
+      linkId: sourceInfo.linkId!,
+      sourceMountPointId: sourceMount.id,
+      sourceRelativePath: sourceInfo.indexedPath ?? sourceRel,
+      destMountPointId: destMount.id,
+      destRelativePath: destRel,
+    });
+    if (outcome === 'destination-taken') throw moveDestExists(destRel);
+    written = { relativePath: destRel, sha256: sourceInfo.sha256, converted: false, sizeBytes: sourceInfo.sizeBytes };
+    strategy = 'db-link';
+  } else if (!sourceIsFs && !destIsFs) {
     // DB -> DB: the link row moves — same fileId, a new (mountPointId,
     // relativePath). No bytes move. The database store's own move does it,
     // so a move from the browser meets the rules a move by the document
@@ -684,6 +724,13 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
   // what it leads to, so the source's entry must be in the store too.
   if (isFilesystemMount(sourceMount)) await resolveFsEntry(sourceMount, sourceRel);
 
+  if (sourceInfo.heldInDatabase) {
+    throw new FileOpError(
+      `${sourceRel} is an uploaded file kept in the database, not in the store's folder, so it cannot be hard-linked. Use copy instead.`,
+      'UNSUPPORTED'
+    );
+  }
+
   if (await destExists(destMount, destRel)) {
     throw linkDestExists(destRel);
   }
@@ -759,18 +806,21 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
         'VERIFY_FAILED'
       );
     }
-    await indexFsDestination(destMount, destAbs, destRel, 'a hard link');
+    const destIndexedAt = await indexFsDestination(destMount, destAbs, destRel, 'a hard link');
     // A source the index has not caught up with is brought up to date, so the
     // two rows bound below describe the same bytes.
     const indexedPath = sourceInfo.indexedPath ?? sourceRel;
     const sourceWasStale = Boolean(sourceInfo.linkId) && sourceSha !== sourceInfo.sha256;
+    let sourceIndexedAt = indexedPath;
     if (!sourceInfo.linkId || sourceWasStale) {
       logger.debug('Re-indexing the source of a hard link: its index entry was missing or out of date', {
         sourceMountPointId: sourceMount.id,
         sourcePath: indexedPath,
         wasIndexed: Boolean(sourceInfo.linkId),
       });
-      await indexFsDestination(sourceMount, resolveFsAbsolute(sourceMount, indexedPath), indexedPath, 'being hard-linked');
+      sourceIndexedAt = await indexFsDestination(
+        sourceMount, resolveFsAbsolute(sourceMount, indexedPath), indexedPath, 'being hard-linked',
+      );
     }
     // The OS already shares the bytes through the inode, so no content fan-out
     // is needed here — but the index doesn't know the two paths are the same
@@ -778,12 +828,18 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     // chunks) stale. Record the group so the sibling gets re-indexed.
     const destLink = await getRepositories().docMountFileLinks.findByMountPointAndPath(
       destMount.id,
-      destRel
+      destIndexedAt
     );
-    const sourceLinkId =
-      sourceInfo.linkId ??
-      (await getRepositories().docMountFileLinks.findByMountPointAndPath(sourceMount.id, sourceRel))?.id;
-    if (sourceLinkId && destLink) {
+    // Looked up again: indexing a source reached through a symbolic link moves
+    // or drops the entry it was found by.
+    const sourceLinkId = (
+      await getRepositories().docMountFileLinks.findByMountPointAndPath(sourceMount.id, sourceIndexedAt)
+    )?.id;
+    if (sourceLinkId && sourceLinkId === destLink?.id) {
+      logger.debug('A hard link to a symbolic link leads to the file already indexed; no group to bind', {
+        mountPointId: destMount.id, sourcePath: sourceRel, destPath: destRel,
+      });
+    } else if (sourceLinkId && destLink) {
       await getRepositories().docMountFileLinks.bindLinkGroup(sourceLinkId, destLink.id);
     } else {
       logger.warn('fs link created but could not be bound into a link group', {
@@ -797,7 +853,7 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     // entries are as far behind as the source's was (#1036). The watcher will
     // find the source up to date, so nothing else comes back for them.
     if (sourceWasStale) {
-      const siblings = await reindexLinkGroupSiblings(sourceMount.id, indexedPath);
+      const siblings = await reindexLinkGroupSiblings(sourceMount.id, sourceIndexedAt);
       logger.debug('Brought the other names of a hard-linked source up to date', {
         sourceMountPointId: sourceMount.id,
         sourcePath: indexedPath,
@@ -869,15 +925,19 @@ interface WrittenDest {
  * left as it is.
  *
  * `replace` and `createOnly` act on the entry at the path, so it has to be in
- * the store; a plain write follows a symbolic link there.
+ * the store; a plain write follows a symbolic link there. `indexedPath` in the
+ * answer is the path the index holds the file under, which is another one then.
  */
 export async function writeFsFileBytes(
   mp: DocMountPoint,
   relativePath: string,
   bytes: Buffer,
   opts: { replace?: boolean; createOnly?: boolean } = {},
-): Promise<{ sha256: string; sizeBytes: number; mtime: number }> {
-  const abs = await prepareFsDestination(mp, relativePath, opts.replace || opts.createOnly ? 'on-entry' : 'through-link');
+): Promise<{ sha256: string; sizeBytes: number; mtime: number; indexedPath: string }> {
+  let abs = await prepareFsDestination(mp, relativePath, opts.replace || opts.createOnly ? 'on-entry' : 'through-link');
+  // A rename over the file would give it the spelling asked for, and the index
+  // would not know the file by that one.
+  if (opts.replace) abs = path.join(path.dirname(abs), await nameOnDisk(path.dirname(abs), path.basename(abs)));
   const expected = sha256OfBuffer(bytes);
   if (opts.replace) {
     try {
@@ -915,8 +975,8 @@ export async function writeFsFileBytes(
       'VERIFY_FAILED'
     );
   }
-  await indexFsDestination(mp, abs, relativePath, 'a write');
-  return { sha256, sizeBytes: reread.length, mtime: stat.mtime.getTime() };
+  const indexedPath = await indexFsDestination(mp, abs, relativePath, 'a write', { overUpload: true });
+  return { sha256, sizeBytes: reread.length, mtime: stat.mtime.getTime(), indexedPath };
 }
 
 /**
@@ -986,8 +1046,17 @@ async function writeDestBytes(
 async function deleteAtSource(
   mp: DocMountPoint,
   relativePath: string,
-  sourceInfo: { linkId?: string }
+  sourceInfo: Pick<SourceInfo, 'linkId' | 'indexedPath' | 'heldInDatabase'>
 ): Promise<void> {
+  if (sourceInfo.heldInDatabase && sourceInfo.linkId) {
+    await changeFolderStoreIndex({
+      kind: 'upload-removed',
+      linkId: sourceInfo.linkId,
+      file: { mountPointId: mp.id, relativePath: sourceInfo.indexedPath ?? relativePath },
+    });
+    refreshStatsUnwatched(mp.id);
+    return;
+  }
   if (isFilesystemMount(mp)) {
     const abs = await resolveFsEntry(mp, relativePath);
     try {
@@ -996,7 +1065,11 @@ async function deleteAtSource(
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     }
     if (sourceInfo.linkId) {
-      await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath } });
+      const indexedAt = sourceInfo.indexedPath ?? relativePath;
+      logger.debug('Dropping the index entry of a file moved out of a folder-backed store', {
+        mountPointId: mp.id, relativePath, indexedAt,
+      });
+      await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath: indexedAt } });
     }
     return;
   }
@@ -1009,12 +1082,20 @@ async function deleteAtSource(
  * store's file goes through the store's own delete (`deleteDatabaseDocument`),
  * so the Inventory title lint sees a delete from the browser too. In a folder
  * it is the entry that goes, so one outside the store is refused, before the
- * index is touched.
+ * index is touched. The file goes before its index entry: a disk that refuses the
+ * removal then leaves both, and what points at the entry's id still finds it
+ * (#1139). A file reached through a linked folder is indexed where it really is,
+ * so that entry goes too.
  *
  * An upload whose bytes a folder-backed store keeps in the database has nothing
  * on disk, so it goes even when its path is not in the store on disk (its folder
- * became a link that leaves). Whatever is there on disk stays, and the answer is
- * `upload-only`.
+ * became a link that leaves). When its folder became a link to another folder of
+ * the store, what is at the path on disk is another file, with its own entry and
+ * uses. In both cases whatever is on disk stays, and the answer is `upload-only`.
+ *
+ * A file that is not on disk loses only its index entry, but not when it is the
+ * store's folder that is not there: that is a `CONFLICT`, and the entry stays
+ * ({@link assertStoreFolderReachable}). An upload is deleted all the same.
  */
 export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Promise<'path-cleared' | 'upload-only'> {
   if (!isFilesystemMount(mp)) {
@@ -1025,7 +1106,7 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
   const repos = getRepositories();
   const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, relativePath);
   const isUpload = link?.source === 'database';
-  const abs = await resolveFsEntry(mp, relativePath).catch((err: unknown) => {
+  const found = await resolveFsEntry(mp, relativePath).catch((err: unknown) => {
     if (!isUpload) throw err;
     logger.debug('Deleting an upload whose path is not in the store on disk; nothing on disk is removed', {
       mountPointId: mp.id,
@@ -1034,31 +1115,53 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
     });
     return null;
   });
-  if (isUpload) {
-    // An upload whose bytes the store keeps in the database: nothing on disk
-    // goes, so in the job child the delete waits for the job like any other.
-    await repos.docMountFileLinks.deleteWithGC(link.id);
-  } else if (link) {
-    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath } });
+  // Asked before the unlink, while the entry's own path can still be read.
+  const entryRel = found === null ? relativePath : await indexedEntryPathOf(mp, found);
+  const isAnotherFile = isUpload && !sameStorePath(entryRel, relativePath);
+  if (isAnotherFile) {
+    logger.debug('Deleting an upload whose folder is now a link; the file on disk there is another one and stays', {
+      mountPointId: mp.id, relativePath, onDisk: entryRel,
+    });
   }
+  const abs = isAnotherFile ? null : found;
   try {
     if (abs !== null) await fs.unlink(abs);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    if (!isUpload) await assertStoreFolderReachable(mp, relativePath);
   }
-  // The folder watcher refreshes the stats when it sees the unlink, but a
-  // store with no watcher running never would. Coalesced per store, so the
-  // watcher's own refresh costs nothing extra. Not in the job child: the
-  // parent recounts when it makes the index change.
-  if (link && !isJobChild()) {
-    repos.docMountPoints.refreshStats(mp.id).catch((err) => {
-      logger.warn('Failed to refresh store stats after a delete', {
-        mountPointId: mp.id,
-        error: getErrorMessage(err),
-      });
+  if (isUpload) {
+    // An upload whose bytes the store keeps in the database. At once in the job
+    // child too: the job may put a file on disk at the path next (#1131).
+    await changeFolderStoreIndex({ kind: 'upload-removed', linkId: link.id, file: { mountPointId: mp.id, relativePath } });
+  } else if (link) {
+    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath } });
+  }
+  const entryLink = isAnotherFile || sameStorePath(entryRel, relativePath)
+    ? null
+    : await repos.docMountFileLinks.findByMountPointAndPath(mp.id, entryRel);
+  const dropsEntryLink = entryLink !== null && entryLink.source !== 'database';
+  if (dropsEntryLink) {
+    logger.debug('Dropping the index entry of a file deleted through a linked folder', {
+      mountPointId: mp.id, relativePath, indexedAt: entryRel,
     });
+    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath: entryRel } });
   }
+  if (link || dropsEntryLink) refreshStatsUnwatched(mp.id);
   return abs === null ? 'upload-only' : 'path-cleared';
+}
+
+/**
+ * Recount a folder-backed store after a change its watcher may not see: none is
+ * running, or nothing on disk changed. Coalesced per store, so the watcher's
+ * own refresh costs nothing extra. Not in the job child: the parent recounts
+ * when it makes the index change.
+ */
+function refreshStatsUnwatched(mountPointId: string): void {
+  if (isJobChild()) return;
+  getRepositories().docMountPoints.refreshStats(mountPointId).catch((err) => {
+    logger.warn('Failed to refresh store stats after a file operation', { mountPointId, error: getErrorMessage(err) });
+  });
 }
 
 /**
@@ -1116,6 +1219,62 @@ export async function updateLinkLocation(input: {
     from: { mountPointId: input.sourceMountPointId, relativePath: input.sourceRelativePath },
     to: { mountPointId: input.destMountPointId, relativePath: input.destRelativePath },
   });
+}
+
+/**
+ * Move an upload whose bytes a folder-backed store keeps in the database, there
+ * or into another folder-backed store (#1131). Nothing is on disk, so its link
+ * row is all that moves ({@link updateLinkLocation}), its id, caption and bytes
+ * with it. The new name is held to the rule a database-backed store has
+ * (`assertNameSuitsContent`, `UNSUPPORTED`). A path through a linked folder
+ * files it where that folder really is, as it does a file on disk (#1135): under
+ * the path as typed, the upload would be missing from its folder, and another
+ * file could take its place there.
+ *
+ * `destination-taken`, with nothing moved, when another file has the path, in
+ * the index or on disk, or a folder that the store lists has it (one made for
+ * uploads is only a row), or when the path only names the upload where it is.
+ * A path below another upload is `INVALID_PATH` ({@link assertNoUploadAlong}). A symbolic link holds its path even when it is broken: a
+ * delete of the upload would later remove the link. `CONFLICT` when the
+ * destination store's folder is not there, because a file at the path could not
+ * be seen. The callers have asked the
+ * writers' guard, and tell open browsers.
+ */
+export async function moveHeldUpload(
+  input: Parameters<typeof updateLinkLocation>[0],
+): Promise<'moved' | 'destination-taken'> {
+  assertNameSuitsContent(false, input.sourceRelativePath, input.destRelativePath);
+  const destMount = await loadMount(input.destMountPointId);
+  await assertStoreFolderReachable(destMount, input.destRelativePath);
+  const { docMountFileLinks, docMountFolders } = getRepositories();
+  const destRelativePath = await indexedEntryPathAt(destMount, input.destRelativePath);
+  const places = [...new Set([destRelativePath, input.destRelativePath])];
+  await assertNoUploadAlong(destMount, ...places.map((place) => path.posix.dirname(place)));
+  const isHeldAt = async (place: string) => {
+    const link = await docMountFileLinks.findByMountPointAndPath(destMount.id, place);
+    return (link !== null && link.id !== input.linkId)
+      || (await docMountFolders.findByMountPointAndPath(destMount.id, place)) !== null;
+  };
+  const staysPut = input.sourceMountPointId === destMount.id && input.sourceRelativePath === destRelativePath;
+  if (staysPut
+    || (await isHeldAt(destRelativePath))
+    || (places.length > 1 && (await isHeldAt(input.destRelativePath)))
+    || (await isPathHeld(await resolveFsEntry(destMount, input.destRelativePath)))) {
+    logger.debug('The destination of an upload kept in the database is taken; nothing moved', { ...input });
+    return 'destination-taken';
+  }
+  await updateLinkLocation({ ...input, destRelativePath });
+  // A file that took the path after the check keeps it, and the row stays put.
+  if ((await docMountFileLinks.findByMountPointAndPath(destMount.id, destRelativePath))?.id !== input.linkId) {
+    logger.debug('A file arrived at the destination before an upload was moved there; nothing moved', { ...input });
+    return 'destination-taken';
+  }
+  if (input.sourceMountPointId !== destMount.id) {
+    refreshStatsUnwatched(input.sourceMountPointId);
+    refreshStatsUnwatched(destMount.id);
+  }
+  logger.debug('Moved an upload kept in the database by a folder-backed store', { ...input, indexedAt: destRelativePath });
+  return 'moved';
 }
 
 // ============================================================================
@@ -1184,16 +1343,16 @@ async function deleteFileUnpublished(input: {
   const mp = await loadMount(input.mountPointId);
   const rel = normaliseRelativePath(input.relativePath);
   guardStoreWrite(mp, 'delete', { door: 'file-ops.deleteFile', relativePath: rel });
-  const existed = await destExists(mp, rel);
+  const existed = await isAtPath(mp, rel);
   if (!existed) {
     return { deleted: false, mountPointId: mp.id, path: rel };
   }
   const outcome = await deleteAtDest(mp, rel);
   // Verify the path is actually gone. After `upload-only`, a file seen at the
-  // path is one outside the store, which was never this delete's to remove.
+  // path is another one, which was never this delete's to remove.
   const stillThere = outcome === 'upload-only'
     ? (await getRepositories().docMountFileLinks.findByMountPointAndPath(mp.id, rel)) !== null
-    : await destExists(mp, rel);
+    : await isAtPath(mp, rel);
   if (stillThere) {
     throw new FileOpError(
       `Path still present after delete: ${rel}`,

@@ -8,20 +8,35 @@
  * three different ways:
  *
  *   - `indexed`  — `lora_url_1`/`lora_scale_1` … up to 3 or 4 pairs
- *                  (the wavespeed-hosted Flux 2 / Klein / Z-Image / Krea set)
+ *                  (the Flux 2 / Klein / Z-Image / Krea / MiniMax H3 set,
+ *                  most of it wavespeed-hosted)
  *   - `weights`  — a single `lora_weights` + `lora_scale`, plus an optional
  *                  `hf_api_token` for private or gated HuggingFace weights
  *                  (the pruna p-image set)
  *   - `url`      — a single `lora_url` + `lora_strength`, plus an optional
  *                  `lora_preset` (the fal-hosted flux-lora set)
  *
- * None of this is discoverable: the detailed model listing carries a `lora`
- * *tag* but leaves `allowed_passthrough_parameters` empty, so the tag can only
- * tell us a model takes adapters — never which spelling it wants. Hence a
- * static family table here, matched longest-prefix-first. A LoRA-tagged model
- * this table does not know gets the capability **without** a wire mapping and
- * a "family unknown" warning: guessing a dialect would post a body the model
- * silently ignores, which is the one failure mode nobody can see.
+ * The detailed model listing does not settle this. Most LoRA models carry only
+ * a `lora` *tag*, which says a model takes adapters but never which spelling it
+ * wants. The MiniMax H3 pair carry no tag but do name their fields, in
+ * `supported_parameters.loras`. The FLUX.3 Klein models have neither, and
+ * mention adapters only in their description. Hence a static family table
+ * here, matched longest-prefix-first. A LoRA model
+ * this table does not know declares **no** LoRA support, so the profile editor
+ * says the adapters cannot be sent instead of offering rows that go nowhere
+ * (#1128): guessing a dialect would post a body the model silently ignores,
+ * which is the one failure mode nobody can see. The catalog fetch logs a
+ * warning naming any model with the tag or the field that is missing here.
+ *
+ * The models of {@link UNCONFIRMED_LORA_MODELS} take adapters by NanoGPT's own
+ * account, and their spelling is only inferred: NanoGPT's web studio posts the
+ * `indexed` fields for them (or for the ids they were renamed from), and neither
+ * the documentation nor the listing names any. They are sent no LoRA field, and
+ * the profile says why ({@link loraFormatUnconfirmed}).
+ *
+ * To add a model, or to move one from that list to the table, have its fields
+ * from its `supported_parameters.loras`, from the API documentation, or from a
+ * picture made with an adapter that shows.
  *
  * @module qtap-plugin-nanogpt/image-loras
  */
@@ -39,14 +54,31 @@ export interface NanoGPTLoraFamily {
   prefix: string;
   dialect: NanoGPTLoraDialect;
   support: ImageLoraSupport;
+  /** NanoGPT names the family's source fields and not the one for the strength, so none is sent. */
+  strengthFieldUnnamed?: true;
+  /**
+   * NanoGPT's catalog no longer lists the family's ids. It is kept for the
+   * profiles that name one, and is not offered to a new one.
+   */
+  retired?: true;
 }
 
 /**
- * Wavespeed-hosted indexed families: `lora_scale_N` runs 0.0–4.0, default 1,
+ * The indexed families: `lora_scale_N` runs 0.0–4.0, default 1,
  * step 0.1. The Flux 2 dev LoRA pair takes four adapters; everything else in
  * the family takes three.
  */
 const INDEXED_SCALE = { min: 0, max: 4, default: 1, step: 0.1 } as const;
+
+/**
+ * The MiniMax H3 pair, as their `supported_parameters.loras` has it: three HTTPS
+ * URLs. It says that an adapter has a strength and not what its field is called.
+ */
+const MINIMAX_H3: Pick<NanoGPTLoraFamily, 'dialect' | 'support' | 'strengthFieldUnnamed'> = {
+  dialect: 'indexed',
+  support: { maxLoras: 3, scale: { min: 1, max: 1, default: 1 }, sourceKinds: ['url'] },
+  strengthFieldUnnamed: true,
+};
 
 /**
  * The family table, in no particular order — {@link matchLoraFamily} sorts by
@@ -75,11 +107,13 @@ export const NANOGPT_LORA_FAMILIES: NanoGPTLoraFamily[] = [
     prefix: 'wavespeed-ai/flux-2-klein-base-4b',
     dialect: 'indexed',
     support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ['url', 'hf-repo'] },
+    retired: true,
   },
   {
     prefix: 'wavespeed-ai/flux-2-klein-base-9b',
     dialect: 'indexed',
     support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ['url', 'hf-repo'] },
+    retired: true,
   },
   {
     prefix: 'z-image-turbo-lora',
@@ -90,7 +124,10 @@ export const NANOGPT_LORA_FAMILIES: NanoGPTLoraFamily[] = [
     prefix: 'wavespeed-ai/krea-v2/turbo-lora',
     dialect: 'indexed',
     support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ['url', 'hf-repo'] },
+    retired: true,
   },
+  { prefix: 'minimax-h3/text-to-image', ...MINIMAX_H3 },
+  { prefix: 'minimax-h3/image-edit', ...MINIMAX_H3 },
 
   // ---- weights: lora_weights / lora_scale / hf_api_token ------------------
   {
@@ -139,6 +176,34 @@ export function matchLoraFamily(model: string | undefined): NanoGPTLoraFamily | 
   return NANOGPT_LORA_FAMILIES
     .filter((family) => model === family.prefix || model.startsWith(family.prefix))
     .sort((a, b) => b.prefix.length - a.prefix.length)[0];
+}
+
+/**
+ * Models NanoGPT says take adapters, whose request format is not confirmed. Each
+ * id is listed whole: the plain `qwen-image-2.1/text-to-image` and
+ * `anima/text-to-image` beside them take none. The Flux 2 Klein Base and Krea V2
+ * ids are the `wavespeed-ai/` ones of the table under the names they have now.
+ */
+export const UNCONFIRMED_LORA_MODELS: readonly string[] = [
+  'flux-2-klein-base-4b/text-to-image-lora',
+  'flux-2-klein-base-4b/edit-lora',
+  'flux-2-klein-base-9b/text-to-image-lora',
+  'flux-2-klein-base-9b/edit-lora',
+  'krea-v2/turbo-lora',
+  'qwen-image-2.1/text-to-image-lora',
+  'qwen-image-2.1/edit-lora',
+  'anima/text-to-image-lora',
+  'krea/v3/lora',
+  'p-h3-image',
+  'blackforestlabs/flux-3/klein/text-to-image',
+  'blackforestlabs/flux-3/klein/edit-image',
+  'blackforestlabs/flux-3/klein/base/text-to-image',
+  'blackforestlabs/flux-3/klein/base/edit-image',
+];
+
+/** Whether NanoGPT says the model takes adapters and nothing confirms how they are sent. */
+export function loraFormatUnconfirmed(model: string | undefined): boolean {
+  return model !== undefined && UNCONFIRMED_LORA_MODELS.includes(model);
 }
 
 /**
@@ -206,10 +271,9 @@ export interface AppliedLoras {
  * `model`, mutating `body`.
  *
  * The host has already capped the list against whatever `loraSupport` this
- * plugin declared for the model, so an over-cap list should not reach here —
- * but a model whose family this table does not know resolves capability from
- * the live catalog's `lora` tag alone, and then there is no cap and no
- * spelling. That case drops the whole list loudly rather than posting a body
+ * plugin declared for the model, and strips it entirely for a model whose
+ * family this table does not know, so neither should reach here. If one does,
+ * the unknown family drops the whole list loudly rather than posting a body
  * the model will ignore.
  *
  * **An empty adapter list is not an early exit.** `lora_preset` names a style
@@ -266,7 +330,7 @@ export function applyLoras(
       const urlKey = `lora_url_${index + 1}`;
       body[urlKey] = lora.source;
       keys.push(urlKey);
-      if (lora.scale !== undefined) {
+      if (lora.scale !== undefined && !family.strengthFieldUnnamed) {
         const scaleKey = `lora_scale_${index + 1}`;
         body[scaleKey] = lora.scale;
         keys.push(scaleKey);

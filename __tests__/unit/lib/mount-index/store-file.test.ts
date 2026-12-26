@@ -482,7 +482,7 @@ describe('storeMountFile — binary blobs', () => {
 describe('storeMountFile — filesystem mounts', () => {
   it('writes bytes to disk via writeFsFileBytes (auto storage)', async () => {
     repos.docMountPoints.findById.mockResolvedValue(makeMount('filesystem'));
-    writeFsMock.mockResolvedValue({ sha256: 'sha-fs', sizeBytes: 7, mtime: 123 });
+    writeFsMock.mockResolvedValue({ sha256: 'sha-fs', sizeBytes: 7, mtime: 123, indexedPath: 'notes/a.txt' });
     repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue({ id: 'l', fileId: 'f', fileType: 'txt' });
 
     const result = await storeMountFile({
@@ -527,7 +527,7 @@ describe('storeMountFile — filesystem mounts', () => {
   it('error-if-exists + force replaces the file where it stands, never deleting it first', async () => {
     repos.docMountPoints.findById.mockResolvedValue(makeMount('filesystem'));
     destExistsMock.mockResolvedValue(true);
-    writeFsMock.mockResolvedValue({ sha256: 's', sizeBytes: 1, mtime: 1 });
+    writeFsMock.mockResolvedValue({ sha256: 's', sizeBytes: 1, mtime: 1, indexedPath: 'a.txt' });
     await storeMountFile({ mountPointId: MOUNT_ID, relativePath: 'a.txt', data: Buffer.from('x'), force: true });
     expect(deleteAtDestMock).not.toHaveBeenCalled();
     expect(writeFsMock).toHaveBeenCalledWith(expect.objectContaining({ id: MOUNT_ID }), 'a.txt', Buffer.from('x'), { replace: true, createOnly: false });

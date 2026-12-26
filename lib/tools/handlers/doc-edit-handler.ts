@@ -216,7 +216,13 @@ export async function executeDocEditTool(
     }
 
     const errorMsg = publicErrorMessage(error);
-    logger.error('Unexpected error in doc-edit tool', { toolName, error: getErrorMessage(error) });
+    if ((error as { code?: unknown } | null)?.code === 'UNSUPPORTED') {
+      // A refusal too: a new name that does not suit the content
+      // (`assertNameSuitsContent`), from either kind of store.
+      logger.debug('Doc-edit tool refused', { toolName, message: errorMsg });
+    } else {
+      logger.error('Unexpected error in doc-edit tool', { toolName, error: getErrorMessage(error) });
+    }
     return {
       success: false,
       error: errorMsg,

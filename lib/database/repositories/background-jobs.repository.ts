@@ -19,7 +19,7 @@ import {
   emptyActivityCounts,
   type ActivityKind,
 } from '@/lib/background-jobs/activity-kinds';
-import { isOpenEndedTurnExtraction, laneForPriority } from '@/lib/background-jobs/job-lanes';
+import { isOpenEndedTurnExtraction, laneForPriority, memoryExtractionPassOf } from '@/lib/background-jobs/job-lanes';
 import { tableExists } from '../backends/sqlite/introspection';
 
 /**
@@ -56,26 +56,81 @@ function claimedFilter(id: string, attempts?: number): TypedQueryFilter<Backgrou
 }
 
 /**
+ * Written onto a turn's extraction jobs when the user message that opened it is
+ * deleted and some of its lines stay ({@link noteTurnJoined}, #1130).
+ */
+export interface JoinedTurn {
+  /** The user message that opens the turn those lines are in now; null for the greeting. */
+  turnOpenerMessageId: string | null;
+  /** The characters' lines that stayed. */
+  lineIds: string[];
+}
+
+/** A turn extraction's payload, as far as finding its turn needs it. */
+type TurnJobPayload = Parameters<typeof isOpenEndedTurnExtraction>[0] & { joinedTurn?: JoinedTurn };
+
+/** The opener of the turn a job's lines are in now. */
+export function currentTurnOpener(payload: TurnJobPayload): string | null {
+  return (payload.joinedTurn ? payload.joinedTurn.turnOpenerMessageId : payload.turnOpenerMessageId) ?? null;
+}
+
+/** Limits a query to one chat's extraction jobs; binds the chat id. A row with a broken payload is passed over. */
+const EXTRACTION_JOBS_OF_CHAT = `"type" = 'MEMORY_EXTRACTION'
+        AND CASE WHEN json_valid("payload") THEN json_extract("payload", '$.chatId') END = ?`;
+
+/**
+ * Note on every extraction job of the turn `openerId` opened that the turn has
+ * joined another one, so that a job which finds its opener gone knows where its
+ * lines went (`handOnJoinedTurn`, the memory extraction handler). A job whose
+ * turn had joined this one goes along.
+ *
+ * Finished jobs are noted too: a job putting itself off may be completed, and
+ * its follow-up stored, just after this; the follow-up then finds the note on
+ * the row it came from.
+ *
+ * Synchronous on the raw connection, for the transaction that deletes the opener.
+ */
+export function noteTurnJoined(db: DatabaseType, chatId: string, openerId: string, joinedTurn: JoinedTurn): void {
+  const rows = db.prepare(`SELECT "id", "payload" FROM "background_jobs" WHERE ${EXTRACTION_JOBS_OF_CHAT}`)
+    .all(chatId) as Array<{ id: string; payload: string }>;
+  const write = db.prepare('UPDATE "background_jobs" SET "payload" = ? WHERE "id" = ?');
+  const noted: string[] = [];
+  for (const row of rows) {
+    const payload = JSON.parse(row.payload) as TurnJobPayload;
+    if (memoryExtractionPassOf(payload) !== 'turn' || currentTurnOpener(payload) !== openerId) continue;
+    write.run(JSON.stringify({ ...payload, joinedTurn }), row.id);
+    noted.push(row.id);
+  }
+  logger.debug('Noted on a turn\'s extraction jobs that it joined another turn', {
+    chatId, turnOpenerMessageId: openerId, joinedTurnOpenerMessageId: joinedTurn.turnOpenerMessageId,
+    lines: joinedTurn.lineIds.length, jobIds: noted,
+  });
+}
+
+/**
  * Whether a live memory extraction job of the turn `turnOpenerMessageId` opened
  * (null: the greeting) has still to read it: waiting, running, paused (a
  * resumed job runs whatever its attempts), or failed with attempts left. A
  * backfill does not count, since it reads its turn whole whatever the chat's
- * `turn` cursor says.
+ * `turn` cursor says. A greeting's live job is closed by an anchor, and counts
+ * all the same. A job whose own turn has joined that one counts (#1130), unless
+ * its turn was opened by `exceptOpenerId`.
  *
  * Synchronous on the raw connection, for a transaction that decides by it
  * (`moveCursorsOffDoomedMessages`, #1125).
  */
-export function hasUnfinishedTurnExtraction(db: DatabaseType, chatId: string, turnOpenerMessageId: string | null): boolean {
+export function hasUnfinishedTurnExtraction(db: DatabaseType, chatId: string, turnOpenerMessageId: string | null, exceptOpenerId?: string): boolean {
   if (!tableExists(db, 'background_jobs')) return false;
   const rows = db.prepare(
     `SELECT "id", "payload" FROM "background_jobs"
-      WHERE "type" = 'MEMORY_EXTRACTION'
-        AND ("status" IN ('PENDING', 'PROCESSING', 'PAUSED') OR ("status" = 'FAILED' AND "attempts" < "maxAttempts"))
-        AND CASE WHEN json_valid("payload") THEN json_extract("payload", '$.chatId') END = ?`,
+      WHERE ("status" IN ('PENDING', 'PROCESSING', 'PAUSED') OR ("status" = 'FAILED' AND "attempts" < "maxAttempts"))
+        AND ${EXTRACTION_JOBS_OF_CHAT}`,
   ).all(chatId) as Array<{ id: string; payload: string }>;
   const unfinished = rows.filter(row => {
-    const payload = JSON.parse(row.payload) as Parameters<typeof isOpenEndedTurnExtraction>[0];
-    return isOpenEndedTurnExtraction(payload) && (payload.turnOpenerMessageId ?? null) === turnOpenerMessageId;
+    const payload = JSON.parse(row.payload) as TurnJobPayload;
+    return isOpenEndedTurnExtraction(payload.turnOpenerMessageId ? payload : { ...payload, extractionAnchorMessageId: null })
+      && currentTurnOpener(payload) === turnOpenerMessageId
+      && (exceptOpenerId === undefined || payload.turnOpenerMessageId !== exceptOpenerId);
   });
   logger.debug('Looked for an unfinished extraction of a turn', {
     chatId, turnOpenerMessageId, jobIds: unfinished.map(row => row.id),

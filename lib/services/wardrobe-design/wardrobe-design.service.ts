@@ -124,8 +124,9 @@ export async function runWardrobeInstructionDesign(
   const { repos, userId, connectionProfile, apiKey, location, input } = opts
   // Frames (`lib/chat/stream-frames.ts`), ending in `agentResult` or `error`.
   const encoder = new TextEncoder()
-  // Tools need a chat id only for scoping; nothing reads or writes a chat row with it.
-  const chatId = randomUUID()
+  // No chat is behind the run. Tools need an id for scoping, and the log lines
+  // one to share; it is made up, so it goes nowhere that names a chat row.
+  const runId = randomUUID()
 
   try {
     const [reach, brief] = await Promise.all([
@@ -135,7 +136,7 @@ export async function runWardrobeInstructionDesign(
     const anyTools = wardrobeDesignUsesTools(reach)
 
     logger.debug('Wardrobe design starting', {
-      chatId,
+      runId,
       searchStores: input.searchStores,
       searchWeb: input.searchWeb,
       reach,
@@ -198,7 +199,7 @@ export async function runWardrobeInstructionDesign(
       : []
     if (prior && priorReuse.length < prior.reuseItemIds.length) {
       logger.warn('Some reused pieces of the prior proposal are no longer on the rail; dropped', {
-        chatId,
+        runId,
         asked: prior.reuseItemIds.length,
         kept: priorReuse.length,
       })
@@ -217,7 +218,7 @@ export async function runWardrobeInstructionDesign(
     })
 
     const toolContext: ToolExecutionContext = {
-      chatId,
+      chatId: runId,
       userId,
       // Operator surface only when the stores are open; the executor admits
       // only the slate built above, and nothing above `read`. Never a mount
@@ -234,7 +235,7 @@ export async function runWardrobeInstructionDesign(
       repos,
       agentKind: 'drafting',
       userId,
-      chatId,
+      chatId: null,
       connectionProfile,
       apiKey,
       systemPrompt,
@@ -252,10 +253,10 @@ export async function runWardrobeInstructionDesign(
 
     if (!result.ok) {
       if (result.detail === 'aborted') {
-        logger.debug('Wardrobe design aborted by the client', { chatId })
+        logger.debug('Wardrobe design aborted by the client', { runId })
         return
       }
-      logger.debug('Wardrobe design ended without an answer', { chatId, detail: result.detail })
+      logger.debug('Wardrobe design ended without an answer', { runId, detail: result.detail })
       controller.enqueue(
         encodeErrorEvent(
           encoder,
@@ -275,7 +276,7 @@ export async function runWardrobeInstructionDesign(
       })
     } catch (error) {
       logger.warn('Wardrobe design answer could not be read as a proposal', {
-        chatId,
+        runId,
         answerLength: result.answer.length,
         error: getErrorMessage(error),
       })
@@ -291,7 +292,7 @@ export async function runWardrobeInstructionDesign(
     }
 
     if (parsed.proposedItems.length === 0) {
-      logger.debug('Wardrobe design proposed no pieces', { chatId, toolsExecuted: result.toolsExecuted })
+      logger.debug('Wardrobe design proposed no pieces', { runId, toolsExecuted: result.toolsExecuted })
       controller.enqueue(
         encodeErrorEvent(
           encoder,
@@ -314,7 +315,7 @@ export async function runWardrobeInstructionDesign(
     }
 
     logger.debug('Wardrobe design complete', {
-      chatId,
+      runId,
       itemCount: proposal.items.length,
       reuseCount: proposal.reuse.length,
       hasOutfit: proposal.outfit !== null,
@@ -325,11 +326,11 @@ export async function runWardrobeInstructionDesign(
     controller.enqueue(encodeAgentResultEvent(encoder, { proposal, reach }, connectionProfile, result))
   } catch (error) {
     if (signal?.aborted) {
-      logger.debug('Wardrobe design aborted by the client (during a throw)', { chatId })
+      logger.debug('Wardrobe design aborted by the client (during a throw)', { runId })
       return
     }
     const detail = getErrorMessage(error)
-    logger.error('Wardrobe design failed', { chatId, error: detail })
+    logger.error('Wardrobe design failed', { runId, error: detail })
     controller.enqueue(
       encodeErrorEvent(
         encoder,

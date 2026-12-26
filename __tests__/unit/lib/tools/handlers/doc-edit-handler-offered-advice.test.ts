@@ -1,11 +1,13 @@
 /**
- * What `doc_move_file` says when it is given a folder, and `doc_copy_file` when
- * it is given a picture (#1124). Both pointed to tools that are on no model's
- * tool list, so the call they asked for was refused. The advice now names only
- * tools in the 'full' document set.
+ * What `doc_move_file` and `doc_delete_file` say when they are given a folder,
+ * and `doc_copy_file` when it is given a picture (#1124). They pointed to tools
+ * that are on no model's tool list, or that a turn without deletions does not
+ * offer (#1133), so the call they asked for was refused. The advice now names
+ * only tools in the 'full' document set, and none that deletes.
  */
 
 import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler'
+import { docCopyFileToolDefinition } from '@/lib/tools/doc-copy-file-tool'
 import { buildToolsForProvider } from '@/lib/tools/plugin-tool-builder'
 import { resolveDocEditPath, type ResolvedPath } from '@/lib/doc-edit'
 import { databaseDocumentExists, databaseFolderExists } from '@/lib/mount-index/database-store'
@@ -49,7 +51,7 @@ afterEach(async () => {
   await fs.rm(dir, { recursive: true, force: true })
 })
 
-describe.each(['database', 'filesystem'] as const)('doc_move_file given a folder in a %s store', (mountType) => {
+describe.each(['database', 'filesystem'] as const)('a file tool given a folder in a %s store', (mountType) => {
   beforeEach(() => {
     const store = { id: 'mp-1', name: 'Shelf', basePath: dir, mountType, enabled: true, conversionStatus: 'idle' }
     jest.mocked(resolveDocEditPath).mockImplementation(async (_scope, relativePath): Promise<ResolvedPath> => ({
@@ -79,7 +81,7 @@ describe.each(['database', 'filesystem'] as const)('doc_move_file given a folder
     } as never)
   })
 
-  it('says it is a folder and how to move it with the tools on offer', async () => {
+  it('doc_move_file says it is a folder and how to move it with the tools on offer', async () => {
     const result = await executeDocEditTool(
       'doc_move_file',
       { scope: 'document_store', mount_point: 'Shelf', path: 'Drafts', new_path: 'Old Drafts' },
@@ -91,14 +93,33 @@ describe.each(['database', 'filesystem'] as const)('doc_move_file given a folder
     expect(result.error).toContain('nothing was moved')
 
     const named = namedDocTools(result.error ?? '')
-    expect(new Set(named)).toEqual(new Set(['doc_move_file', 'doc_delete_folder']))
+    expect(new Set(named)).toEqual(new Set(['doc_move_file']))
+    expect(result.error).toContain('stays behind empty, unless you have a tool to delete it')
     const offered = await offeredDocTools()
     expect(named.filter((name) => !offered.has(name))).toEqual([])
     expect(offered.has('doc_move_folder')).toBe(false)
   })
+
+  it('doc_delete_file says it is a folder, and names no tool that may be switched off', async () => {
+    const result = await executeDocEditTool(
+      'doc_delete_file',
+      { scope: 'document_store', mount_point: 'Shelf', path: 'Drafts' },
+      context,
+    )
+
+    expect(result).toMatchObject({
+      success: false,
+      error: 'Path is a folder, not a file: Drafts. doc_delete_file deletes files only; nothing was deleted.',
+    })
+  })
 })
 
 describe('doc_copy_file given a picture', () => {
+  it('has said in its description that it copies text files only (#1132)', () => {
+    expect(docCopyFileToolDefinition.function.description)
+      .toMatch(/copies text files only .*not pictures or PDFs/i)
+  })
+
   it('says that only text files are copied, and names no other tool', async () => {
     const result = await executeDocEditTool(
       'doc_copy_file',

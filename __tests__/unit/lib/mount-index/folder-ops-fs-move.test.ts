@@ -46,8 +46,8 @@ jest.mock('@/lib/mount-index/folder-paths', () => ({
   folderHasContents: (id: string, folderId: string) => mockFolderHasContents(id, folderId),
 }))
 
-import { createFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops'
-import { createFilesystemFolder } from '@/lib/mount-index/scanner'
+import { copyFolder, createFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops'
+import { createFilesystemFolder, listFilesystemFolders } from '@/lib/mount-index/scanner'
 import { BasePathUnavailableError } from '@/lib/mount-index/base-path-availability'
 
 beforeEach(async () => {
@@ -136,6 +136,77 @@ describe('moveFolder on a filesystem store', () => {
   })
 })
 
+describe('what stands in the way of a folder move on a filesystem store', () => {
+  const move = (fromPath: string, toPath: string) => moveFolder({ mountPointId: 'fs', fromPath, toPath })
+  const nothingIndexed = () => {
+    expect(mockRepos.docMountFileLinks.moveLink).not.toHaveBeenCalled()
+    expect(mockRepos.docMountFolders.update).not.toHaveBeenCalled()
+  }
+
+  it('is a broken link at the destination, which stays as it is (#1138)', async () => {
+    await fs.symlink('gone', path.join(base, 'old'))
+    await fs.symlink('Notes', path.join(base, 'linked'))
+
+    for (const from of ['Notes', 'linked']) {
+      await expect(move(from, 'old')).rejects.toMatchObject({ name: 'FileOpError', code: 'DEST_EXISTS' })
+    }
+
+    expect(await fs.readlink(path.join(base, 'old'))).toBe('gone')
+    expect((await fs.readdir(base)).sort()).toEqual(['Notes', 'linked', 'old'])
+    nothingIndexed()
+  })
+
+  it('is a broken link or a file at the destination of a copy', async () => {
+    await fs.symlink('gone', path.join(base, 'old'))
+    await fs.writeFile(path.join(base, 'plain'), 'x')
+    jest.mocked(listFilesystemFolders).mockResolvedValue([])
+
+    for (const toPath of ['old', 'plain']) {
+      await expect(copyFolder({ mountPointId: 'fs', fromPath: 'Notes', toPath })).rejects.toMatchObject({ code: 'DEST_EXISTS' })
+    }
+    expect(createFilesystemFolder).not.toHaveBeenCalled()
+  })
+
+  it('is a file or a broken link higher up in the destination, for a move and a copy', async () => {
+    await fs.symlink('gone', path.join(base, 'old'))
+    await fs.writeFile(path.join(base, 'plain'), 'x')
+    jest.mocked(listFilesystemFolders).mockResolvedValue([])
+
+    for (const toPath of ['plain/x', 'plain/x/y', 'old/x']) {
+      const refused = { name: 'FileOpError', code: 'INVALID_PATH', message: expect.not.stringContaining(base) }
+      await expect(move('Notes', toPath)).rejects.toMatchObject(refused)
+      await expect(copyFolder({ mountPointId: 'fs', fromPath: 'Notes', toPath })).rejects.toMatchObject(refused)
+    }
+    expect((await fs.readdir(base)).sort()).toEqual(['Notes', 'old', 'plain'])
+    nothingIndexed()
+  })
+
+  it('is a source that is a file or a broken link', async () => {
+    await fs.writeFile(path.join(base, 'plain'), 'x')
+    await fs.symlink('gone', path.join(base, 'old'))
+
+    for (const from of ['plain', 'old', 'nowhere']) {
+      await expect(move(from, 'new')).rejects.toMatchObject({ code: 'SOURCE_NOT_FOUND' })
+    }
+    nothingIndexed()
+  })
+
+  it('is the folder itself, by its own path or through a link to it; no folder is made', async () => {
+    await fs.symlink('Notes', path.join(base, 'linked'))
+
+    for (const to of ['Notes/New/Notes', 'linked/New/Notes']) {
+      await expect(move('Notes', to)).rejects.toMatchObject({ code: 'INVALID_PATH' })
+    }
+    expect(await fs.readdir(path.join(base, 'Notes'))).toEqual(['Deep'])
+    nothingIndexed()
+  })
+
+  it('is not the folder\'s own name in another letter case', async () => {
+    await move('Notes', 'notes')
+    expect(await fs.readdir(base)).toEqual(['notes'])
+  })
+})
+
 describe('deleteFolder on a filesystem store', () => {
   it('removes the directory and its folder row', async () => {
     await fs.mkdir(path.join(base, 'Empty'))
@@ -167,6 +238,12 @@ describe('deleteFolder on a filesystem store', () => {
     await expect(deleteFolder({ mountPointId: 'fs', relativePath: 'Ghost' })).rejects.toMatchObject({ code: 'CONFLICT' })
 
     expect(mockRepos.docMountFolders.delete).not.toHaveBeenCalled()
+  })
+
+  it('reports a file as no folder', async () => {
+    await fs.writeFile(path.join(base, 'plain'), 'x')
+    mockRepos.docMountFolders.findByMountPointAndPath.mockResolvedValue(null)
+    await expect(deleteFolder({ mountPointId: 'fs', relativePath: 'plain' })).rejects.toMatchObject({ code: 'SOURCE_NOT_FOUND' })
   })
 
   it('still reports a folder with neither a directory nor a row as not found', async () => {

@@ -45,7 +45,7 @@ import { applyWritesUnsafe } from '@/lib/background-jobs/host/job-dispatcher';
 import { saveImageToAlbumInParent } from '@/lib/background-jobs/album-save-bridge';
 import {
   createDatabaseFolder,
-  deleteDatabaseDocument,
+  deleteDatabaseDocument, moveDatabaseFile,
   deleteDatabaseFolder,
   readDatabaseDocument,
   writeDatabaseDocument,
@@ -210,6 +210,23 @@ it('still refuses a picture the album holds when nothing was deleted', async () 
   });
 
   expect(album()).toEqual([{ id: oldId, relativePath: OLD_PATH, description: 'first caption' }]);
+});
+
+it('keeps a picture the job moved out of the album, and refuses one it only renamed there', async () => {
+  const oldId = await putPicture(ALBUM, OLD_PATH);
+
+  await turn(async () => {
+    await moveDatabaseFile({ mountPointId: ALBUM, relativePath: OLD_PATH }, { mountPointId: ALBUM, relativePath: 'photos/tower.webp' });
+    await expect(keep(oldId, 'second caption')).rejects.toMatchObject({ code: 'ALREADY_SAVED' });
+    await moveDatabaseFile({ mountPointId: ALBUM, relativePath: OLD_PATH }, { mountPointId: ALBUM, relativePath: 'sketches/tower.webp' });
+    await keep(oldId, 'second caption');
+  });
+
+  expect(album()).toEqual(expect.arrayContaining([
+    { id: oldId, relativePath: 'sketches/tower.webp', description: 'first caption' },
+    { id: expect.not.stringMatching(oldId), relativePath: expect.stringMatching(/^photos\//), description: 'second caption' },
+  ]));
+  expect(album()).toHaveLength(2);
 });
 
 it('still refuses it when the job deleted some other file', async () => {

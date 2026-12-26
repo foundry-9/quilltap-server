@@ -55,6 +55,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/mount-index/converters/txt-converter.ts',
   'lib/mount-index/file-ops.ts',
   'lib/mount-index/folder-ops.ts',
+  'lib/mount-index/indexed-place.ts', // lstat along a path, to tell a symbolic link from another spelling
   'lib/mount-index/persistent-target.ts',
   'lib/mount-index/move-file-on-disk.ts',
   'lib/mount-index/same-disk-file.ts',

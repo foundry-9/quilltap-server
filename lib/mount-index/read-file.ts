@@ -4,7 +4,9 @@
  * Backs the per-file REST item route's GET. Resolves a (mountPointId,
  * relativePath) to either a UTF-8 text envelope or a base64 payload, across
  * all storage shapes: filesystem mounts (bytes on disk), database documents
- * (`doc_mount_documents`), and database blobs (`doc_mount_blobs`). Binary files
+ * (`doc_mount_documents`), and database blobs (`doc_mount_blobs`), which a
+ * filesystem mount can hold too: an upload whose bytes it keeps in the database
+ * has nothing on disk ({@link findHeldUpload}). Binary files
  * can always be read as base64; text files default to UTF-8 with optional
  * line-window pagination (`offset`/`limit`), mirroring the `doc_read_file` tool.
  *
@@ -16,11 +18,14 @@ import { promises as fs } from 'fs';
 import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { isTextFile } from '@/lib/doc-edit/path-resolver';
-import type { DocMountFile, DocMountPoint } from '@/lib/schemas/mount-index.types';
+import type { DocMountFile, DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { FileOpError } from './file-op-error';
 import { normaliseRelativePath, detectNativeText, mimeForExtension } from './path-utils';
 import { resolveFsAbsolute } from './file-ops';
+import { findHeldUpload } from './indexed-place';
+import { createServiceLogger } from '@/lib/logging/create-logger';
 
+const logger = createServiceLogger('MountIndex:ReadFile');
 
 export type FileEncoding = 'utf-8' | 'base64';
 
@@ -109,10 +114,11 @@ export async function readMountFileBytes(
         fileType: fileTypeForPath(rel),
       };
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-        throw new FileOpError(`File not found: ${rel}`, 'SOURCE_NOT_FOUND');
-      }
-      throw err;
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      const upload = await findHeldUpload(mp, rel, repos);
+      if (!upload) throw new FileOpError(`File not found: ${rel}`, 'SOURCE_NOT_FOUND');
+      logger.debug('Reading an upload a folder-backed store keeps in the database', { mountPointId: mp.id, relativePath: rel, linkId: upload.id });
+      return readBlobOf(upload);
     }
   }
 
@@ -134,12 +140,18 @@ export async function readMountFileBytes(
     };
   }
 
-  const bytes = await repos.docMountBlobs.readDataByFileId(link.fileId);
-  if (!bytes) throw new FileOpError(`Blob content missing: ${rel}`, 'SOURCE_NOT_FOUND');
-  const meta = await repos.docMountBlobs.findByMountPointAndPath(mp.id, rel);
+  return readBlobOf(link);
+}
+
+/** The bytes of a file kept as a blob, with what its row says of them. */
+async function readBlobOf(link: DocMountFileLinkWithContent): Promise<MountFileBytes> {
+  const { docMountBlobs } = getRepositories();
+  const bytes = await docMountBlobs.readDataByFileId(link.fileId);
+  if (!bytes) throw new FileOpError(`Blob content missing: ${link.relativePath}`, 'SOURCE_NOT_FOUND');
+  const meta = await docMountBlobs.findByMountPointAndPath(link.mountPointId, link.relativePath);
   return {
     bytes,
-    mimeType: meta?.storedMimeType ?? mimeForExtension(rel),
+    mimeType: meta?.storedMimeType ?? mimeForExtension(link.relativePath),
     sha256: meta?.sha256 ?? sha256OfBuffer(bytes),
     sizeBytes: meta?.sizeBytes ?? bytes.length,
     fileType: link.fileType,
@@ -162,13 +174,16 @@ export async function readMountFile(
 
   const raw = await readMountFileBytes(mp.id, rel);
 
-  // mtime: filesystem stat, document lastModified, or blob link lastModified.
+  // mtime: filesystem stat, or the lastModified of the document or blob link.
   let mtime = Date.now();
   if (isFilesystemMount(mp)) {
     try {
       const stat = await fs.stat(resolveFsAbsolute(mp, rel));
       mtime = stat.mtime.getTime();
-    } catch { /* fall back to now */ }
+    } catch {
+      const upload = await findHeldUpload(mp, rel, repos);
+      if (upload) mtime = new Date(upload.lastModified).getTime();
+    }
   } else {
     const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel);
     if (link?.lastModified) mtime = new Date(link.lastModified).getTime();

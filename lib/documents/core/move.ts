@@ -9,19 +9,21 @@
 import path from 'path';
 import { logger } from '@/lib/logger';
 import { moveResolvedFile, type ResolvedPath } from '@/lib/doc-edit';
-import { moveDatabaseDocument, DatabaseStoreError } from '@/lib/mount-index/database-store';
+import { moveDatabaseFile, DatabaseStoreError } from '@/lib/mount-index/database-store';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import { resolveProjectStore } from '@/lib/mount-index/reach';
-import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { sameStorePath } from '@/lib/mount-index/store-path-fold';
+import { publishMountChange } from '@/lib/mount-index/realtime';
 import { foldDiskPath, isAnotherFileOnDisk } from '@/lib/mount-index/same-disk-file';
+import { findIndexedEntry, indexedEntryPathAt } from '@/lib/mount-index/indexed-place';
 import { recordedMountPoint } from '@/lib/chat-documents/store-ref';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
-import { statDocument, pathTaken } from './read';
+import { statDocument, pathTaken, uploadedFileAt } from './read';
 import { afterDocumentWrite, isPathTakenError } from './write';
 import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 
@@ -52,17 +54,22 @@ function mayBeCaseOnlyDiskRename(from: string, to: string): boolean {
  * rename was refused (#1109). The name asked for is put back here.
  *
  * Null too when either path is a symbolic link ({@link respellsLink} is for
- * those) or goes through a linked folder (what is on disk then differs from it
- * by more than its spelling).
+ * those). A linked folder along a path changes nothing: both lead to one file,
+ * in the folder where it really is.
  */
 function respelledOnDisk(from: ResolvedPath, to: ResolvedPath): ResolvedPath | null {
   if (from.absolutePath !== to.absolutePath || from.entryPath !== undefined || to.entryPath !== undefined) return null;
   const newName = path.posix.basename(to.relativePath);
   if (path.posix.basename(from.relativePath) === newName) return null;
   const { diskRelativePath, ...target } = to;
-  const asked = foldDiskPath(to.relativePath);
-  if (foldDiskPath(from.relativePath) !== asked || foldDiskPath(diskRelativePath ?? to.relativePath) !== asked) return null;
-  return { ...target, absolutePath: path.join(path.dirname(to.absolutePath), newName) };
+  if (foldDiskPath(path.basename(to.absolutePath)) !== foldDiskPath(newName)) return null;
+  // The disk will have the new name, in the folder it has now.
+  const onDisk = path.posix.join(path.posix.dirname(diskRelativePath ?? to.relativePath), newName);
+  return {
+    ...target,
+    absolutePath: path.join(path.dirname(to.absolutePath), newName),
+    ...(onDisk === to.relativePath ? {} : { diskRelativePath: onDisk }),
+  };
 }
 
 /**
@@ -93,17 +100,45 @@ async function destinationTakenOnDisk(from: ResolvedPath, to: ResolvedPath, targ
 }
 
 /**
- * Move a document from one resolved path to another in the same store. A
- * database store moves the link row (`moveDatabaseDocument`); a filesystem
+ * Move an uploaded file whose bytes a folder-backed store keeps in the
+ * database, through the store's own move of one (`moveHeldUpload`, at once in
+ * the job child too). A new name that does not suit the content is `UNSUPPORTED`.
+ */
+async function renameUploadInFolderStore(
+  link: DocMountFileLinkWithContent,
+  to: ResolvedPath,
+): Promise<RenameDocumentResult> {
+  const { moveHeldUpload } = await import('@/lib/mount-index/file-ops');
+  const outcome = await moveHeldUpload({
+    linkId: link.id,
+    sourceMountPointId: link.mountPointId,
+    sourceRelativePath: link.relativePath,
+    destMountPointId: link.mountPointId,
+    destRelativePath: to.relativePath,
+  });
+  logger.debug('renameDocument: an upload kept in the database by a folder-backed store', {
+    mountPointId: link.mountPointId, linkId: link.id, from: link.relativePath, to: to.relativePath, outcome,
+  });
+  if (outcome === 'destination-taken') return { ok: false, reason: 'destination-taken' };
+  // No folder watcher sees this move.
+  publishMountChange(link.mountPointId);
+  return { ok: true };
+}
+
+/**
+ * Move a file from one resolved path to another in the same store. A
+ * database store moves the link row (`moveDatabaseFile`), of a document and of
+ * an uploaded file alike; an upload a folder-backed store keeps in the database
+ * moves the same way ({@link renameUploadInFolderStore}); a filesystem
  * path is renamed on disk, its link re-pointed (`updateLinkLocation`), and
  * then refreshed ({@link afterDocumentWrite}).
- * Never overwrites: the source must be a file ({@link statDocument}), and the
- * destination must be held by nothing — a document, a folder or an uploaded
+ * Never overwrites: the source must be a file ({@link statDocument}, or
+ * {@link uploadedFileAt}, #1131), and the destination must be held by nothing — a document, a folder or an uploaded
  * blob ({@link pathTaken}). A file that arrives there after that check is
  * refused the same way: the move itself never replaces one, in either kind of
  * store. A rename that changes only letter case is not held up by the file
- * itself. `DatabaseStoreError` UNSUPPORTED (a target extension the database
- * store cannot hold) bubbles, and so does the `FileOpError` CONFLICT of a move
+ * itself. `DatabaseStoreError` UNSUPPORTED (a new name that does not suit the
+ * content) bubbles, and so does the `FileOpError` CONFLICT of a move
  * on disk that something else saved over while it was under way
  * (`moveFileOnDisk`). A symbolic link in a folder-backed store is moved as a
  * link: the file it leads to, and that file's index entry, stay as they are, and
@@ -119,7 +154,8 @@ export async function renameDocument(
   await guardDocumentWrite({ ...to, mountPointId: to.mountPointId ?? from.mountPointId }, 'moveIn', 'renameDocument', opts);
   await guardDocumentWrite(from, 'moveOut', 'renameDocument', opts);
   const source = await statDocument(from);
-  if (source === null) return { ok: false, reason: 'source-missing' };
+  const upload = source === null ? await uploadedFileAt(from) : null;
+  if (source === null && !upload) return { ok: false, reason: 'source-missing' };
   if (source === 'folder') return { ok: false, reason: 'source-not-a-file' };
 
   if (from.mountType === 'database' && from.mountPointId) {
@@ -133,20 +169,25 @@ export async function renameDocument(
       return { ok: false, reason: 'destination-taken' };
     }
     try {
-      await moveDatabaseDocument(from.mountPointId, from.relativePath, to.relativePath);
+      await moveDatabaseFile(
+        { mountPointId: from.mountPointId, relativePath: from.relativePath },
+        { mountPointId: from.mountPointId, relativePath: to.relativePath },
+      );
     } catch (error) {
       if (error instanceof DatabaseStoreError && error.code === 'CONFLICT') {
         return { ok: false, reason: 'destination-taken' };
       }
       throw error;
     }
-    logger.debug('renameDocument: moved database document', {
+    logger.debug('renameDocument: moved a file in a database store', {
       mountPointId: from.mountPointId,
       from: from.relativePath,
       to: to.relativePath,
+      uploaded: !!upload,
     });
     return { ok: true };
   }
+  if (upload) return renameUploadInFolderStore(upload, to);
 
   const respelled = respelledOnDisk(from, to);
   if (respelled) {
@@ -165,10 +206,10 @@ export async function renameDocument(
   // before the disk move and re-pointed after it (`updateLinkLocation`, at once
   // in the job child too, #1116), so its chunks, embeddings, caption and hard-link group move
   // with it. Indexed afresh, the new path was a new file and the old one stayed
-  // in search until the watcher saw it go.
-  const link = from.mountPointId
-    ? await getRepositories().docMountFileLinks.findByMountPointAndPath(from.mountPointId, from.relativePath)
-    : null;
+  // in search until the watcher saw it go. Named through a linked folder, the
+  // file has its entry under its own path (#1135).
+  const store = from.mountPointId ? await getRepositories().docMountPoints.findById(from.mountPointId) : null;
+  const link = store ? await findIndexedEntry(store, from.relativePath) : null;
   let movedAsLink = false;
   try {
     // The disk may have the new spelling already, and only the index not.
@@ -335,12 +376,28 @@ async function rowMover(
 }
 
 /**
+ * The paths a moved file may be open under: the one it was named by and, where
+ * that runs through a linked folder of a folder-backed store, the file's own.
+ */
+async function pathsLeftBehind(store: SweepStore, oldFilePath: string, repos: RepositoryContainer): Promise<string[]> {
+  const mountPoint = store.mountPointId ? await repos.docMountPoints.findById(store.mountPointId) : null;
+  if (!mountPoint || mountPoint.mountType === 'database') return [oldFilePath];
+  const own = await indexedEntryPathAt(mountPoint, oldFilePath);
+  if (sameStorePath(own, oldFilePath)) return [oldFilePath];
+  logger.debug('A file moved through a linked folder may be open under its own path too', {
+    mountPointId: mountPoint.id, oldFilePath, own,
+  });
+  return [oldFilePath, own];
+}
+
+/**
  * Keep every `chat_documents` row still pointing at the old path (any chat's,
  * or the standalone sentinel's) in step with a move, so an open document and
  * the recent-documents list follow it instead of 404ing on the next read.
  * Rows are matched by the store they reach, not the words they were recorded
  * with, so a file opened as `project` in one chat and by store name in another
- * follows a move made through either. Best-effort: the move already landed (or
+ * follows a move made through either; so does one opened by its own path when
+ * the move named it through a linked folder. Best-effort: the move already landed (or
  * is buffered, {@link rowMover}), so a tracking failure is logged and never
  * thrown. Returns how many rows moved.
  *
@@ -376,14 +433,16 @@ export async function sweepChatDocumentsAfterMove(
         }
       : {};
     let rowsUpdated = 0;
-    for (const row of await repos.chatDocuments.findByFilePath(params.oldFilePath)) {
-      if (!(await sameStore(row))) continue;
-      const updated = await moveRow(row, {
-        filePath: params.newFilePath,
-        displayTitle: newDisplayTitle,
-        ...newAddress,
-      });
-      if (updated) rowsUpdated++;
+    for (const oldFilePath of await pathsLeftBehind(params, params.oldFilePath, repos)) {
+      for (const row of await repos.chatDocuments.findByFilePath(oldFilePath)) {
+        if (!(await sameStore(row))) continue;
+        const updated = await moveRow(row, {
+          filePath: params.newFilePath,
+          displayTitle: newDisplayTitle,
+          ...newAddress,
+        });
+        if (updated) rowsUpdated++;
+      }
     }
     if (rowsUpdated > 0) {
       logger.info('Swept chat_documents after a document move', {

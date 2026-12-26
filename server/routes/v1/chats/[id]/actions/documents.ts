@@ -433,7 +433,7 @@ export async function handleOpenDocument(
       isNew: opened.isNew,
       origin: { kind: 'opened-by-user' },
       // A character_read:false document must not be announced to characters.
-      hiddenFromCharacters: contentHiddenFromCharacters(content, filePath),
+      hiddenFromCharacters: contentHiddenFromCharacters(content, filePath, opened.diskRelativePath),
     });
 
     return successResponse({
@@ -599,7 +599,7 @@ export async function handleWriteDocument(
         diffContent: data.diffContent,
         // Derive from the content just written — its frontmatter is the
         // authority, and a brand-new hidden file isn't indexed yet.
-        hiddenFromCharacters: contentHiddenFromCharacters(data.content, data.filePath),
+        hiddenFromCharacters: contentHiddenFromCharacters(data.content, data.filePath, written.diskRelativePath),
       })
     : null;
 

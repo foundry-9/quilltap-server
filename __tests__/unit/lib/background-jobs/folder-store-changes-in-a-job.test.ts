@@ -326,6 +326,24 @@ describe('a file written by a turn in a folder-backed store', () => {
     expect(rows()).toEqual([{ id: original, relativePath: 'a.md', description: CAPTION }]);
   });
 
+  const itWithLinks = process.platform === 'win32' ? it.skip : it;
+  itWithLinks('is indexed where it really is when written through a symbolic link or a linked folder (#1135)', async () => {
+    await fs.mkdir(path.join(dir, 'Drafts'));
+    await fs.symlink('../a.md', path.join(dir, 'Drafts/link.md'));
+    await fs.mkdir(path.join(dir, 'Kept'));
+    await fs.symlink('Kept', path.join(dir, 'Alias'));
+    await turn(async () => {
+      await edit('Drafts/link.md', EDITED);
+      await write('Alias/new.md', NEW_TEXT);
+      await copyFile({ sourceMountPointId: FOLDER, sourcePath: 'a.md', destMountPointId: FOLDER, destPath: 'Alias/copy.md' });
+    });
+
+    expect(paths()).toEqual(['Kept/copy.md', 'Kept/new.md', 'a.md']);
+    await expectIndexed('a.md', EDITED);
+    await expectIndexed('Kept/new.md', NEW_TEXT);
+    expect(rows().find(r => r.relativePath === 'a.md')).toEqual({ id: original, relativePath: 'a.md', description: CAPTION });
+  });
+
   it('keeps the text saved outside the room after the edit', async () => {
     await turn(() => edit('a.md', EDITED), async () => {
       await fs.writeFile(path.join(dir, 'a.md'), LATER);
@@ -473,6 +491,40 @@ describe('a file the turn deleted in a folder-backed store', () => {
     expect(buffered).not.toContain('docMountChunks.replaceForLink');
     expect(paths()).toEqual([]);
     expect(db.prepare('SELECT COUNT(*) AS n FROM doc_mount_chunks WHERE mountPointId = ?').get(FOLDER).n).toBe(0);
+  });
+});
+
+describe('an upload the turn deleted, whose bytes the folder-backed store keeps in the database', () => {
+  let upload: string;
+  beforeEach(async () => {
+    const data = Buffer.from('The chart as it was uploaded.\n');
+    ({ link: { id: upload } } = await mockRepos.docMountFileLinks.linkBlobContent({
+      mountPointId: FOLDER, relativePath: 'u.md', fileName: 'u.md', folderId: null, description: 'Uploaded',
+      originalFileName: 'u.md', originalMimeType: 'text/markdown', storedMimeType: 'text/markdown',
+      data, sha256: createHash('sha256').update(data).digest('hex'),
+    }));
+  });
+
+  it.each([['before the commit', true], ['never', false]])('leaves its path to a new file, the watcher passing %s (#1131)', async (_when, passes) => {
+    const buffered = await turn(async () => {
+      await remove('u.md');
+      expect(paths()).toEqual(['a.md']);
+      await write('u.md', NEW_TEXT);
+    }, async () => { if (passes) await watcher('a.md', 'u.md'); });
+
+    expect(buffered).not.toContain('docMountFileLinks.deleteWithGC');
+    expect(paths()).toEqual(['a.md', 'u.md']);
+    expect(textOf('u.md')).toBe(NEW_TEXT.trim());
+    expect(rows().find(r => r.relativePath === 'u.md')?.id).not.toBe(upload);
+  });
+
+  it('leaves its path to a moved file, which keeps its entry and caption (#1131)', async () => {
+    await turn(async () => {
+      await remove('u.md');
+      await move('a.md', 'u.md');
+    }, () => watcher('a.md', 'u.md'));
+    expect(paths()).toEqual(['u.md']);
+    expectOriginalAt('u.md');
   });
 });
 

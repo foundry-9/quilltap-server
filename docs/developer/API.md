@@ -729,7 +729,7 @@ A stored file's id is its document-store link id (`doc_mount_file_links.id`). Ev
 
 #### Delete refusal
 
-Every route that deletes a stored file goes through one door, `deleteStoredFile(linkId, { dissociate })` (`lib/files/delete-stored-file.ts`): `DELETE /api/v1/files/[id]`, `/api/v1/images/[id]`, `/api/v1/chat-files/[id]`, `/api/v1/photos/[id]`, `/api/v1/characters/[id]/photos/[linkId]`, `/api/v1/characters/[id]/avatar-rolls/[fileId]`, `DELETE` on `/api/v1/mount-points/[id]/files/[...path]` and `/blobs/[...path]`, and `POST /api/v1/mount-points/[id]?action=delete-file` (the CLI's `stores delete`), which takes `dissociate: true` in its JSON body instead of the query. The door works by link id, so a link with no `files` row deletes like any other. It counts the file's uses (a character's portrait or chat avatar, a message attachment) under the link id. A file in use is refused with `400`, `details.code: "FILE_HAS_ASSOCIATIONS"` and `details.associations` (`{ characters: [{ id, name, usage }], messages: [{ chatId, chatName, messageId }] }`). `dissociate=true` takes the file out of those uses first (a message that carried it gets a note that its attachment was deleted). The door then removes the link where it now is (a moved link included) with its meta, subjects and aliases, and drops cached thumbnails. Content another link still holds stays. A disabled store refuses with `409`. Deletes are permanent.
+Every route that deletes a stored file goes through one door, `deleteStoredFile(linkId, { dissociate })` (`lib/files/delete-stored-file.ts`): `DELETE /api/v1/files/[id]`, `/api/v1/images/[id]`, `/api/v1/chat-files/[id]`, `/api/v1/photos/[id]`, `/api/v1/characters/[id]/photos/[linkId]`, `/api/v1/characters/[id]/avatar-rolls/[fileId]`, `DELETE` on `/api/v1/mount-points/[id]/files/[...path]` and `/blobs/[...path]`, and `POST /api/v1/mount-points/[id]?action=delete-file` (the CLI's `stores delete`), which takes `dissociate: true` in its JSON body instead of the query. The door works by link id, so a link with no `files` row deletes like any other. It counts the file's uses (a character's portrait or chat avatar, a message attachment) under the link id. A file in use is refused with `400`, `details.code: "FILE_HAS_ASSOCIATIONS"` and `details.associations` (`{ characters: [{ id, name, usage }], messages: [{ chatId, chatName, messageId }] }`). With `dissociate=true` the door goes ahead: it removes the link where it now is (a moved link included) with its meta, subjects and aliases, drops cached thumbnails, and then takes the file out of those uses (a message that carried it gets a note that its attachment was deleted). A delete that is refused or fails leaves the uses as they were. Content another link still holds stays. A disabled store refuses with `409`. Deletes are permanent.
 
 On `DELETE /api/v1/files/[id]`, `force=true` also means `dissociate=true`, and for an archive bundle (an id that is no link, alias or stored file) it discards a bundle that still holds the only copy of archived effects (without it, `400 ARCHIVE_BUNDLE_HELD`).
 
@@ -788,7 +788,7 @@ The body is `ImageProfileCreateSchema` (`lib/image-gen/image-profile-input.ts`),
 
 - `parameters` is an open bag. Host-owned keys (`size`, `aspectRatio`, `quality`, `style`, `n`, `seed`, `guidanceScale`, `steps`, `negativePrompt`) map to named `ImageGenParams` fields; every other key is forwarded to the plugin as `ImageGenParams.profileParameters`.
 - `parameters.loras` is reserved: a list of `{ source, scale, triggerPhrase?, label? }`, validated on `POST` and `PUT` by `ImageLoraSpecSchema` (`lib/schemas/profile.types.ts`). `source` must be non-empty and `scale` a finite number in 0–10; a malformed list is a `400` with the issue under `parameters.loras` and nothing written.
-- A list longer than the model's cap is stored as given; `lib/image-gen/params-builder.ts` applies the cap at request time and names each adapter it drops.
+- A list longer than the model's cap is stored as given; `capLoras` (`lib/image-gen/lora-support.ts`) fits it at request time: it leaves out sources of a kind the model does not take (for a model that takes a URL and no repository, also a HuggingFace page that is not the file, and an `http://` address), applies the cap, clamps each `scale` to the model's range, and logs each change. The profile editor marks the same rows through the same `loraStandings` (`lib/image-gen/lora-standing.ts`).
 
 #### Model lists and options
 
@@ -1034,9 +1034,9 @@ The `[id]` actions share the error mapping in `lib/mount-index/file-op-status.ts
 - `copy-file` produces an independent file. Between database stores it is a second link sharing a content-addressed row until either side is written, carrying caption, extracted text and policy flags; between folder stores a byte copy (copy-on-write clone where supported), never a hard link. `force` replaces in place through the destination's writer, so a failed copy leaves the old file; a forced database-to-database copy reports `strategy: 'byte-copy'`.
 - `link-file` makes a true hard link and never byte-copies or overwrites. Both ends join a `linkGroupId`, so a write through either path repoints both and re-chunks the sibling. Cross-storage or cross-device is `400 UNSUPPORTED`.
 - `unlink-file` takes a file out of its hard-link group; it keeps its content and forks on its next write, and a group left with one member dissolves (`groupId: null` when it was in none).
-- `delete-folder` without `recursive` removes empty folders only (`409 NOT_EMPTY`). With `recursive`, every indexed file goes through the stored-file delete (`deleteStoredFiles`; shared content is reclaimed with its last link), then folders deepest first. Two things refuse it before anything is deleted: a filesystem folder holding unindexed files (`409 CONFLICT`), and a file inside that is in use (`400` `FILE_HAS_ASSOCIATIONS` with the uses of all the files in `details.associations`, as every other stored-file delete answers). Send `dissociate: true` in the body to take the files out of those uses and delete the folder.
-- `move-folder` within a store moves rows or renames on disk; into another store it moves file by file through `move-file`, removes the emptied source folders, and rolls back on a failure part-way.
-- `copy-folder` copies file by file through `copy-file`, empty subfolders included. Refused onto an existing folder (`409 DEST_EXISTS`) or into itself (`400 INVALID_PATH`); a failure part-way removes the copies made.
+- `delete-folder` without `recursive` removes empty folders only (`409 NOT_EMPTY`). With `recursive`, every indexed file goes through the stored-file delete (`deleteStoredFiles`; shared content is reclaimed with its last link), then folders deepest first. A folder that is a symbolic link is deleted as the link, with or without `recursive`, and what it leads to stays. Two things refuse a recursive delete before anything is deleted: a filesystem folder holding unindexed files (`409 CONFLICT`), and a file inside that is in use (`400` `FILE_HAS_ASSOCIATIONS` with the uses of all the files in `details.associations`, as every other stored-file delete answers). Send `dissociate: true` in the body to take the files out of those uses and delete the folder.
+- `move-folder` within a store moves rows or renames on disk; into another store it moves file by file through `move-file`, removes the emptied source folders, and rolls back on a failure part-way. A folder that is itself a symbolic link moves as the link within its store and is `400 UNSUPPORTED` for another store. A destination path below a file is `400 INVALID_PATH`.
+- `copy-folder` copies file by file through `copy-file`, empty subfolders included. Refused onto an existing folder (`409 DEST_EXISTS`) or into itself (`400 INVALID_PATH`); a failure part-way removes the copies made. A folder reached through a symbolic link is copied from where it really is. `leftOut` in the answer lists the source paths that were not copied: files the store does not index, and symbolic links (names `isOsCruftName` knows, such as `.DS_Store`, are not listed).
 
 ### Notes: photos
 
@@ -1538,7 +1538,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `1d606c5e3cd19bc5bb98b5a2ac71b183e3b0f8c4050af4513b3449d4ea8c6bf2`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `659aa286af76d709db0e2ae503d204398e73bff2e91c254dc5caf90726d14a4d`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -1969,7 +1969,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| DELETE | — | destructive | Remove a photo from the character's album through `deleteStoredFile`; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`, which clears the avatar pointers to it first |  | json |
+| DELETE | — | destructive | Remove a photo from the character's album through `deleteStoredFile`; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`, which also clears the avatar pointers to it |  | json |
 
 - `DELETE` query: `dissociate` string
 - `DELETE` response: `CharacterPhotoRemovedResponse`
@@ -2089,7 +2089,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 |---|---|---|---|---|---|
 | POST | — | read | Answers 400: an action is required |  | json |
 | POST | `tag` | write | Tag a chat file with a character |  | json |
-| DELETE | — | destructive | Delete a chat file by its link id through `deleteStoredFile`; the message it is attached to is a use, so it refuses (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`, which takes it off the message first |  | json |
+| DELETE | — | destructive | Delete a chat file by its link id through `deleteStoredFile`; the message it is attached to is a use, so it refuses (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`, which also takes it off the message |  | json |
 
 - `POST ?action=tag` body: `tagType` 'CHARACTER', required; `tagId` string, required
 - `DELETE` query: `dissociate` string

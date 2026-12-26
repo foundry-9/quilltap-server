@@ -2,9 +2,8 @@
  * NanoGPT LoRA wire dialects and per-model image options.
  *
  * NanoGPT spells LoRA fields three different ways across its model families,
- * and none of it is discoverable — the detailed listing tags a model `lora`
- * but leaves `allowed_passthrough_parameters` empty. So the dialect table is
- * static, and these tests are what keeps it honest:
+ * and the detailed listing seldom says which — most models carry only a `lora`
+ * tag. So the dialect table is static, and these tests are what keeps it honest:
  *
  *   1. each family maps to its own keys, with the right cap;
  *   2. an over-cap list is capped and the dropped sources are named — never
@@ -19,13 +18,16 @@
 import {
   applyLoras,
   applyPassthroughParameters,
+  loraFormatUnconfirmed,
   matchLoraFamily,
   NANOGPT_LORA_FAMILIES,
   NANOGPT_PASSTHROUGH_KEYS,
+  UNCONFIRMED_LORA_MODELS,
 } from '@/plugins/dist/qtap-plugin-nanogpt/image-loras';
-import { STATIC_IMAGE_MODELS } from '@/plugins/dist/qtap-plugin-nanogpt/models';
+import { STATIC_IMAGE_MODEL_IDS, STATIC_IMAGE_MODELS } from '@/plugins/dist/qtap-plugin-nanogpt/models';
 import { getNanoGPTImageOptionsSchema } from '@/plugins/dist/qtap-plugin-nanogpt/image-provider';
 import { fieldAppliesToModel } from '@/lib/plugins/model-matchers';
+import { matchModel } from '@/lib/image-gen/orientation';
 
 describe('matchLoraFamily', () => {
   it('takes the longest matching prefix', () => {
@@ -40,6 +42,49 @@ describe('matchLoraFamily', () => {
     expect(matchLoraFamily('hidream')).toBeUndefined();
     expect(matchLoraFamily('recraft-v3')).toBeUndefined();
     expect(matchLoraFamily(undefined)).toBeUndefined();
+  });
+});
+
+/**
+ * #1128. Models NanoGPT's live catalog says take adapters, by a `lora` tag, a
+ * `supported_parameters.loras` field or the description. The MiniMax H3 pair
+ * name their fields there. For the others nothing of NanoGPT's confirms the
+ * spelling, so no LoRA field is sent and the profile says why.
+ */
+describe('models NanoGPT lists as taking LoRAs (#1128)', () => {
+  const loras = [1, 2, 3].map((n) => ({ source: `https://example.test/${n}.safetensors`, scale: n }));
+
+  it.each(['minimax-h3/text-to-image', 'minimax-h3/image-edit'])('sends %s the fields it names, and no strength', (model) => {
+    expect(matchModel(STATIC_IMAGE_MODELS, model)?.loraSupport).toEqual({
+      maxLoras: 3,
+      scale: { min: 1, max: 1, default: 1 },
+      sourceKinds: ['url'],
+    });
+    const body: Record<string, unknown> = {};
+    expect(applyLoras(body, model, loras, undefined).dropped).toEqual([]);
+    expect(body).toEqual({ lora_url_1: loras[0].source, lora_url_2: loras[1].source, lora_url_3: loras[2].source });
+  });
+
+  const lorasGroup = (model: string) => getNanoGPTImageOptionsSchema(model).groups.find((group) => group.title === 'LoRA Adapters');
+
+  it.each([...UNCONFIRMED_LORA_MODELS])('sends %s no LoRA field, and the profile says the format is not confirmed', (model) => {
+    const body: Record<string, unknown> = {};
+    expect(applyLoras(body, model, loras, undefined)).toMatchObject({ keys: [], dialect: null });
+    expect(body).toEqual({});
+    expect(matchModel(STATIC_IMAGE_MODELS, model)?.loraSupport).toBeUndefined();
+    expect(lorasGroup(model)?.helpText).toContain('is not confirmed');
+  });
+
+  it('says no such thing of any other model', () => {
+    for (const model of ['hidream', 'flux-2-dev-lora', 'minimax-h3/text-to-image']) expect(lorasGroup(model)).toBeUndefined();
+  });
+
+  it('declares none for the plain models beside them', () => {
+    for (const model of ['qwen-image-2.1/text-to-image', 'qwen-image-2.1/edit', 'anima/text-to-image', 'flux-2-klein-base-4b/edit', 'minimax-h3-image']) {
+      expect(matchLoraFamily(model)).toBeUndefined();
+      expect(loraFormatUnconfirmed(model)).toBe(false);
+      expect(matchModel(STATIC_IMAGE_MODELS, model)?.loraSupport).toBeUndefined();
+    }
   });
 });
 
@@ -258,8 +303,19 @@ describe('declared model catalogue', () => {
     }
   });
 
+  it('offers no id NanoGPT has stopped listing, and still sends adapters to a profile saved with one', () => {
+    expect(STATIC_IMAGE_MODEL_IDS).not.toContain('gpt-image-1.5');
+    expect(STATIC_IMAGE_MODEL_IDS.filter((id) => id.startsWith('wavespeed-ai/'))).toEqual([]);
+    expect(STATIC_IMAGE_MODEL_IDS).toContain('flux-2-dev-lora');
+    const model = 'wavespeed-ai/flux-2-klein-base-4b/edit-lora';
+    expect(matchModel(STATIC_IMAGE_MODELS, model)?.loraSupport?.maxLoras).toBe(3);
+    const body: Record<string, unknown> = {};
+    applyLoras(body, model, [{ source: 'inkwell/wash-style', scale: 0.5 }], undefined);
+    expect(body).toEqual({ lora_url_1: 'inkwell/wash-style', lora_scale_1: 0.5 });
+  });
+
   it('leaves the non-LoRA flagships without loraSupport', () => {
-    for (const id of ['hidream', 'recraft-v3', 'gpt-image-1.5']) {
+    for (const id of ['hidream', 'recraft-v3', 'gpt-image-2']) {
       expect(STATIC_IMAGE_MODELS.find(m => m.id === id)?.loraSupport).toBeUndefined();
     }
   });

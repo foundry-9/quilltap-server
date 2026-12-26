@@ -7,7 +7,7 @@
 import { logger } from '@/lib/logger';
 import { deleteResolvedFile, type ResolvedPath } from '@/lib/doc-edit';
 import { deleteDatabaseDocument } from '@/lib/mount-index/database-store';
-import { statDocument } from './read';
+import { statDocument, uploadedFileAt } from './read';
 import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 
 /**
@@ -38,13 +38,19 @@ export async function deleteDocument(
   }
 
   const existing = await statDocument(resolved);
-  if (existing === null) return 'not-found';
+  // An upload whose bytes the store keeps in the database has nothing on disk;
+  // the store's own delete takes its link row away (#1131).
+  const upload = existing === null ? await uploadedFileAt(resolved) : null;
+  if (existing === null && !upload) return 'not-found';
   if (existing === 'folder') return 'not-a-file';
   if (resolved.mountPointId) {
     // Loaded here, not at the top: file-ops brings the converters with it,
     // which nothing else in the document core needs at load time.
     const { deleteFile } = await import('@/lib/mount-index/file-ops');
-    const result = await deleteFile({ mountPointId: resolved.mountPointId, relativePath: resolved.relativePath });
+    const result = await deleteFile({
+      mountPointId: resolved.mountPointId,
+      relativePath: upload?.relativePath ?? resolved.relativePath,
+    });
     logger.debug('deleteDocument: deleted a filesystem store file and its index row', {
       mountPointId: resolved.mountPointId,
       relativePath: resolved.relativePath,

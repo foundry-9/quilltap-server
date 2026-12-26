@@ -52,7 +52,7 @@ jest.mock('@/lib/mount-index/database-store', () => ({
   databaseDocumentExists: jest.fn().mockResolvedValue(true),
   databaseFolderExists: jest.fn().mockResolvedValue(false),
   deleteDatabaseDocument: jest.fn(),
-  moveDatabaseDocument: jest.fn().mockResolvedValue(undefined),
+  moveDatabaseFile: jest.fn().mockResolvedValue(undefined),
   createDatabaseFolder: jest.fn(),
   deleteDatabaseFolder: jest.fn(),
   moveDatabaseFolder: jest.fn().mockResolvedValue(undefined),
@@ -114,14 +114,14 @@ import { resolveDocEditPath } from '@/lib/doc-edit'
 import { getRepositories } from '@/lib/repositories/factory'
 import {
   databaseDocumentExists,
-  moveDatabaseDocument,
+  moveDatabaseFile,
   moveDatabaseFolder,
 } from '@/lib/mount-index/database-store'
 
 const mockResolveDocEditPath = resolveDocEditPath as jest.Mock
 const mockGetRepositories = getRepositories as jest.Mock
 const mockDatabaseDocumentExists = databaseDocumentExists as jest.Mock
-const mockMoveDatabaseDocument = moveDatabaseDocument as jest.Mock
+const mockMoveDatabaseFile = moveDatabaseFile as jest.Mock
 const mockMoveDatabaseFolder = moveDatabaseFolder as jest.Mock
 
 const mockRepos = {
@@ -156,7 +156,7 @@ describe('doc-edit move handlers sync chat_documents pointers', () => {
     jest.clearAllMocks()
     mockGetRepositories.mockReturnValue(mockRepos)
     mockDatabaseDocumentExists.mockImplementation(async (_mountPointId: string, relativePath: string) => relativePath === 'old/name.md')
-    mockMoveDatabaseDocument.mockResolvedValue(undefined)
+    mockMoveDatabaseFile.mockResolvedValue(undefined)
     mockMoveDatabaseFolder.mockResolvedValue(undefined)
     mockRepos.chats.findById.mockResolvedValue(null)
     mockRepos.projects.findById.mockResolvedValue(null)
@@ -198,7 +198,10 @@ describe('doc-edit move handlers sync chat_documents pointers', () => {
     )
 
     expect(result.success).toBe(true)
-    expect(mockMoveDatabaseDocument).toHaveBeenCalledWith('mp-1', 'old/name.md', 'new/title.md')
+    expect(mockMoveDatabaseFile).toHaveBeenCalledWith(
+      { mountPointId: 'mp-1', relativePath: 'old/name.md' },
+      { mountPointId: 'mp-1', relativePath: 'new/title.md' },
+    )
     expect(mockRepos.chatDocuments.findByFilePath).toHaveBeenCalledWith('old/name.md')
     expect(mockRepos.chatDocuments.update).toHaveBeenCalledWith('row-lore', {
       filePath: 'new/title.md',

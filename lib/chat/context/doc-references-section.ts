@@ -179,10 +179,14 @@ export async function resolveDocReference(
   })
   if (!resolved.mountPointId) return null
 
-  const link = await context.repos.docMountFileLinks.findByMountPointAndPath(
-    resolved.mountPointId,
-    resolved.relativePath
-  )
+  // Through a symbolic link, or in other letters than the disk's, the file has
+  // its entry under the path as the disk has it (#1135).
+  const { docMountFileLinks } = context.repos
+  const link =
+    (await docMountFileLinks.findByMountPointAndPath(resolved.mountPointId, resolved.relativePath)) ??
+    (resolved.diskRelativePath
+      ? await docMountFileLinks.findByMountPointAndPath(resolved.mountPointId, resolved.diskRelativePath)
+      : null)
   if (!link) return null
 
   return {

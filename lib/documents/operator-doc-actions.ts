@@ -220,11 +220,17 @@ export interface OpenedDocumentFile {
    * reference the opener typed, which may be a name the store later gives up.
    */
   mountPointId?: string;
+  /** The path the file has on disk, when that is another one (`ResolvedPath.diskRelativePath`). */
+  diskRelativePath?: string;
 }
 
+/** The part of a resolved path that whoever tells a chat of the file must ask about. */
+const diskPathOfResolved = (resolved: ResolvedPath): Pick<ResolvedPath, 'diskRelativePath'> =>
+  resolved.diskRelativePath === undefined ? {} : { diskRelativePath: resolved.diskRelativePath };
+
 /** The part of a resolved path an opened document carries on. */
-function storeOf(resolved: ResolvedPath): Pick<OpenedDocumentFile, 'mountPointId'> {
-  return resolved.mountPointId ? { mountPointId: resolved.mountPointId } : {};
+function storeOf(resolved: ResolvedPath): Pick<OpenedDocumentFile, 'mountPointId' | 'diskRelativePath'> {
+  return { ...(resolved.mountPointId ? { mountPointId: resolved.mountPointId } : {}), ...diskPathOfResolved(resolved) };
 }
 
 /**
@@ -291,7 +297,8 @@ export async function openDocumentFile(
  * mtime surfaces as a {@link DocumentConflictError} for the route to map.
  * With `createOnly` it is the core's {@link createDocument} instead: `mtime`
  * is not read, and a path anything holds is the same conflict, with nothing
- * written.
+ * written. Answers the file's path on disk too, when it is another one than was
+ * given: `contentHiddenFromCharacters` has to be asked about both.
  */
 export async function writeDocumentFile(
   ctx: DocumentAccessContext,
@@ -303,7 +310,7 @@ export async function writeDocumentFile(
     mtime?: number;
     createOnly?: boolean;
   },
-): Promise<{ mtime: number }> {
+): Promise<{ mtime: number; diskRelativePath?: string }> {
   const resolved = await resolveOperatorDocPath(ctx, {
     scope: params.scope,
     filePath: params.filePath,
@@ -313,14 +320,14 @@ export async function writeDocumentFile(
   if (params.createOnly) {
     const made = await createDocument(resolved, params.content);
     if (!made.created) throw new DocumentConflictError('Something is already at that name; nothing was written.');
-    return { mtime: made.mtime };
+    return { mtime: made.mtime, ...diskPathOfResolved(resolved) };
   }
 
   if (await viewTargetFor(resolved)) {
     throw new DocumentReadOnlyError(`${params.filePath} is shown read-only and cannot be written from the editor`);
   }
 
-  return writeDocument(resolved, params.content, params.mtime);
+  return { ...(await writeDocument(resolved, params.content, params.mtime)), ...diskPathOfResolved(resolved) };
 }
 
 /**

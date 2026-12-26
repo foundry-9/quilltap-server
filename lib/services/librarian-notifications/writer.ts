@@ -38,7 +38,9 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { formatScopedUri, formatDocStoreUri } from '@/lib/doc-edit/qtap-uri';
 import { policyFor } from '@/lib/doc-edit/document-policy';
+import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
+import { diskPathOf } from '@/lib/mount-index/indexed-place';
 import type { MessageEvent } from '@/lib/schemas/types';
 
 // ---------------------------------------------------------------------------
@@ -60,25 +62,45 @@ import type { MessageEvent } from '@/lib/schemas/types';
 //     still exists).
 // ---------------------------------------------------------------------------
 
-/** True when a document's own frontmatter hides it from characters. Pure. */
-export function contentHiddenFromCharacters(content: string, relativePath?: string | null): boolean {
-  return !policyFor(relativePath, 'markdown', content).characterRead;
+/**
+ * True when a document's own frontmatter, or the folder it is in, hides it from
+ * characters. Pure. Pass every path that leads to it: the one as typed and, in a
+ * folder-backed store, the one it has on disk (`ResolvedPath.diskRelativePath`).
+ * A linked folder leads into `Disguises/` from a path that does not say so.
+ */
+export function contentHiddenFromCharacters(content: string, ...relativePaths: Array<string | null | undefined>): boolean {
+  return [relativePaths[0], ...relativePaths.slice(1).filter(Boolean)]
+    .some((relativePath) => !policyFor(relativePath, 'markdown', content).characterRead);
 }
 
 /**
  * True when the indexed document at (mountPointId, relativePath) is
  * `character_read:false`. Returns false for non-mount scopes, missing links,
  * or any lookup error — an announcement is never blocked by a transient fault.
+ *
+ * In a folder-backed store the entry is under the path as the disk has it, so
+ * a file named through a symbolic link, or in other letters than the disk's, is
+ * looked up there too (#1135), as the `doc_*` gates do (`policyLinkFor`). A file
+ * under `Disguises/` is hidden before any scan has indexed it.
  */
 export async function documentHiddenFromCharacters(
   mountPointId: string | null | undefined,
   relativePath: string | null | undefined,
 ): Promise<boolean> {
   if (!mountPointId || !relativePath) return false;
+  if (isUnderDisguisesFolder(relativePath)) return true;
   try {
     const repos = getRepositories();
     const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
-    return link?.allowCharacterRead === false;
+    if (link?.allowCharacterRead === false) return true;
+    const store = await repos.docMountPoints.findById(mountPointId);
+    if (!store || store.mountType === 'database') return false;
+    const onDisk = await diskPathOf(store, relativePath);
+    if (onDisk === relativePath) return false;
+    const own = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, onDisk);
+    const hidden = isUnderDisguisesFolder(onDisk) || own?.allowCharacterRead === false;
+    logger.debug('Asked whether a document is hidden under its path on disk', { mountPointId, relativePath, onDisk, hidden });
+    return hidden;
   } catch {
     return false;
   }

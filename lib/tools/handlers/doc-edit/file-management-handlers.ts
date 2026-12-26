@@ -13,8 +13,11 @@ import fs from 'fs/promises';
 import {
   resolveDocEditPath,
   assertDiskEntryInStore,
+  deleteResolvedFile,
+  moveResolvedFolder,
   isTextFile,
   parseQtapUri,
+  PathResolutionError,
   type DocEditScope,
   type ResolvedPath,
 } from '@/lib/doc-edit';
@@ -128,13 +131,15 @@ export async function handleMoveFile(
           mountPointId: resolvedSource.mountPointId,
           from: resolvedSource.relativePath,
         });
-        // Name only tools a model is offered: doc_move_folder is not one (#1124).
+        // Name only tools a model is offered: doc_move_folder is not one
+        // (#1124), and a turn that allows no deletions has no
+        // doc_delete_folder (#1133).
         return {
           success: false,
           error:
             `Path is a folder, not a file: ${input.path}. doc_move_file moves files only; nothing was moved. ` +
             `To rename or move a folder, move each file in it to the new folder path with doc_move_file ` +
-            `(parent folders are created), then remove the empty folder with doc_delete_folder.`,
+            `(parent folders are created). The old folder then stays behind empty, unless you have a tool to delete it.`,
         };
       case 'destination-taken':
         return destinationTaken;
@@ -441,7 +446,7 @@ export async function handleDeleteFile(
     return { success: false, error: `File not found: ${input.path}` };
   }
   if (outcome === 'not-a-file') {
-    return { success: false, error: `Path is a folder, not a file: ${input.path}. Use doc_delete_folder to remove folders.` };
+    return { success: false, error: `Path is a folder, not a file: ${input.path}. doc_delete_file deletes files only; nothing was deleted.` };
   }
 
   logger.info('Deleted document', { path: input.path, scope, mountType: resolved.mountType });
@@ -593,7 +598,7 @@ export async function handleDeleteFolder(
       }
       if (errorMsg.toLowerCase().includes('not found')) {
         if (await databaseDocumentExists(resolved.mountPointId, resolved.relativePath)) {
-          return { success: false, error: `Path is a file, not a folder: ${input.path}. Use doc_delete_file to delete files.` };
+          return { success: false, error: `Path is a file, not a folder: ${input.path}. doc_delete_folder deletes folders only; nothing was deleted.` };
         }
       }
       return { success: false, error: errorMsg };
@@ -618,7 +623,10 @@ export async function handleDeleteFolder(
       if (error instanceof FileOpError && error.code === 'SOURCE_NOT_FOUND') {
         return { success: false, error: `Folder not found: ${input.path}` };
       }
-      if (error instanceof FileOpError && error.code === 'CONFLICT' && errorMsg.includes('not empty')) {
+      // The listing does not show an upload kept in the database, so the store's
+      // own refusal, which names it, is passed on.
+      const holdsUploads = errorMsg.includes('uploaded file(s)');
+      if (error instanceof FileOpError && error.code === 'CONFLICT' && errorMsg.includes('not empty') && !holdsUploads) {
         return {
           success: false,
           error: `Folder is not empty: ${input.path}. Only empty folders can be deleted. Use doc_list_files to see the contents.`,
@@ -627,6 +635,10 @@ export async function handleDeleteFolder(
       }
       return { success: false, error: errorMsg };
     }
+  } else if (stat && resolved.entryPath !== undefined) {
+    // In a project's legacy directory, a symbolic link to a folder: the link
+    // goes, and the folder it leads to stays, as in a store.
+    await deleteResolvedFile(resolved);
   } else {
     // A project's legacy directory, in no store.
     if (!stat) {
@@ -750,60 +762,46 @@ export async function handleMoveFolder(
       return { success: false, error: `Source path is not a folder: ${input.path}` };
     }
   } catch {
-    return { success: false, error: `Source folder not found: ${input.path}` };
+    // In a store the folder move answers: one that holds only uploads kept in
+    // the database has no directory.
+    if (!resolvedSource.mountPointId) return { success: false, error: `Source folder not found: ${input.path}` };
   }
 
-  if (resolvedSource.mountPointId) {
-    // A folder-backed store: the store's folder move renames the directory
-    // and carries its folder rows and file links along in place (ids,
-    // captions, chunks and embeddings kept; each link's policy re-derived
-    // from its new path), and sweeps the open documents under it.
-    try {
+  try {
+    if (resolvedSource.mountPointId) {
+      // A folder-backed store: the store's folder move renames the directory
+      // and carries its folder rows and file links along in place (ids,
+      // captions, chunks and embeddings kept; each link's policy re-derived
+      // from its new path), and sweeps the open documents under it.
       await moveFolder({
         mountPointId: resolvedSource.mountPointId,
         fromPath: resolvedSource.relativePath,
         destMountPointId: resolvedDest.mountPointId,
         toPath: resolvedDest.relativePath,
       });
-    } catch (error) {
-      const errorMsg = publicErrorMessage(error);
-      logger.debug('doc_move_folder refused by the store', { from: input.path, to: input.new_path, scope, error: getErrorMessage(error) });
-      if (error instanceof FileOpError && error.code === 'DEST_EXISTS') {
-        return { success: false, error: `Destination already exists: ${input.new_path}. Move will not overwrite existing folders.` };
-      }
-      if (error instanceof FileOpError && error.code === 'SOURCE_NOT_FOUND') {
-        return { success: false, error: `Source folder not found: ${input.path}` };
-      }
-      return { success: false, error: errorMsg };
+    } else {
+      // A project's legacy directory, in no store: nothing is indexed, so the
+      // move on disk is all there is, and the open documents follow it here.
+      await moveResolvedFolder(resolvedSource, resolvedDest);
+      await sweepChatDocumentsAfterFolderMove({
+        scope,
+        mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
+        mountPointId: resolvedSource.mountPointId,
+        oldFolderPath: resolvedSource.relativePath,
+        newFolderPath: resolvedDest.relativePath,
+      }, { logFields: { chatId: context.chatId } });
     }
-  } else {
-    // A project's legacy directory, in no store. Check the destination doesn't
-    // already exist; skip for a case-only rename — on a case-insensitive
-    // filesystem the probe would find the source itself.
-    const folderCaseOnlyRename =
-      resolvedSource.absolutePath !== resolvedDest.absolutePath &&
-      resolvedSource.absolutePath.toLowerCase() === resolvedDest.absolutePath.toLowerCase();
-    if (!folderCaseOnlyRename) {
-      try {
-        await fs.access(resolvedDest.absolutePath);
-        return { success: false, error: `Destination already exists: ${input.new_path}. Move will not overwrite existing folders.` };
-      } catch {
-        // Good — destination doesn't exist
-      }
+  } catch (error) {
+    const errorMsg = publicErrorMessage(error);
+    logger.debug('doc_move_folder refused', { from: input.path, to: input.new_path, scope, error: getErrorMessage(error) });
+    if ((error instanceof FileOpError && error.code === 'DEST_EXISTS')
+      || (error instanceof PathResolutionError && error.code === 'PATH_TAKEN')) {
+      return { success: false, error: `Destination already exists: ${input.new_path}. Move will not overwrite existing folders.` };
     }
-
-    assertDiskEntryInStore(resolvedSource);
-    assertDiskEntryInStore(resolvedDest);
-    await fs.mkdir(path.dirname(resolvedDest.absolutePath), { recursive: true });
-    await fs.rename(resolvedSource.absolutePath, resolvedDest.absolutePath);
-
-    await sweepChatDocumentsAfterFolderMove({
-      scope,
-      mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
-      mountPointId: resolvedSource.mountPointId,
-      oldFolderPath: resolvedSource.relativePath,
-      newFolderPath: resolvedDest.relativePath,
-    }, { logFields: { chatId: context.chatId } });
+    if (error instanceof FileOpError && error.code === 'SOURCE_NOT_FOUND') {
+      return { success: false, error: `Source folder not found: ${input.path}` };
+    }
+    return { success: false, error: errorMsg };
   }
 
   logger.info('Moved folder', {

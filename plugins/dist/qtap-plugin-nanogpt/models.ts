@@ -143,7 +143,7 @@ const FLAGSHIP_IMAGE_MODELS: ImageGenerationModelInfo[] = [
   { id: 'flux-2-dev', name: 'FLUX.2 Dev' },
   { id: 'flux-2-pro', name: 'FLUX.2 Pro' },
   { id: 'recraft-v3', name: 'Recraft V3' },
-  { id: 'gpt-image-1.5', name: 'GPT Image 1.5' },
+  { id: 'gpt-image-2', name: 'GPT Image 2' },
 ];
 
 /**
@@ -159,6 +159,8 @@ const LORA_FAMILY_NAMES: Record<string, string> = {
   'wavespeed-ai/flux-2-klein-base-9b': 'FLUX.2 Klein Base 9B (WaveSpeed)',
   'z-image-turbo-lora': 'Z-Image Turbo LoRA',
   'wavespeed-ai/krea-v2/turbo-lora': 'Krea V2 Turbo LoRA (WaveSpeed)',
+  'minimax-h3/text-to-image': 'MiniMax H3 Image',
+  'minimax-h3/image-edit': 'MiniMax H3 Image (edit)',
   'pruna-ai/p-image/text-to-image-lora': 'Pruna P-Image LoRA (text to image)',
   'pruna-ai/p-image/edit-lora': 'Pruna P-Image LoRA (edit)',
   'flux-lora': 'FLUX LoRA (fal)',
@@ -177,11 +179,15 @@ export const STATIC_IMAGE_MODELS: ImageGenerationModelInfo[] = [
 ];
 
 /**
- * Curated image-generation model ids. The image provider unions these with
- * the live `/api/v1/image-models` listing; `hidream` is also NanoGPT's own
- * server-side default when a request omits the model.
+ * Curated image-generation model ids to offer. The image provider unions these
+ * with the live `/api/v1/image-models` listing; `hidream` is also NanoGPT's own
+ * server-side default when a request omits the model. A retired LoRA family is
+ * left out: its entry above only says what a saved profile's model takes, and
+ * the host offers none that this list lacks.
  */
-export const STATIC_IMAGE_MODEL_IDS: string[] = STATIC_IMAGE_MODELS.map((m) => m.id);
+export const STATIC_IMAGE_MODEL_IDS: string[] = STATIC_IMAGE_MODELS
+  .map((m) => m.id)
+  .filter((id) => !NANOGPT_LORA_FAMILIES.some((family) => family.retired && family.prefix === id));
 
 /**
  * Curated embedding models with their published dimensions, mirrored from

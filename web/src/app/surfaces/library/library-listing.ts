@@ -623,11 +623,17 @@ export class LibraryListing {
     const name = folderName(path);
     const ops = this.source().ops();
     try {
-      await (mode === 'move' ? ops.moveFolder : ops.copyFolder)(this.toStorePath(path), {
-        mountPointId: destination.mountPointId,
-        path: joinFolder(destination.folder, name),
-      });
+      const from = this.toStorePath(path);
+      const to = { mountPointId: destination.mountPointId, path: joinFolder(destination.folder, name) };
+      let leftOut: string[] = [];
+      if (mode === 'move') await ops.moveFolder(from, to);
+      else leftOut = (await ops.copyFolder(from, to)).leftOut ?? [];
       this.toasts.success(`Folder "${name}" ${PAST[mode]}`);
+      if (leftOut.length > 0) {
+        const named = leftOut.slice(0, 3).join(', ');
+        const more = leftOut.length > 3 ? ` and ${leftOut.length - 3} more` : '';
+        this.toasts.info(`Left behind, for this store keeps no account of them: ${named}${more}`);
+      }
       this.transfer.set(null);
     } catch (error) {
       this.toasts.error(apiErrorMessage(error, `The folder would not be ${PAST[mode]}`));

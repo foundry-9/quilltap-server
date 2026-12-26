@@ -270,6 +270,24 @@ describe('LibraryBrowser', () => {
     expect(page().querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('names what the copy of a folder left behind', async () => {
+    const leftOut = ['drafts/a.blend', 'drafts/b.blend', 'drafts/c.blend', 'drafts/twin.md'];
+    open(storeView('mp-shelf'), { 'POST /api/v1/mount-points/mp-shelf?action=copy-folder': { files: 2, leftOut } });
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    await press('Folder actions for drafts');
+    await press('Copy to…');
+    await vi.waitFor(() => expect(page().querySelector('[role="dialog"] select')).not.toBeNull());
+    const select = page().querySelector<HTMLSelectElement>('[role="dialog"] select')!;
+    select.value = 'mp-attic';
+    select.dispatchEvent(new Event('change'));
+    await press('trunk');
+    await press('Copy');
+    await vi.waitFor(() => expect(said()).toHaveLength(2));
+    expect(sent('POST')[0].body).toEqual({ fromPath: 'drafts', toPath: 'trunk/drafts', destMountPointId: 'mp-attic' });
+    expect(said()[0]).toBe('Folder "drafts" copied');
+    expect(said()[1]).toContain('drafts/a.blend, drafts/b.blend, drafts/c.blend and 1 more');
+  });
+
   it('files an upload in the folder being browsed, unless the store holds those bytes already', async () => {
     const matches = [{ matches: [{ mountPointId: 'mp-shelf', relativePath: 'drafts/old.md' }] }, { matches: [] }];
     const put = vi.fn();

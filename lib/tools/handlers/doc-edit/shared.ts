@@ -322,6 +322,18 @@ export async function assertWriteDoesNotTargetPeerVault(
 // protected filenames. The write gate therefore checks readability first.
 // ============================================================================
 
+/** What a gate needs to know about where a read or a write lands. */
+type WriteTarget = { mountPointId?: string; relativePath: string; diskRelativePath?: string };
+
+/**
+ * Every path a gate that goes by path must ask about: the one as typed, and in
+ * a folder-backed store the one it leads to on disk, which is another where the
+ * path runs through a symbolic link (`ResolvedPath.diskRelativePath`).
+ */
+function pathsOf(target: WriteTarget): string[] {
+  return target.diskRelativePath === undefined ? [target.relativePath] : [target.relativePath, target.diskRelativePath];
+}
+
 /**
  * The own-vault core guard for a file operation (read, write, create, delete,
  * move). The resolver has already refused the root and the core folders; this
@@ -329,11 +341,11 @@ export async function assertWriteDoesNotTargetPeerVault(
  * No-op unless the resolution carried `ownVaultGuarded`.
  */
 export function assertOwnVaultFileOpen(
-  target: { ownVaultGuarded?: boolean; relativePath: string; mountPointId?: string },
+  target: { ownVaultGuarded?: boolean } & WriteTarget,
   context: DocEditToolContext
 ): void {
   if (!target.ownVaultGuarded) return;
-  if (!isOwnVaultCorePath(target.relativePath, 'file')) return;
+  if (!pathsOf(target).some((p) => isOwnVaultCorePath(p, 'file'))) return;
   logger.info('Refused own-vault core file for an opaque character', {
     characterId: context.characterId,
     mountPointId: target.mountPointId,
@@ -367,8 +379,6 @@ export function ownVaultEntryFilter(
 // The operator (operatorOverride) is never restricted and never lectured.
 // ============================================================================
 
-/** What a gate needs to know about where a write lands. */
-type WriteTarget = { mountPointId?: string; relativePath: string };
 
 /**
  * Refuse a write (create, edit, move, delete) into the core of ANOTHER
@@ -385,7 +395,7 @@ export async function assertPeerVaultCoreClosedToWrites(
 ): Promise<void> {
   if (context.operatorOverride === true) return;
   if (!context.characterId || !target.mountPointId) return;
-  if (!isPeerVaultClosedToWrites(target.relativePath, operation)) return;
+  if (!pathsOf(target).some((p) => isPeerVaultClosedToWrites(p, operation))) return;
   const owner = await getRepositories().characters.findByStorePointerRaw(target.mountPointId);
   if (!owner || owner.id === context.characterId) return;
   logger.info('Refused write to another character\'s core vault files', {
@@ -415,8 +425,11 @@ export async function assertNotOwnerOverlayFile(
 ): Promise<void> {
   if (context.operatorOverride === true) return;
   if (!target.mountPointId) return;
-  const segments = ownVaultPathSegments(target.relativePath);
-  if (segments.length !== 1 || !OWNER_OVERLAY_FILE_KEYS.has(segments[0].toLowerCase())) return;
+  const isOverlayFile = pathsOf(target).some((p) => {
+    const segments = ownVaultPathSegments(p);
+    return segments.length === 1 && OWNER_OVERLAY_FILE_KEYS.has(segments[0].toLowerCase());
+  });
+  if (!isOverlayFile) return;
   const repos = getRepositories();
   const project = await repos.projects.findByStorePointerRaw(target.mountPointId);
   const group = project ? null : await repos.groups.findByStorePointerRaw(target.mountPointId);

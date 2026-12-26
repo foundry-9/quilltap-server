@@ -392,10 +392,9 @@ export async function writeDocumentResponse(
   ctx: DocumentAccessContext,
   params: DocumentTarget & { content: string; mtime?: number; createOnly?: boolean },
   log: DocumentHttpLog,
-): Promise<{ ok: true; mtime: number } | DocumentHttpFailure> {
+): Promise<{ ok: true; mtime: number; diskRelativePath?: string } | DocumentHttpFailure> {
   try {
-    const { mtime } = await writeDocumentFile(ctx, params);
-    return { ok: true, mtime };
+    return { ok: true, ...(await writeDocumentFile(ctx, params)) };
   } catch (error) {
     const message = getErrorMessage(error);
 

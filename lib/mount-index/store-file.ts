@@ -306,7 +306,8 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       // Not asked to overwrite: a file that arrived since the check is kept.
       createOnly: strategy === 'error-if-exists' && !input.force,
     });
-    const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel);
+    // Written through a symbolic link, the file's entry is under its own path.
+    const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, fsResult.indexedPath);
     return {
       mountPointId: mp.id,
       relativePath: rel,

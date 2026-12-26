@@ -110,9 +110,12 @@ export async function runScenarioBuilder(
   // Frames (`lib/chat/stream-frames.ts`), ending in `agentResult` or `error`.
   const encoder = new TextEncoder()
 
-  // Tools need a chat id only for scoping; nothing reads or writes a chat row
-  // with a synthetic one (the read-only slate posts no Librarian notices).
-  const chatId = input.chat?.id ?? randomUUID()
+  // The chat the run's calls are logged and accounted to; none while a chat is
+  // still being set up.
+  const chatId = input.chat?.id ?? null
+  // Tools need an id for scoping, and the log lines one to share. Made up when
+  // there is no chat, so it goes nowhere that names a chat row.
+  const runId = chatId ?? randomUUID()
   const webReach = await resolveScenarioWebReach(input.mode, connectionProfile, repos, userId)
   const webAvailable = webReach.searchTool || webReach.nativeSearch
 
@@ -125,6 +128,8 @@ export async function runScenarioBuilder(
     })
 
     logger.debug('Scenario Builder run starting', {
+      chatId,
+      runId,
       mode: input.mode,
       castCount: input.characterIds.length,
       namedGroupCount: input.groupIds?.length ?? 0,
@@ -198,7 +203,7 @@ export async function runScenarioBuilder(
     })
 
     const toolContext: ToolExecutionContext = {
-      chatId,
+      chatId: runId,
       userId,
       projectId: input.projectId ?? undefined,
       // embeddingProfileId omitted → the user's default embedding profile.
@@ -230,10 +235,10 @@ export async function runScenarioBuilder(
 
     if (!result.ok) {
       if (result.detail === 'aborted') {
-        logger.debug('Scenario Builder run aborted by the client', { chatId })
+        logger.debug('Scenario Builder run aborted by the client', { chatId, runId })
         return
       }
-      logger.debug('Scenario Builder run ended without a scene', { chatId, detail: result.detail })
+      logger.debug('Scenario Builder run ended without a scene', { chatId, runId, detail: result.detail })
       controller.enqueue(
         encodeErrorEvent(
           encoder,
@@ -248,6 +253,7 @@ export async function runScenarioBuilder(
     const scenario = result.answer.trim()
     logger.debug('Scenario Builder run complete', {
       chatId,
+      runId,
       scenarioLength: scenario.length,
       toolsExecuted: result.toolsExecuted,
       usage: result.usage,
@@ -255,11 +261,11 @@ export async function runScenarioBuilder(
     controller.enqueue(encodeAgentResultEvent(encoder, { scenario, webAvailable }, connectionProfile, result))
   } catch (error) {
     if (signal?.aborted) {
-      logger.debug('Scenario Builder run aborted by the client (during a throw)', { chatId })
+      logger.debug('Scenario Builder run aborted by the client (during a throw)', { chatId, runId })
       return
     }
     const detail = getErrorMessage(error)
-    logger.error('Scenario Builder run failed', { chatId, error: detail })
+    logger.error('Scenario Builder run failed', { chatId, runId, error: detail })
     controller.enqueue(
       encodeErrorEvent(
         encoder,

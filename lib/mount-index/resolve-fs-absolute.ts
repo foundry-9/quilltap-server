@@ -9,9 +9,33 @@
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { locateEntry, PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { assertBasePathAvailable, BasePathUnavailableError } from './base-path-availability';
 import { FileOpError } from './file-op-error';
 
 const logger = createServiceLogger('MountIndex:ResolveFsAbsolute');
+
+/**
+ * Refuse a change to a folder-backed store whose own folder is not there (an
+ * unplugged drive, an unshared host path). Every path in it reads as missing
+ * then: a write would build the missing tree, and a delete or a move would take
+ * a file or folder that is still on the drive for one that is gone, and drop or
+ * re-file its index entries. Asked before anything is read or changed.
+ *
+ * @throws FileOpError('CONFLICT') when the store's folder cannot be reached
+ */
+export async function assertStoreFolderReachable(mp: DocMountPoint, relativePath: string): Promise<void> {
+  try {
+    await assertBasePathAvailable(mp.basePath);
+  } catch (err) {
+    if (!(err instanceof BasePathUnavailableError)) throw err;
+    logger.warn('Refusing to change a store whose folder cannot be reached', {
+      mountPointId: mp.id,
+      relativePath,
+      reason: err.reason,
+    });
+    throw new FileOpError(err.message, 'CONFLICT');
+  }
+}
 
 /**
  * The absolute path of a file in a folder-backed store.

@@ -44,6 +44,7 @@ import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reac
 import { listDatabaseFiles, listDatabaseBlobTexts } from '@/lib/mount-index/database-store';
 import { createDocument, pathTaken, pictureWithoutText, readDocument, readDocumentForEdit, writeDocument, type DocumentRead } from '@/lib/documents/core';
 import { svgFitsAsTextDocument } from '@/lib/mount-index/path-utils';
+import { diskPathOf } from '@/lib/mount-index/indexed-place';
 import { compilePathGlob } from '@/lib/doc-edit/path-glob';
 // Imported from the module, not the barrel: the canonical-path rule is the
 // resolver's own, and the handler tests that mock the barrel must still get it.
@@ -480,7 +481,7 @@ export async function handleWriteFile(
   const origin = await resolveActorOrigin(context);
   // Derived from the content just written — a character_read:false document
   // (including a brand-new one) must not be announced to characters.
-  const hiddenFromCharacters = contentHiddenFromCharacters(contentToWrite, resolved.relativePath);
+  const hiddenFromCharacters = contentHiddenFromCharacters(contentToWrite, resolved.relativePath, resolved.diskRelativePath);
   if (previousContent === null) {
     await postLibrarianWriteAnnouncement({
       chatId: context.chatId,
@@ -623,7 +624,7 @@ export async function handleStrReplace(
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
     change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, content, newContent, displayTitle) },
-    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
+    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath, resolved.diskRelativePath),
   });
 
   const result: DocStrReplaceOutput = {
@@ -748,7 +749,7 @@ export async function handleInsertText(
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
     change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, content, newContent, displayTitle) },
-    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
+    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath, resolved.diskRelativePath),
   });
 
   const result: DocInsertTextOutput = {
@@ -881,6 +882,28 @@ export async function handleGrep(
     }
   };
 
+  // What a path must start with to be searched, as the disk has it. The walk
+  // does not enter a linked folder: what is in one is found where it really is,
+  // so a path through one is followed there first. Null when it leaves the store.
+  const onDiskPrefix = async (baseDir: string, mountPointName?: string): Promise<string | null> => {
+    if (!input.path) return '';
+    try {
+      const onDisk = await diskPathOf({ basePath: baseDir }, input.path);
+      logger.debug('doc_grep: limiting the search to a path on disk', { mountPoint: mountPointName, path: input.path, onDisk });
+      return onDisk !== '' && input.path.endsWith('/') ? `${onDisk}/` : onDisk;
+    } catch (error) {
+      if (!isPathOutsideBaseError(error)) throw error;
+      logger.warn('doc_grep: a path to search leaves its store', { mountPoint: mountPointName, path: input.path, reason: error.reason });
+      // Named with its store, the path is a mistake worth saying; otherwise the
+      // other stores may still have it.
+      if (!input.mount_point) return null;
+      throw new PathResolutionError(
+        `The path "${input.path}" is not inside the document store "${mountPointName}"; nothing was searched.`,
+        'TRAVERSAL_ATTEMPT'
+      );
+    }
+  };
+
   // Walk a directory and search files. `isBlocked` drops files hidden from
   // characters by character_read:false (keyed by mount-relative path).
   const walkAndSearch = async (
@@ -890,6 +913,8 @@ export async function handleGrep(
     makeUri?: (relPath: string) => string,
     isBlocked?: (relativePath: string) => boolean
   ): Promise<void> => {
+    const startsWith = await onDiskPrefix(baseDir, mountPointName);
+    if (startsWith === null) return;
     try {
       const walkRecursive = async (dir: string): Promise<void> => {
         if (matches.length >= maxResults) return;
@@ -906,7 +931,7 @@ export async function handleGrep(
             if (entry.name.startsWith('.')) continue;
             await walkRecursive(fullPath);
           } else if (entry.isFile()) {
-            if (input.path && !relativePath.startsWith(input.path)) continue;
+            if (!relativePath.startsWith(startsWith)) continue;
             if (isBlocked && isBlocked(relativePath)) continue;
             const displayPath = displayPrefix ? `${displayPrefix}/${relativePath}` : relativePath;
             await searchFile(fullPath, displayPath, mountPointName, makeUri, relativePath);
@@ -1169,9 +1194,13 @@ export async function handleListFiles(
     // The walk starts at the base or at the folder inside it — placed there by
     // the containment rule, symlinks resolved, never by joining the two.
     let startDir = baseDir;
+    // Where the walk really is: the rules that hide a file go by its own path,
+    // and the folder named may be a link, or run through one.
+    let startOnDisk = '';
     if (folder) {
       try {
         startDir = await resolveInside(baseDir, folder, { realpath: true });
+        startOnDisk = await diskPathOf({ basePath: baseDir }, folder);
       } catch (error) {
         if (!isPathOutsideBaseError(error)) throw error;
         logger.warn('doc_list_files: refused a folder outside its base directory', {
@@ -1187,6 +1216,14 @@ export async function handleListFiles(
       }
     }
 
+    const isLeftOut = (fullPath: string, kind: 'file' | 'folder'): boolean => {
+      const onDisk = path.join(startOnDisk, path.relative(startDir, fullPath));
+      return [path.relative(baseDir, fullPath), onDisk].some((p) =>
+        isHiddenFromCharacterCaller(p, context)
+        || (kind === 'file' && !!isBlocked?.(p))
+        || !!isHiddenEntry?.(p, kind));
+    };
+
     try {
       const walkRecursive = async (dir: string): Promise<void> => {
         const entries = await fs.readdir(dir, { withFileTypes: true });
@@ -1196,7 +1233,7 @@ export async function handleListFiles(
 
           if (entry.isDirectory()) {
             if (entry.name.startsWith('.')) continue; // Skip hidden dirs
-            if (isHiddenEntry?.(relativePath, 'folder')) continue;
+            if (isLeftOut(fullPath, 'folder')) continue;
             // Add folder entry
             files.push({
               path: relativePath,
@@ -1210,8 +1247,7 @@ export async function handleListFiles(
             if (recursive) await walkRecursive(fullPath);
           } else if (entry.isFile()) {
             if (matchesPattern && !matchesPattern(relativePath)) continue;
-            if (isBlocked && isBlocked(relativePath)) continue;
-            if (isHiddenEntry?.(relativePath, 'file')) continue;
+            if (isLeftOut(fullPath, 'file')) continue;
 
             try {
               const stat = await fs.stat(fullPath);

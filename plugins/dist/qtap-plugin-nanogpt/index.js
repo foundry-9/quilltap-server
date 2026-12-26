@@ -34,6 +34,11 @@ var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
 var import_runtime = require("@quilltap/plugin-sdk/runtime");
 var logger = (0, import_runtime.createPluginLogger)("qtap-plugin-nanogpt");
 var INDEXED_SCALE = { min: 0, max: 4, default: 1, step: 0.1 };
+var MINIMAX_H3 = {
+  dialect: "indexed",
+  support: { maxLoras: 3, scale: { min: 1, max: 1, default: 1 }, sourceKinds: ["url"] },
+  strengthFieldUnnamed: true
+};
 var NANOGPT_LORA_FAMILIES = [
   // ---- indexed: lora_url_N / lora_scale_N ---------------------------------
   {
@@ -54,12 +59,14 @@ var NANOGPT_LORA_FAMILIES = [
   {
     prefix: "wavespeed-ai/flux-2-klein-base-4b",
     dialect: "indexed",
-    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
+    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] },
+    retired: true
   },
   {
     prefix: "wavespeed-ai/flux-2-klein-base-9b",
     dialect: "indexed",
-    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
+    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] },
+    retired: true
   },
   {
     prefix: "z-image-turbo-lora",
@@ -69,8 +76,11 @@ var NANOGPT_LORA_FAMILIES = [
   {
     prefix: "wavespeed-ai/krea-v2/turbo-lora",
     dialect: "indexed",
-    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
+    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] },
+    retired: true
   },
+  { prefix: "minimax-h3/text-to-image", ...MINIMAX_H3 },
+  { prefix: "minimax-h3/image-edit", ...MINIMAX_H3 },
   // ---- weights: lora_weights / lora_scale / hf_api_token ------------------
   {
     prefix: "pruna-ai/p-image/text-to-image-lora",
@@ -108,6 +118,25 @@ var NANOGPT_LORA_FAMILIES = [
 function matchLoraFamily(model) {
   if (!model) return void 0;
   return NANOGPT_LORA_FAMILIES.filter((family) => model === family.prefix || model.startsWith(family.prefix)).sort((a, b) => b.prefix.length - a.prefix.length)[0];
+}
+var UNCONFIRMED_LORA_MODELS = [
+  "flux-2-klein-base-4b/text-to-image-lora",
+  "flux-2-klein-base-4b/edit-lora",
+  "flux-2-klein-base-9b/text-to-image-lora",
+  "flux-2-klein-base-9b/edit-lora",
+  "krea-v2/turbo-lora",
+  "qwen-image-2.1/text-to-image-lora",
+  "qwen-image-2.1/edit-lora",
+  "anima/text-to-image-lora",
+  "krea/v3/lora",
+  "p-h3-image",
+  "blackforestlabs/flux-3/klein/text-to-image",
+  "blackforestlabs/flux-3/klein/edit-image",
+  "blackforestlabs/flux-3/klein/base/text-to-image",
+  "blackforestlabs/flux-3/klein/base/edit-image"
+];
+function loraFormatUnconfirmed(model) {
+  return model !== void 0 && UNCONFIRMED_LORA_MODELS.includes(model);
 }
 var NANOGPT_PASSTHROUGH_KEYS = [
   "num_inference_steps",
@@ -159,7 +188,7 @@ function applyLoras(body, model, loras, profileParameters) {
       const urlKey = `lora_url_${index + 1}`;
       body[urlKey] = lora.source;
       keys.push(urlKey);
-      if (lora.scale !== void 0) {
+      if (lora.scale !== void 0 && !family.strengthFieldUnnamed) {
         const scaleKey = `lora_scale_${index + 1}`;
         body[scaleKey] = lora.scale;
         keys.push(scaleKey);
@@ -299,7 +328,7 @@ var FLAGSHIP_IMAGE_MODELS = [
   { id: "flux-2-dev", name: "FLUX.2 Dev" },
   { id: "flux-2-pro", name: "FLUX.2 Pro" },
   { id: "recraft-v3", name: "Recraft V3" },
-  { id: "gpt-image-1.5", name: "GPT Image 1.5" }
+  { id: "gpt-image-2", name: "GPT Image 2" }
 ];
 var LORA_FAMILY_NAMES = {
   "flux-2-dev-lora": "FLUX.2 Dev LoRA",
@@ -309,6 +338,8 @@ var LORA_FAMILY_NAMES = {
   "wavespeed-ai/flux-2-klein-base-9b": "FLUX.2 Klein Base 9B (WaveSpeed)",
   "z-image-turbo-lora": "Z-Image Turbo LoRA",
   "wavespeed-ai/krea-v2/turbo-lora": "Krea V2 Turbo LoRA (WaveSpeed)",
+  "minimax-h3/text-to-image": "MiniMax H3 Image",
+  "minimax-h3/image-edit": "MiniMax H3 Image (edit)",
   "pruna-ai/p-image/text-to-image-lora": "Pruna P-Image LoRA (text to image)",
   "pruna-ai/p-image/edit-lora": "Pruna P-Image LoRA (edit)",
   "flux-lora": "FLUX LoRA (fal)"
@@ -322,7 +353,7 @@ var STATIC_IMAGE_MODELS = [
     loraSupport: family.support
   }))
 ];
-var STATIC_IMAGE_MODEL_IDS = STATIC_IMAGE_MODELS.map((m) => m.id);
+var STATIC_IMAGE_MODEL_IDS = STATIC_IMAGE_MODELS.map((m) => m.id).filter((id) => !NANOGPT_LORA_FAMILIES.some((family) => family.retired && family.prefix === id));
 var STATIC_EMBEDDING_MODELS = [
   {
     id: "text-embedding-3-small",
@@ -998,40 +1029,31 @@ var NanoGPTImageProvider = class {
     }
     const payload = await response.json();
     const entries = Array.isArray(payload.data) ? payload.data : [];
+    const loraModels = entries.filter(
+      (e) => e.tags?.includes("lora") || Boolean(e.supported_parameters?.loras)
+    );
     detailedCatalog = new Map(entries.map((entry) => [entry.id, entry]));
     detailedCatalogFetchedAt = Date.now();
     logger4.debug("Cached the detailed NanoGPT image catalog", {
       context: "NanoGPTImageProvider.fetchDetailedCatalog",
       count: entries.length,
-      loraTagged: entries.filter((e) => e.tags?.includes("lora")).length
+      loraModels: loraModels.length
     });
+    const unmapped = loraModels.filter((e) => !matchLoraFamily(e.id) && !loraFormatUnconfirmed(e.id)).map((e) => e.id);
+    if (unmapped.length > 0) {
+      logger4.warn("NanoGPT lists LoRA models whose request format this plugin does not know", {
+        context: "NanoGPTImageProvider.fetchDetailedCatalog",
+        models: unmapped
+      });
+    }
     return entries;
   }
 };
-function getNanoGPTImageModels() {
-  const models = STATIC_IMAGE_MODELS.map((model) => ({ ...model }));
-  if (!catalogIsFresh()) {
-    return models;
-  }
-  const known = new Set(models.map((m) => m.id));
-  for (const entry of detailedCatalog.values()) {
-    if (known.has(entry.id)) continue;
-    if (entry.capabilities?.image_generation !== true) continue;
-    if (!entry.tags?.includes("lora")) continue;
-    if (matchLoraFamily(entry.id)) continue;
-    models.push({
-      id: entry.id,
-      name: entry.name ?? entry.id,
-      description: entry.description,
-      supportedSizes: entry.supported_parameters?.resolutions,
-      loraSupport: {
-        maxLoras: 1,
-        sourceKinds: ["url", "hf-repo"]
-      }
-    });
-  }
-  return models;
-}
+var UNCONFIRMED_LORA_GROUP = {
+  title: "LoRA Adapters",
+  helpText: "NanoGPT assures us that this model takes LoRA adapters, but the form in which it wishes to receive them is not confirmed. Until it is, none will be sent, and pictures are painted without. Any adapters this profile keeps remain in its possession, quite unharmed.",
+  fields: []
+};
 function getNanoGPTImageOptionsSchema(model) {
   const entry = catalogEntry(model);
   const sizes = entry?.supported_parameters?.resolutions?.length ? entry.supported_parameters.resolutions : FALLBACK_SIZES;
@@ -1116,7 +1138,8 @@ function getNanoGPTImageOptionsSchema(model) {
         title: "NanoGPT Image Options",
         helpText: "NanoGPT routes each request to the named model's own atelier, so these controls mean whatever that establishment takes them to mean \u2014 and the ones it has no use for are simply not offered. Sizes and the image count come from the model's own advertised capabilities where NanoGPT publishes them.",
         fields
-      }
+      },
+      ...loraFormatUnconfirmed(model) ? [UNCONFIRMED_LORA_GROUP] : []
     ]
   };
 }
@@ -1459,15 +1482,13 @@ var plugin = (0, import_runtime7.defineProvider)({
     createProvider: () => new NanoGPTImageProvider(),
     getConstraints: () => NANOGPT_IMAGE_CONSTRAINTS,
     /**
-     * Image models with their LoRA capabilities. The curated families carry a
-     * real `loraSupport` because their wire dialect is known statically —
-     * NanoGPT's listing advertises a `lora` tag but leaves
-     * `allowed_passthrough_parameters` empty, so the tag can say a model takes
-     * adapters and never which spelling it wants. Models the live catalog tags
-     * but the dialect table does not know are surfaced with the capability and
-     * no mapping, and the request builder refuses to guess for them.
+     * Image models with their LoRA capabilities. Only a family whose wire
+     * dialect is in the static table declares `loraSupport`. For most models
+     * NanoGPT's listing has only a `lora` tag, which cannot say which
+     * spelling a model wants, and declaring support on it would offer
+     * adapters that are never sent.
      */
-    getModels: () => getNanoGPTImageModels(),
+    getModels: () => STATIC_IMAGE_MODELS,
     /**
      * Image-profile options, built per model from the cached detailed catalog:
      * the size list is the model's own advertised resolutions, the image count

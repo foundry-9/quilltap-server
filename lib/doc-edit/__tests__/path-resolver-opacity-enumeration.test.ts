@@ -134,7 +134,10 @@ function mockWorld(opts: { transparency?: boolean; crossCharacterReads?: boolean
       findById: jest.fn().mockImplementation(async (id: string) => ALL_STORES.find((s) => s.id === id) ?? null),
       findEnabled: jest.fn().mockResolvedValue(ALL_STORES),
     },
-    docMountFileLinks: { findByMountPointId: jest.fn().mockResolvedValue([]) },
+    docMountFileLinks: {
+      findByMountPointId: jest.fn().mockResolvedValue([]),
+      findByMountPointAndPath: jest.fn().mockResolvedValue(null),
+    },
     docMountDocuments: {
       findByMountPointId: jest.fn().mockImplementation(async (mountPointId: string) => [
         { relativePath: 'notes.md', content: 'the quarry stone', mountPointId },

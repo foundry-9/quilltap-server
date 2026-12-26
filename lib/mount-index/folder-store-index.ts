@@ -13,6 +13,12 @@
  * it at once on the live rows, outside the job's batch. A job that fails
  * afterwards leaves the index changed, as it leaves the disk.
  *
+ * An upload whose bytes such a store keeps in the database has nothing on disk,
+ * and its move and its delete go the same way all the same. The path it leaves
+ * is free on disk at once, so a file the job then puts there is indexed while a
+ * buffered delete still waits: on the upload's own row, which that delete took
+ * away with the new file's chunks when the job ended (#1131).
+ *
  * In a database-backed store the index is the store, and a job's changes stay
  * buffered with the rest of its work; nothing here is for one.
  *
@@ -36,8 +42,9 @@ import { withIndexPathLock } from './index-path-lock';
 import { reindexLinkGroupSiblings } from './link-groups';
 import { publishMountChange } from './realtime';
 import { resolveFsAbsolute } from './resolve-fs-absolute';
-import { indexedFileType, processMountFile, removeMountFile } from './scanner';
-import { foldStorePath } from './store-path-fold';
+import { detectFileType, indexedFileType, processMountFile, removeMountFile } from './scanner';
+import { foldStorePath, sameStorePath } from './store-path-fold';
+import { indexedEntryPathAt, indexedPlaceOf, type IndexedPlace } from './indexed-place';
 
 const logger = createServiceLogger('MountIndex:FolderStoreIndex');
 
@@ -48,9 +55,11 @@ interface StorePath {
 
 /** What happened on disk, for the index to follow. Plain data: it crosses to the parent. */
 export type FolderStoreIndexChange =
-  | { kind: 'file-written'; file: StorePath }
+  /** `overUpload`: the write may have replaced an upload kept in the database, whose entry is the file's now. */
+  | { kind: 'file-written'; file: StorePath; overUpload?: boolean }
   | { kind: 'file-moved'; linkId: string; from: StorePath; to: StorePath }
   | { kind: 'file-removed'; file: StorePath }
+  | { kind: 'upload-removed'; linkId: string; file: StorePath }
   | { kind: 'folder-moved'; mountPointId: string; fromPath: string; toPath: string }
   | { kind: 'folder-removed'; folder: StorePath };
 
@@ -58,7 +67,8 @@ function storesOf(change: FolderStoreIndexChange): string[] {
   switch (change.kind) {
     case 'file-moved': return [...new Set([change.from.mountPointId, change.to.mountPointId])];
     case 'file-written':
-    case 'file-removed': return [change.file.mountPointId];
+    case 'file-removed':
+    case 'upload-removed': return [change.file.mountPointId];
     case 'folder-moved': return [change.mountPointId];
     case 'folder-removed': return [change.folder.mountPointId];
   }
@@ -89,10 +99,11 @@ export async function changeFolderStoreIndexOnHost(change: FolderStoreIndexChang
 async function applyChange(change: FolderStoreIndexChange): Promise<void> {
   switch (change.kind) {
     case 'file-written':
-      await indexWrittenFile(change.file);
+      await indexWrittenFile(change.file, change.overUpload);
       return;
     case 'file-moved': {
-      const { linkId, from, to } = change;
+      const { linkId, from } = change;
+      const to = await placeOfMovedEntry(linkId, change.to);
       const dir = path.posix.dirname(to.relativePath);
       const folderId = dir === '.' ? null : await ensureFolderPath(to.mountPointId, dir);
       await moveFileLink(linkId, from, to, folderId);
@@ -100,6 +111,9 @@ async function applyChange(change: FolderStoreIndexChange): Promise<void> {
     }
     case 'file-removed':
       await removeMountFile(change.file.mountPointId, change.file.relativePath);
+      return;
+    case 'upload-removed':
+      await removeUpload(change.linkId, change.file);
       return;
     case 'folder-moved':
       await moveFolderRows(change.mountPointId, change.fromPath, change.toPath);
@@ -117,6 +131,92 @@ async function applyChange(change: FolderStoreIndexChange): Promise<void> {
 }
 
 /**
+ * Delete an upload whose bytes the store keeps in the database. By its id, and
+ * only while it still is one: a row that has come to stand for a file on disk
+ * is that file's.
+ */
+async function removeUpload(linkId: string, { mountPointId, relativePath }: StorePath): Promise<void> {
+  await withIndexPathLock(mountPointId, relativePath, async () => {
+    const { docMountFileLinks } = getRepositories();
+    const link = await docMountFileLinks.findByIdWithContent(linkId);
+    const removed = link?.source === 'database';
+    if (removed) await docMountFileLinks.deleteWithGC(linkId);
+    logger.debug('Asked to delete an upload kept in the database', { mountPointId, relativePath, linkId, removed });
+  });
+}
+
+/**
+ * Where to file the entry of a file just moved on disk to `to`. Into a linked
+ * folder that is the path where the file really is (#1135), settled before the
+ * entry moves so that {@link moveFileLink} meets whatever entry that path
+ * already has: the file moved there keeps its own id and caption. An upload the
+ * store keeps in the database moves with nothing on disk, and `moveHeldUpload`
+ * has settled its path; one met here lost its place on disk to the file that was
+ * moved, and must not be filed over it.
+ */
+async function placeOfMovedEntry(linkId: string, to: StorePath): Promise<StorePath> {
+  const { docMountFileLinks, docMountPoints } = getRepositories();
+  const store = await docMountPoints.findById(to.mountPointId);
+  if (!store || store.mountType === 'database') return to;
+  const relativePath = await indexedEntryPathAt(store, to.relativePath);
+  if (sameStorePath(relativePath, to.relativePath)) return to;
+  if ((await docMountFileLinks.findByIdWithContent(linkId))?.source === 'database') return to;
+  logger.debug('A file moved into a linked folder is filed where it really is', {
+    mountPointId: to.mountPointId, linkId, to: to.relativePath, indexedAt: relativePath,
+  });
+  return { mountPointId: to.mountPointId, relativePath };
+}
+
+/**
+ * Whether an entry left under a link can go to the path of the file itself:
+ * the store indexes that path, or neither name is of a type the indexer reads
+ * (a deconverted picture). Anywhere else nothing would read the file again, and
+ * the entry would keep the old text in search until the next scan.
+ */
+function entryCanMoveTo(store: DocMountPoint, from: string, to: string): boolean {
+  return indexedFileType(store, to) !== null || (detectFileType(from) === null && detectFileType(to) === null);
+}
+
+/**
+ * Where to index a file just written at `relativePath`, with the index made
+ * ready for it. For a path through a symbolic link that is the place of the file
+ * it leads to, and an entry an earlier version made under the path as typed goes
+ * (#1135): a scan would drop it. When the file has no entry of its own yet, that
+ * entry moves to it instead, chunks and caption with it, provided the store
+ * indexes the file there ({@link entryCanMoveTo}). An upload whose bytes the
+ * store keeps in the database is a file of its own and stays. Parent only: it
+ * changes the index at once.
+ */
+export async function settleWrittenPlace(store: DocMountPoint, relativePath: string): Promise<IndexedPlace> {
+  const place = await indexedPlaceOf(store, relativePath);
+  // Paths the index cannot tell apart have one entry, and it is the file's.
+  if (!place.elsewhere || sameStorePath(place.relativePath, relativePath)) return place;
+  const typed: StorePath = { mountPointId: store.id, relativePath };
+  const real: StorePath = { mountPointId: store.id, relativePath: place.relativePath };
+  await withBothPathLocks(typed, real, async () => {
+    const { docMountFileLinks } = getRepositories();
+    const extra = await docMountFileLinks.findByMountPointAndPath(store.id, typed.relativePath);
+    if (!extra || extra.source === 'database') return;
+    const own = await docMountFileLinks.findByMountPointAndPath(store.id, real.relativePath);
+    const moves = !own && entryCanMoveTo(store, typed.relativePath, real.relativePath);
+    if (!moves) {
+      await docMountFileLinks.deleteWithGC(extra.id);
+    } else {
+      const dir = path.posix.dirname(real.relativePath);
+      await docMountFileLinks.moveLink(extra.id, {
+        ...real,
+        fileName: path.posix.basename(real.relativePath),
+        folderId: dir === '.' ? null : await ensureFolderPath(store.id, dir),
+      });
+    }
+    logger.debug('Settled an index entry that was filed under a symbolic link', {
+      mountPointId: store.id, linkId: extra.id, from: typed.relativePath, to: real.relativePath, moved: moves,
+    });
+  });
+  return place;
+}
+
+/**
  * Index a file just written on disk, new or edited, from the disk: its own
  * entry through the document indexer (the indexing lock and the theme-draft
  * rule included), then its hard-linked names, then a pass that queues whatever
@@ -127,23 +227,26 @@ async function applyChange(change: FolderStoreIndexChange): Promise<void> {
  * the document indexer passes it over: a picture that has an entry all the same
  * (a deconversion leaves them) needs its recorded checksum to follow the bytes.
  *
+ * A path through a symbolic link is indexed where the file really is
+ * ({@link settleWrittenPlace}).
+ *
  * Best-effort: the bytes are on disk, and the next scan picks up what this missed.
  */
-async function indexWrittenFile({ mountPointId, relativePath }: StorePath): Promise<void> {
+async function indexWrittenFile({ mountPointId, relativePath: writtenPath }: StorePath, overUpload = false): Promise<void> {
   const store = await getRepositories().docMountPoints.findById(mountPointId);
   if (!store || store.mountType === 'database') {
-    logger.debug('No folder-backed store to index a written file in', { mountPointId, relativePath });
+    logger.debug('No folder-backed store to index a written file in', { mountPointId, relativePath: writtenPath });
     return;
   }
   try {
     // Loaded when needed, as `link-groups.ts` and `readAgain` load them.
     const { reindexSingleFile } = await import('@/lib/doc-edit/reindex-file');
     const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
-    const absolutePath = resolveFsAbsolute(store, relativePath);
+    const { relativePath, absolutePath } = await settleWrittenPlace(store, writtenPath);
     if (indexedFileType(store, relativePath)) {
       await reindexSingleFile(mountPointId, relativePath, absolutePath);
     } else {
-      const { status } = await processMountFile(store, absolutePath, relativePath);
+      const { status } = await processMountFile(store, absolutePath, relativePath, { overUpload });
       logger.debug('Checked the entry of a written file its store does not index', { mountPointId, relativePath, status });
     }
     const siblings = await reindexLinkGroupSiblings(mountPointId, relativePath);
@@ -152,7 +255,7 @@ async function indexWrittenFile({ mountPointId, relativePath }: StorePath): Prom
   } catch (err) {
     logger.warn('Could not finish indexing a written file; the next scan of its store will', {
       mountPointId,
-      relativePath,
+      relativePath: writtenPath,
       error: getErrorMessage(err),
     });
   }
@@ -187,12 +290,15 @@ async function moveFileLink(linkId: string, from: StorePath, to: StorePath, fold
   await withBothPathLocks(from, to, async () => {
     const occupant = await docMountFileLinks.findByMountPointAndPath(to.mountPointId, to.relativePath);
     if (occupant && occupant.id !== linkId) {
-      if (!(await docMountFileLinks.findByIdWithContent(linkId))) {
+      const moving = await docMountFileLinks.findByIdWithContent(linkId);
+      if (!moving) {
         logger.debug('The watcher has indexed a moved file at its new path and dropped the old entry', where);
         return;
       }
-      if (occupant.source === 'database') {
-        logger.warn('Left a moved file\'s index entry at its old path: an upload holds the new one', where);
+      // An upload moves with nothing on disk, so what the watcher indexed at
+      // the new path is another file (#1131).
+      if (occupant.source === 'database' || moving.source === 'database') {
+        logger.warn('Left a moved file\'s index entry at its old path: another file holds the new one', where);
         return;
       }
       await docMountFileLinks.deleteWithGC(occupant.id);

@@ -199,7 +199,13 @@ export interface ToolLoopCoreOptions {
   connectionProfile: ConnectionProfile
   apiKey: string
   userId: string
-  chatId: string
+  /**
+   * The chat the run's model calls are logged and accounted to. Null when the
+   * run was made for no chat; never an id no chat has.
+   */
+  chatId: string | null
+  /** Correlates the log lines of a run that may have no chat. */
+  runId?: string
   /** LLM log row type; unset → `streamMessage`'s default. */
   logType?: LLMLogType
   /** The slate `buildTools` returned. */
@@ -307,6 +313,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
     apiKey,
     userId,
     chatId,
+    runId,
     logType,
     modelSupportsNativeTools,
     useTextBlockTools,
@@ -367,7 +374,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
       // (`buildTools` decides; see `lib/llm/native-web-search.ts`).
       useNativeWebSearch,
       userId,
-      chatId,
+      chatId: chatId ?? undefined,
       logType,
     })) {
       // Leaving the for-await closes the provider stream where the SDK allows.
@@ -431,6 +438,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
         cutOff: callsCutOff,
         surface: logLabel,
         chatId,
+        runId,
         turn: agentTurnCount,
         maxAgentTurns,
         tools: toolCallsToProcess.map((tc) => tc.name),
@@ -485,6 +493,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
         logger.debug('Running tool calls sent beside submit_final_response', {
           surface: logLabel,
           chatId,
+          runId,
           turn: agentTurnCount,
           tools: sideCalls.map((tc) => tc.name),
         })
@@ -585,6 +594,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
   logger.debug('Tool loop ended', {
     surface: logLabel,
     chatId,
+    runId,
     turns: agentTurnCount,
     toolsExecuted,
     answered: !!fullResponse.trim(),

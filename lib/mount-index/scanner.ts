@@ -444,12 +444,14 @@ async function recordIndexedFile(
  * @param absolutePath - Full path to the file on disk
  * @param relativePath - Path relative to the mount point's basePath
  * @param options.force - Index the file even when its bytes are unchanged
+ * @param options.overUpload - Quilltap wrote the file, perhaps over an upload kept
+ *   in the database; an entry of that upload becomes the file's
  */
 export async function processMountFile(
   mountPoint: DocMountPoint,
   absolutePath: string,
   relativePath: string,
-  options: { force?: boolean } = {},
+  options: { force?: boolean; overUpload?: boolean } = {},
 ): Promise<ProcessFileOutcome> {
   if (isJobChild()) {
     throw new Error('processMountFile runs in the parent; the job child goes through changeFolderStoreIndex');
@@ -460,7 +462,7 @@ export async function processMountFile(
     // database-backed store has no file on disk: neither has anything to refresh.
     if (mountPoint.mountType === 'database' || detectFileType(relativePath)) return { status: 'unsupported' };
     return withIndexPathLock(mountPoint.id, relativePath, () =>
-      refreshUnreadableFile(mountPoint, absolutePath, relativePath),
+      refreshUnreadableFile(mountPoint, absolutePath, relativePath, !!options.overUpload),
     );
   }
 
@@ -480,16 +482,20 @@ export async function processMountFile(
  * an entry that names a file on disk follows the file's bytes (#1032). Only
  * the content row, size and date change: the caption, the link's own text and
  * its chunks were never derived from the bytes, and nothing is extracted. An
- * entry whose bytes the store keeps in the database is not the disk's to change.
+ * entry whose bytes the store keeps in the database is not the disk's to change,
+ * except after Quilltap has itself written the file over it (`overUpload`): the
+ * entry then becomes the file's, or it would go on serving the replaced bytes.
  */
 async function refreshUnreadableFile(
   mountPoint: DocMountPoint,
   absolutePath: string,
   relativePath: string,
+  overUpload: boolean,
 ): Promise<ProcessFileOutcome> {
   const repos = getRepositories();
   const existing = await repos.docMountFileLinks.findByMountPointAndPath(mountPoint.id, relativePath);
-  if (existing?.source !== 'filesystem') return { status: 'unsupported' };
+  const replacesUpload = overUpload && existing?.source === 'database';
+  if (!existing || (existing.source !== 'filesystem' && !replacesUpload)) return { status: 'unsupported' };
 
   const stat = await fs.stat(absolutePath);
   if (isEvictedCloudPlaceholder(stat)) return { status: 'in-cloud' };
@@ -503,7 +509,7 @@ async function refreshUnreadableFile(
     ? { conversionStatus: existing.plainTextLength ? 'converted' as const : 'skipped' as const, conversionError: null }
     : { conversionStatus: existing.conversionStatus, conversionError: existing.conversionError ?? null };
 
-  if (existing.sha256 === sha256) {
+  if (existing.sha256 === sha256 && !replacesUpload) {
     if (failedBefore) {
       await repos.docMountFileLinks.update(existing.id, { ...conversion });
       logger.debug('Cleared the failure of an indexed file that can be read again', {
@@ -533,6 +539,7 @@ async function refreshUnreadableFile(
     mountPointId: mountPoint.id,
     relativePath,
     linkId: existing.id,
+    replacesUpload,
     fromSha256: existing.sha256,
     toSha256: sha256,
   });

@@ -152,6 +152,13 @@ describe('runAtlasLoreDraft — the slate and the context', () => {
     expect(loopArgs.systemPrompt).not.toContain('Reach for the lookup shortcuts')
   })
 
+  test('no chat is behind the run: none is logged or accounted, and only the tools get a made-up id (#1129)', async () => {
+    await runAtlasLoreDraft(baseOptions(), makeController())
+    const args = jest.mocked(runOneShotToolLoop).mock.calls[0][0]
+    expect(args.chatId).toBeNull()
+    expect(args.toolContext.chatId).toMatch(/^[0-9a-f-]{36}$/)
+  })
+
   test('the user message names the tier and its taken names', async () => {
     await runAtlasLoreDraft(baseOptions(), makeController())
     const loopArgs = jest.mocked(runOneShotToolLoop).mock.calls[0][0]

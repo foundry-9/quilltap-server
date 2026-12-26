@@ -52,6 +52,16 @@ describe('qt-image-profile-fields', () => {
     expect(words()).not.toContain('LoRA');
   });
 
+  it('says so when the profile keeps adapters the model cannot be sent (#1128)', async () => {
+    const loras = [{ source: 'https://example.test/ink-wash.safetensors' }];
+    const { until } = await open({ optionsSchema: null, loraSupport: null }, { loras });
+    await until(() => expect(words()).toContain('This profile keeps a LoRA adapter, but Quilltap has no means'));
+    clearBody();
+    const taken = await open({ optionsSchema: null, loraSupport: { maxLoras: 1, sourceKinds: ['url'] } }, { loras });
+    await taken.until(() => expect(words()).toContain('LoRA Adapters (Optional)'));
+    expect(words()).not.toContain('This profile keeps');
+  });
+
   it('says so when the options cannot be read, and Retry asks again', async () => {
     let up = false;
     const { until } = await open(() => (up ? { optionsSchema: SCHEMA, loraSupport: null } : new Response('{"error":"boom"}', { status: 500 })));
