@@ -23,8 +23,14 @@ jest.mock('@/lib/database/backends/sqlite/llm-logs-client', () => ({ getRawLLMLo
 jest.mock('@/lib/background-jobs/host/processor-host', () => ({ sendToChild: jest.fn(() => true), notifyChild: jest.fn() }));
 jest.mock('@/lib/mount-index/embedding-scheduler', () => ({ enqueueEmbeddingJobsForMountPoint: jest.fn(async () => 0) }));
 jest.mock('@/lib/doc-edit', () => ({ ...jest.requireActual('@/lib/doc-edit'), resolveDocEditPath: jest.fn() }));
+jest.mock('@/lib/documents/core', () => {
+  const actual = jest.requireActual('@/lib/documents/core');
+  return { ...actual, readDocument: jest.fn(actual.readDocument) };
+});
 jest.mock('@/lib/services/librarian-notifications/writer', () => ({
   postLibrarianWriteAnnouncement: jest.fn(async () => null),
+  postLibrarianCopyAnnouncement: jest.fn(async () => null),
+  documentHiddenFromCharacters: jest.fn(async () => false),
   postLibrarianEditRefusedAnnouncement: jest.fn(async () => null),
   contentHiddenFromCharacters: (content: string) => content.includes('character_read: false'),
 }));
@@ -49,9 +55,13 @@ import {
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
 import { resolveDocEditPath } from '@/lib/doc-edit';
-import { renameDocument } from '@/lib/documents/core';
+import { readDocument, renameDocument } from '@/lib/documents/core';
 import { handleWriteFile } from '@/lib/tools/handlers/doc-edit/text-handlers';
-import { postLibrarianEditRefusedAnnouncement } from '@/lib/services/librarian-notifications/writer';
+import { handleCopyFile } from '@/lib/tools/handlers/doc-edit/file-management-handlers';
+import {
+  postLibrarianCopyAnnouncement,
+  postLibrarianEditRefusedAnnouncement,
+} from '@/lib/services/librarian-notifications/writer';
 import { sha256OfString } from '@/lib/utils/sha256';
 import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { DocMountFilesRepository } from '@/lib/database/repositories/doc-mount-files.repository';
@@ -595,5 +605,177 @@ describe('a new file where one was, in a folder-backed store (#1090)', () => {
   it('is written when the old one was deleted outside Quilltap and the index is behind', async () => {
     expect(await write()).toMatchObject({ success: true });
     expect(await onDisk(PLAN)).toBe('A new plan.\n');
+  });
+});
+
+describe('a copy whose destination is taken while it is under way (#1101)', () => {
+  const ARCHIVE = randomUUID();
+  const COPY = 'Notes/Harbor.md';
+  const THEIRS = 'The other text.\n';
+  const announced = jest.mocked(postLibrarianCopyAnnouncement);
+  const refused = { success: false, error: expect.stringMatching(/^Destination already exists: Notes\/Harbor\.md\./) };
+  let dir: string;
+
+  /** The real doc_copy_file, from PLAN to COPY in the other store. */
+  const copy = async (destination: 'database' | 'filesystem') => {
+    const inStore = (mountPointId: string, relativePath: string, mountType: string) => ({
+      absolutePath: mountType === 'database' ? '' : path.join(dir, relativePath),
+      scope: 'document_store', mountPointId, mountPointName: mountPointId === STORE ? 'Notes' : 'Archive',
+      mountType, basePath: mountType === 'database' ? '' : dir, relativePath,
+    });
+    jest.mocked(resolveDocEditPath).mockImplementation((async (_scope: string, relativePath: string) =>
+      relativePath === PLAN ? inStore(STORE, PLAN, 'database') : inStore(ARCHIVE, relativePath, destination)) as never);
+    return handleCopyFile(
+      { source_mount_point: 'Notes', source_path: PLAN, dest_mount_point: 'Archive', dest_path: COPY },
+      { chatId: 'chat-1', userId: 'user-1' } as never,
+    );
+  };
+  const copied = async () => (await readDatabaseDocument(ARCHIVE, COPY)).content;
+
+  beforeEach(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), 'qt-copy-taken-'));
+    const { findById } = repos.docMountPoints;
+    repos.docMountPoints.findById = async (id: string) => ({
+      ...(await findById(id)),
+      ...(id === ARCHIVE && { name: 'Archive', basePath: dir }),
+    });
+  });
+  afterEach(() => fs.rm(dir, { recursive: true, force: true }));
+
+  /** Somebody else's file lands as the source is read: after the handler's check, before its write. */
+  const takenDuringRead = (take: () => Promise<unknown>) => {
+    const { readDocument: read } = jest.requireActual<typeof import('@/lib/documents/core')>('@/lib/documents/core');
+    jest.mocked(readDocument).mockImplementationOnce(async resolved => {
+      await take();
+      return read(resolved);
+    });
+  };
+
+  it('is refused in a folder-backed store, with the other file intact', async () => {
+    const file = path.join(dir, COPY);
+    takenDuringRead(async () => {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, THEIRS);
+    });
+
+    expect(await copy('filesystem')).toEqual(refused);
+    expect(await fs.readFile(file, 'utf-8')).toBe(THEIRS);
+    expect(announced).not.toHaveBeenCalled();
+  });
+
+  it('is refused in a database-backed store in this process, with the other file intact', async () => {
+    takenDuringRead(() => writeDatabaseDocument(ARCHIVE, COPY, THEIRS));
+
+    expect(await copy('database')).toEqual(refused);
+    expect(await copied()).toBe(THEIRS);
+    expect(announced).not.toHaveBeenCalled();
+  });
+
+  it('is not written over the other file when the job child buffered it, and the refusal is told', async () => {
+    const writes = await buffered(async () => {
+      expect(await copy('database')).toMatchObject({ success: true });
+    });
+    await writeDatabaseDocument(ARCHIVE, COPY, THEIRS);
+
+    await apply(writes);
+
+    expect(await copied()).toBe(THEIRS);
+    expect(refusal.mock.calls).toEqual([[{
+      chatId: 'chat-1', displayTitle: 'Harbor.md', filePath: COPY, mountPoint: ARCHIVE, reason: 'taken', hiddenFromCharacters: false,
+    }]]);
+  });
+
+  const takenNote = {
+    chatId: 'chat-1', displayTitle: 'Harbor.md', filePath: COPY, mountPoint: ARCHIVE, reason: 'taken', hiddenFromCharacters: false,
+  };
+  const OWN = 'Notes/Own.md';
+
+  it('is refused in the tool call where the turn itself wrote or moved a file to the path', async () => {
+    await writeDatabaseDocument(ARCHIVE, OWN, THEIRS);
+    await apply(await buffered(async () => {
+      await moveDatabaseDocument(ARCHIVE, OWN, COPY);
+      expect(await copy('database')).toEqual(refused);
+    }));
+    expect(await copied()).toBe(THEIRS);
+
+    await deleteDatabaseDocument(ARCHIVE, COPY);
+    await apply(await buffered(async () => {
+      await writeDatabaseDocument(ARCHIVE, COPY, 'Written this turn.\n', undefined, { createOnly: true });
+      expect(await copy('database')).toEqual(refused);
+    }));
+    expect(await copied()).toBe('Written this turn.\n');
+    expect(announced).not.toHaveBeenCalled();
+    expect(refusal).not.toHaveBeenCalled();
+  });
+
+  it('is made where the turn moved a file on past the path, or deleted the one it moved', async () => {
+    await writeDatabaseDocument(ARCHIVE, OWN, THEIRS);
+    await apply(await buffered(async () => {
+      await moveDatabaseDocument(ARCHIVE, OWN, COPY);
+      await deleteDatabaseDocument(ARCHIVE, OWN);
+      expect(await copy('database')).toMatchObject({ success: true });
+    }));
+    expect(await copied()).toBe(TEXT);
+
+    await deleteDatabaseDocument(ARCHIVE, COPY);
+    await writeDatabaseDocument(ARCHIVE, OWN, THEIRS);
+    await apply(await buffered(async () => {
+      await moveDatabaseDocument(ARCHIVE, OWN, COPY);
+      await moveDatabaseDocument(ARCHIVE, OWN, 'Notes/Further.md');
+      expect(await copy('database')).toMatchObject({ success: true });
+    }));
+    expect(await copied()).toBe(TEXT);
+    expect((await readDatabaseDocument(ARCHIVE, 'Notes/Further.md')).content).toBe(THEIRS);
+    expect(refusal).not.toHaveBeenCalled();
+  });
+
+  it('is refused by the parent where the same batch put a file at the path unseen', async () => {
+    await writeDatabaseDocument(ARCHIVE, OWN, THEIRS);
+    const moved = await buffered(() => moveDatabaseDocument(ARCHIVE, OWN, COPY));
+    const copies = await buffered(async () => {
+      expect(await copy('database')).toMatchObject({ success: true });
+    });
+
+    await apply([...moved, ...copies]);
+
+    expect(await copied()).toBe(THEIRS);
+    expect(refusal.mock.calls).toEqual([[takenNote]]);
+  });
+
+  it('replaces a copy the same turn made and then deleted', async () => {
+    await apply(await buffered(async () => {
+      expect(await copy('database')).toMatchObject({ success: true });
+      await deleteDatabaseDocument(ARCHIVE, COPY);
+      await edit(PLAN, () => 'A later plan.\n');
+      expect(await copy('database')).toMatchObject({ success: true });
+    }));
+    expect(await copied()).toBe('A later plan.\n');
+    expect(refusal).not.toHaveBeenCalled();
+  });
+
+  it('is told of when the source was empty, the copy having been announced', async () => {
+    await writeDatabaseDocument(STORE, PLAN, '');
+    const writes = await buffered(async () => {
+      expect(await copy('database')).toMatchObject({ success: true });
+    });
+    expect(announced).toHaveBeenCalledTimes(1);
+    await writeDatabaseDocument(ARCHIVE, COPY, THEIRS);
+
+    await apply(writes);
+
+    expect(await copied()).toBe(THEIRS);
+    expect(refusal.mock.calls).toEqual([[takenNote]]);
+  });
+
+  it('is made and announced where the path stays free, at once or buffered', async () => {
+    expect(await copy('filesystem')).toMatchObject({ success: true, result: { dest_path: COPY, mtime: expect.any(Number) } });
+    expect(await fs.readFile(path.join(dir, COPY), 'utf-8')).toBe(TEXT);
+
+    await apply(await buffered(async () => {
+      expect(await copy('database')).toMatchObject({ success: true });
+    }));
+    expect(await copied()).toBe(TEXT);
+    expect(announced).toHaveBeenCalledTimes(2);
+    expect(refusal).not.toHaveBeenCalled();
   });
 });

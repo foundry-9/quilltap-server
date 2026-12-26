@@ -827,6 +827,12 @@ interface LinkDocumentInput {
    * written: a deleted or moved document is not brought back (#1007).
    */
   mergeBase?: string | null;
+  /**
+   * Not read here. It rides a create buffered in the job child to the parent's
+   * replay (#1101): see `CreateDocumentOptions.neverReplace` and
+   * `applyDocumentWrite` in the job dispatcher.
+   */
+  neverReplace?: boolean;
 }
 
 /** What a document write hands back. */

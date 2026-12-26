@@ -27,6 +27,7 @@ import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-i
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
 import type { BackgroundJob } from '@/lib/schemas/types';
 import type { ChildJobResultMessage, ChildWritePayload } from '../ipc-types';
+import { bufferedLinkDocumentKey } from '../buffered-link-id';
 import { sendToChild, notifyChild } from './processor-host';
 import { memoryIdsNeedingOwnerLookup, vectorStoreKeysForWrites } from './vector-store-invalidation';
 import {
@@ -625,6 +626,9 @@ interface RefusedDocumentWrite {
   policyTexts: Array<string | null>;
 }
 
+/** The buffered write that deletes a file from a store. */
+const LINK_DELETE = 'docMountFileLinks.deleteWithGC';
+
 /** The buffered `linkDocumentContent` input, as far as the replay reads it. */
 interface BufferedDocumentInput {
   mountPointId: string;
@@ -634,14 +638,17 @@ interface BufferedDocumentInput {
   expectedMtime?: number;
   mergeBase?: string | null;
   createOnly?: boolean;
+  neverReplace?: boolean;
 }
 
 /**
- * Whether a buffered write makes a new document that has something in it. A
- * blank one (`ensureDocument`) that finds its path taken has lost nothing.
+ * Whether a buffered write makes a new document whose refusal must be told: one
+ * that has something in it, or a copy (`neverReplace`), which was announced
+ * even when its source was empty (#1101). Any other blank one
+ * (`ensureDocument`) that finds its path taken has lost nothing.
  */
-function createsWithContent(input: BufferedDocumentInput | undefined): boolean {
-  return input?.createOnly === true && input.content !== '';
+function createToTellOf(input: BufferedDocumentInput | undefined): boolean {
+  return input?.createOnly === true && (input.content !== '' || input.neverReplace === true);
 }
 
 /** What the replay of a batch knows of the addresses its documents go to. */
@@ -652,6 +659,12 @@ interface BatchAddresses {
   held: Set<string>;
   /** Where the batch meant to make a new document and something else was there. */
   refusedCreates: Set<string>;
+  /**
+   * The documents the job made and then deleted, by {@link jobDocumentKey}. The
+   * delete names the child's stand-in link and removes nothing here, so the
+   * document is still at its path when the job makes another there.
+   */
+  discarded: Set<string>;
 }
 
 type ReadCurrentText = (mountPointId: string, relativePath: string) => Promise<string | null>;
@@ -666,7 +679,7 @@ async function loadCurrentTextReader(writes: ChildWritePayload[]): Promise<ReadC
   const mayRead = writes.some(w => {
     if (w.method !== DOCUMENT_CONTENT_WRITE) return false;
     const input = w.args[0] as BufferedDocumentInput | undefined;
-    return input?.mergeBase !== undefined || createsWithContent(input);
+    return input?.mergeBase !== undefined || createToTellOf(input);
   });
   if (!mayRead) return null;
   const { readDatabaseBlobForDocument } = await import('@/lib/mount-index/database-store');
@@ -683,6 +696,11 @@ function documentAddress(input: Pick<BufferedDocumentInput, 'mountPointId' | 're
   return `${input.mountPointId}\u0000${foldStorePath(input.relativePath)}`;
 }
 
+/** The same address as the job child keys it ({@link bufferedLinkDocumentKey}). */
+function jobDocumentKey(input: Pick<BufferedDocumentInput, 'mountPointId' | 'relativePath'>): string {
+  return documentAddress(input).toLowerCase();
+}
+
 /**
  * The addresses, of those this batch writes a whole-file replacement or a new
  * document to, that hold a file before any of its writes is applied, with the
@@ -697,7 +715,7 @@ async function addressesHeldBefore(writes: ChildWritePayload[]): Promise<Map<str
   for (const w of writes) {
     if (w.method !== DOCUMENT_CONTENT_WRITE) continue;
     const input = w.args[0] as BufferedDocumentInput | undefined;
-    if (!input || (input.mergeBase !== null && !createsWithContent(input))) continue;
+    if (!input || (input.mergeBase !== null && !createToTellOf(input))) continue;
     const link = await getRepositories().docMountFileLinks.findByMountPointAndPath(input.mountPointId, input.relativePath);
     if (link) held.set(documentAddress(input), link.id);
   }
@@ -752,11 +770,13 @@ function mergeBufferedEdit(input: BufferedDocumentInput, current: string): strin
  *
  * A new document whose path was taken meanwhile is answered `{ pathTaken }`,
  * and what is there is kept; the refusal is told when the document had content
- * (#1090). Later edits of it in the batch were made from text that was never
+ * (#1090) or was a copy. Later edits of it in the batch were made from text that was never
  * saved, so they are refused with it, never merged into the other file. The
  * exception, again, is the job's own doing: a file it moved to the path
  * earlier in the batch, which the child could not yet see there, is written
- * over, as the character asked.
+ * over, as the character asked. A copy promises never to overwrite
+ * (`neverReplace`), so it is refused there too (#1101), unless the file is one
+ * the job made and then deleted.
  *
  * Synchronous database work only: it runs inside the partition's transaction.
  */
@@ -785,18 +805,22 @@ async function applyDocumentWrite(
   const answer = await applyRepositoryWrite(w) as
     { mtimeConflict?: boolean; currentMtime?: number; pathGone?: boolean; pathTaken?: boolean } | null | undefined;
   if (answer?.pathTaken) {
-    if (!createsWithContent(input)) {
+    if (!createToTellOf(input)) {
       log.debug('A buffered blank document found its path taken; nothing to write', where);
       return null;
     }
     const occupant = await getRepositories().docMountFileLinks.findByMountPointAndPath(input.mountPointId, input.relativePath);
-    if (occupant && occupant.id !== addresses.before.get(documentAddress(input))) {
+    const jobsOwn = !!occupant && occupant.id !== addresses.before.get(documentAddress(input));
+    if (jobsOwn && (!input.neverReplace || addresses.discarded.has(jobDocumentKey(input)))) {
       log.debug('The job itself put a file here; writing its new document over it', where);
       await applyRepositoryWrite({ ...w, args: [{ ...input, createOnly: undefined }] });
       addresses.held.add(documentAddress(input));
+      addresses.discarded.delete(jobDocumentKey(input));
       return null;
     }
-    log.warn('A buffered new document was not saved: its path was taken meanwhile', where);
+    log.warn('A buffered new document was not saved: its path was taken meanwhile', {
+      ...where, jobsOwn, neverReplace: input.neverReplace === true,
+    });
     addresses.refusedCreates.add(documentAddress(input));
     return refuseTaken();
   }
@@ -1087,7 +1111,7 @@ async function applyPartition(
   const yielded = watchForEventLoopYield();
   try {
     const before = isMount ? await addressesHeldBefore(writes) : new Map<string, string>();
-    const addresses: BatchAddresses = { before, held: new Set(before.keys()), refusedCreates: new Set() };
+    const addresses: BatchAddresses = { before, held: new Set(before.keys()), refusedCreates: new Set(), discarded: new Set() };
     for (const raw of writes) {
       if (raw.method === '__finalizeFile') {
         const args = raw.args[0] as { stagingPath: string; finalPath: string };
@@ -1111,6 +1135,8 @@ async function applyPartition(
         if (refusal) refused.push(refusal);
         continue;
       }
+      const discarded = w.method === LINK_DELETE ? bufferedLinkDocumentKey(w.args[0]) : null;
+      if (discarded !== null) addresses.discarded.add(discarded);
 
       const result = applyRepositoryWrite(w);
       if (result && typeof (result as { then?: unknown }).then === 'function') {

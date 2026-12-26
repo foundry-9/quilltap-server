@@ -294,7 +294,8 @@ export interface DocumentLinkFacts {
  * a `PATH_TAKEN` {@link DatabaseStoreError} with nothing written. In the job
  * child the write is only buffered, so nothing is thrown there; the parent
  * makes the same check when it applies the write, and leaves a held path
- * alone.
+ * alone. `neverReplace` rides such a create to the parent
+ * (`CreateDocumentOptions.neverReplace`).
  *
  * `linkFacts` is what a document that is also a picture (a standalone SVG)
  * records on its link beside its text: a caption, the name and type it was
@@ -310,7 +311,7 @@ export async function writeDatabaseDocument(
   relativePath: string,
   content: string,
   expectedMtime?: number,
-  opts: { createOnly?: boolean; linkFacts?: DocumentLinkFacts; mergeBase?: string | null } = {}
+  opts: { createOnly?: boolean; neverReplace?: boolean; linkFacts?: DocumentLinkFacts; mergeBase?: string | null } = {}
 ): Promise<{ mtime: number }> {
   const repos = getRepositories();
   const rel = normaliseRelativePath(relativePath);
@@ -365,7 +366,11 @@ export async function writeDatabaseDocument(
   if (opts.createOnly) {
     // The job child's proxy answers a buffered write with a stand-in, so the
     // answer is read defensively.
-    const linked = await repos.docMountFileLinks.linkDocumentContent({ ...documentInput, createOnly: true });
+    const linked = await repos.docMountFileLinks.linkDocumentContent({
+      ...documentInput,
+      createOnly: true,
+      ...(opts.neverReplace ? { neverReplace: true } : {}),
+    });
     if (linked && 'pathTaken' in linked) {
       logger.debug('writeDatabaseDocument: create-only write found the path held', { mountPointId, relativePath: rel });
       throw new DatabaseStoreError(`Something is already at ${rel}; nothing was written.`, 'PATH_TAKEN');

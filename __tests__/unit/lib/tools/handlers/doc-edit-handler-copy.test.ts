@@ -8,6 +8,7 @@
  * - Empty dest_path → copy to dest root under source basename
  * - Same-store rejection (identical mountPointIds)
  * - Destination already exists → refused
+ * - Destination taken between the check and the write → refused, not announced (#1101)
  * - Source file not found → refused
  * - Non-text source → refused
  * - Input validator
@@ -162,6 +163,7 @@ import {
   databaseDocumentExists,
   databaseFolderExists,
 } from '@/lib/mount-index/database-store';
+import { postLibrarianCopyAnnouncement } from '@/lib/services/librarian-notifications/writer';
 import * as fsPromises from 'fs/promises';
 import { validateDocCopyFileInput } from '@/lib/tools/doc-copy-file-tool';
 
@@ -309,7 +311,8 @@ describe('doc_copy_file handler', () => {
 
       expect(result.success).toBe(true);
       expect(mockReadFileWithMtime).toHaveBeenCalledWith(source);
-      expect(mockWriteFileWithMtimeCheck).toHaveBeenCalledWith(dest, 'hello world', undefined);
+      expect(mockWriteFileWithMtimeCheck).toHaveBeenCalledWith(dest, 'hello world', undefined, { createOnly: true, neverReplace: true });
+      expect(postLibrarianCopyAnnouncement).toHaveBeenCalledTimes(1);
       const out = result.result as { dest_path: string; mtime: number };
       expect(out.dest_path).toBe('archive/notes.md');
       expect(out.mtime).toBe(222);
@@ -353,7 +356,7 @@ describe('doc_copy_file handler', () => {
       // Third resolve should be for the appended path.
       const thirdCall = mockResolveDocEditPath.mock.calls[2];
       expect(thirdCall[1]).toBe('archive/notes.md');
-      expect(mockWriteFileWithMtimeCheck).toHaveBeenCalledWith(destFile, 'hi', undefined);
+      expect(mockWriteFileWithMtimeCheck).toHaveBeenCalledWith(destFile, 'hi', undefined, { createOnly: true, neverReplace: true });
     });
 
     it('uses source basename at dest root when dest_path is empty', async () => {
@@ -472,6 +475,28 @@ describe('doc_copy_file handler', () => {
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/already exists/i);
       expect(mockWriteFileWithMtimeCheck).not.toHaveBeenCalled();
+    });
+
+    it('refuses, and announces nothing, when a file takes the destination before the copy is written (#1101)', async () => {
+      const source = fsResolved({ mountPointId: 'mp-source', relativePath: 'notes.md' });
+      const dest = fsResolved({ mountPointId: 'mp-dest', relativePath: 'notes.md' });
+      mockResolveDocEditPath
+        .mockResolvedValueOnce(source)
+        .mockResolvedValueOnce(dest)
+        .mockResolvedValueOnce(dest);
+      mockReadFileWithMtime.mockResolvedValue({ content: 'text', mtime: 1, size: 4 });
+      mockWriteFileWithMtimeCheck.mockRejectedValueOnce(
+        Object.assign(new Error('Something is already at notes.md; nothing was written.'), { code: 'PATH_TAKEN' }),
+      );
+
+      const result = await executeDocEditTool(
+        'doc_copy_file',
+        { source_mount_point: 'source', source_path: 'notes.md', dest_mount_point: 'dest', dest_path: 'notes.md' },
+        context,
+      );
+
+      expect(result).toMatchObject({ success: false, error: expect.stringMatching(/^Destination already exists: notes\.md\./) });
+      expect(postLibrarianCopyAnnouncement).not.toHaveBeenCalled();
     });
 
     it('refuses a destination path that an uploaded blob holds', async () => {

@@ -29,6 +29,7 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ChildWritePayload } from '../ipc-types';
 import { logger } from '@/lib/logger';
 import { runWithJobFolderCache } from './job-folder-cache';
+import { bufferedLinkId } from '../buffered-link-id';
 import { cloneEquippedSlots } from '@/lib/schemas/wardrobe.types';
 import { normalizeEquippedInventory } from '@/lib/database/repositories/chats.repository';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
@@ -121,6 +122,12 @@ interface JobScope {
   documents: Map<string, BufferedDocument>;
   removedDocLinkIds: Map<string, number>;
   documentSeq: number;
+  /**
+   * Where each link the job moved is going (its {@link documentKey}), by link
+   * id. No read is patched from it: a move stays invisible to the job. It only
+   * answers {@link movedFileBoundFor} (#1101).
+   */
+  movedDocLinks: Map<string, string>;
   /**
    * Read-your-writes overlay for memory rows, keyed by memory id. A later step
    * of a job must see the job's own buffered inserts, links, footnotes, counts,
@@ -217,6 +224,7 @@ export function runWithJobScope<T>(jobId: string, fn: () => Promise<T>, jobType?
     documents: new Map(),
     removedDocLinkIds: new Map(),
     documentSeq: 0,
+    movedDocLinks: new Map(),
     memories: new Map(),
     memoryRelatedScrubs: new Set(),
     chatDocumentOps: [],
@@ -400,11 +408,6 @@ function documentKey(mountPointId: string, relativePath: string): string {
   return `${mountPointId}\u0000${relativePath.toLowerCase()}`;
 }
 
-/** The synthetic link id a buffered document carries until the parent writes it. */
-function bufferedLinkId(key: string): string {
-  return `buffered-link:${key}`;
-}
-
 /** Record a buffered document write or link delete (see {@link JobScope.documents}). */
 function recordBufferedDocumentWrite(scope: JobScope, fqn: string, args: unknown[]): void {
   if (fqn === 'docMountFileLinks.linkDocumentContent') {
@@ -430,10 +433,30 @@ function recordBufferedDocumentWrite(scope: JobScope, fqn: string, args: unknown
     log.debug('Recorded buffered document write for in-job reads', { jobId: scope.jobId, relativePath: input.relativePath });
   } else if (fqn === 'docMountFileLinks.deleteWithGC' && typeof args[0] === 'string') {
     scope.removedDocLinkIds.set(args[0], ++scope.documentSeq);
+    scope.movedDocLinks.delete(args[0]);
     for (const key of scope.documents.keys()) {
       if (bufferedLinkId(key) === args[0]) scope.documents.delete(key);
     }
+  } else if (fqn === 'docMountFileLinks.moveLink' && typeof args[0] === 'string') {
+    const dest = args[1] as { mountPointId?: unknown; relativePath?: unknown } | undefined;
+    if (typeof dest?.mountPointId !== 'string' || typeof dest.relativePath !== 'string') return;
+    scope.movedDocLinks.set(args[0], documentKey(dest.mountPointId, dest.relativePath));
   }
+}
+
+/**
+ * Whether the running job has moved a file to this path. The move lands only
+ * when the job commits, and until then every read calls the path free, so a
+ * writer that must never replace a file asks here too (`doc_copy_file`,
+ * #1101). False outside a job scope.
+ */
+export function movedFileBoundFor(mountPointId: string, relativePath: string): boolean {
+  const scope = jobScopeStore.getStore();
+  if (!scope) return false;
+  const key = documentKey(mountPointId, relativePath);
+  const bound = Array.from(scope.movedDocLinks.values()).includes(key);
+  if (bound) log.debug('This job has moved a file to the path', { jobId: scope.jobId, mountPointId, relativePath });
+  return bound;
 }
 
 /**

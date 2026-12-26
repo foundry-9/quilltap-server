@@ -42,7 +42,7 @@ import {
 } from '@/lib/services/librarian-notifications/writer';
 import {
   readDocument,
-  writeDocument,
+  createDocument,
   statDocument,
   pathTaken,
   pictureWithoutText,
@@ -66,6 +66,7 @@ import {
   publishedMountPoint,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isJobChild } from '@/lib/process/runtime';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { toolFailureText } from '@/lib/tool-failure';
 
@@ -161,6 +162,19 @@ export async function handleMoveFile(
 }
 
 // --- doc_copy_file ---
+
+/**
+ * Whether this turn has itself moved a file to the path, in the job child,
+ * where a database store's move is only buffered and `pathTaken` still calls
+ * the path free (#1101). A file the turn wrote there `pathTaken` does see, and
+ * an upload lands at once. A move on disk does too, so only a database store
+ * is asked about.
+ */
+async function ownMoveBoundFor(resolved: ResolvedPath): Promise<boolean> {
+  if (!isJobChild() || resolved.mountType !== 'database' || !resolved.mountPointId) return false;
+  const { movedFileBoundFor } = await import('@/lib/background-jobs/child/child-repositories-proxy');
+  return movedFileBoundFor(resolved.mountPointId, resolved.relativePath);
+}
 
 /**
  * Given a resolved destination and the source basename, decide whether the
@@ -289,15 +303,16 @@ export async function handleCopyFile(
       error: `Destination path ${finalDestRel} resolves to a folder, not a file location.`,
     };
   }
-  if (await pathTaken(resolvedDest)) {
+  const destinationTaken = {
+    success: false,
+    error: `Destination already exists: ${finalDestRel}. Copy will not overwrite existing files; delete it first if you want to replace it.`,
+  };
+  if (await pathTaken(resolvedDest) || await ownMoveBoundFor(resolvedDest)) {
     logger.debug('doc_copy_file: destination taken', {
       mountPointId: resolvedDest.mountPointId,
       relativePath: resolvedDest.relativePath,
     });
-    return {
-      success: false,
-      error: `Destination already exists: ${finalDestRel}. Copy will not overwrite existing files; delete it first if you want to replace it.`,
-    };
+    return destinationTaken;
   }
 
   // The copy is made from the text, so a source that does not decode is
@@ -327,8 +342,20 @@ export async function handleCopyFile(
   }
 
   // The core creates parent folders (disk) or folder rows (database), then
-  // refreshes the destination store.
-  const { mtime } = await writeDocument(resolvedDest, content);
+  // refreshes the destination store. The write is create-only: a file that
+  // took the path after the check above is kept (#1101). In the job child a
+  // database store's write is only buffered; the parent keeps such a file too,
+  // even one this same job put there (`neverReplace`), and has the Librarian
+  // say the copy was not saved, an empty file's included.
+  const made = await createDocument(resolvedDest, content, { neverReplace: true });
+  if (!made.created) {
+    logger.info('doc_copy_file refused to copy to a path taken while the copy was being made', {
+      mountPointId: resolvedDest.mountPointId,
+      relativePath: resolvedDest.relativePath,
+    });
+    return destinationTaken;
+  }
+  const { mtime } = made;
 
   logger.info('Copied document', {
     source_mount_point: resolvedSource.mountPointName,

@@ -129,25 +129,28 @@ export async function writeDocument(
 ): Promise<{ mtime: number }> {
   await guardDocumentWrite(resolved, 'write', 'writeDocument', opts);
   if (await heldInAnotherEncoding(resolved)) throw encodingRefusal(resolved, 'writeDocument');
-  return writeThroughStore(resolved, content, expectedMtime, false, opts.mergeBase);
+  return writeThroughStore(resolved, content, expectedMtime, null, opts.mergeBase);
 }
 
 /**
  * The write itself, after the guard: the store's writer, the conflict
- * mapping and the refresh. `createOnly` is {@link createDocument}'s and
- * {@link ensureDocument}'s alone.
+ * mapping and the refresh. `create` is {@link createDocument}'s and
+ * {@link ensureDocument}'s alone, and makes the write create-only.
  */
 async function writeThroughStore(
   resolved: ResolvedPath,
   content: string,
   expectedMtime: number | undefined,
-  createOnly: boolean,
+  create: CreateDocumentOptions | null,
   mergeBase?: string | null,
 ): Promise<{ mtime: number }> {
   let mtime: number;
   try {
-    ({ mtime } = createOnly
-      ? await writeFileWithMtimeCheck(resolved, content, expectedMtime, { createOnly: true })
+    ({ mtime } = create
+      ? await writeFileWithMtimeCheck(resolved, content, expectedMtime, {
+        createOnly: true,
+        ...(create.neverReplace ? { neverReplace: true } : {}),
+      })
       : mergeBase !== undefined
         ? await writeFileWithMtimeCheck(resolved, content, expectedMtime, { mergeBase })
         : await writeFileWithMtimeCheck(resolved, content, expectedMtime));
@@ -171,6 +174,19 @@ async function writeThroughStore(
   return { mtime };
 }
 
+/** What a caller that makes a new document may ask beside {@link DocumentWriteOptions}. */
+export interface CreateDocumentOptions extends DocumentWriteOptions {
+  /**
+   * For a caller that promises never to overwrite, and announces what it made
+   * (`doc_copy_file`, #1101). It matters only to a create buffered in the job
+   * child. The parent then keeps whatever file it finds at the path, one the
+   * same job put there included, where a plain create replaces the job's own;
+   * and it always tells the chat, where a plain blank create is dropped in
+   * silence.
+   */
+  neverReplace?: boolean;
+}
+
 /**
  * Create a document with `content` where nothing is, through the same store
  * writer as {@link writeDocument} (never raw `fs`), so a database store gets a
@@ -182,16 +198,16 @@ async function writeThroughStore(
  * child a database store's write is only buffered, so the answer there can be
  * `created: true` for a path taken meanwhile; the parent still leaves that
  * file alone, and says so in the job's chat when the new document had any
- * content to lose (#1090). Refused outright when the store is being converted or is
+ * content to lose (#1090) or was made with `neverReplace`. Refused outright when the store is being converted or is
  * disabled ({@link guardDocumentWrite}).
  */
 export async function createDocument(
   resolved: ResolvedPath,
   content: string,
-  opts: DocumentWriteOptions = {},
+  opts: CreateDocumentOptions = {},
 ): Promise<{ created: true; mtime: number } | { created: false }> {
   await guardDocumentWrite(resolved, 'write', 'createDocument', opts);
-  return createThroughStore(resolved, content, 'createDocument');
+  return createThroughStore(resolved, content, 'createDocument', opts);
 }
 
 /** Make sure a document exists at the path: {@link createDocument}, blank. */
@@ -200,7 +216,7 @@ export async function ensureDocument(
   opts: DocumentWriteOptions = {},
 ): Promise<{ created: true; mtime: number } | { created: false }> {
   await guardDocumentWrite(resolved, 'write', 'ensureDocument', opts);
-  return createThroughStore(resolved, '', 'ensureDocument');
+  return createThroughStore(resolved, '', 'ensureDocument', opts);
 }
 
 /**
@@ -224,6 +240,7 @@ async function createThroughStore(
   resolved: ResolvedPath,
   content: string,
   door: 'createDocument' | 'ensureDocument',
+  opts: CreateDocumentOptions,
 ): Promise<{ created: true; mtime: number } | { created: false }> {
   const where = { relativePath: resolved.relativePath, mountPointId: resolved.mountPointId };
   if (await heldAgainstCreate(resolved)) {
@@ -232,7 +249,7 @@ async function createThroughStore(
   }
   let mtime: number;
   try {
-    ({ mtime } = await writeThroughStore(resolved, content, undefined, true));
+    ({ mtime } = await writeThroughStore(resolved, content, undefined, opts));
   } catch (error) {
     if (isPathTakenError(error)) {
       logger.debug(`${door}: the path was taken while the document was being made; nothing created`, where);

@@ -1005,14 +1005,15 @@ const runFileWriteSerialized = createKeyedLock('doc-edit.fileWriteChains');
  * `PATH_TAKEN` and nothing written.
  *
  * `mergeBase` goes with a write to a database store that may only be buffered
- * (`DocumentWriteOptions.mergeBase`); a write to disk lands at once and has no
- * use for it.
+ * (`DocumentWriteOptions.mergeBase`), and `neverReplace` with such a create
+ * (`CreateDocumentOptions.neverReplace`); a write to disk lands at once and has
+ * no use for either.
  */
 export async function writeFileWithMtimeCheck(
   target: ResolvedPath,
   content: string,
   expectedMtime?: number,
-  opts: { createOnly?: boolean; mergeBase?: string | null } = {}
+  opts: { createOnly?: boolean; neverReplace?: boolean; mergeBase?: string | null } = {}
 ): Promise<{ mtime: number }> {
   if (isDatabaseBacked(target)) {
     if (!target.mountPointId) {
@@ -1021,6 +1022,7 @@ export async function writeFileWithMtimeCheck(
     if (opts.createOnly) {
       return await writeDatabaseDocument(target.mountPointId, target.relativePath, content, expectedMtime, {
         createOnly: true,
+        ...(opts.neverReplace ? { neverReplace: true } : {}),
       });
     }
     if (opts.mergeBase !== undefined) {

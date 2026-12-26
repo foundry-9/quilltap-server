@@ -61,7 +61,7 @@ Details that matter:
 | Tool | What it does |
 |---|---|
 | `doc_move_file` | Moves or renames a file. A new name in the same folder is a rename. It will not overwrite an existing file |
-| `doc_copy_file` | Copies a file to a different document store. It will not overwrite, creates folders as needed, and works for text files only. If the destination is an existing folder, the file keeps its name |
+| `doc_copy_file` | Copies a file to a different document store. It will not overwrite, even if another file appears at the destination while the copy is under way. It creates folders as needed and works for text files only. If the destination is an existing folder, the file keeps its name |
 | `doc_delete_file` | Permanently deletes a file. It cannot be undone |
 | `doc_create_folder` | Creates a folder and any missing parent folders. It succeeds quietly if the folder exists |
 | `doc_delete_folder` | Deletes an empty folder only. A folder with anything in it is refused |
@@ -180,7 +180,7 @@ In an autonomous room, the changes a character makes to a document in a database
 
 `doc_write_file` replaces a whole file, so its text is never combined with yours. If you changed, deleted, renamed or moved the document after the character wrote it, the character's version is not saved, and the Librarian posts the same kind of note. If you changed it earlier, between the character's last read and its write, the write is stopped only if the character gave `expected_mtime`.
 
-The same goes for a new file. If `doc_write_file` finds nothing at a path, but another character, a background task or you put a file there before the new one is saved, the file already there is kept and the character's version is not saved. Usually the character is told at once. In an autonomous room, the Librarian posts a note in the chat instead.
+The same goes for a new file. If `doc_write_file` finds nothing at a path, but another character, a background task or you put a file there before the new one is saved, the file already there is kept and the character's version is not saved. Usually the character is told at once. In an autonomous room, the Librarian posts a note in the chat instead. `doc_copy_file` works the same way: a file that appears at the destination before the copy is saved is kept, and the copy is not made.
 
 ## What Characters Cannot Change
 
@@ -204,7 +204,7 @@ The file changed after the character read it, or while the character was writing
 
 ### A write was refused because something is now at the path
 
-The character was creating a new file, and another file appeared at the same path first. Nothing was overwritten. Ask the character to read the file that is there, then change it or save its own text under a different name.
+The character was creating a new file or copying one, and another file appeared at the same path first. Nothing was overwritten. Ask the character to read the file that is there, then change it or save its own text under a different name.
 
 ### A write was refused because it would delete most of the file
 
