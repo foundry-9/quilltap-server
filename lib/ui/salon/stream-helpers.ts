@@ -86,6 +86,13 @@ export const ENDED_WITHOUT_REASON_WARNING =
   'The wire fell silent without a full stop, so this reply may be missing its ending. It is kept as it arrived; regenerate it if it breaks off.'
 
 /**
+ * The same, for a reply that cannot be regenerated: a console's, a help
+ * character's, a Carina answer (#1107).
+ */
+export const ENDED_WITHOUT_REASON_ASK_AGAIN_WARNING =
+  'The wire fell silent without a full stop, so this reply may be missing its ending. It is kept as it arrived; ask again if it breaks off.'
+
+/**
  * A send that failed with a server-side error frame (or an HTTP refusal before
  * any stream opened). Carries what the server said about whether the user's
  * submission reached the database, so the send path can decide whether to hand

@@ -3,6 +3,7 @@ import { signal, type Signal } from '@angular/core';
 import { labelFromUrl, type NavigationLink } from '@/lib/help-guide/help-links';
 import { getErrorMessage } from '@/lib/error-utils';
 import { apiErrorMessage } from '@/lib/query/fetcher';
+import { ENDED_WITHOUT_REASON_ASK_AGAIN_WARNING } from '@/lib/ui/salon/stream-helpers';
 
 import { requestFrameStream, type FrameOf, type StreamFrame } from '../../data/frame-stream';
 import { RunStop, STOP_NOT_TOLD } from '../../data/stop-turn';
@@ -50,8 +51,9 @@ interface Run {
 /**
  * One turn of a help chat, over the frame reader every stream uses. The turn is
  * the server's: it goes on without its request, and only a stop ends it early.
+ * `onWarning` hears when a reply that was kept may be missing its ending.
  */
-export function helpStream(onMessageComplete: (chatId: string) => void): HelpStream {
+export function helpStream(onMessageComplete: (chatId: string) => void, onWarning: (message: string) => void): HelpStream {
   const isStreaming = signal(false);
   const isStopping = signal(false);
   const isExecutingTools = signal(false);
@@ -128,6 +130,7 @@ export function helpStream(onMessageComplete: (chatId: string) => void): HelpStr
           return;
         case 'done':
           content.set('');
+          if (frame.endedWithoutReason) onWarning(ENDED_WITHOUT_REASON_ASK_AGAIN_WARNING);
           if (frame.messageId) onMessageComplete(chatId);
           return;
         case 'toolResult':

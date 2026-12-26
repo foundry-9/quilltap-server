@@ -597,6 +597,19 @@ describe('handleHelpChatMessage', () => {
       expect(output).not.toContain('Max Tokens')
     })
 
+    it.each([
+      ['OPENROUTER', null, true],
+      ['LLAMA_CPP', null, true],
+      ['OPENROUTER', 'stop', undefined],
+      ['OPENAI_COMPATIBLE', null, undefined],
+    ])('keeps a %s reply that ended with %s, and marks its done event %s (#1107)', async (provider, finish_reason, marked) => {
+      repos.connections.findById.mockResolvedValue({ ...baseConnectionProfile, provider })
+      const { saved } = await run({ text: 'Under Appear', raw: { choices: [{ finish_reason }] } })
+      expect(saved.at(-1)).toEqual(['ASSISTANT', 'Under Appear'])
+      const [, done] = (encodeDoneEvent as jest.Mock).mock.calls.at(-1)!
+      expect(done.endedWithoutReason).toBe(marked)
+    })
+
     it('answers a half-written call in a reply that gave no finish reason, and asks again (#1091)', async () => {
       const raw = { choices: [{ finish_reason: null, message: { tool_calls: [WHOLE, HALF] } }] }
       const { output, sent } = await run({ raw, calls: [WHOLE_READ] }, ANSWER)
@@ -639,6 +652,28 @@ describe('handleHelpChatMessage', () => {
     } finally {
       allowRunsAfterUnlock()
     }
+  })
+
+  it('does not mark a stopped reply as possibly cut off, whatever the reply before it said (#1107)', async () => {
+    repos.connections.findById.mockResolvedValue({ ...baseConnectionProfile, provider: 'OPENROUTER' })
+    mockBuildTools.mockResolvedValueOnce({ tools: [{ name: 'help_search' }], modelSupportsNativeTools: true } as never)
+    mockDetectToolCalls.mockReturnValueOnce([{ name: 'help_search', arguments: { query: 'x' }, callId: 'c1' }] as never)
+    mockStreamMessage.mockImplementationOnce((async function* () {
+      yield { content: '', rawResponse: { choices: [{ finish_reason: null }] } }
+    }) as never)
+    mockStreamMessage.mockImplementationOnce((async function* () {
+      yield { content: 'The Salon is' }
+      const signal = currentTurnStopSignal()!
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()))
+    }) as never)
+    const drained = drainStream(await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', { content: 'What is it?' }))
+    while (mockStreamMessage.mock.calls.length < 2) await new Promise((resolve) => setImmediate(resolve))
+    await new Promise((resolve) => setImmediate(resolve))
+    await stopActiveTurns('chat-1')
+    await drained
+    const [, done] = (encodeDoneEvent as jest.Mock).mock.calls.at(-1)!
+    expect(done.messageId).toBeTruthy()
+    expect(done.endedWithoutReason).toBeUndefined()
   })
 
   it('keeps what streamed when the operator stops the reply, and asks no further character', async () => {

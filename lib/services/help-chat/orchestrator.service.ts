@@ -401,8 +401,9 @@ async function processHelpResponse(
   // (see buildToolResultMessages) and would not be found under role 'tool'.
   let lastToolResultContent: string | null = null
 
-  // Whether the latest reply reached its output limit, to say why when the turn
-  // ends with nothing written.
+  // Whether the latest reply reached its output limit, or gave no finish reason
+  // when its provider always does: to say why when the turn ends with nothing
+  // written, and to say that a written reply may be missing its ending (#1107).
   let lastReplyCutOff = false
   let lastReplyUnexplained = false
 
@@ -711,13 +712,14 @@ async function processHelpResponse(
 
   // Tokens and cost were accounted per call in logLLMCall
   // (usage-accounting.service.ts).
-  const sendDone = (messageId: string) => safeEnqueue(controller, encodeDoneEvent(encoder, {
+  const sendDone = (messageId: string, endedWithoutReason = false) => safeEnqueue(controller, encodeDoneEvent(encoder, {
     messageId,
     participantId: participant.id,
     usage: totalUsage,
     cacheUsage: null,
     attachmentResults: null,
     toolsExecuted: agentTurnCount > 1,
+    endedWithoutReason: endedWithoutReason || undefined,
   }))
 
   if (!fullResponse.trim()) {
@@ -766,7 +768,17 @@ async function processHelpResponse(
     }
     await repos.chats.addMessage(chatId, assistantMessage)
     finalMessageId = assistantMessage.id
-    sendDone(assistantMessage.id)
+    // A stopped reply was cut off by the operator, who knows it; the flag would
+    // then be left over from an earlier reply of this turn.
+    const endedWithoutReason = !stopped && lastReplyUnexplained
+    logger.debug('Help chat saved the final reply', {
+      chatId,
+      participantId: participant.id,
+      chars: fullResponse.length,
+      stopped,
+      endedWithoutReason,
+    })
+    sendDone(assistantMessage.id, endedWithoutReason)
   }
 
   return finalMessageId

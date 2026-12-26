@@ -103,6 +103,16 @@ describe('runBrahmaQuery', () => {
     expect(streamMessage).not.toHaveBeenCalled()
   })
 
+  it.each([[null, true], ['stop', undefined]])('says whether the answer may be missing its ending: finish reason %s (#1107)', async (finish_reason, marked) => {
+    jest.mocked(resolveInlineBrahmaConnectionProfile).mockResolvedValue({ ...MOCK_PROFILE, provider: 'OPENROUTER' } as never)
+    jest.mocked(streamMessage).mockImplementation(async function* () {
+      yield { content: 'Tables: foo, b' }
+      yield { done: true, rawResponse: { choices: [{ finish_reason }] } }
+    } as never)
+    const result = await runBrahmaQuery({ repos: REPOS, userId: 'u1', chatId: 'c1', question: 'hi' })
+    expect(result).toEqual({ ok: true, answer: 'Tables: foo, b', ...(marked ? { endedWithoutReason: true } : {}) })
+  })
+
   it('sends only [system, user] — never the Salon transcript', async () => {
     await runBrahmaQuery({ repos: REPOS, userId: 'u1', chatId: 'c1', question: 'what tables exist?' })
     const streamArgs = jest.mocked(streamMessage).mock.calls[0][0] as unknown as {

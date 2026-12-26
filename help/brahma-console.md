@@ -205,6 +205,8 @@ Models that handle tools well find answers in a few steps. A small or "flash" mo
 
 **The Console says it found nothing.** It searched and the answer is not in your data, or the information is in a place it cannot search (such as a character's memories through general search). Try the lookup you want by name, such as asking it to look up a character's memories.
 
+**A notice says the reply may be missing its ending.** The provider ended the reply without saying why, which usually means the connection closed partway. The reply is saved as it arrived. If it breaks off, ask again. See [Connection Profiles](connection-profiles.md).
+
 **Answers are wrong or it wanders.** The model is probably too small for tool use. Switch to a stronger model from the model picker. The conversation carries over.
 
 **I cannot turn off the Writing Assistant.** The mode is set when a conversation starts. Open a new conversation from the list.

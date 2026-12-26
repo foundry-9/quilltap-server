@@ -229,8 +229,9 @@ export interface ToolExecutionContext {
    * via the turn's live SSE stream. Set by the orchestrator (which holds the
    * stream controller); absent in the autonomous-room/forked-child path, where
    * there is no client stream and the post-turn refresh handles surfacing.
+   * `endedWithoutReason`: the answer may be missing its ending (#1107).
    */
-  emitCarinaAnswer?: (message: MessageEvent) => void;
+  emitCarinaAnswer?: (message: MessageEvent, endedWithoutReason: boolean) => void;
   /**
    * Surface Pascal's `run_custom` outcome to the Salon the instant it posts,
    * via the turn's live SSE stream. Set by the orchestrator (which holds the
@@ -1223,7 +1224,7 @@ async function runToolCall(
       return {
         toolName: 'ask_carina',
         success: out.success,
-        result: out.success ? { answer: out.answer } : null,
+        result: out.success ? { answer: out.answer, ...(out.note ? { note: out.note } : {}) } : null,
         error: out.success ? undefined : out.error,
       };
     }

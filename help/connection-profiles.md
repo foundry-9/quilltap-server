@@ -545,7 +545,11 @@ The model may be slow, the provider may be busy, or your network may be slow. Tr
 
 ### A notice says a reply may be missing its ending
 
-A provider normally says why a reply stopped: the model was done, or it reached its output limit. The notice appears when a reply from OpenRouter or a llama.cpp server ended and the provider gave no reason. This usually means the connection closed partway, for example at a proxy between you and the server. The reply is saved as it arrived. If it breaks off, regenerate it (see [Message Actions](chat-message-actions.md)). If the notice keeps coming back, try another model, or check the server or the proxy in front of it.
+A provider normally says why a reply stopped: the model was done, or it reached its output limit. The notice appears when a reply from OpenRouter or a llama.cpp server ended and the provider gave no reason. This usually means the connection closed partway, for example at a proxy between you and the server. The reply is saved as it arrived.
+
+The notice appears in the Salon (Quilltap's chat screen), in the Brahma Console, in a conversation with Calliope (the theme editor's assistant), in a help chat, and when a Carina answer is posted. If a character's reply in the Salon breaks off, regenerate it (see [Message Actions](chat-message-actions.md)). Anywhere else, ask your question again. An autonomous room (a chat where characters talk among themselves) shows no notice when a character's turn ends this way.
+
+If the notice keeps coming back, try another model, or check the server or the proxy in front of it.
 
 The AI Wizard, Summon from Lore and the Character Optimizer do not use such an answer. They report that the provider closed the connection before the model finished, and you can run that part again.
 

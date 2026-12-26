@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The Brahma Console, Calliope, the help chat and Carina now warn when an OpenRouter or llama.cpp reply ended with no finish reason and may be missing its ending, as the Salon does; a character that asked with `ask_carina` is told too
 - In an autonomous room, a character that deletes a kept picture and keeps it again in the same turn no longer loses it from the album
 - An overwrite import that fails or stops partway no longer leaves a replaced chat without its annotations, informs, scene closes, open documents, outfit history, avatar timeline or disguise ledger. The chat and those rows are now replaced in one transaction, and the warnings name any chat left unreplaced or incomplete, using the title a copy was given.
 - A chat message sent through the API with a file and no text is now saved in the transcript with its file attached, and an uploaded picture is announced so characters can keep or show it

@@ -8,6 +8,7 @@ import { queryKeys } from '@/lib/query/keys';
 import { RealtimeService } from '../../data/realtime.service';
 import { RUN_POLL_MS, foundRun } from '../../data/stop-turn';
 import type { ComposerSeed } from '../../ui/help-chat-composer';
+import { ToastService } from '../../ui/toast.service';
 import { HelpState } from './help-state';
 import {
   createHelpChat,
@@ -48,10 +49,11 @@ function speakersOf(participants: readonly HelpParticipant[]): ReadonlyMap<strin
 export class HelpConversation {
   private readonly help = inject(HelpState);
   private readonly queryClient = inject(QueryClient);
+  private readonly toasts = inject(ToastService);
 
   readonly messages = signal<readonly HelpMessage[]>([]);
   readonly speakers = signal<ReadonlyMap<string, HelpSpeaker>>(new Map());
-  readonly stream = helpStream((chatId) => void this.load(chatId));
+  readonly stream = helpStream((chatId) => void this.load(chatId), (message) => void this.toasts.warning(message));
   /** Why a conversation could not be started. */
   readonly createError = signal<string | null>(null);
   /** Why the conversation on show could not be read. */

@@ -1099,7 +1099,7 @@ async function processMessage(
     browserUserAgent: options.browserUserAgent,
     builtContext: forContext,
     slate: forSlate,
-    emitCarinaAnswer: (msg) => safeEnqueue(controller, encodeCarinaAnswerEvent(encoder, msg)),
+    emitCarinaAnswer: (msg, endedWithoutReason) => safeEnqueue(controller, encodeCarinaAnswerEvent(encoder, msg, endedWithoutReason)),
     emitPascalResult: (msg) => safeEnqueue(controller, encodePascalResultEvent(encoder, msg)),
   })
   let toolContext = toolContextFor(slate, builtContext)

@@ -39,5 +39,10 @@ export type CarinaResult =
       /** The resolved answerer character's id and name. */
       answererId: string;
       answererName: string;
+      /**
+       * The provider never said why the answer stopped, though it always does:
+       * the answer stands, but may be missing its ending (#1107).
+       */
+      endedWithoutReason?: true;
     }
   | { ok: false; error: CarinaError };

@@ -116,6 +116,10 @@ If the message says the character reached its output limit, the model used up it
 
 If the message says the line went dead, the provider ended the reply without saying why, which usually means the connection closed partway. What was already written stays in the conversation. Ask again.
 
+### A notice says a help reply may be missing its ending
+
+The provider ended the reply without saying why, which usually means the connection closed partway. The reply is saved as it arrived. If it breaks off, ask again. See [Connection Profiles](connection-profiles.md).
+
 ### A navigation button asks me to select something
 
 The destination is for one specific character, project or chat. Choose the one you mean. The list has a filter box.

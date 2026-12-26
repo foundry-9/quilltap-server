@@ -278,11 +278,13 @@ export const StreamFrameSchema = z.discriminatedUnion('kind', [
   /**
    * A message the server already saved mid-turn, surfaced at once rather than
    * at the post-turn refresh. The client inserts it deduped by `id`.
+   * `endedWithoutReason` (a Carina answer only) as on `done`.
    */
   z.object({
     kind: z.literal('posted'),
     what: z.enum(['carinaAnswer', 'hostAnnouncement', 'pascalResult']),
     message: PostedMessageSchema,
+    endedWithoutReason: z.boolean().optional(),
     ...seat,
   }),
   /** Storyteller: the round's board as it opened. */

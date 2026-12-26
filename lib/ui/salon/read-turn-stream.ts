@@ -30,6 +30,7 @@ import type { Message } from './types'
 import {
   assistantMessageFromDone,
   buildFailedAttachmentWarning,
+  ENDED_WITHOUT_REASON_ASK_AGAIN_WARNING,
   ENDED_WITHOUT_REASON_WARNING,
   postedAsMessage,
   SalonSendError,
@@ -193,6 +194,7 @@ export async function readTurnStreamWith(
       }
       case 'posted':
         h.surfaceMessage(postedAsMessage(frame))
+        if (frame.endedWithoutReason) deps.showWarning(ENDED_WITHOUT_REASON_ASK_AGAIN_WARNING)
         return
       case 'error':
         deps.showError(frame.message)
@@ -278,6 +280,7 @@ export async function readTurnStreamWith(
       // the post-turn fetchChat().
       case 'posted':
         h.onSurfacedMessage?.(postedAsMessage(frame))
+        if (frame.endedWithoutReason) deps.showWarning(ENDED_WITHOUT_REASON_ASK_AGAIN_WARNING)
         return
 
       // Update the badge and, on a revision, swap in the corrected bubble

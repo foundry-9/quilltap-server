@@ -60,7 +60,7 @@ import {
 } from '@/lib/services/chat-message/agent-mode-resolver.service'
 import { normalizeToolCallSignature, type ResearchLoopGuard } from '@/lib/services/console-engine/loop-guard'
 import { profileParams } from '@/lib/llm/cheap-llm'
-import { extractFinishReason } from '@/lib/llm/extract-finish-reason'
+import { endedWithoutFinishReason, extractFinishReason } from '@/lib/llm/extract-finish-reason'
 import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ToolLoopCore')
@@ -256,6 +256,12 @@ export type ToolLoopCoreResult =
       lastToolResultText: string
       /** The provider's finish reason on the answering turn, when one ended the loop. */
       finishReason: string | null
+      /**
+       * The answering reply gave no finish reason, from a provider that always
+       * gives one: `response` may be missing its ending (#1107). Not the same as
+       * a null `finishReason`, which some compatible servers always leave.
+       */
+      endedWithoutReason: boolean
     }
   | { kind: 'aborted'; phase: 'between-turns' | 'mid-stream'; turns: number }
 
@@ -320,6 +326,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
   let agentTurnCount = 0
   let fullResponse = ''
   let finishReason: string | null = null
+  let endedWithoutReason = false
   let toolsExecuted = 0
 
   while (agentTurnCount <= maxAgentTurns) {
@@ -568,6 +575,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
     // No tool calls, or a final response — done.
     fullResponse = currentResponse
     finishReason = extractFinishReason(rawResponse)
+    endedWithoutReason = endedWithoutFinishReason(rawResponse, connectionProfile.provider)
     break
   }
 
@@ -581,6 +589,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
     toolsExecuted,
     answered: !!fullResponse.trim(),
     finishReason,
+    endedWithoutReason,
   })
   return {
     kind: 'done',
@@ -590,5 +599,6 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
     usage,
     lastToolResultText: stuck.lastToolResultText,
     finishReason,
+    endedWithoutReason,
   }
 }

@@ -87,6 +87,7 @@ import { searchMemories } from '@/lib/memory/recall/search';
 import { renderRelevant } from '@/lib/memory/recall/render';
 import { enqueueCarinaMemoryExtraction } from '@/lib/background-jobs/queue-service';
 import { runBrahmaQuery } from '@/lib/services/brahma-console/one-shot.service';
+import { runWithTurnControl, stopActiveTurns } from '@/lib/chat/turn-control';
 import { fitRequestToWindow } from '@/lib/services/chat-message/turn-fit';
 import { BRAHMA_CARINA_ANSWERER_ID } from '../brahma-answerer';
 
@@ -1606,6 +1607,57 @@ describe('runCarinaQuery — the agent run', () => {
     const result = await runCarinaQuery({ ...BASE_OPTS, characterName: 'Nobody By That Name' });
     expect(result).toMatchObject({ ok: false });
     expect(listAgentRuns('chat-1')).toEqual([]);
+  });
+});
+
+// ── An answer whose provider never said why it stopped (#1107) ────────────────
+
+describe('runCarinaQuery — an answer with no finish reason (#1107)', () => {
+  function answering(provider: string, finish_reason: string | null) {
+    const repos = makeMockRepos();
+    repos.connections.findDefault.mockResolvedValue({ ...MOCK_CONNECTION_PROFILE, provider });
+    jest.mocked(getRepositories).mockReturnValue(repos as never);
+    jest.mocked(streamMessage).mockImplementation(async function* () {
+      yield { content: 'Paris, which' };
+      yield { done: true, rawResponse: { choices: [{ finish_reason }] } };
+    } as never);
+  }
+
+  it.each(['OPENROUTER', 'LLAMA_CPP'])('posts a %s answer and says it may be missing its ending', async (provider) => {
+    answering(provider, null);
+    const onPosted = jest.fn();
+    const result = await runCarinaQuery({ ...BASE_OPTS, onPosted });
+    expect(result).toMatchObject({ ok: true, answer: 'Paris, which', endedWithoutReason: true });
+    expect(postCarinaResponse).toHaveBeenCalledTimes(1);
+    expect(onPosted).toHaveBeenCalledWith(expect.objectContaining({ id: 'msg-123' }), true);
+  });
+
+  it.each([['OPENROUTER', 'stop'], ['OPENAI_COMPATIBLE', null]])('says nothing of a %s answer that ended with %s', async (provider, reason) => {
+    answering(provider, reason);
+    const onPosted = jest.fn();
+    const result = await runCarinaQuery({ ...BASE_OPTS, onPosted });
+    expect(result).not.toHaveProperty('endedWithoutReason');
+    expect(onPosted).toHaveBeenCalledWith(expect.anything(), false);
+  });
+
+  it('says nothing of an answer the operator stopped', async () => {
+    answering('OPENROUTER', null);
+    jest.mocked(streamMessage).mockImplementation(async function* () {
+      yield { content: 'Paris, which' };
+      void stopActiveTurns('chat-1');
+      yield { done: true, rawResponse: { choices: [{ finish_reason: null }] } };
+    } as never);
+    const onPosted = jest.fn();
+    await runWithTurnControl('chat-1', () => runCarinaQuery({ ...BASE_OPTS, onPosted }));
+    expect(onPosted).toHaveBeenCalledWith(expect.anything(), false);
+  });
+
+  it('passes on what the Brahma engine said of its own answer', async () => {
+    jest.mocked(runBrahmaQuery).mockResolvedValue({ ok: true, answer: 'Twelve ta', endedWithoutReason: true });
+    const onPosted = jest.fn();
+    const result = await runCarinaQuery({ ...BASE_OPTS, characterName: 'Brahma', operatorInitiated: true, onPosted });
+    expect(result).toMatchObject({ ok: true, answererName: 'Brahma', endedWithoutReason: true });
+    expect(onPosted).toHaveBeenCalledWith(expect.anything(), true);
   });
 });
 

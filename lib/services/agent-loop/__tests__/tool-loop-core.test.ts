@@ -127,6 +127,7 @@ describe('runToolLoopCore', () => {
       usage: { promptTokens: 3, completionTokens: 4, totalTokens: 7 },
       lastToolResultText: '',
       finishReason: null,
+      endedWithoutReason: false,
     })
     expect(onContent).toHaveBeenCalledWith('Answer.')
   })
@@ -227,6 +228,23 @@ describe('runToolLoopCore', () => {
       yield { content: 'partial' }
     } as never)
     expect(await runToolLoopCore(baseOpts({ signal: during.signal }))).toEqual({ kind: 'aborted', phase: 'mid-stream', turns: 1 })
+  })
+})
+
+describe('runToolLoopCore — an answer with no finish reason (#1107)', () => {
+  it.each([
+    ['OPENROUTER', null, true],
+    ['LLAMA_CPP', null, true],
+    ['OPENROUTER', 'stop', false],
+    ['OPENROUTER', 'length', false],
+    ['OPENAI_COMPATIBLE', null, false],
+  ])('%s ending with %s: endedWithoutReason is %s', async (provider, finish_reason, expected) => {
+    jest.mocked(streamMessage).mockImplementation(async function* () {
+      yield { content: 'The ledger reads the' }
+      yield { done: true, rawResponse: { choices: [{ finish_reason }] } }
+    } as never)
+    const result = await runToolLoopCore(baseOpts({ connectionProfile: { id: 'p1', provider, modelName: 'm' } as never }))
+    expect(result).toMatchObject({ kind: 'done', response: 'The ledger reads the', finishReason: finish_reason, endedWithoutReason: expected })
   })
 })
 

@@ -15,6 +15,7 @@ import { signal, type Signal } from '@angular/core';
 
 import { errorSentence } from '@/lib/api/contract/errors';
 import { getErrorMessage } from '@/lib/error-utils';
+import { ENDED_WITHOUT_REASON_ASK_AGAIN_WARNING } from '@/lib/ui/salon/stream-helpers';
 
 import {
   EMPTY_AGENT_TOOL_CALL_STATE,
@@ -54,6 +55,8 @@ export interface ConsoleStreamOptions {
   apiBase: string;
   /** Heard when a turn's message has been stored. */
   onMessageComplete?: (messageId: string) => void;
+  /** Heard when there is something to warn about a reply that was kept: that it may be missing its ending. */
+  onWarning: (message: string) => void;
 }
 
 export interface ConsoleStream {
@@ -74,7 +77,7 @@ export interface ConsoleStream {
   stop(): Promise<void>;
 }
 
-export function consoleStream({ apiBase, onMessageComplete }: ConsoleStreamOptions): ConsoleStream {
+export function consoleStream({ apiBase, onMessageComplete, onWarning }: ConsoleStreamOptions): ConsoleStream {
   const isStreaming = signal(false);
   const isStopping = signal(false);
   const isExecutingTools = signal(false);
@@ -130,6 +133,7 @@ export function consoleStream({ apiBase, onMessageComplete }: ConsoleStreamOptio
       case 'done':
         // Stored: the transcript read again carries the settled tool rows, so the live ones clear.
         clearLive();
+        if (frame.endedWithoutReason) onWarning(ENDED_WITHOUT_REASON_ASK_AGAIN_WARNING);
         if (frame.messageId) onMessageComplete?.(frame.messageId);
         return;
       case 'error':

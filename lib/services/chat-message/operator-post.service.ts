@@ -146,7 +146,7 @@ export async function recordOperatorPost(params: OperatorPostParams): Promise<Op
       logLabels: { detected: 'user message', failed: 'user-message' },
       onConsulting: (characterName) => params.status('gathering', `Consulting ${characterName}...`),
       // Surfaced the instant it returns, before any character starts responding.
-      onPosted: (msg) => safeEnqueue(controller, encodeCarinaAnswerEvent(encoder, msg)),
+      onPosted: (msg, endedWithoutReason) => safeEnqueue(controller, encodeCarinaAnswerEvent(encoder, msg, endedWithoutReason)),
       // A PUBLIC answer joins this turn's context so the first character to
       // respond in the same cycle hears it.
       onPublicAnswer: (msg) => context.push(msg),

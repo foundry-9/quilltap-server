@@ -48,6 +48,8 @@ export type AskCarinaToolInput = z.infer<typeof askCarinaToolInputSchema>;
 export interface AskCarinaToolOutput {
   success: boolean;
   answer: string;
+  /** What the caller should know about the answer: that it may be missing its ending. */
+  note?: string;
   error?: string;
 }
 

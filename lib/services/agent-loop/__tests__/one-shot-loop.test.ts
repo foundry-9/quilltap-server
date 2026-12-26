@@ -231,6 +231,34 @@ describe('runOneShotToolLoop — ported scenarios', () => {
   })
 })
 
+describe('runOneShotToolLoop — an answer with no finish reason (#1107)', () => {
+  const unstated = { choices: [{ finish_reason: null }] }
+  const connectionProfile = { id: 'conn-1', provider: 'OPENROUTER', modelName: 'm' } as never
+
+  it('says the answer may be missing its ending', async () => {
+    jest.mocked(streamMessage).mockImplementation(async function* () {
+      yield { content: 'Tables: foo, b' }
+      yield { done: true, rawResponse: unstated }
+    } as never)
+    expect(await runOneShotToolLoop(baseOpts({ connectionProfile }))).toMatchObject({
+      ok: true, answer: 'Tables: foo, b', endedWithoutReason: true,
+    })
+  })
+
+  it('does not say so of a salvaged answer', async () => {
+    jest.mocked(detectToolCallsInResponse).mockReturnValueOnce([{ name: 'run_sql', arguments: {}, callId: 'x' }] as never)
+    jest.mocked(processToolCalls).mockResolvedValue({
+      toolMessages: [{ toolName: 'run_sql', success: true, content: 'rows' }], generatedImagePaths: [],
+    } as never)
+    jest.mocked(streamMessage).mockImplementation(async function* () {
+      yield { done: true, rawResponse: unstated }
+    } as never)
+    const result = await runOneShotToolLoop(baseOpts({ connectionProfile }))
+    expect(result).toMatchObject({ ok: true, salvaged: true })
+    expect(result).not.toHaveProperty('endedWithoutReason')
+  })
+})
+
 describe('runOneShotToolLoop — abort handling', () => {
   it('sends the native web search answer buildTools gave, and off when it gave none', async () => {
     await runOneShotToolLoop(baseOpts({ tools: { ...MOCK_TOOLS, useNativeWebSearch: true } }))

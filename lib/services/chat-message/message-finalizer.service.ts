@@ -502,7 +502,7 @@ export async function finalizeMessageResponse({
       logLabels: { detected: 'assistant response', failed: 'assistant-markup' },
       // Surface the answer live (before this turn's done event) so the Salon
       // renders the card immediately rather than at the post-turn refresh.
-      onPosted: (msg) => safeEnqueue(controller, encodeCarinaAnswerEvent(encoder, msg)),
+      onPosted: (msg, endedWithoutReason) => safeEnqueue(controller, encodeCarinaAnswerEvent(encoder, msg, endedWithoutReason)),
       effectCeiling,
     })
   }

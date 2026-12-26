@@ -48,9 +48,10 @@ export interface CarinaMarkupOptions {
   logLabels: CarinaMarkupLogLabels;
   /**
    * Surface the posted answer live over the caller's SSE stream the instant it
-   * persists, before the turn's own done/refresh event. Must never throw.
+   * persists, before the turn's own done/refresh event, and whether it may be
+   * missing its ending. Must never throw.
    */
-  onPosted?: (message: MessageEvent) => void;
+  onPosted?: (message: MessageEvent, endedWithoutReason: boolean) => void;
   /**
    * Called once, before the query runs, with the answerer's name — the
    * user-message path emits a "Consulting <name>…" status event here.

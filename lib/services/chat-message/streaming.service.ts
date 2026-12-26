@@ -1224,12 +1224,21 @@ export function encodeHandAnsweredEvent(
  * The client inserts optimistically and dedupes by `id`; the end-of-turn
  * `fetchChat()` replaces the array with the authoritative, pre-rendered copy
  * (same `id`), so there is no duplicate.
+ *
+ * `endedWithoutReason`: the answer may be missing its ending, and the client
+ * says so (#1107).
  */
 export function encodeCarinaAnswerEvent(
   encoder: TextEncoder,
-  message: MessageEvent
+  message: MessageEvent,
+  endedWithoutReason: boolean
 ): Uint8Array {
-  return encodeFrame(encoder, { kind: 'posted', what: 'carinaAnswer', message })
+  return encodeFrame(encoder, {
+    kind: 'posted',
+    what: 'carinaAnswer',
+    message,
+    endedWithoutReason: endedWithoutReason || undefined,
+  })
 }
 
 /**

@@ -71,8 +71,9 @@ import { stampAccessed } from '@/lib/memory/recall/deliver';
 import { findCharactersByName } from '@/lib/services/character-resolver';
 import { capCarinaModelParams, assessAnswerCoherence } from './answer-guards';
 import { profileParams } from '@/lib/llm/cheap-llm';
+import { endedWithoutFinishReason } from '@/lib/llm/extract-finish-reason';
 import { learnContextWindow } from '@/lib/llm/model-context-data';
-import { currentTurnStopSignal } from '@/lib/chat/turn-control';
+import { currentTurnStopSignal, isCurrentTurnStopped } from '@/lib/chat/turn-control';
 import { fitHistoryToWindow } from '@/lib/services/chat-message/turn-fit';
 import { countToolSchemaTokens } from '@/lib/tokens/token-counter';
 import { renderRelevant } from '@/lib/memory/recall/render';
@@ -131,9 +132,10 @@ export interface RunCarinaQueryOptions {
    * absent in the autonomous-room/forked-child path, where there is no client
    * stream — there the existing refresh keeps surfacing answers. Must never
    * throw; the wrapper below swallows and logs any error so a posted answer is
-   * never undone by a failed emit.
+   * never undone by a failed emit. `endedWithoutReason`: the provider never
+   * said why the answer stopped, so it may be missing its ending (#1107).
    */
-  onPosted?: (message: MessageEvent) => void;
+  onPosted?: (message: MessageEvent, endedWithoutReason: boolean) => void;
   /**
    * The asking turn's effect ceiling (a storyteller bid, an autonomous room
    * without destructive permission). The answerer's tool loop runs under it,
@@ -456,11 +458,14 @@ async function answerAsBrahma(opts: RunCarinaQueryOptions): Promise<CarinaResult
       return { ok: false, error: { kind: 'llm-failed', detail: 'failed to persist answer', characterName: 'Brahma' } };
     }
 
+    // A stopped answer was cut off by the operator, who knows it.
+    const endedWithoutReason = result.endedWithoutReason === true && !isCurrentTurnStopped();
+
     // Surface live over the caller's SSE stream, exactly as the normal path. A
     // failed emit must never undo a posted answer.
     if (opts.onPosted) {
       try {
-        opts.onPosted(posted);
+        opts.onPosted(posted, endedWithoutReason);
       } catch (emitError) {
         logger.warn('[Carina] Live Brahma answer emit failed; answer stands', {
           context: 'carina',
@@ -475,6 +480,7 @@ async function answerAsBrahma(opts: RunCarinaQueryOptions): Promise<CarinaResult
       chatId,
       whisper,
       answerLength: result.answer.length,
+      endedWithoutReason,
     });
 
     return {
@@ -484,6 +490,7 @@ async function answerAsBrahma(opts: RunCarinaQueryOptions): Promise<CarinaResult
       message: posted,
       answererId: BRAHMA_CARINA_ANSWERER_ID,
       answererName: 'Brahma',
+      ...(endedWithoutReason ? { endedWithoutReason: true as const } : {}),
     };
   } catch (error) {
     logger.error(
@@ -1030,6 +1037,12 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       };
     }
 
+    // The answer is posted as it arrived. When its provider always says why it
+    // stopped and did not, whoever asked is told it may be missing its ending.
+    // A stopped answer was cut off by the operator, who knows it.
+    const endedWithoutReason =
+      endedWithoutFinishReason(rawResponse, connectionProfile.provider) && !isCurrentTurnStopped();
+
     // 7a. Surface the answer to the operator immediately. A caller holding a live
     // SSE stream (the orchestrator / finalizer / ask_carina tool path) emits a
     // `carinaAnswer` event so the Salon renders the reference card the instant it
@@ -1037,7 +1050,7 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
     // must never undo a posted answer.
     if (opts.onPosted) {
       try {
-        opts.onPosted(posted);
+        opts.onPosted(posted, endedWithoutReason);
       } catch (emitError) {
         logger.warn('[Carina] Live answer emit failed; answer stands', {
           context: 'carina',
@@ -1075,6 +1088,7 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       whisper,
       toolIterations: iterations,
       answerLength: finalAnswer.length,
+      endedWithoutReason,
     });
 
     return {
@@ -1084,6 +1098,7 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       message: posted,
       answererId: answerer.id,
       answererName: answerer.name,
+      ...(endedWithoutReason ? { endedWithoutReason: true as const } : {}),
     };
   } catch (error) {
     logger.error(

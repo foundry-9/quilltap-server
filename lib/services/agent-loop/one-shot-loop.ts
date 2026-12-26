@@ -96,6 +96,12 @@ export type OneShotLoopResult =
        * scene — treats that as a failure rather than as the piece.
        */
       salvaged?: true
+      /**
+       * The provider never said why the answering reply stopped, though it
+       * always does: `answer` may be missing its ending (#1107). Never set on a
+       * salvaged answer, which is not the model's.
+       */
+      endedWithoutReason?: true
     }
   | { ok: false; detail: string }
 
@@ -336,12 +342,22 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
     return { ok: false, detail: 'empty response' }
   }
 
+  const endedWithoutReason = !salvaged && loop.endedWithoutReason
   logger.debug(`${logLabel}: finished`, {
     chatId,
     turns: agentTurnCount,
     toolsExecuted,
     answerLength: finalAnswer.length,
+    endedWithoutReason,
     guardsFired: researchGuard?.history ?? [],
   })
-  return { ok: true, answer: finalAnswer, toolsExecuted, usage, turns: agentTurnCount, ...(salvaged ? { salvaged: true as const } : {}) }
+  return {
+    ok: true,
+    answer: finalAnswer,
+    toolsExecuted,
+    usage,
+    turns: agentTurnCount,
+    ...(salvaged ? { salvaged: true as const } : {}),
+    ...(endedWithoutReason ? { endedWithoutReason: true as const } : {}),
+  }
 }
