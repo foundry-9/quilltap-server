@@ -333,3 +333,17 @@ git checkout release
 git push
 git push --tags
 ```
+
+### Step 8: Check that the fixed issues closed
+
+GitHub closes an issue when a commit saying `Fixes #N` reaches the default branch. Bugfix's commits reach `main` all at once, with Step 7's push of the merge back, so that push should close every issue they name. Give GitHub a minute or two, then list the ones still open:
+
+```bash
+comm -12 \
+  <(git log --format=%B "rel/NEWRELEASE^1..NEWRELEASE" | grep -oiE '(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#[0-9]+' | grep -oE '[0-9]+$' | sort -u) \
+  <(gh issue list --state open --limit 1000 --json number --jq '.[].number' | sort -u)
+```
+
+(Replace NEWRELEASE with the actual version, e.g., `4.0.2`.) The range is what the merge back brought into main: from main just before it to the release commit.
+
+No output means they all closed. Otherwise show the human the list, and with their yes close each one with `gh issue close N --reason completed --comment "Fixed in NEWRELEASE."`. Leave open any issue they say was reopened or only partly fixed.
