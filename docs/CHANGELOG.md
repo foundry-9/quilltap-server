@@ -2,6 +2,12 @@
 
 ## Recent Changes
 
+### 5.0.4
+
+#### Documentation
+
+- Added `docs/developer/BUG_ORIGINS_5_0.md`: for each of the 270 bug issues fixed in 5.0.1 to 5.0.3 or filed since 5.0.0, the commit that introduced the fault, its age when found, and how it was dated.
+
 ### 5.0.3
 
 #### Fixes

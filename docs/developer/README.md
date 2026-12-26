@@ -70,6 +70,7 @@ Quilltap is built on **chokepoints**: for most decisions (deleting a memory, bui
 - [CLI.md](CLI.md): developer notes on the `quilltap` command line.
 - [DDL.md](DDL.md): the schema of every database table.
 - [DEAD_CODE_REPORT.md](DEAD_CODE_REPORT.md): the latest unused-code sweep.
+- [BUG_ORIGINS_5_0.md](BUG_ORIGINS_5_0.md): where each bug fixed or filed since 5.0.0 came from, and how old it was.
 
 ## Plans and decisions
 
