@@ -283,6 +283,11 @@ describe('handleMemoryExtraction (per-turn)', () => {
     expect(repositories.chats.updateMessage).not.toHaveBeenCalled();
   });
 
+  it.each([[2, false], [3, true]])('tells the extraction whether no retry follows (attempt %i of 3)', async (attempts, last) => {
+    await handleMemoryExtraction({ ...buildJob(), attempts, maxAttempts: 3 } as any);
+    expect(mockRunTurn.mock.calls[0][1].lastAttempt === true).toBe(last);
+  });
+
   it('throws when the connection profile is missing', async () => {
     repositories.connections.findById.mockResolvedValue(null);
     await expect(handleMemoryExtraction(buildJob() as any)).rejects.toThrow(/Connection profile not found/);
@@ -381,8 +386,15 @@ describe('handleMemoryExtraction (fold catch-up)', () => {
     expect(enqueueMemoryExtraction).toHaveBeenCalledWith(expect.objectContaining({ backfill: true, cursor: 'msg-240' }));
   });
 
-  it('fails for a retry, without a follow-up, when a slice was lost to a timeout', async () => {
-    mockRunFoldCatchup.mockResolvedValue(foldResult({ timedOut: 1, slicesDeferred: 2 }));
+  it('hands a slice lost to a timeout to a follow-up once an earlier one was read (#1113)', async () => {
+    mockRunFoldCatchup.mockResolvedValue(foldResult({ timedOut: 1, usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 } }));
+    await handleMemoryExtraction(foldJob() as any);
+    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(expect.objectContaining({ pass: 'episode-fold', cursor: 'msg-60' }));
+    expect(createMemoryExtractionEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails for a retry, without a follow-up, when the first slice was lost to a timeout', async () => {
+    mockRunFoldCatchup.mockResolvedValue(foldResult({ timedOut: 1, slicesDeferred: 2, cursorAdvancedTo: null }));
     await expect(handleMemoryExtraction(foldJob() as any)).rejects.toBeInstanceOf(CheapLLMTaskLostError);
     expect(enqueueMemoryExtraction).not.toHaveBeenCalled();
   });

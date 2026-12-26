@@ -13,6 +13,7 @@
  *    wrote before it reads the turn whole (#1009).
  *  - `'other-fold'` / `'episode-fold'` — a fold pass's catch-up over the
  *    chat's backlog past that pass's cursor. A job that leaves slices unread
+ *    (the slice cap, or a slice lost to a timeout after others were read)
  *    enqueues its successor, keyed on the cursor it advanced to.
  *  - `'episode-fold'` with `episodeRange` — the automatic episodes written
  *    again for one removed scene close's stretch, the chat's cursor untouched
@@ -21,7 +22,12 @@
  *
  * A pass lost to a cheap-LLM timeout is work that never happened, and nothing
  * else re-queues it, so the job fails for a retry rather than reporting a
- * clean finish over the hole (bug 107).
+ * clean finish over the hole (bug 107). Admission commits in the parent at
+ * once while the job's cursor writes are dropped when it fails, so a job fails
+ * only when it admitted nothing (#1113): a window that lost a call is not
+ * admitted, and a fold job that read a slice before the lost one completes and
+ * leaves the rest to its successor. The exception is a turn job's last
+ * attempt, which keeps what was answered because no retry follows.
  */
 
 import { runRemovedStretchEpisodes, runSceneClosePass } from '@/lib/scene-close/pass';
@@ -191,20 +197,25 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
       reinforced: result.reinforcedIds.length,
       cursorAdvancedTo: result.cursorAdvancedTo,
       slicesDeferred: result.slicesDeferred,
+      timedOut: result.timedOut,
     });
-    await finishExtractionJob(job, ctx, result, { taskLabel: `${pass}-catchup` });
+    // Failing would drop the cursor's advance past slices whose memories are
+    // already committed, and the retry would read them again (#1113). So once
+    // a slice was read, one lost to a timeout is the successor's.
+    const readThrough = result.cursorAdvancedTo;
+    await finishExtractionJob(job, ctx, readThrough ? { ...result, timedOut: 0 } : result, { taskLabel: `${pass}-catchup` });
     // The rest of a long backlog is the next job's, keyed on the cursor this
     // one advanced to so successive steps never dedupe into each other.
     // A slice deferred by the rate limit waits for the next fold or sweep, not
     // a successor that would meet the same cap at once.
-    if (result.slicesDeferred > 0 && result.cursorAdvancedTo && result.skippedReason !== 'rate-limited') {
+    if ((result.slicesDeferred > 0 || result.timedOut > 0) && readThrough && result.skippedReason !== 'rate-limited') {
       await enqueueMemoryExtraction({
         chatId: payload.chatId,
         turnOpenerMessageId: null,
         extractionAnchorMessageId: null,
         connectionProfileId: payload.connectionProfileId,
         pass,
-        cursor: result.cursorAdvancedTo,
+        cursor: readThrough,
         ...(ignoreIdle ? { ignoreIdle: true } : {}),
         ...(payload.backfill ? { backfill: true } : {}),
       });
@@ -212,8 +223,9 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
         jobId: job.id,
         chatId: payload.chatId,
         pass,
-        from: result.cursorAdvancedTo,
+        from: readThrough,
         slicesDeferred: result.slicesDeferred,
+        timedOut: result.timedOut,
       });
     }
     return;
@@ -224,6 +236,7 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
     extractionAnchorMessageId: payload.extractionAnchorMessageId ?? null,
     extractAfterMessageId: payload.extractAfterMessageId ?? null,
     earlierReadThrough: () => turnReadThrough(job),
+    ...(job.attempts >= job.maxAttempts ? { lastAttempt: true } : {}),
   });
   if (!result.hadContributions) {
     logger.info('[MemoryExtraction] Turn has no character contributions; skipping', {

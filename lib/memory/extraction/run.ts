@@ -13,13 +13,18 @@
  * context's gate (`ctx.modelCalls`, capped by `chatParallelCalls`), since no
  * call reads another's answer. Everything that decides or writes — the rate
  * limit, the floors, admission, `afterBatch` — then happens one call at a time
- * in the pass's own order, exactly as when the calls were made in turn. Last
- * comes the staleness review of the rows the pass inserted (`staleness.ts`). So
- * given the same model output the memories are the same; the one difference is
- * a call whose holders reach the hourly cap while it is in flight, which is
- * made and then not used, where it used not to be made. With a gate of one
- * nothing is sent ahead: each call is made when its turn to be admitted comes,
- * which is the old behaviour to the letter.
+ * in the pass's own order. Last comes the staleness review of the rows the
+ * pass inserted (`staleness.ts`). So given the same model output the memories
+ * are the same at any gate width. A call whose holders reach the hourly cap
+ * after it was made is not used.
+ *
+ * Between the phases every call's outcome is waited for ({@link settlePasses}).
+ * A window is read whole or not at all (#1113): progress is recorded per
+ * window, so when a call is lost to a timeout the next run asks every call
+ * again, and memories admitted now would be formed a second time in other
+ * words. A lost call is made once more, when others answered; if it is lost
+ * again nothing is admitted and the window stays unread. A dry run writes
+ * nothing that could be formed twice, so it keeps what the others answered.
  *
  * @module memory/extraction/run
  */
@@ -133,9 +138,10 @@ export interface RunPassOptions {
   deferOnRateLimit?: boolean
   /**
    * Hold this pass's admissions until this settles. The pass's model calls
-   * still go out at once; only what it decides and writes waits. A fold uses
-   * it to keep the episode pass's memories ahead of the OTHER pass's while
-   * both passes' calls are in flight together.
+   * still go out at once (with a gate of more than one lane); only what it
+   * decides and writes waits. A fold uses it to keep the episode pass's
+   * memories ahead of the OTHER pass's while both passes' calls are in flight
+   * together.
    */
   admitAfter?: Promise<unknown>
 }
@@ -150,7 +156,6 @@ type CallOutcome =
 export interface PlannedPass {
   pass: ExtractionPass
   window: TranscriptWindow
-  opts: RunPassOptions
   calls: PassCall[]
   /** `make[i]`: call `i` goes out. */
   make: boolean[]
@@ -163,9 +168,15 @@ export interface CalledPass extends PlannedPass {
   /**
    * `sent[i]`: call `i`'s answer on its way, or null when the call was not
    * sent ahead — its holders were all capped, or the gate is one lane wide and
-   * every call waits for its turn in {@link admitPass}. Never rejects.
+   * the calls are made in {@link settlePasses}. Never rejects.
    */
   sent: Array<Promise<CallOutcome> | null>
+}
+
+/** A pass whose every call has come to something, and nothing yet admitted. */
+export interface SettledPass extends PlannedPass {
+  /** `outcomes[i]`: what became of call `i`; null when it was not made, or was lost and no holder could have used it. */
+  outcomes: Array<CallOutcome | null>
 }
 
 export function emptyPassResult(pass: ExtractionPassName): PassResult {
@@ -267,7 +278,7 @@ export async function planPass(
   opts: RunPassOptions = {},
 ): Promise<PlannedPass> {
   const calls = await pass.calls(ctx, window)
-  const planned: PlannedPass = { pass, window, opts, calls, make: [], deferredBy: null }
+  const planned: PlannedPass = { pass, window, calls, make: [], deferredBy: null }
   if (opts.deferOnRateLimit) {
     planned.deferredBy = await deferringCall(pass, calls, ctx)
     if (planned.deferredBy) return planned
@@ -303,7 +314,7 @@ function issueCall(pass: ExtractionPass, ctx: ExtractionContext, call: PassCall)
  * Phase one, second half: hand the planned calls to the context's gate. The
  * calls enter the gate in the pass's order before this returns, so two passes
  * sent one after the other queue in that order. With a gate of one lane
- * nothing is sent here; {@link admitPass} makes each call in its turn.
+ * nothing is sent here; {@link settlePasses} makes the calls one after another.
  */
 export function sendPass(planned: PlannedPass, ctx: ExtractionContext): CalledPass {
   const ahead = ctx.modelCalls.limit > 1 && !planned.deferredBy
@@ -320,32 +331,121 @@ export function sendPass(planned: PlannedPass, ctx: ExtractionContext): CalledPa
   return { ...planned, sent }
 }
 
+/** Whether a call's work never happened: it timed out, or it threw. */
+function wasLost(outcome: CallOutcome): boolean {
+  return outcome.kind === 'threw' || (!outcome.answer.success && outcome.answer.timedOut === true)
+}
+
+/**
+ * Between the phases: wait for every call of every pass (making those not sent
+ * ahead, in order), so whether the window was read whole is known before
+ * anything is admitted. Passes whose memories stand or fall together, a turn's
+ * SELF and OTHER, are settled together.
+ *
+ * A call that timed out is made once more when another call answered: a call
+ * that fails every time must not hold back the rest without a second chance.
+ * When none answered the provider is down, and the next run is that chance.
+ *
+ * `whole` is false when a call was still lost: the caller then admits none of
+ * the passes and hands each to {@link withholdPass}, unless nothing will read
+ * the window again.
+ */
+export async function settlePasses(
+  called: readonly CalledPass[],
+  ctx: ExtractionContext,
+): Promise<{ passes: SettledPass[]; whole: boolean }> {
+  const passes: SettledPass[] = []
+  for (const { sent, ...planned } of called) {
+    const outcomes: Array<CallOutcome | null> = []
+    for (let i = 0; i < planned.calls.length; i++) {
+      const call = planned.calls[i]
+      if (sent[i]) outcomes.push(await sent[i])
+      else if (planned.deferredBy || !planned.make[i] || await isCallCapped(call, ctx)) outcomes.push(null)
+      else outcomes.push(await issueCall(planned.pass, ctx, call))
+    }
+    passes.push({ ...planned, outcomes })
+  }
+
+  const anyAnswered = passes.some(p => p.outcomes.some(o => o?.kind === 'answered' && o.answer.success))
+  await Promise.all(passes.flatMap(p => p.outcomes.map(async (outcome, i) => {
+    if (!outcome || !wasLost(outcome)) return
+    const call = p.calls[i]
+    if (await isCallCapped(call, ctx)) {
+      // Nobody could have used its answer, so nothing is missing without it.
+      p.outcomes[i] = null
+      return
+    }
+    if (outcome.kind === 'threw' || !anyAnswered) return
+    logger.info('[Memory] Extraction call timed out while others answered; making it once more', {
+      chatId: ctx.chat.id,
+      pass: p.pass.name,
+      call: call.label,
+    })
+    p.outcomes[i] = await issueCall(p.pass, ctx, call)
+  })))
+
+  const lost = passes.reduce((n, p) => n + p.outcomes.filter(o => o && wasLost(o)).length, 0)
+  logger.debug('[Memory] Every call of the window has settled', {
+    chatId: ctx.chat.id,
+    passes: passes.map(p => p.pass.name),
+    calls: passes.reduce((n, p) => n + p.outcomes.filter(Boolean).length, 0),
+    lost,
+  })
+  return { passes, whole: lost === 0 }
+}
+
+/** Count a call that did not succeed, and say so. */
+function noteFailedCall(
+  result: PassResult,
+  ctx: ExtractionContext,
+  call: PassCall,
+  answer: Extract<CallOutcome, { kind: 'answered' }>['answer'],
+): void {
+  if (answer.timedOut) result.timedOut++
+  else result.failed++
+  result.debugLogs.push(
+    `[Memory] ${call.label} ${answer.timedOut ? 'was LOST to a timeout, not refused' : 'failed'}: ${answer.error}`,
+  )
+  logger.warn('[Memory] Extraction call failed', {
+    chatId: ctx.chat.id,
+    pass: result.pass,
+    call: call.label,
+    timedOut: answer.timedOut === true,
+    error: answer.error,
+  })
+}
+
+/**
+ * The result of a pass that admits nothing because its window was not read
+ * whole: what was spent and what was lost. Throws what a call threw.
+ */
+export function withholdPass(settled: SettledPass, ctx: ExtractionContext): PassResult {
+  const result = emptyPassResult(settled.pass.name)
+  settled.outcomes.forEach((outcome, i) => {
+    if (!outcome) return
+    if (outcome.kind === 'threw') throw outcome.error
+    result.calls++
+    addUsage(result, outcome.answer)
+    if (!outcome.answer.success) noteFailedCall(result, ctx, settled.calls[i], outcome.answer)
+  })
+  result.debugLogs.push('[Memory] A call was lost, so nothing from this window is saved; it will be read again')
+  logger.info('[Memory] Pass admitted nothing: a call over its window was lost', {
+    chatId: ctx.chat.id,
+    pass: settled.pass.name,
+    calls: result.calls,
+    timedOut: result.timedOut,
+  })
+  return result
+}
+
 /**
  * Phase two: decide and write, one call at a time in the pass's order — the
  * rate limit (read afresh for each call, so it counts every insert that landed
- * before it), the floors, admission and `afterBatch`. A call that was not sent
- * ahead is made here, when its turn comes, unless its holders are all capped.
+ * before it), the floors, admission and `afterBatch`.
  */
-export async function admitPass(called: CalledPass, ctx: ExtractionContext): Promise<PassResult> {
-  const { pass, window, opts, calls, sent } = called
+export async function admitPass(settled: SettledPass, ctx: ExtractionContext): Promise<PassResult> {
+  const { pass, window, calls, outcomes } = settled
   const result = emptyPassResult(pass.name)
-  if (called.deferredBy) return deferPass(result, ctx, pass, called.deferredBy)
-
-  // Asked again now that everything ahead of this pass has landed: a pass that
-  // would have been deferred had it started here is deferred all the same, and
-  // its window is left unread for the next fold.
-  if (opts.deferOnRateLimit) {
-    const capped = await deferringCall(pass, calls, ctx)
-    if (capped) {
-      for (const pending of sent) {
-        const outcome = pending ? await pending : null
-        if (outcome?.kind !== 'answered') continue
-        result.calls++
-        addUsage(result, outcome.answer)
-      }
-      return deferPass(result, ctx, pass, capped)
-    }
-  }
 
   for (let i = 0; i < calls.length; i++) {
     const call = calls[i]
@@ -360,19 +460,18 @@ export async function admitPass(called: CalledPass, ctx: ExtractionContext): Pro
     }
     const everyHolderCapped = call.holders.length > 0 && call.holders.every(h => limits.get(h.characterId)?.mode === 'skip')
 
-    const sentAhead = sent[i]
-    if (!sentAhead && everyHolderCapped) {
+    const outcome = outcomes[i]
+    if (!outcome) {
       logger.debug('[Memory] Call skipped: every holder is rate-limited', { chatId: ctx.chat.id, pass: pass.name, call: call.label })
       continue
     }
-    const outcome = await (sentAhead ?? issueCall(pass, ctx, call))
     if (outcome.kind === 'answered') {
       result.calls++
       addUsage(result, outcome.answer)
     }
     if (everyHolderCapped) {
-      // Sent ahead, and the cap was reached by memories that landed meanwhile.
-      result.debugLogs.push(`[Memory] ${call.label} — every holder reached the hourly cap while the call was in flight; its answer is not used`)
+      // The cap was reached by memories that landed since the call was made.
+      result.debugLogs.push(`[Memory] ${call.label} — every holder reached the hourly cap after the call was made; its answer is not used`)
       logger.debug('[Memory] Call answered after every holder reached the rate limit; answer not used', {
         chatId: ctx.chat.id,
         pass: pass.name,
@@ -384,18 +483,7 @@ export async function admitPass(called: CalledPass, ctx: ExtractionContext): Pro
 
     const { answer } = outcome
     if (!answer.success) {
-      if (answer.timedOut) result.timedOut++
-      else result.failed++
-      result.debugLogs.push(
-        `[Memory] ${call.label} ${answer.timedOut ? 'was LOST to a timeout, not refused' : 'failed'}: ${answer.error}`,
-      )
-      logger.warn('[Memory] Extraction call failed', {
-        chatId: ctx.chat.id,
-        pass: pass.name,
-        call: call.label,
-        timedOut: answer.timedOut === true,
-        error: answer.error,
-      })
+      noteFailedCall(result, ctx, call, answer)
       continue
     }
 
@@ -431,8 +519,10 @@ function addUsage(result: PassResult, answer: CheapLLMTaskResult<DraftBatch[]>):
 
 /**
  * Run one pass over one window: extract → cap → floor → admit (or decide only,
- * in a dry run). Never throws for a model failure; a timeout is counted in
- * `timedOut` so the caller can fail its job for a retry.
+ * in a dry run). Never throws for a model failure. A call lost to a timeout is
+ * counted in `timedOut`, and then the pass admitted nothing: the window is
+ * unread, and the caller must leave its cursor before it or fail its job. A dry
+ * run counts it too, but reports the candidates of the calls that were answered.
  */
 export async function runPass(
   pass: ExtractionPass,
@@ -443,7 +533,34 @@ export async function runPass(
   const called = sendPass(await planPass(pass, ctx, window, opts), ctx)
   // Whatever that work came to, this pass's turn to admit has arrived.
   if (opts.admitAfter) await opts.admitAfter.catch(() => undefined)
-  return admitPass(called, ctx)
+
+  if (called.deferredBy) return deferPass(emptyPassResult(pass.name), ctx, pass, called.deferredBy)
+  // Asked again now that everything ahead of this pass has landed: a pass that
+  // would have been deferred had it started here is deferred all the same, and
+  // its window is left unread for the next fold.
+  if (opts.deferOnRateLimit) {
+    const capped = await deferringCall(pass, called.calls, ctx)
+    if (capped) {
+      const result = emptyPassResult(pass.name)
+      for (const pending of called.sent) {
+        const outcome = pending ? await pending : null
+        if (outcome?.kind !== 'answered') continue
+        result.calls++
+        addUsage(result, outcome.answer)
+      }
+      return deferPass(result, ctx, pass, capped)
+    }
+  }
+
+  const { passes: [settled], whole } = await settlePasses([called], ctx)
+  if (whole) return admitPass(settled, ctx)
+  if (!ctx.dryRun) return withholdPass(settled, ctx)
+  logger.debug('[Memory] A call over the window was lost in a dry run; keeping what was answered', {
+    chatId: ctx.chat.id,
+    pass: pass.name,
+    calls: settled.calls.length,
+  })
+  return admitPass(settled, ctx)
 }
 
 async function admitBatch(

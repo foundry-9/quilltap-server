@@ -10,8 +10,11 @@
  *     {@link FOLD_MAX_WINDOW_MESSAGES}, at most `maxSlices` per run (the rest
  *     waits for the next fold or catch-up job, from the advanced cursor).
  *  3. **Cursor.** Advanced past each slice as it is read — only ever past
- *     messages the window covered (bugs 206, 207). A slice lost to a timeout
- *     stops the run there and leaves the cursor before it.
+ *     messages the window covered (bugs 206, 207). A slice that lost a call to
+ *     a timeout stops the run there, admits nothing (`runPass` reads a window
+ *     whole or not at all, #1113) and leaves the cursor before it, so the next
+ *     run asks all of its calls again without forming any memory twice. A dry
+ *     run stops there too, but keeps the candidates of the answered calls.
  *
  * Best-effort: never throws into the fold; the result says what happened.
  *
