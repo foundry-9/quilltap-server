@@ -292,8 +292,9 @@ function toResponseFormat(params) {
   return { type: "json_object" };
 }
 function resolveFinishReason(reported, hasToolCalls) {
+  if (typeof reported !== "string" || !reported) return null;
   if (reported === "length") return "length";
-  return hasToolCalls ? "tool_calls" : reported ?? "stop";
+  return hasToolCalls ? "tool_calls" : reported;
 }
 var LlamaCppProvider = class {
   constructor(baseUrl) {

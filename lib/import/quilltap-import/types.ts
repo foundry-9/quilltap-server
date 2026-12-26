@@ -284,6 +284,12 @@ export interface IdMappingState {
    */
   writtenChats: Set<string>;
   /**
+   * Source chat id → the title its row was created under, for each chat in
+   * `writtenChats`. A duplicate's is not the bundle's title: that one is still
+   * the original's here, so a warning about the copy must not use it (#1099).
+   */
+  writtenChatTitles?: Map<string, string>;
+  /**
    * Source scene-close id → the id its imported row got. A close keeps its
    * id when it is free; when it is taken (a re-import beside the original
    * chat) it gets a new one, and the imported memories' `sceneCloseId`
@@ -326,9 +332,19 @@ export function createIdMappingState(): IdMappingState {
     wardrobeItems: new Map(),
     messages: new Map(),
     writtenChats: new Set(),
+    writtenChatTitles: new Map(),
     sceneCloses: new Map(),
     writtenRows: new Set(),
   };
+}
+
+/** How a timeline importer answers a failure, and what its caller already knows. */
+export interface TimelineImportOptions {
+  /**
+   * True for an error that must stop the import of these rows instead of
+   * costing one of them: a failed write inside a replaced chat's transaction.
+   */
+  abortOn?: (error: unknown) => boolean;
 }
 
 export interface ImportCounts {

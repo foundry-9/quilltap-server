@@ -8,7 +8,10 @@
 import { executeSearchReplace, getSearchReplacePreview, planMemoryReplacement } from '@/lib/search-replace/search-replace-service';
 import { updateMemory } from '@/lib/memory/admission';
 import { getRepositories } from '@/lib/repositories/factory';
+import { planMemoryRewrite } from '@/lib/search-replace/memory-plan';
 import { rewriteMemories } from '@/lib/search-replace/memory-rewrite';
+import { PartialMessageReplaceError } from '@/lib/search-replace/message-plan';
+import { replaceInChatMessages } from '@/lib/search-replace/replace-chat-messages';
 import { createTextMatcher } from '@/lib/search-replace/text-matcher';
 
 jest.mock('@/lib/logger', () => {
@@ -18,8 +21,7 @@ jest.mock('@/lib/logger', () => {
 });
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
 jest.mock('@/lib/memory/admission', () => ({ updateMemory: jest.fn() }));
-// The message half of the service (which also queues the archive render) is
-// not under test here.
+// The message door (which also queues the archive render) has its own tests.
 jest.mock('@/lib/search-replace/replace-chat-messages', () => ({ replaceInChatMessages: jest.fn() }));
 
 const mockEdit = updateMemory as jest.Mock;
@@ -66,6 +68,18 @@ describe('planMemoryReplacement', () => {
     });
   });
 
+  it('neither changes nor counts a marker of origin among the keywords (#1021)', () => {
+    const plan = (row: { keywords: string[]; content?: string }) =>
+      planMemoryRewrite({ content: '', summary: '', ...row }, createTextMatcher('stretch', 'span'), 3);
+    expect(plan({ keywords: ['from a stretch', 'home stretch'] })).toMatchObject({
+      patch: { keywords: ['from a stretch', 'home span'] },
+      occurrences: 1,
+      excerpts: [{ field: 'keywords' }],
+    });
+    expect(plan({ keywords: ['harbor', 'from a stretch'] })).toBeNull();
+    expect(plan({ content: 'A stretch of road.', keywords: ['from a stretch'] })!.patch).toEqual({ content: 'A span of road.' });
+  });
+
   it('returns null when nothing matches or the search text is empty', () => {
     expect(planMemoryReplacement(laura, 'Ophelia', 'X')).toBeNull();
     expect(planMemoryReplacement(laura, '', 'X')).toBeNull();
@@ -89,12 +103,14 @@ describe('executeSearchReplace — memories (bug 233)', () => {
     expect(mockEdit).toHaveBeenCalledWith(
       'char-1',
       'mem-1',
-      expect.objectContaining({
-        content: 'Lauren keeps the key under the mat.',
-        summary: 'Lauren hides the key',
-      }),
+      expect.any(Function),
       { userId: 'u1' }
     );
+    // The plan is handed over as a function of the row about to be written (#1076).
+    expect(mockEdit.mock.calls[0][2](laura)).toMatchObject({
+      content: 'Lauren keeps the key under the mat.',
+      summary: 'Lauren hides the key',
+    });
     expect(result.memoriesUpdated).toBe(2);
     expect(result.errors).toEqual([]);
   });
@@ -205,7 +221,35 @@ describe('rewriteMemories — giving the server a turn', () => {
 
     expect(kinds).toEqual(['changed', 'gone', 'gone', 'changed']);
     expect(mockEdit.mock.calls.map((call) => call[1])).toEqual(['mem-0', 'mem-3']);
-    expect(mockEdit.mock.calls[0][2].content).toBe('Lauren moved the key to the shed.');
+    expect(mockEdit.mock.calls[0][2](now[0]).content).toBe('Lauren moved the key to the shed.');
+  });
+});
+
+describe('executeSearchReplace — a chat whose messages fail partway (#1078)', () => {
+  it('counts the messages already changed and says so beside the error', async () => {
+    jest.clearAllMocks();
+    mockRepos.mockReturnValue({
+      chats: { findByCharacterId: jest.fn(async () => [{ id: 'chat-1' }, { id: 'chat-2' }, { id: 'chat-3' }]) },
+    });
+    const written = (messages: number) => ({
+      spoken: { messages, occurrences: messages },
+      staff: { messages: 0, occurrences: 0 },
+    });
+    jest.mocked(replaceInChatMessages)
+      .mockRejectedValueOnce(new PartialMessageReplaceError(new Error('disk full'), written(1)))
+      .mockRejectedValueOnce(new Error('disk full'))
+      .mockResolvedValueOnce({ counts: written(2), messagesUpdated: 2, renderQueued: true });
+
+    const result = await executeSearchReplace(
+      { ...(request as object), includeMessages: true, includeMemories: false } as never,
+      'u1',
+    );
+
+    expect(result).toMatchObject({ messagesUpdated: 3, chatsAffected: 2 });
+    expect(result.errors).toEqual([
+      'Failed to update messages in chat chat-1: disk full (1 message in this chat had already been changed)',
+      'Failed to update messages in chat chat-2: disk full',
+    ]);
   });
 });
 

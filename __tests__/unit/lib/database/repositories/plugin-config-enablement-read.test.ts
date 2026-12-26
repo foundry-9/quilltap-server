@@ -83,4 +83,15 @@ describe('PluginConfigRepository.findEnablementChoicesOrThrow', () => {
     expect(await repo.findAll()).toEqual([])
     await expect(repo.findEnablementChoicesOrThrow()).rejects.toThrow('database is not open')
   })
+
+  it('findAllOrThrow gives every saved configuration, and throws when the table cannot be read (#1080)', async () => {
+    const repo = new PluginConfigRepository()
+    rows.current = [row('qtap-plugin-alpha', true, { config: { port: 'Gullhaven' } })]
+    expect(await repo.findAllOrThrow()).toEqual([
+      expect.objectContaining({ pluginName: 'qtap-plugin-alpha', config: { port: 'Gullhaven' } }),
+    ])
+
+    rows.failure = new Error('database is locked')
+    await expect(repo.findAllOrThrow()).rejects.toThrow('database is locked')
+  })
 })

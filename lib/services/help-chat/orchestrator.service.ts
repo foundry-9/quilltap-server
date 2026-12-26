@@ -33,9 +33,9 @@ import {
 import {
   processToolCalls,
   saveToolMessages,
-  detectToolCallsInResponse,
   createToolContext,
 } from '@/lib/services/chat-message/tool-execution.service'
+import { cutOffToolResults, readRequestedToolCalls, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
 import {
   buildAssistantToolCallMessage,
   buildToolResultMessages,
@@ -62,6 +62,7 @@ import {
 import { buildHelpChatSystemPrompt } from '@/lib/help-chat/system-prompt-builder'
 import { resolveAllHelpContentForUrl } from '@/lib/help-chat/context-resolver'
 import { profileParams } from '@/lib/llm/cheap-llm'
+import { endedWithoutFinishReason, extractFinishReason, isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
 import { currentTurnStopSignal, isCurrentTurnStopped, runWithTurnControl } from '@/lib/chat/turn-control'
@@ -69,6 +70,22 @@ import { isCurrentRunStopped, runDetached, RunStoppedError } from '@/lib/process
 import { NO_HELP_PROFILE_MESSAGE, resolveHelpParticipantProfile } from './help-profile'
 
 const logger = createServiceLogger('HelpChatOrchestrator')
+
+/** Shown when a help character's whole turn wrote nothing. */
+const NO_REPLY_MESSAGE =
+  'Your help character opened its mouth, thought better of it, and said nothing whatever. Do put the question again.'
+
+/** The same, when the reply that ended the turn had reached its output limit. */
+const NO_REPLY_CUT_OFF_MESSAGE =
+  'Your help character reached its output limit before a word of the answer was on the page. Raise Max Tokens on its connection profile, then put the question again.'
+
+/** The same, when an earlier reply of the turn did write something, which is saved and on show. */
+const REST_CUT_OFF_MESSAGE =
+  'Your help character reached its output limit before it could finish; what it had already written is safe in the conversation. Should you want the rest, raise Max Tokens on its connection profile and ask again.'
+
+/** The same, when the last reply ended with no reason given, as one does whose connection was closed partway. */
+const REST_UNEXPLAINED_MESSAGE =
+  'The line went dead before your help character could finish; what it had already written is safe in the conversation. Should you want the rest, do ask again.'
 
 /**
  * Handle sending a message in a help chat and streaming the response.
@@ -384,6 +401,17 @@ async function processHelpResponse(
   // (see buildToolResultMessages) and would not be found under role 'tool'.
   let lastToolResultContent: string | null = null
 
+  // Whether the latest reply reached its output limit, or gave no finish reason
+  // when its provider always does: to say why when the turn ends with nothing
+  // written, and to say that a written reply may be missing its ending (#1107).
+  let lastReplyCutOff = false
+  let lastReplyUnexplained = false
+
+  // The latest reply of this turn that wrote prose beside its tool calls, saved
+  // as its own message. A model may answer in full there, offer a page with
+  // help_navigate, and have nothing to add afterwards.
+  let earlierProseMessageId: string | null = null
+
   // Set when a stop cuts the reply short: what streamed is the reply, as with
   // a stopped Salon turn, and no tool it had begun to ask for runs.
   let stopped = false
@@ -464,12 +492,30 @@ async function processHelpResponse(
     // Check for tool calls
     let hasToolCalls = false
     let toolCallsToProcess: Array<{ name: string; arguments: Record<string, unknown>; callId?: string }> | null = null
+    // Set to the cause when native calls came in a reply that was cut off and a
+    // turn is left to ask again: none of them runs, and a submit_final_response
+    // among them is not taken as the answer (#1083). On the last turn nothing
+    // runs either way.
+    let retryCutOffCalls: ToolCallCutOff | null = null
+    lastReplyCutOff = isTruncatedFinishReason(extractFinishReason(rawResponse))
+    lastReplyUnexplained = endedWithoutFinishReason(rawResponse, connectionProfile.provider)
 
     if (modelSupportsNativeTools && !useTextBlockTools) {
-      const detected = detectToolCallsInResponse(rawResponse, connectionProfile.provider)
-      if (detected && detected.length > 0) {
-        toolCallsToProcess = detected
+      const requested = readRequestedToolCalls(rawResponse, connectionProfile.provider)
+      if (requested.toolCalls.length > 0) {
+        toolCallsToProcess = requested.toolCalls
         hasToolCalls = true
+        if (requested.cutOff) {
+          retryCutOffCalls = agentTurnCount < maxAgentTurns ? requested.cutOff : null
+          logger.warn('Help chat tool call(s) cut off; not running them', {
+            cutOff: requested.cutOff,
+            chatId,
+            characterName: character.name,
+            turn: agentTurnCount,
+            toolNames: requested.toolCalls.map(tc => tc.name),
+            willRetry: retryCutOffCalls !== null,
+          })
+        }
       }
     } else if (useTextBlockTools && hasTextBlockMarkers(currentResponse)) {
       const parsed = parseTextBlocksFromResponse(currentResponse)
@@ -481,9 +527,9 @@ async function processHelpResponse(
     }
 
     // Check for submit_final_response (agent mode completion)
-    let isSubmitFinal = toolCallsToProcess?.some((tc) =>
+    let isSubmitFinal = !retryCutOffCalls && (toolCallsToProcess?.some((tc) =>
       tc.name === 'submit_final_response'
-    ) ?? false
+    ) ?? false)
 
     if (isSubmitFinal && toolCallsToProcess) {
       // Extract the final response content from the tool call
@@ -514,10 +560,12 @@ async function processHelpResponse(
     }
 
     if (hasToolCalls && !isSubmitFinal && toolCallsToProcess && agentTurnCount < maxAgentTurns) {
-      // Detect repeated identical tool calls (stuck agent loop)
+      // Detect repeated identical tool calls (stuck agent loop). Cut-off calls
+      // are left out: they all carry empty arguments, so they would read as
+      // repeats of calls that were answered. The turn limit bounds them.
       const callSignature = JSON.stringify(toolCallsToProcess.map(tc => ({ name: tc.name, arguments: tc.arguments })))
-      const duplicateCount = toolCallHistory.filter(sig => sig === callSignature).length
-      toolCallHistory.push(callSignature)
+      const duplicateCount = retryCutOffCalls ? 0 : toolCallHistory.filter(sig => sig === callSignature).length
+      if (!retryCutOffCalls) toolCallHistory.push(callSignature)
 
       if (duplicateCount >= MAX_DUPLICATE_TOOL_CALLS) {
         logger.warn('Agent stuck in tool call loop, forcing final response', {
@@ -558,6 +606,7 @@ async function processHelpResponse(
         createdAt: new Date().toISOString(),
       }
       await repos.chats.addMessage(chatId, assistantMessage)
+      if (currentResponse.trim()) earlierProseMessageId = assistantMessage.id
 
       // Bug 124: the assistant turn must carry the `toolCalls` it made and
       // each result must be paired back by `toolCallId`, exactly as the
@@ -595,13 +644,15 @@ async function processHelpResponse(
       )
       toolContext.toolOffer = toolOffer
 
-      const toolResult = await processToolCalls(
-        toolCallsToProcess,
-        toolContext,
-        controller,
-        encoder,
-        { characterName: character.name, characterId: character.id },
-      )
+      const toolResult = retryCutOffCalls
+        ? cutOffToolResults(toolCallsToProcess, retryCutOffCalls)
+        : await processToolCalls(
+            toolCallsToProcess,
+            toolContext,
+            controller,
+            encoder,
+            { characterName: character.name, characterId: character.id },
+          )
 
       // Save tool messages
       if (toolResult.toolMessages.length > 0) {
@@ -621,7 +672,10 @@ async function processHelpResponse(
         }))
         const resultMessages = buildToolResultMessages(threadedResults)
         conversationMessages.push(...resultMessages)
-        lastToolResultContent = resultMessages[resultMessages.length - 1]?.content ?? null
+        // A cut-off notice is not data the stuck-loop nudge may offer back.
+        if (!retryCutOffCalls) {
+          lastToolResultContent = resultMessages[resultMessages.length - 1]?.content ?? null
+        }
 
         logger.debug('Threaded help-chat tool results into the conversation', {
           chatId,
@@ -656,6 +710,46 @@ async function processHelpResponse(
   // a proper tool call (e.g., {"response":"actual content here"})
   fullResponse = extractSubmitFinalResponseFromText(fullResponse)
 
+  // Tokens and cost were accounted per call in logLLMCall
+  // (usage-accounting.service.ts).
+  const sendDone = (messageId: string, endedWithoutReason = false) => safeEnqueue(controller, encodeDoneEvent(encoder, {
+    messageId,
+    participantId: participant.id,
+    usage: totalUsage,
+    cacheUsage: null,
+    attachmentResults: null,
+    toolsExecuted: agentTurnCount > 1,
+    endedWithoutReason: endedWithoutReason || undefined,
+  }))
+
+  if (!fullResponse.trim()) {
+    // The answer came earlier in the turn and is saved: an ordinary ending.
+    if (earlierProseMessageId && !lastReplyCutOff && !lastReplyUnexplained) {
+      logger.debug('Help chat turn ended on a blank reply; its earlier prose stands as the answer', {
+        chatId,
+        participantId: participant.id,
+        turns: agentTurnCount,
+        messageId: earlierProseMessageId,
+      })
+      sendDone(earlierProseMessageId)
+      return earlierProseMessageId
+    }
+
+    // Nothing written, or the rest was cut off: say so. The caller turns the
+    // throw into an error frame, which the Ask tab shows; ending quietly would
+    // look like a hang.
+    logger.warn('Help chat turn ended with no text in its last reply', {
+      chatId,
+      participantId: participant.id,
+      turns: agentTurnCount,
+      cutOff: lastReplyCutOff,
+      noFinishReason: lastReplyUnexplained,
+      earlierProse: earlierProseMessageId !== null,
+    })
+    if (earlierProseMessageId) throw new Error(lastReplyCutOff ? REST_CUT_OFF_MESSAGE : REST_UNEXPLAINED_MESSAGE)
+    throw new Error(lastReplyCutOff ? NO_REPLY_CUT_OFF_MESSAGE : NO_REPLY_MESSAGE)
+  }
+
   // Save final assistant message
   if (fullResponse) {
     const assistantMessage: MessageEvent = {
@@ -674,18 +768,17 @@ async function processHelpResponse(
     }
     await repos.chats.addMessage(chatId, assistantMessage)
     finalMessageId = assistantMessage.id
-
-    // Tokens and cost were accounted per call in logLLMCall
-    // (usage-accounting.service.ts).
-    // Send done event
-    safeEnqueue(controller, encodeDoneEvent(encoder, {
-      messageId: assistantMessage.id,
+    // A stopped reply was cut off by the operator, who knows it; the flag would
+    // then be left over from an earlier reply of this turn.
+    const endedWithoutReason = !stopped && lastReplyUnexplained
+    logger.debug('Help chat saved the final reply', {
+      chatId,
       participantId: participant.id,
-      usage: totalUsage,
-      cacheUsage: null,
-      attachmentResults: null,
-      toolsExecuted: agentTurnCount > 1,
-    }))
+      chars: fullResponse.length,
+      stopped,
+      endedWithoutReason,
+    })
+    sendDone(assistantMessage.id, endedWithoutReason)
   }
 
   return finalMessageId

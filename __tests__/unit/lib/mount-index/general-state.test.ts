@@ -41,6 +41,7 @@ jest.mock('@/lib/mount-index/database-store', () => {
 import {
   ensureGeneralStateFile,
   readGeneralState,
+  readGeneralStateTier,
   readGeneralStateUnreadable,
   writeGeneralState,
 } from '@/lib/mount-index/general-state';
@@ -58,12 +59,14 @@ const getRepositoriesMock = jest.requireMock('@/lib/repositories/factory').getRe
 
 const MOUNT_ID = 'general-mount-1';
 
-function repos(existingStateDoc: boolean) {
+/** What sits at `state.json`: nothing, a document, or an upload kept as a blob. */
+function repos(held: 'nothing' | 'document' | 'upload') {
   return {
+    docMountFileLinks: {
+      findByMountPointAndPath: jest.fn(async () => (held === 'nothing' ? null : { id: 'link-state' })),
+    },
     docMountDocuments: {
-      findByMountPointAndPath: jest.fn(() =>
-        Promise.resolve(existingStateDoc ? { id: 'doc-state' } : null),
-      ),
+      findByMountPointAndPath: jest.fn(async () => (held === 'document' ? { id: 'doc-state' } : null)),
     },
   };
 }
@@ -82,14 +85,21 @@ describe('ensureGeneralStateFile', () => {
 
   it('seeds {} when state.json is absent', async () => {
     getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
-    getRepositoriesMock.mockReturnValue(repos(false));
+    getRepositoriesMock.mockReturnValue(repos('nothing'));
     expect(await ensureGeneralStateFile()).toBe(true);
     expect(writeDatabaseDocumentMock).toHaveBeenCalledWith(MOUNT_ID, 'state.json', '{}');
   });
 
   it('never heals existing content', async () => {
     getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
-    getRepositoriesMock.mockReturnValue(repos(true));
+    getRepositoriesMock.mockReturnValue(repos('document'));
+    expect(await ensureGeneralStateFile()).toBe(false);
+    expect(writeDatabaseDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it('leaves an upload that is not a document where it is (#1033)', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    getRepositoriesMock.mockReturnValue(repos('upload'));
     expect(await ensureGeneralStateFile()).toBe(false);
     expect(writeDatabaseDocumentMock).not.toHaveBeenCalled();
   });
@@ -130,6 +140,32 @@ describe('readGeneralState', () => {
     getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
     readDatabaseDocumentMock.mockResolvedValue('{"weather":"foggy"}');
     expect(await readGeneralState()).toEqual({ weather: 'foggy' });
+  });
+});
+
+describe('readGeneralStateTier (#1046)', () => {
+  it('is readable, and empty, when unprovisioned or absent', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(null);
+    expect(await readGeneralStateTier()).toEqual({ state: {}, readable: true });
+    getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    readDatabaseDocumentMock.mockResolvedValue(null);
+    expect(await readGeneralStateTier()).toEqual({ state: {}, readable: true });
+  });
+
+  it('answers a usable body', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    readDatabaseDocumentMock.mockResolvedValue('{"weather":"foggy"}');
+    expect(await readGeneralStateTier()).toEqual({ state: { weather: 'foggy' }, readable: true });
+  });
+
+  it('is unreadable for a failed read, invalid JSON and a body that is not an object', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    readDatabaseDocumentMock.mockRejectedValueOnce(new Error('index locked'));
+    expect(await readGeneralStateTier()).toEqual({ state: {}, readable: false });
+    readDatabaseDocumentMock.mockResolvedValueOnce('{ weather: "foggy" }');
+    expect(await readGeneralStateTier()).toEqual({ state: {}, readable: false });
+    readDatabaseDocumentMock.mockResolvedValueOnce('[1,2,3]');
+    expect(await readGeneralStateTier()).toEqual({ state: {}, readable: false });
   });
 });
 
@@ -181,11 +217,22 @@ describe('writeGeneralState', () => {
 
   it('writes pretty-printed JSON when provisioned', async () => {
     getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    getRepositoriesMock.mockReturnValue(repos('document'));
     await writeGeneralState({ a: 1 });
     expect(writeDatabaseDocumentMock).toHaveBeenCalledWith(
       MOUNT_ID,
       'state.json',
       JSON.stringify({ a: 1 }, null, 2),
     );
+  });
+
+  it('refuses to write over an upload that is not a document (#1033)', async () => {
+    getGeneralMountPointIdMock.mockResolvedValue(MOUNT_ID);
+    getRepositoriesMock.mockReturnValue(repos('upload'));
+    await expect(writeGeneralState({ a: 1 })).rejects.toMatchObject({
+      name: 'FixedPathOccupiedError',
+      relativePath: 'state.json',
+    });
+    expect(writeDatabaseDocumentMock).not.toHaveBeenCalled();
   });
 });

@@ -40,6 +40,16 @@ export interface LedgerUpsertSpec<R extends { id: string }> {
   describe?: (row: R) => Record<string, unknown>;
 }
 
+/** How a bulk write answers a row that fails. */
+export interface LedgerUpsertOptions {
+  /**
+   * Asked of a failed row's error: true rethrows it instead of skipping the
+   * row. A caller inside a transaction uses it to roll back on a failed write
+   * while still skipping a row that is itself at fault (#1099).
+   */
+  abortOn?: (error: unknown) => boolean;
+}
+
 /** The SQL that upserts one row: the INSERT plus a SET of every other column. */
 export function ledgerUpsertSql(
   insertSql: string,
@@ -57,13 +67,14 @@ export function ledgerUpsertSql(
 /**
  * Write rows as given, ids preserved, one statement per row. A row that fails
  * (a broken invariant, a bad value) is logged and skipped rather than failing
- * the whole restore.
+ * the whole restore, unless the caller's `abortOn` says otherwise.
  *
- * @returns how many rows were written.
+ * @returns how many rows were written: fewer than given means some were skipped.
  */
 export async function upsertLedgerRows<R extends { id: string }>(
   spec: LedgerUpsertSpec<R>,
   rows: readonly R[],
+  options: LedgerUpsertOptions = {},
 ): Promise<number> {
   const sql = ledgerUpsertSql(spec.insertSql, spec.columns, spec.keepOnConflict);
   let written = 0;
@@ -72,6 +83,12 @@ export async function upsertLedgerRows<R extends { id: string }>(
       await rawQuery(sql, spec.params(row));
       written += 1;
     } catch (error) {
+      if (options.abortOn?.(error)) {
+        logger.debug('Abandoned a ledger upsert at a row that could not be written', {
+          module: spec.module, id: row.id, written, error: getErrorMessage(error),
+        });
+        throw error;
+      }
       logger.warn(spec.skippedMessage, {
         module: spec.module,
         id: row.id,

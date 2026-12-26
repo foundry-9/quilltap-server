@@ -28,7 +28,7 @@ import { Icon } from '../../../ui/icon';
                 <qt-icon name="alert-triangle" class="w-5 h-5 flex-shrink-0 mt-0.5" />
                 <div class="flex-1 min-w-0">
                   <p class="font-medium">
-                    {{ theme.name }}<span class="ml-2 qt-text-small opacity-80">version {{ theme.version }}</span>
+                    {{ theme.name }}<span class="ml-2 qt-text-small">version {{ theme.version }}</span>
                   </p>
                   <p class="mt-1">{{ theme.message }}</p>
                   <div class="mt-2 flex flex-wrap gap-2">

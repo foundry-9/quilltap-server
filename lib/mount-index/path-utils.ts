@@ -4,14 +4,14 @@
  * These were duplicated verbatim across `file-ops.ts`, `database-store.ts`,
  * and the blob upload route. Centralised here so the canonical write pipeline
  * (`store-file.ts`) and the cross-mount operations (`file-ops.ts`) share one
- * implementation. `normaliseRelativePath` is the single source of truth for
- * the "strip slashes, reject traversal" rule applied before any mount write.
+ * implementation. `normaliseRelativePath`, the single source of truth for the
+ * "strip slashes, reject traversal" rule applied before any mount write, lives
+ * in `relative-path.ts` and is re-exported here.
  *
  * @module mount-index/path-utils
  */
 
 import path from 'path';
-import { FileOpError } from './file-op-error';
 import { EDITABLE_TEXT_FILE_TYPES, isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import {
   SVG_TEXT_DOCUMENT_MAX_BYTES,
@@ -29,32 +29,8 @@ import {
  */
 export type { NativeTextType };
 
-/**
- * Normalise a caller-supplied relative path: collapse `./` and redundant
- * separators, strip leading/trailing slashes, and reject `..` traversal.
- * Throws `FileOpError('INVALID_PATH')` on a traversing path, and on an empty
- * one unless `allowRoot` is set — then the store root comes back as `''`.
- * Trailing slashes are stripped so folder paths match the form that
- * `folder-paths.ts` writes into `doc_mount_folders.path`.
- *
- * Backslashes become separators before anything is collapsed, so the result
- * is a fixed point: normalising it again changes nothing. (Collapsed first,
- * `.\x.md` came out as `./x.md` and a doubled backslash as `//`.)
- */
-export function normaliseRelativePath(input: string, opts: { allowRoot?: boolean } = {}): string {
-  const normalised = path.posix
-    .normalize((input || '.').replace(/\\/g, '/'))
-    .replace(/^\/+/, '')
-    .replace(/\/+$/, '');
-  if (!normalised || normalised === '.') {
-    if (opts.allowRoot) return '';
-    throw new FileOpError(`Invalid relative path: ${input}`, 'INVALID_PATH');
-  }
-  if (normalised.split('/').includes('..')) {
-    throw new FileOpError(`Path traversal not allowed: ${input}`, 'INVALID_PATH');
-  }
-  return normalised;
-}
+// Pure, so it lives in a module of its own that the CLI bundles.
+export { normaliseRelativePath } from './relative-path';
 
 /**
  * True when `bytes` round-trips through UTF-8 unchanged. A database store

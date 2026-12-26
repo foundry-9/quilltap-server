@@ -39,7 +39,7 @@ import { UncensoredBadge } from './uncensored-badge';
       }
       <div class="flex-1 min-w-0">
         @if (item.renaming()) {
-          <qt-document-rename-input [fileName]="entry().fileName" [name]="item.name()" (named)="item.name.set($event)" (submitted)="item.submit()" (cancelled)="item.cancel()" />
+          <qt-document-rename-input [fileName]="entry().fileName" [name]="item.name()" [pending]="item.pending()" (named)="item.name.set($event)" (submitted)="item.submit()" (cancelled)="item.cancel()" />
         } @else {
           <button type="button" class="block w-full text-left text-sm qt-text truncate" [attr.title]="entry().relativePath" (click)="press()">{{ entry().fileName }}</button>
         }

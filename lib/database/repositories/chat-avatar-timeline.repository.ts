@@ -37,7 +37,7 @@ import {
   CHAT_AVATAR_TIMELINE_INSERT_SQL,
   CHAT_AVATAR_TIMELINE_TABLE,
 } from '../backends/sqlite/chat-avatar-timeline-ddl';
-import { upsertLedgerRows } from './ledger-upsert';
+import { upsertLedgerRows, type LedgerUpsertOptions } from './ledger-upsert';
 import { ledgerLog } from './ledger-rows';
 import {
   AVATAR_TIMELINE_BASELINE_AT,
@@ -186,7 +186,7 @@ export class ChatAvatarTimelineRepository {
   // ============================================================================
 
   /** Restore and import: write rows as given, ids preserved. A failing row is logged and skipped. */
-  async upsertRows(rows: ChatAvatarTimelineRow[]): Promise<number> {
+  async upsertRows(rows: ChatAvatarTimelineRow[], options?: LedgerUpsertOptions): Promise<number> {
     return upsertLedgerRows({
       insertSql: CHAT_AVATAR_TIMELINE_INSERT_SQL,
       columns: CHAT_AVATAR_TIMELINE_COLUMNS,
@@ -197,7 +197,7 @@ export class ChatAvatarTimelineRepository {
       skippedMessage: 'Skipped an avatar timeline row that could not be written',
       upsertedMessage: 'Upserted avatar timeline rows',
       describe: (row) => ({ chatId: row.chatId, characterId: row.characterId }),
-    }, rows);
+    }, rows, options);
   }
 
   /** Character deleted: their timelines have no reader. */

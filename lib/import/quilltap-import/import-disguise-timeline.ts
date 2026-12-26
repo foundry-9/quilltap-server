@@ -49,7 +49,7 @@ import {
 } from '@/lib/schemas/chat-disguise-timeline.types';
 import { remapDisguiseKnownTo } from '@/lib/backup/disguise-known-to';
 import { remapImportedMessageId } from './message-id-remap';
-import type { IdMappingState } from './types';
+import type { IdMappingState, TimelineImportOptions } from './types';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'import:disguise-timeline' });
@@ -166,6 +166,7 @@ export function remapDisguiseTimelineRows(
 async function loadLandedChats(
   repos: RepositoryContainer,
   chatIds: Iterable<string>,
+  abortOn?: (error: unknown) => boolean,
 ): Promise<Map<string, LandedChat>> {
   const landed = new Map<string, LandedChat>();
   for (const chatId of chatIds) {
@@ -182,6 +183,7 @@ async function loadLandedChats(
       }
       landed.set(chatId, { participantIds, messageIds });
     } catch (error) {
+      if (abortOn?.(error)) throw error;
       moduleLogger.warn('Failed to read chat while importing the disguise ledger', {
         chatId,
         error: getErrorMessage(error),
@@ -191,12 +193,29 @@ async function loadLandedChats(
   return landed;
 }
 
-/** Import the bundle's ledger rows. Returns the number written. */
+/** The stores already on this instance; none when they cannot be read. */
+export async function loadLocalMountPointIds(): Promise<ReadonlySet<string>> {
+  try {
+    return new Set((await getRepositories().docMountPoints.findAll()).map((mp) => mp.id));
+  } catch (error) {
+    moduleLogger.warn('Could not read local stores for the disguise ledger; unmapped source stores are cleared', {
+      error: getErrorMessage(error),
+    });
+    return new Set();
+  }
+}
+
+/**
+ * Import the bundle's ledger rows. Returns the number written; a row that
+ * could not be is counted in a warning. `options.localMountPointIds` is for a
+ * caller inside a main-database transaction, which reads the stores first.
+ */
 export async function importDisguiseTimeline(
   incoming: readonly unknown[],
   idMaps: IdMappingState,
   repos: RepositoryContainer,
   warnings: string[],
+  options: TimelineImportOptions & { localMountPointIds?: ReadonlySet<string> } = {},
 ): Promise<number> {
   if (incoming.length === 0) return 0;
   const globalRepos = getRepositories();
@@ -207,16 +226,9 @@ export async function importDisguiseTimeline(
     const chatId = typeof sourceChatId === 'string' ? idMaps.chats.get(sourceChatId) : undefined;
     if (chatId) destinationChatIds.add(chatId);
   }
-  const landed = await loadLandedChats(repos, destinationChatIds);
+  const landed = await loadLandedChats(repos, destinationChatIds, options.abortOn);
 
-  let localMountPointIds = new Set<string>();
-  try {
-    localMountPointIds = new Set((await globalRepos.docMountPoints.findAll()).map((mp) => mp.id));
-  } catch (error) {
-    moduleLogger.warn('Could not read local stores for the disguise ledger; unmapped source stores are cleared', {
-      error: getErrorMessage(error),
-    });
-  }
+  const localMountPointIds = options.localMountPointIds ?? await loadLocalMountPointIds();
 
   const result = remapDisguiseTimelineRows(incoming, {
     chatIds: idMaps.chats,
@@ -258,7 +270,10 @@ export async function importDisguiseTimeline(
     toWrite.push(row);
   }
 
-  const written = toWrite.length > 0 ? await globalRepos.disguiseTimeline.upsertRows(toWrite) : 0;
+  const written = toWrite.length > 0 ? await globalRepos.disguiseTimeline.upsertRows(toWrite, { abortOn: options.abortOn }) : 0;
+  if (written < toWrite.length) {
+    warnings.push(`${toWrite.length - written} disguise-ledger row(s) could not be written.`);
+  }
   moduleLogger.info('Imported disguise ledger', {
     incoming: incoming.length,
     written,

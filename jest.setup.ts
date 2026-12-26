@@ -215,7 +215,8 @@ jest.mock('@/lib/database/manager', () => ({
   ensureCollection: jest.fn().mockResolvedValue(undefined),
   getBackendType: jest.fn().mockReturnValue(null),
   supportsCapability: jest.fn().mockReturnValue(false),
-  withTransaction: jest.fn(),
+  // Runs its callback, as the real one does; there is nothing to roll back.
+  withTransaction: jest.fn(async (work) => work(jest.fn())),
   _resetForTesting: jest.fn(),
 }))
 

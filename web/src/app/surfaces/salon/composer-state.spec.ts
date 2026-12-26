@@ -166,4 +166,97 @@ describe('a file', () => {
     expect(session.composer.conflict()).toBeNull();
     expect(session.composer.attachedFiles()).toHaveLength(1);
   });
+
+  describe('cancelled on its way up (#1026)', () => {
+    const existing = { id: 'old', filename: 'map.png', size: 1, createdAt: '', sha256: '' };
+    const duplicate = { duplicate: true, conflictType: 'filename', existingFile: existing, newFile: { filename: 'map.png', size: 1, sha256: '' } };
+
+    /** A server that holds every upload. It pays no heed to an abort, so an answer can come after the cancel. */
+    async function holding() {
+      const held: Array<(answer: Response) => void> = [];
+      const server = new SalonServer([], {}, { [FILES]: () => new Promise<Response>((answer) => held.push(answer)) });
+      const { session, toasts } = await openSalon(BareSalon);
+      const quiet = () => {
+        expect(toasts.error).not.toHaveBeenCalled();
+        expect(toasts.success).not.toHaveBeenCalled();
+      };
+      return { server, held, state: session.composer, quiet };
+    }
+
+    it('stops counting at once, without a complaint, though the request never ends', async () => {
+      const { state, quiet } = await holding();
+      const sent = state.attachChosen(file);
+      const [upload] = state.pendingUploads();
+      expect(upload.filename).toBe('map.png');
+      state.cancelUpload(upload.key);
+      expect(state.uploading()).toBe(false);
+      await sent;
+      expect(state.attachedFiles()).toEqual([]);
+      quiet();
+    });
+
+    it('ends the request itself', async () => {
+      let signal: AbortSignal | null | undefined;
+      const { state, quiet } = await holding();
+      vi.stubGlobal('fetch', (_: string, init: RequestInit) => {
+        signal = init.signal;
+        return new Promise((_answer, refuse) => signal!.addEventListener('abort', () => refuse(signal!.reason)));
+      });
+      const sent = state.attachPasted(file);
+      state.cancelUpload(state.pendingUploads()[0].key);
+      await sent;
+      expect(signal?.aborted).toBe(true);
+      quiet();
+    });
+
+    it.each([
+      ['a stored file', { file: stored }],
+      ['a question', duplicate],
+    ])('takes nothing from %s that arrives after the cancel', async (_, answer) => {
+      const { state, held, quiet } = await holding();
+      const sent = state.attachChosen(file);
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+      state.cancelUpload(state.pendingUploads()[0].key);
+      held[0](jsonResponse(answer));
+      await sent;
+      await new Promise((done) => setTimeout(done, 20));
+      expect(state.attachedFiles()).toEqual([]);
+      expect(state.conflict()).toBeNull();
+      quiet();
+    });
+
+    it('leaves another upload on its way', async () => {
+      const { state, held } = await holding();
+      const wrong = state.attachPasted(file);
+      const right = state.attachPasted(new File(['y'], '', { type: 'image/png' }));
+      await vi.waitFor(() => expect(held).toHaveLength(2));
+      state.cancelUpload(state.pendingUploads()[0].key);
+      await wrong;
+      expect(state.pendingUploads().map((upload) => upload.filename)).toEqual(['pasted image']);
+      held[1](jsonResponse({ file: { ...stored, id: 'f-2' } }));
+      await right;
+      expect(state.uploading()).toBe(false);
+      expect(state.attachedFiles().map((f) => f.id)).toEqual(['f-2']);
+    });
+
+    it.each(['chip', 'dialog'])('gives up the answer to a question, from the %s', async (from) => {
+      const { state, held, quiet } = await holding();
+      const first = state.attachChosen(file);
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+      held[0](jsonResponse(duplicate));
+      await first;
+      const answered = state.resolveConflict('replace');
+      expect(state.resolvingConflict()).toBe(true);
+      if (from === 'chip') state.cancelUpload(state.pendingUploads()[0].key);
+      else state.cancelConflict();
+      expect(state.uploading()).toBe(false);
+      await answered;
+      expect(state.conflict()).toBeNull();
+      expect(state.resolvingConflict()).toBe(false);
+      held[1]?.(jsonResponse({ file: stored }));
+      await new Promise((done) => setTimeout(done, 20));
+      expect(state.attachedFiles()).toEqual([]);
+      quiet();
+    });
+  });
 });

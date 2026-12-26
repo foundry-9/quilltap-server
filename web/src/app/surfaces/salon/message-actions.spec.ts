@@ -217,6 +217,16 @@ describe('regenerating a line', () => {
     expect(session.data.swipeStates()['g'].current).toBe(0);
   });
 
+  it('warns when the provider never said why the new answer stopped (#1091)', async () => {
+    const server = new SalonServer([message('m-1', 'ASSISTANT', 'Never.')]);
+    const { session, toasts } = await openSalon(BareSalon);
+    server.answers[`POST ${url}`] = () =>
+      sse({ kind: 'swipeDone', endedWithoutReason: true, message: { id: 'm-2', role: 'ASSISTANT', content: 'Alw', createdAt: '2026-11-02T09:00:00.000Z' } });
+    await session.regeneration.regenerate('m-1');
+    expect(toasts.warning).toHaveBeenCalledWith(expect.stringContaining('may be missing its ending'));
+    expect(toasts.error).not.toHaveBeenCalled();
+  });
+
   it('is stopped through the server, keeps the old answer, and is not taken for another’s run', async () => {
     const stop = `POST /api/v1/chats/${CHAT_ID}?action=stop-turn`;
     const server = new SalonServer([message('m-1', 'ASSISTANT', 'Never.')], {}, { [stop]: { stopped: 1 } });

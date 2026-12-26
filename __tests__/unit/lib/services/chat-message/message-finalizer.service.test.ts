@@ -870,6 +870,24 @@ describe('message-finalizer.service — the route trail', () => {
   })
 })
 
+describe('message-finalizer.service — a reply with no finish reason (#1091)', () => {
+  const unstated = { choices: [{ finish_reason: null }] }
+
+  it.each([
+    ['OpenRouter gave none', 'OPENROUTER', unstated, true],
+    ['OpenRouter said stop', 'OPENROUTER', { choices: [{ finish_reason: 'stop' }] }, undefined],
+    ['a compatible server gave none', 'OPENAI_COMPATIBLE', unstated, undefined],
+  ])('saves the reply and marks its done event only when it may be cut short: %s', async (_what, provider, rawResponse, marked) => {
+    jest.clearAllMocks()
+    const repos = createMockRepos()
+    const controller = { enqueue: jest.fn() }
+    await finalizeWith({ rawResponse, effectiveProfile: { id: 'profile-1', provider, modelName: 'm' } as any }, repos, controller)
+    expect(repos.chats.addMessage).toHaveBeenCalled()
+    const done = jest.mocked(streaming.encodeDoneEvent).mock.calls.at(-1)![1]
+    expect(done.endedWithoutReason).toBe(marked)
+  })
+})
+
 // ---------------------------------------------------------------------------
 // Inform consumption
 // ---------------------------------------------------------------------------

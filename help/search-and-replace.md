@@ -35,7 +35,7 @@ Every row in **The Shelves** has a checkbox, and all of them start ticked. Untic
 | **Staff announcements** | System messages in chats, such as the Host's arrivals and departures and the Librarian's summaries. |
 | **Conversation titles** | The titles of your chats. |
 | **Running summaries** | The summary Quilltap keeps of each long chat, and the copy of it in each participant's vault (a character's own document store). |
-| **Memories** | Every character's Commonplace Book (long-term memory): each memory's text, its summary and its keywords. |
+| **Memories** | Every character's Commonplace Book (long-term memory): each memory's text, its summary and its keywords. The markers Quilltap adds to keywords, `from a stretch` and `automatic episode`, are never changed or counted. |
 | **Characters** | Names, aliases, titles, identity, description, manifesto, personality, first message, example dialogues, physical description, system prompts and scenarios. |
 | **Groups** | Group names, descriptions and instructions. |
 | **Projects** | Project names, descriptions and instructions. |
@@ -113,6 +113,8 @@ Until the queued jobs finish, a search by meaning may still find a record by its
 **"A search and replace in one chat or character is still running."** The **Replace** tool in a chat's sidebar or a character's **Rename / Replace** is working. Wait for it to finish, then search again.
 
 **A memory "could not be embedded".** The embedding provider did not answer for that memory, so it was left unchanged. After five such failures in a row, Quilltap stops rewriting memories and says how many it did not attempt. Check your embedding profile, then run the same search and replace again. Records already changed no longer match, so only the rest are done.
+
+**A memory "kept changing while it was being saved".** If you or a character edits a memory while Search & Replace is embedding it, Quilltap starts again from the edited text, so the edit is kept. If the memory changes three times in a row, it is left unchanged and listed as an error. Run the same search and replace again.
 
 **A document "changed while the replace was running".** Something else saved that document during the replace, such as you in Document Mode or a character using a document tool, so it was left alone rather than overwriting that save. Run the search again to pick it up.
 

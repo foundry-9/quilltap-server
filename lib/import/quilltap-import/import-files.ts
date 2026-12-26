@@ -542,6 +542,12 @@ export async function importFiles(
   idMaps: IdMappingState,
   warnings: string[],
   libraryFiles: ExportedLibraryFileWithBytes[] = [],
+  /**
+   * Chat id → the message ids it will hold, for the chats this import is still
+   * to replace. Without it a file's link to a message that only the bundle's
+   * copy has would be dropped as unknown.
+   */
+  incomingMessageIds: ReadonlyMap<string, Set<string>> = new Map(),
 ): Promise<FileImportCounts> {
   const incoming = [
     ...libraryFiles.map(incomingFromLibraryFile),
@@ -555,7 +561,7 @@ export async function importFiles(
 
   const tally = new OutcomeTally();
   const state: StoredFileImportState = { droppedSubjects: 0, reusedByContent: 0, written: new Set<string>() };
-  const messageIdCache = new Map<string, Set<string>>();
+  const messageIdCache = new Map<string, Set<string>>(incomingMessageIds);
 
   for (const file of incoming) {
     try {

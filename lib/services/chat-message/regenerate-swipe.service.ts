@@ -402,6 +402,9 @@ export async function regenerateMessageAsSwipe({
   } as MessageEvent
 
   await repos.chats.addMessage(chat.id, newSwipe)
+  // What memory extraction read through the replaced version, it has read
+  // through this one (#1122). Never throws: the swipe is filed either way.
+  await repos.memoryExtractionCursors.updateForSwipeGroup(chat.id, swipeGroupId)
   await repos.chats.update(chat.id, {})
 
   // A running summary that covers the replaced line still tells it: clear it,

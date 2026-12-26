@@ -139,7 +139,8 @@ interface WriteProjectFileInput extends LinkMetaWrite {
  *
  * Bitmap images are transcoded to WebP (matching the HTTP blob upload path);
  * other MIME types are stored as-is. The file is listed in the project's
- * store, and its text is indexed so the doc tools and search can read it.
+ * store, and its text is indexed so the doc tools and search can read it. A
+ * plain `.svg` becomes a document (`svgAsDocument`).
  *
  * Throws, naming the store, when the project's store cannot take the upload
  * ({@link resolveProjectUploadTarget}).
@@ -174,5 +175,6 @@ export async function writeProjectFileToMountStore(
     ...linkMetaWriteOf(input),
     collision: 'unique-suffix',
     indexText: true,
+    svgAsDocument: true,
   });
 }

@@ -1,6 +1,8 @@
 import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ACCEPTED_IMAGE_ACCEPT, ACCEPTED_IMAGE_FORMATS } from '@/lib/files/accepted-image-types';
+
 import '../../editor/spec-harness';
 import { clearBody, pressKey } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
@@ -182,6 +184,23 @@ describe('Create Ad-hoc NPC', () => {
     await aMomentLater();
     expect(document.activeElement).toBe(rich('NPC description'));
     expect(name().value).toBe('Horace Pym');
+  });
+
+  it('offers only the pictures the server takes, and refuses another before anything is made (#1067)', async () => {
+    new SalonServer(lines(), {}, { 'GET /api/v1/connection-profiles': { profiles: PROFILES } });
+    const { until, toasts } = await openRoom(MadeOnTheSpot);
+    const picker = () => dialog()!.querySelector<HTMLInputElement>('input[type="file"]')!;
+    await until(() => expect(picker()).toBeTruthy());
+    expect(picker().accept).toBe(ACCEPTED_IMAGE_ACCEPT);
+    const pick = (file: File) => {
+      Object.defineProperty(picker(), 'files', { configurable: true, value: [file] });
+      picker().dispatchEvent(new Event('change'));
+    };
+    pick(new File(['x'], 'holiday.heic', { type: 'image/heic' }));
+    expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining(ACCEPTED_IMAGE_FORMATS));
+    await until(() => expect(dialog()!.textContent).toContain('No image selected'));
+    pick(new File(['x'], 'holiday.png', { type: 'image/png' }));
+    await until(() => expect(dialog()!.textContent).toContain('holiday.png'));
   });
 
   it('sends what was written, and hands the new character on', async () => {

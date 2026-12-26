@@ -11,6 +11,9 @@
  *  - each turn: the forced final message on the last turn, else the research
  *    guard's nudge; the model call; tool-call detection (native or text-block);
  *    the `submit_final_response` completion (as a call or as raw JSON text);
+ *  - the cut-off guard: no call runs from a reply that reached its output limit,
+ *    or that ended mid-call with no finish reason (#1091); the model is told so
+ *    and asked again while turns remain;
  *  - the stuck-loop guard (a repeated normalized call signature, or tool steps
  *    that surface nothing new) and the content-only recovery turn it threads;
  *  - threading the assistant tool-call turn and its results, running the calls
@@ -32,9 +35,9 @@ import type { LLMLogType } from '@/lib/schemas/llm-log.types'
 import { streamMessage } from '@/lib/services/chat-message/streaming.service'
 import {
   processToolCalls,
-  detectToolCallsInResponse,
   type StreamController,
 } from '@/lib/services/chat-message/tool-execution.service'
+import { cutOffToolResults, readRequestedToolCalls, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
 import {
   buildAssistantToolCallMessage,
   buildToolResultMessages,
@@ -57,7 +60,7 @@ import {
 } from '@/lib/services/chat-message/agent-mode-resolver.service'
 import { normalizeToolCallSignature, type ResearchLoopGuard } from '@/lib/services/console-engine/loop-guard'
 import { profileParams } from '@/lib/llm/cheap-llm'
-import { extractFinishReason } from '@/lib/llm/extract-finish-reason'
+import { endedWithoutFinishReason, extractFinishReason } from '@/lib/llm/extract-finish-reason'
 import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ToolLoopCore')
@@ -253,6 +256,12 @@ export type ToolLoopCoreResult =
       lastToolResultText: string
       /** The provider's finish reason on the answering turn, when one ended the loop. */
       finishReason: string | null
+      /**
+       * The answering reply gave no finish reason, from a provider that always
+       * gives one: `response` may be missing its ending (#1107). Not the same as
+       * a null `finishReason`, which some compatible servers always leave.
+       */
+      endedWithoutReason: boolean
     }
   | { kind: 'aborted'; phase: 'between-turns' | 'mid-stream'; turns: number }
 
@@ -317,6 +326,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
   let agentTurnCount = 0
   let fullResponse = ''
   let finishReason: string | null = null
+  let endedWithoutReason = false
   let toolsExecuted = 0
 
   while (agentTurnCount <= maxAgentTurns) {
@@ -395,12 +405,16 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
     // Detect tool calls (native or text-block).
     let hasToolCalls = false
     let toolCallsToProcess: LoopToolCall[] | null = null
+    // Why native calls came in a reply that was cut off, or null. None of a
+    // cut-off reply's calls is run, not even the whole ones (#1082, #1091).
+    let callsCutOff: ToolCallCutOff | null = null
 
     if (modelSupportsNativeTools && !useTextBlockTools) {
-      const detected = detectToolCallsInResponse(rawResponse, connectionProfile.provider)
-      if (detected && detected.length > 0) {
-        toolCallsToProcess = detected
+      const requested = readRequestedToolCalls(rawResponse, connectionProfile.provider)
+      if (requested.toolCalls.length > 0) {
+        toolCallsToProcess = requested.toolCalls
         hasToolCalls = true
+        callsCutOff = requested.cutOff
       }
     } else if (useTextBlockTools && hasTextBlockMarkers(currentResponse)) {
       const parsed = parseTextBlocksFromResponse(currentResponse)
@@ -408,6 +422,44 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
         toolCallsToProcess = parsed
         hasToolCalls = true
         currentResponse = stripTextBlockMarkersFromResponse(currentResponse)
+      }
+    }
+
+    if (callsCutOff && toolCallsToProcess) {
+      const willRetry = agentTurnCount < maxAgentTurns
+      logger.warn('Tool call(s) cut off; not running them', {
+        cutOff: callsCutOff,
+        surface: logLabel,
+        chatId,
+        turn: agentTurnCount,
+        maxAgentTurns,
+        tools: toolCallsToProcess.map((tc) => tc.name),
+        willRetry,
+      })
+      if (willRetry) {
+        // Before the submit_final_response check on purpose: a cut-off answer
+        // is not the answer while there is a turn left to finish it. The stuck
+        // and research guards are not told of this step, because nothing ran:
+        // cut-off calls all carry empty arguments and would read as repeats,
+        // and the rejection is not data the model gathered. The turn budget
+        // bounds the retries.
+        await hooks.beforeToolStep?.({
+          turn: agentTurnCount,
+          toolCalls: toolCallsToProcess,
+          response: currentResponse,
+          usage: turnUsage,
+        })
+        messages.push(
+          buildAssistantToolCallMessage(toolCallsToProcess, currentResponse, {
+            reasoningContent: turnReasoning || undefined,
+            thoughtSignature: turnThoughtSignature,
+            thinkingBlocks: turnThinkingBlocks,
+          }),
+        )
+        const rejected = cutOffToolResults(toolCallsToProcess, callsCutOff)
+        await hooks.afterToolResults?.(rejected)
+        messages.push(...buildToolResultMessages(rejected.toolMessages))
+        continue
       }
     }
 
@@ -429,7 +481,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
       // to the model. `beforeToolStep` is skipped: it saves the turn's prose as
       // a tool-call message, and that prose is the final answer here.
       const sideCalls = toolCallsToProcess.filter((tc) => tc.name !== 'submit_final_response')
-      if (sideCalls.length > 0 && !signal?.aborted) {
+      if (sideCalls.length > 0 && !callsCutOff && !signal?.aborted) {
         logger.debug('Running tool calls sent beside submit_final_response', {
           surface: logLabel,
           chatId,
@@ -523,6 +575,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
     // No tool calls, or a final response — done.
     fullResponse = currentResponse
     finishReason = extractFinishReason(rawResponse)
+    endedWithoutReason = endedWithoutFinishReason(rawResponse, connectionProfile.provider)
     break
   }
 
@@ -536,6 +589,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
     toolsExecuted,
     answered: !!fullResponse.trim(),
     finishReason,
+    endedWithoutReason,
   })
   return {
     kind: 'done',
@@ -545,5 +599,6 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
     usage,
     lastToolResultText: stuck.lastToolResultText,
     finishReason,
+    endedWithoutReason,
   }
 }

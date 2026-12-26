@@ -11,6 +11,7 @@
 
 import { getRepositories } from '@/lib/repositories/locator';
 import { createDocumentStoreOverlay } from '@/lib/database/document-store-overlay';
+import { assertFixedPathsFree, setAsideUpload } from '@/lib/mount-index/vault-projection';
 import type { Group, GroupProperties } from '@/lib/schemas/group.types';
 import {
   GroupPropertiesSchema,
@@ -42,6 +43,7 @@ const overlay = createDocumentStoreOverlay<Group, GroupProperties>({
     state: GROUP_STATE_JSON_PATH,
     all: GROUP_SINGLE_FILE_OVERLAY_PATHS,
   },
+  fixedPaths: { assertFree: assertFixedPathsFree, setAside: setAsideUpload },
   createUnavailableError: (id, mountPointId, detail) =>
     new GroupStoreUnavailableError(id, mountPointId, detail),
   isUnavailableError: (err) => err instanceof GroupStoreUnavailableError,

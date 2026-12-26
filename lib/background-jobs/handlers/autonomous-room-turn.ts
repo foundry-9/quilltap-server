@@ -909,10 +909,13 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   //     before re-enqueueing the next turn. Two reasons this can't live in the
   //     ordinary finalize path for autonomous rooms:
   //       - Awaited (not fire-and-forget): the finalizer's fire-and-forget fold
-  //         settles after the forked-child write-buffer flush, so its writes
-  //         (the advancing fold anchor + summary whisper) are silently dropped.
+  //         settles after the forked-child write-buffer flush, so what it
+  //         buffers (the title, the cost events) is silently dropped.
   //         Awaiting it inline keeps those writes in the buffer that ships to
-  //         the parent at job end.
+  //         the parent at job end. The summary itself is stored through the
+  //         parent at once (`storeFoldedSummary`, host-RPC), and so are the
+  //         memory passes' memories and cursors: a turn that fails afterwards
+  //         leaves them standing (#1119).
   //       - Untagged: because the autonomous-run-id scope has already exited,
   //         getAutonomousRunId() is null here, so the fold's cheap-LLM call is
   //         NOT billed against the per-run token budget (housekeeping, not turn

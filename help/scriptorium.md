@@ -12,7 +12,7 @@ You do not need to set anything up. Quilltap records and indexes conversations a
 
 ## How a conversation is recorded
 
-After each turn, Quilltap renders the conversation as a clean Markdown document and files it for searching. It does the same after you edit, regenerate, delete or re-attribute a message, so a search finds the current text. This happens in the background and may take a moment. Rendering is deterministic: the same conversation always produces the same document. Quilltap does not keep a second copy of the text. Whenever a full document is needed, it writes one out fresh from the conversation.
+After each turn, Quilltap renders the conversation as a clean Markdown document and files it for searching. When a character replies through [the Courier](the-courier.md), this happens when you paste in the reply or cancel the turn. It also happens after you edit, regenerate, delete or re-attribute a message, so a search finds the current text. This happens in the background and may take a moment. Rendering is deterministic: the same conversation always produces the same document. Quilltap does not keep a second copy of the text. Whenever a full document is needed, it writes one out fresh from the conversation.
 
 The rendered document begins with a header listing the conversation's title, creation date, participants and basic statistics.
 
@@ -50,13 +50,15 @@ Reads the rendered Markdown of a conversation. With no `conversationId` it reads
 
 The `scene` parameter takes the id of a closed scene, which a memory written by [Closing a Scene](scene-closing.md) shows beside it. It reads just that scene's part of the conversation, and it works only for a character who took part in that chat.
 
-A character reads a conversation the way it heard it. Whispers (private messages sent to particular characters) that it neither sent nor received are left out, including the private notes the Commonplace Book (character memory) gives other characters. Messages keep their numbers, so the numbers can skip where a whisper was left out.
+A character reads a conversation the way it heard it. Whispers (private messages sent to particular characters) that it neither sent nor received are left out, including the private notes the Commonplace Book (character memory) gives other characters. A character who joined the chat, or came back to it, without **Include chat history in context** reads it only from that point, apart from established facts. Messages and interchanges keep their numbers, so the numbers can start late or skip where something was left out, and the interchange number in a `search` result is the one to ask `read_conversation` for. The `search` tool follows the same rule.
 
 ### upsert_annotation
 
 A character can attach a short note (up to 2,000 characters) to a message, identified by its message number. Each character has at most one annotation per message. Calling `upsert_annotation` again on the same message replaces the earlier note. A character cannot remove a note, only replace it. Annotations appear in the rendered document as fenced blocks that name the character who wrote them.
 
 A note carries the name its writer was using at the time. If the character was wearing a [disguise](disguises.md), that is the disguise's name. The writer can still replace the note after putting on, changing or taking off a disguise, and the note keeps the name it was first written under. If two characters wear the same disguise in turn, the second cannot replace a note the first left under its name.
+
+A note records only its writer's name. If two characters in a chat have exactly the same name, only one of them can have a note under that name on a given message, and the other's attempt is refused. If both were already in the chat when the note was written, Quilltap cannot tell which of them wrote it, and neither can replace it. A character who wrote the note before the other one joined can still replace it. To avoid this, give the characters different names before either of them leaves a note. Renaming one later does not protect its earlier notes: they keep the old name, and a character who still uses that name can then replace them.
 
 ### search
 
@@ -99,9 +101,9 @@ The results of `search` and `read_conversation` are always private to the charac
 
 ## Conversation summaries in character vaults
 
-Quilltap keeps a running summary of each conversation. Whenever the summary is updated, a copy is saved in the vault of every character in the chat, in a folder named `Conversation Summaries`. Quilltap creates the folder when it is first needed.
+Quilltap keeps a running summary of each conversation. Whenever the summary is updated, a copy is saved in the vault of every character in the chat, in a folder named `Conversation Summaries`. Quilltap creates the folder when it is first needed. A character who joined without **Include chat history in context** gets no copy if the summary covers anything said before they joined. See [Chat Sidebar](chat-participants.md).
 
-Each file starts with frontmatter that records the conversation's ID, its cast, the number of messages (only real messages from you and the characters, not announcements or whispers) and the times of the first and last messages. Because the ID is stored, each update replaces the earlier copy even if you renamed the conversation, so you do not collect stale duplicates. If you delete a conversation, its summary is removed from every vault.
+Each file starts with frontmatter that records the conversation's ID, its cast, the number of messages (only real messages from you and the characters, not announcements or whispers) and the times of the first and last messages. Because the ID is stored, each update replaces the earlier copy even if you renamed the conversation, so you do not collect stale duplicates. If you delete a conversation, its summary is removed from every vault. The copies are also removed when you edit, delete, regenerate or re-attribute a message that the summary covers, because Quilltap then discards the summary. New copies are saved when the conversation goes on and is next summarized.
 
 These files are indexed like the rest of a vault, so a character can recall the gist of a finished conversation without rereading it.
 

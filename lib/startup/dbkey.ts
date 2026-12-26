@@ -20,8 +20,8 @@
  * IMPORTANT: This module intentionally avoids importing from lib/env.ts,
  * lib/logger.ts, or lib/encryption.ts to prevent circular dependencies
  * and premature env validation. It uses only Node built-ins (crypto)
- * plus the migration logger, the paths module (which itself has no
- * problematic dependencies) and the pure `./dbkey-file` core.
+ * plus the migration logger, the log-file transport and the paths module
+ * (neither has problematic dependencies) and the pure `./dbkey-file` core.
  */
 
 import crypto from 'crypto';
@@ -42,6 +42,7 @@ import {
   writeDbKeyFile,
 } from './dbkey-file';
 import { getErrorMessage } from '@/lib/error-utils';
+import { flushFileTransportsSync } from '@/lib/logging/transports/file';
 
 /**
  * Internal passphrase used when the user opts out of setting a custom one.
@@ -236,6 +237,9 @@ export async function provisionDbKey(): Promise<DbKeyState> {
           dbKeyPath,
         }
       );
+      // This exit does not go through lib/process-lifecycle.ts, so lines the main
+      // logger still has queued are written here. Log nothing after it (#1073).
+      flushFileTransportsSync();
       process.exit(1);
     }
 

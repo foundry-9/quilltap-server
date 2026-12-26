@@ -10,6 +10,7 @@ import { fakeSession } from '../../testing/workspace';
 import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { WorkspaceService } from '../../workspace/workspace.service';
 import { DISGUISE_OVERLAY } from '../disguises/disguise-overlay';
+import { ComposerState } from './composer-state';
 import { SalonDialogs } from './salon-dialogs';
 import type { SalonSession } from './salon-session';
 import { CHAT_ID, SalonServer, message, openSalon, seat } from './testing';
@@ -123,6 +124,34 @@ describe('the Salon', () => {
     workspace.openTab('about');
     TestBed.tick();
     expect(tab()?.title).toBe('Terminal: Supper at Nine');
+  });
+
+  it('leaves the caret with whoever is typing elsewhere when it opens (#1027)', async () => {
+    const focus = vi.spyOn(ComposerState.prototype, 'focus');
+    const scroll = vi.spyOn(ComposerState.prototype, 'scrollIntoView');
+    const search = document.createElement('input');
+    document.body.append(search);
+    search.focus();
+    const { element } = await open(new SalonServer());
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(element.querySelector('qt-chat-composer')).not.toBeNull();
+    expect(document.activeElement).toBe(search);
+    expect(focus).not.toHaveBeenCalled();
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it.each(['nothing', 'a plain button'])('gives its composer the caret when it opens with %s focused', async (held) => {
+    const focus = vi.spyOn(ComposerState.prototype, 'focus');
+    const scroll = vi.spyOn(ComposerState.prototype, 'scrollIntoView');
+    if (held === 'a plain button') {
+      const button = document.createElement('button');
+      document.body.append(button);
+      button.focus();
+      expect(document.activeElement).toBe(button);
+    }
+    await open(new SalonServer());
+    await vi.waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+    expect(focus).toHaveBeenCalledTimes(1);
   });
 
   it('never leaves the workspace', async () => {

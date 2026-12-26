@@ -33,7 +33,7 @@
  * @module memory/recall/assemble
  */
 
-import type { Memory, Provider } from '@/lib/schemas/types'
+import type { ChatMetadata, Memory, Provider } from '@/lib/schemas/types'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { getRepositories } from '@/lib/repositories/factory'
 import { estimateTokens } from '@/lib/tokens/token-counter'
@@ -198,6 +198,8 @@ export interface RecallPlan {
     maxContext?: number | null
     /** The recap's own relevance text, for a turn with no query. */
     fallbackQuery: string
+    /** Must this past chat's summary be kept from the character? (`MemoryRecapRequest.summaryWithheld`) */
+    summaryWithheld: (chat: ChatMetadata) => Promise<boolean>
   } | null
   /** The conversation lists. Absent → none (the replay). */
   conversations?: {
@@ -421,6 +423,7 @@ export async function assembleRecall(plan: RecallPlan): Promise<RecallBundle> {
           embeddingProfileId: plan.embeddingProfileId,
           excludeIds: new Set(bundle.pools.archive),
           settled: archiveRendered,
+          summaryWithheld: plan.recap.summaryWithheld,
         }),
         MEMORY_RECAP_PHASE_TIMEOUT_MS,
         `Memory recap exceeded its ${MEMORY_RECAP_PHASE_TIMEOUT_MS}ms phase budget`,

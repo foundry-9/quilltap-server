@@ -38,6 +38,7 @@ beforeEach(() => {
 
 afterEach(() => {
   global.fetch = originalFetch
+  jest.restoreAllMocks()
 })
 
 const chatList = () => new OllamaProvider(BASE).getAvailableModels('')
@@ -65,5 +66,61 @@ describe('Ollama model lists', () => {
     expect((await fetchOllamaModelCatalog(BASE)).map((m) => m.id)).toEqual(['talker:7b', 'both-hands:latest'])
     installed['broken:latest'] = 500
     await expect(fetchOllamaModelCatalog(BASE)).rejects.toThrow('Ollama /api/show failed for broken:latest: 500')
+  })
+})
+
+describe('a server that lists its models and never describes them (#1088)', () => {
+  /** Every time limit made, in order; each fires when the test says. */
+  let limits: AbortController[]
+  let shown: string[]
+
+  /** /api/show answers for a model in `installed` that has an answer, and hangs for the rest. */
+  function stallAfter(described: number): void {
+    limits = []
+    shown = []
+    jest.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const limit = new AbortController()
+      limits.push(limit)
+      return limit.signal
+    })
+    const answer = global.fetch
+    global.fetch = jest.fn(async (input: unknown, init?: RequestInit) => {
+      if (new URL(String(input)).pathname !== '/api/show') return answer(input as string, init)
+      shown.push((JSON.parse(String(init?.body)) as { model: string }).model)
+      if (shown.length <= described) return answer(input as string, init)
+      return new Promise<Response>((_resolve, reject) => {
+        const signal = init!.signal!
+        if (signal.aborted) reject(signal.reason)
+        signal.addEventListener('abort', () => reject(signal.reason))
+      })
+    }) as unknown as typeof fetch
+  }
+
+  /** Lets the listing go as far as it can, then fires its newest time limit. */
+  async function listThenTimeOut(list: () => Promise<string[]>): Promise<string[]> {
+    const listing = list()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    limits[limits.length - 1].abort(new Error('timed out'))
+    return listing
+  }
+
+  it.each([
+    ['chat', chatList],
+    ['embedding', embeddingList],
+  ])('gives the whole %s list after one time limit', async (_kind, list) => {
+    const names = Array.from({ length: 20 }, (_, i) => `model-${i}:latest`)
+    installed = Object.fromEntries(names.map((name) => [name, {}]))
+    stallAfter(0)
+
+    await expect(listThenTimeOut(list)).resolves.toEqual(names)
+    // One for the list, one for all the descriptions together.
+    expect(limits).toHaveLength(2)
+    expect(shown).toHaveLength(4)
+  })
+
+  it('still sorts the models described before the limit', async () => {
+    installed['silent:latest'] = {}
+    stallAfter(3)
+    await expect(listThenTimeOut(chatList)).resolves.toEqual(['talker:7b', 'both-hands:latest', 'silent:latest'])
   })
 })

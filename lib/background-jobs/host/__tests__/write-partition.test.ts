@@ -136,6 +136,17 @@ describe('rewriteFolderRefs', () => {
     expect(rewriteFolderRefs(write, new Map())).toBe(write);
   });
 
+  it('rewrites the destination of a move, whose first argument is the link id (#1108)', () => {
+    const write: ChildWritePayload = {
+      method: 'docMountFileLinks.moveLink',
+      args: ['L1', { mountPointId: 'MP', relativePath: 'Notes/a.md', folderId: 'BUF' }],
+    };
+    expect(rewriteFolderRefs(write, new Map([['BUF', 'REAL']])).args).toEqual([
+      'L1', { mountPointId: 'MP', relativePath: 'Notes/a.md', folderId: 'REAL' },
+    ]);
+    expect(write.args[1]).toMatchObject({ folderId: 'BUF' });
+  });
+
   it('does not mutate the original write', () => {
     const data = { mountPointId: 'MP', folderId: 'BUF' };
     const write: ChildWritePayload = { method: 'docMountFileLinks.create', args: [data] };

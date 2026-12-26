@@ -43,7 +43,6 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
   detectFileType,
-  indexedFileType,
   matchesPattern,
   processMountFile,
   removeMountFile,
@@ -57,6 +56,7 @@ import {
   onDocumentDeleted,
   onDocumentMoved,
 } from './db-store-events';
+import { reindexLinkGroupSiblings } from './link-groups';
 import { publishMountChange } from './realtime';
 import { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import {
@@ -180,11 +180,6 @@ processSingleton('mount-index.watcher.dbStoreEventBridge', () => {
 // HELPERS
 // ============================================================================
 
-/** Whether the store indexes this path at all: the scanner's one gate. */
-function shouldProcess(relativePath: string, mountPoint: DocMountPoint): boolean {
-  return indexedFileType(mountPoint, relativePath) !== null;
-}
-
 function scheduleEmbedding(watcher: MountWatcher): void {
   watcher.pendingEmbedding = true;
   if (watcher.embeddingTimer) {
@@ -224,8 +219,8 @@ async function handleAddOrChange(
   absolutePath: string,
   relativePath: string
 ): Promise<void> {
-  if (!shouldProcess(relativePath, watcher.mountPoint)) return;
-
+  // What the store indexes is `processMountFile`'s to decide, for every type:
+  // it also keeps the entry of a picture a Deconvert left behind (#1032).
   const outcome = await processMountFile(watcher.mountPoint, absolutePath, relativePath);
 
   switch (outcome.status) {
@@ -254,6 +249,18 @@ async function handleAddOrChange(
       await updateMountPointTotals(watcher.mountPoint.id);
       scheduleEmbedding(watcher);
       schedulePublish(watcher);
+      if (outcome.status === 'modified') {
+        // A hard-linked file's other names hold the same new bytes, but the OS
+        // may report the edit for this name only (#1036). Re-indexing writes
+        // nothing to disk, and an event that does come for a sibling finds it
+        // unchanged, so this cannot go round in circles.
+        const siblings = await reindexLinkGroupSiblings(watcher.mountPoint.id, relativePath);
+        logger.debug('Mount watcher carried an outside edit to the hard-linked names', {
+          mountPointId: watcher.mountPoint.id,
+          relativePath,
+          siblings,
+        });
+      }
       return;
   }
 }
@@ -421,7 +428,8 @@ function isExcluded(relativePath: string, mountPoint: DocMountPoint): boolean {
 /**
  * The polling snapshot: walk the store and stat every file the scanner would
  * index. Files it would never index are left out, so they cost nothing per
- * walk. Throws when the store's folder is missing or unreadable: an empty
+ * walk; an edit to a picture that has an index entry waits for the next scan
+ * here. Throws when the store's folder is missing or unreadable: an empty
  * answer would say that every file had been deleted. The polling loop then
  * keeps the walk before and tries again.
  */

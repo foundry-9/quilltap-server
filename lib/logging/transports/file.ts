@@ -23,7 +23,9 @@
  * The queue is asynchronous, so a line logged in the same turn as
  * `process.exit` would never reach the disk. The ways out of the process
  * (`lib/process-lifecycle.ts`) call {@link flushFileTransportsSync} last, which
- * writes everything still queued before it returns (#943).
+ * writes everything still queued before it returns (#943). The migration
+ * logger, whose next step may be `process.exit`, does not queue at all: it
+ * writes each line with {@link FileTransport.appendSync} (#1073).
  *
  * This module never logs through the logger (it is the logger's sink); its
  * own failures go to `console.error`.
@@ -137,9 +139,12 @@ export class FileTransport implements LogTransport {
       for (const stem of STEMS) {
         try {
           const stats = await fs.stat(join(this.logDir, activeLogName(stem)));
-          this.fileSizes.set(stem, stats.size);
+          // A synchronous write may have landed while this was awaited, before
+          // or after the stat: count it. Counting it twice is harmless, since
+          // the real size is checked before a rotation.
+          this.fileSizes.set(stem, stats.size + (this.fileSizes.get(stem) ?? 0));
         } catch {
-          this.fileSizes.set(stem, 0);
+          this.fileSizes.set(stem, this.fileSizes.get(stem) ?? 0);
         }
       }
     } catch (error) {
@@ -235,12 +240,7 @@ export class FileTransport implements LogTransport {
         const landed = waiting[0].appending && fileEndsWith(filePath, waiting[0].line);
         const content = waiting.slice(landed ? 1 : 0).map((entry) => entry.line).join('');
         if (content) {
-          appendFileSync(filePath, content, 'utf-8');
-          this.justRotated.delete(stem);
-          this.fileSizes.set(
-            stem,
-            (this.fileSizes.get(stem) ?? 0) + Buffer.byteLength(content, 'utf-8')
-          );
+          this.appendNow(stem, content);
         }
         for (const entry of waiting) entry.flushed = true;
         this.pending.set(stem, []);
@@ -251,6 +251,43 @@ export class FileTransport implements LogTransport {
         );
       }
     }
+  }
+
+  /**
+   * Write one record now, past the queue: the line is on disk when this
+   * returns. For the migration logger, which may be followed by `process.exit`
+   * in the same turn. Never throws; answers false when a file it belongs in
+   * could not be written, so the caller can report the line elsewhere. It
+   * leaves the queue alone (a flush here could write a line whose append is
+   * under way twice) and does not rotate: the next queued line does that.
+   */
+  appendSync(logData: LogData): boolean {
+    const stems: Stem[] = logData.level === LogLevel.ERROR ? ['combined', 'error'] : ['combined'];
+    let written = true;
+    for (const stem of stems) {
+      try {
+        // The constructor's own asynchronous mkdir may not have run yet.
+        mkdirSync(this.logDir, { recursive: true });
+        this.appendNow(stem, JSON.stringify(logData) + '\n');
+      } catch (error) {
+        written = false;
+        console.error(
+          `Failed to write to ${activeLogName(stem)}:`,
+          getErrorMessage(error)
+        );
+      }
+    }
+    return written;
+  }
+
+  /** Append synchronously and count the bytes. Throws when the write fails. */
+  private appendNow(stem: Stem, content: string): void {
+    appendFileSync(join(this.logDir, activeLogName(stem)), content, 'utf-8');
+    this.justRotated.delete(stem);
+    this.fileSizes.set(
+      stem,
+      (this.fileSizes.get(stem) ?? 0) + Buffer.byteLength(content, 'utf-8')
+    );
   }
 
   private async writeToFile(stem: Stem, entry: PendingLine): Promise<void> {

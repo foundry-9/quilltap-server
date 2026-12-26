@@ -21,6 +21,12 @@ import { createTestHost, type TestHost } from '@quilltap/plugin-sdk/testing'
 import { classifyCallFailure } from '@/plugins/dist/qtap-plugin-mcp/call-failure'
 import { connectionManager } from '@/plugins/dist/qtap-plugin-mcp/connection-manager'
 import { MCPClient } from '@/plugins/dist/qtap-plugin-mcp/mcp-client'
+import { createLLMProvider } from '@/lib/llm'
+import { toolRegistry } from '@/lib/plugins/tool-registry'
+import { getRepositories } from '@/lib/repositories/factory'
+import { buildTools } from '@/lib/services/chat-message/streaming.service'
+
+jest.mock('@/lib/llm', () => ({ createLLMProvider: jest.fn() }))
 
 // The source, not the committed bundle (`index` resolves to `index.js` first)
 const { plugin } = require('@/plugins/dist/qtap-plugin-mcp/index.ts') as { plugin: ToolPlugin }
@@ -348,6 +354,39 @@ describe('MCP servers that come and go', () => {
     const server = await startServer()
     await offered(configFor(server.port))
     expect(await offered({ servers: '[]' })).toEqual([])
+  })
+
+  it('keeps its connections through a turn whose saved plugin settings could not be read (#1080)', async () => {
+    const server = await startServer()
+    const config = configFor(server.port)
+    const findAllOrThrow = jest.fn(async () => [{ pluginName: 'qtap-plugin-mcp', enabled: true, config }])
+    jest.mocked(getRepositories).mockReturnValue({ pluginConfigs: { findAllOrThrow } } as never)
+    jest.mocked(createLLMProvider).mockResolvedValue({ supportsWebSearch: false } as never)
+    toolRegistry.reset()
+    await toolRegistry.initialize([plugin], new Map([[plugin, 'qtap-plugin-mcp']]))
+    const turn = async () => {
+      const built = await buildTools({
+        connectionProfile: {
+          id: 'profile-1', provider: 'OLLAMA', modelName: 'some-unknown-9b', baseUrl: 'http://localhost:11434',
+          pseudoToolMode: 'native', allowToolUse: true, maxContext: 200000,
+        } as never,
+        userId: 'user-1',
+        disabledTools: ['rng'],
+      })
+      return built.tools.map((t) => (t as { function: { name: string } }).function.name)
+    }
+    try {
+      expect(await turn()).toContain('fetch_book')
+
+      findAllOrThrow.mockRejectedValueOnce(new Error('database is locked'))
+      expect(await turn()).not.toContain('fetch_book')
+      expect(connectionManager.getStats()).toMatchObject({ serverCount: 1, toolCount: 1 })
+
+      expect(await turn()).toContain('fetch_book')
+      expect(server.sessions).toBe(1)
+    } finally {
+      toolRegistry.reset()
+    }
   })
 
   it('leaves nothing connected when it is disposed during the first connection', async () => {

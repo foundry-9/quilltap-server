@@ -16,7 +16,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { renderChunkAsHeard } from '@/lib/scriptorium/render-chat'
 import { hasWhisperTargets } from '@/lib/schemas/chat.types'
-import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
+import type { ChatEvent, ChatMetadata, MessageEvent } from '@/lib/schemas/types'
 import type { ConversationChunk } from '@/lib/schemas/scriptorium.types'
 
 const logger = createServiceLogger('ConversationSearch')
@@ -64,12 +64,17 @@ export interface ConversationSearchOptions {
    */
   chatIds?: ReadonlySet<string>
   /**
-   * Whether the seat `seatId` heard `message` — the visibility rule for a
-   * character's search (#692). The caller passes `filterWhisperMessages`, the
-   * one rule; this layer may not import it. Omitted, a character hears only
-   * the room: messages with no whisper targets.
+   * Which messages of a chat the seat `seatId` heard — the visibility rule for
+   * a character's search (#692, #1024), given the chat and its whole
+   * transcript. The caller passes `heardBySeat`, the one rule; this layer may
+   * not import it. Omitted, a character hears only the room: messages with no
+   * whisper targets.
    */
-  seatHears?: (seatId: string, message: MessageEvent) => boolean
+  seatHears?: (
+    chat: ChatForRender,
+    seatId: string,
+    events: ChatEvent[],
+  ) => (message: MessageEvent) => boolean
 }
 
 /**
@@ -174,6 +179,7 @@ export async function searchConversationChunks(
 }
 
 type ChatForRender = Pick<ChatMetadata, 'id' | 'title' | 'createdAt' | 'updatedAt' | 'participants'>
+  & Partial<Pick<ChatMetadata, 'summaryAnchorMessageIds'>>
 
 interface Candidate {
   chunk: ConversationChunk
@@ -194,7 +200,7 @@ interface SeatView {
 
 /**
  * Fill up to `limit` hits a character may see, walking the ranked candidates
- * in order. Visibility is `seatHears` (the caller's `filterWhisperMessages`)
+ * in order. Visibility is `seatHears` (the caller's `heardBySeat`)
  * for the character's seat in the hit's chat — the same rule
  * `read_conversation` renders by — so:
  *
@@ -230,10 +236,9 @@ async function selectHeardHits(
     if (chat) {
       // A character with no seat in the chat hears only the room.
       const seatId = chat.participants.find(p => p.characterId === characterId)?.id ?? ''
-      const heard = seatHears
-        ? (message: MessageEvent) => seatHears(seatId, message)
-        : (message: MessageEvent) => !hasWhisperTargets(message)
       const events = await repos.chats.getMessages(chatId)
+      const heard = seatHears?.(chat, seatId, events)
+        ?? ((message: MessageEvent) => !hasWhisperTargets(message))
       const hiddenMessageIds = new Set(
         events
           .filter((e): e is MessageEvent => e.type === 'message' && !heard(e))

@@ -149,7 +149,7 @@ describe('a new blank document outside a project (#402)', () => {
 
     expect(result.success).toBe(true);
     expect(jest.mocked(resolveDocEditPath).mock.calls[0][0]).toBe('general');
-    expect(ensureDocument).toHaveBeenCalledWith(expect.objectContaining({ mountPointId: GENERAL.id }));
+    expect(ensureDocument).toHaveBeenCalledWith(expect.objectContaining({ mountPointId: GENERAL.id }), { neverReplace: true });
     expect(chatDocuments.openDocument).toHaveBeenCalledWith('chat-1', expect.objectContaining({
       scope: 'general',
       mountPoint: null,

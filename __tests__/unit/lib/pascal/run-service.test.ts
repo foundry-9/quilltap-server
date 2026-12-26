@@ -83,7 +83,7 @@ function params(overrides: Partial<RunCustomToolParams> = {}): RunCustomToolPara
 
 beforeEach(() => {
   jest.clearAllMocks();
-  cascadeMock.mockResolvedValue({ merged: {}, chatState: {}, projectState: {}, groupState: {}, generalState: {} });
+  cascadeMock.mockResolvedValue({ merged: {}, chatState: {}, projectState: {}, groupState: {}, generalState: {}, unreadableTiers: [] });
   applyMock.mockResolvedValue([{ target: 'state.ticks', next: 1, tier: 'chat' }]);
   postMock.mockResolvedValue({ id: 'pascal-msg' });
 });

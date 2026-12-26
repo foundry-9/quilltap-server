@@ -17,6 +17,7 @@ import {
   isTextFile,
   PathResolutionError,
   type DocEditScope,
+  type ResolvedPath,
 } from '@/lib/doc-edit';
 import { docOpenDocumentTargetPath, type DocOpenDocumentInput, type DocOpenDocumentOutput } from '../../doc-open-document-tool';
 import type { DocFocusInput } from '../../doc-focus-tool';
@@ -26,7 +27,7 @@ import {
   documentHiddenFromCharacters,
   toLibrarianOpenKind,
 } from '@/lib/services/librarian-notifications/writer';
-import { ensureDocument, readDocument, viewTargetFor } from '@/lib/documents/core';
+import { ensureDocument, pathTaken, readDocument, viewTargetFor } from '@/lib/documents/core';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import { recordedMountPoint, sameStoreRef } from '@/lib/chat-documents/store-ref';
 import {
@@ -40,6 +41,7 @@ import {
   assertCharacterMayWrite,
   resolveActorOrigin,
   publishedMountPoint,
+  ownMoveBoundFor,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -77,6 +79,21 @@ async function resolveOpenDocTarget(
       (wanted === undefined || sameStoreRef(d.mountPoint, wanted, stores)),
   );
   return { target: match ?? null, open };
+}
+
+/**
+ * Whether this turn moved a file to the path that nothing can read there yet:
+ * the move lands when the turn is saved (#1111). A file the turn wrote over
+ * the one it moved can be read, so it answers false.
+ */
+async function movedHereUnread(resolved: ResolvedPath, chatId: string): Promise<boolean> {
+  if (!(await ownMoveBoundFor(resolved)) || await pathTaken(resolved)) return false;
+  logger.debug('doc_open_document: this turn has moved a file to the path; nothing opened or created', {
+    chatId,
+    relativePath: resolved.relativePath,
+    mountPointId: resolved.mountPointId,
+  });
+  return true;
 }
 
 /**
@@ -141,6 +158,9 @@ export async function handleOpenDocument(
   // resolved and guarded as `doc_write_file`'s is, and made through the core's
   // writer. Nothing is read back afterwards — in the job child the write is
   // only buffered. A file already at the path is left alone and opened below.
+  // One this same job moved there cannot be read at the path yet, so the call is
+  // refused. One the parent finds there when it applies the write is left alone
+  // too, and the Librarian says so (`neverReplace`, #1111).
   let createdAtPath = false;
   if (filePath && input.create === true) {
     try {
@@ -154,7 +174,15 @@ export async function handleOpenDocument(
       if (!isTextFile(resolved.relativePath)) {
         return { success: false, error: `A new document must be a text file, such as a .md file: ${filePath}` };
       }
-      const ensured = await ensureDocument(resolved);
+      if (await movedHereUnread(resolved, context.chatId)) {
+        return {
+          success: false,
+          error:
+            `You have already moved a file to ${filePath} this turn, so no new document was created. ` +
+            'The moved file can be opened at that path once this turn is over.',
+        };
+      }
+      const ensured = await ensureDocument(resolved, { neverReplace: true });
       if (ensured.created) {
         createdAtPath = true;
         isNew = true;
@@ -198,8 +226,9 @@ export async function handleOpenDocument(
     // Opening an existing file — resolve the path to verify it exists.
     // Treated as a read so peer vaults are reachable when the chat's
     // cross-character read flag is enabled.
+    let resolved: ResolvedPath | undefined;
     try {
-      const resolved = await resolveDocEditPath(requestedScope, filePath, await buildReadResolutionContext({ mount_point: input.mount_point }, context));
+      resolved = await resolveDocEditPath(requestedScope, filePath, await buildReadResolutionContext({ mount_point: input.mount_point }, context));
       // character_read:false → not-found for characters (operator unaffected).
       await assertCharacterMayRead(resolved, context);
       hiddenFromCharacters = await documentHiddenFromCharacters(resolved.mountPointId, resolved.relativePath);
@@ -222,6 +251,15 @@ export async function handleOpenDocument(
     } catch (error) {
       if (error instanceof PathResolutionError) {
         return { success: false, error: error.message };
+      }
+      // Not missing, only not there yet; `create: true` would be refused.
+      if (resolved && await movedHereUnread(resolved, context.chatId)) {
+        return {
+          success: false,
+          error:
+            `You have moved a file to ${filePath} this turn, and the move is not saved yet. ` +
+            'The moved file can be opened at that path once this turn is over.',
+        };
       }
       return {
         success: false,
@@ -250,7 +288,7 @@ export async function handleOpenDocument(
       });
       // Create the blank file through the core's writer — a database store
       // gets a document row and every store its refresh, never raw `fs`.
-      const ensured = await ensureDocument(resolved);
+      const ensured = await ensureDocument(resolved, { neverReplace: true });
       if (!ensured.created) {
         return { success: false, error: `Failed to create blank document: ${filePath} already exists` };
       }

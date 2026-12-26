@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, 
 import { errorSentence } from '@/lib/api/contract/errors';
 import { getErrorMessage } from '@/lib/error-utils';
 import { ApiFetchError, apiFetch } from '@/lib/query/fetcher';
+import { keepaliveFits } from '@/lib/ui/document-mode/document-saver';
 
 import { ErrorAlert } from '../../../ui/error-alert';
 import { MarkdownField } from '../../../ui/markdown-field';
@@ -12,6 +13,13 @@ export interface AestheticAutosave {
   run: <T>(write: () => Promise<T>) => Promise<T | undefined>;
   /** How long typing must rest; 1.5 seconds unless given. */
   idleMs?: number;
+}
+
+/** A write on its way: the file, the request body, and whether it outlives the browser page. */
+interface Sending {
+  saveTo: string;
+  body: string;
+  keepalive: boolean;
 }
 
 /**
@@ -28,10 +36,12 @@ export interface AestheticAutosave {
  * written: an empty box there would save over words nobody saw. A file that does
  * not exist answers empty content, which is a success.
  *
- * With `autosave` there is no Save button: it saves after a pause in typing and
- * when focus leaves it, each write run through the caller's wrapper so the
- * page's own status reports it. The wrapper throws, or answers undefined, on
- * failure.
+ * With `autosave` there is no Save button: it saves after a pause in typing,
+ * when focus leaves it, when the field closes or turns to another file, and
+ * (with `keepalive`) when the browser page is hidden or closed. Each write is
+ * run through the caller's wrapper so the page's own status reports it. The
+ * wrapper throws, or answers undefined, on failure; it must report a failure
+ * somewhere that outlives this field, which may be gone by then.
  *
  * @example
  * <qt-aesthetic-editor-field label="Default Image Aesthetic" url="/api/v1/system/image-aesthetics?kind=lantern" />
@@ -113,6 +123,8 @@ export class AestheticEditorField {
   /** The file whose text was read and is being edited; null until a read succeeds. Each read makes a new one. */
   private opened: { saveTo: string } | null = null;
   private idle: ReturnType<typeof setTimeout> | undefined;
+  /** The latest autosave still on its way. */
+  private sending: Sending | null = null;
 
   constructor() {
     effect((onCleanup) => {
@@ -125,8 +137,19 @@ export class AestheticEditorField {
       onCleanup(() => controller.abort());
       untracked(() => void this.load(url, controller.signal));
     });
+    // A browser page being closed or reloaded runs no destroy hooks.
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') this.sendOnHide();
+    };
+    const onPageHide = () => this.sendOnHide();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
     // Leaving the page with an edit still waiting sends it.
-    inject(DestroyRef).onDestroy(() => this.close());
+    inject(DestroyRef).onDestroy(() => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      this.close();
+    });
   }
 
   /** Let go of the open file, sending an autosaved edit still waiting to the file it was made in. */
@@ -134,7 +157,15 @@ export class AestheticEditorField {
     clearTimeout(this.idle);
     const file = this.opened;
     this.opened = null;
-    if (file && this.autosave() && this.dirty()) void this.put(file.saveTo, this.content()).catch(() => undefined);
+    const autosave = this.autosave();
+    if (!file || !autosave || !this.dirty()) return;
+    // The runner has reported a failure; a rethrow has nobody left to tell.
+    void this.autosend(autosave, this.request(file.saveTo, false))?.catch(() => undefined);
+  }
+
+  /** The browser page is going, or may be: an autosaved edit still waiting is sent so that it outlives the page. */
+  private sendOnHide(): void {
+    if (this.autosave() && this.opened && this.dirty()) void this.save(true);
   }
 
   private async load(url: string, signal: AbortSignal): Promise<void> {
@@ -178,34 +209,66 @@ export class AestheticEditorField {
     if (this.autosave() && this.dirty() && !field.contains(event.relatedTarget as Node | null)) void this.save();
   }
 
-  protected async save(): Promise<void> {
+  protected async save(keepalive = false): Promise<void> {
     clearTimeout(this.idle);
     const file = this.opened;
     if (!file) return;
-    const body = this.content();
+    const content = this.content();
     const autosave = this.autosave();
+    const request = this.request(file.saveTo, keepalive);
+    const write = autosave ? this.autosend(autosave, request) : this.put(request);
+    // The same words are already on their way, and that save settles the field.
+    if (!write) return;
     this.saving.set(true);
     this.error.set(null);
     try {
-      const kept = autosave ? await autosave.run(() => this.put(file.saveTo, body)) : await this.put(file.saveTo, body);
-      if (!kept) throw new Error('Failed to save');
+      if (!(await write)) throw new Error('Failed to save');
       // Another file was opened meanwhile: its state is not this save's to set.
       if (this.opened !== file) return;
-      if (this.content() === body) this.dirty.set(false);
+      if (this.content() === content) {
+        this.dirty.set(false);
+        this.error.set(null);
+      }
       this.saved.set(true);
     } catch (error) {
-      if (this.opened === file) this.error.set(getErrorMessage(error, 'Failed to save'));
+      // Not dirty: a second sending of the same words was kept.
+      if (this.opened === file && this.dirty()) this.error.set(getErrorMessage(error, 'Failed to save'));
     } finally {
       if (this.opened === file) this.saving.set(false);
     }
   }
 
-  private async put(url: string, content: string): Promise<true> {
+  /** The write that would keep the current words. A body too large for `keepalive` goes as an ordinary request. */
+  private request(saveTo: string, keepalive: boolean): Sending {
+    const body = JSON.stringify({ content: this.content() });
+    return { saveTo, body, keepalive: keepalive && keepaliveFits(body) };
+  }
+
+  /**
+   * Send through the runner, or answer null when the latest save on its way
+   * already carries the same words to the same file. An ordinary one does not
+   * stand in for a `keepalive` one: closing the browser page cancels it.
+   */
+  private autosend(autosave: AestheticAutosave, request: Sending): Promise<true | undefined> | null {
+    const sending = this.sending;
+    if (sending?.saveTo === request.saveTo && sending.body === request.body && (sending.keepalive || !request.keepalive)) {
+      return null;
+    }
+    this.sending = request;
+    return autosave
+      .run(() => this.put(request))
+      .finally(() => {
+        if (this.sending === request) this.sending = null;
+      });
+  }
+
+  private async put({ saveTo, body, keepalive }: Sending): Promise<true> {
     try {
-      await apiFetch(url, {
+      await apiFetch(saveTo, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content }),
+        body,
+        ...(keepalive && { keepalive }),
       });
       return true;
     } catch (error) {

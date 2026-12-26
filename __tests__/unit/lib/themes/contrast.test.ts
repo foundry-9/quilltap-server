@@ -9,6 +9,7 @@ import path from 'node:path';
 import { checkContrast, contrastWarnings, resolveTheme, ThemeTokensDocumentSchema } from '@/lib/themes/engine';
 import { CONTRAST_PAIRS, isThemeToken, type ContrastPair } from '@/lib/themes/registry';
 import { THEME_REGISTRY_VIEW } from '@/lib/themes/theme-bundle';
+import { OPTIMIZER_FIELD_BADGE_CLASS } from '@/lib/ui/character/optimizer';
 
 const c = (s: string) => parseColor(s)!;
 const EMPTY = { primitives: {}, tokens: {}, choices: {} };
@@ -171,6 +172,22 @@ describe('the default and bundled themes (#694)', () => {
     ]) {
       expect(ids.has(id)).toBe(true);
     }
+  });
+
+  it('the pairs cover a badge on the surface it is drawn on (#1043)', () => {
+    const drawn: Array<[over: string, badgeClasses: string[]]> = [
+      // a Character Optimizer suggestion
+      ['qt-card-bg', Object.values(OPTIMIZER_FIELD_BADGE_CLASS)],
+      // the search dialog; the Manual badge on a memory wears the user-character colours
+      ['theme-popover', ['character', 'user-character', 'chat', 'tag', 'memory', 'message', 'related'].map((b) => `qt-badge-${b}`)],
+      // the outfit component picker
+      ['theme-muted', ['qt-badge-wardrobe-shared']],
+    ];
+    const ids = new Set(CONTRAST_PAIRS.map((p) => p.id));
+    const missing = drawn
+      .flatMap(([over, classes]) => classes.map((c) => `${c}-fg/${c}-bg@${over}`))
+      .filter((id) => !ids.has(id));
+    expect(missing).toEqual([]);
   });
 
   it.each(themes)('%s meets every pair in both modes', (id, doc) => {

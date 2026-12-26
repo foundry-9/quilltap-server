@@ -104,15 +104,21 @@ The message box accepts attachments in both ordinary and Writing Assistant conve
 
 1. Click the paperclip beside the message box to choose files, or paste an image or file from the clipboard, or drag and drop files onto the message box.
 2. Each file appears as a small chip above the message box (a thumbnail for pictures, a name for other files). A chip shows **Uploading…** until the file is saved. The send button waits until every chip is ready.
-3. To remove a file before sending, click the cross on its chip.
+3. To remove a file before sending, click the cross on its chip. Once you click **Send**, the cross on each file in that message is off until the message has gone. If the message could not be sent, the files stay and you can remove them again.
+
+While a message is on its way, the paperclip and the message box are off, but you can still drag another file onto the message box. It is not part of that message. Its chip stays above the message box for the next one.
 
 A message may be attachments only, with no text.
 
-Files follow the same rules as in the Salon. A model that can see receives images as images. A model that cannot see receives a written description instead. If you switch to such a model partway through, earlier pictures are described from then on. A text file is read in full. The model is also told where each file is stored so it can reopen the original with its document tools.
+Files follow the same rules as in the Salon. A model that can see receives images as images. A model that cannot see receives a written description instead. If you switch to such a model partway through, earlier pictures are described from then on. A text file is read in full. An `.svg` file of up to 1 MB that is ordinary text is sent as its code, not as an image (see [Diagrams](diagrams.md)). The model is also told where each file is stored so it can reopen the original with its document tools.
 
 **Where the files go.** Every attachment is saved in a folder called **Brahma**, at the top of **Quilltap General** (the built-in document store). Name clashes get a number (a second `notes.md` becomes `notes-2.md`). A pasted picture with no name is named by date and time, such as `pasted-20261112-143005.png`. In the transcript a picture appears as a thumbnail that opens full screen. Other files appear as a chip that opens the stored copy. A file that has since been removed appears as a struck-through chip.
 
-**Deleting.** Deleting a conversation deletes its attachments too, after asking you. A file you moved out of the **Brahma** folder is yours and stays where you put it. Because the folder is part of Quilltap General, its files are indexed like any other document and can turn up in a character's searches. Keep a file somewhere else if you do not want that.
+**Deleting.** Deleting a conversation deletes its attachments too, after asking you. A file you moved out of the **Brahma** folder is yours and stays where you put it.
+
+**Files you never send.** If you attach a file and then close the Console or reload the page without sending it, the file stays in the **Brahma** folder for a week. Quilltap's daily cleanup then deletes it. A file you moved, renamed or edited is kept, and so is any file you put in the folder yourself. If a chip has been waiting in the message box for more than a week, remove it and attach the file again before you send.
+
+**Searches.** Because the folder is part of Quilltap General, its files are indexed like any other document and can turn up in a character's searches. Keep a file somewhere else if you do not want that.
 
 ## The Writing Assistant
 
@@ -198,6 +204,8 @@ Models that handle tools well find answers in a few steps. A small or "flash" mo
 **The Console stops partway with "what I gathered so far".** It reached the turn cap. Raise **Let the Console take up to N turns** in Settings, under **Games & Tools**, or ask a narrower question.
 
 **The Console says it found nothing.** It searched and the answer is not in your data, or the information is in a place it cannot search (such as a character's memories through general search). Try the lookup you want by name, such as asking it to look up a character's memories.
+
+**A notice says the reply may be missing its ending.** The provider ended the reply without saying why, which usually means the connection closed partway. The reply is saved as it arrived. If it breaks off, ask again. See [Connection Profiles](connection-profiles.md).
 
 **Answers are wrong or it wanders.** The model is probably too small for tool use. Switch to a stronger model from the model picker. The conversation carries over.
 

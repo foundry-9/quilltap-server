@@ -177,6 +177,48 @@ describe('recordOperatorPost', () => {
     expect(ledger.userMessagePersisted).toBe(false)
   })
 
+  it('a file with no words is recorded as a USER row, linked, announced and flagged (#1094)', async () => {
+    const { params, repos, order, ledger } = setup({ content: '', fileIds: ['img-1'], pendingToolResults: [] })
+    const { userMessageId } = await recordOperatorPost(params)
+
+    expect(userMessageId).toEqual(expect.any(String))
+    expect(repos.chats.addMessage).toHaveBeenCalledTimes(1)
+    expect(repos.chats.addMessage).toHaveBeenCalledWith('chat-1', expect.objectContaining({
+      id: userMessageId,
+      role: 'USER',
+      content: '',
+      attachments: ['img-1'],
+      participantId: 'seat-1',
+    }))
+    expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledWith('img-1', userMessageId)
+    expect(postLibrarianUploadAnnouncement).toHaveBeenCalledWith({
+      chatId: 'chat-1',
+      uploads: [{ fileId: 'img-1', filename: 'map.png' }],
+    })
+    expect(repos.chats.updateMessage).toHaveBeenCalledWith('chat-1', userMessageId, { dangerFlags: params.dangerFlags })
+    expect(ledger.userMessagePersisted).toBe(true)
+    // No words, so nothing to roll and nobody to ask.
+    expect(order).toEqual(['USER:', 'link:img-1', 'dangerFlags', 'pascal'])
+  })
+
+  it('a wordless document is recorded without an image announcement', async () => {
+    const { params, repos } = setup({
+      content: '',
+      fileIds: ['doc-1'],
+      attachedFiles: [{ id: 'doc-1', filename: 'ledger.txt', mimeType: 'text/plain' }],
+    })
+    const { userMessageId } = await recordOperatorPost(params)
+    expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledWith('doc-1', userMessageId)
+    expect(postLibrarianUploadAnnouncement).not.toHaveBeenCalled()
+  })
+
+  it('a wordless file that is not filed for this chat is still recorded', async () => {
+    const { params, repos } = setup({ content: '', fileIds: ['library-1'], attachedFiles: [] })
+    const { userMessageId } = await recordOperatorPost(params)
+    expect(userMessageId).toEqual(expect.any(String))
+    expect(repos.docMountLinkMeta.addSubject).not.toHaveBeenCalled()
+  })
+
   it('a failed attachment link does not lose the post', async () => {
     const { params, repos, order } = setup()
     repos.docMountLinkMeta.addSubject.mockRejectedValueOnce(new Error('gone'))

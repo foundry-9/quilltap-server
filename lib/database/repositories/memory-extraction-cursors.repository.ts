@@ -1,8 +1,8 @@
 /**
  * Database Abstraction Layer - Memory Extraction Cursors Repository
  *
- * One row per (chat, fold-grain extraction pass): the last message that pass
- * has read (memory refactor §3.7). The passes read and advance cursors only
+ * One row per (chat, extraction pass that keeps a cursor): the last message
+ * that pass has read (memory refactor §3.7). The passes read and advance cursors only
  * through `lib/memory/extraction/cursors.ts`; bundles carry them through
  * `lib/memory/extraction/cursor-bundle.ts`.
  *
@@ -15,11 +15,24 @@
  *
  * Method names follow the job child's proxy rules: reads start with `find`,
  * writes with `set` / `clear` (see
- * `lib/background-jobs/child/child-repositories-proxy.ts`), so a cursor moved
- * inside a job is buffered and committed with the job's other writes.
+ * `lib/background-jobs/child/child-repositories-proxy.ts`), so a cursor written
+ * here inside a job is buffered and committed with the job's other writes. A
+ * fold pass's advance must not wait for that, and goes to the parent instead
+ * (`advanceFoldCursor` in `cursors.ts`, #1119).
+ *
+ * A cursor names a message, so it has to follow that message: a cursor naming
+ * one the passes no longer see counts as none, and what it covered can be read
+ * again, for a catch-up the whole chat (#1122). When its message is deleted,
+ * {@link moveCursorsOffDoomedMessages} steps the cursor back or clears it; a
+ * regenerated reply hands its cursor to the new version
+ * ({@link MemoryExtractionCursorsRepository.updateForSwipeGroup}).
  */
 
-import { requireMainDb } from './main-db'
+import type { Database as DatabaseType } from 'better-sqlite3'
+import { runAtomicallyOnMainDb } from './main-db'
+import { sqlInList } from '../backends/sqlite/in-list'
+import { tableExists } from '../backends/sqlite/introspection'
+import { liveSwipeVariantIds, withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import {
   MemoryExtractionCursorSchema,
   extractionCursorId,
@@ -30,6 +43,92 @@ import {
 import { AbstractBaseRepository } from './base.repository'
 import { logger } from '@/lib/logger'
 import type { TypedQueryFilter } from '../interfaces'
+
+/** A message as far as a cursor's place in the chat needs it. */
+interface MessagePlace {
+  id: string
+  swipeGroupId: string | null
+  swipeIndex: number | null
+  role: string | null
+  systemSender: string | null
+}
+
+/**
+ * The messages the extraction passes order a chat by (`type: 'message'`, in
+ * `getMessages` order), swipe variants included; of one swipe group when given.
+ */
+function messagePlaces(db: DatabaseType, chatId: string, swipeGroupId?: string): MessagePlace[] {
+  return db.prepare(
+    `SELECT "id", "swipeGroupId", "swipeIndex", "role", "systemSender" FROM "chat_messages"
+      WHERE "chatId" = ? AND "type" = 'message'${swipeGroupId === undefined ? '' : ' AND "swipeGroupId" = ?'}
+      ORDER BY "createdAt", rowid`,
+  ).all(...(swipeGroupId === undefined ? [chatId] : [chatId, swipeGroupId])) as MessagePlace[]
+}
+
+/**
+ * The message the passes see in place of `messageId`: itself, or the version
+ * that replaced it when the reply was regenerated. Null when the chat has no
+ * such message.
+ */
+function standingMessageId(db: DatabaseType, chatId: string, messageId: string): string | null {
+  if (!tableExists(db, 'chat_messages')) return null
+  const row = db.prepare('SELECT "swipeGroupId" FROM "chat_messages" WHERE "id" = ? AND "chatId" = ?')
+    .get(messageId, chatId) as { swipeGroupId: string | null } | undefined
+  if (!row) return null
+  if (!row.swipeGroupId) return messageId
+  return liveSwipeVariantIds(messagePlaces(db, chatId, row.swipeGroupId)).get(row.swipeGroupId) ?? messageId
+}
+
+/**
+ * Step every cursor of a chat that names one of `doomedIds` back to the nearest
+ * earlier message that stays, or clear it when none does (#1122). A fold pass
+ * read every message up to there, so nothing is read twice or passed over.
+ *
+ * The `turn` cursor says that only of the turn it stands in: turns do not wait
+ * for each other, so an earlier one may still be unread, its job waiting for a
+ * retry. It never steps back past its turn's opener into the turn before; it
+ * is cleared instead, and a job then goes by what its own turn's jobs noted
+ * (`liveTurnTranscript`, `lib/memory/extraction/turn.ts`).
+ *
+ * Call it before the rows go, in the transaction that deletes them: afterwards
+ * the cursor's place in the chat is no longer known. Synchronous, so an advance
+ * lands wholly before it or wholly after. Returns how many cursors were moved
+ * or cleared. A cursor whose message was already missing is left, as its place
+ * is unknown.
+ */
+export function moveCursorsOffDoomedMessages(db: DatabaseType, chatId: string, doomedIds: readonly string[]): number {
+  if (doomedIds.length === 0 || !tableExists(db, 'memory_extraction_cursors')) return 0
+  const list = sqlInList(doomedIds)
+  const cursors = db.prepare(
+    `SELECT "id", "pass", "messageId" FROM "memory_extraction_cursors" WHERE "chatId" = ? AND "messageId" IN ${list.sql}`,
+  ).all(chatId, ...list.params) as Array<Pick<MemoryExtractionCursor, 'id' | 'pass' | 'messageId'>>
+  if (cursors.length === 0) return 0
+
+  const places = messagePlaces(db, chatId)
+  const order = new Map(places.map((m, i) => [m.id, i]))
+  const doomed = new Set(doomedIds)
+  const staying = withoutSupersededSwipes(places.filter(m => !doomed.has(m.id)))
+  let moved = 0
+  for (const cursor of cursors) {
+    const from = order.get(cursor.messageId)
+    if (from === undefined) continue
+    const nearest = staying.findLast(m => order.get(m.id)! < from)?.id ?? null
+    const leavesTurn = cursor.pass === 'turn' && nearest !== null
+      && places.slice(order.get(nearest)! + 1, from + 1).some(m => m.role === 'USER' && !m.systemSender)
+    const target = leavesTurn ? null : nearest
+    if (target) {
+      db.prepare('UPDATE "memory_extraction_cursors" SET "messageId" = ?, "updatedAt" = ? WHERE "id" = ?')
+        .run(target, new Date().toISOString(), cursor.id)
+    } else {
+      db.prepare('DELETE FROM "memory_extraction_cursors" WHERE "id" = ?').run(cursor.id)
+    }
+    moved++
+    logger.debug('[ExtractionCursors] Cursor moved off a message being deleted', {
+      chatId, pass: cursor.pass, from: cursor.messageId, messageId: target, leavesTurn,
+    })
+  }
+  return moved
+}
 
 export class MemoryExtractionCursorsRepository extends AbstractBaseRepository<MemoryExtractionCursor> {
   constructor() {
@@ -81,23 +180,70 @@ export class MemoryExtractionCursorsRepository extends AbstractBaseRepository<Me
    * Move a chat's cursor for one pass to `messageId` (insert or replace). An
    * upsert in one statement, so two jobs advancing the same cursor cannot
    * collide on the primary key.
+   *
+   * A reply regenerated since it was read is stored as the version that
+   * replaced it. With `onlyIfInChat`, a message the chat no longer has moves
+   * nothing. Answers the message the cursor was set to, or null when it was
+   * not.
    */
-  async setCursor(chatId: string, pass: ExtractionCursorPass, messageId: string): Promise<void> {
-    await this.safeQuery(
+  async setCursor(
+    chatId: string,
+    pass: ExtractionCursorPass,
+    messageId: string,
+    options: { onlyIfInChat?: boolean } = {},
+  ): Promise<string | null> {
+    return this.safeQuery(
       async () => {
         // Ensures the table exists (and validates the shape) before the raw write.
         await this.getCollection()
-        const db = requireMainDb('Extraction cursor')
         const now = this.getCurrentTimestamp()
-        db.prepare(
-          `INSERT INTO "memory_extraction_cursors" ("id", "chatId", "pass", "messageId", "createdAt", "updatedAt")
-           VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT("id") DO UPDATE SET "messageId" = excluded."messageId", "updatedAt" = excluded."updatedAt"`,
-        ).run(extractionCursorId(chatId, pass), chatId, pass, messageId, now, now)
-        logger.debug('[ExtractionCursors] Cursor set', { chatId, pass, messageId })
+        const setTo = runAtomicallyOnMainDb('Extraction cursor', (db) => {
+          const standing = standingMessageId(db, chatId, messageId)
+          if (!standing && options.onlyIfInChat) return null
+          const target = standing ?? messageId
+          db.prepare(
+            `INSERT INTO "memory_extraction_cursors" ("id", "chatId", "pass", "messageId", "createdAt", "updatedAt")
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT("id") DO UPDATE SET "messageId" = excluded."messageId", "updatedAt" = excluded."updatedAt"`,
+          ).run(extractionCursorId(chatId, pass), chatId, pass, target, now, now)
+          return target
+        })
+        logger.debug('[ExtractionCursors] Cursor set', { chatId, pass, messageId, setTo })
+        return setTo
       },
       'Error setting extraction cursor',
       { chatId, pass },
+    )
+  }
+
+  /**
+   * Hand every cursor of a chat that names a version of a swipe group to the
+   * version that stands (`lib/chat/swipe-variants.ts`). The passes read no
+   * other, so a cursor left on a replaced one would be lost (#1122). Call it
+   * once a regenerated reply is filed. Answers how many cursors moved.
+   */
+  async updateForSwipeGroup(chatId: string, swipeGroupId: string): Promise<number> {
+    return this.safeQuery(
+      async () => {
+        await this.getCollection()
+        const now = this.getCurrentTimestamp()
+        const moved = runAtomicallyOnMainDb('Extraction cursor', (db) => {
+          const variants = messagePlaces(db, chatId, swipeGroupId)
+          const standing = liveSwipeVariantIds(variants).get(swipeGroupId)
+          const replaced = variants.map(m => m.id).filter(id => id !== standing)
+          if (!standing || replaced.length === 0) return 0
+          const list = sqlInList(replaced)
+          return db.prepare(
+            `UPDATE "memory_extraction_cursors" SET "messageId" = ?, "updatedAt" = ?
+              WHERE "chatId" = ? AND "messageId" IN ${list.sql}`,
+          ).run(standing, now, chatId, ...list.params).changes
+        })
+        logger.debug('[ExtractionCursors] Cursors on a regenerated reply handed to its new version', { chatId, swipeGroupId, moved })
+        return moved
+      },
+      'Error moving extraction cursors to a regenerated reply',
+      { chatId, swipeGroupId },
+      0,
     )
   }
 

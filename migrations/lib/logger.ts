@@ -5,9 +5,15 @@
  * to avoid importing lib/env which triggers environment validation
  * before the .env files have been loaded.
  *
- * This logger writes to the same log files as the main app logger
- * but doesn't depend on env validation at import time.
+ * This logger writes to the same log files as the main app logger, through the
+ * same file transport, but doesn't depend on env validation at import time.
+ * Never import lib/env or lib/logger here.
  */
+
+import { fileLogTarget } from '@/lib/logging/file-log-target';
+import type { LogLevel as FileLogLevel } from '@/lib/logging/level';
+import { getFileTransport } from '@/lib/logging/transports/file';
+import { isJobChild } from '@/lib/process/runtime';
 
 // ============================================================================
 // Types
@@ -36,62 +42,34 @@ function getCurrentLevel(): number {
 }
 
 // ============================================================================
-// File Transport (lazy loaded)
+// Output
 // ============================================================================
 
-let fs: typeof import('fs') | null = null;
-let path: typeof import('path') | null = null;
-let getLogsDirFn: (() => string) | null = null;
-let logFileStream: import('fs').WriteStream | null = null;
-let errorFileStream: import('fs').WriteStream | null = null;
-
-async function loadDependencies(): Promise<void> {
-  if (fs) return;
-  fs = await import('fs');
-  path = await import('path');
-  const pathsModule = await import('../../lib/paths');
-  getLogsDirFn = pathsModule.getLogsDir;
+/** Where a line goes. Read per line: `LOG_OUTPUT` may be set after this module loads. */
+function getOutput(): 'console' | 'file' | 'both' {
+  const output = process.env.LOG_OUTPUT;
+  return output === 'file' || output === 'both' ? output : 'console';
 }
 
-function ensureLogStreamsSync(): void {
-  if (logFileStream || !fs || !path || !getLogsDirFn) return;
-
-  try {
-    const logsDir = getLogsDirFn();
-
-    // Ensure logs directory exists
-    if (!fs.existsSync(logsDir)) {
-      fs.mkdirSync(logsDir, { recursive: true });
-    }
-
-    const combinedPath = path.join(logsDir, 'combined.log');
-    const errorPath = path.join(logsDir, 'error.log');
-
-    logFileStream = fs.createWriteStream(combinedPath, { flags: 'a' });
-    errorFileStream = fs.createWriteStream(errorPath, { flags: 'a' });
-  } catch {
-    // If we can't write to files, we'll just use console
-  }
-}
-
-function writeToFile(level: LogLevel, message: string, context: LogContext): void {
-  ensureLogStreamsSync();
-
-  const entry = JSON.stringify({
-    timestamp: new Date().toISOString(),
-    level,
+/**
+ * Write one line to the log files before returning, because `process.exit` may
+ * follow in the same turn (#1073). It goes through the process's one file
+ * transport, which the main logger shares, so the files keep a single writer.
+ * False when the line is not in every file it belongs in.
+ */
+function writeToFile(timestamp: string, level: LogLevel, message: string, context: LogContext): boolean {
+  const { LOG_FILE_PATH, LOG_FILE_MAX_SIZE, LOG_FILE_MAX_FILES } = process.env;
+  const { dir, maxFileSize, maxFiles } = fileLogTarget({ LOG_FILE_PATH, LOG_FILE_MAX_SIZE, LOG_FILE_MAX_FILES });
+  return getFileTransport(dir, maxFileSize, maxFiles).appendSync({
+    timestamp,
+    level: level as FileLogLevel,
     message,
     context: {
       service: 'quilltap',
       environment: process.env.NODE_ENV || 'development',
       ...context,
     },
-  }) + '\n';
-
-  logFileStream?.write(entry);
-  if (level === 'error') {
-    errorFileStream?.write(entry);
-  }
+  });
 }
 
 // ============================================================================
@@ -101,17 +79,10 @@ function writeToFile(level: LogLevel, message: string, context: LogContext): voi
 class MigrationLogger {
   private context: LogContext;
   private minLevel: number;
-  private initialized: boolean = false;
 
   constructor(context: LogContext = {}) {
     this.context = context;
     this.minLevel = getCurrentLevel();
-  }
-
-  private async ensureInitialized(): Promise<void> {
-    if (this.initialized) return;
-    await loadDependencies();
-    this.initialized = true;
   }
 
   private shouldLog(level: LogLevel): boolean {
@@ -123,15 +94,17 @@ class MigrationLogger {
 
     const fullContext = { ...this.context, ...meta };
 
-    // Write to file (if dependencies are loaded)
-    const logOutput = process.env.LOG_OUTPUT || 'console';
-    if ((logOutput === 'file' || logOutput === 'both') && fs) {
-      writeToFile(level, message, fullContext);
-    }
+    const timestamp = new Date().toISOString();
+    const output = getOutput();
 
-    // Write to console
-    if (logOutput === 'console' || logOutput === 'both' || !fs) {
-      const timestamp = new Date().toISOString();
+    // The server process owns the log files; the job child never opens them.
+    const inFiles = output !== 'console'
+      && !isJobChild()
+      && writeToFile(timestamp, level, message, fullContext);
+
+    // A line the files did not take goes to the console whatever the setting,
+    // so the reason for a fatal exit is never lost.
+    if (output !== 'file' || !inFiles) {
       const contextStr = Object.keys(fullContext).length > 0
         ? ` ${JSON.stringify(fullContext)}`
         : '';
@@ -160,11 +133,6 @@ class MigrationLogger {
 
   child(context: LogContext): MigrationLogger {
     return new MigrationLogger({ ...this.context, ...context });
-  }
-
-  /** Initialize file transports. Call this during app startup. */
-  async initialize(): Promise<void> {
-    await this.ensureInitialized();
   }
 }
 

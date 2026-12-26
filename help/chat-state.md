@@ -65,7 +65,7 @@ The chat's editor also shows a note listing any keys inherited from the project,
 - If the JSON is invalid, an error message appears under the box and **Save** is disabled until you fix it. The top level must be an object, written `{ ... }`. A list or a bare value passes the check, but **Save** then refuses with "State must be a JSON object".
 - Press **Save** to store your changes. Press **Cancel** to discard them.
 - Press **Reset State** to empty the tier. Quilltap asks first; press **Reset state** in the confirmation. Resetting removes everything in that tier, and it cannot be undone. **Reset State** appears only when the tier has some data.
-- A project, group or general state is stored as a `state.json` file, which can be edited by hand in the Scriptorium or written by a character with a document tool. If that file is not valid JSON (for example `{ lanternOil: 12 }`, where the key has no quotes), or is valid JSON but not an object, the editor shows a warning that the file cannot be read, with the reason underneath, and shows the file's text exactly as it is. Characters see that tier as empty until the file is fixed. Press **Edit**, correct the text (here, `{ "lanternOil": 12 }`) and press **Save**. **Save** stays disabled until you change the text, so the file cannot be overwritten by accident.
+- A project, group or general state is stored as a `state.json` file, which can be edited by hand in the Scriptorium or written by a character with a document tool. If that file is not valid JSON (for example `{ lanternOil: 12 }`, where the key has no quotes), or is valid JSON but not an object, the editor shows a warning that the file cannot be read, with the reason underneath, and shows the file's text exactly as it is. Characters see that tier as empty until the file is fixed, and [custom tools](custom-tools.md) do not change a key that might be stored in it. Press **Edit**, correct the text (here, `{ "lanternOil": 12 }`) and press **Save**. **Save** stays disabled until you change the text, so the file cannot be overwritten by accident.
 
 State is saved immediately when you press **Save**. You do not need to reload the chat.
 
@@ -169,7 +169,7 @@ A writing session:
 
 **Save is greyed out.** The JSON is invalid. Look for a missing comma, a missing quote or a trailing comma. If Save works but a message says "State must be a JSON object", the top level is a list or a plain value. Wrap it in `{ ... }`.
 
-**The editor says the state file cannot be read.** The tier's `state.json` was edited by hand or by a character and is not strict JSON. Common causes are keys without quotes, single quotes, a trailing comma or a comment. Fix the text in the editor and save. Until then characters see that tier as empty.
+**The editor says the state file cannot be read.** The tier's `state.json` was edited by hand or by a character and is not strict JSON. Common causes are keys without quotes, single quotes, a trailing comma or a comment. Fix the text in the editor and save. Until then characters see that tier as empty, and a custom tool's change to a key that might be stored there is skipped.
 
 **Why is there no project state in my chat?** A chat that does not belong to a project has no project tier.
 

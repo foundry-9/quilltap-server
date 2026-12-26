@@ -23,8 +23,14 @@ type Pending = Omit<ThemeDraftSave, Revision>;
 /** One of the things a draft is edited in. */
 export type DraftField = keyof Pending;
 
+type Part = { fields: ReadonlyArray<DraftField>; revision: Revision };
+/** A save that failed, so may or may not have been written: what it sent, and the draft it was sent over. */
+type Attempt = { base: DraftDetail; sent: Pending };
+/** How the save of one part went: written, met a change made elsewhere, or failed and queued again. */
+type Outcome = { kind: 'saved' | 'conflict' } | { kind: 'failed'; error: unknown };
+
 /** What is saved together, in the order it is sent, and the revision each part answers to. */
-const PARTS: ReadonlyArray<{ fields: ReadonlyArray<DraftField>; revision: Revision }> = [
+const PARTS: ReadonlyArray<Part> = [
   { fields: ['name', 'description'], revision: 'manifestRevision' },
   { fields: ['tokens'], revision: 'revision' },
   { fields: ['css'], revision: 'stylesRevision' },
@@ -56,6 +62,27 @@ const FIELD_OF: { [F in DraftField]: (detail: DraftDetail) => NonNullable<Pendin
   css: cssOf,
 };
 
+const sameIn = (field: DraftField, a: DraftDetail, b: DraftDetail): boolean => jsonEqual(FIELD_OF[field](a), FIELD_OF[field](b));
+
+/** `field` of `body` as the server writes it: a name or description trimmed, a tokens document with all its records. */
+function asWritten(body: Pending, field: DraftField): unknown {
+  if (field === 'tokens') return { ...EMPTY_TOKENS, ...body.tokens };
+  return field === 'css' ? body.css : body[field]?.trim();
+}
+
+/** Whether `detail` has `field` in a form it could be read from, and not an empty value standing in for it. */
+function readable(field: DraftField, detail: DraftDetail): boolean {
+  if (field === 'tokens') return detail.tokens !== null;
+  if (field === 'css') return detail.styles !== null && detail.styles.revision !== 'missing';
+  return detail.manifest !== null;
+}
+
+/** Whether `fresh` holds of `fields` exactly what `attempt` would have left there. */
+const hasLanded = ({ base, sent }: Attempt, fresh: DraftDetail, fields: ReadonlyArray<DraftField>): boolean =>
+  fields.every((field) =>
+    sent[field] === undefined ? sameIn(field, base, fresh) : readable(field, fresh) && jsonEqual(asWritten(sent, field), FIELD_OF[field](fresh)),
+  );
+
 /**
  * The save queue for one draft: edits merge into one pending body, a timer sends it,
  * and one save is in flight at a time.
@@ -72,6 +99,12 @@ const FIELD_OF: { [F in DraftField]: (detail: DraftDetail) => NonNullable<Pendin
  * A part whose save fails goes back in the queue, under whatever was edited since, and
  * is sent again: by itself after a pause that grows, with the next edit, or on
  * `flush()`.
+ *
+ * A save that failed may have been written all the same, its answer lost on the way
+ * back, and then the next one is refused as stale. So what each failed save sent is
+ * kept (`unanswered`), and a refused part whose fresh draft holds exactly that is our
+ * own save, not a change made elsewhere: the part moves to the fresh revision, and
+ * what was edited since is sent under it.
  */
 @Injectable()
 export class DraftSaver {
@@ -87,6 +120,12 @@ export class DraftSaver {
   private readonly begun = signal<ReadonlySet<DraftField>>(new Set());
   /** The draft each part's unsaved edits were made on. */
   private readonly basedOn = new Map<Revision, DraftDetail>();
+  /**
+   * The saves of each part that failed since one was last answered for. All of them, as
+   * any may be the one that was written; and kept when the edit is undone, as the next
+   * edit is still made on the draft they were sent over.
+   */
+  private readonly unanswered = new Map<Revision, Attempt[]>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight: Promise<boolean> | null = null;
   private retryDelay = RETRY_DELAY_MS;
@@ -197,22 +236,33 @@ export class DraftSaver {
    * it could not be read, and then the edits still wait on the old revision.
    */
   async reloadAfterConflict(id: string): Promise<boolean> {
+    const fresh = await this.readAgain(id);
+    if (fresh) this.setAside(fresh);
+    return fresh !== null;
+  }
+
+  /** The draft as the server holds it now, or null when it could not be read, which is said unless `quiet`. */
+  private async readAgain(id: string, quiet = false): Promise<DraftDetail | null> {
     try {
-      const fresh = await fetchThemeDraft(id);
-      // In one step, so no edit of the old draft is left to go out under the new revision.
-      this.cancelTimer();
-      this.pending.set({});
-      this.sending.set({});
-      this.begun.set(new Set());
-      this.basedOn.clear();
-      this.adopt(fresh);
-      this.onConflict(fresh);
+      return await fetchThemeDraft(id);
     } catch (error) {
-      this.toast.error(apiErrorMessage(error, 'The draft changed elsewhere, and could not be fetched again.'));
-      return false;
+      if (!quiet) this.toast.error(apiErrorMessage(error, 'The draft changed elsewhere, and could not be fetched again.'));
+      return null;
     }
+  }
+
+  /** Take `fresh`, changed elsewhere, in place of every edit not yet saved, and say so. */
+  private setAside(fresh: DraftDetail): void {
+    // In one step, so no edit of the old draft is left to go out under the new revision.
+    this.cancelTimer();
+    this.pending.set({});
+    this.sending.set({});
+    this.begun.set(new Set());
+    this.basedOn.clear();
+    this.unanswered.clear();
+    this.adopt(fresh);
+    this.onConflict(fresh);
     this.toast.warning(CHANGED_ELSEWHERE);
-    return true;
   }
 
   private sendAfter(ms: number): void {
@@ -264,33 +314,16 @@ export class DraftSaver {
     let failure: unknown = null;
     this.savingState.set(true);
     try {
-      for (const { fields, revision } of PARTS) {
-        const part = pick(this.sending(), fields);
-        if (isEmpty(part)) continue;
-        const base = this.basedOn.get(revision) ?? this.current();
-        const revisions = { revision: base.revision, manifestRevision: base.manifestRevision, stylesRevision: base.styles?.revision };
-        // An operation that met a change made elsewhere may set the part aside while it is on its way.
-        const wanted = () => !isEmpty(pick(this.sending(), fields));
-        try {
-          const fresh = await saveThemeDraft(base.id, { ...part, ...revisions }, { keepalive });
-          if (wanted()) {
-            this.sending.update((sending) => without(sending, fields));
-            // What was edited since was edited over what has just been saved.
-            if (fields.some((field) => this.holds(field))) this.basedOn.set(revision, fresh);
-            else this.basedOn.delete(revision);
-          }
-          this.adopt(fresh);
-        } catch (error) {
-          if (error instanceof ApiFetchError && error.status === 409 && (await this.reloadAfterConflict(base.id))) {
-            // The editor holds the newer draft now, and none of what this save was for.
-            this.settled();
-            return false;
-          }
-          if (!wanted()) continue;
-          this.pending.update((pending) => ({ ...part, ...pending }));
-          this.sending.update((sending) => without(sending, fields));
-          failed.push(...fields);
-          failure ??= error;
+      for (const part of PARTS) {
+        const outcome = await this.putPart(part, keepalive);
+        if (outcome.kind === 'conflict') {
+          // The editor holds the newer draft now, and none of what this save was for.
+          this.settled();
+          return false;
+        }
+        if (outcome.kind === 'failed') {
+          failed.push(...part.fields);
+          failure ??= outcome.error;
         }
       }
     } finally {
@@ -308,6 +341,76 @@ export class DraftSaver {
       this.retryDelay = Math.min(this.retryDelay * 2, RETRY_DELAY_MAX_MS);
     }
     return false;
+  }
+
+  /** Save what is being sent of one part, under the revision its edits were begun on. */
+  private async putPart(part: Part, keepalive: boolean): Promise<Outcome> {
+    const { fields, revision } = part;
+    const sent = pick(this.sending(), fields);
+    if (isEmpty(sent)) return { kind: 'saved' };
+    const base = this.basedOn.get(revision) ?? this.current();
+    const revisions = { revision: base.revision, manifestRevision: base.manifestRevision, stylesRevision: base.styles?.revision };
+    // An operation that met a change made elsewhere may set the part aside while it is on its way.
+    const wanted = () => !isEmpty(pick(this.sending(), fields));
+    try {
+      const fresh = await saveThemeDraft(base.id, { ...sent, ...revisions }, { keepalive });
+      this.unanswered.delete(revision);
+      if (wanted()) this.partSaved(part, fresh);
+      this.adopt(fresh);
+      return { kind: 'saved' };
+    } catch (error) {
+      const attempts = this.unanswered.get(revision) ?? [];
+      if (error instanceof ApiFetchError && error.status === 409) {
+        // With an answer outstanding it is not known that anyone else changed the draft, so that is not said.
+        const fresh = await this.readAgain(base.id, attempts.length > 0);
+        if (fresh) {
+          if (!wanted()) return { kind: 'saved' };
+          const ours = attempts.some(
+            (attempt) => fields.every((field) => sameIn(field, attempt.base, base)) && hasLanded(attempt, fresh, fields),
+          );
+          if (!ours) {
+            this.setAside(fresh);
+            return { kind: 'conflict' };
+          }
+          // No attempt is left to be found again, so a second refusal is a change made elsewhere.
+          this.unanswered.delete(revision);
+          const rest = this.editedSince(part, base, fresh);
+          this.partSaved(part, fresh, rest);
+          this.adopt(fresh);
+          return await this.putPart(part, keepalive);
+        }
+      } else if (wanted() && !attempts.some((attempt) => attempt.base === base && jsonEqual(attempt.sent, sent))) {
+        this.unanswered.set(revision, [...attempts, { base, sent }]);
+      }
+      if (!wanted()) return { kind: 'saved' };
+      this.pending.update((pending) => ({ ...sent, ...pending }));
+      this.sending.update((sending) => without(sending, fields));
+      return { kind: 'failed', error };
+    }
+  }
+
+  /** The server holds `fresh`, and of `part` only `rest` is still on its way. */
+  private partSaved({ fields, revision }: Part, fresh: DraftDetail, rest: Pending = {}): void {
+    this.sending.update((sending) => ({ ...without(sending, fields), ...rest }));
+    // What was edited since was edited over what has just been saved.
+    if (fields.some((field) => this.holds(field))) this.basedOn.set(revision, fresh);
+    else this.basedOn.delete(revision);
+  }
+
+  /** What is being sent of `part` that `fresh`, written by an earlier save of ours over `base`, does not hold. */
+  private editedSince({ fields }: Part, base: DraftDetail, fresh: DraftDetail): Pending {
+    const sending = this.sending();
+    const rest: Pending = {};
+    const keep = <F extends DraftField>(field: F, value: Pending[F]) => (rest[field] = value);
+    for (const field of fields) {
+      if (sending[field] !== undefined) {
+        if (!jsonEqual(asWritten(sending, field), FIELD_OF[field](fresh))) keep(field, sending[field]);
+      } else if (!this.holds(field) && !sameIn(field, base, fresh)) {
+        // Undone while the answer was awaited, when it was not known to have been saved.
+        keep(field, FIELD_OF[field](base));
+      }
+    }
+    return rest;
   }
 }
 

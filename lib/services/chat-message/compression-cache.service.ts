@@ -231,6 +231,47 @@ async function persistToDatabase(
 }
 
 /**
+ * The entry a chat's stored `compressionCache` holds for this seat, or null when
+ * it has none that is well formed.
+ */
+function storedEntryOf(stored: unknown, participantId?: string): PersistedCompressionCache | null {
+  if (!stored) {
+    return null
+  }
+
+  const record = stored as Record<string, PersistedCompressionCache | undefined>
+  let entry: PersistedCompressionCache | undefined
+  if (participantId) {
+    // Multi-character chat: read from Record<participantId, cache>
+    entry = record[participantId]
+  } else if (!('result' in record) && record['_default']) {
+    // Single-character chat, stored under a '_default' key
+    entry = record['_default']
+  } else {
+    // Single-character chat, stored directly
+    entry = stored as PersistedCompressionCache
+  }
+
+  // Validate the structure
+  if (!entry?.result || typeof entry.messageCount !== 'number' || !entry.systemPromptHash) {
+    return null
+  }
+
+  return entry
+}
+
+/**
+ * Are these two reads of the same stored summary? Each read of the chat parses
+ * a new object, so they are compared by what they were made from.
+ */
+function isSameStoredEntry(a: PersistedCompressionCache, b: PersistedCompressionCache): boolean {
+  return a.createdAt === b.createdAt
+    && a.messageCount === b.messageCount
+    && a.systemPromptHash === b.systemPromptHash
+    && a.scope === b.scope
+}
+
+/**
  * Load compression result from database
  */
 async function loadFromDatabase(chatId: string, participantId?: string): Promise<PersistedCompressionCache | null> {
@@ -241,34 +282,7 @@ async function loadFromDatabase(chatId: string, participantId?: string): Promise
     const repos = getRepositories()
 
     const chat = await repos.chats.findById(chatId)
-    if (!chat?.compressionCache) {
-      return null
-    }
-
-    let cache: unknown
-    if (participantId) {
-      // Multi-character chat: read from Record<participantId, cache>
-      const record = chat.compressionCache as unknown as Record<string, PersistedCompressionCache>
-      cache = record[participantId]
-      if (!cache) {
-        return null
-      }
-    } else {
-      // Single-character chat: try old format first (direct entry), then new format with '_default' key
-      cache = chat.compressionCache
-      const record = cache as unknown as Record<string, PersistedCompressionCache>
-      if (!('result' in (cache as any)) && record['_default']) {
-        cache = record['_default']
-      }
-    }
-
-    // Validate the structure
-    const entry = cache as unknown as PersistedCompressionCache
-    if (!entry.result || typeof entry.messageCount !== 'number' || !entry.systemPromptHash) {
-      return null
-    }
-
-    return entry
+    return storedEntryOf(chat?.compressionCache, participantId)
   } catch (error) {
     logger.error('[CompressionCache] Failed to load from database', {
       chatId,
@@ -280,8 +294,16 @@ async function loadFromDatabase(chatId: string, participantId?: string): Promise
 
 /**
  * Clear compression cache from database
+ *
+ * @param onlyIf - The stored entry the caller judged invalid. When given, nothing
+ *   is cleared unless that entry is still the stored one: a pass may have stored
+ *   a newer summary since the caller read it (#1070).
  */
-async function clearFromDatabase(chatId: string, participantId?: string): Promise<void> {
+async function clearFromDatabase(
+  chatId: string,
+  participantId?: string,
+  onlyIf?: PersistedCompressionCache
+): Promise<void> {
   // Share the persist lock so a clear can't slip between a persist's read and
   // write (or vice versa). Otherwise a clear can wipe the field after a
   // concurrent persist has already merged its own entry into the snapshot.
@@ -292,9 +314,29 @@ async function clearFromDatabase(chatId: string, participantId?: string): Promis
       const { getRepositories } = await import('@/lib/repositories/factory')
       const repos = getRepositories()
 
+      // A single-character clear with nothing to compare needs no read
+      const chat = participantId || onlyIf ? await repos.chats.findById(chatId) : null
+
+      if (onlyIf) {
+        const stored = storedEntryOf(chat?.compressionCache, participantId)
+        if (!stored || !isSameStoredEntry(stored, onlyIf)) {
+          logger.debug('[CompressionCache] Invalid stored compression was already replaced or removed; nothing cleared', {
+            chatId,
+            participantId,
+            invalidMessageCount: onlyIf.messageCount,
+            storedMessageCount: stored?.messageCount ?? null,
+          })
+          return
+        }
+        logger.debug('[CompressionCache] Clearing invalid stored compression', {
+          chatId,
+          participantId,
+          messageCount: onlyIf.messageCount,
+        })
+      }
+
       if (participantId) {
         // Multi-character chat: delete specific participant key from record
-        const chat = await repos.chats.findById(chatId)
         if (chat?.compressionCache) {
           const record = (chat.compressionCache as unknown as Record<string, PersistedCompressionCache>)
           delete record[participantId]
@@ -581,8 +623,8 @@ export async function getCachedCompression(
         isFallback,
       }
     } else {
-      // Clear invalid database cache
-      clearFromDatabase(chatId, participantId).catch(() => {
+      // Clear the invalid entry, but not a summary stored since it was read
+      clearFromDatabase(chatId, participantId, dbEntry).catch(() => {
         // Already logged
       })
     }

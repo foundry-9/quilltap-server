@@ -3,9 +3,10 @@
  *
  * These operate on a flat `{ value, start, end }` text model (the textarea's
  * value + selection offsets) and return `{ value, cursor }`. They carry NO
- * editor or DOM knowledge, so both toolbar paths — the source `<textarea>` and
- * the Lexical rich-text editor (via `APPLY_DELIMITER_COMMAND`) — call the same
- * functions and can't disagree. They are exhaustively unit-tested.
+ * editor or DOM knowledge. The source `<textarea>` uses them all; the Lexical
+ * rich-text editor (`APPLY_DELIMITER_COMMAND`) uses `toggleWrap`, and applies the
+ * two prefix rules to its own nodes so that a line keeps its formatting and
+ * links. A change to a prefix rule here belongs there too.
  *
  * @module lib/chat/text-transforms
  */

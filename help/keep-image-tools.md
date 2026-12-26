@@ -76,7 +76,7 @@ Files a picture in the calling character's album.
 - `caption` is optional: a short phrase to remember the picture by, such as "the night we built the sunroom".
 - `tags` is optional: free-form labels such as `["covenant", "sunroom"]`. These are only for finding the picture later. They are not Quilltap's global tags.
 
-The result is the path where the picture now lives. If the character has already kept the picture, the tool refuses and gives the existing path. To change the caption or tags, delete the existing copy first with `doc_delete_file`, then keep the picture again.
+The result is the path where the picture now lives. If the character has already kept the picture, the tool refuses and gives the existing path. To change the caption or tags, delete the existing copy first with `doc_delete_file`, then keep the picture again. Use the picture's original ID, because the album ID of a deleted copy may no longer work. If the album held the only copy, deleting it can delete the picture itself.
 
 ## list_images
 

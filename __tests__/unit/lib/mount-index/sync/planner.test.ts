@@ -74,9 +74,14 @@ function plan(
   options: SyncOptions = opts(),
   isCharacterVault = false,
   canSetDiskBirthtime = true,
-  held: string[] = []
+  held: string[] = [],
+  ignored: { onDisk?: string[]; inStore?: string[] } = {}
 ) {
-  return planSync({ store, disk, base, held: new HeldPaths(held), options, isCharacterVault, canSetDiskBirthtime });
+  return planSync({
+    store, disk, base, held: new HeldPaths(held),
+    ignoredOnDisk: new HeldPaths(ignored.onDisk), ignoredInStore: new HeldPaths(ignored.inStore),
+    options, isCharacterVault, canSetDiskBirthtime,
+  });
 }
 
 /** `kind side path` for each action, for compact assertions. */
@@ -632,7 +637,9 @@ describe('what is on disk and could not be read', () => {
 
   it('keeps the folder it is in when the store has lost that folder', () => {
     const actions = planHeld(mapOf(), mapOf(folder('Maps')), base, ['Maps/a.md']);
-    expect(actions).toEqual([expect.objectContaining({ kind: 'skip', relativePath: 'Maps' })]);
+    expect(actions).toEqual([expect.objectContaining({
+      kind: 'skip', relativePath: 'Maps', reason: expect.stringContaining('Maps/a.md'),
+    })]);
   });
 
   it('leaves a caption alone when its sidecar is the unreadable one', () => {
@@ -641,5 +648,63 @@ describe('what is on disk and could not be read', () => {
       'pic.png': { kind: 'file', sha256: SHA_A, descriptionSha256: descriptionSha256('A harbour') },
     }), ['pic.png.description.md']);
     expect(actions).toEqual([]);
+  });
+});
+
+describe('a deleted folder that still holds something the sync ignores', () => {
+  const base = baseOf({
+    'Drafts': { kind: 'folder' },
+    'Drafts/Old': { kind: 'folder' },
+    'Drafts/a.md': { kind: 'file', sha256: SHA_A },
+  });
+  const tree = () => mapOf(folder('Drafts'), folder('Drafts/Old'), file('Drafts/a.md'));
+  const lines = (actions: SyncAction[]) => actions.map(a => `${a.kind} ${a.side ?? '—'} ${a.relativePath}: ${a.reason}`);
+  const planIgnored = (
+    store: SyncEntryMap, disk: SyncEntryMap, ignored: { onDisk?: string[]; inStore?: string[] }, over: Partial<SyncOptions> = {}
+  ) => plan(store, disk, base, opts(over), false, true, [], ignored).actions;
+
+  it.each(['Drafts/.DS_Store', 'Drafts/ghost.png.description.md'])(
+    'is a skip that names %s on disk, and the rest of the folder still goes', (path) => {
+      const actions = planIgnored(mapOf(), tree(), { onDisk: [path] });
+      expect(lines(actions)).toEqual([
+        `skip — Drafts: deleted in the store, but on disk it still holds ${path}, which the sync leaves alone`,
+        'delete disk Drafts/a.md: deleted in the store since last sync',
+        'rmdir disk Drafts/Old: deleted in the store since last sync',
+      ]);
+      expect(actions[0].outcome).toBe('skipped');
+    });
+
+  it.each(['Drafts/.notes.md', 'Drafts/pic.png.description.md'])(
+    'is a skip that names %s in the store, and the rest of the folder still goes', (path) => {
+      const actions = planIgnored(tree(), mapOf(), { inStore: [path] });
+      expect(lines(actions)).toEqual([
+        `skip — Drafts: deleted on disk, but in the store it still holds ${path}, which the sync leaves alone`,
+        'delete store Drafts/a.md: deleted on disk since last sync',
+        'rmdir store Drafts/Old: deleted on disk since last sync',
+      ]);
+      expect(actions[0].outcome).toBe('skipped');
+    });
+
+  it.each(['disk', 'store'])('keeps every folder above it, on the %s side', (side) => {
+    const path = 'Drafts/Old/.DS_Store';
+    const actions = side === 'disk'
+      ? planIgnored(mapOf(), tree(), { onDisk: [path] })
+      : planIgnored(tree(), mapOf(), { inStore: [path] });
+    expect(shape(actions)).toEqual(['skip — Drafts', 'skip — Drafts/Old', `delete ${side} Drafts/a.md`]);
+    expect(actions[0].reason).toContain(path);
+    expect(actions[1].reason).toContain(path);
+  });
+
+  it('looks only at the side the folder is to go from, and only inside it', () => {
+    const elsewhere = ['.DS_Store', 'Drafts2/.DS_Store'];
+    expect(shape(planIgnored(mapOf(), tree(), { onDisk: elsewhere, inStore: ['Drafts/.x'] })))
+      .toEqual(['delete disk Drafts/a.md', 'rmdir disk Drafts/Old', 'rmdir disk Drafts']);
+    expect(shape(planIgnored(tree(), mapOf(), { inStore: elsewhere, onDisk: ['Drafts/.x'] })))
+      .toEqual(['delete store Drafts/a.md', 'rmdir store Drafts/Old', 'rmdir store Drafts']);
+  });
+
+  it('says --no-delete when that is what holds the deletion back', () => {
+    const actions = planIgnored(mapOf(), tree(), { onDisk: ['Drafts/.DS_Store'] }, { propagateDeletes: false });
+    expect(actions.map(a => a.reason)).toEqual(Array(3).fill('deleted in the store (--no-delete)'));
   });
 });

@@ -124,6 +124,76 @@ describe('renderAlmanackMarkdown', () => {
     })
   })
 
+  describe('when single queries of the LLM logs database failed', () => {
+    const wire = makeAlmanackFixture().wireRecords
+    const section = (overrides: Partial<typeof wire>) =>
+      renderAlmanackMarkdown(makeAlmanackFixture({ wireRecords: { ...wire, ...overrides } })).split('## The Wire Records')[1]
+    const under = (md: string, heading: string) => md.split(`### ${heading}\n`)[1].split('\n### ')[0]
+    const NOTE = 'Some of these figures could not be read'
+
+    it('says so for the figures and tables that failed, and keeps the entry count', () => {
+      const md = section({
+        logEntries: null,
+        tokenUsage: null,
+        byType: null,
+        connectionProfileWindow: null,
+        imageProfileWindow: null,
+        cacheByProvider: null,
+        cacheByProfile: null,
+      })
+      expect(md).toContain(NOTE)
+      expect(md).toContain('- **Log entries**: 48,000')
+      for (const figure of ['Prompt tokens', 'Completion tokens', 'Total tokens', 'Lines in the Log']) {
+        expect(md).toContain(`- **${figure}**: could not be read`)
+      }
+      for (const heading of [
+        'Requests by Type',
+        'Connection Profiles — Within the Retention Window',
+        'Image Profiles — Within the Retention Window',
+        'Prompt Cache by Provider',
+        'Prompt Cache by Profile',
+      ]) {
+        expect(under(md, heading)).toContain('*These figures could not be read*')
+      }
+      for (const claim of ['No logged', 'No cache data', 'No per-profile', 'A Concierge reroute']) {
+        expect(md).not.toContain(claim)
+      }
+    })
+
+    it('does not say the database predates the profile columns when only the check failed', () => {
+      const md = section({ exactProfileAttribution: null, cacheByProfile: null })
+      expect(md).toContain('**Attribution is approximate.** The check for the per-row profile columns failed')
+      expect(md).not.toContain('predates')
+    })
+
+    it('keeps a table whose medians alone could not be read', () => {
+      const md = section({ connectionMediansRead: false })
+      expect(md).toContain(NOTE)
+      const table = under(md, 'Connection Profiles — Within the Retention Window')
+      expect(table).toContain('Opus (household)')
+      expect(table).toContain('*The medians could not be read*')
+      expect(under(md, 'Image Profiles — Within the Retention Window')).not.toContain('medians')
+    })
+
+    it('reads an empty database as empty', () => {
+      const md = section({
+        totalEntries: 0,
+        logEntries: 0,
+        tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+        byType: [],
+        connectionProfileWindow: [],
+        imageProfileWindow: [],
+        cacheByProvider: [],
+        cacheByProfile: [],
+      })
+      expect(md).not.toContain('could not be read')
+      expect(md).toContain('- **Total tokens**: 0')
+      for (const note of ['No logged requests', 'No logged image generations', 'No cache data recorded', 'No per-profile cache data recorded']) {
+        expect(md).toContain(`*${note}*`)
+      }
+    })
+  })
+
   it('counts taboo phrases without printing them', () => {
     const md = renderAlmanackMarkdown(makeAlmanackFixture())
     expect(md).toContain('**Taboo phrases**: 6')

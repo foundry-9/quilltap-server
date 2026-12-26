@@ -29,6 +29,10 @@ jest.mock('@/lib/repositories/factory', () => ({
 
 jest.mock('@/lib/mount-index/realtime', () => ({ publishMountChange: jest.fn() }));
 
+jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
+  enqueueEmbeddingJobsForMountPoint: jest.fn(async () => 0),
+}));
+
 // Root package.json aliases better-sqlite3-multiple-ciphers as better-sqlite3,
 // so the real binding lives at the root alias. Load it by ABSOLUTE root path:
 // jest.config's moduleNameMapper maps the bare module names to the no-op mock
@@ -51,6 +55,15 @@ import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-b
 const { reindexSingleFile } = jest.requireMock('@/lib/doc-edit/reindex-file') as {
   reindexSingleFile: jest.Mock;
 };
+const { publishMountChange } = jest.requireMock('@/lib/mount-index/realtime') as {
+  publishMountChange: jest.Mock;
+};
+const { enqueueEmbeddingJobsForMountPoint } = jest.requireMock('@/lib/mount-index/embedding-scheduler') as {
+  enqueueEmbeddingJobsForMountPoint: jest.Mock;
+};
+const refreshStats = jest.fn(async () => undefined);
+/** Let the detached per-store follow-up run. */
+const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 const { getRepositories } = jest.requireMock('@/lib/repositories/factory') as {
   getRepositories: jest.Mock;
 };
@@ -98,7 +111,7 @@ beforeEach(async () => {
   // sibling resolution takes the empty-absolute-path branch.
   getRepositories.mockReturnValue({
     docMountFileLinks: links,
-    docMountPoints: { findById: async () => ({ id: 'mp', name: 'Store', mountType: 'database', basePath: null, enabled: true, conversionStatus: 'idle' }) },
+    docMountPoints: { refreshStats, findById: async () => ({ id: 'mp', name: 'Store', mountType: 'database', basePath: null, enabled: true, conversionStatus: 'idle' }) },
   });
 });
 
@@ -143,6 +156,64 @@ describe('Bug 15 — reindexLinkGroupSiblings fans out to hard-link siblings', (
   });
 });
 
+describe('the stores the siblings live in (#1036)', () => {
+  const link = async () => {
+    const a = await writeDoc('mp-1', 'doc.md', V1);
+    const b = await writeDoc('mp-2', 'doc.md', V1);
+    await links.bindLinkGroup(a.id, b.id);
+  };
+
+  it('are embedded, recounted and announced', async () => {
+    await link();
+
+    await reindexLinkGroupSiblings('mp-1', 'doc.md');
+    await settle();
+
+    expect(enqueueEmbeddingJobsForMountPoint.mock.calls).toEqual([['mp-2']]);
+    expect(refreshStats.mock.calls).toEqual([['mp-2']]);
+    expect(publishMountChange.mock.calls).toEqual([['mp-2']]);
+  });
+
+  it('include the edited file\'s own store when a sibling is there, once however many are', async () => {
+    const a = await writeDoc('mp-1', 'a.md', V1);
+    const b = await writeDoc('mp-1', 'b.md', V1);
+    const c = await writeDoc('mp-1', 'c.md', V1);
+    await links.bindLinkGroup(a.id, b.id);
+    await links.bindLinkGroup(a.id, c.id);
+
+    expect(await reindexLinkGroupSiblings('mp-1', 'a.md')).toBe(2);
+    await settle();
+
+    expect(enqueueEmbeddingJobsForMountPoint.mock.calls).toEqual([['mp-1']]);
+    expect(publishMountChange.mock.calls).toEqual([['mp-1']]);
+  });
+
+  it('are none for an ungrouped file', async () => {
+    await writeDoc('mp-1', 'solo.md', V1);
+
+    await reindexLinkGroupSiblings('mp-1', 'solo.md');
+    await settle();
+
+    expect(enqueueEmbeddingJobsForMountPoint).not.toHaveBeenCalled();
+    expect(publishMountChange).not.toHaveBeenCalled();
+  });
+
+  it('do not fail the re-index when the embedding pass does, or when the group cannot be read', async () => {
+    await link();
+    enqueueEmbeddingJobsForMountPoint.mockRejectedValueOnce(new Error('no queue'));
+
+    await expect(reindexLinkGroupSiblings('mp-1', 'doc.md')).resolves.toBe(1);
+    await settle();
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Embedding or stats refresh failed'),
+      expect.objectContaining({ mountPointId: 'mp-2' }),
+    );
+
+    jest.spyOn(links, 'findByMountPointAndPath').mockRejectedValueOnce(new Error('unreadable'));
+    await expect(reindexLinkGroupSiblings('mp-1', 'doc.md')).resolves.toBe(0);
+  });
+});
+
 describe('a sibling in a folder-backed store', () => {
   let base = '';
   beforeEach(() => {
@@ -150,6 +221,7 @@ describe('a sibling in a folder-backed store', () => {
     getRepositories.mockReturnValue({
       docMountFileLinks: links,
       docMountPoints: {
+        refreshStats,
         findById: async (id: string) =>
           id === 'mp-fs'
             ? { id, name: 'Folder', mountType: 'filesystem', basePath: base, enabled: true, conversionStatus: 'idle' }

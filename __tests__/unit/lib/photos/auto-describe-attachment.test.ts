@@ -61,7 +61,7 @@ function buildRepos(link: Record<string, unknown> | null = UPLOAD_LINK) {
     },
     docMountFileLinks: {
       findByIdsWithContent: jest.fn(async (ids: string[]) => (link && ids.includes(link.id as string) ? [link] : [])),
-      findByFileId: jest.fn(),
+      findByFileId: jest.fn(async (): Promise<unknown[]> => []),
       update: jest.fn(),
     },
   };
@@ -151,6 +151,28 @@ describe('autoDescribeChatImageAttachment', () => {
       linkId: 'link-chat', mountPointId: 'mp-uploads', relativePath: 'chat/photo.webp', extractedText: 'A nice photo.',
     }));
     expect(mockEnqueueEmbedding).toHaveBeenCalledWith('mp-uploads');
+  });
+
+  it('gives an SVG kept as a document a caption and no text of its own, past a picture of the same bytes (#1014)', async () => {
+    const drawing = {
+      ...UPLOAD_LINK, id: 'link-svg', fileId: 'mfile-doc', relativePath: 'chat/map.svg', fileName: 'map.svg',
+      originalFileName: 'map.svg', originalMimeType: 'image/svg+xml', fileType: 'txt', source: 'database',
+    };
+    const repos = buildRepos(drawing);
+    // The hash finds the album's copy, a blob, whose content row is another.
+    repos.docMountFiles.findBySha256.mockResolvedValue({ id: 'mfile-blob', sha256: SHA });
+    const kept = { ...drawing, id: 'link-kept', fileId: 'mfile-blob', fileType: 'blob', extractedText: 'Kept by Hester Vane' };
+    repos.docMountFileLinks.findByFileId.mockImplementation((async (id: string) => (id === 'mfile-doc' ? [drawing] : [kept])) as never);
+    mockGenerate.mockResolvedValue({ type: 'image_description', imageDescription: 'A map of the harbour.' });
+
+    const result = await autoDescribeChatImageAttachment({ linkId: 'link-svg', userId: 'user-1', repos: repos as any });
+
+    expect(result).toEqual({ linksUpdated: 1, description: 'A map of the harbour.' });
+    expect(repos.docMountFileLinks.update.mock.calls).toEqual([
+      ['link-svg', { description: 'A map of the harbour.', descriptionUpdatedAt: expect.any(String) }],
+    ]);
+    expect(mockChunk).not.toHaveBeenCalled();
+    expect(mockEnqueueEmbedding).not.toHaveBeenCalled();
   });
 
   it('passes freshLook to the describer, so a prompt on file is not reused (#661)', async () => {

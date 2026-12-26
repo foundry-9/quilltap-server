@@ -16,6 +16,9 @@
  *   it, then sends whatever is still pending — never two overlapping writes.
  * - **Going back during a save is an edit.** While a field `isSending`, its old
  *   value is drafted like any other, so it is sent after the request it undoes.
+ * - **The engine remembers what landed.** The caller's stored copy may reach the
+ *   page later than the save resolves; `lastLanded(key)` lets it tell that the
+ *   copy is out of date, so going back in that gap is an edit too.
  * - **Failure keeps the text.** A failed save leaves its drafts in place,
  *   marks them failed, and reports the first one's label; `retry()` resends.
  *   Nothing is reverted.
@@ -76,6 +79,8 @@ export class AutosaveEngine {
   private inFlight: Promise<void> | null = null
   /** The fields the request in flight carries. */
   private sending: ReadonlySet<string> = new Set()
+  /** What each field's last successful save carried. A new object for each landing. */
+  private readonly landed = new Map<string, { readonly value: unknown }>()
   private again = false
   private immediates = 0
   private lastFailedKey: string | null = null
@@ -127,6 +132,14 @@ export class AutosaveEngine {
     return this.sending.has(key)
   }
 
+  /**
+   * What the last successful save of this field carried, or undefined before
+   * one. The object is new for each landing, so its identity tells two apart.
+   */
+  lastLanded(key: string): { readonly value: unknown } | undefined {
+    return this.landed.get(key)
+  }
+
   hasPending(): boolean {
     return this.drafts.size > 0
   }
@@ -144,7 +157,8 @@ export class AutosaveEngine {
   /**
    * Forget a draft without sending it (the value went back to what is stored).
    * Not for a field that `isSending`: the request in flight is about to change
-   * what is stored, so the old value must be drafted and sent after it.
+   * what is stored, so the old value must be drafted and sent after it. The same
+   * goes while the caller's stored copy is older than `lastLanded`.
    */
   discard(key: string): void {
     if (!this.drafts.delete(key)) return
@@ -181,6 +195,7 @@ export class AutosaveEngine {
       try {
         await this.options.save(patch, opts)
         for (const [key, version] of sent) {
+          this.landed.set(key, { value: patch[key] })
           // Only clear what was sent; a keystroke during the round trip stays.
           if (this.drafts.get(key)?.version === version) this.drafts.delete(key)
           this.failed.delete(key)

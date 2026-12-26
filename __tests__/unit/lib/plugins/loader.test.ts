@@ -65,6 +65,7 @@ import {
   getPluginCapabilityErrors,
   initializePlugins,
   loadPluginRouteHandler,
+  PLUGIN_RESTART_NOTICE,
   reloadPlugins,
   resetPluginSystem,
   setPluginReloadListener,
@@ -477,6 +478,91 @@ describe('which loads drop the plugin folder from the require cache (#951)', () 
       { file: 'index.js', clears: false },
       { file: 'handler.js', clears: false },
     ]);
+  });
+});
+
+describe('files Node cannot read again (#1074)', () => {
+  /** A tool plugin whose main file names an ES module, at one version of it. */
+  function installWithEsm(source: PluginSource, value: number, version = '1.0.0'): void {
+    install({
+      ...tool('qtap-plugin-gauge', source, 'gauge', version),
+      body: `const engine = () => import('./engine.mjs');\n${toolBody('gauge')}`,
+    });
+    fs.writeFileSync(path.join(pluginDir('qtap-plugin-gauge'), 'engine.mjs'), `export const value = ${value};`);
+  }
+  const notices = () => [...getPluginCapabilityErrors()];
+  const noticed = [['qtap-plugin-gauge', [PLUGIN_RESTART_NOTICE]]];
+
+  it.each(['npm', 'linked'] as const)('a changed ES module puts a notice on the plugin (%s) until it is as it was', async (source) => {
+    installWithEsm(source, 1);
+    await initializePlugins();
+    expect(notices()).toEqual([]);
+
+    installWithEsm(source, 2, '1.1.0');
+    const result = await reloadPlugins();
+    expect(result.errors).toEqual([]);
+    expect(notices()).toEqual(noticed);
+
+    // An npm plugin's module is re-used here; the notice stays with it.
+    await reloadPlugins();
+    expect(notices()).toEqual(noticed);
+
+    installWithEsm(source, 1);
+    await reloadPlugins();
+    expect(notices()).toEqual([]);
+  });
+
+  it('a rebuilt CommonJS plugin gets no notice', async () => {
+    install(tool('qtap-plugin-gauge', 'linked', 'gauge'));
+    await initializePlugins();
+    install(tool('qtap-plugin-gauge', 'linked', 'gauge_two'));
+    await reloadPlugins();
+
+    expect(notices()).toEqual([]);
+  });
+
+  it('a removed plugin takes its notice along', async () => {
+    installWithEsm('npm', 1);
+    await initializePlugins();
+    installWithEsm('npm', 2, '1.1.0');
+    await reloadPlugins();
+    expect(notices()).toEqual(noticed);
+
+    fixtures = [];
+    await reloadPlugins();
+    expect(notices()).toEqual([]);
+  });
+
+  it('a load that fails with old files in use says so in its error, once', async () => {
+    installWithEsm('npm', 1);
+    await initializePlugins();
+    installWithEsm('npm', 2, '1.1.0');
+    jest.mocked(loadPluginModuleFile).mockImplementationOnce(() => {
+      throw new Error('the cogs are jammed');
+    });
+    const result = await reloadPlugins();
+
+    expect(result.errors).toEqual([
+      { plugin: 'qtap-plugin-gauge', error: `Failed to load plugin module: the cogs are jammed. ${PLUGIN_RESTART_NOTICE}` },
+    ]);
+    expect(notices()).toEqual([]);
+  });
+
+  it('a changed ES module of a plugin with routes only is noticed when its handler loads', async () => {
+    const routes = (value: number, version: string): string => {
+      install({ name: 'qtap-plugin-gauge', source: 'npm', capabilities: ['API_ROUTES'], version, body: '' });
+      const handlerPath = path.join(pluginDir('qtap-plugin-gauge'), 'handler.js');
+      fs.writeFileSync(handlerPath, `exports.GET = () => import('./engine.mjs');`);
+      fs.writeFileSync(path.join(pluginDir('qtap-plugin-gauge'), 'engine.mjs'), `export const value = ${value};`);
+      return handlerPath;
+    };
+    for (const [value, version] of [[1, '1.0.0'], [2, '1.1.0']] as const) {
+      const handlerPath = routes(value, version);
+      await reloadPlugins();
+      loadPluginRouteHandler(scanResult().plugins[0], handlerPath);
+    }
+
+    expect(notices()).toEqual(noticed);
   });
 });
 

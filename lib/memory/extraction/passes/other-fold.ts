@@ -7,6 +7,10 @@
  * The cap is `foldCandidatesPerSubject`, clamped by the output budget like the
  * turn cap, with the event slot the prompt promises honoured.
  *
+ * An observer reads what its seat heard, from where its history begins
+ * (#1103): the others it is asked about are the speakers of those lines, and
+ * one that did not speak in them is not asked.
+ *
  * @module memory/extraction/passes/other-fold
  */
 
@@ -15,7 +19,7 @@ import { parseOtherDraftsBySubject, passCap } from '../parse'
 import { buildOtherFoldMessages } from '../prompts/other'
 import { clockAt, type CastMember, type ExtractionContext } from '../context'
 import type { ExtractionPass, PassCall } from '../run'
-import { firstValidIso, stretchHeardBy, type TranscriptWindow } from '../window'
+import { firstValidIso, historyCutOf, messagesSinceCut, stretchHeardBy, type TranscriptWindow } from '../window'
 import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags'
 import { logger } from '@/lib/logger'
 import { subjectInputsFor, subjectPool } from './subjects'
@@ -47,27 +51,31 @@ export function otherFoldPass(): ExtractionPass {
     async calls(ctx: ExtractionContext, window: TranscriptWindow): Promise<PassCall[]> {
       if (window.kind !== 'stretch' || window.messages.length === 0) return []
       const cap = passCap(ctx.settings.mode.foldCandidatesPerSubject, ctx.route.maxTokens)
-      const clock = clockAt(ctx, window.nowIso)
-      const { speakers, lastMessage } = stretchSpeakers(ctx, window.messages)
-      const pool = subjectPool(ctx, speakers)
-      if (speakers.length === 0 || pool.length < 2) return []
+      const { speakers } = stretchSpeakers(ctx, window.messages)
 
       const calls: PassCall[] = []
       for (const observer of speakers) {
-        const subjects = await subjectInputsFor(ctx, observer, pool, window.nowIso)
-        if (subjects.length === 0) continue
-        // A whisper the observer neither sent nor received is not theirs to remember.
-        const heard = stretchHeardBy(window, observer.participantId)
+        // Neither a whisper the observer was no party to, nor what was said
+        // before its history begins, is theirs to remember.
+        const historyCut = await historyCutOf(ctx, observer.characterId)
+        const heard = stretchHeardBy(window, observer.participantId, historyCut)
         if (heard !== window) {
-          logger.debug('[Memory] Left whispers out of a fold OTHER observer\'s stretch', {
+          logger.debug('[Memory] Cut a fold OTHER observer\'s stretch to what it heard', {
             chatId: ctx.chat.id,
             observerId: observer.characterId,
+            historyCut,
             before: window.messages.length,
-            after: heard.messages.length,
+            after: heard?.messages.length ?? 0,
           })
         }
-        const last = lastMessage.get(observer.characterId) ?? heard.messages[heard.messages.length - 1]
-        const sourceTime = firstValidIso(last?.createdAt)
+        if (!heard) continue
+        // Its own last line since then; without one it did not speak here.
+        const last = stretchSpeakers(ctx, messagesSinceCut(heard.messages, historyCut).since).lastMessage.get(observer.characterId)
+        if (!last) continue
+        const pool = subjectPool(ctx, stretchSpeakers(ctx, heard.messages).speakers)
+        const subjects = await subjectInputsFor(ctx, observer, pool, heard.nowIso)
+        if (subjects.length === 0) continue
+        const sourceTime = firstValidIso(last.createdAt)
         calls.push({
           label: `fold OTHER memory ${observer.name} → ${subjects.length} subject(s)`,
           holders: [observer],
@@ -78,8 +86,8 @@ export function otherFoldPass(): ExtractionPass {
             subjects: subjects.map(s => s.input),
             cap,
             inAutonomousRoom: ctx.inAutonomousRoom,
-            orienting: ctx.orienting,
-            clock,
+            orienting: await ctx.orientingFor(observer.characterId),
+            clock: clockAt(ctx, heard.nowIso),
           }),
           parse: raw => {
             const bySubject = parseOtherDraftsBySubject(raw, subjects.map(s => s.member.characterId), cap)
@@ -91,10 +99,10 @@ export function otherFoldPass(): ExtractionPass {
                 ...draft,
                 keywords: [...(draft.keywords ?? []).filter(k => k !== FOLD_MEMORY_KEYWORD), FOLD_MEMORY_KEYWORD],
               })),
-              source: { messageId: last?.id ?? null, createdAt: sourceTime },
+              source: { messageId: last.id, createdAt: sourceTime },
               // An undated draft happened by the observer's last line here, the
               // time its row is stamped with — not the stretch's end (bug 238).
-              anchors: { referenceIso: sourceTime ?? window.nowIso, fallbackIso: sourceTime ?? window.nowIso },
+              anchors: { referenceIso: sourceTime ?? heard.nowIso, fallbackIso: sourceTime ?? heard.nowIso },
             }))
           },
         })

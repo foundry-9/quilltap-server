@@ -192,7 +192,7 @@ describe('assembleRecall', () => {
 
   it('keeps the recap’s rows in the head on the turn it runs — a summary is no stand-in for the line', async () => {
     const bundle = await assembleRecall(plan({
-      recap: { selection: {} as never, fallbackQuery: 'the scenario' },
+      recap: { selection: {} as never, fallbackQuery: 'the scenario', summaryWithheld: async () => false },
     }))
 
     expect(bundle.pools.recap).toContain('recap-only')
@@ -373,7 +373,7 @@ describe('deliverRecall', () => {
     // A row the narrative read that no line-rendered pool delivers.
     const narrated = mem('narrated', 0, { summary: 'only the narrative mentions this' })
     repos.memories.findRecentByImportanceTier.mockResolvedValueOnce({ high: [recapOnly, narrated], medium: [], low: [] })
-    const bundle = await assembleRecall(plan({ recap: { selection: {} as never, fallbackQuery: '' }, recallSettings: { scopePolicy: 'down-weight', expandRelated: false, perTurnConversationSummaries: false } }))
+    const bundle = await assembleRecall(plan({ recap: { selection: {} as never, fallbackQuery: '', summaryWithheld: async () => false }, recallSettings: { scopePolicy: 'down-weight', expandRelated: false, perTurnConversationSummaries: false } }))
     await deliverRecall(bundle, { characterId: LYRA, chat: { id: 'chat-1' }, deliveredText: everything(bundle) })
 
     const recapLeftOut = bundle.pools.recap.filter(id => !bundle.pools.head.includes(id) && !bundle.pools.archive.includes(id))

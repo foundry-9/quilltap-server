@@ -706,6 +706,86 @@ describe('Compression Cache Service', () => {
       await expectCached('first eight', 8)
       expectStored('first eight', 8)
     })
+
+    describe('clearing an invalid stored summary (#1070)', () => {
+      const old = (overrides: object = {}) => ({
+        result: summary('stale'), messageCount: 5, createdAt: 1, systemPromptHash: 'h', scope: SCOPE, ...overrides,
+      })
+      // Each read parses the column anew, as the database does
+      const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+      const store = (compressionCache: unknown) => { row.compressionCache = compressionCache as Stored }
+
+      beforeEach(() => {
+        findById.mockImplementation(async () => copy(row))
+      })
+
+      /** Read the stored entry, and let `meanwhile` run before the read returns. */
+      const readWhile = async (count: number, seat: string | undefined, meanwhile: () => Promise<void>) => {
+        let release!: () => void
+        const held = new Promise<void>(resolve => { release = resolve })
+        findById.mockImplementationOnce(async () => { const snapshot = copy(row); await held; return snapshot })
+        const reading = getCachedCompression('chat-123', count, SCOPE, seat)
+        await tick()
+        await meanwhile()
+        release()
+        const cached = await reading
+        await tick()
+        return cached
+      }
+
+      const invalid: Array<[string, object]> = [
+        ['more than 50 messages behind', {}],
+        ['made under another reading of the chat', { messageCount: 50, scope: '1:other' }],
+      ]
+
+      it.each(invalid)('keeps a summary stored since the read, in a single-character chat (%s)', async (_name, overrides) => {
+        store(old(overrides))
+        const pass = startPass(58)
+        expect(await readWhile(60, undefined, () => pass.finish('first 58'))).toBeUndefined()
+        expectStored('first 58', 58)
+      })
+
+      it.each(invalid)("keeps a seat's summary stored since the read, in a multi-character chat (%s)", async (_name, overrides) => {
+        store({ 'seat-1': old(overrides), 'seat-2': old({ messageCount: 55 }) })
+        const pass = startPass(58, { participantId: 'seat-1' })
+        expect(await readWhile(60, 'seat-1', () => pass.finish('first 58'))).toBeUndefined()
+        expect(row.compressionCache).toMatchObject({
+          'seat-1': { messageCount: 58, result: { compressedHistory: 'first 58' } },
+          'seat-2': { messageCount: 55, result: { compressedHistory: 'stale' } },
+        })
+      })
+
+      it("clears a seat's invalid summary when only another seat's was replaced", async () => {
+        store({ 'seat-1': old(), 'seat-2': old() })
+        const pass = startPass(58, { participantId: 'seat-2' })
+        await readWhile(60, 'seat-1', () => pass.finish('first 58'))
+        expect(row.compressionCache).toEqual({ 'seat-2': expect.objectContaining({ messageCount: 58 }) })
+      })
+
+      it('clears an invalid summary nothing has replaced', async () => {
+        for (const single of [old(), { _default: old() }]) {
+          store(single)
+          await readWhile(60, undefined, async () => {})
+          expect(row.compressionCache).toBeNull()
+        }
+
+        store({ 'seat-1': old(), 'seat-2': old() })
+        await readWhile(60, 'seat-1', async () => {})
+        expect(row.compressionCache).toEqual({ 'seat-2': old() })
+      })
+
+      it('invalidating clears whatever is stored', async () => {
+        await startPass(8).finish('first eight')
+        invalidateCompressionCache('chat-123')
+        await tick()
+        expect(row.compressionCache).toBeNull()
+
+        store({ 'seat-1': old(), 'seat-2': old() })
+        invalidateCompressionCache('chat-123', 'seat-1')
+        await tick()
+        expect(row.compressionCache).toEqual({ 'seat-2': old() })
+      })
+    })
   })
 
   describe('withPersistLock', () => {

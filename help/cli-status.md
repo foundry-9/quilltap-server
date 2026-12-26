@@ -72,7 +72,7 @@ quilltap lock clean --instance Sandbox
 quilltap lock override --dry-run --instance Sandbox
 ```
 
-`lock status` shows who holds the lock and whether it is live. `lock clean` removes a stale or damaged lock and refuses (exit status 5) while the lock is held. `lock override --write` removes the lock whatever its state; without `--write` it shows what it would remove and changes nothing. Use it only when you are sure no copy of Quilltap is using the folder. [Database Protection](database-protection.md) explains the lock in full.
+`lock status` shows who holds the lock and whether it is live. For a running server it also shows the address and port the server listens on. `lock clean` removes a stale or damaged lock and refuses (exit status 5) while the lock is held. `lock override --write` removes the lock whatever its state; without `--write` it shows what it would remove and changes nothing. Use it only when you are sure no copy of Quilltap is using the folder. [Database Protection](database-protection.md) explains the lock in full.
 
 ## If something goes wrong
 

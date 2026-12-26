@@ -84,7 +84,7 @@ let nextCardId = 0;
           </div>
 
           <div class="flex flex-col gap-1">
-            <span class="qt-caption uppercase tracking-wider qt-text-brand/70">{{ edited() ? 'Your Amended Wording' : 'Proposed Refinement' }}</span>
+            <span class="qt-caption uppercase tracking-wider qt-text-brand">{{ edited() ? 'Your Amended Wording' : 'Proposed Refinement' }}</span>
             <p
               class="qt-body-sm rounded-md p-3 leading-relaxed border"
               [class]="edited() ? 'qt-bg-primary/5 qt-border-primary/30' : 'qt-bg-success/5 qt-border-success/20'"
@@ -186,7 +186,7 @@ export class OptimizerSuggestionCard {
     return SIGNIFICANCE[weight >= 0.6 ? 'high' : weight >= 0.3 ? 'medium' : 'low'];
   });
   protected readonly frame = computed(() => {
-    const look = this.decision() === 'rejected' ? 'qt-border-destructive/30 opacity-75' : this.decision() ? 'qt-border-success/40' : '';
+    const look = this.decision() === 'rejected' ? 'qt-border-destructive/30' : this.decision() ? 'qt-border-success/40' : '';
     return this.editing() ? `flex-1 ${look}` : look;
   });
 

@@ -41,7 +41,7 @@ describe('a console composer’s attachments', () => {
     expect(files.pending()[0].filename).toBe('stored.png');
     files.remove(files.pending()[0].key);
     expect(files.readyIds()).toEqual(['f2']);
-    files.clearAfterSend();
+    files.clearAfterSend(['f2']);
     expect(files.pending()).toEqual([]);
     expect(asked).toEqual(['/api/v1/calliope?action=upload', '/api/v1/calliope?action=upload', '/api/v1/calliope?action=discard-upload']);
   });
@@ -93,15 +93,32 @@ describe('a console composer’s attachments', () => {
     expect(discarded).toHaveLength(1);
   });
 
-  it('does not discard an upload that finishes after a send cleared the list', async () => {
+  it('takes away only what was sent: an upload still under way stays, and is ready for the next message (#1056)', async () => {
     const { discarded, answers } = heldUploads();
     const files = inContext(() => injectConsoleAttachments('/x'));
-    files.addFiles([new File(['a'], 'a.txt')]);
-    files.clearAfterSend();
+    files.addFiles([new File(['a'], 'a.txt'), new File(['b'], 'b.txt'), new File(['c'], 'c.txt')]);
     answers[0](storedFile('f1'));
-    await answered();
+    answers[1](jsonResponse({ error: 'Too large' }, 413));
+    await vi.waitFor(() => expect(files.pending().map((chip) => chip.status)).toEqual(['ready', 'error', 'uploading']));
+    files.clearAfterSend(['f1']);
+    expect(files.pending().map((chip) => chip.filename)).toEqual(['b.txt', 'c.txt']);
+    answers[2](storedFile('f3'));
+    await vi.waitFor(() => expect(files.readyIds()).toEqual(['f3']));
     expect(discarded).toEqual([]);
-    expect(files.pending()).toEqual([]);
+  });
+
+  it('goes on reading the thumbnail of a picture that was not sent (#1056)', async () => {
+    const { answers } = heldUploads();
+    const read = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(() => {});
+    const files = inContext(() => injectConsoleAttachments('/x'));
+    files.addFiles([new File(['a'], 'a.png', { type: 'image/png' }), new File(['b'], 'b.png', { type: 'image/png' })]);
+    answers[0](storedFile('f1'));
+    await vi.waitFor(() => expect(files.readyIds()).toEqual(['f1']));
+    files.clearAfterSend(['f1']);
+    const [sent, waiting] = read.mock.contexts as FileReader[];
+    expect(sent.onload).toBeNull();
+    expect(waiting.onload).not.toBeNull();
+    read.mockRestore();
   });
 
   it('has nothing to discard when a removed upload fails', async () => {

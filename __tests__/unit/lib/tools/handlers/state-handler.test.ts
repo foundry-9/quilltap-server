@@ -8,19 +8,23 @@
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
 
-jest.mock('@/lib/logger', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}));
+jest.mock('@/lib/logger', () => {
+  const mock: Record<string, jest.Mock> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() };
+  mock.child.mockReturnValue(mock);
+  return { logger: mock };
+});
 
 jest.mock('@/lib/repositories/factory');
 
 jest.mock('@/lib/mount-index/general-state', () => ({
   readGeneralState: jest.fn(),
+  // The cascade's reader, answering what the test gave `readGeneralState`.
+  readGeneralStateTier: jest.fn(),
   writeGeneralState: jest.fn(),
 }));
 
 import { executeStateTool } from '@/lib/tools/handlers/state-handler';
-import { readGeneralState, writeGeneralState } from '@/lib/mount-index/general-state';
+import { readGeneralStateTier, readGeneralState, writeGeneralState } from '@/lib/mount-index/general-state';
 
 const getRepositoriesMock = jest.requireMock('@/lib/repositories/factory').getRepositories as jest.Mock;
 const readGeneralStateMock = readGeneralState as jest.MockedFunction<typeof readGeneralState>;
@@ -81,6 +85,7 @@ function setup(opts: {
 beforeEach(() => {
   jest.clearAllMocks();
   readGeneralStateMock.mockResolvedValue({});
+  jest.mocked(readGeneralStateTier).mockImplementation(async () => ({ state: await readGeneralStateMock(), readable: true }));
   writeGeneralStateMock.mockResolvedValue(undefined);
 });
 

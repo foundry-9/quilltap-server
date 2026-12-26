@@ -5,8 +5,8 @@
  * writer gives is not always the path the file lands at. This module is the
  * naming half of that rule, without the conversion (`blob-transcode.ts`), so
  * a caller that must know the name beforehand can ask: `doc_write_blob`'s
- * gate, and the CLI's `stores write` preview, which runs it from the core
- * bundle (`lib/cli-core/index.ts`).
+ * gate, and the CLI's `stores write` and `stores copy` previews, which run it from
+ * the core bundle (`lib/cli-core/index.ts`).
  *
  * Pure: Node's `path` and nothing else, no logger.
  *

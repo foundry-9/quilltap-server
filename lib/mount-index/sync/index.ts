@@ -204,12 +204,17 @@ async function runSync(
     outcome: 'skipped' as const,
   }));
   const held = heldPathsOf(diskWalk);
+  // Not seen by the sync, but there: a folder that holds one cannot be removed.
+  const ignoredOnDisk = [...diskWalk.ignored, ...diskWalk.orphanSidecars];
+  const ignoredInStore = [...storeWalk.ignored, ...storeWalk.reservedPaths];
 
   const { actions, warnings: planWarnings } = planSync({
     store: storeWalk.entries,
     disk: diskWalk.entries,
     base,
     held: new HeldPaths(held),
+    ignoredOnDisk: new HeldPaths(ignoredOnDisk),
+    ignoredInStore: new HeldPaths(ignoredInStore),
     options,
     isCharacterVault: mountPoint.storeType === 'character',
     canSetDiskBirthtime: birthtimeIsSettable(),
@@ -225,6 +230,8 @@ async function runSync(
     diskEntries: diskWalk.entries.size,
     baseEntries: base.size,
     held: held.length,
+    ignoredOnDisk: ignoredOnDisk.length,
+    ignoredInStore: ignoredInStore.length,
     actions: plan.length,
     dryRun: options.dryRun,
   });

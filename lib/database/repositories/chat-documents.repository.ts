@@ -29,6 +29,18 @@ function foldSweepPath(filePath: string): string {
   return filePath.toLowerCase();
 }
 
+/** The rows at a path ({@link ChatDocumentsRepository.findByFilePath}); the job child's overlay asks it too. */
+export function rowsAtPath(rows: ChatDocument[], filePath: string): ChatDocument[] {
+  const wanted = foldSweepPath(filePath);
+  return rows.filter(r => foldSweepPath(r.filePath) === wanted);
+}
+
+/** The rows under a folder ({@link ChatDocumentsRepository.findUnderFolder}); the job child's overlay asks it too. */
+export function rowsUnderFolder(rows: ChatDocument[], folderPath: string): ChatDocument[] {
+  const prefix = foldSweepPath(folderPath.endsWith('/') ? folderPath : `${folderPath}/`);
+  return rows.filter(r => foldSweepPath(r.filePath).startsWith(prefix));
+}
+
 /**
  * Chat Documents Repository
  * Implements CRUD operations for chat-document associations.
@@ -82,6 +94,22 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
     return this._update(id, twin.isActive && !current.isActive && !('isActive' in data)
       ? { ...data, isActive: true }
       : data);
+  }
+
+  /**
+   * {@link update} for a row whose file a move is taking from `from` to another
+   * path in a database-backed store. Called in the job child, where the move is
+   * only buffered: its repository proxy shows the job's later reads the new
+   * path and sends the parent nothing, because the parent re-points the row
+   * itself once the move has been made (#1115).
+   */
+  async followMove(
+    id: string,
+    data: Partial<ChatDocument>,
+    from: { mountPointId: string; filePath: string },
+  ): Promise<void> {
+    logger.debug('A chat document follows its file', { context: 'ChatDocumentsRepository.followMove', id, ...from });
+    await this.update(id, data);
   }
 
   // ============================================================================
@@ -308,9 +336,7 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
   async findByFilePath(filePath: string): Promise<ChatDocument[]> {
     return this.safeQuery(
       async () => {
-        const wanted = foldSweepPath(filePath);
-        const all = await this.findAll();
-        const found = all.filter(r => foldSweepPath(r.filePath) === wanted);
+        const found = rowsAtPath(await this.findAll(), filePath);
         logger.debug('Found chat documents by file path', {
           context: 'ChatDocumentsRepository.findByFilePath',
           filePath,
@@ -334,9 +360,7 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
   async findUnderFolder(folderPath: string): Promise<ChatDocument[]> {
     return this.safeQuery(
       async () => {
-        const prefix = foldSweepPath(folderPath.endsWith('/') ? folderPath : `${folderPath}/`);
-        const all = await this.findAll();
-        const found = all.filter(r => foldSweepPath(r.filePath).startsWith(prefix));
+        const found = rowsUnderFolder(await this.findAll(), folderPath);
         logger.debug('Found chat documents under a folder', {
           context: 'ChatDocumentsRepository.findUnderFolder',
           folderPath,

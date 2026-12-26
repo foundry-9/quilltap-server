@@ -89,7 +89,8 @@ export function askedFromNote(chat: { id: string; title?: string | null; chatTyp
 }
 
 export type BrahmaQueryResult =
-  | { ok: true; answer: string }
+  /** `endedWithoutReason`: the answer may be missing its ending (see `OneShotLoopResult`). */
+  | { ok: true; answer: string; endedWithoutReason?: true }
   | { ok: false; detail: string }
 
 /**
@@ -208,7 +209,12 @@ export async function runBrahmaQuery(opts: RunBrahmaQueryOptions): Promise<Brahm
       logLabel: 'Brahma one-shot',
     })
 
-    return result.ok ? { ok: true, answer: result.answer } : { ok: false, detail: result.detail }
+    if (!result.ok) return { ok: false, detail: result.detail }
+    return {
+      ok: true,
+      answer: result.answer,
+      ...(result.endedWithoutReason ? { endedWithoutReason: true as const } : {}),
+    }
   } finally {
     run.end()
   }

@@ -71,6 +71,7 @@ beforeEach(() => {
     headAndShoulders: 'h', short: 's', medium: 'm', long: 'l', complete: 'c', humanoid: false,
   }));
   getRepositoriesMock.mockReturnValue({
+    docMountFileLinks: { findByMountPointAndPath: async () => null },
     characters: { findByIdRaw: jest.fn().mockResolvedValue(ROW) },
     docMountDocuments: {
       findManyByMountPointsAndPath: jest.fn(async (_ids: string[], path: string) => docsAt(path)),

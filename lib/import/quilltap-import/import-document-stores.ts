@@ -25,6 +25,7 @@ import {
 } from '@/lib/schemas/mount-index.types';
 import { type ImportOptions, type IdMappingState, type DocumentStoreImportCounts, getPreserveIdsCreateOptions } from './types';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
+import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { emptyStore } from '@/lib/mount-index/delete-store-cascade';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { convertWrittenSvgBlobs, svgConversionWarning } from '@/lib/mount-index/svg-blob-conversion';
@@ -284,20 +285,26 @@ export async function importDocumentStores(
 
     try {
       // Under preserveIds the bundle's folder ids ARE the created ids, so the
-      // verbatim parentId is simply correct — the parent row was created at
-      // exactly that id one iteration earlier. Without preserveIds the source
-      // parentId means nothing here; resolve the parent by path instead
-      // (parent-first ordering guarantees it is already in the map).
+      // carried parentId is right when that folder is here: imported one
+      // iteration earlier, or already in this store. A bundle can also carry a
+      // parentId whose folder row was gone when it was made (#1118). Then, and
+      // always without preserveIds, where a source id means nothing, the parent
+      // is the folder at the parent path, made when the store has none.
       const preserveFolderId =
         options.preserveIds && folder.id ? { id: folder.id as string } : undefined;
       const parentPath = folderPath.includes('/')
         ? folderPath.slice(0, folderPath.lastIndexOf('/'))
         : '';
-      const parentId = preserveFolderId
-        ? folder.parentId ?? null
-        : parentPath
-          ? folderIdByPath.get(folderPathKey(targetMountId, parentPath)) ?? null
-          : null;
+      let parentId: string | null = null;
+      if (preserveFolderId && folder.parentId) {
+        parentId = folderIdBySourceId.get(folder.parentId)
+          ?? ((await globalRepos.docMountFolders.findById(folder.parentId))?.mountPointId === targetMountId ? folder.parentId : null);
+      }
+      if (!parentId && parentPath) {
+        parentId = folderIdByPath.get(folderPathKey(targetMountId, parentPath))
+          ?? await ensureFolderPath(targetMountId, parentPath);
+        moduleLogger.debug('Imported folder filed under its parent by path', { mountPointId: targetMountId, folderPath, parentId });
+      }
 
       const created = await globalRepos.docMountFolders.create(
         {

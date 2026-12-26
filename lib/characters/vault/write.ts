@@ -18,7 +18,7 @@ import { getRepositories } from '@/lib/repositories/locator';
 import type { Character, CharacterRow } from '@/lib/schemas/character.types';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
-import { projectArrayIntoVaultFolder } from '@/lib/mount-index/vault-projection';
+import { assertFixedPathsFree, projectArrayIntoVaultFolder, setAsideUpload } from '@/lib/mount-index/vault-projection';
 import {
   CHARACTER_VAULT_ENTRIES,
   MANAGED_FIELDS,
@@ -71,7 +71,9 @@ export interface VaultManagedFieldsWriteResult {
  * Project every managed field of an in-memory character into its vault. A
  * file whose codec renders `null` (no metadata in hand, no physical
  * description) is left as it is. Wardrobe and Inventory are side-stores with
- * their own writers and are never touched here.
+ * their own writers and are never touched here. An upload that is not a
+ * document at one of the paths is renamed out of the way first
+ * (`setAsideUpload`): the record cannot do without its files.
  */
 export async function writeCharacterVaultManagedFields(
   mountPointId: string,
@@ -90,6 +92,7 @@ export async function writeCharacterVaultManagedFields(
       case 'file': {
         const content = entry.render(character);
         if (content === null) break;
+        await setAsideUpload(mountPointId, entry.path);
         await writeDatabaseDocument(mountPointId, entry.path, content);
         result.singleFileWriteCount++;
         break;
@@ -101,6 +104,7 @@ export async function writeCharacterVaultManagedFields(
           break;
         }
         for (const [path, content] of files) {
+          await setAsideUpload(mountPointId, path);
           await writeDatabaseDocument(mountPointId, path, content);
           result.singleFileWriteCount++;
         }
@@ -135,6 +139,10 @@ export async function writeCharacterVaultManagedFields(
  * vault disagrees with. A character with no vault but a patch carrying managed
  * fields is a bug elsewhere (every character is provisioned on create); the
  * vault is provisioned on the fly — the scaffold only — and logged loudly.
+ *
+ * Every single-file path the patch touches is checked before the first write:
+ * an upload that is not a document at any of them refuses the whole save with
+ * `FixedPathOccupiedError` (#1033).
  */
 export async function applyDocumentStoreWriteOverlay(
   characterId: string,
@@ -165,6 +173,11 @@ export async function applyDocumentStoreWriteOverlay(
   const mountPointId = row.characterDocumentMountPointId as string;
   const ctx: VaultContext = { characterId, mountPointId };
   const current = (path: string) => readVaultFileStrict(mountPointId, path, characterId);
+
+  await assertFixedPathsFree(
+    mountPointId,
+    touched.flatMap((entry) => (entry.kind === 'file' ? [entry.path] : entry.kind === 'composite' ? entry.paths : [])),
+  );
 
   for (const entry of touched) {
     switch (entry.kind) {

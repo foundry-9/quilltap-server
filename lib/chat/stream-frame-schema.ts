@@ -197,6 +197,11 @@ export const StreamFrameSchema = z.discriminatedUnion('kind', [
     turn: TurnInfoSchema.optional(),
     /** `outcome: 'empty'` — why the provider returned nothing, in words. */
     emptyResponseReason: z.string().optional(),
+    /**
+     * The reply is saved, but its provider never said why it stopped, so it may
+     * have been cut off partway (#1091). The client says so.
+     */
+    endedWithoutReason: z.boolean().optional(),
     /** `outcome: 'skipped' | 'yielded'` — the seat that passed or yielded. */
     skippedParticipantId: z.string().nullable().optional(),
     provider: z.string().optional(),
@@ -273,11 +278,13 @@ export const StreamFrameSchema = z.discriminatedUnion('kind', [
   /**
    * A message the server already saved mid-turn, surfaced at once rather than
    * at the post-turn refresh. The client inserts it deduped by `id`.
+   * `endedWithoutReason` (a Carina answer only) as on `done`.
    */
   z.object({
     kind: z.literal('posted'),
     what: z.enum(['carinaAnswer', 'hostAnnouncement', 'pascalResult']),
     message: PostedMessageSchema,
+    endedWithoutReason: z.boolean().optional(),
     ...seat,
   }),
   /** Storyteller: the round's board as it opened. */
@@ -319,8 +326,8 @@ export const StreamFrameSchema = z.discriminatedUnion('kind', [
     content: z.string().optional(),
     ...seat,
   }),
-  /** A swipe regeneration finished; `message` is the persisted swipe. */
-  z.object({ kind: z.literal('swipeDone'), message: PostedMessageSchema, ...seat }),
+  /** A swipe regeneration finished; `message` is the persisted swipe. `endedWithoutReason` as on `done`. */
+  z.object({ kind: z.literal('swipeDone'), message: PostedMessageSchema, endedWithoutReason: z.boolean().optional(), ...seat }),
   /** The Green Room narrating a chat's opening (D7 of the opening spec). */
   z.object({ kind: z.literal('greenRoom'), greenRoom: GreenRoomEventSchema, ...seat }),
   /**
@@ -328,7 +335,8 @@ export const StreamFrameSchema = z.discriminatedUnion('kind', [
    * wardrobe designer). `result` is the surface's own payload — e.g.
    * `{ scenario, webAvailable }`, `{ draft, structured }`,
    * `{ proposal, reach }` — which its client reads; `toolsExecuted` counts
-   * the tool calls the run made. Never sent on a Salon turn.
+   * the tool calls the run made. `endedWithoutReason` as on `done`: the draft
+   * may be missing its ending (#1112). Never sent on a Salon turn.
    */
   z.object({
     kind: z.literal('agentResult'),
@@ -337,6 +345,7 @@ export const StreamFrameSchema = z.discriminatedUnion('kind', [
     modelName: z.string().optional(),
     usage: UsageSchema.optional(),
     toolsExecuted: z.number().optional(),
+    endedWithoutReason: z.boolean().optional(),
     ...seat,
   }),
 ])

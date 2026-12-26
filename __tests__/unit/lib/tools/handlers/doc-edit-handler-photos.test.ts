@@ -136,6 +136,8 @@ jest.mock('@/lib/files/stored-file-ref', () => ({
   readStoredFileBytes: jest.fn(),
 }));
 
+jest.mock('@/lib/background-jobs/child/host-rpc-client', () => ({ callHost: jest.fn() }));
+
 jest.mock('@/lib/photos/chunk-extracted-text', () => ({
   chunkAndInsertExtractedText: jest.fn().mockResolvedValue({ chunksCreated: 2, plainTextLength: 1000 }),
 }));
@@ -218,6 +220,7 @@ const mockRepos = {
   docMountPoints: { findById: jest.fn(), refreshStats: jest.fn().mockResolvedValue(undefined) },
   docMountFileLinks: {
     linkBlobContent: jest.fn(),
+    deleteWithGC: jest.fn(),
     findByMountPointId: jest.fn().mockResolvedValue([]),
     findByMountPointAndPath: jest.fn(),
     findByIdWithContent: jest.fn(),
@@ -253,6 +256,8 @@ jest.mock('@/lib/repositories/factory', () => ({
 
 import { executeDocEditTool, DOC_EDIT_TOOL_NAMES } from '@/lib/tools/handlers/doc-edit-handler';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
+import { callHost } from '@/lib/background-jobs/child/host-rpc-client';
+import { getChildRepositoriesProxy, runWithJobScope } from '@/lib/background-jobs/child/child-repositories-proxy';
 import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-attachment';
 import { readSourceFiles, stripComments } from '../../../../helpers/source-tree';
 import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
@@ -418,6 +423,42 @@ describe('photo album handlers', () => {
       expect(out.relative_path).toMatch(/^photos\//);
       // The provenance came from the link's meta; no files row read or written.
       expect(linkArgs.extractedText).toContain('A glass-roofed sunroom at dusk');
+    });
+
+    describe('in the job child (an autonomous room, #1072)', () => {
+      beforeEach(() => {
+        process.env.QUILLTAP_JOB_CHILD = '1';
+        mockGetImageById.mockResolvedValue(buildFileEntry());
+      });
+      afterEach(() => {
+        delete process.env.QUILLTAP_JOB_CHILD;
+        expect(mockRepos.docMountFileLinks.linkBlobContent).not.toHaveBeenCalled();
+      });
+
+      it('reports the link the parent made', async () => {
+        jest.mocked(callHost).mockResolvedValueOnce({
+          ok: true,
+          saved: {
+            mountPointName: "Friday's Vault", relativePath: 'photos/sunroom.webp', linkId: 'real-link',
+            keptAt: '2026-03-04T05:06:07.008Z', fileId: 'img-uuid-1', sha256: IMAGE_BYTES_SHA,
+          },
+        });
+        const result = await executeDocEditTool('keep_image', { uuid: 'img-uuid-1' }, baseContext);
+        expect(callHost).toHaveBeenCalledWith('saveImageToAlbum', expect.objectContaining({ mountPointId: 'mp-friday', fileId: 'img-uuid-1' }));
+        expect(result).toMatchObject({ success: true, result: { link_id: 'real-link', relative_path: 'photos/sunroom.webp' } });
+      });
+
+      it('says the picture is already kept when the parent answers so', async () => {
+        jest.mocked(callHost).mockResolvedValueOnce({
+          ok: false, code: 'ALREADY_SAVED', message: 'Image already saved',
+          existingRelativePath: 'photos/old.webp', existingCreatedAt: '2026-03-01T00:00:00.000Z',
+        });
+        const result = await executeDocEditTool('keep_image', { uuid: 'img-uuid-1' }, baseContext);
+        expect(result).toMatchObject({
+          success: false,
+          error: 'Image already kept by Friday on 2026-03-01T00:00:00.000Z as photos/old.webp',
+        });
+      });
     });
 
     it('rejects when image is not found', async () => {
@@ -586,7 +627,7 @@ describe('photo album handlers', () => {
       expect(payload.images).toHaveLength(0);
     });
 
-    it('runs semantic search when query is set, then dedupes by linkId', async () => {
+    it('runs semantic search when query is set, then dedupes by album path', async () => {
       mockSearchDocChunks.mockResolvedValue([
         {
           chunkId: 'c1',
@@ -620,6 +661,21 @@ describe('photo album handlers', () => {
       const payload = result.result as { images: Array<Record<string, unknown>>; total: number };
       expect(payload.total).toBe(1);
       expect(payload.images[0].relevance_score).toBeCloseTo(0.82, 2);
+    });
+
+    it('a deleted copy does not hide the kept copy of the same stored file from a search (#1106)', async () => {
+      const hit = (relativePath: string, score: number) => ({
+        chunkId: relativePath, mountPointId: 'mp-friday', mountPointName: "Friday's Vault", fileId: 'file-row-1',
+        fileName: 'pic.webp', relativePath, chunkIndex: 0, headingContext: null, content: 'sunroom...', score,
+      });
+      mockSearchDocChunks.mockResolvedValue([hit('photos/old.webp', 0.9), hit('photos/new.webp', 0.7)]);
+      mockRepos.docMountFileLinks.findByMountPointAndPath.mockImplementation(async (_store: string, relativePath: string) =>
+        relativePath === 'photos/new.webp' ? buildLink({ id: 'link-new', relativePath }) : null);
+
+      const result = await executeDocEditTool('list_images', { query: 'sunroom dusk' }, baseContext);
+      const payload = result.result as { images: Array<Record<string, unknown>>; total: number };
+      expect(payload.images.map((image) => image.uuid)).toEqual(['link-new']);
+      expect(payload.total).toBe(1);
     });
   });
 
@@ -701,6 +757,41 @@ describe('photo album handlers', () => {
       const result = await executeDocEditTool('show_image', { uuid: 'link-tool' }, baseContext);
       expect(result.success).toBe(true);
       expect((result.result as Array<Record<string, unknown>>)[0].id).toBe('link-1');
+    });
+
+    describe('after the copy was deleted earlier in an autonomous turn (#1100)', () => {
+      const deleted = buildLink({ id: 'link-old', relativePath: 'photos/old.webp' });
+      const keptAgain = buildLink({ id: 'link-new', relativePath: 'photos/new.webp' });
+      const outside = buildLink({ id: 'link-tool', mountPointId: 'mp-lantern', relativePath: 'tool/generated.webp' });
+
+      beforeEach(() => {
+        process.env.QUILLTAP_JOB_CHILD = '1';
+        // The deleted copy's row is still there, and is found first.
+        mockRepos.docMountFileLinks.findByIdWithContent.mockImplementation(async (id: string) =>
+          [deleted, keptAgain, outside].find((l) => l.id === id) ?? null);
+      });
+      afterEach(() => {
+        delete process.env.QUILLTAP_JOB_CHILD;
+      });
+
+      const showAfterDelete = (uuid: string) =>
+        runWithJobScope('job-1', async () => {
+          await getChildRepositoriesProxy().docMountFileLinks.deleteWithGC('link-old');
+          return executeDocEditTool('show_image', { uuid }, baseContext);
+        });
+
+      it.each(['link-tool', 'link-old'])('shows the new copy when asked for %s', async (uuid) => {
+        mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([deleted, keptAgain]);
+        const result = await showAfterDelete(uuid);
+        expect(result).toMatchObject({ success: true, result: [{ id: 'link-new', filename: 'new.webp' }] });
+      });
+
+      it('finds no kept picture when it was not kept again', async () => {
+        mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([deleted]);
+        const result = await showAfterDelete('link-old');
+        expect(result.success).toBe(false);
+        expect(result.error).toMatch(/No kept image found for uuid link-old/);
+      });
     });
 
     it('refuses a picture outside the album with no kept copy, pointing at keep_image', async () => {

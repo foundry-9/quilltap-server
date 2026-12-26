@@ -78,7 +78,16 @@ export class ProviderModelsRepository extends AbstractBaseRepository<ProviderMod
   }
 
   /**
-   * Bulk upsert models for a provider (used when fetching model list)
+   * Save a provider's fetched model list as the whole of what it offers:
+   * every listed model is upserted, and a saved row for the same provider,
+   * model type and base URL that the list does not name is removed (#1086).
+   * Pass a complete list, never a page or a selection of one.
+   *
+   * An empty list removes nothing. That is what keeps the saved rows through an
+   * outage, so a provider that cannot fetch its list must answer `[]` or throw,
+   * never a built-in list; `chat-model-list-failure.test.ts` holds the bundled
+   * ones to it. Rows are not saved per key, so where two keys see different
+   * models the last list saved stands.
    */
   async upsertModelsForProvider(
     provider: string,
@@ -92,7 +101,7 @@ export class ProviderModelsRepository extends AbstractBaseRepository<ProviderMod
     }>,
     modelType: ModelType = 'chat',
     baseUrl?: string
-  ): Promise<{ created: number; updated: number }> {
+  ): Promise<{ created: number; updated: number; removed: number }> {
     let created = 0;
     let updated = 0;
 
@@ -124,6 +133,13 @@ export class ProviderModelsRepository extends AbstractBaseRepository<ProviderMod
       }
     }
 
+    const removed = await this.removeUnlisted(
+      provider,
+      models.map((m) => m.modelId),
+      modelType,
+      baseUrl
+    );
+
     logger.info('Bulk upsert completed for provider', {
       provider,
       modelType,
@@ -131,9 +147,45 @@ export class ProviderModelsRepository extends AbstractBaseRepository<ProviderMod
       totalModels: models.length,
       created,
       updated,
+      removed,
     });
 
-    return { created, updated };
+    return { created, updated, removed };
+  }
+
+  /**
+   * Remove the saved rows of one provider, model type and base URL whose model
+   * is not in `listedIds`. The ids are the list as fetched, so a model whose
+   * upsert failed keeps the row it had. A failed delete is logged and counts as
+   * none removed; the refreshed rows stand.
+   */
+  private async removeUnlisted(
+    provider: string,
+    listedIds: string[],
+    modelType: ModelType,
+    baseUrl?: string
+  ): Promise<number> {
+    if (listedIds.length === 0) {
+      logger.debug('Empty model list; saved provider models kept', { provider, modelType, baseUrl });
+      return 0;
+    }
+
+    try {
+      return await this.deleteMany({
+        provider,
+        modelType,
+        baseUrl: baseUrl || null,
+        modelId: { $nin: listedIds },
+      } as TypedQueryFilter<ProviderModel>);
+    } catch (error) {
+      logger.warn('Failed to remove provider models no longer listed', {
+        provider,
+        modelType,
+        baseUrl,
+        error: getErrorMessage(error),
+      });
+      return 0;
+    }
   }
 
   /** The upsert behind both public entry points, saying whether it created the row. */

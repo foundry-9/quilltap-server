@@ -13,7 +13,7 @@ jest.mock('@/lib/logger', () => {
   return { logger }
 })
 
-import { dissociateStoredFile } from '@/lib/files/dissociate-stored-file'
+import { dissociateCharacters, dissociateStoredFile } from '@/lib/files/dissociate-stored-file'
 
 function makeRepos(subjects: Map<string, string[]>) {
   const messages = [
@@ -27,9 +27,9 @@ function makeRepos(subjects: Map<string, string[]>) {
       updateMessage: jest.fn(async () => undefined),
     },
     characters: {
-      findByDefaultImageId: jest.fn(async (id: string) => (id === 'link-1' ? [{ id: 'char-1', avatarOverrides: [] }] : [])),
-      findByAvatarOverrideImageId: jest.fn(async (id: string) =>
-        (id === 'link-1' ? [{ id: 'char-2', avatarOverrides: [{ chatId: 'chat-1', imageId: 'link-1' }, { chatId: 'chat-2', imageId: 'link-keep' }] }] : [])),
+      findByDefaultImageIds: jest.fn(async (ids: readonly string[]) => (ids.includes('link-1') ? [{ id: 'char-1', avatarOverrides: [] }] : [])),
+      findByAvatarOverrideImageIds: jest.fn(async (ids: readonly string[]) =>
+        (ids.includes('link-1') ? [{ id: 'char-2', avatarOverrides: [{ chatId: 'chat-1', imageId: 'link-1' }, { chatId: 'chat-2', imageId: 'link-keep' }] }] : [])),
       update: jest.fn(async () => undefined),
     },
     docMountLinkMeta: { findSubjectsByLinkIds: jest.fn(async () => subjects) },
@@ -77,4 +77,25 @@ it('walks the subjects it is given when no link holds the file', async () => {
   expect(repos.docMountLinkMeta.findSubjectsByLinkIds).not.toHaveBeenCalled()
   expect(repos.chats.updateMessage).toHaveBeenCalledWith('chat-1', 'msg-2', expect.objectContaining({ attachments: [] }))
   expect(repos.docMountFileLinks.removeSubjects).not.toHaveBeenCalled()
+})
+
+it('goes on to the next character when one cannot be updated', async () => {
+  const repos = makeRepos(new Map())
+  repos.characters.update.mockRejectedValueOnce(new Error('the vault is not readable'))
+
+  const result = await dissociateCharacters(['link-1'], asRepos(repos))
+
+  expect(repos.characters.update).toHaveBeenCalledWith('char-2', { avatarOverrides: [{ chatId: 'chat-2', imageId: 'link-keep' }] })
+  expect(result).toEqual({ portraitsCleared: 0, overridesCleared: 1 })
+})
+
+it('leaves the characters alone when the caller has already seen to them', async () => {
+  const repos = makeRepos(new Map())
+
+  await dissociateStoredFile({ linkId: 'link-1', refIds: ['link-1'], fileName: 'map.webp', charactersDone: true }, asRepos(repos))
+
+  expect(repos.characters.findByDefaultImageIds).not.toHaveBeenCalled()
+  expect(repos.characters.findByAvatarOverrideImageIds).not.toHaveBeenCalled()
+  expect(repos.characters.update).not.toHaveBeenCalled()
+  expect(repos.docMountFileLinks.removeSubjects).toHaveBeenCalledWith('link-1')
 })

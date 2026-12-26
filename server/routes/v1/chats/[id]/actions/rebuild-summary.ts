@@ -17,13 +17,15 @@
 
 import { logger } from '@/lib/logger';
 import { badRequest, conflict, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { withdrawContextSummary } from '@/lib/chat/context-summary';
 import { enqueueContextSummary } from '@/lib/background-jobs/queue-service';
 import { publishRealtime } from '@/lib/realtime/bus';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 
 /**
- * Clear the running summary and enqueue a rebuild.
+ * Withdraw the running summary, with its whisper and its vault copies, and
+ * enqueue a rebuild.
  */
 export async function handleRebuildSummary(
   chatId: string,
@@ -52,20 +54,14 @@ export async function handleRebuildSummary(
       : undefined;
     const connectionProfile = participantProfile ?? availableProfiles[0];
 
-    // One update: summary, its anchor set, and the fold cursor go together, so
-    // there is no window where a fold could advance a cursor over a summary
-    // that is already gone.
+    // Everything goes before the job is queued: a rebuild that is slow or fails
+    // must not leave the old summary for a character to read.
     //
     // `lastFullRebuildTurn` is deliberately left where it is. Zeroing it would
     // put the next gate evaluation over T_HARD_TURN_THRESHOLD on any chat past
     // turn 50 and route the rebuild straight into the single-shot path this
     // action exists to avoid.
-    await repos.chats.update(chatId, {
-      contextSummary: null,
-      summaryAnchorMessageIds: [],
-      lastSummaryTurn: 0,
-      updatedAt: new Date().toISOString(),
-    });
+    await withdrawContextSummary(chat, { resetFullRebuildTurn: false });
 
     const jobId = await enqueueContextSummary({
       chatId,

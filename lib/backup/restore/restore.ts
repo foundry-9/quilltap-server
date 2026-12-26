@@ -44,6 +44,7 @@ import { profileKindBase } from '@/lib/profiles/kind-descriptors';
 import { restoreProfilesOfKind } from '@/lib/profiles/transfer';
 import type { DefaultableProfile } from '@/lib/database/repositories/defaultable-profile.repository';
 import { memoryIndex } from '@/lib/memory/index-store';
+import { dropChildMemoryIndex } from '@/lib/memory/index-store/child-cache';
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions';
 import {
   requireCommonplaceMirrorRewrite,
@@ -86,6 +87,7 @@ import { assertReplaceKeepsNothingUnread } from '../unread-parts';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
 import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store-claims';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
+import { hasMissingFolderRefs, repairMissingFolderRefs } from '@/migrations/lib/missing-folder-refs';
 import { convertWrittenSvgBlobs, svgConversionWarning } from '@/lib/mount-index/svg-blob-conversion';
 import { reconcileStoreNames } from '@/lib/mount-index/reconcile-store-names';
 import { reconcileChatDocumentStores } from '@/lib/chat-documents/store-ref';
@@ -445,6 +447,7 @@ export async function restore(
     // a memory that arrived without an embedding takes the mirror's.
     const legacyVectors = new Map((data.vectorEntries || []).map((e) => [e.id, e.embedding]));
     let legacyVectorsAdopted = 0;
+    const charactersWithRestoredMemories = new Set<string>();
     for (const memory of data.memories) {
       await restoreRow(memoryTally, 'memory', memory.id, memory.id, async () => {
         const { id, createdAt, updatedAt, ...memoryData } = memory;
@@ -470,15 +473,22 @@ export async function restore(
           throw new Error('Character not found or access denied');
         }
         await globalRepos.memories.create(cleanMemoryData as Parameters<typeof globalRepos.memories.create>[0], { id, ...archivedTimestamps(memory) });
+        charactersWithRestoredMemories.add(memory.characterId);
         if (adoptsLegacyVector) legacyVectorsAdopted++;
       });
     }
     // The index is the rows just written; drop any cached copy so the next
-    // search reads them.
+    // search reads them. The job child keeps its own copies, and jobs go on
+    // running during a restore: one that searched while the rows were being
+    // written cached a partial index, so the child is told as well (#1012).
     memoryIndex.reloadAll();
+    for (const characterId of charactersWithRestoredMemories) {
+      dropChildMemoryIndex(characterId);
+    }
     moduleLogger.debug('Restored memories', {
       total: data.memories.length,
       restored: memoryTally.written,
+      characters: charactersWithRestoredMemories.size,
       legacyVectorsAdopted,
     });
 
@@ -980,6 +990,31 @@ export async function restore(
         const { id, createdAt, updatedAt, ...linkData } = coerceDocMountFileLinkRow(link);
         await globalRepos.docMountFileLinks.create(linkData, { id: link.id, ...archivedTimestamps(link) });
       });
+    }
+
+    // 22d-i. Folder references. The rows above went in as the backup held them,
+    // and a backup made before 5.0.2 can hold a link or a folder whose folder
+    // row is gone (#1110). The migration that repairs those has run here
+    // already, or never will (#1118), so the same repair runs now: before any
+    // later step finds a file's folder, and leaving each row's archived date.
+    try {
+      const mountIndexDb = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
+      if (mountIndexDb && hasMissingFolderRefs(mountIndexDb)) {
+        const refiled = repairMissingFolderRefs(mountIndexDb, {
+          stampUpdatedAt: false,
+          onSkipped: (kind, id, error) =>
+            moduleLogger.warn('Could not re-file a restored row whose folder is missing', { kind, id, error: getErrorMessage(error) }),
+        });
+        moduleLogger.info('Re-filed document-store rows whose folder was missing', refiled);
+        if (refiled.skipped > 0) {
+          warnings.push(`${refiled.skipped} document-store file(s) or folder(s) name a folder that is missing and could not be re-filed`);
+        }
+      } else {
+        moduleLogger.debug('No document-store rows to re-file', { mountIndexAvailable: !!mountIndexDb });
+      }
+    } catch (error) {
+      warnings.push(`Failed to re-file document-store rows whose folder is missing: ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to re-file document-store rows whose folder is missing', { error });
     }
 
     // 22d-bis. Link aliases: each retired files.id the 4.17 reference rewrite

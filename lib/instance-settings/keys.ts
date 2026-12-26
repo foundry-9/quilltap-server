@@ -118,6 +118,7 @@ export const STATE_KEYS = [
   'fileReferenceRetarget',
   'fileReferenceSweepArchive',
   'workspaceScopeId',
+  'consoleUploads',
 ] as const;
 
 export type PreferenceValueKey = (typeof PREFERENCE_VALUE_KEYS)[number];
@@ -202,6 +203,26 @@ export interface InstanceSettingKeyEntry {
   readonly default: unknown;
   readonly idFields?: readonly InstanceSettingIdField[];
 }
+
+/**
+ * One file a console composer uploaded, as it was stored: the mark that tells
+ * it from a file the person put in the same folder (#1055).
+ */
+const ConsoleUploadEntrySchema = z.object({
+  /** The persona's folder at the root of Quilltap General. */
+  folder: z.string(),
+  /** Its path in Quilltap General when it was stored. */
+  path: z.string(),
+  /** The hash of the stored bytes. */
+  sha256: z.string(),
+  /** ISO 8601. */
+  uploadedAt: z.string(),
+});
+export type ConsoleUploadEntry = z.infer<typeof ConsoleUploadEntrySchema>;
+
+/** The console upload ledger, by mount-file link id. */
+export const ConsoleUploadsSchema = z.record(z.string(), ConsoleUploadEntrySchema);
+export type ConsoleUploads = z.infer<typeof ConsoleUploadsSchema>;
 
 /** The default a schema gives an absent value (its `.default()`, else undefined). */
 function schemaDefault(schema: z.ZodType): unknown {
@@ -339,6 +360,8 @@ export const INSTANCE_SETTING_KEYS: Readonly<Record<InstanceSettingKey, Instance
   // A random id minted at first read (#663). The browser scopes its saved
   // workspace layout by it, so instances sharing an origin keep their own tabs.
   workspaceScopeId: state('text', z.string()),
+  // The console uploads the daily maintenance has not settled yet (#1055).
+  consoleUploads: state('json', ConsoleUploadsSchema),
 };
 
 /** The class of any stored key; one the registry does not name is `state`. */

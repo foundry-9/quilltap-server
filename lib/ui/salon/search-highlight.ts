@@ -51,6 +51,10 @@ function collectRanges(container: HTMLElement, pattern: RegExp): Range[] {
 /**
  * Paint every match of `query` inside `container`, following the page as rows
  * come and go. Returns what takes the paint away.
+ *
+ * The query is painted literally. The caller settles its form first
+ * (`conversationQueryInForce`): the page holds only the rows on screen, so what
+ * is drawn here cannot say what the conversation holds.
  */
 export function paintSearchHighlight(container: HTMLElement | null, query: string | null): () => void {
   const pattern = query ? conversationQueryPattern(query) : null

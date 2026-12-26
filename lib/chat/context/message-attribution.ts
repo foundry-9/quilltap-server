@@ -103,6 +103,40 @@ export function historyCutFor(
 }
 
 /**
+ * {@link historyCutFor}, asked from outside the chat's own turns (what a seat
+ * may take from this chat to somewhere else): null as well for a seat that was
+ * in the chat from the start and never came back from a removal.
+ *
+ * An imported transcript makes the difference. Its seats are all dated at the
+ * import, after every line they spoke, and none of them joined late. So the
+ * chat's earliest seats are not late joiners, unless the chat is itself a
+ * continuation: there a seat's date is set on purpose, and a cast of nothing
+ * but late joiners is possible.
+ *
+ * A seat that has left and not come back keeps the reach of its last stay: the
+ * removal would otherwise stand in for a return and hide the stay itself.
+ *
+ * `events` is the chat's whole transcript, oldest first.
+ */
+export function lateJoinCutFor(
+  chat: { participants: ReadonlyArray<Pick<ChatParticipantBase, 'createdAt'>> },
+  seat: Pick<ChatParticipantBase, 'id' | 'hasHistoryAccess' | 'createdAt'> & Partial<Pick<ChatParticipantBase, 'status'>>,
+  events: ReadonlyArray<object>,
+): string | null {
+  const farewell = seat.status === 'removed'
+    ? (events as ReadonlyArray<PresenceRow>).findLastIndex(
+        ({ hostEvent }) => hostEvent?.participantId === seat.id && hostEvent.toStatus === 'removed')
+    : -1
+  const cut = historyCutFor(seat, farewell >= 0 ? events.slice(0, farewell) : events)
+  if (cut === null || cut !== seat.createdAt) return cut
+  const joinedAt = Date.parse(seat.createdAt)
+  if (chat.participants.some(p => Date.parse(p.createdAt) < joinedAt)) return cut
+  const isContinuation = (events as ReadonlyArray<{ systemSender?: string | null; systemKind?: string | null }>)
+    .some(e => e.systemSender === 'host' && e.systemKind === 'continuation-from')
+  return isContinuation ? cut : null
+}
+
+/**
  * The messages a seat may read: all of them with no cut, else those from the
  * cut ({@link historyCutFor}) on, and every established fact.
  */

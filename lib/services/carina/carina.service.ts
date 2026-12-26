@@ -58,9 +58,9 @@ import {
 } from '@/lib/services/chat-message/streaming.service';
 import {
   processToolCalls,
-  detectToolCallsInResponse,
   createToolContext,
 } from '@/lib/services/chat-message/tool-execution.service';
+import { cutOffToolResults, readRequestedToolCalls } from '@/lib/services/chat-message/requested-tool-calls';
 import {
   buildAssistantToolCallMessage,
   buildToolResultMessages,
@@ -71,8 +71,9 @@ import { stampAccessed } from '@/lib/memory/recall/deliver';
 import { findCharactersByName } from '@/lib/services/character-resolver';
 import { capCarinaModelParams, assessAnswerCoherence } from './answer-guards';
 import { profileParams } from '@/lib/llm/cheap-llm';
+import { endedWithoutFinishReason } from '@/lib/llm/extract-finish-reason';
 import { learnContextWindow } from '@/lib/llm/model-context-data';
-import { currentTurnStopSignal } from '@/lib/chat/turn-control';
+import { currentTurnStopSignal, isCurrentTurnStopped } from '@/lib/chat/turn-control';
 import { fitHistoryToWindow } from '@/lib/services/chat-message/turn-fit';
 import { countToolSchemaTokens } from '@/lib/tokens/token-counter';
 import { renderRelevant } from '@/lib/memory/recall/render';
@@ -131,9 +132,10 @@ export interface RunCarinaQueryOptions {
    * absent in the autonomous-room/forked-child path, where there is no client
    * stream — there the existing refresh keeps surfacing answers. Must never
    * throw; the wrapper below swallows and logs any error so a posted answer is
-   * never undone by a failed emit.
+   * never undone by a failed emit. `endedWithoutReason`: the provider never
+   * said why the answer stopped, so it may be missing its ending (#1107).
    */
-  onPosted?: (message: MessageEvent) => void;
+  onPosted?: (message: MessageEvent, endedWithoutReason: boolean) => void;
   /**
    * The asking turn's effect ceiling (a storyteller bid, an autonomous room
    * without destructive permission). The answerer's tool loop runs under it,
@@ -456,11 +458,14 @@ async function answerAsBrahma(opts: RunCarinaQueryOptions): Promise<CarinaResult
       return { ok: false, error: { kind: 'llm-failed', detail: 'failed to persist answer', characterName: 'Brahma' } };
     }
 
+    // A stopped answer was cut off by the operator, who knows it.
+    const endedWithoutReason = result.endedWithoutReason === true && !isCurrentTurnStopped();
+
     // Surface live over the caller's SSE stream, exactly as the normal path. A
     // failed emit must never undo a posted answer.
     if (opts.onPosted) {
       try {
-        opts.onPosted(posted);
+        opts.onPosted(posted, endedWithoutReason);
       } catch (emitError) {
         logger.warn('[Carina] Live Brahma answer emit failed; answer stands', {
           context: 'carina',
@@ -475,6 +480,7 @@ async function answerAsBrahma(opts: RunCarinaQueryOptions): Promise<CarinaResult
       chatId,
       whisper,
       answerLength: result.answer.length,
+      endedWithoutReason,
     });
 
     return {
@@ -484,6 +490,7 @@ async function answerAsBrahma(opts: RunCarinaQueryOptions): Promise<CarinaResult
       message: posted,
       answererId: BRAHMA_CARINA_ANSWERER_ID,
       answererName: 'Brahma',
+      ...(endedWithoutReason ? { endedWithoutReason: true as const } : {}),
     };
   } catch (error) {
     logger.error(
@@ -894,14 +901,28 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       ));
 
       while (rawResponse && iterations < MAX_TOOL_ITERATIONS) {
-        const toolCalls = detectToolCallsInResponse(rawResponse, connectionProfile.provider);
+        const { toolCalls, cutOff } = readRequestedToolCalls(rawResponse, connectionProfile.provider);
         if (toolCalls.length === 0) break;
         iterations++;
 
-        const results = await processToolCalls(toolCalls, toolContext, run.controller, run.encoder, {
-          characterName: answerer.name,
-          characterId: answerer.id,
-        });
+        // A reply that was cut off runs none of its calls: each is answered as
+        // cut off and the answerer is asked again (#1083, #1091).
+        if (cutOff) {
+          logger.warn('[Carina] Tool call(s) cut off; not running them', {
+            cutOff,
+            context: 'carina',
+            chatId,
+            answererId: answerer.id,
+            iteration: iterations,
+            toolNames: toolCalls.map((tc) => tc.name),
+          });
+        }
+        const results = cutOff
+          ? cutOffToolResults(toolCalls, cutOff)
+          : await processToolCalls(toolCalls, toolContext, run.controller, run.encoder, {
+              characterName: answerer.name,
+              characterId: answerer.id,
+            });
 
         // The assistant turn and its results through the shared threading
         // helpers, as every tool loop does: the calls paired by id (or framed
@@ -942,7 +963,7 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       // genuinely empty/no-tool response skips this and falls through to the
       // empty-response error below, as before.
       if (!answer.trim() && rawResponse) {
-        const pendingToolCalls = detectToolCallsInResponse(rawResponse, connectionProfile.provider);
+        const { toolCalls: pendingToolCalls } = readRequestedToolCalls(rawResponse, connectionProfile.provider);
         if (pendingToolCalls.length > 0) {
           logger.debug('[Carina] Tool-iteration budget exhausted; forcing a final text answer', {
             context: 'carina',
@@ -1016,6 +1037,12 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       };
     }
 
+    // The answer is posted as it arrived. When its provider always says why it
+    // stopped and did not, whoever asked is told it may be missing its ending.
+    // A stopped answer was cut off by the operator, who knows it.
+    const endedWithoutReason =
+      endedWithoutFinishReason(rawResponse, connectionProfile.provider) && !isCurrentTurnStopped();
+
     // 7a. Surface the answer to the operator immediately. A caller holding a live
     // SSE stream (the orchestrator / finalizer / ask_carina tool path) emits a
     // `carinaAnswer` event so the Salon renders the reference card the instant it
@@ -1023,7 +1050,7 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
     // must never undo a posted answer.
     if (opts.onPosted) {
       try {
-        opts.onPosted(posted);
+        opts.onPosted(posted, endedWithoutReason);
       } catch (emitError) {
         logger.warn('[Carina] Live answer emit failed; answer stands', {
           context: 'carina',
@@ -1061,6 +1088,7 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       whisper,
       toolIterations: iterations,
       answerLength: finalAnswer.length,
+      endedWithoutReason,
     });
 
     return {
@@ -1070,6 +1098,7 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       message: posted,
       answererId: answerer.id,
       answererName: answerer.name,
+      ...(endedWithoutReason ? { endedWithoutReason: true as const } : {}),
     };
   } catch (error) {
     logger.error(

@@ -304,6 +304,7 @@ Write the page to the character in the second person: "You prefer practical twee
 - It is read only when an outfit is chosen for a character dressing themselves: **Let character choose** at the start of a chat, or a character joining a chat that way. It is not read later.
 - It is optional. Clearing the panel and saving removes the page.
 - It is stored as `instructions.md` in the wardrobe's folder and travels with exports and backups. It is never treated as a garment.
+- If you upload an `instructions.md` that Quilltap cannot read as text (for example, one an older editor saved in an encoding other than UTF-8), the panel looks empty. Saving the panel is then refused with a message that names the file, and the upload is left as it is. Rename or move the file in [the Scriptorium](mount-points.md), then save again.
 
 ### An outfit that comes with a disguise
 
@@ -452,6 +453,7 @@ Characters created before the Wardrobe existed had a single clothing description
 - **A character created an item but the picture ignores it.** Open the item and add a **Portrait Cue**. Image models see only the cue or the title.
 - **Import from image says no model can read pictures.** You need a connection profile whose model supports images, such as a current Claude, GPT-4o class, Gemini or Grok model. Set an **Image Description Profile** in the chat settings to choose which one.
 - **Import from instructions cannot use the web.** See the requirements under that heading. Aurora still works from what it already knows.
+- **A notice says Aurora's design may be missing its ending.** The provider ended the design without saying why, which usually means the connection closed partway. Items, the outfit or Aurora's note may be missing, or a description may stop short. If so, run it again or use **Revise**. If it was a revision, **Show the previous draft** brings back the design you had before. See [Connection Profiles](connection-profiles.md).
 - **An outfit does not clear what the character was wearing.** Tick **Replace everything in its designated slots** on the outfit.
 - **The portrait did not change after an outfit change.** Auto-generation must be on, and the portrait appears only after the image model finishes. Reuse of a saved portrait for a repeated outfit is normal.
 - **Let character choose picks poorly.** Set a stronger **Green Room Wardrobe Model** and add Dressing Instructions.

@@ -28,9 +28,11 @@ import { classifyRepositoryMethod, syntheticWriteResult } from '@/lib/repositori
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ChildWritePayload } from '../ipc-types';
 import { logger } from '@/lib/logger';
-import { runWithJobFolderCache } from './job-folder-cache';
+import { getJobFolderEnsureCache, runWithJobFolderCache } from './job-folder-cache';
+import { bufferedLinkId } from '../buffered-link-id';
 import { cloneEquippedSlots } from '@/lib/schemas/wardrobe.types';
 import { normalizeEquippedInventory } from '@/lib/database/repositories/chats.repository';
+import { rowsAtPath, rowsUnderFolder } from '@/lib/database/repositories/chat-documents.repository';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import type { DocMountDocumentWithLink } from '@/lib/database/repositories/doc-mount-documents.repository';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
@@ -93,15 +95,16 @@ interface JobScope {
   inventoryRemovals: Array<{ seq: number; chatId: string; characterId: string; itemId: string }>;
   inventorySeq: number;
   /**
-   * Read-your-writes overlay for persistent state (#967), keyed
-   * `repoKey:rowId` for chats, projects and groups. State is written whole, so
-   * each buffered `update(id, { state })` records the object it leaves behind
-   * and `findById` answers with it — otherwise two custom tools (or two
+   * Read-your-writes overlay for the objects written whole
+   * ({@link WHOLE_OBJECT_FIELDS}), keyed `repoKey:rowId`: persistent state on
+   * chats, projects and groups (#967) and a character's fact sheet (#1045).
+   * Each buffered `update` that carries the field records the object it leaves
+   * behind and `findById` answers with it — otherwise two custom tools (or two
    * `state` calls) in one job both start from the snapshot and the parent's
    * replay keeps only the last. General state is a document, which the
    * document overlay answers.
    */
-  bufferedState: Map<string, Record<string, unknown>>;
+  bufferedWholeObjects: Map<string, Record<string, unknown>>;
   /**
    * Read-your-writes overlay for database-backed documents, keyed
    * `mountPointId` + lower-cased path. A buffered
@@ -113,18 +116,40 @@ interface JobScope {
    * after a pick-up or a create) and the single-path reads
    * `docMountDocuments.findByMountPointAndPath` /
    * `docMountFileLinks.findByMountPointAndPath` (a second edit of one document
-   * in a turn, and `pathTaken` choosing a free name for a second create).
+   * in a turn, and `pathTaken` choosing a free name for a second create). The
+   * reads that list a whole store ({@link WHOLE_STORE_READS}) follow the
+   * deletes (#1106), and a moved file's replacement (#1108), only.
    */
   documents: Map<string, BufferedDocument>;
   removedDocLinkIds: Map<string, number>;
   documentSeq: number;
   /**
+   * Where each link the job moved is going (its {@link documentKey}), by link
+   * id, with the sequence number it was moved at. The move itself stays
+   * invisible to the job's reads: the old path still shows the file and the new
+   * one is free. It answers {@link movedFileBoundFor} (#1101) and
+   * {@link filledFolder} (#1110), and tells {@link linkLeftPathAt} that a
+   * document written at the old path since is one of its own (#1108).
+   */
+  movedDocLinks: Map<string, { to: string; seq: number }>;
+  /**
+   * The parent each store folder the job made or moved will have, by folder
+   * id. Answers {@link filledFolder} only; no read is patched from it.
+   */
+  folderParents: Map<string, string>;
+  /**
+   * The store folders the job deleted. `docMountFolders.findByMountPointAndPath`
+   * calls them gone, so a later write or move to the path makes the folder
+   * again instead of filing under the row the delete removes (#1110).
+   */
+  removedFolderIds: Set<string>;
+  /**
    * Read-your-writes overlay for memory rows, keyed by memory id. A later step
    * of a job must see the job's own buffered inserts, links, footnotes, counts,
    * tier moves and deletes (bug 209). Admission no longer writes from here —
    * it runs in the parent over host-RPC (`admitMemory`), as do the
-   * near-duplicate fold and consolidation's writes — but housekeeping, the
-   * episode pass and `retireMemories` still do.
+   * near-duplicate fold, consolidation's writes and an episode's fragment
+   * links — but housekeeping and `retireMemories` still do.
    */
   memories: Map<string, MemoryOverlayEntry>;
   /**
@@ -138,7 +163,8 @@ interface JobScope {
    * in the order the job buffered them. `chatDocuments.findOpenForChat`,
    * `findActiveForChat` and `findByChatId` replay these over the chat's
    * snapshot rows, so `doc_focus` sees a document `doc_open_document`
-   * opened earlier in the same turn.
+   * opened earlier in the same turn. `findByFilePath` and `findUnderFolder`,
+   * which the sweep after a move asks, do too (#1115).
    */
   chatDocumentOps: ChatDocumentOp[];
   /**
@@ -210,10 +236,13 @@ export function runWithJobScope<T>(jobId: string, fn: () => Promise<T>, jobType?
     equippedInventory: new Map(),
     inventoryRemovals: [],
     inventorySeq: 0,
-    bufferedState: new Map(),
+    bufferedWholeObjects: new Map(),
     documents: new Map(),
     removedDocLinkIds: new Map(),
     documentSeq: 0,
+    movedDocLinks: new Map(),
+    folderParents: new Map(),
+    removedFolderIds: new Set(),
     memories: new Map(),
     memoryRelatedScrubs: new Set(),
     chatDocumentOps: [],
@@ -224,7 +253,10 @@ export function runWithJobScope<T>(jobId: string, fn: () => Promise<T>, jobType?
   // dependency-free module so lib/mount-index/folder-paths can read it via
   // getJobFolderEnsureCache without importing this heavy proxy (and the
   // repositories barrel it pulls in). See job-folder-cache.ts.
-  return jobScopeStore.run(scope, () => runWithJobFolderCache(fn));
+  return jobScopeStore.run(scope, () => runWithJobFolderCache(
+    fn,
+    (mountPointId, folderId, folderPath) => filledFolder(scope, mountPointId, folderId, folderPath),
+  ));
 }
 
 /**
@@ -380,8 +412,15 @@ function bufferedOutfitFor(scope: JobScope | undefined, args: unknown[]): Equipp
 
 /** What a buffered `linkDocumentContent` wrote, as a document read needs it. */
 interface BufferedDocument {
-  /** Order among the job's document writes and link deletes. */
+  /** Order among the job's document writes, link deletes and link moves. */
   seq: number;
+  /**
+   * The `seq` of the last write here that was not an edit of the text it read
+   * (a new document, or a whole-file replacement), 0 when there was none. Where
+   * the file at the path has been moved away, the parent makes a new document
+   * of such a write and refuses an edit (`applyDocumentWrite`).
+   */
+  wholeSeq: number;
   mountPointId: string;
   relativePath: string;
   fileName: string;
@@ -397,18 +436,14 @@ function documentKey(mountPointId: string, relativePath: string): string {
   return `${mountPointId}\u0000${relativePath.toLowerCase()}`;
 }
 
-/** The synthetic link id a buffered document carries until the parent writes it. */
-function bufferedLinkId(key: string): string {
-  return `buffered-link:${key}`;
-}
-
 /** Record a buffered document write or link delete (see {@link JobScope.documents}). */
 function recordBufferedDocumentWrite(scope: JobScope, fqn: string, args: unknown[]): void {
   if (fqn === 'docMountFileLinks.linkDocumentContent') {
-    const input = args[0] as (Partial<BufferedDocument> & { lastModified?: unknown }) | undefined;
+    const input = args[0] as (Partial<BufferedDocument> & { lastModified?: unknown; mergeBase?: unknown }) | undefined;
     if (!input || typeof input.mountPointId !== 'string' || typeof input.relativePath !== 'string'
       || typeof input.content !== 'string') return;
     const key = documentKey(input.mountPointId, input.relativePath);
+    const seq = ++scope.documentSeq;
     scope.documents.set(key, {
       mountPointId: input.mountPointId,
       relativePath: input.relativePath,
@@ -422,15 +457,109 @@ function recordBufferedDocumentWrite(scope: JobScope, fqn: string, args: unknown
       // one the writer handed back (and the parent will store): a create-only
       // blank's mtime checked by the write that fills it.
       writtenAt: typeof input.lastModified === 'string' ? input.lastModified : new Date().toISOString(),
-      seq: ++scope.documentSeq,
+      seq,
+      wholeSeq: typeof input.mergeBase === 'string' ? scope.documents.get(key)?.wholeSeq ?? 0 : seq,
     });
     log.debug('Recorded buffered document write for in-job reads', { jobId: scope.jobId, relativePath: input.relativePath });
   } else if (fqn === 'docMountFileLinks.deleteWithGC' && typeof args[0] === 'string') {
     scope.removedDocLinkIds.set(args[0], ++scope.documentSeq);
+    scope.movedDocLinks.delete(args[0]);
     for (const key of scope.documents.keys()) {
       if (bufferedLinkId(key) === args[0]) scope.documents.delete(key);
     }
+  } else if (fqn === 'docMountFileLinks.moveLink' && typeof args[0] === 'string') {
+    const dest = args[1] as { mountPointId?: unknown; relativePath?: unknown } | undefined;
+    if (typeof dest?.mountPointId !== 'string' || typeof dest.relativePath !== 'string') return;
+    scope.movedDocLinks.set(args[0], { to: documentKey(dest.mountPointId, dest.relativePath), seq: ++scope.documentSeq });
   }
+}
+
+/**
+ * When a stored link stopped being the file at its path as far as the job's
+ * reads go, as a document sequence number, or undefined while it still is: the
+ * job deleted it, or moved it to another path and has since written a new
+ * document in its place. Such a document answers with its stand-in link, never
+ * with the moved file's: a delete or move of it naming the older link took the
+ * file the character had just filed away, and left the new one (#1108). Once
+ * the new document is deleted too, the path is empty. A move alone changes
+ * nothing, so the character may still move or delete the file by its old path.
+ */
+function linkLeftPathAt(scope: JobScope, linkId: string, mountPointId: string, relativePath: string): number | undefined {
+  const removed = scope.removedDocLinkIds.get(linkId);
+  if (removed !== undefined) return removed;
+  const moved = scope.movedDocLinks.get(linkId);
+  if (!moved) return undefined;
+  const key = documentKey(mountPointId, relativePath);
+  if (moved.to === key) return undefined;
+  const replaced = (scope.documents.get(key)?.wholeSeq ?? 0) > moved.seq
+    || scope.removedDocLinkIds.has(bufferedLinkId(key));
+  if (!replaced) return undefined;
+  log.debug('The job moved this file away and wrote another at its path', { jobId: scope.jobId, linkId, relativePath });
+  return moved.seq;
+}
+
+/**
+ * Whether the running job has moved a file to this path. The move lands only
+ * when the job commits, and until then every read calls the path free, so a
+ * writer that must never replace a file asks here too (`doc_copy_file`,
+ * #1101; `doc_open_document` with `create`, #1111). `doc_open_document` also
+ * asks before it calls a file it cannot find missing. `doc_move_file` asks
+ * about every file but the one it is moving (`exceptLinkId`), which may be
+ * sent to the same place again (#1114). False outside a job scope.
+ */
+export function movedFileBoundFor(mountPointId: string, relativePath: string, exceptLinkId?: string): boolean {
+  const scope = jobScopeStore.getStore();
+  if (!scope) return false;
+  const key = documentKey(mountPointId, relativePath);
+  const bound = Array.from(scope.movedDocLinks).some(([linkId, { to }]) => to === key && linkId !== exceptLinkId);
+  if (bound) log.debug('This job has moved a file to the path', { jobId: scope.jobId, mountPointId, relativePath });
+  return bound;
+}
+
+/**
+ * Record a buffered store-folder create, move or delete (see
+ * {@link JobScope.folderParents} and {@link JobScope.removedFolderIds}). A
+ * deleted folder also leaves the ensure memo, or `ensureFolderPath` would go on
+ * handing out its id.
+ */
+function recordBufferedFolderWrite(scope: JobScope, method: string, args: unknown[], result: unknown): void {
+  if (method === 'delete' && typeof args[0] === 'string') {
+    const folderId = args[0];
+    scope.removedFolderIds.add(folderId);
+    scope.folderParents.delete(folderId);
+    const ensured = getJobFolderEnsureCache();
+    for (const [key, memo] of ensured ?? []) {
+      if (memo.id === folderId) ensured?.delete(key);
+    }
+    log.debug('Recorded buffered folder delete for in-job reads', { jobId: scope.jobId, folderId });
+    return;
+  }
+  if (method !== 'create' && method !== 'update') return;
+  const id = method === 'create' ? (result as { id?: unknown } | undefined)?.id : args[0];
+  const data = (method === 'create' ? args[0] : args[1]) as { parentId?: unknown } | undefined;
+  if (typeof id !== 'string' || data?.parentId === undefined) return;
+  if (typeof data.parentId === 'string') scope.folderParents.set(id, data.parentId);
+  else scope.folderParents.delete(id);
+}
+
+/** The job's answer to `jobFilledFolder` (`job-folder-cache.ts`, #1110), from what it has buffered. */
+function filledFolder(scope: JobScope, mountPointId: string, folderId: string, folderPath: string): boolean {
+  const inside = documentKey(mountPointId, `${folderPath}/`);
+  const filled = Array.from(scope.movedDocLinks.values()).some(({ to }) => to.startsWith(inside))
+    || Array.from(scope.folderParents.values()).includes(folderId);
+  if (filled) log.debug('This job has put something in the folder', { jobId: scope.jobId, mountPointId, folderPath });
+  return filled;
+}
+
+/**
+ * The ids of the document-store links the running job has deleted, whose
+ * deletes the parent applies only when the job commits. For work the job sends
+ * to the parent meanwhile, which reads the live rows and still finds those
+ * links there (`saveImageToAlbumInParent`, #1100). Empty outside a job scope.
+ */
+export function pendingLinkDeletes(): string[] {
+  const scope = jobScopeStore.getStore();
+  return scope ? Array.from(scope.removedDocLinkIds.keys()) : [];
 }
 
 function hasDocumentOverlay(scope: JobScope | undefined): scope is JobScope {
@@ -454,7 +583,7 @@ function applyDocumentOverlay(scope: JobScope, args: unknown[], rows: unknown): 
   const removedAt = new Map<string, number>();
   for (const row of rows as DocMountDocumentWithLink[]) {
     const key = documentKey(row.mountPointId, row.relativePath);
-    const removedSeq = scope.removedDocLinkIds.get(row.linkId);
+    const removedSeq = linkLeftPathAt(scope, row.linkId, row.mountPointId, row.relativePath);
     if (removedSeq !== undefined) {
       removedAt.set(key, removedSeq);
       continue;
@@ -464,7 +593,7 @@ function applyDocumentOverlay(scope: JobScope, args: unknown[], rows: unknown): 
   let added = 0;
   for (const [key, doc] of scope.documents) {
     if (!mountPointIds.includes(doc.mountPointId)) continue;
-    // Written before the job deleted the link at this path: gone.
+    // Written before the link at this path was deleted: gone with it.
     if (doc.seq < (removedAt.get(key) ?? 0)) continue;
     const pathLower = doc.relativePath.toLowerCase();
     if (!pathLower.startsWith(prefixLower)) continue;
@@ -511,7 +640,8 @@ const SINGLE_PATH_DOCUMENT_READS: ReadonlySet<string> = new Set([
  * Patch a single-path read (`docMountDocuments.findByMountPointAndPath` or
  * `docMountFileLinks.findByMountPointAndPath`) with the job's own writes, by
  * the same rules as the folder read: a link the job deleted answers null
- * unless the job wrote the path again afterwards; a document the job wrote
+ * unless the job wrote the path again afterwards, and so does one it moved away
+ * and replaced ({@link linkLeftPathAt}); a document the job wrote
  * carries its new content and mtime; one the job created answers with a
  * stand-in row. Without it a second edit of one document in a turn read the
  * pre-turn text and wrote over the first edit, and `pathTaken` called a path
@@ -524,11 +654,13 @@ function overlaySinglePathRead(scope: JobScope, fqn: string, args: unknown[], ro
   const doc = scope.documents.get(key);
   const real = (row && typeof row === 'object' ? row : null) as (Record<string, unknown> & { id?: string; linkId?: string }) | null;
   const realLinkId = real ? (fqn === 'docMountFileLinks.findByMountPointAndPath' ? real.id : real.linkId) : undefined;
-  const removedSeq = typeof realLinkId === 'string' ? scope.removedDocLinkIds.get(realLinkId) : undefined;
+  const removedSeq = typeof realLinkId === 'string'
+    ? linkLeftPathAt(scope, realLinkId, mountPointId, relativePath)
+    : undefined;
   const liveReal = removedSeq === undefined ? real : null;
   if (!doc || (removedSeq !== undefined && doc.seq < removedSeq)) {
     if (real && !liveReal) {
-      log.debug('Single-path document read sees a link this job deleted', { jobId: scope.jobId, fqn, relativePath });
+      log.debug('Single-path document read sees a path this job emptied', { jobId: scope.jobId, fqn, relativePath });
     }
     return liveReal;
   }
@@ -600,6 +732,51 @@ function overlaySinglePathRead(scope: JobScope, fqn: string, args: unknown[], ro
   return standIn;
 }
 
+/**
+ * The reads that list a whole store, answered through
+ * {@link overlayWholeStoreRead}: which field of a row is its link id, and the
+ * single-path read that answers for a deleted path (null: the row just drops
+ * out, because the job never buffers a blob write).
+ */
+const WHOLE_STORE_READS: Readonly<Record<string, { linkIdField: 'id' | 'linkId'; singlePathRead: string | null }>> = {
+  'docMountFileLinks.findByMountPointId': { linkIdField: 'id', singlePathRead: 'docMountFileLinks.findByMountPointAndPath' },
+  // The same joined rows, asked of the file repository (`self_inventory`, `project_info`).
+  'docMountFiles.findByMountPointId': { linkIdField: 'id', singlePathRead: 'docMountFileLinks.findByMountPointAndPath' },
+  'docMountDocuments.findByMountPointId': { linkIdField: 'linkId', singlePathRead: 'docMountDocuments.findByMountPointAndPath' },
+  'docMountBlobs.listByMountPoint': { linkIdField: 'linkId', singlePathRead: null },
+};
+
+/**
+ * Drop the links the job deleted from a listing of a whole store (#1106), so
+ * `list_images`, `doc_list_files`, `doc_list_blobs`, `doc_grep`,
+ * `self_inventory` and `project_info` do not name or count a file the
+ * character has just deleted. A document deleted and then written
+ * again at the same path stays, as the single-path read has it, and one
+ * written where the job had moved a file away is listed in that file's stead
+ * ({@link linkLeftPathAt}). Nothing else
+ * is patched: a document the job created is not added, and one it rewrote
+ * keeps its snapshot fields.
+ */
+function overlayWholeStoreRead(scope: JobScope, fqn: string, rows: unknown): unknown {
+  if (!Array.isArray(rows)) return rows;
+  const { linkIdField, singlePathRead } = WHOLE_STORE_READS[fqn];
+  let dropped = 0;
+  const kept: unknown[] = [];
+  for (const row of rows as Array<Record<string, unknown>>) {
+    if (linkLeftPathAt(scope, row[linkIdField] as string, row.mountPointId as string, row.relativePath as string) === undefined) {
+      kept.push(row);
+      continue;
+    }
+    const rewritten = singlePathRead
+      ? overlaySinglePathRead(scope, singlePathRead, [row.mountPointId, row.relativePath], row)
+      : null;
+    if (rewritten) kept.push(rewritten);
+    else dropped++;
+  }
+  if (dropped > 0) log.debug('Store listing leaves out links this job deleted or replaced', { jobId: scope.jobId, fqn, dropped });
+  return kept;
+}
+
 // ============================================================================
 // Equipped-inventory read-your-writes overlay
 // ============================================================================
@@ -657,40 +834,48 @@ function applyInventoryOverlay(scope: JobScope, method: string, args: unknown[],
 }
 
 // ============================================================================
-// Persistent-state read-your-writes overlay (#967)
+// Whole-object read-your-writes overlay: persistent state (#967) and the
+// character fact sheet (#1045)
 // ============================================================================
 
-/** The repositories whose rows carry a `state` object that is replaced whole. */
-const STATE_REPOS: ReadonlySet<string> = new Set(['chats', 'projects', 'groups']);
+/** Repository → the field of its rows that is an object every `update` replaces whole. */
+const WHOLE_OBJECT_FIELDS: ReadonlyMap<string, 'state' | 'metadata'> = new Map([
+  ['chats', 'state'],
+  ['projects', 'state'],
+  ['groups', 'state'],
+  ['characters', 'metadata'],
+] as const);
 
 /**
- * Record the state a buffered `update` leaves on a chat, project or group (see
- * {@link JobScope.bufferedState}). Cloned here and again on the way out: the
- * callers change nested values in place, and the buffered write must keep what
- * it was given.
+ * Record the object a buffered `update` leaves in the row's whole-object field
+ * (see {@link JobScope.bufferedWholeObjects}). Cloned here and again on the way
+ * out: the callers change nested values in place, and the buffered write must
+ * keep what it was given.
  */
-function recordBufferedStateWrite(scope: JobScope, repoKey: string, method: string, args: unknown[]): void {
-  if (method !== 'update' || !STATE_REPOS.has(repoKey)) return;
+function recordBufferedWholeObjectWrite(scope: JobScope, repoKey: string, method: string, args: unknown[]): void {
+  const field = WHOLE_OBJECT_FIELDS.get(repoKey);
+  if (method !== 'update' || !field) return;
   const [id, patch] = args;
   if (typeof id !== 'string' || !patch || typeof patch !== 'object') return;
-  const state = (patch as { state?: unknown }).state;
-  if (!state || typeof state !== 'object' || Array.isArray(state)) return;
+  const written = (patch as Record<string, unknown>)[field];
+  if (!written || typeof written !== 'object' || Array.isArray(written)) return;
   const key = `${repoKey}:${id}`;
-  scope.bufferedState.set(key, structuredClone(state) as Record<string, unknown>);
-  log.debug('Recorded buffered state write for in-job reads', { jobId: scope.jobId, key });
+  scope.bufferedWholeObjects.set(key, structuredClone(written) as Record<string, unknown>);
+  log.debug('Recorded buffered whole-object write for in-job reads', { jobId: scope.jobId, key, field });
 }
 
-/** Whether a read of `repoKey.method` answers through the state overlay. */
-function hasStateOverlay(scope: JobScope | undefined, repoKey: string, method: string): scope is JobScope {
-  return !!scope && method === 'findById' && STATE_REPOS.has(repoKey) && scope.bufferedState.size > 0;
+/** Whether a read of `repoKey.method` answers through the whole-object overlay. */
+function hasWholeObjectOverlay(scope: JobScope | undefined, repoKey: string, method: string): scope is JobScope {
+  return !!scope && method === 'findById' && WHOLE_OBJECT_FIELDS.has(repoKey) && scope.bufferedWholeObjects.size > 0;
 }
 
-/** Patch a chat, project or group row with the state this job already wrote to it. */
-function applyStateOverlay(scope: JobScope, repoKey: string, result: unknown): unknown {
+/** Patch a row with the state or fact sheet this job already wrote to it. */
+function applyWholeObjectOverlay(scope: JobScope, repoKey: string, result: unknown): unknown {
   if (!result || typeof result !== 'object') return result;
+  const field = WHOLE_OBJECT_FIELDS.get(repoKey);
   const row = result as { id?: unknown };
-  const state = typeof row.id === 'string' ? scope.bufferedState.get(`${repoKey}:${row.id}`) : undefined;
-  return state ? { ...row, state: structuredClone(state) } : result;
+  const written = typeof row.id === 'string' ? scope.bufferedWholeObjects.get(`${repoKey}:${row.id}`) : undefined;
+  return field && written ? { ...row, [field]: structuredClone(written) } : result;
 }
 
 // ============================================================================
@@ -1012,6 +1197,15 @@ type ChatDocumentOp =
   | { kind: 'close'; chatId: string; id: string; at: string }
   | { kind: 'closeEarliest'; chatId: string; at: string }
   | { kind: 'update'; id: string; patch: Partial<ChatDocument> }
+  | {
+      /** The row's file is being moved; only this job's reads are told ({@link pathSeenByJob}). */
+      kind: 'follow';
+      id: string;
+      patch: Partial<ChatDocument>;
+      from: { mountPointId: string; filePath: string };
+      /** The {@link JobScope.documentSeq} it was recorded at. */
+      seq: number;
+    }
   | { kind: 'delete'; id: string }
   | { kind: 'deleteChat'; chatId: string }
   | { kind: 'renamePath'; oldPath: string; newPath: string };
@@ -1050,15 +1244,25 @@ function mintingOpen(scope: JobScope, rowId: unknown): OpenChatDocumentOp | null
 /**
  * The buffered opens behind a row the overlay minted: the one that minted it
  * and every later open of the same document in the same chat (each of which
- * reactivated it). In the parent the first of these creates the row under an
- * id of its own and the rest find it.
+ * reactivated it). A move of its file takes the row along: from there on its
+ * opens are the ones at the new path, and an open of the old path is another
+ * row's. In the parent the first of these creates the row under an id of its
+ * own and the rest find it.
  */
 function opensBehind(scope: JobScope, minted: OpenChatDocumentOp): OpenChatDocumentOp[] {
-  const from = scope.chatDocumentOps.indexOf(minted);
-  return scope.chatDocumentOps
-    .slice(from)
-    .filter((op): op is OpenChatDocumentOp =>
-      op.kind === 'open' && op.chatId === minted.chatId && sameOpenDocument(op.data, minted.data));
+  const opens: OpenChatDocumentOp[] = [];
+  let { filePath, scope: rowScope, mountPoint } = minted.data;
+  for (const op of scope.chatDocumentOps.slice(scope.chatDocumentOps.indexOf(minted))) {
+    if (op.kind === 'follow' && op.id === minted.rowId) {
+      filePath = op.patch.filePath ?? filePath;
+      rowScope = op.patch.scope ?? rowScope;
+      mountPoint = op.patch.mountPoint ?? mountPoint;
+    } else if (op.kind === 'open' && op.chatId === minted.chatId
+      && sameOpenDocument({ filePath, scope: rowScope, mountPoint }, op.data)) {
+      opens.push(op);
+    }
+  }
+  return opens;
 }
 
 function dropBufferedWrite(scope: JobScope, write: ChildWritePayload | undefined): void {
@@ -1184,6 +1388,13 @@ function recordBufferedChatDocumentWrite(
       scope.chatDocumentOps.push({ kind: 'update', id, patch: { ...patch } });
       break;
     }
+    case 'followMove': {
+      dropBufferedWrite(scope, write);
+      const [id, patch, from] = args as [unknown, Partial<ChatDocument> | undefined, { mountPointId: string; filePath: string } | undefined];
+      if (typeof id !== 'string' || !patch || !from) return;
+      scope.chatDocumentOps.push({ kind: 'follow', id, patch: { ...patch }, from, seq: scope.documentSeq });
+      break;
+    }
     case 'delete': {
       const [id] = args;
       if (typeof id !== 'string') return;
@@ -1221,6 +1432,7 @@ function chatDocumentOverlayTouches(scope: JobScope | undefined, chatId: unknown
     switch (op.kind) {
       case 'create': return op.row.chatId === chatId;
       case 'update':
+      case 'follow':
       case 'delete':
       case 'renamePath': return true;
       default: return op.chatId === chatId;
@@ -1276,7 +1488,8 @@ function replayChatDocuments(scope: JobScope, chatId: string, snapshot: ChatDocu
         }
         break;
       }
-      case 'update': {
+      case 'update':
+      case 'follow': {
         const row = rows.find((r) => r.id === op.id);
         if (row) Object.assign(row, op.patch);
         break;
@@ -1318,6 +1531,54 @@ async function overlaidChatDocumentsRead(
     open: open.length,
   });
   return method === 'findOpenForChat' ? open : open[0] ?? null;
+}
+
+/** The lookups by path the sweep after a move makes, over every chat's rows. */
+const CHAT_DOCUMENT_PATH_READS = new Set(['findByFilePath', 'findUnderFolder']);
+
+/**
+ * Where the running job still finds the file of a row it re-pointed: at the
+ * path it moved the file from, which goes on showing it until the job commits
+ * ({@link linkLeftPathAt}), so a second move is asked for there. Once the job has written
+ * another document at that path, only the row's own path is left.
+ */
+function pathSeenByJob(scope: JobScope, row: ChatDocument): string {
+  let follow: Extract<ChatDocumentOp, { kind: 'follow' }> | null = null;
+  for (const op of scope.chatDocumentOps) {
+    if (op.kind === 'follow' && op.id === row.id) follow = op;
+  }
+  if (!follow) return row.filePath;
+  const { mountPointId, filePath } = follow.from;
+  const replacedAt = scope.documents.get(documentKey(mountPointId, filePath))?.wholeSeq ?? 0;
+  return replacedAt > follow.seq ? row.filePath : filePath;
+}
+
+/**
+ * Answer a lookup by path with the job's own writes: a document it opened is
+ * found, and one it moved is found by the path the job still sees its file at.
+ */
+async function overlaidChatDocumentsByPath(
+  real: { findAll(): Promise<ChatDocument[]> },
+  scope: JobScope,
+  method: string,
+  wanted: string,
+): Promise<ChatDocument[]> {
+  const byChat = new Map<string, ChatDocument[]>();
+  for (const op of scope.chatDocumentOps) {
+    if (op.kind === 'open') byChat.set(op.chatId, []);
+    else if (op.kind === 'create') byChat.set(op.row.chatId, []);
+  }
+  for (const row of await real.findAll()) {
+    const rows = byChat.get(row.chatId);
+    if (rows) rows.push(row);
+    else byChat.set(row.chatId, [row]);
+  }
+  const rows = Array.from(byChat)
+    .flatMap(([chatId, snapshot]) => replayChatDocuments(scope, chatId, snapshot))
+    .map((row) => ({ ...row, filePath: pathSeenByJob(scope, row) }));
+  const found = method === 'findByFilePath' ? rowsAtPath(rows, wanted) : rowsUnderFolder(rows, wanted);
+  log.debug('Chat-document path lookup sees this job\'s own writes', { jobId: scope.jobId, method, found: found.length });
+  return found;
 }
 
 // ============================================================================
@@ -1389,22 +1650,23 @@ function applyCreatedJobsOverlay(scope: JobScope, args: unknown[], result: unkno
  * would actively corrupt state rather than fail loudly.
  *
  * `linkFilesystemFile` find-or-creates a file row + link row and returns their
- * ids; its in-child callers (`scanner.processMountFile`, `reindexSingleFile`'s
- * filesystem branch — both reached via doc_copy/doc_move to a *filesystem* mount
- * and fire-and-forget reindex during a turn) immediately read `link.id` to insert
+ * ids, which the indexer (`scanner.processMountFile`) immediately reads to insert
  * chunk rows. A buffered write returns `undefined` (so `.id` throws) and, even
  * with a synthetic id, the parent's real `linkFilesystemFile` mints its own link
  * id, so the buffered chunks would dangle and the link's `chunkCount` would lie.
- * This path must run on the parent (host-RPC) or be deferred; it is not
- * child-safe. The throw is always caught by those best-effort callers, so the
- * file is written but left unindexed — the same soft-fail as before this entry.
+ * No child path calls it: a file a job writes, copies or moves on disk is
+ * indexed by the parent at once, over the `changeFolderStoreIndex` host-RPC
+ * (`lib/mount-index/folder-store-index.ts`), and `processMountFile` refuses to
+ * run in the child. The throw here is the backstop. Do not catch it and carry
+ * on: an index write buffered just before it is still replayed, over whatever
+ * the store's watcher has recorded by then (#1121).
  */
 const CHILD_UNSUPPORTED_METHODS: Record<string, string> = {
   'docMountFileLinks.linkFilesystemFile':
     'it find-or-creates a file+link row and returns ids that its callers ' +
     '(scanner.processMountFile, reindexSingleFile) consume to insert chunk rows; ' +
     'a buffered write cannot supply the parent-generated id, so chunks would ' +
-    'dangle. Run it on the parent (host-RPC) or defer it — see ' +
+    'dangle. Have the parent index the file (changeFolderStoreIndex) — see ' +
     'docs/developer/BACKGROUND_JOBS_CHILD.md.',
 };
 
@@ -1478,6 +1740,13 @@ const OVERLAY_ANSWERED_WRITES: Readonly<Record<string, ReadonlySet<string>>> = {
   'docMountDocuments.findByMountPointAndPath': new Set(['docMountFileLinks.linkDocumentContent', 'docMountFileLinks.deleteWithGC']),
   'docMountFileLinks.findByMountPointAndPath': new Set(['docMountFileLinks.linkDocumentContent', 'docMountFileLinks.deleteWithGC']),
   'docMountDocuments.findManyByMountPointsInFolder': new Set(['docMountFileLinks.linkDocumentContent', 'docMountFileLinks.deleteWithGC']),
+  // A listing of a whole store follows the deletes only: a document the job
+  // created is still missing from it, so a document write still warns.
+  'docMountFileLinks.findByMountPointId': new Set(['docMountFileLinks.deleteWithGC']),
+  'docMountDocuments.findByMountPointId': new Set(['docMountFileLinks.deleteWithGC']),
+  'docMountBlobs.listByMountPoint': new Set(['docMountFileLinks.deleteWithGC']),
+  // A folder the job deleted answers as gone.
+  'docMountFolders.findByMountPointAndPath': new Set(['docMountFolders.delete']),
 };
 
 /**
@@ -1558,6 +1827,15 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
               args[0] as string,
             );
           }
+          if (repoKey === 'chatDocuments' && CHAT_DOCUMENT_PATH_READS.has(key) && typeof args[0] === 'string'
+            && scope && scope.chatDocumentOps.length > 0) {
+            return overlaidChatDocumentsByPath(
+              target as unknown as { findAll(): Promise<ChatDocument[]> },
+              scope,
+              key,
+              args[0],
+            );
+          }
           // Bug 209: memories reads see the job's own buffered writes. The
           // id-addressed reads in MEMORY_OVERLAY_READS are answered in full,
           // so the read-your-writes warning below would be a false alarm for
@@ -1587,12 +1865,13 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
             }
           }
           let answered = (real as (...a: unknown[]) => unknown).apply(target, args);
-          // #967: a chat, project or group read sees the state this job wrote.
+          // #967, #1045: a chat, project or group read sees the state this job
+          // wrote, and a character read the fact sheet.
           // Chained, not returned: the inventory overlay below may patch the
           // same chat row.
-          if (hasStateOverlay(scope, repoKey, key)
+          if (hasWholeObjectOverlay(scope, repoKey, key)
             && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
-            answered = (answered as Promise<unknown>).then((res) => applyStateOverlay(scope, repoKey, res));
+            answered = (answered as Promise<unknown>).then((res) => applyWholeObjectOverlay(scope, repoKey, res));
           }
           // #647: a deduped enqueue sees the jobs this job already enqueued.
           if (repoKey === 'backgroundJobs' && key === 'findAbsorbers' && scope && scope.createdJobs.length > 0
@@ -1606,6 +1885,16 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
           if (SINGLE_PATH_DOCUMENT_READS.has(`${repoKey}.${key}`) && hasDocumentOverlay(scope)
             && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
             return (answered as Promise<unknown>).then((res) => overlaySinglePathRead(scope, `${repoKey}.${key}`, args, res));
+          }
+          if (`${repoKey}.${key}` in WHOLE_STORE_READS && scope && (scope.removedDocLinkIds.size > 0 || scope.movedDocLinks.size > 0)
+            && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
+            return (answered as Promise<unknown>).then((res) => overlayWholeStoreRead(scope, `${repoKey}.${key}`, res));
+          }
+          // #1110: a folder this job deleted is gone, and may be made again.
+          if (repoKey === 'docMountFolders' && key === 'findByMountPointAndPath' && scope && scope.removedFolderIds.size > 0
+            && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
+            return (answered as Promise<unknown>).then((res) =>
+              scope.removedFolderIds.has((res as { id?: string } | null)?.id ?? '') ? null : res);
           }
           if (repoKey === 'chats' && (key === 'findById' || key === 'getEquippedInventory') && hasInventoryOverlay(scope)
             && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
@@ -1630,8 +1919,9 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
           const scope = jobScopeStore.getStore();
           if (scope) recordBufferedOutfitWrite(scope, `${repoKey}.${key}`, args);
           if (scope && repoKey === 'chats') recordBufferedInventoryWrite(scope, `${repoKey}.${key}`, args);
-          if (scope) recordBufferedStateWrite(scope, repoKey, key, args);
+          if (scope) recordBufferedWholeObjectWrite(scope, repoKey, key, args);
           if (scope && repoKey === 'docMountFileLinks') recordBufferedDocumentWrite(scope, `${repoKey}.${key}`, args);
+          if (scope && repoKey === 'docMountFolders') recordBufferedFolderWrite(scope, key, args, result);
           if (scope && repoKey === 'memories') recordBufferedMemoryWrite(scope, key, args, result);
           if (scope && repoKey === 'backgroundJobs' && key === 'create') recordBufferedJobCreate(scope, result);
           if (scope && repoKey === 'chatDocuments') {

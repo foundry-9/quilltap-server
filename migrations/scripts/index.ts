@@ -349,6 +349,8 @@ import { addProfileCapabilityFieldsMigration } from './add-profile-capability-fi
 import { addCourierPendingDeliveryFieldMigration } from './add-courier-pending-delivery-field-v1';
 // wardrobe_wear_stats: the createdAt index an upgraded instance could lack (#987)
 import { addWardrobeWearStatsCreatedAtIndexMigration } from './add-wardrobe-wear-stats-created-at-index-v1';
+// Scriptorium: links and folders whose folder row was deleted from under them are filed again by path (#1110)
+import { repairDocMountMissingFolderRefsMigration } from './repair-doc-mount-missing-folder-refs-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -1171,6 +1173,8 @@ export const migrations: Migration[] = [
   addCourierPendingDeliveryFieldMigration,
   // wardrobe_wear_stats: the createdAt index an upgraded instance could lack (#987)
   addWardrobeWearStatsCreatedAtIndexMigration,
+  // Scriptorium: links and folders whose folder row was deleted from under them are filed again by path (#1110)
+  repairDocMountMissingFolderRefsMigration,
 ];
 
 export {
@@ -1694,5 +1698,6 @@ export {
   addProfileCapabilityFieldsMigration,
   addCourierPendingDeliveryFieldMigration,
   addWardrobeWearStatsCreatedAtIndexMigration,
+  repairDocMountMissingFolderRefsMigration,
 };
 

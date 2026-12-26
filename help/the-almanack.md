@@ -98,6 +98,8 @@ The report also notes two caveats beside the figures. Average latency always sho
 
 If the LLM logs database is damaged and cannot be read, the section says so and gives none of these figures, because zeros would look as if nothing had been logged. The lifetime usage of each connection profile is still shown, because it is kept in the main database.
 
+Sometimes the database opens but one of its queries fails, for example because a single stored row is damaged. The report then says "could not be read" in place of the figures or the table that needed that query, and still gives the rest. A figure marked that way is unknown, not zero. The logs in your data directory's `logs` folder give the reason, which is worth including if you report the problem.
+
 ## View, download and delete reports
 
 The **Previous Editions** list shows each report's file name (`almanack-` and the time it was compiled, ending in `.md`), the date and the size. The list scrolls.

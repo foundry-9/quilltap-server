@@ -11,26 +11,30 @@ import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-s
 import { getRepositories } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
 import { DocumentConflictError } from './errors';
-import { encodingRefusal, heldInAnotherEncoding, pathTaken } from './read';
+import { documentExists, encodingRefusal, heldInAnotherEncoding, pathTaken } from './read';
 import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 import { runDetached } from '@/lib/process/stoppable-runs';
+import { isJobChild } from '@/lib/process/runtime';
 
 /**
  * The mtime precondition failure as minted by the three store writers
  * (`writeFileWithMtimeCheck` on disk, the database store, the mount-index
- * file store) — recognised by message, since two of them throw plain Errors.
+ * file store) — recognised by message, since two of them throw plain Errors —
+ * or the database store's `CONFLICT`, which it also gives an edit whose
+ * document was deleted or moved after it was read (#1007).
  */
-function isMtimeConflict(error: unknown): boolean {
+function isWriteConflict(error: unknown): boolean {
+  if ((error as { code?: unknown } | null)?.code === 'CONFLICT') return true;
   const message = getErrorMessage(error);
   return message.includes('mtime mismatch') || message.includes('modified by another process');
 }
 
 /**
- * A create-only write that found something at the path: the disk writer's
+ * A create-only write (or a move on disk) that found something at the path: the disk writer's
  * `PathResolutionError` and the database store's `DatabaseStoreError` both
  * carry the code `PATH_TAKEN`.
  */
-function isPathTakenError(error: unknown): boolean {
+export function isPathTakenError(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === 'PATH_TAKEN';
 }
 
@@ -52,16 +56,42 @@ function isPathTakenError(error: unknown): boolean {
  *    (`rechunkDocumentsAfterCommit` in the job dispatcher).
  *
  * A write to disk is on disk at once in either process, and nothing has
- * chunked it.
+ * chunked it. In the job child it is the parent that does
+ * ({@link indexInParent}).
  */
 function storeWriterOwnsChunking(resolved: ResolvedPath): boolean {
   return resolved.mountType === 'database';
 }
 
 /**
+ * Have the parent index a file the job child just wrote on disk: the file, its
+ * hard-linked names, the embedding jobs and the store's stats. Chunks made here
+ * would be buffered until the job ends and then replace the ones the store's
+ * watcher had made from the disk meanwhile (#1121).
+ *
+ * Waited for, unlike the refresh in the parent: no response is held up in a
+ * job, and the job's next step on the file (a move, a delete) then finds its
+ * index entry settled. A failure is logged, not thrown.
+ */
+async function indexInParent(mountPointId: string, relativePath: string): Promise<void> {
+  logger.debug('afterDocumentWrite: having the parent index a file on disk', { mountPointId, relativePath });
+  try {
+    const { changeFolderStoreIndex } = await import('@/lib/mount-index/folder-store-index');
+    await changeFolderStoreIndex({ kind: 'file-written', file: { mountPointId, relativePath } });
+  } catch (err) {
+    logger.warn('The parent could not index a file after a document write', {
+      mountPointId,
+      path: relativePath,
+      error: getErrorMessage(err),
+    });
+  }
+}
+
+/**
  * Re-index, embed and refresh store stats after a write lands in a store.
  * Fire-and-forget: the caller's response never waits on it, and a failure is
- * logged, not thrown.
+ * logged, not thrown. The one thing the returned promise waits for is a file on
+ * disk written in the job child ({@link indexInParent}).
  *
  * The gate is `mountPointId`, not `scope`: a `scope: 'project'` write into a
  * project's official store needs the same chunk/embed pass as a
@@ -76,10 +106,11 @@ function storeWriterOwnsChunking(resolved: ResolvedPath): boolean {
  * here, not by the caller, so no caller can ask for the pass that would be
  * wrong.
  */
-export function afterDocumentWrite(resolved: ResolvedPath): void {
+export async function afterDocumentWrite(resolved: ResolvedPath): Promise<void> {
   const mountPointId = resolved.mountPointId;
   if (!mountPointId) return;
   const writerChunks = storeWriterOwnsChunking(resolved);
+  if (!writerChunks && isJobChild()) return indexInParent(mountPointId, resolved.relativePath);
   logger.debug('afterDocumentWrite: scheduling store refresh', {
     mountPointId,
     relativePath: resolved.relativePath,
@@ -126,31 +157,35 @@ export async function writeDocument(
 ): Promise<{ mtime: number }> {
   await guardDocumentWrite(resolved, 'write', 'writeDocument', opts);
   if (await heldInAnotherEncoding(resolved)) throw encodingRefusal(resolved, 'writeDocument');
-  return writeThroughStore(resolved, content, expectedMtime, false, opts.mergeBase);
+  return writeThroughStore(resolved, content, expectedMtime, null, opts.mergeBase);
 }
 
 /**
  * The write itself, after the guard: the store's writer, the conflict
- * mapping and the refresh. `createOnly` is {@link createDocument}'s and
- * {@link ensureDocument}'s alone.
+ * mapping and the refresh. `create` is {@link createDocument}'s and
+ * {@link ensureDocument}'s alone, and makes the write create-only.
  */
 async function writeThroughStore(
   resolved: ResolvedPath,
   content: string,
   expectedMtime: number | undefined,
-  createOnly: boolean,
+  create: CreateDocumentOptions | null,
   mergeBase?: string | null,
 ): Promise<{ mtime: number }> {
   let mtime: number;
   try {
-    ({ mtime } = createOnly
-      ? await writeFileWithMtimeCheck(resolved, content, expectedMtime, { createOnly: true })
+    ({ mtime } = create
+      ? await writeFileWithMtimeCheck(resolved, content, expectedMtime, {
+        createOnly: true,
+        ...(create.neverReplace ? { neverReplace: true } : {}),
+        ...(create.announced ? { announced: true } : {}),
+      })
       : mergeBase !== undefined
         ? await writeFileWithMtimeCheck(resolved, content, expectedMtime, { mergeBase })
         : await writeFileWithMtimeCheck(resolved, content, expectedMtime));
   } catch (error) {
-    if (isMtimeConflict(error)) {
-      logger.debug('writeDocument: mtime conflict', {
+    if (isWriteConflict(error)) {
+      logger.debug('writeDocument: the document changed or went after it was read', {
         relativePath: resolved.relativePath,
         mountPointId: resolved.mountPointId,
         error: getErrorMessage(error),
@@ -164,8 +199,29 @@ async function writeThroughStore(
     mountPointId: resolved.mountPointId,
     bytes: content.length,
   });
-  afterDocumentWrite(resolved);
+  await afterDocumentWrite(resolved);
   return { mtime };
+}
+
+/** What a caller that makes a new document may ask beside {@link DocumentWriteOptions}. */
+export interface CreateDocumentOptions extends DocumentWriteOptions {
+  /**
+   * For a caller that promises never to overwrite, and announces what it made
+   * (`doc_copy_file`, #1101; a new blank from `doc_open_document`, #1111). It
+   * matters only to a create buffered in the job child. The parent then keeps
+   * whatever file it finds at the path, one the same job put there included,
+   * where a plain create replaces the job's own; and it always tells the chat,
+   * where a plain blank create is dropped in silence.
+   */
+  neverReplace?: boolean;
+  /**
+   * For a caller that tells the chat what it made, a blank document included
+   * (`doc_write_file`, #1111). Like `neverReplace` it matters only to a create
+   * buffered in the job child, and has the parent always tell of a refusal and
+   * refuse the job's later edits of the document with it. Unlike
+   * `neverReplace`, a file the same job put at the path is still replaced.
+   */
+  announced?: boolean;
 }
 
 /**
@@ -173,30 +229,47 @@ async function writeThroughStore(
  * writer as {@link writeDocument} (never raw `fs`), so a database store gets a
  * document row and every store its refresh.
  * `created: false` means something was already there (a document, a folder or
- * an uploaded blob, {@link pathTaken}) and was left untouched. The write is
- * create-only: a file that takes the path after the {@link pathTaken} check
- * is kept, never written over, and the answer is `created: false`. In the job
- * child a database store's write is only buffered, so the answer there can be
- * `created: true` for a path taken meanwhile; the parent still leaves that
- * file alone. Refused outright when the store is being converted or is
- * disabled ({@link guardDocumentWrite}).
+ * an uploaded blob, {@link heldAgainstCreate}) and was left untouched. The
+ * write is create-only: a file that takes the path after the
+ * {@link heldAgainstCreate} check is kept, never written over, and the answer
+ * is `created: false`. In the job child a database store's write is only
+ * buffered, so the answer there can be `created: true` for a path taken
+ * meanwhile; the parent still leaves that file alone, and says so in the job's
+ * chat when the new document had any content to lose (#1090) or was made with
+ * `neverReplace` or `announced`. Refused outright when the store is being
+ * converted or is disabled ({@link guardDocumentWrite}).
  */
 export async function createDocument(
   resolved: ResolvedPath,
   content: string,
-  opts: DocumentWriteOptions = {},
+  opts: CreateDocumentOptions = {},
 ): Promise<{ created: true; mtime: number } | { created: false }> {
   await guardDocumentWrite(resolved, 'write', 'createDocument', opts);
-  return createThroughStore(resolved, content, 'createDocument');
+  return createThroughStore(resolved, content, 'createDocument', opts);
 }
 
 /** Make sure a document exists at the path: {@link createDocument}, blank. */
 export async function ensureDocument(
   resolved: ResolvedPath,
-  opts: DocumentWriteOptions = {},
+  opts: CreateDocumentOptions = {},
 ): Promise<{ created: true; mtime: number } | { created: false }> {
   await guardDocumentWrite(resolved, 'write', 'ensureDocument', opts);
-  return createThroughStore(resolved, '', 'ensureDocument');
+  return createThroughStore(resolved, '', 'ensureDocument', opts);
+}
+
+/**
+ * Whether something is at the path that a new document must not replace.
+ *
+ * In a database store that is {@link pathTaken}. In a folder-backed store the
+ * disk holds the documents, and a document's link row with no file behind it is
+ * only the index being behind: the file was moved or deleted outside Quilltap.
+ * Such a row does not hold the path (#1090). An
+ * upload's does, since its bytes are in the database ({@link documentExists}).
+ * A move or a copy still asks {@link pathTaken}: a moved link needs a path no
+ * other row has.
+ */
+async function heldAgainstCreate(resolved: ResolvedPath): Promise<boolean> {
+  return resolved.mountType === 'database' ? pathTaken(resolved) : documentExists(resolved);
 }
 
 /** The creation itself, after the guard. */
@@ -204,15 +277,16 @@ async function createThroughStore(
   resolved: ResolvedPath,
   content: string,
   door: 'createDocument' | 'ensureDocument',
+  opts: CreateDocumentOptions,
 ): Promise<{ created: true; mtime: number } | { created: false }> {
   const where = { relativePath: resolved.relativePath, mountPointId: resolved.mountPointId };
-  if (await pathTaken(resolved)) {
+  if (await heldAgainstCreate(resolved)) {
     logger.debug(`${door}: the path is taken; nothing created`, where);
     return { created: false };
   }
   let mtime: number;
   try {
-    ({ mtime } = await writeThroughStore(resolved, content, undefined, true));
+    ({ mtime } = await writeThroughStore(resolved, content, undefined, opts));
   } catch (error) {
     if (isPathTakenError(error)) {
       logger.debug(`${door}: the path was taken while the document was being made; nothing created`, where);

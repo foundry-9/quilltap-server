@@ -12,6 +12,13 @@
 import { promises as fs } from 'fs';
 
 /**
+ * A path as a disk that ignores letter case and Unicode form compares it: two
+ * paths equal under it may be one file there. Only the disk can say whether
+ * they are.
+ */
+export const foldDiskPath = (p: string): string => p.normalize('NFC').toLowerCase();
+
+/**
  * True when `destAbsolute` exists and is a different file from
  * `sourceAbsolute` — a rename there would replace it. False when nothing is
  * at the destination, or when it is the source under another spelling.

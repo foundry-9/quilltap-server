@@ -4,7 +4,8 @@
  * Files picked, pasted or dropped are uploaded at once (`?action=upload` on
  * the console's collection route) and shown as chips; removing a chip
  * discards the upload (`?action=discard-upload`). Sending hands the finished
- * uploads' ids to the message and clears the list without discarding.
+ * uploads' ids to the message and takes those chips away without discarding;
+ * a file added while the message was on its way waits for the next one.
  */
 
 import { DestroyRef, computed, inject, signal, type Signal } from '@angular/core';
@@ -45,8 +46,8 @@ export interface ConsoleAttachments {
   addFiles(files: readonly File[]): void;
   /** Remove a chip, discarding its upload; one still under way is discarded when it lands. */
   remove(key: string): void;
-  /** Clear after a send (the uploads now belong to the message). */
-  clearAfterSend(): void;
+  /** Take away the chips of the uploads a message was sent with (they belong to it now), and no others. */
+  clearAfterSend(sentIds: readonly string[]): void;
 }
 
 let keyCounter = 0;
@@ -57,18 +58,15 @@ export function injectConsoleAttachments(apiBase: string): ConsoleAttachments {
 
   const patch = (key: string, part: Partial<PendingConsoleAttachment>): void =>
     pending.update((chips) => chips.map((chip) => (chip.key === key ? { ...chip, ...part } : chip)));
-  /**
-   * Chips removed while their upload was under way. Kept apart from "the chip
-   * is gone", which is also true after a send: a sent file is never discarded.
-   */
+  /** Chips removed while their upload was under way, to be discarded when it lands. */
   const removedWhileUploading = new Set<string>();
   /** What lets each thumbnail's reading go, by chip. */
   const readings = new Map<string, () => void>();
-  const releasePreviews = (): void => {
-    for (const release of readings.values()) release();
-    readings.clear();
+  const releasePreview = (key: string): void => {
+    readings.get(key)?.();
+    readings.delete(key);
   };
-  inject(DestroyRef).onDestroy(releasePreviews);
+  inject(DestroyRef).onDestroy(() => [...readings.keys()].forEach(releasePreview));
 
   const upload = async (key: string, file: File): Promise<void> => {
     try {
@@ -124,15 +122,15 @@ export function injectConsoleAttachments(apiBase: string): ConsoleAttachments {
     remove: (key) => {
       const chip = pending().find((candidate) => candidate.key === key);
       if (!chip) return;
-      readings.get(key)?.();
-      readings.delete(key);
+      releasePreview(key);
       if (chip.id) void discard(chip.id);
       else if (chip.status === 'uploading') removedWhileUploading.add(key);
       pending.update((chips) => chips.filter((candidate) => candidate.key !== key));
     },
-    clearAfterSend: () => {
-      releasePreviews();
-      pending.set([]);
+    clearAfterSend: (sentIds) => {
+      const wasSent = (chip: PendingConsoleAttachment): boolean => chip.id !== null && sentIds.includes(chip.id);
+      for (const chip of pending()) if (wasSent(chip)) releasePreview(chip.key);
+      pending.update((chips) => chips.filter((chip) => !wasSent(chip)));
     },
   };
 }

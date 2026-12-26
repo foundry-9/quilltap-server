@@ -10,10 +10,11 @@ import { chatRowsHandler } from '@/lib/search-replace/global/chat-rows';
 import { memoriesHandler } from '@/lib/search-replace/global/memories';
 import { ownerRecordsHandler } from '@/lib/search-replace/global/owner-records';
 import { charactersHandler } from '@/lib/search-replace/global/characters';
+import { PartialMessageReplaceError } from '@/lib/search-replace/message-plan';
 import { createTextMatcher } from '@/lib/search-replace/text-matcher';
 import { replaceInChatMessages } from '@/lib/search-replace/replace-chat-messages';
 import { rewriteContextSummary } from '@/lib/chat/context-summary';
-import { updateMemory } from '@/lib/memory/admission';
+import { updateMemory, type MemoryEditPlanner } from '@/lib/memory/admission';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { ReplaceTargetId } from '@/lib/search-replace/targets';
 
@@ -169,6 +170,22 @@ describe('messages', () => {
     expect(outcome.recordsChanged).toBe(1);
     expect(outcome.reembedQueued).toBe(0);
   });
+
+  it('counts the messages rewritten before a chat failed (#1078)', async () => {
+    const partial = new PartialMessageReplaceError(new Error('cannot open /Users/someone/data/quilltap.db'), {
+      spoken: { messages: 2, occurrences: 5 },
+      staff: { messages: 1, occurrences: 1 },
+    });
+    partial.renderQueued = true;
+    jest.mocked(replaceInChatMessages).mockRejectedValueOnce(partial);
+
+    const [spoken, staff] = await messagesHandler.apply(run, wanted('messages', 'staff-messages'), noReport);
+
+    expect(spoken).toMatchObject({ recordsChanged: 2, occurrences: 5, reembedQueued: 1, errorCount: 1 });
+    expect(staff).toMatchObject({ recordsChanged: 1, occurrences: 1, reembedQueued: 0, errorCount: 1 });
+    expect(spoken.errors[0]).toMatch(/^Chat: Chat a: cannot open .*\(3 messages in this chat had already been changed\)$/);
+    expect(spoken.errors[0]).not.toContain('/Users/');
+  });
 });
 
 describe('chat titles and running summaries', () => {
@@ -239,13 +256,16 @@ describe('memories', () => {
 
     const [outcome] = await memoriesHandler.apply(run, wanted('memories'), noReport);
 
-    expect(updateMemory).toHaveBeenCalledWith(
-      'char-1',
-      'm1',
-      { content: 'She grew up in New Town.', summary: 'Raised in New Town', keywords: ['New Town'] },
-      { userId: 'user-1' },
-    );
-    expect(updateMemory).toHaveBeenCalledWith('char-1', 'm2', { keywords: ['New Town'] }, { userId: 'user-1' });
+    expect(updateMemory).toHaveBeenCalledWith('char-1', 'm1', expect.any(Function), { userId: 'user-1' });
+    expect(updateMemory).toHaveBeenCalledWith('char-1', 'm2', expect.any(Function), { userId: 'user-1' });
+    const planFor = (call: number, row: unknown) =>
+      (jest.mocked(updateMemory).mock.calls[call][2] as MemoryEditPlanner)(row as never);
+    expect(planFor(0, memory('m1'))).toEqual({
+      content: 'She grew up in New Town.',
+      summary: 'Raised in New Town',
+      keywords: ['New Town'],
+    });
+    expect(planFor(1, memory('m2', { content: 'Elsewhere.', summary: 'Elsewhere' }))).toEqual({ keywords: ['New Town'] });
     expect(outcome).toMatchObject({ recordsChanged: 2, occurrences: 4, reembedded: 1, errorCount: 0 });
   });
 

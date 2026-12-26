@@ -1102,7 +1102,13 @@ class SQLiteTransaction implements DatabaseTransaction {
     if (this.committed || this.rolledBack) {
       throw new Error('Transaction already ended');
     }
-    this.db.exec('ROLLBACK');
+    // SQLite ends the transaction itself on some failures (a full disk, an I/O
+    // error). A second ROLLBACK would throw and hide the error that caused it.
+    if (this.db.inTransaction) {
+      this.db.exec('ROLLBACK');
+    } else {
+      logger.debug('SQLite had already rolled the transaction back');
+    }
     this.rolledBack = true;
   }
 

@@ -63,10 +63,11 @@ import { startRealInstance, type RealInstance } from '../../../helpers/real-inst
 import { getRepositories } from '@/lib/repositories/factory';
 import { handleMemoryRegenerateChat } from '@/lib/background-jobs/handlers/memory-regenerate-chat';
 import { enqueueMemoryExtraction } from '@/lib/background-jobs/queue-service';
+import { admitPrepared, updateMemory } from '@/lib/memory/admission';
 import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/extraction/parse';
 import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags';
 import { retireChatMemories } from '@/lib/memory/retire';
-import { regenerateEditedMessageMemories } from '@/lib/services/chat-message/message-edit-impact';
+import { regenerateEditedMessageMemories, retireTurnMemoriesBeforeReread } from '@/lib/services/chat-message/message-edit-impact';
 import { POST as memoriesPost } from '@/server/routes/v1/memories/route';
 
 let instance: RealInstance;
@@ -171,6 +172,59 @@ it('re-drawing the memories of an edited line replaces the turn\'s own and keeps
   expect(result.memoriesRetired).toBe(1);
   expect(result.jobId).toBeTruthy();
   expect(await remaining(ids)).toEqual(['fold', 'episode', 'close']);
+
+  // A job of the turn that was running meanwhile wrote one more: the reread
+  // retires it before it reads, and keeps the same rows (#1009).
+  const job = (await repos().backgroundJobs.findById(result.jobId!))!;
+  const late = await memory(chatId, a2, 'Ada likes lanterns.', { keywords: ['lanterns'] });
+  expect(await retireTurnMemoriesBeforeReread(job.payload as any)).toBe(1);
+  expect(await remaining({ ...ids, late })).toEqual(['fold', 'episode', 'close']);
+  expect(await retireTurnMemoriesBeforeReread(job.payload as any)).toBe(0);
+});
+
+it('what a stretch added about a turn memory outlives an edit of the turn, and an edit of its own keywords (#1021, #1022)', async () => {
+  const { chatId, a2 } = await newChat();
+  // cos ≈ 0.87: close enough to reinforce, not a near-duplicate; far from every other row here.
+  const embedding = new Float32Array([0, 0, 1]);
+  const near = new Float32Array([0, Math.sqrt(1 - 0.87 ** 2), 0.87]);
+  const turn = await memory(chatId, a2, 'Bram will repair the clock.', { aboutCharacterId: bram, embedding });
+  const admitted = await admitPrepared({
+    row: {
+      characterId: ada, aboutCharacterId: bram, chatId, sourceMessageId: a2, source: 'AUTO', kind: 'semantic',
+      content: 'Bram will repair the clock with a brass spring.', summary: 'Bram needs a brass spring.',
+      keywords: ['clock', FOLD_MEMORY_KEYWORD],
+    },
+    embedding: near, userId: 'user-1', embeddingAttempts: 1, notes: [],
+  });
+  expect(admitted.action.kind).toBe('insert-linked');
+  expect(admitted.linkedIds).toContain(turn);
+  const fold = admitted.memory!.id;
+  expect(await updateMemory(ada, fold, { keywords: ['spring'] }, { userId: 'user-1' })).toMatchObject({ ok: true });
+
+  const editLine = async () => {
+    const chat = (await repos().chats.findById(chatId))!;
+    const messages = (await repos().chats.getMessages(chatId)).filter((m) => m.type === 'message') as any[];
+    await regenerateEditedMessageMemories(chat, messages, messages.find((m) => m.id === a2));
+  };
+  await editLine();
+
+  expect(await remaining({ turn, fold })).toEqual(['fold']);
+  const [kept] = await repos().memories.findByIds([fold]);
+  expect(kept).toMatchObject({ content: expect.stringContaining('brass spring'), keywords: ['spring', FOLD_MEMORY_KEYWORD] });
+
+  // The turn read again: a row of its own beside the stretch's, so that a
+  // second edit retires its wording too.
+  const reread = await admitPrepared({
+    row: {
+      characterId: ada, aboutCharacterId: bram, chatId, sourceMessageId: a2, source: 'AUTO', kind: 'semantic',
+      content: 'Bram will repair the clock by Friday.', summary: 'Bram will repair the clock by Friday.', keywords: ['clock'],
+    },
+    embedding, userId: 'user-1', embeddingAttempts: 1, notes: [],
+  });
+  expect(reread.action).toEqual({ kind: 'insert-linked', linkTo: [fold], reason: 'mismatch' });
+  await editLine();
+  expect(await remaining({ reread: reread.memory!.id, fold })).toEqual(['fold']);
+  expect((await repos().memories.findByIds([fold]))[0].content).toBe(kept.content);
 });
 
 it('regenerating everything clears the extraction queue but leaves a queued scene close', async () => {

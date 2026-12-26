@@ -64,6 +64,7 @@ const STORED_PROPERTIES = {
 
 function mockRepos(): void {
   mockGetRepositories.mockReturnValue({
+    docMountFileLinks: { findByMountPointAndPath: async () => null },
     projects: { findByIdRaw: jest.fn(async () => rawRow()) },
   } as unknown as ReturnType<typeof getRepositories>);
 }

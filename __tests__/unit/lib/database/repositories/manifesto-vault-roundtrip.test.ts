@@ -70,6 +70,7 @@ const MANIFESTO_PATH = 'manifesto.md';
 
 function wireCharacterWithVault() {
   getRepositoriesMock.mockReturnValue({
+    docMountFileLinks: { findByMountPointAndPath: async () => null },
     characters: {
       findByIdRaw: jest.fn().mockResolvedValue({
         id: CHARACTER_ID,

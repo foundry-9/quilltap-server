@@ -464,7 +464,7 @@ describe('handleBrahmaConsoleMessage — budget exhaustion (Bug 47)', () => {
     } as never)
     jest.mocked(detectToolCallsInResponse)
       .mockReturnValueOnce([{ name: 'run_sql', arguments: { sql: 'SELECT 1' }, callId: 'c1' }] as never)
-      .mockReturnValue(null as never)
+      .mockReturnValue([] as never)
     jest.mocked(processToolCalls).mockResolvedValue({
       toolMessages: [{ toolName: 'run_sql', success: true, content: '{"rows":[7]}', callId: 'c1' }],
       generatedImagePaths: [],

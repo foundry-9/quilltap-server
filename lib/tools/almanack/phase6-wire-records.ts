@@ -12,8 +12,11 @@
  *     that fallback is in use rather than presenting a guess as a fact.
  *  2. **Denominators.** `durationMs` is null on a great many historical rows,
  *     so every latency figure carries the count it was averaged over.
- *  3. **Availability.** Every read of this database fails soft, so a damaged
- *     one reads as an empty one. `available` says which it was.
+ *  3. **Availability.** Every read of this database fails soft by default, so
+ *     a damaged one reads as an empty one. `available` says whether it could be
+ *     read at all. It can also be counted and still fail a sum (a count does
+ *     not look inside the rows), so each read here goes through `readOrNull`,
+ *     and one that failed is `null`, never zero or an empty table.
  *
  * @module lib/tools/almanack/phase6-wire-records
  */
@@ -22,6 +25,7 @@ import { truncateText } from '@/lib/utils/truncate-text';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { IMAGE_SPEND_LOG_TYPES } from '@/lib/schemas/llm-log.types';
 import { mainRows, num } from './db';
 import { PROFILE_USAGE_COUNTER_FIELD_NAMES, readProfileUsage, tallyTokens, type ProfileUsageCounters } from '@/lib/llm/profile-usage';
@@ -76,7 +80,9 @@ export function emptyWireRecords(): WireRecordsInfo {
     byType: [],
     connectionProfileLifetime: [],
     connectionProfileWindow: [],
+    connectionMediansRead: false,
     imageProfileWindow: [],
+    imageMediansRead: false,
     cacheByProvider: [],
     cacheByProfile: [],
   };
@@ -92,6 +98,23 @@ async function countLogEntries(): Promise<number | null> {
     return await getRepositories().llmLogs.countOrThrow();
   } catch (error) {
     moduleLogger.warn('The LLM logs database could not be read; the report says so instead of giving its figures', {
+      error: getErrorMessage(error),
+    });
+    return null;
+  }
+}
+
+/**
+ * One read of the logs database, or null when its query failed. Read strictly,
+ * so a failure is not taken for an empty answer, and caught here, so it costs
+ * the report this one figure and not the others.
+ */
+async function readOrNull<T>(what: string, read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await withStrictRepositoryFailures(read);
+  } catch (error) {
+    moduleLogger.warn('A read of the LLM logs database failed; the report says so in place of its figures', {
+      what,
       error: getErrorMessage(error),
     });
     return null;
@@ -118,7 +141,8 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
     moduleLogger.debug('Failed to read LLM logging settings', { error: getErrorMessage(error) });
   }
 
-  const exactAttribution = repos.hasProfileAttributionColumns();
+  // Null (the check failed) groups by provider and model, which needs no profile column.
+  const exactAttribution = await readOrNull('profileColumns', async () => repos.hasProfileAttributionColumns());
   const connectionGroupBy = exactAttribution ? 'connectionProfileId' : 'providerModel';
   const imageGroupBy = exactAttribution ? 'imageProfileId' : 'providerModel';
 
@@ -138,19 +162,19 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
     imageProfileNames,
   ] = await Promise.all([
     countLogEntries(),
-    globalRepos.logEntries.countEntries(),
-    repos.getTotalTokenUsage(),
-    repos.getStatsByType(),
+    readOrNull('logEntries', () => globalRepos.logEntries.countEntries()),
+    readOrNull('tokenUsage', () => repos.getTotalTokenUsage()),
+    readOrNull('byType', () => repos.getStatsByType()),
     collectProfileLifetime(userId),
-    repos.getStatsByProfile(connectionGroupBy, {}),
-    repos.getMedianDurationByProfile(connectionGroupBy),
+    readOrNull('connectionStats', () => repos.getStatsByProfile(connectionGroupBy, {})),
+    readOrNull('connectionMedians', () => repos.getMedianDurationByProfile(connectionGroupBy)),
     // Every image-provider call counts, wardrobe pictures included (bug 196).
-    repos.getStatsByProfile(imageGroupBy, { type: IMAGE_SPEND_LOG_TYPES }),
-    repos.getMedianDurationByProfile(imageGroupBy, { type: IMAGE_SPEND_LOG_TYPES }),
-    repos.getCacheStats('provider'),
+    readOrNull('imageStats', () => repos.getStatsByProfile(imageGroupBy, { type: IMAGE_SPEND_LOG_TYPES })),
+    readOrNull('imageMedians', () => repos.getMedianDurationByProfile(imageGroupBy, { type: IMAGE_SPEND_LOG_TYPES })),
+    readOrNull('cacheByProvider', () => repos.getCacheStats('provider')),
     exactAttribution
-      ? repos.getCacheStats('connectionProfileId')
-      : Promise.resolve([]),
+      ? readOrNull('cacheByProfile', () => repos.getCacheStats('connectionProfileId'))
+      : Promise.resolve(exactAttribution === null ? null : []),
     mainRows<{ id: string; name: string }>(
       `SELECT "id", "name" FROM "connection_profiles" WHERE "userId" = ?`,
       [userId],
@@ -173,11 +197,12 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
   };
 
   const toWindowRows = (
-    stats: Awaited<ReturnType<typeof repos.getStatsByProfile>>,
-    medians: Awaited<ReturnType<typeof repos.getMedianDurationByProfile>>,
+    stats: Awaited<ReturnType<typeof repos.getStatsByProfile>> | null,
+    medians: Awaited<ReturnType<typeof repos.getMedianDurationByProfile>> | null,
     names: Map<string, string>,
-  ): ProfileWindowRow[] => {
-    const medianByRow = new Map(medians.map(m => [windowRowKey(m), num(m.medianDurationMs)]));
+  ): ProfileWindowRow[] | null => {
+    if (stats === null) return null;
+    const medianByRow = new Map((medians ?? []).map(m => [windowRowKey(m), num(m.medianDurationMs)]));
     return stats.slice(0, PROFILE_ROW_LIMIT).map(row => ({
       label: labelFor(row.key, names),
       provider: row.provider,
@@ -194,10 +219,10 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
   };
 
   const toCacheRows = (
-    rows: Awaited<ReturnType<typeof repos.getCacheStats>>,
+    rows: Awaited<ReturnType<typeof repos.getCacheStats>> | null,
     names?: Map<string, string>,
-  ): CacheRow[] =>
-    rows.map(row => {
+  ): CacheRow[] | null =>
+    rows && rows.map(row => {
       const cacheRead = num(row.cacheReadTokens);
       const cacheCreation = num(row.cacheCreationTokens);
       const promptTokens = num(row.promptTokens);
@@ -220,8 +245,8 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
   moduleLogger.debug('Wire records collected', {
     available: totalEntries !== null,
     totalEntries,
-    connectionRows: connectionStats.length,
-    imageRows: imageStats.length,
+    connectionRows: connectionStats?.length ?? null,
+    imageRows: imageStats?.length ?? null,
   });
 
   return {
@@ -232,7 +257,7 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
     loggingEnabled,
     retentionDays,
     exactProfileAttribution: exactAttribution,
-    byType: byType.map(row => ({
+    byType: byType && byType.map(row => ({
       type: row.type,
       requests: num(row.requests),
       promptTokens: num(row.promptTokens),
@@ -244,7 +269,9 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
     })),
     connectionProfileLifetime: lifetime,
     connectionProfileWindow: toWindowRows(connectionStats, connectionMedians, connectionNameById),
+    connectionMediansRead: connectionMedians !== null,
     imageProfileWindow: toWindowRows(imageStats, imageMedians, imageNameById),
+    imageMediansRead: imageMedians !== null,
     cacheByProvider: toCacheRows(cacheByProviderRows),
     cacheByProfile: toCacheRows(cacheByProfileRows, connectionNameById),
   };

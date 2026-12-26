@@ -133,6 +133,13 @@ const RETIRED_MIRROR_FILES = ['vector-entries.json', 'vector-index-metas.json'];
 describe('createBackup — compact mode', () => {
   const testUserId = 'user-compact';
 
+  /** Reads of the derived tables that go through a repository. */
+  const derivedReads = {
+    conversationChunks: jest.fn(),
+    tfidfVocabularies: jest.fn(),
+    embeddingStatus: jest.fn(),
+  };
+
   const memoryWithVector = {
     id: 'mem-1',
     characterId: 'char-1',
@@ -153,7 +160,12 @@ describe('createBackup — compact mode', () => {
       memories: methodStub({ findByCharacterId: jest.fn().mockResolvedValue([memoryWithVector]) }),
       llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
     });
+    for (const read of Object.values(derivedReads)) read.mockReset().mockResolvedValue([]);
     const globalRepos = repoStub({
+      chats: methodStub({ findAll: jest.fn().mockResolvedValue([{ id: 'chat-1', title: 'The Regatta' }]) }),
+      conversationChunks: methodStub({ findByChatId: derivedReads.conversationChunks }),
+      tfidfVocabularies: methodStub({ findAll: derivedReads.tfidfVocabularies }),
+      embeddingStatus: methodStub({ findAll: derivedReads.embeddingStatus }),
       textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
     });
 
@@ -218,6 +230,23 @@ describe('createBackup — compact mode', () => {
     // A stored file is its link (4.19): no files.json, compact or not.
     expect(staged).toContain('doc-mount-file-links.json');
     expect(staged).not.toContain('files.json');
+  });
+
+  it('reads the derived tables for a full backup', async () => {
+    await runBackup();
+
+    for (const read of Object.values(derivedReads)) expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not read the derived tables when compact, so damage to one cannot stop it (#1013)', async () => {
+    for (const read of Object.values(derivedReads)) {
+      read.mockRejectedValue(new Error('database disk image is malformed'));
+    }
+
+    const { manifest } = await runBackup({ compact: true });
+
+    for (const read of Object.values(derivedReads)) expect(read).not.toHaveBeenCalled();
+    expect(manifest.counts.chats).toBe(1);
   });
 
   it('keeps memory content but nulls the embedding when compact', async () => {

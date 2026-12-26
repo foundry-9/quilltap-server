@@ -13,9 +13,12 @@
  * then the Quilltap General singleton store. The Ariel Clause is NOT tiered —
  * it reads only the depicted character's own vault root.
  *
- * Every read here fails **soft**: a missing/unreadable guidance file logs a
- * warning and resolves to null/[]. Image generation must never break because a
- * guidance file couldn't be read.
+ * The reads image generation makes (`resolveAesthetic`,
+ * `resolveDepictionGuidelines`) fail **soft**: a missing/unreadable guidance
+ * file resolves to null/[]. Image generation must never break because a
+ * guidance file couldn't be read. The editors' reads (`readStoreFile`,
+ * `readAestheticForMount`, `readAesthetic`) **throw** when the read fails: an
+ * editor opened empty over text that is still there would save over it (#1059).
  */
 
 import { z } from 'zod';
@@ -27,6 +30,7 @@ import {
   writeDatabaseDocument,
   deleteDatabaseDocument,
 } from '@/lib/mount-index/database-store';
+import { assertFixedPathsFree } from '@/lib/mount-index/vault-projection';
 import type { OutwardCharacter } from '@/lib/characters/outward';
 import { wearsOwnFace } from '@/lib/image-gen/depicted-figure';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -86,41 +90,54 @@ async function readStoreFileInternal(
 
 /**
  * Read a named file from a single store for the editors (raw, untrimmed,
- * uncapped — the editor shows exactly what is on disk). Returns '' when absent;
- * null only on read error.
+ * uncapped — the editor shows exactly what is on disk). Returns '' only when the
+ * store holds no document there.
+ *
+ * @throws when the read fails, so the route answers an error, never empty content
  */
 export async function readStoreFile(
   mountPointId: string,
   filename: string,
-): Promise<string | null> {
+): Promise<string> {
   try {
     const repos = getRepositories();
-    const doc = await repos.docMountDocuments.findByMountPointAndPath(mountPointId, filename);
+    const doc = await repos.docMountDocuments.findByMountPointAndPathOrThrow(mountPointId, filename);
+    logger.debug('Store file read for its editor', {
+      mountPointId,
+      filename,
+      found: doc !== null,
+      contentLength: doc?.content.length ?? 0,
+    });
     return doc?.content ?? '';
   } catch (err) {
-    logger.warn('Failed to read store file for editor', {
+    logger.warn('Failed to read store file for its editor', {
       mountPointId,
       filename,
       error: getErrorMessage(err),
     });
-    return null;
+    throw err;
   }
 }
 
 /**
  * Editor writer: empty/whitespace content deletes the file (so clearing a
- * project override restores the fallback); otherwise create-or-update it.
+ * project override restores the fallback); otherwise create-or-update it. An
+ * upload that is not a document at that path refuses both with
+ * `FixedPathOccupiedError` (#1033).
  */
 export async function writeStoreFile(
   mountPointId: string,
   filename: string,
   content: string,
 ): Promise<void> {
+  await assertFixedPathsFree(mountPointId, [filename]);
   if (!content || !content.trim()) {
-    await deleteDatabaseDocument(mountPointId, filename);
+    const removed = await deleteDatabaseDocument(mountPointId, filename);
+    logger.debug('Store file cleared from its editor', { mountPointId, filename, removed });
     return;
   }
   await writeDatabaseDocument(mountPointId, filename, content);
+  logger.debug('Store file written from its editor', { mountPointId, filename, contentLength: content.length });
 }
 
 // ============================================================================
@@ -195,12 +212,14 @@ export async function resolveAesthetic(
 
 /**
  * Single-tier read for the editors: show exactly this store's file (no
- * fallback). Returns '' when absent, null on read error.
+ * fallback). Returns '' when absent.
+ *
+ * @throws when the read fails
  */
 export async function readAestheticForMount(
   mountPointId: string,
   kind: AestheticKind,
-): Promise<string | null> {
+): Promise<string> {
   return readStoreFile(mountPointId, FILENAME_BY_KIND[kind]);
 }
 
@@ -230,15 +249,16 @@ export function parseAestheticKind(req: Request): AestheticKind | null {
 export const aestheticContentSchema = z.object({ content: z.string() });
 
 /**
- * Single-tier read for an aesthetic editor route, coalescing the "absent" and
- * read-error cases to `''` so callers can return the value directly.
+ * Single-tier read for an aesthetic editor route: `''` when the file is absent,
+ * so callers can return the value directly.
+ *
+ * @throws when the read fails; the route lets it through to the middleware's 500
  */
 export async function readAesthetic(
   mountPointId: string,
   kind: AestheticKind,
 ): Promise<string> {
-  const content = await readAestheticForMount(mountPointId, kind);
-  return content ?? '';
+  return readAestheticForMount(mountPointId, kind);
 }
 
 /** Editor writer for an aesthetic editor route; empty content deletes the file. */

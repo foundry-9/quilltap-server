@@ -31,6 +31,12 @@
  * capped to what is left after the estimated input and a margin
  * ({@link roomForOutput}).
  *
+ * **A model the server no longer lists.** A single-model local server answers
+ * any name with the model it has loaded, so when its catalog holds exactly one
+ * model and that is not the one asked for (the server was restarted with
+ * another), the loaded model's window is the one in force (#1079). Ollama is
+ * left out: it loads the model a request names.
+ *
  * Applied in one place: {@link withOutputCeiling} wraps every text provider the
  * registry creates, so `sendMessage` and `streamMessage` never send more than
  * the ceiling, whichever caller built the request.
@@ -76,10 +82,25 @@ interface CeilingEntry {
   ceiling: number | null
   /** The model's context window on this route, when the live catalog states it. */
   contextWindow: number | null
+  /** Whether the catalog that was read lists the model; see {@link LearnedWindow}. */
+  modelListed: boolean | null
   /** Set when the catalog could not be read; the entry is retried after this. */
   retryAfter?: number
   /** When a successful lookup goes stale and is made again. */
   expiresAt?: number
+}
+
+/** What the live catalog said of a model's context window. */
+export interface LearnedWindow {
+  /** The window in force, or null when the catalog does not state one. */
+  contextWindow: number | null
+  /**
+   * True when the catalog lists the model, false when it was read and the model
+   * is not in it, null when that is not known: the catalog could not be read,
+   * or the provider has none. Only a local server other than Ollama is ever
+   * said not to list a model; for any other provider that is null too.
+   */
+  modelListed: boolean | null
 }
 
 const ceilingCache = processSingleton(
@@ -120,6 +141,31 @@ function lowest(...values: Array<number | null | undefined>): number | null {
   return known.length > 0 ? Math.min(...known) : null
 }
 
+/**
+ * What a local server's catalog says when the model asked for is not in it: the
+ * window of the only model it holds, if it holds just one. The catalog is the
+ * one the lookup before this read, from its cache.
+ */
+async function windowOfUnlistedModel(
+  query: { provider: string; apiKey: string; baseUrl?: string },
+  model: string,
+  options: { timeoutMs: number; maxAgeMs: number },
+): Promise<LearnedWindow> {
+  const { readProviderModelCatalog } = await import('./model-catalog')
+  const catalog = await readProviderModelCatalog(query, options)
+  if (!catalog) return { contextWindow: null, modelListed: null }
+  const loaded = catalog.length === 1 ? catalog[0] : undefined
+  const contextWindow = lowest(loaded?.contextWindow)
+  logger.debug('[OutputCeiling] The local server does not list the model', {
+    provider: query.provider,
+    model,
+    catalogSize: catalog.length,
+    loadedModel: loaded?.id,
+    contextWindow,
+  })
+  return { contextWindow, modelListed: false }
+}
+
 async function lookUp(
   provider: string,
   model: string,
@@ -131,15 +177,16 @@ async function lookUp(
   const ttl = isLocal ? LOCAL_LEARNED_LIMITS_TTL_MS : LEARNED_LIMITS_TTL_MS
   try {
     const { lookupLiveModelEntry } = await import('./model-catalog')
-    const entry = await lookupLiveModelEntry(
-      { provider, modelName: model, apiKey, baseUrl },
-      // A local server's cached catalog may describe the window it had before
-      // a restart: read one no older than the entry it feeds.
-      { timeoutMs: CATALOG_LOOKUP_TIMEOUT_MS, maxAgeMs: ttl },
-    )
+    // A local server's cached catalog may describe the window it had before
+    // a restart: read one no older than the entry it feeds.
+    const options = { timeoutMs: CATALOG_LOOKUP_TIMEOUT_MS, maxAgeMs: ttl }
+    const entry = await lookupLiveModelEntry({ provider, modelName: model, apiKey, baseUrl }, options)
+    const learned: LearnedWindow = !entry && isLocal && provider !== 'OLLAMA'
+      ? await windowOfUnlistedModel({ provider, apiKey, baseUrl }, model, options)
+      : { contextWindow: lowest(entry?.contextWindow), modelListed: entry ? true : null }
     return {
       ceiling: lowest(declared, entry?.maxOutputTokens),
-      contextWindow: lowest(entry?.contextWindow),
+      ...learned,
       expiresAt: Date.now() + ttl,
     }
   } catch (error) {
@@ -148,7 +195,7 @@ async function lookUp(
       model,
       error: getErrorMessage(error),
     })
-    return { ceiling: declared, contextWindow: null, retryAfter: Date.now() + (isLocal ? LOCAL_FAILED_LOOKUP_RETRY_MS : FAILED_LOOKUP_RETRY_MS) }
+    return { ceiling: declared, contextWindow: null, modelListed: null, retryAfter: Date.now() + (isLocal ? LOCAL_FAILED_LOOKUP_RETRY_MS : FAILED_LOOKUP_RETRY_MS) }
   }
 }
 
@@ -161,12 +208,13 @@ async function resolveLimits(
 ): Promise<CeilingEntry> {
   const key = keyFor(provider, model, apiKey, baseUrl)
   const cached = ceilingCache.get(key)
-  // An entry without `contextWindow` was cached by an older build of this
+  // An entry without `contextWindow` or `modelListed` was cached by an older build of this
   // module in the same process (dev hot reload); look it up again.
   const now = Date.now()
   if (
     cached
     && cached.contextWindow !== undefined
+    && cached.modelListed !== undefined
     && (cached.retryAfter === undefined || now < cached.retryAfter)
     && (cached.expiresAt === undefined || now < cached.expiresAt)
   ) {
@@ -188,6 +236,7 @@ async function resolveLimits(
         model,
         ceiling: entry.ceiling,
         contextWindow: entry.contextWindow,
+        modelListed: entry.modelListed,
         provisional: entry.retryAfter !== undefined,
       })
       return entry
@@ -243,7 +292,22 @@ export async function resolveLearnedContextWindow(
   apiKey: string,
   baseUrl?: string,
 ): Promise<number | null> {
-  return (await resolveLimits(provider, model, apiKey, baseUrl)).contextWindow
+  return (await resolveLearnedWindow(provider, model, apiKey, baseUrl)).contextWindow
+}
+
+/**
+ * {@link resolveLearnedContextWindow}, with why there is no window when there
+ * is none: a server that cannot be asked, or states no window for a model it
+ * lists, is not a server that no longer has the model.
+ */
+export async function resolveLearnedWindow(
+  provider: string,
+  model: string,
+  apiKey: string,
+  baseUrl?: string,
+): Promise<LearnedWindow> {
+  const { contextWindow, modelListed } = await resolveLimits(provider, model, apiKey, baseUrl)
+  return { contextWindow, modelListed }
 }
 
 /**

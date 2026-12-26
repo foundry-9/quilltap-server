@@ -16,6 +16,11 @@
  * but only while they still sit directly under the persona's folder in General:
  * a file the operator moved elsewhere has been claimed and is kept.
  *
+ * A stored upload is also marked in the console upload ledger
+ * (`recordConsoleUpload`), so the daily maintenance can tell one that was never
+ * sent from a file the operator put in the folder
+ * (`lib/background-jobs/maintenance/sweep-unsent-console-uploads.ts`, #1055).
+ *
  * Server only; every writer here runs in the parent process (the Console's
  * routes), like every caller of `storeMountFile`.
  *
@@ -27,9 +32,12 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { resolveOwnerStore } from '@/lib/mount-index/reach'
 import { storeMountFile } from '@/lib/mount-index/store-file'
+import { convertWrittenSvgBlobs } from '@/lib/mount-index/svg-blob-conversion'
+import { nativeTextAttachmentMime } from '@/lib/mount-index/path-utils'
+import { isSvgFilePath } from '@/lib/mount-index/text-file-types'
 import { resolveInsideSync } from '@/lib/paths/resolve-inside'
 import { sanitizeLeafName } from '@/lib/file-storage/bridge-path-helpers'
-import { getGeneralMountPointId } from '@/lib/instance-settings'
+import { getGeneralMountPointId, recordConsoleUpload } from '@/lib/instance-settings'
 import { deleteDocument } from '@/lib/documents/core'
 import { resolveOperatorDocPath, STANDALONE_ACCESS_CONTEXT } from '@/lib/documents/operator-doc-actions'
 import { docStoreUriFor } from '@/lib/doc-edit/uri-producers'
@@ -65,6 +73,7 @@ export interface ConsoleAttachment {
   /** The mount-file link id. */
   id: string
   filename: string
+  /** What a model is sent: `text/plain` for an SVG kept as a document, which goes as its code. */
   mimeType: string
   size: number
   /** Path inside Quilltap General, e.g. `Brahma/photo.webp`. */
@@ -155,6 +164,9 @@ export function isDirectlyUnderFolder(folder: string, relativePath: string): boo
  * the attachment (its id is the mount-file link id). Images are normalised by
  * the store-file chokepoint; the stored name follows the stored bytes (a
  * transcode may change the extension) and the link keeps `originalFileName`.
+ * A plain `.svg` is then made a document, as every other upload is (#1014).
+ * The upload is marked in the ledger; a mark that cannot be written leaves the
+ * file to be kept, and never fails the upload.
  */
 export async function storeConsoleAttachment(input: {
   /** The persona's folder at the root of Quilltap General. */
@@ -225,15 +237,43 @@ export async function storeConsoleAttachment(input: {
     throw new Error('The attachment was stored without a link')
   }
 
+  // An SVG is stored as a blob first, for its free name, and converted here. The
+  // link's id, path and hash stay. An SVG that cannot be a document stays a picture.
+  let sentMimeType = result.storedMimeType
+  if (isSvgFilePath(result.relativePath)) {
+    const { converted, failed } = await convertWrittenSvgBlobs([result.linkId])
+    if (converted > 0) sentMimeType = nativeTextAttachmentMime(result.relativePath) ?? sentMimeType
+    logger.debug('Asked for a Console SVG to be kept as a document', {
+      linkId: result.linkId,
+      converted: converted > 0,
+      failed: failed > 0,
+    })
+  }
+
   const attachment: ConsoleAttachment = {
     id: result.linkId,
     filename: path.posix.basename(result.relativePath),
-    mimeType: result.storedMimeType,
+    mimeType: sentMimeType,
     size: result.sizeBytes,
     path: result.relativePath,
-    isImage: result.storedMimeType.startsWith('image/'),
+    isImage: sentMimeType.startsWith('image/'),
   }
   logger.info('Console attachment stored', { linkId: attachment.id, path: attachment.path })
+
+  try {
+    await recordConsoleUpload(attachment.id, {
+      folder,
+      path: result.relativePath,
+      sha256: result.sha256,
+      uploadedAt: new Date().toISOString(),
+    })
+  } catch (error) {
+    logger.warn('Could not mark a Console upload; if it is never sent it will have to be deleted by hand', {
+      linkId: attachment.id,
+      path: attachment.path,
+      error: getErrorMessage(error),
+    })
+  }
   return attachment
 }
 

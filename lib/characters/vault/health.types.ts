@@ -28,8 +28,12 @@ export interface CharacterVaultHealth {
    */
   readable: boolean;
   files: VaultFileHealth[];
-  /** What `repair-vault` would seed (absent files it is allowed to write). */
+  /**
+   * What `repair-vault` would seed: absent files it is allowed to write, and
+   * `properties.json` when an upload that is not a document holds its path
+   * (the repair renames the upload first).
+   */
   repairable: string[];
-  /** Present files that fail to parse — the operator's to fix; never rewritten. */
+  /** Other present files that fail to parse — the operator's to fix; never rewritten. */
   needsAttention: string[];
 }

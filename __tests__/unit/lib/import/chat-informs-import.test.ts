@@ -24,6 +24,12 @@ jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
 }))
 
+// An overwrite runs in a transaction; the repositories here are stubs.
+jest.mock('@/lib/database/manager', () => ({
+  ...jest.requireActual('@/lib/database/manager'),
+  withTransaction: (work: () => unknown) => work(),
+}))
+
 const moduleLoggerWarn = jest.fn()
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -37,7 +43,7 @@ jest.mock('@/lib/logger', () => ({
 }))
 
 import { executeImport } from '@/lib/import/quilltap-import-service'
-import { remapChatInform } from '@/lib/import/quilltap-import/reconcile'
+import { remapChatInform, remapDeliveryInforms } from '@/lib/import/quilltap-import/reconcile'
 import { getRepositories } from '@/lib/repositories/factory'
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 
@@ -80,6 +86,7 @@ describe('executeImport — chat informs', () => {
   const testUserId = generateId()
 
   let informsCreate: jest.Mock
+  let updateMessage: jest.Mock
   /** Messages as `addMessage` received them — under their reminted ids. */
   let addedMessages: Array<{ id: string }>
   const landedId = (index: number) => addedMessages[index].id
@@ -88,15 +95,23 @@ describe('executeImport — chat informs', () => {
    * The destination chat as it exists after `importChats`: Alice and Bob in
    * their seats, the Host record and Alice's reply in the transcript.
    */
-  function primeRepos() {
+  function primeRepos({ chatAlreadyHere = false } = {}) {
     addedMessages = []
     const createdChat = {
       id: NEW_CHAT_ID,
       participants: [{ id: ALICE }, { id: BOB }],
     }
+    updateMessage = jest.fn(async (_chatId: string, id: string, patch: object) => ({ id, ...patch }))
+    const existing = new Map<string, unknown>([[NEW_CHAT_ID, createdChat]])
+    if (chatAlreadyHere) existing.set(OLD_CHAT_ID, { ...createdChat, id: OLD_CHAT_ID })
     const chatsRepo = repoStub({
-      findById: jest.fn(async (id: string) => (id === NEW_CHAT_ID ? createdChat : null)),
-      create: jest.fn(async (data: Record<string, unknown>) => ({ ...data, id: NEW_CHAT_ID })),
+      findById: jest.fn(async (id: string) => existing.get(id) ?? null),
+      create: jest.fn(async (data: Record<string, unknown>, options?: { id?: string }) => {
+        const chat = { ...data, id: options?.id ?? NEW_CHAT_ID }
+        existing.set(chat.id, chat)
+        return chat
+      }),
+      updateMessage,
       addMessage: jest.fn(async (_chatId: string, message: { id: string }) => {
         addedMessages.push(message)
       }),
@@ -235,6 +250,114 @@ describe('executeImport — chat informs', () => {
     expect(result.imported.chatInforms).toBe(2)
     expect(informsCreate).toHaveBeenCalledTimes(2)
   })
+
+  // #1023: a waiting Courier message records which informs its bundle carried,
+  // and every imported inform gets a new id.
+  describe('a Courier turn waiting for its reply', () => {
+    // A readable row: an overwrite refuses a transcript with none.
+    const PARKED_MESSAGE_ID = generateId()
+    const mailAlertsOwed = { vaultId: generateId(), paths: ['Mail/letter.md'] }
+
+    function runParked(
+      chatInforms: unknown[] | undefined,
+      informRowIds: string[],
+      options: Record<string, unknown> = {}
+    ) {
+      const bundle = archive(chatInforms ?? [])
+      if (!chatInforms) delete (bundle.data as { chatInforms?: unknown }).chatInforms
+      bundle.data.chats[0].messages.push({
+        id: PARKED_MESSAGE_ID,
+        type: 'message',
+        role: 'ASSISTANT',
+        content: '',
+        attachments: [],
+        createdAt: '2026-09-19T21:18:00.000Z',
+        pendingExternalPrompt: '# The Stopped Clock',
+        pendingExternalDelivery: { informRowIds, mailAlertsOwed },
+      } as never)
+      return executeImport(testUserId, bundle as never, {
+        conflictStrategy: 'duplicate',
+        includeMemories: false,
+        includeRelatedEntities: true,
+        ...options,
+      } as never)
+    }
+    const createdInformId = async (index: number) =>
+      ((await informsCreate.mock.results[index].value) as { id: string }).id
+
+    it('names the new informs in a duplicate, and keeps the letters owed', async () => {
+      const first = inform()
+      const second = inform()
+      await runParked([first, second], [second.id, first.id])
+
+      expect(updateMessage.mock.calls).toEqual([
+        [
+          NEW_CHAT_ID,
+          landedId(2),
+          {
+            pendingExternalDelivery: {
+              informRowIds: [await createdInformId(1), await createdInformId(0)],
+              mailAlertsOwed,
+            },
+          },
+        ],
+      ])
+      expect(landedId(2)).not.toBe(PARKED_MESSAGE_ID)
+    })
+
+    it.each([
+      ['preserving ids', false, { preserveIds: true }],
+      ['overwriting', true, { conflictStrategy: 'overwrite' }],
+    ])('names the new informs in a chat that keeps its id (%s)', async (_label, chatAlreadyHere, options) => {
+      primeRepos({ chatAlreadyHere })
+      const row = inform()
+      await runParked([row], [row.id], options)
+
+      expect(updateMessage.mock.calls).toEqual([
+        [
+          OLD_CHAT_ID,
+          PARKED_MESSAGE_ID,
+          { pendingExternalDelivery: { informRowIds: [await createdInformId(0)], mailAlertsOwed } },
+        ],
+      ])
+    })
+
+    it('leaves out an inform that did not land', async () => {
+      const lost = inform({ participantId: 'participant-who-never-arrived' })
+      const kept = inform()
+      await runParked([lost, kept], [lost.id, kept.id])
+
+      expect(updateMessage.mock.calls[0][2].pendingExternalDelivery.informRowIds).toEqual([
+        await createdInformId(0),
+      ])
+    })
+
+    it('drops ids that name nothing when the bundle carries no informs', async () => {
+      await runParked(undefined, ['inform-left-behind'])
+
+      expect(updateMessage.mock.calls[0][2]).toEqual({
+        pendingExternalDelivery: { informRowIds: [], mailAlertsOwed },
+      })
+    })
+
+    it('does not touch the messages of a chat the import skipped', async () => {
+      primeRepos({ chatAlreadyHere: true })
+      const row = inform()
+      await runParked([row], [row.id], { conflictStrategy: 'skip' })
+
+      expect(informsCreate).not.toHaveBeenCalled()
+      expect(updateMessage).not.toHaveBeenCalled()
+    })
+
+    it('warns and carries on when the message cannot be rewritten', async () => {
+      updateMessage.mockRejectedValueOnce(new Error('disk on holiday'))
+      const row = inform()
+      const result = await runParked([row], [row.id])
+
+      expect(result.success).toBe(true)
+      expect(result.warnings.some((w) => w.includes('waiting Courier turn'))).toBe(true)
+    })
+  })
 })
 
 describe('remapChatInform', () => {
@@ -281,5 +404,16 @@ describe('remapChatInform', () => {
     expect(result.ok).toBe(false)
     if (result.ok) return
     expect(result.reason).toContain(BOB)
+  })
+})
+
+describe('remapDeliveryInforms', () => {
+  it('has nothing to rewrite when no inform was carried', () => {
+    const informIds = new Map([['old', 'new']])
+    const mailAlertsOwed = { vaultId: 'vault-alice', paths: ['Mail/letter.md'] }
+
+    expect(remapDeliveryInforms(null, informIds)).toBeNull()
+    expect(remapDeliveryInforms(undefined, informIds)).toBeNull()
+    expect(remapDeliveryInforms({ informRowIds: [], mailAlertsOwed }, informIds)).toBeNull()
   })
 })

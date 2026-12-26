@@ -247,6 +247,7 @@ export const PUT = createContextParamsHandler<Params>(
         mountPointId: id,
         relativePath: result.relativePath,
         kind: result.kind,
+        converted: result.converted,
         sizeBytes: result.sizeBytes,
       });
 
@@ -256,6 +257,7 @@ export const PUT = createContextParamsHandler<Params>(
         kind: result.kind,
         fileType: result.fileType,
         sha256: result.sha256,
+        converted: result.converted,
         sizeBytes: result.sizeBytes,
         mimeType: result.storedMimeType,
         mtime: result.mtime,

@@ -25,11 +25,14 @@ const OTHER = '/api/v1/made-up/other-aesthetic';
   selector: 'qt-aesthetic-spec-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [AestheticEditorField],
-  template: `@if (open()) {<qt-aesthetic-editor-field label="House style" [url]="url()" [autosave]="autosave()" />}`,
+  template: `<output>{{ status() }}</output>
+    @if (open()) {<qt-aesthetic-editor-field label="House style" [url]="url()" [autosave]="autosave()" />}`,
 })
 class SpecPage {
   readonly open = signal(true);
   readonly url = signal(URL);
+  /** What the page's own runner says, as a save chip would. */
+  readonly status = signal('');
   readonly autosave = signal<AestheticAutosave | undefined>(undefined);
   readonly field = viewChild(AestheticEditorField);
 }
@@ -152,6 +155,141 @@ describe('the aesthetic field', () => {
     instance.open.set(false);
     await until(() => expect(element.querySelector('qt-aesthetic-editor-field')).toBeNull());
     expect(sent(requests, 'PUT', OTHER)).toEqual([]);
+  });
+
+  describe('an edit still waiting when the field goes (#1060)', () => {
+    const refuse = () => jsonResponse({ error: 'Out of ink.' }, 500);
+    const open = async (put: RouteAnswer = {}, autosaved = true) => {
+      const page = await mountSettings(SpecPage, {
+        routes: {
+          [`GET ${URL}`]: { content: 'Etched copper.' },
+          [`PUT ${URL}`]: put,
+          [`GET ${OTHER}`]: { content: 'Gouache.' },
+        },
+      });
+      const { instance, element, until } = page;
+      const reported: string[] = [];
+      // As the character page's runner does: count the write, report a failure, swallow it.
+      const run = vi.fn(async (write: () => Promise<unknown>) => {
+        instance.status.set('Saving…');
+        try {
+          return await write();
+        } catch (error) {
+          reported.push((error as Error).message);
+          return undefined;
+        } finally {
+          instance.status.set('Settled');
+        }
+      });
+      if (autosaved) instance.autosave.set({ run: run as AestheticAutosave['run'], idleMs: 60_000 });
+      await until(() => expect(element.querySelector('[contenteditable]')?.textContent).toBe('Etched copper.'));
+      const fetched = vi.spyOn(globalThis, 'fetch');
+      const keptAlive = () => fetched.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([, init]) => init?.keepalive ?? false);
+      return { ...page, run, reported, keptAlive };
+    };
+    const hide = () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const closePage = () => window.dispatchEvent(new Event('pagehide'));
+    const leave = (element: Element) => element.querySelector('qt-markdown-field')!.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([
+      ['closes', (page: SpecPage) => page.open.set(false)],
+      ['turns to another file', (page: SpecPage) => page.url.set(OTHER)],
+    ])('reports a refusal through the runner when the field %s', async (_name, go) => {
+      const { element, instance, requests, until, run, reported } = await open(refuse);
+      edit(instance.field()!, 'Charcoal.');
+      go(instance);
+      await until(() => expect(reported).toEqual(['Out of ink.']));
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(sent(requests, 'PUT', URL)).toEqual([{ content: 'Charcoal.' }]);
+      await until(() => expect(element.querySelector('output')?.textContent).toBe('Settled'));
+      expect(element.textContent).not.toContain('Out of ink.');
+    });
+
+    it('closes quietly when the runner throws', async () => {
+      const { instance, requests, until } = await open(refuse);
+      instance.autosave.set(resting);
+      await until(() => expect(instance.field()!.autosave()).toBe(resting));
+      edit(instance.field()!, 'Charcoal.');
+      instance.open.set(false);
+      await until(() => expect(writes(requests)).toHaveLength(1));
+      await new Promise((done) => setTimeout(done, 0));
+    });
+
+    it('does not send twice what focus leaving has already sent', async () => {
+      let answer: (response: Response) => void = () => undefined;
+      const { element, instance, requests, until, run, reported } = await open(() => new Promise<Response>((resolve) => (answer = resolve)));
+      edit(instance.field()!, 'Charcoal.');
+      leave(element);
+      expect(writes(requests)).toHaveLength(1);
+      instance.open.set(false);
+      await until(() => expect(element.querySelector('qt-aesthetic-editor-field')).toBeNull());
+      answer(refuse());
+      await until(() => expect(reported).toEqual(['Out of ink.']));
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(writes(requests)).toHaveLength(1);
+    });
+
+    it('sends it with keepalive as the browser page closes', async () => {
+      const { instance, requests, run, keptAlive } = await open();
+      edit(instance.field()!, 'Charcoal.');
+      closePage();
+      expect(sent(requests, 'PUT', URL)).toEqual([{ content: 'Charcoal.' }]);
+      expect(keptAlive()).toEqual([true]);
+      expect(run).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends it when the page is hidden, and not again as it closes', async () => {
+      const { instance, until, keptAlive } = await open();
+      edit(instance.field()!, 'Charcoal.');
+      hide();
+      closePage();
+      expect(keptAlive()).toEqual([true]);
+      await until(() => expect(instance.status()).toBe('Settled'));
+      await new Promise((done) => setTimeout(done, 0));
+      closePage();
+      expect(keptAlive()).toEqual([true]);
+    });
+
+    it('sends again, with keepalive, what an ordinary save has on its way', async () => {
+      const { element, instance, keptAlive } = await open(() => new Promise(() => undefined));
+      edit(instance.field()!, 'Charcoal.');
+      leave(element);
+      closePage();
+      expect(keptAlive()).toEqual([false, true]);
+    });
+
+    it('sends an edit too large for keepalive as an ordinary request', async () => {
+      const { instance, keptAlive } = await open();
+      edit(instance.field()!, 'x'.repeat(70_000));
+      closePage();
+      expect(keptAlive()).toEqual([false]);
+    });
+
+    it('sends nothing without an edit, nor after the field has gone', async () => {
+      const { element, instance, requests, until } = await open();
+      closePage();
+      edit(instance.field()!, 'Charcoal.');
+      instance.open.set(false);
+      await until(() => expect(element.querySelector('qt-aesthetic-editor-field')).toBeNull());
+      hide();
+      closePage();
+      expect(writes(requests)).toHaveLength(1);
+    });
+
+    it('leaves an unsaved edit alone where there is a Save button', async () => {
+      const { element, instance, requests, until } = await open({}, false);
+      edit(instance.field()!, 'Charcoal.');
+      hide();
+      closePage();
+      instance.open.set(false);
+      await until(() => expect(element.querySelector('qt-aesthetic-editor-field')).toBeNull());
+      expect(writes(requests)).toEqual([]);
+    });
   });
 
   it('stands twice on the Default Aesthetics card, for the scene and the figures', async () => {

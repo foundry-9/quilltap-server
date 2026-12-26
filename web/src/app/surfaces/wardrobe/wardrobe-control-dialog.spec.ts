@@ -173,6 +173,15 @@ describe('the Wardrobe dialog', () => {
       await vi.waitFor(() => expect(slot(3)).toContain('Straw Hat'));
       expect(slot(0)).toContain('Empty');
     };
+    /** The builder's own Try on, not a row's. */
+    const tryOnButton = () =>
+      document.querySelector<HTMLButtonElement>('[title^="Replace what the character is wearing"]')!;
+    /** An equip route that answers nothing until released. */
+    const heldEquip = () => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      return { release, answers: { [`POST ${CHAT}?action=equip`]: async () => (await held, { equippedSlots: WORN }) } };
+    };
     const openInChat = async (answers: Record<string, unknown> = {}) => {
       await open(IN_CHAT, answers);
       await vi.waitFor(() => expect(slot(0)).toContain('Linen Shirt'));
@@ -239,6 +248,8 @@ describe('the Wardrobe dialog', () => {
       dialogs.confirm.mockResolvedValueOnce(false);
       button('Done').click();
       await vi.waitFor(() => expect(dialogs.confirm).toHaveBeenCalledTimes(1));
+      // The answer is acted on before anyone could click again.
+      await new Promise((resolve) => setTimeout(resolve));
       expect(dialog.isOpen()).toBe(true);
       button('Done').click();
       await vi.waitFor(() => expect(dialog.isOpen()).toBe(false));
@@ -281,10 +292,13 @@ describe('the Wardrobe dialog', () => {
         'GET /api/v1/characters/c2/wardrobe': { wardrobeItems: ITEMS },
         [`GET ${CHAT}?action=outfit`]: { equippedOutfit: { c1: WORN, c2: WORN } },
       };
-      const tryOnBoots = async () => {
+      const composeBoots = async () => {
         await click(button('Outfit Builder'));
         await click(button('Try on', row('Walking Boots')));
-        await click(document.querySelector<HTMLElement>('[title^="Replace what the character is wearing"]')!);
+      };
+      const tryOnBoots = async () => {
+        await composeBoots();
+        await click(tryOnButton());
       };
       /** A hat staged for Cosima, then the wardrobe turned to Percival. */
       const stageThenTurn = async () => {
@@ -341,6 +355,55 @@ describe('the Wardrobe dialog', () => {
         await click(button('Live outfit · Cosima in this chat'));
         expect(slot(3)).toContain('Straw Hat');
       });
+
+      it('sends each outfit once, however often Try on and Done are clicked (#1048)', async () => {
+        const { release, answers } = heldEquip();
+        await openInChat({ ...BOTH, ...answers });
+        await stageThenTurn();
+        await composeBoots();
+        // The second click lands before the button has been redrawn.
+        tryOnButton().click();
+        tryOnButton().click();
+        await vi.waitFor(() => expect(tryOnButton().disabled).toBe(true));
+        tryOnButton().click();
+        button('Done').click();
+        await vi.waitFor(() => expect(server.writes()).toHaveLength(1));
+        expect(dialog.isOpen()).toBe(true);
+        release();
+        await vi.waitFor(() => expect(dialog.isOpen()).toBe(false));
+        await settle(fixture);
+        expect(equipped()).toEqual([
+          ['equip', { characterId: 'c2', mode: 'set_all', slots: { ...WORN, footwear: ['boots'] } }],
+          ['equip', { characterId: 'c1', mode: 'set_all', slots: { ...WORN, accessories: ['hat'] } }],
+        ]);
+      });
+
+      it('can be tried again after a refusal', async () => {
+        let refusals = 1;
+        await openInChat({
+          [`POST ${CHAT}?action=equip`]: () =>
+            refusals-- > 0 ? new Response('{"error":"The dresser is locked"}', { status: 409 }) : { equippedSlots: WORN },
+        });
+        await tryOnBoots();
+        await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('The dresser is locked'));
+        await vi.waitFor(() => expect(tryOnButton().disabled).toBe(false));
+        await click(tryOnButton());
+        await vi.waitFor(() => expect(dialog.isOpen()).toBe(false));
+        expect(server.writes()).toHaveLength(2);
+      });
+    });
+
+    it('sends what is staged once when Done is clicked twice (#1048)', async () => {
+      const { release, answers } = heldEquip();
+      await openInChat(answers);
+      await click(button('Wear', row('Straw Hat')));
+      button('Done').click();
+      button('Done').click();
+      await vi.waitFor(() => expect(server.writes()).toHaveLength(1));
+      release();
+      await vi.waitFor(() => expect(dialog.isOpen()).toBe(false));
+      await settle(fixture);
+      expect(server.writes()).toHaveLength(1);
     });
 
     it('resets the builder from its menu, asking first', async () => {

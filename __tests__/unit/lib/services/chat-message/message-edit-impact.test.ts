@@ -12,6 +12,7 @@ import {
   assessMessageEditImpact,
   locateMemorySource,
   regenerateEditedMessageMemories,
+  retireTurnMemoriesBeforeReread,
 } from '@/lib/services/chat-message/message-edit-impact'
 import { getRepositories } from '@/lib/repositories/factory'
 import { retireMemories } from '@/lib/memory/retire'
@@ -239,6 +240,7 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
       extractionAnchorMessageId: null,
       connectionProfileId: 'profile-1',
       backfill: true,
+      reread: { messageIds: ['u1'], reason: 'message-edit' },
     })
     expect(result).toEqual({ memoriesRetired: 2, jobId: 'job-1' })
   })
@@ -252,7 +254,7 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
     expect(repos.memories.findBySourceMessageId).toHaveBeenCalledWith('a1')
     expect(mockRetire).toHaveBeenCalledWith(['m1', 'm2'], { reason: 'swipe-regenerate' })
     expect(mockEnqueueTurn).toHaveBeenCalledWith(expect.objectContaining({
-      chatId: 'chat-1', turnOpenerMessageId: 'u1', backfill: true,
+      chatId: 'chat-1', turnOpenerMessageId: 'u1', backfill: true, reread: { messageIds: ['a1'], reason: 'swipe-regenerate' },
     }))
     expect(result).toEqual({ memoriesRetired: 2, jobId: 'job-1' })
   })
@@ -282,6 +284,46 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
     expect(mockRetire).not.toHaveBeenCalled()
     expect(mockEnqueueTurn).not.toHaveBeenCalled()
     expect(result).toEqual({ memoriesRetired: 0, jobId: null })
+  })
+
+  describe('retireTurnMemoriesBeforeReread (#1009)', () => {
+    const payload = (messageIds: string[], turnOpenerMessageId: string | null = 'u1') => ({
+      chatId: 'chat-1', turnOpenerMessageId, extractionAnchorMessageId: null, connectionProfileId: 'profile-1',
+      backfill: true, reread: { messageIds, reason: 'message-edit' as const },
+    })
+    const inChat = (rows: MessageEvent[], found: ChatMetadata | null = chat()) =>
+      mockGetRepositories.mockReturnValue({
+        ...repos,
+        chats: { findById: jest.fn(async () => found), getMessages: jest.fn(async () => rows) },
+      } as unknown as ReturnType<typeof getRepositories>)
+
+    it('retires what the turn gained since, and nothing a whole read would not write again', async () => {
+      inChat(messages)
+      expect(await retireTurnMemoriesBeforeReread(payload(['u1']))).toBe(2)
+      expect(mockRetire).toHaveBeenCalledWith(['m1', 'm2'], { reason: 'message-edit' })
+    })
+
+    it('covers every variant the re-rolls replaced', async () => {
+      const variant = (id: string, swipeIndex: number) => ({ ...a1, id, swipeGroupId: 'swipe-a1', swipeIndex }) as MessageEvent
+      inChat([u1, variant('a1', 0), variant('a1b', 1), variant('a1c', 2), u2, a2])
+      expect(await retireTurnMemoriesBeforeReread(payload(['a1', 'a1b']))).toBe(2)
+      const asked = repos.memories.findBySourceMessageId.mock.calls.map(([id]) => id).sort()
+      expect(asked).toEqual(['a1', 'a1b', 'a1c', 'u1'])
+    })
+
+    it('goes by the opener when the rewritten line was deleted since', async () => {
+      inChat(messages)
+      expect(await retireTurnMemoriesBeforeReread(payload(['gone']))).toBe(2)
+    })
+
+    it('retires nothing when the turn has none, is another turn, or the chat is gone', async () => {
+      inChat(messages)
+      expect(await retireTurnMemoriesBeforeReread(payload(['a2'], 'u2'))).toBe(0)
+      expect(await retireTurnMemoriesBeforeReread(payload(['a1'], 'u0'))).toBe(0)
+      inChat(messages, null)
+      expect(await retireTurnMemoriesBeforeReread(payload(['a1']))).toBe(0)
+      expect(mockRetire).not.toHaveBeenCalled()
+    })
   })
 
   it('re-runs a Carina answer through its own job', async () => {

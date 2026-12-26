@@ -31,7 +31,14 @@ export interface MountFileWrittenResponse {
   /** How the bytes were stored. */
   kind: 'document' | 'blob' | 'filesystem';
   fileType: DocMountFile['fileType'];
+  /** Of the bytes as stored. */
   sha256: string;
+  /**
+   * True when the store re-encoded a picture, so `sha256` is not of the bytes
+   * sent. `relativePath` can be the path asked for all the same: a large
+   * lossless WebP keeps its name.
+   */
+  converted: boolean;
   sizeBytes: number;
   /** The MIME type as stored (after any transcode). */
   mimeType: string;

@@ -228,7 +228,11 @@ export class ConsoleSeat {
   private streamFor(chatId: string): ConsoleStream {
     const known = this.streams().get(chatId);
     if (known) return known;
-    const stream = consoleStream({ apiBase: BRAHMA_CONSOLE_API, onMessageComplete: () => void this.readAgain(chatId) });
+    const stream = consoleStream({
+      apiBase: BRAHMA_CONSOLE_API,
+      onMessageComplete: () => void this.readAgain(chatId),
+      onWarning: (message) => void this.toasts.warning(message),
+    });
     this.streams.update((all) => new Map(all).set(chatId, stream));
     return stream;
   }

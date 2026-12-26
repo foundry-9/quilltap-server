@@ -41,6 +41,7 @@ import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-
 import { findStoredFilesBySha256, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import type { DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isJobChild } from '@/lib/process/runtime';
 
 /**
  * The request body both Salon save-image routes accept — the message-scoped
@@ -82,6 +83,12 @@ export interface SaveImageToAlbumInput {
   /** When provided, the chat's `sceneState` is snapshotted into the markdown sidecar. */
   chatId?: string | null;
   attribution: SaveImageAttribution;
+  /**
+   * Links the caller has already deleted, whose rows are still here because
+   * its deletes are applied later (a job's buffered writes, #1100). They do
+   * not count as "already saved". Set by `saveImageToAlbumInParent` only.
+   */
+  pendingDeleteLinkIds?: readonly string[];
 }
 
 export interface SaveImageToAlbumOutput {
@@ -122,13 +129,21 @@ export class SaveImageToAlbumError extends Error {
 
 async function findExistingPhotosLink(
   mountPointId: string,
-  hashes: readonly string[]
+  hashes: readonly string[],
+  pendingDeleteLinkIds: readonly string[]
 ): Promise<{ id: string; relativePath: string; createdAt: string } | null> {
   const repos = getRepositories();
   const links = await repos.docMountFileLinks.findByMountPointId(mountPointId);
-  const collision = links.find(
+  const copies = links.filter(
     l => hashes.includes(l.sha256) && isPhotosRelativePath(l.relativePath)
   );
+  const collision = copies.find(l => !pendingDeleteLinkIds.includes(l.id));
+  if (copies.length > 0 && !collision) {
+    logger.debug('[saveImageToAlbum] The caller has already deleted every copy in the album; saving again', {
+      mountPointId,
+      pendingDeleteLinkIds: copies.map(l => l.id),
+    });
+  }
   if (!collision) return null;
   return {
     id: collision.id,
@@ -164,6 +179,9 @@ async function findAlbumSaveProvenance(
 /**
  * Save an image into the `photos/` folder of any mount point.
  *
+ * Parent only: a caller the job child can reach (`keep_image`) goes through
+ * `saveImageToAlbumInParent` (`lib/background-jobs/album-save-bridge.ts`).
+ *
  * Throws `SaveImageToAlbumError` for the expected failure modes
  * (missing image, missing mount, dedup collision, empty bytes). The
  * caller decides whether to surface those as user-facing errors.
@@ -171,7 +189,12 @@ async function findAlbumSaveProvenance(
 export async function saveImageToAlbum(
   input: SaveImageToAlbumInput
 ): Promise<SaveImageToAlbumOutput> {
-  const { mountPointId, fileId, caption = null, tags = [], chatId = null, attribution } = input;
+  // Refused before anything is buffered: the child would file the picture and
+  // then fail for want of its link.
+  if (isJobChild()) {
+    throw new Error('saveImageToAlbum runs in the parent; the job child goes through saveImageToAlbumInParent');
+  }
+  const { mountPointId, fileId, caption = null, tags = [], chatId = null, attribution, pendingDeleteLinkIds = [] } = input;
 
   // `fileId` is a stored file's link id (what every writer binds from 4.17,
   // and what the Librarian attach announcement surfaces), or, from a model's
@@ -264,7 +287,7 @@ export async function saveImageToAlbum(
   });
 
   const { link } = await runAlbumSave(mountPointId, async () => {
-    const collision = await findExistingPhotosLink(mountPointId, picture.knownHashes);
+    const collision = await findExistingPhotosLink(mountPointId, picture.knownHashes, pendingDeleteLinkIds);
     if (collision) {
       throw new SaveImageToAlbumError(
         'ALREADY_SAVED',

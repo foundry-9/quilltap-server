@@ -162,7 +162,7 @@ One colour per category of thing a badge labels, with the text colour that reads
 | `--theme-category-tag` | color | `hsl(25 70% 48%)` | `hsl(25 70% 50%)` |  | standard | Tags |
 | `--theme-category-tag-foreground` | color | `hsl(25 70% 36.5%)` | `hsl(25 70% 62%)` |  | standard | Tags — text |
 | `--theme-category-memory` | color | `hsl(330 55% 52%)` | `hsl(330 55% 55%)` |  | standard | Memories |
-| `--theme-category-memory-foreground` | color | `hsl(330 55% 38%)` | `hsl(330 55% 68%)` |  | standard | Memories — text |
+| `--theme-category-memory-foreground` | color | `hsl(330 55% 38%)` | `hsl(330 55% 69%)` |  | standard | Memories — text |
 | `--theme-category-message` | color | `hsl(45 70% 48%)` | `hsl(45 70% 50%)` |  | standard | Messages |
 | `--theme-category-message-foreground` | color | `hsl(45 70% 29.5%)` | `hsl(45 70% 68%)` |  | standard | Messages — text |
 | `--theme-category-project` | color | `hsl(185 55% 38%)` |  |  | standard | Projects |
@@ -184,7 +184,7 @@ One colour per category of thing a badge labels, with the text colour that reads
 | `--theme-category-wardrobe-hair` | color | `hsl(345 55% 55%)` | `hsl(345 55% 58%)` |  | standard | Wardrobe slot: hair |
 | `--theme-category-wardrobe-hair-foreground` | color | `hsl(345 55% 42%)` | `hsl(345 55% 72%)` |  | standard | Wardrobe slot: hair — text |
 | `--theme-category-wardrobe-shared` | color | `hsl(240 50% 55%)` | `hsl(240 50% 58%)` |  | standard | Wardrobe: shared items |
-| `--theme-category-wardrobe-shared-foreground` | color | `hsl(240 50% 42%)` | `hsl(240 50% 72%)` |  | standard | Wardrobe: shared items — text |
+| `--theme-category-wardrobe-shared-foreground` | color | `hsl(240 50% 42%)` | `hsl(240 50% 73%)` |  | standard | Wardrobe: shared items — text |
 | `--theme-category-capability` | color | `hsl(225 55% 55%)` | `hsl(225 55% 58%)` |  | standard | Model capability |
 | `--theme-category-capability-foreground` | color | `hsl(225 55% 42%)` | `hsl(225 55% 72%)` |  | standard | Model capability — text |
 

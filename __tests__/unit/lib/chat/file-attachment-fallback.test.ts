@@ -584,6 +584,41 @@ describe('lib/chat/file-attachment-fallback', () => {
       })
     })
 
+    describe('with the size of the picture that was sent', () => {
+      const LONG = 'x'.repeat(2376)
+      const verdict = (promptTokens: number, side: number | undefined, text = INSTRUCTION, extra = {}) =>
+        verifyImageReachedModel(
+          { usage: { promptTokens, completionTokens: 100, totalTokens: promptTokens + 100 }, ...extra } as any,
+          'file-1',
+          text,
+          { width: side, height: side }
+        ).arrived
+
+      it.each([
+        // text as billed (38) plus the picture at 750 pixels a token
+        ['a 64px thumbnail', 38 + 5, 64, INSTRUCTION],
+        ['a 128px thumbnail', 38 + 21, 128, INSTRUCTION],
+        ['a 200px picture on a long prompt', 594 + 53, 200, LONG],
+      ])('keeps a genuine answer about %s', (_label, billed, side, text) => {
+        // Without the size, the same bill reads as a dropped picture.
+        expect(verdict(billed, undefined, text)).toBe(false)
+        expect(verdict(billed, side, text)).toBe(true)
+      })
+
+      it.each([
+        ['a normal picture', 38, 1024, INSTRUCTION],
+        ['a 256px picture', 38, 256, INSTRUCTION],
+        ['a normal picture on a long prompt', 594, 1024, LONG],
+      ])('still rejects %s billed for the text alone', (_label, billed, side, text) => {
+        expect(verdict(billed, side, text, { attachmentResults: { sent: ['file-1'], failed: [] } })).toBe(false)
+      })
+
+      it('still rejects a small picture the plugin says it did not send', () => {
+        const failed = { attachmentResults: { sent: [], failed: [{ id: 'file-1', error: 'unsupported' }] } }
+        expect(verdict(43, 64, INSTRUCTION, failed)).toBe(false)
+      })
+    })
+
     it('adds cache reads back before judging', () => {
       // Every plugin normalises cache-hit tokens *out* of promptTokens (the
       // 4.6.1 invariant), so a cached prompt would otherwise read as a

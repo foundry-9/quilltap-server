@@ -64,12 +64,12 @@ async function forEachModel(names, ask) {
   await Promise.all(Array.from({ length: Math.min(SHOW_CONCURRENCY, names.length) }, worker));
   return results;
 }
-async function askAbout(baseUrl, name) {
+async function askAbout(baseUrl, name, signal = (0, import_runtime.callSignal)("modelList")) {
   const response = await fetch(`${baseUrl}/api/show`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "User-Agent": (0, import_runtime.getQuilltapUserAgent)() },
     body: JSON.stringify({ model: name }),
-    signal: (0, import_runtime.callSignal)("modelList")
+    signal
   });
   if (!response.ok) {
     throw new Error(`Ollama /api/show failed for ${name}: ${response.status}`);
@@ -89,20 +89,37 @@ function canEmbed(capabilities2) {
 async function listInstalledModels(baseUrl, kind) {
   const names = await installedModelNames(baseUrl);
   const suits = kind === "chat" ? canChat : canEmbed;
+  const deadline = (0, import_runtime.callSignal)("modelList");
+  let undescribed = 0;
   const kept = await forEachModel(names, async (name) => {
-    try {
-      return suits((await askAbout(baseUrl, name)).capabilities);
-    } catch (error) {
-      logger.warn("Ollama did not describe a model; keeping it in the list", {
-        context: "listInstalledModels",
-        baseUrl,
-        model: name,
-        kind,
-        error: error instanceof Error ? error.message : String(error)
-      });
-      return true;
+    if (!deadline.aborted) {
+      try {
+        return suits((await askAbout(baseUrl, name, deadline)).capabilities);
+      } catch (error) {
+        if (!deadline.aborted) {
+          logger.warn("Ollama did not describe a model; keeping it in the list", {
+            context: "listInstalledModels",
+            baseUrl,
+            model: name,
+            kind,
+            error: error instanceof Error ? error.message : String(error)
+          });
+          return true;
+        }
+      }
     }
+    undescribed++;
+    return true;
   });
+  if (undescribed > 0) {
+    logger.warn("Ollama did not describe every model in time; keeping the rest in the list", {
+      context: "listInstalledModels",
+      baseUrl,
+      kind,
+      installed: names.length,
+      undescribed
+    });
+  }
   const models = names.filter((_, i) => kept[i]);
   logger.debug("Listed installed Ollama models", {
     context: "listInstalledModels",
@@ -139,6 +156,25 @@ async function fetchOllamaModelCatalog(baseUrl) {
   const catalog = results.filter((m) => m !== null);
   logger.debug("Fetched Ollama model catalog", { context: "getModelCatalog", baseUrl, listed: names.length, count: catalog.length });
   return catalog;
+}
+
+// plugins/dist/qtap-plugin-ollama/server-error.ts
+function refusalReason(body, fallback) {
+  const error = body?.error;
+  if (!error) return fallback;
+  if (typeof error === "string") return error;
+  const message = error.message;
+  return typeof message === "string" && message ? message : JSON.stringify(error);
+}
+function refusalReasonFromText(text) {
+  try {
+    return refusalReason(JSON.parse(text), text);
+  } catch {
+    return text;
+  }
+}
+function cutOffToolName(errorText) {
+  return /invalid tool call arguments for "([^"]+)": unexpected end of JSON input/i.exec(errorText)?.[1];
 }
 
 // plugins/dist/qtap-plugin-ollama/think-parser.ts
@@ -320,7 +356,7 @@ function applyOllamaProfileParameters(body, params) {
 // plugins/dist/qtap-plugin-ollama/provider.ts
 var logger2 = (0, import_runtime3.createPluginLogger)("qtap-plugin-ollama");
 function isThinkRejection(errorText) {
-  return /think/i.test(errorText);
+  return /think/i.test(errorText) && !cutOffToolName(refusalReasonFromText(errorText));
 }
 function ollamaFinishReason(data, hasToolCalls) {
   if (data.done_reason === "length") return "length";
@@ -349,6 +385,47 @@ function toOllamaToolArguments(args, toolName) {
     });
   }
   return {};
+}
+function closingChunk(reply) {
+  const { cutOffTool } = reply;
+  const toolCalls = reply.toolCalls.map((tc) => ({
+    // Beside a cut-off call, which has an id, every call needs one to be paired.
+    id: tc.id ?? (cutOffTool ? `call_${crypto.randomUUID()}` : void 0),
+    type: "function",
+    function: {
+      name: tc.function?.name,
+      // Arguments may already be an object (Ollama) or string (OpenAI)
+      arguments: typeof tc.function?.arguments === "string" ? tc.function.arguments : JSON.stringify(tc.function?.arguments || {})
+    }
+  }));
+  if (cutOffTool) {
+    toolCalls.push({
+      id: `call_${crypto.randomUUID()}`,
+      type: "function",
+      function: { name: cutOffTool, arguments: "{" }
+    });
+  }
+  const hasUsage = !cutOffTool || reply.promptTokens > 0 || reply.completionTokens > 0;
+  return {
+    content: "",
+    done: true,
+    ...hasUsage ? {
+      usage: {
+        promptTokens: reply.promptTokens,
+        completionTokens: reply.completionTokens,
+        totalTokens: reply.promptTokens + reply.completionTokens
+      }
+    } : {},
+    attachmentResults: reply.attachmentResults,
+    rawResponse: {
+      model: reply.model,
+      choices: [{ finish_reason: reply.finishReason }],
+      message: { role: "assistant", content: reply.content },
+      // At the top level, where parseOpenAIToolCalls looks.
+      ...toolCalls.length > 0 ? { tool_calls: toolCalls } : {}
+    },
+    ...reply.reasoning ? { reasoningContent: reply.reasoning } : {}
+  };
 }
 async function fetchWithThinkRetry(send, requestBody, ctx) {
   let response = await send();
@@ -479,6 +556,9 @@ var OllamaProvider = class {
         throw new Error(`Ollama API error: ${response.status} ${errorText}`);
       }
       const data = await response.json();
+      if (data?.error) {
+        throw new Error(`Ollama API error: ${refusalReason(data, "unknown error")}`);
+      }
       const rawContent = typeof data.message?.content === "string" ? data.message.content : "";
       const { content, reasoning: inlineReasoning } = extractThinkBlocks(rawContent);
       const nativeThinking = typeof data.message?.thinking === "string" ? data.message.thinking : "";
@@ -546,6 +626,28 @@ var OllamaProvider = class {
         enableThinking
       });
       if (!response.ok) {
+        const cutOffTool = cutOffToolName(refusalReasonFromText(errorText));
+        if (cutOffTool) {
+          logger2.warn("Ollama reply ended partway through a tool call", {
+            context: "OllamaProvider.streamMessage",
+            model: params.model,
+            toolName: cutOffTool,
+            status: response.status,
+            error: errorText
+          });
+          yield closingChunk({
+            model: params.model,
+            finishReason: "length",
+            content: "",
+            reasoning: "",
+            toolCalls: [],
+            cutOffTool,
+            promptTokens: 0,
+            completionTokens: 0,
+            attachmentResults
+          });
+          return;
+        }
         logger2.error("Ollama streaming API error", { context: "OllamaProvider.streamMessage", status: response.status, error: errorText });
         throw new Error(`Ollama API error: ${response.status} ${errorText}`);
       }
@@ -580,114 +682,9 @@ var OllamaProvider = class {
           for (const line of lines) {
             const trimmedLine = line.trim();
             if (!trimmedLine) continue;
+            let data;
             try {
-              const data = JSON.parse(trimmedLine);
-              if (data.model) {
-                lastModel = data.model;
-              }
-              if (data.message?.tool_calls && Array.isArray(data.message.tool_calls)) {
-                toolCalls = [...toolCalls, ...data.message.tool_calls];
-              }
-              let reasoningGrew = false;
-              if (typeof data.message?.thinking === "string" && data.message.thinking) {
-                reasoningSoFar += data.message.thinking;
-                reasoningGrew = true;
-              }
-              if (data.message?.content) {
-                const visible = thinkParser.push(data.message.content);
-                if (thinkParser.reasoning.length > inlineReasoningSeen) {
-                  reasoningSoFar += thinkParser.reasoning.slice(inlineReasoningSeen);
-                  inlineReasoningSeen = thinkParser.reasoning.length;
-                  reasoningGrew = true;
-                }
-                if (visible) {
-                  chunkCount++;
-                  totalContent += visible;
-                  yield {
-                    content: visible,
-                    done: false,
-                    ...reasoningGrew ? { reasoningContent: reasoningSoFar } : {}
-                  };
-                  reasoningGrew = false;
-                }
-              } else if (data.message && !data.message.content && !data.done && !data.message.tool_calls) {
-              }
-              if (reasoningGrew) {
-                yield {
-                  content: "",
-                  done: false,
-                  reasoningContent: reasoningSoFar
-                };
-              }
-              if (data.prompt_eval_count) {
-                totalPromptTokens = data.prompt_eval_count;
-              }
-              if (data.eval_count) {
-                totalCompletionTokens = data.eval_count;
-              }
-              if (data.done) {
-                streamEnded = true;
-                const tail = thinkParser.flush();
-                if (thinkParser.reasoning.length > inlineReasoningSeen) {
-                  reasoningSoFar += thinkParser.reasoning.slice(inlineReasoningSeen);
-                  inlineReasoningSeen = thinkParser.reasoning.length;
-                }
-                if (tail) {
-                  chunkCount++;
-                  totalContent += tail;
-                  yield { content: tail, done: false };
-                }
-                if (reasoningSoFar) {
-                  logger2.debug("Ollama stream carried reasoning", {
-                    context: "OllamaProvider.streamMessage",
-                    model: lastModel,
-                    enableThinking,
-                    reasoningChars: reasoningSoFar.length,
-                    inlineChars: inlineReasoningSeen
-                  });
-                }
-                const finishReason = ollamaFinishReason(data, toolCalls.length > 0);
-                logger2.debug("Ollama stream finished", {
-                  context: "OllamaProvider.streamMessage",
-                  model: lastModel,
-                  finishReason,
-                  doneReason: data.done_reason,
-                  toolCallCount: toolCalls.length
-                });
-                const rawResponse = {
-                  model: lastModel,
-                  // Where the host's finish-reason reader looks.
-                  choices: [{ finish_reason: finishReason }],
-                  message: {
-                    role: "assistant",
-                    content: totalContent
-                  }
-                };
-                if (toolCalls.length > 0) {
-                  const normalizedToolCalls = toolCalls.map((tc) => ({
-                    id: tc.id,
-                    type: "function",
-                    function: {
-                      name: tc.function?.name,
-                      // Arguments may already be an object (Ollama) or string (OpenAI)
-                      arguments: typeof tc.function?.arguments === "string" ? tc.function.arguments : JSON.stringify(tc.function?.arguments || {})
-                    }
-                  }));
-                  rawResponse.tool_calls = normalizedToolCalls;
-                }
-                yield {
-                  content: "",
-                  done: true,
-                  usage: {
-                    promptTokens: totalPromptTokens,
-                    completionTokens: totalCompletionTokens,
-                    totalTokens: totalPromptTokens + totalCompletionTokens
-                  },
-                  attachmentResults,
-                  rawResponse,
-                  ...reasoningSoFar ? { reasoningContent: reasoningSoFar } : {}
-                };
-              }
+              data = JSON.parse(trimmedLine);
             } catch (e) {
               if (done) {
                 logger2.debug("Discarding unparseable Ollama stream tail", {
@@ -704,6 +701,112 @@ var OllamaProvider = class {
                   error: e instanceof Error ? e.message : String(e)
                 });
               }
+              continue;
+            }
+            if (!data || typeof data !== "object") {
+              logger2.warn("Skipping an Ollama stream line that is not an object", {
+                context: "OllamaProvider.streamMessage",
+                line: trimmedLine.substring(0, 100)
+              });
+              continue;
+            }
+            let cutOffTool;
+            if (data.error) {
+              const reason = refusalReason(data, "unknown error");
+              cutOffTool = cutOffToolName(reason);
+              if (!cutOffTool) throw new Error(`Ollama API error: ${reason}`);
+              logger2.warn("Ollama reply ended partway through a tool call", {
+                context: "OllamaProvider.streamMessage",
+                model: lastModel,
+                toolName: cutOffTool,
+                contentChars: totalContent.length,
+                error: reason
+              });
+            }
+            if (data.model) {
+              lastModel = data.model;
+            }
+            if (data.message?.tool_calls && Array.isArray(data.message.tool_calls)) {
+              toolCalls = [...toolCalls, ...data.message.tool_calls];
+            }
+            let reasoningGrew = false;
+            if (typeof data.message?.thinking === "string" && data.message.thinking) {
+              reasoningSoFar += data.message.thinking;
+              reasoningGrew = true;
+            }
+            if (data.message?.content) {
+              const visible = thinkParser.push(data.message.content);
+              if (thinkParser.reasoning.length > inlineReasoningSeen) {
+                reasoningSoFar += thinkParser.reasoning.slice(inlineReasoningSeen);
+                inlineReasoningSeen = thinkParser.reasoning.length;
+                reasoningGrew = true;
+              }
+              if (visible) {
+                chunkCount++;
+                totalContent += visible;
+                yield {
+                  content: visible,
+                  done: false,
+                  ...reasoningGrew ? { reasoningContent: reasoningSoFar } : {}
+                };
+                reasoningGrew = false;
+              }
+            } else if (data.message && !data.message.content && !data.done && !data.message.tool_calls) {
+            }
+            if (reasoningGrew) {
+              yield {
+                content: "",
+                done: false,
+                reasoningContent: reasoningSoFar
+              };
+            }
+            if (data.prompt_eval_count) {
+              totalPromptTokens = data.prompt_eval_count;
+            }
+            if (data.eval_count) {
+              totalCompletionTokens = data.eval_count;
+            }
+            if (data.done || cutOffTool) {
+              streamEnded = !cutOffTool;
+              const tail = thinkParser.flush();
+              if (thinkParser.reasoning.length > inlineReasoningSeen) {
+                reasoningSoFar += thinkParser.reasoning.slice(inlineReasoningSeen);
+                inlineReasoningSeen = thinkParser.reasoning.length;
+              }
+              if (tail) {
+                chunkCount++;
+                totalContent += tail;
+                yield { content: tail, done: false };
+              }
+              if (reasoningSoFar) {
+                logger2.debug("Ollama stream carried reasoning", {
+                  context: "OllamaProvider.streamMessage",
+                  model: lastModel,
+                  enableThinking,
+                  reasoningChars: reasoningSoFar.length,
+                  inlineChars: inlineReasoningSeen
+                });
+              }
+              const finishReason = cutOffTool ? "length" : ollamaFinishReason(data, toolCalls.length > 0);
+              logger2.debug("Ollama stream finished", {
+                context: "OllamaProvider.streamMessage",
+                model: lastModel,
+                finishReason,
+                doneReason: data.done_reason,
+                toolCallCount: toolCalls.length
+              });
+              yield closingChunk({
+                model: lastModel,
+                finishReason,
+                content: totalContent,
+                reasoning: reasoningSoFar,
+                toolCalls,
+                cutOffTool,
+                promptTokens: totalPromptTokens,
+                completionTokens: totalCompletionTokens,
+                attachmentResults
+              });
+              if (cutOffTool) return;
             }
           }
           if (done) {
@@ -765,13 +868,6 @@ var NUM_CTX_CEILING = 16384;
 var NUM_CTX_FALLBACK = 8192;
 var numCtxCache = /* @__PURE__ */ new Map();
 var numCtxInflight = /* @__PURE__ */ new Map();
-function refusalReason(body, fallback) {
-  const error = body?.error;
-  if (!error) return fallback;
-  if (typeof error === "string") return error;
-  const message = error.message;
-  return typeof message === "string" && message ? message : JSON.stringify(error);
-}
 var OllamaEmbeddingProvider = class {
   constructor(baseUrl) {
     this.baseUrl = baseUrl || "http://localhost:11434";

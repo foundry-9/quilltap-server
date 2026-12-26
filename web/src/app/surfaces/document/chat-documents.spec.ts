@@ -237,6 +237,41 @@ describe('closing, renaming and deleting', () => {
     await vi.waitFor(() => expect(docs.openDocs()).toEqual([]));
   });
 
+  it('takes the refused close down once the document is closed from the pane (#1052)', async () => {
+    const { docs, id } = await opened();
+    shelf.refusals.set('close-document', jsonResponse({ error: 'Not now.' }, 500));
+    await docs.closeDocument(id);
+    expect(error.mock.calls).toEqual([['Not now.', { id: expect.any(String), action: { label: 'Retry', onClick: expect.any(Function) } }]]);
+    expect(dismiss).not.toHaveBeenCalled();
+
+    shelf.refusals.clear();
+    await docs.closeDocument(id);
+    expect(docs.openDocs()).toEqual([]);
+    expect(dismiss).toHaveBeenCalledWith(error.mock.calls[0]![1].id);
+  });
+
+  it('gives every reason a document would not close the same toast (#1052)', async () => {
+    const { docs, id } = await opened();
+    shelf.refusals.set('close-document', jsonResponse({ error: 'Not now.' }, 500));
+    await docs.closeDocument(id);
+    shelf.refusals.set('close-document', jsonResponse({ error: 'Still not.' }, 500));
+    await docs.closeDocument(id);
+    type(docs, 'a.md', 'one two');
+    shelf.refusals.set('write-document', jsonResponse({ error: 'The store is sealed.' }, 403));
+    await docs.closeDocument(id);
+
+    const closing = error.mock.calls.filter(([message]) => message !== 'The store is sealed.');
+    expect(closing.map(([message]) => message)).toEqual(['Not now.', 'Still not.', UNSAVED_EDITS_MESSAGE]);
+    const [toastId, ...others] = closing.map(([, options]) => options?.id);
+    expect(toastId).toEqual(expect.any(String));
+    expect(others).toEqual([toastId, toastId]);
+
+    shelf.refusals.clear();
+    await docs.closeDocument(id);
+    expect(docs.openDocs()).toEqual([]);
+    expect(dismiss).toHaveBeenCalledWith(toastId);
+  });
+
   it('asks the pane for its pending keystrokes before it closes', async () => {
     const { docs, id } = await opened();
     docs.registerPane(id, () => type(docs, 'a.md', 'one and a last word'));
@@ -375,7 +410,7 @@ describe('a document written elsewhere', () => {
     expect(entryOf(docs, 'a.md')).toMatchObject({ isDirty: true, inConflict: true, document: { content: 'one of mine', mtime: 2 } });
     docs.flushSave(id);
     await docs.closeDocument(id);
-    expect(error).toHaveBeenLastCalledWith(CONFLICT_HELD_MESSAGE);
+    expect(error).toHaveBeenLastCalledWith(CONFLICT_HELD_MESSAGE, { id: expect.any(String) });
     expect(await docs.settleAll()).toBe(id);
     expect(shelf.files.get('a.md')!.content).toBe('one, amended');
     expect(shelf.of('write-document')).toHaveLength(1);

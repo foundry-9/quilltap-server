@@ -23,11 +23,20 @@
  * that group state is then reachable only by declaring the group explicitly
  * (see {@link resolveGroupForContext}).
  *
+ * ## Unreadable tiers
+ *
+ * A tier that cannot be read merges as empty, but the result names it in
+ * `unreadableTiers`, so a caller about to write state can tell "the key is not
+ * there" from "nobody could look" (#1046).
+ *
  * @module state/state-cascade
  */
 
 import { getRepositories } from '@/lib/repositories/factory';
-import { readGeneralState } from '@/lib/mount-index/general-state';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { readGroupStoreUnreadableState } from '@/lib/groups/group-store/overlay';
+import { readGeneralStateTier } from '@/lib/mount-index/general-state';
+import { readProjectStoreUnreadableState } from '@/lib/projects/project-store/overlay';
 import { logger } from '@/lib/logger';
 import type { ChatMetadata } from '@/lib/schemas/chat.types';
 import type { Group } from '@/lib/schemas/group.types';
@@ -68,6 +77,9 @@ export interface GroupTier {
   appliedGroupId?: string;
 }
 
+/** A tier below the chat's own, whose store can fail to answer. */
+export type StoredStateTier = 'project' | 'group' | 'general';
+
 export interface StateCascadeResult {
   chatState: Record<string, unknown>;
   projectState: Record<string, unknown>;
@@ -76,6 +88,11 @@ export interface StateCascadeResult {
   merged: Record<string, unknown>;
   groupTier: GroupTier;
   projectId?: string;
+  /**
+   * Tiers read as empty (or, for the group tier, in part) because a store or
+   * its `state.json` could not be read or used. Empty when all is well.
+   */
+  unreadableTiers: ReadonlyArray<StoredStateTier>;
 }
 
 /** Error codes for {@link resolveGroupForContext}. */
@@ -112,16 +129,41 @@ function formatCandidates(candidates: GroupCandidate[]): string {
 }
 
 /**
- * Collect the group IDs implied by a scope, deduplicated.
+ * Whether a hydrated project's or group's state is empty only because its
+ * `state.json` could not be used. The store is asked (`readUnreadable`, the
+ * overlay's own #700 check) only when no keys came through, which spares the
+ * usual case a second read.
+ */
+async function isStateUnreadable<T extends { state?: unknown }>(
+  entity: T,
+  readUnreadable: (entity: T) => Promise<unknown>,
+): Promise<boolean> {
+  if (Object.keys(asStateObject(entity.state)).length > 0) return false;
+  return (await readUnreadable(entity)) !== null;
+}
+
+/**
+ * Collect the group IDs implied by a scope, deduplicated, and whether any
+ * character's memberships could not be read.
  * Reads memberships via the hot-path `findByCharacterId` index.
  */
-async function collectGroupIds(chat: ChatMetadata, scope: GroupScope): Promise<string[]> {
+async function collectGroupIds(chat: ChatMetadata, scope: GroupScope): Promise<{ ids: string[]; incomplete: boolean }> {
   const repos = getRepositories();
   const ids = new Set<string>();
+  let incomplete = false;
 
   const addForCharacter = async (characterId: string) => {
-    const memberships = await repos.groupCharacterMembers.findByCharacterId(characterId);
-    for (const m of memberships) ids.add(m.groupId);
+    try {
+      const memberships = await withStrictRepositoryFailures(() =>
+        repos.groupCharacterMembers.findByCharacterId(characterId));
+      for (const m of memberships) ids.add(m.groupId);
+    } catch (error) {
+      incomplete = true;
+      logger.warn('[StateCascade] Could not read group memberships; skipping', {
+        characterId,
+        error: getErrorMessage(error),
+      });
+    }
   };
 
   if (scope.kind === 'character') {
@@ -138,7 +180,7 @@ async function collectGroupIds(chat: ChatMetadata, scope: GroupScope): Promise<s
   }
   // scope.kind === 'none' → no ids.
 
-  return [...ids];
+  return { ids: [...ids], incomplete };
 }
 
 /**
@@ -149,27 +191,57 @@ export async function resolveGroupCandidates(
   chat: ChatMetadata,
   scope: GroupScope,
 ): Promise<Group[]> {
+  return (await loadGroupCandidates(chat, scope)).groups;
+}
+
+/**
+ * {@link resolveGroupCandidates}, and whether a group (or a membership list)
+ * is missing from the answer because it could not be read. A membership whose
+ * group no longer exists is not a failure.
+ */
+async function loadGroupCandidates(
+  chat: ChatMetadata,
+  scope: GroupScope,
+): Promise<{ groups: Group[]; incomplete: boolean }> {
   const repos = getRepositories();
-  const ids = await collectGroupIds(chat, scope);
+  const collected = await collectGroupIds(chat, scope);
+  let { incomplete } = collected;
   const groups: Group[] = [];
-  for (const id of ids) {
+  for (const id of collected.ids) {
     try {
-      const group = await repos.groups.findById(id);
+      const group = await withStrictRepositoryFailures(() => repos.groups.findById(id));
       if (group) groups.push(group);
     } catch (error) {
+      incomplete = true;
       logger.warn('[StateCascade] Could not hydrate a candidate group; skipping', {
         groupId: id,
         error: getErrorMessage(error),
       });
     }
   }
-  return groups;
+  return { groups, incomplete };
+}
+
+/** {@link isStateUnreadable} for the applied group; a check that fails counts as unreadable. */
+async function isGroupStateUnreadable(group: Group | undefined): Promise<boolean> {
+  if (!group) return false;
+  try {
+    return await withStrictRepositoryFailures(() => isStateUnreadable(group, readGroupStoreUnreadableState));
+  } catch (error) {
+    logger.warn('[StateCascade] Could not check group state; treating it as unreadable', {
+      groupId: group.id,
+      error: getErrorMessage(error),
+    });
+    return true;
+  }
 }
 
 /**
  * Resolve the full four-tier cascade for a chat, applying the exactly-one rule
  * to the group tier. Project and general tiers degrade to `{}` on any failure
- * (state is enrichment, never load-bearing for the chat's own read).
+ * (state is enrichment, never load-bearing for the chat's own read), and
+ * `unreadableTiers` says which did. The stores are read with
+ * `withStrictRepositoryFailures`, so a failed query is not taken for "no row".
  */
 export async function resolveStateCascade(params: {
   chat: ChatMetadata;
@@ -179,17 +251,21 @@ export async function resolveStateCascade(params: {
   const repos = getRepositories();
 
   const chatState = asStateObject(chat.state);
+  const unreadableTiers: StoredStateTier[] = [];
 
   // --- Project tier (graceful degradation) ---
   let projectState: Record<string, unknown> = {};
   const projectId = chat.projectId || undefined;
   if (projectId) {
     try {
-      const project = await repos.projects.findById(projectId);
-      if (project) {
+      await withStrictRepositoryFailures(async () => {
+        const project = await repos.projects.findById(projectId);
+        if (!project) return;
         projectState = asStateObject(project.state);
-      }
+        if (await isStateUnreadable(project, readProjectStoreUnreadableState)) unreadableTiers.push('project');
+      });
     } catch (projectError) {
+      unreadableTiers.push('project');
       logger.warn('[StateCascade] Could not load project state for merge; using {}', {
         chatId: chat.id,
         projectId,
@@ -199,7 +275,7 @@ export async function resolveStateCascade(params: {
   }
 
   // --- Group tier (exactly-one rule) ---
-  const candidateGroups = await resolveGroupCandidates(chat, groupScope);
+  const { groups: candidateGroups, incomplete } = await loadGroupCandidates(chat, groupScope);
   const candidates: GroupCandidate[] = candidateGroups.map((g) => ({ id: g.id, name: g.name }));
 
   let groupState: Record<string, unknown> = {};
@@ -213,9 +289,16 @@ export async function resolveStateCascade(params: {
     // Two or more → skip the tier in the merged view.
     groupTier = { status: 'ambiguous', candidates };
   }
+  // With two or more groups loaded the tier contributes nothing whatever a
+  // missing one held, so only then does a missing one not matter.
+  if (candidateGroups.length < 2 && (incomplete || await isGroupStateUnreadable(candidateGroups[0]))) {
+    unreadableTiers.push('group');
+  }
 
   // --- General tier (already fail-soft) ---
-  const generalState = await readGeneralState();
+  const general = await withStrictRepositoryFailures(readGeneralStateTier);
+  const generalState = general.state;
+  if (!general.readable) unreadableTiers.push('general');
 
   // --- Merge (chat wins) ---
   const merged: Record<string, unknown> = {
@@ -225,6 +308,13 @@ export async function resolveStateCascade(params: {
     ...chatState,
   };
 
+  logger.debug('[StateCascade] Resolved', {
+    chatId: chat.id,
+    projectId,
+    groupTier: groupTier.status,
+    unreadableTiers,
+  });
+
   return {
     chatState,
     projectState,
@@ -233,6 +323,7 @@ export async function resolveStateCascade(params: {
     merged,
     groupTier,
     projectId,
+    unreadableTiers,
   };
 }
 

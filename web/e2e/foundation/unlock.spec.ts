@@ -48,7 +48,7 @@ test('an address asked for while locked goes to the unlock page', async ({ page 
   await expect(page.getByLabel('Passphrase')).toBeVisible();
 });
 
-test('three wrong passphrases close the form', async ({ page, instance }) => {
+test('three wrong passphrases close the form, until the instance is unlocked elsewhere', async ({ page, instance }) => {
   await page.goto('/unlock');
   const passphrase = page.getByLabel('Passphrase');
   const unlock = page.getByRole('button', { name: 'Unlock' });
@@ -63,4 +63,8 @@ test('three wrong passphrases close the form', async ({ page, instance }) => {
 
   await expect(passphrase).toBeDisabled();
   await expect(unlock).toBeDisabled();
+
+  await instance.unlock();
+  await expect(page).toHaveURL(/\/workspace\?open=home$/);
+  await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true');
 });

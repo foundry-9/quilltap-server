@@ -35,13 +35,13 @@ import type { ConsolePersona } from '@/lib/services/console-engine/persona'
 import { triggerContextSummaryCheck } from '@/lib/services/chat-message/memory-trigger.service'
 import { streamMessage } from '@/lib/services/chat-message/streaming.service'
 
-const PROFILE = { id: 'conn-1', provider: 'OPENAI', modelName: 'a-model', allowToolUse: true, apiKeyId: 'key-1' }
+const DEFAULT_PROFILE = { id: 'conn-1', provider: 'OPENAI', modelName: 'a-model', allowToolUse: true, apiKeyId: 'key-1' }
 
 const persona = {
   chatType: 'brahma',
   label: 'Test Console',
   surface: 'test-console',
-  defaultConnectionProfile: async () => PROFILE as never,
+  defaultConnectionProfile: async () => DEFAULT_PROFILE as never,
   maxAgentTurns: async () => 5,
   planTurn: () => ({ effectCeiling: 'read', agentKind: 'research', stuckNudge: 'stop' }),
   buildTools: async () => ({ tools: [{ name: 'run_sql' }], modelSupportsNativeTools: true, useNativeWebSearch: false }) as never,
@@ -65,7 +65,7 @@ function gate() {
   return { passed, open }
 }
 
-async function ask() {
+async function ask(PROFILE: unknown = DEFAULT_PROFILE) {
   const saved: Array<{ role: string; content: string }> = []
   const repos = {
     chats: {
@@ -96,6 +96,59 @@ function toolThenAnswer(first: Promise<void> = Promise.resolve()): void {
 }
 
 beforeEach(() => jest.clearAllMocks())
+
+describe('a reply whose provider never said why it stopped (#1107)', () => {
+  const doneFrame = async (stream: ReadableStream<Uint8Array>) =>
+    (await new Response(stream as never).text())
+      .split('\n')
+      .filter((line) => line.startsWith('data: '))
+      .map((line) => JSON.parse(line.slice(6)))
+      .find((frame) => frame.kind === 'done')
+
+  it.each([
+    ['OPENROUTER', null, true],
+    ['LLAMA_CPP', null, true],
+    ['OPENROUTER', 'stop', undefined],
+    ['OPENAI_COMPATIBLE', null, undefined],
+  ])('%s ending with %s: the reply is saved, and the done frame says %s', async (provider, finish_reason, marked) => {
+    jest.mocked(detectToolCalls).mockReturnValue([])
+    jest.mocked(streamMessage).mockImplementation(async function* () {
+      yield { content: 'There are tw' }
+      yield { done: true, rawResponse: { choices: [{ finish_reason }] } }
+    } as never)
+    const { rows, stream } = await ask({ ...DEFAULT_PROFILE, provider })
+    const done = await doneFrame(stream)
+    expect(rows()).toEqual(['USER:How many?', 'ASSISTANT:There are tw'])
+    expect(done.endedWithoutReason).toBe(marked)
+  })
+
+  it('does not mark the notice that stands in for a blank reply', async () => {
+    jest.mocked(detectToolCalls).mockReturnValue([])
+    jest.mocked(streamMessage).mockImplementation(async function* () {
+      yield { done: true, rawResponse: { choices: [{ finish_reason: null }] } }
+    } as never)
+    const { rows, stream } = await ask({ ...DEFAULT_PROFILE, provider: 'OPENROUTER' })
+    const done = await doneFrame(stream)
+    expect(rows()).toEqual(['USER:How many?', 'ASSISTANT:salvaged'])
+    expect(done.endedWithoutReason).toBeUndefined()
+  })
+
+  it('does not mark a reply the operator stopped', async () => {
+    jest.mocked(streamMessage).mockImplementation(async function* () {
+      yield { content: 'There are tw' }
+      const signal = currentTurnStopSignal()!
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()))
+      yield { done: true, rawResponse: { choices: [{ finish_reason: null }] } }
+    } as never)
+    const { stream } = await ask({ ...DEFAULT_PROFILE, provider: 'OPENROUTER' })
+    const done = doneFrame(stream)
+    await until(() => jest.mocked(streamMessage).mock.calls.length === 1)
+    await tick()
+    await handleStopConversation('chat-1', 'test-console')
+    expect(await done).toMatchObject({ outcome: 'finished' })
+    expect((await done).endedWithoutReason).toBeUndefined()
+  })
+})
 
 describe('the client goes away', () => {
   it.each(['before the tool call', 'while the tool runs'] as const)('%s: the run finishes and saves everything', async (moment) => {

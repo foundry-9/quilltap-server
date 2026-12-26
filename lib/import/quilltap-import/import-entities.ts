@@ -20,7 +20,9 @@ import type {
   Project,
   Group,
 } from '@/lib/schemas/types';
-import { isRetiredChatEventType } from '@/lib/schemas/types';
+import { ChatEventSchema, isRetiredChatEventType } from '@/lib/schemas/types';
+import { withTransaction } from '@/lib/database/manager';
+import { isUniqueConstraintError } from '@/lib/database/sqlite-errors';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
 import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
 import { type ImportOptions, type IdMappingState, type ImportCounts, countsFrom, noteWritten } from './types';
@@ -237,24 +239,76 @@ export async function importGroups(
 }
 
 /**
+ * A bundle's transcript row as it will be inserted. Character ids inside a
+ * message payload (a Carina answerer, a Host introduction, a custom announcer)
+ * follow their characters through the id-field table; one the bundle did not
+ * carry keeps its id.
+ */
+function transcriptRowToInsert(row: ChatEvent, resolveCharacters: ReturnType<typeof importResolver>): ChatEvent {
+  return remapEntity('message', row, resolveCharacters, CHARACTER_TARGETS).row as ChatEvent;
+}
+
+/**
+ * Why the file's transcript must not replace the one already here, or null
+ * when it may (#1019). It may not when the file has messages and none of them
+ * can be created: the overwrite would leave an empty chat. A file whose chat
+ * has no messages is a real, empty transcript, and one with at least one good
+ * message goes in with a warning for each bad one.
+ *
+ * Every row that is neither retired nor a `system` event (a background task's
+ * accounting, not something said) counts as a message, readable or not.
+ */
+function transcriptRefusal(chat: ChatMetadata & { messages: ChatEvent[] }, idMaps: IdMappingState): string | null {
+  const rows: unknown = chat.messages;
+  let refusal: string | null = null;
+  let claimed = 0;
+  if (!Array.isArray(rows)) {
+    refusal = 'its messages in the file cannot be read, so the existing messages were kept';
+  } else {
+    const messages = (rows as Array<ChatEvent | null | undefined>).filter(
+      (row) => !isRetiredChatEventType(row?.type) && row?.type !== 'system'
+    );
+    claimed = messages.length;
+    const resolveCharacters = importResolver(idMaps);
+    const creatable = (row: ChatEvent | null | undefined): boolean =>
+      Boolean(row) && typeof row === 'object'
+      && ChatEventSchema.safeParse(transcriptRowToInsert(row as ChatEvent, resolveCharacters)).success;
+    if (claimed > 0 && !messages.some(creatable)) {
+      refusal = `none of its ${claimed} message(s) in the file can be read, so the existing messages were kept`;
+    }
+  }
+  if (refusal) {
+    moduleLogger.warn('Refused to overwrite a chat with a transcript that cannot be read', {
+      sourceChatId: chat.id,
+      claimedMessages: claimed,
+    });
+  }
+  return refusal;
+}
+
+/**
  * Insert a chat's bundle messages, under the reminted ids when `reminted` is
  * given, or under their source ids otherwise. For a reminted chat each
  * source → new pair is recorded in `idMaps.messages` only once its insert
  * succeeds, so a sidecar can never be pointed at a message that is not here.
  * Returns the count of messages inserted; a system event (what a background
  * task spent) goes in beside them and is not counted.
+ *
+ * A row that is itself at fault (the schema or a constraint refuses it) is
+ * dropped with a warning. A write that fails for any other reason is the same
+ * for a chat that is new here, but when the chat is `replacing` one it throws,
+ * as does a transcript none of whose messages landed, so that the caller's
+ * transaction puts the old transcript back (#1020).
  */
 async function addImportedMessages(
   newChatId: string,
   chat: ChatMetadata & { messages: ChatEvent[] },
   reminted: RemintedChatMessages | null,
+  replacing: boolean,
   idMaps: IdMappingState,
   repos: RepositoryContainer,
   warnings: string[]
 ): Promise<number> {
-  // Character ids inside message payloads (a Carina answerer, a Host
-  // introduction, a custom announcer) follow their characters through the
-  // id-field table; one the bundle did not carry keeps its id.
   const resolveCharacters = importResolver(idMaps);
   // A bundle from a version that still wrote `context-summary` rows may carry
   // them; they are skipped, not failed. `remintChatMessageIds` skips the same
@@ -268,7 +322,7 @@ async function addImportedMessages(
     });
   }
   const toInsert = (reminted ? reminted.messages : sourceMessages).map(
-    (message) => remapEntity('message', message, resolveCharacters, CHARACTER_TARGETS).row as ChatEvent
+    (message) => transcriptRowToInsert(message, resolveCharacters)
   );
   const landed = reminted ? new Map<string, string>() : null;
   if (landed) idMaps.messages.set(chat.id, landed);
@@ -289,6 +343,8 @@ async function addImportedMessages(
       const sourceId = sourceMessages[index]?.id;
       if (landed && sourceId && !landed.has(sourceId)) landed.set(sourceId, message.id);
     } catch (msgError) {
+      const rowAtFault = isUniqueConstraintError(msgError) || !ChatEventSchema.safeParse(message).success;
+      if (replacing && !rowAtFault) throw msgError;
       warnings.push(
         `Failed to import message in chat "${chat.title}": ${
           publicErrorMessage(msgError)
@@ -301,7 +357,28 @@ async function addImportedMessages(
       });
     }
   }
+  const messageCount = countChatMessages(toInsert);
+  if (replacing && messageCount > 0 && added === 0) {
+    throw new Error(`none of its ${messageCount} message(s) could be written`);
+  }
   return added;
+}
+
+/**
+ * End the live terminals of a chat an overwrite has replaced; their rows went
+ * with the old chat. Never throws.
+ */
+async function endReplacedChatTerminals(chatId: string): Promise<void> {
+  try {
+    // Lazy: keeps node-pty out of everything that loads the importer.
+    const { ptyManager } = await import('@/lib/terminal/pty-manager');
+    ptyManager.disposeChatSessions(chatId);
+  } catch (error) {
+    moduleLogger.warn('Failed to end the terminal sessions of an overwritten chat', {
+      chatId,
+      error: getErrorMessage(error),
+    });
+  }
 }
 
 /**
@@ -325,8 +402,7 @@ function chatRowToCreate<T extends Partial<ChatMetadata>>(chatData: T) {
 /**
  * The chat without the transcript rows that hold nothing (a bundle record that
  * lost its body). Each is dropped with a warning, like a message the schema
- * refuses: read as a row it would throw, and by then an overwrite has already
- * removed the existing chat.
+ * refuses; read as a row it would throw and fail the whole chat.
  */
 function withoutEmptyRows<T extends ChatMetadata & { messages: ChatEvent[] }>(chat: T, warnings: string[]): T {
   const messages = chat.messages.filter((row) => Boolean(row) && typeof row === 'object');
@@ -337,18 +413,81 @@ function withoutEmptyRows<T extends ChatMetadata & { messages: ChatEvent[] }>(ch
   return { ...chat, messages };
 }
 
+/**
+ * Splits a bundle's chats into those that will replace one already here and
+ * the rest. The replacements are imported last, once the document stores and
+ * the file library have settled every id a chat's attached rows can name, so
+ * that a chat and those rows are replaced in one transaction (#1099).
+ *
+ * A replaced chat keeps its id, and is still here if its replacement is
+ * refused or fails, so its id is mapped now for the phases in between. A chat
+ * that cannot be looked up is left to the insert policy, which reports it.
+ */
+export async function splitReplacedChats<T extends ChatMetadata & { messages: ChatEvent[] }>(
+  chats: readonly T[],
+  options: ImportOptions,
+  idMaps: IdMappingState,
+  repos: RepositoryContainer
+): Promise<{ fresh: T[]; replacements: T[] }> {
+  if (options.conflictStrategy !== 'overwrite') return { fresh: [...chats], replacements: [] };
+  const fresh: T[] = [];
+  const replacements: T[] = [];
+  for (const chat of chats) {
+    try {
+      if (!(await repos.chats.findById(chat.id))) {
+        fresh.push(chat);
+        continue;
+      }
+      idMaps.chats.set(chat.id, chat.id);
+    } catch (error) {
+      moduleLogger.warn('Could not look for the chat an import would replace', {
+        sourceChatId: chat.id,
+        error: getErrorMessage(error),
+      });
+    }
+    replacements.push(chat);
+  }
+  moduleLogger.debug('Split imported chats by whether they replace one here', {
+    fresh: fresh.length,
+    replacements: replacements.length,
+  });
+  return { fresh, replacements };
+}
+
+/**
+ * Writes the rows attached to a chat (annotations, informs, panes, timelines)
+ * while the chat is being created. Runs inside the overwrite's transaction, so
+ * it may not wait on real I/O, and a throw puts the replaced chat back. What
+ * it returns is run once the chat is in for good.
+ */
+export type AttachedRowsWriter = (chat: {
+  sourceId: string;
+  id: string;
+  replacing: boolean;
+  warnings: string[];
+}) => Promise<() => void>;
+
 export async function importChats(
   chats: (ChatMetadata & { messages: ChatEvent[] })[],
   options: ImportOptions,
   idMaps: IdMappingState,
   repos: RepositoryContainer,
-  warnings: string[]
+  warnings: string[],
+  writeAttachedRows?: AttachedRowsWriter
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
   let messages = 0;
 
   for (const chat of chats) {
     const { id: _, messages: _msgs, createdAt, updatedAt, ...chatData } = withoutLegacyOwner(chat);
+
+    // What `create` has to report. It is published only once the chat is in
+    // for good: an overwrite can still be rolled back after `create` returns.
+    const createWarnings: string[] = [];
+    let createdMessages = 0;
+    let createdTitle = chat.title;
+    let publishAttachedRows: (() => void) | undefined;
+    let bundledCursors: ReturnType<typeof takeBundleCursors>['cursors'] = {};
 
     const outcome = await insertUnderPolicy<ChatMetadata>({
       kind: 'chat',
@@ -361,15 +500,22 @@ export async function importChats(
       // after the legacy conversions. Fresh message ids do not change the
       // answer, so they are not minted here.
       assertCreatable: () => repos.chats.assertCreatable(chatRowToCreate(chatData).row),
+      refuseOverwrite: () => transcriptRefusal(chat, idMaps),
+      // Every write below goes to the main database on its one connection, so
+      // the repositories' writes join this transaction. Nothing inside may wait
+      // on real I/O (a dynamic import, a file, the network): another request's
+      // writes would then land in the transaction too. That is why the
+      // terminals and the cursors wait until after it.
+      atomically: (work) => withTransaction(() => work()),
       // An overwrite replaces the transcript, so the chat is removed (its
       // messages, annotations, informs and timelines with it) and created
       // again under its own id. Document Mode pane state has no cascade.
       remove: async (existing) => {
-        await repos.chats.delete(existing.id, { syncVaults: false });
+        await repos.chats.delete(existing.id, { syncVaults: false, endTerminals: false });
         await getRepositories().chatDocuments.deleteByChatId(existing.id);
       },
-      create: async ({ id, duplicate }) => {
-        const source = withoutEmptyRows(chat, warnings);
+      create: async ({ id, duplicate, replacing }) => {
+        const source = withoutEmptyRows(chat, createWarnings);
         // Only a chat created under its source id keeps its message ids. Any
         // other gets fresh message ids too: `chat_messages.id` is global, so
         // the duplicate's original — or an earlier import of the same bundle —
@@ -383,8 +529,11 @@ export async function importChats(
           duplicate ? { ...row, title: `${chatData.title} (imported)` } : row,
           id ? { id } : undefined
         );
-        await restoreBundleCursors(newChat.id, cursors);
-        messages += await addImportedMessages(newChat.id, source, reminted, idMaps, repos, warnings);
+        createdTitle = newChat.title;
+        bundledCursors = cursors;
+        createdMessages = await addImportedMessages(
+          newChat.id, source, reminted, Boolean(replacing), idMaps, repos, createWarnings
+        );
         // The replay struck every past speaker from the turn queue and the
         // cycle's order. A chat that keeps an emptied queue is still a chat,
         // so a failure here is a warning, not a failed import.
@@ -393,10 +542,13 @@ export async function importChats(
           try {
             await repos.chats.update(newChat.id, rotation);
           } catch (error) {
-            warnings.push(`Failed to restore the turn order of chat "${chat.title}": ${publicErrorMessage(error)}`);
+            createWarnings.push(`Failed to restore the turn order of chat "${chat.title}": ${publicErrorMessage(error)}`);
             moduleLogger.warn('Failed to restore an imported chat\'s turn order', { chatId: newChat.id, error: getErrorMessage(error) });
           }
         }
+        publishAttachedRows = await writeAttachedRows?.({
+          sourceId: chat.id, id: newChat.id, replacing: Boolean(replacing), warnings: createWarnings,
+        });
         return newChat;
       },
       idMap: idMaps.chats,
@@ -404,8 +556,14 @@ export async function importChats(
     });
     tally.add(outcome);
     noteWritten(idMaps, outcome);
-    if (outcome.status === 'created' || outcome.status === 'updated') {
+    if ((outcome.status === 'created' || outcome.status === 'updated') && outcome.id) {
       idMaps.writtenChats.add(chat.id);
+      idMaps.writtenChatTitles?.set(chat.id, createdTitle);
+      warnings.push(...createWarnings);
+      messages += createdMessages;
+      publishAttachedRows?.();
+      await restoreBundleCursors(outcome.id, bundledCursors);
+      if (outcome.status === 'updated') await endReplacedChatTerminals(outcome.id);
     }
   }
 

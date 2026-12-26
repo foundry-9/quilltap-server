@@ -42,9 +42,10 @@ import {
 } from '@/lib/services/librarian-notifications/writer';
 import {
   readDocument,
-  writeDocument,
+  createDocument,
   statDocument,
   pathTaken,
+  pictureWithoutText,
   renameDocument,
   deleteDocument,
   sweepChatDocumentsAfterMove,
@@ -63,6 +64,7 @@ import {
   assertFolderHasNoWriteProtectedDescendants,
   assertPeerVaultCoreClosedToWrites,
   publishedMountPoint,
+  ownMoveBoundFor,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -98,6 +100,21 @@ export async function handleMoveFile(
     resolvedSource.relativePath,
   );
 
+  const destinationTaken = {
+    success: false,
+    error: `Destination already exists: ${input.new_path}. Move will not overwrite existing files.`,
+  };
+  // A file this turn has already moved to the path is not to be seen there yet
+  // (#1114): two moves to one path would leave the second unmade.
+  if (await ownMoveBoundFor(resolvedDest, resolvedSource)) {
+    logger.debug('doc_move_file: this turn has already moved another file to the destination', {
+      mountPointId: resolvedDest.mountPointId,
+      from: resolvedSource.relativePath,
+      to: resolvedDest.relativePath,
+    });
+    return destinationTaken;
+  }
+
   // The core checks the source and the destination, moves the link row or
   // the file, and refreshes a moved file on disk.
   const moved = await renameDocument(resolvedSource, resolvedDest);
@@ -108,7 +125,7 @@ export async function handleMoveFile(
       case 'source-not-a-file':
         return { success: false, error: `Path is a folder, not a file: ${input.path}. Use doc_move_folder to rename or move folders.` };
       case 'destination-taken':
-        return { success: false, error: `Destination already exists: ${input.new_path}. Move will not overwrite existing files.` };
+        return destinationTaken;
     }
   }
 
@@ -288,15 +305,16 @@ export async function handleCopyFile(
       error: `Destination path ${finalDestRel} resolves to a folder, not a file location.`,
     };
   }
-  if (await pathTaken(resolvedDest)) {
+  const destinationTaken = {
+    success: false,
+    error: `Destination already exists: ${finalDestRel}. Copy will not overwrite existing files; delete it first if you want to replace it.`,
+  };
+  if (await pathTaken(resolvedDest) || await ownMoveBoundFor(resolvedDest)) {
     logger.debug('doc_copy_file: destination taken', {
       mountPointId: resolvedDest.mountPointId,
       relativePath: resolvedDest.relativePath,
     });
-    return {
-      success: false,
-      error: `Destination already exists: ${finalDestRel}. Copy will not overwrite existing files; delete it first if you want to replace it.`,
-    };
+    return destinationTaken;
   }
 
   // The copy is made from the text, so a source that does not decode is
@@ -308,17 +326,38 @@ export async function handleCopyFile(
       logger.debug('doc_copy_file: the source is not valid UTF-8', { path: sourcePath });
       return { success: false, error: `Source file is not saved as UTF-8 text, so it cannot be copied without damaging it: ${sourcePath}` };
     }
+    if (source.source === 'blob-text') {
+      logger.info('doc_copy_file: refused to copy the text derived from a file kept as a picture', { path: sourcePath });
+      return { success: false, error: `Source file is kept as a picture, so it cannot be copied as text: ${sourcePath}. The text shown for it is its record or description, not the file itself.` };
+    }
     content = source.content;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      // A picture with nothing to read is there all the same (#1096).
+      if (await pictureWithoutText(resolvedSource)) {
+        logger.info('doc_copy_file: refused to copy a file kept as a picture, which has no text', { path: sourcePath });
+        return { success: false, error: `Source file is kept as a picture, so it cannot be copied as text: ${sourcePath}.` };
+      }
       return { success: false, error: `Source file not found: ${sourcePath}` };
     }
     throw error;
   }
 
   // The core creates parent folders (disk) or folder rows (database), then
-  // refreshes the destination store.
-  const { mtime } = await writeDocument(resolvedDest, content);
+  // refreshes the destination store. The write is create-only: a file that
+  // took the path after the check above is kept (#1101). In the job child a
+  // database store's write is only buffered; the parent keeps such a file too,
+  // even one this same job put there (`neverReplace`), and has the Librarian
+  // say the copy was not saved, an empty file's included.
+  const made = await createDocument(resolvedDest, content, { neverReplace: true });
+  if (!made.created) {
+    logger.info('doc_copy_file refused to copy to a path taken while the copy was being made', {
+      mountPointId: resolvedDest.mountPointId,
+      relativePath: resolvedDest.relativePath,
+    });
+    return destinationTaken;
+  }
+  const { mtime } = made;
 
   logger.info('Copied document', {
     source_mount_point: resolvedSource.mountPointName,

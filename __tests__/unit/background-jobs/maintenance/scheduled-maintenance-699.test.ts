@@ -6,6 +6,8 @@
  *      after step 12 so the chunks it removed lose their status rows too;
  *  14. the conversation render/embed reconcile runs daily, not only at start-up.
  *
+ *  15. files a console composer uploaded and never sent are swept (#1055).
+ *
  * Each step records its result in the summary, and one that throws is listed
  * in `failures` without stopping the rest.
  */
@@ -48,6 +50,10 @@ jest.mock('@/lib/background-jobs/maintenance/history-sweeps', () => ({
   enqueueDueHistorySweeps: jest.fn(async () => ({ enqueued: 0, alreadyRunning: 0 })),
 }));
 
+jest.mock('@/lib/background-jobs/maintenance/sweep-unsent-console-uploads', () => ({
+  sweepUnsentConsoleUploads: jest.fn(async () => ({ due: 3, deleted: 1, kept: 2 })),
+}));
+
 jest.mock('@/lib/embedding/builtin-refit-policy', () => ({
   checkBuiltinRefit: jest.fn(async () => ({ reason: null, enqueued: false })),
 }));
@@ -64,6 +70,7 @@ jest.mock('@/lib/background-jobs/interval-scheduler', () => ({
 
 import { runScheduledMaintenance } from '@/lib/background-jobs/scheduled-maintenance';
 import { getRepositories } from '@/lib/repositories/factory';
+import { sweepUnsentConsoleUploads } from '@/lib/background-jobs/maintenance/sweep-unsent-console-uploads';
 import { pruneEmbeddingStatus } from '@/lib/embedding/prune-embedding-status';
 import { reconcileConversationRendering } from '@/lib/startup/reconcile-conversation-rendering';
 
@@ -131,5 +138,14 @@ describe('runScheduledMaintenance — the #699 steps', () => {
     expect(summary.embeddingStatusPruned.deadProfileRows).toBe(0);
     expect(reconcileConversationRendering).toHaveBeenCalledTimes(1);
     expect(summary.conversationRenders.enqueued).toBe(1);
+  });
+
+  it('sweeps unsent console uploads, and lists a failure (#1055)', async () => {
+    expect((await runScheduledMaintenance()).unsentConsoleUploads).toEqual({ due: 3, deleted: 1, kept: 2 });
+
+    (sweepUnsentConsoleUploads as jest.Mock).mockRejectedValueOnce(new Error('messages unreadable'));
+    const summary = await runScheduledMaintenance();
+    expect(summary.failures).toEqual(['unsent-console-uploads']);
+    expect(summary.unsentConsoleUploads).toEqual({ due: 0, deleted: 0, kept: 0 });
   });
 });

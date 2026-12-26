@@ -133,6 +133,21 @@ describe('processMountFile', () => {
     expect(outcome).toEqual({ status: 'unsupported' });
     expect(mockStat).not.toHaveBeenCalled();
   });
+
+  it('leaves an evicted picture unread, entry and all (#1032)', async () => {
+    const repos = makeRepos();
+    repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue({
+      id: 'link-1', source: 'filesystem', sha256: 'a'.repeat(64),
+    });
+    mockGetRepositories.mockReturnValue(repos);
+    mockIsEvicted.mockReturnValue(true);
+
+    const outcome = await processMountFile(mountPoint, '/Users/me/Documents/pier.webp', 'pier.webp');
+
+    expect(outcome).toEqual({ status: 'in-cloud' });
+    expect(mockReadFile).not.toHaveBeenCalled();
+    expect(repos.docMountFileLinks.linkFilesystemFile).not.toHaveBeenCalled();
+  });
 });
 
 describe('scanMountPoint', () => {

@@ -9,13 +9,17 @@
  *     had not been written);
  *   - a store that is written out keeps its link rows, so the chunks and
  *     embeddings keyed to them survive and the next scan finds every file
- *     unchanged (the index used to be emptied and never rebuilt).
+ *     unchanged (the index used to be emptied and never rebuilt);
+ *   - a picture among them, which a folder store does not index, keeps an
+ *     entry that follows its bytes, so its thumbnail is of the picture that
+ *     is there now (#1032).
  */
 
 import path from 'path';
 import os from 'os';
 import fs from 'fs/promises';
 import { createHash, randomUUID } from 'crypto';
+import sharp from 'sharp';
 
 // Load the real binding by ABSOLUTE root path (see TESTING_GUIDE.md).
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
@@ -41,6 +45,17 @@ jest.mock('@/lib/mount-index/converters', () => ({
   convertToPlainText: jest.fn(async () => 'converted text'),
 }));
 
+// The thumbnail cache, in memory.
+const mockThumbnails = new Map<string, Buffer>();
+jest.mock('@/lib/file-storage/manager', () => ({
+  fileStorageManager: {
+    readRaw: jest.fn(async (key: string) => mockThumbnails.get(key) ?? null),
+    uploadRaw: jest.fn(async ({ storageKey, content }: { storageKey: string; content: Buffer }) => {
+      mockThumbnails.set(storageKey, content);
+    }),
+  },
+}));
+
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository';
@@ -54,7 +69,8 @@ import {
   DeconvertIncompleteError,
   writeStoreToDirectory,
 } from '@/lib/mount-index/conversion';
-import { processMountFile } from '@/lib/mount-index/scanner';
+import { processMountFile, scanMountPoint } from '@/lib/mount-index/scanner';
+import { handleGetThumbnail } from '@/server/routes/v1/files/[id]/actions/thumbnail';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 
 const sha = (s: string | Buffer) => createHash('sha256').update(s).digest('hex');
@@ -310,5 +326,135 @@ describe('adoptDiskAsSource', () => {
     expect(adopted).toEqual({ linksAdopted: 0, linksLeft: 1 });
     expect(linkRow(doc.id)?.source).toBe('database');
     expect(count('doc_mount_documents')).toBe(1);
+  });
+});
+
+describe('a picture in a store moved out to a folder (#1032)', () => {
+  const PICTURE = 'images/lighthouse.webp';
+  let onDisk: DocMountPoint;
+  let red: Buffer;
+  let blue: Buffer;
+
+  const flat = (r: number, g: number, b: number) =>
+    sharp({ create: { width: 40, height: 40, channels: 3, background: { r, g, b } } }).webp().toBuffer();
+  const abs = () => path.join(target, PICTURE);
+  const row = () => links.findByMountPointAndPath(MP, PICTURE);
+
+  /** Which picture the thumbnail route shows for a link id, and its `ETag`. */
+  async function thumbnail(id: string, ifNoneMatch?: string) {
+    const request = {
+      url: `http://localhost:3000/api/v1/files/${id}?action=thumbnail&size=100`,
+      headers: new Headers(ifNoneMatch ? { 'if-none-match': ifNoneMatch } : {}),
+    } as unknown as Request;
+    const response = (await handleGetThumbnail(request, { repos: getRepositories() } as never, id)) as Response;
+    if (response.status !== 200) return { status: response.status };
+    const { data } = await sharp(Buffer.from(await response.arrayBuffer())).removeAlpha().raw()
+      .toBuffer({ resolveWithObject: true });
+    return { status: 200, shows: data[0] > data[2] ? 'red' : 'blue', etag: response.headers.get('etag')! };
+  }
+
+  beforeEach(async () => {
+    mockThumbnails.clear();
+    red = await flat(220, 20, 20);
+    blue = await flat(20, 20, 220);
+    onDisk = store({ mountType: 'filesystem', basePath: target });
+    jest.mocked(getRepositories).mockReturnValue({
+      ...getRepositories(),
+      docMountFolders: new DocMountFoldersRepository(),
+      docMountPoints: {
+        findById: jest.fn(async () => onDisk),
+        updateScanStatus: jest.fn(async () => undefined),
+        updateLastScanned: jest.fn(async () => undefined),
+      },
+    } as never);
+  });
+
+  /** The picture, captioned and closed to characters, in a store just deconverted. */
+  async function deconvertedPicture() {
+    const { link } = await links.linkBlobContent({
+      mountPointId: MP,
+      relativePath: PICTURE,
+      fileName: 'lighthouse.webp',
+      folderId: null,
+      fileType: 'blob',
+      originalFileName: 'lighthouse.webp',
+      originalMimeType: 'image/webp',
+      storedMimeType: 'image/webp',
+      sha256: sha(red),
+      data: red,
+      description: 'The lighthouse at dusk',
+      normalizeImages: false,
+    });
+    db.prepare('UPDATE doc_mount_file_links SET allowCharacterRead = 0 WHERE id = ?').run(link.id);
+    await writeStoreToDirectory(store(), target);
+    await adoptDiskAsSource(onDisk);
+    return link;
+  }
+
+  it('follows the file on disk: same link, new hash, new thumbnail', async () => {
+    const link = await deconvertedPicture();
+    const before = await thumbnail(link.id);
+    expect(before).toMatchObject({ status: 200, shows: 'red' });
+    const oldContentId = (await row())!.fileId;
+
+    await fs.writeFile(abs(), blue);
+    const outcome = await processMountFile(onDisk, abs(), PICTURE);
+
+    expect(outcome).toEqual({ status: 'modified', chunksCreated: 0 });
+    expect(await row()).toMatchObject({
+      id: link.id,
+      sha256: sha(blue),
+      fileSizeBytes: blue.length,
+      fileType: 'blob',
+      source: 'filesystem',
+      description: 'The lighthouse at dusk',
+      conversionStatus: link.conversionStatus,
+      allowCharacterRead: false,
+      allowCharacterWrite: true,
+    });
+    expect(count('doc_mount_chunks')).toBe(0);
+    expect(count('doc_mount_files WHERE id = ?', oldContentId)).toBe(0);
+    // A browser holding the old picture is sent the new one, not a 304.
+    const after = await thumbnail(link.id, before.etag);
+    expect(after).toMatchObject({ status: 200, shows: 'blue' });
+    expect(await thumbnail(link.id, after.etag)).toEqual({ status: 304 });
+
+    expect(await processMountFile(onDisk, abs(), PICTURE)).toEqual({ status: 'unchanged' });
+  });
+
+  it('is brought up to date by a scan, which leaves a picture with no entry out', async () => {
+    const link = await deconvertedPicture();
+    await fs.writeFile(abs(), blue);
+    await fs.writeFile(path.join(target, 'images/stranger.webp'), red);
+
+    const result = await scanMountPoint(onDisk);
+
+    expect(result).toMatchObject({ filesNew: 0, filesModified: 1, filesDeleted: 0, errors: [] });
+    expect(await row()).toMatchObject({ id: link.id, sha256: sha(blue) });
+    expect(await links.findByMountPointAndPath(MP, 'images/stranger.webp')).toBeNull();
+  });
+
+  it('loses the mark of a failed read once it can be read again', async () => {
+    const link = await deconvertedPicture();
+    await links.update(link.id, { conversionStatus: 'failed', conversionError: 'could not be read' });
+
+    expect(await processMountFile(onDisk, abs(), PICTURE)).toEqual({ status: 'unchanged' });
+
+    expect(await row()).toMatchObject({ conversionStatus: 'skipped', conversionError: null, sha256: sha(red) });
+  });
+
+  it('leaves an entry whose bytes the database holds alone', async () => {
+    const { link } = await links.linkBlobContent({
+      mountPointId: MP, relativePath: PICTURE, fileName: 'lighthouse.webp', folderId: null, fileType: 'blob',
+      originalFileName: 'lighthouse.webp', originalMimeType: 'image/webp', storedMimeType: 'image/webp',
+      sha256: sha(red), data: red, normalizeImages: false,
+    });
+    await fs.mkdir(path.dirname(abs()), { recursive: true });
+    await fs.writeFile(abs(), blue);
+
+    expect(await processMountFile(onDisk, abs(), PICTURE)).toEqual({ status: 'unsupported' });
+
+    expect(await row()).toMatchObject({ id: link.id, source: 'database', sha256: sha(red) });
+    expect(count('doc_mount_blobs')).toBe(1);
   });
 });

@@ -93,7 +93,7 @@ If a value does not suit the token's kind, the row says so, in the same words th
 
 ## Contrast checks
 
-A token that colors text, or a focus ring, is measured against the background it sits on. The row shows each pair with its ratio. A wardrobe badge is measured twice, on the page and on a card, because its tinted background lets the color underneath show through. The targets are at least 4.5 to 1 for text and 3 to 1 for a focus ring or a border. A row that falls short says so. A pair the Atelier cannot measure, such as one on a gradient or an image, is marked **Unchecked** rather than passed, so judge it by eye.
+A token that colors text, or a focus ring, is measured against the background it sits on. The row shows each pair with its ratio. Many badges are measured more than once: on the page, and again on a card, a pop-up panel or a muted fill if Quilltap draws the badge there. A badge has a tinted background that lets the color underneath show through, so the ratio can differ from one place to the next. The targets are at least 4.5 to 1 for text and 3 to 1 for a focus ring or a border. A row that falls short says so. A pair the Atelier cannot measure, such as one on a gradient or an image, is marked **Unchecked** rather than passed, so judge it by eye.
 
 A low contrast pair is a warning only. It never stops you from saving or installing. Fix one by making either color of the pair lighter or darker, then check the other mode too, because a pair that passes in light mode can fail in dark.
 
@@ -252,15 +252,15 @@ If her model cannot read pictures and you attach one anyway, the picture is not 
 
 - "This model will get a written description of your picture, not the picture." When the describer is on a different provider from Calliope's model, "Described by" and the describer's name follow, so you know where the picture will go.
 - "No model here can read pictures. Describe what you see." None of your profiles can read pictures. If you send anyway, the message goes without the picture.
-- No line: her model reads pictures, and the picture goes to it.
+- No line: her model reads pictures, and the picture goes to it. There is also no line for an `.svg` file of up to 1 MB that is ordinary text, because she receives its code as text instead of a picture.
 
 The line updates if you switch Calliope to another model after attaching a picture. What you typed is not changed.
 
-Attaching a picture sends it nowhere. It is sent only when you click **Send**, and only to the profile the line named. Each **Send** makes one attempt. If the describer fails or refuses, nothing is sent, your message and the picture stay in the composer, and the line names the next profile Quilltap would try: "[Profile] couldn't describe your picture. We won't send your picture to [Next profile] unless you choose Send again. You can also remove the picture." When no profile is left to try, the line says the picture could not be described, and clicking **Send** again sends your message without it. If the profile named in the line is no longer the one Quilltap would use when you click **Send** (it was deleted, or your settings changed), nothing is sent and the line shows the new name, so you can decide again. Removing the picture and attaching it again starts over with the first describer. A picture from an earlier message is not sent to a describer again when you send later messages.
+Attaching a picture sends it nowhere. It is sent only when you click **Send**, and only to the profile the line named. Each **Send** makes one attempt. If the describer fails or refuses, nothing is sent, your message and the picture stay in the composer, and the line names the next profile Quilltap would try: "[Profile] couldn't describe your picture. We won't send your picture to [Next profile] unless you choose Send again. You can also remove the picture." When no profile is left to try, the line says the picture could not be described, and clicking **Send** again sends your message without it. If the profile named in the line is no longer the one Quilltap would use when you click **Send** (it was deleted, or your settings changed), nothing is sent and the line shows the new name, so you can decide again. Removing the picture and attaching it again starts over with the first describer. While a message is on its way you cannot remove the pictures it carries, and the paperclip and the message box are off. You can still drag another picture onto the composer. It waits for your next message. A picture from an earlier message is not sent to a describer again when you send later messages.
 
 If you have no model that can read pictures, the most useful route is **Ask Calliope about this** in the inspector, described under Inspecting what you see above. Click **Inspect**, click the part of the page that looks wrong, then click **Ask Calliope about this**. It writes the hook and what styles it into her composer, so she knows exactly what you are looking at without a picture.
 
-You can also attach a picture (a painting, a photograph, a swatch) and tell her what to take from it. Attached pictures are kept in the **Calliope** folder of Quilltap General.
+You can also attach a picture (a painting, a photograph, a swatch) and tell her what to take from it. Attached pictures are kept in the **Calliope** folder of Quilltap General. A picture you attach but never send is deleted from that folder about a week later, unless you moved, renamed or edited it. Pictures you put in the folder yourself are not touched.
 
 ## Calliope's conversations
 

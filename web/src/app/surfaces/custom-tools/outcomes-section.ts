@@ -19,8 +19,9 @@ import { IssueLines } from './issue-lines';
 import { MessageEditor } from './message-editor';
 import { WorkbenchDraft } from './workbench-draft';
 
+/** The chosen state wears its color; the others, still choices, are outlined and never dimmed (#1042). */
 const stateClass = (state: OutcomeState, selected: boolean): string =>
-  `${OUTCOME_STATE_OPTIONS.find((option) => option.state === state)?.badge ?? ''} ${selected ? '' : 'opacity-40'}`;
+  selected ? (OUTCOME_STATE_OPTIONS.find((option) => option.state === state)?.badge ?? '') : 'qt-badge qt-badge-outline';
 
 /** One row of the table: when it wins, how it went, and what is said. */
 @Component({

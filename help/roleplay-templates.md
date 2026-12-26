@@ -92,6 +92,8 @@ Beyond narration, a template can have any number of formatting rules, called for
 - **Line prefix** marks the start of a line and styles the whole line. Quilltap RP uses `// ` this way for out-of-character asides.
 - **Tag prefix** is a bracketed token at the start of a line, such as `[CAPTAIN] All hands on deck!`. It styles the whole line when the token matches a pattern you choose. The default pattern accepts uppercase letters and scripts without case, and rejects lowercase, so `[captain]` would not match. Quilltap provides the building block and no ready-made "ranks" template.
 
+In the composer, a line prefix button marks every line you have selected, blank lines included. If every one of those lines already has the marker, the button removes it. In the rich editor, code blocks are skipped, and so are tables unless your selection stays inside one cell. A tag prefix button puts empty brackets at the start of the line where your selection begins, ready for you to type the token. Bold text, links and other formatting on the line stay as they are.
+
 A wrap can contain another wrap, so emphasis inside dialogue is styled where it stands, a few layers deep.
 
 Each rule can hide its own markers when the message is shown. The markers stay in the stored text and in what the model writes, and only the display is tidied.

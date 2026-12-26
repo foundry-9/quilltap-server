@@ -86,6 +86,7 @@ import {
   runFoldPass,
   runTurnExtraction,
 } from '@/lib/memory/extraction'
+import { summaryReaders } from '@/lib/chat/context/seat-reach'
 import type { MemoryCandidate } from '@/lib/memory/candidate'
 import type { MessageEvent } from '@/lib/schemas/types'
 
@@ -197,7 +198,7 @@ describe('buildExtractionContext once per unit of work', () => {
     prime(THREE_SEAT_CHAT, TURN_MESSAGES)
     answerWith([{ content: 'Holds the vault key.', summary: 'Has the key', importance: 0.6 }])
 
-    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1' })
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
     const result = await runTurnExtraction(ctx, { turnOpenerMessageId: 'm-user' })
 
     // Three SELF calls and three OTHER calls ran off the one context…
@@ -214,7 +215,7 @@ describe('buildExtractionContext once per unit of work', () => {
 
   it('takes the profile from an LLM seat when none is named', async () => {
     prime(THREE_SEAT_CHAT, TURN_MESSAGES)
-    const ctx = await buildExtractionContext('chat-1', 'u1')
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders })
     expect(repos.connections.findById).toHaveBeenCalledWith('prof-1')
     expect(ctx.route.connectionProfile).toBe(PROFILE)
   })
@@ -224,21 +225,21 @@ describe('the gate a unit of work makes its model calls through', () => {
   it('is as wide as the chat parallel-calls setting', async () => {
     prime(THREE_SEAT_CHAT, TURN_MESSAGES)
     jest.mocked(getChatParallelCallsSettings).mockResolvedValueOnce({ maxParallelCalls: 3 })
-    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1' })
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
     expect(ctx.modelCalls.limit).toBe(3)
   })
 
   it('is one lane for a rebuild of history, whatever the setting: the queue already runs those side by side', async () => {
     prime(THREE_SEAT_CHAT, TURN_MESSAGES)
     jest.mocked(getChatParallelCallsSettings).mockResolvedValueOnce({ maxParallelCalls: 8 })
-    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1', backfill: true })
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1', backfill: true })
     expect(ctx.modelCalls.limit).toBe(1)
   })
 
   it('is the caller\'s own gate when one is handed in, and the setting is not read', async () => {
     prime(THREE_SEAT_CHAT, TURN_MESSAGES)
     const gate = createCallGate(2)
-    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1', modelCalls: gate })
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1', modelCalls: gate })
     expect(ctx.modelCalls).toBe(gate)
     expect(getChatParallelCallsSettings).not.toHaveBeenCalled()
   })
@@ -263,7 +264,7 @@ describe('Carina memories carry projectId (bug 222)', () => {
     )
     answerWith([{ content: 'Told them the vault opens at midnight.', summary: 'Vault opens at midnight', importance: 0.6 }])
 
-    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1', extraCharacterIds: ['char-ada'] })
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1', extraCharacterIds: ['char-ada'] })
     const result = await runCarinaExtraction(ctx, carinaMessage, 'char-ada')
 
     expect(result).not.toBeNull()
@@ -290,12 +291,124 @@ describe('Carina memories carry projectId (bug 222)', () => {
     prime({ id: 'chat-1', chatType: 'autonomous', projectId: null, participants: [] }, [carinaMessage])
     answerWith([{ content: 'Told them the vault opens at midnight.', summary: 'Vault opens at midnight', importance: 0.6 }])
 
-    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1', extraCharacterIds: ['char-ada'] })
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1', extraCharacterIds: ['char-ada'] })
     await runCarinaExtraction(ctx, carinaMessage, 'char-ada')
 
     const candidate = jest.mocked(admitCandidate).mock.calls[0][0]
     expect(candidate.provenance.witnessedContext).toBe('autonomous_room')
     expect(candidate.provenance.projectId).toBeNull()
+  })
+})
+
+describe('the running summary is background only for a holder that may read it (#1092)', () => {
+  const SUMMARY = 'STORY SO FAR: They planned the theft of the silver.'
+  const joined = (id: string, characterId: string, at: string, hasHistoryAccess = false) =>
+    ({ ...seat(id, characterId), createdAt: at, hasHistoryAccess })
+  const PLAN = message('m-plan', 'USER', 'We take the silver on Friday.', '2026-10-12T09:00:00.000Z', 'p-amy')
+  /** Amy was there from the start; Ben joined late without the history, Cleo late with it. */
+  const chatWith = (extra: Record<string, unknown> = {}) => ({
+    ...THREE_SEAT_CHAT,
+    contextSummary: 'They planned the theft of the silver.',
+    summaryAnchorMessageIds: ['m-plan'],
+    participants: [
+      joined('p-amy', 'char-amy', '2026-10-12T08:00:00.000Z'),
+      joined('p-ben', 'char-ben', '2026-10-12T09:30:00.000Z'),
+      joined('p-cleo', 'char-cleo', '2026-10-12T09:30:00.000Z', true),
+    ],
+    ...extra,
+  })
+  /** taskType:holder → whether that call's prompt carried the summary. */
+  const summaryShown = () => Object.fromEntries(jest.mocked(executeCheapLLMTask).mock.calls.map(c => [
+    `${String(c[4]).replace('memory-extraction-', '')}:${c[9]}`,
+    (c[1] as Array<{ content: string }>).some(m => m.content.includes(SUMMARY)),
+  ]))
+
+  it('leaves it out of the late joiner\'s SELF and OTHER prompts and keeps the project', async () => {
+    prime(chatWith({ projectId: 'proj-1' }), [PLAN, ...TURN_MESSAGES], { id: 'proj-1', description: 'A heist' })
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
+    await runTurnExtraction(ctx, { turnOpenerMessageId: 'm-user' })
+    expect(summaryShown()).toEqual({
+      'self:char-amy': true, 'self:char-ben': false, 'self:char-cleo': true,
+      'other:char-amy': true, 'other:char-ben': false, 'other:char-cleo': true,
+    })
+    for (const call of jest.mocked(executeCheapLLMTask).mock.calls) {
+      expect((call[1] as Array<{ content: string }>).map(m => m.content).join('\n')).toContain('PROJECT: A heist')
+    }
+    expect(repos.chats.getMessages).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the summary a fold just wrote out of the late joiner\'s fold OTHER prompt', async () => {
+    jest.mocked(resolveMemorySettings).mockResolvedValue({
+      extraction: {
+        limits: { enabled: false, maxPerHour: 20, softStartFraction: 0.7, softFloor: 0.7 },
+        mode: { otherPass: 'fold', perTurnOtherFloor: 0.75, foldCandidatesPerSubject: 3 },
+      },
+    } as never)
+    const rows = [PLAN, ...TURN_MESSAGES] as unknown as MessageEvent[]
+    prime(chatWith({ contextSummary: null }), rows)
+    const ctx = await buildExtractionContext('chat-1', 'u1', {
+      summaryReaders,
+      connectionProfileId: 'prof-1',
+      messages: rows,
+      chatContextSummary: 'They planned the theft of the silver.',
+      cursors: memoryCursorStore('chat-1'),
+    })
+    await runFoldPass(ctx, 'other-fold', { windowMessages: rows.slice(1) })
+    expect(summaryShown()).toEqual({ 'other:char-amy': true, 'other:char-ben': false, 'other:char-cleo': true })
+  })
+
+  it('keeps it when it covers nothing from before the join', async () => {
+    prime(chatWith({ summaryAnchorMessageIds: ['m-user', 'm-amy'] }), [PLAN, ...TURN_MESSAGES])
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
+    expect((await ctx.orientingFor('char-ben')).chatContextSummary).toBe('They planned the theft of the silver.')
+  })
+
+  it('withholds it from a seat without the history when the transcript cannot be read', async () => {
+    prime(chatWith(), [])
+    repos.chats.getMessages.mockRejectedValue(new Error('unreadable'))
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
+    expect((await ctx.orientingFor('char-ben')).chatContextSummary).toBeNull()
+    expect((await ctx.orientingFor('char-cleo')).chatContextSummary).toBe('They planned the theft of the silver.')
+  })
+})
+
+describe('a character that joins in the middle of a turn without the history (#1103)', () => {
+  const at = (id: string, characterId: string, createdAt: string, hasHistoryAccess: boolean) =>
+    ({ ...seat(id, characterId), createdAt, hasHistoryAccess })
+  /** Cleo sits down between Ben's line and her own. */
+  const chatWith = (hasHistoryAccess: boolean) => ({
+    ...THREE_SEAT_CHAT,
+    participants: [
+      at('p-amy', 'char-amy', '2026-10-12T09:00:00.000Z', false),
+      at('p-ben', 'char-ben', '2026-10-12T09:00:00.000Z', false),
+      at('p-cleo', 'char-cleo', '2026-10-12T10:00:02.500Z', hasHistoryAccess),
+    ],
+  })
+  const promptsOf = (characterId: string) => jest.mocked(executeCheapLLMTask).mock.calls
+    .filter(c => c[9] === characterId)
+    .map(c => (c[1] as Array<{ content: string }>).map(m => m.content).join('\n'))
+
+  it('is shown only what followed, and is not asked about those it did not hear', async () => {
+    prime(chatWith(false), TURN_MESSAGES)
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
+    await runTurnExtraction(ctx, { turnOpenerMessageId: 'm-user' })
+
+    const cleo = promptsOf('char-cleo')
+    expect(cleo).toHaveLength(1) // SELF alone: nobody else spoke once she was there
+    expect(cleo[0]).toContain('I brought the lantern.')
+    for (const line of ['Shall we open the vault?', 'I have the key.', 'I will keep watch.']) expect(cleo[0]).not.toContain(line)
+    const amy = promptsOf('char-amy')
+    expect(amy).toHaveLength(2)
+    for (const prompt of amy) expect(prompt).toContain('I brought the lantern.')
+  })
+
+  it('is shown the whole turn when it was given the history', async () => {
+    prime(chatWith(true), TURN_MESSAGES)
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
+    await runTurnExtraction(ctx, { turnOpenerMessageId: 'm-user' })
+    const cleo = promptsOf('char-cleo')
+    expect(cleo).toHaveLength(2)
+    for (const prompt of cleo) expect(prompt).toContain('I have the key.')
   })
 })
 
@@ -308,6 +421,7 @@ describe('the episode pass receives the uncensored fallback (bug 213)', () => {
   async function episodeFallback(chat: Record<string, unknown>) {
     prime(chat, stretch)
     const ctx = await buildExtractionContext('chat-1', 'u1', {
+      summaryReaders,
       connectionProfileId: 'prof-1',
       cursors: memoryCursorStore('chat-1'),
     })
@@ -352,7 +466,7 @@ describe('a reopened turn is read past its turn cursor (bug 245)', () => {
     repos.memoryExtractionCursors.findCursor.mockResolvedValue('m-amy')
     answerWith([{ content: 'Keeps watch.', summary: 'Keeps watch', importance: 0.6 }])
 
-    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1' })
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
     await runTurnExtraction(ctx, { turnOpenerMessageId: 'm-user' })
 
     const self = callsOf('memory-extraction-self')
@@ -375,7 +489,7 @@ describe('a reopened turn is read past its turn cursor (bug 245)', () => {
   it('a turn already read to its end extracts nothing', async () => {
     prime(THREE_SEAT_CHAT, REOPENED)
     repos.memoryExtractionCursors.findCursor.mockResolvedValue('m-ben')
-    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1' })
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
     const result = await runTurnExtraction(ctx, { turnOpenerMessageId: 'm-user' })
     expect(result.hadContributions).toBe(false)
     expect(executeCheapLLMTask).not.toHaveBeenCalled()
@@ -385,7 +499,7 @@ describe('a reopened turn is read past its turn cursor (bug 245)', () => {
   it('a cursor in an earlier turn does not bound the next one', async () => {
     prime(THREE_SEAT_CHAT, TURN_MESSAGES)
     repos.memoryExtractionCursors.findCursor.mockResolvedValue('some-earlier-line')
-    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1' })
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
     await runTurnExtraction(ctx, { turnOpenerMessageId: 'm-user' })
     expect(callsOf('memory-extraction-self')).toHaveLength(3)
     expect(promptOf(callsOf('memory-extraction-self')[0])).not.toContain('EARLIER IN THIS TURN')
@@ -395,7 +509,7 @@ describe('a reopened turn is read past its turn cursor (bug 245)', () => {
   it('a backfill reads the whole turn and never moves the cursor backwards', async () => {
     prime(THREE_SEAT_CHAT, [...REOPENED, ...NEXT_TURN])
     repos.memoryExtractionCursors.findCursor.mockResolvedValue('m-cleo-2')
-    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1', backfill: true })
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1', backfill: true })
     await runTurnExtraction(ctx, { turnOpenerMessageId: 'm-user' })
     expect(callsOf('memory-extraction-self')).toHaveLength(2)
     expect(repos.memoryExtractionCursors.setCursor).not.toHaveBeenCalled()
@@ -403,7 +517,7 @@ describe('a reopened turn is read past its turn cursor (bug 245)', () => {
 
   it('a dry run neither reads nor moves the real cursor', async () => {
     prime(THREE_SEAT_CHAT, REOPENED)
-    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1', dryRun: true })
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1', dryRun: true })
     await runTurnExtraction(ctx, { turnOpenerMessageId: 'm-user' })
     expect(repos.memoryExtractionCursors.findCursor).not.toHaveBeenCalled()
     expect(repos.memoryExtractionCursors.setCursor).not.toHaveBeenCalled()
@@ -453,7 +567,7 @@ describe('a disguised speaker in the turn transcript (disguises spec, rule 2)', 
     const r = prime(THREE_SEAT_CHAT, TURN_MESSAGES) as Repos & { disguiseTimeline?: unknown }
     r.disguiseTimeline = { findByChatId: jest.fn(async () => [wearing(knownTo)]) }
     answerWith([])
-    const ctx = await buildExtractionContext('chat-1', 'u1', { connectionProfileId: 'prof-1' })
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
     await runTurnExtraction(ctx, { turnOpenerMessageId: 'm-user' })
     return jest.mocked(executeCheapLLMTask).mock.calls.map(c => String((c[1] as Array<{ content: string }>)[1].content))
   }

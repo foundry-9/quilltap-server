@@ -272,7 +272,7 @@ describe('doc_open_document (#134)', () => {
       '',
       undefined,
       // A blank is made create-only: it never replaces a file at the path.
-      { createOnly: true },
+      { createOnly: true, neverReplace: true },
     );
     // Outside a document store the scope is the address: the row records no store.
     expect(mockOpenChatDocument).toHaveBeenCalledWith('chat-1', expect.objectContaining({
@@ -307,7 +307,7 @@ describe('doc_open_document (#134)', () => {
       '',
       undefined,
       // A blank is made create-only: it never replaces a file at the path.
-      { createOnly: true },
+      { createOnly: true, neverReplace: true },
     );
     expect(fs.readdirSync(path.join(mockFilesDir.path, '_general'))).toEqual([]);
     fs.rmSync(mockFilesDir.path, { recursive: true, force: true });

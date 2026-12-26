@@ -48,7 +48,7 @@ Details that matter:
 
 | Tool | What it does |
 |---|---|
-| `doc_write_file` | Creates a file, or replaces a file's entire contents. `expected_mtime` (the modification time from an earlier read) makes the write fail if someone changed the file in between. A write that would delete most of an existing file is refused unless it sets `allow_shrink: true` (see Troubleshooting) |
+| `doc_write_file` | Creates a file, or replaces a file's entire contents. The write fails if someone changed the file after the tool started, or if a new file's path was taken in the meantime. `expected_mtime` (the modification time from an earlier read) also makes it fail if someone changed the file since that read. A write that would delete most of an existing file is refused unless it sets `allow_shrink: true` (see Troubleshooting) |
 | `doc_str_replace` | Replaces exact text. The text to find must occur exactly once. The character is expected to read the file first and include enough surrounding text to be unique |
 | `doc_insert_text` | Inserts text before or after a unique anchor string, or at the start or end of the file |
 | `doc_update_frontmatter` | Sets, changes or removes front matter keys. By default it merges with what is there. A value of `null` deletes a key. Set `replace_all` to replace the whole block instead. It creates a front matter block if none exists |
@@ -60,8 +60,8 @@ Details that matter:
 
 | Tool | What it does |
 |---|---|
-| `doc_move_file` | Moves or renames a file. A new name in the same folder is a rename. It will not overwrite an existing file |
-| `doc_copy_file` | Copies a file to a different document store. It will not overwrite, creates folders as needed, and works for text files only. If the destination is an existing folder, the file keeps its name |
+| `doc_move_file` | Moves or renames a file. A new name in the same folder is a rename, and the new name may differ only in capital letters (`notes.md` to `Notes.md`). It will not overwrite an existing file, even if another file appears at the destination while the move is under way |
+| `doc_copy_file` | Copies a file to a different document store. It will not overwrite, even if another file appears at the destination while the copy is under way. It creates folders as needed and works for text files only. If the destination is an existing folder, the file keeps its name |
 | `doc_delete_file` | Permanently deletes a file. It cannot be undone |
 | `doc_create_folder` | Creates a folder and any missing parent folders. It succeeds quietly if the folder exists |
 | `doc_delete_folder` | Deletes an empty folder only. A folder with anything in it is refused |
@@ -176,8 +176,23 @@ In an autonomous room, the changes a character makes to a document in a database
 - **You changed different parts of the text:** both changes are kept.
 - **You both changed the same place in the text:** your text is kept and the character's change is not saved. The Librarian posts a note in the chat saying so, because an earlier note may already have shown the change as made. Ask the character to read the document again and repeat the change if you still want it.
 - **The two cannot be combined safely:** the same happens when combining them would break a JSON file or the front matter, when the document is very large or was mostly rewritten, or when you have just closed it to characters with `character_write: false`.
+- **You deleted, renamed or moved the document:** the character's change is not saved. A deleted document is not brought back, a renamed or moved one keeps its text, and nothing is written at the old address. The Librarian posts a note in the chat saying so.
 
-`doc_write_file` replaces a whole file, so its text is never combined with yours. If the character gave `expected_mtime` and the file has changed, nothing is written and the Librarian posts the same note. Without `expected_mtime`, the character's version replaces the file.
+`doc_write_file` replaces a whole file, so its text is never combined with yours. If you changed, deleted, renamed or moved the document after the character wrote it, the character's version is not saved, and the Librarian posts the same kind of note. If you changed it earlier, between the character's last read and its write, the write is stopped only if the character gave `expected_mtime`.
+
+The same goes for a new file. If `doc_write_file` finds nothing at a path, but another character, a background task or you put a file there before the new one is saved, the file already there is kept and the character's version is not saved. Usually the character is told at once. In an autonomous room, the Librarian posts a note in the chat instead. `doc_copy_file` works the same way: a file that appears at the destination before the copy is saved is kept, and the copy is not made. `doc_open_document` never replaces a file with the new, empty document it creates, and in an autonomous room the Librarian posts the same note when the new document could not be saved. If the character itself moved a file to that path earlier in the same turn, `doc_open_document` creates nothing and tells the character so at once. If the character tries to open the moved file in that same turn, the tool says it can be opened there once the turn is over. If the new file is not saved, neither is any text the character adds to it later in the same turn, and none of that text goes into the file already there.
+
+In an autonomous room, a character may move or rename a file in a database-backed store. If something else is put at the new path before the turn ends, the file already there is kept. The character's file stays at its old path, or, if the character created it in the same turn, at the path where it was created. The rest of the turn's changes are still saved. The Librarian posts a note in the chat saying that the move was not made. If the character had already moved the file once in that turn, it stays where that earlier move put it. If the file was open in Document Mode, it stays open at the path where the file is.
+
+If the character also wrote a new file at the old path in the same turn, that new file is not saved, because the original is still there. Neither is anything the character then did to the new file, such as adding text to it, moving it or deleting it. The original keeps its own text and stays where it is. The Librarian posts a second note saying that the new file was not saved.
+
+In a store kept in a folder on your computer, writing, moving, renaming or deleting a file takes effect at once, even in an autonomous room. So does moving, renaming or deleting a folder. The search index follows right away. The change stays if the rest of the turn fails.
+
+A character cannot move two files to the same path in one turn. The second move is refused, and the character is told at once.
+
+In rare cases an error stops all of a turn's changes to database-backed stores from being saved. The Librarian then posts a note in the chat saying that none of them were saved.
+
+If a character deletes an empty folder with `doc_delete_folder`, and something is put in that folder before the turn ends, the folder is kept with what is in it. No note is posted about this.
 
 ## What Characters Cannot Change
 
@@ -197,7 +212,15 @@ The text must match exactly once. Ask the character to read the file again and i
 
 ### A write was rejected for an out-of-date modification time
 
-The character used `expected_mtime` and the file changed after it read it, perhaps because you edited it. Ask it to read the file again and repeat the change.
+The file changed after the character read it, or while the character was writing it, perhaps because you edited it. Ask it to read the file again and repeat the change.
+
+### A write was refused because something is now at the path
+
+The character was creating, copying, moving or renaming a file, and another file appeared at the same path first. Nothing was overwritten, and a file that was being moved is still at its old path. Ask the character to read the file that is there, then change it or use a different name.
+
+### A move was refused because the file changed while it was being moved
+
+In a store kept in a folder on your computer, another program or character saved the file at the moment it was being moved or renamed. The newly saved file is kept at its old path. If the other program saved a file at the new path instead, both files are kept, and the file being moved stays at its old path. The message says which of the two happened. Ask the character to try the move again, with a different name if there is now a file at the new path.
 
 ### A write was refused because it would delete most of the file
 

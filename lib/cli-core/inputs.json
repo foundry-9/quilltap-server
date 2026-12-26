@@ -18,6 +18,8 @@
   "lib/doc-edit/qtap-uri.ts",
   "lib/error-utils.ts",
   "lib/files/atomic-write-core.ts",
+  "lib/mount-index/file-op-error.ts",
+  "lib/mount-index/relative-path.ts",
   "lib/mount-index/store-names.ts",
   "lib/mount-index/store-path-fold.ts",
   "lib/mount-index/store-ref.ts",

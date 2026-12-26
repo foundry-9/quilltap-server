@@ -21,6 +21,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/locator';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
+import { isPathLinked, setAsideUpload } from '@/lib/mount-index/vault-projection';
 import {
   CHARACTER_VAULT_LAYOUT,
   CHARACTER_VAULT_LAYOUT_FOLDERS,
@@ -48,10 +49,16 @@ export interface CharacterScaffoldResult {
   foldersCreated: number;
 }
 
-/** Seed one layout file if it is absent. Returns true when it created it. */
+/**
+ * Seed one layout file if nothing is at its path. An upload kept as a blob
+ * counts as something: seeding over it would lose it (#1033). Returns true
+ * when it created the file.
+ */
 async function seedIfAbsent(mountPointId: string, path: string, content: string): Promise<boolean> {
-  const existing = await getRepositories().docMountDocuments.findByMountPointAndPath(mountPointId, path);
-  if (existing) return false;
+  if (await isPathLinked(mountPointId, path)) {
+    logger.debug('Vault file already present; not seeded', { mountPointId, path });
+    return false;
+  }
   await writeDatabaseDocument(mountPointId, path, content);
   return true;
 }
@@ -76,11 +83,15 @@ export async function ensureCharacterMetadataFile(mountPointId: string): Promise
  * The only content the startup heal or the repair action may write into an
  * existing vault (with `metadata.json`, above): an ABSENT keystone is seeded,
  * a present one is never touched — not even when it fails to parse, since the
- * settings it holds live nowhere else (#148).
+ * settings it holds live nowhere else (#148). An upload that is not a document
+ * holds no settings Quilltap can read, and the character cannot open without
+ * this file, so such an upload is renamed out of the way first
+ * (`setAsideUpload`).
  *
  * Returns true when it created the file.
  */
 export async function ensureCharacterPropertiesFile(mountPointId: string): Promise<boolean> {
+  await setAsideUpload(mountPointId, CHARACTER_VAULT_LAYOUT.properties.path);
   const created = await seedIfAbsent(mountPointId, CHARACTER_VAULT_LAYOUT.properties.path, PROPERTIES_JSON_SEED);
   if (created) logger.info('Seeded a missing properties.json with defaults', { mountPointId });
   return created;
@@ -125,7 +136,10 @@ export async function scaffoldCharacterMount(mountPointId: string): Promise<Char
   }
 
   for (const { path, content } of CHARACTER_VAULT_SEEDS) {
-    if (await seedIfAbsent(mountPointId, path, content)) result.filesCreated++;
+    const created = path === CHARACTER_VAULT_LAYOUT.properties.path
+      ? await ensureCharacterPropertiesFile(mountPointId)
+      : await seedIfAbsent(mountPointId, path, content);
+    if (created) result.filesCreated++;
     else result.filesSkipped++;
   }
 

@@ -1065,12 +1065,16 @@
     color: var(--color-muted-foreground);
   }
 
-  .qt-console-attachment-remove:hover {
+  .qt-console-attachment-remove:hover:not(:disabled) {
     color: var(--color-destructive);
   }
 
   .qt-console-attachment-remove:focus-visible {
     outline: 2px solid var(--color-ring);
+  }
+
+  .qt-console-attachment-remove:disabled {
+    @apply opacity-50 cursor-not-allowed;
   }
 
   .qt-console-attachment-image {

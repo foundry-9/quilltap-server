@@ -5,9 +5,10 @@
  * Centralises the four storage-type combinations. Between database-backed
  * stores nothing is copied: a link row is the store's hard-link primitive (one
  * content row, many link rows), so a copy or a link adds a link and a move
- * re-points one. Between folder-backed stores a move is a `rename` and a link
- * is a POSIX hard link; a copy is always a copy, never a link. Everything else
- * reads the bytes and hands them to the destination's writer.
+ * re-points one. Between folder-backed stores a move is `moveFileOnDisk`, which
+ * never replaces a file, and a link is a POSIX hard link; a copy is always a
+ * copy, never a link. Everything else reads the bytes and hands them to the
+ * destination's writer.
  *
  * A database-backed store's own file doors do its part of every operation
  * (`copyDatabaseFile`, `moveDatabaseFile`, `deleteDatabaseDocument` in
@@ -24,7 +25,9 @@
  * bitmap image as WebP under a `.webp` name, as it does for an upload. Every
  * operation therefore reports the path and sha256 of what was stored
  * (`destPath`, `destSha256`) beside the sha256 of what was read
- * (`sourceSha256`); the two shas differ only for such an image.
+ * (`sourceSha256`); the two shas differ only for such an image. `converted`
+ * says when that happened, because the path does not always: a large lossless
+ * WebP is re-compressed under the name it already has (#1097).
  *
  * Order is the safety rule for a move: the destination is written and checked
  * before the source is touched.
@@ -45,22 +48,26 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { AtomicWriteChecksumError, writeFileAtomic } from '@/lib/files/atomic-write';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
-import { ensureFolderPath } from './folder-paths';
+import { changeFolderStoreIndex } from './folder-store-index';
 import { processMountFile } from './scanner';
 import { publishMountChange } from './realtime';
 import { FileOpError } from './file-op-error';
+import { moveFileOnDisk } from './move-file-on-disk';
 import { normaliseRelativePath } from './path-utils';
 import { sameStorePath } from './store-path-fold';
 import { copyDatabaseFile, deleteDatabaseDocument, moveDatabaseFile } from './database-store';
 import { assertBasePathAvailable, BasePathUnavailableError } from './base-path-availability';
-import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
+import { resolveFsAbsolute } from './resolve-fs-absolute';
+import { reindexLinkGroupSiblings } from './link-groups';
 import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
 
-// Re-exported so existing `import { FileOpError } from '@/lib/mount-index/file-ops'`
-// call sites keep working after the class moved to its own leaf module.
+// Re-exported so existing imports from '@/lib/mount-index/file-ops' keep
+// working: both live in leaf modules of their own, so that a module this one
+// imports (`link-groups.ts`) can use them too.
 export { FileOpError };
+export { resolveFsAbsolute };
 export type { FileOpErrorCode } from './file-op-error';
 
 const logger = createServiceLogger('MountIndex:FileOps');
@@ -73,6 +80,8 @@ export interface FileOpResult {
   sourceSha256: string;
   /** Of the bytes as the destination holds them. */
   destSha256: string;
+  /** True when the destination re-encoded a picture, so the two shas differ. */
+  converted: boolean;
   sizeBytes: number;
   sourcePath: string;
   /** The path the destination holds them at (a converted image's is renamed). */
@@ -109,35 +118,6 @@ async function loadMount(mountPointId: string): Promise<DocMountPoint> {
 
 function isFilesystemMount(mp: DocMountPoint): boolean {
   return mp.mountType === 'filesystem' || mp.mountType === 'obsidian';
-}
-
-export function resolveFsAbsolute(mp: DocMountPoint, relativePath: string): string {
-  if (!mp.basePath) {
-    throw new FileOpError(
-      `Filesystem mount has no basePath configured: ${mp.id}`,
-      'INVALID_PATH'
-    );
-  }
-  // Containment is checked on the symlink-resolved path as well as the
-  // lexical one, so a link inside the mount cannot carry a read or write to a
-  // location outside it. The lexical path is returned so stored link paths
-  // keep the mount's own spelling of its base.
-  try {
-    return resolveInsideSync(mp.basePath, relativePath, { realpath: true });
-  } catch (err) {
-    if (err instanceof PathOutsideBaseError) {
-      logger.warn('Refusing mount path outside its base', {
-        mountPointId: mp.id,
-        relativePath,
-        reason: err.reason,
-      });
-      throw new FileOpError(
-        `Path escapes mount boundary: ${relativePath}`,
-        'INVALID_PATH'
-      );
-    }
-    throw err;
-  }
 }
 
 /**
@@ -182,9 +162,18 @@ async function prepareFsDestination(mp: DocMountPoint, relativePath: string): Pr
  * stop before its own enqueue, so nobody else schedules these chunks.
  * Best-effort: the bytes are on disk, and the next scan picks up what this
  * missed.
+ *
+ * In the job child the parent does it, at once (`changeFolderStoreIndex`, which
+ * takes the file's hard-linked names along): chunks buffered here would replace
+ * whatever the watcher had indexed by the time the job ends (#1121).
  */
 async function indexFsDestination(mp: DocMountPoint, abs: string, relativePath: string, after: string): Promise<void> {
   try {
+    if (isJobChild()) {
+      logger.debug('Having the parent index a file placed in a folder-backed store', { mountPointId: mp.id, relativePath, after });
+      await changeFolderStoreIndex({ kind: 'file-written', file: { mountPointId: mp.id, relativePath } });
+      return;
+    }
     const outcome = await processMountFile(mp, abs, relativePath);
     const chunksCreated = outcome.status === 'new' || outcome.status === 'modified' ? outcome.chunksCreated : 0;
     logger.debug('Indexed a file placed in a folder-backed store', {
@@ -339,6 +328,15 @@ async function computeDestSha256(
 // Public API: copyFile / moveFile
 // ============================================================================
 
+const moveDestExists = (destRel: string) =>
+  new FileOpError(`Destination already exists: ${destRel}. Move will not overwrite.`, 'DEST_EXISTS');
+
+const linkDestExists = (destRel: string) =>
+  new FileOpError(`Destination already exists: ${destRel}. Link will not overwrite.`, 'DEST_EXISTS');
+
+const writeDestExists = (destRel: string) =>
+  new FileOpError(`Destination already exists: ${destRel}. Use --force to overwrite.`, 'DEST_EXISTS');
+
 async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
   const sourceMount = await loadMount(opts.sourceMountPointId);
   const destMount = await loadMount(opts.destMountPointId);
@@ -363,10 +361,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
 
   const destTaken = await destExists(destMount, destRel);
   if (destTaken && !opts.force) {
-    throw new FileOpError(
-      `Destination already exists: ${destRel}. Use --force to overwrite.`,
-      'DEST_EXISTS'
-    );
+    throw writeDestExists(destRel);
   }
   // A forced copy replaces the destination where it stands, as a forced write
   // does (`writeFileUnpublished`), never by deleting it first: a copy that
@@ -395,6 +390,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
     sourceSha = sha256OfBuffer(bytes);
     written = await writeDestBytes(destMount, destRel, bytes, {
       overwrite: true,
+      createOnly: false,
       description: destIsFs ? undefined : sourceInfo.description || undefined,
     });
     if (destIsFs) {
@@ -421,7 +417,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
       destRelativePath: destRel,
       bindGroup: false,
     });
-    written = { relativePath: destRel, sha256: sourceInfo.sha256, sizeBytes: sourceInfo.sizeBytes };
+    written = { relativePath: destRel, sha256: sourceInfo.sha256, converted: false, sizeBytes: sourceInfo.sizeBytes };
     strategy = 'db-link';
   } else if (sourceIsFs && destIsFs) {
     // FS -> FS: a copy, never a hard link. A hard link is one file under two
@@ -431,7 +427,16 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
     const sourceAbs = sourceInfo.absolutePath!;
     const destAbs = await prepareFsDestination(destMount, destRel);
     sourceSha = sha256OfBuffer(await fs.readFile(sourceAbs));
-    await fs.copyFile(sourceAbs, destAbs, fsConstants.COPYFILE_FICLONE);
+    try {
+      await fs.copyFile(sourceAbs, destAbs, fsConstants.COPYFILE_FICLONE | fsConstants.COPYFILE_EXCL);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      logger.debug('A file arrived at the destination of a copy; nothing was copied', {
+        destMountPointId: destMount.id,
+        destPath: destRel,
+      });
+      throw writeDestExists(destRel);
+    }
     const destBytes = await fs.readFile(destAbs);
     const destSha = sha256OfBuffer(destBytes);
     if (destSha !== sourceSha) {
@@ -443,7 +448,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
     }
     // Index the new path so search/list pick it up.
     await indexFsDestination(destMount, destAbs, destRel, 'a copy');
-    written = { relativePath: destRel, sha256: destSha, sizeBytes: destBytes.length };
+    written = { relativePath: destRel, sha256: destSha, converted: false, sizeBytes: destBytes.length };
     strategy = 'byte-copy';
   } else {
     // Cross-storage (FS <-> DB): byte copy through the destination's writer.
@@ -453,6 +458,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
     sourceSha = sha256OfBuffer(bytes);
     written = await writeDestBytes(destMount, destRel, bytes, {
       overwrite: !!opts.force,
+      createOnly: !opts.force,
       description: sourceInfo.description || undefined,
     });
     strategy = 'byte-copy';
@@ -471,6 +477,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
     strategy,
     sourceSha256: sourceSha,
     destSha256: written.sha256,
+    converted: written.converted,
     sizeBytes: written.sizeBytes,
     sourcePath: sourceRel,
     destPath: written.relativePath,
@@ -507,10 +514,7 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
       (await isAnotherFileOnDisk(resolveFsAbsolute(sourceMount, sourceRel), resolveFsAbsolute(destMount, destRel)))
     : await destExists(destMount, destRel);
   if (taken) {
-    throw new FileOpError(
-      `Destination already exists: ${destRel}. Move will not overwrite.`,
-      'DEST_EXISTS'
-    );
+    throw moveDestExists(destRel);
   }
 
   const sourceIsFs = isFilesystemMount(sourceMount);
@@ -535,31 +539,16 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
       { mountPointId: sourceMount.id, relativePath: sourceRel },
       { mountPointId: destMount.id, relativePath: destRel },
     );
-    written = { relativePath: destRel, sha256: sourceInfo.sha256, sizeBytes: sourceInfo.sizeBytes };
+    written = { relativePath: destRel, sha256: sourceInfo.sha256, converted: false, sizeBytes: sourceInfo.sizeBytes };
     strategy = 'db-link';
   } else if (sourceIsFs && destIsFs) {
     const sourceAbs = sourceInfo.absolutePath!;
     const destAbs = await prepareFsDestination(destMount, destRel);
 
-    let renamed = false;
-    try {
-      await fs.rename(sourceAbs, destAbs);
-      renamed = true;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
-      // Another device: copy, check the copy, and only then let the original go.
-      const original = sha256OfBuffer(await fs.readFile(sourceAbs));
-      await fs.copyFile(sourceAbs, destAbs);
-      const copied = sha256OfBuffer(await fs.readFile(destAbs));
-      if (copied !== original) {
-        await fs.unlink(destAbs).catch(() => undefined);
-        throw new FileOpError(
-          `Checksum mismatch after move: source ${original} != dest ${copied}. The source was left in place.`,
-          'VERIFY_FAILED'
-        );
-      }
-      await fs.unlink(sourceAbs);
-    }
+    // A file that arrived at the destination after the check above is refused
+    // too, not replaced (#1109).
+    const moved = await moveFileOnDisk(sourceAbs, destAbs);
+    if (moved === 'destination-taken') throw moveDestExists(destRel);
     // The file's index entry moves with it. Re-pointing the link, where
     // deleting it and indexing the new path afresh used to stand, keeps its
     // chunks and their embeddings (nothing is re-embedded for a rename), its
@@ -568,6 +557,8 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     if (sourceInfo.linkId) {
       await updateLinkLocation({
         linkId: sourceInfo.linkId,
+        sourceMountPointId: sourceMount.id,
+        sourceRelativePath: sourceInfo.indexedPath ?? sourceRel,
         destMountPointId: destMount.id,
         destRelativePath: destRel,
       });
@@ -577,8 +568,8 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     const destSha = sha256OfBuffer(destBytes);
     // A rename moves the file itself; what is at the destination is the source.
     sourceSha = destSha;
-    written = { relativePath: destRel, sha256: destSha, sizeBytes: destBytes.length };
-    strategy = renamed ? 'rename' : 'byte-copy';
+    written = { relativePath: destRel, sha256: destSha, converted: false, sizeBytes: destBytes.length };
+    strategy = moved === 'renamed' ? 'rename' : 'byte-copy';
   } else {
     // Cross-storage move: write the destination, and only when that has
     // succeeded delete the source. A write that fails or does not verify
@@ -599,6 +590,7 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     sourceSha = sha256OfBuffer(bytes);
     written = await writeDestBytes(destMount, destRel, bytes, {
       overwrite: false,
+      createOnly: true,
       description: sourceInfo.description || undefined,
     });
     try {
@@ -638,6 +630,7 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     strategy,
     sourceSha256: sourceSha,
     destSha256: written.sha256,
+    converted: written.converted,
     sizeBytes: written.sizeBytes,
     sourcePath: sourceRel,
     destPath: written.relativePath,
@@ -671,10 +664,7 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
   const sourceInfo = await sourceExistsOrThrow(sourceMount, sourceRel);
 
   if (await destExists(destMount, destRel)) {
-    throw new FileOpError(
-      `Destination already exists: ${destRel}. Link will not overwrite.`,
-      'DEST_EXISTS'
-    );
+    throw linkDestExists(destRel);
   }
 
   const sourceIsFs = isFilesystemMount(sourceMount);
@@ -722,7 +712,15 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     try {
       await fs.link(sourceAbs, destAbs);
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'EXDEV') {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'EEXIST') {
+        logger.debug('A file arrived at the destination of a hard link; nothing was linked', {
+          destMountPointId: destMount.id,
+          destPath: destRel,
+        });
+        throw linkDestExists(destRel);
+      }
+      if (code === 'EXDEV') {
         throw new FileOpError(
           `Cannot hard-link across devices: ${sourceRel} → ${destRel}. Use copy instead.`,
           'UNSUPPORTED'
@@ -743,8 +741,9 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     await indexFsDestination(destMount, destAbs, destRel, 'a hard link');
     // A source the index has not caught up with is brought up to date, so the
     // two rows bound below describe the same bytes.
-    if (!sourceInfo.linkId || sourceSha !== sourceInfo.sha256) {
-      const indexedPath = sourceInfo.indexedPath ?? sourceRel;
+    const indexedPath = sourceInfo.indexedPath ?? sourceRel;
+    const sourceWasStale = Boolean(sourceInfo.linkId) && sourceSha !== sourceInfo.sha256;
+    if (!sourceInfo.linkId || sourceWasStale) {
       logger.debug('Re-indexing the source of a hard link: its index entry was missing or out of date', {
         sourceMountPointId: sourceMount.id,
         sourcePath: indexedPath,
@@ -773,6 +772,17 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
         destPath: destRel,
       });
     }
+    // The names the source already had hold the same edited bytes, and their
+    // entries are as far behind as the source's was (#1036). The watcher will
+    // find the source up to date, so nothing else comes back for them.
+    if (sourceWasStale) {
+      const siblings = await reindexLinkGroupSiblings(sourceMount.id, indexedPath);
+      logger.debug('Brought the other names of a hard-linked source up to date', {
+        sourceMountPointId: sourceMount.id,
+        sourcePath: indexedPath,
+        siblings,
+      });
+    }
     strategy = 'fs-link';
   } else {
     throw new FileOpError(
@@ -793,6 +803,7 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     strategy,
     sourceSha256: sourceSha,
     destSha256: destSha,
+    converted: false,
     sizeBytes,
     sourcePath: sourceRel,
     destPath: destRel,
@@ -811,6 +822,8 @@ interface WrittenDest {
   relativePath: string;
   /** Of the bytes as held. */
   sha256: string;
+  /** True when the store re-encoded a picture: `sha256` is not of the bytes given. */
+  converted: boolean;
   sizeBytes: number;
 }
 
@@ -828,12 +841,17 @@ interface WrittenDest {
  * file whole. The index entry at the path is kept (the indexer updates it in
  * place), so its id, chunks and caption survive. A plain write goes in place,
  * which keeps a hard-linked file's other names in step.
+ *
+ * `createOnly` is for a caller that was not asked to overwrite: the check for
+ * a free path and the write are one step (an exclusive create), so a file
+ * that arrived after the caller's own check is refused with `DEST_EXISTS` and
+ * left as it is.
  */
 export async function writeFsFileBytes(
   mp: DocMountPoint,
   relativePath: string,
   bytes: Buffer,
-  opts: { replace?: boolean } = {},
+  opts: { replace?: boolean; createOnly?: boolean } = {},
 ): Promise<{ sha256: string; sizeBytes: number; mtime: number }> {
   const abs = await prepareFsDestination(mp, relativePath);
   const expected = sha256OfBuffer(bytes);
@@ -856,7 +874,13 @@ export async function writeFsFileBytes(
     }
     logger.debug('Replaced a file in a folder-backed store', { mountPointId: mp.id, relativePath });
   } else {
-    await fs.writeFile(abs, bytes);
+    try {
+      await fs.writeFile(abs, bytes, { flag: opts.createOnly ? 'wx' : 'w' });
+    } catch (err) {
+      if (!opts.createOnly || (err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      logger.debug('Create-only write found the path held; nothing written', { mountPointId: mp.id, relativePath });
+      throw writeDestExists(relativePath);
+    }
   }
   const stat = await fs.stat(abs);
   const reread = await fs.readFile(abs);
@@ -885,6 +909,8 @@ export async function writeFsFileBytes(
  * it stands (a folder's by a checked rename, a database store's by an upsert
  * of its link) and never deletes it first, so a write that fails leaves the
  * old file, and one that succeeds keeps its link id, chunks and caption.
+ * `createOnly` says the caller was not asked to overwrite, for a folder, whose
+ * writer would otherwise write over a file that arrived after the check.
  *
  * Loaded lazily: `store-file.ts` imports this module for its folder branch.
  */
@@ -892,11 +918,14 @@ async function writeDestBytes(
   destMount: DocMountPoint,
   destRel: string,
   bytes: Buffer,
-  opts: { overwrite: boolean; description?: string }
+  opts: { overwrite: boolean; createOnly: boolean; description?: string }
 ): Promise<WrittenDest> {
   if (isFilesystemMount(destMount)) {
-    const onDisk = await writeFsFileBytes(destMount, destRel, bytes, { replace: opts.overwrite });
-    return { relativePath: destRel, sha256: onDisk.sha256, sizeBytes: onDisk.sizeBytes };
+    const onDisk = await writeFsFileBytes(destMount, destRel, bytes, {
+      replace: opts.overwrite,
+      createOnly: opts.createOnly,
+    });
+    return { relativePath: destRel, sha256: onDisk.sha256, converted: false, sizeBytes: onDisk.sizeBytes };
   }
 
   const { storeMountFile } = await import('./store-file');
@@ -913,9 +942,15 @@ async function writeDestBytes(
     askedFor: destRel,
     storedAt: stored.relativePath,
     kind: stored.kind,
+    converted: stored.converted,
     sizeBytes: stored.sizeBytes,
   });
-  return { relativePath: stored.relativePath, sha256: stored.sha256, sizeBytes: stored.sizeBytes };
+  return {
+    relativePath: stored.relativePath,
+    sha256: stored.sha256,
+    converted: stored.converted,
+    sizeBytes: stored.sizeBytes,
+  };
 }
 
 /**
@@ -938,7 +973,7 @@ async function deleteAtSource(
       }
     }
     if (sourceInfo.linkId) {
-      await getRepositories().docMountFileLinks.deleteWithGC(sourceInfo.linkId);
+      await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath } });
     }
     return;
   }
@@ -959,8 +994,12 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
   }
   const repos = getRepositories();
   const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, relativePath);
-  if (link) {
+  if (link?.source === 'database') {
+    // An upload whose bytes the store keeps in the database: nothing on disk
+    // goes, so in the job child the delete waits for the job like any other.
     await repos.docMountFileLinks.deleteWithGC(link.id);
+  } else if (link) {
+    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath } });
   }
   try {
     await fs.unlink(resolveFsAbsolute(mp, relativePath));
@@ -969,8 +1008,8 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
   }
   // The folder watcher refreshes the stats when it sees the unlink, but a
   // store with no watcher running never would. Coalesced per store, so the
-  // watcher's own refresh costs nothing extra. Not in the job child, whose
-  // writes are buffered to the parent: a count read there would not see them.
+  // watcher's own refresh costs nothing extra. Not in the job child: the
+  // parent recounts when it makes the index change.
   if (link && !isJobChild()) {
     repos.docMountPoints.refreshStats(mp.id).catch((err) => {
       logger.warn('Failed to refresh store stats after a delete', {
@@ -1016,34 +1055,25 @@ async function hardLinkDbToDb(input: {
 }
 
 /**
- * Re-point a file's link at its new location after the bytes have moved:
- * `moveLink` (which carries its chunks and re-derives its policy), with the
- * destination's folder row ensured. The document core's rename of a file in a
- * folder-backed store uses it too, so a rename keeps the link's id, chunks,
- * embeddings, caption and hard-link group.
+ * Re-point a file's link at its new location after the file has moved on disk
+ * (`changeFolderStoreIndex`), at once in the job child too (#1116). The
+ * document core's rename of a file in a folder-backed store uses it as well,
+ * so a rename keeps the link's id, chunks, embeddings, caption and hard-link
+ * group. Never for a database-backed store, whose moves are
+ * `database-store.ts`'s.
  */
 export async function updateLinkLocation(input: {
   linkId: string;
+  sourceMountPointId: string;
+  sourceRelativePath: string;
   destMountPointId: string;
   destRelativePath: string;
 }): Promise<void> {
-  const repos = getRepositories();
-  const destFolderDir = path.posix.dirname(input.destRelativePath);
-  const destFolderId =
-    destFolderDir !== '.' ? await ensureFolderPath(input.destMountPointId, destFolderDir) : null;
-  // `moveLink`, not the generic `update`: a link that changes store takes its
-  // chunks with it (their `mountPointId` is denormalised off the link) and
-  // both stores' cached chunks are dropped.
-  await repos.docMountFileLinks.moveLink(input.linkId, {
-    mountPointId: input.destMountPointId,
-    relativePath: input.destRelativePath,
-    fileName: path.posix.basename(input.destRelativePath),
-    folderId: destFolderId,
-  });
-  logger.debug('Moved link to its new location', {
+  await changeFolderStoreIndex({
+    kind: 'file-moved',
     linkId: input.linkId,
-    destMountPointId: input.destMountPointId,
-    destRelativePath: input.destRelativePath,
+    from: { mountPointId: input.sourceMountPointId, relativePath: input.sourceRelativePath },
+    to: { mountPointId: input.destMountPointId, relativePath: input.destRelativePath },
   });
 }
 
@@ -1061,6 +1091,8 @@ export interface WriteOpts {
 export interface WriteResult {
   /** Of the bytes as stored. */
   sha256: string;
+  /** True when the store re-encoded a picture: `sha256` is not of the bytes given. */
+  converted: boolean;
   sizeBytes: number;
   /** The path they were stored at (a converted image's is renamed). */
   destPath: string;
@@ -1074,10 +1106,7 @@ async function writeFileUnpublished(opts: WriteOpts): Promise<WriteResult> {
 
   const exists = await destExists(mp, rel);
   if (exists && !opts.force) {
-    throw new FileOpError(
-      `Destination already exists: ${rel}. Use --force to overwrite.`,
-      'DEST_EXISTS'
-    );
+    throw writeDestExists(rel);
   }
   // A forced write replaces the file where it stands, never by deleting it
   // first: a write that then failed (a full disk, a refused folder, the
@@ -1091,9 +1120,10 @@ async function writeFileUnpublished(opts: WriteOpts): Promise<WriteResult> {
   // So `force` goes with the bytes there: judged by the path asked for alone,
   // a forced write over the stored picture was refused (#999).
   const overwrite = isFilesystemMount(mp) ? exists : Boolean(opts.force);
-  const written = await writeDestBytes(mp, rel, opts.data, { overwrite });
+  const written = await writeDestBytes(mp, rel, opts.data, { overwrite, createOnly: !opts.force });
   return {
     sha256: written.sha256,
+    converted: written.converted,
     sizeBytes: written.sizeBytes,
     destPath: written.relativePath,
     mountPointId: mp.id,

@@ -38,7 +38,9 @@ function withMember(set: ReadonlySet<string>, id: string, member: boolean): Read
  *
  * The viewer stays while `previous` and `next` change `image`: a picture that
  * did not load is remembered by its own id (#300), and an album lookup for a
- * picture paged away from is dropped.
+ * picture paged away from is dropped. A lookup still running when an album
+ * write is answered may have read the albums before it, so it is asked again
+ * (#1051).
  */
 @Component({
   selector: 'qt-image-detail-modal',
@@ -138,28 +140,18 @@ export class ImageDetailModal {
   /** The picture as a stored file: its link id where the viewer was given one, else its id (#260). */
   protected readonly linkId = computed(() => this.image().linkId ?? this.image().id);
 
+  /** The album lookup now running, if any: only its answer may reach `links`. */
+  private albumLookup: symbol | null = null;
+
   constructor() {
     effect((onCleanup) => {
       if (!this.open()) return;
-      const lookupId = this.linkId();
-      let cancelled = false;
+      const imageId = this.linkId();
       onCleanup(() => {
-        cancelled = true;
+        this.albumLookup = null;
       });
-      this.loadingLinks.set(true);
       this.links.set([]);
-      apiFetch<{ data?: { characterGalleryLinks?: CharacterGalleryLink[] } }>(`/api/v1/images/${lookupId}`)
-        .then(
-          (answer) => {
-            if (!cancelled) this.links.set(answer.data?.characterGalleryLinks ?? []);
-          },
-          (error: unknown) => {
-            if (!cancelled) console.warn('Image album lookup failed', { imageId: lookupId, error: getErrorMessage(error) });
-          },
-        )
-        .finally(() => {
-          if (!cancelled) this.loadingLinks.set(false);
-        });
+      this.lookUpAlbums(imageId);
     });
 
     imageNavigation({
@@ -170,6 +162,36 @@ export class ImageDetailModal {
       onNext: () => this.next.emit(),
       hasNext: this.hasNext,
     });
+  }
+
+  /** Asks which albums hold the picture, in place of any lookup still running. */
+  private lookUpAlbums(imageId: string): void {
+    const lookup = Symbol(imageId);
+    this.albumLookup = lookup;
+    this.loadingLinks.set(true);
+    apiFetch<{ data?: { characterGalleryLinks?: CharacterGalleryLink[] } }>(`/api/v1/images/${imageId}`)
+      .then(
+        (answer) => {
+          if (this.albumLookup === lookup) this.links.set(answer.data?.characterGalleryLinks ?? []);
+        },
+        (error: unknown) => {
+          if (this.albumLookup === lookup) console.warn('Image album lookup failed', { imageId, error: getErrorMessage(error) });
+        },
+      )
+      .finally(() => {
+        if (this.albumLookup !== lookup) return;
+        this.albumLookup = null;
+        this.loadingLinks.set(false);
+      });
+  }
+
+  /**
+   * After an album write for `imageId`: a lookup sent before the answer may hold
+   * the list from before the write, so it is asked again. With none running,
+   * `links` already has the change and nothing is sent.
+   */
+  private refreshRunningLookup(imageId: string): void {
+    if (this.albumLookup && this.linkId() === imageId) this.lookUpAlbums(imageId);
   }
 
   protected async addToAlbum(characterId: string): Promise<void> {
@@ -185,7 +207,12 @@ export class ImageDetailModal {
       // The viewer may have been paged on meanwhile: the copy belongs to the picture that was
       // saved, never to the one now shown (#883).
       if (this.linkId() === imageId) {
-        this.links.update((links) => [...links, { characterId, characterName: name ?? 'Character', linkId: saved.linkId }]);
+        // A lookup answered first may already list the new copy.
+        this.links.update((links) => [
+          ...links.filter((link) => link.characterId !== characterId),
+          { characterId, characterName: name ?? 'Character', linkId: saved.linkId },
+        ]);
+        this.refreshRunningLookup(imageId);
       }
       this.toasts.success(`Saved to ${name ?? 'character'}'s photo album`);
     } catch (error) {
@@ -200,6 +227,7 @@ export class ImageDetailModal {
   protected async removeFromAlbum(characterId: string): Promise<void> {
     const link = this.links().find((candidate) => candidate.characterId === characterId);
     if (!link) return;
+    const imageId = this.linkId();
     this.busyWith.update((set) => withMember(set, characterId, true));
     try {
       // A photo that is still the portrait (or is in use elsewhere) is listed
@@ -208,6 +236,7 @@ export class ImageDetailModal {
       if (outcome === 'kept') return;
       // By link, not by character: the picture shown by now may be in the same album (#883).
       this.links.update((links) => links.filter((candidate) => candidate.linkId !== link.linkId));
+      this.refreshRunningLookup(imageId);
       this.toasts.success(`Removed from ${link.characterName}'s photo album`);
     } catch (error) {
       const message = getErrorMessage(error, 'Failed to remove from photo album');

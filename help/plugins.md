@@ -203,6 +203,8 @@ To write your own plugin, start with `quilltap plugins create`, which writes a w
 
 **A plugin I put in `plugins/dev` does not appear.** Check that its folder or link name starts with `qtap-plugin-`, that the folder holds a `manifest.json`, and that a link points to a folder that still exists. Then restart Quilltap. `quilltap plugins validate` on the plugin's folder reports most of the reasons a plugin fails to load. If the plugin is listed but shows an error, the Quilltap logs say why it failed to load.
 
+**A plugin's card says "Some of this plugin's files changed but cannot be reloaded while Quilltap is running."** You upgraded or rebuilt the plugin, and it has files of a kind that Quilltap can read only once each time it runs. The plugin still uses the old version of those files. Restart Quilltap to use the new version; the message then goes away. The same message can appear at the end of a load error. In that case the old files may be the cause, so restart Quilltap and try the upgrade again.
+
 **I installed a plugin but nothing changed.** Restart Quilltap. Then check that the plugin is on and that you finished its setup, such as adding a key or opening its **Settings**.
 
 **Install fails.** Check your internet connection and that the name starts with `qtap-plugin-`. The error message says what went wrong. If it says the plugin was built for an older Quilltap plugin contract, no published version works with this Quilltap yet; ask the plugin's author for a rebuilt version. Try again, or restart and retry. A failed install or upgrade leaves the version you had installed and in use.

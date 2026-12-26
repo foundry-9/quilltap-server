@@ -474,7 +474,7 @@ llama.cpp profiles show these options:
 
 Also on a llama.cpp profile:
 
-- **Max Context (tokens)** must not be larger than the context size the server was started with (`--ctx-size`, or `-c`). Unlike Ollama, llama.cpp fixes this when the server starts, and Quilltap cannot change it. **Auto-Configure** reads the real figure from the server and fills it in. If Max Context is too large, a long chat fails with a message that the prompt exceeds the context size. Lower Max Context, or restart `llama-server` with a larger `--ctx-size`. If you leave Max Context blank, Quilltap asks the server for its context size and plans every request around that. While you keep chatting, it checks again about every two minutes, so you do not need to restart Quilltap after restarting the server with a different `--ctx-size`. Until the server gives a figure, Quilltap plans around 8,192 tokens, so a long conversation may be shortened, but it does not refuse a request for being larger than that. This happens when the server cannot be reached, or when a server in router mode has not loaded the model yet. The line under **Max Context** on a saved profile shows the figure in use.
+- **Max Context (tokens)** must not be larger than the context size the server was started with (`--ctx-size`, or `-c`). Unlike Ollama, llama.cpp fixes this when the server starts, and Quilltap cannot change it. **Auto-Configure** reads the real figure from the server and fills it in. If Max Context is too large, a long chat fails with a message that the prompt exceeds the context size. Lower Max Context, or restart `llama-server` with a larger `--ctx-size`. If you leave Max Context blank, Quilltap asks the server for its context size and plans every request around that. While you keep chatting, it checks again about every two minutes, so you do not need to restart Quilltap after restarting the server with a different `--ctx-size`. The same is true if you restart it with a different model: a server that runs one model answers with that model whatever name the profile gives, so Quilltap plans around the new model's context size. Until the server gives a figure, Quilltap plans around 8,192 tokens, so a long conversation may be shortened, but it does not refuse a request for being larger than that. This happens when the server cannot be reached, when a server in router mode has not loaded the model yet, or when it no longer lists the model. The line under **Max Context** on a saved profile shows the figure in use.
 - To send images, load the model with its vision projector (`--mmproj`, or a `-hf` model that includes one) and tick **Supports image attachments (vision input)**. **Auto-Configure** ticks it for you when the server reports a projector.
 - The server keeps the part of a prompt it has already read, so a follow-up turn starts faster than the first one. Quilltap does not count that reused part toward token budgets.
 - Local models cost nothing per message, so Quilltap shows their cost as zero.
@@ -527,6 +527,10 @@ Open the provider's card, find the key and click **Test**. Check with the provid
 
 The provider may have retired the model. Click **Fetch Models** and choose one from the current list, then click **Update Profile**.
 
+### Fetch Models finds 0 models
+
+The provider could not be reached, refused the key, or has no chat models to offer. Click **Connect** to check the key and address, then click **Fetch Models** again. You can still type the model name yourself.
+
 ### The Provider field shows an error and a Retry button
 
 Quilltap could not load the list of installed providers, so the form has nothing to offer in the **Provider** list. This can happen while Quilltap is still starting up or if the server stopped answering for a moment. Click **Retry**. If the error comes back, reload the page, and check that Quilltap is still running.
@@ -538,6 +542,18 @@ Check for a duplicate profile name. For hosted providers, check that an API key 
 ### Replies are slow
 
 The model may be slow, the provider may be busy, or your network may be slow. Try a faster model or another provider. For a local Ollama model, check **Request Timeout (seconds)**, **Thinking Effort** and **Keep Model Loaded**. For a llama.cpp model, check **Reasoning Effort** and **Thinking Budget (tokens)**.
+
+### A notice says a reply may be missing its ending
+
+A provider normally says why a reply stopped: the model was done, or it reached its output limit. The notice appears when a reply from OpenRouter or a llama.cpp server ended and the provider gave no reason. This usually means the connection closed partway, for example at a proxy between you and the server. The reply is saved as it arrived.
+
+The notice appears in the Salon (Quilltap's chat screen), in the Brahma Console, in a conversation with Calliope (the theme editor's assistant), in a help chat, and when a Carina answer is posted. If a character's reply in the Salon breaks off, regenerate it (see [Message Actions](chat-message-actions.md)). Anywhere else, ask your question again. An autonomous room (a chat where characters talk among themselves) shows no notice when a character's turn ends this way.
+
+The notice also appears when a draft ends this way in the [Scenario Builder](scenario-builder.md), in **New Entry from Lore…** in the [Atlas](atlas.md), or in **Import from instructions** in the [Wardrobe](wardrobe.md). The draft is kept as it arrived. If it breaks off, use **Revise**, or run it again from the start: click **Start over** in the Atlas or the Wardrobe, or close the Scenario Builder and open it again. If it was a revision, click **Show the previous draft** to go back to the draft you had before.
+
+If the notice keeps coming back, try another model, or check the server or the proxy in front of it.
+
+The AI Wizard, Summon from Lore and the Character Optimizer do not use such an answer. They report that the provider closed the connection before the model finished, and you can run that part again. A [custom tool](custom-tools.md) that uses `research` does not use one either: it gives its `errorMessage` instead.
 
 ### A character's reply fails, or comes back as garbage, with a Claude or gateway model
 

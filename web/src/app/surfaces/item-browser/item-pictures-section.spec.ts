@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core
 import type { ComponentFixture } from '@angular/core/testing';
 import type { QueryClient } from '@tanstack/angular-query';
 
+import { ACCEPTED_IMAGE_ACCEPT } from '@/lib/files/accepted-image-types';
 import { queryKeys } from '@/lib/query/keys';
 
 import { byText, clearBody, mount, settle } from '../../testing/dom';
@@ -157,6 +158,11 @@ describe('ItemPicturesSection', () => {
     };
     const file = new File(['bytes'], 'glass.png', { type: 'image/png' });
     const uploads = () => fetched.mock.calls.filter(([url]) => url === '/images/i1?action=upload');
+
+    it('offers only the pictures the server takes (#1067)', async () => {
+      await show([]);
+      expect(document.querySelector<HTMLInputElement>('input[type="file"]')!.accept).toBe(ACCEPTED_IMAGE_ACCEPT);
+    });
 
     it('a real button opens the chooser, named by the kind when it has a name', async () => {
       await show([], { change: (host) => host.spec.update((spec) => ({ ...spec, uploadLabel: (title) => `Upload a picture of ${title}` })) });

@@ -20,6 +20,7 @@ import {
 
 jest.mock('@/lib/services/chat-message/streaming.service', () => ({
   buildTools: jest.fn(),
+  streamMessage: jest.fn(),
   encodeErrorEvent: jest.fn((_encoder: unknown, message: string, code: string) =>
     new TextEncoder().encode(`data: ${JSON.stringify({ error: message, code })}\n\n`),
   ),
@@ -38,7 +39,7 @@ jest.mock('@/lib/wardrobe/instruction-design/brief', () => ({
   buildWardrobeDesignBrief: jest.fn(),
 }))
 
-import { buildTools } from '@/lib/services/chat-message/streaming.service'
+import { buildTools, streamMessage } from '@/lib/services/chat-message/streaming.service'
 import { buildOneShotToolInstructions, runOneShotToolLoop } from '@/lib/services/agent-loop/one-shot-loop'
 import { resolveProfileWebReach } from '@/lib/tools/web-capabilities'
 import { buildWardrobeDesignBrief } from '@/lib/wardrobe/instruction-design/brief'
@@ -76,6 +77,25 @@ function options(
     input: { instructions: 'a business outfit', searchStores: true, searchWeb: true, ...input },
   }
 }
+
+/** Run the real loop over a stream that says `text` and then ends as `finish_reason` says. */
+const { runOneShotToolLoop: realLoop } = jest.requireActual<typeof import('@/lib/services/agent-loop/one-shot-loop')>(
+  '@/lib/services/agent-loop/one-shot-loop',
+)
+function streamEnding(text: string, finish_reason: string | null) {
+  jest.mocked(runOneShotToolLoop).mockImplementation(realLoop)
+  jest.mocked(streamMessage).mockImplementation(async function* () {
+    yield { content: text }
+    yield { done: true, rawResponse: { choices: [{ finish_reason }] } }
+  } as never)
+}
+
+/** Provider, finish reason, and whether the answer may be missing its ending. */
+const ENDINGS = [
+  ['OPENROUTER', null, true],
+  ['OPENROUTER', 'stop', undefined],
+  ['OPENAI_COMPATIBLE', null, undefined],
+] as const
 
 const makeController = () => ({ enqueue: jest.fn() })
 const frames = (controller: { enqueue: jest.Mock }) =>
@@ -253,6 +273,20 @@ describe('runWardrobeInstructionDesign — the result', () => {
     expect(proposal.notes).toBe('Built round the blazer already on the rail.')
     expect(done).toMatchObject({ provider: 'anthropic', modelName: 'claude', toolsExecuted: 4 })
     expect(reach).toMatchObject({ stores: true, webSearch: true, webFetch: true })
+  })
+
+  it.each(ENDINGS)('%s ending with %s: a design cut off inside a piece is kept, endedWithoutReason is %s (#1112)', async (provider, reason, marked) => {
+    const [skirt] = JSON.parse(ANSWER).items
+    const whole = JSON.stringify({ items: [skirt, { title: 'Silk Blouse', types: ['top'], description: 'Ivory silk with a tie at the neck.' }], outfit: null, notes: 'n' })
+    streamEnding(whole.slice(0, whole.indexOf(' with a')), reason)
+    const controller = makeController()
+    await runWardrobeInstructionDesign(options({}, profile({ provider })), controller)
+
+    const done = frames(controller).at(-1)
+    expect(done.kind).toBe('agentResult')
+    // The half-written blouse is dropped, so what is left looks like a whole design.
+    expect(done.result.proposal).toMatchObject({ items: [{ title: 'Pencil Skirt' }], outfit: null, notes: '' })
+    expect(done.endedWithoutReason).toBe(marked)
   })
 
   it('a revision shows the edited design, with reused ids turned back into numbers', async () => {

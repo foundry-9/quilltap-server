@@ -235,6 +235,47 @@ describe('chat and project lists (#866)', () => {
   });
 });
 
+describe('settings and profiles (#1064)', () => {
+  const reaches = (topic: string, key: readonly unknown[]) =>
+    queryKeysForTopic(topic).some((prefix) => prefix.every((part, at) => key[at] === part));
+
+  it('carries a settings write to every settings read, and to no memory list', () => {
+    const { all, ...reads } = queryKeys.settings;
+    expect(all).toEqual(['settings']);
+    for (const key of Object.values(reads)) expect(reaches('settings', key)).toBe(true);
+    expect(reaches('settings', queryKeys.memories.recallConfig)).toBe(true);
+    expect(reaches('settings', queryKeys.memories.consolidationConfig)).toBe(true);
+    expect(reaches('settings', queryKeys.memories.extractionModeConfig)).toBe(true);
+    expect(reaches('settings', queryKeys.memories.maintenanceConfig)).toBe(true);
+    expect(reaches('settings', queryKeys.memories.extractionLimitsConfig)).toBe(true);
+    // The job cap is read with the tasks queue.
+    expect(reaches('settings', queryKeys.system.tasksQueue)).toBe(true);
+    expect(reaches('settings', queryKeys.memories.list({ page: 1 }))).toBe(false);
+  });
+
+  it('carries a profile write to all three lists and what hangs under them', () => {
+    expect(reaches('profiles', queryKeys.connectionProfiles.all)).toBe(true);
+    expect(reaches('profiles', queryKeys.connectionProfiles.contextWindow('profile-1'))).toBe(true);
+    expect(reaches('profiles', queryKeys.imageProfiles.sorted('char-1'))).toBe(true);
+    expect(reaches('profiles', queryKeys.embeddingProfiles.all)).toBe(true);
+    expect(reaches('profiles', queryKeys.settings.chat)).toBe(false);
+  });
+
+  it('re-reads the API keys with the profiles, so a new profile\'s new key is not reported missing', () => {
+    expect(reaches('profiles', queryKeys.apiKeys.all)).toBe(true);
+    // A reconnect re-reads both lists too.
+    expect(ALL_REALTIME_PREFIXES).toContainEqual(queryKeys.apiKeys.all);
+  });
+
+  it('carries an API key write to the key list and to the profile lists, whose rows show the key (#1098)', () => {
+    expect(reaches('apiKeys', queryKeys.apiKeys.all)).toBe(true);
+    expect(reaches('apiKeys', queryKeys.connectionProfiles.all)).toBe(true);
+    expect(reaches('apiKeys', queryKeys.imageProfiles.all)).toBe(true);
+    expect(reaches('apiKeys', queryKeys.embeddingProfiles.all)).toBe(true);
+    expect(reaches('apiKeys', queryKeys.settings.chat)).toBe(false);
+  });
+});
+
 describe('ALL_REALTIME_PREFIXES', () => {
   it('covers every topic, so a reconnect catch-up misses nothing', () => {
     const serialized = ALL_REALTIME_PREFIXES.map((key) => JSON.stringify(key));

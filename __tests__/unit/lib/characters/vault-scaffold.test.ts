@@ -63,6 +63,11 @@ function makeRepos(overrides: {
         Promise.resolve(existingDocs.has(relPath) ? { id: `doc-${relPath}`, relativePath: relPath } : null),
       ),
     },
+    docMountFileLinks: {
+      findByMountPointAndPath: jest.fn((_mountId: string, relPath: string) =>
+        Promise.resolve(existingDocs.has(relPath) ? { id: `link-${relPath}`, relativePath: relPath } : null),
+      ),
+    },
     docMountFolders: {
       findByMountPointAndPath: jest.fn((_mountId: string, path: string) =>
         Promise.resolve(existingFolders.has(path) ? { id: `folder-${path}`, path } : null),
@@ -271,7 +276,7 @@ describe('ensureCharacterMetadataFile', () => {
 
     await ensureCharacterMetadataFile(MOUNT_ID);
 
-    expect(repos.docMountDocuments.findByMountPointAndPath).toHaveBeenCalledWith(MOUNT_ID, 'metadata.json');
+    expect(repos.docMountFileLinks.findByMountPointAndPath).toHaveBeenCalledWith(MOUNT_ID, 'metadata.json');
     expect(writeDatabaseDocumentMock).not.toHaveBeenCalled();
   });
 
@@ -279,9 +284,9 @@ describe('ensureCharacterMetadataFile', () => {
     // It runs for every already-linked character on every startup.
     const seeded = new Set<string>();
     getRepositoriesMock.mockReturnValue({
-      docMountDocuments: {
+      docMountFileLinks: {
         findByMountPointAndPath: jest.fn((_id: string, p: string) =>
-          Promise.resolve(seeded.has(p) ? { id: 'doc', relativePath: p } : null),
+          Promise.resolve(seeded.has(p) ? { id: 'link', relativePath: p } : null),
         ),
       },
     });

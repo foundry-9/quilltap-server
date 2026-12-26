@@ -27,6 +27,7 @@ import { ItemActionMenu, type MenuEntryLike, type MenuTrigger } from './item-act
         type="text"
         qtAutofocus
         [value]="name()"
+        [readOnly]="submitting()"
         (input)="name.set($any($event.target).value)"
         (keydown)="onRenameKeydown($event)"
         (blur)="submit()"
@@ -124,7 +125,8 @@ export class ItemFolderRow {
 
   protected readonly renaming = signal(false);
   protected readonly name = signal('');
-  private submitting = false;
+  /** A rename has been sent and not yet answered. The box is read-only, not disabled: a disabled box loses its focus. */
+  protected readonly submitting = signal(false);
   protected readonly count = computed(() => pluralize(this.row().itemCount, this.countNoun()));
   protected readonly menuLabel = computed(() => `Folder actions for ${this.row().name}`);
   protected readonly tileTrigger = computed<MenuTrigger>(() => ({
@@ -133,7 +135,8 @@ export class ItemFolderRow {
     className: 'qt-bg-overlay-caption qt-text-overlay hover:qt-bg-overlay-btn rounded px-2 py-0.5 text-sm',
   }));
   protected readonly entries = computed<MenuEntryLike[]>(() => [
-    {
+    // A box reopened during a rename would be closed by its answer.
+    !this.submitting() && {
       key: 'rename',
       label: 'Rename',
       onSelect: () => {
@@ -159,17 +162,17 @@ export class ItemFolderRow {
   protected async submit(): Promise<void> {
     // Enter and blur both submit. The box can lose focus while the answer is
     // pending, and taking it away blurs it: either would send the rename again.
-    if (!this.renaming() || this.submitting) return;
+    if (!this.renaming() || this.submitting()) return;
     const next = this.name().trim();
     if (!next || next === this.row().name) {
       this.renaming.set(false);
       return;
     }
-    this.submitting = true;
+    this.submitting.set(true);
     try {
       if (await this.rename()(next)) this.renaming.set(false);
     } finally {
-      this.submitting = false;
+      this.submitting.set(false);
     }
   }
 }

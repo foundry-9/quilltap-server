@@ -14,6 +14,7 @@ import { runAtlasLoreDraft, type RunAtlasLoreDraftOptions } from '../atlas-lore.
 
 jest.mock('@/lib/services/chat-message/streaming.service', () => ({
   buildTools: jest.fn(),
+  streamMessage: jest.fn(),
   encodeErrorEvent: jest.fn(() => new Uint8Array([1, 2, 3])),
   encodeReasoningChunk: jest.fn(() => new Uint8Array([4, 5, 6])),
 }))
@@ -30,7 +31,7 @@ jest.mock('@/lib/atlas/location', () => ({
   resolveAtlasLocation: jest.fn(),
 }))
 
-import { buildTools, encodeErrorEvent } from '@/lib/services/chat-message/streaming.service'
+import { buildTools, encodeErrorEvent, streamMessage } from '@/lib/services/chat-message/streaming.service'
 import { runOneShotToolLoop } from '@/lib/services/agent-loop/one-shot-loop'
 import { resolveAtlasLocation } from '@/lib/atlas/location'
 import { parseAtlasLoreDraft } from '@/lib/atlas/lore-draft/parse'
@@ -69,6 +70,25 @@ function baseOptions(overrides: Partial<RunAtlasLoreDraftOptions['input']> = {})
     },
   }
 }
+
+/** Run the real loop over a stream that says `text` and then ends as `finish_reason` says. */
+const { runOneShotToolLoop: realLoop } = jest.requireActual<typeof import('@/lib/services/agent-loop/one-shot-loop')>(
+  '@/lib/services/agent-loop/one-shot-loop',
+)
+function streamEnding(text: string, finish_reason: string | null) {
+  jest.mocked(runOneShotToolLoop).mockImplementation(realLoop)
+  jest.mocked(streamMessage).mockImplementation(async function* () {
+    yield { content: text }
+    yield { done: true, rawResponse: { choices: [{ finish_reason }] } }
+  } as never)
+}
+
+/** Provider, finish reason, and whether the answer may be missing its ending. */
+const ENDINGS = [
+  ['OPENROUTER', null, true],
+  ['OPENROUTER', 'stop', undefined],
+  ['OPENAI_COMPATIBLE', null, undefined],
+] as const
 
 const makeController = () => ({ enqueue: jest.fn() })
 const decodeFrames = (controller: { enqueue: jest.Mock }) =>
@@ -167,6 +187,15 @@ describe('runAtlasLoreDraft — outcomes', () => {
         },
       },
     })
+  })
+
+  test.each(ENDINGS)('%s ending with %s: the draft is kept, endedWithoutReason is %s (#1112)', async (provider, reason, marked) => {
+    streamEnding(ANSWER.replace(' Aunt Agatha.\n', ''), reason)
+    const controller = makeController()
+    await runAtlasLoreDraft({ ...baseOptions(), connectionProfile: { ...MOCK_PROFILE, provider } as never }, controller)
+    const done = decodeFrames(controller).at(-1)
+    expect(done).toMatchObject({ kind: 'agentResult', result: { draft: { name: 'The Convertible', knowledge: 'It belongs to' } } })
+    expect(done.endedWithoutReason).toBe(marked)
   })
 
   test('a failed loop enqueues an error', async () => {

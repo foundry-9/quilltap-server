@@ -26,7 +26,9 @@
  *  14. the conversation render/embed reconcile, the start-up self-heal run
  *      daily too, so an instance that stays up for weeks re-splits oversize
  *      and token-dense chunks and drops whisper-only ones without a restart
- *      (`reconcileConversationRendering`, #699).
+ *      (`reconcileConversationRendering`, #699);
+ *  15. files a console composer uploaded and never sent
+ *      (`sweepUnsentConsoleUploads`, #1055).
  *
  * Content problems (an unparseable `state.json`, a Wardrobe note with no
  * types) are never "fixed" here: they are reported in The Almanack.
@@ -62,6 +64,7 @@ import { collapseStaleChatCaches } from './maintenance/collapse-stale-chat-cache
 import { sweepOrphanedThumbnails } from './maintenance/sweep-orphaned-thumbnails';
 import { enqueueFoldCatchups } from './maintenance/fold-catchup';
 import { enqueueDueHistorySweeps } from './maintenance/history-sweeps';
+import { sweepUnsentConsoleUploads, type UnsentConsoleUploadSweepResult } from './maintenance/sweep-unsent-console-uploads';
 import { checkBuiltinRefit } from '@/lib/embedding/builtin-refit-policy';
 import { pruneEmbeddingStatus, type EmbeddingStatusPruneResult } from '@/lib/embedding/prune-embedding-status';
 import { reconcileConversationRendering } from '@/lib/startup/reconcile-conversation-rendering';
@@ -115,6 +118,8 @@ export interface MaintenanceSweepSummary {
   embeddingStatusPruned: Pick<EmbeddingStatusPruneResult, 'deadEntityRows' | 'deadProfileRows' | 'unreadable'>;
   /** Chats queued for a re-render by the render/embed reconcile. */
   conversationRenders: { incompleteChats: number; enqueued: number; reused: number };
+  /** Console uploads past the age limit: how many, and what became of them. */
+  unsentConsoleUploads: UnsentConsoleUploadSweepResult;
   /** Sweeps that threw (and were swallowed so the rest could run). */
   failures: string[];
 }
@@ -223,6 +228,7 @@ export async function runScheduledMaintenance(): Promise<MaintenanceSweepSummary
       unreadable: [],
     },
     conversationRenders: { incompleteChats: 0, enqueued: 0, reused: 0 },
+    unsentConsoleUploads: { due: 0, deleted: 0, kept: 0 },
     failures: [],
   };
 
@@ -356,6 +362,13 @@ export async function runScheduledMaintenance(): Promise<MaintenanceSweepSummary
         reused: result.reused,
       };
     });
+
+  // 15. Console uploads (Brahma/, Calliope/) no message names, past the age
+  //     limit. Only files the composer's own upload marked, so a file the
+  //     person put in those folders is never touched.
+  await runSweep(summary, 'unsent-console-uploads', 'Unsent console upload sweep failed — continuing',
+    () => sweepUnsentConsoleUploads(),
+    (result) => { summary.unsentConsoleUploads = result; });
 
   try {
     await setLastMaintenanceSweepAt();

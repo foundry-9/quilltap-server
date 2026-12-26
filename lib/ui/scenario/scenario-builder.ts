@@ -23,6 +23,9 @@ export const SCENARIO_BUILDER_MESSAGES = {
   noBody: 'The Host could not begin: no response arrived.',
   wentQuiet: 'The Host went quiet before the scene was finished. Do try again.',
   failed: 'The Host could not complete the enquiry.',
+  /** The review pane has no way to run afresh, so this does not offer one (#1112). */
+  mayBeCutShort:
+    'The wire fell silent without a full stop, so this scene may be missing its ending. It is kept as it arrived; if it breaks off, finish it by hand or have it revised.',
 }
 
 /** The name the Save dialog opens with. */

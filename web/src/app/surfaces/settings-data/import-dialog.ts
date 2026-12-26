@@ -7,6 +7,7 @@ import { previewHasMemories, selectAllInPreview } from '@/lib/ui/import-export/p
 import { parseExportFile } from '@/lib/ui/import-export/read-export-file';
 import { IMPORT_STEPS, type ImportState } from '@/lib/ui/import-export/types';
 
+import { ThemeService } from '../../theme/theme.service';
 import { dialogState } from '../../ui/dialog-state';
 import { WizardModal, wizardStep, type WizardPrimaryAction } from '../../ui/wizard-modal';
 import { importFile, previewImportFile } from './data-requests';
@@ -43,7 +44,9 @@ const INITIAL_STATE: ImportState = {
  *
  * However an import ends, everything the app has read is read again: a settings
  * card saves its whole object, so one still holding the values from before the
- * import would write them back over what was brought in (#899).
+ * import would write them back over what was brought in (#899). The theme and
+ * the colour mode are not in the query cache, so `ThemeService` reads its own
+ * preference again (#1063).
  */
 @Component({
   selector: 'qt-import-dialog',
@@ -108,6 +111,7 @@ export class ImportDialog {
   readonly closed = output<void>();
 
   private readonly queryClient = inject(QueryClient);
+  private readonly theme = inject(ThemeService);
 
   /** The newest file read and the newest preview asked for; an answer to an older one is dropped. */
   private fileRead = 0;
@@ -233,6 +237,7 @@ export class ImportDialog {
       // since it may have written before it stopped or its answer was lost. Not
       // awaited: a slow read must not hold the wizard at "Importing...".
       void this.queryClient.invalidateQueries();
+      void this.theme.refreshPreference();
     }
   }
 }

@@ -1,6 +1,6 @@
 import { handleContextSummary } from '@/lib/background-jobs/handlers/context-summary';
 import { getRepositories } from '@/lib/repositories/factory';
-import { generateContextSummary } from '@/lib/chat/context-summary';
+import { generateContextSummary, isContextSummaryFoldInFlight } from '@/lib/chat/context-summary';
 import { enqueueChatDangerClassification } from '@/lib/background-jobs/queue-service';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
@@ -30,6 +30,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 // runs *after* the delegate succeeds, not about summary generation itself.
 jest.mock('@/lib/chat/context-summary', () => ({
   generateContextSummary: jest.fn(),
+  isContextSummaryFoldInFlight: jest.fn(() => false),
 }));
 
 jest.mock('@/lib/background-jobs/queue-service', () => ({
@@ -211,6 +212,79 @@ describe('Context Summary → Danger Classification Chaining', () => {
     await expect(handleContextSummary(buildJob())).rejects.toThrow();
 
     expect(mockEnqueueDangerClassification).not.toHaveBeenCalled();
+  });
+
+  describe('a summary that was not kept (#1102)', () => {
+    const superseded = { success: false, wasGenerated: false, superseded: true, error: 'changed' } as never;
+    const kept = { success: true, wasGenerated: true, summary: 'Afresh.' } as never;
+
+    it('folds again when the chat changed under the fold, then chains once', async () => {
+      mockGenerateContextSummary.mockResolvedValueOnce(superseded).mockResolvedValueOnce(kept);
+
+      await handleContextSummary(buildJob());
+
+      expect(mockGenerateContextSummary).toHaveBeenCalledTimes(2);
+      expect(mockEnqueueDangerClassification).toHaveBeenCalledTimes(1);
+    });
+
+    it('folds again when the summary it got was withdrawn meanwhile (a fold it joined)', async () => {
+      const row = (contextSummary: string | null) => ({ id: 'chat-1', contextSummary, lastRenameCheckInterchange: 0 });
+      repositories.chats.findById
+        .mockResolvedValueOnce(row(null)) // the job's own read
+        .mockResolvedValueOnce(row(null)) // after the joined fold: withdrawn
+        .mockResolvedValue(row('Afresh.'));
+      mockGenerateContextSummary.mockResolvedValue(kept);
+
+      await handleContextSummary(buildJob());
+
+      expect(mockGenerateContextSummary).toHaveBeenCalledTimes(2);
+    });
+
+    describe('when a fold it joined failed', () => {
+      const failed = { success: false, wasGenerated: false, error: 'The provider said no' } as never;
+      const joins = (...answers: boolean[]) =>
+        answers.forEach((a) => jest.mocked(isContextSummaryFoldInFlight).mockReturnValueOnce(a));
+
+      it.each([
+        ['with an ordinary error', failed],
+        ['on a timeout', { success: false, wasGenerated: false, timedOut: true, error: 'timed out' } as never],
+      ])('%s, makes a fold of its own', async (_label, result) => {
+        joins(true);
+        mockGenerateContextSummary.mockResolvedValueOnce(result).mockResolvedValueOnce(kept);
+
+        await handleContextSummary(buildJob());
+
+        expect(mockGenerateContextSummary).toHaveBeenCalledTimes(2);
+        expect(mockEnqueueDangerClassification).toHaveBeenCalledTimes(1);
+      });
+
+      it('takes the failure of its own fold as the answer', async () => {
+        joins(true, false);
+        mockGenerateContextSummary.mockResolvedValue(failed);
+
+        await handleContextSummary(buildJob());
+
+        expect(mockGenerateContextSummary).toHaveBeenCalledTimes(2);
+      });
+
+      it('fails the job for a retry when it only ever joined failing folds', async () => {
+        joins(true, true, true);
+        mockGenerateContextSummary.mockResolvedValue(failed);
+
+        await expect(handleContextSummary(buildJob())).rejects.toThrow('kept failing');
+
+        expect(mockGenerateContextSummary).toHaveBeenCalledTimes(3);
+      });
+    });
+
+    it('fails the job for a retry when the chat keeps changing', async () => {
+      mockGenerateContextSummary.mockResolvedValue(superseded);
+
+      await expect(handleContextSummary(buildJob())).rejects.toThrow('kept changing');
+
+      expect(mockGenerateContextSummary).toHaveBeenCalledTimes(3);
+      expect(mockEnqueueDangerClassification).not.toHaveBeenCalled();
+    });
   });
 
   it('does not fail summary job if chaining throws', async () => {

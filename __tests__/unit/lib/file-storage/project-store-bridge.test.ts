@@ -133,6 +133,11 @@ describe('writeProjectFileToMountStore', () => {
     expect(writeStoreBlob).toHaveBeenCalledWith(expect.objectContaining({ mountPointId: STORE.id, relativePath: expected }));
   });
 
+  it('asks for a plain SVG to be kept as a document (#1014)', async () => {
+    await write();
+    expect(writeStoreBlob).toHaveBeenCalledWith(expect.objectContaining({ svgAsDocument: true }));
+  });
+
   it('refuses a folder that climbs out of the store', async () => {
     await expect(write('../elsewhere')).rejects.toMatchObject({ code: 'INVALID_PATH' });
     expect(writeStoreBlob).not.toHaveBeenCalled();

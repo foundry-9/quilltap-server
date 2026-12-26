@@ -63,6 +63,16 @@ function atLocation(row: DocMountDocumentWithLink): DocMountDocumentWithLink {
   return { ...row, fileType: locationFileType(row.relativePath, row.fileType) };
 }
 
+/** The document at a store path, or null when the store holds none there. */
+function selectAtPath(db: DatabaseType, mountPointId: string, relativePath: string): DocMountDocumentWithLink | null {
+  const row = db.prepare(
+    `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
+     WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}
+     LIMIT 1`
+  ).get(mountPointId, relativePath) as DocMountDocumentWithLink | undefined;
+  return row ? atLocation(row) : null;
+}
+
 export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<DocMountDocument> {
   constructor() {
     super('doc_mount_documents', DocMountDocumentSchema, { dbTarget: 'mountIndex', acquireDb: requireMountIndexDb });
@@ -113,6 +123,9 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
    *
    * Case-insensitive on relativePath (`pathEquals`, the store's NOCASE rule:
    * the vault-driven overlays depend on `manifesto.md` finding `Manifesto.md`).
+   *
+   * Null also when the read fails; a caller that must tell the two apart uses
+   * {@link findByMountPointAndPathOrThrow}.
    */
   async findByMountPointAndPath(
     mountPointId: string,
@@ -120,15 +133,31 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
   ): Promise<DocMountDocumentWithLink | null> {
     return this.withRawDb(
       null,
-      async (db) => {
-        const row = db.prepare(
-          `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
-           WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}
-           LIMIT 1`
-        ).get(mountPointId, relativePath) as DocMountDocumentWithLink | undefined;
-        return row ? atLocation(row) : null;
-      },
+      (db) => selectAtPath(db, mountPointId, relativePath),
       'Error finding document by mount point and path',
+      { mountPointId, relativePath }
+    );
+  }
+
+  /**
+   * {@link findByMountPointAndPath} without the fallback: null only when the
+   * store holds no document at the path. A query that fails throws, and so does
+   * a mount-index database that cannot be opened (`withRawDb`'s `'rethrow'`
+   * mode still answers the fallback for that one). For an editor, which would
+   * otherwise open empty and save over the stored text (#1059).
+   *
+   * Not for a job handler: the job child's read-your-writes overlay covers
+   * only the lenient read.
+   *
+   * @throws whatever opening the database or the query threw
+   */
+  async findByMountPointAndPathOrThrow(
+    mountPointId: string,
+    relativePath: string
+  ): Promise<DocMountDocumentWithLink | null> {
+    return this.safeQuery(
+      async () => selectAtPath(await this.ensureRawDb(), mountPointId, relativePath),
+      'Error finding document by mount point and path (strict)',
       { mountPointId, relativePath }
     );
   }

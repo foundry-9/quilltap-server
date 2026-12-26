@@ -15,6 +15,13 @@
  *     reading as the holder) and **kind**, is not an extracted (AUTO) row
  *     under a hand-written (MANUAL) candidate, and is not a **different
  *     occasion** (both carry an `occurredAt`, more than `dateGuardDays` apart).
+ *     A candidate drawn from a longer stretch (`FOLD_MEMORY_KEYWORD`) may not
+ *     reinforce a **line-bound** row either: rewriting that row's line retires
+ *     it, and the stretch is never read again to bring the details back
+ *     (#1022). Nor may a line-bound candidate reinforce a stretch's row: that
+ *     row outlives the line, and would keep the turn's old wording after an
+ *     edit. At or above `nearDuplicate` either is absorbed as usual, since an
+ *     absorb adds no text to lose or to leave behind.
  *     Every such neighbour is checked, not only the closest; an ineligible
  *     one becomes a link target.
  *  3. The closest eligible neighbour takes the candidate: a cold row nothing
@@ -27,7 +34,9 @@
  * @module memory/admission/decide
  */
 
+import type { Memory } from '@/lib/schemas/types'
 import type { AdmissionThresholds } from '../settings-defaults'
+import { isFoldMemory, isLineBound } from '../origin-keywords'
 import type {
   AdmissionAction,
   AdmissionDecision,
@@ -43,6 +52,11 @@ export interface AdmissionCandidateView {
   kind: 'semantic' | 'episodic' | undefined
   source: 'AUTO' | 'MANUAL' | 'CONSOLIDATED' | undefined
   occurredAt: string | null | undefined
+  /** Read only for the markers of origin (`../origin-keywords.ts`). */
+  keywords?: readonly string[] | null
+  /** With `sceneCloseId`, tells a candidate that would be bound to its line. */
+  sourceMessageId?: string | null
+  sceneCloseId?: string | null
 }
 
 /**
@@ -66,6 +80,11 @@ function subjectOf(holderId: string, aboutId: string | null | undefined): string
   return aboutId || holderId
 }
 
+/** One of the two goes when its line is rewritten, and the other, drawn from a stretch, stays. */
+function pairsLineWithStretch(candidate: AdmissionCandidateView, m: Memory): boolean {
+  return (isFoldMemory(candidate) && isLineBound(m)) || (isLineBound(candidate) && isFoldMemory(m))
+}
+
 function exclusionFor(
   candidate: AdmissionCandidateView,
   neighbour: AdmissionNeighbour,
@@ -78,6 +97,7 @@ function exclusionFor(
   if ((m.kind ?? 'semantic') !== (candidate.kind ?? 'semantic')) return 'kind'
   if (candidate.source === 'MANUAL' && (m.source ?? 'MANUAL') === 'AUTO') return 'manual-over-auto'
   if (occasionsAreDistinct(candidate.occurredAt, m.occurredAt, thresholds.dateGuardDays)) return 'date-guard'
+  if (neighbour.cosine < thresholds.nearDuplicate && pairsLineWithStretch(candidate, m)) return 'line-bound'
   return null
 }
 

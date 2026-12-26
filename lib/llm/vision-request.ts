@@ -62,6 +62,20 @@ const TYPICAL_CHARS_PER_TOKEN = 4
 const MIN_IMAGE_TOKENS = 85
 
 /**
+ * The most characters of English prompt text one token has been seen to cover
+ * (bug 116's dropped call: 165 characters, 38 tokens with the chat overhead),
+ * with a little to spare: the least the text of a request could cost.
+ */
+const MAX_CHARS_PER_TOKEN = 6
+
+/**
+ * The most pixels a provider that bills by area covers with one token: OpenAI's
+ * 32x32 patches. Anthropic's 750 pixels and the 28x28 patches of others bill
+ * more for the same picture.
+ */
+const MAX_PIXELS_PER_IMAGE_TOKEN = 1024
+
+/**
  * The most prompt tokens `text` could cost without an image reaching the
  * model, and below which a call is judged imageless.
  *
@@ -86,6 +100,24 @@ export function textOnlyTokenCeiling(text: string): number {
   const pessimistic = Math.ceil(text.length / MIN_CHARS_PER_TOKEN)
   const typicalPlusImage = Math.ceil(text.length / TYPICAL_CHARS_PER_TOKEN) + MIN_IMAGE_TOKENS
   return Math.min(pessimistic, typicalPlusImage)
+}
+
+/** The pixel size of a picture as it was sent; unknown when it could not be read. */
+export interface SentImageSize {
+  width?: number
+  height?: number
+}
+
+/**
+ * The fewest prompt tokens a request with this text and a picture of this size
+ * could be billed for, or null when the size is unknown.
+ */
+function leastTokensWithImage(text: string, image: SentImageSize | undefined): number | null {
+  if (!image?.width || !image.height) return null
+  return (
+    Math.floor(text.length / MAX_CHARS_PER_TOKEN) +
+    Math.max(1, Math.floor((image.width * image.height) / MAX_PIXELS_PER_IMAGE_TOKEN))
+  )
 }
 
 /** Verdict from {@link verifyImageReachedModel}. */
@@ -115,11 +147,20 @@ export type ImageArrivalVerdict =
  * tokens are added back before comparing, because every plugin normalises
  * them *out* of `promptTokens` (the 4.6.1 invariant) and a cache hit would
  * otherwise read as a dropped image.
+ *
+ * A very small picture is billed for so few tokens (a 64x64 thumbnail, about
+ * five) that a genuine call stays under the text-only ceiling. So a call is
+ * also never refused for a count that its text and `image`, the picture's size
+ * as sent, could honestly have cost. Anything over about 300 px square clears
+ * the ceiling on a short instruction and is judged by it alone. An unknown
+ * size is judged as a large one. The plugin's `sent` list is no substitute:
+ * bug 116's plugin did send the picture, and the gateway behind it dropped it.
  */
 export function verifyImageReachedModel(
   response: Pick<LLMResponse, 'usage' | 'attachmentResults' | 'cacheUsage'>,
   attachmentId: string,
-  requestText: string
+  requestText: string,
+  image?: SentImageSize
 ): ImageArrivalVerdict {
   const failed = response.attachmentResults?.failed ?? []
   if (failed.length > 0) {
@@ -141,6 +182,18 @@ export function verifyImageReachedModel(
     (response.cacheUsage?.cachedTokens ?? 0)
   const billedInput = promptTokens + cacheRead
   if (billedInput <= ceiling) {
+    const least = leastTokensWithImage(requestText, image)
+    if (least !== null && billedInput >= least) {
+      moduleLogger.debug('[Vision] Picture too small for its token cost to prove anything; answer kept', {
+        attachmentId,
+        width: image?.width,
+        height: image?.height,
+        billedInput,
+        ceiling,
+        least,
+      })
+      return { arrived: true }
+    }
     return {
       arrived: false,
       reason:
@@ -427,6 +480,7 @@ export async function sendVisionRequest(input: VisionRequestInput): Promise<Visi
     response,
     sentAttachment.id,
     `${input.systemPrompt ?? ''}${input.instruction}`,
+    { width: shrunk?.width, height: shrunk?.height },
   )
   if (!arrival.arrived) {
     moduleLogger.warn('[Vision] Model answered without the image; discarding its answer', {

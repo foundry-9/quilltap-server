@@ -229,8 +229,9 @@ export interface ToolExecutionContext {
    * via the turn's live SSE stream. Set by the orchestrator (which holds the
    * stream controller); absent in the autonomous-room/forked-child path, where
    * there is no client stream and the post-turn refresh handles surfacing.
+   * `endedWithoutReason`: the answer may be missing its ending (#1107).
    */
-  emitCarinaAnswer?: (message: MessageEvent) => void;
+  emitCarinaAnswer?: (message: MessageEvent, endedWithoutReason: boolean) => void;
   /**
    * Surface Pascal's `run_custom` outcome to the Salon the instant it posts,
    * via the turn's live SSE stream. Set by the orchestrator (which holds the
@@ -450,15 +451,24 @@ async function runToolCall(
       // Every plugin's saved settings, keyed by registry key and found through
       // the plugin that owns each (#578). The registry hands each plugin it
       // consults only its own settings, or its own defaults.
-      let savedConfigs = new Map<string, Record<string, unknown>>();
+      let savedConfigs: Map<string, Record<string, unknown>>;
       try {
         savedConfigs = await loadSavedToolConfigs();
       } catch (configError) {
-        logger.warn('Failed to load tool config, using defaults', {
+        // No plugin is consulted, not even to find the tool's owner: it would
+        // be handed its defaults as if nothing had been saved (#1080).
+        logger.warn('Failed to load plugin tool configs; plugin tool call not run', {
           context: 'tool-executor',
           toolName: toolCall.name,
+          chatId,
           error: getErrorMessage(configError),
         });
+        return {
+          toolName: toolCall.name,
+          success: false,
+          result: null,
+          error: `The saved settings for plugin tools could not be read, so '${toolCall.name}' was not run. Try again.`,
+        };
       }
       logger.debug('Plugin tool call: saved tool settings read', {
         context: 'tool-executor',
@@ -1214,7 +1224,7 @@ async function runToolCall(
       return {
         toolName: 'ask_carina',
         success: out.success,
-        result: out.success ? { answer: out.answer } : null,
+        result: out.success ? { answer: out.answer, ...(out.note ? { note: out.note } : {}) } : null,
         error: out.success ? undefined : out.error,
       };
     }

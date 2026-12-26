@@ -95,6 +95,7 @@ beforeEach(() => {
     kind: 'blob',
     fileType: 'blob',
     sha256: 'sha-of-bytes',
+    converted: false,
     sizeBytes: input.data.length,
     storedMimeType: input.originalMimeType ?? 'application/octet-stream',
     mtime: 0,
@@ -241,7 +242,7 @@ describe('doc_write_blob', () => {
   it('reports the path, type, size and hash the pipeline stored, not the ones it was given', async () => {
     storeFile.mockResolvedValue({
       mountPointId: 'mp-1', relativePath: 'images/map.webp', kind: 'blob', fileType: 'blob',
-      sha256: 'sha-of-webp', sizeBytes: 3, storedMimeType: 'image/webp', mtime: 0,
+      sha256: 'sha-of-webp', converted: true, sizeBytes: 3, storedMimeType: 'image/webp', mtime: 0,
       fileId: 'f', linkId: 'l', blobId: 'b',
     });
 

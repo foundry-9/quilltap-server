@@ -77,7 +77,7 @@ export const memories = defineResource({
     '/api/v1/memories/[id]': {
       GET: { default: read('Get one memory with its tag details; does not stamp access') },
       PUT: {
-        default: write('Edit a memory through the edit chokepoint; changed text is re-embedded by the embedding provider', {
+        default: write('Edit a memory through the edit chokepoint; changed text is re-embedded by the embedding provider; 409 when `loaded` is sent and a changed field no longer holds that value', {
           input: updateMemorySchema,
           response: 'MemoryUpdatedResponse',
         }),

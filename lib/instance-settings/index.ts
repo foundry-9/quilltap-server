@@ -29,12 +29,15 @@ import { logger } from '@/lib/logger';
 import { patchSchemaOf } from '@/lib/schemas/patch-schema';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import {
+  ConsoleUploadsSchema,
   INSTANCE_SETTING_KEYS,
   InstanceSettingsSchema,
   PREFERENCE_GROUP_KEYS,
   PREFERENCE_KEYS,
   classOfInstanceSettingKey,
   defaultInstanceSettings,
+  type ConsoleUploadEntry,
+  type ConsoleUploads,
   type InstanceSettings,
   type InstanceSettingsPatch,
   type PreferenceGroupKey,
@@ -47,6 +50,7 @@ import {
   type StoredSettingRow,
 } from './preference-rows';
 import { isPortableInstanceSettingKey } from './portable';
+import { publishSettingsChanged } from './realtime';
 import {
   BrahmaConsoleSettingsSchema,
   type BrahmaConsoleSettings,
@@ -104,6 +108,7 @@ const KEY_FILE_REFERENCE_SWEEP_ARCHIVE = 'fileReferenceSweepArchive';
 /** Key the version guard writes (see `lib/startup/version-guard.ts`). */
 const KEY_HIGHEST_APP_VERSION = 'highest_app_version';
 const KEY_WORKSPACE_SCOPE_ID = 'workspaceScopeId';
+const KEY_CONSOLE_UPLOADS = 'consoleUploads';
 
 // Every default is the registry's (`./keys.ts`): one copy each.
 const DEFAULTS = INSTANCE_SETTING_KEYS;
@@ -140,12 +145,14 @@ async function readSetting(key: string): Promise<string | null> {
   }
 }
 
+/** Write one key, and tell every open window unless it is a `state` key. */
 async function writeSetting(key: string, value: string): Promise<void> {
   await rawQuery(
     'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ' +
       'ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"',
     [key, value],
   );
+  if (classOfInstanceSettingKey(key) !== 'state') publishSettingsChanged([key]);
 }
 
 /**
@@ -658,6 +665,51 @@ export async function getOrCreateWorkspaceScopeId(): Promise<string | null> {
   }
 }
 
+/** One change to the console upload ledger at a time: each is a read and a write. */
+const consoleUploadsLock = createKeyedLock('instance-settings.console-uploads');
+
+/**
+ * The files the consoles' composers uploaded that the daily maintenance has
+ * not settled yet, by link id (#1055). An unreadable ledger reads as empty:
+ * a file with no mark is never swept.
+ */
+export async function getConsoleUploads(): Promise<ConsoleUploads> {
+  return readJsonSetting(KEY_CONSOLE_UPLOADS, ConsoleUploadsSchema, {});
+}
+
+/**
+ * Mark a stored file as a console upload. Parent only: in the job child it
+ * throws {@link InstanceSettingsWriteInChildError}.
+ */
+export async function recordConsoleUpload(linkId: string, entry: ConsoleUploadEntry): Promise<void> {
+  if (isJobChild()) throw new InstanceSettingsWriteInChildError([KEY_CONSOLE_UPLOADS]);
+  await consoleUploadsLock('ledger', async () => {
+    const uploads = await getConsoleUploads();
+    await writeJsonSetting(KEY_CONSOLE_UPLOADS, ConsoleUploadsSchema, { ...uploads, [linkId]: entry });
+    logger.debug('[InstanceSettings] Recorded a console upload', { linkId, folder: entry.folder });
+  });
+}
+
+/**
+ * Take settled uploads off the ledger: sent, deleted, or the person's own now.
+ * Parent only: in the job child it throws {@link InstanceSettingsWriteInChildError}.
+ */
+export async function forgetConsoleUploads(linkIds: readonly string[]): Promise<void> {
+  if (isJobChild()) throw new InstanceSettingsWriteInChildError([KEY_CONSOLE_UPLOADS]);
+  if (linkIds.length === 0) return;
+  await consoleUploadsLock('ledger', async () => {
+    const settled = new Set(linkIds);
+    const entries = Object.entries(await getConsoleUploads());
+    const left = entries.filter(([linkId]) => !settled.has(linkId));
+    if (left.length === entries.length) return;
+    await writeJsonSetting(KEY_CONSOLE_UPLOADS, ConsoleUploadsSchema, Object.fromEntries(left));
+    logger.debug('[InstanceSettings] Forgot settled console uploads', {
+      forgotten: entries.length - left.length,
+      left: left.length,
+    });
+  });
+}
+
 /**
  * Read the version guard's tripwire (`highest_app_version`): the highest
  * Quilltap version that has opened this database, or null when never written
@@ -796,8 +848,8 @@ export async function getInstanceSettings(): Promise<InstanceSettings> {
  * A one-column field is replaced whole (a nested object included); the
  * fields of a group key are written one by one over what is stored. Each
  * value is validated against its schema first, and every touched key is
- * written in one transaction; writes for the instance are serialized. Parent
- * only: in the job child it throws {@link InstanceSettingsWriteInChildError}.
+ * written in one transaction; writes for the instance are serialized. Every
+ * open window is then told to read its settings again. Parent only: in the job child it throws {@link InstanceSettingsWriteInChildError}.
  */
 export async function updateInstanceSettings(patch: InstanceSettingsPatch): Promise<InstanceSettings> {
   const fields = Object.keys(patch);
@@ -808,7 +860,7 @@ export async function updateInstanceSettings(patch: InstanceSettingsPatch): Prom
   const validated = InstanceSettingsPatchSchema.parse(patch) as InstanceSettingsPatch;
   logger.debug('[InstanceSettings] Updating instance settings', { fields });
   const { runAtomicallyOnMainDb } = await loadMainDb();
-  return settingsWriteChain('instance', async () =>
+  const updated = await settingsWriteChain('instance', async () =>
     runAtomicallyOnMainDb('Instance settings', (db) => {
       const select = db.prepare(SELECT_PREFERENCES);
       const stored = new Map(
@@ -832,6 +884,8 @@ export async function updateInstanceSettings(patch: InstanceSettingsPatch): Prom
       return assembleInstanceSettings(select.all(...PREFERENCE_KEY_LIST.params) as StoredSettingRow[]);
     }),
   );
+  if (fields.length > 0) publishSettingsChanged(fields);
+  return updated;
 }
 
 export {
@@ -842,6 +896,8 @@ export {
 } from './keys';
 export { isPortableInstanceSettingKey } from './portable';
 export type {
+  ConsoleUploadEntry,
+  ConsoleUploads,
   InstanceSettingClass,
   InstanceSettingKey,
   InstanceSettings,

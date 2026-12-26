@@ -60,13 +60,20 @@ async function forEachModel<T>(names: readonly string[], ask: (name: string) => 
   return results;
 }
 
-/** What the server says of one model. Throws when it does not answer. */
-async function askAbout(baseUrl: string, name: string): Promise<{ capabilities?: string[]; modelInfo?: Record<string, unknown> }> {
+/**
+ * What the server says of one model. Throws when it does not answer. The
+ * request has its own time limit unless the caller passes one.
+ */
+async function askAbout(
+  baseUrl: string,
+  name: string,
+  signal: AbortSignal = callSignal('modelList')
+): Promise<{ capabilities?: string[]; modelInfo?: Record<string, unknown> }> {
   const response = await fetch(`${baseUrl}/api/show`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'User-Agent': getQuilltapUserAgent() },
     body: JSON.stringify({ model: name }),
-    signal: callSignal('modelList'),
+    signal,
   });
   if (!response.ok) {
     throw new Error(`Ollama /api/show failed for ${name}: ${response.status}`);
@@ -95,24 +102,46 @@ function canEmbed(capabilities: string[] | undefined): boolean {
  * The names of the installed models that can do one kind of work. Throws when
  * the server does not list its models; a model it lists and will not describe
  * stays in, since nothing says it cannot do the work.
+ *
+ * All the descriptions share one time limit, so a server that lists its models
+ * and then stalls costs one wait, not one for every few models (#1088). The
+ * models not described by then stay in too.
  */
 export async function listInstalledModels(baseUrl: string, kind: 'chat' | 'embedding'): Promise<string[]> {
   const names = await installedModelNames(baseUrl);
   const suits = kind === 'chat' ? canChat : canEmbed;
+  const deadline = callSignal('modelList');
+  let undescribed = 0;
   const kept = await forEachModel(names, async (name) => {
-    try {
-      return suits((await askAbout(baseUrl, name)).capabilities);
-    } catch (error) {
-      logger.warn('Ollama did not describe a model; keeping it in the list', {
-        context: 'listInstalledModels',
-        baseUrl,
-        model: name,
-        kind,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return true;
+    if (!deadline.aborted) {
+      try {
+        return suits((await askAbout(baseUrl, name, deadline)).capabilities);
+      } catch (error) {
+        // Past the limit, one warning below speaks for every model left.
+        if (!deadline.aborted) {
+          logger.warn('Ollama did not describe a model; keeping it in the list', {
+            context: 'listInstalledModels',
+            baseUrl,
+            model: name,
+            kind,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          return true;
+        }
+      }
     }
+    undescribed++;
+    return true;
   });
+  if (undescribed > 0) {
+    logger.warn('Ollama did not describe every model in time; keeping the rest in the list', {
+      context: 'listInstalledModels',
+      baseUrl,
+      kind,
+      installed: names.length,
+      undescribed,
+    });
+  }
   const models = names.filter((_, i) => kept[i]);
   logger.debug('Listed installed Ollama models', {
     context: 'listInstalledModels',

@@ -34,7 +34,7 @@ const FOLDED_LENGTH = 150;
   host: { class: 'contents' },
   template: `
     @let one = memory();
-    <div class="qt-card" [class.opacity-75]="archived()">
+    <div class="qt-card">
       <div class="flex items-start justify-between gap-2 mb-2">
         <div class="flex-1 min-w-0"><p class="qt-text-label line-clamp-2">{{ one.summary }}</p></div>
         <div class="flex items-center gap-2 flex-shrink-0">

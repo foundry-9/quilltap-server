@@ -128,7 +128,7 @@ Open the **Providers** card in **Settings**, open the provider, and check that t
 
 ### A provider I set up has no connection profile
 
-The wizard makes a connection profile only for the chat model you choose, and for the background model if you chose **Manual**. If you set up a second chat provider and do not choose it for anything, the last step names it in a note under the summary table. Quilltap keeps an API key you validated, but it does not keep an address, such as the one for Ollama, unless a profile uses it.
+The wizard makes a connection profile only for the chat model you choose, and for the background model if you chose **Manual**. If you set up a second chat provider and do not choose it for anything, the last step names it in a note under the summary table. Quilltap keeps an API key you validated, but it does not keep an address, such as the one for Ollama, unless a profile uses it. An embedding or image profile you saved earlier counts: if you skip that step now, the profile stays as it is and keeps its address, and the note says so.
 
 To use that provider, do one of these:
 

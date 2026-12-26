@@ -8,7 +8,8 @@
  * (`/api/v1/documents?action=…`). Each helper here maps the core's outcomes
  * onto the status codes and messages the two routes share — a resolution
  * failure is a 400, a missing file a 404, a stale mtime or a taken rename
- * target a 409, a store that cannot take the write (being converted) a 423,
+ * target a 409, a store that cannot take the write (being converted) or a
+ * rename something else saved over while it was under way a 423,
  * a path the store or the disk refuses a 400 with a plain reason, anything
  * else a 500 with at most the system's error code (the log has the error
  * whole: its message can name a place on disk) — so a route keeps only what
@@ -356,20 +357,24 @@ export async function readDocumentResponse(
 // ============================================================================
 
 /**
- * The answer for a write, create, rename or delete the document's store
- * refused because it is being converted or is disabled (the document core's
- * `guardDocumentWrite`, a `FileOpError('CONFLICT')` naming the store and the
- * reason), or null for any other error.
+ * The answer for a `FileOpError('CONFLICT')`, or null for any other error. It
+ * has two sources, and each says in its own sentence what happened:
+ * - the document's store refused a write, create, rename or delete because it
+ *   is being converted or is disabled (the document core's
+ *   `guardDocumentWrite`, naming the store and the reason);
+ * - a rename in a folder-backed store was undone, because the file was saved
+ *   again, or another was saved at the new name, while it was under way
+ *   (`moveFileOnDisk`).
  *
  * A 423 (Locked), not a 409. On these routes a 409 already has a meaning the
  * pane acts on: a save's 409 is "the document changed elsewhere", which makes
  * Document Mode re-read the stored copy, and a rename's is "a file already
- * has that name". A store that cannot take the write is neither; a 423 reaches
- * the pane as a refusal, and it shows the store's own sentence.
+ * has that name". Neither source above is one of those; a 423 reaches the pane
+ * as a refusal, and it shows the error's own sentence.
  */
 function storeRefusalResponse(error: unknown, action: string, log: DocumentHttpLog): ApiResponse | null {
   if (!(error instanceof FileOpError) || error.code !== 'CONFLICT') return null;
-  logger.debug(`Store refused to ${action} ${log.subject}`, { ...log.fields, error: error.message });
+  logger.debug(`Refused to ${action} ${log.subject}`, { ...log.fields, error: error.message });
   return errorResponse(error.message, 423);
 }
 
@@ -457,7 +462,9 @@ export function resolveRenameTarget(
  * the route already resolved (so it is not resolved twice); the target is
  * resolved here. A taken destination is a 409, a missing source a 404, a
  * folder a 400, a store that cannot rename (`DatabaseStoreError`
- * UNSUPPORTED) or a name the disk will not hold a 400, anything else a 500.
+ * UNSUPPORTED) or a name the disk will not hold a 400, a store that cannot take
+ * it or a file saved over meanwhile a 423 ({@link storeRefusalResponse}),
+ * anything else a 500.
  */
 export async function renameDocumentResponse(
   ctx: DocumentAccessContext,

@@ -34,6 +34,7 @@ jest.mock('@/lib/logging/create-logger', () => ({
 }))
 
 const { executeReadConversationTool } = require('@/lib/tools/handlers/read-conversation-handler') as typeof import('@/lib/tools/handlers/read-conversation-handler')
+const { renderChatConversation } = require('@/lib/scriptorium/render-chat') as typeof import('@/lib/scriptorium/render-chat')
 
 const t = (n: number) => `2026-12-01T10:0${n}:00.000Z`
 const events = [
@@ -104,6 +105,61 @@ describe('read_conversation whisper visibility', () => {
     expect(result.markdown).toContain('### Message 4 (Ada)')
     expect(result.markdown).toContain('NOTE-ON-ADA-LINE')
     expect(result.markdown).not.toContain('NOTE-ON-BASIL-WHISPER')
+  })
+
+  describe('a seat without access to the history (#1024)', () => {
+    const lateRows = [
+      { id: 'm1', type: 'message', role: 'USER', content: 'PLAN: the silver, on Friday.', participantId: 'p-op', createdAt: t(1) },
+      { id: 'm2', type: 'message', role: 'USER', content: 'FACT: the bridge is down.', participantId: 'p-op', isEstablishedFact: true, createdAt: t(2) },
+      { id: 'm3', type: 'message', role: 'USER', content: 'Basil, do come in.', participantId: 'p-op', createdAt: t(4) },
+      { id: 'm4', type: 'message', role: 'ASSISTANT', content: 'SUMMARY: they planned a theft.', participantId: null, systemSender: 'librarian', systemKind: 'summary', createdAt: t(5) },
+    ]
+    const lateChat = (hasHistoryAccess: boolean) => ({
+      ...chat,
+      summaryAnchorMessageIds: ['m1'],
+      participants: [
+        { ...chat.participants[0], hasHistoryAccess: false, createdAt: t(0) },
+        { ...chat.participants[1], hasHistoryAccess, createdAt: t(3) },
+      ],
+    })
+    beforeEach(() => { mockGetMessages.mockResolvedValue(lateRows) })
+
+    it.each(['the current chat', 'another chat', 'a scene'])('reads %s from where it joined, and the established facts', async (via) => {
+      mockFindChatById.mockResolvedValue(lateChat(false))
+      mockResolveSceneStretch.mockResolvedValue({ chatId: 'chat-1', messageIds: new Set(lateRows.map((e) => e.id)) })
+      const input = { 'the current chat': {}, 'another chat': { conversationId: 'chat-1' }, 'a scene': { scene: 'scene-handle' } }[via]!
+      const { markdown } = await read(input, 'char-basil', via === 'the current chat' ? 'chat-1' : 'chat-other')
+      expect(markdown).toContain('Basil, do come in.')
+      expect(markdown).toContain('the bridge is down.')
+      expect(markdown).not.toContain('the silver')
+      expect(markdown).not.toContain('they planned a theft')
+      expect(markdown).toContain('### Message 2 (Operator)')
+    })
+
+    it('reads the interchange a search hit names, by the whole chat\'s number', async () => {
+      const lateJoiner = lateChat(false)
+      mockFindChatById.mockResolvedValue(lateJoiner)
+      // `search` reports the stored chunk's index, from the whole-chat render.
+      const stored = await renderChatConversation(lateJoiner as never)
+      const hit = stored!.interchanges.find((c) => c.content.includes('Basil, do come in.'))!
+      expect(hit.index).toBe(2)
+
+      const { markdown } = await read({ interchange_start: hit.index, interchange_end: hit.index }, 'char-basil')
+      expect(markdown).toContain('## Interchange 2\n')
+      expect(markdown).toContain('Basil, do come in.')
+      expect(markdown).not.toContain('the bridge is down.')
+      expect(markdown).toContain('_Showing interchanges 2–2. The ones you can read are numbered 1–2._')
+
+      const past = await executeReadConversationTool({ interchange_start: 7 }, { userId: 'u', chatId: 'chat-1', characterId: 'char-basil' })
+      expect(past).toEqual({ success: false, error: 'No interchanges in range 7–end (the interchanges you can read are numbered 1–2).' })
+    })
+
+    it('reads everything when it was given the history, and so does a seat there from the start', async () => {
+      mockFindChatById.mockResolvedValue(lateChat(true))
+      expect((await read({}, 'char-basil')).markdown).toContain('the silver')
+      mockFindChatById.mockResolvedValue(lateChat(false))
+      expect((await read({}, 'char-ada')).markdown).toContain('the silver')
+    })
   })
 
   it('gives the operator (no calling character) the whole chat', async () => {

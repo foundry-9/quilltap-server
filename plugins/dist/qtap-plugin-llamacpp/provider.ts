@@ -113,10 +113,14 @@ function toResponseFormat(params: LLMParams): Record<string, unknown> | undefine
  * The finish reason of a reply. Tool calls read as `tool_calls`, except when
  * the server says the reply reached its output limit: the last call was cut
  * off then, and the host must know that before it runs any of them.
+ *
+ * `null` when the server gave no reason, calls or not: a stream closed partway
+ * looks like that, and the host decides what to make of it (#1091).
  */
-function resolveFinishReason(reported: string | null | undefined, hasToolCalls: boolean): string {
+function resolveFinishReason(reported: unknown, hasToolCalls: boolean): string | null {
+  if (typeof reported !== 'string' || !reported) return null;
   if (reported === 'length') return 'length';
-  return hasToolCalls ? 'tool_calls' : (reported ?? 'stop');
+  return hasToolCalls ? 'tool_calls' : reported;
 }
 
 // `params.cacheKey` is ignored: llama-server keeps its own per-slot KV cache

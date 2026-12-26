@@ -8,7 +8,7 @@ jest.mock('@/lib/repositories/factory');
 jest.mock('@/lib/state/state-cascade', () => ({
   resolveStateCascade: jest.fn(async () => ({
     merged: {}, chatState: {}, projectState: {}, groupState: {}, generalState: {},
-    groupTier: { status: 'none', candidates: [] },
+    groupTier: { status: 'none', candidates: [] }, unreadableTiers: [],
   })),
 }));
 jest.mock('@/lib/pascal/custom-tools', () => ({

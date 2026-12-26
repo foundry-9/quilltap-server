@@ -8,6 +8,7 @@ const mockLogger = {
   info: jest.fn(),
   warn: jest.fn(),
   error: jest.fn(),
+  child: jest.fn().mockReturnThis(),
 }
 
 jest.mock('@/lib/background-jobs/queue-service', () => ({

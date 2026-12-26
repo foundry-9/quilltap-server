@@ -53,6 +53,7 @@ const {
   executeSearchScriptoriumTool,
   formatSearchScriptoriumResults,
 } = require('@/lib/tools/handlers/search-scriptorium-handler') as typeof import('@/lib/tools/handlers/search-scriptorium-handler')
+const { heardBySeat } = require('@/lib/chat/context/seat-reach') as typeof import('@/lib/chat/context/seat-reach')
 
 describe('search-scriptorium-handler', () => {
   const context = {
@@ -198,13 +199,9 @@ describe('search-scriptorium-handler', () => {
         seatHears: expect.any(Function),
       }
     )
-    // The character's hits are filtered by the one whisper rule (#692).
-    const { seatHears } = mockSearchConversationChunks.mock.calls[0][1] as {
-      seatHears: (seatId: string, message: Record<string, unknown>) => boolean
-    }
-    expect(seatHears('p-ada', { participantId: 'p-op', targetParticipantIds: ['p-basil'] })).toBe(false)
-    expect(seatHears('p-basil', { participantId: 'p-op', targetParticipantIds: ['p-basil'] })).toBe(true)
-    expect(seatHears('p-ada', { participantId: 'p-op' })).toBe(true)
+    // The character's hits are filtered by the one visibility rule (#692, #1024).
+    const { seatHears } = mockSearchConversationChunks.mock.calls[0][1] as { seatHears: unknown }
+    expect(seatHears).toBe(heardBySeat)
   })
 
   it('continues with conversation results when memory search fails', async () => {

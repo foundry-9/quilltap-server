@@ -201,7 +201,7 @@ describe('doc_write_file shrink guard (#655)', () => {
     const res = await write(lines(36), { allow_shrink: true });
 
     expect(res.success).toBe(true);
-    expect(mockWrite).toHaveBeenCalledWith(resolved, lines(36), undefined);
+    expect(mockWrite).toHaveBeenCalledWith(resolved, lines(36), 1, { mergeBase: null });
   });
 
   it('allows a small edit to an existing file', async () => {

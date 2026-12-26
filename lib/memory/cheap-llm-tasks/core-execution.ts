@@ -8,11 +8,10 @@ import { ensureOllamaWindow } from '@/lib/llm/ollama-window'
 import { estimateInputTokens, resolveLearnedContextWindow } from '@/lib/llm/output-ceiling'
 import { recordWindowSkip } from '@/lib/llm/window-skips'
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom'
-import type { LLMMessage, LLMParams, LLMResponse, StreamChunk } from '@/lib/llm/base'
+import type { LLMMessage, LLMParams, LLMResponse } from '@/lib/llm/base'
 import { buildCharacterCacheKey } from '@/lib/llm/cache-key'
-import { extractFinishReason } from '@/lib/llm/extract-finish-reason'
-import { normalizeContentBlockFormat } from '@/lib/llm/message-formatter'
-import { LLMStreamStalledError, withStallWatchdog } from '@/lib/llm/stream-watchdog'
+import { collectLLMStream } from '@/lib/llm/collect-stream'
+import { LLMStreamStalledError } from '@/lib/llm/stream-watchdog'
 import { selectionFromProfile, type CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -295,61 +294,6 @@ export function ranOutWhileAnswering(error: unknown): boolean {
 type ProviderAnswer = Pick<LLMResponse, 'content' | 'finishReason'> & Partial<Pick<LLMResponse, 'usage' | 'cacheUsage'>>
 
 /**
- * Read a provider stream to its end under the stall watchdog.
- *
- * Throws `LLMStreamStalledError` when the provider goes quiet, and
- * `CheapLLMTimeoutError` when it is still sending at the ceiling. Either way
- * the watchdog asks the provider's stream to close.
- */
-async function collectStream(
-  source: AsyncIterable<StreamChunk>,
-  budget: { firstChunkTimeoutMs: number; idleTimeoutMs: number; ceilingMs: number },
-  context: { taskType?: string; chatId?: string; characterId?: string; provider: string; model: string }
-): Promise<ProviderAnswer> {
-  const startedAt = Date.now()
-  let content = ''
-  let chunks = 0
-  let usage: ProviderAnswer['usage']
-  let cacheUsage: ProviderAnswer['cacheUsage']
-  let finishReason: string | null = null
-
-  for await (const chunk of withStallWatchdog(source, {
-    firstChunkTimeoutMs: budget.firstChunkTimeoutMs,
-    idleTimeoutMs: budget.idleTimeoutMs,
-    provider: context.provider,
-    modelName: context.model,
-    logContext: { context: 'cheap-llm', taskType: context.taskType, chatId: context.chatId, characterId: context.characterId },
-  })) {
-    chunks++
-    if (chunk.content) content += normalizeContentBlockFormat(chunk.content)
-    if (chunk.usage) usage = chunk.usage
-    if (chunk.cacheUsage) cacheUsage = chunk.cacheUsage
-    if (chunk.done) finishReason = extractFinishReason(chunk.rawResponse)
-
-    const elapsedMs = Date.now() - startedAt
-    if (!chunk.done && elapsedMs > budget.ceilingMs) {
-      logger.warn('[CheapLLM] Stream still sending at its ceiling; abandoning it', {
-        ...context,
-        ceilingMs: budget.ceilingMs,
-        elapsedMs,
-        chunks,
-        contentLength: content.length,
-      })
-      throw new CheapLLMTimeoutError(budget.ceilingMs, context.taskType)
-    }
-  }
-
-  logger.debug('[CheapLLM] Stream read to its end', {
-    ...context,
-    chunks,
-    contentLength: content.length,
-    finishReason,
-    elapsedMs: Date.now() - startedAt,
-  })
-  return { content, finishReason, usage, cacheUsage }
-}
-
-/**
  * Bounds a cheap-LLM attempt by its deadline, and says so in the log when it
  * fires — a stall used to be completely silent, which is what made the original
  * incident so hard to see.
@@ -618,11 +562,15 @@ async function sendToProvider(
   const stream = budget.stream
   const call = (params: LLMParams): Promise<ProviderAnswer> =>
     stream
-      ? untilRunStopped(() => collectStream(
-          provider.streamMessage(params, apiKey),
-          { ...stream, ceilingMs: CHEAP_LLM_STREAM_CEILING_MS },
-          { taskType, chatId, characterId, provider: selection.provider, model: selection.modelName }
-        ))
+      ? untilRunStopped(() => collectLLMStream(provider.streamMessage(params, apiKey), {
+          budget: { ...stream, ceilingMs: CHEAP_LLM_STREAM_CEILING_MS },
+          label: 'CheapLLM',
+          watchdogContext: 'cheap-llm',
+          provider: selection.provider,
+          model: selection.modelName,
+          logContext: { taskType, chatId, characterId },
+          onCeiling: (ceilingMs) => new CheapLLMTimeoutError(ceilingMs, taskType),
+        }))
       : provider.sendMessage(params, apiKey)
 
   const send = async (temperature: number | undefined): Promise<ProviderResponse> => {

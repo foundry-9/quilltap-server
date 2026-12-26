@@ -64,6 +64,7 @@ type MockBackgroundJobRepo = {
   update: jest.Mock;
   markReleasedFromHold: jest.Mock;
   updateQueuedPayload: jest.Mock;
+  updateQueuedPriority: jest.Mock;
   cleanupOldJobsByStatus: jest.Mock;
 };
 
@@ -72,7 +73,7 @@ const mockEnsureProcessorRunning = ensureProcessorRunning as jest.MockedFunction
 
 let backgroundJobs: MockBackgroundJobRepo;
 /** The queue `findAbsorbers` reads: filtered by type and status, as the repository does. */
-let queued: Array<{ id: string; type: string; status: string; payload: Record<string, unknown>; scheduledAt?: string }>;
+let queued: Array<{ id: string; type: string; status: string; payload: Record<string, unknown>; scheduledAt?: string; priority?: number }>;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -90,6 +91,7 @@ beforeEach(() => {
     update: jest.fn().mockResolvedValue({}),
     markReleasedFromHold: jest.fn().mockResolvedValue(true),
     updateQueuedPayload: jest.fn().mockResolvedValue(true),
+    updateQueuedPriority: jest.fn().mockResolvedValue(true),
     cleanupOldJobsByStatus: jest.fn().mockResolvedValue({ completed: 3, dead: 1 }),
   };
 
@@ -457,6 +459,90 @@ describe('enqueueContextSummary (#924)', () => {
   });
 });
 
+describe('a waiting job is raised to the lane of the request it absorbs (#1010)', () => {
+  const payload = { chatId: 'c1', connectionProfileId: 'p', forceRegenerate: false };
+  const summary = (status: string, priority: number) => [{ id: 'summary', type: 'CONTEXT_SUMMARY', status, payload, priority }];
+
+  it("raises the danger scan's summary when the operator asks for a rebuild", async () => {
+    queued = summary('PENDING', 100);
+    expect(await enqueueContextSummary(payload)).toBe('summary');
+    expect(backgroundJobs.updateQueuedPriority).toHaveBeenCalledTimes(1);
+    expect(backgroundJobs.updateQueuedPriority).toHaveBeenCalledWith('summary', 'PENDING', 400);
+    expect(backgroundJobs.create).not.toHaveBeenCalled();
+  });
+
+  it('never lowers one, and writes nothing for the same lane', async () => {
+    queued = summary('PENDING', 400);
+    await enqueueContextSummary(payload, { lane: 'backfill' });
+    await enqueueContextSummary(payload);
+    expect(backgroundJobs.updateQueuedPriority).not.toHaveBeenCalled();
+  });
+
+  it('leaves a running job alone', async () => {
+    const title = { chatId: 'c1', connectionProfileId: 'p', currentInterchange: 2 };
+    queued = [{ id: 'title', type: 'TITLE_UPDATE', status: 'PROCESSING', payload: title, priority: 100 }];
+    expect(await enqueueTitleUpdate(title)).toBe('title');
+    expect(backgroundJobs.updateQueuedPriority).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['fails', () => backgroundJobs.updateQueuedPriority.mockRejectedValue(new Error('disk full'))],
+    ['finds the job claimed', () => backgroundJobs.updateQueuedPriority.mockResolvedValue(false)],
+    ['is buffered in the job child', () => backgroundJobs.updateQueuedPriority.mockResolvedValue(undefined)],
+  ])('queues no duplicate when the raise %s', async (_label, arrange) => {
+    arrange();
+    queued = summary('PENDING', 100);
+    expect(await enqueueContextSummary(payload)).toBe('summary');
+    expect(backgroundJobs.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('a rewritten line whose turn already has a job (#1009)', () => {
+  const live = { chatId: 'c1', turnOpenerMessageId: 'u1', extractionAnchorMessageId: null, connectionProfileId: 'p' };
+  const reread = { ...live, backfill: true, reread: { messageIds: ['a1'], reason: 'message-edit' as const } };
+  const extraction = (id: string, status: string, payload: Record<string, unknown>, priority = 200) =>
+    ({ id, type: 'MEMORY_EXTRACTION', status, payload, priority });
+
+  it('takes the place of a waiting live job, in the lane that job had', async () => {
+    queued = [extraction('waiting', 'PENDING', live)];
+    expect(await enqueueMemoryExtraction(reread)).toBe('waiting');
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenCalledWith('waiting', 'PENDING', reread);
+    expect(backgroundJobs.updateQueuedPriority).not.toHaveBeenCalled();
+    expect(backgroundJobs.create).not.toHaveBeenCalled();
+  });
+
+  it.each([['live', live], ['whole', { ...live, backfill: true }]])('gets a job of its own beside a running %s one', async (_label, running) => {
+    queued = [extraction('running', 'PROCESSING', running)];
+    expect(await enqueueMemoryExtraction(reread)).toBe('job-123');
+    expect(backgroundJobs.create).toHaveBeenCalledWith(expect.objectContaining({ payload: reread }));
+  });
+
+  it("a running reread's follow-up leaves a waiting live job alone and gets its own row", async () => {
+    queued = [extraction('running', 'PROCESSING', reread, 100), extraction('waiting', 'PENDING', live)];
+    // The job child's buffered write: it answers nothing, and may miss when the parent applies it.
+    backgroundJobs.updateQueuedPayload.mockResolvedValue(undefined);
+    expect(await enqueueMemoryExtraction(reread, { lane: 'backfill', maxAttempts: 2, skipDedupCheck: true })).toBe('job-123');
+    expect(backgroundJobs.updateQueuedPayload).not.toHaveBeenCalled();
+    expect(backgroundJobs.create).toHaveBeenCalledWith(expect.objectContaining({ payload: reread, priority: 100, maxAttempts: 2 }));
+  });
+
+  it('absorbs a live request while it waits, and keeps its whole reading', async () => {
+    queued = [extraction('reread', 'PENDING', reread, 100)];
+    expect(await enqueueMemoryExtraction(live)).toBe('reread');
+    expect(backgroundJobs.updateQueuedPayload).not.toHaveBeenCalled();
+    expect(backgroundJobs.updateQueuedPriority).toHaveBeenCalledWith('reread', 'PENDING', 200);
+  });
+
+  it('takes in a second rewrite, keeping the lines of both', async () => {
+    queued = [extraction('reread', 'PENDING', reread, 100)];
+    const second = { ...reread, reread: { messageIds: ['a1b'], reason: 'swipe-regenerate' as const } };
+    expect(await enqueueMemoryExtraction(second)).toBe('reread');
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenCalledWith('reread', 'PENDING', {
+      ...second, reread: { messageIds: ['a1', 'a1b'], reason: 'swipe-regenerate' },
+    });
+  });
+});
+
 describe('a turn that gets another line while its extraction runs (#956)', () => {
   const live = { chatId: 'c1', turnOpenerMessageId: 'u1', extractionAnchorMessageId: null, connectionProfileId: 'p' };
   const job = (id: string, status: string, overrides: Record<string, unknown> = {}) => ({
@@ -550,6 +636,14 @@ describe('a turn that gets another line while its extraction runs (#956)', () =>
       expect(await wait([])).toBeNull();
       expect(await wait([job('other-turn', 'PROCESSING', { payload: { ...live, turnOpenerMessageId: 'u0' } })])).toBeNull();
       expect(await wait([job('fold', 'PROCESSING', { payload: { ...live, pass: 'episode-fold' } })])).toBeNull();
+    });
+
+    it('holds back a reread of a rewritten line behind any job of its turn (#1009)', async () => {
+      const payload = { ...live, backfill: true, reread: { messageIds: ['a1'], reason: 'message-edit' } };
+      const self = { ...mine, payload };
+      expect(await wait([job('earlier', 'PROCESSING')], self)).not.toBeNull();
+      expect(await wait([job('earlier', 'PROCESSING', { payload: { ...live, backfill: true } })], self)).not.toBeNull();
+      expect(await wait([], self)).toBeNull();
     });
 
     it('never holds back a backfill, and runs when the queue cannot be read', async () => {

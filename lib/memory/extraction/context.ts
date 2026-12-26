@@ -32,6 +32,7 @@ import {
   renderOtherCanonBlock,
   renderSelfCanonBlock,
 } from '../cheap-llm-tasks/canon'
+import { historyCutOf } from './window'
 import type { ExtractionClock, OrientingContext } from './prompts/shared'
 import { resolveExtractionRoute, type ExtractionRoute } from './route'
 import { createRateLimiter, type RateLimiter } from './rate-limit'
@@ -88,7 +89,8 @@ export interface ExtractionContext {
    * seat knew them by when the turn was spoken (`transcript.turnTimestamp`) —
    * a disguise's to a stranger, "P (W in disguise)" to someone in on it. The
    * holder's own slices keep their own name. A whisper the holder's seat
-   * neither sent nor received is left out (`transcriptVisibleTo`).
+   * neither sent nor received is left out, and so is what was said in the turn
+   * before the holder's history begins (`transcriptVisibleTo`, #1103).
    */
   transcriptFor(holderId: string, transcript: TurnTranscript): Promise<TurnTranscript>
   /** The user-controlled character, when one is seated. */
@@ -106,8 +108,13 @@ export interface ExtractionContext {
   /** What `holderId` already knows about `aboutId` (`Others/<name>.md`, identity, digest). Memoised. */
   canonFor(holderId: string, aboutId: string): Promise<{ block: string; source: string }>
   project: { id: string | null; description: string | null }
-  /** Background for the prompt footer, never a memory source. */
-  orienting: OrientingContext
+  /**
+   * Background for the prompt footer of one holder's call, never a memory
+   * source. The chat's running summary is left out for a holder that joined
+   * without the history it covers (`summaryReaders`, #1092). A call whose
+   * result several holders share must not carry it.
+   */
+  orientingFor(holderId: string): Promise<OrientingContext>
   route: ExtractionRoute
   rateLimit: RateLimiter
   /**
@@ -132,6 +139,11 @@ export interface ExtractionContext {
 }
 
 export interface BuildExtractionContextOptions {
+  /**
+   * Which characters may not read the chat's running summary: `summaryReaders`
+   * (`lib/chat/context/seat-reach.ts`), handed in because that is a layer up.
+   */
+  summaryReaders: (chat: ChatMetadata, events: ReadonlyArray<MessageEvent>) => { withheld: string[] }
   dryRun?: boolean
   /** The profile the unit of work runs against (budget, cost, cheap-LLM base). */
   connectionProfile?: ConnectionProfile
@@ -140,7 +152,11 @@ export interface BuildExtractionContextOptions {
   chat?: ChatMetadata
   /** The chat's message rows, when the caller already holds them. */
   messages?: MessageEvent[]
-  /** Overrides `chat.contextSummary` as background (a fold passes the summary it just wrote). */
+  /**
+   * Overrides `chat.contextSummary` as background (a fold passes the summary it
+   * just wrote). `chat` must then carry that summary's anchors: they decide who
+   * may be shown it.
+   */
   chatContextSummary?: string | null
   /** Characters outside the chat's seats to hydrate (a Carina answerer). */
   extraCharacterIds?: string[]
@@ -244,7 +260,7 @@ async function loadProjectDescription(projectId: string | null, chatId: string):
 export async function buildExtractionContext(
   chatId: string,
   userId: string,
-  opts: BuildExtractionContextOptions = {},
+  opts: BuildExtractionContextOptions,
 ): Promise<ExtractionContext> {
   const repos = getRepositories()
   const chat = opts.chat ?? (await repos.chats.findById(chatId))
@@ -381,14 +397,20 @@ export async function buildExtractionContext(
     (await viewFor(holderId, at)).cast
 
   const transcriptFor = async (holderId: string, whole: TurnTranscript): Promise<TurnTranscript> => {
-    // A whisper the holder neither sent nor received is not theirs to remember.
+    // A whisper the holder neither sent nor received is not theirs to remember,
+    // nor is a line spoken before their history begins: the cut as it stood
+    // when the turn ended, so an earlier stay's turns are still theirs.
     const holderSeat = cast.get(holderId)?.participantId ?? null
-    const transcript = transcriptVisibleTo(whole, holderSeat)
+    const historyCut = holderSeat
+      ? await historyCutOf({ chat, messages: ctx.messages }, holderId, whole.latestAssistantMessageId ?? whole.turnOpenerMessageId)
+      : null
+    const transcript = transcriptVisibleTo(whole, holderSeat, historyCut)
     if (transcript !== whole) {
-      logger.debug('[Extraction] Left whispers out of a holder\'s transcript', {
+      logger.debug('[Extraction] Cut a holder\'s transcript to what it heard', {
         chatId: chat.id,
         holderId,
         holderSeat,
+        historyCut,
         slicesBefore: whole.characterSlices.length + (whole.priorSlices?.length ?? 0),
         slicesAfter: transcript.characterSlices.length + (transcript.priorSlices?.length ?? 0),
         openerKept: transcript.userMessage !== null || whole.userMessage === null,
@@ -412,6 +434,26 @@ export async function buildExtractionContext(
   const selfCanon = new Map<string, Promise<string>>()
   const tellings = new Map<string, Promise<string[]>>()
   const otherCanon = new Map<string, Promise<{ block: string; source: string }>>()
+  const chatContextSummary = (opts.chatContextSummary !== undefined ? opts.chatContextSummary : chat.contextSummary) ?? null
+  // Who may not be shown the summary: `summaryReaders` decides. A holder with
+  // the history, or with no seat here (a Carina answerer), needs no asking, so
+  // the transcript is read only for the rest. Unreadable, it is withheld from them.
+  const seatsWithoutHistory = new Set(
+    chat.participants.filter(p => p.characterId && !p.hasHistoryAccess).map(p => p.characterId as string),
+  )
+  let withheldFrom: Promise<ReadonlySet<string>> | null = null
+  const isSummaryWithheld = async (holderId: string): Promise<boolean> => {
+    if (!seatsWithoutHistory.has(holderId)) return false
+    withheldFrom ??= (async () => new Set(opts.summaryReaders(chat, await ctx.messages()).withheld))().catch((error) => {
+      logger.warn('[Extraction] Could not check who may read the running summary; withheld', {
+        chatId: chat.id,
+        error: getErrorMessage(error),
+      })
+      return seatsWithoutHistory
+    })
+    return (await withheldFrom).has(holderId)
+  }
+
   let messagesPromise: Promise<MessageEvent[]> | null = opts.messages ? Promise.resolve(opts.messages) : null
 
   const ctx: ExtractionContext = {
@@ -494,9 +536,13 @@ export async function buildExtractionContext(
       return entry
     },
     project: { id: projectId, description: projectDescription },
-    orienting: {
-      projectDescription,
-      chatContextSummary: opts.chatContextSummary !== undefined ? opts.chatContextSummary : chat.contextSummary ?? null,
+    async orientingFor(holderId) {
+      if (!chatContextSummary || !(await isSummaryWithheld(holderId))) return { projectDescription, chatContextSummary }
+      logger.debug('[Extraction] Left the running summary out of a holder\'s prompt: it covers what was said before the holder\'s history begins', {
+        chatId: chat.id,
+        holderId,
+      })
+      return { projectDescription, chatContextSummary: null }
     },
     route,
     rateLimit: createRateLimiter(

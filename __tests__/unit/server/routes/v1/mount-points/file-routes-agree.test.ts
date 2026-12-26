@@ -14,7 +14,8 @@
  *     the router left in a decoded path is part of the name, and both normalise a path once (`a//b.webp`, `./x`) before looking it up;
  *   - `PATCH .../files/<path>` with `rename` and a `description` the file
  *     cannot carry refuses before it renames anything;
- *   - `POST ?action=delete-file` on a missing path is the item DELETE's 404,
+ *   - `POST ?action=delete-file` on a missing path is the item DELETE's 404, and
+ *     it refuses a file in use as that route does, unless `dissociate` (#1030),
  *     and `?action=unlink-file` normalises its path and maps its refusals.
  *
  * The real action dispatch runs.
@@ -115,7 +116,7 @@ const idParams = () => Promise.resolve({ id: 'store-1' });
 
 const STORED = {
   mountPointId: 'store-1', relativePath: 'notes/a.md', kind: 'document', fileType: 'markdown',
-  sha256: 'abc', sizeBytes: 3, storedMimeType: 'text/markdown', mtime: 1,
+  sha256: 'abc', converted: false, sizeBytes: 3, storedMimeType: 'text/markdown', mtime: 1,
 };
 
 beforeEach(() => {
@@ -150,6 +151,12 @@ describe('PUT .../files/<path> (#396)', () => {
     const body = await res.json();
     expect(body.relativePath).toBe('pic.webp');
     expect(body.sha256).toBe('webp-sha');
+  });
+
+  it.each([true, false])('says whether the store converted the bytes: %s (#1097)', async (converted) => {
+    storeMock.mockResolvedValue({ ...STORED, relativePath: 'map.webp', kind: 'blob', fileType: 'blob', converted });
+    const res = await PUT(jsonReq(`${BASE}/files/map.webp`, 'PUT', { content: 'eA==', encoding: 'base64' }), filesParams('map.webp') as any);
+    expect((await res.json()).converted).toBe(converted);
   });
 
   it('?action=typo is a 400 and writes nothing', async () => {
@@ -308,7 +315,55 @@ describe('POST ?action=delete-file (#397)', () => {
     deleteFileMock.mockResolvedValue({ deleted: true, mountPointId: 'store-1', path: 'a.md' });
     const res = await ACTION_POST(jsonReq(`${BASE}?action=delete-file`, 'POST', { path: 'a.md' }), idParams() as any);
     expect(res.status).toBe(200);
-    expect((await res.json()).deleted).toBe(true);
+    expect(await res.json()).toEqual({ deleted: true, mountPointId: 'store-1', path: 'a.md' });
+  });
+
+  describe('a file in use (#1030)', () => {
+    const LINK = {
+      id: 'link-1', fileId: 'file-1', mountPointId: 'store-1', relativePath: 'images/portrait.webp', fileName: 'portrait.webp',
+      originalFileName: null, originalMimeType: 'text/plain', sha256: 'abc', fileSizeBytes: 3,
+    };
+    let ottoline: { id: string; name: string; defaultImageId: string | null; avatarOverrides: never[] };
+
+    beforeEach(() => {
+      ottoline = { id: 'char-1', name: 'Ottoline', defaultImageId: 'link-1', avatarOverrides: [] };
+      const characters = {
+        findByDefaultImageIds: jest.fn(async (ids: string[]) => (ids.includes(ottoline.defaultImageId ?? '') ? [ottoline] : [])),
+        findByAvatarOverrideImageIds: jest.fn(async () => []),
+        update: jest.fn(async (_id: string, patch: object) => Object.assign(ottoline, patch)),
+      };
+      jest.mocked(getRepositories).mockReturnValue({ characters } as never);
+      Object.assign(repos, { characters, docMountLinkMeta: { findSubjectsByLinkIds: jest.fn(async () => new Map()) } });
+      Object.assign(repos.docMountFileLinks, {
+        findByIdWithContent: jest.fn(async () => LINK),
+        removeSubjects: jest.fn(async () => 0),
+      });
+      repos.docMountFileLinks.findByMountPointAndPath.mockImplementation(async (_id: string, p: string) => (p === LINK.relativePath ? LINK : null));
+      deleteFileMock.mockResolvedValue({ deleted: true, mountPointId: 'store-1', path: LINK.relativePath });
+    });
+
+    afterEach(() => {
+      repos.docMountFileLinks.findByMountPointAndPath.mockImplementation(async () => null);
+    });
+
+    it.each(['images/portrait.webp', './images/portrait.webp'])('is refused, naming the uses, and stays (%s)', async (path) => {
+      const res = await ACTION_POST(jsonReq(`${BASE}?action=delete-file`, 'POST', { path }), idParams() as any);
+      expect(res.status).toBe(400);
+      expect((await res.json()).details).toEqual({
+        code: 'FILE_HAS_ASSOCIATIONS',
+        associations: { characters: [{ id: 'char-1', name: 'Ottoline', usage: 'default' }], messages: [] },
+      });
+      expect(deleteFileMock).not.toHaveBeenCalled();
+      expect(ottoline.defaultImageId).toBe('link-1');
+    });
+
+    it('goes with dissociate, and its uses are cleared', async () => {
+      const res = await ACTION_POST(jsonReq(`${BASE}?action=delete-file`, 'POST', { path: LINK.relativePath, dissociate: true }), idParams() as any);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ deleted: true, mountPointId: 'store-1', path: LINK.relativePath });
+      expect(ottoline.defaultImageId).toBeNull();
+      expect(deleteFileMock).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

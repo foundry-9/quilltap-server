@@ -303,6 +303,29 @@ describe('buildTurnTranscript — user-controlled characters', () => {
     expect(transcript.characterSlices[0].isUserControlled).toBe(true)
   })
 
+  it.each([
+    ['', {}],
+    ['  \n', {}],
+    ['', { isEstablishedFact: true }],
+  ])('reads files sent with no words as a turn nobody spoke first in (%j, %j) (#1094)', (content, over) => {
+    const messages: MessageEvent[] = [
+      userMsg('u-1', 'I bar the door.', { participantId: 'participant-user' }),
+      assistantMsg('a-1', 'participant-a', 'Avery nods.'),
+      userMsg('u-2', content, { participantId: 'participant-user', attachments: ['file-1'], ...over }),
+      assistantMsg('a-2', 'participant-a', 'Avery studies the map.'),
+    ]
+
+    const transcript = buildTurnTranscript(messages, ucParticipants, ucCharacterMap, {
+      turnOpenerMessageId: 'u-2',
+    })
+
+    // The turn still starts at the wordless post: only the reply after it is read.
+    expect(transcript.turnOpenerMessageId).toBe('u-2')
+    expect(transcript.userMessage).toBeNull()
+    expect(transcript.characterSlices.map(s => [s.characterId, s.text])).toEqual([['char-a', 'Avery studies the map.']])
+    expect(transcript.latestAssistantMessageId).toBe('a-2')
+  })
+
   it('does not slice a plain-human opener (no character participant)', () => {
     const messages: MessageEvent[] = [
       // No participantId — a human with no impersonated character.

@@ -20,6 +20,7 @@ import { getMemoryRecallSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
 import { publicErrorMessage } from '@/lib/public-error-text'
 import { loadSpeakerNames, type SpeakerNames } from '@/lib/chat/speaker-names'
+import { isSummaryWithheldFrom } from '@/lib/chat/summary-vault-copies'
 import { logger } from '@/lib/logger'
 import { loadOutwardCast, ROOM_VIEWER, seatViewer, type OutwardCharacter } from '@/lib/characters/outward'
 import { findActiveUserParticipant } from '@/lib/chat/turn-manager'
@@ -279,6 +280,7 @@ export async function assembleTurnRecall(input: TurnRecallInput): Promise<Recall
           uncensoredFallback: input.uncensoredFallback,
           maxContext: input.maxContext,
           fallbackQuery: recapRelevanceQuery,
+          summaryWithheld: pastChat => isSummaryWithheldFrom(pastChat, character.id),
         }
       : null,
     conversations: {

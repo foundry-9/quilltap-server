@@ -31,13 +31,17 @@ export interface AskCarinaToolContext {
    * SSE stream. Forwarded to `runCarinaQuery` as `onPosted`. Absent in the
    * autonomous-room/forked-child path (no client stream).
    */
-  emitCarinaAnswer?: (message: MessageEvent) => void;
+  emitCarinaAnswer?: (message: MessageEvent, endedWithoutReason: boolean) => void;
   /**
    * The calling turn's effect ceiling. The answerer's own tool loop inherits
    * it, and the Brahma Console is refused below `write`.
    */
   effectCeiling?: ToolEffect;
 }
+
+/** Told to the calling model with an answer whose provider never said why it stopped (#1107). */
+export const ANSWER_MAY_BE_INCOMPLETE_NOTE =
+  'The connection closed without saying the answer was finished, so its ending may be missing. If it breaks off, ask again.';
 
 const moduleLogger = logger.child({ module: 'ask-carina-handler' });
 
@@ -98,7 +102,16 @@ export async function executeAskCarinaTool(
     });
 
     if (result.ok) {
-      return { success: true, answer: result.answer };
+      moduleLogger.debug('ask_carina answered', {
+        chatId: context.chatId,
+        answererId: result.answererId,
+        endedWithoutReason: result.endedWithoutReason === true,
+      });
+      return {
+        success: true,
+        answer: result.answer,
+        ...(result.endedWithoutReason ? { note: ANSWER_MAY_BE_INCOMPLETE_NOTE } : {}),
+      };
     }
 
     // Post a Prospero error announcement so the operator can see what went wrong.
@@ -131,5 +144,6 @@ export async function executeAskCarinaTool(
  * Format the ask_carina output for inclusion in the calling LLM's context.
  */
 export function formatAskCarinaResults(output: AskCarinaToolOutput): string {
-  return output.success ? output.answer : (output.error || 'Carina was unable to answer.');
+  if (!output.success) return output.error || 'Carina was unable to answer.';
+  return output.note ? `${output.answer}\n\n[${output.note}]` : output.answer;
 }

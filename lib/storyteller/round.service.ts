@@ -121,17 +121,28 @@ async function bidForSeat(params: {
   return answered;
 }
 
-/** Close the chat's open or running round, if it has one. */
+/** Close every open or running round of the chat, including any left behind by an earlier one (#1071). */
 export async function abandonStorytellerRound(
   chatId: string,
   reason: 'superseded' | 'abandoned' = 'abandoned'
 ): Promise<void> {
   const repos = getRepositories();
-  const active = await repos.storytellerRounds.findActiveForChat(chatId);
-  if (!active) return;
-  await withRoundLock(active.id, () => repos.storytellerRounds.markClosed(active.id, reason));
+  const unclosed = await repos.storytellerRounds.findUnclosedForChat(chatId);
+  if (unclosed.length === 0) {
+    logger.debug('No storyteller round to close', { context: CONTEXT, chatId, reason });
+    return;
+  }
+  for (const round of unclosed) {
+    await withRoundLock(round.id, () => repos.storytellerRounds.markClosed(round.id, reason));
+  }
   publishRealtime('storytellerRounds', chatId);
-  logger.info('Storyteller round closed unrun', { context: CONTEXT, chatId, roundId: active.id, reason });
+  logger.info('Storyteller rounds closed unrun', {
+    context: CONTEXT,
+    chatId,
+    roundIds: unclosed.map((round) => round.id),
+    count: unclosed.length,
+    reason,
+  });
 }
 
 /**

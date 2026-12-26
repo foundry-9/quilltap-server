@@ -3,24 +3,16 @@
  * in is found whatever its case, so a link at `notes/a.md` reuses the folder
  * `Notes` instead of failing on the store's case-insensitive unique index.
  *
- * Guards: migrations/scripts/repair-doc-mount-file-link-folderids.ts
+ * Guards: migrations/lib/missing-folder-refs.ts
  */
 
 import path from 'path';
-
-jest.mock('../../../migrations/lib/logger', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}));
-
-jest.mock('../../../migrations/lib/progress', () => ({
-  reportProgress: jest.fn(),
-}));
 
 import {
   ensureFolderPathSync,
   FOLDER_FIND_SQL,
   FOLDER_INSERT_SQL,
-} from '../../../migrations/scripts/repair-doc-mount-file-link-folderids';
+} from '../../../migrations/lib/missing-folder-refs';
 
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 

@@ -1035,6 +1035,8 @@ export function isRecordOnlyMessage(
 /** The fields of a stored row that say who may read it. */
 type StoredRow = {
   id?: string
+  role?: string
+  attachments?: string[] | null
   swipeGroupId?: string | null
   swipeIndex?: number | null
   systemSender?: string | null
@@ -1045,10 +1047,23 @@ type StoredRow = {
 }
 
 /**
+ * What a model reads where the operator sent files and no words (#1094). The
+ * row is stored with an empty body, and a provider refuses an empty message;
+ * without a body the line would also lose its whisper mark.
+ */
+function withWordlessPostBody<T extends StoredRow>(row: T): T {
+  const count = row.attachments?.length ?? 0
+  if (row.role !== 'USER' || row.systemSender || count === 0 || row.content?.trim()) return row
+  return { ...row, content: count === 1 ? '[Shared a file without a message.]' : `[Shared ${count} files without a message.]` }
+}
+
+/**
  * The stored rows a seat may read: of a regenerated reply the newest version
  * only, no record-only rows, and no whisper the seat is not a party to.
  * Operator-only Prospero runs (run-tool with `private: true`) target the
  * userId, so no seat ever matches and they are left out of every context.
+ * A post of files alone is given a body here, for the turn and the compression
+ * look-up alike.
  *
  * Where the chat begins for the seat (`historyCutFor`) is applied after this:
  * the turn needs the earlier rows too, to tell a newcomer from a new chat.
@@ -1057,7 +1072,7 @@ export function seatReadableRows<T extends StoredRow>(
   stored: readonly T[],
   participantId: string | undefined,
 ): T[] {
-  const spoken = withoutSupersededSwipes(stored).filter(m => !isRecordOnlyMessage(m))
+  const spoken = withoutSupersededSwipes(stored).filter(m => !isRecordOnlyMessage(m)).map(withWordlessPostBody)
   return participantId ? filterWhisperMessages(spoken, participantId) : spoken
 }
 

@@ -136,7 +136,7 @@ export function makeExtractionContext(opts: TestContextOptions = {}): Extraction
     priorTellings: async () => [],
     canonFor: async (holderId: string, aboutId: string) => ({ block: `CANON ${holderId}→${aboutId}`, source: 'identity' }),
     project: { id: opts.projectId ?? null, description: opts.projectDescription ?? null },
-    orienting: { projectDescription: opts.projectDescription ?? null, chatContextSummary: opts.chatContextSummary ?? null },
+    orientingFor: async () => ({ projectDescription: opts.projectDescription ?? null, chatContextSummary: opts.chatContextSummary ?? null }),
     route: {
       cheapLLM: { provider: 'OPENAI', modelName: 'cheap-model', isLocal: false } as ExtractionContext['route']['cheapLLM'],
       uncensoredFallback: null,

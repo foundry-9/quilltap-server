@@ -449,7 +449,7 @@ Choose `"instance"` with care. Anyone who can run the tool can ask it about anyt
 
 Besides your prompt, the researcher is given the title of the chat, the tool's name, who ran it, and the recent conversation: up to the last 30 messages, and no more than about 12,000 characters. This is how it can answer a question like "and who was her father?" that only makes sense in context.
 
-It sees the conversation as the character who ran the tool sees it. Whispers that character sent or received are included. Whispers between other people are not. If no character ran the tool, only public messages are included. Tool calls and model reasoning are never included.
+It sees the conversation as the character who ran the tool sees it. Whispers that character sent or received are included. Whispers between other people are not. If the character joined the chat without **Include chat history in context**, the researcher reads it only from when they joined, apart from established facts. If no character ran the tool, only public messages are included. Tool calls and model reasoning are never included.
 
 Of the Staff's posts, only the ones that are part of the scene are included: the Host's scene-setting and any change to it, established facts, Pascal's earlier results, answers to inline `@Name` questions, and announcements you wrote yourself. The Staff's background notes are left out: project and store information, recalled memories, identity and outfit notes, document notices and the like. They are not conversation, and they would use up the allowance.
 
@@ -476,7 +476,7 @@ The panel appears wherever the run was started from:
 
 The panel disappears when the research ends. It is for you only: nothing in it is saved, no character sees it, and it is not sent to a model.
 
-If research fails, runs out of time or steps, or comes back empty, the result is the same as for any oracle: the answer becomes your `errorMessage` and the run continues.
+If research fails, runs out of time or steps, comes back empty, or the provider ends the answer without saying why, the result is the same as for any oracle: the answer becomes your `errorMessage` and the run continues. An answer that ended without a reason may be cut short, so Quilltap does not post it or file it.
 
 ## Message placeholders
 
@@ -615,7 +615,7 @@ Every effect's `when` is decided from the roll itself, before any effect writes 
 A value-writing effect has three parts.
 
 - **`when`** is optional. If you omit it, the effect fires on every run. It accepts everything an outcome's `when` does, plus one subject only effects can use: `outcome`, the winning row's state. `{ "outcome": { "eq": "failure" } }` fires only on a failure, and `{ "neq": "success" }` fires on anything short of a success.
-- **`target`** says where to write. `state.<path>` writes into persistent state, at the level where the key already lives (a counter kept in project state stays in project state), and defaults to the chat for a key found nowhere. `metadata.<key>` writes onto the rolling character's `metadata.json`; everything after `metadata.` is taken as the key, dots included. `progress.<id>.<field>` adjusts one of their progressions. Keys beginning with an underscore are reserved, and no tool can write them. See [Chat State](chat-state.md).
+- **`target`** says where to write. `state.<path>` writes into persistent state, at the level where the key already lives (a counter kept in project state stays in project state), and defaults to the chat for a key found nowhere. If a level's state cannot be read (for example because its `state.json` is not valid JSON), an effect whose key might live there is skipped, so that the value is not saved in the wrong place. `metadata.<key>` writes onto the rolling character's `metadata.json`; everything after `metadata.` is taken as the key, dots included. `progress.<id>.<field>` adjusts one of their progressions. Keys beginning with an underscore are reserved, and no tool can write them. See [Chat State](chat-state.md).
 - **`value`** is what to write. A JSON number or `true`/`false` is stored as it is. A JSON string is always an expression: a small closed arithmetic with `+`, `-`, `*`, `/`, parentheses, quoted text and the same `{{…}}` placeholders a message takes, such as `"{{value}} * 2"` or `"'rolled ' + {{dice}}"`. Adding a number to text joins them as text. An expression can be up to 500 characters, 64 tokens (numbers, operators, quoted pieces and placeholders) and 8 levels of parentheses.
 
 **Quote literal text inside the expression.** This is the most common mistake:
@@ -1028,7 +1028,7 @@ Other common problems:
 - **A trigger phrase does nothing.** Turn on **Auto-Run Custom Tools on Trigger Phrases**, make sure Custom Tools is on, and check that the phrase is in a message from you or a character (not from Pascal, Carina or other staff), and that it is not on a `Carina` question line. In Storyteller Mode, check the bid tier.
 - **A tool is the wrong version for a character.** Check the nearest store: the character's own vault wins over groups, projects and General.
 - **A roll is stuck waiting.** An intervenable tool is holding it for you. Look for the dialog, or turn off **Hold intervenable rolls for me**.
-- **A researched tool always gives its error line.** The technical reason is kept in the roll's record and in the logs. Common causes: the engine for `@Brahma` has no API key or cannot use tools, the research passed the 5-minute limit, or it used all its steps without writing an answer. Try a more capable model, or a simpler prompt.
+- **A researched tool always gives its error line.** The technical reason is kept in the roll's record and in the logs. Common causes: the engine for `@Brahma` has no API key or cannot use tools, the research passed the 5-minute limit, it used all its steps without writing an answer, or the provider ended the answer without saying why (see [Connection Profiles](connection-profiles.md)). Try a more capable model, or a simpler prompt.
 - **A researched tool is slow or expensive.** Each run makes several model calls. Lower **Let the Console take up to N turns**, choose a faster engine for `@Brahma`, or keep `research` for the tools that need it.
 - **A researched tool does not know something that is in a store.** With `"research": "chat"`, check that the character who ran it can read that store (see "What each reach can read"). Remember that a character with System Transparency off has no vaults read.
 - **A researched tool gives a different answer each time.** It invents what your stores do not say. File its answers with a `file` effect so later runs find them.

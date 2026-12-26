@@ -22,6 +22,7 @@ import { restore } from '@/lib/backup/restore/restore';
 import { parseBackupZip, getFileFromExtractedBackup } from '@/lib/backup/restore/archive';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import { getRepositories } from '@/lib/repositories/factory';
+import { setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache';
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { ChatMetadataBaseSchema } from '@/lib/schemas/chat.types';
 import { assembleInstanceSettings } from '@/lib/instance-settings/preference-rows';
@@ -1814,5 +1815,54 @@ describe('restore applies the plugin on/off choices at once (#609)', () => {
 
     expect(mockPersistPluginEnablement).not.toHaveBeenCalled()
     expect(mockReloadPlugins).not.toHaveBeenCalled()
+  })
+})
+
+describe("restore drops the job child's memory index once the memories are written (#1012)", () => {
+  const listener = jest.fn<void, [string]>()
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    setMemoryIndexChildListener(listener)
+  })
+
+  afterEach(() => {
+    setMemoryIndexChildListener(null)
+  })
+
+  const row = (id: string, characterId: string) => ({
+    ...ARCHIVED_AT,
+    id,
+    characterId,
+    content: id,
+    tags: [],
+    keywords: [],
+    relatedMemoryIds: [],
+  })
+
+  it('names each character once, after the last memory is written', async () => {
+    const { memoriesCreate } = buildRepoMocks()
+    primeArchive(makeBackupData({
+      memories: [row('mem-1', 'char-1'), row('mem-2', 'char-2'), row('mem-3', 'char-1')],
+    }))
+
+    await restore('/tmp/backup.zip', { mode: MODE })
+
+    expect(memoriesCreate).toHaveBeenCalledTimes(3)
+    expect(listener.mock.calls.map(([id]) => id).sort()).toEqual(['char-1', 'char-2'])
+    expect(Math.min(...listener.mock.invocationCallOrder))
+      .toBeGreaterThan(Math.max(...memoriesCreate.mock.invocationCallOrder))
+  })
+
+  it('still names the characters whose memories were written when another row fails', async () => {
+    const { memoriesCreate } = buildRepoMocks()
+    memoriesCreate.mockRejectedValueOnce(new Error('invalid_union'))
+    primeArchive(makeBackupData({
+      memories: [row('mem-1', 'char-1'), row('mem-2', 'char-2')],
+    }))
+
+    await restore('/tmp/backup.zip', { mode: MODE })
+
+    expect(listener.mock.calls).toEqual([['char-2']])
   })
 })

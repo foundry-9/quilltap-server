@@ -96,20 +96,58 @@ export function namesOfSeat(names: SpeakerNames, participantId: string): string[
   return [...all]
 }
 
+/** What {@link isSignedBySeat} needs of a chat's participant row. */
+export interface SignatureSeat {
+  id: string
+  characterId?: string | null
+  /** When the seat was added to the chat. */
+  createdAt?: string | null
+}
+
 /**
  * Whether something signed `name` at `at` is this seat's, when only the name
- * was stored. Two seats can go by one name (a disguise passed from hand to
- * hand), so the time decides. A time that does not place the seat under the
- * name (an import restamps its rows; older rows were signed with the real name
- * even in disguise) still answers yes when no other seat ever went by it. Pure.
+ * was stored. Two seats can go by one name in turn (a disguise passed from
+ * hand to hand), so the time decides; two can also share it at once, and then
+ * nothing tells them apart and the answer is no for both (#1017).
+ *
+ * `seats` are the chat's participants, removed ones included. A seat added
+ * after `at` wrote nothing then; one missing from `seats`, or with no usable
+ * time, counts as already seated. A seat that has left still counts, because an
+ * import restamps its rows to a time after it went. Two seats of one character
+ * (a merge can seat it again) are one writer.
+ *
+ * A time that does not place the seat under the name (an import's restamp;
+ * older rows were signed with the real name even in disguise) still answers
+ * yes when nobody else ever went by it.
+ *
+ * A renamed character is known only by its present name: the book keeps
+ * disguise spans, not renames. What it signed under the old name therefore
+ * reads as the work of whichever seat goes by that name now. Only a stored seat
+ * id could tell. Pure.
  */
 export function isSignedBySeat(
   names: SpeakerNames,
   participantId: string,
   name: string,
   at: string | null | undefined,
+  seats: ReadonlyArray<SignatureSeat> = [],
 ): boolean {
-  if (nameInForce(names, participantId, at) === name) return true
+  const seatById = new Map(seats.map(seat => [seat.id, seat]))
+  const characterId = seatById.get(participantId)?.characterId
+  const isWriter = (id: string) =>
+    id === participantId || (!!characterId && seatById.get(id)?.characterId === characterId)
+  const wasSeated = (id: string) => {
+    const since = seatById.get(id)?.createdAt
+    return !isTime(at) || !isTime(since) || Date.parse(since) <= Date.parse(at)
+  }
+
+  const ids = [...names.keys()]
+  const own = ids.filter(isWriter)
+  const others = ids.filter(id => !isWriter(id))
+  const wentByIt = (id: string) => wasSeated(id) && nameInForce(names, id, at) === name
+
+  if (own.some(wentByIt)) return !others.some(wentByIt)
+  if (!own.some(wasSeated)) return false
   if (!namesOfSeat(names, participantId).includes(name)) return false
-  return ![...names.keys()].some(id => id !== participantId && namesOfSeat(names, id).includes(name))
+  return !others.some(id => namesOfSeat(names, id).includes(name))
 }

@@ -24,6 +24,7 @@ import { TouchReturnSetting } from '../../editor/touch-return';
 import { Icon } from '../../ui/icon';
 import { Modal } from '../../ui/modal';
 import { QuillAnimation } from '../../ui/quill-animation';
+import { Spinner } from '../../ui/spinner';
 import { ToastsClear } from '../../ui/toast-clearance';
 import { ToastService } from '../../ui/toast.service';
 import { Tooltip, TooltipContent } from '../../ui/tooltip';
@@ -50,7 +51,7 @@ const ACCEPTED_FILES =
 @Component({
   selector: 'qt-chat-composer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon, Modal, NgTemplateOutlet, QuillAnimation, RichEditor, SalonSlot, ToastsClear, Tooltip, TooltipContent],
+  imports: [Icon, Modal, NgTemplateOutlet, QuillAnimation, RichEditor, SalonSlot, Spinner, ToastsClear, Tooltip, TooltipContent],
   host: { class: 'contents' },
   template: `
     <div class="qt-chat-composer" qtToastsClear>
@@ -59,7 +60,7 @@ const ACCEPTED_FILES =
           <qt-icon name="alert-triangle" class="w-5 h-5 flex-shrink-0" />
           <div class="flex-1">
             <p class="font-medium text-sm">No characters in this chat</p>
-            <p class="text-xs opacity-80 mt-0.5">Add a character to continue the conversation.</p>
+            <p class="text-xs mt-0.5">Add a character to continue the conversation.</p>
           </div>
         </div>
       }
@@ -127,6 +128,25 @@ const ACCEPTED_FILES =
                   </button>
                 </qt-tooltip>
               </div>
+            </div>
+          }
+        </div>
+
+        <div aria-live="polite">
+          @if (state.pendingUploads().length > 0) {
+            <div class="qt-chat-attachment-list mb-2">
+              @for (upload of state.pendingUploads(); track upload.key) {
+                <div class="qt-chat-attachment-chip">
+                  <qt-spinner svgClass="qt-chat-attachment-chip-icon" aria-hidden="true" />
+                  <span class="qt-text max-w-[150px] truncate">{{ upload.filename }}</span>
+                  <span class="qt-text-secondary">In transit…</span>
+                  <qt-tooltip content="Recall this upload">
+                    <button type="button" class="qt-chat-attachment-chip-remove" [attr.aria-label]="'Cancel upload of ' + upload.filename" (click)="state.cancelUpload(upload.key)">
+                      <qt-icon name="close" class="w-4 h-4" />
+                    </button>
+                  </qt-tooltip>
+                </div>
+              }
             </div>
           }
         </div>

@@ -24,6 +24,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { declarationSendsImages } from '@/lib/llm/attachment-support';
 import { providerAttachmentSupport } from '@/lib/plugins/provider-catalogue';
 import { profileSupportsMimeType } from '@/lib/llm/connection-profile-utils';
 
@@ -38,12 +39,8 @@ export function providerCanTransportImages(provider: string): boolean {
   const support = providerAttachmentSupport(provider.toUpperCase());
   if (!support) {
     logger.debug('[ImageTransport] No attachment declaration for provider; assuming it can send images', { provider });
-    return true;
   }
-  return (
-    support.supportsAttachments === true &&
-    (support.supportedMimeTypes ?? []).some(t => t.startsWith('image/'))
-  );
+  return declarationSendsImages(support);
 }
 
 /**

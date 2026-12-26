@@ -112,9 +112,10 @@ function setup(opts: {
         new Map(ids.filter((id) => subjects.has(id)).map((id) => [id, subjects.get(id)!]))),
     },
     characters: {
-      findByDefaultImageId: jest.fn(async (id: string) => characters.filter((c) => c.defaultImageId === id)),
-      findByAvatarOverrideImageId: jest.fn(async (id: string) =>
-        characters.filter((c) => c.avatarOverrides.some((o) => o.imageId === id))),
+      findByDefaultImageIds: jest.fn(async (ids: readonly string[]) =>
+        characters.filter((c) => c.defaultImageId !== null && ids.includes(c.defaultImageId))),
+      findByAvatarOverrideImageIds: jest.fn(async (ids: readonly string[]) =>
+        characters.filter((c) => c.avatarOverrides.some((o) => ids.includes(o.imageId)))),
       update: jest.fn(async (id: string, patch: Record<string, unknown>) => {
         const c = characters.find((x) => x.id === id)
         if (c) Object.assign(c, patch)
@@ -258,7 +259,7 @@ describe('deleteStoredFile', () => {
     const result = await deleteStoredFile('link-1', {}, mockRepos)
 
     expect(result).toMatchObject({ status: 'deleted', linkId: 'link-1' })
-    expect(mockRepos.characters.findByDefaultImageId).not.toHaveBeenCalledWith('row-old')
+    expect(mockRepos.characters.findByDefaultImageIds).toHaveBeenCalledWith(['link-1'])
   })
 
   it('answers not-found when the link was gone before the store delete reached it', async () => {
@@ -313,6 +314,45 @@ describe('deleteStoredFiles', () => {
     expect(jest.mocked(cleanupThumbnails).mock.calls.map(([id]) => id)).toEqual(IDS)
   })
 
+  it.each([[false], [true]])('looks characters up as often for 50 files as for 2 (dissociate: %s) (#1031)', async (dissociate) => {
+    const lookups = async (count: number) => {
+      const ids = Array.from({ length: count }, (_, i) => `link-${i}`)
+      setup({
+        links: ids.map((id) => link(id, `Avatars/${id}.webp`, `content-${id}`)),
+        // In use only when the uses may be cleared, so both runs delete every file.
+        characters: dissociate
+          ? [{ id: 'char-1', name: 'Ottoline', defaultImageId: null, avatarOverrides: ids.map((id) => ({ chatId: `chat-${id}`, imageId: id })) }]
+          : [],
+      })
+      expect(await deleteStoredFiles(ids, { dissociate }, mockRepos)).toMatchObject({ status: 'deleted', deleted: count })
+      return mockRepos.characters.findByDefaultImageIds.mock.calls.length
+        + mockRepos.characters.findByAvatarOverrideImageIds.mock.calls.length
+    }
+    expect(await lookups(50)).toBe(await lookups(2))
+  })
+
+  it('clears a portrait and many overrides together, in one update for each field, and keeps the rest', async () => {
+    const state = setup({
+      links: [link('link-1', 'Trip/a.webp'), link('link-2', 'Trip/b.webp', 'content-2'), link('link-3', 'Trip/c.webp', 'content-3')],
+      characters: [{
+        id: 'char-1',
+        name: 'Ottoline',
+        defaultImageId: 'link-1',
+        avatarOverrides: [
+          { chatId: 'chat-1', imageId: 'link-2' },
+          { chatId: 'chat-2', imageId: 'link-keep' },
+          { chatId: 'chat-3', imageId: 'link-3' },
+        ],
+      }],
+    })
+
+    await deleteStoredFiles(IDS, { dissociate: true }, mockRepos)
+
+    expect(state.characters[0]).toMatchObject({ defaultImageId: null, avatarOverrides: [{ chatId: 'chat-2', imageId: 'link-keep' }] })
+    expect(mockRepos.characters.update).toHaveBeenCalledTimes(2)
+    expect(state.links.size).toBe(0)
+  })
+
   it('deletes files nothing uses without dissociating, and counts only what went', async () => {
     const state = setup({ links: [link('link-1', 'Trip/a.webp'), link('link-2', 'Trip/b.webp', 'content-2')] })
 
@@ -350,6 +390,21 @@ describe('deleteStoreFileAtPath', () => {
 
     const done = await deleteStoreFileAtPath('mp-vault', 'photos/portrait.webp', { dissociate: true }, mockRepos)
     expect(done).toMatchObject({ status: 'deleted', linkId: 'link-1', dissociated: true })
+  })
+
+  it.each(['./photos/portrait.webp', '/photos//portrait.webp', 'photos\\portrait.webp'])('finds the link however the path is spelt: %s', async (typed) => {
+    setup({
+      links: [link('link-1', 'photos/portrait.webp', 'content-1', 'mp-vault')],
+      characters: [{ id: 'char-1', name: 'Ottoline', defaultImageId: 'link-1', avatarOverrides: [] }],
+    })
+    expect(await deleteStoreFileAtPath('mp-vault', typed, {}, mockRepos)).toMatchObject({ status: 'in-use', linkId: 'link-1' })
+    expect(mockDeleteFile).not.toHaveBeenCalled()
+  })
+
+  it('refuses a path that leaves the store', async () => {
+    setup({ links: [] })
+    await expect(deleteStoreFileAtPath('mp-vault', '../elsewhere.webp', {}, mockRepos)).rejects.toMatchObject({ code: 'INVALID_PATH' })
+    expect(mockDeleteFile).not.toHaveBeenCalled()
   })
 
   it('sends a file the index does not hold to the store\'s own delete', async () => {

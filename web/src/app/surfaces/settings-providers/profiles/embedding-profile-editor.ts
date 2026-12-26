@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 
 import { notifyQueueChange } from '@/lib/background-jobs/queue-status';
+import { sameModel } from '@/lib/llm/model-entry';
 import type { ApiKeyRow } from '@/lib/query/entity-lists';
 import { apiErrorMessage } from '@/lib/query/fetcher';
 import {
@@ -127,12 +128,28 @@ export class EmbeddingProfileEditor {
   private readonly fetchModels = injectFetchProviderModels('embedding');
   private readonly declaredModels = computed(() => (this.declared.data()?.modelsWithInfo ?? NO_MODELS) as EmbeddingModel[]);
 
-  /** Fetched models first (they are installed), then the declared ones not among them. */
+  /**
+   * Fetched models first (they are installed), then the declared ones not
+   * among them; `x` and `x:latest` are one model, offered once.
+   *
+   * It is offered under the name the form or the saved profile has for it, so
+   * the chosen model shows as chosen, and saving a profile does not rename its
+   * model: the server would take that for a new one and embed everything again.
+   */
   private readonly models = computed(() => {
-    const declared = this.declaredModels();
+    const { provider, modelName } = this.form.value();
+    const profile = this.profile();
     const fetched = this.fetched();
-    if (!fetched || fetched.provider !== this.form.value().provider || fetched.models.length === 0) return declared;
-    return [...fetched.models, ...declared.filter((one) => !fetched.models.some((other) => other.id === one.id))];
+    const namesInUse = [modelName, profile?.provider === provider ? profile.modelName : ''].filter(Boolean);
+
+    const offered: EmbeddingModel[] = [];
+    for (const model of [...(fetched?.provider === provider ? fetched.models : []), ...this.declaredModels()]) {
+      if (offered.some((other) => sameModel(other.id, model.id))) continue;
+      const id = namesInUse.find((name) => sameModel(name, model.id)) ?? model.id;
+      // A model with no name of its own is named by its id.
+      offered.push({ ...model, id, name: model.name === model.id ? id : model.name });
+    }
+    return offered;
   });
 
   protected readonly modelReady = computed(() => this.builtin() || this.form.value().modelName.trim().length > 0);
@@ -189,7 +206,8 @@ export class EmbeddingProfileEditor {
   protected chooseModel(modelName: string): void {
     // The vector size follows the model when the list knows it.
     const known =
-      this.declaredModels().find((one) => one.id === modelName) ?? this.fetched()?.models.find((one) => one.id === modelName);
+      this.declaredModels().find((one) => sameModel(one.id, modelName)) ??
+      this.fetched()?.models.find((one) => sameModel(one.id, modelName));
     this.form.update((draft) => ({
       ...draft,
       modelName,

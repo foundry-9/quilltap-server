@@ -12,16 +12,17 @@ import { moveResolvedFile, type ResolvedPath } from '@/lib/doc-edit';
 import { moveDatabaseDocument, DatabaseStoreError } from '@/lib/mount-index/database-store';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isJobChild } from '@/lib/process/runtime';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import { resolveProjectStore } from '@/lib/mount-index/reach';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { sameStorePath } from '@/lib/mount-index/store-path-fold';
-import { isAnotherFileOnDisk } from '@/lib/mount-index/same-disk-file';
+import { foldDiskPath, isAnotherFileOnDisk } from '@/lib/mount-index/same-disk-file';
 import { recordedMountPoint } from '@/lib/chat-documents/store-ref';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { statDocument, pathTaken } from './read';
-import { afterDocumentWrite } from './write';
+import { afterDocumentWrite, isPathTakenError } from './write';
 import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 
 export type RenameDocumentResult =
@@ -44,14 +45,40 @@ function mayBeCaseOnlyDiskRename(from: string, to: string): boolean {
 }
 
 /**
+ * Where a rename on disk that only respells the file's own name lands
+ * (`notes.md` to `Notes.md`, on a disk where the two are one file), or null
+ * for any other move. The resolver gives both ends the disk's spelling, so
+ * such a target resolves to the source itself: it looked taken, and the
+ * rename was refused (#1109). The name asked for is put back here.
+ *
+ * Null too when either path goes through a symbolic link (what is on disk then
+ * differs from it by more than its spelling): the file a link leads to is not
+ * the one to rename.
+ */
+function respelledOnDisk(from: ResolvedPath, to: ResolvedPath): ResolvedPath | null {
+  if (from.absolutePath !== to.absolutePath) return null;
+  const newName = path.posix.basename(to.relativePath);
+  if (path.posix.basename(from.relativePath) === newName) return null;
+  const { diskRelativePath, ...target } = to;
+  const asked = foldDiskPath(to.relativePath);
+  if (foldDiskPath(from.relativePath) !== asked || foldDiskPath(diskRelativePath ?? to.relativePath) !== asked) return null;
+  return { ...target, absolutePath: path.join(path.dirname(to.absolutePath), newName) };
+}
+
+/**
  * Move a document from one resolved path to another in the same store. A
  * database store moves the link row (`moveDatabaseDocument`); a filesystem
  * path is renamed on disk, its link re-pointed (`updateLinkLocation`), and
  * then refreshed ({@link afterDocumentWrite}).
  * Never overwrites: the source must be a file ({@link statDocument}), and the
  * destination must be held by nothing — a document, a folder or an uploaded
- * blob ({@link pathTaken}). `DatabaseStoreError` UNSUPPORTED (a target
- * extension the database store cannot hold) bubbles. Refused, before anything
+ * blob ({@link pathTaken}). A file that arrives there after that check is
+ * refused the same way: the move itself never replaces one, in either kind of
+ * store. A rename that changes only letter case is not held up by the file
+ * itself. `DatabaseStoreError` UNSUPPORTED (a target extension the database
+ * store cannot hold) bubbles, and so does the `FileOpError` CONFLICT of a move
+ * on disk that something else saved over while it was under way
+ * (`moveFileOnDisk`). Refused, before anything
  * is looked up, when the store is being converted or is disabled
  * ({@link guardDocumentWrite}).
  */
@@ -92,28 +119,50 @@ export async function renameDocument(
     return { ok: true };
   }
 
+  const respelled = respelledOnDisk(from, to);
+  if (respelled) {
+    logger.debug('renameDocument: only the spelling of the name changes on this disk', {
+      mountPointId: from.mountPointId,
+      from: from.relativePath,
+      to: to.relativePath,
+    });
+  }
+  const target = respelled ?? to;
   // On a case-sensitive disk `notes.md` and `Notes.md` are two files, and the
   // rename would replace the second.
-  const taken = mayBeCaseOnlyDiskRename(from.absolutePath, to.absolutePath)
-    ? await isAnotherFileOnDisk(from.absolutePath, to.absolutePath)
+  const taken = respelled || mayBeCaseOnlyDiskRename(from.absolutePath, to.absolutePath)
+    ? await isAnotherFileOnDisk(from.absolutePath, target.absolutePath)
     : await pathTaken(to);
   if (taken) {
     logger.debug('renameDocument: destination taken', { from: from.relativePath, to: to.relativePath });
     return { ok: false, reason: 'destination-taken' };
   }
   // A file in a folder-backed store keeps its index entry: its link is found
-  // before the disk move and re-pointed after it (`updateLinkLocation`, on
-  // `moveLink`), so its chunks, embeddings, caption and hard-link group move
+  // before the disk move and re-pointed after it (`updateLinkLocation`, at once
+  // in the job child too, #1116), so its chunks, embeddings, caption and hard-link group move
   // with it. Indexed afresh, the new path was a new file and the old one stayed
   // in search until the watcher saw it go.
   const link = from.mountPointId
     ? await getRepositories().docMountFileLinks.findByMountPointAndPath(from.mountPointId, from.relativePath)
     : null;
-  await moveResolvedFile(from, to);
+  try {
+    // The disk may have the new spelling already, and only the index not.
+    if (target.absolutePath !== from.absolutePath) await moveResolvedFile(from, target);
+  } catch (error) {
+    if (!isPathTakenError(error)) throw error;
+    logger.debug('renameDocument: a file arrived at the destination before the move', {
+      mountPointId: from.mountPointId,
+      from: from.relativePath,
+      to: to.relativePath,
+    });
+    return { ok: false, reason: 'destination-taken' };
+  }
   if (link && from.mountPointId) {
     const { updateLinkLocation } = await import('@/lib/mount-index/file-ops');
     await updateLinkLocation({
       linkId: link.id,
+      sourceMountPointId: from.mountPointId,
+      sourceRelativePath: link.relativePath,
       destMountPointId: to.mountPointId ?? from.mountPointId,
       destRelativePath: to.relativePath,
     });
@@ -123,7 +172,7 @@ export async function renameDocument(
     to: to.relativePath,
     linkMoved: !!link,
   });
-  afterDocumentWrite(to);
+  await afterDocumentWrite(target);
   return { ok: true };
 }
 
@@ -235,14 +284,36 @@ function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer) {
 }
 
 /**
+ * How a sweep re-points a row. In the job child a move in a database-backed
+ * store is only buffered, and the parent may yet leave it out, so nothing is
+ * saved here: the job's own reads show the new path (`followMove`), and the
+ * parent sweeps for the moves it made (`followOpenDocuments`, #1115). A file in
+ * a folder-backed store has moved on disk by now, in the child too.
+ */
+async function rowMover(
+  store: SweepStore,
+  repos: RepositoryContainer,
+): Promise<(row: ChatDocument, patch: Partial<ChatDocument>) => Promise<boolean>> {
+  const { mountPointId } = store;
+  if (isJobChild() && mountPointId && (await repos.docMountPoints.findById(mountPointId))?.mountType === 'database') {
+    logger.debug('Open documents follow a buffered move in this job only; the parent re-points them', { mountPointId });
+    return async (row, patch) => {
+      await repos.chatDocuments.followMove(row.id, patch, { mountPointId, filePath: row.filePath });
+      return true;
+    };
+  }
+  return async (row, patch) => !!(await repos.chatDocuments.update(row.id, patch));
+}
+
+/**
  * Keep every `chat_documents` row still pointing at the old path (any chat's,
  * or the standalone sentinel's) in step with a move, so an open document and
  * the recent-documents list follow it instead of 404ing on the next read.
  * Rows are matched by the store they reach, not the words they were recorded
  * with, so a file opened as `project` in one chat and by store name in another
- * follows a move made through either. Best-effort: the move already landed,
- * so a tracking failure is logged and never thrown. Returns how many rows
- * moved.
+ * follows a move made through either. Best-effort: the move already landed (or
+ * is buffered, {@link rowMover}), so a tracking failure is logged and never
+ * thrown. Returns how many rows moved.
  *
  * `mountPoint` is the store the caller addressed — the resolved store's id or
  * name, never a caller's `self` (bug 256).
@@ -266,6 +337,7 @@ export async function sweepChatDocumentsAfterMove(
   try {
     const repos = opts.repos ?? getRepositories();
     const sameStore = sameStoreMatcher(params, repos);
+    const moveRow = await rowMover(params, repos);
     const newDisplayTitle = params.newDisplayTitle ?? path.basename(params.newFilePath);
     const changesStore = !!params.newMountPointId && params.newMountPointId !== params.mountPointId;
     const newAddress = changesStore
@@ -277,7 +349,7 @@ export async function sweepChatDocumentsAfterMove(
     let rowsUpdated = 0;
     for (const row of await repos.chatDocuments.findByFilePath(params.oldFilePath)) {
       if (!(await sameStore(row))) continue;
-      const updated = await repos.chatDocuments.update(row.id, {
+      const updated = await moveRow(row, {
         filePath: params.newFilePath,
         displayTitle: newDisplayTitle,
         ...newAddress,
@@ -329,13 +401,14 @@ export async function sweepChatDocumentsAfterFolderMove(
   try {
     const repos = opts.repos ?? getRepositories();
     const sameStore = sameStoreMatcher(params, repos);
+    const moveRow = await rowMover(params, repos);
     const oldPrefix = params.oldFolderPath.endsWith('/') ? params.oldFolderPath : `${params.oldFolderPath}/`;
     const newPrefix = params.newFolderPath.endsWith('/') ? params.newFolderPath : `${params.newFolderPath}/`;
     let rowsUpdated = 0;
     for (const row of await repos.chatDocuments.findUnderFolder(params.oldFolderPath)) {
       if (!(await sameStore(row))) continue;
       const newFilePath = newPrefix + row.filePath.slice(oldPrefix.length);
-      const updated = await repos.chatDocuments.update(row.id, {
+      const updated = await moveRow(row, {
         filePath: newFilePath,
         displayTitle: path.basename(newFilePath),
       });

@@ -29,7 +29,7 @@ import {
   ChatAvatarTimelineRowSchema,
   type ChatAvatarTimelineRow,
 } from '@/lib/schemas/chat-avatar-timeline.types';
-import type { IdMappingState } from './types';
+import type { IdMappingState, TimelineImportOptions } from './types';
 
 const moduleLogger = logger.child({ module: 'import:avatar-timeline' });
 
@@ -78,11 +78,12 @@ export function remapAvatarTimelineRows(
   return { rows, droppedInvalid, droppedUnknownChat };
 }
 
-/** Import the bundle's timeline rows. Returns the number written. */
+/** Import the bundle's timeline rows. Returns the number written; a row that could not be is counted in a warning. */
 export async function importAvatarTimeline(
   incoming: readonly unknown[],
   idMaps: IdMappingState,
   warnings: string[],
+  options: TimelineImportOptions = {},
 ): Promise<number> {
   if (incoming.length === 0) return 0;
   const repos = getRepositories();
@@ -120,7 +121,10 @@ export async function importAvatarTimeline(
     toWrite.push(row);
   }
 
-  const written = await repos.avatarTimeline.upsertRows(toWrite);
+  const written = await repos.avatarTimeline.upsertRows(toWrite, { abortOn: options.abortOn });
+  if (written < toWrite.length) {
+    warnings.push(`${toWrite.length - written} avatar-timeline row(s) could not be written.`);
+  }
   moduleLogger.info('Imported avatar timeline', {
     incoming: incoming.length,
     written,

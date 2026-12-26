@@ -14,6 +14,10 @@
  *     to the same request: `{ lane: laneOfJob(job) }`.
  *   - Never promote. If a job type needs to rank higher, change the table.
  *
+ * A deduped enqueue that a waiting job absorbs raises that job to the lane the
+ * request would have had, and never lowers it (`enqueueDeduped`, #1010): work
+ * a scan demoted keeps its place only until somebody asks for it.
+ *
  * `JOB_TYPE_LANE` is a **total** `Record<BackgroundJobType, …>` on purpose:
  * adding a job type without ranking it is a type error.
  *

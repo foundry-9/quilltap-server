@@ -112,17 +112,27 @@ export interface StoreFileResult {
   /** The path actually written (may differ from the input after transcode
    *  extension rewrite or a `unique-suffix` collision bump). */
   relativePath: string;
-  /** How the bytes were stored. */
+  /**
+   * How the store holds the file after the write. An `.svg` written over a
+   * picture with an album record stays a `blob`, though its bytes could have
+   * been a document (#1008).
+   */
   kind: 'document' | 'blob' | 'filesystem';
   fileType: DocMountFile['fileType'];
   sha256: string;
+  /**
+   * True when the store re-encoded a picture, so `sha256` is not of the bytes
+   * given. The path alone does not say so: a large lossless WebP is
+   * re-compressed under the name it came with (#1097).
+   */
+  converted: boolean;
   sizeBytes: number;
   storedMimeType: string;
   mtime: number;
   /** Present for database mounts (document + blob paths). */
   fileId?: string;
   linkId?: string;
-  /** Present for the blob path; callers build their own storageKey from it. */
+  /** Present when `kind` is `blob`; callers build their own storageKey from it. */
   blobId?: string;
 }
 
@@ -291,7 +301,11 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       replace = true;
       logger.debug('storeMountFile: forced overwrite of a file on disk', { mountPointId: mp.id, relativePath: rel });
     }
-    const fsResult = await writeFsFileBytes(mp, rel, input.data, { replace });
+    const fsResult = await writeFsFileBytes(mp, rel, input.data, {
+      replace,
+      // Not asked to overwrite: a file that arrived since the check is kept.
+      createOnly: strategy === 'error-if-exists' && !input.force,
+    });
     const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel);
     return {
       mountPointId: mp.id,
@@ -302,6 +316,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       // so a freshly-written .md/.txt isn't mislabelled as 'blob'.
       fileType: link?.fileType ?? detectNativeText(rel) ?? detectBlobFileType(rel),
       sha256: fsResult.sha256,
+      converted: false,
       sizeBytes: fsResult.sizeBytes,
       storedMimeType: input.originalMimeType || mimeForExtension(rel),
       mtime: fsResult.mtime,
@@ -374,17 +389,31 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
 
     const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel);
     const sizeBytes = Buffer.byteLength(text, 'utf-8');
+    // The link says what the store holds: text written over a picture with an
+    // album record leaves it a picture (`linkDocumentContent`).
+    const keptAsPicture = link?.fileType === 'blob';
+    const blobId = keptAsPicture ? (await repos.docMountBlobs.findByFileId(link.fileId))?.id : undefined;
+    if (keptAsPicture) {
+      logger.debug('storeMountFile: the picture here has an album record; its bytes were replaced and it is still a blob', {
+        mountPointId: mp.id,
+        relativePath: rel,
+        linkId: link.id,
+        blobId,
+      });
+    }
     return {
       mountPointId: mp.id,
       relativePath: rel,
-      kind: 'document',
-      fileType: nativeText,
+      kind: keptAsPicture ? 'blob' : 'document',
+      fileType: link?.fileType ?? nativeText,
       sha256: link?.sha256 ?? createHash('sha256').update(text, 'utf-8').digest('hex'),
+      converted: false,
       sizeBytes,
       storedMimeType: mimeForExtension(rel),
       mtime,
       fileId: link?.fileId,
       linkId: link?.id,
+      ...(blobId ? { blobId } : {}),
     };
   }
 
@@ -400,6 +429,9 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
         sizeBytes: input.data.length,
         sha256: sha256OfBuffer(input.data),
       };
+
+  // A transcoder that declines hands back the very buffer it was given.
+  const converted = transcoded.data !== input.data;
 
   let finalPath = normaliseBlobRelativePath(rel, transcoded.storedMimeType);
 
@@ -461,6 +493,13 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     : false;
 
   emitDocumentWritten({ mountPointId: mp.id, relativePath: finalPath });
+  logger.debug('storeMountFile: stored a database blob', {
+    mountPointId: mp.id,
+    relativePath: finalPath,
+    converted,
+    bytesGiven: input.data.length,
+    bytesStored: transcoded.sizeBytes,
+  });
 
   if (enqueueEmbedding && hasExtractedText) {
     runDetached('document-reindex', () => reindexSingleFile(mp.id, finalPath, '')
@@ -485,6 +524,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     kind: 'blob',
     fileType: mirrorFileType,
     sha256: transcoded.sha256,
+    converted,
     sizeBytes: transcoded.sizeBytes,
     storedMimeType: transcoded.storedMimeType,
     mtime: Date.now(),

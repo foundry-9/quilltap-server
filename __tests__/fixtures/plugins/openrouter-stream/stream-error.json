@@ -91,7 +91,7 @@
     ],
     "response": {
       "content": "",
-      "finishReason": "stop",
+      "finishReason": null,
       "usage": {
         "promptTokens": 0,
         "completionTokens": 0,

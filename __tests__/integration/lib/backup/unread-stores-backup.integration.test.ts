@@ -74,8 +74,8 @@ async function withDamage<T>(broken: RegExp, run: () => Promise<T>): Promise<T> 
   try { return await run(); } finally { spy.mockRestore(); }
 }
 
-async function backUp(): Promise<{ manifest: BackupManifest; previewWarnings: string[]; previewUnread: RestoreSummary['unread'] }> {
-  const { zipPath, manifest } = await createBackup(SINGLE_USER_ID);
+async function backUp(options?: { compact?: boolean }): Promise<{ manifest: BackupManifest; previewWarnings: string[]; previewUnread: RestoreSummary['unread'] }> {
+  const { zipPath, manifest } = await createBackup(SINGLE_USER_ID, options);
   try {
     const preview = await previewRestore(zipPath);
     return { manifest, previewWarnings: preview.warnings, previewUnread: preview.unread };
@@ -109,7 +109,7 @@ it('has nothing to say of a healthy instance', async () => {
 });
 
 it('names each table it could not read', async () => {
-  const { manifest, previewWarnings, previewUnread } = await withDamage(/FROM "doc_mount_(documents|blobs)"$/, backUp);
+  const { manifest, previewWarnings, previewUnread } = await withDamage(/FROM "doc_mount_(documents|blobs)"$/, () => backUp());
   expect(manifest.warnings).toEqual([
     expect.stringMatching(/could not be read: the text of the stored documents/),
     expect.stringMatching(/could not be read: the stored pictures, PDFs and other files/),
@@ -123,7 +123,7 @@ it('names each table it could not read', async () => {
 });
 
 it('counts the stored files whose bytes could not be read, and not as carried', async () => {
-  const { manifest } = await withDamage(/^SELECT data FROM "doc_mount_blobs"/, backUp);
+  const { manifest } = await withDamage(/^SELECT data FROM "doc_mount_blobs"/, () => backUp());
   expect(manifest.warnings).toEqual([expect.stringMatching(/^2 stored pictures or other files could not be read/)]);
   expect(manifest.counts.docMountBlobs).toBe(0);
   expect(manifest.unread).toEqual([{ kind: 'stored-files', count: 2, contents: '2 stored pictures or other files' }]);
@@ -151,6 +151,47 @@ it('says a file deleted while the backup was being made is not in it, and calls 
   } finally {
     spy.mockRestore();
   }
+});
+
+describe('search data that cannot be read (#1013)', () => {
+  const CHUNKS = /FROM "doc_mount_chunks"$/;
+  const zips: string[] = [];
+  const damagedBackup = async (broken: RegExp, options?: { compact?: boolean }) => {
+    const made = await withDamage(broken, () => createBackup(SINGLE_USER_ID, options));
+    zips.push(made.zipPath);
+    return made;
+  };
+  afterAll(() => zips.forEach((zip) => fs.rmSync(zip, { force: true })));
+
+  it('is named by a full backup, which then does not replace unasked', async () => {
+    const { zipPath, manifest } = await damagedBackup(CHUNKS);
+    expect(manifest.unread).toEqual([
+      { kind: 'table', name: 'doc_mount_chunks', contents: 'the search data of the document stores' },
+    ]);
+    await expect(restore(zipPath, { mode: 'replace' })).rejects.toThrow(IncompleteBackupError);
+  }, 240_000);
+
+  it('leaves a compact backup still answering for the tables it does carry', async () => {
+    const { zipPath, manifest } = await damagedBackup(/FROM "doc_mount_(chunks|documents)"$/, { compact: true });
+    expect(manifest.unread).toEqual([
+      { kind: 'table', name: 'doc_mount_documents', contents: 'the text of the stored documents' },
+    ]);
+    await expect(restore(zipPath, { mode: 'replace' })).rejects.toThrow(IncompleteBackupError);
+  }, 240_000);
+
+  it('is nothing to a compact backup, which leaves it out anyway and replaces unasked', async () => {
+    const { manifest: previewed, previewWarnings, previewUnread } = await withDamage(CHUNKS, () => backUp({ compact: true }));
+    expect(previewed.compact).toBe(true);
+    expect(previewWarnings).toEqual([]);
+    expect(previewUnread).toEqual([]);
+
+    const { zipPath, manifest } = await damagedBackup(CHUNKS, { compact: true });
+    expect(manifest.warnings).toBeUndefined();
+    expect(manifest).not.toHaveProperty('unread');
+    const summary = await restore(zipPath, { mode: 'replace' });
+    expect(summary.docMountDocuments).toBe(manifest.counts.docMountDocuments);
+    expect(summary.docMountDocuments).toBeGreaterThan(0);
+  }, 240_000);
 });
 
 describe('restoring a backup that is missing parts', () => {

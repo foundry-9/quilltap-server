@@ -79,6 +79,7 @@ function installRepos(existing: Record<string, unknown> | null) {
       ),
       create,
       assertCreatable: jest.fn(),
+      replaceWith: jest.fn(async () => { throw new Error('disk I/O error'); }),
       delete: jest.fn(async () => true),
     },
   };
@@ -143,6 +144,27 @@ describe('importCharacters — vault bookkeeping', () => {
     expect(counts.skipped).toBe(1);
     // The existing character keeps its own vault, so importing the bundle's
     // copy would strand a store nothing points at.
+    expect(idMaps.skippedCharacterVaults.has('source-mount')).toBe(true);
+    expect(idMaps.characterVaultMounts.size).toBe(0);
+  });
+
+  it('leaves out the vault of a character whose overwrite failed (#1020)', async () => {
+    installRepos({ id: 'existing-char', name: 'Ada' });
+    const idMaps = makeIdMaps();
+    const warnings: string[] = [];
+
+    const counts = await importCharacters(
+      [exportedCharacter()],
+      { conflictStrategy: 'overwrite', includeMemories: false, includeRelatedEntities: false } as any,
+      idMaps,
+      plainRepositoryMocks({}, userRepos),
+      warnings
+    );
+
+    expect(counts.imported).toBe(0);
+    expect(warnings).toEqual([expect.stringContaining('disk I/O error')]);
+    // The surviving character still uses its vault; the bundle's store would
+    // otherwise be written over it.
     expect(idMaps.skippedCharacterVaults.has('source-mount')).toBe(true);
     expect(idMaps.characterVaultMounts.size).toBe(0);
   });

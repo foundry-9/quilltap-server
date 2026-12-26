@@ -462,7 +462,7 @@
   --theme-category-tag: hsl(25 70% 50%);
   --theme-category-tag-foreground: hsl(25 70% 62%);
   --theme-category-memory: hsl(330 55% 55%);
-  --theme-category-memory-foreground: hsl(330 55% 68%);
+  --theme-category-memory-foreground: hsl(330 55% 69%);
   --theme-category-message: hsl(45 70% 50%);
   --theme-category-message-foreground: hsl(45 70% 68%);
   --theme-category-project-foreground: hsl(185 55% 68%);
@@ -483,7 +483,7 @@
   --theme-category-wardrobe-hair: hsl(345 55% 58%);
   --theme-category-wardrobe-hair-foreground: hsl(345 55% 72%);
   --theme-category-wardrobe-shared: hsl(240 50% 58%);
-  --theme-category-wardrobe-shared-foreground: hsl(240 50% 72%);
+  --theme-category-wardrobe-shared-foreground: hsl(240 50% 73%);
   --theme-category-capability: hsl(225 55% 58%);
   --theme-category-capability-foreground: hsl(225 55% 72%);
 

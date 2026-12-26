@@ -18,7 +18,7 @@ import { buildCharacterCacheKey } from '@/lib/llm/cache-key'
 import { resolveSamplingParams } from '@/lib/llm/sampling-params'
 import { nativeWebSearchSupported } from '@/lib/llm/native-web-search'
 import { profileAllowsTools } from '@/lib/llm/profile-tools'
-import { extractFinishReason } from '@/lib/llm/extract-finish-reason'
+import { endedWithoutFinishReason, extractFinishReason } from '@/lib/llm/extract-finish-reason'
 import { detectToolCalls } from '@/lib/chat/tool-executor'
 import { withStallWatchdog } from '@/lib/llm/stream-watchdog'
 import { currentTurnStopSignal } from '@/lib/chat/turn-control'
@@ -427,13 +427,15 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
   }
 
   // Fetch user's plugin tool configurations from database, keyed by each
-  // plugin's registry key through the plugin that owns it (#578)
-  let toolConfigs = new Map<string, Record<string, unknown>>()
+  // plugin's registry key through the plugin that owns it (#578). Null when they
+  // could not be read: no plugin is called for this turn, since its defaults are
+  // not its settings (#1080).
+  let toolConfigs: Map<string, Record<string, unknown>> | null = null
   try {
     const { loadSavedToolConfigs } = await import('@/lib/plugins/tool-configs')
     toolConfigs = await loadSavedToolConfigs()
   } catch (configError) {
-    logger.warn('Failed to load plugin tool configs, using defaults', {
+    logger.warn('Failed to load plugin tool configs; plugin tools left out of this turn', {
       userId,
       error: getErrorMessage(configError),
     })
@@ -500,7 +502,8 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     // The editor rides on the same switch as the roster, not on the roster's
     // contents: an empty table is exactly when a first tool needs writing.
     editCustomTool: !!customToolContext,
-    toolConfigs,
+    includePluginTools: toolConfigs !== null,
+    toolConfigs: toolConfigs ?? undefined,
     onlyTools,
   })
 
@@ -515,11 +518,12 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
     // We need to know which plugin/subgroup each tool came from
     const toolSourceMap = new Map<string, ToolSourceMetadata>()
 
-    // Get hierarchy info from all plugins that support it
+    // Get hierarchy info from all plugins that support it. With no settings read
+    // the slate holds no plugin tools, and no plugin is asked.
     const { toolRegistry: hierarchyRegistry } = await import('@/lib/plugins/tool-registry')
     const allPlugins = hierarchyRegistry.getAllPlugins()
     for (const plugin of allPlugins) {
-      if (typeof plugin.getToolHierarchy === 'function') {
+      if (toolConfigs && typeof plugin.getToolHierarchy === 'function') {
         try {
           const pluginName = plugin.metadata.toolName
           // Its own saved settings, or its own defaults; never another plugin's
@@ -562,14 +566,16 @@ export async function buildTools(options: BuildToolsOptions): Promise<BuiltTools
 
   }
 
-  try {
-    const { toolRegistry } = await import('@/lib/plugins/tool-registry')
-    pluginToolEffects = await toolRegistry.getToolEffects(toolConfigs)
-  } catch (effectsError) {
-    logger.warn('Failed to read plugin tool effects; plugin tools count as write', {
-      userId,
-      error: getErrorMessage(effectsError),
-    })
+  if (toolConfigs) {
+    try {
+      const { toolRegistry } = await import('@/lib/plugins/tool-registry')
+      pluginToolEffects = await toolRegistry.getToolEffects(toolConfigs)
+    } catch (effectsError) {
+      logger.warn('Failed to read plugin tool effects; plugin tools count as write', {
+        userId,
+        error: getErrorMessage(effectsError),
+      })
+    }
   }
 
   // The names the flags and switches left standing, before the ceiling.
@@ -862,6 +868,17 @@ export async function* streamMessage(
         lastRawProviderUsage = chunk.rawProviderUsage as Record<string, unknown>
       }
       if (chunk.done) {
+        if (endedWithoutFinishReason(chunk.rawResponse, connectionProfile.provider)) {
+          logger.warn('Provider gave no finish reason; the reply may be incomplete', {
+            userId,
+            chatId,
+            messageId,
+            logType,
+            provider: connectionProfile.provider,
+            model: connectionProfile.modelName,
+            contentLength: totalContentLength,
+          })
+        }
         record({
           finishReason: extractFinishReason(chunk.rawResponse),
           // What the provider's parser made of a native tool request — an
@@ -1207,12 +1224,21 @@ export function encodeHandAnsweredEvent(
  * The client inserts optimistically and dedupes by `id`; the end-of-turn
  * `fetchChat()` replaces the array with the authoritative, pre-rendered copy
  * (same `id`), so there is no duplicate.
+ *
+ * `endedWithoutReason`: the answer may be missing its ending, and the client
+ * says so (#1107).
  */
 export function encodeCarinaAnswerEvent(
   encoder: TextEncoder,
-  message: MessageEvent
+  message: MessageEvent,
+  endedWithoutReason: boolean
 ): Uint8Array {
-  return encodeFrame(encoder, { kind: 'posted', what: 'carinaAnswer', message })
+  return encodeFrame(encoder, {
+    kind: 'posted',
+    what: 'carinaAnswer',
+    message,
+    endedWithoutReason: endedWithoutReason || undefined,
+  })
 }
 
 /**

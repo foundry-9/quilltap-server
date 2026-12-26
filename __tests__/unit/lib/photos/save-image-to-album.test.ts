@@ -239,3 +239,16 @@ describe('saveImageToAlbum provenance from link meta (refactor 4.17 Phase 8 part
       .rejects.toMatchObject({ code: 'IMAGE_NOT_FOUND' } as Partial<SaveImageToAlbumError>);
   });
 });
+
+describe('saveImageToAlbum in the job child (#1072)', () => {
+  afterEach(() => {
+    delete process.env.QUILLTAP_JOB_CHILD;
+  });
+
+  it('refuses before it reads or buffers anything', async () => {
+    jest.clearAllMocks();
+    process.env.QUILLTAP_JOB_CHILD = '1';
+    await expect(saveImageToAlbum({ mountPointId: 'mp-1', fileId: 'link-1', attribution })).rejects.toThrow('runs in the parent');
+    expect(mockGetRepositories).not.toHaveBeenCalled();
+  });
+});

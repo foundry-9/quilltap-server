@@ -14,6 +14,7 @@
 import { logger } from '@/lib/logger';
 import { LLMLog, LLMLogSchema, LLMLogType } from '@/lib/schemas/types';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
+import { strictRepositoryFailuresActive } from './strict-failures';
 import { TypedQueryFilter, QueryOptions } from '../interfaces';
 import { getRawLLMLogsDatabase, isLLMLogsDegraded } from '../backends/sqlite/llm-logs-client';
 import { requireLLMLogsDb } from '../backends/sqlite/llm-logs-guard';
@@ -462,8 +463,9 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   /**
    * Run a read-only aggregate against the LLM logs database, through
    * {@link withRawDb}: `fallback` when the DB is degraded, uninitialized or
-   * the query throws — a diagnostic report must never fail because its own
-   * source of numbers is unavailable.
+   * the query throws. A caller that must tell a failed query from an empty
+   * answer (the Almanack) reads inside `withStrictRepositoryFailures`, where
+   * a query that throws keeps throwing.
    */
   private aggregate<R>(
     sql: string,
@@ -484,7 +486,9 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    *
    * Synchronous, so it reads the raw connection itself rather than through
    * {@link aggregate}: its caller (the Almanack) branches on the answer
-   * without awaiting. False while the logs database is unavailable.
+   * without awaiting. False while the logs database is unavailable, and when
+   * the check fails — except inside `withStrictRepositoryFailures`, where a
+   * failed check throws, so it is not taken for a database without them.
    */
   hasProfileAttributionColumns(): boolean {
     if (isLLMLogsDegraded()) return false;
@@ -497,6 +501,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
       logger.warn('LLM logs column check failed', {
         error: getErrorMessage(error),
       });
+      if (strictRepositoryFailuresActive()) throw error;
       return false;
     }
   }

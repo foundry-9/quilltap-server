@@ -127,6 +127,7 @@ describe('runToolLoopCore', () => {
       usage: { promptTokens: 3, completionTokens: 4, totalTokens: 7 },
       lastToolResultText: '',
       finishReason: null,
+      endedWithoutReason: false,
     })
     expect(onContent).toHaveBeenCalledWith('Answer.')
   })
@@ -230,6 +231,23 @@ describe('runToolLoopCore', () => {
   })
 })
 
+describe('runToolLoopCore — an answer with no finish reason (#1107)', () => {
+  it.each([
+    ['OPENROUTER', null, true],
+    ['LLAMA_CPP', null, true],
+    ['OPENROUTER', 'stop', false],
+    ['OPENROUTER', 'length', false],
+    ['OPENAI_COMPATIBLE', null, false],
+  ])('%s ending with %s: endedWithoutReason is %s', async (provider, finish_reason, expected) => {
+    jest.mocked(streamMessage).mockImplementation(async function* () {
+      yield { content: 'The ledger reads the' }
+      yield { done: true, rawResponse: { choices: [{ finish_reason }] } }
+    } as never)
+    const result = await runToolLoopCore(baseOpts({ connectionProfile: { id: 'p1', provider, modelName: 'm' } as never }))
+    expect(result).toMatchObject({ kind: 'done', response: 'The ledger reads the', finishReason: finish_reason, endedWithoutReason: expected })
+  })
+})
+
 describe('runToolLoopCore — thinking blocks (#548)', () => {
   const FIRST = [
     { type: 'thinking', thinking: 'Query the ledger.', signature: 'sig-1' },
@@ -281,5 +299,101 @@ describe('runToolLoopCore — thinking blocks (#548)', () => {
     for (const [step] of beforeToolStep.mock.calls) {
       expect(JSON.stringify(step)).not.toMatch(/opaque|sig-/)
     }
+  })
+})
+
+describe('runToolLoopCore — a reply cut off at the output limit (#1082)', () => {
+  const WHOLE = { id: 'call-whole', type: 'function', function: { name: 'run_sql', arguments: '{"sql":"select 1"}' } }
+  const HALF = { id: 'call-half', type: 'function', function: { name: 'doc_write_file', arguments: '{"path":"notes.md","content":"Once' } }
+  const HALF_SUBMIT = { id: 'call-submit', type: 'function', function: { name: 'submit_final_response', arguments: '{"response":"The ans' } }
+  const WHOLE_READ = { name: 'run_sql', arguments: { sql: 'select 1' }, callId: 'call-whole' }
+  const cutOff = (...toolCalls: unknown[]) => ({ choices: [{ finish_reason: 'length', message: { tool_calls: toolCalls } }] })
+
+  /** One reply per entry; `calls` is what the provider's parser reads from it. */
+  function replies(...list: Array<{ text?: string; raw: unknown; calls?: unknown[] }>): void {
+    for (const { text, raw, calls } of list) {
+      jest.mocked(streamMessage).mockImplementationOnce(async function* () {
+        if (text) yield { content: text }
+        yield { done: true, rawResponse: raw }
+      } as never)
+      jest.mocked(detectToolCallsInResponse).mockReturnValueOnce((calls ?? []) as never)
+    }
+  }
+
+  const toolRows = (messages: ThreadedMessage[]) => messages.filter((m) => m.role === 'tool')
+
+  it('runs neither the whole call nor the half-written one, tells the model, and asks again', async () => {
+    replies({ text: 'Two things.', raw: cutOff(WHOLE, HALF), calls: [WHOLE_READ] })
+    const beforeToolStep = jest.fn()
+    const afterToolResults = jest.fn()
+    const opts = baseOpts({ hooks: { beforeToolStep, afterToolResults } })
+
+    const result = await runToolLoopCore(opts)
+
+    expect(processToolCalls).not.toHaveBeenCalled()
+    expect(streamMessage).toHaveBeenCalledTimes(2)
+    expect(result).toMatchObject({ kind: 'done', response: 'Answer.', turns: 2, toolsExecuted: 0, lastToolResultText: '' })
+    const rows = toolRows(opts.messages)
+    expect(rows.map((m) => m.toolCallId)).toEqual(['call-whole', 'call-half'])
+    for (const row of rows) expect(row.content).toContain('cut off')
+    expect(opts.messages.find((m) => m.role === 'assistant')?.toolCalls?.map((c) => c.id)).toEqual(['call-whole', 'call-half'])
+    expect(beforeToolStep).toHaveBeenCalledTimes(1)
+    expect(beforeToolStep.mock.calls[0][0]).toMatchObject({ turn: 1, response: 'Two things.' })
+    expect(afterToolResults).toHaveBeenCalledTimes(1)
+    expect(afterToolResults.mock.calls[0][0].toolMessages.map((m: { success: boolean }) => m.success)).toEqual([false, false])
+  })
+
+  it('asks again when the half-written call is the only one', async () => {
+    replies({ raw: cutOff(HALF) })
+    const opts = baseOpts()
+    const result = await runToolLoopCore(opts)
+    expect(processToolCalls).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ response: 'Answer.', turns: 2, toolsExecuted: 0 })
+    expect(toolRows(opts.messages).map((m) => m.toolCallId)).toEqual(['call-half'])
+  })
+
+  it('does not run an Anthropic call left with empty arguments', async () => {
+    replies({
+      raw: { stop_reason: 'max_tokens', content: [{ type: 'tool_use', id: 'toolu-1', name: 'doc_write_file', input: {} }] },
+      calls: [{ name: 'doc_write_file', arguments: {}, callId: 'toolu-1' }],
+    })
+    const opts = baseOpts()
+    const result = await runToolLoopCore(opts)
+    expect(processToolCalls).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ response: 'Answer.', turns: 2 })
+    expect(toolRows(opts.messages)[0]).toMatchObject({ toolCallId: 'toolu-1', content: expect.stringContaining('cut off') })
+  })
+
+  it('does not take a cut-off submit_final_response as the answer while turns remain, nor run the calls beside it', async () => {
+    replies({ text: 'Nearly.', raw: cutOff(WHOLE, HALF_SUBMIT), calls: [WHOLE_READ] })
+    const onSubmitFinalContent = jest.fn()
+    const result = await runToolLoopCore(baseOpts({ hooks: { onSubmitFinalContent } }))
+    expect(processToolCalls).not.toHaveBeenCalled()
+    expect(onSubmitFinalContent).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ response: 'Answer.', turns: 2 })
+  })
+
+  it('does not read repeated cut-offs as a stuck loop', async () => {
+    replies({ raw: cutOff(HALF) }, { raw: cutOff(HALF) }, { raw: cutOff(HALF) }, { raw: cutOff(HALF) })
+    const onStuck = jest.fn()
+    const result = await runToolLoopCore(baseOpts({ hooks: { onStuck } }))
+    expect(onStuck).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ response: 'Answer.', turns: 5 })
+  })
+
+  it('runs nothing on the last turn, and ends with the prose and the finish reason', async () => {
+    replies({ text: 'As far as I got.', raw: cutOff(WHOLE, HALF_SUBMIT), calls: [WHOLE_READ] })
+    const afterToolResults = jest.fn()
+    const result = await runToolLoopCore(baseOpts({ maxAgentTurns: 1, hooks: { afterToolResults } }))
+    expect(processToolCalls).not.toHaveBeenCalled()
+    expect(afterToolResults).not.toHaveBeenCalled()
+    expect(streamMessage).toHaveBeenCalledTimes(1)
+    expect(result).toMatchObject({ response: 'As far as I got.', turns: 1, toolsExecuted: 0, finishReason: 'length' })
+  })
+
+  it('leaves a cut-off reply that asked for no tool as an ordinary ending', async () => {
+    replies({ text: 'A long tale', raw: cutOff() })
+    const result = await runToolLoopCore(baseOpts())
+    expect(result).toMatchObject({ response: 'A long tale', turns: 1, finishReason: 'length' })
   })
 })

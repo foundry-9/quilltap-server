@@ -102,6 +102,7 @@ beforeEach(() => {
     destPath: PATH,
     sourceSha256: 'sha',
     destSha256: 'sha',
+    converted: false,
     sizeBytes: 3,
   })
 })

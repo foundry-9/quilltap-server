@@ -193,14 +193,15 @@ describe('GenerateImageDialog dirty guard (#682)', () => {
 });
 
 describe('GenerateImageDialog seats (#632)', () => {
-  const inserts = () => [...dialog().querySelectorAll('button .opacity-75')].map((line) => line.parentElement?.textContent?.trim());
+  const insertButtons = () => [...dialog().querySelectorAll('button')].filter((one) => /\{\{.+\}\}$/.test(one.textContent?.trim() ?? ''));
+  const inserts = () => insertButtons().map((one) => one.textContent?.trim());
 
   it('offers {{me}} and the cast still in the chat, and inserts them', async () => {
     const { until } = await show((host) =>
       host.participants.set([seat('a', 'Mirabel', 'llm'), seat('b', 'Thaddeus', 'llm', 'removed'), seat('s', 'Odile', 'llm', 'silent'), seat('u', 'Pip', 'user')]),
     );
     expect(inserts()).toEqual(['Pip{{me}}', 'Mirabel{{Mirabel}}', 'Odile{{Odile}}']);
-    dialog().querySelector<HTMLElement>('button .opacity-75')!.parentElement!.click();
+    insertButtons()[0].click();
     await until(() => expect(promptBox().value).toBe('{{me}}'));
   });
 

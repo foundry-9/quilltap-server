@@ -126,6 +126,76 @@ describe('decideAdmission — subject, kind and source', () => {
   })
 })
 
+describe('decideAdmission — a stretch\'s candidate beside a turn memory (#1022)', () => {
+  const FOLD = ['clock', 'from a stretch']
+  const turnRow = (over: Partial<Memory> = {}) => mem('turn', { sourceMessageId: 'msg-1', ...over })
+  const stretch = { keywords: FOLD }
+
+  it('is linked, not folded in, when it would add its details to the row', () => {
+    const { action, assessments } = decideAdmission({
+      candidate: { ...AUTO_SELF, ...stretch },
+      neighbours: [n(turnRow(), 0.87)],
+      thresholds: ADMISSION_THRESHOLDS,
+    })
+    expect(action).toEqual({ kind: 'insert-linked', linkTo: ['turn'], reason: 'mismatch' })
+    expect(assessments).toEqual([{ id: 'turn', cosine: 0.87, verdict: 'excluded', excludedBy: 'line-bound' }])
+    expect(decide([n(turnRow({ tier: 'cold' }), 0.87)], stretch).kind).toBe('insert-linked')
+  })
+
+  it('is still absorbed as a near-duplicate, which adds no text', () => {
+    expect(decide([n(turnRow(), 0.93)], stretch)).toEqual({ kind: 'absorb', into: 'turn' })
+  })
+
+  it('passes a turn memory over for its own kind', () => {
+    const own = mem('fold', { sourceMessageId: 'msg-1', keywords: FOLD })
+    expect(decide([n(turnRow(), 0.89), n(own, 0.86)], stretch)).toEqual({ kind: 'reinforce', into: 'fold' })
+  })
+
+  it.each<[string, Partial<Memory>]>([
+    ['a keystone', { keystone: true }],
+    ['a closed scene\'s memory', { sceneCloseId: 'close-1' }],
+    ['a hand-written memory', { source: 'MANUAL' }],
+    ['a memory with no line', { sourceMessageId: null }],
+  ])('reinforces %s as before', (_label, over) => {
+    expect(decide([n(turnRow(over), 0.87)], stretch)).toEqual({ kind: 'reinforce', into: 'turn' })
+  })
+
+  describe('and the other way round: a turn\'s candidate beside a stretch\'s row', () => {
+    const foldRow = (over: Partial<Memory> = {}) => mem('fold', { sourceMessageId: 'msg-1', keywords: FOLD, ...over })
+    const turn = { keywords: ['clock'], sourceMessageId: 'msg-1' }
+
+    it('is linked, so the row that outlives the line never holds the turn\'s wording', () => {
+      expect(decide([n(foldRow(), 0.87)], turn)).toEqual({ kind: 'insert-linked', linkTo: ['fold'], reason: 'mismatch' })
+      expect(decide([n(foldRow({ tier: 'cold' }), 0.87)], turn).kind).toBe('insert-linked')
+    })
+
+    it('passes the stretch\'s row over for a turn memory further off', () => {
+      expect(decide([n(foldRow(), 0.89), n(turnRow(), 0.86)], turn)).toEqual({ kind: 'reinforce', into: 'turn' })
+    })
+
+    it('is still absorbed as a near-duplicate, which leaves no text behind', () => {
+      expect(decide([n(foldRow(), 0.93)], turn)).toEqual({ kind: 'absorb', into: 'fold' })
+    })
+
+    it.each<[string, Partial<AdmissionCandidateView>]>([
+      ['with no line', { sourceMessageId: null }],
+      ['written by hand', { source: 'MANUAL' }],
+      ['of a closed scene', { sceneCloseId: 'close-1' }],
+    ])('does not hold back a candidate %s', (label, over) => {
+      const { assessments } = decideAdmission({
+        candidate: { ...AUTO_SELF, ...turn, ...over },
+        neighbours: [n(foldRow(), 0.87)],
+        thresholds: ADMISSION_THRESHOLDS,
+      })
+      expect(assessments[0].excludedBy).toBe(label === 'written by hand' ? 'manual-over-auto' : undefined)
+    })
+  })
+
+  it('leaves a turn\'s own candidate alone', () => {
+    expect(decide([n(turnRow(), 0.87)], { keywords: ['clock'] })).toEqual({ kind: 'reinforce', into: 'turn' })
+  })
+})
+
 describe('decideAdmission — date guard over every close neighbour', () => {
   const SPRING = '2026-03-10T00:00:00.000Z'
   const SUMMER = '2026-07-14T00:00:00.000Z'

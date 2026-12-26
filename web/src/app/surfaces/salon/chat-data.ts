@@ -12,6 +12,7 @@ import { readChatMemoryCount, readSalonChat, readTranscript } from '../../data/s
  * whole once and after each turn; every realtime hint re-reads the transcript
  * alone, conditionally, and is folded in by `reconcileTranscript`, so a reply
  * whose stream was dropped, or a line written by a background job, still lands.
+ * That read brings the chat's title too, so a rename made elsewhere shows.
  *
  * The Salon's view provides it and calls {@link connect} once.
  */
@@ -46,12 +47,18 @@ export class SalonChatData {
   /** Reads of the chat, numbered as they set out, and the last whose fields were shown: an older one that comes late brings none. */
   private reads = 0;
   private shown = 0;
+  /** The last transcript read, in the same numbering, whose title was shown. */
+  private titleRead = 0;
+  /** A title came back while a change was being written, and was not shown. */
+  private titleOwed = false;
 
   /** Ties the data to its chat and its realtime topics. Called once, in an injection context. */
   connect(chatId: string): void {
     this.chatId = chatId;
     this.realtime.onTopic('chats', () => void this.refreshTranscript(), () => chatId);
     this.realtime.onTopic('chatRuns', () => void this.refreshTranscript(), () => chatId);
+    // A rename publishes this topic alone, and it names no chat (#1040).
+    this.realtime.onTopic('chatLists', () => void this.refreshTranscript());
     this.realtime.onTopic('memories', () => void this.fetchChatMemoryCount(), () => chatId);
   }
 
@@ -84,7 +91,10 @@ export class SalonChatData {
     } finally {
       this.writes.delete(write);
       this.changes += 1;
-      if (this.fieldsOwed && this.writes.size === 0) void this.fetchChat();
+      if (this.writes.size === 0) {
+        if (this.fieldsOwed) void this.fetchChat();
+        if (this.titleOwed) void this.refreshTranscript();
+      }
     }
   }
 
@@ -101,7 +111,8 @@ export class SalonChatData {
       this.fieldsOwed = this.writes.size > 0 && this.chat() !== null;
       if (!this.fieldsOwed && read > this.shown) {
         this.shown = read;
-        this.chat.set(chat);
+        const title = this.chat()?.title;
+        this.chat.set(read < this.titleRead && title !== undefined ? { ...chat, title } : chat);
       }
       this.lastReadOk = true;
       this.runOpen.set(chat?.runOpen ?? false);
@@ -213,12 +224,32 @@ export class SalonChatData {
     if (this.sweepPending) this.sweep();
   }
 
+  /**
+   * Show the title a transcript read brought, unless a later read has brought
+   * one. A read that overlapped a change may hold the title from before it (the
+   * Rename dialog's own write), so it is read again once the change is over.
+   */
+  private showTitle(title: string | undefined, read: number, changes: number): void {
+    if (title === undefined || read < this.shown || read < this.titleRead) return;
+    if (changes !== this.changes || this.writes.size > 0) {
+      if (this.writes.size > 0) this.titleOwed = true;
+      else this.readAgain = true;
+      return;
+    }
+    this.titleRead = read;
+    this.chat.update((chat) => (chat && chat.title !== title ? { ...chat, title } : chat));
+  }
+
   private async readTranscriptOnce(): Promise<void> {
+    this.titleOwed = false;
+    const read = ++this.reads;
+    const changes = this.changes;
     try {
       const data = await readTranscript(this.chatId, this.version);
       if (!data) return;
       this.lastReadOk = true;
       if (data.runOpen !== undefined) this.runOpen.set(data.runOpen);
+      this.showTitle(data.title, read, changes);
       if (data.unchanged) {
         this.runPendingSweep();
         return;

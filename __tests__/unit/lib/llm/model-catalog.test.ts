@@ -4,7 +4,7 @@
  */
 
 import { clearModelCatalogCache, lookupModelFacts, readProviderModelCatalog } from '@/lib/llm/model-catalog'
-import { findModelEntry } from '@/lib/llm/model-entry'
+import { findModelEntry, sameModel } from '@/lib/llm/model-entry'
 import {
   getProviderMetadata,
   getProviderModelCatalog,
@@ -215,6 +215,15 @@ describe('lookupModelFacts', () => {
 
     await lookupModelFacts({ ...QUERY, apiKey: 'sk-2' })
     expect(mockCatalog).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('sameModel', () => {
+  it('overlooks the default tag alone', () => {
+    expect(sameModel('nomic-embed-text', 'nomic-embed-text:latest')).toBe(true)
+    expect(sameModel('nomic-embed-text:latest', 'nomic-embed-text:latest')).toBe(true)
+    expect(sameModel('nomic-embed-text', 'nomic-embed-text:v1.5')).toBe(false)
+    expect(sameModel('nomic-embed-text', 'someone/nomic-embed-text')).toBe(false)
   })
 })
 

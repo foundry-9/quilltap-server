@@ -252,11 +252,12 @@ export async function triggerSceneStateTracking(
  * Enqueues a background job to deterministically render the conversation
  * to Markdown and update interchange chunks for embedding.
  *
- * Runs after a send's turns, and after the operator changes lines already
- * stored (an edit, a regenerate, a delete, a re-attribution): without it the
- * chunks keep the old wording until the chat's next turn. Never throws, so the
- * change it follows stands even when the job cannot be queued. Search & Replace
- * queues its own, in the backfill lane.
+ * Runs after a send's turns, after a Courier turn is settled (its reply pasted
+ * in, or the turn cancelled; the send that parked it queues none), and after
+ * the operator changes lines already stored (an edit, a regenerate, a delete, a
+ * re-attribution): without it the chunks keep the old wording until the chat's
+ * next turn. Never throws, so the change it follows stands even when the job
+ * cannot be queued. Search & Replace queues its own, in the backfill lane.
  */
 export async function triggerConversationRender(
   repos: ReturnType<typeof getRepositories>,

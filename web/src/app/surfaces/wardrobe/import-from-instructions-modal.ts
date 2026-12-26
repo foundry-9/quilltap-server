@@ -34,6 +34,7 @@ import { injectConnectionProfiles } from '../../data/profiles';
 import { AgentRunProgress } from '../../ui/agent-run-progress';
 import { Icon } from '../../ui/icon';
 import { Modal, ModalFooter } from '../../ui/modal';
+import { PreviousDraft, PreviousDraftNotice } from '../../ui/previous-draft';
 import { ToastService } from '../../ui/toast.service';
 import { ProposalReview } from './proposal-review';
 
@@ -61,7 +62,7 @@ const NO_PROFILES: DesignProfile[] = [];
 @Component({
   selector: 'qt-import-from-instructions-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AgentRunProgress, Icon, Modal, ModalFooter, ProposalReview],
+  imports: [AgentRunProgress, Icon, Modal, ModalFooter, PreviousDraftNotice, ProposalReview],
   host: { class: 'contents' },
   template: `
     <qt-modal
@@ -182,6 +183,7 @@ const NO_PROFILES: DesignProfile[] = [];
         @case ('review') {
           @if (review(); as design) {
             <div class="space-y-4" data-testid="wardrobe-design-review">
+              <qt-previous-draft-notice [previous]="previous" [disabled]="importing()" />
               <div class="px-3 py-2 rounded qt-bg-muted space-y-1">
                 @if (design.notes) {
                   <p class="text-sm qt-text whitespace-pre-wrap">{{ design.notes }}</p>
@@ -279,6 +281,7 @@ export class ImportFromInstructionsModal {
     url: DESIGN_URL,
     readDone: readDesign,
     messages: DESIGN_MESSAGES,
+    onWarning: (message) => void this.toasts.warning(message),
   });
 
   // ---- the brief -------------------------------------------------------------
@@ -332,6 +335,7 @@ export class ImportFromInstructionsModal {
   // ---- the run and the design ---------------------------------------------------
 
   protected readonly review = signal<DesignReview | null>(null);
+  protected readonly previous = new PreviousDraft(this.review);
   protected readonly revision = signal('');
   /** A brief is written, or a design is waiting to be used. */
   protected readonly dirty = computed(() => this.instructions().trim() !== '' || this.review() !== null);
@@ -362,7 +366,7 @@ export class ImportFromInstructionsModal {
       ...revise,
     });
     if (done === null) return;
-    this.review.set(toDesignReview(done));
+    this.previous.take(toDesignReview(done), this.runner.endedWithoutReason());
     this.revision.set('');
   }
 

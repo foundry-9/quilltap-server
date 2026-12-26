@@ -14,7 +14,10 @@ import { profileParams } from '@/lib/llm/cheap-llm';
 
 import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
-import { profileSupportsMimeType } from '@/lib/llm/connection-profile-utils';
+import { shrinkImageForLlmTransport } from '@/lib/files/llm-image-budget';
+import { isVisionImageType, VISION_IMAGE_FORMATS } from '@/lib/files/accepted-image-types';
+import { profileCanReceiveAttachment } from '@/lib/llm/image-transport';
+import { verifyImageReachedModel } from '@/lib/llm/vision-request';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { sendLoggedLLMMessage } from '@/lib/llm/logged-send';
 import { extractFileContent } from '@/lib/services/file-content-extractor';
@@ -519,8 +522,6 @@ export async function generateField(
   return content.trim();
 }
 
-const MAX_VISION_IMAGE_SIZE = 5 * 1024 * 1024;
-
 /**
  * The stored file a wizard source names by its link id (an upload or a
  * gallery pick): the link with its content and meta, read from the link
@@ -545,6 +546,11 @@ const IMAGE_DESCRIPTION_INSTRUCTION =
  *
  * Reading an image counts as image work: "Img" stays lit for the whole vision
  * call, the same as it would for generating one.
+ *
+ * The picture is cut to what a model needs, and the answer is believed only
+ * once the picture is known to have arrived, as in `sendVisionRequest`
+ * (`lib/llm/vision-request.ts`). The call itself is streamed like the Wizard's
+ * others, so a slow model is judged by silence and not by total time.
  */
 export async function generateImageDescription(
   imageFile: StoredFileRecord,
@@ -576,23 +582,22 @@ async function runGenerateImageDescription(
     sizeBytes: imageBuffer.length,
   });
 
-  if (imageBuffer.length > MAX_VISION_IMAGE_SIZE) {
-    const sizeMB = (imageBuffer.length / (1024 * 1024)).toFixed(1);
-    throw new Error(
-      `Image is too large (${sizeMB}MB). Vision models have a 5MB limit. ` +
-        `Please use a smaller image or resize it before uploading.`
-    );
-  }
-
-  const base64Data = imageBuffer.toString('base64');
+  // What a model needs, not what the archive keeps. Never throws: a picture
+  // that cannot be shrunk goes as it is stored.
+  const sent = await shrinkImageForLlmTransport({
+    buffer: imageBuffer,
+    mimeType: storedMimeTypeOf(link),
+    provider: visionProfile.provider,
+    filename: storedFileNameOf(link),
+  });
 
   const attachment: FileAttachment = {
     id: imageFile.linkId,
     filepath: storedFileUrl(imageFile.linkId),
     filename: storedFileNameOf(link),
-    mimeType: storedMimeTypeOf(link),
-    size: imageBuffer.length,
-    data: base64Data,
+    mimeType: sent.mimeType,
+    size: sent.finalSize,
+    data: sent.buffer.toString('base64'),
   };
 
   const provider = await createLLMProvider(visionProfile.provider, visionProfile.baseUrl || undefined);
@@ -635,7 +640,28 @@ async function runGenerateImageDescription(
     modelName: visionProfile.modelName,
     finishReason: response?.finishReason ?? null,
     contentLength: response?.content?.length ?? 0,
+    storedBytes: sent.originalSize,
+    sentBytes: sent.finalSize,
   });
+
+  // Before believing a word of it: did the picture arrive?
+  const arrival = verifyImageReachedModel(response, attachment.id, IMAGE_DESCRIPTION_INSTRUCTION, {
+    width: sent.width,
+    height: sent.height,
+  });
+  if (!arrival.arrived) {
+    logger.warn('[CharacterWizard] Model answered without the image; discarding its answer', {
+      linkId: imageFile.linkId,
+      profileId: visionProfile.id,
+      provider: visionProfile.provider,
+      modelName: visionProfile.modelName,
+      reason: arrival.reason,
+    });
+    throw new Error(
+      `The picture never reached ${visionProfile.modelName}, so its description was discarded. ` +
+        `Do try another vision profile. (${arrival.reason})`
+    );
+  }
 
   const description = requireCompleteWizardAnswer(response, 'image description');
   return description.trim();
@@ -1001,10 +1027,28 @@ export async function runCharacterWizardStreaming(
         throw new Error('Image not found');
       }
 
+      // An SVG is stored as it came, and no provider plugin sends one: the
+      // model would describe a picture it never saw.
+      const imageType = storedMimeTypeOf(imageFile.link);
+      if (!isVisionImageType(imageType)) {
+        logger.warn('[CharacterWizard] Source image is of a type vision models are not sent', {
+          linkId: imageFile.linkId,
+          imageType,
+        });
+        throw new Error(
+          `Vision models cannot be shown a picture of this type (${imageType}). Do choose a ${VISION_IMAGE_FORMATS} instead.`
+        );
+      }
+
       let visionProfile = primaryProfile;
       let visionApiKey = primaryApiKey;
 
-      if (!profileSupportsMimeType(primaryProfile, storedMimeTypeOf(imageFile.link))) {
+      if (!profileCanReceiveAttachment(primaryProfile, imageType)) {
+        logger.debug('[CharacterWizard] Primary profile cannot receive the image; using the vision profile', {
+          primaryProfileId: primaryProfile.id,
+          provider: primaryProfile.provider,
+          visionProfileId: request.visionProfileId ?? null,
+        });
         if (!request.visionProfileId) {
           throw new Error('Vision profile required for image analysis');
         }
@@ -1013,7 +1057,20 @@ export async function runCharacterWizardStreaming(
         if (!secondaryProfile) {
           throw new Error('Vision profile not found');
         }
+        if (!profileCanReceiveAttachment(secondaryProfile, imageType)) {
+          logger.warn('[CharacterWizard] Chosen vision profile cannot receive the image', {
+            profileId: secondaryProfile.id,
+            provider: secondaryProfile.provider,
+            modelName: secondaryProfile.modelName,
+            imageType,
+          });
+          throw new Error(
+            `The vision profile "${secondaryProfile.name}" cannot be shown pictures: its model does not read them, or its provider's plugin does not send them. Do choose another.`
+          );
+        }
 
+        // Its own key or none: never the first profile's, which may belong to another provider.
+        visionApiKey = '';
         if (secondaryProfile.apiKeyId) {
           const apiKey = await repos.connections.findApiKeyById(secondaryProfile.apiKeyId);
           if (apiKey) {

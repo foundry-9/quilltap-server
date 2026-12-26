@@ -41,6 +41,9 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   'chats.assertCreatable': 'read',
 
   // ---- Writes with non-conforming names ------------------------------------
+  // An overwriting import's whole-character swap. Parent-side today (it returns
+  // the replaced character); classified so it can never be mistaken for a read.
+  'characters.replaceWith': 'write',
   // Document Mode's open-document rows. Each of these reads the chat's rows
   // and then writes one, so it is buffered *whole* and replayed by the parent,
   // where the read is true. `doc_open_document` reaches `openDocument`
@@ -52,6 +55,9 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   'chatDocuments.closeDocumentById': 'write',
   'chatDocuments.closeDocument': 'write',
   'chatDocuments.renameFilePath': 'write',
+  // Never replayed: the child proxy records it for the job's own reads and
+  // drops it, the parent re-pointing the row itself (#1115).
+  'chatDocuments.followMove': 'write',
   // Storyteller bid cards and the API-key usage stamp: parent-only today,
   // classified so neither can be mistaken for a read. A caller that needs the
   // row back must not run in the child.
@@ -120,12 +126,13 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   'docMountFileLinks.linkDocumentContent': 'write',
   'docMountFileLinks.linkBlobContent': 'write',
   // The one way a link changes location (and takes its chunks' store with
-  // it). `doc_move_file` reaches it through file-ops' `updateLinkLocation`
-  // during an autonomous turn, where the generic `update` it replaced was a
-  // buffered write by prefix. Buffered whole: the parent runs the link and
-  // chunk updates in one transaction and drops both stores' cached chunks.
-  // That caller discards the return; one that needs the moved link back must
-  // not run in the child.
+  // it). `doc_move_file` and `doc_move_folder` reach it during an autonomous
+  // turn for a database-backed store. Buffered whole: the parent runs the link
+  // and chunk updates in one transaction and drops both stores' cached chunks.
+  // Those callers discard the return; one that needs the moved link back must
+  // not run in the child. In a folder-backed store the file has moved on disk
+  // already, so the parent moves its link at once (`folder-store-index.ts`,
+  // #1116).
   'docMountFileLinks.moveLink': 'write',
   // The one way an indexer writes a link's chunks (drop, insert and the
   // link's chunkCount in one transaction, #400). Buffered whole and replayed

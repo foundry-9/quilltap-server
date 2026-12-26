@@ -100,16 +100,21 @@ describe('AbstractBaseRepository._update — patch-only fields', () => {
   })
 })
 
-describe('ChatsRepository — the Concierge state, the carried Inventory, the turn mode and the usage totals are patch-only', () => {
-  it('declares the Concierge trio, equippedInventory, turnMode and the usage totals', () => {
+describe('ChatsRepository — the Concierge state, the carried Inventory, the turn mode, the running summary and the usage totals are patch-only', () => {
+  it('declares the Concierge trio, equippedInventory, turnMode, the running summary (#1102) and the usage totals', () => {
     const repo = new ChatsRepository() as unknown as { patchOnlyFields(): readonly string[] }
     expect([...repo.patchOnlyFields()].sort()).toEqual([
+      'compactionGeneration',
       'conciergeMode',
       'conciergeModeReason',
       'conciergeModeSetBy',
+      'contextSummary',
       'equippedInventory',
       'estimatedCostUSD',
+      'lastFullRebuildTurn',
+      'lastSummaryTurn',
       'priceSource',
+      'summaryAnchorMessageIds',
       'totalCacheReadTokens',
       'totalCacheWriteTokens',
       'totalCompletionTokens',

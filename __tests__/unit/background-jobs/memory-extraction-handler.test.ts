@@ -22,6 +22,7 @@ import { CheapLLMTaskLostError } from '@/lib/memory/cheap-llm-tasks';
 import { createMemoryExtractionEvent } from '@/lib/services/system-events.service';
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service';
 import { enqueueMemoryExtraction, recordTurnReadThrough, turnExtractionWaitUntil, turnReadThrough } from '@/lib/background-jobs/queue-service';
+import { retireTurnMemoriesBeforeReread } from '@/lib/services/chat-message/message-edit-impact';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 jest.mock('@/lib/logger', () => {
@@ -76,6 +77,10 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
   turnExtractionWaitUntil: jest.fn().mockResolvedValue(null),
   turnReadThrough: jest.fn().mockResolvedValue('line-1'),
   recordTurnReadThrough: jest.fn().mockResolvedValue(undefined),
+}));
+
+jest.mock('@/lib/services/chat-message/message-edit-impact', () => ({
+  retireTurnMemoriesBeforeReread: jest.fn().mockResolvedValue(0),
 }));
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
@@ -149,7 +154,7 @@ describe('handleMemoryExtraction (per-turn)', () => {
 
     expect(repositories.connections.findById).toHaveBeenCalledWith('profile-1');
     expect(mockBuildContext).toHaveBeenCalledTimes(1);
-    expect(mockBuildContext).toHaveBeenCalledWith('chat-1', SINGLE_USER_ID, { connectionProfile: PROFILE, backfill: false });
+    expect(mockBuildContext).toHaveBeenCalledWith('chat-1', SINGLE_USER_ID, { connectionProfile: PROFILE, summaryReaders: expect.any(Function), backfill: false });
     expect(mockRunTurn).toHaveBeenCalledTimes(1);
     expect(mockRunTurn).toHaveBeenCalledWith(ctx, {
       turnOpenerMessageId: 'user-msg-1',
@@ -171,6 +176,46 @@ describe('handleMemoryExtraction (per-turn)', () => {
     expect(enqueueMemoryExtraction).toHaveBeenCalledWith(job.payload, { scheduledAt, lane: 'conversation' });
     expect(mockBuildContext).not.toHaveBeenCalled();
     expect(mockRunTurn).not.toHaveBeenCalled();
+  });
+
+  describe('for a rewritten line (#1009)', () => {
+    const reread = { backfill: true, reread: { messageIds: ['line-1'], reason: 'message-edit' } };
+    const rereadJob = (attempts: number) => ({ ...buildJob(reread), priority: 100, attempts, maxAttempts: 3 });
+
+    it('reads the turn whole at once when no other job wrote for it', async () => {
+      const job = rereadJob(1);
+      await handleMemoryExtraction(job as any);
+      expect(retireTurnMemoriesBeforeReread).toHaveBeenCalledWith(job.payload);
+      expect(mockBuildContext).toHaveBeenCalledWith('chat-1', SINGLE_USER_ID, { connectionProfile: PROFILE, summaryReaders: expect.any(Function), backfill: true });
+      expect(mockRunTurn).toHaveBeenCalledTimes(1);
+      expect(enqueueMemoryExtraction).not.toHaveBeenCalled();
+    });
+
+    // A retry retires its own first attempt's memories: the follow-up gets what attempts are left, never a fresh count.
+    it.each([[1, 3], [2, 2], [3, 1]])('leaves the reading to a follow-up when it retired something (attempt %i)', async (attempts, maxAttempts) => {
+      jest.mocked(retireTurnMemoriesBeforeReread).mockResolvedValueOnce(2);
+      const job = rereadJob(attempts);
+      await handleMemoryExtraction(job as any);
+      expect(enqueueMemoryExtraction).toHaveBeenCalledTimes(1);
+      expect(enqueueMemoryExtraction).toHaveBeenCalledWith(job.payload, { lane: 'backfill', maxAttempts, skipDedupCheck: true });
+      expect(mockRunTurn).not.toHaveBeenCalled();
+      expect(recordTurnReadThrough).not.toHaveBeenCalled();
+    });
+
+    // A waiting live job must not be given the payload: in the job child that write can miss unseen.
+    it('retires nothing while another job of the turn is ahead, and waits as a job of its own', async () => {
+      const scheduledAt = new Date();
+      jest.mocked(turnExtractionWaitUntil).mockResolvedValueOnce(scheduledAt);
+      const job = rereadJob(1);
+      await handleMemoryExtraction(job as any);
+      expect(retireTurnMemoriesBeforeReread).not.toHaveBeenCalled();
+      expect(enqueueMemoryExtraction).toHaveBeenCalledWith(job.payload, { scheduledAt, lane: 'backfill', skipDedupCheck: true });
+    });
+
+    it('is not asked of an ordinary turn', async () => {
+      await handleMemoryExtraction(buildJob() as any);
+      expect(retireTurnMemoriesBeforeReread).not.toHaveBeenCalled();
+    });
   });
 
   it('notes how far it read the turn, and lets the extraction ask how far an earlier job did (#956)', async () => {
@@ -236,6 +281,11 @@ describe('handleMemoryExtraction (per-turn)', () => {
     // Nothing is reported as a clean finish over the hole.
     expect(recordTurnReadThrough).not.toHaveBeenCalled();
     expect(repositories.chats.updateMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([[2, false], [3, true]])('tells the extraction whether no retry follows (attempt %i of 3)', async (attempts, last) => {
+    await handleMemoryExtraction({ ...buildJob(), attempts, maxAttempts: 3 } as any);
+    expect(mockRunTurn.mock.calls[0][1].lastAttempt === true).toBe(last);
   });
 
   it('throws when the connection profile is missing', async () => {
@@ -336,8 +386,15 @@ describe('handleMemoryExtraction (fold catch-up)', () => {
     expect(enqueueMemoryExtraction).toHaveBeenCalledWith(expect.objectContaining({ backfill: true, cursor: 'msg-240' }));
   });
 
-  it('fails for a retry, without a follow-up, when a slice was lost to a timeout', async () => {
-    mockRunFoldCatchup.mockResolvedValue(foldResult({ timedOut: 1, slicesDeferred: 2 }));
+  it('hands a slice lost to a timeout to a follow-up once an earlier one was read (#1113)', async () => {
+    mockRunFoldCatchup.mockResolvedValue(foldResult({ timedOut: 1, usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 } }));
+    await handleMemoryExtraction(foldJob() as any);
+    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(expect.objectContaining({ pass: 'episode-fold', cursor: 'msg-60' }));
+    expect(createMemoryExtractionEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails for a retry, without a follow-up, when the first slice was lost to a timeout', async () => {
+    mockRunFoldCatchup.mockResolvedValue(foldResult({ timedOut: 1, slicesDeferred: 2, cursorAdvancedTo: null }));
     await expect(handleMemoryExtraction(foldJob() as any)).rejects.toBeInstanceOf(CheapLLMTaskLostError);
     expect(enqueueMemoryExtraction).not.toHaveBeenCalled();
   });

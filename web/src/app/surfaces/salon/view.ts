@@ -247,8 +247,8 @@ export class SalonView {
     });
 
     const focus = setTimeout(() => {
-      session.composer.focus();
-      session.composer.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      // #1027: somebody typing elsewhere by now keeps both the caret and their place.
+      if (session.focusComposerIfFree()) session.composer.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 100);
     inject(DestroyRef).onDestroy(() => clearTimeout(focus));
   }

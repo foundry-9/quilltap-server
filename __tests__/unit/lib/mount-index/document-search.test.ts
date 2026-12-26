@@ -86,7 +86,7 @@ function makeRepos(overrides: Record<string, unknown> = {}) {
       }),
     },
     docMountFileLinks: {
-      findByMountPointId: jest.fn().mockResolvedValue([]),
+      findByMountPointId: jest.fn().mockResolvedValue([{ id: 'link-1', relativePath: 'notes/notes.md', allowCharacterRead: true }]),
       findByIdWithContent: jest.fn().mockResolvedValue({
         id: 'link-1',
         fileId: 'file-1',
@@ -554,6 +554,22 @@ describe('searchDocumentChunks', () => {
       repos.docMountChunks.findAllWithEmbeddingsByMountPointIds = jest
         .fn()
         .mockResolvedValue([blocked, open])
+
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+
+      const results = await searchDocumentChunks(new Float32Array([1, 0, 0]), { minScore: 0.1 })
+      expect(results.map(r => r.chunkId)).toEqual(['public'])
+    })
+
+    // In the job child the listing leaves out a link the turn deleted, and its
+    // chunk is still there: nothing says any more that it may be read (#1106).
+    it('leaves out a chunk whose link the store no longer lists', async () => {
+      const gone = makeChunk({ id: 'gone', linkId: 'link-gone', embedding: [1, 0, 0] })
+      const open = makeChunk({ id: 'public', linkId: 'link-open', embedding: [0.9, 0, 0] })
+      const repos = makeReposWithLinks([
+        { id: 'link-open', relativePath: 'Notes/public.md', allowCharacterRead: true },
+      ])
+      repos.docMountChunks.findAllWithEmbeddingsByMountPointIds = jest.fn().mockResolvedValue([gone, open])
 
       mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 

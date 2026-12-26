@@ -15,13 +15,16 @@
  *     one, re-embedding the file and losing its caption;
  *   - a document open in a chat lost its path when the file was renamed;
  *   - an image written into the database is stored as WebP under a `.webp`
- *     name, and the answer named the path and sha that were asked for.
+ *     name, and the answer named the path and sha that were asked for;
+ *   - a large lossless WebP is re-compressed under its own name, and nothing in
+ *     the answer said so (#1097).
  */
 
 import path from 'path';
 import os from 'os';
 import fs from 'fs/promises';
-import { createHash, randomUUID } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
+import sharp from 'sharp';
 
 // Load the real binding by ABSOLUTE root path (see TESTING_GUIDE.md).
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
@@ -55,11 +58,16 @@ jest.mock('@/lib/mount-index/realtime', () => ({ publishMountChange: jest.fn() }
 jest.mock('@/lib/documents/core', () => ({ sweepChatDocumentsAfterMove: jest.fn(async () => 1) }));
 
 // An image is "converted" by a stand-in: any `image/png` comes back as WebP.
+// A WebP goes through the real transcoder, which decides by its bytes.
 jest.mock('@/lib/mount-index/normalize-blob-image', () => {
   const { createHash: hash } = jest.requireActual('crypto') as typeof import('crypto');
   const asWebp = (data: Buffer) => Buffer.concat([Buffer.from('WEBP:'), data]);
   return {
     transcodeBlobForStore: jest.fn(async (input: { data: Buffer; mimeType: string }) => {
+      if (input.mimeType === 'image/webp') {
+        const real = jest.requireActual('@/lib/mount-index/blob-transcode') as typeof import('@/lib/mount-index/blob-transcode');
+        return real.transcodeToWebP(input.data, input.mimeType);
+      }
       if (input.mimeType !== 'image/png') {
         return {
           data: input.data,
@@ -85,8 +93,11 @@ import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mou
 import { DocMountChunksRepository } from '@/lib/database/repositories/doc-mount-chunks.repository';
 import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
 import { copyFile, linkFile, moveFile, writeFile } from '@/lib/mount-index/file-ops';
+import { LOSSLESS_WEBP_REENCODE_MIN_BYTES } from '@/lib/mount-index/blob-transcode';
 import { processMountFile } from '@/lib/mount-index/scanner';
+import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { reindexAfterDatabaseWrite } from '@/lib/mount-index/post-write-reindex';
+import { publishMountChange } from '@/lib/mount-index/realtime';
 import { sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 
@@ -380,6 +391,30 @@ describe('a forced copy onto a folder file that is there', () => {
   });
 });
 
+describe('a forced write over a picture a Deconvert left indexed (#1032)', () => {
+  it('records the new bytes under the same link', async () => {
+    const old = Buffer.from('the old picture');
+    await put(FS_A, 'art/map.webp', old);
+    const before = await links.linkFilesystemFile({
+      mountPointId: FS_A, relativePath: 'art/map.webp', fileName: 'map.webp', fileType: 'blob',
+      sha256: sha(old), fileSizeBytes: old.length, lastModified: new Date().toISOString(), conversionStatus: 'skipped',
+    });
+    const next = Buffer.from('another picture altogether');
+
+    await writeFile({ mountPointId: FS_A, relativePath: 'art/map.webp', data: next, force: true });
+
+    expect(await links.findByMountPointAndPath(FS_A, 'art/map.webp')).toMatchObject({
+      id: before.id, sha256: sha(next), fileSizeBytes: next.length, conversionStatus: 'skipped',
+    });
+  });
+
+  it('gives a picture with no entry none', async () => {
+    await writeFile({ mountPointId: FS_A, relativePath: 'art/map.webp', data: Buffer.from('a picture') });
+
+    expect(linkAt(FS_A, 'art/map.webp')).toBeUndefined();
+  });
+});
+
 describe('a move between two folders', () => {
   it('takes the index entry along, chunks and caption with it', async () => {
     const { abs, link } = await putIndexed(FS_A, 'plan.md', 'the plan, long enough to chunk');
@@ -403,7 +438,99 @@ describe('a move between two folders', () => {
   });
 });
 
+/**
+ * A file saved at the destination after the check for a free one and before
+ * the bytes land (#1109). Making the destination's folder is the last step
+ * between the two, so the other file is written there.
+ */
+describe('a file that arrives at the destination while an operation is under way', () => {
+  const destFile = () => path.join(workDir, 'b', 'harbor.md');
+
+  function arriveAt(abs: string, content: string) {
+    const realMkdir = fs.mkdir.bind(fs) as (...args: unknown[]) => Promise<string | undefined>;
+    jest.spyOn(fs, 'mkdir').mockImplementation((async (...args: unknown[]) => {
+      const made = await realMkdir(...args);
+      await fs.writeFile(abs, content);
+      return made;
+    }) as never);
+  }
+
+  it('is not replaced by a move of a text file, whose index entry stays put', async () => {
+    const { abs, link } = await putIndexed(FS_A, 'harbor.md', 'my harbor notes');
+    arriveAt(destFile(), 'their harbor notes');
+
+    await expect(moveFile({
+      sourceMountPointId: FS_A, sourcePath: 'harbor.md', destMountPointId: FS_B, destPath: 'harbor.md',
+    })).rejects.toMatchObject({ name: 'FileOpError', code: 'DEST_EXISTS' });
+
+    expect(await fs.readFile(destFile(), 'utf-8')).toBe('their harbor notes');
+    expect(await fs.readFile(abs, 'utf-8')).toBe('my harbor notes');
+    expect(linkAt(FS_A, 'harbor.md')?.id).toBe(link.id);
+    expect(linkAt(FS_B, 'harbor.md')).toBeUndefined();
+    expect(sweepChatDocumentsAfterMove).not.toHaveBeenCalled();
+  });
+
+  it('is not replaced by a move of a picture', async () => {
+    const mine = randomBytes(64);
+    const source = await put(FS_A, 'harbor.png', mine);
+    const dest = path.join(workDir, 'b', 'harbor.png');
+    arriveAt(dest, 'their picture');
+
+    await expect(moveFile({
+      sourceMountPointId: FS_A, sourcePath: 'harbor.png', destMountPointId: FS_B, destPath: 'harbor.png',
+    })).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+
+    expect(await fs.readFile(dest, 'utf-8')).toBe('their picture');
+    expect((await fs.readFile(source)).equals(mine)).toBe(true);
+  });
+
+  it('is not replaced by a copy between two folders', async () => {
+    await put(FS_A, 'harbor.md', 'my harbor notes');
+    arriveAt(destFile(), 'their harbor notes');
+
+    await expect(copyFile({
+      sourceMountPointId: FS_A, sourcePath: 'harbor.md', destMountPointId: FS_B, destPath: 'harbor.md',
+    })).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+
+    expect(await fs.readFile(destFile(), 'utf-8')).toBe('their harbor notes');
+  });
+
+  it('is not replaced by a move or a copy out of the database, and the source stays', async () => {
+    const doc = await writeDoc(DB_A, 'harbor.md', 'my harbor notes');
+    arriveAt(destFile(), 'their harbor notes');
+    const ends = { sourceMountPointId: DB_A, sourcePath: 'harbor.md', destMountPointId: FS_B, destPath: 'harbor.md' };
+
+    await expect(moveFile(ends)).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+    await fs.unlink(destFile());
+    await expect(copyFile(ends)).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+
+    expect(await fs.readFile(destFile(), 'utf-8')).toBe('their harbor notes');
+    expect(linkAt(DB_A, 'harbor.md')?.id).toBe(doc.id);
+  });
+
+  it('is not replaced by a write that was not forced, and is by one that was', async () => {
+    arriveAt(destFile(), 'their harbor notes');
+    const write = { mountPointId: FS_B, relativePath: 'harbor.md', data: Buffer.from('my harbor notes') };
+
+    await expect(writeFile(write)).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+    expect(await fs.readFile(destFile(), 'utf-8')).toBe('their harbor notes');
+
+    await fs.unlink(destFile());
+    await writeFile({ ...write, force: true });
+    expect(await fs.readFile(destFile(), 'utf-8')).toBe('my harbor notes');
+  });
+});
+
 describe('a move inside one store', () => {
+  it('renames a file on disk by letter case only, keeping its index entry', async () => {
+    const { link } = await putIndexed(FS_A, 'notes.md', 'the notes');
+
+    await moveFile({ sourceMountPointId: FS_A, sourcePath: 'notes.md', destMountPointId: FS_A, destPath: 'Notes.md' });
+
+    expect(await fs.readdir(path.join(workDir, 'a'))).toEqual(['Notes.md']);
+    expect(linkAt(FS_A, 'Notes.md')?.id).toBe(link.id);
+  });
+
   it('tells the open documents where the file went', async () => {
     await writeDoc(DB_A, 'draft.md', 'words');
 
@@ -481,7 +608,78 @@ describe('an image written into the database', () => {
 
     expect(result).toMatchObject({ sourceSha256: sha(png), destPath: 'art/map.webp' });
     expect(result.destSha256).not.toBe(result.sourceSha256);
+    expect(result.converted).toBe(true);
     expect(await exists(source)).toBe(false);
+  });
+});
+
+describe('a WebP written into the database (#1097)', () => {
+  /** Noise, so that a lossless encoding stays large. */
+  const noise = (width: number, height: number) =>
+    sharp(randomBytes(width * height * 3), { raw: { width, height, channels: 3 } });
+  let large: Buffer;
+  let small: Buffer;
+  let lossy: Buffer;
+
+  beforeAll(async () => {
+    large = await noise(768, 512).webp({ lossless: true }).toBuffer();
+    small = await noise(64, 64).webp({ lossless: true }).toBuffer();
+    lossy = await noise(1536, 1024).webp({ quality: 90 }).toBuffer();
+    expect(large.length).toBeGreaterThanOrEqual(LOSSLESS_WEBP_REENCODE_MIN_BYTES);
+    expect(small.length).toBeLessThan(LOSSLESS_WEBP_REENCODE_MIN_BYTES);
+    expect(lossy.length).toBeGreaterThanOrEqual(LOSSLESS_WEBP_REENCODE_MIN_BYTES);
+  });
+
+  it('a large lossless one is reported as converted by write, copy and move, under the name asked for', async () => {
+    const written = await writeFile({ mountPointId: DB_A, relativePath: 'written.webp', data: large });
+    expect(written).toMatchObject({ destPath: 'written.webp', converted: true });
+    expect(written.sha256).not.toBe(sha(large));
+    expect(sha((await blobs.readDataByFileId(linkAt(DB_A, 'written.webp')!.fileId))!)).toBe(written.sha256);
+
+    const source = await put(FS_A, 'map.webp', large);
+    const ends = { sourceMountPointId: FS_A, sourcePath: 'map.webp', destMountPointId: DB_A };
+    const answer = { sourceSha256: sha(large), destSha256: written.sha256, converted: true };
+    expect(await copyFile({ ...ends, destPath: 'copied.webp' })).toMatchObject({ ...answer, destPath: 'copied.webp' });
+    expect(await exists(source)).toBe(true);
+    expect(await moveFile({ ...ends, destPath: 'moved.webp' })).toMatchObject({ ...answer, destPath: 'moved.webp' });
+    expect(await exists(source)).toBe(false);
+  });
+
+  it('a forced copy between two database stores reports it too, and a plain one, which only links, does not', async () => {
+    // Sync keeps the disk's bytes, so a store can hold a large lossless picture.
+    await links.linkBlobContent({
+      mountPointId: DB_A, relativePath: 'synced.webp', fileName: 'synced.webp', folderId: null, fileType: 'blob',
+      originalFileName: 'synced.webp', originalMimeType: 'image/webp', storedMimeType: 'image/webp',
+      sha256: sha(large), data: large, normalizeImages: false,
+    });
+    await writeFile({ mountPointId: DB_B, relativePath: 'taken.webp', data: small });
+    const ends = { sourceMountPointId: DB_A, sourcePath: 'synced.webp', destMountPointId: DB_B };
+
+    const forced = await copyFile({ ...ends, destPath: 'taken.webp', force: true });
+    expect(forced).toMatchObject({ strategy: 'byte-copy', destPath: 'taken.webp', sourceSha256: sha(large), converted: true });
+    expect(forced.destSha256).not.toBe(sha(large));
+
+    expect(await copyFile({ ...ends, destPath: 'linked.webp' })).toMatchObject({
+      strategy: 'db-link', sourceSha256: sha(large), destSha256: sha(large), converted: false,
+    });
+  });
+
+  it.each(['small', 'lossy'] as const)('a %s one is stored as it is, and not reported as converted', async (kind) => {
+    const data = kind === 'small' ? small : lossy;
+    expect(await writeFile({ mountPointId: DB_A, relativePath: 'written.webp', data })).toMatchObject({
+      destPath: 'written.webp', sha256: sha(data), converted: false,
+    });
+    await put(FS_A, 'map.webp', data);
+    const ends = { sourceMountPointId: FS_A, sourcePath: 'map.webp', destMountPointId: DB_A };
+    const answer = { sourceSha256: sha(data), destSha256: sha(data), converted: false };
+    expect(await copyFile({ ...ends, destPath: 'copied.webp' })).toMatchObject(answer);
+    expect(await moveFile({ ...ends, destPath: 'moved.webp' })).toMatchObject(answer);
+  });
+
+  it('a folder keeps a large lossless one byte for byte, and says so', async () => {
+    expect(await writeFile({ mountPointId: FS_A, relativePath: 'map.webp', data: large })).toMatchObject({
+      sha256: sha(large), converted: false,
+    });
   });
 });
 
@@ -511,6 +709,28 @@ describe('a hard link in a folder store (#942)', () => {
     expect(linkAt(FS_A, 'b.md')!.linkGroupId).toBe(source.linkGroupId);
   });
 
+  it('brings the names the source already had up to date too, in every store (#1036)', async () => {
+    const { abs } = await putIndexed(FS_A, 'a.md', 'first draft');
+    await linkAToB();
+    await linkFile({ sourceMountPointId: FS_A, sourcePath: 'a.md', destMountPointId: FS_B, destPath: 'far.md' });
+    await fs.writeFile(abs, 'second draft, longer');
+    const now = sha('second draft, longer');
+    expect(await indexedSha('b.md')).not.toBe(now);
+    // As the real one does for a folder store.
+    jest.mocked(reindexSingleFile).mockImplementation(async (mountPointId, relativePath, absolutePath) => {
+      await processMountFile(stores.get(mountPointId)!, absolutePath, relativePath);
+    });
+    jest.mocked(publishMountChange).mockClear();
+
+    await linkFile({ sourceMountPointId: FS_A, sourcePath: 'a.md', destMountPointId: FS_A, destPath: 'c.md' });
+
+    expect(await indexedSha('a.md')).toBe(now);
+    expect(await indexedSha('b.md')).toBe(now);
+    expect(await indexedSha('c.md')).toBe(now);
+    expect((await links.findByMountPointAndPath(FS_B, 'far.md'))?.sha256).toBe(now);
+    expect(publishMountChange).toHaveBeenCalledWith(FS_B);
+  });
+
   it('indexes and binds a source that was never indexed', async () => {
     await put(FS_A, 'a.md', 'dropped in');
 
@@ -528,6 +748,24 @@ describe('a hard link in a folder store (#942)', () => {
     await expect(linkAToB()).rejects.toMatchObject({ code: 'SOURCE_NOT_FOUND' });
 
     expect(await exists(path.join(path.dirname(abs), 'b.md'))).toBe(false);
+  });
+
+  it('refuses a file that arrives at the destination after the check as already there (#1109)', async () => {
+    const { abs } = await putIndexed(FS_A, 'a.md', 'mine');
+    const twin = path.join(path.dirname(abs), 'b.md');
+    const realLink = fs.link.bind(fs);
+    jest.spyOn(fs, 'link').mockImplementation(async (from, to) => {
+      await fs.writeFile(twin, 'theirs');
+      await realLink(from, to);
+    });
+
+    await expect(linkAToB()).rejects.toMatchObject({
+      name: 'FileOpError', code: 'DEST_EXISTS', message: 'Destination already exists: b.md. Link will not overwrite.',
+    });
+
+    expect(await fs.readFile(twin, 'utf-8')).toBe('theirs');
+    expect(await fs.readFile(abs, 'utf-8')).toBe('mine');
+    expect(linkAt(FS_A, 'b.md')).toBeUndefined();
   });
 
   it('leaves no link behind when it reports a mismatch', async () => {

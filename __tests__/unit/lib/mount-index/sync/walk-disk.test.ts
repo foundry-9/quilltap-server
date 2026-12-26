@@ -68,9 +68,15 @@ describe('walkDisk', () => {
     await fs.writeFile(path.join(dir, 'a.md.quilltap-tmp'), 'half');
     await fs.writeFile(path.join(dir, 'keep.md'), 'ok');
 
-    const { entries, warnings } = await walkDisk(dir, []);
-    expect([...entries.keys()]).toEqual(['keep.md']);
+    await fs.mkdir(path.join(dir, 'Drafts'));
+    await fs.writeFile(path.join(dir, 'Drafts', '.DS_Store'), 'x');
+
+    const { entries, warnings, ignored, notSynced } = await walkDisk(dir, []);
+    expect([...entries.keys()].sort()).toEqual(['drafts', 'keep.md']);
     expect(warnings).toEqual([]);
+    expect(notSynced).toEqual([]);
+    // Named, so that a folder holding one is known not to be empty.
+    expect([...ignored].sort()).toEqual(['.DS_Store', '.git', '.quilltap-sync.json', 'Drafts/.DS_Store', 'a.md.quilltap-tmp']);
   });
 
   it('applies exclude patterns by extension and by segment name', async () => {
@@ -122,6 +128,14 @@ describe('walkDisk', () => {
     expect(warnings).toEqual(['ghost.png.description.md describes a file that is not here']);
     // still on disk
     await expect(fs.stat(path.join(dir, 'ghost.png.description.md'))).resolves.toBeDefined();
+  });
+
+  it('takes a sidecar named after a folder for an orphan: a folder has no caption', async () => {
+    await fs.mkdir(path.join(dir, 'maps'));
+    await fs.writeFile(path.join(dir, 'maps.description.md'), 'who?');
+    const { entries, orphanSidecars } = await walkDisk(dir, []);
+    expect(entries.get('maps')!.description).toBeUndefined();
+    expect(orphanSidecars).toEqual(['maps.description.md']);
   });
 
   it('refuses a text-extension file that is not valid UTF-8, but not a binary one', async () => {

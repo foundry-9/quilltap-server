@@ -150,6 +150,8 @@ describe('shrinkImageForLlmTransport', () => {
 
     expect(result.wasShrunk).toBe(false)
     expect(result.buffer).toBe(small)
+    // The arrival check judges a small picture by the size it was sent at.
+    expect(result).toMatchObject({ width: 320, height: 240 })
   })
 
   it('passes through a format sharp cannot resize', async () => {

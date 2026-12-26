@@ -180,6 +180,7 @@ type RightTab = 'live' | 'builder' | 'history';
                       <button
                         type="button"
                         (click)="tryOn()"
+                        [disabled]="committing()"
                         class="qt-button-secondary qt-button-sm"
                         title="Replace what the character is wearing with this composition"
                       >Try on</button>
@@ -403,8 +404,14 @@ export class WardrobeControl {
     onTabActivated(() => void this.actions.refresh());
   }
 
-  protected async requestClose(): Promise<void> {
-    if (await this.live.flush()) this.closed.emit();
+  // ---- putting it on ----------------------------------------------------------------------
+
+  /** True while a try-on or a close is sending outfits. */
+  protected readonly committing = signal(false);
+
+  /** Done, the close button, Escape and an outside click: commit what is staged, then close. */
+  protected requestClose(): Promise<void> {
+    return this.once(() => this.finish());
   }
 
   /**
@@ -412,11 +419,28 @@ export class WardrobeControl {
    * does, so what is staged for anyone else goes on too. Their own staging is
    * thrown away first: sent after the composition, it would undo it.
    */
-  protected async tryOn(): Promise<void> {
-    const id = this.characterId();
-    if (!(await this.fitting.wear())) return;
-    if (id) this.live.discard(id);
-    await this.requestClose();
+  protected tryOn(): Promise<void> {
+    return this.once(async () => {
+      const id = this.characterId();
+      if (!(await this.fitting.wear())) return;
+      if (id) this.live.discard(id);
+      await this.finish();
+    });
+  }
+
+  private async finish(): Promise<void> {
+    if (await this.live.flush()) this.closed.emit();
+  }
+
+  /** One commit at a time: a second click while one runs would send, and announce, the same outfit again. */
+  private async once(commit: () => Promise<void>): Promise<void> {
+    if (this.committing()) return;
+    this.committing.set(true);
+    try {
+      await commit();
+    } finally {
+      this.committing.set(false);
+    }
   }
 }
 

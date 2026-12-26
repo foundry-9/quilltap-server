@@ -1,11 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 
 import type { EditorMode } from '@/lib/themes/editor-model';
 import type { ThemeEditorTabPayload } from '@/lib/workspace/types';
 
 import { ThemeService } from '../../theme/theme.service';
 import { injectLoadFailure } from '../../ui/load-failure';
-import { WorkspaceTabRef } from '../../workspace/workspace-tab';
+import { WorkspaceTabRef, inTabDrilldown } from '../../workspace/workspace-tab';
 import { DraftEditor } from './draft-editor';
 import { DraftList } from './draft-list';
 import { injectThemeDraft } from './drafts-data';
@@ -77,12 +77,8 @@ export class ThemeEditorView {
   private readonly theme = inject(ThemeService);
   private readonly tab = inject(WorkspaceTabRef, { optional: true });
 
-  /** The draft the tab was opened, or opened again, on. */
-  private readonly requested = computed(() => (this.tab?.tab().payload as ThemeEditorTabPayload | undefined)?.draftId ?? null);
-  protected readonly selected = linkedSignal<string | null, string | null>({
-    source: this.requested,
-    computation: (requested, previous) => requested ?? previous?.value ?? null,
-  });
+  /** The draft that is open, or null for the list. Opening the tab again on a draft opens it, even the same one twice (#1039). */
+  protected readonly selected = inTabDrilldown(() => (this.tab?.tab().payload as ThemeEditorTabPayload | undefined)?.draftId).selectedId;
   protected readonly open = computed(() => {
     const id = this.selected();
     return id === null ? [] : [id];

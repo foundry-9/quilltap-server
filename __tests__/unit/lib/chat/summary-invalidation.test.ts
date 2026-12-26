@@ -21,6 +21,13 @@ jest.mock('@/lib/logger', () => {
   return { logger: stub }
 })
 
+const removeFromVaults = jest.fn<(...args: any[]) => any>()
+jest.mock('@/lib/file-storage/conversation-summary-vault-bridge', () => ({
+  writeConversationSummaryToVaults: jest.fn(),
+  computeConversationStats: jest.fn(),
+  removeConversationSummariesFromVaults: (...args: any[]) => removeFromVaults(...args),
+}))
+
 const {
   invalidateContextSummaryIfMessageCovered,
 } = require('@/lib/chat/context-summary') as typeof import('@/lib/chat/context-summary')
@@ -33,6 +40,11 @@ function makeChat(overrides: any = {}) {
     compactionGeneration: 5,
     lastSummaryTurn: 10,
     lastFullRebuildTurn: 0,
+    participants: [
+      { id: 'p-1', characterId: 'char-a' },
+      { id: 'p-2', characterId: 'char-b' },
+      { id: 'p-3', characterId: 'char-a' },
+    ],
     ...overrides,
   }
 }
@@ -44,6 +56,7 @@ describe('invalidateContextSummaryIfMessageCovered', () => {
     update.mockResolvedValue(undefined)
     getMessages.mockReset().mockResolvedValue([])
     deleteMessagesByIds.mockReset().mockResolvedValue(1)
+    removeFromVaults.mockReset().mockResolvedValue(undefined)
   })
 
   it('returns false on empty messageIds without DB read', async () => {
@@ -113,6 +126,52 @@ describe('invalidateContextSummaryIfMessageCovered', () => {
     getMessages.mockRejectedValue(new Error('db error'))
     expect(await invalidateContextSummaryIfMessageCovered('chat-1', ['m-2'])).toBe(true)
     expect(update).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes the old summary’s copy out of each participant’s vault once the row is cleared', async () => {
+    findById.mockResolvedValue(makeChat())
+    expect(await invalidateContextSummaryIfMessageCovered('chat-1', ['m-2'])).toBe(true)
+    expect(removeFromVaults).toHaveBeenCalledTimes(1)
+    expect(removeFromVaults).toHaveBeenCalledWith({
+      chatId: 'chat-1',
+      participantCharacterIds: ['char-a', 'char-b'],
+    })
+    expect(update.mock.invocationCallOrder[0]).toBeLessThan(removeFromVaults.mock.invocationCallOrder[0])
+  })
+
+  it('leaves the vaults alone when nothing is invalidated', async () => {
+    findById.mockResolvedValue(makeChat())
+    await invalidateContextSummaryIfMessageCovered('chat-1', ['m-99'])
+    await invalidateContextSummaryIfMessageCovered('chat-1', [])
+    findById.mockResolvedValue(makeChat({ contextSummary: null }))
+    await invalidateContextSummaryIfMessageCovered('chat-1', ['m-1'])
+    expect(removeFromVaults).not.toHaveBeenCalled()
+  })
+
+  it('leaves the vaults alone when the row could not be cleared', async () => {
+    findById.mockResolvedValue(makeChat())
+    update.mockRejectedValue(new Error('db error'))
+    expect(await invalidateContextSummaryIfMessageCovered('chat-1', ['m-1'])).toBe(false)
+    expect(removeFromVaults).not.toHaveBeenCalled()
+  })
+
+  it('still reports the invalidation when the vault copies cannot be removed', async () => {
+    findById.mockResolvedValue(makeChat())
+    removeFromVaults.mockRejectedValue(new Error('vault error'))
+    expect(await invalidateContextSummaryIfMessageCovered('chat-1', ['m-2'])).toBe(true)
+  })
+
+  it('removes the vault copies even when the whisper cannot be taken out', async () => {
+    findById.mockResolvedValue(makeChat())
+    getMessages.mockRejectedValue(new Error('db error'))
+    expect(await invalidateContextSummaryIfMessageCovered('chat-1', ['m-2'])).toBe(true)
+    expect(removeFromVaults).toHaveBeenCalledTimes(1)
+  })
+
+  it('invalidates a chat that has no participants', async () => {
+    findById.mockResolvedValue(makeChat({ participants: [] }))
+    expect(await invalidateContextSummaryIfMessageCovered('chat-1', ['m-2'])).toBe(true)
+    expect(removeFromVaults).not.toHaveBeenCalled()
   })
 
   it('survives findById failure without throwing', async () => {

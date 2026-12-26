@@ -71,6 +71,17 @@ export interface DocumentStoreOverlayConfig<T extends StoreBackedRow, P> {
     /** Every single-file overlay path, in stable order. */
     all: readonly string[];
   };
+  /**
+   * What to do about an upload that is not a document at one of the paths,
+   * which the reads here cannot see: `lib/mount-index/vault-projection.ts`,
+   * handed in because this module sits in a layer below it.
+   */
+  fixedPaths: {
+    /** Refuse a save over one, before anything is written. */
+    assertFree(mountPointId: string, relativePaths: readonly string[]): Promise<void>;
+    /** Rename one out of the way of a whole-entity write. */
+    setAside(mountPointId: string, relativePath: string): Promise<string | null>;
+  };
   /** Construct the entity's typed "store unavailable" error. */
   createUnavailableError(id: string, mountPointId: string | null | undefined, detail?: string): Error;
   /** Type guard for the entity's "store unavailable" error. */
@@ -311,8 +322,14 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
     }
   }
 
+  /**
+   * Lay down all four overlay files. An upload that is not a document at one
+   * of their paths is renamed aside first (`fixedPaths.setAside`): the entity
+   * cannot be read without its files.
+   */
   async function writeManagedFields(mountPointId: string, entity: T): Promise<void> {
     await runOnChain(mountPointId, async () => {
+      for (const path of paths.all) await config.fixedPaths.setAside(mountPointId, path);
       await writeDatabaseDocument(
         mountPointId,
         paths.properties,
@@ -363,6 +380,14 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
       }
 
       await runOnChain(mountPointId, async () => {
+        // Every touched path is checked before the first write, so an upload
+        // at one of them refuses the whole save (#1033).
+        await config.fixedPaths.assertFree(mountPointId, [
+          ...(touchesDescription ? [paths.description] : []),
+          ...(touchesInstructions ? [paths.instructions] : []),
+          ...(touchesState ? [paths.state] : []),
+          ...(touchedProps.length > 0 ? [paths.properties] : []),
+        ]);
         if (touchesDescription) {
           const value = (p.description ?? '') as string;
           await writeDatabaseDocument(mountPointId, paths.description, value);

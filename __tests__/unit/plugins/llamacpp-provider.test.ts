@@ -471,6 +471,20 @@ describe('llama.cpp provider', () => {
       expect((await provider.sendMessage(baseParams, '')).finishReason).toBe('tool_calls')
     })
 
+    it.each([
+      ['prose', { content: 'The ledger reads the' }],
+      ['a tool call', { tool_calls: [{ index: 0, id: 'a1', type: 'function', function: { name: 'roll_dice', arguments: '{"si' } }] }],
+    ])('claims no finish reason when a reply of %s ends without one (#1091)', async (_what, d) => {
+      fetchMock.mockResolvedValue(sseResponse([delta(d), '[DONE]']))
+      const chunks = await collect()
+      const final = chunks[chunks.length - 1]
+      expect(final.done).toBe(true)
+      expect((final.rawResponse as any).choices[0].finish_reason).toBeNull()
+
+      fetchMock.mockResolvedValue(jsonResponse({ choices: [{ finish_reason: null, message: { role: 'assistant', ...d } }] }))
+      expect((await provider.sendMessage(baseParams, '')).finishReason).toBeNull()
+    })
+
     it('ignores keep-alive comments and unparseable lines', async () => {
       const text = ': ping\n\ndata: {not json\n\ndata: ' + JSON.stringify(delta({ content: 'ok' }, 'stop')) + '\n\ndata: [DONE]\n\n'
       const bytes = new TextEncoder().encode(text)

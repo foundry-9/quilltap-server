@@ -81,6 +81,21 @@ export function buildFailedAttachmentWarning(
   return `${subject} not sent to the model${more}: ${first}`
 }
 
+/** The warning for a reply whose provider never said why it stopped (#1091). */
+export const ENDED_WITHOUT_REASON_WARNING =
+  'The wire fell silent without a full stop, so this reply may be missing its ending. It is kept as it arrived; regenerate it if it breaks off.'
+
+/**
+ * The same, for a reply that cannot be regenerated: a console's, a help
+ * character's, a Carina answer (#1107).
+ */
+export const ENDED_WITHOUT_REASON_ASK_AGAIN_WARNING =
+  'The wire fell silent without a full stop, so this reply may be missing its ending. It is kept as it arrived; ask again if it breaks off.'
+
+/** The same, for a draft an agent run brought back for review (#1112). */
+export const ENDED_WITHOUT_REASON_DRAFT_WARNING =
+  'The wire fell silent without a full stop, so this draft may be missing its ending. It is kept as it arrived; run it again or revise it if it breaks off.'
+
 /**
  * A send that failed with a server-side error frame (or an HTTP refusal before
  * any stream opened). Carries what the server said about whether the user's

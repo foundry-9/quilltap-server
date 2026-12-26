@@ -13,7 +13,15 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { yieldToEventLoop } from '@/lib/utils/sleep';
-import { MESSAGES_PER_TURN, planMessageReplacement, type MessageReplaceClass } from '../message-plan';
+import {
+  MESSAGES_PER_TURN,
+  PartialMessageReplaceError,
+  partialReplaceNote,
+  planMessageReplacement,
+  type MessageReplaceClass,
+  type MessageReplaceCounts,
+} from '../message-plan';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { replaceInChatMessages } from '../replace-chat-messages';
 import type { ReplaceTargetId } from '../targets';
 import type { TargetOutcome, TargetPreview } from '../types';
@@ -100,6 +108,20 @@ export const messagesHandler: ReplaceTargetHandler<MessageTargetId> = {
     const tallies = new Map(ids.map((id) => [id, new OutcomeTally(id)]));
     const chats = await candidateChats(run);
 
+    const credit = (changed: { counts: MessageReplaceCounts; renderQueued: boolean }): void => {
+      // One render of the chat is queued however many classes changed in
+      // it, so it is credited once, to the first (#442).
+      let renderCredited = !changed.renderQueued;
+      for (const id of ids) {
+        const counts = changed.counts[CLASS_OF[id]];
+        if (counts.messages === 0) continue;
+        tallies.get(id)!.changedMany(counts.messages, counts.occurrences, {
+          queued: renderCredited ? 0 : 1,
+        });
+        renderCredited = true;
+      }
+    };
+
     for (let i = 0; i < chats.length; i++) {
       // A chat's read and writes are synchronous SQLite calls, so without this
       // the whole pass runs in microtasks: the server answers nobody, and a
@@ -111,21 +133,17 @@ export const messagesHandler: ReplaceTargetHandler<MessageTargetId> = {
       }
       const chat = chats[i];
       try {
-        const outcome = await replaceInChatMessages(chat.id, run.matcher, classes);
-        // One render of the chat is queued however many classes changed in
-        // it, so it is credited once, to the first (#442).
-        let renderCredited = !outcome.renderQueued;
-        for (const id of ids) {
-          const counts = outcome.counts[CLASS_OF[id]];
-          if (counts.messages === 0) continue;
-          tallies.get(id)!.changedMany(counts.messages, counts.occurrences, {
-            queued: renderCredited ? 0 : 1,
-          });
-          renderCredited = true;
-        }
+        credit(await replaceInChatMessages(chat.id, run.matcher, classes));
       } catch (error) {
-        const message = `${chatLabel(chat)}: ${errorText(error)}`;
-        log.error('Could not replace text in a chat\'s messages', { chatId: chat.id, error: errorText(error) });
+        // The rows written before the failure stay written, so they count (#1078).
+        const partial = error instanceof PartialMessageReplaceError ? error : null;
+        if (partial) credit(partial);
+        const message = `${chatLabel(chat)}: ${publicErrorMessage(error)}${partialReplaceNote(error)}`;
+        log.error('Could not replace text in a chat\'s messages', {
+          chatId: chat.id,
+          messagesUpdated: partial?.messagesUpdated ?? 0,
+          error: errorText(error),
+        });
         for (const id of ids) tallies.get(id)!.fail(message);
       }
       report(ids[0], i + 1, chats.length);

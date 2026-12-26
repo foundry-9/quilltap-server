@@ -14,10 +14,17 @@ import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeCharacterAvatarToVault } from '@/lib/file-storage/character-vault-bridge';
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
 import { writeDocToolBlob } from '@/lib/file-storage/doc-tool-blob-bridge';
+import { saveImageToAlbumOnHost } from '../../album-save-bridge';
+import { remirrorContextSummaryOnHost, storeFoldedSummaryOnHost } from '@/lib/chat/context-summary';
 import type { ChildHostRpcRequestMessage } from '../../ipc-types';
 
 // Not among the bridges jest.setup.ts mocks.
 jest.mock('@/lib/file-storage/doc-tool-blob-bridge', () => ({ writeDocToolBlob: jest.fn() }));
+jest.mock('../../album-save-bridge', () => ({ saveImageToAlbumOnHost: jest.fn() }));
+jest.mock('@/lib/chat/context-summary', () => ({
+  remirrorContextSummaryOnHost: jest.fn(),
+  storeFoldedSummaryOnHost: jest.fn(),
+}));
 
 const mockUpload = jest.mocked(fileStorageManager.uploadFile);
 const mockVault = jest.mocked(writeCharacterAvatarToVault);
@@ -117,6 +124,45 @@ describe('dispatchHostRpc', () => {
     expect(passed.description).toBeUndefined();
     expect(res.ok).toBe(true);
     expect(res.result).toEqual(stored);
+  });
+
+  it('routes saveImageToAlbum to the album save, a refusal arriving as a result', async () => {
+    const refusal = {
+      ok: false as const, code: 'ALREADY_SAVED' as const, message: 'Image already saved',
+      existingRelativePath: 'photos/kettle.webp', existingCreatedAt: '2026-03-04T05:06:07.008Z',
+    };
+    jest.mocked(saveImageToAlbumOnHost).mockResolvedValueOnce(refusal);
+    const input = { mountPointId: 'mp-1', fileId: 'link-1', attribution: { name: 'Olive', id: 'c1', role: 'character' } };
+
+    const res = await dispatchHostRpc(req('saveImageToAlbum', input));
+
+    expect(saveImageToAlbumOnHost).toHaveBeenCalledWith(input);
+    expect(res.ok).toBe(true);
+    expect(res.result).toEqual(refusal);
+  });
+
+  it('routes storeFoldedSummary to the summary writer, a refusal arriving as a result (#1102)', async () => {
+    const refusal = { stored: false as const, reason: 'summary-changed' as const };
+    jest.mocked(storeFoldedSummaryOnHost).mockResolvedValueOnce(refusal);
+    const fold = {
+      chatId: 'chat-1', summary: 'So far.', expectedGeneration: 2, expectedPriorSummary: null,
+      summaryAnchorMessageIds: ['m-1'], coveredLinesDigest: 'abc', lastSummaryTurn: 1,
+    };
+
+    const res = await dispatchHostRpc(req('storeFoldedSummary', fold));
+
+    expect(storeFoldedSummaryOnHost).toHaveBeenCalledWith(fold);
+    expect(res).toMatchObject({ ok: true, result: refusal });
+  });
+
+  it('routes remirrorContextSummary to the summary module by chat id (#1102)', async () => {
+    const copied = { mirrored: true, written: 2, withheld: 1 };
+    jest.mocked(remirrorContextSummaryOnHost).mockResolvedValueOnce(copied);
+
+    const res = await dispatchHostRpc(req('remirrorContextSummary', 'chat-1'));
+
+    expect(remirrorContextSummaryOnHost).toHaveBeenCalledWith('chat-1');
+    expect(res).toMatchObject({ ok: true, result: copied });
   });
 
   it('returns a failure envelope for an unknown method', async () => {
