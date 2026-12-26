@@ -9,6 +9,7 @@
 - Deleting a reply while its memory job is running, or deleting back into an earlier turn and continuing it, no longer makes memory extraction read the turn's other lines again and form duplicate memories. In a room with no user message, the whole room is no longer read again.
 - Deleting only a user message no longer loses the previous turn's memories when that turn's memory job is still waiting, running, paused or due for a retry.
 - Closing a scene while the chat's summary update or episode catch-up is running no longer makes Quilltap read later messages again and form their episode memories twice.
+- When a character tries to move a folder with `doc_move_file`, or copy a picture or PDF with `doc_copy_file`, the error no longer tells it to use tools it does not have. The folder error now explains how to do the job by moving each file and then deleting the empty folder. The copy error says that only text files are copied and that nothing was copied.
 
 ### 5.0.2
 

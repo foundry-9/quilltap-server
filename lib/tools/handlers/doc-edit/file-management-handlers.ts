@@ -123,7 +123,18 @@ export async function handleMoveFile(
       case 'source-missing':
         return { success: false, error: `Source file not found: ${input.path}` };
       case 'source-not-a-file':
-        return { success: false, error: `Path is a folder, not a file: ${input.path}. Use doc_move_folder to rename or move folders.` };
+        logger.debug('doc_move_file: refused a folder', {
+          mountPointId: resolvedSource.mountPointId,
+          from: resolvedSource.relativePath,
+        });
+        // Name only tools a model is offered: doc_move_folder is not one (#1124).
+        return {
+          success: false,
+          error:
+            `Path is a folder, not a file: ${input.path}. doc_move_file moves files only; nothing was moved. ` +
+            `To rename or move a folder, move each file in it to the new folder path with doc_move_file ` +
+            `(parent folders are created), then remove the empty folder with doc_delete_folder.`,
+        };
       case 'destination-taken':
         return destinationTaken;
     }
@@ -242,9 +253,10 @@ export async function handleCopyFile(
 
   // Text-only guard, to mirror doc_write_file / doc_read_file semantics.
   if (!isTextFile(sourcePath)) {
+    logger.debug('doc_copy_file: refused a source that is not a text file', { sourceMountPoint, sourcePath });
     return {
       success: false,
-      error: `doc_copy_file supports text files only. For binary assets (images, PDFs, etc.), use the blob family of tools.`,
+      error: `doc_copy_file copies text files only, and ${sourcePath} is not a text file. Nothing was copied.`,
     };
   }
 
