@@ -13,6 +13,8 @@
 - Moving or renaming a symbolic link in a folder-backed store, with `doc_move_file` or in Document Mode, now moves the link. It used to move the file the link pointed to and leave the link broken.
 - A relative symbolic link moved to another folder, including from the store browser, is rewritten so that it still opens the same file. Moving a link into a store that does not contain the file it points to is refused.
 - A file can no longer be moved onto a broken symbolic link. The move is refused as "Destination already exists" instead of creating a file where the link points.
+- In an autonomous room, when a character moves a document in a database-backed store and someone else deletes that document before the turn ends, the Librarian now posts a note saying the move was not made. Before, the chat went on saying the document was at its new path. If a different file is at the new path by then, the note says so. An empty folder made only for that move is no longer left behind.
+- In an autonomous room, when a character's folder move could not be made because the new name was taken, and someone had deleted a file from the folder during the turn, the remaining files now stay in their folder. Before, they could be moved to the other folder.
 
 ### 5.0.2
 

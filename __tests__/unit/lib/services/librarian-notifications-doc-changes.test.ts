@@ -143,6 +143,28 @@ describe('Librarian doc-change announcements', () => {
     await postLibrarianEditRefusedAnnouncement({ ...refused, reason: 'kept' });
     expect(lastMessage().content).toContain('qtap://Novel/Drafts/Plan.md');
     expect(lastMessage().opaqueContent).toMatch(/^File not saved: .*that move was not made\. The older file is still there/);
+
+    await postLibrarianEditRefusedAnnouncement({ ...refused, reason: 'lost', movedTo: 'Archive/Plan.md' });
+    const lost = lastMessage();
+    expect(lost.systemKind).toBe('edit-refused');
+    for (const text of [lost.content, lost.opaqueContent]) {
+      expect(text).toContain('"Plan.md" ');
+      expect(text).toContain('qtap://Novel/Drafts/Plan.md');
+      expect(text).toContain('qtap://Novel/Archive/Plan.md');
+    }
+    expect(lost.opaqueContent).toMatch(/^File not moved: .*had been deleted in the meantime\. The document is not at the new path/);
+    expect(lost.opaqueContent).not.toMatch(/not saved/);
+    await postLibrarianEditRefusedAnnouncement({ ...refused, reason: 'lost', movedTo: 'Archive/Plan.md', editLost: true });
+    expect(lastMessage().content).toContain('perished along with it');
+    expect(lastMessage().opaqueContent).toContain('An edit to the deleted document announced earlier was not saved either.');
+    await postLibrarianEditRefusedAnnouncement({ ...refused, reason: 'lost', movedTo: 'Archive/Plan.md', newPathFilled: true });
+    const filled = lastMessage();
+    for (const text of [filled.content, filled.opaqueContent]) {
+      expect(text).toContain('qtap://Novel/Drafts/Plan.md');
+      expect(text).toContain('qtap://Novel/Archive/Plan.md');
+      expect(text).not.toMatch(/Do not use either path|not at the new path|not to be found at the new address|send nobody/);
+    }
+    expect(filled.opaqueContent).toMatch(/The file now at the new path .* was put there separately\. It is saved and can be used/);
   });
 
   it('a turn none of whose document changes were saved is told of in one note that names no document', async () => {
