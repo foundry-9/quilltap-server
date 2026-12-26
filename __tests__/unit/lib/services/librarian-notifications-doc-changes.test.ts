@@ -125,6 +125,16 @@ describe('Librarian doc-change announcements', () => {
     expect(taken.content).toContain('"Plan.md" in the document store "Novel"');
     expect(taken.content).toContain('qtap://Novel/Drafts/Plan.md');
     expect(taken.opaqueContent).toMatch(/^File not saved: .*someone else had put a file at the same path.*kept as it was/);
+
+    await postLibrarianEditRefusedAnnouncement({ ...refused, reason: 'unmoved', stillAt: 'Drafts/Old.md' });
+    const unmoved = lastMessage();
+    expect(unmoved.systemKind).toBe('edit-refused');
+    for (const text of [unmoved.content, unmoved.opaqueContent]) {
+      expect(text).toContain('"Plan.md"');
+      expect(text).toContain('qtap://Novel/Drafts/Plan.md');
+      expect(text).toContain('qtap://Novel/Drafts/Old.md');
+    }
+    expect(unmoved.opaqueContent).toMatch(/^File not moved: .*still at its old path/);
   });
 
   it('write/edited with a real diff → edited-by-character, embeds the diff', async () => {

@@ -28,7 +28,7 @@ import { classifyRepositoryMethod, syntheticWriteResult } from '@/lib/repositori
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ChildWritePayload } from '../ipc-types';
 import { logger } from '@/lib/logger';
-import { runWithJobFolderCache } from './job-folder-cache';
+import { getJobFolderEnsureCache, runWithJobFolderCache } from './job-folder-cache';
 import { bufferedLinkId } from '../buffered-link-id';
 import { cloneEquippedSlots } from '@/lib/schemas/wardrobe.types';
 import { normalizeEquippedInventory } from '@/lib/database/repositories/chats.repository';
@@ -117,17 +117,31 @@ interface JobScope {
    * `docMountFileLinks.findByMountPointAndPath` (a second edit of one document
    * in a turn, and `pathTaken` choosing a free name for a second create). The
    * reads that list a whole store ({@link WHOLE_STORE_READS}) follow the
-   * deletes only (#1106).
+   * deletes (#1106), and a moved file's replacement (#1108), only.
    */
   documents: Map<string, BufferedDocument>;
   removedDocLinkIds: Map<string, number>;
   documentSeq: number;
   /**
    * Where each link the job moved is going (its {@link documentKey}), by link
-   * id. No read is patched from it: a move stays invisible to the job. It only
-   * answers {@link movedFileBoundFor} (#1101).
+   * id, with the sequence number it was moved at. The move itself stays
+   * invisible to the job's reads: the old path still shows the file and the new
+   * one is free. It answers {@link movedFileBoundFor} (#1101) and
+   * {@link filledFolder} (#1110), and tells {@link linkLeftPathAt} that a
+   * document written at the old path since is one of its own (#1108).
    */
-  movedDocLinks: Map<string, string>;
+  movedDocLinks: Map<string, { to: string; seq: number }>;
+  /**
+   * The parent each store folder the job made or moved will have, by folder
+   * id. Answers {@link filledFolder} only; no read is patched from it.
+   */
+  folderParents: Map<string, string>;
+  /**
+   * The store folders the job deleted. `docMountFolders.findByMountPointAndPath`
+   * calls them gone, so a later write or move to the path makes the folder
+   * again instead of filing under the row the delete removes (#1110).
+   */
+  removedFolderIds: Set<string>;
   /**
    * Read-your-writes overlay for memory rows, keyed by memory id. A later step
    * of a job must see the job's own buffered inserts, links, footnotes, counts,
@@ -225,6 +239,8 @@ export function runWithJobScope<T>(jobId: string, fn: () => Promise<T>, jobType?
     removedDocLinkIds: new Map(),
     documentSeq: 0,
     movedDocLinks: new Map(),
+    folderParents: new Map(),
+    removedFolderIds: new Set(),
     memories: new Map(),
     memoryRelatedScrubs: new Set(),
     chatDocumentOps: [],
@@ -235,7 +251,10 @@ export function runWithJobScope<T>(jobId: string, fn: () => Promise<T>, jobType?
   // dependency-free module so lib/mount-index/folder-paths can read it via
   // getJobFolderEnsureCache without importing this heavy proxy (and the
   // repositories barrel it pulls in). See job-folder-cache.ts.
-  return jobScopeStore.run(scope, () => runWithJobFolderCache(fn));
+  return jobScopeStore.run(scope, () => runWithJobFolderCache(
+    fn,
+    (mountPointId, folderId, folderPath) => filledFolder(scope, mountPointId, folderId, folderPath),
+  ));
 }
 
 /**
@@ -391,8 +410,15 @@ function bufferedOutfitFor(scope: JobScope | undefined, args: unknown[]): Equipp
 
 /** What a buffered `linkDocumentContent` wrote, as a document read needs it. */
 interface BufferedDocument {
-  /** Order among the job's document writes and link deletes. */
+  /** Order among the job's document writes, link deletes and link moves. */
   seq: number;
+  /**
+   * The `seq` of the last write here that was not an edit of the text it read
+   * (a new document, or a whole-file replacement), 0 when there was none. Where
+   * the file at the path has been moved away, the parent makes a new document
+   * of such a write and refuses an edit (`applyDocumentWrite`).
+   */
+  wholeSeq: number;
   mountPointId: string;
   relativePath: string;
   fileName: string;
@@ -411,10 +437,11 @@ function documentKey(mountPointId: string, relativePath: string): string {
 /** Record a buffered document write or link delete (see {@link JobScope.documents}). */
 function recordBufferedDocumentWrite(scope: JobScope, fqn: string, args: unknown[]): void {
   if (fqn === 'docMountFileLinks.linkDocumentContent') {
-    const input = args[0] as (Partial<BufferedDocument> & { lastModified?: unknown }) | undefined;
+    const input = args[0] as (Partial<BufferedDocument> & { lastModified?: unknown; mergeBase?: unknown }) | undefined;
     if (!input || typeof input.mountPointId !== 'string' || typeof input.relativePath !== 'string'
       || typeof input.content !== 'string') return;
     const key = documentKey(input.mountPointId, input.relativePath);
+    const seq = ++scope.documentSeq;
     scope.documents.set(key, {
       mountPointId: input.mountPointId,
       relativePath: input.relativePath,
@@ -428,7 +455,8 @@ function recordBufferedDocumentWrite(scope: JobScope, fqn: string, args: unknown
       // one the writer handed back (and the parent will store): a create-only
       // blank's mtime checked by the write that fills it.
       writtenAt: typeof input.lastModified === 'string' ? input.lastModified : new Date().toISOString(),
-      seq: ++scope.documentSeq,
+      seq,
+      wholeSeq: typeof input.mergeBase === 'string' ? scope.documents.get(key)?.wholeSeq ?? 0 : seq,
     });
     log.debug('Recorded buffered document write for in-job reads', { jobId: scope.jobId, relativePath: input.relativePath });
   } else if (fqn === 'docMountFileLinks.deleteWithGC' && typeof args[0] === 'string') {
@@ -440,23 +468,84 @@ function recordBufferedDocumentWrite(scope: JobScope, fqn: string, args: unknown
   } else if (fqn === 'docMountFileLinks.moveLink' && typeof args[0] === 'string') {
     const dest = args[1] as { mountPointId?: unknown; relativePath?: unknown } | undefined;
     if (typeof dest?.mountPointId !== 'string' || typeof dest.relativePath !== 'string') return;
-    scope.movedDocLinks.set(args[0], documentKey(dest.mountPointId, dest.relativePath));
+    scope.movedDocLinks.set(args[0], { to: documentKey(dest.mountPointId, dest.relativePath), seq: ++scope.documentSeq });
   }
+}
+
+/**
+ * When a stored link stopped being the file at its path as far as the job's
+ * reads go, as a document sequence number, or undefined while it still is: the
+ * job deleted it, or moved it to another path and has since written a new
+ * document in its place. Such a document answers with its stand-in link, never
+ * with the moved file's: a delete or move of it naming the older link took the
+ * file the character had just filed away, and left the new one (#1108). Once
+ * the new document is deleted too, the path is empty. A move alone changes
+ * nothing, so the character may still move or delete the file by its old path.
+ */
+function linkLeftPathAt(scope: JobScope, linkId: string, mountPointId: string, relativePath: string): number | undefined {
+  const removed = scope.removedDocLinkIds.get(linkId);
+  if (removed !== undefined) return removed;
+  const moved = scope.movedDocLinks.get(linkId);
+  if (!moved) return undefined;
+  const key = documentKey(mountPointId, relativePath);
+  if (moved.to === key) return undefined;
+  const replaced = (scope.documents.get(key)?.wholeSeq ?? 0) > moved.seq
+    || scope.removedDocLinkIds.has(bufferedLinkId(key));
+  if (!replaced) return undefined;
+  log.debug('The job moved this file away and wrote another at its path', { jobId: scope.jobId, linkId, relativePath });
+  return moved.seq;
 }
 
 /**
  * Whether the running job has moved a file to this path. The move lands only
  * when the job commits, and until then every read calls the path free, so a
  * writer that must never replace a file asks here too (`doc_copy_file`,
- * #1101). False outside a job scope.
+ * #1101; `doc_open_document` with `create`, #1111). `doc_open_document` also
+ * asks before it calls a file it cannot find missing. False outside a job
+ * scope.
  */
 export function movedFileBoundFor(mountPointId: string, relativePath: string): boolean {
   const scope = jobScopeStore.getStore();
   if (!scope) return false;
   const key = documentKey(mountPointId, relativePath);
-  const bound = Array.from(scope.movedDocLinks.values()).includes(key);
+  const bound = Array.from(scope.movedDocLinks.values()).some(({ to }) => to === key);
   if (bound) log.debug('This job has moved a file to the path', { jobId: scope.jobId, mountPointId, relativePath });
   return bound;
+}
+
+/**
+ * Record a buffered store-folder create, move or delete (see
+ * {@link JobScope.folderParents} and {@link JobScope.removedFolderIds}). A
+ * deleted folder also leaves the ensure memo, or `ensureFolderPath` would go on
+ * handing out its id.
+ */
+function recordBufferedFolderWrite(scope: JobScope, method: string, args: unknown[], result: unknown): void {
+  if (method === 'delete' && typeof args[0] === 'string') {
+    const folderId = args[0];
+    scope.removedFolderIds.add(folderId);
+    scope.folderParents.delete(folderId);
+    const ensured = getJobFolderEnsureCache();
+    for (const [key, memo] of ensured ?? []) {
+      if (memo.id === folderId) ensured?.delete(key);
+    }
+    log.debug('Recorded buffered folder delete for in-job reads', { jobId: scope.jobId, folderId });
+    return;
+  }
+  if (method !== 'create' && method !== 'update') return;
+  const id = method === 'create' ? (result as { id?: unknown } | undefined)?.id : args[0];
+  const data = (method === 'create' ? args[0] : args[1]) as { parentId?: unknown } | undefined;
+  if (typeof id !== 'string' || data?.parentId === undefined) return;
+  if (typeof data.parentId === 'string') scope.folderParents.set(id, data.parentId);
+  else scope.folderParents.delete(id);
+}
+
+/** The job's answer to `jobFilledFolder` (`job-folder-cache.ts`, #1110), from what it has buffered. */
+function filledFolder(scope: JobScope, mountPointId: string, folderId: string, folderPath: string): boolean {
+  const inside = documentKey(mountPointId, `${folderPath}/`);
+  const filled = Array.from(scope.movedDocLinks.values()).some(({ to }) => to.startsWith(inside))
+    || Array.from(scope.folderParents.values()).includes(folderId);
+  if (filled) log.debug('This job has put something in the folder', { jobId: scope.jobId, mountPointId, folderPath });
+  return filled;
 }
 
 /**
@@ -491,7 +580,7 @@ function applyDocumentOverlay(scope: JobScope, args: unknown[], rows: unknown): 
   const removedAt = new Map<string, number>();
   for (const row of rows as DocMountDocumentWithLink[]) {
     const key = documentKey(row.mountPointId, row.relativePath);
-    const removedSeq = scope.removedDocLinkIds.get(row.linkId);
+    const removedSeq = linkLeftPathAt(scope, row.linkId, row.mountPointId, row.relativePath);
     if (removedSeq !== undefined) {
       removedAt.set(key, removedSeq);
       continue;
@@ -501,7 +590,7 @@ function applyDocumentOverlay(scope: JobScope, args: unknown[], rows: unknown): 
   let added = 0;
   for (const [key, doc] of scope.documents) {
     if (!mountPointIds.includes(doc.mountPointId)) continue;
-    // Written before the job deleted the link at this path: gone.
+    // Written before the link at this path was deleted: gone with it.
     if (doc.seq < (removedAt.get(key) ?? 0)) continue;
     const pathLower = doc.relativePath.toLowerCase();
     if (!pathLower.startsWith(prefixLower)) continue;
@@ -548,7 +637,8 @@ const SINGLE_PATH_DOCUMENT_READS: ReadonlySet<string> = new Set([
  * Patch a single-path read (`docMountDocuments.findByMountPointAndPath` or
  * `docMountFileLinks.findByMountPointAndPath`) with the job's own writes, by
  * the same rules as the folder read: a link the job deleted answers null
- * unless the job wrote the path again afterwards; a document the job wrote
+ * unless the job wrote the path again afterwards, and so does one it moved away
+ * and replaced ({@link linkLeftPathAt}); a document the job wrote
  * carries its new content and mtime; one the job created answers with a
  * stand-in row. Without it a second edit of one document in a turn read the
  * pre-turn text and wrote over the first edit, and `pathTaken` called a path
@@ -561,11 +651,13 @@ function overlaySinglePathRead(scope: JobScope, fqn: string, args: unknown[], ro
   const doc = scope.documents.get(key);
   const real = (row && typeof row === 'object' ? row : null) as (Record<string, unknown> & { id?: string; linkId?: string }) | null;
   const realLinkId = real ? (fqn === 'docMountFileLinks.findByMountPointAndPath' ? real.id : real.linkId) : undefined;
-  const removedSeq = typeof realLinkId === 'string' ? scope.removedDocLinkIds.get(realLinkId) : undefined;
+  const removedSeq = typeof realLinkId === 'string'
+    ? linkLeftPathAt(scope, realLinkId, mountPointId, relativePath)
+    : undefined;
   const liveReal = removedSeq === undefined ? real : null;
   if (!doc || (removedSeq !== undefined && doc.seq < removedSeq)) {
     if (real && !liveReal) {
-      log.debug('Single-path document read sees a link this job deleted', { jobId: scope.jobId, fqn, relativePath });
+      log.debug('Single-path document read sees a path this job emptied', { jobId: scope.jobId, fqn, relativePath });
     }
     return liveReal;
   }
@@ -656,7 +748,9 @@ const WHOLE_STORE_READS: Readonly<Record<string, { linkIdField: 'id' | 'linkId';
  * `list_images`, `doc_list_files`, `doc_list_blobs`, `doc_grep`,
  * `self_inventory` and `project_info` do not name or count a file the
  * character has just deleted. A document deleted and then written
- * again at the same path stays, as the single-path read has it. Nothing else
+ * again at the same path stays, as the single-path read has it, and one
+ * written where the job had moved a file away is listed in that file's stead
+ * ({@link linkLeftPathAt}). Nothing else
  * is patched: a document the job created is not added, and one it rewrote
  * keeps its snapshot fields.
  */
@@ -666,7 +760,7 @@ function overlayWholeStoreRead(scope: JobScope, fqn: string, rows: unknown): unk
   let dropped = 0;
   const kept: unknown[] = [];
   for (const row of rows as Array<Record<string, unknown>>) {
-    if (!scope.removedDocLinkIds.has(row[linkIdField] as string)) {
+    if (linkLeftPathAt(scope, row[linkIdField] as string, row.mountPointId as string, row.relativePath as string) === undefined) {
       kept.push(row);
       continue;
     }
@@ -676,7 +770,7 @@ function overlayWholeStoreRead(scope: JobScope, fqn: string, rows: unknown): unk
     if (rewritten) kept.push(rewritten);
     else dropped++;
   }
-  if (dropped > 0) log.debug('Store listing leaves out links this job deleted', { jobId: scope.jobId, fqn, dropped });
+  if (dropped > 0) log.debug('Store listing leaves out links this job deleted or replaced', { jobId: scope.jobId, fqn, dropped });
   return kept;
 }
 
@@ -1571,6 +1665,8 @@ const OVERLAY_ANSWERED_WRITES: Readonly<Record<string, ReadonlySet<string>>> = {
   'docMountFileLinks.findByMountPointId': new Set(['docMountFileLinks.deleteWithGC']),
   'docMountDocuments.findByMountPointId': new Set(['docMountFileLinks.deleteWithGC']),
   'docMountBlobs.listByMountPoint': new Set(['docMountFileLinks.deleteWithGC']),
+  // A folder the job deleted answers as gone.
+  'docMountFolders.findByMountPointAndPath': new Set(['docMountFolders.delete']),
 };
 
 /**
@@ -1701,9 +1797,15 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
             && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
             return (answered as Promise<unknown>).then((res) => overlaySinglePathRead(scope, `${repoKey}.${key}`, args, res));
           }
-          if (`${repoKey}.${key}` in WHOLE_STORE_READS && scope && scope.removedDocLinkIds.size > 0
+          if (`${repoKey}.${key}` in WHOLE_STORE_READS && scope && (scope.removedDocLinkIds.size > 0 || scope.movedDocLinks.size > 0)
             && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
             return (answered as Promise<unknown>).then((res) => overlayWholeStoreRead(scope, `${repoKey}.${key}`, res));
+          }
+          // #1110: a folder this job deleted is gone, and may be made again.
+          if (repoKey === 'docMountFolders' && key === 'findByMountPointAndPath' && scope && scope.removedFolderIds.size > 0
+            && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
+            return (answered as Promise<unknown>).then((res) =>
+              scope.removedFolderIds.has((res as { id?: string } | null)?.id ?? '') ? null : res);
           }
           if (repoKey === 'chats' && (key === 'findById' || key === 'getEquippedInventory') && hasInventoryOverlay(scope)
             && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
@@ -1730,6 +1832,7 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
           if (scope && repoKey === 'chats') recordBufferedInventoryWrite(scope, `${repoKey}.${key}`, args);
           if (scope) recordBufferedWholeObjectWrite(scope, repoKey, key, args);
           if (scope && repoKey === 'docMountFileLinks') recordBufferedDocumentWrite(scope, `${repoKey}.${key}`, args);
+          if (scope && repoKey === 'docMountFolders') recordBufferedFolderWrite(scope, key, args, result);
           if (scope && repoKey === 'memories') recordBufferedMemoryWrite(scope, key, args, result);
           if (scope && repoKey === 'backgroundJobs' && key === 'create') recordBufferedJobCreate(scope, result);
           if (scope && repoKey === 'chatDocuments') {

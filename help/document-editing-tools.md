@@ -60,7 +60,7 @@ Details that matter:
 
 | Tool | What it does |
 |---|---|
-| `doc_move_file` | Moves or renames a file. A new name in the same folder is a rename. It will not overwrite an existing file |
+| `doc_move_file` | Moves or renames a file. A new name in the same folder is a rename, and the new name may differ only in capital letters (`notes.md` to `Notes.md`). It will not overwrite an existing file, even if another file appears at the destination while the move is under way |
 | `doc_copy_file` | Copies a file to a different document store. It will not overwrite, even if another file appears at the destination while the copy is under way. It creates folders as needed and works for text files only. If the destination is an existing folder, the file keeps its name |
 | `doc_delete_file` | Permanently deletes a file. It cannot be undone |
 | `doc_create_folder` | Creates a folder and any missing parent folders. It succeeds quietly if the folder exists |
@@ -180,7 +180,11 @@ In an autonomous room, the changes a character makes to a document in a database
 
 `doc_write_file` replaces a whole file, so its text is never combined with yours. If you changed, deleted, renamed or moved the document after the character wrote it, the character's version is not saved, and the Librarian posts the same kind of note. If you changed it earlier, between the character's last read and its write, the write is stopped only if the character gave `expected_mtime`.
 
-The same goes for a new file. If `doc_write_file` finds nothing at a path, but another character, a background task or you put a file there before the new one is saved, the file already there is kept and the character's version is not saved. Usually the character is told at once. In an autonomous room, the Librarian posts a note in the chat instead. `doc_copy_file` works the same way: a file that appears at the destination before the copy is saved is kept, and the copy is not made.
+The same goes for a new file. If `doc_write_file` finds nothing at a path, but another character, a background task or you put a file there before the new one is saved, the file already there is kept and the character's version is not saved. Usually the character is told at once. In an autonomous room, the Librarian posts a note in the chat instead. `doc_copy_file` works the same way: a file that appears at the destination before the copy is saved is kept, and the copy is not made. `doc_open_document` never replaces a file with the new, empty document it creates, and in an autonomous room the Librarian posts the same note when the new document could not be saved. If the character itself moved a file to that path earlier in the same turn, `doc_open_document` creates nothing and tells the character so at once. If the character tries to open the moved file in that same turn, the tool says it can be opened there once the turn is over. If the new file is not saved, neither is any text the character adds to it later in the same turn, and none of that text goes into the file already there.
+
+In an autonomous room, a character may create a file in a database-backed store and then move or rename it in the same turn. If something else is put at the new path before the turn ends, the file already there is kept. The character's file is still saved, but it stays at the path where it was created. The Librarian posts a note in the chat saying so.
+
+If a character deletes an empty folder with `doc_delete_folder`, and something is put in that folder before the turn ends, the folder is kept with what is in it. No note is posted about this.
 
 ## What Characters Cannot Change
 
@@ -204,7 +208,11 @@ The file changed after the character read it, or while the character was writing
 
 ### A write was refused because something is now at the path
 
-The character was creating a new file or copying one, and another file appeared at the same path first. Nothing was overwritten. Ask the character to read the file that is there, then change it or save its own text under a different name.
+The character was creating, copying, moving or renaming a file, and another file appeared at the same path first. Nothing was overwritten, and a file that was being moved is still at its old path. Ask the character to read the file that is there, then change it or use a different name.
+
+### A move was refused because the file changed while it was being moved
+
+In a store kept in a folder on your computer, another program or character saved the file at the moment it was being moved or renamed. The newly saved file is kept at its old path. If the other program saved a file at the new path instead, both files are kept, and the file being moved stays at its old path. The message says which of the two happened. Ask the character to try the move again, with a different name if there is now a file at the new path.
 
 ### A write was refused because it would delete most of the file
 

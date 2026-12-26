@@ -30,6 +30,8 @@ jest.mock('@/lib/documents/core', () => {
 jest.mock('@/lib/services/librarian-notifications/writer', () => ({
   postLibrarianWriteAnnouncement: jest.fn(async () => null),
   postLibrarianCopyAnnouncement: jest.fn(async () => null),
+  postLibrarianOpenAnnouncement: jest.fn(async () => null),
+  toLibrarianOpenKind: jest.fn(() => 'character'),
   documentHiddenFromCharacters: jest.fn(async () => false),
   postLibrarianEditRefusedAnnouncement: jest.fn(async () => null),
   contentHiddenFromCharacters: (content: string) => content.includes('character_read: false'),
@@ -49,14 +51,16 @@ import { applyWritesUnsafe } from '@/lib/background-jobs/host/job-dispatcher';
 import type { ChildWritePayload } from '@/lib/background-jobs/ipc-types';
 import {
   deleteDatabaseDocument,
+  deleteDatabaseFolder,
   moveDatabaseDocument,
   readDatabaseBlobForDocument,
   readDatabaseDocument,
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
 import { resolveDocEditPath } from '@/lib/doc-edit';
-import { readDocument, renameDocument } from '@/lib/documents/core';
-import { handleWriteFile } from '@/lib/tools/handlers/doc-edit/text-handlers';
+import { ensureDocument, readDocument, renameDocument } from '@/lib/documents/core';
+import { handleInsertText, handleWriteFile } from '@/lib/tools/handlers/doc-edit/text-handlers';
+import { handleOpenDocument } from '@/lib/tools/handlers/doc-edit/document-ui-handlers';
 import { handleCopyFile } from '@/lib/tools/handlers/doc-edit/file-management-handlers';
 import {
   postLibrarianCopyAnnouncement,
@@ -96,12 +100,19 @@ async function edit(relativePath: string, change: (text: string) => string, merg
   await writeDatabaseDocument(STORE, relativePath, change(content), mtime, { mergeBase: mergeBase && content });
 }
 
+/** Have every path resolve to this one in the database store. */
+function resolveTo(relativePath: string) {
+  const resolved = {
+    absolutePath: '', scope: 'document_store' as const, mountPointId: STORE, mountPointName: 'Notes',
+    mountType: 'database' as const, basePath: '', relativePath,
+  };
+  jest.mocked(resolveDocEditPath).mockResolvedValue(resolved);
+  return resolved;
+}
+
 /** The real doc_write_file, with no `expected_mtime`. */
 async function toolWrite(content: string, relativePath = PLAN) {
-  jest.mocked(resolveDocEditPath).mockResolvedValue({
-    absolutePath: '', scope: 'document_store', mountPointId: STORE, mountPointName: 'Notes',
-    mountType: 'database', basePath: '', relativePath,
-  } as never);
+  resolveTo(relativePath);
   const res = await handleWriteFile({ path: relativePath, content }, { chatId: 'chat-1', userId: 'user-1' } as never);
   expect(res).toMatchObject({ success: true });
 }
@@ -552,14 +563,161 @@ describe('a new document whose path is taken before it is saved (#1090)', () => 
     expect(refusal).toHaveBeenLastCalledWith(expect.objectContaining({ displayTitle: 'Other.md', hiddenFromCharacters: true }));
   });
 
-  it('says nothing of a blank document, which had nothing to lose', async () => {
+  it('says nothing of a blank document nobody announced, which had nothing to lose', async () => {
     const writes = await buffered(async () => {
-      await writeDatabaseDocument(STORE, NEW, '', undefined, { createOnly: true });
+      expect(await ensureDocument(resolveTo(NEW))).toMatchObject({ created: true });
     });
     await writeDatabaseDocument(STORE, NEW, THEIRS);
     await apply(writes);
     expect((await stored(NEW)).content).toBe(THEIRS);
     expect(refusal).not.toHaveBeenCalled();
+  });
+
+  describe('when a tool made it empty (#1111)', () => {
+    const chat = { chatId: 'chat-1', userId: 'user-1' } as never;
+    /** The real doc_insert_text, at the end of the new file. */
+    const insert = async (content: string) =>
+      expect(await handleInsertText({ path: NEW, content, position: { at: 'end' } }, chat)).toMatchObject({ success: true });
+    /** The real doc_open_document: at NEW, or with no path given. */
+    const open = async (input: { path?: string; create?: boolean }) => {
+      const res = await handleOpenDocument(input, chat);
+      expect(res).toMatchObject({ success: true, result: { isNew: true } });
+      return (res.result as { filePath: string }).filePath;
+    };
+    const makers: Array<[string, () => Promise<unknown>]> = [
+      ['doc_write_file', () => toolWrite('', NEW)],
+      ['doc_open_document', () => open({ path: NEW, create: true })],
+    ];
+
+    beforeEach(() => {
+      resolveTo(NEW);
+      repos.chatDocuments = { openDocument: async () => ({ id: 'cd-1' }) };
+      repos.chats.update = async () => ({});
+    });
+
+    /** The turn's writes to the store; the open-document rows are not what is tested here. */
+    const bufferedToStore = async (work: () => Promise<void>) =>
+      (await buffered(work)).filter(w => w.method.startsWith('docMount'));
+
+    it.each(makers)('%s: the other file is kept and the refusal told', async (_tool, make) => {
+      const writes = await bufferedToStore(async () => { await make(); });
+      await writeDatabaseDocument(STORE, NEW, THEIRS);
+      const theirs = await stored(NEW);
+
+      await apply(writes);
+
+      expect(await stored(NEW)).toEqual(theirs);
+      expect(refusal.mock.calls).toEqual([[taken]]);
+    });
+
+    it.each(makers)('%s: text added to it is not put into the other file, and one note tells of both', async (_tool, make) => {
+      const writes = await bufferedToStore(async () => {
+        await make();
+        await pause();
+        await insert('My first line.\n');
+      });
+      await writeDatabaseDocument(STORE, NEW, THEIRS);
+      const theirs = await stored(NEW);
+
+      await apply(writes);
+
+      expect(await stored(NEW)).toEqual(theirs);
+      expect(refusal.mock.calls).toEqual([[taken]]);
+    });
+
+    it.each(makers)('%s: it is saved where the path stayed free, with what was added to it', async (_tool, make) => {
+      await apply(await bufferedToStore(async () => { await make(); }));
+      expect((await stored(NEW)).content).toBe('');
+
+      await deleteDatabaseDocument(STORE, NEW);
+      await apply(await bufferedToStore(async () => {
+        await make();
+        await pause();
+        await insert('My first line.\n');
+      }));
+      expect((await stored(NEW)).content).toBe('My first line.\n');
+      expect(refusal).not.toHaveBeenCalled();
+    });
+
+    it('doc_write_file replaces a file the turn itself moved to the path', async () => {
+      await apply(await bufferedToStore(async () => {
+        await moveDatabaseDocument(STORE, PLAN, NEW);
+        await toolWrite('', NEW);
+      }));
+      expect(paths()).toEqual([NEW]);
+      expect((await stored(NEW)).content).toBe('');
+      expect(refusal).not.toHaveBeenCalled();
+    });
+
+    it('doc_open_document is refused in the tool call where the turn itself moved a file to the path', async () => {
+      await apply(await bufferedToStore(async () => {
+        await moveDatabaseDocument(STORE, PLAN, NEW);
+        expect(await handleOpenDocument({ path: NEW, create: true }, chat)).toEqual({
+          success: false, error: expect.stringContaining('already moved a file to'),
+        });
+      }));
+      expect(paths()).toEqual([NEW]);
+      expect((await stored(NEW)).content).toBe(TEXT);
+      expect(refusal).not.toHaveBeenCalled();
+    });
+
+    it('doc_open_document without create says the turn moved a file to the path, not that it is missing', async () => {
+      // The real core reader, whose ENOENT for the still-empty path is the case under test.
+      await apply(await bufferedToStore(async () => {
+        await moveDatabaseDocument(STORE, PLAN, NEW);
+        const res = await handleOpenDocument({ path: NEW }, chat);
+        expect(res).toEqual({ success: false, error: expect.stringContaining('You have moved a file to') });
+        expect(res.error).toContain('once this turn is over');
+        expect(res.error).not.toContain('create: true');
+      }));
+      expect(paths()).toEqual([NEW]);
+      expect((await stored(NEW)).content).toBe(TEXT);
+      expect(refusal).not.toHaveBeenCalled();
+    });
+
+    it('doc_open_document without create still offers to create where the turn moved nothing to the path', async () => {
+      await bufferedToStore(async () => {
+        expect(await handleOpenDocument({ path: NEW }, chat)).toEqual({
+          success: false, error: expect.stringContaining('call again with `create: true`'),
+        });
+      });
+    });
+
+    it('doc_open_document opens what the turn wrote over a file it had moved to the path', async () => {
+      await apply(await bufferedToStore(async () => {
+        await moveDatabaseDocument(STORE, PLAN, NEW);
+        await toolWrite('A second harbor.\n', NEW);
+        expect(await handleOpenDocument({ path: NEW, create: true }, chat)).toMatchObject({
+          success: true, result: { isNew: false },
+        });
+      }));
+      expect((await stored(NEW)).content).toBe('A second harbor.\n');
+      expect(refusal).not.toHaveBeenCalled();
+    });
+
+    it('doc_open_document is still refused by the parent where the same batch put a file at the path unseen', async () => {
+      const moved = await bufferedToStore(async () => { await moveDatabaseDocument(STORE, PLAN, NEW); });
+      const opened = await bufferedToStore(async () => { await open({ path: NEW, create: true }); });
+      await apply([...moved, ...opened]);
+      expect(paths()).toEqual([NEW]);
+      expect((await stored(NEW)).content).toBe(TEXT);
+      expect(refusal.mock.calls).toEqual([[taken]]);
+    });
+
+    it('doc_open_document with no path tells of its refusal too', async () => {
+      let made = '';
+      jest.mocked(resolveDocEditPath).mockImplementation((async (_scope: string, relativePath: string) => ({
+        absolutePath: '', scope: 'general', mountPointId: STORE, mountPointName: 'Notes',
+        mountType: 'database', basePath: '', relativePath,
+      })) as never);
+      const writes = await bufferedToStore(async () => { made = await open({}); });
+      await writeDatabaseDocument(STORE, made, THEIRS);
+
+      await apply(writes);
+
+      expect((await stored(made)).content).toBe(THEIRS);
+      expect(refusal.mock.calls).toEqual([[{ ...taken, displayTitle: made, filePath: made }]]);
+    });
   });
 });
 
@@ -777,5 +935,328 @@ describe('a copy whose destination is taken while it is under way (#1101)', () =
     expect(await copied()).toBe(TEXT);
     expect(announced).toHaveBeenCalledTimes(2);
     expect(refusal).not.toHaveBeenCalled();
+  });
+});
+
+describe('a document the turn made and then deleted or moved (#1108)', () => {
+  const NEW = 'Drafts/Harbor.md';
+  const MOVED = 'Notes/Harbor.md';
+  const FURTHER = 'Notes/Further.md';
+  const THEIRS = 'The other text.\n';
+  const NEW_TEXT = 'The harbor at night.\n';
+  const create = (relativePath = NEW, text = NEW_TEXT) => toolWrite(text, relativePath);
+  const move = (from: string, to: string) => moveDatabaseDocument(STORE, from, to);
+  const remove = async (relativePath: string) => expect(await deleteDatabaseDocument(STORE, relativePath)).toBe(true);
+  const folders = () => db.prepare('SELECT path FROM doc_mount_folders ORDER BY path').all().map((r: { path: string }) => r.path);
+  /** Paths of the links whose folder row is missing. */
+  const adrift = () => db.prepare(
+    'SELECT relativePath FROM doc_mount_file_links WHERE folderId IS NOT NULL AND folderId NOT IN (SELECT id FROM doc_mount_folders)',
+  ).all();
+  /** Paths that have search chunks, by the link that owns them. */
+  const indexed = () => db.prepare(
+    'SELECT DISTINCT l.relativePath FROM doc_mount_chunks c JOIN doc_mount_file_links l ON l.id = c.linkId ORDER BY l.relativePath',
+  ).all().map((r: { relativePath: string }) => r.relativePath);
+  const everything = async () => Object.fromEntries(
+    await Promise.all(paths().map(async (p: string) => [p, (await stored(p)).content])),
+  );
+
+  it('is gone when it was deleted, with its content', async () => {
+    const rows = contentRows();
+    await apply(await buffered(async () => {
+      await create();
+      await remove(NEW);
+    }));
+    expect(paths()).toEqual([PLAN]);
+    expect(contentRows()).toBe(rows);
+    expect(indexed()).not.toContain(NEW);
+    expect(refusal).not.toHaveBeenCalled();
+  });
+
+  it('is only at its new path when it was moved, and is indexed there', async () => {
+    await apply(await buffered(async () => {
+      await create();
+      await move(NEW, MOVED);
+    }));
+    expect(await everything()).toEqual({ [PLAN]: TEXT, [MOVED]: NEW_TEXT });
+    expect(indexed()).toContain(MOVED);
+    expect(adrift()).toEqual([]);
+    expect(refusal).not.toHaveBeenCalled();
+  });
+
+  it('is filed in the folder somebody else made at its new path meanwhile', async () => {
+    const writes = await buffered(async () => {
+      await create();
+      await move(NEW, MOVED);
+    });
+    await writeDatabaseDocument(STORE, 'Notes/Other.md', THEIRS);
+    await apply(writes);
+    expect(paths()).toContain(MOVED);
+    expect(adrift()).toEqual([]);
+  });
+
+  it('is indexed at both paths when another was written where it had been', async () => {
+    await apply(await buffered(async () => {
+      await create();
+      await move(NEW, MOVED);
+      await create(NEW, 'A second harbor.\n');
+    }));
+    expect(await everything()).toEqual({ [PLAN]: TEXT, [MOVED]: NEW_TEXT, [NEW]: 'A second harbor.\n' });
+    expect(indexed()).toEqual(expect.arrayContaining([MOVED, NEW]));
+  });
+
+  it('indexes a document that was there before, edited and then moved, at its new path', async () => {
+    await apply(await buffered(async () => {
+      await edit(PLAN, t => t.replace('the pier', 'the lighthouse'));
+      await move(PLAN, MOVED);
+    }));
+    expect(paths()).toEqual([MOVED]);
+    expect(indexed()).toEqual([MOVED]);
+  });
+
+  // The turn goes on seeing a moved file at the path it wrote, so its second
+  // step names that path where this process names the new one.
+  it.each([
+    ['moved and then deleted', (from: string) => remove(from)],
+    ['moved twice', (from: string) => move(from, FURTHER)],
+    ['renamed in letter case only after a move', (from: string) => move(from, 'Notes/HARBOR.md')],
+  ])('ends as it does in this process when it was %s', async (_what, then) => {
+    await create();
+    await move(NEW, MOVED);
+    await then(MOVED);
+    const here = await everything();
+    for (const p of paths().filter((p: string) => p !== PLAN)) await remove(p);
+    expect(paths()).toEqual([PLAN]);
+
+    await apply(await buffered(async () => {
+      await create();
+      await move(NEW, MOVED);
+      await then(NEW);
+    }));
+    expect(await everything()).toEqual(here);
+    expect(refusal).not.toHaveBeenCalled();
+  });
+
+  it('is gone when it replaced a document the turn had deleted, and was deleted in turn', async () => {
+    await apply(await buffered(async () => {
+      await remove(PLAN);
+      await toolWrite('A second plan.\n');
+      await remove(PLAN);
+    }));
+    expect(paths()).toEqual([]);
+    expect(contentRows()).toBe(0);
+  });
+
+  it('leaves neither itself nor its folder when both were deleted', async () => {
+    await deleteDatabaseDocument(STORE, PLAN);
+    expect(folders()).toEqual(['Drafts']);
+    await apply(await buffered(async () => {
+      await create();
+      await remove(NEW);
+      expect(await deleteDatabaseFolder(STORE, 'Drafts')).toEqual({ deleted: true });
+    }));
+    expect(paths()).toEqual([]);
+    expect(folders()).toEqual([]);
+    expect(adrift()).toEqual([]);
+  });
+
+  it.each([
+    ['deleted', () => remove(NEW)],
+    ['moved', () => move(NEW, MOVED)],
+  ])('does not have somebody else\'s file %s in its place', async (_what, then) => {
+    const writes = await buffered(async () => {
+      await create();
+      await then();
+    });
+    await writeDatabaseDocument(STORE, NEW, THEIRS);
+    const theirs = await stored(NEW);
+
+    await apply(writes);
+
+    expect(paths()).toEqual([NEW, PLAN]);
+    expect(await stored(NEW)).toEqual(theirs);
+    expect(refusal.mock.calls).toEqual([[expect.objectContaining({ filePath: NEW, reason: 'taken' })]]);
+  });
+
+  it('does not take somebody else\'s file for a blank one it filled in and deleted', async () => {
+    const writes = await buffered(async () => {
+      await writeDatabaseDocument(STORE, NEW, '', undefined, { createOnly: true });
+      await pause();
+      await edit(NEW, () => 'A first line.\n');
+      await remove(NEW);
+    });
+    await writeDatabaseDocument(STORE, NEW, THEIRS);
+    await apply(writes);
+    expect((await stored(NEW)).content).toContain(THEIRS);
+  });
+
+  it('stays where it was made when its destination was taken, with the rest of the turn saved', async () => {
+    const work = async () => {
+      await create();
+      await move(NEW, MOVED);
+      await edit(PLAN, t => t.replace('the pier', 'the lighthouse'));
+    };
+    const writes = await buffered(work);
+    await writeDatabaseDocument(STORE, MOVED, THEIRS);
+
+    await apply(writes);
+
+    expect(await everything()).toEqual({
+      [NEW]: NEW_TEXT, [MOVED]: THEIRS, [PLAN]: TEXT.replace('the pier', 'the lighthouse'),
+    });
+    expect(refusal.mock.calls).toEqual([[{
+      chatId: 'chat-1', displayTitle: 'Harbor.md', filePath: MOVED, mountPoint: STORE,
+      reason: 'unmoved', stillAt: NEW, hiddenFromCharacters: false,
+    }]]);
+  });
+
+  it('is told of apart from a new document refused at the same destination', async () => {
+    const writes = await buffered(async () => {
+      await create();
+      await move(NEW, MOVED);
+      await create(MOVED, 'A second harbor.\n');
+    });
+    await writeDatabaseDocument(STORE, MOVED, THEIRS);
+
+    await apply(writes);
+
+    expect(await everything()).toEqual({ [PLAN]: TEXT, [NEW]: NEW_TEXT, [MOVED]: THEIRS });
+    expect(refusal.mock.calls).toEqual([
+      [expect.objectContaining({ filePath: MOVED, reason: 'unmoved', stillAt: NEW })],
+      [expect.objectContaining({ filePath: MOVED, reason: 'taken' })],
+    ]);
+  });
+
+  it('is told of apart from another document whose move to the same destination was refused', async () => {
+    const other = 'Drafts/Quay.md';
+    const writes = await buffered(async () => {
+      await create();
+      await create(other, 'The quay.\n');
+      await move(NEW, MOVED);
+      await move(other, MOVED);
+    });
+    await writeDatabaseDocument(STORE, MOVED, THEIRS);
+
+    await apply(writes);
+
+    expect(await everything()).toEqual({ [PLAN]: TEXT, [NEW]: NEW_TEXT, [other]: 'The quay.\n', [MOVED]: THEIRS });
+    expect(refusal.mock.calls).toEqual([
+      [expect.objectContaining({ filePath: MOVED, reason: 'unmoved', stillAt: NEW })],
+      [expect.objectContaining({ filePath: MOVED, reason: 'unmoved', stillAt: other })],
+    ]);
+  });
+
+  it('is replaced by one written at the same path after it was deleted', async () => {
+    await apply(await buffered(async () => {
+      await create();
+      await remove(NEW);
+      await create(NEW, 'A later harbor.\n');
+    }));
+    expect((await stored(NEW)).content).toBe('A later harbor.\n');
+    expect(indexed()).toContain(NEW);
+    expect(refusal).not.toHaveBeenCalled();
+  });
+
+  describe('at the path of an older document the turn had moved away', () => {
+    const FILED = 'Archive/Plan.md';
+    const SECOND = 'A second plan.\n';
+    const linkAt = (p: string) => db.prepare('SELECT id FROM doc_mount_file_links WHERE relativePath = ?').get(p)?.id;
+    const replaceMoved = async () => {
+      await move(PLAN, FILED);
+      await toolWrite(SECOND);
+    };
+
+    it('is the one deleted, and the older document stays where it was moved', async () => {
+      const older = linkAt(PLAN);
+      await apply(await buffered(async () => {
+        await replaceMoved();
+        await remove(PLAN);
+        // Nothing is left at the path for the rest of the turn.
+        expect(await deleteDatabaseDocument(STORE, PLAN)).toBe(false);
+        const { docMountFileLinks, docMountDocuments } = getRepositories();
+        expect(await docMountFileLinks.findByMountPointId(STORE)).toEqual([]);
+        expect(await docMountDocuments.findManyByMountPointsInFolder([STORE], 'Drafts')).toEqual([]);
+      }));
+      expect(await everything()).toEqual({ [FILED]: TEXT });
+      expect(linkAt(FILED)).toBe(older);
+      expect(refusal).not.toHaveBeenCalled();
+    });
+
+    it('is the one moved, and the older document stays where it was moved', async () => {
+      const older = linkAt(PLAN);
+      await apply(await buffered(async () => {
+        await replaceMoved();
+        await move(PLAN, MOVED);
+      }));
+      expect(await everything()).toEqual({ [FILED]: TEXT, [MOVED]: SECOND });
+      expect(linkAt(FILED)).toBe(older);
+      expect(indexed()).toContain(MOVED);
+      expect(refusal).not.toHaveBeenCalled();
+    });
+
+    it('is the one deleted after a further edit of it', async () => {
+      await apply(await buffered(async () => {
+        await replaceMoved();
+        await pause();
+        await edit(PLAN, t => `${t}A line more.\n`);
+        expect((await stored()).content).toBe(`${SECOND}A line more.\n`);
+        await remove(PLAN);
+      }));
+      expect(await everything()).toEqual({ [FILED]: TEXT });
+    });
+
+    it.each([
+      ['deleted', () => remove(NEW), {}],
+      ['moved', () => move(NEW, FURTHER), { [FURTHER]: SECOND }],
+    ])('is the one %s where the turn had made the older document too', async (_what, then, left) => {
+      await apply(await buffered(async () => {
+        await create();
+        await move(NEW, MOVED);
+        await create(NEW, SECOND);
+        await then();
+      }));
+      expect(await everything()).toEqual({ [PLAN]: TEXT, [MOVED]: NEW_TEXT, ...left });
+    });
+
+    it('may be made again once it was deleted', async () => {
+      await apply(await buffered(async () => {
+        await replaceMoved();
+        await remove(PLAN);
+        await toolWrite('A third plan.\n');
+      }));
+      expect(await everything()).toEqual({ [FILED]: TEXT, [PLAN]: 'A third plan.\n' });
+      expect(refusal).not.toHaveBeenCalled();
+    });
+
+    it('is listed under its own link, in its folder and in its store', async () => {
+      const older = linkAt(PLAN);
+      await buffered(async () => {
+        await replaceMoved();
+        const { docMountFileLinks, docMountDocuments } = getRepositories();
+        const own = (await docMountFileLinks.findByMountPointAndPath(STORE, PLAN))!.id;
+        expect(own).not.toBe(older);
+        expect((await docMountFileLinks.findByMountPointId(STORE)).map(l => [l.id, l.relativePath])).toEqual([[own, PLAN]]);
+        expect((await docMountDocuments.findManyByMountPointsInFolder([STORE], 'Drafts')).map(d => [d.linkId, d.content]))
+          .toEqual([[own, SECOND]]);
+      });
+    });
+
+    it('is not taken for one where the turn only edited the text it still saw there', async () => {
+      await apply(await buffered(async () => {
+        await move(PLAN, FILED);
+        await edit(PLAN, t => t.replace('the pier', 'the lighthouse'));
+        await move(PLAN, MOVED);
+      }));
+      expect(await everything()).toEqual({ [MOVED]: TEXT });
+      expect(refusal.mock.calls).toEqual([[expect.objectContaining({ filePath: PLAN, reason: 'gone' })]]);
+    });
+
+    it('is not taken for one where the document was only renamed in letter case', async () => {
+      await apply(await buffered(async () => {
+        await move(PLAN, 'Drafts/PLAN.md');
+        await toolWrite(SECOND);
+        await remove(PLAN);
+      }));
+      expect(paths()).toEqual([]);
+    });
   });
 });

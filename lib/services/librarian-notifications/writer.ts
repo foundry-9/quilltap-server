@@ -675,8 +675,9 @@ export function buildWriteOpaqueContent(params: LibrarianWriteAnnouncement): str
  * writes were applied, the document had been changed by someone else and the
  * edit could not be put onto the new text, or it had been deleted, renamed or
  * moved, or something else had been filed where the turn made a new document
- * (`applyDocumentWrite`, job dispatcher).
- * The turn's own `edited-by-character` or `created-by-character` note is
+ * (`applyDocumentWrite`, job dispatcher), or where it moved one it had made
+ * (`refuseTakenMove`).
+ * The turn's own `edited-by-character`, `created-by-character` or move note is
  * already in the chat, so this one takes it back.
  */
 export interface LibrarianEditRefusedAnnouncement {
@@ -687,9 +688,12 @@ export interface LibrarianEditRefusedAnnouncement {
   mountPoint: string;
   /**
    * Whether the document changed (the default), is no longer at its address, or
-   * was a new one whose address something else had taken.
+   * was a new one whose address something else had taken. `unmoved`: it was not
+   * moved to `filePath`, which something else had taken.
    */
-  reason?: 'changed' | 'gone' | 'taken';
+  reason?: 'changed' | 'gone' | 'taken' | 'unmoved';
+  /** For `unmoved`: the path the document is still at. */
+  stillAt?: string;
   /** When true, suppress the announcement (the document is character_read:false). */
   hiddenFromCharacters?: boolean;
 }
@@ -703,6 +707,10 @@ export function buildEditRefusedContent(params: LibrarianEditRefusedAnnouncement
   if (params.reason === 'taken') {
     return `The Librarian regrets to report that the new volume lately announced as "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} was never, in the event, shelved. Another hand had set a volume of its own in that very place in the interval, and a librarian does not evict a sitting tenant. The book now on the shelf stands precisely as that other hand left it; pray read it before deciding whether to amend it, or choose the newcomer a different address (${pathDetails}).`;
   }
+  if (params.reason === 'unmoved') {
+    const still = params.stillAt ? ` (${librarianUri('document_store', mountPoint, params.stillAt)})` : '';
+    return `The Librarian regrets to report that the removal lately announced of "${displayTitle}" to a new address in ${scopeLabel('document_store', mountPoint)} (${pathDetails}) never, in the event, took place. Another volume had settled upon that very spot in the interval, and a librarian does not evict a sitting tenant. The book remains, quite unharmed, at its former address${still}; pray choose it some less sought-after lodging.`;
+  }
   return `The Librarian regrets to report that an alteration lately announced to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} was never, in the event, bound into the volume. Another hand had been at work upon it in the interval, and a librarian does not scribble over fresh ink. The text on the shelf stands as that other hand left it; pray read it afresh before attempting the change again (${pathDetails}).`;
 }
 
@@ -714,6 +722,10 @@ export function buildEditRefusedOpaqueContent(params: LibrarianEditRefusedAnnoun
   }
   if (params.reason === 'taken') {
     return `File not saved: the new file "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not saved, because someone else had put a file at the same path in the meantime. The file there was kept as it was. Read it before changing it, or write to a different path (${pathDetails}).`;
+  }
+  if (params.reason === 'unmoved') {
+    const still = params.stillAt ? ` (${librarianUri('document_store', mountPoint, params.stillAt)})` : '';
+    return `File not moved: the move of "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not made, because another file had been put at the new path in the meantime (${pathDetails}). The file there was kept as it was. The document is still at its old path${still}. Move it to a different path if it still needs moving.`;
   }
   return `Edit not saved: an edit to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not saved, because the document had been changed by someone else in the meantime. The text on file was kept as it was. Read the document again before editing it (${pathDetails}).`;
 }
