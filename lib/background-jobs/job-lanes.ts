@@ -60,6 +60,23 @@ export function memoryExtractionPassOf(payload: {
   return 'turn';
 }
 
+/**
+ * Whether a MEMORY_EXTRACTION payload is a live turn that can still grow:
+ * another line may be spoken in it after its extraction has started. An
+ * anchored turn ends at its anchor, and a backfill reads its turn whole.
+ */
+export function isOpenEndedTurnExtraction(payload: Parameters<typeof memoryExtractionPassOf>[0] & {
+  turnOpenerMessageId?: string | null;
+  extractionAnchorMessageId?: string | null;
+  extractAfterMessageId?: string | null;
+  backfill?: boolean;
+}): boolean {
+  return memoryExtractionPassOf(payload) === 'turn'
+    && payload.backfill !== true
+    && !payload.extractionAnchorMessageId
+    && !payload.extractAfterMessageId;
+}
+
 type LaneRule = JobLane | ((payload: Record<string, unknown>) => JobLane);
 
 /**

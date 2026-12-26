@@ -334,6 +334,29 @@ describe('fold-near-duplicates: memories drawn from a stretch (#1022)', () => {
   })
 })
 
+describe('fold-near-duplicates: rows that go when their line is rewritten (#1022)', () => {
+  const v = new Float32Array([1, 0, 0])
+  const strong = { embedding: v, importance: 0.9, reinforcedImportance: 0.9, sourceMessageId: 'msg-1', content: 'Bram will repair the clock.' }
+  const weak = { embedding: v, sourceMessageId: 'msg-2', content: 'Bram will repair the clock.' }
+  const groupsOf = async (...rows: Memory[]) =>
+    (await planNearDuplicateFolds(rows, { nearDuplicate: 0.9, dateGuardDays: 7 }, NOW.getTime())).groups.map((g) => [g.survivorId, g.absorbedIds])
+
+  it('fold across lines only when the absorbed row adds no detail', async () => {
+    const detail = 'Bram will repair the clock with a spring from Tamsin.'
+    expect(await groupsOf(mem('a', strong), mem('b', weak))).toEqual([['a', ['b']]])
+    expect(await groupsOf(mem('a', strong), mem('b', { ...weak, content: detail }))).toEqual([])
+    expect(await groupsOf(mem('a', strong), mem('b', { ...weak, content: detail, sourceMessageId: 'msg-1' }))).toEqual([['a', ['b']]])
+  })
+
+  it.each<[string, Partial<Memory>]>([
+    ['a closed scene\'s memory', { sceneCloseId: 'close-1' }],
+    ['an automatic episode', { keywords: ['automatic episode'] }],
+  ])('never claim %s, however much stronger they are', async (_label, over) => {
+    const event = { kind: 'episodic' as const }
+    expect(await groupsOf(mem('turn', { ...strong, ...event }), mem('lasting', { ...weak, ...event, ...over }))).toEqual([])
+  })
+})
+
 describe('fold-near-duplicates: the profile\'s scale', () => {
   // cos ≈ 0.85: under the neural near-duplicate bar (0.90), over the TF-IDF one (0.80).
   const a = new Float32Array([1, 0])

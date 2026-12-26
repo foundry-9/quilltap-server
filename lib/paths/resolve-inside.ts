@@ -10,14 +10,20 @@
  *   4. With `realpath: true`, the same comparison is made again after symlinks
  *      are resolved on both sides. A leaf that does not exist yet is resolved
  *      through its deepest existing ancestor, and a dangling symlink is
- *      followed to its target, so a link inside `base` that points elsewhere is
- *      refused whether or not the final file exists.
+ *      followed to its target the way the disk follows it (a `..` in its text
+ *      goes up from where a linked folder really is), so a link inside `base`
+ *      that points elsewhere is refused whether or not the final file exists.
  *   5. With `mustExist: true`, a path that does not exist throws an `ENOENT`
  *      error (not a containment error), after the containment checks pass.
  *
  * The returned path is the lexical one (`path.resolve(base, rel)`); the
  * `...Detailed` variants also return the symlink-resolved forms for callers
  * that operate on the real path.
+ *
+ * Those rules ask where a path *leads*, which is what a read or an in-place
+ * write needs. An operation on the directory entry itself (unlink, rename, a
+ * temp-and-rename replace) also has to know where the entry *is*:
+ * {@link locateEntry}, the one answer to that.
  *
  * Synchronous variants exist for call sites that cannot become async.
  *
@@ -128,40 +134,93 @@ function enoent(p: string): NodeJS.ErrnoException {
   return err;
 }
 
+/** Symlink hops left for one path, shared by every link met while resolving it. */
+interface HopBudget {
+  left: number;
+}
+
+function spendHop(budget: HopBudget, link: string): void {
+  if (budget.left <= 0) {
+    throw Object.assign(new Error(`ELOOP: too many symbolic links, '${link}'`), { code: 'ELOOP' });
+  }
+  budget.left -= 1;
+}
+
+/** Where a link's text starts from, and the names to go through from there. `..` is kept as a step. */
+function stepsOf(realFolder: string, linkText: string): { start: string; steps: string[] } {
+  const root = path.isAbsolute(linkText) ? path.parse(linkText).root : '';
+  return {
+    start: root ? path.resolve(realFolder, root) : realFolder,
+    steps: linkText.slice(root.length).split(path.sep === '\\' ? /[\\/]/ : '/').filter(step => step !== '' && step !== '.'),
+  };
+}
+
+/**
+ * Where a link's text leads from `realFolder`, the real path of the folder it
+ * is read in. Taken one name at a time, as the disk does: a `..` after a linked
+ * folder goes up from where that folder really is, and `path.resolve` would
+ * instead drop both names as text and answer with another place.
+ */
+export async function followLinkText(
+  realFolder: string,
+  linkText: string,
+  budget: HopBudget = { left: MAX_SYMLINK_HOPS }
+): Promise<string> {
+  const { start, steps } = stepsOf(realFolder, linkText);
+  let current = start;
+  for (const step of steps) {
+    current = step === '..' ? path.dirname(current) : await realpathDeepest(path.join(current, step), budget);
+  }
+  return current;
+}
+
+/** Synchronous {@link followLinkText}. */
+function followLinkTextSync(realFolder: string, linkText: string, budget: HopBudget): string {
+  const { start, steps } = stepsOf(realFolder, linkText);
+  let current = start;
+  for (const step of steps) {
+    current = step === '..' ? path.dirname(current) : realpathDeepestSync(path.join(current, step), budget);
+  }
+  return current;
+}
+
 /**
  * Resolve every symlink in `p` that exists on disk. Missing components are
  * re-attached to the real path of their deepest existing ancestor; a dangling
- * symlink is followed to its (possibly missing) target.
+ * symlink is followed to its (possibly missing) target, as the disk would
+ * follow it ({@link followLinkText}).
  */
-export async function realpathDeepest(p: string, hops = 0): Promise<string> {
+export async function realpathDeepest(p: string, budget: HopBudget = { left: MAX_SYMLINK_HOPS }): Promise<string> {
   const abs = path.resolve(p);
   try {
     return await fsp.realpath(abs);
   } catch {
     // Fall through: the path (or a link along it) does not resolve.
   }
+  const parent = path.dirname(abs);
   const st = await fsp.lstat(abs).catch(() => null);
   if (st?.isSymbolicLink()) {
-    if (hops >= MAX_SYMLINK_HOPS) {
-      throw Object.assign(new Error(`ELOOP: too many symbolic links, '${abs}'`), { code: 'ELOOP' });
-    }
+    spendHop(budget, abs);
     const target = await fsp.readlink(abs);
-    const realParent = await realpathDeepest(path.dirname(abs), hops + 1);
-    return realpathDeepest(path.resolve(realParent, target), hops + 1);
+    return followLinkText(await realpathDeepest(parent, budget), target, budget);
   }
-  const parent = path.dirname(abs);
   if (parent === abs) return abs;
-  return path.join(await realpathDeepest(parent, hops), path.basename(abs));
+  return path.join(await realpathDeepest(parent, budget), path.basename(abs));
 }
 
 /** Synchronous {@link realpathDeepest}. */
-export function realpathDeepestSync(p: string, hops = 0): string {
+export function realpathDeepestSync(p: string, budget: HopBudget = { left: MAX_SYMLINK_HOPS }): string {
   const abs = path.resolve(p);
   try {
-    return fs.realpathSync(abs);
+    // The native call, as `fsp.realpath` makes. Node's own `realpathSync`
+    // resolves a link's text with `path.resolve`, which drops `linked/..` as
+    // text and keeps the spelling it was given, so it can name a place inside
+    // the base for a link the disk follows out of it.
+    return fs.realpathSync.native(abs);
   } catch {
     // Fall through: the path (or a link along it) does not resolve.
   }
+  const parent = path.dirname(abs);
   let st: fs.Stats | null = null;
   try {
     st = fs.lstatSync(abs);
@@ -169,16 +228,40 @@ export function realpathDeepestSync(p: string, hops = 0): string {
     st = null;
   }
   if (st?.isSymbolicLink()) {
-    if (hops >= MAX_SYMLINK_HOPS) {
-      throw Object.assign(new Error(`ELOOP: too many symbolic links, '${abs}'`), { code: 'ELOOP' });
-    }
+    spendHop(budget, abs);
     const target = fs.readlinkSync(abs);
-    const realParent = realpathDeepestSync(path.dirname(abs), hops + 1);
-    return realpathDeepestSync(path.resolve(realParent, target), hops + 1);
+    return followLinkTextSync(realpathDeepestSync(parent, budget), target, budget);
   }
-  const parent = path.dirname(abs);
   if (parent === abs) return abs;
-  return path.join(realpathDeepestSync(parent, hops), path.basename(abs));
+  return path.join(realpathDeepestSync(parent, budget), path.basename(abs));
+}
+
+/** Where a directory entry really is, and whether that is inside a base ({@link locateEntry}). */
+export interface LocatedEntry {
+  /** The real path of the entry's folder, with the entry's own name. The entry is not followed. */
+  entryPath: string;
+  /** False when the entry is in a folder outside the base, or is the base itself. */
+  inside: boolean;
+}
+
+/**
+ * Where the directory entry at `absolutePath` really is: every link in its
+ * folder is followed, and the entry itself is not, even when it is a symbolic
+ * link. Both sides are compared by real path, so a base that is itself reached
+ * through a link works.
+ *
+ * A path that leads into `base` can still name an entry outside it: a linked
+ * folder that leaves the base, holding a link that comes back. Removing,
+ * renaming or replacing that entry changes a folder outside the base, so an
+ * operation of that kind asks this as well as {@link resolveInside}.
+ */
+export async function locateEntry(base: string, absolutePath: string): Promise<LocatedEntry> {
+  const abs = path.resolve(absolutePath);
+  const [realBase, realFolder] = await Promise.all([realpathDeepest(base), realpathDeepest(path.dirname(abs))]);
+  const entryPath = path.join(realFolder, path.basename(abs));
+  const inside = isInside(realBase, entryPath, false);
+  if (!inside) logDebug('A directory entry is outside the base its path leads into', { base, absolutePath, entryPath });
+  return { entryPath, inside };
 }
 
 function refuseReal(base: string, rel: string, realBase: string, realPath: string): never {

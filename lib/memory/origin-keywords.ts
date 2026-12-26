@@ -30,8 +30,8 @@ import type { Memory } from '@/lib/schemas/types'
  * read by {@link isFoldMemory}, so editing that line does not retire it. Not a
  * targeting tag, and left out of recalled lines (`humanKeywords`). Fold
  * memories stored before 5.0.1 do not have it. Neither does a turn memory that
- * took in a fold candidate's details before 5.0.2; since then such a candidate
- * gets a row of its own (`decideAdmission`, `line-bound`).
+ * took in a fold candidate's details before 5.0.2; since then the two never
+ * take in each other's words ({@link foldRelation}).
  */
 export const FOLD_MEMORY_KEYWORD = 'from a stretch'
 
@@ -88,6 +88,9 @@ export function keepOriginKeywords(
 /** What the questions below read, of a stored row or of a candidate on its way in. */
 type OriginFields = Partial<Pick<Memory, 'kind' | 'source' | 'sceneCloseId'>> & { keywords?: readonly string[] | null }
 
+/** {@link OriginFields}, with the line the row is stamped with and whether a person settled it. */
+export type LineFields = OriginFields & Partial<Pick<Memory, 'sourceMessageId' | 'keystone'>>
+
 /** Whether a row was formed by the `other-fold` pass and carries its marker (rows older than 5.0.1 do not). */
 export function isFoldMemory(memory: Pick<OriginFields, 'source' | 'keywords'>): boolean {
   return memory.source === 'AUTO' && (memory.keywords ?? []).includes(FOLD_MEMORY_KEYWORD)
@@ -116,12 +119,51 @@ export function outlivesItsLine(
 }
 
 /**
- * Whether rewriting the line a row is stamped with retires the row: an
- * extracted memory of that line and nothing more. Whatever is folded into such
- * a row goes with it.
+ * Whether some path that rewrites the line a row is stamped with retires the
+ * row: an extracted memory of that line and nothing more, or a MANUAL row that
+ * carries a line (editing an established fact retires its rows, and
+ * re-attribution and a swipe retire every stamped row that does not outlive
+ * its line). Whatever is folded into such a row goes with it. A digest is never
+ * line-bound.
  */
-export function isLineBound(
-  memory: OriginFields & Partial<Pick<Memory, 'sourceMessageId' | 'keystone'>>,
-): boolean {
-  return memory.source === 'AUTO' && !!memory.sourceMessageId && !outlivesItsLine(memory)
+export function isLineBound(memory: LineFields): boolean {
+  return memory.source !== 'CONSOLIDATED' && !!memory.sourceMessageId && !outlivesItsLine(memory)
+}
+
+/**
+ * How far one memory may take in another:
+ *  - `free`: count, footnotes and anchors, as any fold;
+ *  - `count-only`: only when that adds no words;
+ *  - `never`: the two stay apart.
+ */
+export type FoldRelation = 'free' | 'count-only' | 'never'
+
+/**
+ * Whether `taker` (an existing row) may take in `giver` (a candidate, or the
+ * row being absorbed), judged by what becomes of each when a line is rewritten.
+ * A line-bound row never takes in words from anywhere else: they would be
+ * retired with a line they did not come from, and nothing would write them
+ * again (#1022). `mayTakeIn` (`admission/fold.ts`) is the one caller that acts
+ * on it.
+ */
+export function foldRelation(taker: LineFields, giver: LineFields): FoldRelation {
+  // A fold writes no words to a keystone, only a count.
+  if (taker.keystone) return 'free'
+  const giverBound = isLineBound(giver)
+  if (isLineBound(taker)) {
+    // The giver outlives the taker's line, so not even its count belongs here:
+    // a stretch, an episode, a closed scene or a row with no line.
+    if (!giverBound) return 'never'
+    // One line's memories are retired and formed again together. Another
+    // line's may be counted here, but its words need a row of their own.
+    return taker.sourceMessageId === giver.sourceMessageId ? 'free' : 'count-only'
+  }
+  // The other way round: a stretch's row outlives the giver's line, and would
+  // keep the old wording after an edit.
+  if (giverBound && isFoldMemory(taker)) return 'never'
+  // So would an automatic episode or a closed scene's memory, but an event told
+  // again in the same words may still be counted on it.
+  if (giverBound && taker.source === 'AUTO' && outlivesItsLine(taker)) return 'count-only'
+  // A person's own row, a digest, a row with no line, or two that both last.
+  return 'free'
 }

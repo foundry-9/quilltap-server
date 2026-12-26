@@ -23,7 +23,7 @@ beforeEach(() => {
       getMessages: async () => [row('a', 'USER', 1), row('b', 'ASSISTANT', 2, 0), row('c', 'ASSISTANT', 2, 1), row('d', 'USER', 3)],
     },
     characters: { findByIdRaw: async () => null },
-    conversationAnnotations: { findByMessageIndex: async () => null, upsert },
+    conversationAnnotations: { findUnseatedByName: async () => null, upsert },
   } as never)
 })
 

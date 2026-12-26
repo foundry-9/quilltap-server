@@ -483,7 +483,9 @@ describe('a reopened turn is read past its turn cursor (bug 245)', () => {
     expect(benView).not.toContain('EARLIER IN THIS TURN')
     expect(benView).toContain('I have the key.')
 
-    expect(repos.memoryExtractionCursors.setCursor).toHaveBeenCalledWith('chat-1', 'turn', 'm-ben')
+    expect(repos.memoryExtractionCursors.setCursor).toHaveBeenCalledWith('chat-1', 'turn', 'm-ben', {
+      advance: { readMessageIds: ['m-user', 'm-amy', 'm-ben'], turnOpenerMessageId: 'm-user' },
+    })
   })
 
   it('a turn already read to its end extracts nothing', async () => {
@@ -503,7 +505,9 @@ describe('a reopened turn is read past its turn cursor (bug 245)', () => {
     await runTurnExtraction(ctx, { turnOpenerMessageId: 'm-user' })
     expect(callsOf('memory-extraction-self')).toHaveLength(3)
     expect(promptOf(callsOf('memory-extraction-self')[0])).not.toContain('EARLIER IN THIS TURN')
-    expect(repos.memoryExtractionCursors.setCursor).toHaveBeenCalledWith('chat-1', 'turn', 'm-cleo')
+    expect(repos.memoryExtractionCursors.setCursor).toHaveBeenCalledWith('chat-1', 'turn', 'm-cleo', {
+      advance: { readMessageIds: ['m-user', 'm-amy', 'm-ben', 'm-cleo'], turnOpenerMessageId: 'm-user' },
+    })
   })
 
   it('a backfill reads the whole turn and never moves the cursor backwards', async () => {

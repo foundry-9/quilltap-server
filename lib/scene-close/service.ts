@@ -704,10 +704,11 @@ export async function fileClose(chatId: string, input: FileCloseInput): Promise<
 /**
  * Remove the chat's latest close. Only the latest, which keeps stretches
  * contiguous. Refused (409) while the close's memory job is queued or running
- * (#678): the job admits as it goes and commits its episode retirement and
- * cursor move at its end, so removing in between would strand memories naming
- * a close that no longer exists. Retires the memories the close wrote. Filed
- * documents are left alone, and the sweep cursors are not moved back.
+ * (#678): the job admits as it goes, moves the episode cursor once it has
+ * admitted (#1123) and commits its episode retirement at its end, so removing
+ * in between would strand memories naming a close that no longer exists.
+ * Retires the memories the close wrote. Filed documents are left alone, and the
+ * sweep cursors are not moved back.
  *
  * The removed stretch gets its automatic episodes again (#677), one of two
  * ways:

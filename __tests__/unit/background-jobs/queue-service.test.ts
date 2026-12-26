@@ -579,27 +579,45 @@ describe('a turn that gets another line while its extraction runs (#956)', () =>
   describe('how far the turn was read, once a later turn has moved the cursor', () => {
     it('is noted on the finished job, and not for an anchored turn', async () => {
       const mine = job('mine', 'PROCESSING');
-      await recordTurnReadThrough(mine as any, 'line-1');
-      expect(backgroundJobs.update).toHaveBeenCalledWith('mine', { payload: { ...live, readThroughMessageId: 'line-1' } });
+      await recordTurnReadThrough(mine as any, ['u1', 'line-1']);
+      expect(backgroundJobs.update).toHaveBeenCalledWith('mine', { payload: { ...live, readThroughMessageIds: ['u1', 'line-1'] } });
 
       backgroundJobs.update.mockClear();
-      await recordTurnReadThrough(mine as any, null);
-      await recordTurnReadThrough(job('anchored', 'PROCESSING', { payload: { ...live, extractionAnchorMessageId: 'a1' } }) as any, 'a1');
+      await recordTurnReadThrough(mine as any, []);
+      await recordTurnReadThrough(job('anchored', 'PROCESSING', { payload: { ...live, extractionAnchorMessageId: 'a1' } }) as any, ['a1']);
       expect(backgroundJobs.update).not.toHaveBeenCalled();
     });
 
-    it("is the latest finished job's note, of this turn only", async () => {
+    it('is the furthest message still in the chat that a finished job of this turn noted', async () => {
+      const chat = (...messages: Array<string | Record<string, unknown>>) =>
+        mockGetRepositories.mockReturnValue({
+          backgroundJobs,
+          chats: { getMessages: jest.fn(async () => messages.map(m => ({ type: 'message', ...(typeof m === 'string' ? { id: m } : m) }))) },
+        } as any);
+      chat('u1', 'line-1', 'line-2', 'u2', 'line-9');
       const done = (id: string, completedAt: string, payload: Record<string, unknown>) =>
         job(id, 'COMPLETED', { completedAt, payload: { ...live, ...payload } });
       const mine = job('mine', 'PROCESSING');
       queued = [
-        done('newer', '2026-07-14T09:03:00.000Z', { readThroughMessageId: 'line-2' }),
+        done('newer', '2026-07-14T09:03:00.000Z', { readThroughMessageIds: ['u1', 'line-1', 'line-2'] }),
         done('older', '2026-07-14T09:02:00.000Z', { readThroughMessageId: 'line-1' }),
         done('deferral', '2026-07-14T09:04:00.000Z', {}),
-        done('later-turn', '2026-07-14T09:05:00.000Z', { turnOpenerMessageId: 'u2', readThroughMessageId: 'line-9' }),
+        done('later-turn', '2026-07-14T09:05:00.000Z', { turnOpenerMessageId: 'u2', readThroughMessageIds: ['u2', 'line-9'] }),
         mine,
       ];
       expect(await turnReadThrough(mine as any)).toBe('line-2');
+      // The last line read was deleted (#1127): the one before it.
+      chat('u1', 'line-1', 'line-3');
+      expect(await turnReadThrough(mine as any)).toBe('line-1');
+      // It was regenerated: the version that replaced it.
+      chat('u1', { id: 'line-1', swipeGroupId: 's', swipeIndex: 0 }, { id: 'line-1b', swipeGroupId: 's', swipeIndex: 1 });
+      expect(await turnReadThrough(mine as any)).toBe('line-1b');
+      chat('line-3');
+      expect(await turnReadThrough(mine as any)).toBeNull();
+      // A row finished before 5.0.3 names only its last line.
+      queued = [done('old', '2026-07-14T09:02:00.000Z', { readThroughMessageId: 'line-1' }), mine];
+      chat('u1', 'line-1', 'line-2');
+      expect(await turnReadThrough(mine as any)).toBe('line-1');
       queued = [mine];
       expect(await turnReadThrough(mine as any)).toBeNull();
       backgroundJobs.findAbsorbers.mockRejectedValueOnce(new Error('db gone'));

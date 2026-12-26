@@ -36,6 +36,7 @@ import { FileOpError } from './file-op-error';
 import { FolderInUseError } from './folder-in-use-error';
 import { normaliseRelativePath } from './path-utils';
 import { copyFile, deleteFile, moveFile, resolveFsAbsolute } from './file-ops';
+import { resolveFsEntry } from './resolve-fs-absolute';
 import { createDatabaseFolder, deleteDatabaseFolder, moveDatabaseFolder } from './database-store';
 import { folderHasContents } from './folder-paths';
 import { changeFolderStoreIndex } from './folder-store-index';
@@ -80,7 +81,7 @@ async function deleteEmptyFolder(input: {
     return { mountPointId: mp.id, path: rel };
   }
 
-  const abs = resolveFsAbsolute(mp, rel);
+  const abs = await resolveFsEntry(mp, rel);
   const repos = getRepositories();
   // The scanner's row for the folder goes with it, or the listing keeps it.
   const removeRow = async (): Promise<boolean> => {
@@ -142,9 +143,10 @@ async function moveFolderWithinMount(input: {
   }
 
   // Filesystem mount: rename on disk, then have the folder rows and the links
-  // of the files in it follow, so search/read keep resolving.
-  const fromAbs = resolveFsAbsolute(mp, fromRel);
-  const toAbs = resolveFsAbsolute(mp, toRel);
+  // of the files in it follow, so search/read keep resolving. The rename acts
+  // on the entry at each path, so a linked folder must itself be in the store.
+  const fromAbs = await resolveFsEntry(mp, fromRel);
+  const toAbs = await resolveFsEntry(mp, toRel);
 
   try {
     await fs.access(fromAbs);
@@ -313,6 +315,7 @@ export async function deleteFolder(input: {
     publishMountChange(result.mountPointId);
     return { ...result, deletedFiles: 0 };
   }
+  if (isFilesystemMount(mp)) await resolveFsEntry(mp, rel);
   const tree = await readFolderTree(mp, rel);
   if (!tree.exists) throw new FileOpError(`Folder not found: ${rel}`, 'SOURCE_NOT_FOUND');
   if (isFilesystemMount(mp)) {
@@ -381,6 +384,9 @@ async function planFolderTransfer(input: FolderTransferInput, kind: 'copy' | 'mo
   if (dest.id === source.id && (fromRel.toLowerCase() === toRel.toLowerCase() || under(toRel, fromRel))) {
     throw new FileOpError(`A folder cannot be put inside itself: ${toRel}`, 'INVALID_PATH');
   }
+  // A move takes the source's entry away at the end; refuse one outside the
+  // store before anything is made at the destination.
+  if (kind === 'move' && isFilesystemMount(source)) await resolveFsEntry(source, fromRel);
   const tree = await readFolderTree(source, fromRel);
   if (!tree.exists) throw new FileOpError(`Folder not found: ${fromRel}`, 'SOURCE_NOT_FOUND');
   if ((await readFolderTree(dest, toRel)).exists) {

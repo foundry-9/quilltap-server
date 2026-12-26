@@ -331,6 +331,8 @@ export const ID_FIELDS: readonly IdField[] = [
   { entity: 'chatSceneClose', path: 'record[].scopes[].id', target: 'any', onMissing: 'keep' },
   { entity: 'conversationAnnotation', path: 'chatId', target: 'chat', onMissing: 'drop-row' },
   { entity: 'conversationAnnotation', path: 'sourceMessageId', target: 'message', onMissing: 'null' },
+  // Keep, never null: a note with no seat goes by its name, so it could pass to another seat (#1017).
+  { entity: 'conversationAnnotation', path: 'participantId', target: 'participant', onMissing: 'keep' },
   { entity: 'conversationChunk', path: 'chatId', target: 'chat', onMissing: 'drop-row' },
   { entity: 'conversationChunk', path: 'messageIds[]', target: 'message', onMissing: 'keep' },
   { entity: 'wardrobeHistory', path: 'chatId', target: 'chat', onMissing: 'drop-row' },

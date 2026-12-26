@@ -29,23 +29,31 @@ import { isJobChild } from '@/lib/process/runtime';
  *
  * @param mountPointId The mount point ID
  * @param folderPath The directory path ('' for root; e.g. 'foo/bar')
+ * @param made Takes the ids of the folders that had to be made, outermost first
  * @returns The leaf folder ID, or null for root
  */
 export async function ensureFolderPath(
   mountPointId: string,
   folderPath: string,
+  made?: string[],
 ): Promise<string | null> {
-  return (await ensureFolder(mountPointId, folderPath))?.id ?? null;
+  return (await ensureFolder(mountPointId, folderPath, made))?.id ?? null;
 }
 
 /**
  * {@link ensureFolderPath}, answering the leaf folder's stored-casing path as
  * well as its id. For a caller that needs both: in the job child a folder made
  * here is only buffered, so reading it back by path finds nothing (#1110).
+ *
+ * The ids of the folders it had to make are added to `made`, outermost first.
+ * In the job child the list stays live: if the job later asks for one of those
+ * folders without a list of its own, as `doc_create_folder` and a document
+ * write do, the folder is wanted for itself and is taken off the list (#1120).
  */
 export async function ensureFolder(
   mountPointId: string,
   folderPath: string,
+  made?: string[],
 ): Promise<EnsuredFolderMemo | null> {
   const normalized = normalizePath(folderPath);
 
@@ -82,10 +90,19 @@ export async function ensureFolder(
     // Already ensured (found or created) this folder earlier in the same job?
     const memoized = folderCache?.get(cacheKey);
     if (memoized) {
+      if (memoized.madeForMove && !made) {
+        const at = memoized.madeForMove.indexOf(memoized.id);
+        if (at !== -1) memoized.madeForMove.splice(at, 1);
+        delete memoized.madeForMove;
+        logger.debug('A folder this job made for a move is now wanted for itself', {
+          context: 'folder-paths.ensureFolder', mountPointId, folderId: memoized.id, path: memoized.path,
+        });
+      }
       current = memoized;
       continue;
     }
 
+    let madeForMove: string[] | undefined;
     // Try to find the existing folder (case-insensitive)
     let folder = await repos.docMountFolders.findByMountPointAndPath(mountPointId, requestedPath);
 
@@ -98,6 +115,8 @@ export async function ensureFolder(
           name: segment,
           path: requestedPath,
         });
+        made?.push(folder.id);
+        madeForMove = made;
       } catch (error) {
         // On conflict (concurrent creation), look it up
         const existing = await repos.docMountFolders.findByMountPointAndPath(mountPointId, requestedPath);
@@ -116,7 +135,7 @@ export async function ensureFolder(
       }
     }
 
-    current = { id: folder.id, path: folder.path };
+    current = { id: folder.id, path: folder.path, ...(madeForMove ? { madeForMove } : {}) };
     folderCache?.set(cacheKey, current);
   }
 

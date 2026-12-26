@@ -13,7 +13,7 @@ import { decideAdmission } from '@/lib/memory/admission/decide'
 import { MemoryConsolidationSettingsSchema } from '@/lib/schemas/settings.types'
 import type { Memory } from '@/lib/schemas/types'
 
-const candidate = { holderId: 'c-1', aboutId: null, kind: 'semantic' as const, source: 'AUTO' as const, occurredAt: null }
+const candidate = { holderId: 'c-1', aboutId: null, kind: 'semantic' as const, source: 'AUTO' as const, occurredAt: null, content: 'content' }
 const row = (id: string) => ({ id, characterId: 'c-1', kind: 'semantic', source: 'AUTO', tier: 'hot' }) as unknown as Memory
 
 describe('admissionThresholdsForProvider', () => {

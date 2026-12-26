@@ -122,6 +122,25 @@ describe('resolveDocEditPath — project scope under a symlinked data directory'
     expect(contents).toBe('concierge prose');
   });
 
+  it('reports where a symbolic link is as well as the file it leads to (#1126)', async () => {
+    const folder = path.join(realFilesDir, PROJECT_ID, 'Folio Drafts');
+    await fs.symlink('the-third-arrives.md', path.join(folder, 'latest.md'));
+    await fs.symlink('Folio Drafts', path.join(realFilesDir, PROJECT_ID, 'drafts'));
+    const resolve = (relativePath: string) => resolveDocEditPath('project', relativePath, { projectId: PROJECT_ID });
+    const realFolder = await fs.realpath(folder);
+
+    for (const typed of ['Folio Drafts/latest.md', 'drafts/latest.md']) {
+      expect(await resolve(typed)).toMatchObject({
+        absolutePath: path.join(realFolder, 'the-third-arrives.md'),
+        entryPath: path.join(realFolder, 'latest.md'),
+      });
+    }
+    // A regular file has none, reached through a linked folder or not.
+    for (const typed of ['Folio Drafts/the-third-arrives.md', 'drafts/the-third-arrives.md']) {
+      expect(await resolve(typed)).not.toHaveProperty('entryPath');
+    }
+  });
+
   it('resolves a not-yet-created project file (new write) under a symlinked data dir', async () => {
     const resolved = await resolveDocEditPath(
       'project',

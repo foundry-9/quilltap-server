@@ -52,9 +52,9 @@ import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 import { ADMISSION_THRESHOLDS, admissionThresholdsForProvider } from '../settings-defaults'
 import { toAdmissionRow, type MemoryCandidate, type ResolvedCandidateTime } from '../candidate'
 import { decideAdmission } from './decide'
-import { foldInto, FOLD_CAPS } from './fold'
+import { foldInto, FOLD_CAPS, type FoldPlan } from './fold'
 import { ADMISSION_TOP_K, gatherNeighbours, type NeighbourProbe } from './neighbours'
-import { bookNeighbours, recordBookInsert, type DryRunBook } from './dry-run-book'
+import { bookNeighbours, recordBookFold, recordBookInsert, withBookFolds, type DryRunBook } from './dry-run-book'
 import { applyEpisodicFallbackAnchors, applyNamePresenceCheck } from './prepare'
 import { applyFold, insertRow, raiseImportance, withoutEmbedding } from './apply'
 import { linkBothWays } from './links'
@@ -400,6 +400,9 @@ export async function admitPrepared(request: AdmitPreparedRequest): Promise<Admi
           kind: row.kind,
           source: row.source,
           occurredAt: row.occurredAt,
+          content: row.content,
+          entities: row.entities,
+          narrativeTime: row.narrativeTime,
           keywords: row.keywords,
           sourceMessageId: row.sourceMessageId,
           sceneCloseId: row.sceneCloseId,
@@ -460,6 +463,7 @@ export async function admitPrepared(request: AdmitPreparedRequest): Promise<Admi
       bestCosine,
       novelDetails: outcome.novelDetails.length,
       linked: outcome.linkedIds.length,
+      lineBound: outcome.trace.assessments.filter((a) => a.excludedBy === 'line-bound').length,
       keyed: !!idempotencyKey,
       thresholdScale: thresholds === ADMISSION_THRESHOLDS ? 'neural' : 'tfidf',
     })
@@ -480,7 +484,7 @@ async function decideOnly(request: AdmitPreparedRequest, book?: DryRunBook): Pro
     probe: neighbourProbe(row, request.userId),
   })
   if (book) {
-    gathered.neighbours = [...gathered.neighbours, ...bookNeighbours(book, row.characterId, embedding)]
+    gathered.neighbours = withBookFolds(book, [...gathered.neighbours, ...bookNeighbours(book, row.characterId, embedding)])
       .sort((a, b) => b.cosine - a.cosine)
       .slice(0, ADMISSION_TOP_K)
   }
@@ -491,6 +495,9 @@ async function decideOnly(request: AdmitPreparedRequest, book?: DryRunBook): Pro
       kind: row.kind,
       source: row.source,
       occurredAt: row.occurredAt,
+      content: row.content,
+      entities: row.entities,
+      narrativeTime: row.narrativeTime,
       keywords: row.keywords,
       sourceMessageId: row.sourceMessageId,
       sceneCloseId: row.sceneCloseId,
@@ -504,6 +511,10 @@ async function decideOnly(request: AdmitPreparedRequest, book?: DryRunBook): Pro
       ? gathered.neighbours.find((n) => n.memory.id === action.into)?.memory ?? null
       : null
   if (book && (action.kind === 'insert' || action.kind === 'insert-linked')) recordBookInsert(book, row, embedding)
+  if (book && target) {
+    const plan = foldsWords(action) ? planCandidateFold(target, row, observationTime(row)) : null
+    recordBookFold(book, target, plan, action.kind === 'promote-and-reinforce')
+  }
   log.debug('Admission decided (dry run; nothing written)', {
     characterId: row.characterId,
     action: action.kind,
@@ -542,6 +553,35 @@ function indexEntryOf(memory: Memory): IndexEntry[] {
   const embedding = memory.embedding
   if (!(embedding instanceof Float32Array) || embedding.length === 0) return []
   return [{ id: memory.id, embedding, tier: memory.tier === 'cold' ? 'cold' : 'hot' }]
+}
+
+/** Whether an action folds the candidate's words in, not only its count. */
+function foldsWords(action: AdmissionAction): boolean {
+  return action.kind === 'reinforce' || (action.kind === 'promote-and-reinforce' && action.withFootnotes)
+}
+
+/**
+ * When the candidate was observed. A regenerate or backfill dates it to the
+ * source message, as its inserts are (`insertRow`), never wall-clock now (A13).
+ */
+function observationTime(row: AdmissionRow): string {
+  return row.sourceMessageTimestamp ?? new Date().toISOString()
+}
+
+/** The one combine, with the candidate as a source of one observation. */
+function planCandidateFold(target: Memory, row: AdmissionRow, observedAt: string): FoldPlan {
+  return foldInto(
+    target,
+    [{
+      content: row.content,
+      occurredAt: row.occurredAt,
+      narrativeTime: row.narrativeTime,
+      entities: row.entities,
+      reinforcementCount: 1,
+      lastReinforcedAt: observedAt,
+    }],
+    FOLD_CAPS,
+  )
 }
 
 /**
@@ -597,27 +637,12 @@ async function applyAction(
         notes.push(`promoted cold row ${target.id} to hot`)
       }
 
-      // A regenerate or backfill dates its observation to the source message,
-      // as its inserts are (`insertRow`), never wall-clock now (A13).
-      const observedAt = row.sourceMessageTimestamp ?? new Date().toISOString()
-      const withFootnotes =
-        action.kind === 'reinforce' || (action.kind === 'promote-and-reinforce' && action.withFootnotes)
+      const observedAt = observationTime(row)
+      const withFootnotes = foldsWords(action)
       let memory: Memory | null
       let novelDetails: string[] = []
       if (withFootnotes) {
-        // The one combine: the candidate is a source of one observation.
-        const plan = foldInto(
-          target,
-          [{
-            content: row.content,
-            occurredAt: row.occurredAt,
-            narrativeTime: row.narrativeTime,
-            entities: row.entities,
-            reinforcementCount: 1,
-            lastReinforcedAt: observedAt,
-          }],
-          FOLD_CAPS,
-        )
+        const plan = planCandidateFold(target, row, observedAt)
         memory = await applyFold(target, plan, { userId })
         novelDetails = memory ? plan.footnotes : []
       } else {

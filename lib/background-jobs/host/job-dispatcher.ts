@@ -45,6 +45,7 @@ import { setMountChunkInvalidationListener } from '@/lib/mount-index/mount-chunk
 import { setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache';
 import { foldStorePath, isInsideStoreFolder } from '@/lib/mount-index/store-path-fold';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
+import type { MovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { mergeDocumentEdit } from '@/lib/doc-edit/merge-edit';
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { policyFor } from '@/lib/doc-edit/document-policy';
@@ -658,11 +659,23 @@ interface RefusedDocumentWrite {
    * `relativePath`; the document is still at `stillAt` (#1108).
    * `kept`: a new document was for a path the job had moved a file away from,
    * and that move was not made, so the file is still there (#1114).
+   * `lost`: a move found its document deleted; `relativePath` is where that was
+   * (#1120).
    */
-  reason: 'changed' | 'gone' | 'taken' | 'unmoved' | 'kept';
+  reason: 'changed' | 'gone' | 'taken' | 'unmoved' | 'kept' | 'lost';
   stillAt?: string;
-  /** For `unmoved`: the link or folder row that did not move. */
+  /** For `unmoved` and `lost`: the link or folder row that did not move. */
   rowId?: string;
+  /** For `lost`: where the document was to go, in the same store. */
+  movedTo?: string;
+  /** For `lost`: the same destination, whichever store it is in. */
+  lostTo?: FileAddress;
+  /** For `lost`: another file, one characters may know of, is at the destination. */
+  newPathFilled?: boolean;
+  /** For `lost`: an edit of the document was refused too, and is told with it. */
+  editLost?: boolean;
+  /** For `gone`: an edit of the text that was there, not a whole new text. */
+  isEdit?: boolean;
   /** For `unmoved`: it is a folder that did not move. */
   isFolder?: boolean;
   /** The store itself says a file concerned is hidden from characters. */
@@ -997,6 +1010,7 @@ async function applyDocumentWrite(
     log.warn('A buffered document edit was not saved: the document was deleted or moved meanwhile', where);
     return {
       mountPointId: input.mountPointId, relativePath: input.relativePath, reason: 'gone', policyTexts: [input.content],
+      isEdit: typeof input.mergeBase === 'string',
     };
   }
   if (!readCurrentText || input.mergeBase === undefined) {
@@ -1063,8 +1077,8 @@ function resolveBufferedLink(w: ChildWritePayload, addresses: BatchAddresses, jo
  * every document the job wrote down with it (#1108 for a document the batch
  * made, #1114 for one that was there before). The document stays where it is,
  * and the refusal is told. Null when the move can be made: the destination is
- * free or held by the document itself (a case-only rename), or the document is
- * gone, which the replay passes over.
+ * free or held by the document itself (a case-only rename). A document that is
+ * gone never gets here; {@link refuseLostMove} has answered for it.
  *
  * In a folder-backed store the index follows the disk at once
  * (`changeFolderStoreIndex`), so no move there is buffered any more. As a
@@ -1109,6 +1123,104 @@ async function refuseTakenMove(
       ],
     },
   };
+}
+
+/**
+ * What a buffered move whose link is gone leaves to tell (#1120): the tool and
+ * the Librarian announced the move, and the document is not at the new path. The
+ * child sent the old path and the document's policy with the move
+ * (`MovedFileOrigin`), because the row that held them went with the link.
+ *
+ * Null when there is nothing to tell. The job deleted the document itself. The
+ * destination is not in a database-backed store, where the file moved on disk
+ * when the tool ran. Or the move carries no origin: it is one of those a folder
+ * move makes for the files inside it, which are never told of one by one, and
+ * nothing would say whether the file was hidden from characters.
+ */
+async function refuseLostMove(
+  w: ChildWritePayload,
+  deletedByJob: ReadonlySet<string>,
+  jobId: string,
+): Promise<RefusedDocumentWrite | null> {
+  const [linkId, dest, origin] = w.args as [string, FileAddress, MovedFileOrigin | undefined];
+  const where = { jobId, linkId, from: origin?.relativePath, mountPointId: dest.mountPointId, relativePath: dest.relativePath };
+  if (deletedByJob.has(linkId)) {
+    log.debug('A buffered move was passed over: the job itself had deleted the document', where);
+    return null;
+  }
+  if (!origin) {
+    log.debug('A buffered move that came with its folder was passed over: the file was deleted meanwhile', where);
+    return null;
+  }
+  if ((await getRepositories().docMountPoints.findById(dest.mountPointId))?.mountType !== 'database') {
+    log.debug('A buffered move outside the database-backed stores was passed over: the file is no longer indexed', where);
+    return null;
+  }
+  log.warn('A buffered move was not made: the document was deleted meanwhile', where);
+  return {
+    mountPointId: origin.mountPointId,
+    relativePath: origin.relativePath,
+    reason: 'lost',
+    rowId: linkId,
+    lostTo: { mountPointId: dest.mountPointId, relativePath: dest.relativePath },
+    ...(origin.mountPointId === dest.mountPointId ? { movedTo: dest.relativePath } : {}),
+    hidden: origin.characterRead !== true
+      || isUnderDisguisesFolder(origin.relativePath) || isUnderDisguisesFolder(dest.relativePath),
+    policyTexts: [],
+  };
+}
+
+/**
+ * Add a {@link refuseLostMove} refusal, keeping it to one note per document. A
+ * later move takes the place of an earlier one, its destination being the last
+ * address the chat was given. An edit refused because the document was gone is
+ * told in the same note: on its own it says the document may have been moved,
+ * which would send the character to the new path.
+ */
+function addLostMove(refused: RefusedDocumentWrite[], lost: RefusedDocumentWrite): RefusedDocumentWrite[] {
+  const sameDocument = (r: RefusedDocumentWrite): boolean => r.rowId === lost.rowId && r.reason === 'lost'
+    || r.reason === 'gone' && documentAddress(r) === documentAddress(lost);
+  const earlier = refused.filter(sameDocument);
+  return [...refused.filter(r => !sameDocument(r)), {
+    ...lost,
+    editLost: earlier.some(r => r.reason === 'gone' || r.editLost === true),
+    policyTexts: earlier.flatMap(r => r.policyTexts),
+  }];
+}
+
+/**
+ * Tell an edit made after a lost move with that move, the job still seeing the
+ * document at its old path. A whole new text there is another document's, so its
+ * refusal is told on its own, and an edit that follows it is of that document
+ * and not of the one that was to be moved. Whether the edit was taken in.
+ */
+function foldIntoLostMove(refused: RefusedDocumentWrite[], refusal: RefusedDocumentWrite): boolean {
+  if (refusal.reason !== 'gone' || !refusal.isEdit) return false;
+  const here = refused.filter(r => documentAddress(r) === documentAddress(refusal));
+  const lost = here.find(r => r.reason === 'lost');
+  // One refused before the move was folded into it, so any still here came after.
+  if (!lost || here.some(r => r.reason === 'gone' && !r.isEdit)) return false;
+  lost.editLost = true;
+  lost.policyTexts.push(...refusal.policyTexts);
+  return true;
+}
+
+/**
+ * Say of each lost move, once the batch's writes are made, whether another file
+ * is at its destination: one the job wrote or moved there, or somebody else's.
+ * The note must not send the character away from it (#1120). A file hidden from
+ * characters is not mentioned.
+ */
+async function lookAtLostDestinations(refused: RefusedDocumentWrite[], jobId: string): Promise<void> {
+  for (const lost of refused) {
+    if (lost.reason !== 'lost' || !lost.lostTo) continue;
+    const { mountPointId, relativePath } = lost.lostTo;
+    const occupant = await getRepositories().docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+    lost.newPathFilled = !!occupant && occupant.allowCharacterRead !== false;
+    log.debug('Looked for another file at the destination of a move that was not made', {
+      jobId, mountPointId, relativePath, found: !!occupant, told: lost.newPathFilled,
+    });
+  }
 }
 
 /**
@@ -1351,7 +1463,8 @@ async function reportDroppedDocumentWrites(
  * document it left behind, so it is told apart from text refused at that same
  * path: "still at its old path" must not stand in for "not saved". So is a new
  * document refused where another was kept (#1117): an edit of the older one may
- * have been refused at that path before. A job with no chat has nobody to tell,
+ * have been refused at that path before. So is a move whose document was deleted
+ * (#1120): something else may have been refused at its old path. A job with no chat has nobody to tell,
  * and a document hidden from characters is never named in one; the refusal is
  * in the log either way. Best-effort: the batch is already committed.
  */
@@ -1370,9 +1483,9 @@ async function reportRefusedDocumentWrites(
       '@/lib/services/librarian-notifications/writer'
     );
     const told = new Set<string>();
-    for (const { mountPointId, relativePath, reason, stillAt, isFolder, hidden, policyTexts } of refused) {
+    for (const { mountPointId, relativePath, reason, stillAt, isFolder, movedTo, newPathFilled, editLost, hidden, policyTexts } of refused) {
       const address = documentAddress({ mountPointId, relativePath });
-      const key = reason === 'unmoved' || reason === 'kept' ? `${address}\u0000${reason}\u0000${stillAt ?? ''}` : address;
+      const key = reason === 'unmoved' || reason === 'kept' || reason === 'lost' ? `${address}\u0000${reason}\u0000${stillAt ?? ''}` : address;
       if (told.has(key)) {
         log.debug('A refusal for this document was already told', { jobId, mountPointId, relativePath, reason });
         continue;
@@ -1386,6 +1499,9 @@ async function reportRefusedDocumentWrites(
         reason,
         ...(stillAt ? { stillAt } : {}),
         ...(isFolder ? { isFolder } : {}),
+        ...(movedTo ? { movedTo } : {}),
+        ...(newPathFilled ? { newPathFilled } : {}),
+        ...(editLost ? { editLost } : {}),
         hiddenFromCharacters: hidden === true || policyTexts.some(text => contentHiddenFromCharacters(text ?? '', relativePath)),
       });
     }
@@ -1599,12 +1715,15 @@ async function applyPartition(
     };
     /** The folder whose move was left out just now, while the writes for what is inside it follow. */
     let unmovedFolder: UnmovedFolder | null = null;
-    /** The link has moved elsewhere after all, or was deleted: it is not at its old path. */
+    /** The links the job itself has deleted, and the folders made for moves that were lost. */
+    const deletedByJob = new Set<string>();
+    const madeForNothing: string[] = [];
+    /** The link has moved elsewhere after all, or was deleted: its move that was not made needs no note. */
     const noLongerUnmoved = (linkId: unknown): void => {
       for (const [address, id] of addresses.unmoved) {
         if (id === linkId) addresses.unmoved.delete(address);
       }
-      refused = refused.filter(r => r.reason !== 'unmoved' || r.rowId !== linkId);
+      refused = refused.filter(r => (r.reason !== 'unmoved' && r.reason !== 'lost') || r.rowId !== linkId);
     };
     for (const raw of writes) {
       if (raw.method === '__finalizeFile') {
@@ -1630,7 +1749,7 @@ async function applyPartition(
 
       if (w.method === DOCUMENT_CONTENT_WRITE) {
         const refusal = await applyDocumentWrite(w, readCurrentText, addresses, jobId);
-        if (refusal) refused.push(refusal);
+        if (refusal && !foldIntoLostMove(refused, refusal)) refused.push(refusal);
         continue;
       }
       if (w.method === FOLDER_UPDATE) {
@@ -1650,6 +1769,14 @@ async function applyPartition(
         if (!resolved) continue;
         w = resolved;
         if (w.method === LINK_MOVE) {
+          // First, so that a file deleted out of a folder that was not moved
+          // does not end the run of moves that stay with that folder.
+          if (!(await getRepositories().docMountFileLinks.findByIdWithContent(w.args[0] as string))) {
+            const lost = await refuseLostMove(w, deletedByJob, jobId);
+            if (lost) refused = addLostMove(refused, lost);
+            madeForNothing.push(...((w.args[2] as MovedFileOrigin | undefined)?.madeFolderIds ?? []));
+            continue;
+          }
           if (unmovedFolder && await insideUnmovedFolder(w, w.args[0] as string, unmovedFolder)) {
             log.debug('A file stays with its folder, which was not moved', { jobId, linkId: w.args[0] });
             const [linkId, dest] = w.args as [string, FileAddress];
@@ -1670,6 +1797,7 @@ async function applyPartition(
           if (move) made.set(raw, move);
         } else {
           // The link is gone from here on, whichever paths it was written at.
+          deletedByJob.add(w.args[0] as string);
           for (const [key, linkId] of addresses.links) {
             if (linkId === w.args[0]) addresses.links.delete(key);
           }
@@ -1691,6 +1819,8 @@ async function applyPartition(
         await result;
       }
     }
+    await lookAtLostDestinations(refused, jobId);
+    if (folderHasContents) await removeFoldersMadeForNothing(madeForNothing, folderRemap, folderHasContents, jobId);
     if (yielded()) {
       log.error('Partition transaction yielded to the event loop: a replayed write did real I/O inside BEGIN … COMMIT', {
         jobId,
@@ -1743,12 +1873,15 @@ const FOLDER_DELETE = 'docMountFolders.delete';
 type FolderHasContents = (mountPointId: string, folderId: string) => Promise<boolean>;
 
 /**
- * The check {@link folderFilledMeanwhile} makes, loaded before the partition's
- * transaction opens because loading a module is real I/O. Null when the batch
- * deletes no folder.
+ * The check {@link folderFilledMeanwhile} and {@link removeFoldersMadeForNothing}
+ * make, loaded before the partition's transaction opens because loading a module
+ * is real I/O. Null when the batch neither deletes a folder nor makes one for a
+ * move.
  */
 async function loadFolderCheck(writes: ChildWritePayload[]): Promise<FolderHasContents | null> {
-  if (!writes.some(w => w.method === FOLDER_DELETE)) return null;
+  const mayDelete = (w: ChildWritePayload): boolean => w.method === FOLDER_DELETE
+    || w.method === LINK_MOVE && ((w.args[2] as MovedFileOrigin | undefined)?.madeFolderIds.length ?? 0) > 0;
+  if (!writes.some(mayDelete)) return null;
   return (await import('@/lib/mount-index/folder-paths')).folderHasContents;
 }
 
@@ -1773,6 +1906,31 @@ async function folderFilledMeanwhile(
     jobId, mountPointId: folder.mountPointId, folderId: folder.id, path: folder.path,
   });
   return true;
+}
+
+/**
+ * Take away, once the batch's writes are made, the folders it made only for a
+ * move whose document had been deleted (#1120). One that turned out to be
+ * somebody else's (`folderRemap`), or that holds anything by now, stays. One the
+ * job asked for in its own right as well is not in the list (`ensureFolder`).
+ */
+async function removeFoldersMadeForNothing(
+  folderIds: string[],
+  folderRemap: ReadonlyMap<string, string>,
+  folderHasContents: FolderHasContents,
+  jobId: string,
+): Promise<void> {
+  const { docMountFolders } = getRepositories();
+  // Innermost first: a folder is empty only once the one inside it has gone.
+  for (const folderId of [...folderIds].reverse()) {
+    if (folderRemap.has(folderId)) continue;
+    const folder = await docMountFolders.findById(folderId);
+    if (!folder || await folderHasContents(folder.mountPointId, folderId)) continue;
+    await docMountFolders.delete(folderId);
+    log.debug('Removed an empty folder made for a move that was not made', {
+      jobId, mountPointId: folder.mountPointId, folderId, path: folder.path,
+    });
+  }
 }
 
 /**

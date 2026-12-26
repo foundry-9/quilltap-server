@@ -3,7 +3,7 @@
   "name": "qtap-plugin-nanogpt",
   "title": "NanoGPT",
   "description": "NanoGPT pay-as-you-go gateway to hundreds of chat, image, and embedding models, with web search",
-  "version": "5.0.2",
+  "version": "5.0.3",
   "author": {
     "name": "Foundry-9 LLC",
     "email": "charles.sebold@foundry-9.com",

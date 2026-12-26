@@ -1234,7 +1234,8 @@
         "chatId": { "$ref": "#/$defs/UUID" },
         "messageIndex": { "type": "integer", "minimum": 0 },
         "sourceMessageId": { "anyOf": [{ "$ref": "#/$defs/UUID" }, { "type": "null" }] },
-        "characterName": { "type": "string" },
+        "participantId": { "anyOf": [{ "$ref": "#/$defs/UUID" }, { "type": "null" }], "description": "The seat that wrote the note (a participant id of the chat). Null or absent when not known; absent before 5.0.3." },
+        "characterName": { "type": "string", "description": "The name the note is signed with. Two seats can share it." },
         "content": { "type": "string" },
         "createdAt": { "$ref": "#/$defs/Timestamp" },
         "updatedAt": { "$ref": "#/$defs/Timestamp" }

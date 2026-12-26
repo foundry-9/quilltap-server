@@ -39,6 +39,7 @@ jest.mock('@/lib/memory/commonplace-mirror', () => ({
 }))
 
 jest.mock('@/lib/memory/admission/fold', () => ({
+  ...jest.requireActual('@/lib/memory/admission/fold'),
   foldInto: jest.fn(() => ({ footnotes: [] })),
   FOLD_CAPS: {},
 }))

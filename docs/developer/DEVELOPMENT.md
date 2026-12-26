@@ -492,6 +492,8 @@ Releases are cut with [`/tag-for-release`](../../.claude/commands/tag-for-releas
 
 Version fields (root `package.json`, `packages/quilltap/package.json` and the README badge) are written only by `scripts/update_version.sh`: with no argument on every commit, and with `--set <version>` in the release steps. Never edit them by hand or with `sed`; a second writer is how the CLI's version drifted from the app's (#527). `.github/workflows/release.yml` refuses a tag whose three fields disagree with it.
 
+`scripts/copy-release-notes.sh X.Y.Z`, the last step of `/tag-for-release`, copies `docs/releases/X.Y.Z.md` to the website checkout beside this one (`../quilltap-website/src/content/releases/`) if it is there. To copy it elsewhere too, or under another filename, set `RELEASE_NOTES_DESTINATIONS` in `.env.local`; `.env.example` describes the format. `--dry-run` shows what it would do.
+
 `scripts/tag-release.sh` tags the current commit with its version and pushes the tag; it is how a dev build is sent to the release workflow.
 
 ## Testing Your Changes
