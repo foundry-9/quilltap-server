@@ -1,7 +1,7 @@
 /**
  * What the scanner remembers of closed files whose index entries went
  * (`recentlyGone` in `lib/mount-index/hard-link-names.ts`) does not pass from
- * one integration test to the next: `jest.integration.setup.ts` clears it after
+ * one test to the next: `jest.setup.ts` clears it before
  * each. Left in place, it closed a later test's new file that held the same
  * text and was handed the same inode number (#1167).
  */
