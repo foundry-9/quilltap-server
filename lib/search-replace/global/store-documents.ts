@@ -58,12 +58,7 @@ import { TOOLS_FOLDER } from '@/lib/pascal/custom-tool.types';
 import { THEME_DRAFTS_FOLDER } from '@/lib/themes/drafts/location';
 import { PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
 import { linkedAlbumFolder } from '@/lib/photos/album-places';
-import { MAIL_FOLDER } from '@/lib/post-office/mailbox';
-import { SCENARIOS_FOLDER } from '@/lib/mount-index/scenarios-common';
-import { CHARACTER_WARDROBE_FOLDER } from '@/lib/mount-index/character-vault';
-import { INVENTORY_FOLDER } from '@/lib/inventory/folders';
-import { ATLAS_FOLDER } from '@/lib/atlas/folders';
-import { DISGUISES_FOLDER } from '@/lib/disguises/folders';
+import { itemFolderFamilyOf } from '@/lib/mount-index/tier-item-folders';
 import { EDITABLE_TEXT_FILE_TYPES, type DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { rewriteDocumentText } from '../structured-text';
 import type { ReplaceTargetId } from '../targets';
@@ -120,16 +115,6 @@ const OWNER_OVERLAY_FILES = new Set<string>(
 /** Quilltap General's own state file. */
 const GENERAL_STATE_FILE = 'state.json';
 
-/** The item folders a tier store keeps, and the class each is. */
-const ITEM_FOLDER_CLASS = new Map<string, StoreDocumentTargetId>([
-  [fold(ATLAS_FOLDER), 'atlas'],
-  [fold(CHARACTER_WARDROBE_FOLDER), 'wardrobe'],
-  [fold(INVENTORY_FOLDER), 'inventory'],
-  [fold(DISGUISES_FOLDER), 'disguises'],
-  [fold(MAIL_FOLDER), 'mail'],
-  [fold(SCENARIOS_FOLDER), 'scenarios'],
-]);
-
 /**
  * Which class a text document in a store belongs to, or null when the sweep
  * leaves it alone.
@@ -166,7 +151,8 @@ export function classifyStoreDocument(
   if (owner === 'character') {
     if (VAULT_MANAGED_FOLDERS.has(first) || VAULT_MIRROR_FOLDERS.has(first)) return null;
   }
-  const itemClass = ITEM_FOLDER_CLASS.get(first);
+  // The one list of item folders (`tier-item-folders`); a family is its class here.
+  const itemClass: StoreDocumentTargetId | null = itemFolderFamilyOf(relativePath);
   if (itemClass) return itemClass;
   // After the item folders: a link that makes one of them the album too does
   // not take its records out of their own class.

@@ -534,7 +534,7 @@ export async function applyWritesUnsafe(
   // Before the realtime hints go out, so that what they have read again is right.
   if (movesFiles) await followOpenDocuments(writes, documents.made, opens, jobId);
   // Before the closing: a document that has followed its record is open on no deleted file.
-  await followRenamedRecords(documents.removed, documents.written, jobId);
+  await followRenamedRecords(documents.renamed, documents.written, jobId);
   await closeDeletedDocuments(documents.removed, chatId, jobId);
 
   // After every partition commits, drop the per-job staging directory so we
@@ -726,6 +726,8 @@ interface ReplayedDocuments {
   made: Map<ChildWritePayload, MadeMove>;
   /** The files of database-backed stores that the batch deleted. */
   removed: RemovedFile[];
+  /** The renames each projection in the batch told of, in the order they ran ({@link followRenamedRecords}). */
+  renamed: RenamedRecords[];
   /** The whole partition failed and was rolled back: none of it was saved. */
   dropped?: boolean;
 }
@@ -735,8 +737,26 @@ interface RemovedFile extends FileAddress {
   hiddenFromCharacters: boolean;
   /** Who is said to have deleted it; without one, nobody is told. */
   deletedBy?: RemovedFileOrigin['deletedBy'];
-  /** The renames its delete ended ({@link followRenamedRecords}). */
-  renames?: RemovedFileOrigin['renames'];
+}
+
+/** The records one projection gave other file names: the paths they left and took. */
+interface RenamedRecords {
+  mountPointId: string;
+  moves: Array<{ from: string; to: string }>;
+}
+
+/**
+ * The renames a buffered document write tells of: a projection's first write
+ * carries them all (`LinkDocumentInput.renames`). Null for any other write.
+ */
+function renamesToldBy(w: ChildWritePayload): RenamedRecords | null {
+  const input = w.args[0] as { mountPointId?: unknown; renames?: unknown } | undefined;
+  if (typeof input?.mountPointId !== 'string' || !Array.isArray(input.renames)) return null;
+  const moves = (input.renames as Array<{ from?: unknown; to?: unknown } | null>)
+    .filter((move): move is { from: string; to: string } =>
+      typeof move?.from === 'string' && typeof move?.to === 'string' && !!move.from && !!move.to)
+    .map(({ from, to }) => ({ from, to }));
+  return moves.length > 0 ? { mountPointId: input.mountPointId, moves } : null;
 }
 
 /** The buffered write that deletes a file from a store. */
@@ -1318,7 +1338,6 @@ async function databaseDeleteOf(w: ChildWritePayload): Promise<RemovedFile | nul
     relativePath: link.relativePath,
     hiddenFromCharacters: link.allowCharacterRead === false || isUnderDisguisesFolder(link.relativePath),
     ...(origin?.deletedBy ? { deletedBy: origin.deletedBy } : {}),
-    ...(origin?.renames?.length ? { renames: origin.renames } : {}),
   };
 }
 
@@ -1612,41 +1631,37 @@ async function followOpenDocuments(
  * projection renames a record's file by writing the new one and deleting the old
  * (`projectArrayIntoVaultFolder`), which the parent would take for a file that
  * was deleted and close its documents; in the Salon they follow (#1152, #1159).
- * The job child reports the renames with each delete that ended one, and cannot
- * save the rows itself (`rowMover`). A rename counts only when the batch saved
- * the write at its new path: where that was refused, the record is not there,
- * and the delete closes the documents as before. Best-effort.
+ * Where another record took the old path nothing is deleted at all, and the
+ * documents would stay on the other record's file (#1163). The job child cannot
+ * save the rows itself (`rowMover`), so each projection tells of its renames
+ * with its first write ({@link renamesToldBy}). A rename counts only when the
+ * batch saved the write at its new path: where that was refused, the record is
+ * not there, and a delete closes the documents as before. Best-effort.
+ *
+ * One group for each projection, in the order the batch ran them. A record
+ * renamed twice in a turn is two groups, and the second starts where the first
+ * ended: `followMovedFiles` takes the moves it is handed as made at once, so the
+ * two together would be followed last-first, onto a path the second projection
+ * deleted.
  */
 async function followRenamedRecords(
-  removed: readonly RemovedFile[],
+  renamed: readonly RenamedRecords[],
   written: ReplayedDocuments['written'],
   jobId: string,
 ): Promise<void> {
-  // One group for each projection, in the order the batch ran them. A record
-  // renamed twice in a turn is two groups, and the second starts where the
-  // first ended: `followMovedFiles` takes the moves it is handed as made at
-  // once, so the two together would be followed last-first, onto a path the
-  // second projection deleted. A projection's deletes each carry its whole list.
-  const groups = new Map<string, { mountPointId: string; moves: Array<{ from: string; to: string }> }>();
-  for (const { mountPointId, renames } of removed) {
-    const moves = (renames ?? []).filter(({ from, to }) => typeof from === 'string' && typeof to === 'string' && !!from && !!to);
-    if (moves.length === 0) continue;
-    const key = `${mountPointId}\u0000${moves.map(({ from, to }) => `${foldStorePath(from)}\u0000${foldStorePath(to)}`).sort().join('\u0001')}`;
-    if (!groups.has(key)) groups.set(key, { mountPointId, moves });
-  }
-  if (groups.size === 0) return;
+  if (renamed.length === 0) return;
   try {
     const saved = new Set(written.values());
     const { followMovedFiles } = await import('@/lib/mount-index/vault-projection');
     let followed = 0;
     let left = 0;
-    for (const { mountPointId, moves } of groups.values()) {
+    for (const { mountPointId, moves } of renamed) {
       const made = moves.filter(({ to }) => saved.has(documentAddress({ mountPointId, relativePath: to })));
       left += moves.length - made.length;
       followed += made.length;
       await followMovedFiles(mountPointId, made);
     }
-    log.debug('Open documents followed the records a batch renamed', { jobId, followed, left });
+    log.debug('Open documents followed the records a batch renamed', { jobId, projections: renamed.length, followed, left });
   } catch (err) {
     log.error('Could not have the open documents follow the records a committed batch renamed', { jobId, error: getErrorMessage(err) });
   }
@@ -1944,7 +1959,7 @@ async function applyPartition(
   writes: ChildWritePayload[],
   jobId: string,
 ): Promise<ReplayedDocuments> {
-  if (writes.length === 0) return { refused: [], written: new Map(), made: new Map(), removed: [] };
+  if (writes.length === 0) return { refused: [], written: new Map(), made: new Map(), removed: [], renamed: [] };
   if (!db) {
     throw new Error(
       `Cannot apply ${partition} writes for job ${jobId}: database connection is not initialized`,
@@ -1965,6 +1980,7 @@ async function applyPartition(
   const written: ReplayedDocuments['written'] = new Map();
   const made: ReplayedDocuments['made'] = new Map();
   const removed: RemovedFile[] = [];
+  const renamed: RenamedRecords[] = [];
 
   db.exec('BEGIN IMMEDIATE');
   // A replayed write drops its store's cached chunks before this transaction
@@ -2011,6 +2027,9 @@ async function applyPartition(
       }
 
       if (w.method === DOCUMENT_CONTENT_WRITE) {
+        // Whether or not this write is saved: each rename is checked against its own.
+        const told = renamesToldBy(w);
+        if (told) renamed.push(told);
         const refusal = await applyDocumentWrite(w, readCurrentText, addresses, jobId);
         if (refusal && !foldIntoLostMove(refused, refusal)) refused.push(refusal);
         continue;
@@ -2096,7 +2115,7 @@ async function applyPartition(
       });
     }
     db.exec('COMMIT');
-    return { refused, written, made, removed };
+    return { refused, written, made, removed, renamed };
   } catch (err) {
     try { db.exec('ROLLBACK'); } catch { /* may already be rolled back */ }
     // Undo any file renames that completed before the throw.
@@ -2120,7 +2139,7 @@ async function applySecondaryBestEffort(
   writes: ChildWritePayload[],
   jobId: string,
 ): Promise<ReplayedDocuments> {
-  if (writes.length === 0) return { refused: [], written: new Map(), made: new Map(), removed: [] };
+  if (writes.length === 0) return { refused: [], written: new Map(), made: new Map(), removed: [], renamed: [] };
   try {
     return await applyPartition(partition, db, writes, jobId);
   } catch (err) {
@@ -2130,7 +2149,7 @@ async function applySecondaryBestEffort(
       writeCount: writes.length,
       error: getErrorMessage(err),
     });
-    return { refused: [], written: new Map(), made: new Map(), removed: [], dropped: true };
+    return { refused: [], written: new Map(), made: new Map(), removed: [], renamed: [], dropped: true };
   }
 }
 

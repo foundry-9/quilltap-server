@@ -42,7 +42,7 @@ Below the page title is an album list. It starts on **My Photos**. You can inste
 
 A single album is the `photos/` folder of one store, so it can have folders of its own. They are listed above the pictures. Click one to go into it, and use the path across the top to go back. **New folder** makes a folder, and **Upload here** adds pictures from your computer to the folder you are in. A character's album here is the same one shown in the **Photos** card on the character's page, so a change in one place shows in both.
 
-In a store that is a folder on your disk, `photos` can be a symbolic link to another folder in the same store. The album then shows the pictures in that other folder, and new pictures are filed there. If you later convert the store to the database, which has no symbolic links, that folder is renamed to `photos`.
+In a store that is a folder on your disk, `photos` can be a symbolic link to another folder in the same store. The album then shows the pictures in that other folder, and new pictures are filed there. If you later convert the store to the database, which has no symbolic links, that folder is renamed to `photos`. The exception is a link to one of the folders that a project's, a group's or Quilltap General's store keeps its records in (`Atlas`, `Wardrobe`, `Inventory`, `Disguises`, `Mail` or `Scenarios`), or to a folder inside one. That folder keeps its name, so the records stay where Quilltap reads them, and the pictures stay in it.
 
 ## Browsing
 

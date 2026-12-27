@@ -39,6 +39,8 @@ import { attachMountPoint, detachMountPoint, refreshMountPoint } from './watcher
 import { getErrorMessage } from '@/lib/error-utils';
 import { linkedAlbumFolder } from '@/lib/photos/album-places';
 import { PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
+import { classifyMount } from './reach';
+import { itemFolderFamilyOf } from './tier-item-folders';
 
 const logger = createServiceLogger('MountIndex:StoreAdmin');
 
@@ -584,11 +586,24 @@ export async function convertStoreToDatabase(
  * in the database, where an album is only ever the `photos/` folder. Runs after
  * the store is idle again: a store that is converting refuses writes.
  *
+ * A folder that is, or lies under, an item folder of an owned store (`Atlas/`,
+ * `Wardrobe/`, …, `itemFolderFamilyOf`) stays where it is: its records are read
+ * from there, and moved to `photos/` the store's Atlas would be empty (#1164).
+ * Search & Replace keeps such a folder in its own class by the same list. The
+ * names mean nothing in a store that belongs to no one, and there it moves.
+ *
  * Best-effort. The conversion is already whole, and a store whose folder could
  * not be renamed has every file it had; the person can rename the folder.
  */
 async function refileLinkedAlbum(mountPointId: string, linkedAlbum: string): Promise<void> {
   try {
+    const family = itemFolderFamilyOf(linkedAlbum);
+    if (family !== null && (await classifyMount(mountPointId)) !== null) {
+      logger.info('The folder a photos link led to holds a family\'s records; it stays where it is', {
+        mountPointId, linkedAlbum, family,
+      });
+      return;
+    }
     const { folderExists, moveFolder } = await import('./folder-ops');
     if (!(await folderExists({ mountPointId, relativePath: linkedAlbum }))) {
       logger.debug('The folder a photos link led to came over empty; no album to re-file', { mountPointId, linkedAlbum });

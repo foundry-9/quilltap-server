@@ -60,7 +60,7 @@ import {
   documentHiddenFromCharacters,
 } from '@/lib/services/librarian-notifications/writer';
 import { fileHiddenAtNewPath } from '@/lib/services/librarian-notifications/hidden-at-new-path';
-import { refreshDocumentMode } from '@/lib/chat-documents/document-mode';
+import { changeOpenDocuments, refreshDocumentMode } from '@/lib/chat-documents/document-mode';
 import { beforeDocumentDelete } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { getErrorMessage } from '@/lib/error-utils';
 import { MAX_RECENT_DOCUMENTS } from '@/lib/chat-documents/constants';
@@ -391,16 +391,18 @@ export async function handleOpenDocument(
   try {
     // The row names its store by id, so the document stays open — and stays
     // in the recent list — through a rename of the store.
-    const doc = await repos.chatDocuments.openDocument(chatId, {
-      filePath,
-      scope: effectiveScope,
-      mountPoint: recordedMountPoint(effectiveScope, opened, data.mountPoint),
-      displayTitle,
+    const doc = await changeOpenDocuments(async () => {
+      const row = await repos.chatDocuments.openDocument(chatId, {
+        filePath,
+        scope: effectiveScope,
+        mountPoint: recordedMountPoint(effectiveScope, opened, data.mountPoint),
+        displayTitle,
+      });
+      await repos.chats.update(chatId, {
+        documentMode: data.mode,
+      } as Record<string, unknown>);
+      return row;
     });
-
-    await repos.chats.update(chatId, {
-      documentMode: data.mode,
-    } as Record<string, unknown>);
 
 
     const librarianMessage = await postLibrarianOpenAnnouncement({
@@ -444,12 +446,14 @@ export async function handleCloseDocument(
     const body = await req.json().catch(() => ({}));
     const { chatDocumentId } = closeDocumentSchema.parse(body ?? {});
 
-    if (chatDocumentId) {
-      await repos.chatDocuments.closeDocumentById(chatId, chatDocumentId);
-    } else {
-      await repos.chatDocuments.closeDocument(chatId);
-    }
-    await refreshDocumentMode(repos, chatId);
+    await changeOpenDocuments(async () => {
+      if (chatDocumentId) {
+        await repos.chatDocuments.closeDocumentById(chatId, chatDocumentId);
+      } else {
+        await repos.chatDocuments.closeDocument(chatId);
+      }
+      await refreshDocumentMode(repos, chatId);
+    });
 
     return successResponse({ success: true });
   } catch (error) {
@@ -593,8 +597,10 @@ export async function handleWriteDocument(
   }
   if (closedEntry) {
     logger.debug('A save made a deleted document again; it is open in its chat again', { chatId, chatDocumentId: closedEntry.id });
-    await context.repos.chatDocuments.update(closedEntry.id, { isActive: true });
-    await refreshDocumentMode(context.repos, chatId);
+    await changeOpenDocuments(async () => {
+      await context.repos.chatDocuments.update(closedEntry.id, { isActive: true });
+      await refreshDocumentMode(context.repos, chatId);
+    });
   }
 
   const librarianMessage = data.diffContent
@@ -770,8 +776,10 @@ export async function handleDeleteDocument(
     return deleted.response;
   }
 
-  await repos.chatDocuments.closeDocumentById(chatId, doc.id);
-  await refreshDocumentMode(repos, chatId);
+  await changeOpenDocuments(async () => {
+    await repos.chatDocuments.closeDocumentById(chatId, doc.id);
+    await refreshDocumentMode(repos, chatId);
+  });
   // Every other place it is open: this chat by another path, other chats, a
   // tab with no chat. This chat is told below.
   await closeDocuments();

@@ -369,6 +369,33 @@ const canLinkSymbolically = process.platform !== 'win32';
       expect((await repos().docMountPoints.findById(shelf))?.conversionStatus).toBe('idle');
     });
 
+    it('leaves an item folder of an owned store where it is when photos was a link to it (#1164)', async () => {
+      await fs.mkdir(inShelf('Atlas'));
+      await fs.writeFile(inShelf('Atlas/Old Town.md'), 'old town');
+      await fs.symlink('Atlas', inShelf('photos'));
+      await scanMountPoint((await repos().docMountPoints.findById(shelf))!);
+      const project = await repos().projects.create({ name: `Harbor survey ${randomUUID()}`, description: '' } as never);
+      // The write lands; reading the project back through a store with no `properties.json` is what it refuses.
+      await repos().projects.update(project.id, { officialMountPointId: shelf } as never).catch(() => undefined);
+      expect((await repos().projects.findByStorePointerRaw(shelf))?.id).toBe(project.id);
+      const id = await openAs('Atlas/Old Town.md');
+      await convertStoreToDatabase(shelf);
+      const paths = (await repos().docMountFileLinks.findByMountPointId(shelf)).map((link) => link.relativePath).sort();
+      expect(paths).toEqual(['Atlas/Old Town.md', 'kept/maps/pier.md', 'kept/quay.md']);
+      expect(await openAt(id)).toBe('Atlas/Old Town.md');
+      expect((await repos().docMountPoints.findById(shelf))?.conversionStatus).toBe('idle');
+    });
+
+    it('re-files a folder named like an item folder in a store that belongs to no one', async () => {
+      await fs.mkdir(inShelf('Atlas'));
+      await fs.writeFile(inShelf('Atlas/Old Town.md'), 'old town');
+      await fs.symlink('Atlas', inShelf('photos'));
+      await scanMountPoint((await repos().docMountPoints.findById(shelf))!);
+      await convertStoreToDatabase(shelf);
+      const paths = (await repos().docMountFileLinks.findByMountPointId(shelf)).map((link) => link.relativePath).sort();
+      expect(paths).toEqual(['kept/maps/pier.md', 'kept/quay.md', 'photos/Old Town.md']);
+    });
+
     it('moves no folder when photos led out of the store', async () => {
       // `photos` leads out of the store, so the store has no linked album.
       await fs.mkdir(path.join(root, 'elsewhere'));
@@ -657,6 +684,9 @@ const canLinkSymbolically = process.platform !== 'win32';
 
       describe('renamed by a projection', () => {
         const entry = { name: 'New Quay', at: 'Atlas/Old Quay.md' };
+        const projectAll = (all: Array<{ name: string; at?: string }>) => projectArrayIntoVaultFolder(
+          vault, 'Atlas', all, (item) => ({ fileName: `${item.name}.md`, content: `The ${item.name}.` }), characterId,
+          { currentPathOf: (item) => item.at ?? null });
         const project = (one = entry) => projectArrayIntoVaultFolder(
           vault, 'Atlas', [one], (item) => ({ fileName: `${item.name}.md`, content: 'The quay.' }), characterId,
           { currentPathOf: (item) => item.at });
@@ -709,6 +739,18 @@ const canLinkSymbolically = process.platform !== 'win32';
           expect(await row(renamed)).toMatchObject({ filePath: 'Atlas/New Quay.md', displayTitle: 'New Quay.md', isActive: true });
           expect((await row(stale))?.isActive).toBe(false);
           expect(await repos().chats.findById(there)).toMatchObject({ documentMode: 'split' });
+        });
+
+        it('follows it when another record takes its old file name in the same projection (#1163)', async () => {
+          // Nothing is stale, so the projection buffers no delete.
+          const all = [entry, { name: 'Old Quay' }, { name: 'Stale', at: 'Atlas/Stale.md' }];
+          await projectInJob(async () => undefined, () => projectAll(all));
+          expect(await row(renamed)).toMatchObject({ filePath: 'Atlas/New Quay.md', isActive: true });
+          expect(await row(stale)).toMatchObject({ filePath: 'Atlas/Stale.md', isActive: true });
+          const texts = await repos().docMountDocuments.findManyByMountPointsInFolder([vault], 'Atlas', '.md');
+          expect(Object.fromEntries(texts.map((doc) => [doc.relativePath, doc.content]))).toEqual({
+            'Atlas/New Quay.md': 'The New Quay.', 'Atlas/Old Quay.md': 'The Old Quay.', 'Atlas/Stale.md': 'The Stale.',
+          });
         });
 
         it('follows a record renamed twice in one turn to its last file', async () => {
