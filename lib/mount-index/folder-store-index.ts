@@ -68,7 +68,8 @@ export type FolderStoreIndexChange =
   /** Asked before the disk is changed, and undone when it was not: see {@link closeBeforeArrival}. */
   | { kind: 'file-arriving'; file: StorePath; sha256: string; sizeBytes: number; closedAs: DocumentPolicy }
   | { kind: 'arrival-undone'; file: StorePath; sha256: string; flagsBefore: DocumentPolicy | null }
-  | { kind: 'file-moved'; linkId: string; from: StorePath; to: StorePath }
+  /** `freed`: the file at the old path, when the move was a copy to another disk that removed it for good; as for `file-removed`. */
+  | { kind: 'file-moved'; linkId: string; from: StorePath; to: StorePath; freed?: string }
   /** `freed`: the file, when Quilltap took its only name off the disk itself (`fileWithOneName`): it is not one that another program renamed. */
   | { kind: 'file-removed'; file: StorePath; freed?: string }
   /** Asked before the disk is changed: see {@link beforeNameLeaves}. */
@@ -196,6 +197,8 @@ async function applyChange(change: FolderStoreIndexChange): Promise<void> {
       const dir = path.posix.dirname(to.relativePath);
       const folderId = dir === '.' ? null : await ensureFolderPath(to.mountPointId, dir);
       await moveFileLink(linkId, from, to, folderId);
+      // The folder watcher may have dropped the old entry as a file that went.
+      if (change.freed) forgetFreedFile(change.freed);
       return;
     }
     case 'file-removed':

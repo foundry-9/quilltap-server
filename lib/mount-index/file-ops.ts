@@ -785,6 +785,8 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     await beforeNameLeaves(sourceMount, sourceAbs);
     const undoClosure = await closeBeforeArrival(
       destMount, destRel, { sha256: sha256OfBuffer(sourceBytes ?? Buffer.alloc(0)), sizeBytes: sourceBytes?.length ?? 0 }, closedAs);
+    // A move to another disk is a copy, and the file here is then removed for good.
+    const onlyName = await fileWithOneName(sourceAbs);
     const moved = await moveFileOnDisk(sourceAbs, destAbs, { within: destMount.basePath }).catch(async (err: unknown) => {
       await undoClosure(destAbs);
       throw err;
@@ -805,6 +807,7 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
         sourceRelativePath: sourceInfo.indexedPath ?? sourceRel,
         destMountPointId: destMount.id,
         destRelativePath: destRel,
+        freed: moved === 'copied' ? onlyName ?? undefined : undefined,
       });
     }
     // A symbolic link that moved as a link gets no entry: scans skip links, and
@@ -1287,6 +1290,12 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
     });
   }
   const abs = isAnotherFile ? null : found;
+  // Read before the unlink: the folder watcher may drop the entry first, and the
+  // index is still to be told which file went (#1169).
+  const entryLink = isAnotherFile || sameStorePath(entryRel, relativePath)
+    ? null
+    : await repos.docMountFileLinks.findByMountPointAndPath(mp.id, entryRel);
+  const dropsEntryLink = entryLink !== null && entryLink.source !== 'database';
   if (abs !== null) await beforeNameLeaves(mp, abs);
   // The file, when this removes it for good: not when its name was already gone, which says nothing of the file.
   let freed = abs === null ? undefined : await fileWithOneName(abs) ?? undefined;
@@ -1304,10 +1313,6 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
   } else if (link) {
     await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath }, freed });
   }
-  const entryLink = isAnotherFile || sameStorePath(entryRel, relativePath)
-    ? null
-    : await repos.docMountFileLinks.findByMountPointAndPath(mp.id, entryRel);
-  const dropsEntryLink = entryLink !== null && entryLink.source !== 'database';
   if (dropsEntryLink) {
     logger.debug('Dropping the index entry of a file deleted through a linked folder', {
       mountPointId: mp.id, relativePath, indexedAt: entryRel,
@@ -1379,12 +1384,15 @@ export async function updateLinkLocation(input: {
   sourceRelativePath: string;
   destMountPointId: string;
   destRelativePath: string;
+  /** The file at the old path, when the move was a copy that removed it for good (`fileWithOneName`). */
+  freed?: string;
 }): Promise<void> {
   await changeFolderStoreIndex({
     kind: 'file-moved',
     linkId: input.linkId,
     from: { mountPointId: input.sourceMountPointId, relativePath: input.sourceRelativePath },
     to: { mountPointId: input.destMountPointId, relativePath: input.destRelativePath },
+    freed: input.freed,
   });
 }
 

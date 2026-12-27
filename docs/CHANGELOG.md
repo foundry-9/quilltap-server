@@ -10,7 +10,7 @@
 
 #### Internal
 
-- A delete or a cross-store move of a file in a folder-backed store now tells the index which file it removed for good (`fileWithOneName`, sent as `freed` on the `file-removed` change), and `forgetFreedFile` (`lib/mount-index/hard-link-names.ts`) drops what the scanner remembered of closed files last seen as that file. A file with another hard link, a symbolic link, and a name that was already gone are not reported.
+- A delete or a cross-store move of a file in a folder-backed store now tells the index which file it removed for good (`fileWithOneName`, sent as `freed` on the `file-removed` change), and `forgetFreedFile` (`lib/mount-index/hard-link-names.ts`) drops what the scanner remembered of closed files last seen as that file. A file with another hard link, a symbolic link, and a name that was already gone are not reported. A move between two folders on different disks, which is a copy and a delete, reports the file the same way (`freed` on `file-moved`). A delete through a linked folder now reads the file's index entry before the unlink, so the file is still reported when the folder watcher removes the entry first.
 
 ### 5.0.5
 

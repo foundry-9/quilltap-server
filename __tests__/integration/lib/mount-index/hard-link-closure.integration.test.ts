@@ -892,9 +892,10 @@ describe('a closed Markdown file that Quilltap itself takes off the disk', () =>
     expect([await flagsAt('fresh.txt'), await flagsAt('fresh.txt', annex.id)]).toEqual([OPEN, OPEN]);
   });
 
-  it('is not taken for a new file in the store it was moved out of', async () => {
+  it('is not taken for a new file in the store it was moved out of, into the database', async () => {
     ({ id: store, root } = await openStore('filesystem'));
-    const annex = await openStore('filesystem');
+    // A database-backed store: the move is a copy and a delete here, where one between two folders on a disk is a rename.
+    const annex = await openStore('database');
     await put('sealed.md', closing);
     await scan();
     await moveFile({ sourceMountPointId: store, sourcePath: 'sealed.md', destMountPointId: annex.id, destPath: 'sealed.md' });
@@ -913,6 +914,20 @@ describe('a closed Markdown file that Quilltap itself takes off the disk', () =>
     await removeMountFile(store, 'sealed.md');
     expect(remembered().size).toBe(1);
     await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: store, relativePath: 'sealed.md' }, freed: freed! });
+    expect(remembered().size).toBe(0);
+  });
+
+  it('is forgotten when it was moved by a copy to another disk and the folder watcher removed its entry first', async () => {
+    ({ id: store, root } = await openStore('filesystem'));
+    await put('sealed.md', closing);
+    await scan();
+    const linkId = (await links().findByMountPointAndPath(store, 'sealed.md'))!.id;
+    const freed = await fileWithOneName(at('sealed.md'));
+    await fs.rm(at('sealed.md'));
+    await removeMountFile(store, 'sealed.md');
+    expect(remembered().size).toBe(1);
+    const place = (relativePath: string) => ({ mountPointId: store, relativePath });
+    await changeFolderStoreIndex({ kind: 'file-moved', linkId, from: place('sealed.md'), to: place('moved.md'), freed: freed! });
     expect(remembered().size).toBe(0);
   });
 
