@@ -1622,24 +1622,27 @@ async function followRenamedRecords(
   written: ReplayedDocuments['written'],
   jobId: string,
 ): Promise<void> {
-  const byStore = new Map<string, Map<string, { from: string; to: string }>>();
+  // One group for each projection, in the order the batch ran them. A record
+  // renamed twice in a turn is two groups, and the second starts where the
+  // first ended: `followMovedFiles` takes the moves it is handed as made at
+  // once, so the two together would be followed last-first, onto a path the
+  // second projection deleted. A projection's deletes each carry its whole list.
+  const groups = new Map<string, { mountPointId: string; moves: Array<{ from: string; to: string }> }>();
   for (const { mountPointId, renames } of removed) {
-    for (const { from, to } of renames ?? []) {
-      if (typeof from !== 'string' || typeof to !== 'string' || !from || !to) continue;
-      const moves = byStore.get(mountPointId) ?? new Map<string, { from: string; to: string }>();
-      moves.set(`${foldStorePath(from)}\u0000${foldStorePath(to)}`, { from, to });
-      byStore.set(mountPointId, moves);
-    }
+    const moves = (renames ?? []).filter(({ from, to }) => typeof from === 'string' && typeof to === 'string' && !!from && !!to);
+    if (moves.length === 0) continue;
+    const key = `${mountPointId}\u0000${moves.map(({ from, to }) => `${foldStorePath(from)}\u0000${foldStorePath(to)}`).sort().join('\u0001')}`;
+    if (!groups.has(key)) groups.set(key, { mountPointId, moves });
   }
-  if (byStore.size === 0) return;
+  if (groups.size === 0) return;
   try {
     const saved = new Set(written.values());
     const { followMovedFiles } = await import('@/lib/mount-index/vault-projection');
     let followed = 0;
     let left = 0;
-    for (const [mountPointId, moves] of byStore) {
-      const made = [...moves.values()].filter(({ to }) => saved.has(documentAddress({ mountPointId, relativePath: to })));
-      left += moves.size - made.length;
+    for (const { mountPointId, moves } of groups.values()) {
+      const made = moves.filter(({ to }) => saved.has(documentAddress({ mountPointId, relativePath: to })));
+      left += moves.length - made.length;
       followed += made.length;
       await followMovedFiles(mountPointId, made);
     }

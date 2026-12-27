@@ -657,11 +657,11 @@ const canLinkSymbolically = process.platform !== 'win32';
 
       describe('renamed by a projection', () => {
         const entry = { name: 'New Quay', at: 'Atlas/Old Quay.md' };
-        const project = () => projectArrayIntoVaultFolder(
-          vault, 'Atlas', [entry], (one) => ({ fileName: `${one.name}.md`, content: 'The quay.' }), characterId,
-          { currentPathOf: (one) => one.at });
+        const project = (one = entry) => projectArrayIntoVaultFolder(
+          vault, 'Atlas', [one], (item) => ({ fileName: `${item.name}.md`, content: 'The quay.' }), characterId,
+          { currentPathOf: (item) => item.at });
         /** The projection as a character's tool runs it in an autonomous room: buffered, then applied by the parent. */
-        const projectInJob = async (beforeApply: () => Promise<unknown>) => {
+        const projectInJob = async (beforeApply: () => Promise<unknown>, turn: () => Promise<unknown> = () => project()) => {
           const { __resetProxyCacheForTesting, flushPendingWrites, getChildRepositoriesProxy, runWithJobScope } =
             await import('@/lib/background-jobs/child/child-repositories-proxy');
           const { provideChildRepositories, _resetRepositoriesForTesting } = await import('@/lib/repositories/factory');
@@ -674,7 +674,7 @@ const canLinkSymbolically = process.platform !== 'win32';
           let writes;
           try {
             writes = await runWithJobScope('job-1159', async () => {
-              await project();
+              await turn();
               return flushPendingWrites();
             });
           } finally {
@@ -709,6 +709,14 @@ const canLinkSymbolically = process.platform !== 'win32';
           expect(await row(renamed)).toMatchObject({ filePath: 'Atlas/New Quay.md', displayTitle: 'New Quay.md', isActive: true });
           expect((await row(stale))?.isActive).toBe(false);
           expect(await repos().chats.findById(there)).toMatchObject({ documentMode: 'split' });
+        });
+
+        it('follows a record renamed twice in one turn to its last file', async () => {
+          await projectInJob(async () => undefined, async () => {
+            await project();
+            await project({ name: 'Newest Quay', at: 'Atlas/New Quay.md' });
+          });
+          expect(await row(renamed)).toMatchObject({ filePath: 'Atlas/Newest Quay.md', isActive: true });
         });
       });
 
