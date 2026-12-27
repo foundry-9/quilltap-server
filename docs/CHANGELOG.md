@@ -10,6 +10,10 @@
 - In an autonomous room, when a character renames an Atlas entry, garment, inventory item or disguise, a document that a chat has open on it now follows the item to its new file at the end of the turn. Before, the document was closed (#1159).
 - A conversation summary file that is renamed at start-up to match its chat's new title keeps the document a chat has open on it. Before, the open document stayed on the old path, where nothing exists (#1160).
 
+#### Internal
+
+- The gate test for deletes that close open documents now counts each `watchRemoval` against each delete in a file, comments and imports left out. A file with several deletes used to pass when only one of them closed (#1155).
+
 ### 5.0.4
 
 #### Fixes

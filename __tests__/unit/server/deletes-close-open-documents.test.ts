@@ -24,15 +24,6 @@ const IMPORTS_DELETE = [
   /import (?!type)[^;]*\bdeleteAvatarRoll\b[^;]*from '@\/lib\/photos\/[\w-]+'/,
 ];
 
-it('passes watchRemoval at every delete of a stored file', () => {
-  const callers = readSourceFiles({ roots: ['lib', 'server'], extensions: ['.ts'] })
-    .filter(({ text }) => IMPORTS_DELETE.some((one) => one.test(text)));
-  expect(callers.length).toBeGreaterThan(10);
-  expect(callers.filter(({ rel, text }) => !(rel in EXEMPT) && !text.includes('watchRemoval')).map(({ rel }) => rel)).toEqual([]);
-  // An exemption that names no caller any more goes.
-  expect(Object.keys(EXEMPT).filter((rel) => !callers.some((caller) => caller.rel === rel))).toEqual([]);
-});
-
 /** A static import of what deletes one file in a store beneath that door, or a dynamic one of `deleteFile`. */
 const IMPORTS_LOWER_DELETE = [
   /import (?!type)[^;]*?\b(?:deleteDatabaseDocument(?:IfExists)?|deleteDocument)\b[^;]*?from '[^']*\/(?:database-store|core)'/,
@@ -60,6 +51,40 @@ const closesEach = (text: string, deletes: RegExp): boolean => {
   const closings = (code.match(CLOSES) ?? []).length;
   return closings > 0 && closings >= (code.match(deletes) ?? []).length;
 };
+
+/**
+ * A call of a function that deletes stored files (not of a function of the file's
+ * own that has the name). A sync is counted with them: it takes a `watchRemoval`
+ * of its own, which would otherwise stand in for one that a delete has lost.
+ */
+const DOOR_DELETE = /(?<!function |\.)\b(?:deleteStoredFiles?|deleteStoreFileAtPath|deleteFolder|removeFrom(?:User|Character)Gallery|deleteAvatarRoll|syncMountPoint)\(/g;
+
+/** A `watchRemoval` handed on or asked for: once for each delete. A name in a comment or an import closes nothing. */
+const WATCHES = /\bwatchRemoval(?:\?\.\(|\s*[:,})])/g;
+const watchesEach = (text: string): boolean => {
+  const code = codeOf(text);
+  const watches = (code.match(WATCHES) ?? []).length;
+  return watches > 0 && watches >= (code.match(DOOR_DELETE) ?? []).length;
+};
+
+it('passes watchRemoval at every delete of a stored file', () => {
+  const callers = readSourceFiles({ roots: ['lib', 'server'], extensions: ['.ts'] })
+    .filter(({ text }) => IMPORTS_DELETE.some((one) => one.test(text)));
+  expect(callers.length).toBeGreaterThan(10);
+  expect(callers.filter(({ rel, text }) => !(rel in EXEMPT) && !watchesEach(text)).map(({ rel }) => rel)).toEqual([]);
+  // An exemption that names no caller any more goes.
+  expect(Object.keys(EXEMPT).filter((rel) => !callers.some((caller) => caller.rel === rel))).toEqual([]);
+});
+
+it.each([
+  ['the word in a comment only', "import { deleteStoredFile } from '@/lib/files/delete-stored-file';\n// watchRemoval, closes the documents\nawait deleteStoredFile(file);", false],
+  ['a second delete that hands nothing on (#1155)', "await deleteStoredFile(a, { watchRemoval });\nawait deleteStoreFileAtPath(store, at);", false],
+  ['a delete that hands it on', "await deleteStoredFile(a, { watchRemoval: closingOpenDocuments() });", true],
+  ['a delete that hands nothing on, beside a sync that does', "await syncMountPoint(store, body, { watchRemoval });\nawait deleteStoreFileAtPath(store, at);", false],
+  ['two deletes that both do', "await deleteStoredFile(a, { watchRemoval });\nawait deleteFolder({ ...at, watchRemoval: closing });", true],
+])('sees through %s', (_what, text, watches) => {
+  expect(watchesEach(text)).toBe(watches);
+});
 
 /** Callers that close nothing, and why. */
 const LOWER_EXEMPT: Record<string, string> = {
