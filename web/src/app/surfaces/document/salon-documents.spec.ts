@@ -69,18 +69,42 @@ describe('the documents beside a chat', () => {
     expect(reload).toHaveBeenCalledTimes(7);
   });
 
-  it('are taken down when the Librarian says a file was deleted elsewhere, while others stay open (#1151)', async () => {
+  it('are taken down when the server says the chat’s open documents changed, while others stay open (#1151, #1153)', async () => {
     const other = { ...LEDGER, id: 'doc-2', filePath: 'tides.md', displayTitle: 'tides.md' };
-    const { session, docs, server, until } = await open({ documents: [LEDGER, other] });
-    const note = (id: string, systemKind: string) => ({ id, role: 'ASSISTANT', content: 'Gone.', createdAt: new Date().toISOString(), systemSender: 'librarian', systemKind });
+    const { session, docs, server, realtime, until } = await open({ documents: [LEDGER, other] });
     const reload = vi.spyOn(docs, 'reloadFromServer');
     server.answers[`POST ${CHAT}?action=open-documents`] = { documents: [LEDGER] };
-    session.data.setMessages((rows) => [...rows, note('n1', 'saved-by-user')] as typeof rows);
+    // A Librarian note is not what says so: a scenario deleted on its own page posts none.
+    const note = { id: 'n1', role: 'ASSISTANT', content: 'Gone.', createdAt: new Date().toISOString(), systemSender: 'librarian', systemKind: 'deleted-by-user' };
+    session.data.setMessages((rows) => [...rows, note] as typeof rows);
+    realtime.hint('chats');
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(reload).not.toHaveBeenCalled();
-    session.data.setMessages((rows) => [...rows, note('n2', 'deleted-by-user')] as typeof rows);
+    realtime.hint('chatDocuments');
     await until(() => expect(docs.openDocs().map((entry) => entry.document.id)).toEqual(['doc-1']));
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('keep one that was opened here while a read that the server’s hint began was on its way', async () => {
+    const { docs, server, realtime } = await open({
+      documents: [],
+      answers: { [`POST ${CHAT}?action=open-document`]: { document: LEDGER, content: 'As it was.', mtime: 1 } },
+    });
+    let release = (): void => {};
+    let reads = 0;
+    server.answers[`POST ${CHAT}?action=open-documents`] = async () => {
+      reads += 1;
+      if (reads > 1) return { documents: [LEDGER] };
+      await new Promise<void>((resolve) => (release = resolve));
+      return { documents: [] };
+    };
+    realtime.hint('chatDocuments');
+    await vi.waitFor(() => expect(reads).toBe(1));
+    await docs.openDocument({ filePath: 'ledger.md', scope: 'general' });
+    release();
+    await vi.waitFor(() => expect(reads).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(docs.openDocs().map((entry) => entry.document.filePath)).toEqual(['ledger.md']);
   });
 
   it('follow a character’s doc_focus', async () => {

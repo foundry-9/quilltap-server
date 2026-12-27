@@ -9,6 +9,8 @@
 - A file that a scan could not index is now indexed again by the next scan that can read it, even when its bytes have not changed, and the failure note is cleared. Before, a file closed to characters at a path its store had left out was never chunked or searchable once a scan had failed on it and the store began to index that path (#1161).
 - In an autonomous room, when a character renames an Atlas entry, garment, inventory item or disguise, a document that a chat has open on it now follows the item to its new file at the end of the turn. Before, the document was closed (#1159).
 - A conversation summary file that is renamed at start-up to match its chat's new title keeps the document a chat has open on it. Before, the open document stayed on the old path, where nothing exists (#1160).
+- A document that is closed because its file was deleted elsewhere now leaves the screen in a chat that has other documents open, even when no Librarian note is posted. This covers a scenario, system prompt, subprompt, history entry or item deleted on its own page, and a file that is closed to characters. Before, its tab stayed as an editable document, and the next edit created the deleted file again (#1153).
+- The list of recently opened documents in the document picker now updates when a document is opened, closed or moved in another window.
 
 #### Internal
 

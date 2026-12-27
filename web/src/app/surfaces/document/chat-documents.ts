@@ -92,6 +92,8 @@ export class ChatDocuments {
   private readonly panes = new Map<string, () => void>();
   /** The rename under way for a document. */
   private readonly renames = new Map<string, Promise<void>>();
+  /** How many of this page's own opens, closes and deletes have begun or ended: see {@link changing}. */
+  private changes = 0;
 
   /** Ties the documents to their chat. Called once, by the view that provides them. */
   connect(source: ChatDocumentsSource): void {
@@ -310,7 +312,7 @@ export class ChatDocuments {
   /** Read the chat's mode, its open documents and their text again. */
   async reloadFromServer(): Promise<void> {
     try {
-      const { chat } = await fetchChatDocumentState(this.chatId());
+      const { chat } = await this.stableRead(() => fetchChatDocumentState(this.chatId()));
       this.mode.set(getDocumentModeState(chat).mode);
       await this.reconcile();
     } catch (error) {
@@ -365,8 +367,28 @@ export class ChatDocuments {
   }
 
   /** A write that changes the chat's `documentMode`. A read which overlaps it would else take down what was just opened. */
-  private changing<T>(write: Promise<T>): Promise<T> {
-    return this.source?.changing?.(write) ?? write;
+  /**
+   * A change this page is making on the server. A read of the open documents
+   * that crosses one may have set out before it was saved, and would take down a
+   * pane that has just been opened, so such a read is made again
+   * ({@link stableRead}).
+   */
+  private async changing<T>(write: Promise<T>): Promise<T> {
+    this.changes += 1;
+    try {
+      return await (this.source?.changing?.(write) ?? write);
+    } finally {
+      this.changes += 1;
+    }
+  }
+
+  /** A read of what the server holds that no change of this page's own began or ended during. */
+  private async stableRead<T>(read: () => Promise<T>): Promise<T> {
+    for (;;) {
+      const changes = this.changes;
+      const answer = await read();
+      if (changes === this.changes) return answer;
+    }
   }
 
   private async persistMode(documentMode: DocumentMode): Promise<void> {
@@ -516,7 +538,7 @@ export class ChatDocuments {
    */
   private async reconcile(): Promise<void> {
     try {
-      const { documents } = await fetchOpenDocumentRecords(this.chatId());
+      const { documents } = await this.stableRead(() => fetchOpenDocumentRecords(this.chatId()));
       const serverIds = new Set(documents.map((record) => record.id));
       // Their unsaved edits are saved first (#261).
       const held = new Set(await this.dropServerClosed(this.entries().map((e) => e.document.id).filter((id) => !serverIds.has(id))));

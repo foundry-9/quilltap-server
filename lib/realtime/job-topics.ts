@@ -152,6 +152,8 @@ const TOPIC_ID_FIELDS: Record<RealtimeTopic, readonly string[]> = {
   chats: ['chatId', 'id'],
   // Published by the turn-control registry, which holds the parent's runs.
   chatRuns: [],
+  // Published by `ChatDocumentsRepository` itself when the parent applies the write.
+  chatDocuments: [],
   // Published by `ChatsRepository` itself when the parent applies the write.
   chatLists: [],
   projects: ['projectId', 'id'],
