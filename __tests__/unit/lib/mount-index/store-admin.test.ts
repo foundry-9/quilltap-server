@@ -413,7 +413,7 @@ describe('deconvertStoreToFilesystem', () => {
     });
     jest.mocked(adoptDiskAsSource).mockImplementation(async (mp) => {
       calls.push(`adopt:${mp.mountType}:${mp.basePath}`);
-      return { linksAdopted: 2, linksLeft: 0 };
+      return { linksAdopted: 2, linksLeft: 0, linksKeptInDatabase: 0 };
     });
     jest.mocked(scanMountPoint).mockImplementation(async (mp) => {
       calls.push(`scan:${mp.mountType}`);
@@ -476,7 +476,7 @@ describe('deconvertStoreToFilesystem', () => {
       await new Promise((resolve) => setImmediate(resolve));
       return { mountPointId: 'mp-1', filesWritten: 1, blobsWritten: 0, bytesWritten: 1, errors: [] };
     });
-    jest.mocked(adoptDiskAsSource).mockResolvedValue({ linksAdopted: 1, linksLeft: 0 });
+    jest.mocked(adoptDiskAsSource).mockResolvedValue({ linksAdopted: 1, linksLeft: 0, linksKeptInDatabase: 0 });
 
     const outcomes = await Promise.allSettled([
       deconvertStoreToFilesystem('mp-1', '/out'),
@@ -497,7 +497,7 @@ describe('deconvertStoreToFilesystem', () => {
   it('may be tried again after an earlier attempt ended in error', async () => {
     makeRepos(makeStore({ conversionStatus: 'error' }));
     jest.mocked(writeStoreToDirectory).mockResolvedValue({ mountPointId: 'mp-1', filesWritten: 0, blobsWritten: 0, bytesWritten: 0, errors: [] });
-    jest.mocked(adoptDiskAsSource).mockResolvedValue({ linksAdopted: 0, linksLeft: 0 });
+    jest.mocked(adoptDiskAsSource).mockResolvedValue({ linksAdopted: 0, linksLeft: 0, linksKeptInDatabase: 0 });
 
     await expect(deconvertStoreToFilesystem('mp-1', '/out')).resolves.toBeDefined();
   });

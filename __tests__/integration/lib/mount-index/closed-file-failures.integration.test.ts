@@ -401,6 +401,52 @@ describe('the entry of a closed file that was renamed', () => {
   });
 });
 
+describe('an entry a scan could not index', () => {
+  const failOnce = () => {
+    const real = jest.requireActual('@/lib/files/cloud-placeholder').isEvictedCloudPlaceholder;
+    jest.mocked(isEvictedCloudPlaceholder).mockImplementationOnce(() => { throw new Error('EIO: the disk did not answer'); })
+      .mockImplementation(real);
+  };
+  const entryAt = async (relativePath: string) => {
+    const link = await links().findByMountPointAndPath(store, relativePath);
+    return link && { status: link.conversionStatus, error: link.conversionError ?? null, hasChunks: (link.chunkCount ?? 0) > 0 };
+  };
+
+  it('is chunked once its store indexes the path, when it was kept only to close the file (#1161)', async () => {
+    ({ id: store, root } = await openStore('filesystem', { includePatterns: ['*.md'] }));
+    await put('sealed.md', closing);
+    await scan();
+    await fs.rename(at('sealed.md'), at('sealed.txt'));
+    await scan();
+    expect(await entryAt('sealed.txt')).toEqual({ status: 'skipped', error: null, hasChunks: false });
+
+    // The store indexes the path now, and the scan that would chunk the file cannot read it.
+    await getRepositories().docMountPoints.update(store, { includePatterns: ['*.md', '*.txt'] });
+    failOnce();
+    expect((await scan()).errors.join()).toContain('sealed.txt');
+    expect(await entryAt('sealed.txt')).toMatchObject({ status: 'failed', hasChunks: false });
+
+    expect(await scan()).toMatchObject({ filesModified: 1, errors: [] });
+    expect(await entryAt('sealed.txt')).toEqual({ status: 'converted', error: null, hasChunks: true });
+    expect(await flagsAt('sealed.txt')).toEqual(CLOSED);
+    // And it is settled: the next scan has nothing to do.
+    expect(await scan()).toMatchObject({ filesModified: 0, errors: [] });
+  });
+
+  it('loses the mark at the next scan that can read its file, though the bytes are the same', async () => {
+    ({ id: store, root } = await openStore('filesystem'));
+    await put('log.md', calm);
+    await scan();
+    failOnce();
+    await scan();
+    expect(await entryAt('log.md')).toMatchObject({ status: 'failed', hasChunks: true });
+
+    expect((await scan()).errors).toEqual([]);
+    expect(await entryAt('log.md')).toEqual({ status: 'converted', error: null, hasChunks: true });
+    expect(await flagsAt('log.md')).toEqual(OPEN);
+  });
+});
+
 describe('a text file under Disguises/ whose own text closes it', () => {
   it.each([
     ['filesystem', 'filesystem'], ['filesystem', 'database'], ['database', 'filesystem'], ['database', 'database'],

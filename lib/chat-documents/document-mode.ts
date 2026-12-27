@@ -5,6 +5,23 @@
  */
 
 import type { RepositoryContainer } from '@/lib/repositories/factory';
+import { holdRealtimeWhile } from '@/lib/realtime/bus';
+
+/**
+ * Change which documents chats have open and settle their mode
+ * ({@link refreshDocumentMode}, or a write of `documentMode`) as one change to
+ * the windows that show them. A row's write publishes the `chatDocuments` hint
+ * and the mode is written after it; a window that read on the hint between the
+ * two saw Document Mode with no document, or a document with no Document Mode
+ * (#1165). Inside `change` no hint goes out, so the first one finds both written.
+ *
+ * Every caller of `refreshDocumentMode` runs inside one
+ * (`__tests__/unit/lib/chat-documents/document-mode-door.test.ts`). `change` is
+ * database writes only: every realtime hint waits for it (`holdRealtimeWhile`).
+ */
+export function changeOpenDocuments<T>(change: () => Promise<T>): Promise<T> {
+  return holdRealtimeWhile(change);
+}
 
 /**
  * Recompute a chat's coarse `documentMode` flag from how many documents remain

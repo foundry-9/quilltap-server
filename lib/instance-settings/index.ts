@@ -145,6 +145,18 @@ async function readSetting(key: string): Promise<string | null> {
   }
 }
 
+/**
+ * {@link readSetting} for a caller that decides something on the answer: a read
+ * that failed throws, and null means only that the key was never written.
+ */
+async function readSettingOrThrow(key: string): Promise<string | null> {
+  const rows = (await rawQuery<Array<{ value: string }>>(
+    'SELECT "value" FROM "instance_settings" WHERE "key" = ?',
+    [key],
+  )) ?? [];
+  return rows[0]?.value ?? null;
+}
+
 /** Write one key, and tell every open window unless it is a `state` key. */
 async function writeSetting(key: string, value: string): Promise<void> {
   await rawQuery(
@@ -542,6 +554,11 @@ export async function getUserUploadsMountPointId(): Promise<string | null> {
  */
 export async function getGeneralMountPointId(): Promise<string | null> {
   return readSetting(KEY_GENERAL_MOUNT_POINT_ID);
+}
+
+/** {@link getGeneralMountPointId}, throwing when the setting could not be read. */
+export async function getGeneralMountPointIdOrThrow(): Promise<string | null> {
+  return readSettingOrThrow(KEY_GENERAL_MOUNT_POINT_ID);
 }
 
 

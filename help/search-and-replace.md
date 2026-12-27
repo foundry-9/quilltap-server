@@ -96,6 +96,7 @@ Until the queued jobs finish, a search by meaning may still find a record by its
 - Archived characters, their vaults and their memories.
 - Document stores that are disabled, and a store that is being converted.
 - Uploaded files such as PDFs and Word documents, and picture captions.
+- Text files in a photo album: the `photos/` folder of a character's vault, a project's or group's store, or Quilltap General. When `photos` is a symbolic link, the folder it leads to is left alone as well.
 - Custom tool definitions, theme drafts, roleplay templates, prompt templates and tags.
 - Calliope's theme conversations.
 - LLM logs.

@@ -64,6 +64,8 @@ export const ALL_REALTIME_PREFIXES: readonly QueryKeyPrefix[] = [
   queryKeys.imageProfiles.all,
   queryKeys.embeddingProfiles.all,
   queryKeys.apiKeys.all,
+  // The chat-less picker's recent documents; a chat's own are under `chats.all`.
+  queryKeys.documents.recentDocuments(),
 ]
 
 /**
@@ -151,6 +153,14 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
       return id
         ? [queryKeys.brahmaConsole.chat(id), queryKeys.brahmaConsole.messages(id), queryKeys.calliope.messages(id)]
         : [queryKeys.brahmaConsole.all, queryKeys.calliope.all]
+
+    case 'chatDocuments':
+      // The lists of documents lately open, which the picker reads. The panes
+      // of an open Salon are held outside the cache, and it listens for the
+      // topic itself (`SalonDocuments`).
+      return id
+        ? [queryKeys.chats.recentDocuments(id), queryKeys.documents.recentDocuments()]
+        : [queryKeys.documents.recentDocuments()]
 
     case 'chatLists':
       // The set of chats changed, or a chat's title or project did (#866).

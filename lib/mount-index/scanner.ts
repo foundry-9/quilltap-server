@@ -161,6 +161,19 @@ function excludedByPatterns(relativePath: string, excludePatterns: readonly stri
 }
 
 /**
+ * Whether a folder-backed store's patterns have the walk go to this path, of
+ * whatever type. An entry for a file on disk at a path they do not admit is
+ * dropped by the next scan, so whoever is about to make one asks first (#1157).
+ */
+export function admittedByPatterns(
+  mountPoint: Pick<DocMountPoint, 'includePatterns' | 'excludePatterns'>,
+  relativePath: string,
+): boolean {
+  return !excludedByPatterns(relativePath, mountPoint.excludePatterns ?? [])
+    && includedByPatterns(relativePath, mountPoint.includePatterns ?? []);
+}
+
+/**
  * Whether a store indexes this path, and as what: the one file-type gate
  * every indexer asks (#400) — the scan and the watcher, the document core's
  * re-chunk after a write, an operator reindex.
@@ -181,8 +194,7 @@ export function indexedFileType(
 ): SupportedFileType | null {
   const fileType = detectFileType(relativePath);
   if (!fileType || mountPoint.mountType === 'database') return fileType;
-  if (excludedByPatterns(relativePath, mountPoint.excludePatterns ?? [])) return null;
-  return includedByPatterns(relativePath, mountPoint.includePatterns ?? []) ? fileType : null;
+  return admittedByPatterns(mountPoint, relativePath) ? fileType : null;
 }
 
 /**
@@ -262,12 +274,7 @@ function isNotThereError(err: unknown): boolean {
  * failed is no evidence that the file is gone.
  */
 export async function isListedOnDiskNow(mountPoint: DocMountPoint, relativePath: string): Promise<boolean> {
-  if (
-    excludedByPatterns(relativePath, mountPoint.excludePatterns) ||
-    !includedByPatterns(relativePath, mountPoint.includePatterns)
-  ) {
-    return false;
-  }
+  if (!admittedByPatterns(mountPoint, relativePath)) return false;
 
   try {
     // The usual answer, without listing a directory: it is gone.
@@ -740,8 +747,10 @@ async function indexFileOnDisk(
   // Under a Markdown name the text says it all.
   const closedAs = (fileType === 'markdown' ? undefined : closedBefore) ?? DEFAULT_DOCUMENT_POLICY;
   // An entry closed because its text could not be read when it moved says nothing of the
-  // text, and one kept while the store left the file out has no chunks of it.
-  const force = forced || (existing !== null && (isClosedUnread(existing) || isClosureOnly(existing)));
+  // text, and one kept while the store left the file out has no chunks of it. Nor is
+  // one a scan could not index known to hold what its file does: its hash may be of
+  // bytes that were never chunked, as when it was kept only to close the file (#1161).
+  const force = forced || (existing !== null && (isClosedUnread(existing) || isClosureOnly(existing) || isFailedScan(existing)));
   if (names.markdown === 'unknown' && !hasFrontmatter && (force || existing?.sha256 !== sha256)) {
     // Closed flags would hold for good, and open ones would let search have the
     // text. Until its names can be looked for, the gates ask the file itself.
@@ -903,6 +912,14 @@ const isClosureOnly = (
   entry.source === 'filesystem' && entry.conversionStatus === CLOSURE_ONLY_STATUS
   && !entry.chunkCount && !entry.plainTextLength
   && (isClosedBeyondPath(entry.relativePath, flagsOf(entry)) || isUnderDisguisesFolder(entry.relativePath));
+
+/**
+ * Whether a scan marked the entry as one it could not index (`scanMountPoint`).
+ * The mark replaces whatever the status said before, so nothing can be told from
+ * it but that the file is to be indexed again, changed or not.
+ */
+const isFailedScan = (entry: { source: string; conversionStatus: string }): boolean =>
+  entry.source === 'filesystem' && entry.conversionStatus === 'failed';
 
 /** What {@link isClosedUnread} knows an entry by, with every flag closed. */
 export const CLOSED_UNREAD_STATUS = 'pending' as const;

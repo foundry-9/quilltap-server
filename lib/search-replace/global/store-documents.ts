@@ -24,8 +24,9 @@
  *  - `Conversation Summaries/` and `Commonplace/` are mirrors, rewritten when
  *    their sources (a chat's summary, a memory digest) are;
  *  - custom tool definitions (`Tools/`), theme drafts (`Themes/`), kept
- *    pictures (`photos/`) and Quilltap General's `state.json` are code or
- *    state, not prose.
+ *    pictures (`photos/`, or the folder that `photos` links to in a store
+ *    kept on disk) and Quilltap General's `state.json` are code or state,
+ *    not prose.
  *
  * File and folder names are never changed.
  *
@@ -46,22 +47,16 @@ import {
   CHARACTER_VAULT_LAYOUT_FOLDERS,
   CHARACTER_WARDROBE_JSON_PATH,
 } from '@/lib/characters/vault/layout';
-import { foldStorePath } from '@/lib/mount-index/store-path-fold';
+import { foldStorePath, isInsideStoreFolder } from '@/lib/mount-index/store-path-fold';
 import { detectNativeText } from '@/lib/mount-index/path-utils';
 import { policyFor } from '@/lib/doc-edit/document-policy';
 import { PROJECT_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/projects/project-store/schema';
 import { GROUP_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/groups/group-store/schema';
 import { SUMMARIES_FOLDER } from '@/lib/file-storage/conversation-summary-vault-bridge';
 import { COMMONPLACE_FOLDER } from '@/lib/memory/commonplace-file';
-import { TOOLS_FOLDER } from '@/lib/pascal/custom-tool.types';
-import { THEME_DRAFTS_FOLDER } from '@/lib/themes/drafts/location';
 import { PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
-import { MAIL_FOLDER } from '@/lib/post-office/mailbox';
-import { SCENARIOS_FOLDER } from '@/lib/mount-index/scenarios-common';
-import { CHARACTER_WARDROBE_FOLDER } from '@/lib/mount-index/character-vault';
-import { INVENTORY_FOLDER } from '@/lib/inventory/folders';
-import { ATLAS_FOLDER } from '@/lib/atlas/folders';
-import { DISGUISES_FOLDER } from '@/lib/disguises/folders';
+import { linkedAlbumFolder } from '@/lib/photos/album-places';
+import { isStateFolderPath, itemFolderFamilyOf } from '@/lib/mount-index/tier-item-folders';
 import { EDITABLE_TEXT_FILE_TYPES, type DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { rewriteDocumentText } from '../structured-text';
 import type { ReplaceTargetId } from '../targets';
@@ -99,8 +94,6 @@ const IDS = [
 // One folding rule for a store path segment, the store's own.
 const fold = foldStorePath;
 
-/** Folders that are never prose, in any owned store. */
-const SKIPPED_FOLDERS = new Set([TOOLS_FOLDER, THEME_DRAFTS_FOLDER, PHOTOS_FOLDER].map(fold));
 /** Mirrors in a character's vault, rewritten with their sources. */
 const VAULT_MIRROR_FOLDERS = new Set([SUMMARIES_FOLDER, COMMONPLACE_FOLDER].map(fold));
 /** A character's managed folders: the Characters class writes them. */
@@ -118,16 +111,6 @@ const OWNER_OVERLAY_FILES = new Set<string>(
 /** Quilltap General's own state file. */
 const GENERAL_STATE_FILE = 'state.json';
 
-/** The item folders a tier store keeps, and the class each is. */
-const ITEM_FOLDER_CLASS = new Map<string, StoreDocumentTargetId>([
-  [fold(ATLAS_FOLDER), 'atlas'],
-  [fold(CHARACTER_WARDROBE_FOLDER), 'wardrobe'],
-  [fold(INVENTORY_FOLDER), 'inventory'],
-  [fold(DISGUISES_FOLDER), 'disguises'],
-  [fold(MAIL_FOLDER), 'mail'],
-  [fold(SCENARIOS_FOLDER), 'scenarios'],
-]);
-
 /**
  * Which class a text document in a store belongs to, or null when the sweep
  * leaves it alone.
@@ -137,15 +120,19 @@ const ITEM_FOLDER_CLASS = new Map<string, StoreDocumentTargetId>([
  * other store. The item folders mean what they mean only in an owned store;
  * in a store of the operator's own (a folder of notes with a `Mail/` in it),
  * every text file is a plain document.
+ *
+ * `linkedAlbum` is the folder the store's `photos` link leads to, when it is a
+ * link (`linkedAlbumFolder`): the index files what is in the album under that
+ * folder's own name, and it is the album all the same (#1156).
  */
 export function classifyStoreDocument(
   owner: OwnerScope | null,
   relativePath: string,
+  linkedAlbum: string | null = null,
 ): StoreDocumentTargetId | null {
   const segments = ownVaultPathSegments(relativePath);
   if (segments.length === 0) return null;
   if (owner === null) return 'documents';
-
   const first = fold(segments[0]);
   const atRoot = segments.length === 1;
 
@@ -156,11 +143,18 @@ export function classifyStoreDocument(
     return 'documents';
   }
 
-  if (SKIPPED_FOLDERS.has(first)) return null;
+  // Never prose, in any owned store: code and state (`Tools/`, `Themes/`) and the album.
+  if (isStateFolderPath(relativePath) || first === fold(PHOTOS_FOLDER)) return null;
   if (owner === 'character') {
     if (VAULT_MANAGED_FOLDERS.has(first) || VAULT_MIRROR_FOLDERS.has(first)) return null;
   }
-  return ITEM_FOLDER_CLASS.get(first) ?? 'documents';
+  // The one list of item folders (`tier-item-folders`); a family is its class here.
+  const itemClass: StoreDocumentTargetId | null = itemFolderFamilyOf(relativePath);
+  if (itemClass) return itemClass;
+  // After the item folders: a link that makes one of them the album too does
+  // not take its records out of their own class.
+  if (linkedAlbum !== null && isInsideStoreFolder(relativePath, linkedAlbum)) return null;
+  return 'documents';
 }
 
 /** One text document the sweep may rewrite. */
@@ -216,9 +210,11 @@ async function listCandidates(wanted: ReadonlySet<ReplaceTargetId>): Promise<Sto
           listing.candidates.push({ store, relativePath: doc.relativePath, classId, preloaded: doc.content ?? '' });
         }
       } else {
+        // Only a store kept in a folder can have its album behind a link.
+        const linkedAlbum = owner === null ? null : await linkedAlbumFolder(store);
         for (const link of await repos.docMountFileLinks.findByMountPointId(store.id)) {
           if (!isEditableText(link.fileType)) continue;
-          const classId = classifyStoreDocument(owner, link.relativePath);
+          const classId = classifyStoreDocument(owner, link.relativePath, linkedAlbum);
           if (!classId || !wanted.has(classId)) continue;
           listing.candidates.push({ store, relativePath: link.relativePath, classId });
         }

@@ -31,6 +31,7 @@ import {
 import { ensureDocument, pathTaken, readDocument, takenByOtherSpelling, viewTargetFor } from '@/lib/documents/core';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import { recordedMountPoint, sameStoreRef } from '@/lib/chat-documents/store-ref';
+import { changeOpenDocuments } from '@/lib/chat-documents/document-mode';
 import {
   logger,
   type DocEditToolContext,
@@ -327,17 +328,18 @@ export async function handleOpenDocument(
 
   // Update the chat_documents table
   try {
-    await repos.chatDocuments.openDocument(context.chatId, {
-      filePath,
-      scope,
-      mountPoint: recordedStore,
-      displayTitle,
+    // The row and the chat's mode as one change to the windows that show the chat.
+    await changeOpenDocuments(async () => {
+      await repos.chatDocuments.openDocument(context.chatId, {
+        filePath,
+        scope,
+        mountPoint: recordedStore,
+        displayTitle,
+      });
+      await repos.chats.update(context.chatId, {
+        documentMode: mode,
+      } as Record<string, unknown>);
     });
-
-    // Update the chat's document mode
-    await repos.chats.update(context.chatId, {
-      documentMode: mode,
-    } as Record<string, unknown>);
   } catch (error) {
     const errorMsg = publicErrorMessage(error);
     logger.error('Failed to persist document association', {

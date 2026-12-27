@@ -10,6 +10,7 @@ import {
   __resetRealtimeBusForTests,
   attachRealtimeSocket,
   holdRealtime,
+  holdRealtimeWhile,
   publishRealtime,
   realtimeListenerCount,
   releaseRealtime,
@@ -55,6 +56,62 @@ describe('realtime bus', () => {
   afterEach(() => {
     __resetRealtimeBusForTests();
     jest.useRealTimers();
+  });
+
+  it('lets no event out while a change of several writes is under way (#1165)', async () => {
+    const socket = fakeSocket();
+    attachRealtimeSocket(socket as never);
+    let finish!: () => void;
+    const change = holdRealtimeWhile(async () => {
+      publishRealtime('chatDocuments', 'chat-1');
+      await new Promise<void>((resolve) => { finish = resolve; });
+      publishRealtime('chats', 'chat-1');
+      return 'done';
+    });
+    // The first write's hint comes due long before the second write is made.
+    jest.advanceTimersByTime(1000);
+    expect(socket.sent).toHaveLength(0);
+
+    finish();
+    await expect(change).resolves.toBe('done');
+    expect(frames(socket).map((f) => f.topic)).toEqual(['chatDocuments']);
+    jest.advanceTimersByTime(1000);
+    expect(frames(socket).map((f) => f.topic)).toEqual(['chatDocuments', 'chats']);
+  });
+
+  it('delivers what a failed change held, and waits for the last of two changes', async () => {
+    const socket = fakeSocket();
+    attachRealtimeSocket(socket as never);
+    let finishOuter!: () => void;
+    const outer = holdRealtimeWhile(() => new Promise<void>((resolve) => { finishOuter = resolve; }));
+    const failed = holdRealtimeWhile(async () => {
+      publishRealtime('chatDocuments', 'chat-1');
+      throw new Error('the second write failed');
+    });
+    await expect(failed).rejects.toThrow('the second write failed');
+    jest.advanceTimersByTime(1000);
+    expect(socket.sent).toHaveLength(0);
+
+    finishOuter();
+    await outer;
+    expect(frames(socket).map((f) => f.topic)).toEqual(['chatDocuments']);
+  });
+
+  it('keeps an event that a change released while the instance is locked', async () => {
+    const socket = fakeSocket();
+    attachRealtimeSocket(socket as never);
+    let finish!: () => void;
+    const change = holdRealtimeWhile(() => {
+      publishRealtime('chatDocuments', 'chat-1');
+      return new Promise<void>((resolve) => { finish = resolve; });
+    });
+    jest.advanceTimersByTime(1000);
+    holdRealtime();
+    finish();
+    await change;
+    expect(socket.sent).toHaveLength(0);
+    releaseRealtime();
+    expect(frames(socket).map((f) => f.topic)).toEqual(['chatDocuments']);
   });
 
   it('holds events for a lock, and delivers each once after the unlock', () => {

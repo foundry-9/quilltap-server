@@ -161,6 +161,16 @@ export abstract class AbstractStoreBackedRepository<
     return this.findOneByFilter({ [this.pointerField]: mountPointId } as unknown as TypedQueryFilter<TRow>);
   }
 
+  /**
+   * {@link findByStorePointerRaw} for a caller that acts on "no owner": a read
+   * that failed throws, and null means only that no row points at the store.
+   *
+   * @throws whatever the underlying query threw
+   */
+  async findByStorePointerRawOrThrow(mountPointId: string): Promise<TRow | null> {
+    return this.findOneByFilterOrThrow({ [this.pointerField]: mountPointId } as unknown as TypedQueryFilter<TRow>);
+  }
+
   /** Find by IDs, each hydrated from its document store. */
   async findByIds(ids: string[]): Promise<TEntity[]> {
     if (ids.length === 0) return [];

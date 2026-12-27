@@ -153,8 +153,12 @@ export async function setAsideUpload(mountPointId: string, relativePath: string)
  * (#1152). A file that takes the path another one leaves goes after it, so that
  * the documents of the two are not mixed. Files that traded paths have no such
  * order: their documents stay at the path they were opened by.
+ *
+ * In the job child the rows are not saved from here (`rowMover`): the parent
+ * calls this again for the renames a projection there reports with its first
+ * write (`LinkDocumentInput.renames`, #1159, #1163).
  */
-async function followMovedFiles(mountPointId: string, moves: ReadonlyArray<{ from: string; to: string }>): Promise<void> {
+export async function followMovedFiles(mountPointId: string, moves: ReadonlyArray<{ from: string; to: string }>): Promise<void> {
   if (moves.length === 0) return;
   // The document core sits above this module, so it is loaded when it is needed.
   const { sweepChatDocumentsAfterMove } = await import('@/lib/documents/core');
@@ -349,23 +353,32 @@ export async function projectArrayIntoVaultFolder<T>(
     assigned[idx] = candidate;
   }
 
-  const writtenPaths = new Set<string>();
-  for (let idx = 0; idx < mappedItems.length; idx++) {
-    const relPath = `${folder}/${assigned[idx]}`;
-    writtenPaths.add(foldStorePath(relPath));
-    await writeDatabaseDocument(mountPointId, relPath, mappedItems[idx].content);
-  }
-
-  // Before the sweep below, which closes what is still open on a file it deletes.
+  const moves: Array<{ from: string; to: string }> = [];
   if (opts?.currentPathOf) {
-    const moves: Array<{ from: string; to: string }> = [];
     items.forEach((item, idx) => {
       const from = opts.currentPathOf!(item);
       const to = `${folder}/${assigned[idx]}`;
       if (from && foldStorePath(from) !== foldStorePath(to)) moves.push({ from, to });
     });
-    await followMovedFiles(mountPointId, moves);
   }
+
+  // In the job child the writes are buffered, and the parent has the open
+  // documents follow the renames once it has made them. The first write tells it
+  // of them: a projection that renames anything writes something, while the old
+  // path is deleted only when no other record took it (#1159, #1163).
+  const writtenPaths = new Set<string>();
+  for (let idx = 0; idx < mappedItems.length; idx++) {
+    const relPath = `${folder}/${assigned[idx]}`;
+    writtenPaths.add(foldStorePath(relPath));
+    if (idx === 0 && moves.length > 0) {
+      await writeDatabaseDocument(mountPointId, relPath, mappedItems[idx].content, undefined, { renames: moves });
+    } else {
+      await writeDatabaseDocument(mountPointId, relPath, mappedItems[idx].content);
+    }
+  }
+
+  // Before the sweep below, which closes what is still open on a file it deletes.
+  await followMovedFiles(mountPointId, moves);
 
   const folderPrefixLength = folder.length + 1;
   const writtenLower = new Set([...writtenPaths].map((p) => p.toLowerCase()));
@@ -390,6 +403,8 @@ export async function projectArrayIntoVaultFolder<T>(
     });
     try {
       const { deleteClosingDocuments } = await import('@/lib/documents/core');
+      // In the job child the delete is buffered, and the parent closes what is
+      // still open on the file once the renames have been followed.
       await deleteClosingDocuments({ mountPointId, relativePath: relPath }, () => deleteDatabaseDocument(mountPointId, relPath));
     } catch (err) {
       logger.warn('Failed to delete stale vault file during folder projection', {

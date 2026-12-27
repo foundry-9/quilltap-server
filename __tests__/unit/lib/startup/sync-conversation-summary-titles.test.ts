@@ -61,6 +61,11 @@ jest.mock('@/lib/mount-index/database-store', () => ({
   deleteDatabaseDocument: jest.fn(),
 }));
 
+const mockSweep = jest.fn(async () => 0);
+jest.mock('@/lib/documents/core', () => ({
+  sweepChatDocumentsAfterMove: (...args: unknown[]) => mockSweep(...(args as [])),
+}));
+
 import { syncConversationSummaryTitles } from '@/lib/startup/sync-conversation-summary-titles';
 
 const CHAT_A = 'aaaaaaaa-1111-2222-3333-444444444444';
@@ -83,6 +88,7 @@ beforeEach(() => {
   mockStore.clear();
   mockMove.mockClear();
   mockWrite.mockClear();
+  mockSweep.mockClear();
 });
 
 describe('syncConversationSummaryTitles', () => {
@@ -102,6 +108,15 @@ describe('syncConversationSummaryTitles', () => {
     expect(content).toContain(`conversationId: ${CHAT_A}`);
     expect(content).toContain('updatedAt: 2026-11-01T00:00:00.000Z');
     expect(content).toContain('They met at the station.');
+    // A chat that has the file open in Document Mode follows the rename (#1160).
+    expect(mockSweep).toHaveBeenCalledTimes(1);
+    expect(mockSweep).toHaveBeenCalledWith({
+      scope: 'document_store',
+      mountPoint: 'mp-1',
+      mountPointId: 'mp-1',
+      oldFilePath: 'Conversation Summaries/Arrival.md',
+      newFilePath: 'Conversation Summaries/The Midnight Train.md',
+    });
   });
 
   it('touches nothing when name and title already match', async () => {
@@ -115,6 +130,7 @@ describe('syncConversationSummaryTitles', () => {
     expect(result).toMatchObject({ files: 1, renamed: 0, retitled: 0 });
     expect(mockMove).not.toHaveBeenCalled();
     expect(mockWrite).not.toHaveBeenCalled();
+    expect(mockSweep).not.toHaveBeenCalled();
   });
 
   it('only renames (no rewrite, so no re-embed) when the frontmatter is already current', async () => {
