@@ -81,7 +81,7 @@ it('DELETE of an album link with no meta deletes it by its link through deleteSt
   const res = await DELETE(new Request('http://localhost:3000/api/v1/images/link-album', { method: 'DELETE' }), ctx('link-album'))
 
   expect(res.status).toBe(200)
-  expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-album', { dissociate: false }, mockRepos)
+  expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-album', { dissociate: false, watchRemoval: expect.any(Function) }, mockRepos)
 })
 
 it('DELETE of a picture in use answers FILE_HAS_ASSOCIATIONS; dissociate=true is passed to the door', async () => {
@@ -99,7 +99,7 @@ it('DELETE of a picture in use answers FILE_HAS_ASSOCIATIONS; dissociate=true is
     ctx('link-album'),
   )
   expect(res.status).toBe(200)
-  expect(mockDeleteStoredFile).toHaveBeenLastCalledWith('link-album', { dissociate: true }, mockRepos)
+  expect(mockDeleteStoredFile).toHaveBeenLastCalledWith('link-album', { dissociate: true, watchRemoval: expect.any(Function) }, mockRepos)
 })
 
 it('GET of the same album link still answers its metadata (#260)', async () => {

@@ -60,6 +60,8 @@ jest.mock('@/lib/tools/handlers/doc-edit/shared', () => {
 jest.mock('@/lib/services/librarian-notifications/writer', () => ({
   postLibrarianDeleteAnnouncement: jest.fn(),
   postLibrarianBlobWriteAnnouncement: jest.fn(),
+  documentHiddenFromCharacters: jest.fn(async () => false),
+  contentHiddenFromCharacters: jest.fn(() => false),
 }));
 
 import { logger } from '@/lib/logger';

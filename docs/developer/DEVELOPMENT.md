@@ -516,7 +516,9 @@ Version fields (root `package.json`, `packages/quilltap/package.json` and the RE
 
 Bugs are [GitHub issues](https://github.com/foundry-9/quilltap-server/issues/new?template=bug.yml) filed
 with the Bug form (`.github/ISSUE_TEMPLATE/bug.yml`) and cited as `#N` in commits, code comments and
-the changelog. A fix says `Fixes #N` in its commit message. Bugs 1–269 predate the move to GitHub: the old in-repo catalogue was removed in 4.13 and survives
+the changelog. A fix says `Fixes #N` in its commit message, and covers the other places the same rule is
+broken ([rules/fault-classes.md](rules/fault-classes.md#fixing-a-bug-the-class-not-the-report)). The form's Class field names the kind of fault, which keeps the tally in
+[BUG_ORIGINS_5_0.md](BUG_ORIGINS_5_0.md#what-the-faults-have-in-common) going. Bugs 1–269 predate the move to GitHub: the old in-repo catalogue was removed in 4.13 and survives
 in git history ([bugs.md at dd200c695](https://github.com/foundry-9/quilltap-server/blob/dd200c695d4472ad4a268602b5a57e16dd09ca0d/docs/developer/bugs.md)). "Bug N" (no `#`) always means one of
 those; never mint a new one.
 
@@ -525,7 +527,10 @@ those; never mint a new one.
 Planned work is an [`enhancement` issue](https://github.com/foundry-9/quilltap-server/issues/new?template=enhancement.yml)
 filed with the Enhancement form (`.github/ISSUE_TEMPLATE/enhancement.yml`), whose sections follow the
 specs in [features/](features/). A design too long for an issue stays a spec file there, and the issue
-links to it. See [rules/workflow.md](rules/workflow.md#filing-enhancements).
+links to it. Its section The five questions is answered before a design is called ready: what can change
+while the feature runs, what a failed step leaves, who else writes and reads the data, where else the code
+runs, and the empty, doubled, very large and slow cases ([rules/fault-classes.md](rules/fault-classes.md)).
+See [rules/workflow.md](rules/workflow.md#filing-enhancements).
 
 ## The GitHub wiki
 

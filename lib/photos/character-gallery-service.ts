@@ -19,8 +19,9 @@
  * @module photos/character-gallery-service
  */
 
+import path from 'path';
 import { logger } from '@/lib/logger';
-import { deleteStoredFile } from '@/lib/files/delete-stored-file';
+import { deleteStoredFile, type WatchRemoval } from '@/lib/files/delete-stored-file';
 import type { FileAssociation } from '@/lib/files/get-file-associations';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
@@ -37,11 +38,7 @@ import {
 } from './keep-image-markdown';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
 import { albumPictureFor, findPhotoLinkerByHashes, runAlbumSave, withAlbumPath } from './album-picture';
-import {
-  PHOTOS_FOLDER,
-  isPhotosRelativePath,
-  isCharacterAlbumRelativePath,
-} from './photos-paths';
+import { isCharacterAlbumRelativePath } from './photos-paths';
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
 import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { withGenerationModeration } from './uncensored-images';
@@ -165,7 +162,7 @@ export async function saveToCharacterGallery(
     // character's photos/ folder.
     const existingInVault = await findPhotoLinkerByHashes(
       picture.knownHashes,
-      l => l.mountPointId === vault.mountPointId && isPhotosRelativePath(l.relativePath),
+      l => l.mountPointId === vault.mountPointId && l.isPhotoAlbum,
       repos
     );
     if (existingInVault) {
@@ -175,7 +172,7 @@ export async function saveToCharacterGallery(
     }
 
     return withAlbumPath(vault.mountPointId, albumFilename, picture, async (requestedPath) => {
-      const folderId = await ensureFolderPath(vault.mountPointId, PHOTOS_FOLDER);
+      const folderId = await ensureFolderPath(vault.mountPointId, path.posix.dirname(requestedPath));
       return repos.docMountFileLinks.linkBlobContent({
         mountPointId: vault.mountPointId,
         relativePath: requestedPath,
@@ -306,6 +303,8 @@ export interface RemoveFromCharacterGalleryInput {
    * not removed and the answer carries `inUse`.
    */
   dissociate?: boolean;
+  /** What closes the documents open on the picture (`DeleteStoredFileOptions.watchRemoval`). */
+  watchRemoval?: WatchRemoval;
   repos: ReturnType<typeof getRepositories>;
 }
 
@@ -337,7 +336,7 @@ export async function removeFromCharacterGallery(
     return { deleted: false, fileGC: false };
   }
 
-  const result = await deleteStoredFile(linkId, { dissociate: input.dissociate }, repos);
+  const result = await deleteStoredFile(linkId, { dissociate: input.dissociate, watchRemoval: input.watchRemoval }, repos);
   if (result.status === 'in-use') {
     logger.debug('Character gallery photo in use; nothing removed', { characterId, linkId });
     return { deleted: false, fileGC: false, inUse: result.associations };

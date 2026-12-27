@@ -62,11 +62,25 @@ describe('the documents beside a chat', () => {
   it('are read again after a tool that opens, writes, moves or deletes one, and after no other', async () => {
     const { session, docs } = await open();
     const reload = vi.spyOn(docs, 'reloadFromServer').mockResolvedValue();
-    for (const name of ['doc_open_document', 'doc_write_file', 'doc_move_file', 'doc_move_folder', 'doc_delete_file', 'doc_delete_folder']) landed(session, name);
-    expect(reload).toHaveBeenCalledTimes(6);
+    for (const name of ['doc_open_document', 'doc_write_file', 'doc_move_file', 'doc_move_folder', 'doc_delete_file', 'doc_delete_blob', 'doc_delete_folder']) landed(session, name);
+    expect(reload).toHaveBeenCalledTimes(7);
     landed(session, 'doc_read_file');
     landed(session, 'doc_move_file', false);
-    expect(reload).toHaveBeenCalledTimes(6);
+    expect(reload).toHaveBeenCalledTimes(7);
+  });
+
+  it('are taken down when the Librarian says a file was deleted elsewhere, while others stay open (#1151)', async () => {
+    const other = { ...LEDGER, id: 'doc-2', filePath: 'tides.md', displayTitle: 'tides.md' };
+    const { session, docs, server, until } = await open({ documents: [LEDGER, other] });
+    const note = (id: string, systemKind: string) => ({ id, role: 'ASSISTANT', content: 'Gone.', createdAt: new Date().toISOString(), systemSender: 'librarian', systemKind });
+    const reload = vi.spyOn(docs, 'reloadFromServer');
+    server.answers[`POST ${CHAT}?action=open-documents`] = { documents: [LEDGER] };
+    session.data.setMessages((rows) => [...rows, note('n1', 'saved-by-user')] as typeof rows);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(reload).not.toHaveBeenCalled();
+    session.data.setMessages((rows) => [...rows, note('n2', 'deleted-by-user')] as typeof rows);
+    await until(() => expect(docs.openDocs().map((entry) => entry.document.id)).toEqual(['doc-1']));
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('follow a character’s doc_focus', async () => {

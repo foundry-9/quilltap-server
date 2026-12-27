@@ -140,7 +140,7 @@ describe("a store's folder is entered by real location", () => {
  * for everyone; the store code asks it through `resolveFsEntry`.
  */
 describe('a directory entry is located before it is changed', () => {
-  const ENTRY_OPERATION = /\b(?:fs\.(?:unlink|rm|rmdir|rename|link|symlink)|writeFileAtomic|moveFileOnDisk)\(/
+  const ENTRY_OPERATION = /\b(?:fs\.(?:unlink|rm|rmdir|rename|link|symlink)|writeFileAtomic|move(?:File|Folder)OnDisk)\(/
 
   /** Functions of `src`, cut at each top-level declaration. */
   const functionsOf = (src: string) => src.split(/\n(?=(?:export )?(?:async )?function )/)
@@ -154,7 +154,7 @@ describe('a directory entry is located before it is changed', () => {
     expect(changing.length).toBeGreaterThan(0)
     expect(changing.filter(fn => !asks.test(fn)).map(fn => fn.split('\n')[0])).toEqual([])
     expect(code(file)).not.toMatch(
-      /(?:fs\.(?:unlink|rm|rmdir|rename|link)|writeFileAtomic|moveFileOnDisk)\(\s*(?:await )?(?:resolveFsAbsolute|resolveInTarget)\(/
+      /(?:fs\.(?:unlink|rm|rmdir|rename|link)|writeFileAtomic|move(?:File|Folder)OnDisk)\(\s*(?:await )?(?:resolveFsAbsolute|resolveInTarget)\(/
     )
   })
 

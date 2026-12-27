@@ -97,7 +97,7 @@ describe('chat-files: which subject is the chat (#524)', () => {
     const res: any = await DELETE(request('DELETE'), routeCtx())
 
     expect(res.status).toBe(200)
-    expect(mockDeleteStoredFile).toHaveBeenCalledWith(LINK_ID, { dissociate: false }, mockCtx.repos)
+    expect(mockDeleteStoredFile).toHaveBeenCalledWith(LINK_ID, { dissociate: false, watchRemoval: expect.any(Function) }, mockCtx.repos)
   })
 
   it('DELETE answers 404 when no subject is a chat, and deletes nothing', async () => {
@@ -121,7 +121,7 @@ describe('chat-files: which subject is the chat (#524)', () => {
     const url = `http://localhost/api/v1/chat-files/${LINK_ID}?dissociate=true`
     const res: any = await DELETE({ url, method: 'DELETE' } as any, routeCtx())
     expect(res.status).toBe(200)
-    expect(mockDeleteStoredFile).toHaveBeenLastCalledWith(LINK_ID, { dissociate: true }, mockCtx.repos)
+    expect(mockDeleteStoredFile).toHaveBeenLastCalledWith(LINK_ID, { dissociate: true, watchRemoval: expect.any(Function) }, mockCtx.repos)
   })
 
   it('the tag action finds the chat behind a message id and tags the link\'s meta', async () => {

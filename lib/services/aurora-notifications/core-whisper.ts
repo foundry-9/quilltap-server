@@ -29,6 +29,7 @@ import { groupMountsFor } from '@/lib/mount-index/reach';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
+import { isMarkdownOpenToCharacters } from '@/lib/doc-edit/document-policy';
 import { estimateTokens } from '@/lib/tokens/token-counter';
 import { resolveChatSetting } from '@/lib/settings/chat-ladder';
 import type { MessageEvent } from '@/lib/schemas/types';
@@ -201,6 +202,27 @@ export async function assembleCorePacket(
 }
 
 /**
+ * The `Core/` documents of some stores that characters may read: one with
+ * `character_read: false` is hidden from characters entirely, and the packet
+ * would hand them its path and its text.
+ */
+async function coreDocumentsOpenToCharacters(characterId: string, mountPointIds: string[]) {
+  const docs = await getRepositories().docMountDocuments.findManyByMountPointsInFolder(
+    mountPointIds,
+    'Core',
+    '.md',
+    { recursive: true },
+  );
+  const open = docs.filter(isMarkdownOpenToCharacters);
+  if (open.length < docs.length) {
+    logger.debug('[CoreWhisper] Left out Core files that are closed to characters', {
+      context: LOG_CONTEXT, characterId, mountPointIds, closed: docs.length - open.length,
+    });
+  }
+  return open;
+}
+
+/**
  * Read every `Core/*.md` file from a single store, de-duplicating on a
  * case-folded path and sorting by path (case-insensitive ascending). On a
  * case-fold collision (two distinct stored paths fold to the same key) logs
@@ -212,12 +234,7 @@ async function readVaultCoreFiles(
   mountPointId: string,
 ): Promise<CoreFile[]> {
   const repos = getRepositories();
-  const docs = await repos.docMountDocuments.findManyByMountPointsInFolder(
-    [mountPointId],
-    'Core',
-    '.md',
-    { recursive: true },
-  );
+  const docs = await coreDocumentsOpenToCharacters(characterId, [mountPointId]);
 
   if (docs.length === 0) {
     return [];
@@ -279,12 +296,7 @@ async function assembleGroupCoreFiles(
 
     const result: CoreFile[] = [];
     for (const group of groups) {
-      const docs = await repos.docMountDocuments.findManyByMountPointsInFolder(
-        group.mountIds,
-        'Core',
-        '.md',
-        { recursive: true },
-      );
+      const docs = await coreDocumentsOpenToCharacters(characterId, group.mountIds);
       if (docs.length === 0) continue;
 
       // First-wins dedup on case-folded path within the group, sorted by path.
@@ -321,7 +333,7 @@ function stripFrontmatterBody(content: string): string {
   if (parsed.data === null || parsed.bodyStartOffset === 0) {
     return content.replace(/^\n+/, '').replace(/\s+$/, '');
   }
-  return content.slice(parsed.bodyStartOffset).replace(/^\n+/, '').replace(/\s+$/, '');
+  return content.slice(parsed.bodyStartOffset).replace(/^(?:\r?\n)+/, '').replace(/\s+$/, '');
 }
 
 function renderPacketBodies(files: CoreFile[]): string {

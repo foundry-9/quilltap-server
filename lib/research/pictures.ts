@@ -40,14 +40,14 @@ import { resolveStoredFile } from '@/lib/files/stored-file-ref'
 import { findStoredFilesByLinkIds, findStoredFilesBySha256, storedFileNameOf, type StoredFileRecord } from '@/lib/files/stored-file-records'
 import { storedFileCaption } from '@/lib/files/stored-file-caption'
 import { classifyMount } from '@/lib/mount-index/reach'
-import { searchDocumentChunks } from '@/lib/mount-index/document-search'
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
 import { listCharacterGallery } from '@/lib/photos/character-gallery-service'
 import { findRollsForCharacter } from '@/lib/photos/avatar-rolls-service'
 import { listUserGallery } from '@/lib/photos/user-gallery-service'
 import { listChatGallery } from '@/lib/photos/chat-gallery'
 import { parseKeptImageFrontmatter } from '@/lib/photos/keep-image-markdown'
-import { isCharacterAlbumRelativePath, isPhotosRelativePath, PHOTOS_FOLDER } from '@/lib/photos/photos-paths'
+import { isInAlbum, searchAlbums } from '@/lib/photos/album-places'
+import { isCharacterAlbumRelativePath } from '@/lib/photos/photos-paths'
 import { resolveCharacterRef } from './characters'
 import type { PicturePlace } from './picture-places'
 import { resolveConversationRef } from './conversations'
@@ -230,9 +230,8 @@ async function semanticScores(query: string, candidates: readonly Candidate[]): 
   if (mountPointIds.length === 0) return new Map()
   try {
     const embedding = await generateEmbeddingForUser(query)
-    const hits = await searchDocumentChunks(embedding.embedding, {
+    const hits = await searchAlbums(embedding.embedding, {
       mountPointIds,
-      pathPrefix: `${PHOTOS_FOLDER}/`,
       query,
       applyLiteralPhraseBoost: true,
       minScore: SEMANTIC_MIN_SCORE,
@@ -352,7 +351,7 @@ async function placeOfLink(
       ? { owner: owner.ownerName, place: `${owner.ownerName}'s album ("${storeName}" ${link.relativePath})` }
       : { owner: owner.ownerName, place: `${owner.ownerName}'s vault ("${storeName}" ${link.relativePath})` }
   }
-  if (isPhotosRelativePath(link.relativePath)) {
+  if (await isInAlbum(link).catch(() => false)) {
     return { owner: 'the operator', place: `My Photos (the album in "${storeName}", ${link.relativePath})` }
   }
   const whose = owner?.scope === 'project' ? `the project ${owner.ownerName}` : owner?.scope === 'group' ? `the group ${owner.ownerName}` : 'the operator'

@@ -115,11 +115,46 @@ export interface CreateBlobInput {
    * archive rehydrate — where the bytes must return exactly as archived.
    */
   normalizeImages?: boolean;
+  /** Forwarded to linkBlobContent: `false` closes the link in the same write. */
+  allowEmbed?: boolean;
+  allowCharacterRead?: boolean;
+  allowCharacterWrite?: boolean;
 }
 
-/** A row as it is read: the failure stored on it told without a path on disk (`toldError`). */
-function withToldError(row: DocMountBlobWithLink): DocMountBlobWithLink {
-  return row.extractionError ? { ...row, extractionError: toldError(row.extractionError) } : row;
+const GENERIC_MIME_TYPE = 'application/octet-stream';
+
+/**
+ * The type of the bytes at one location. The blob row is shared by every file
+ * with the same bytes and keeps the type the first of them was stored with, so
+ * a file later uploaded with its proper type was served as the first one's.
+ * The link has the type its own file was given. A bitmap is the exception: the
+ * store may have converted it to WebP, which only the blob row records, and a
+ * bitmap's type is a fact of its bytes. A link that was given no type, or the
+ * one that says nothing, takes the blob row's.
+ */
+function storedTypeAtLink(row: Pick<DocMountBlobWithLink, 'storedMimeType' | 'originalMimeType'>): string {
+  const isBitmap = row.storedMimeType.startsWith('image/') && !row.storedMimeType.startsWith('image/svg');
+  if (isBitmap || !row.originalMimeType || row.originalMimeType === GENERIC_MIME_TYPE) return row.storedMimeType;
+  return row.originalMimeType;
+}
+
+/**
+ * A joined row as it is read: typed as its own location has it
+ * ({@link storedTypeAtLink}), and the failure stored on it told without a path
+ * on disk (`toldError`).
+ */
+function asRead(row: DocMountBlobWithLink): DocMountBlobWithLink {
+  const storedMimeType = storedTypeAtLink(row);
+  if (storedMimeType !== row.storedMimeType) {
+    logger.debug('A file shares its bytes with one stored under another type; answering with its own', {
+      linkId: row.linkId, sharedType: row.storedMimeType, storedMimeType,
+    });
+  }
+  return {
+    ...row,
+    storedMimeType,
+    extractionError: row.extractionError ? toldError(row.extractionError) : row.extractionError,
+  };
 }
 
 function rowToMetadata(row: Record<string, unknown>): DocMountBlobMetadata {
@@ -284,6 +319,9 @@ export class DocMountBlobsRepository {
       linkId: input.linkId,
       blobId: input.blobId,
       normalizeImages: input.normalizeImages,
+      allowEmbed: input.allowEmbed,
+      allowCharacterRead: input.allowCharacterRead,
+      allowCharacterWrite: input.allowCharacterWrite,
     });
 
     const found = await this.findByMountPointAndPath(link.mountPointId, link.relativePath);
@@ -314,7 +352,7 @@ export class DocMountBlobsRepository {
         `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM}
          WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}`
       ).get(mountPointId, relativePath) as DocMountBlobWithLink | undefined;
-      return row ? withToldError(row) : null;
+      return row ? asRead(row) : null;
     } catch (error) {
       logger.warn('Failed to find blob by path', {
         mountPointId,
@@ -334,7 +372,7 @@ export class DocMountBlobsRepository {
       const row = this.db().prepare(
         `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM} WHERE l.id = ?`
       ).get(linkId) as DocMountBlobWithLink | undefined;
-      return row ? withToldError(row) : null;
+      return row ? asRead(row) : null;
     } catch (error) {
       logger.warn('Failed to find blob by link id', {
         linkId,
@@ -372,7 +410,7 @@ export class DocMountBlobsRepository {
           `${baseSelect} ORDER BY l.relativePath ASC`
         ).all(mountPointId) as DocMountBlobWithLink[];
       }
-      return rows.map(withToldError);
+      return rows.map(asRead);
     } catch (error) {
       logger.warn('Failed to list blobs by mount point', {
         mountPointId,
@@ -383,29 +421,57 @@ export class DocMountBlobsRepository {
   }
 
   /**
-   * Every blob link in a database-backed store still marked
-   * `extractionStatus = 'none'` whose path ends in one of `extensions`
+   * Every blob link whose bytes are in the database, still marked
+   * `extractionStatus = 'none'`, whose path ends in one of `extensions`
    * (lower-case, with the dot). The startup backfill's worklist (bug 260):
-   * uploads that predate text extraction. Filesystem and Obsidian stores are
-   * left out — the doc tools read those from disk. Extension matching is
-   * case-insensitive.
+   * uploads that predate text extraction. That is every blob of a
+   * database-backed store, and the uploads a folder-backed store keeps in the
+   * database; the rest of such a store is on disk, where the scan reads it.
+   * Extension matching is case-insensitive.
    */
   async listUnextractedByExtensions(extensions: string[]): Promise<DocMountBlobWithLink[]> {
     if (extensions.length === 0) return [];
     try {
       const likes = extensions.map(() => 'LOWER(l.relativePath) LIKE ?').join(' OR ');
-      return this.db().prepare(
+      const rows = this.db().prepare(
         `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM}
          JOIN doc_mount_points m ON m.id = l.mountPointId
-         WHERE m.mountType = 'database'
+         JOIN doc_mount_files f ON f.id = l.fileId
+         WHERE (m.mountType = 'database' OR f.source = 'database')
            AND COALESCE(l.extractionStatus, 'none') = 'none' AND (${likes})
          ORDER BY l.mountPointId, l.relativePath`
       ).all(...extensions.map(ext => `%${ext.toLowerCase()}`)) as DocMountBlobWithLink[];
+      logger.debug('Listed the uploads whose text was never extracted', { count: rows.length });
+      return rows.map(asRead);
     } catch (error) {
       logger.warn('Failed to list unextracted blobs', {
         extensions,
         error: getErrorMessage(error),
       });
+      return [];
+    }
+  }
+
+  /**
+   * The uploads a folder-backed store keeps in the database whose text was
+   * extracted and never chunked, so that search and recall cannot find them. In a
+   * database-backed store the rescan picks such a file up.
+   */
+  async listExtractedWithoutChunks(): Promise<DocMountBlobWithLink[]> {
+    try {
+      const rows = this.db().prepare(
+        `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM}
+         JOIN doc_mount_points m ON m.id = l.mountPointId
+         JOIN doc_mount_files f ON f.id = l.fileId
+         WHERE m.mountType <> 'database' AND f.source = 'database'
+           AND l.extractionStatus = 'converted' AND l.chunkCount = 0
+           AND l.extractedText IS NOT NULL
+         ORDER BY l.mountPointId, l.relativePath`
+      ).all() as DocMountBlobWithLink[];
+      logger.debug('Listed the uploads with extracted text and no chunks', { count: rows.length });
+      return rows.map(asRead);
+    } catch (error) {
+      logger.warn('Failed to list uploads with extracted text and no chunks', { error: getErrorMessage(error) });
       return [];
     }
   }

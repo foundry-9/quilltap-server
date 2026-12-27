@@ -2,7 +2,9 @@
  * A symbolic link in a folder-backed store is moved, renamed and deleted as the
  * link it is; the file it leads to is never touched (#1126). The document
  * tools' path resolver follows a link, which reads and writes need, and a move
- * given that path took the linked-to file away and left the link broken. A real
+ * given that path took the linked-to file away and left the link broken. A
+ * write goes through the link, and is indexed as a write to the file it leads to
+ * (#1135). A real
  * instance, a real folder and the real doors.
  */
 
@@ -47,21 +49,30 @@ jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
   InstanceLockError: class InstanceLockError extends Error {},
 }));
 
+import { randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { getServerSession } from '@/lib/auth/session';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { startupState } from '@/lib/startup/startup-state';
 import { getRepositories } from '@/lib/repositories/factory';
-import { deleteDocument, readDocument, renameDocument, writeDocument } from '@/lib/documents/core';
+import { createDocument, deleteDocument, openDocumentsBeforeMove, readDocument, renameDocument, sweepChatDocumentsAfterMove, viewTargetFor, writeDocument } from '@/lib/documents/core';
 import { resolveOperatorDocPathInStore, STANDALONE_ACCESS_CONTEXT } from '@/lib/documents/operator-doc-actions';
-import { renameDocumentResponse } from '@/lib/documents/operator-doc-http';
+import { renameDocumentResponse, writeDocumentResponse } from '@/lib/documents/operator-doc-http';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { copyFile, deleteFile, linkFile, moveFile, writeFile } from '@/lib/mount-index/file-ops';
-import { createFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
+import { unlinkFileFromGroup } from '@/lib/mount-index/link-groups';
+import { GET as FILES_GET } from '@/server/routes/v1/mount-points/[id]/files/[...path]/route';
+import { copyFolder, createFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
 import { applyDiskAction } from '@/lib/mount-index/sync/apply-disk';
 import { processMountFile, scanMountPoint } from '@/lib/mount-index/scanner';
+import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler';
+import { deleteStoredFile, deleteStoreFileAtPath } from '@/lib/files/delete-stored-file';
+import { contentHiddenFromCharacters, documentHiddenFromCharacters } from '@/lib/services/librarian-notifications/writer';
 
 const TEXT = '# The quay\n\nLanterns hang along the quay until the last boat is in.\n';
 
@@ -117,6 +128,12 @@ async function indexedQuay() {
 
 beforeAll(async () => {
   instance = await startRealInstance('symbolic-links');
+  // What the one route handler called here asks for.
+  Object.assign(startupState, { areMigrationsComplete: () => true });
+  const { users } = getRepositories();
+  if (!(await users.findById(SINGLE_USER_ID))) {
+    await users.create({ username: 'operator' } as never, { id: SINGLE_USER_ID } as never);
+  }
 }, 240_000);
 
 afterAll(async () => {
@@ -269,6 +286,555 @@ const canLinkSymbolically = process.platform !== 'win32';
 
     expect(await read('kept/quay.md')).toBe('rewritten');
     expect(await fs.readlink(inShelf('drafts/quay.md'))).toBe('../kept/quay.md');
+  });
+
+  describe('written through, with no watcher running (#1135)', () => {
+    const NEW_TEXT = '# The quay\n\nThe last boat is in, and the lanterns are out.\n';
+    const entryAt = (relativePath: string) => links().findByMountPointAndPath(shelf, relativePath);
+    const pathsIndexed = async () => (await links().findByMountPointId(shelf)).map((l) => l.relativePath).sort();
+    const chunkText = async (linkId: string) =>
+      (await getRepositories().docMountChunks.findByLinkId(linkId)).map((c) => c.content).join('\n');
+    /** An entry under a link, as earlier versions made. */
+    const plantEntry = async (relativePath: string) => {
+      await links().addLinkAt(before.id, {
+        mountPointId: shelf, relativePath, fileName: path.posix.basename(relativePath), folderId: null,
+      });
+      expect(await entryAt(relativePath)).not.toBeNull();
+    };
+
+    async function expectOnlyQuayIndexed(text: string) {
+      const now = (await indexedQuay())!;
+      expect(now).toMatchObject({ id: before.id, description: 'The harbor at dusk', sha256: sha256OfBuffer(Buffer.from(text)) });
+      expect(await chunkText(before.id)).toContain(text.trim().split('\n').pop());
+      expect(await pathsIndexed()).toEqual(['kept/quay.md']);
+    }
+
+    beforeEach(async () => {
+      await fs.symlink('kept', inShelf('alias'));
+    });
+
+    it.each([
+      ['a link to the file', 'drafts/quay.md'],
+      ['a linked folder', 'alias/quay.md'],
+    ])('through %s: the file\'s own entry follows the text, and no other is made', async (_what, typed) => {
+      await writeDocument(await at(typed), NEW_TEXT);
+      await letRefreshFinish();
+      await expectOnlyQuayIndexed(NEW_TEXT);
+
+      const again = `${NEW_TEXT}\nA gull lands on the bollard.\n`;
+      const stored = await storeMountFile({
+        mountPointId: shelf, relativePath: typed, data: Buffer.from(again), collisionStrategy: 'overwrite',
+      });
+      expect(stored.linkId).toBe(before.id);
+      await expectOnlyQuayIndexed(again);
+    });
+
+    it.each(['drafts/quay.md', 'alias/quay.md'])('drops an entry an earlier version left at %s', async (typed) => {
+      await plantEntry(typed);
+      await writeDocument(await at(typed), NEW_TEXT);
+      await letRefreshFinish();
+      await expectOnlyQuayIndexed(NEW_TEXT);
+
+      await plantEntry(typed);
+      await storeMountFile({ mountPointId: shelf, relativePath: typed, data: Buffer.from(TEXT), collisionStrategy: 'overwrite' });
+      await expectOnlyQuayIndexed(TEXT);
+    });
+
+    it('leaves an upload the store keeps in the database under the link\'s path', async () => {
+      await fs.rm(inShelf('alias'));
+      await storeMountFile({ mountPointId: shelf, relativePath: 'alias/quay.md', data: Buffer.from('upload'), assetStorage: 'database' });
+      await fs.rm(inShelf('alias'), { recursive: true, force: true });
+      await fs.symlink('kept', inShelf('alias'));
+
+      await writeDocument(await at('alias/quay.md'), NEW_TEXT);
+      await letRefreshFinish();
+      expect(await entryAt('alias/quay.md')).toMatchObject({ source: 'database' });
+      expect(await indexedQuay()).toMatchObject({ id: before.id, sha256: sha256OfBuffer(Buffer.from(NEW_TEXT)) });
+    });
+
+    it('a file moved, copied or hard-linked into a linked folder is indexed where it is', async () => {
+      await fs.mkdir(inShelf('hollow'));
+      await moveInBrowser('kept/quay.md', 'hollow/quay.md');
+      await moveInBrowser('hollow/quay.md', 'alias/moved.md');
+      expect(await entryAt('kept/moved.md')).toMatchObject({ id: before.id, description: 'The harbor at dusk' });
+
+      const ends = (to: string) => ({ sourceMountPointId: shelf, sourcePath: 'alias/moved.md', destMountPointId: shelf, destPath: to });
+      await copyFile(ends('alias/copy.md'));
+      await linkFile(ends('alias/twin.md'));
+      expect(await pathsIndexed()).toEqual(['kept/copy.md', 'kept/moved.md', 'kept/twin.md']);
+      const twin = (await entryAt('kept/twin.md'))!;
+      expect(twin.linkGroupId).toBeTruthy();
+      expect(await entryAt('kept/moved.md')).toMatchObject({ linkGroupId: twin.linkGroupId });
+
+      // The other name of a hard-linked file follows a write through the folder.
+      await writeDocument(await at('alias/twin.md'), NEW_TEXT);
+      await letRefreshFinish();
+      expect(await chunkText(before.id)).toContain('the lanterns are out');
+    });
+
+    it('a file deleted through a linked folder loses its entry, and one through a link does not', async () => {
+      await deleteFile({ mountPointId: shelf, relativePath: 'drafts/quay.md' });
+      expect(await indexedQuay()).toEqual(before);
+      await deleteFile({ mountPointId: shelf, relativePath: 'alias/quay.md' });
+      expect(await pathsIndexed()).toEqual([]);
+    });
+
+    describe.each([
+      ['doc_move_file', async (from: string, to: string) => { expect(await moveWithTool(from, to)).toMatchObject({ success: true }); }],
+      ['a rename in Document Mode', async (from: string, to: string) => { expect(await renameInDocumentMode(from, to)).toEqual({ ok: true }); }],
+    ])('named through a linked folder for %s, a file takes its entry along', (_door, move) => {
+      it.each([
+        ['out of the folder', 'drafts/pier.md', 'drafts/pier.md'],
+        ['within the folder', 'alias/pier.md', 'kept/pier.md'],
+        ['by letter case only', 'alias/Quay.md', 'kept/Quay.md'],
+      ])('%s', async (_where, to, indexedAt) => {
+        await move('alias/quay.md', to);
+        await letRefreshFinish();
+        expect(await pathsIndexed()).toEqual([indexedAt]);
+        expect(await entryAt(indexedAt)).toMatchObject({ id: before.id, description: 'The harbor at dusk' });
+        expect((await getRepositories().docMountChunks.findByLinkId(before.id)).map((c) => c.id).sort()).toEqual(before.chunks);
+      });
+
+      it('and its own entry goes, not one an earlier version left under the linked folder', async () => {
+        await plantEntry('alias/quay.md');
+        await move('alias/quay.md', 'drafts/pier.md');
+        await letRefreshFinish();
+        expect(await entryAt('drafts/pier.md')).toMatchObject({ id: before.id, description: 'The harbor at dusk' });
+        expect(await entryAt('kept/quay.md')).toBeNull();
+      });
+    });
+
+    it.each([
+      ['doc_move_file', async () => { await moveWithTool('alias/quay.md', 'drafts/pier.md'); }],
+      ['the store browser', async () => { await moveInBrowser('alias/quay.md', 'drafts/pier.md'); }],
+    ])('a document open by either of its paths follows a move that %s makes through a linked folder', async (_door, move) => {
+      const { chats, chatDocuments } = getRepositories();
+      const openAs = async (filePath: string) => {
+        const chat = await chats.create({
+          title: 'The harbor office', participants: [{ id: randomUUID(), type: 'CHARACTER', characterId: randomUUID(), controlledBy: 'user', displayOrder: 0, isActive: true, status: 'active', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }], tags: [], contextSummary: null,
+        } as never);
+        await chatDocuments.openDocument(chat.id, { filePath, scope: 'document_store', mountPoint: shelf, displayTitle: 'quay.md' });
+        return chat.id;
+      };
+      const opened = [await openAs('kept/quay.md'), await openAs('alias/quay.md')];
+      await move();
+      await letRefreshFinish();
+      for (const chatId of opened) {
+        expect((await chatDocuments.findByChatId(chatId)).map((d) => d.filePath)).toEqual(['drafts/pier.md']);
+      }
+    });
+
+    it('a hard-linked file is found through a linked folder to list its places and to take it out of its group', async () => {
+      await linkFile({ sourceMountPointId: shelf, sourcePath: 'kept/quay.md', destMountPointId: shelf, destPath: 'drafts/twin.md' });
+      jest.mocked(getServerSession).mockResolvedValue({ user: { id: SINGLE_USER_ID } } as never);
+      const response = await FILES_GET(
+        new Request(`http://localhost/api/v1/mount-points/${shelf}/files/alias/quay.md?action=links`),
+        { params: Promise.resolve({ id: shelf, path: ['alias', 'quay.md'] }) },
+      );
+      expect(response.status).toBe(200);
+      const { locations } = await response.json();
+      expect(locations).toEqual(expect.arrayContaining([
+        expect.objectContaining({ relativePath: 'kept/quay.md', self: true, grouped: true }),
+        expect.objectContaining({ relativePath: 'drafts/twin.md', self: false, grouped: true }),
+      ]));
+
+      expect(await unlinkFileFromGroup(shelf, 'alias/quay.md')).toMatchObject({ path: 'kept/quay.md', dissolved: true });
+      expect((await entryAt('kept/quay.md'))?.linkGroupId ?? null).toBeNull();
+    });
+
+    it('a file shown read-only is shown under its own path', async () => {
+      await fs.writeFile(inShelf('kept/latin.md'), Buffer.from([0x63, 0x61, 0x66, 0xe9]));
+      const entry = await storeMountFile({
+        mountPointId: shelf, relativePath: 'alias/latin.md', data: Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x21]), collisionStrategy: 'overwrite',
+      });
+      expect(entry.linkId).toBeTruthy();
+      expect(await viewTargetFor(await at('alias/latin.md'))).toMatchObject({ relativePath: 'kept/latin.md', fileType: 'markdown' });
+    });
+
+    it('an upload kept in the database holds its path for a file put there through a linked folder', async () => {
+      await storeMountFile({
+        mountPointId: shelf, relativePath: 'kept/chart.md', data: Buffer.from('uploaded'), assetStorage: 'database', treatNativeTextAsDocument: false,
+      });
+      const upload = (await entryAt('kept/chart.md'))!;
+      expect(upload.source).toBe('database');
+
+      expect(await createDocument(await at('alias/chart.md'), 'new')).toEqual({ created: false });
+      expect(await renameDocument(await at('kept/quay.md'), await at('alias/chart.md'))).toEqual({ ok: false, reason: 'destination-taken' });
+      const taken = { code: 'DEST_EXISTS' };
+      const ends = { sourceMountPointId: shelf, sourcePath: 'kept/quay.md', destMountPointId: shelf, destPath: 'alias/chart.md' };
+      await expect(moveFile(ends)).rejects.toMatchObject(taken);
+      await expect(copyFile(ends)).rejects.toMatchObject(taken);
+      await expect(linkFile(ends)).rejects.toMatchObject(taken);
+      await expect(writeFile({ mountPointId: shelf, relativePath: 'alias/chart.md', data: Buffer.from('new') })).rejects.toMatchObject(taken);
+      await expect(storeMountFile({
+        mountPointId: shelf, relativePath: 'alias/chart.md', data: Buffer.from('new'), collisionStrategy: 'error-if-exists',
+      })).rejects.toMatchObject(taken);
+
+      // A delete names what is at its own path, and nothing is there.
+      expect(await deleteFile({ mountPointId: shelf, relativePath: 'alias/chart.md' })).toMatchObject({ deleted: false });
+      expect(await names('kept')).toEqual(['quay.md']);
+      expect((await readDocument(await at('kept/chart.md'))).content).toBe('uploaded');
+      expect(await entryAt('kept/chart.md')).toMatchObject({ id: upload.id, source: 'database' });
+    });
+
+    it('a blob is not put over a document named through a linked folder, and a hidden one is not spoken of', async () => {
+      await storeMountFile({
+        mountPointId: shelf, relativePath: 'kept/secret.md', data: Buffer.from('---\ncharacter_read: false\n---\nHush.\n'),
+      });
+      const blobAt = (tool: 'doc_write_blob' | 'doc_delete_blob', name: string, context: object) => executeDocEditTool(
+        tool,
+        { mount_point: shelf, path: `alias/${name}`, ...(tool === 'doc_write_blob' ? { data_base64: Buffer.from('x').toString('base64'), mime_type: 'text/markdown' } : {}) },
+        { userId: 'user-1', ...context } as never,
+      );
+      const operator = { operatorOverride: true };
+      expect(await blobAt('doc_write_blob', 'quay.md', operator)).toMatchObject({ success: false, error: expect.stringContaining('already holds') });
+      expect(await blobAt('doc_delete_blob', 'quay.md', operator)).toMatchObject({ success: false, error: expect.stringContaining('doc_delete_file') });
+
+      const character = { characterId: 'char-1', mountPool: { participantMountPointIds: [], groupMountPointIds: [], projectMountPointIds: [shelf], globalMountPointId: null } };
+      for (const [tool, what] of [['doc_write_blob', 'That path cannot be written'], ['doc_delete_blob', 'Blob not found']] as const) {
+        expect(await blobAt(tool, 'secret.md', character)).toMatchObject({ success: false, error: expect.stringContaining(`${what}: alias/secret.md`) });
+      }
+      expect(await pathsIndexed()).toEqual(['kept/quay.md', 'kept/secret.md']);
+    });
+
+    /** The characters table answers that one character has this file as her portrait. */
+    const withPortrait = async (linkId: string, work: (cleared: jest.SpyInstance) => Promise<void>, onAsk?: () => Promise<unknown>) => {
+      const { characters } = getRepositories();
+      let ask = onAsk;
+      const uses = jest.spyOn(characters, 'findByDefaultImageIds').mockImplementation((async (ids: string[]) => {
+        const once = ask;
+        ask = undefined;
+        await once?.();
+        return ids.includes(linkId) ? [{ id: 'char-1', name: 'Elspeth Varrow', defaultImageId: linkId, avatarOverrides: [] }] : [];
+      }) as never);
+      const update = jest.spyOn(characters, 'update').mockResolvedValue(null as never);
+      try {
+        await work(update);
+      } finally {
+        uses.mockRestore();
+        update.mockRestore();
+      }
+    };
+
+    it('a file in use is not deleted through a linked folder without asking', async () => {
+      await withPortrait(before.id, async () => {
+        expect(await deleteStoreFileAtPath(shelf, 'alias/quay.md')).toMatchObject({ status: 'in-use', linkId: before.id });
+        // An entry an earlier version left there is not the file's.
+        await plantEntry('alias/quay.md');
+        expect(await deleteStoreFileAtPath(shelf, 'alias/quay.md')).toMatchObject({ status: 'in-use', linkId: before.id });
+      });
+      expect(await read('kept/quay.md')).toBe(TEXT);
+      expect(await indexedQuay()).toEqual(before);
+    });
+
+    it('a file moved out of a linked folder in the store browser takes its entry along, to either kind of store', async () => {
+      await moveInBrowser('alias/quay.md', 'drafts/pier.md');
+      expect(await entryAt('drafts/pier.md')).toMatchObject({ id: before.id, description: 'The harbor at dusk' });
+      expect(await pathsIndexed()).toEqual(['drafts/pier.md']);
+
+      await moveInBrowser('drafts/pier.md', 'alias/pier.md');
+      const database = await makeStore(`Archive ${counter}`, '');
+      await getRepositories().docMountPoints.update(database, { mountType: 'database' });
+      await moveInBrowser('alias/pier.md', 'pier.md', database);
+      // A text document is its own description, so a database-backed store gives
+      // it no caption (`carriesCaption`). An SVG is a picture too, and keeps its.
+      expect(await links().findByMountPointAndPath(database, 'pier.md'))
+        .toMatchObject({ source: 'database', fileType: 'markdown', sha256: before.sha256, description: '' });
+      expect(await names('kept')).toEqual([]);
+      expect(await pathsIndexed()).toEqual([]);
+
+      const plan = await storeMountFile({
+        mountPointId: shelf, relativePath: 'kept/plan.svg', data: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+      });
+      await links().update(plan.linkId!, { description: 'The harbor from above' } as never);
+      await moveInBrowser('alias/plan.svg', 'plan.svg', database);
+      expect(await links().findByMountPointAndPath(database, 'plan.svg')).toMatchObject({ source: 'database', description: 'The harbor from above' });
+      expect(await names('kept')).toEqual([]);
+      expect(await pathsIndexed()).toEqual([]);
+    });
+
+    it.each([
+      ['a rename', async () => { expect(await renameDocument(await at('drafts/tide.md'), await at('alias/quay.md'))).toEqual({ ok: true }); }],
+      ['the store browser', async () => { await moveInBrowser('drafts/tide.md', 'alias/quay.md'); }],
+    ])('a file moved by %s onto the path of an entry whose file is gone keeps its own id and caption', async (_door, move) => {
+      await fs.unlink(inShelf('kept/quay.md'));
+      const tide = await storeMountFile({ mountPointId: shelf, relativePath: 'drafts/tide.md', data: Buffer.from('The tide is out.') });
+      await links().update(tide.linkId!, { description: 'Low tide' } as never);
+
+      await move();
+      await letRefreshFinish();
+
+      expect(await entryAt('kept/quay.md')).toMatchObject({ id: tide.linkId, description: 'Low tide' });
+      expect(await chunkText(tide.linkId!)).toContain('The tide is out.');
+      expect(await pathsIndexed()).toEqual(['kept/quay.md']);
+    });
+
+    it('a file moved while its delete was being prepared is deleted where it is, and only then leaves its uses', async () => {
+      await withPortrait(before.id, async (cleared) => {
+        cleared.mockImplementation((async () => { expect(await links().findByIdWithContent(before.id)).toBeNull(); return null; }) as never);
+        expect(await deleteStoredFile(before.id, { dissociate: true })).toMatchObject({ status: 'deleted', relativePath: 'kept/pier.md' });
+        expect(cleared).toHaveBeenCalledWith('char-1', { defaultImageId: null });
+      }, () => moveInBrowser('kept/quay.md', 'kept/pier.md'));
+      expect(await names('kept')).toEqual([]);
+      expect(await pathsIndexed()).toEqual([]);
+    });
+
+    it('an upload whose folder became a link is deleted without the file now at its path', async () => {
+      await fs.rm(inShelf('alias'));
+      const upload = await storeMountFile({
+        mountPointId: shelf, relativePath: 'alias/quay.md', data: Buffer.from('upload'), assetStorage: 'database',
+      });
+      await fs.rm(inShelf('alias'), { recursive: true, force: true });
+      await fs.symlink('kept', inShelf('alias'));
+
+      expect(await deleteStoredFile(upload.linkId!)).toMatchObject({ status: 'deleted' });
+      expect(await entryAt('alias/quay.md')).toBeNull();
+      expect(await read('kept/quay.md')).toBe(TEXT);
+      expect(await indexedQuay()).toEqual(before);
+    });
+
+    it('an entry left under a link does not move to a path the store leaves out', async () => {
+      await getRepositories().docMountPoints.update(shelf, { excludePatterns: ['private'] });
+      await fs.mkdir(inShelf('private'));
+      await fs.writeFile(inShelf('private/log.md'), 'old');
+      await fs.symlink('../private/log.md', inShelf('drafts/log.md'));
+      await plantEntry('drafts/log.md');
+
+      await writeDocument(await at('drafts/log.md'), 'fresh');
+      await letRefreshFinish();
+
+      expect(await read('private/log.md')).toBe('fresh');
+      expect(await pathsIndexed()).toEqual(['kept/quay.md']);
+    });
+
+    it('a document hidden from characters is known as hidden by every path that leads to it', async () => {
+      await storeMountFile({
+        mountPointId: shelf, relativePath: 'alias/secret.md', data: Buffer.from('---\ncharacter_read: false\n---\nHush.\n'),
+      });
+      await fs.symlink('../kept/secret.md', inShelf('drafts/secret.md'));
+      for (const typed of ['kept/secret.md', 'alias/secret.md', 'drafts/secret.md']) {
+        expect(await documentHiddenFromCharacters(shelf, typed)).toBe(true);
+      }
+      expect(await documentHiddenFromCharacters(shelf, 'alias/quay.md')).toBe(false);
+      expect(await documentHiddenFromCharacters(shelf, 'alias/none.md')).toBe(false);
+    });
+
+    it('a hidden document is not announced in a chat when it is moved or deleted through a linked folder', async () => {
+      const chat = await getRepositories().chats.create({
+        title: 'The harbor office', participants: [{ id: randomUUID(), type: 'CHARACTER', characterId: randomUUID(), controlledBy: 'user', displayOrder: 0, isActive: true, status: 'active', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }], tags: [], contextSummary: null,
+      } as never);
+      const told = async () => JSON.stringify(await getRepositories().chats.getMessages(chat.id));
+      const context = { userId: 'user-1', chatId: chat.id, operatorOverride: true } as never;
+      for (const [name, front] of [['secret', '---\ncharacter_read: false\n---\n'], ['open', '']]) {
+        await storeMountFile({ mountPointId: shelf, relativePath: `alias/${name}.md`, data: Buffer.from(`${front}Hush.\n`) });
+        const target = { scope: 'document_store', mount_point: shelf };
+        expect(await executeDocEditTool('doc_move_file', { ...target, path: `alias/${name}.md`, new_path: `alias/${name}-moved.md` }, context))
+          .toMatchObject({ success: true });
+        await letRefreshFinish();
+        expect(await executeDocEditTool('doc_delete_file', { ...target, path: `alias/${name}-moved.md` }, context)).toMatchObject({ success: true });
+      }
+      expect(await told()).toContain('open-moved.md');
+      expect(await told()).not.toContain('secret');
+    });
+
+    it('a regular file typed in another letter case keeps its one entry', async () => {
+      const ignoresCase = await isThere('KEPT/QUAY.md');
+      if (!ignoresCase) return;
+      await writeDocument(await at('KEPT/QUAY.md'), NEW_TEXT);
+      await letRefreshFinish();
+      const [only, ...others] = await links().findByMountPointId(shelf);
+      expect(others).toEqual([]);
+      expect(only).toMatchObject({ id: before.id, sha256: sha256OfBuffer(Buffer.from(NEW_TEXT)) });
+    });
+  });
+
+  describe('along the path of an open document (#1141)', () => {
+    const openAs = async (filePath: string, mountPoint = shelf) => {
+      const row = await getRepositories().chatDocuments.openDocument(randomUUID(), {
+        filePath, scope: 'document_store', mountPoint, displayTitle: path.basename(filePath),
+      });
+      return row.id;
+    };
+    const openAt = async (id: string) => (await getRepositories().chatDocuments.findById(id))?.filePath;
+    const readsAs = async (id: string) => (await readDocument(await at((await openAt(id))!))).content;
+    const scan = async () => scanMountPoint((await getRepositories().docMountPoints.findById(shelf))!);
+    const moveInStore = (fromPath: string, toPath: string) => moveFolder({ mountPointId: shelf, fromPath, toPath });
+
+    beforeEach(async () => {
+      await fs.symlink('kept', inShelf('alias'));
+      await fs.mkdir(inShelf('kept/maps'));
+      await fs.writeFile(inShelf('kept/maps/pier.md'), 'pier');
+      await fs.writeFile(inShelf('kept/rope.md'), 'rope');
+      await scan();
+    });
+
+    it.each([
+      ['doc_move_file', async (from: string, to: string) => { expect(await moveWithTool(from, to)).toMatchObject({ success: true }); }],
+      ['the store browser', async (from: string, to: string) => { await moveInBrowser(from, to); }],
+    ])('follows a file that %s moves by its own path, or by another link', async (_door, move) => {
+      await fs.symlink('kept', inShelf('second'));
+      const here = [await openAs('alias/quay.md'), await openAs('alias/Quay.md'), await openAs('second/quay.md')];
+      const elsewhere = await openAs('alias/quay.md', annex);
+      const other = await openAs('alias/rope.md');
+
+      await move('kept/quay.md', 'drafts/pier.md');
+      for (const id of here) expect(await openAt(id)).toBe('drafts/pier.md');
+      expect(await readsAs(here[0])).toBe(TEXT);
+
+      await move('alias/rope.md', 'drafts/rope.md');
+      expect(await openAt(other)).toBe('drafts/rope.md');
+      expect(await openAt(elsewhere)).toBe('alias/quay.md');
+    });
+
+    it('follows a file whose name the disk spells its own way', async () => {
+      await fs.writeFile(inShelf('kept/Caf\u00e9.md'), 'coffee');
+      await scan();
+      const id = await openAs('alias/Caf\u00e9.md');
+      await moveInBrowser('kept/Caf\u00e9.md', 'kept/CAF\u00c9.md');
+      expect(await openAt(id)).toBe('kept/CAF\u00c9.md');
+      expect(await readsAs(id)).toBe('coffee');
+    });
+
+    it('follows a file to another store, and one whose whole folder goes there', async () => {
+      const file = await openAs('alias/quay.md');
+      const inFolder = await openAs('alias/maps/pier.md');
+      await moveInBrowser('kept/quay.md', 'quay.md', annex);
+      await moveFolder({ mountPointId: shelf, fromPath: 'kept/maps', destMountPointId: annex, toPath: 'atlas' });
+      const { chatDocuments } = getRepositories();
+      expect(await chatDocuments.findById(file)).toMatchObject({ filePath: 'quay.md', mountPoint: annex });
+      expect(await chatDocuments.findById(inFolder)).toMatchObject({ filePath: 'atlas/pier.md', mountPoint: annex });
+    });
+
+    it('is one row when the chat had the file open by both paths', async () => {
+      const { chatDocuments } = getRepositories();
+      const chatId = randomUUID();
+      for (const filePath of ['alias/quay.md', 'kept/quay.md']) {
+        await chatDocuments.openDocument(chatId, { filePath, scope: 'document_store', mountPoint: shelf, displayTitle: 'quay.md' });
+      }
+      expect(await moveWithTool('kept/quay.md', 'drafts/pier.md')).toMatchObject({ success: true });
+      expect((await chatDocuments.findByChatId(chatId)).map((d) => d.filePath)).toEqual(['drafts/pier.md']);
+    });
+
+    it('follows a folder moved inside the linked one, whichever path names it', async () => {
+      const byLink = await openAs('alias/maps/pier.md');
+      const byOwn = await openAs('kept/maps/pier.md');
+      await moveInStore('kept/maps', 'atlas');
+      for (const id of [byLink, byOwn]) expect(await openAt(id)).toBe('atlas/pier.md');
+      expect(await readsAs(byLink)).toBe('pier');
+
+      await moveInStore('atlas', 'kept/maps');
+      const again = [await openAs('alias/maps/pier.md'), await openAs('kept/maps/pier.md')];
+      await moveInStore('alias/maps', 'charts');
+      for (const id of again) expect(await openAt(id)).toBe('charts/pier.md');
+    });
+
+    it('follows the linked folder itself, which leaves the link broken', async () => {
+      const id = await openAs('alias/rope.md');
+      const elsewhere = await openAs('alias/rope.md', annex);
+      await moveInStore('kept', 'moved');
+      expect(await openAt(id)).toBe('moved/rope.md');
+      expect(await readsAs(id)).toBe('rope');
+      expect(await openAt(elsewhere)).toBe('alias/rope.md');
+    });
+
+    it('gets the file\'s own path when only the link to it was in the moved folder', async () => {
+      await fs.symlink('../../kept', inShelf('kept/maps/out'));
+      await fs.symlink('kept/maps', inShelf('short'));
+      const broken = await openAs('short/out/rope.md');
+      const whole = await openAs('alias/rope.md');
+      await moveInStore('kept/maps', 'atlas');
+      expect(await openAt(broken)).toBe('kept/rope.md');
+      expect(await readsAs(broken)).toBe('rope');
+      // Its link still leads where it did.
+      expect(await openAt(whole)).toBe('alias/rope.md');
+    });
+
+    it('follows a file or a folder though another document\'s link now goes round in a circle', async () => {
+      const lost = [await openAs('loop/pier.md'), await openAs('loop/quay.md')];
+      const file = await openAs('kept/quay.md');
+      const fileByLink = await openAs('alias/quay.md');
+      const inFolder = await openAs('alias/maps/pier.md');
+      await fs.symlink('loop', inShelf('loop'));
+
+      await moveInBrowser('alias/quay.md', 'quay.md');
+      expect([await openAt(file), await openAt(fileByLink)]).toEqual(['quay.md', 'quay.md']);
+      await moveInStore('kept/maps', 'atlas');
+      expect(await openAt(inFolder)).toBe('atlas/pier.md');
+      expect([await openAt(lost[0]), await openAt(lost[1])]).toEqual(['loop/pier.md', 'loop/quay.md']);
+    });
+
+    it('gets the file\'s own path when the move closes its link into a circle', async () => {
+      // `ring` runs through the moved folder to `kept`, and leads to itself by the time it is asked again.
+      await fs.symlink('../kept', inShelf('drafts/in'));
+      await fs.symlink('drafts/in', inShelf('ring'));
+      const byRing = await openAs('ring/rope.md');
+      const other = await openAs('ring/maps/pier.md');
+      const rename = fs.rename.bind(fs);
+      const spy = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+        await rename(from, to);
+        if (String(from).endsWith('/drafts')) {
+          await fs.unlink(inShelf('ring'));
+          await fs.symlink('ring', inShelf('ring'));
+        }
+      });
+      try {
+        await moveInStore('drafts', 'atlas');
+      } finally {
+        spy.mockRestore();
+      }
+      expect([await openAt(byRing), await openAt(other)]).toEqual(['kept/rope.md', 'kept/maps/pier.md']);
+    });
+
+    it('stays with the link\'s new name when the link is what moves', async () => {
+      const byLink = await openAs('alias/rope.md');
+      const byOwn = await openAs('kept/rope.md');
+      await moveInStore('alias', 'other');
+      expect(await openAt(byLink)).toBe('other/rope.md');
+      expect(await openAt(byOwn)).toBe('kept/rope.md');
+    });
+
+    it('is found in the job child as the job itself left it', async () => {
+      const committed = await openAs('drafts/pier.md');
+      const store = { scope: 'document_store', mountPoint: shelf, mountPointId: shelf };
+      const chatId = randomUUID();
+      const { __resetProxyCacheForTesting, flushPendingWrites, getChildRepositoriesProxy, runWithJobScope } =
+        await import('@/lib/background-jobs/child/child-repositories-proxy');
+      const before = process.env.QUILLTAP_JOB_CHILD;
+      process.env.QUILLTAP_JOB_CHILD = '1';
+      try {
+        await runWithJobScope('job-1141', async () => {
+          const repos = getChildRepositoriesProxy();
+          // Neither is in the database yet: a row the job moved, and one it opened.
+          await repos.chatDocuments.update(committed, { filePath: 'alias/quay.md' });
+          await repos.chatDocuments.openDocument(chatId, { filePath: 'alias/quay.md', scope: 'document_store', mountPoint: shelf });
+          const open = await openDocumentsBeforeMove({ ...store, filePath: 'kept/quay.md' }, { repos, chatId });
+          expect(open.throughLinks.map((row) => row.filePath)).toEqual(['alias/quay.md', 'alias/quay.md']);
+          await sweepChatDocumentsAfterMove(
+            { ...store, oldFilePath: 'kept/quay.md', newFilePath: 'drafts/gone.md', before: open }, { repos });
+          expect((await repos.chatDocuments.findByChatId(chatId)).map((row) => row.filePath)).toEqual(['drafts/gone.md']);
+          const writes = flushPendingWrites();
+          expect(writes.filter((w) => w.method === 'chatDocuments.openDocument').map((w) => w.args[1]))
+            .toEqual([expect.objectContaining({ filePath: 'drafts/gone.md' })]);
+          expect(writes.filter((w) => w.method === 'chatDocuments.update').at(-1)?.args)
+            .toEqual([committed, expect.objectContaining({ filePath: 'drafts/gone.md' })]);
+        });
+      } finally {
+        if (before === undefined) delete process.env.QUILLTAP_JOB_CHILD;
+        else process.env.QUILLTAP_JOB_CHILD = before;
+        __resetProxyCacheForTesting();
+      }
+    });
+  });
+
+  it('a file the disk will not give up keeps its index entry (#1139)', async () => {
+    const unlink = jest.spyOn(fs, 'unlink').mockRejectedValueOnce(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }));
+    try {
+      await expect(deleteFile({ mountPointId: shelf, relativePath: 'kept/quay.md' })).rejects.toThrow('EACCES');
+    } finally {
+      unlink.mockRestore();
+    }
+    expect(await read('kept/quay.md')).toBe(TEXT);
+    expect(await indexedQuay()).toEqual(before);
   });
 
   it('is deleted alone: the target stays, with its index entry', async () => {
@@ -435,6 +1001,240 @@ const canLinkSymbolically = process.platform !== 'win32';
     });
   });
 
+  describe('in a folder that is moved', () => {
+    const moveInStore = (fromPath: string, toPath: string) => moveFolder({ mountPointId: shelf, fromPath, toPath });
+    const text = (relativePath: string) => fs.readlink(inShelf(relativePath));
+
+    it('leads to the same file from the new place, and from the old one when moved back (#1134)', async () => {
+      await moveInStore('drafts', 'archive/drafts');
+      expect(await text('archive/drafts/quay.md')).toBe('../../kept/quay.md');
+      expect(await read('archive/drafts/quay.md')).toBe(TEXT);
+      expect(await links().findByMountPointAndPath(shelf, 'archive/drafts/quay.md')).toBeNull();
+      expect(await names('archive/drafts')).toEqual(['quay.md']);
+
+      await moveInStore('archive/drafts', 'drafts');
+      expect(await text('drafts/quay.md')).toBe('../kept/quay.md');
+      expect(await read('drafts/quay.md')).toBe(TEXT);
+      expect(await indexedQuay()).toEqual(before);
+    });
+
+    it('keeps its text when the folder is only renamed', async () => {
+      await moveInStore('drafts', 'sketches');
+      expect(await text('sketches/quay.md')).toBe('../kept/quay.md');
+      expect(await read('sketches/quay.md')).toBe(TEXT);
+    });
+
+    it('keeps its text when it leads inside the folder, or is absolute and leads outside it', async () => {
+      await fs.mkdir(inShelf('drafts/late'));
+      await fs.writeFile(inShelf('drafts/tide.md'), 'tide');
+      await fs.symlink('../tide.md', inShelf('drafts/late/tide.md'));
+      await fs.symlink('../kept', inShelf('drafts/alias'));
+      await fs.symlink('alias/quay.md', inShelf('drafts/through.md'));
+      await fs.symlink(inShelf('kept/quay.md'), inShelf('drafts/absolute.md'));
+
+      await moveInStore('drafts', 'archive/old/drafts');
+
+      expect(await text('archive/old/drafts/late/tide.md')).toBe('../tide.md');
+      expect(await read('archive/old/drafts/late/tide.md')).toBe('tide');
+      expect(await text('archive/old/drafts/alias')).toBe('../../../kept');
+      expect(await text('archive/old/drafts/through.md')).toBe('alias/quay.md');
+      expect(await read('archive/old/drafts/through.md')).toBe(TEXT);
+      expect(await text('archive/old/drafts/absolute.md')).toBe(inShelf('kept/quay.md'));
+    });
+
+    it('still leads inside the folder when its text names the folder', async () => {
+      await fs.writeFile(inShelf('drafts/tide.md'), 'tide');
+      await fs.symlink('../drafts/tide.md', inShelf('drafts/by-name.md'));
+      await fs.symlink(inShelf('drafts/tide.md'), inShelf('drafts/absolute.md'));
+
+      await moveInStore('drafts', 'sketches');
+
+      expect(await text('sketches/by-name.md')).toBe('tide.md');
+      expect(await text('sketches/absolute.md')).toBe(inShelf('sketches/tide.md'));
+      expect(await read('sketches/by-name.md')).toBe('tide');
+      expect(await read('sketches/absolute.md')).toBe('tide');
+    });
+
+    it('is rewritten two folders down, and when it is broken, and a circle does not stop the move', async () => {
+      await fs.mkdir(inShelf('drafts/late/evening'), { recursive: true });
+      await fs.symlink('../../../kept/quay.md', inShelf('drafts/late/evening/quay.md'));
+      await fs.symlink('../kept/gone.md', inShelf('drafts/broken.md'));
+      await fs.symlink('round/round.md', inShelf('drafts/round'));
+
+      await moveInStore('drafts', 'archive/drafts');
+
+      expect(await read('archive/drafts/late/evening/quay.md')).toBe(TEXT);
+      expect(await text('archive/drafts/broken.md')).toBe('../../kept/gone.md');
+      expect(await text('archive/drafts/round')).toBe('round/round.md');
+    });
+
+    it('does not undo the move when it cannot be rewritten', async () => {
+      const symlink = jest.spyOn(fs, 'symlink').mockRejectedValue(Object.assign(new Error('EPERM'), { code: 'EPERM' }));
+      try {
+        await moveInStore('drafts', 'archive/drafts');
+      } finally {
+        symlink.mockRestore();
+      }
+      expect(await names('archive/drafts')).toEqual(['quay.md']);
+      expect(await text('archive/drafts/quay.md')).toBe('../kept/quay.md');
+    });
+  });
+
+  describe('that is itself a folder being moved (#1137)', () => {
+    it('leads to the same folder from the new place', async () => {
+      await fs.symlink('kept', inShelf('atlas'));
+      await fs.symlink(inShelf('kept'), inShelf('charts'));
+
+      await moveFolder({ mountPointId: shelf, fromPath: 'atlas', toPath: 'archive/atlas' });
+      await moveFolder({ mountPointId: shelf, fromPath: 'charts', toPath: 'archive/charts' });
+
+      expect(await fs.readlink(inShelf('archive/atlas'))).toBe('../kept');
+      expect(await names('archive/atlas')).toEqual(['quay.md']);
+      expect(await fs.readlink(inShelf('archive/charts'))).toBe(inShelf('kept'));
+      expect(await isThere('atlas')).toBe(false);
+      expect(await indexedQuay()).toEqual(before);
+    });
+
+    it('keeps its text when it is only renamed, by letter case too', async () => {
+      await fs.symlink('kept', inShelf('atlas'));
+      await moveFolder({ mountPointId: shelf, fromPath: 'atlas', toPath: 'maps' });
+      await moveFolder({ mountPointId: shelf, fromPath: 'maps', toPath: 'Maps' });
+      expect(await fs.readlink(inShelf('Maps'))).toBe('kept');
+      expect(await names('.')).toEqual(['Maps', 'drafts', 'kept']);
+    });
+  });
+
+  describe('along the path of a folder', () => {
+    const indexed = async (store = shelf) => (await links().findByMountPointId(store)).map((l) => l.relativePath).sort();
+    const folderRows = async () =>
+      (await getRepositories().docMountFolders.findByMountPointId(shelf)).map((row) => row.path).sort();
+    const linkIdAt = async (relativePath: string) => (await links().findByMountPointAndPath(shelf, relativePath))?.id;
+    const scan = async () => scanMountPoint((await getRepositories().docMountPoints.findById(shelf))!);
+
+    beforeEach(async () => {
+      await fs.symlink('kept', inShelf('alias'));
+      await fs.mkdir(inShelf('kept/sub/deep'), { recursive: true });
+      await fs.writeFile(inShelf('kept/sub/tide.md'), 'tide');
+      await fs.writeFile(inShelf('kept/sub/deep/ebb.md'), 'ebb');
+      await scan();
+      expect(await indexed()).toEqual(['kept/quay.md', 'kept/sub/deep/ebb.md', 'kept/sub/tide.md']);
+    });
+
+    it('is followed by the index when the folder is moved out, and moved in', async () => {
+      const id = await linkIdAt('kept/sub/tide.md');
+
+      await moveFolder({ mountPointId: shelf, fromPath: 'alias/sub', toPath: 'moved' });
+      expect(await indexed()).toEqual(['kept/quay.md', 'moved/deep/ebb.md', 'moved/tide.md']);
+      expect(await linkIdAt('moved/tide.md')).toBe(id);
+      expect(await folderRows()).toEqual(expect.arrayContaining(['moved', 'moved/deep']));
+      expect(await folderRows()).not.toContain('kept/sub');
+
+      await moveFolder({ mountPointId: shelf, fromPath: 'moved', toPath: 'alias/back' });
+      expect(await read('kept/back/tide.md')).toBe('tide');
+      expect(await linkIdAt('kept/back/tide.md')).toBe(id);
+      expect((await folderRows()).filter((p) => p.startsWith('alias') || p.startsWith('moved'))).toEqual([]);
+
+      await scan();
+      expect(await indexed()).toEqual(['kept/back/deep/ebb.md', 'kept/back/tide.md', 'kept/quay.md']);
+      expect(await linkIdAt('kept/back/tide.md')).toBe(id);
+    });
+
+    it('takes an upload an earlier version filed under the link along', async () => {
+      await fs.unlink(inShelf('alias'));
+      await storeMountFile({ mountPointId: shelf, relativePath: 'alias/sub/pic.bin', data: Buffer.from([0, 1, 2]), assetStorage: 'database' });
+      await fs.symlink('kept', inShelf('alias'));
+      expect(await indexed()).toContain('alias/sub/pic.bin');
+
+      await moveFolder({ mountPointId: shelf, fromPath: 'alias/sub', toPath: 'moved' });
+
+      expect(await indexed()).toEqual(['kept/quay.md', 'moved/deep/ebb.md', 'moved/pic.bin', 'moved/tide.md']);
+    });
+
+    it('does not lose a document opened through it when the folder goes to another store', async () => {
+      const { chatDocuments } = getRepositories();
+      const open = await chatDocuments.openDocument('6f0c1a52-1111-4222-8333-444455556677', {
+        filePath: 'alias/sub/deep/ebb.md', scope: 'document_store', mountPoint: shelf, displayTitle: 'ebb.md',
+      });
+
+      await moveFolder({ mountPointId: shelf, fromPath: 'alias/sub', destMountPointId: annex, toPath: 'there' });
+
+      expect(await chatDocuments.findById(open.id)).toMatchObject({ filePath: 'there/deep/ebb.md', mountPoint: annex });
+    });
+
+    it('does not empty a copy, a move to another store or a recursive delete of the folder', async () => {
+      expect(await copyFolder({ mountPointId: shelf, fromPath: 'alias/sub', toPath: 'copied' })).toMatchObject({ files: 2, leftOut: [] });
+      expect(await read('copied/deep/ebb.md')).toBe('ebb');
+      await expect(copyFolder({ mountPointId: shelf, fromPath: 'alias/sub', toPath: 'kept/sub/again' }))
+        .rejects.toMatchObject({ code: 'INVALID_PATH' });
+
+      await moveFolder({ mountPointId: shelf, fromPath: 'alias/sub', destMountPointId: annex, toPath: 'sub' });
+      expect(await indexed(annex)).toEqual(['sub/deep/ebb.md', 'sub/tide.md']);
+      expect(await names('kept')).toEqual(['quay.md']);
+      expect(await folderRows()).not.toContain('kept/sub');
+
+      await moveFolder({ mountPointId: shelf, fromPath: 'copied', toPath: 'alias/copied' });
+      expect(await deleteFolder({ mountPointId: shelf, relativePath: 'alias/copied', recursive: true })).toMatchObject({ deletedFiles: 2 });
+      expect(await names('kept')).toEqual(['quay.md']);
+      expect(await indexed()).toEqual(['kept/quay.md']);
+    });
+  });
+
+  describe('that is a folder being deleted, copied or moved to another store', () => {
+    it.each([false, true])('is deleted alone, recursive: %s', async (recursive) => {
+      await fs.symlink('kept', inShelf('atlas'));
+      await fs.mkdir(inShelf('hollow'));
+      await fs.symlink('hollow', inShelf('empty'));
+
+      for (const relativePath of ['atlas', 'empty']) {
+        expect(await deleteFolder({ mountPointId: shelf, relativePath, recursive })).toMatchObject({ deletedFiles: 0 });
+      }
+
+      expect(await names('.')).toEqual(['drafts', 'hollow', 'kept']);
+      expect(await read('kept/quay.md')).toBe(TEXT);
+      expect(await indexedQuay()).toEqual(before);
+    });
+
+    it('is kept while an upload is filed under it', async () => {
+      await storeMountFile({ mountPointId: shelf, relativePath: 'atlas/pic.bin', data: Buffer.from([0, 1]), assetStorage: 'database' });
+      await fs.symlink('kept', inShelf('atlas'));
+      for (const recursive of [false, true]) {
+        await expect(deleteFolder({ mountPointId: shelf, relativePath: 'atlas', recursive })).rejects.toMatchObject({ code: 'CONFLICT' });
+      }
+      expect(await isLink('atlas')).toBe(true);
+    });
+
+    it('is refused by a move to another store before anything is made there, and followed by a copy', async () => {
+      await fs.mkdir(inShelf('hollow'));
+      await fs.symlink('hollow', inShelf('empty'));
+      await fs.symlink('kept', inShelf('atlas'));
+
+      for (const fromPath of ['empty', 'atlas']) {
+        await expect(moveFolder({ mountPointId: shelf, fromPath, destMountPointId: annex, toPath: 'there' }))
+          .rejects.toMatchObject({ code: 'UNSUPPORTED' });
+      }
+      expect(await fs.readdir(annexDir)).toEqual([]);
+
+      expect(await copyFolder({ mountPointId: shelf, fromPath: 'atlas', destMountPointId: annex, toPath: 'there' })).toMatchObject({ files: 1 });
+      expect(await fs.readFile(path.join(annexDir, 'there/quay.md'), 'utf-8')).toBe(TEXT);
+      expect(await isLink('atlas')).toBe(true);
+    });
+  });
+
+  it('in a folder that is copied is named as left out, with the files the store does not index', async () => {
+    await fs.mkdir(inShelf('box/late'), { recursive: true });
+    await fs.writeFile(inShelf('box/tide.md'), 'tide');
+    await fs.writeFile(inShelf('box/late/model.blend'), 'model');
+    await fs.writeFile(inShelf('box/.DS_Store'), 'x');
+    await fs.symlink('tide.md', inShelf('box/twin.md'));
+    await scanMountPoint((await getRepositories().docMountPoints.findById(shelf))!);
+
+    const copied = await copyFolder({ mountPointId: shelf, fromPath: 'box', toPath: 'box2' });
+
+    expect(copied.files).toBe(1);
+    expect([...copied.leftOut].sort()).toEqual(['box/late/model.blend', 'box/twin.md']);
+    expect(await names('box2')).toEqual(['late', 'tide.md']);
+  });
+
   it('that is broken and goes up from a linked folder makes no file outside the store', async () => {
     await fs.symlink(annexDir, inShelf('annex'));
     await fs.symlink('annex/../new.md', inShelf('drafts-new.md'));
@@ -507,5 +1307,274 @@ const canLinkSymbolically = process.platform !== 'win32';
 
     await getRepositories().docMountPoints.update(doorway, { enabled: false });
     expect(await read('kept/quay.md')).toBe(TEXT);
+  });
+
+  describe('asked about by the path as typed', () => {
+    const scan = async () => scanMountPoint((await getRepositories().docMountPoints.findById(shelf))!);
+    const upload = (relativePath: string, text = 'uploaded') => storeMountFile({
+      mountPointId: shelf, relativePath, data: Buffer.from(text), assetStorage: 'database', treatNativeTextAsDocument: false,
+    });
+    const uploadedBytes = async (fileId: string) => (await getRepositories().docMountBlobs.readDataByFileId(fileId))?.toString();
+    const target = () => ({ scope: 'document_store', mount_point: shelf });
+    const operator = { userId: 'user-1', operatorOverride: true } as never;
+    const character = () => ({
+      userId: 'user-1',
+      characterId: 'char-1',
+      mountPool: { participantMountPointIds: [], groupMountPointIds: [], projectMountPointIds: [shelf], globalMountPointId: null },
+    }) as never;
+    const listed = async (folder: string) => {
+      const answer = await executeDocEditTool('doc_list_files', { ...target(), folder } as never, character());
+      return (answer.result as { files: Array<{ path: string }> }).files.map((file) => file.path).sort();
+    };
+
+    beforeEach(async () => {
+      await fs.symlink('kept', inShelf('alias'));
+    });
+
+    it.each(['inbox', 'alias/inbox'])('a folder is not moved onto %s when only an upload is there', async (to) => {
+      await fs.mkdir(inShelf('notes'));
+      await fs.writeFile(inShelf('notes/plan.md'), 'from disk');
+      await scan();
+      await upload(`${to.replace('alias', 'kept')}/plan.md`);
+      const held = (await links().findByMountPointAndPath(shelf, `${to.replace('alias', 'kept')}/plan.md`))!;
+
+      await expect(moveFolder({ mountPointId: shelf, fromPath: 'notes', toPath: to })).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+
+      await scan();
+      expect(await read('notes/plan.md')).toBe('from disk');
+      expect(await uploadedBytes(held.fileId)).toBe('uploaded');
+    });
+
+    it('a file hidden from characters is not listed through a linked folder', async () => {
+      await fs.writeFile(inShelf('kept/secret.md'), '---\ncharacter_read: false\n---\nHush.\n');
+      await fs.mkdir(inShelf('Disguises'));
+      await fs.writeFile(inShelf('Disguises/mask.md'), 'the mask is Elspeth');
+      await fs.symlink('Disguises', inShelf('pub'));
+      await scan();
+
+      expect(await listed('kept')).toEqual(['kept/quay.md']);
+      expect(await listed('alias')).toEqual(['alias/quay.md']);
+      expect(await listed('pub')).toEqual([]);
+    });
+
+    it('a disguise edited through a linked folder is not shown to a chat, and one not indexed yet is not read', async () => {
+      await fs.mkdir(inShelf('Disguises'));
+      await fs.writeFile(inShelf('Disguises/mask.md'), 'the mask is Elspeth');
+      await fs.symlink('Disguises', inShelf('pub'));
+      await scan();
+      await fs.writeFile(inShelf('Disguises/new.md'), 'not indexed');
+      const chat = await getRepositories().chats.create({
+        title: 'The harbor office', participants: [{ id: randomUUID(), type: 'CHARACTER', characterId: randomUUID(), controlledBy: 'user', displayOrder: 0, isActive: true, status: 'active', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }], tags: [], contextSummary: null,
+      } as never);
+      const inChat = { userId: 'user-1', operatorOverride: true, chatId: chat.id } as never;
+
+      const written = [
+        executeDocEditTool('doc_write_file', { ...target(), path: 'pub/mask.md', content: 'the mask is really Tobias' }, inChat),
+        executeDocEditTool('doc_str_replace', { ...target(), path: 'pub/new.md', find: 'not', replace: 'never' }, inChat),
+        executeDocEditTool('doc_write_file', { ...target(), path: 'alias/open.md', content: 'an open note' }, inChat),
+      ];
+      for (const answer of written) expect(await answer).toMatchObject({ success: true });
+      await letRefreshFinish();
+      const told = JSON.stringify(await getRepositories().chats.getMessages(chat.id));
+      expect(told).toContain('an open note');
+      expect(told).not.toMatch(/Tobias|never|mask/);
+
+      // Document Mode's save tells its route where the file is.
+      const saved = await writeDocumentResponse(
+        STANDALONE_ACCESS_CONTEXT,
+        { scope: 'document_store', mountPoint: shelf, filePath: 'pub/mask.md', content: 'the mask is Tobias still' },
+        { subject: 'document', fields: {} },
+      );
+      expect(saved).toMatchObject({ ok: true, diskRelativePath: 'Disguises/mask.md' });
+      expect(contentHiddenFromCharacters('x', 'pub/mask.md')).toBe(false);
+      expect(contentHiddenFromCharacters('x', 'pub/mask.md', 'Disguises/mask.md')).toBe(true);
+
+      await fs.writeFile(inShelf('Disguises/late.md'), 'not indexed either');
+      expect(await documentHiddenFromCharacters(shelf, 'pub/late.md')).toBe(true);
+      expect(await executeDocEditTool('doc_read_file', { ...target(), path: 'pub/late.md' }, character()))
+        .toMatchObject({ success: false, error: 'File not found: pub/late.md' });
+      expect(await executeDocEditTool('doc_read_file', { ...target(), path: 'alias/open.md' }, character())).toMatchObject({ success: true });
+    });
+
+    it('an upload is read through a linked folder, and written over only by who has read it', async () => {
+      await upload('kept/chart.md');
+      const held = (await links().findByMountPointAndPath(shelf, 'kept/chart.md'))!;
+      const write = (extra: object) =>
+        executeDocEditTool('doc_write_file', { ...target(), path: 'alias/chart.md', content: 'a new chart', ...extra } as never, operator);
+
+      expect(await write({ expected_mtime: 123 })).toMatchObject({ success: false });
+      expect(await uploadedBytes(held.fileId)).toBe('uploaded');
+
+      const answer = await executeDocEditTool('doc_read_file', { ...target(), path: 'alias/chart.md' } as never, operator);
+      expect(answer).toMatchObject({ success: true, result: { content: 'uploaded' } });
+      expect(await write({ expected_mtime: (answer.result as { mtime: number }).mtime })).toMatchObject({ success: true });
+      await letRefreshFinish();
+      expect(await read('kept/chart.md')).toBe('a new chart');
+      expect(await links().findByMountPointAndPath(shelf, 'kept/chart.md')).toMatchObject({ id: held.id, source: 'filesystem' });
+    });
+
+    it('an upload is moved and deleted through a linked folder', async () => {
+      await upload('kept/chart.md');
+      await upload('kept/tide.md');
+      const held = (await links().findByMountPointAndPath(shelf, 'kept/chart.md'))!;
+      expect(await moveWithTool('alias/chart.md', 'drafts/chart.md')).toMatchObject({ success: true });
+      expect(await links().findByMountPointAndPath(shelf, 'drafts/chart.md')).toMatchObject({ id: held.id });
+      expect(await deleteDocument(await at('alias/tide.md'))).toBe('deleted');
+      expect(await links().findByMountPointAndPath(shelf, 'kept/tide.md')).toBeNull();
+    });
+
+    it.each([
+      ['doc_move_file', async (from: string, to: string) => { expect(await moveWithTool(from, to)).toMatchObject({ success: true }); }],
+      ['a rename in Document Mode', async (from: string, to: string) => { expect(await renameInDocumentMode(from, to)).toEqual({ ok: true }); }],
+      ['the store browser', async (from: string, to: string) => { await moveInBrowser(from, to); }],
+    ])('an upload that %s names through a linked folder is filed where the folder really is', async (_door, move) => {
+      await upload('kept/chart.md');
+      const held = (await links().findByMountPointAndPath(shelf, 'kept/chart.md'))!;
+      const isAt = async (relativePath: string) => {
+        expect(await links().findByMountPointAndPath(shelf, relativePath)).toMatchObject({ id: held.id, source: 'database', folderId: held.folderId });
+        expect((await readDocument(await at(relativePath))).content).toBe('uploaded');
+      };
+      await move('alias/chart.md', 'alias/new.md');
+      await isAt('kept/new.md');
+      await move('alias/new.md', 'alias/New.md');
+      await isAt('kept/New.md');
+      expect((await links().findByMountPointAndPath(shelf, 'kept/New.md'))!.relativePath).toBe('kept/New.md');
+      await move('kept/New.md', 'drafts/new.md');
+      await move('drafts/new.md', 'alias/chart.md');
+      await isAt('kept/chart.md');
+
+      // Its own path by another name is no other place, and the path is held.
+      expect(await renameDocument(await at('kept/chart.md'), await at('alias/chart.md'))).toEqual({ ok: false, reason: 'destination-taken' });
+      expect(await createDocument(await at('kept/chart.md'), 'new')).toEqual({ created: false });
+      expect(await getRepositories().docMountFolders.findByMountPointAndPath(shelf, 'alias')).toBeNull();
+      await deleteFolder({ mountPointId: shelf, relativePath: 'alias' });
+      expect(await isThere('alias')).toBe(false);
+      await isAt('kept/chart.md');
+    });
+
+    it('an upload named through a linked folder is copied, moved and deleted by the store\'s path operations', async () => {
+      await upload('kept/chart.md');
+      await upload('kept/tide.md', 'the tide');
+      const held = (await links().findByMountPointAndPath(shelf, 'kept/chart.md'))!;
+      const ends = (from: string, to: string, destMountPointId = shelf) =>
+        ({ sourceMountPointId: shelf, sourcePath: from, destMountPointId, destPath: to });
+
+      await copyFile(ends('alias/chart.md', 'drafts/copy.md'));
+      expect(await read('drafts/copy.md')).toBe('uploaded');
+      await expect(linkFile(ends('alias/chart.md', 'drafts/twin.md'))).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+      await moveFile(ends('alias/chart.md', 'drafts/chart.md'));
+      expect(await links().findByMountPointAndPath(shelf, 'drafts/chart.md')).toMatchObject({ id: held.id });
+
+      const database = await makeStore(`Cellar ${counter}`, '');
+      await getRepositories().docMountPoints.update(database, { mountType: 'database' });
+      await moveFile(ends('alias/tide.md', 'tide.md', database));
+      expect(await links().findByMountPointAndPath(database, 'tide.md')).not.toBeNull();
+      expect(await links().findByMountPointAndPath(shelf, 'kept/tide.md')).toBeNull();
+
+      await upload('kept/log.md');
+      expect(await deleteStoreFileAtPath(shelf, 'alias/log.md')).toMatchObject({ status: 'deleted' });
+      expect(await links().findByMountPointAndPath(shelf, 'kept/log.md')).toBeNull();
+      expect(await deleteStoreFileAtPath(shelf, 'alias/log.md')).toMatchObject({ status: 'not-found' });
+      await expect(copyFile(ends('alias/log.md', 'drafts/log.md'))).rejects.toMatchObject({ code: 'SOURCE_NOT_FOUND' });
+    });
+
+    it('a file on disk comes before an upload at the same place, for an operation through a linked folder', async () => {
+      await upload('kept/chart.md');
+      const held = (await links().findByMountPointAndPath(shelf, 'kept/chart.md'))!;
+      await fs.writeFile(inShelf('kept/chart.md'), 'from disk');
+
+      await copyFile({ sourceMountPointId: shelf, sourcePath: 'alias/chart.md', destMountPointId: shelf, destPath: 'drafts/copy.md' });
+      expect(await read('drafts/copy.md')).toBe('from disk');
+      expect(await uploadedBytes(held.fileId)).toBe('uploaded');
+    });
+
+    it('the blob tools read and delete an upload through a linked folder, and tell a character nothing of a disguise', async () => {
+      await upload('kept/chart.bin');
+      const blobTool = (tool: 'doc_read_blob' | 'doc_delete_blob', relativePath: string, context: never) =>
+        executeDocEditTool(tool, { mount_point: shelf, path: relativePath, include_bytes: true } as never, context);
+
+      const answer = await blobTool('doc_read_blob', 'alias/chart.bin', character());
+      expect(answer).toMatchObject({ success: true, result: { relative_path: 'kept/chart.bin' } });
+      expect(Buffer.from((answer.result as { data_base64: string }).data_base64, 'base64').toString()).toBe('uploaded');
+      expect(await blobTool('doc_delete_blob', 'alias/chart.bin', operator)).toMatchObject({ success: true });
+      expect(await links().findByMountPointAndPath(shelf, 'kept/chart.bin')).toBeNull();
+
+      await fs.mkdir(inShelf('Disguises'));
+      await fs.symlink('Disguises', inShelf('masks'));
+      await upload('Disguises/fox.bin');
+      for (const tool of ['doc_read_blob', 'doc_delete_blob'] as const) {
+        const refused = await blobTool(tool, 'masks/fox.bin', character());
+        expect(refused).toMatchObject({ success: false });
+        expect(JSON.stringify(refused)).not.toContain('Disguises');
+      }
+      expect(await blobTool('doc_read_blob', 'masks/fox.bin', operator)).toMatchObject({ success: true });
+    });
+
+    it.each(['kept/chart.bin', 'alias/chart.bin'])('no folder is put at or below %s when an upload is there', async (typed) => {
+      await upload('kept/chart.bin');
+      await fs.mkdir(inShelf('notes'));
+      await fs.writeFile(inShelf('notes/plan.md'), 'from disk');
+      await scan();
+      await upload('loose/tide.bin');
+      const refused = { code: 'INVALID_PATH', message: expect.stringContaining('chart.bin') };
+
+      for (const fromPath of ['notes', 'loose']) {
+        await expect(moveFolder({ mountPointId: shelf, fromPath, toPath: `${typed}/deep/${fromPath}` })).rejects.toMatchObject(refused);
+        await expect(copyFolder({ mountPointId: shelf, fromPath, toPath: `${typed}/${fromPath}` })).rejects.toMatchObject(refused);
+        await expect(copyFolder({ mountPointId: shelf, fromPath, toPath: typed })).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+      }
+      await expect(moveFile({
+        sourceMountPointId: shelf, sourcePath: 'loose/tide.bin', destMountPointId: shelf, destPath: `${typed}/tide.bin`,
+      })).rejects.toMatchObject(refused);
+      for (const relativePath of [typed, `${typed}/deep`]) {
+        await expect(createFolder({ mountPointId: shelf, relativePath })).rejects.toMatchObject(refused);
+      }
+
+      expect(await names('kept')).toEqual(['quay.md']);
+      expect(await read('notes/plan.md')).toBe('from disk');
+      const held = (await links().findByMountPointAndPath(shelf, 'kept/chart.bin'))!;
+      expect(await uploadedBytes(held.fileId)).toBe('uploaded');
+    });
+
+    it('a file in another Unicode form, or another case of an accented letter, keeps its one entry', async () => {
+      const [stored, cased, decomposed] = ['kept/Caf\u00e9.md', 'kept/CAF\u00c9.md', 'kept/Cafe\u0301.md'];
+      await fs.writeFile(inShelf(stored), 'coffee');
+      if (!(await isThere(cased)) || !(await isThere(decomposed))) return; // this disk keeps them apart
+      await scan();
+      const id = (await links().findByMountPointAndPath(shelf, stored))!.id;
+      const entries = async () => (await links().findByMountPointId(shelf)).filter((link) => link.relativePath !== 'kept/quay.md');
+
+      for (const [typed, text] of [[cased, 'coffee two'], [decomposed, 'coffee three']]) {
+        await writeDocument(await at(typed), text);
+        await letRefreshFinish();
+        expect(await entries()).toEqual([expect.objectContaining({ id, relativePath: stored, sha256: sha256OfBuffer(Buffer.from(text)) })]);
+      }
+      await writeFile({ mountPointId: shelf, relativePath: cased, data: Buffer.from('coffee four'), force: true });
+      expect(await entries()).toEqual([expect.objectContaining({ id, relativePath: stored })]);
+
+      const uses = jest.spyOn(getRepositories().characters, 'findByDefaultImageIds').mockImplementation((async (ids: string[]) =>
+        (ids.includes(id) ? [{ id: 'char-1', name: 'Elspeth Varrow', defaultImageId: id, avatarOverrides: [] }] : [])) as never);
+      expect(await deleteStoreFileAtPath(shelf, decomposed)).toMatchObject({ status: 'in-use' });
+      uses.mockRestore();
+      expect(await renameDocument(await at(decomposed), await at('kept/tea.md'))).toEqual({ ok: true });
+      await letRefreshFinish();
+      expect(await entries()).toEqual([expect.objectContaining({ id, relativePath: 'kept/tea.md' })]);
+      expect(await renameDocument(await at('kept/tea.md'), await at(stored))).toEqual({ ok: true });
+      expect(await deleteStoreFileAtPath(shelf, decomposed)).toMatchObject({ status: 'deleted' });
+      expect(await entries()).toEqual([]);
+    });
+
+    it('a search limited to a linked folder, or to a file in one, finds the text where the file is', async () => {
+      const found = async (searched: string) => {
+        const answer = await executeDocEditTool('doc_grep', { mount_point: shelf, query: 'Lanterns', path: searched } as never, operator);
+        return (answer.result as { matches: Array<{ path: string }> }).matches.map((match) => match.path);
+      };
+      for (const searched of ['kept', 'alias', 'alias/', 'alias/quay.md', 'drafts/quay.md']) expect(await found(searched)).toEqual(['kept/quay.md']);
+      expect(await found('drafts/other')).toEqual([]);
+
+      await fs.symlink(annexDir, inShelf('away'));
+      expect(await executeDocEditTool('doc_grep', { mount_point: shelf, query: 'Lanterns', path: 'away' } as never, operator))
+        .toMatchObject({ success: false, error: expect.stringContaining('not inside the document store') });
+    });
   });
 });

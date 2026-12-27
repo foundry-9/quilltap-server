@@ -20,6 +20,14 @@ export function sourceHint(support: ImageLoraSupport): string {
   return `${parts.slice(0, -1).join(', ')} or ${parts[parts.length - 1]}.`
 }
 
+/** The Source field's example, showing only what the model takes. */
+export function sourcePlaceholder(support: ImageLoraSupport): string {
+  const examples: string[] = []
+  if (support.sourceKinds.includes('hf-repo')) examples.push('owner/model-name')
+  if (support.sourceKinds.includes('url')) examples.push('https://…/weights.safetensors')
+  return examples.join(' or ')
+}
+
 /** What went wrong, in terms the reader can act on. */
 export function failureCopy(result: Extract<HuggingFaceLookupResult, { ok: false }>): string {
   switch (result.reason) {

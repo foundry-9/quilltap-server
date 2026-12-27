@@ -16,6 +16,7 @@ import { logger } from '@/lib/logger';
 import { successResponse, badRequest, notFound, serverError } from '@/lib/api/responses';
 import type { CharacterPhotoRemovedResponse } from '@/lib/api/contract/responses/characters';
 import { removeFromCharacterGallery } from '@/lib/photos/character-gallery-service';
+import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-delete';
@@ -31,6 +32,7 @@ export const DELETE = createContextParamsHandler<{ id: string; linkId: string }>
         characterId: id,
         linkId,
         dissociate: new URL(req.url).searchParams.get('dissociate') === 'true',
+        watchRemoval: closingOpenDocuments(repos),
         repos,
       });
       if (result.inUse) return fileInUseResponse(result.inUse);

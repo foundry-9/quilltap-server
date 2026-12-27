@@ -22,6 +22,7 @@ import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountDocumentWithLink as DocMountDocument } from '@/lib/database/repositories/doc-mount-documents.repository';
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
+import { isMarkdownOpenToCharacters } from '@/lib/doc-edit/document-policy';
 import { ATLAS_FOLDER, folderOfAtlasPath, isAtlasEntryDocumentPath, joinFolder } from '@/lib/atlas/folders';
 import { sanitizeFileName } from '@/lib/mount-index/sanitize-file-name';
 import { withReadableGlyphSvg } from '@/lib/glyph/write';
@@ -156,11 +157,20 @@ export interface AtlasFolderScan {
   ownedPaths: Set<string>;
   /** Each record's file, by id. */
   pathById: Map<string, string>;
+  /** The records whose file is closed to characters. */
+  closedIds: Set<string>;
 }
 
-/** Every entry record in a mount's `Atlas/`. */
-export async function readAtlasRecords(mountPointId: string): Promise<AtlasRecord[]> {
-  return (await scanAtlasFolder(mountPointId)).records;
+/**
+ * Every entry record in a mount's `Atlas/`. With `openToCharacters`, for what a
+ * character is told, only those whose file it may read: a file with
+ * `character_read: false` is hidden from characters, lore included.
+ */
+export async function readAtlasRecords(mountPointId: string, { openToCharacters = false } = {}): Promise<AtlasRecord[]> {
+  const { records, closedIds } = await scanAtlasFolder(mountPointId);
+  if (!openToCharacters || closedIds.size === 0) return records;
+  logger.debug('Left out Atlas entries that are closed to characters', { mountPointId, closed: closedIds.size, context: 'atlas' });
+  return records.filter((record) => !closedIds.has(record.id));
 }
 
 /**
@@ -191,6 +201,8 @@ export async function scanAtlasFolder(mountPointId: string): Promise<AtlasFolder
   const duplicatePaths = new Set<string>();
   const ownedPaths = new Set<string>();
   const pathById = new Map<string, string>();
+  const closedPaths = new Set(entryDocs.filter((doc) => !isMarkdownOpenToCharacters(doc)).map((doc) => doc.relativePath));
+  const closedIds = new Set<string>();
   const liveNames = new Map<string, string>();
   for (const { path, record } of parsed) {
     if (winnerPath.get(record.id) !== path) {
@@ -207,6 +219,7 @@ export async function scanAtlasFolder(mountPointId: string): Promise<AtlasFolder
     records.push(record);
     ownedPaths.add(path);
     pathById.set(record.id, path);
+    if (closedPaths.has(path)) closedIds.add(record.id);
     if (!record.archivedAt) {
       const key = foldItemName(record.name);
       const first = liveNames.get(key);
@@ -231,5 +244,5 @@ export async function scanAtlasFolder(mountPointId: string): Promise<AtlasFolder
     op: 'read',
     context: 'atlas',
   });
-  return { records, duplicatePaths, ownedPaths, pathById };
+  return { records, duplicatePaths, ownedPaths, pathById, closedIds };
 }

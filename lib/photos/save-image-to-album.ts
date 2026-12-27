@@ -19,6 +19,7 @@
  * @module photos/save-image-to-album
  */
 
+import path from 'path';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -36,7 +37,7 @@ import {
 } from './keep-image-markdown';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
 import { albumPictureFor, runAlbumSave, withAlbumPath } from './album-picture';
-import { isPhotosRelativePath, PHOTOS_FOLDER } from './photos-paths';
+import { albumPathTester } from './album-places';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { findStoredFilesBySha256, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import type { DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
@@ -84,11 +85,11 @@ export interface SaveImageToAlbumInput {
   chatId?: string | null;
   attribution: SaveImageAttribution;
   /**
-   * Links the caller has already deleted, whose rows are still here because
-   * its deletes are applied later (a job's buffered writes, #1100). They do
-   * not count as "already saved". Set by `saveImageToAlbumInParent` only.
+   * Links the caller has already deleted, or moved out of the album, whose rows
+   * are still as they were because its writes are applied later (a job's
+   * buffered writes, #1100). They do not count as "already saved". Set by `saveImageToAlbumInParent` only.
    */
-  pendingDeleteLinkIds?: readonly string[];
+  leavingLinkIds?: readonly string[];
 }
 
 export interface SaveImageToAlbumOutput {
@@ -130,18 +131,17 @@ export class SaveImageToAlbumError extends Error {
 async function findExistingPhotosLink(
   mountPointId: string,
   hashes: readonly string[],
-  pendingDeleteLinkIds: readonly string[]
+  leavingLinkIds: readonly string[]
 ): Promise<{ id: string; relativePath: string; createdAt: string } | null> {
   const repos = getRepositories();
   const links = await repos.docMountFileLinks.findByMountPointId(mountPointId);
-  const copies = links.filter(
-    l => hashes.includes(l.sha256) && isPhotosRelativePath(l.relativePath)
-  );
-  const collision = copies.find(l => !pendingDeleteLinkIds.includes(l.id));
+  const isInAlbum = await albumPathTester(await repos.docMountPoints.findById(mountPointId));
+  const copies = links.filter(l => hashes.includes(l.sha256) && isInAlbum(l.relativePath));
+  const collision = copies.find(l => !leavingLinkIds.includes(l.id));
   if (copies.length > 0 && !collision) {
-    logger.debug('[saveImageToAlbum] The caller has already deleted every copy in the album; saving again', {
+    logger.debug('[saveImageToAlbum] The caller has already deleted or moved every copy out of the album; saving again', {
       mountPointId,
-      pendingDeleteLinkIds: copies.map(l => l.id),
+      leavingLinkIds: copies.map(l => l.id),
     });
   }
   if (!collision) return null;
@@ -194,7 +194,7 @@ export async function saveImageToAlbum(
   if (isJobChild()) {
     throw new Error('saveImageToAlbum runs in the parent; the job child goes through saveImageToAlbumInParent');
   }
-  const { mountPointId, fileId, caption = null, tags = [], chatId = null, attribution, pendingDeleteLinkIds = [] } = input;
+  const { mountPointId, fileId, caption = null, tags = [], chatId = null, attribution, leavingLinkIds = [] } = input;
 
   // `fileId` is a stored file's link id (what every writer binds from 4.17,
   // and what the Librarian attach announcement surfaces), or, from a model's
@@ -287,7 +287,7 @@ export async function saveImageToAlbum(
   });
 
   const { link } = await runAlbumSave(mountPointId, async () => {
-    const collision = await findExistingPhotosLink(mountPointId, picture.knownHashes, pendingDeleteLinkIds);
+    const collision = await findExistingPhotosLink(mountPointId, picture.knownHashes, leavingLinkIds);
     if (collision) {
       throw new SaveImageToAlbumError(
         'ALREADY_SAVED',
@@ -297,7 +297,7 @@ export async function saveImageToAlbum(
     }
 
     return withAlbumPath(mountPointId, filename, picture, async (requestedPath) => {
-      const folderId = await ensureFolderPath(mountPointId, PHOTOS_FOLDER);
+      const folderId = await ensureFolderPath(mountPointId, path.posix.dirname(requestedPath));
       return repos.docMountFileLinks.linkBlobContent({
         mountPointId,
         relativePath: requestedPath,

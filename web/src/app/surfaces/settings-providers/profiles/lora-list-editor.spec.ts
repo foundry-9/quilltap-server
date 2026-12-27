@@ -40,6 +40,32 @@ describe('qt-lora-list-editor', () => {
     expect(words()).toContain('3 of 2');
   });
 
+  it('flags a source of a kind the model does not take, and counts it against no limit', async () => {
+    const support = { maxLoras: 1, sourceKinds: ['url'], scale: { min: 0.1, max: 4, default: 1 } };
+    await open([{ source: 'inkwell/wash-style', scale: 0 }, { source: 'https://weights.test/lamps.safetensors', scale: 1 }], { support });
+    expect(words().match(/no use for a source of this kind/g)).toHaveLength(1);
+    expect(words()).not.toContain("Beyond this model's limit");
+    expect(document.querySelector<HTMLInputElement>('#lora-source-0')!.placeholder).toBe('https://…/weights.safetensors');
+    // The strength shown is the one that would be sent.
+    expect(words()).toContain('Strength — 0.10');
+    expect(words()).toContain('1 of 1');
+    expect(button('Add LoRA').disabled).toBe(true);
+  });
+
+  it('takes another adapter when every row is of a kind the model does not take', async () => {
+    const support = { maxLoras: 2, sourceKinds: ['url'], scale: { min: 1, max: 1, default: 1 } };
+    const page = 'https://huggingface.co/inkwell/wash-style';
+    const { changes } = await open([{ source: 'inkwell/wash-style' }, { source: page }], { support });
+    expect(words().match(/no use for a source of this kind/g)).toHaveLength(2);
+    expect(words()).toContain('the download link with /resolve/ in it');
+    expect(words()).toContain('0 of 2');
+    // One value is no range to choose from.
+    expect(words()).not.toContain('Strength —');
+    expect(words()).toContain("Strength is not Quilltap's to set for this model");
+    button('Add LoRA').click();
+    expect(changes).toEqual([[{ source: 'inkwell/wash-style' }, { source: page }, { source: '', scale: 1 }]]);
+  });
+
   it('writes a row’s source, strength and trigger phrase, and takes a row away', async () => {
     const { changes } = await open([{ source: 'a/b', scale: 1 }, { source: 'c/d', scale: 0.5, triggerPhrase: 'hush' }]);
     expect(words()).toContain('Strength — 0.50');

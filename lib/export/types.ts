@@ -438,7 +438,17 @@ export interface ExportedDocumentStoreFolder {
   path: string;
 }
 
-export interface ExportedDocumentStoreDocument {
+/**
+ * The closed flags of a document, a blob or a library file, each present only when
+ * it is closed and nothing else in the bundle says so (`closed-flags.ts`).
+ */
+export interface ExportedClosedFlags {
+  allowEmbed?: false;
+  allowCharacterRead?: false;
+  allowCharacterWrite?: false;
+}
+
+export interface ExportedDocumentStoreDocument extends ExportedClosedFlags {
   mountPointId: string;
   relativePath: string;
   fileName: string;
@@ -471,7 +481,7 @@ export interface ExportedDocumentStoreDocument {
   originalMimeType?: string;
 }
 
-export interface ExportedDocumentStoreBlob {
+export interface ExportedDocumentStoreBlob extends ExportedClosedFlags {
   mountPointId: string;
   relativePath: string;
   originalFileName: string;
@@ -635,7 +645,7 @@ export type LibraryFileStoreKind =
  * spec §5.9). Its bytes follow as `file_blob` / `file_blob_chunk` records
  * whose `fileId` is this record's `id`, the link id.
  */
-export interface ExportedLibraryFile {
+export interface ExportedLibraryFile extends ExportedClosedFlags {
   /** The link id: what the bundle's references (attachments, avatars) name. */
   id: string;
   /** The file's name in its store (after any transcode rename). */

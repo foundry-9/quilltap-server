@@ -31,11 +31,15 @@ import { fetchNanoGPTModelCatalog } from './model-catalog';
 import { NanoGPTProvider, NANOGPT_SUPPORTED_IMAGE_MIME_TYPES } from './provider';
 import {
   NanoGPTImageProvider,
-  getNanoGPTImageModels,
   getNanoGPTImageOptionsSchema,
 } from './image-provider';
 import { createNanoGPTEmbeddingProvider } from './embedding-provider';
-import { STATIC_MODELS, STATIC_MODEL_IDS, STATIC_EMBEDDING_MODELS } from './models';
+import {
+  STATIC_MODELS,
+  STATIC_MODEL_IDS,
+  STATIC_EMBEDDING_MODELS,
+  STATIC_IMAGE_MODELS,
+} from './models';
 
 const logger = createPluginLogger('qtap-plugin-nanogpt');
 
@@ -335,15 +339,13 @@ export const plugin = defineProvider({
     getConstraints: (): ImageProviderConstraints => NANOGPT_IMAGE_CONSTRAINTS,
 
     /**
-     * Image models with their LoRA capabilities. The curated families carry a
-     * real `loraSupport` because their wire dialect is known statically —
-     * NanoGPT's listing advertises a `lora` tag but leaves
-     * `allowed_passthrough_parameters` empty, so the tag can say a model takes
-     * adapters and never which spelling it wants. Models the live catalog tags
-     * but the dialect table does not know are surfaced with the capability and
-     * no mapping, and the request builder refuses to guess for them.
+     * Image models with their LoRA capabilities. Only a family whose wire
+     * dialect is in the static table declares `loraSupport`. For most models
+     * NanoGPT's listing has only a `lora` tag, which cannot say which
+     * spelling a model wants, and declaring support on it would offer
+     * adapters that are never sent.
      */
-    getModels: (): ImageGenerationModelInfo[] => getNanoGPTImageModels(),
+    getModels: (): ImageGenerationModelInfo[] => STATIC_IMAGE_MODELS,
 
     /**
      * Image-profile options, built per model from the cached detailed catalog:

@@ -18,6 +18,7 @@ import { tagSchema } from '@/lib/api/contract/schemas/chat-files';
 import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { deleteStoredFile } from '@/lib/files/delete-stored-file';
 import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-delete';
+import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { toError } from '@/lib/error-utils';
 
 /**
@@ -166,7 +167,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
         return notFound('Chat');
       }
 
-      const result = await deleteStoredFile(linkId, { dissociate: new URL(request.url).searchParams.get('dissociate') === 'true' }, repos);
+      const result = await deleteStoredFile(linkId, { dissociate: new URL(request.url).searchParams.get('dissociate') === 'true', watchRemoval: closingOpenDocuments(repos) }, repos);
       if (result.status === 'in-use') return fileInUseResponse(result.associations);
       if (result.status === 'not-found') return notFound('File');
 

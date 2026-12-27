@@ -25,7 +25,7 @@
  */
 
 import YAML, { isScalar, visit } from 'yaml';
-import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
+import { byteOrderMarkOf, frontmatterAsIn, parseFrontmatter, withoutCarriageReturn } from '@/lib/doc-edit/markdown-parser';
 import type { MatchExcerpt, TextMatcher } from './text-matcher';
 
 export type DocumentTextKind = 'markdown' | 'json' | 'json-lines' | 'text';
@@ -149,10 +149,11 @@ function rewriteJsonLines(text: string, matcher: TextMatcher, tally: Tally): str
 /**
  * Rewrite the string values of a front-matter block (`---` … `---`, with
  * whatever follows the closing line's newline excluded). Null when the YAML
- * between the delimiters cannot be read.
+ * between the delimiters cannot be read. A byte order mark and Windows line ends
+ * are read as `parseFrontmatter` reads them, and kept.
  */
 function rewriteFrontMatterBlock(block: string, matcher: TextMatcher, tally: Tally): string | null {
-  const lines = block.split('\n');
+  const lines = block.slice(byteOrderMarkOf(block).length).split('\n').map(withoutCarriageReturn);
   const closing = lines.lastIndexOf('---');
   if (closing <= 0) return null;
   const source = lines.slice(1, closing).join('\n');
@@ -181,7 +182,7 @@ function rewriteFrontMatterBlock(block: string, matcher: TextMatcher, tally: Tal
     lineWidth: 0,
     flowCollectionPadding: /[[{] \S/.test(source),
   });
-  return `---\n${yaml}${yaml.endsWith('\n') ? '' : '\n'}---${closing + 1 < lines.length ? '\n' : ''}${tail}`;
+  return frontmatterAsIn(block, `---\n${yaml}${yaml.endsWith('\n') ? '' : '\n'}---${closing + 1 < lines.length ? '\n' : ''}${tail}`);
 }
 
 function rewritePlain(text: string, matcher: TextMatcher, tally: Tally): string {

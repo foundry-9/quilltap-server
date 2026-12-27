@@ -111,7 +111,7 @@ beforeEach(async () => {
   // sibling resolution takes the empty-absolute-path branch.
   getRepositories.mockReturnValue({
     docMountFileLinks: links,
-    docMountPoints: { refreshStats, findById: async () => ({ id: 'mp', name: 'Store', mountType: 'database', basePath: null, enabled: true, conversionStatus: 'idle' }) },
+    docMountPoints: { refreshStats, findById: async (id: string) => ({ id, name: 'Store', mountType: 'database', basePath: null, enabled: true, conversionStatus: 'idle' }) },
   });
 });
 

@@ -27,6 +27,7 @@ import { operationProgressSseResponse } from '@/lib/progress/operation-progress-
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
 import { findStoredFilesByLinkIds, storedFileNameOf, type StoredFileRecord } from '@/lib/files/stored-file-records';
 import { readStoredFileBytes } from '@/lib/files/stored-file-ref';
+import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { deleteStoredFile } from '@/lib/files/delete-stored-file';
 import { toError } from '@/lib/error-utils';
 
@@ -267,7 +268,7 @@ export async function handleCapabilitiesReportDelete(req: Request, context: Requ
     // `files` row from before 4.18 that describes it). A report is deleted
     // whatever uses it, as it always was; `dissociate` takes it out of any
     // message that attached it first.
-    const result = await deleteStoredFile(report.linkId, { dissociate: true }, repos);
+    const result = await deleteStoredFile(report.linkId, { dissociate: true, watchRemoval: closingOpenDocuments(repos) }, repos);
     if (result.status !== 'deleted') {
       logger.debug('[System Tools v1] Almanack was not deleted', { reportId, status: result.status });
       return notFound('Report');

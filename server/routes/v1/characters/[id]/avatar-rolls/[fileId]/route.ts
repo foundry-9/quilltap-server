@@ -30,6 +30,7 @@ import {
 } from '@/lib/photos/avatar-rolls-service';
 import type { RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
+import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-delete';
@@ -117,6 +118,7 @@ export const DELETE = createContextParamsHandler<Params>(
         characterId: id,
         linkId: fileId,
         dissociate: new URL(req.url).searchParams.get('dissociate') === 'true',
+        watchRemoval: closingOpenDocuments(ctx.repos),
         repos: ctx.repos,
       });
       if (result.inUse) return fileInUseResponse(result.inUse);

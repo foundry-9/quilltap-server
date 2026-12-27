@@ -178,6 +178,9 @@ Check that you selected at least one item and that the disk has room. Exports ar
 **The import warns that it could not read something.**
 The import asked your database whether an item already existed and got an error. Rather than guess, it skipped the item and named it. This usually points at the database, not the file: an interrupted upgrade, a damaged copy, or another process holding it. Restart Quilltap and try again. If the warnings keep appearing, restore from a backup and import into the restored copy.
 
+**The import warns that a caption could not be saved.**
+The file named in the warning is here, and everything in the import that uses it still points at it. Only its caption is missing or unchanged. Type the caption again on the file, or import the same export once more with **Overwrite existing entities**.
+
 **The import is very slow.**
 Thousands of messages take time. Keep the tab open, and watch the Tasks Queue for the follow-up jobs.
 

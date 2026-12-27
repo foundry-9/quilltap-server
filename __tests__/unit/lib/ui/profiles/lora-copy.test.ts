@@ -2,7 +2,7 @@
  * What the LoRA list says about sources, failed lookups and repositories.
  */
 
-import { failureCopy, kindCopy, sourceHint } from '@/lib/ui/profiles/lora-copy'
+import { failureCopy, kindCopy, sourceHint, sourcePlaceholder } from '@/lib/ui/profiles/lora-copy'
 
 const hint = (...sourceKinds: string[]) => sourceHint({ sourceKinds } as never)
 
@@ -18,6 +18,15 @@ describe('sourceHint', () => {
 
   it('says any identifier will do when none is declared', () => {
     expect(hint()).toBe('Whatever identifier this provider accepts.')
+  })
+})
+
+describe('sourcePlaceholder', () => {
+  it('shows only the kinds a model takes', () => {
+    const example = (...sourceKinds: string[]) => sourcePlaceholder({ sourceKinds } as never)
+    expect(example('url', 'hf-repo')).toBe('owner/model-name or https://…/weights.safetensors')
+    expect(example('url')).toBe('https://…/weights.safetensors')
+    expect(example('provider-id')).toBe('')
   })
 })
 

@@ -32,3 +32,15 @@ export function resolveLoraScaleBounds(
     step: declared.step ?? DEFAULT_LORA_SCALE.step,
   };
 }
+
+/**
+ * A stored strength brought inside the range the model declares. A profile
+ * keeps the strength it was saved with when its model changes, and a value
+ * another model allowed can be one this model rejects. With no declared range
+ * there is nothing to hold it to: the default bounds only shape the slider.
+ */
+export function clampLoraScale(scale: number, support: ImageLoraSupport): number {
+  const declared = support.scale;
+  if (!declared) return scale;
+  return Math.min(declared.max, Math.max(declared.min, scale));
+}

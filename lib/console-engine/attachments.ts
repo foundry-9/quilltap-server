@@ -32,6 +32,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { resolveOwnerStore } from '@/lib/mount-index/reach'
 import { storeMountFile } from '@/lib/mount-index/store-file'
+import { diskPathOf } from '@/lib/mount-index/indexed-place'
 import { convertWrittenSvgBlobs } from '@/lib/mount-index/svg-blob-conversion'
 import { nativeTextAttachmentMime } from '@/lib/mount-index/path-utils'
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types'
@@ -146,13 +147,48 @@ export function freeAttachmentName(name: string, taken: ReadonlySet<string>, als
   return `${stem}-${Date.now()}${ext}`
 }
 
-/** True when a General-relative path sits directly under `folder/`. */
+/** True when a General-relative path sits directly under `folder/` (`''` is the root of the store). */
 export function isDirectlyUnderFolder(folder: string, relativePath: string): boolean {
   const normalised = relativePath.replace(/\\/g, '/').replace(/^\/+/, '')
-  const prefix = `${folder}/`
+  const prefix = folder === '' ? '' : `${folder}/`
   if (!normalised.toLowerCase().startsWith(prefix.toLowerCase())) return false
   const rest = normalised.slice(prefix.length)
   return rest.length > 0 && !rest.includes('/')
+}
+
+/**
+ * The attachment folder as typed and, when a folder-backed General store has a
+ * symbolic link there, the folder it leads to: an upload is filed under that one
+ * (#1145). One stored before the folder became a link, or by an earlier version,
+ * is under the first.
+ */
+async function attachmentFolderPlaces(folder: string, mountPointId: string, repos: Repos): Promise<string[]> {
+  const store = await repos.docMountPoints.findById(mountPointId)
+  if (!store || store.mountType === 'database' || !store.basePath) return [folder]
+  try {
+    const real = await diskPathOf(store, folder)
+    if (real === folder) return [folder]
+    logger.debug('The attachment folder is elsewhere on disk', { mountPointId, folder, real })
+    return [folder, real]
+  } catch (error) {
+    logger.debug('The attachment folder cannot be followed on disk; looking under it as typed', {
+      mountPointId,
+      folder,
+      error: getErrorMessage(error),
+    })
+    return [folder]
+  }
+}
+
+/** Whether a file of the General store is directly under the attachment folder, wherever that really is. */
+async function isInAttachmentFolder(
+  folder: string,
+  link: { mountPointId: string; relativePath: string },
+  repos: Repos,
+): Promise<boolean> {
+  if (isDirectlyUnderFolder(folder, link.relativePath)) return true
+  const places = await attachmentFolderPlaces(folder, link.mountPointId, repos)
+  return places.some(place => isDirectlyUnderFolder(place, link.relativePath))
 }
 
 // ============================================================================
@@ -282,9 +318,10 @@ async function listFolderNames(folder: string, mountPointId: string): Promise<Se
   const repos = getRepositories()
   const names = new Set<string>()
   try {
+    const places = await attachmentFolderPlaces(folder, mountPointId, repos)
     const entries = await repos.docMountFileLinks.listForBrowser(mountPointId)
     for (const entry of entries) {
-      if (isDirectlyUnderFolder(folder, entry.relativePath)) {
+      if (places.some(place => isDirectlyUnderFolder(place, entry.relativePath))) {
         names.add(path.posix.basename(entry.relativePath))
       }
     }
@@ -311,7 +348,7 @@ export async function findConsoleAttachmentLink(folder: string, linkId: string, 
   if (!generalId) return null
   const link = await repos.docMountFileLinks.findByIdWithContent(linkId)
   if (!link) return null
-  if (link.mountPointId !== generalId || !isDirectlyUnderFolder(folder, link.relativePath)) return null
+  if (link.mountPointId !== generalId || !(await isInAttachmentFolder(folder, link, repos))) return null
   return link
 }
 
@@ -390,7 +427,7 @@ export async function discardConsoleAttachment(
     return 'missing'
   }
   const generalId = await getGeneralMountPointId()
-  if (!generalId || link.mountPointId !== generalId || !isDirectlyUnderFolder(folder, link.relativePath)) {
+  if (!generalId || link.mountPointId !== generalId || !(await isInAttachmentFolder(folder, link, repos))) {
     logger.debug('discardConsoleAttachment: kept (moved out of its folder)', {
       folder,
       linkId,

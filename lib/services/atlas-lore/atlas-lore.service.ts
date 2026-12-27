@@ -118,15 +118,16 @@ export async function runAtlasLoreDraft(
   const { repos, userId, connectionProfile, apiKey, input } = opts
   // Frames (`lib/chat/stream-frames.ts`), ending in `agentResult` or `error`.
   const encoder = new TextEncoder()
-  // Tools need a chat id only for scoping; nothing reads or writes a chat row with it.
-  const chatId = randomUUID()
+  // No chat is behind the run. Tools need an id for scoping, and the log lines
+  // one to share; it is made up, so it goes nowhere that names a chat row.
+  const runId = randomUUID()
 
   try {
     const target = await describeTarget(repos, input.target)
     const maxAgentTurns = await resolveBrahmaMaxAgentTurns()
 
     logger.debug('Atlas lore draft starting', {
-      chatId,
+      runId,
       searchStores: input.searchStores,
       targetScope: input.target.scope,
       takenNames: target.takenNames.length,
@@ -192,7 +193,7 @@ export async function runAtlasLoreDraft(
     })
 
     const toolContext: ToolExecutionContext = {
-      chatId,
+      chatId: runId,
       userId,
       // Operator surface only when the stores are open; the executor admits
       // only the slate built above, and nothing above `read`.
@@ -208,7 +209,7 @@ export async function runAtlasLoreDraft(
       repos,
       agentKind: 'drafting',
       userId,
-      chatId,
+      chatId: null,
       connectionProfile,
       apiKey,
       systemPrompt,
@@ -226,10 +227,10 @@ export async function runAtlasLoreDraft(
 
     if (!result.ok) {
       if (result.detail === 'aborted') {
-        logger.debug('Atlas lore draft aborted by the client', { chatId })
+        logger.debug('Atlas lore draft aborted by the client', { runId })
         return
       }
-      logger.debug('Atlas lore draft ended without an answer', { chatId, detail: result.detail })
+      logger.debug('Atlas lore draft ended without an answer', { runId, detail: result.detail })
       controller.enqueue(
         encodeErrorEvent(
           encoder,
@@ -244,12 +245,12 @@ export async function runAtlasLoreDraft(
     const { draft, structured } = parseAtlasLoreDraft(result.answer, input.subject)
     if (!structured) {
       logger.warn('Atlas lore draft answer had no readable frontmatter; kept it whole as knowledge', {
-        chatId,
+        runId,
         answerLength: result.answer.length,
       })
     }
     logger.debug('Atlas lore draft complete', {
-      chatId,
+      runId,
       structured,
       aliasCount: draft.aliases.length,
       hasGraphicPrompt: !!draft.graphicPrompt,
@@ -260,11 +261,11 @@ export async function runAtlasLoreDraft(
     controller.enqueue(encodeAgentResultEvent(encoder, { draft, structured }, connectionProfile, result))
   } catch (error) {
     if (signal?.aborted) {
-      logger.debug('Atlas lore draft aborted by the client (during a throw)', { chatId })
+      logger.debug('Atlas lore draft aborted by the client (during a throw)', { runId })
       return
     }
     const detail = getErrorMessage(error)
-    logger.error('Atlas lore draft failed', { chatId, error: detail })
+    logger.error('Atlas lore draft failed', { runId, error: detail })
     controller.enqueue(
       encodeErrorEvent(
         encoder,

@@ -17,8 +17,8 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { DocMountBlobWithLink } from '@/lib/database/repositories/doc-mount-blobs.repository';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
+import { findFileEntry } from './indexed-place';
 import { isStoredSvgDocument } from './path-utils';
-import { isSvgFilePath } from './text-file-types';
 
 const logger = createServiceLogger('MountIndex:LinkCaption');
 
@@ -30,19 +30,25 @@ export interface CaptionTarget {
   blobId: string | null;
 }
 
-/** The link at a path, when the file there may carry a caption; else null. */
+/**
+ * The link at a path, when the file there may carry a caption; else null. An
+ * upload named through a linked folder has its link under its own path
+ * (`findFileEntry`, #1147).
+ */
 export async function captionTargetAt(
   mountPointId: string,
   relativePath: string,
-  repos: CaptionRepos,
+  repos: CaptionRepos & Pick<RepositoryContainer, 'docMountPoints'>,
 ): Promise<CaptionTarget | null> {
   const blob = await repos.docMountBlobs.findByMountPointAndPath(mountPointId, relativePath);
   if (blob) return { linkId: blob.linkId, blobId: blob.id };
-  if (!isSvgFilePath(relativePath)) return null;
-  const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
-  if (!link || !isStoredSvgDocument(link)) return null;
-  logger.debug('Caption target is an SVG kept as a document', { mountPointId, relativePath, linkId: link.id });
-  return { linkId: link.id, blobId: null };
+  const store = await repos.docMountPoints.findById(mountPointId);
+  const link = store ? await findFileEntry(store, relativePath, repos) : null;
+  if (!link) return null;
+  logger.debug('No blob at the path as typed; asking the file entry found for it', {
+    mountPointId, relativePath, indexedAt: link.relativePath, linkId: link.id,
+  });
+  return captionTargetOf(link, repos);
 }
 
 /** {@link captionTargetAt} for a link already in hand. */
@@ -61,6 +67,9 @@ export async function captionTargetOf(
  * Set (or, with `''`, clear) the caption of a link {@link captionTargetAt} or
  * {@link captionTargetOf} found. Answers the blob as it now is; null for an SVG kept as a document,
  * which has no blob to show.
+ *
+ * @throws Error when the caption was not stored. The blob repository logs a
+ * failed write and answers null, and a caller must not report that as saved.
  */
 export async function writeCaption(
   target: CaptionTarget,
@@ -70,12 +79,19 @@ export async function writeCaption(
   let blob: DocMountBlobWithLink | null = null;
   if (target.blobId) {
     blob = await repos.docMountBlobs.updateDescription(target.blobId, description, target.linkId);
+    if (!blob) throw captionNotSaved(target);
   } else {
-    await repos.docMountFileLinks.update(target.linkId, {
+    const link = await repos.docMountFileLinks.update(target.linkId, {
       description,
       descriptionUpdatedAt: new Date().toISOString(),
     });
+    if (!link) throw captionNotSaved(target);
   }
   logger.debug('Wrote a caption', { linkId: target.linkId, blobId: target.blobId, length: description.length });
   return blob;
+}
+
+function captionNotSaved(target: CaptionTarget): Error {
+  logger.warn('A caption was not saved', { linkId: target.linkId, blobId: target.blobId });
+  return new Error(`The description could not be saved on link ${target.linkId}`);
 }

@@ -80,11 +80,17 @@ jest.mock('@/lib/mount-index/database-store', () => ({
   databaseDocumentExists: jest.fn(),
   databaseFolderExists: jest.fn().mockResolvedValue(false),
   deleteDatabaseDocument: jest.fn(),
-  moveDatabaseDocument: jest.fn().mockResolvedValue(undefined),
+  moveDatabaseFile: jest.fn().mockResolvedValue(undefined),
   createDatabaseFolder: jest.fn(),
   deleteDatabaseFolder: jest.fn(),
   moveDatabaseFolder: jest.fn().mockResolvedValue(undefined),
   listDatabaseFiles: jest.fn(),
+}));
+
+// What closes the source is asked of the store itself; the integration suite covers it.
+jest.mock('@/lib/mount-index/file-ops', () => ({
+  ...jest.requireActual('@/lib/mount-index/file-ops'),
+  closingPolicyOf: jest.fn(async () => ({ embed: true, characterRead: true, characterWrite: true })),
 }));
 
 jest.mock('@/lib/mount-index/blob-transcode', () => ({

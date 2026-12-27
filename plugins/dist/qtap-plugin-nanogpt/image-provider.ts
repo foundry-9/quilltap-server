@@ -15,9 +15,8 @@ import type {
   ImageProvider as ImageProviderBase,
   ImageGenParams,
   ImageGenResponse,
-  ImageGenerationModelInfo,
-  ImageLoraSupport,
   ProviderOptionField,
+  ProviderOptionGroup,
   ProviderOptionsSchema,
 } from '@quilltap/plugin-sdk';
 import {
@@ -27,13 +26,16 @@ import {
   getQuilltapUserAgent,
 } from '@quilltap/plugin-sdk/runtime';
 import { openAIClient } from '@quilltap/plugin-sdk/openai-compatible';
-import { NANOGPT_BASE_URL, STATIC_IMAGE_MODELS, STATIC_IMAGE_MODEL_IDS } from './models';
+import { NANOGPT_BASE_URL, STATIC_IMAGE_MODEL_IDS } from './models';
 import {
+  adapterFailureHint,
   applyLoras,
   applyPassthroughParameters,
+  listsLoras,
   matchLoraFamily,
   NANOGPT_LORA_FAMILIES,
 } from './image-loras';
+import { applyImageDials, imageDials, type CatalogDial, type ImageDial } from './image-dials';
 import { fitImageShape } from './image-sizes';
 
 const logger = createPluginLogger('qtap-plugin-nanogpt');
@@ -49,6 +51,11 @@ export interface NanoGPTImageModelEntry {
     aspect_ratio?: string[];
     /** A bare list of tiers, or `{ values, default }` — both appear live. */
     quality?: string[] | { values?: string[]; default?: string };
+    /** Present on the few models that name their LoRA fields. */
+    loras?: { max_items?: number; url_fields?: string[] };
+    /** Present on the few models whose entry names them. */
+    num_inference_steps?: CatalogDial;
+    guidance_scale?: CatalogDial;
   };
   capabilities?: {
     image_generation?: boolean;
@@ -198,8 +205,8 @@ export class NanoGPTImageProvider implements ImageProviderBase {
 
     // NanoGPT's model-specific generation controls ride the request body as
     // flat keys alongside the OpenAI-compatible fields — the documented
-    // mechanism for `guidance_scale` / `num_inference_steps` / `strength` /
-    // `seed`, and the same channel the LoRA fields use. The OpenAI SDK
+    // mechanism for `guidance_scale` / `num_inference_steps` (which some models
+    // take under other names, see image-dials.ts) / `strength` / `seed`, and the same channel the LoRA fields use. The OpenAI SDK
     // serialises the params object as given, so extra keys travel; this is the
     // existing `seed` cast pattern, widened.
     const extraBody = requestParams as unknown as Record<string, unknown>;
@@ -209,12 +216,6 @@ export class NanoGPTImageProvider implements ImageProviderBase {
     }
     if (params.seed !== undefined) {
       extraBody.seed = params.seed;
-    }
-    if (params.guidanceScale !== undefined) {
-      extraBody.guidance_scale = params.guidanceScale;
-    }
-    if (params.steps !== undefined) {
-      extraBody.num_inference_steps = params.steps;
     }
     if (params.negativePrompt) {
       extraBody.negative_prompt = params.negativePrompt;
@@ -233,7 +234,28 @@ export class NanoGPTImageProvider implements ImageProviderBase {
       }
     }
 
-    const passthroughKeys = applyPassthroughParameters(extraBody, params.profileParameters);
+    // A profile keeps its steps and guidance when its model changes, so a value
+    // saved for another model is left out here rather than sent.
+    const dials = applyImageDials(extraBody, imageDials(model, sizeCatalog), params);
+    if (dials.dropped.length > 0) {
+      logger.debug('Leaving out steps or guidance the model does not take', {
+        context: 'NanoGPTImageProvider.generateImage',
+        model,
+        dropped: dials.dropped,
+      });
+    }
+    if (dials.fitted.length > 0) {
+      logger.debug('Bringing steps or guidance into the range the model takes', {
+        context: 'NanoGPTImageProvider.generateImage',
+        model,
+        fitted: dials.fitted,
+      });
+    }
+
+    const passthroughKeys = [
+      ...dials.keys,
+      ...applyPassthroughParameters(extraBody, params.profileParameters),
+    ];
     const applied = applyLoras(extraBody, model, params.loras, params.profileParameters);
 
     // Named rather than counted: when the dogfood run checks whether the flat
@@ -304,6 +326,18 @@ export class NanoGPTImageProvider implements ImageProviderBase {
         passthroughKeys,
         error: error instanceof Error ? error.message : String(error),
       });
+      // An adapter NanoGPT could not fetch comes back as a complaint about the
+      // prompt or the input pictures. Say so on the same error, which keeps
+      // its status for the callers that read it (#1149).
+      const hint = adapterFailureHint(error, applied.keys);
+      if (hint && error instanceof Error) {
+        logger.debug('Adding the unreachable-adapter hint to the NanoGPT image error', {
+          context: 'NanoGPTImageProvider.generateImage',
+          model,
+          loraKeys: applied.keys,
+        });
+        error.message = `${error.message} ${hint}`;
+      }
       throw error;
     }
 
@@ -428,57 +462,44 @@ export class NanoGPTImageProvider implements ImageProviderBase {
     const payload = (await response.json()) as { data?: NanoGPTImageModelEntry[] };
     const entries = Array.isArray(payload.data) ? payload.data : [];
 
+    const loraModels = entries.filter(listsLoras);
+
     detailedCatalog = new Map(entries.map((entry) => [entry.id, entry]));
     detailedCatalogFetchedAt = Date.now();
     logger.debug('Cached the detailed NanoGPT image catalog', {
       context: 'NanoGPTImageProvider.fetchDetailedCatalog',
       count: entries.length,
-      loraTagged: entries.filter((e) => e.tags?.includes('lora')).length,
+      loraModels: loraModels.length,
     });
+
+    // A LoRA model the dialect table lacks declares no LoRA support, so its
+    // profile cannot send adapters. Name it: this line is how the table is
+    // found to be out of date.
+    const unmapped = loraModels
+      .filter((e) => !matchLoraFamily(e.id))
+      .map((e) => e.id);
+    if (unmapped.length > 0) {
+      logger.warn('NanoGPT lists LoRA models whose request format this plugin does not know', {
+        context: 'NanoGPTImageProvider.fetchDetailedCatalog',
+        models: unmapped,
+      });
+    }
 
     return entries;
   }
 }
 
-/**
- * The image-generation models this plugin declares statically, enriched from
- * the cached live catalog where it has something to add.
- *
- * The static families carry a real `loraSupport` — cap, scale range and all —
- * because their wire dialect is known. A model the live catalog merely *tags*
- * `lora` gets capability without a dialect: one adapter, permissive scale, and
- * `applyLoras` will refuse to guess a spelling for it and say so. That is
- * deliberately better than inventing an indexed body the model would ignore.
- */
-export function getNanoGPTImageModels(): ImageGenerationModelInfo[] {
-  const models: ImageGenerationModelInfo[] = STATIC_IMAGE_MODELS.map((model) => ({ ...model }));
+const UNKNOWN_LORA_GROUP: ProviderOptionGroup = {
+  title: 'LoRA Adapters',
+  helpText:
+    "NanoGPT assures us that this model takes LoRA adapters, but the form in which it wishes to receive them is not known to this establishment. Until it is, none will be sent, and pictures are painted without. Any adapters this profile keeps remain in its possession, quite unharmed.",
+  fields: [],
+};
 
-  if (!catalogIsFresh()) {
-    return models;
-  }
-
-  const known = new Set(models.map((m) => m.id));
-  for (const entry of detailedCatalog!.values()) {
-    if (known.has(entry.id)) continue;
-    if (entry.capabilities?.image_generation !== true) continue;
-    if (!entry.tags?.includes('lora')) continue;
-    // A family the dialect table already covers by prefix needs no entry of
-    // its own — the host's longest-prefix match finds the declared one.
-    if (matchLoraFamily(entry.id)) continue;
-
-    models.push({
-      id: entry.id,
-      name: entry.name ?? entry.id,
-      description: entry.description,
-      supportedSizes: entry.supported_parameters?.resolutions,
-      loraSupport: {
-        maxLoras: 1,
-        sourceKinds: ['url', 'hf-repo'],
-      } satisfies ImageLoraSupport,
-    });
-  }
-
-  return models;
+/** The range a model takes and what a blank field gets, as far as NanoGPT states them. */
+function describeDial(dial: ImageDial): string {
+  const range = dial.min !== undefined && dial.max !== undefined ? `This model takes ${dial.min} to ${dial.max}. ` : '';
+  return range + (dial.default !== undefined ? `Blank leaves it at the model's own ${dial.default}.` : 'Blank leaves it to the model.');
 }
 
 /**
@@ -487,12 +508,15 @@ export function getNanoGPTImageModels(): ImageGenerationModelInfo[] {
  * Sizes and the image count come from the cached detailed catalog when it has
  * the model, so the picker offers what this model actually accepts rather than
  * one hardcoded list for two hundred models. The per-family extras
- * (steps, guidance, the fal preset, the pruna token) are gated with
- * `appliesToModels`, so a profile pointed at `hidream` is not offered a
- * `lora_preset` box it has no use for.
+ * (the fal preset, the pruna token) are gated with `appliesToModels`, so a
+ * profile pointed at `hidream` is not offered a `lora_preset` box it has no use
+ * for. Steps and guidance are in the schema only for a model that has them
+ * (`imageDials`).
  *
  * LoRA URLs and scales are deliberately absent: they are a structured
- * repeating pair with their own editor, declared through `loraSupport`.
+ * repeating pair with their own editor, declared through `loraSupport`. A model
+ * NanoGPT lists as taking adapters in a format this plugin does not know declares
+ * none, and a group with no fields says why its profile has no such editor.
  */
 export function getNanoGPTImageOptionsSchema(model?: string): ProviderOptionsSchema {
   const entry = catalogEntry(model);
@@ -543,37 +567,27 @@ export function getNanoGPTImageOptionsSchema(model?: string): ProviderOptionsSch
     });
   }
 
-  // Diffusion dials. NanoGPT documents these as model-specific generation
-  // controls; they mean nothing to the routed API models (GPT Image, Recraft),
-  // so they are offered only to the open-weight families that read them.
-  const diffusionModels = [
-    'flux-lora',
-    'flux-2-dev',
-    'flux-2-klein-4b',
-    'flux-2-klein-9b',
-    'z-image-turbo-lora',
-    'hidream',
-    'wavespeed-ai/*',
-    'pruna-ai/*',
-  ];
-
-  fields.push(
-    {
+  // Steps and guidance, only for a model that has them: anywhere else a value
+  // typed here would do nothing, and nobody would be told (#1142).
+  const dials = imageDials(model, entry?.supported_parameters);
+  if (dials.steps) {
+    fields.push({
       key: 'num_inference_steps',
       label: 'Inference Steps',
       type: 'number',
-      helpText: 'More steps, more refinement, more time and money. Blank leaves it to the model.',
-      appliesToModels: diffusionModels,
-    },
-    {
+      helpText: `More steps, more refinement, more time. ${describeDial(dials.steps)}`,
+      default: dials.steps.default,
+    });
+  }
+  if (dials.guidance) {
+    fields.push({
       key: 'guidance_scale',
       label: 'Guidance Scale',
       type: 'number',
-      helpText:
-        'How closely the model is held to the prompt. Low wanders and invents; high obeys and stiffens. Blank leaves it to the model.',
-      appliesToModels: diffusionModels,
-    },
-  );
+      helpText: `How closely the model is held to the prompt. Low wanders and invents; high obeys and stiffens. ${describeDial(dials.guidance)}`,
+      default: dials.guidance.default,
+    });
+  }
 
   // The fal-hosted flux-lora family is the only one that takes a named preset.
   fields.push({
@@ -607,6 +621,7 @@ export function getNanoGPTImageOptionsSchema(model?: string): ProviderOptionsSch
           "NanoGPT routes each request to the named model's own atelier, so these controls mean whatever that establishment takes them to mean — and the ones it has no use for are simply not offered. Sizes and the image count come from the model's own advertised capabilities where NanoGPT publishes them.",
         fields,
       },
+      ...(listsLoras(entry) && !matchLoraFamily(model) ? [UNKNOWN_LORA_GROUP] : []),
     ],
   };
 }

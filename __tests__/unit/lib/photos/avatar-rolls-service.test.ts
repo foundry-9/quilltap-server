@@ -389,14 +389,14 @@ describe('deleteAvatarRoll', () => {
   }
 
   beforeEach(() => {
-    // The door runs the caller's own step before the link goes, as the real one does.
+    // The door runs the caller's own step once the link is gone, as the real one does.
     mockDeleteStoredFile.mockImplementation(async (_linkId, opts) => {
-      await opts?.beforeRemove?.()
+      await opts?.afterRemove?.()
       return DELETED
     })
   })
 
-  it('deletes the roll link through deleteStoredFile, unbinding the chat seats before it goes', async () => {
+  it('deletes the roll link through deleteStoredFile, unbinding the chat seats', async () => {
     const repos = makeRepos({ rolls: [roll()] })
     repos.chats.findByCharacterId.mockResolvedValue([
       {
@@ -418,7 +418,7 @@ describe('deleteAvatarRoll', () => {
 
     expect(mockDeleteStoredFile).toHaveBeenCalledWith(
       'link-roll-1',
-      { dissociate: true, beforeRemove: expect.any(Function) },
+      { dissociate: true, afterRemove: expect.any(Function) },
       repos,
     )
     expect(repos.chats.update).toHaveBeenCalledWith('chat-1', {
@@ -461,6 +461,22 @@ describe('deleteAvatarRoll', () => {
 
     expect(repos.chats.update).toHaveBeenCalledWith('chat-1', { characterAvatars: {} })
     expect(result.deleted).toBe(true)
+  })
+
+  it('unbinds the other chats, and reports the roll deleted, when one chat cannot be updated', async () => {
+    const repos = makeRepos({ rolls: [roll()] })
+    repos.chats.findByCharacterId.mockResolvedValue(['chat-1', 'chat-2', 'chat-3'].map((id) => (
+      { id, characterAvatars: { [CHARACTER_ID]: { imageId: 'link-roll-1' } } }
+    )))
+    repos.chats.update.mockImplementation(async (id: string) => {
+      if (id === 'chat-2') throw new Error('database is locked')
+      return null
+    })
+
+    const result = await deleteAvatarRoll({ characterId: CHARACTER_ID, linkId: 'link-roll-1', repos: repos as any })
+
+    expect(result).toMatchObject({ deleted: true, chatsScrubbed: 2 })
+    expect(repos.chats.update).toHaveBeenCalledWith('chat-3', { characterAvatars: {} })
   })
 
   it('leaves a seat that names the roll by a retired row id alone (refactor 4.17 Phase 11)', async () => {

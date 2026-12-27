@@ -134,7 +134,7 @@ export const characters = defineResource({
     },
     '/api/v1/characters/[id]/photos/[linkId]': {
       DELETE: {
-        default: destructive("Remove a photo from the character's album through `deleteStoredFile`; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`, which clears the avatar pointers to it first", { query: deleteStoredFileQuery, response: 'CharacterPhotoRemovedResponse' }),
+        default: destructive("Remove a photo from the character's album through `deleteStoredFile`; refuses one in use (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`, which also clears the avatar pointers to it", { query: deleteStoredFileQuery, response: 'CharacterPhotoRemovedResponse' }),
       },
     },
     '/api/v1/characters/[id]/plugin-data': {

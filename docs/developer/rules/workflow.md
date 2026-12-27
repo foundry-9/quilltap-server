@@ -17,17 +17,42 @@ New defects are **GitHub issues** filed with the Bug issue form
   existing references stay valid. Never mint a new "bug N" number.
 - **File from the CLI** with `gh issue create --label bug`, writing the form's
   headings into the body: Severity, Who it bites, How it was found, Symptom,
-  Root cause (file and line), Why it survived, Fix site, How to verify. Filing an issue is
+  Root cause (file and line), Why it survived, Class, Fix site, How to verify. Filing an issue is
   outward-facing — confirm with the human first.
+- **Class is the kind of fault**, judged from the root cause: one option of the
+  form's Class field, copied as the form words it. The options are listed in
+  `.github/ISSUE_TEMPLATE/bug.yml` and nowhere else; each names the question in
+  [fault-classes.md](fault-classes.md) that would have found the bug. Leave the
+  heading out while the cause is unknown and add it when the fix finds it. The
+  classes are those of the tally in
+  [BUG_ORIGINS_5_0.md](../BUG_ORIGINS_5_0.md#what-the-faults-have-in-common), so
+  the next tally reads the `### Class` heading from the issue bodies
+  (`gh issue list --state all --label bug --json number,body`) and no one has to
+  read every issue again.
 - **Fixing one:** `Fixes #N` in the commit message, the Fix site filled in on the
   issue, and a closing comment saying what was done. Code comments and
   CHANGELOG entries cite it as `#N`.
+- **A fix covers the class, not the report.** Before writing it, name the rule
+  the bug breaks and find every place that rule applies: the function's other
+  callers, the sibling tools, routes, providers and surfaces, and the opposite
+  direction (source and destination, create and overwrite). Fix them at the door
+  in the same change, or file each case you leave. If the fix adds a guard, say
+  what the guard does to the next request that is not a duplicate. The closing
+  comment says where you looked and what you found there. The steps and the
+  reasons are in [fault-classes.md](fault-classes.md#fixing-a-bug-the-class-not-the-report):
+  of the 134 bugs found during the work on 5.0.1 to 5.0.3, 74 name an earlier
+  fix as part of why they survived.
+- **Why it survived is evidence.** Write it as what the work did not ask (the
+  second writer, the failed read, the other process), not only that a test was
+  missing. The tally in [BUG_ORIGINS_5_0.md](../BUG_ORIGINS_5_0.md#what-the-faults-have-in-common)
+  was made from those sections.
 
 ## Filing enhancements
 
 Planned work (a new feature, or a change to how one works) is a **GitHub issue** filed with the Enhancement issue form (`.github/ISSUE_TEMPLATE/enhancement.yml`), labelled `enhancement` and referred to as `#N`.
 
-- **The form is a short spec.** Its sections follow the specs in `docs/developer/features/`: Status, Priority, Area, Who it's for, How it came up, Waits on, The problem, What is wanted, Out of scope, Known state, Design, What it touches, Phases, Tests and verification, Open questions, Decisions of record, Spec file. Six are required (Status, Priority, Area, Who it's for, The problem, What is wanted), so an idea can be filed early and filled in on the issue as it is designed. Keep Status current, as a spec keeps its Status line, and move each answered open question to Decisions of record with its date.
+- **The form is a short spec.** Its sections follow the specs in `docs/developer/features/`: Status, Priority, Area, Who it's for, How it came up, Waits on, The problem, What is wanted, Out of scope, Known state, Design, The five questions, What it touches, Phases, Tests and verification, Open questions, Decisions of record, Spec file. Six are required (Status, Priority, Area, Who it's for, The problem, What is wanted), so an idea can be filed early and filled in on the issue as it is designed. Keep Status current, as a spec keeps its Status line, and move each answered open question to Decisions of record with its date.
+- **The five questions are answered before the status is Designed.** A spec that tells only the usual path produces the bugs a later hunt finds. Under The five questions (a section of the same name in a spec file), answer each of the [five questions](fault-classes.md) for this feature, in a line or a list: what can change while it runs; what each step does when it fails; every other writer of the data and every reader or copy of it (the list of readers is where a visibility rule leaks); where else the code will run and on what older data; and the empty, doubled, very large and slow cases. "None" is an answer when it comes with its reason. Under Tests and verification, name one test for each answer that is not "none". A phase that gives existing code a new caller says what that code took for granted.
 - **A design too long for an issue is a spec file.** An issue body holds at most 65,536 characters. A design that needs more, or that spans several issues (as the 4.17 refactor set does), is written under `docs/developer/features/`. The issue names the file under Spec file and keeps its own sections short. The file is the design of record, and the issue tracks it.
 - **File from the CLI** with `gh issue create --label enhancement`, writing each filled-in section as a `### ` heading in the form's order, which is the body the form itself produces. Leave out sections with nothing in them. As with a bug, filing is outward-facing, so confirm with the human first. Examples use invented names, never anything from the human's own instances.
 - **Building one:** `Fixes #N` in the commit that finishes it, `Refs #N` in a commit that lands one phase of several, a CHANGELOG entry citing `#N`, and a closing comment that says what was built and where it departed from the design. That comment does the job of a spec's *As built* or *Outcome* section. A spec file the issue links moves to `complete/` when its last phase lands.

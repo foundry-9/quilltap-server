@@ -5,7 +5,8 @@
  *  - It asks what uses the file first (portraits, overrides, attachments the
  *    file is filed for) and, without `dissociate`, deletes nothing and answers
  *    the uses.
- *  - With `dissociate` it takes the file out of those uses, then deletes.
+ *  - With `dissociate` it deletes the file, then takes it out of those uses. A
+ *    delete the store refuses or fails leaves every use as it was (#1139).
  *  - It deletes the link it is named, through the store's delete, by path; a
  *    second link to the same bytes (an album keep, a copy) is a different
  *    link and stays. Associations are asked over the link id alone (every
@@ -96,6 +97,7 @@ function setup(opts: {
   })
 
   mockRepos = {
+    docMountPoints: { findById: jest.fn(async (id: string) => ({ id, mountType: 'database', basePath: '' })) },
     docMountFileLinks: {
       findByIdWithContent: jest.fn(async (id: string) => links.get(id) ?? null),
       findByIdsWithContentOrThrow: jest.fn(async (ids: string[]) => ids.map((id) => links.get(id)).filter(Boolean)),
@@ -168,7 +170,7 @@ describe('deleteStoredFile', () => {
     expect(state.characters[0].defaultImageId).toBe('link-1')
   })
 
-  it('with dissociate, takes the file out of its uses, then deletes the link', async () => {
+  it('with dissociate, deletes the link, then takes the file out of its uses', async () => {
     const state = setup({
       links: [link('link-1', 'chat/map.webp')],
       subjects: { 'link-1': ['msg-1'] },
@@ -181,8 +183,8 @@ describe('deleteStoredFile', () => {
     mockRepos.characters.update.mockImplementation(async () => {
       order.push('dissociate')
     })
-    const beforeRemove = jest.fn(async () => {
-      order.push('beforeRemove')
+    const afterRemove = jest.fn(async () => {
+      order.push('afterRemove')
     })
     const realDeleteFile = mockDeleteFile.getMockImplementation()!
     mockDeleteFile.mockImplementation(async (input: unknown) => {
@@ -190,7 +192,7 @@ describe('deleteStoredFile', () => {
       return realDeleteFile(input)
     })
 
-    const result = await deleteStoredFile('link-1', { dissociate: true, beforeRemove }, mockRepos)
+    const result = await deleteStoredFile('link-1', { dissociate: true, afterRemove }, mockRepos)
 
     expect(result).toMatchObject({ status: 'deleted', linkId: 'link-1', dissociated: true })
     expect(state.messages[0]).toMatchObject({
@@ -202,9 +204,78 @@ describe('deleteStoredFile', () => {
     expect(mockRepos.docMountFileLinks.removeSubjects).toHaveBeenCalledWith('link-1')
     expect(mockDeleteFile).toHaveBeenCalledWith({ mountPointId: 'mp-uploads', relativePath: 'chat/map.webp' })
     expect(state.links.has('link-1')).toBe(false)
-    // Uses are cleared, then the caller's own step, then the link goes.
-    expect(order).toEqual(['dissociate', 'dissociate', 'beforeRemove', 'delete'])
+    // The link goes, then its uses are cleared, then the caller's own step.
+    expect(order).toEqual(['delete', 'dissociate', 'dissociate', 'afterRemove'])
     expect(cleanupThumbnails).toHaveBeenCalledWith('link-1', 'a'.repeat(64))
+  })
+
+  it('leaves every use as it was when the store fails the delete (#1139)', async () => {
+    const state = setup({
+      links: [link('link-1', 'portraits/elspeth.webp')],
+      subjects: { 'link-1': ['chat-1'] },
+      characters: [
+        { id: 'char-1', name: 'Elspeth Varrow', defaultImageId: 'link-1', avatarOverrides: [{ chatId: 'chat-1', imageId: 'link-1' }] },
+      ],
+      messages: [{ id: 'msg-1', type: 'message', content: 'My likeness.', attachments: ['link-1'] }],
+    })
+    mockDeleteFile.mockRejectedValue(new Error('EACCES: permission denied'))
+    const afterRemove = jest.fn(async () => undefined)
+
+    await expect(deleteStoredFile('link-1', { dissociate: true, afterRemove }, mockRepos)).rejects.toThrow('EACCES')
+
+    expect(state.characters[0]).toMatchObject({
+      defaultImageId: 'link-1', avatarOverrides: [{ chatId: 'chat-1', imageId: 'link-1' }],
+    })
+    expect(state.messages[0]).toMatchObject({ content: 'My likeness.', attachments: ['link-1'] })
+    expect(state.subjects.get('link-1')).toEqual(['chat-1'])
+    expect(afterRemove).not.toHaveBeenCalled()
+  })
+
+  it('clears the uses of a file that was gone before its delete reached it', async () => {
+    const state = setup({
+      links: [link('link-1', 'portraits/elspeth.webp')],
+      characters: [{ id: 'char-1', name: 'Elspeth Varrow', defaultImageId: 'link-1', avatarOverrides: [] }],
+    })
+    mockDeleteFile.mockImplementation(async () => {
+      state.links.delete('link-1')
+      return { deleted: false, mountPointId: 'mp-uploads', path: 'portraits/elspeth.webp' }
+    })
+
+    expect(await deleteStoredFile('link-1', { dissociate: true }, mockRepos)).toEqual({ status: 'not-found' })
+    expect(state.characters[0].defaultImageId).toBeNull()
+  })
+
+  it('deletes a file moved from under its delete at its new path', async () => {
+    const state = setup({
+      links: [link('link-1', 'portraits/elspeth.webp')],
+      characters: [{ id: 'char-1', name: 'Elspeth Varrow', defaultImageId: 'link-1', avatarOverrides: [] }],
+    })
+    mockDeleteFile.mockImplementationOnce(async () => {
+      state.links.set('link-1', link('link-1', 'portraits/renamed.webp'))
+      return { deleted: false, mountPointId: 'mp-uploads', path: 'portraits/elspeth.webp' }
+    })
+
+    expect(await deleteStoredFile('link-1', { dissociate: true }, mockRepos))
+      .toMatchObject({ status: 'deleted', relativePath: 'portraits/renamed.webp' })
+    expect(state.links.size).toBe(0)
+    expect(state.characters[0].defaultImageId).toBeNull()
+  })
+
+  it('keeps the uses, and says so, when the file is still there or its link cannot be read', async () => {
+    const inUse = () => setup({
+      links: [link('link-1', 'portraits/elspeth.webp')],
+      characters: [{ id: 'char-1', name: 'Elspeth Varrow', defaultImageId: 'link-1', avatarOverrides: [] }],
+    })
+    const kept = inUse()
+    mockDeleteFile.mockResolvedValue({ deleted: false, mountPointId: 'mp-uploads', path: 'portraits/elspeth.webp' })
+    await expect(deleteStoredFile('link-1', { dissociate: true }, mockRepos)).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect(kept.characters[0].defaultImageId).toBe('link-1')
+
+    const unread = inUse()
+    mockRepos.docMountFileLinks.findByIdsWithContentOrThrow.mockRejectedValue(new Error('disk I/O error'))
+    await expect(deleteStoredFile('link-1', { dissociate: true }, mockRepos)).rejects.toThrow('disk I/O error')
+    expect(unread.characters[0].defaultImageId).toBe('link-1')
+    expect(mockDeleteFile).not.toHaveBeenCalled()
   })
 
   it('deletes an unused link and clears its thumbnails by the link id', async () => {
@@ -263,8 +334,11 @@ describe('deleteStoredFile', () => {
   })
 
   it('answers not-found when the link was gone before the store delete reached it', async () => {
-    setup({ links: [link('link-1', 'chat/a.webp')] })
-    mockDeleteFile.mockResolvedValue({ deleted: false, mountPointId: 'mp-uploads', path: 'chat/a.webp' })
+    const state = setup({ links: [link('link-1', 'chat/a.webp')] })
+    mockDeleteFile.mockImplementation(async () => {
+      state.links.delete('link-1')
+      return { deleted: false, mountPointId: 'mp-uploads', path: 'chat/a.webp' }
+    })
 
     expect(await deleteStoredFile('link-1', {}, mockRepos)).toEqual({ status: 'not-found' })
     expect(cleanupThumbnails).not.toHaveBeenCalled()
@@ -351,6 +425,50 @@ describe('deleteStoredFiles', () => {
     expect(state.characters[0]).toMatchObject({ defaultImageId: null, avatarOverrides: [{ chatId: 'chat-2', imageId: 'link-keep' }] })
     expect(mockRepos.characters.update).toHaveBeenCalledTimes(2)
     expect(state.links.size).toBe(0)
+  })
+
+  it('stopped part-way, clears the uses of the files that went and keeps those of the rest (#1139)', async () => {
+    const state = setup({
+      links: [link('link-1', 'Trip/a.webp'), link('link-2', 'Trip/b.webp', 'content-2'), link('link-3', 'Trip/c.webp', 'content-3')],
+      subjects: { 'link-1': ['chat-1'], 'link-2': ['chat-1'] },
+      characters: [
+        { id: 'char-1', name: 'Ottoline', defaultImageId: 'link-1', avatarOverrides: [{ chatId: 'chat-3', imageId: 'link-3' }] },
+        { id: 'char-2', name: 'Elspeth Varrow', defaultImageId: 'link-2', avatarOverrides: [] },
+      ],
+      messages: [{ id: 'msg-1', type: 'message', content: 'Two views.', attachments: ['link-1', 'link-2'] }],
+    })
+    const realDeleteFile = mockDeleteFile.getMockImplementation()!
+    mockDeleteFile.mockImplementation(async (input: { relativePath: string }) => {
+      if (input.relativePath === 'Trip/b.webp') throw new Error('EACCES: permission denied')
+      return realDeleteFile(input)
+    })
+
+    await expect(deleteStoredFiles(IDS, { dissociate: true }, mockRepos)).rejects.toThrow('EACCES')
+
+    expect(Array.from(state.links.keys())).toEqual(['link-2', 'link-3'])
+    expect(state.characters[0]).toMatchObject({ defaultImageId: null, avatarOverrides: [{ chatId: 'chat-3', imageId: 'link-3' }] })
+    expect(state.characters[1].defaultImageId).toBe('link-2')
+    expect(state.messages[0].attachments).toEqual(['link-2'])
+    expect(state.messages[0].content).not.toContain('b.webp')
+    expect(state.subjects.get('link-2')).toEqual(['chat-1'])
+  })
+
+  it('keeps a file moved elsewhere while the uses were read, and its uses', async () => {
+    const state = setup({
+      links: [link('link-1', 'Trip/a.webp'), link('link-2', 'Trip/b.webp', 'content-2')],
+      characters: [
+        { id: 'char-1', name: 'Ottoline', defaultImageId: 'link-1', avatarOverrides: [] },
+        { id: 'char-2', name: 'Elspeth Varrow', defaultImageId: 'link-2', avatarOverrides: [] },
+      ],
+    })
+    mockRepos.docMountLinkMeta.findSubjectsByLinkIds.mockImplementationOnce(async () => {
+      state.links.set('link-1', link('link-1', 'Kept/a.webp'))
+      return new Map()
+    })
+
+    expect(await deleteStoredFiles(['link-1', 'link-2'], { dissociate: true }, mockRepos)).toMatchObject({ deleted: 1 })
+    expect(Array.from(state.links.values())).toEqual([expect.objectContaining({ id: 'link-1', relativePath: 'Kept/a.webp' })])
+    expect(state.characters.map((c) => c.defaultImageId)).toEqual(['link-1', null])
   })
 
   it('deletes files nothing uses without dissociating, and counts only what went', async () => {

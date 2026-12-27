@@ -15,7 +15,7 @@
  * `docs/developer/BACKGROUND_JOBS_CHILD.md`.
  */
 
-import { getRepositories } from '@/lib/repositories/factory';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { getMaxConcurrentJobs } from '@/lib/instance-settings';
 import type { Database } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
@@ -45,7 +45,7 @@ import { setMountChunkInvalidationListener } from '@/lib/mount-index/mount-chunk
 import { setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache';
 import { foldStorePath, isInsideStoreFolder } from '@/lib/mount-index/store-path-fold';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
-import type { MovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import type { MovedFileOrigin, RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { mergeDocumentEdit } from '@/lib/doc-edit/merge-edit';
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { policyFor } from '@/lib/doc-edit/document-policy';
@@ -491,7 +491,8 @@ async function applyWritesAtomically(
  *
  * The open documents (`chat_documents`, in the main database) of a file the
  * batch moves are re-pointed once the others have committed
- * ({@link followOpenDocuments}). The job's own writes to them stay in the main
+ * ({@link followOpenDocuments}), and those of a file it deletes are closed
+ * ({@link closeDeletedDocuments}). The job's own writes to them stay in the main
  * partition, but for the few that mean something else before a move than after
  * it ({@link openDocumentWritesThatWait}).
  *
@@ -508,8 +509,10 @@ export async function applyWritesUnsafe(
 ): Promise<void> {
   const parts = partitionWrites(writes);
   const movesFiles = writes.some(w => w.method === LINK_MOVE);
-  const waiting = movesFiles ? await openDocumentWritesThatWait(writes, jobId) : new Set<ChildWritePayload>();
-  if (waiting.size > 0) parts.main = parts.main.filter(w => !waiting.has(w));
+  const opens: WaitingOpens = movesFiles
+    ? await openDocumentWritesThatWait(writes, jobId)
+    : { waiting: new Set(), astray: new Map() };
+  if (opens.waiting.size > 0) parts.main = parts.main.filter(w => !opens.waiting.has(w));
   // Memory-id-keyed writes (`memories.update`) name no character; resolve
   // their owners now, while the row still exists to be read (bug 217).
   const memoryOwners = lookupMemoryOwners(memoryIdsNeedingOwnerLookup(writes), jobId);
@@ -529,7 +532,8 @@ export async function applyWritesUnsafe(
   }
 
   // Before the realtime hints go out, so that what they have read again is right.
-  if (movesFiles) await followOpenDocuments(writes, documents.made, waiting, jobId);
+  if (movesFiles) await followOpenDocuments(writes, documents.made, opens, jobId);
+  await closeDeletedDocuments(documents.removed, chatId, jobId);
 
   // After every partition commits, drop the per-job staging directory so we
   // don't accumulate empty `<dataDir>/files/.staging/<jobId>/` shells, then
@@ -700,6 +704,17 @@ interface MadeMove {
   to: FileAddress;
 }
 
+/** The writes to the open documents that are made after a batch's moves. */
+interface WaitingOpens {
+  waiting: Set<ChildWritePayload>;
+  /**
+   * The opens of a file the job moves, by the path it saw the file at, where
+   * somebody else had moved the file first: `from` is that path, and `to` is
+   * where the file is, kept up to date by {@link followOpenDocuments}.
+   */
+  astray: Map<ChildWritePayload, MadeMove[]>;
+}
+
 /** What became of the documents a partition wrote. */
 interface ReplayedDocuments {
   refused: RefusedDocumentWrite[];
@@ -707,8 +722,17 @@ interface ReplayedDocuments {
   written: Map<string, string>;
   /** Each buffered {@link LINK_MOVE} that was made in a database-backed store. */
   made: Map<ChildWritePayload, MadeMove>;
+  /** The files of database-backed stores that the batch deleted. */
+  removed: RemovedFile[];
   /** The whole partition failed and was rolled back: none of it was saved. */
   dropped?: boolean;
+}
+
+/** A file a batch deleted, where it was at that moment. */
+interface RemovedFile extends FileAddress {
+  hiddenFromCharacters: boolean;
+  /** Who is said to have deleted it; without one, nobody is told. */
+  deletedBy?: RemovedFileOrigin['deletedBy'];
 }
 
 /** The buffered write that deletes a file from a store. */
@@ -780,7 +804,10 @@ function createToTellOf(input: BufferedDocumentInput | undefined): boolean {
 interface BatchAddresses {
   /** The link that held each before any of the batch's writes ({@link addressesHeldBefore}). */
   before: ReadonlyMap<string, string>;
-  /** `before`, and each document the batch has written since. */
+  /**
+   * `before`, each document the batch has written since, and each path it has
+   * moved a file away from ({@link holdMovedFrom}).
+   */
   held: Set<string>;
   /**
    * Where the batch meant to make a new document and something else was there,
@@ -848,6 +875,9 @@ function jobDocumentKey(input: Pick<BufferedDocumentInput, 'mountPointId' | 'rel
  * character that files a document away and starts a new one in its place reads
  * the old one still there, the move being only buffered. In the same way, an
  * address found taken by a link that was not there before was filled by the job.
+ *
+ * A document somebody else deleted or moved before the batch is applied is not
+ * found here. If the job moved it too, that move says so ({@link holdMovedFrom}).
  */
 async function addressesHeldBefore(writes: ChildWritePayload[]): Promise<Map<string, string>> {
   const held = new Map<string, string>();
@@ -859,6 +889,37 @@ async function addressesHeldBefore(writes: ChildWritePayload[]): Promise<Map<str
     if (link) held.set(documentAddress(input), link.id);
   }
   return held;
+}
+
+/**
+ * Count the path a buffered move leaves among the addresses the job emptied
+ * itself, whatever becomes of the move: a new document the job wrote there
+ * later was meant for an empty path, and is saved although somebody else
+ * deleted or moved the original before the batch was applied (#1136). Where the
+ * original is still at the path, `unmoved` refuses the new document first.
+ *
+ * Only a later write is affected. One before the move replaces the document
+ * itself, and so does one after a rename that changes letter case alone. Such a
+ * rename after a move away puts the document back at its old path. If it is
+ * `gone`, a write there must not bring it back, so the path no longer counts.
+ * If it is not, the path stays: the job may yet delete the document there.
+ */
+function holdMovedFrom(w: ChildWritePayload, gone: boolean, addresses: BatchAddresses, jobId: string): void {
+  const [linkId, dest, origin] = w.args as [string, FileAddress, MovedFileOrigin | undefined];
+  if (!origin) return;
+  if (documentAddress(origin) === documentAddress(dest)) {
+    if (gone && addresses.held.delete(documentAddress(origin))) {
+      log.debug('A buffered move puts a document that is gone back at its old path; a rewrite there is of that document', {
+        jobId, linkId, mountPointId: origin.mountPointId, relativePath: origin.relativePath,
+      });
+    }
+    return;
+  }
+  if (addresses.held.has(documentAddress(origin))) return;
+  addresses.held.add(documentAddress(origin));
+  log.debug('Noted the path a buffered move leaves; a new document the job wrote there later may be saved', {
+    jobId, linkId, mountPointId: origin.mountPointId, relativePath: origin.relativePath,
+  });
 }
 
 /** Whether text is valid JSON, which never parses to `undefined`. */
@@ -914,7 +975,8 @@ type DocumentWriteAnswer = {
  * `{ pathGone }`. It is not written, which would bring the document back, and
  * it does not follow a move; it is refused and told (#1007). The exception is
  * a whole-file replacement of a document the job itself moved or deleted
- * earlier in the batch (`held`): that is a new file, and it is written.
+ * earlier in the batch (`held`): that is a new file, and it is written, also
+ * when somebody else had deleted or moved the original first (#1136).
  *
  * A new document whose path was taken meanwhile is answered `{ pathTaken }`,
  * and what is there is kept; the refusal is told when the document had content
@@ -1237,6 +1299,24 @@ async function databaseMoveOf(w: ChildWritePayload): Promise<MadeMove | null> {
   return { from: { mountPointId: link.mountPointId, relativePath: link.relativePath }, to: { mountPointId, relativePath } };
 }
 
+/**
+ * The file a buffered {@link LINK_DELETE} with a real link id is about to delete,
+ * for {@link closeDeletedDocuments}. Null in a folder-backed store, where the file
+ * went from disk when the tool ran and the job closed the open documents itself.
+ */
+async function databaseDeleteOf(w: ChildWritePayload): Promise<RemovedFile | null> {
+  const [linkId, origin] = w.args as [string, RemovedFileOrigin | undefined];
+  const { docMountFileLinks, docMountPoints } = getRepositories();
+  const link = await docMountFileLinks.findByIdWithContent(linkId);
+  if (!link || (await docMountPoints.findById(link.mountPointId))?.mountType !== 'database') return null;
+  return {
+    mountPointId: link.mountPointId,
+    relativePath: link.relativePath,
+    hiddenFromCharacters: link.allowCharacterRead === false || isUnderDisguisesFolder(link.relativePath),
+    ...(origin ? { deletedBy: origin.deletedBy } : {}),
+  };
+}
+
 /** A folder move that was left out ({@link refuseTakenFolderMove}). */
 interface UnmovedFolder {
   mountPointId: string;
@@ -1310,36 +1390,62 @@ async function insideUnmovedFolder(w: ChildWritePayload, linkId: string | null, 
  * destination, or its source with a new document written there since. What
  * follows that open waits with it, to keep the job's order.
  *
+ * So does an open of a file the job moves that somebody else had moved first
+ * ({@link WaitingOpens.astray}): no move of the batch starts from the path the
+ * job opened, so no entry there would follow the file.
+ *
  * Any other write comes to the same before the moves as after them. An open of
  * a moved file by its old path, which the job still sees it at, even comes out
  * right only before: the entry then follows the file.
  */
-async function openDocumentWritesThatWait(writes: ChildWritePayload[], jobId: string): Promise<Set<ChildWritePayload>> {
-  if (!writes.some(w => w.method === DOCUMENT_OPEN)) return new Set();
+async function openDocumentWritesThatWait(writes: ChildWritePayload[], jobId: string): Promise<WaitingOpens> {
+  if (!writes.some(w => w.method === DOCUMENT_OPEN)) return { waiting: new Set(), astray: new Map() };
   /** The addresses the job saw its moved files at. */
   const left = new Set<string>();
   /** The paths where another file is after a move than before it. */
   const passedOn = new Set<string>();
+  /** The files the job moves that are not where it saw them, by the address it saw. */
+  const strays = new Map<string, MadeMove>();
+  /** Of those addresses, the ones the job has moved the file away from by now. */
+  const strayLeft = new Set<string>();
+  const astray: WaitingOpens['astray'] = new Map();
   let from = writes.length;
   try {
+    // First, because the job may open a file before it moves it.
+    const moved = new Map<string, FileAddress | null>();
+    for (const w of writes) {
+      if (w.method !== LINK_MOVE) continue;
+      const [linkId, , origin] = w.args as [string, FileAddress, MovedFileOrigin | undefined];
+      if (moved.has(linkId) || bufferedLinkDocumentKey(linkId) !== null) continue;
+      const link = await getRepositories().docMountFileLinks.findByIdWithContent(linkId);
+      moved.set(linkId, link);
+      if (!link || !origin || documentAddress(link) === documentAddress(origin)) continue;
+      strays.set(documentAddress(origin), {
+        from: { mountPointId: origin.mountPointId, relativePath: origin.relativePath },
+        to: { mountPointId: link.mountPointId, relativePath: link.relativePath },
+      });
+    }
     for (const [at, w] of writes.entries()) {
       if (w.method === LINK_MOVE) {
-        const [linkId, dest] = w.args as [string, FileAddress];
-        let source = bufferedLinkDocumentKey(linkId);
-        if (source === null) {
-          const link = await getRepositories().docMountFileLinks.findByIdWithContent(linkId);
-          source = link && jobDocumentKey(link);
-        }
+        const [linkId, dest, origin] = w.args as [string, FileAddress, MovedFileOrigin | undefined];
+        if (origin && documentAddress(origin) === documentAddress(dest)) strayLeft.delete(documentAddress(origin));
+        else if (origin) strayLeft.add(documentAddress(origin));
+        const link = moved.get(linkId);
+        const source = bufferedLinkDocumentKey(linkId) ?? (link ? jobDocumentKey(link) : null);
         // Only the letter case changes, so it is the same file at the path.
         if (source === jobDocumentKey(dest)) continue;
         passedOn.add(dest.relativePath.toLowerCase());
         if (source) left.add(source);
-      } else if (w.method === DOCUMENT_OPEN && passedOn.has(openedPath(w))) {
-        from = at;
-        break;
+      } else if (w.method === DOCUMENT_OPEN) {
+        const opens = [...strays.values()].filter(stray => stray.from.relativePath.toLowerCase() === openedPath(w));
+        if (opens.length > 0) astray.set(w, opens);
+        if (opens.length > 0 || passedOn.has(openedPath(w))) from = Math.min(from, at);
       } else {
         const whole = wholeDocumentWrite(w);
-        if (whole && left.has(jobDocumentKey(whole))) passedOn.add(whole.relativePath.toLowerCase());
+        if (!whole) continue;
+        if (left.has(jobDocumentKey(whole))) passedOn.add(whole.relativePath.toLowerCase());
+        // A new document in the moved one's place: an open there is of that.
+        if (strayLeft.has(documentAddress(whole))) strays.delete(documentAddress(whole));
       }
     }
   } catch (err) {
@@ -1350,8 +1456,69 @@ async function openDocumentWritesThatWait(writes: ChildWritePayload[], jobId: st
     });
   }
   const waiting = new Set(writes.slice(from).filter(changesOpenDocuments));
-  log.debug('Sorted out which writes to the open documents wait for the moves of a batch', { jobId, waiting: waiting.size });
-  return waiting;
+  log.debug('Sorted out which writes to the open documents wait for the moves of a batch', {
+    jobId, waiting: waiting.size, astray: astray.size,
+  });
+  return { waiting, astray };
+}
+
+/**
+ * Make one of the job's opens of a file that somebody else had moved away
+ * before the batch was applied ({@link WaitingOpens.astray}), and take the
+ * entry to where the file is now. The job opened the entry the chat had for the
+ * file, if there was one, so that is first put back at the old path for the
+ * open to find: it keeps its id, by which the job may close it later.
+ *
+ * Only those entries go: any other at the path is not of this file. If the chat
+ * had an entry there already and there is a file at the path, it is that
+ * file's, and stays. Returns how many entries were moved.
+ */
+async function openWhereItWent(
+  w: ChildWritePayload,
+  strays: readonly MadeMove[],
+  follow: (move: MadeMove, only: ReadonlySet<string>) => Promise<number>,
+  jobId: string,
+): Promise<number> {
+  const { chatDocuments, docMountFileLinks } = getRepositories();
+  const entriesAt = async (filePath: string): Promise<Set<string>> => new Set(
+    (await chatDocuments.findByFilePath(filePath)).filter(row => row.chatId === w.args[0]).map(row => row.id),
+  );
+  const already = await entriesAt(openedPath(w));
+  const ofFile = new Set<string>();
+  if (already.size === 0) {
+    for (const { from, to } of strays) {
+      const entries = await entriesAt(to.relativePath);
+      if (entries.size === 0) continue;
+      await follow({ from: to, to: from }, entries);
+      entries.forEach(id => ofFile.add(id));
+    }
+  }
+  let opened: string | undefined;
+  let followed = 0;
+  try {
+    opened = (await applyRepositoryWrite(w) as { id?: string } | null | undefined)?.id;
+  } finally {
+    if (opened) ofFile.add(opened);
+    for (const stray of strays) {
+      const { mountPointId, relativePath } = stray.from;
+      if (opened && already.has(opened) && await docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath)) {
+        log.debug('An open document stays with the other file that is at its path now', { jobId, mountPointId, relativePath });
+        continue;
+      }
+      if (ofFile.size > 0) followed += await follow(stray, ofFile);
+    }
+  }
+  return followed;
+}
+
+/** The repositories as a sweep of the open documents sees them when it may touch only some entries. */
+function repositoriesWithOpenDocuments(only: ReadonlySet<string>): RepositoryContainer {
+  const repos = getRepositories();
+  const findByFilePath: typeof repos.chatDocuments.findByFilePath = async filePath =>
+    (await repos.chatDocuments.findByFilePath(filePath)).filter(row => only.has(row.id));
+  return Object.create(repos, {
+    chatDocuments: { value: Object.create(repos.chatDocuments, { findByFilePath: { value: findByFilePath } }) },
+  });
 }
 
 /**
@@ -1369,18 +1536,20 @@ async function openDocumentWritesThatWait(writes: ChildWritePayload[], jobId: st
 async function followOpenDocuments(
   writes: ChildWritePayload[],
   made: ReplayedDocuments['made'],
-  waiting: ReadonlySet<ChildWritePayload>,
+  { waiting, astray }: WaitingOpens,
   jobId: string,
 ): Promise<void> {
   const { sweepChatDocumentsAfterMove } = await import('@/lib/documents/core');
-  const follow = ({ from, to }: MadeMove): Promise<number> => sweepChatDocumentsAfterMove({
+  const follow = ({ from, to }: MadeMove, only?: ReadonlySet<string>): Promise<number> => sweepChatDocumentsAfterMove({
     scope: 'document_store',
     mountPoint: from.mountPointId,
     mountPointId: from.mountPointId,
     oldFilePath: from.relativePath,
     newFilePath: to.relativePath,
     newMountPointId: to.mountPointId,
-  }, { logFields: { jobId } });
+  }, { logFields: { jobId }, ...(only ? { repos: repositoriesWithOpenDocuments(only) } : {}) });
+  /** Every file an open of the job went astray from, with where it is as the moves are gone through. */
+  const strays = new Set([...astray.values()].flat());
   /** Where the file that was at an address is now, while the job has put no other there. */
   const vacated = new Map<string, MadeMove>();
   /** Every path a chat has a document at, so that a big folder's move is not a query for each file. */
@@ -1394,6 +1563,11 @@ async function followOpenDocuments(
     try {
       if (!move) {
         openPaths = null;
+        const wentAway = astray.get(w);
+        if (wentAway) {
+          followed += await openWhereItWent(w, wentAway, follow, jobId);
+          continue;
+        }
         await applyRepositoryWrite(w);
         if (w.method !== DOCUMENT_OPEN) continue;
         // Opened by the path the file had before the move: nothing is there now.
@@ -1403,6 +1577,9 @@ async function followOpenDocuments(
         continue;
       }
       const { from, to } = move;
+      for (const stray of strays) {
+        if (documentAddress(stray.to) === documentAddress(from)) stray.to = to;
+      }
       for (const [address, earlier] of vacated) {
         if (documentAddress(earlier.to) === documentAddress(from)) vacated.set(address, { from: earlier.from, to });
       }
@@ -1423,6 +1600,41 @@ async function followOpenDocuments(
   log.debug('Open documents settled after a batch that moves files', {
     jobId, moves: made.size, waited: waiting.size, followed,
   });
+}
+
+/**
+ * Close the documents that were open on the files a batch deleted in
+ * database-backed stores, and tell the other chats that had one open, as the tool
+ * does itself where a delete is not buffered (#1151). The job child closes nothing
+ * for such a delete, since it may yet be left out (`sweepChatDocumentsAfterDelete`).
+ * Run once the partitions have committed and the moves have been followed; a path
+ * that has a file again by then keeps its open documents. Best-effort.
+ */
+async function closeDeletedDocuments(removed: readonly RemovedFile[], chatId: string | undefined, jobId: string): Promise<void> {
+  if (removed.length === 0) return;
+  try {
+    // Most files a job deletes are open nowhere.
+    const openPaths = new Set((await getRepositories().chatDocuments.findPlaces()).map(row => row.filePath.toLowerCase()));
+    const open = removed.filter(({ relativePath }) => openPaths.has(relativePath.toLowerCase()));
+    if (open.length === 0) return;
+    const { closeDocumentsOfDeletedFile } = await import('@/lib/services/librarian-notifications/deleted-open-documents');
+    for (const { mountPointId, relativePath, hiddenFromCharacters, deletedBy } of open) {
+      await closeDocumentsOfDeletedFile(
+        {
+          scope: 'document_store', mountPoint: mountPointId, mountPointId, deletedPath: relativePath,
+          before: { ownPath: relativePath, throughLinks: [] },
+        },
+        {
+          ...(chatId ? { actingChatId: chatId } : {}),
+          origin: deletedBy ?? { kind: 'by-user' },
+          hiddenFromCharacters: hiddenFromCharacters || !deletedBy,
+        },
+      );
+    }
+    log.debug('Closed the documents open on files a batch deleted', { jobId, deleted: removed.length, wereOpen: open.length });
+  } catch (err) {
+    log.error('Could not close the documents open on files a committed batch deleted', { jobId, error: getErrorMessage(err) });
+  }
 }
 
 /** The buffered writes that change what a store holds, as a character's tools do. */
@@ -1682,7 +1894,7 @@ async function applyPartition(
   writes: ChildWritePayload[],
   jobId: string,
 ): Promise<ReplayedDocuments> {
-  if (writes.length === 0) return { refused: [], written: new Map(), made: new Map() };
+  if (writes.length === 0) return { refused: [], written: new Map(), made: new Map(), removed: [] };
   if (!db) {
     throw new Error(
       `Cannot apply ${partition} writes for job ${jobId}: database connection is not initialized`,
@@ -1702,6 +1914,7 @@ async function applyPartition(
   let refused: RefusedDocumentWrite[] = [];
   const written: ReplayedDocuments['written'] = new Map();
   const made: ReplayedDocuments['made'] = new Map();
+  const removed: RemovedFile[] = [];
 
   db.exec('BEGIN IMMEDIATE');
   // A replayed write drops its store's cached chunks before this transaction
@@ -1769,9 +1982,11 @@ async function applyPartition(
         if (!resolved) continue;
         w = resolved;
         if (w.method === LINK_MOVE) {
+          const gone = !(await getRepositories().docMountFileLinks.findByIdWithContent(w.args[0] as string));
+          holdMovedFrom(w, gone, addresses, jobId);
           // First, so that a file deleted out of a folder that was not moved
           // does not end the run of moves that stay with that folder.
-          if (!(await getRepositories().docMountFileLinks.findByIdWithContent(w.args[0] as string))) {
+          if (gone) {
             const lost = await refuseLostMove(w, deletedByJob, jobId);
             if (lost) refused = addLostMove(refused, lost);
             madeForNothing.push(...((w.args[2] as MovedFileOrigin | undefined)?.madeFolderIds ?? []));
@@ -1798,6 +2013,8 @@ async function applyPartition(
         } else {
           // The link is gone from here on, whichever paths it was written at.
           deletedByJob.add(w.args[0] as string);
+          const file = await databaseDeleteOf(w);
+          if (file) removed.push(file);
           for (const [key, linkId] of addresses.links) {
             if (linkId === w.args[0]) addresses.links.delete(key);
           }
@@ -1829,7 +2046,7 @@ async function applyPartition(
       });
     }
     db.exec('COMMIT');
-    return { refused, written, made };
+    return { refused, written, made, removed };
   } catch (err) {
     try { db.exec('ROLLBACK'); } catch { /* may already be rolled back */ }
     // Undo any file renames that completed before the throw.
@@ -1853,7 +2070,7 @@ async function applySecondaryBestEffort(
   writes: ChildWritePayload[],
   jobId: string,
 ): Promise<ReplayedDocuments> {
-  if (writes.length === 0) return { refused: [], written: new Map(), made: new Map() };
+  if (writes.length === 0) return { refused: [], written: new Map(), made: new Map(), removed: [] };
   try {
     return await applyPartition(partition, db, writes, jobId);
   } catch (err) {
@@ -1863,7 +2080,7 @@ async function applySecondaryBestEffort(
       writeCount: writes.length,
       error: getErrorMessage(err),
     });
-    return { refused: [], written: new Map(), made: new Map(), dropped: true };
+    return { refused: [], written: new Map(), made: new Map(), removed: [], dropped: true };
   }
 }
 

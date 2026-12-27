@@ -3,9 +3,12 @@
  *
  * GET /api/v1/mount-points/[id]/files - List indexed files for a mount point
  *
- * `{ files, folders }`: every file as a browser row (`DocMountBrowserEntry` —
- * no extracted text, plus its hard-link group and how many locations share
- * its content), and every folder path (empty ones included).
+ * `{ files, folders, albumFolder }`: every file as a browser row
+ * (`DocMountBrowserEntry` — no extracted text, plus its hard-link group and how
+ * many locations share its content), every folder path (empty ones included),
+ * and the folder the store's album is filed in when its `photos` folder is a
+ * symbolic link (null when it is not), since files and folders are listed where
+ * they really are (#1150).
  */
 
 import { createContextParamsHandler } from '@/lib/api/middleware';
@@ -13,6 +16,7 @@ import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
 import { notFound, serverError } from '@/lib/api/responses';
 import { listFilesystemFolders } from '@/lib/mount-index/scanner';
+import { linkedAlbumFolder } from '@/lib/photos/album-places';
 import { toError } from '@/lib/error-utils';
 
 // ============================================================================
@@ -29,9 +33,10 @@ export const GET = createContextParamsHandler<{ id: string }>(
         return notFound('Mount point');
       }
 
-      const [files, folderRows] = await Promise.all([
+      const [files, folderRows, albumFolder] = await Promise.all([
         repos.docMountFileLinks.listForBrowser(id),
         repos.docMountFolders.findByMountPointId(id),
+        linkedAlbumFolder(mountPoint),
       ]);
 
       // Database-backed mounts: folders live in `doc_mount_folders`.
@@ -57,9 +62,10 @@ export const GET = createContextParamsHandler<{ id: string }>(
         mountPointId: id,
         files: files.length,
         folders: folders.length,
+        albumFolder,
       });
 
-      return Response.json({ files, folders });
+      return Response.json({ files, folders, albumFolder });
     } catch (error) {
       logger.error('[Mount Points v1] Error listing files for mount point', { mountPointId: id }, toError(error));
       return serverError('Failed to list files for mount point');

@@ -130,7 +130,7 @@ describe('DELETE', () => {
     const res = await remove()
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ deleted: true })
-    expect(del).toHaveBeenCalledWith({ characterId: 'c1', linkId: 'f1', dissociate: false, repos: { tag: 'repos' } })
+    expect(del).toHaveBeenCalledWith({ characterId: 'c1', linkId: 'f1', dissociate: false, watchRemoval: expect.any(Function), repos: { tag: 'repos' } })
   })
 
   it('passes dissociate=true on, and answers FILE_HAS_ASSOCIATIONS while the roll is in use', async () => {
@@ -142,7 +142,7 @@ describe('DELETE', () => {
 
     del.mockResolvedValue({ deleted: true })
     expect((await remove(undefined, '?dissociate=true')).status).toBe(200)
-    expect(del).toHaveBeenLastCalledWith({ characterId: 'c1', linkId: 'f1', dissociate: true, repos: { tag: 'repos' } })
+    expect(del).toHaveBeenLastCalledWith({ characterId: 'c1', linkId: 'f1', dissociate: true, watchRemoval: expect.any(Function), repos: { tag: 'repos' } })
   })
 
   it('404 when nothing was deleted', async () => {

@@ -14,7 +14,7 @@ import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { postLibrarianAttachAnnouncement } from '@/lib/services/librarian-notifications/writer';
 import { generateImageDescription } from '@/lib/chat/file-attachment-fallback';
-import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
+import { isInAlbum } from '@/lib/photos/album-places';
 import { buildAttachDescriptionFromKeptImage } from '@/lib/photos/keep-image-markdown';
 import { isStoredSvgDocument, nativeTextAttachmentMime } from '@/lib/mount-index/path-utils';
 import { writeCaption, type CaptionTarget } from '@/lib/mount-index/link-caption';
@@ -433,7 +433,7 @@ async function handleAttachMountFile(
   // verbatim instead of running the vision LLM on top of what is, by
   // construction, a richer description than vision could produce.
   let described = NO_DESCRIPTION;
-  if (isPhotosRelativePath(relativePath)) {
+  if (await isInAlbum({ mountPointId, relativePath }, repos)) {
     const fromMarkdown = buildAttachDescriptionFromKeptImage(mountFile.extractedText);
     if (fromMarkdown) {
       described = { description: fromMarkdown, source: 'kept-image-markdown' };

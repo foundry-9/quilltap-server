@@ -109,6 +109,61 @@ describe('injectLibrarySource: which store', () => {
     expect(source.characterId()).toBe('char-1');
   });
 
+  describe('an album whose photos folder is a symbolic link (#1150)', () => {
+    const album = (files: object[], folders: string[] = [], albumFolder: string | null = 'pictures') =>
+      read(photosView('mp-shelf'), { 'GET /api/v1/mount-points/mp-shelf/files': { files, folders, albumFolder } }).source;
+
+    it('lists what is filed where the folder really is, under the album', async () => {
+      const source = album(
+        [listed('mp-shelf', 'gears.md'), listed('mp-shelf', 'pictures/dusk.webp'), listed('mp-shelf', 'Pictures/1926/dawn.webp'), listed('mp-shelf', 'pictures-old/x.webp')],
+        ['pictures', 'pictures/1926', 'pictures-old', 'drawings'],
+      );
+      await vi.waitFor(() => expect(paths(source)).toEqual(['pictures/dusk.webp', 'Pictures/1926/dawn.webp']));
+      expect(source.entries().map((entry) => entry.folder)).toEqual(['', '1926']);
+      expect(source.tree()).toEqual([{ path: '1926', itemCount: 1 }]);
+      expect(source.total()).toBe(2);
+      expect(source.root()).toBe('photos');
+      expect(source.listedFolder('1926')).toBe('pictures/1926');
+      expect(source.folderInView('pictures/1926')).toBe('1926');
+      expect(source.folderInView('photos')).toBe('');
+      expect(source.folderInView('drawings')).toBeNull();
+    });
+
+    it('keeps an upload still filed under photos/, and shows a file with a left-over entry once', async () => {
+      const source = album(
+        [
+          { ...listed('mp-shelf', 'photos/dusk.webp'), source: 'filesystem' },
+          { ...listed('mp-shelf', 'photos/1926/early.webp'), source: 'database' },
+          { ...listed('mp-shelf', 'photos/dawn.webp'), source: 'database' },
+          { ...listed('mp-shelf', 'pictures/Dusk.webp'), source: 'filesystem' },
+          { ...listed('mp-shelf', 'pictures/dawn.webp'), source: 'filesystem' },
+        ],
+        ['photos', 'photos/1926', 'pictures', 'Pictures/1926'],
+      );
+      // An upload is another file than the one at its path on disk, so both are there.
+      await vi.waitFor(() => expect(paths(source).sort()).toEqual(['photos/1926/early.webp', 'photos/dawn.webp', 'pictures/Dusk.webp', 'pictures/dawn.webp']));
+      expect(source.folders()).toEqual(['1926']);
+    });
+
+    it('is empty when the linked folder holds nothing, and stays at photos/ with no link', async () => {
+      const none = album([listed('mp-shelf', 'gears.md')], ['pictures']);
+      await vi.waitFor(() => expect(none.listingLoading()).toBe(false));
+      expect(none.entries()).toEqual([]);
+      expect(none.folders()).toEqual([]);
+      TestBed.resetTestingModule();
+      const plain = album([listed('mp-shelf', 'photos/dusk.webp'), listed('mp-shelf', 'pictures/dawn.webp')], [], null);
+      await vi.waitFor(() => expect(paths(plain)).toEqual(['photos/dusk.webp']));
+    });
+
+    it('leaves the whole store listed by its own folders', async () => {
+      const { source } = read(storeView('mp-shelf'), {
+        'GET /api/v1/mount-points/mp-shelf/files': { files: [listed('mp-shelf', 'pictures/dusk.webp')], folders: ['pictures'], albumFolder: 'pictures' },
+      });
+      await vi.waitFor(() => expect(source.entries().map((entry) => entry.folder)).toEqual(['pictures']));
+      expect(source.listedFolder('pictures')).toBe('pictures');
+    });
+  });
+
   it('follows the view to another store', async () => {
     const { source } = read(storeView('mp-shelf'));
     await vi.waitFor(() => expect(source.entries()).toHaveLength(3));

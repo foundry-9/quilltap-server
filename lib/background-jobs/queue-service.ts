@@ -7,7 +7,7 @@
 
 import type { z } from 'zod';
 import { getRepositories } from '@/lib/repositories/factory';
-import { BackgroundJobType, BackgroundJobTypeEnum, type BackgroundJob, type BackgroundJobStatus, type MessageEvent } from '@/lib/schemas/types';
+import { BackgroundJobStatusEnum, BackgroundJobType, BackgroundJobTypeEnum, type BackgroundJob, type BackgroundJobStatus, type MessageEvent } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
@@ -21,6 +21,7 @@ import type {
 } from '@/lib/schemas/job.types';
 import { MAINTENANCE_PHASES, type MaintenancePhase, type MaintenanceReason, type MaintenanceRunSettings } from '@/lib/memory/maintenance/types';
 import type { QueueStats } from '@/lib/database/repositories';
+import { currentTurnOpener, type JoinedTurn } from '@/lib/database/repositories/background-jobs.repository';
 import { ensureProcessorRunning } from './processor';
 import { ACTIVITY_KINDS, emptyActivityCounts, type ActivityKind } from './activity-kinds';
 import { getActivityCounts, getActivityStartTotals } from './activity-registry';
@@ -43,6 +44,7 @@ import {
 } from './maintenance/retention-constants';
 import { getErrorMessage } from '@/lib/error-utils';
 import { liveSwipeVariantIds } from '@/lib/chat/swipe-variants';
+import { isAutonomousTurnAnchor, opensTurn } from '@/lib/services/chat-message/turn-transcript';
 import { embeddingProfilesAwaitingKey } from './embedding-key-hold';
 
 /**
@@ -118,6 +120,16 @@ export interface MemoryExtractionPayload {
    * ({@link recordTurnReadThrough}).
    */
   readThroughMessageIds?: string[];
+  /**
+   * Written by an anchored job on its own row, never by an enqueue, when it
+   * leaves its turn to a follow-up ({@link recordTurnPutOff}).
+   */
+  putOff?: boolean;
+  /**
+   * Written on the stored rows, never by an enqueue, when the turn's opener is
+   * deleted and lines of the turn stay: where they went ({@link joinedTurnOf}).
+   */
+  joinedTurn?: JoinedTurn;
   /** @deprecated Rows finished before 5.0.3: only the last line read. */
   readThroughMessageId?: string;
   connectionProfileId: string;
@@ -885,6 +897,33 @@ function memoryExtractionKey(p: MemoryExtractionPayload): string {
   ]);
 }
 
+/**
+ * Whether two live jobs read the same stretch without a user message: a chat's
+ * greeting, which its own job closes with an anchor and a job handed on to it
+ * does not (#1130), or an autonomous room.
+ */
+function shareOpenerlessStretch(a: MemoryExtractionPayload, b: MemoryExtractionPayload): boolean {
+  const live = (p: MemoryExtractionPayload) =>
+    memoryExtractionPassOf(p) === 'turn' && !p.turnOpenerMessageId && !p.backfill && !p.extractAfterMessageId;
+  return a.chatId === b.chatId && live(a) && live(b);
+}
+
+/**
+ * Whether two jobs must not run side by side: they are of one turn, or both
+ * read a stretch without a user message from the same `turn` cursor. That is an
+ * autonomous room's speakers, and a greeting's own job, one handed on to it
+ * (#1130) and a reread of an edited greeting, which has no anchor although the
+ * greeting's live job has one. A job whose turn's opener was deleted is of the
+ * turn its lines joined: read beside a job of that one, they would be read twice.
+ */
+function runOneAtATime(first: MemoryExtractionPayload, second: MemoryExtractionPayload): boolean {
+  const [a, b] = [first, second].map(p => ({ ...p, turnOpenerMessageId: currentTurnOpener(p) }));
+  if (memoryExtractionKey(a) === memoryExtractionKey(b)) return true;
+  // A reread reads what a live job reads, and more.
+  const asLive = (p: MemoryExtractionPayload) => (p.reread && !p.extractionAnchorMessageId ? { ...p, backfill: false } : p);
+  return shareOpenerlessStretch(asLive(a), asLive(b));
+}
+
 /** How long a live turn job waits for another job of its turn before it looks again. */
 const TURN_EXTRACTION_WAIT_MS = 15_000;
 
@@ -892,6 +931,10 @@ const TURN_EXTRACTION_WAIT_MS = 15_000;
  * When a live turn's job, or a reread of a rewritten line's turn (#1009), must
  * wait because another job of the same turn is ahead of it, the time to try
  * again; null when it may run now (#956).
+ *
+ * An anchored job waits too, for another speaker's in an autonomous room as well
+ * ({@link runOneAtATime}). It waits only while that one runs: one due for a
+ * retry leaves its line to this job, which reads from the cursor on.
  *
  * A live job reads past the chat's `turn` cursor, which a running job commits
  * only as it completes. Two jobs of one turn side by side would both read the
@@ -905,19 +948,26 @@ const TURN_EXTRACTION_WAIT_MS = 15_000;
  */
 export async function turnExtractionWaitUntil(job: BackgroundJob): Promise<Date | null> {
   const payload = job.payload as unknown as MemoryExtractionPayload;
-  if (!isOpenEndedTurnExtraction(payload) && !payload.reread) return null;
+  const live = memoryExtractionPassOf(payload) === 'turn' && !payload.backfill && !payload.extractAfterMessageId;
+  if (!live && !payload.reread) return null;
   try {
     const others = await getRepositories().backgroundJobs.findAbsorbers('MEMORY_EXTRACTION', ['PROCESSING', 'FAILED'], {
       payloadField: 'chatId',
       payloadValue: payload.chatId,
     });
-    const key = memoryExtractionKey(payload);
+    // The deletion of an opener is noted on the stored row (`joinedTurn`), which
+    // the copy this job was started with can be older than.
+    const own = others.find(other => other.id === job.id)?.payload as unknown as MemoryExtractionPayload | undefined;
+    const mine = own?.joinedTurn ? { ...payload, joinedTurn: own.joinedTurn } : payload;
     const startOrder = (j: BackgroundJob) => `${j.startedAt ?? ''}|${j.createdAt}|${j.id}`;
     const ahead = others.filter(other => {
-      if (other.id === job.id || memoryExtractionKey(other.payload as unknown as MemoryExtractionPayload) !== key) return false;
+      const theirs = other.payload as unknown as MemoryExtractionPayload;
+      if (other.id === job.id || !runOneAtATime(mine, theirs)) return false;
+      const anotherSpeakers = !!mine.extractionAnchorMessageId && !!theirs.extractionAnchorMessageId
+        && mine.extractionAnchorMessageId !== theirs.extractionAnchorMessageId;
       return other.status === 'PROCESSING'
         ? startOrder(other) < startOrder(job)
-        : other.attempts < other.maxAttempts && other.createdAt < job.createdAt;
+        : !anotherSpeakers && other.attempts < other.maxAttempts && other.createdAt < job.createdAt;
     });
     logger.debug('[MemoryExtraction] Checked for another job of the same turn', {
       context: 'background-jobs.queue',
@@ -949,12 +999,13 @@ export async function turnExtractionWaitUntil(job: BackgroundJob): Promise<Date 
  * runs after a later turn's job has moved the chat's `turn` cursor on
  * ({@link turnReadThrough}). It names every message read, not only the last,
  * which may be deleted before or after the note is written (#1127). In the job
- * child the write lands with the job's others, as it completes. An anchored
- * turn has no follow-up and is not noted.
+ * child the write lands with the job's others, as it completes. An anchored job
+ * notes the lines it read itself. Its anchor alone says as much only while that
+ * message is in the chat, and lines can join a greeting later (#1130).
  */
 export async function recordTurnReadThrough(job: BackgroundJob, messageIds: readonly string[]): Promise<void> {
   const payload = job.payload as unknown as MemoryExtractionPayload;
-  if (messageIds.length === 0 || payload.extractionAnchorMessageId) return;
+  if (messageIds.length === 0) return;
   await getRepositories().backgroundJobs.update(job.id, {
     payload: { ...job.payload, readThroughMessageIds: [...messageIds] },
   });
@@ -968,12 +1019,33 @@ export async function recordTurnReadThrough(job: BackgroundJob, messageIds: read
 }
 
 /**
+ * Note on an anchored job's own row that it put its turn off and read nothing.
+ * Such a job otherwise counts, once completed, as having read as far as its
+ * anchor ({@link turnReadThrough}), and its follow-up would read nothing.
+ */
+export async function recordTurnPutOff(job: BackgroundJob): Promise<void> {
+  const payload = job.payload as unknown as MemoryExtractionPayload;
+  if (!payload.extractionAnchorMessageId) return;
+  await getRepositories().backgroundJobs.update(job.id, { payload: { ...job.payload, putOff: true } });
+  logger.debug('[MemoryExtraction] Noted that the job put its turn off', {
+    context: 'background-jobs.queue', jobId: job.id, chatId: payload.chatId,
+  });
+}
+
+/**
  * How far the finished jobs of this job's turn read it: the furthest message
  * any of them noted that is still in the chat, or the version that replaced it
- * (#1127). Null when there is none. The chat has one `turn` cursor, so once a later turn has
- * moved it, it no longer says which lines of this turn were read (#956).
+ * (#1127). Null when there is none. The chat has one `turn` cursor, so once a
+ * later turn has moved it, it no longer says which lines of this turn were read
+ * (#956).
+ *
+ * `from` is a message of the turn up to which it is known to be read. From the
+ * further of the two it goes on over every line that follows without a gap and
+ * that a finished job of any turn noted: lines read as part of a turn whose
+ * opener was deleted since are in this one now (#1130). It stops at the first
+ * line nobody noted, so no unread line is passed over.
  */
-export async function turnReadThrough(job: BackgroundJob): Promise<string | null> {
+export async function turnReadThrough(job: BackgroundJob, from: string | null = null): Promise<string | null> {
   const payload = job.payload as unknown as MemoryExtractionPayload;
   try {
     const finished = await getRepositories().backgroundJobs.findAbsorbers('MEMORY_EXTRACTION', ['COMPLETED'], {
@@ -981,18 +1053,31 @@ export async function turnReadThrough(job: BackgroundJob): Promise<string | null
       payloadValue: payload.chatId,
     });
     const key = memoryExtractionKey(payload);
-    const noted = new Set(finished
+    const finishedPayloads = finished
       .map(other => other.payload as unknown as MemoryExtractionPayload)
-      .filter(p => memoryExtractionKey(p) === key)
-      .flatMap(p => p.readThroughMessageIds ?? (p.readThroughMessageId ? [p.readThroughMessageId] : [])));
+      .filter(p => !p.putOff);
+    const noted = new Set<string | null>(finishedPayloads
+      .filter(p => memoryExtractionKey(p) === key || shareOpenerlessStretch(payload, p))
+      // An anchored job finished before 5.0.4 noted nothing: it read as far as its anchor.
+      .flatMap(p => p.readThroughMessageIds ?? [p.readThroughMessageId ?? p.extractionAnchorMessageId ?? null]));
+    noted.add(from);
+    noted.delete(null);
     let readThrough: string | null = null;
     if (noted.size > 0) {
       const messages = (await getRepositories().chats.getMessages(payload.chatId))
         .filter((m): m is MessageEvent => m.type === 'message');
-      const furthest = messages.findLast(m => noted.has(m.id));
-      readThrough = furthest?.swipeGroupId
-        ? liveSwipeVariantIds(messages).get(furthest.swipeGroupId) ?? furthest.id
-        : furthest?.id ?? null;
+      const live = liveSwipeVariantIds(messages);
+      const standing = (m: MessageEvent) => (m.swipeGroupId && live.get(m.swipeGroupId)) || m.id;
+      const notedByAny = new Set(finishedPayloads.flatMap(p => p.readThroughMessageIds ?? []));
+      const readByAny = new Set(messages.filter(m => notedByAny.has(m.id)).map(standing));
+      const start = messages.findLastIndex(m => noted.has(m.id));
+      if (start !== -1) readThrough = standing(messages[start]);
+      for (const m of start === -1 ? [] : messages.slice(start + 1)) {
+        if (opensTurn(m)) break;
+        if (!isAutonomousTurnAnchor(m) || standing(m) !== m.id) continue;
+        if (!readByAny.has(m.id)) break;
+        readThrough = m.id;
+      }
     }
     logger.debug('[MemoryExtraction] Looked up how far the turn was read', {
       context: 'background-jobs.queue',
@@ -1011,6 +1096,43 @@ export async function turnReadThrough(job: BackgroundJob): Promise<string | null
     });
     return null;
   }
+}
+
+/**
+ * Where the lines of a job's turn went when its opener was deleted (#1130): the
+ * opener of the turn they are in now (null: the greeting), and those of them
+ * still in the chat. Null when the opener was not deleted, or none is left.
+ *
+ * The note is on the stored row, written by the deletion
+ * (`noteTurnsJoinedByDeletion`): the running job's copy of its payload can be
+ * older, and so can a follow-up made from that copy, so every row of the same
+ * turn is looked at. A failed read throws, and the job fails for a retry.
+ */
+export async function joinedTurnOf(job: BackgroundJob): Promise<JoinedTurn | null> {
+  const { chatId, turnOpenerMessageId } = job.payload as unknown as MemoryExtractionPayload;
+  if (!turnOpenerMessageId) return null;
+  const inChat = new Set((await getRepositories().chats.getMessages(chatId)).map(m => m.id));
+  if (inChat.has(turnOpenerMessageId)) return null;
+  const jobs = await getRepositories().backgroundJobs.findAbsorbers('MEMORY_EXTRACTION', BackgroundJobStatusEnum.options, {
+    payloadField: 'chatId',
+    payloadValue: chatId,
+  });
+  const joined = jobs
+    .map(other => other.payload as unknown as MemoryExtractionPayload)
+    .filter(p => p.turnOpenerMessageId === turnOpenerMessageId)
+    .map(p => p.joinedTurn)
+    // An older note can name an opener that was deleted in its turn.
+    .find(j => j && (j.turnOpenerMessageId === null || inChat.has(j.turnOpenerMessageId)));
+  const lineIds = joined?.lineIds.filter(id => inChat.has(id)) ?? [];
+  logger.debug('[MemoryExtraction] Looked up where a deleted opener\'s turn went', {
+    context: 'background-jobs.queue',
+    jobId: job.id,
+    chatId,
+    turnOpenerMessageId,
+    joinedTurnOpenerMessageId: joined?.turnOpenerMessageId,
+    linesLeft: lineIds.length,
+  });
+  return joined && lineIds.length > 0 ? { turnOpenerMessageId: joined.turnOpenerMessageId, lineIds } : null;
 }
 
 /**

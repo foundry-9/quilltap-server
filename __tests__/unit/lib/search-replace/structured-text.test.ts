@@ -111,6 +111,20 @@ describe('rewriteDocumentText: front matter', () => {
     expect(result.text).toBe(`${block}New Town.\n`);
   });
 
+  it.each([
+    ['Windows line ends', '', '\r\n'],
+    ['a byte order mark', '\uFEFF', '\n'],
+    ['Windows line ends and a byte order mark', '\uFEFF', '\r\n'],
+  ])('rewrites the block of a file with %s, and keeps them', (_what, mark, lineEnd) => {
+    const file = (...lines: string[]) => mark + lines.join(lineEnd);
+    const text = file('---', 'name: Old Town', '# kept', 'types: [Old Town]', '---', 'Old Town sleeps.', '');
+    const result = ok(rewriteDocumentText('a.md', text, rename));
+    expect(result).toMatchObject({ count: 2, frontMatterSkipped: false });
+    expect(result.text).toBe(file('---', 'name: New Town', '# kept', 'types: [Old Town]', '---', 'New Town sleeps.', ''));
+    const bodyOnly = file('---', 'name:   Harbour', '---', 'Old Town sleeps.');
+    expect(ok(rewriteDocumentText('a.md', bodyOnly, rename)).text).toBe(file('---', 'name:   Harbour', '---', 'New Town sleeps.'));
+  });
+
   it('skips unreadable front matter that holds the term, and still rewrites the body', () => {
     const text = '---\nname: [Old Town\n---\nOld Town.\n';
     const result = ok(rewriteDocumentText('a.md', text, rename));

@@ -40,6 +40,9 @@ import { deleteDatabaseFolder } from '@/lib/mount-index/database-store';
 import { reindexAfterDatabaseWrite } from '@/lib/mount-index/post-write-reindex';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { extractBlobText } from '@/lib/mount-index/store-file';
+import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
+import type { WatchRemoval } from '@/lib/files/delete-stored-file';
+import { flagsToClose } from '@/lib/mount-index/hard-link-names';
 import { writeCaption } from '@/lib/mount-index/link-caption';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import type { DocMountFile } from '@/lib/schemas/mount-index.types';
@@ -78,7 +81,8 @@ export async function writeStoreFile(
   mountPointId: string,
   relativePath: string,
   bytes: Buffer,
-  times: { lastModified?: string; createdAt?: string | null }
+  times: { lastModified?: string; createdAt?: string | null },
+  closedAs?: DocumentPolicy
 ): Promise<string> {
   const repos = getRepositories();
   const fileName = path.posix.basename(relativePath);
@@ -102,6 +106,7 @@ export async function writeStoreFile(
       fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
       lastModified: times.lastModified,
       createdAt,
+      ...flagsToClose(relativePath, closedAs),
     });
     await reindexAfterDatabaseWrite(mountPointId, relativePath);
     emitDocumentWritten({ mountPointId, relativePath });
@@ -131,6 +136,7 @@ export async function writeStoreFile(
     normalizeImages: false,
     lastModified: times.lastModified,
     createdAt,
+    ...flagsToClose(relativePath, closedAs),
   });
   emitDocumentWritten({ mountPointId, relativePath });
 
@@ -175,7 +181,13 @@ export async function readStoreBytes(
 export async function applyStoreAction(
   mountPointId: string,
   action: SyncAction,
-  bytes: Buffer | null
+  bytes: Buffer | null,
+  { closedAs, watchRemoval }: {
+    /** What closes the file on disk, where its name in the store does not say so. */
+    closedAs?: DocumentPolicy;
+    /** Told of each file that is deleted, to close the documents open on it. */
+    watchRemoval?: WatchRemoval;
+  } = {}
 ): Promise<void> {
   const repos = getRepositories();
 
@@ -188,7 +200,7 @@ export async function applyStoreAction(
     case 'modify': {
       if (!bytes) throw new Error(`No bytes supplied for ${action.kind} ${action.relativePath}`);
       await assertUnchanged(mountPointId, action.relativePath, action.expectedStoreSha256);
-      await writeStoreFile(mountPointId, action.relativePath, bytes, action);
+      await writeStoreFile(mountPointId, action.relativePath, bytes, action, closedAs);
       return;
     }
 
@@ -221,7 +233,9 @@ export async function applyStoreAction(
 
     case 'delete': {
       if (!action.linkId) throw new Error(`No link to delete at ${action.relativePath}`);
+      const afterwards = await watchRemoval?.({ mountPointId, relativePath: action.relativePath });
       await repos.docMountFileLinks.deleteWithGC(action.linkId);
+      await afterwards?.();
       return;
     }
 

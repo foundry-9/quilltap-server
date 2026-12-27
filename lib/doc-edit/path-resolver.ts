@@ -30,6 +30,7 @@ import {
   readDatabaseDocument,
   writeDatabaseDocument,
   DatabaseStoreError,
+  type DocumentLinkFacts,
 } from '@/lib/mount-index/database-store';
 import {
   type TieredMountPool,
@@ -41,7 +42,9 @@ import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { isValidUtf8, normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { assertBasePathAvailable, BasePathUnavailableError } from '@/lib/mount-index/base-path-availability';
-import { moveFileOnDisk, type DiskMoveOutcome } from '@/lib/mount-index/move-file-on-disk';
+import { moveFileOnDisk, moveFolderOnDisk, type DiskMoveOutcome } from '@/lib/mount-index/move-file-on-disk';
+import { foldDiskPath } from '@/lib/mount-index/same-disk-file';
+import { findHeldUpload } from '@/lib/mount-index/indexed-place';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -216,6 +219,14 @@ export interface ResolvedPath {
    */
   entryPath?: string;
   /**
+   * `entryPath` as a path of the store, when it is inside and is not
+   * `relativePath` itself (a linked folder leads to it). A rule that goes by path
+   * asks about this one too: `diskRelativePath` is where the link leads, which
+   * says nothing of the folder the link is in, nor of an upload kept in the
+   * database at the link's own path.
+   */
+  entryRelativePath?: string;
+  /**
    * True when `entryPath` is outside the store, reached through a linked folder,
    * though the file it leads to is inside. Such a link can be read through, and
    * is refused a move or a delete.
@@ -236,6 +247,17 @@ export class PathResolutionError extends Error {
   ) {
     super(message);
     this.name = 'PathResolutionError';
+  }
+}
+
+/**
+ * No file is at a path, as far as the caller may know: nothing is there, or what
+ * is there is closed to characters. The two must read the same, so both are this
+ * one error, with the path in its canonical form.
+ */
+export class FileNotFoundError extends PathResolutionError {
+  constructor(relativePath: string) {
+    super(`File not found: ${relativePath}`, 'NOT_FOUND');
   }
 }
 
@@ -352,16 +374,22 @@ const GENERAL_BOUNDARY: BoundaryWording = {
   refusal: 'Path escapes the Quilltap General store',
 };
 
+/** The fields of {@link ResolvedPath} that say where a link at the end of the path is. */
+type LinkEntry = Pick<ResolvedPath, 'entryPath' | 'entryRelativePath' | 'entryOutsideBase'>;
+
 /** The entry fields of {@link ResolvedPath} for a path whose leaf is a symbolic link; none for any other. */
 async function linkEntryAt(
   absolutePath: string,
-  realBase: string
-): Promise<Pick<ResolvedPath, 'entryPath' | 'entryOutsideBase'>> {
+  realBase: string,
+  relativePath: string
+): Promise<LinkEntry> {
   const leaf = await fs.lstat(absolutePath).catch(() => null);
   if (!leaf?.isSymbolicLink()) return {};
   const { entryPath, inside } = await locateEntry(realBase, absolutePath);
   logger.debug('A path on disk ends in a symbolic link', { entryPath, outside: !inside });
-  return { entryPath, ...(inside ? {} : { entryOutsideBase: true }) };
+  if (!inside) return { entryPath, entryOutsideBase: true };
+  const entryRelativePath = path.relative(realBase, entryPath).split(path.sep).join('/');
+  return { entryPath, ...(entryRelativePath === relativePath ? {} : { entryRelativePath }) };
 }
 
 /**
@@ -377,7 +405,7 @@ async function resolveContained(
   baseDir: string,
   relativePath: string,
   boundary: BoundaryWording
-): Promise<{ realPath: string } & Pick<ResolvedPath, 'diskRelativePath' | 'entryPath' | 'entryOutsideBase'>> {
+): Promise<{ realPath: string } & LinkEntry & Pick<ResolvedPath, 'diskRelativePath'>> {
   try {
     const { absolutePath, realBase, realPath } = await resolveInsideDetailed(baseDir, relativePath, { realpath: true });
     // Both ends come back as the disk spells them, so what lies between them
@@ -388,7 +416,7 @@ async function resolveContained(
       realPath,
       ...(spelledOtherwise ? { diskRelativePath: onDisk } : {}),
       // A path whose real location is the one it spells has no link in it.
-      ...(onDisk !== relativePath ? await linkEntryAt(absolutePath, realBase) : {}),
+      ...(onDisk !== relativePath ? await linkEntryAt(absolutePath, realBase, relativePath) : {}),
     };
   } catch (err) {
     if (!(err instanceof PathOutsideBaseError)) throw err;
@@ -491,9 +519,29 @@ export async function resolveDocEditPath(
       characterId: context.characterId,
       context: 'disguises',
     });
-    throw new PathResolutionError(`File not found: ${canonicalPath}`, 'NOT_FOUND');
+    throw new FileNotFoundError(canonicalPath);
   }
 
+  const resolved = await resolveInScope(scope, canonicalPath, context);
+  // A linked folder, or a link at the end, can lead into Disguises/ from a path
+  // that does not name it; so can a linked folder to a link that is in there.
+  if (isHiddenFromCharacterCaller(resolved.diskRelativePath, context)
+    || isHiddenFromCharacterCaller(resolved.entryRelativePath, context)) {
+    logger.debug('Path resolver: a path leads into Disguises/ through a link; answered as not found', {
+      scope,
+      characterId: context.characterId,
+      context: 'disguises',
+    });
+    throw new FileNotFoundError(canonicalPath);
+  }
+  return resolved;
+}
+
+async function resolveInScope(
+  scope: DocEditScope,
+  canonicalPath: string,
+  context: PathResolutionContext
+): Promise<ResolvedPath> {
   if (scope === 'document_store') {
     return await resolveDocumentStorePath(canonicalPath, context);
   } else if (scope === 'project') {
@@ -731,12 +779,16 @@ async function resolveDocumentStorePath(
   // The own-vault core guard: the vault root and the core folders are closed
   // to an opaque character whatever she means to do there. Root-level files
   // are refused by the per-file gates, which know a file from a folder.
+  const resolved = await resolveInMount('document_store', mountPoint, relativePath, MOUNT_BOUNDARY);
   let ownVaultGuarded = false;
   if (context.guardOwnVault && context.characterId) {
     const ownVaultId = await resolveSelfVaultMountPointId(context.characterId);
     if (ownVaultId && ownVaultId === mountPoint.id) {
       ownVaultGuarded = true;
-      if (ownVaultPathSegments(relativePath).length === 0 || isUnderCoreFolder(relativePath)) {
+      // The path as typed, and where it leads on disk when that is another one.
+      const closed = [relativePath, resolved.diskRelativePath, resolved.entryRelativePath].some((p) =>
+        p !== undefined && (ownVaultPathSegments(p).length === 0 || isUnderCoreFolder(p)));
+      if (closed) {
         logger.info('Refused own-vault core path for an opaque character', {
           characterId: context.characterId,
           mountPointId: mountPoint.id,
@@ -749,7 +801,7 @@ async function resolveDocumentStorePath(
   const guardFlag = ownVaultGuarded ? { ownVaultGuarded: true } : {};
 
   return {
-    ...(await resolveInMount('document_store', mountPoint, relativePath, MOUNT_BOUNDARY)),
+    ...resolved,
     ...guardFlag,
   };
 }
@@ -1056,10 +1108,51 @@ export async function moveResolvedFile(
   return outcome;
 }
 
+/**
+ * {@link moveResolvedFile} for a folder that is in no store (a project's legacy
+ * directory), whole, with what `moveFolderOnDisk` does: a symbolic link to a
+ * folder moves as the link, the links in the folder still lead where they did,
+ * and anything at the destination, a broken link too, is `PATH_TAKEN`. A store's
+ * folder is moved by `folder-ops.ts`, which takes its index entries along.
+ */
+export async function moveResolvedFolder(from: ResolvedPath, to: ResolvedPath): Promise<void> {
+  const fromEntry = diskEntryOf(from);
+  const held = diskEntryOf(to);
+  // The resolver gives the disk's spelling, so a rename that changes only letter
+  // case names the source itself; the name asked for is put back.
+  const asked = path.posix.basename(to.relativePath);
+  const toEntry = foldDiskPath(path.basename(held)) === foldDiskPath(asked) ? path.join(path.dirname(held), asked) : held;
+  logger.debug('Moving a resolved folder', { from: from.relativePath, to: to.relativePath, link: from.entryPath !== undefined });
+  if ((await moveFolderOnDisk(fromEntry, toEntry)) === 'destination-taken') {
+    throw new PathResolutionError(`Something is already at ${to.relativePath}; nothing was moved.`, 'PATH_TAKEN');
+  }
+}
+
 /** Delete the on-disk file behind a filesystem-backed ResolvedPath: the link, where the path is a symbolic link. */
 export async function deleteResolvedFile(resolved: ResolvedPath): Promise<void> {
   logger.debug('Deleting resolved file', { path: resolved.relativePath });
   await fs.unlink(diskEntryOf(resolved));
+}
+
+const staleWrite = () =>
+  new Error(`File was modified by another process (mtime mismatch). Please reload and try again.`);
+
+/**
+ * The precondition of a write to a path with no file on disk. An upload the
+ * store keeps in the database is what the writer read there (#1131), so its time
+ * is compared as a file's is: a newer upload is not written over. With no upload
+ * either, the file was deleted meanwhile, and the write makes it again.
+ */
+async function assertHeldUploadUnchanged(target: ResolvedPath, expectedMtime: number): Promise<void> {
+  const store = target.mountPointId ? await getRepositories().docMountPoints.findById(target.mountPointId) : null;
+  const upload = store ? await findHeldUpload(store, target.relativePath) : null;
+  if (!upload) return;
+  const currentMtime = new Date(upload.lastModified).getTime();
+  if (currentMtime === expectedMtime) return;
+  logger.warn('Concurrency conflict on an upload kept in the database', {
+    mountPointId: target.mountPointId, relativePath: target.relativePath, expectedMtime, currentMtime,
+  });
+  throw staleWrite();
 }
 
 /**
@@ -1091,7 +1184,7 @@ export async function writeFileWithMtimeCheck(
   target: ResolvedPath,
   content: string,
   expectedMtime?: number,
-  opts: { createOnly?: boolean; neverReplace?: boolean; announced?: boolean; mergeBase?: string | null } = {}
+  opts: { createOnly?: boolean; neverReplace?: boolean; announced?: boolean; mergeBase?: string | null; linkFacts?: DocumentLinkFacts } = {}
 ): Promise<{ mtime: number }> {
   if (isDatabaseBacked(target)) {
     if (!target.mountPointId) {
@@ -1102,6 +1195,7 @@ export async function writeFileWithMtimeCheck(
         createOnly: true,
         ...(opts.neverReplace ? { neverReplace: true } : {}),
         ...(opts.announced ? { announced: true } : {}),
+        ...(opts.linkFacts ? { linkFacts: opts.linkFacts } : {}),
       });
     }
     if (opts.mergeBase !== undefined) {
@@ -1141,17 +1235,11 @@ export async function writeFileWithMtimeCheck(
             logger.warn(
               `Concurrency conflict on ${absolutePath}: expected mtime ${expectedMtime}, got ${currentMtime}`
             );
-            throw new Error(
-              `File was modified by another process (mtime mismatch). Please reload and try again.`
-            );
+            throw staleWrite();
           }
         } catch (statError) {
-          // File doesn't exist yet, which is fine - create it
-          if (
-            !(statError instanceof Error && 'code' in statError && (statError as NodeJS.ErrnoException).code === 'ENOENT')
-          ) {
-            throw statError;
-          }
+          if ((statError as NodeJS.ErrnoException)?.code !== 'ENOENT') throw statError;
+          await assertHeldUploadUnchanged(target, expectedMtime);
         }
       }
 

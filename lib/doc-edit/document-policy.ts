@@ -107,6 +107,9 @@ export function policyFromFrontmatterData(
  *
  * IMPORTANT: pass the RAW file content that still contains the frontmatter
  * block, not the frontmatter-stripped plain text used for chunking.
+ *
+ * A file saved on Windows (a byte order mark, `\r\n` line ends) says the same
+ * as any other: `parseFrontmatter` reads those too.
  */
 export function policyFromContent(content: string): DocumentPolicy {
   try {
@@ -123,6 +126,39 @@ export const CLOSED_DOCUMENT_POLICY: DocumentPolicy = {
   characterRead: false,
   characterWrite: false,
 };
+
+/** Both policies at once: whatever either of them closes is closed. */
+export function strictestPolicy(a: DocumentPolicy, b: DocumentPolicy): DocumentPolicy {
+  return {
+    embed: a.embed && b.embed,
+    characterRead: a.characterRead && b.characterRead,
+    characterWrite: a.characterWrite && b.characterWrite,
+  };
+}
+
+/**
+ * Whether characters may read a Markdown document the database holds, by its own
+ * text and folder, which is what the flags of its entry are made of. For a caller
+ * that puts documents into a character's prompt and has their text in hand: it asks
+ * nothing of the index, so it is right for a text the same job has just written too.
+ */
+export function isMarkdownOpenToCharacters(document: { relativePath: string; content?: string | null }): boolean {
+  return policyFor(document.relativePath, 'markdown', document.content ?? '').characterRead;
+}
+
+/**
+ * Whether a file is closed in a way its path does not ask for: a file that is
+ * not Markdown and holds the text of one that was (`notes.txt`, once a hard link
+ * of `notes.md`, or a copy of it). The flags are then all that says so, so
+ * whoever reads new text for such a file reads its frontmatter as Markdown
+ * ({@link policyFor} with the type `markdown`): a save leaves it closed until
+ * the person takes the line out, as in a Markdown file. Always false under
+ * `Disguises/`, where the path closes everything and the flags say nothing of the text.
+ */
+export function isClosedBeyondPath(relativePath: string, flags: DocumentPolicy): boolean {
+  const own = policyFor(relativePath, null, null);
+  return (own.embed && !flags.embed) || (own.characterRead && !flags.characterRead) || (own.characterWrite && !flags.characterWrite);
+}
 
 /**
  * What a diagram file gets: characters read and edit it with the doc tools

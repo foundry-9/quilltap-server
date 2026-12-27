@@ -9,9 +9,33 @@
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { locateEntry, PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { assertBasePathAvailable, BasePathUnavailableError } from './base-path-availability';
 import { FileOpError } from './file-op-error';
 
 const logger = createServiceLogger('MountIndex:ResolveFsAbsolute');
+
+/**
+ * Refuse a change to a folder-backed store whose own folder is not there (an
+ * unplugged drive, an unshared host path). Every path in it reads as missing
+ * then: a write would build the missing tree, and a delete or a move would take
+ * a file or folder that is still on the drive for one that is gone, and drop or
+ * re-file its index entries. Asked before anything is read or changed.
+ *
+ * @throws FileOpError('CONFLICT') when the store's folder cannot be reached
+ */
+export async function assertStoreFolderReachable(mp: DocMountPoint, relativePath: string): Promise<void> {
+  try {
+    await assertBasePathAvailable(mp.basePath);
+  } catch (err) {
+    if (!(err instanceof BasePathUnavailableError)) throw err;
+    logger.warn('Refusing to change a store whose folder cannot be reached', {
+      mountPointId: mp.id,
+      relativePath,
+      reason: err.reason,
+    });
+    throw new FileOpError(err.message, 'CONFLICT');
+  }
+}
 
 /**
  * The absolute path of a file in a folder-backed store.
@@ -24,8 +48,8 @@ const logger = createServiceLogger('MountIndex:ResolveFsAbsolute');
  * For a read or an in-place write, which follow a link. An operation on the
  * directory entry itself takes {@link resolveFsEntry}.
  *
- * @throws FileOpError('INVALID_PATH') when the store has no folder, or the
- *   path leaves it
+ * @throws FileOpError('INVALID_PATH') when the store has no folder, the path
+ *   leaves it, or its symbolic links go round in a circle
  */
 export function resolveFsAbsolute(mp: DocMountPoint, relativePath: string): string {
   if (!mp.basePath) {
@@ -47,6 +71,10 @@ export function resolveFsAbsolute(mp: DocMountPoint, relativePath: string): stri
         `Path escapes mount boundary: ${relativePath}`,
         'INVALID_PATH'
       );
+    }
+    if ((err as NodeJS.ErrnoException).code === 'ELOOP') {
+      logger.debug('Refusing a mount path whose links go round in a circle', { mountPointId: mp.id, relativePath });
+      throw new FileOpError(`Path goes round in a circle of symbolic links: ${relativePath}`, 'INVALID_PATH');
     }
     throw err;
   }

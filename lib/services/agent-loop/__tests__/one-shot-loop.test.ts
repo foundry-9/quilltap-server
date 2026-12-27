@@ -309,6 +309,18 @@ describe('runOneShotToolLoop — abort handling', () => {
   })
 })
 
+describe('runOneShotToolLoop — the chat a call is logged and accounted to (#1129)', () => {
+  it('names the chat the run was made for', async () => {
+    await runOneShotToolLoop(baseOpts())
+    expect(jest.mocked(streamMessage).mock.calls[0][0].chatId).toBe('c1')
+  })
+
+  it('names none when there is no chat, whatever id the tools were given', async () => {
+    await runOneShotToolLoop(baseOpts({ chatId: null, toolContext: { chatId: 'run-1', userId: 'u1' } as never }))
+    expect(jest.mocked(streamMessage).mock.calls[0][0].chatId).toBeUndefined()
+  })
+})
+
 describe('runOneShotToolLoop — logType passthrough', () => {
   it('passes opts.logType through to streamMessage', async () => {
     await runOneShotToolLoop(baseOpts({ logType: 'SCENARIO_BUILDER' as never }))

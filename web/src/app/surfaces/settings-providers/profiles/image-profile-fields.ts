@@ -45,6 +45,13 @@ import { LoraListEditor } from './lora-list-editor';
         [hfToken]="hfToken()"
         (lorasChanged)="setLoras($event)"
       />
+    } @else if (lorasUnsent()) {
+      <div role="status" class="qt-alert-warning">
+        This profile keeps {{ loras().length === 1 ? 'a LoRA adapter' : loras().length + ' LoRA adapters' }}, but
+        Quilltap has no means of presenting {{ loras().length === 1 ? 'it' : 'them' }} to this model, and pictures will
+        be painted without. Nothing is discarded: engage a model that accepts adapters and
+        {{ loras().length === 1 ? 'it resumes its post' : 'they resume their posts' }}.
+      </div>
     }
 
     <div class="flex items-center gap-2">
@@ -78,6 +85,18 @@ export class ImageProfileFields {
   protected readonly schema = computed(() => this.options.data()?.optionsSchema ?? null);
   protected readonly loraSupport = computed(() => this.options.data()?.loraSupport ?? null);
   protected readonly loras = computed(() => imageLoras(this.parameters()));
+  /**
+   * The profile holds adapters and this model's own answer declares no support,
+   * so every request leaves them out. A placeholder is the last model's answer.
+   */
+  protected readonly lorasUnsent = computed(
+    () =>
+      this.modelName() !== '' &&
+      this.options.isSuccess() &&
+      !this.options.isPlaceholderData() &&
+      this.loraSupport() === null &&
+      this.loras().length > 0,
+  );
   protected readonly hfToken = computed(() => {
     const token = this.parameters()['hf_api_token'];
     return typeof token === 'string' ? token : undefined;

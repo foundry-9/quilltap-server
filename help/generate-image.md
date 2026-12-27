@@ -31,7 +31,7 @@ In a chat, if you have typed a prompt or ticked any pictures, pressing Escape or
 
 A change here applies only to pictures you generate from this window. The profile itself keeps its saved values. The heading counts how many settings you have changed. **Restore the profile's settings** puts them all back. Choosing a different profile starts again from that profile's own values.
 
-The size or aspect ratio you see is the one the picture is made at. LoRA adapters are not shown here; a profile's adapters are always used. To change them, edit the profile.
+The size or aspect ratio you see is the one the picture is made at. LoRA adapters are not shown here. The profile's adapters are used when its model accepts them, up to that model's limit; otherwise the picture is made without them. To see which ones are used, or to change them, edit the profile. See **LoRA adapters** in [Image Generation Profiles](image-generation-profiles.md).
 
 ## Placeholders for characters
 

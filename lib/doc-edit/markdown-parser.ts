@@ -27,12 +27,41 @@ export interface ParsedFrontmatter {
   bodyStartOffset: number;
 }
 
+/** What a file saved on Windows may start with; no part of its text. */
+const BYTE_ORDER_MARK = '\uFEFF';
+
+/** A frontmatter block's opening line, after any byte order mark, with either kind of line end. */
+const FRONTMATTER_OPENING = /^\uFEFF?---(\r?\n)/;
+
+/** Whether a text may have a frontmatter block, from its first line alone. */
+export const opensWithFrontmatter = (content: string): boolean => FRONTMATTER_OPENING.test(content);
+
+/** A line without the `\r` that a Windows line end leaves on it. */
+export const withoutCarriageReturn = (line: string): string => (line.endsWith('\r') ? line.slice(0, -1) : line);
+
+/** The byte order mark a file starts with, or `''`. */
+export const byteOrderMarkOf = (content: string): string => (content.startsWith(BYTE_ORDER_MARK) ? BYTE_ORDER_MARK : '');
+
+/** A text as part of a file: with Windows line ends when the file's first line has one, else as given. */
+const withLineEndsOf = (content: string, text: string): string =>
+  (/^[^\n]*\r\n/.test(content) ? text.replace(/\r?\n/g, '\r\n') : text);
+
+/**
+ * A frontmatter block written with `\n`, as the start of the file it is for: after
+ * the file's byte order mark, and with the line ends of the file's first line.
+ */
+export function frontmatterAsIn(content: string, block: string): string {
+  return byteOrderMarkOf(content) + withLineEndsOf(content, block);
+}
+
 /**
  * Parse YAML frontmatter from file content.
- * Frontmatter must start at the very beginning of the file with `---`.
+ * Frontmatter must start at the very beginning of the file with `---`. A byte
+ * order mark before it and Windows line ends are read as any text editor reads
+ * them; the offsets answered are those of the content as given.
  */
 export function parseFrontmatter(content: string): ParsedFrontmatter {
-  if (!content.startsWith('---\n')) {
+  if (!opensWithFrontmatter(content)) {
     return {
       data: null,
       bodyStartLine: 0,
@@ -45,7 +74,7 @@ export function parseFrontmatter(content: string): ParsedFrontmatter {
 
   // Find the closing --- delimiter (must be on its own line)
   for (let i = 1; i < lines.length; i++) {
-    if (lines[i] === '---') {
+    if (withoutCarriageReturn(lines[i]) === '---') {
       closingIndex = i;
       break;
     }
@@ -62,7 +91,7 @@ export function parseFrontmatter(content: string): ParsedFrontmatter {
   }
 
   // Extract YAML content between delimiters
-  const yamlLines = lines.slice(1, closingIndex);
+  const yamlLines = lines.slice(1, closingIndex).map(withoutCarriageReturn);
   const yamlContent = yamlLines.join('\n');
 
   let parsedData: Record<string, unknown> | null = null;
@@ -104,7 +133,9 @@ export function serializeFrontmatter(data: Record<string, unknown>): string {
 
 /**
  * Update frontmatter in file content. Merges updates with existing frontmatter,
- * or creates a frontmatter block if none exists.
+ * or creates a frontmatter block if none exists. The block written has the line
+ * ends of the one it replaces (or of the file's first line), and a byte order mark
+ * stays at the start of the file.
  *
  * @param content - Full file content
  * @param updates - Key-value pairs to set (null value deletes a key)
@@ -135,10 +166,10 @@ export function updateFrontmatterInContent(
   }
 
   // Serialize new frontmatter
-  const newFrontmatter = serializeFrontmatter(newData);
+  const newFrontmatter = frontmatterAsIn(content, serializeFrontmatter(newData));
 
   // Extract body content
-  const bodyContent = content.substring(parsed.bodyStartOffset);
+  const bodyContent = content.substring(Math.max(parsed.bodyStartOffset, byteOrderMarkOf(content).length));
 
   return newFrontmatter + bodyContent;
 }
@@ -164,7 +195,8 @@ export interface HeadingInfo {
  * Parse all headings from markdown content into a tree with section ranges.
  * Each heading's content range extends to the next heading of same or higher level.
  *
- * Headings inside fenced code blocks (``` or ~~~) are ignored.
+ * Headings inside fenced code blocks (``` or ~~~) are ignored. Windows line ends
+ * are read as any other; the offsets are those of the content as given.
  */
 export function parseHeadingTree(content: string): HeadingInfo[] {
   const lines = content.split('\n');
@@ -195,7 +227,7 @@ export function parseHeadingTree(content: string): HeadingInfo[] {
 
     // Only parse headings outside code blocks
     if (!inCodeBlock) {
-      const match = line.match(/^(#{1,6})\s+(.+)$/);
+      const match = withoutCarriageReturn(line).match(/^(#{1,6})\s+(.+)$/);
       if (match) {
         const level = match[1].length;
         const text = match[2].trim();
@@ -299,6 +331,7 @@ export function readHeadingContent(content: string, heading: HeadingInfo): strin
 /**
  * Replace all content under a heading.
  * If preserveSubheadings is true, only replaces content before the first subheading.
+ * The new content takes the file's line ends.
  */
 export function replaceHeadingContent(
   content: string,
@@ -306,9 +339,10 @@ export function replaceHeadingContent(
   newContent: string,
   preserveSubheadings: boolean = true
 ): string {
+  const replacement = withLineEndsOf(content, newContent);
   if (!preserveSubheadings) {
     // Simple case: replace everything from contentStart to contentEnd
-    return content.substring(0, heading.contentStart) + newContent + content.substring(heading.contentEnd);
+    return content.substring(0, heading.contentStart) + replacement + content.substring(heading.contentEnd);
   }
 
   // Find first subheading (higher level number = deeper nesting) within this heading's section
@@ -329,7 +363,7 @@ export function replaceHeadingContent(
   // Replace only content before the first subheading
   return (
     content.substring(0, heading.contentStart) +
-    newContent +
+    replacement +
     content.substring(firstSubheadingOffset)
   );
 }

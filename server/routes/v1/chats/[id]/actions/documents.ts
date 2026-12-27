@@ -33,7 +33,7 @@ import {
   type AccessibleStoreOption,
   type LibraryTarget,
 } from '@/lib/documents/operator-doc-actions';
-import { documentExists, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
+import { documentExists, openDocumentsBeforeMove, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import {
   documentTargetFields,
   openDocumentFields,
@@ -59,6 +59,9 @@ import {
   contentHiddenFromCharacters,
   documentHiddenFromCharacters,
 } from '@/lib/services/librarian-notifications/writer';
+import { fileHiddenAtNewPath } from '@/lib/services/librarian-notifications/hidden-at-new-path';
+import { refreshDocumentMode } from '@/lib/chat-documents/document-mode';
+import { beforeDocumentDelete } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { getErrorMessage } from '@/lib/error-utils';
 import { MAX_RECENT_DOCUMENTS } from '@/lib/chat-documents/constants';
 import { recordedMountPoint, storeNameLookup } from '@/lib/chat-documents/store-ref';
@@ -326,30 +329,6 @@ export async function handleAccessibleStores(
 }
 
 /**
- * Recompute a chat's coarse `documentMode` flag from how many documents remain
- * open. With multiple documents allowed at once, the flag means "is Document
- * Mode engaged" — `split` while any document is open, `normal` once the last
- * one closes. The legacy single-pane route still reads this to decide whether to
- * show a pane. A `focus`-mode chat keeps `focus` while documents remain open so
- * the legacy route's full-width layout survives a sibling close.
- */
-async function refreshDocumentMode(
-  repos: RequestContext['repos'],
-  chatId: string,
-): Promise<void> {
-  const open = await repos.chatDocuments.findOpenForChat(chatId);
-  if (open.length === 0) {
-    await repos.chats.update(chatId, { documentMode: 'normal' } as Record<string, unknown>);
-    return;
-  }
-  const chat = await repos.chats.findById(chatId);
-  const current = (chat as { documentMode?: string } | null)?.documentMode;
-  if (current !== 'split' && current !== 'focus') {
-    await repos.chats.update(chatId, { documentMode: 'split' } as Record<string, unknown>);
-  }
-}
-
-/**
  * List every open document for a chat (oldest-opened first). The tabbed
  * workspace calls this on mount to restore one editor pane/tab per open
  * document. Content is fetched separately per document via `read-document`.
@@ -433,7 +412,7 @@ export async function handleOpenDocument(
       isNew: opened.isNew,
       origin: { kind: 'opened-by-user' },
       // A character_read:false document must not be announced to characters.
-      hiddenFromCharacters: contentHiddenFromCharacters(content, filePath),
+      hiddenFromCharacters: contentHiddenFromCharacters(content, filePath, opened.diskRelativePath),
     });
 
     return successResponse({
@@ -562,6 +541,26 @@ export async function handleResolveDocument(
 }
 
 /**
+ * The chat's closed entry for a document whose file is not there, or null. A
+ * file deleted elsewhere is closed in this chat too (`closeDocumentsOfDeletedFile`),
+ * but a pane that shows it with unsaved text saves that first, and the save makes
+ * the file again: the document is then open again as well (#1151). Asked before
+ * the write. A path that cannot be resolved is left for the write to answer.
+ */
+async function closedEntryOfMissingFile(
+  { repos }: RequestContext,
+  chatId: string,
+  chatContext: DocumentAccessContext,
+  target: { filePath: string; scope: DocEditScope; mountPoint?: string },
+): Promise<ChatDocument | null> {
+  const entry = (await repos.chatDocuments.findByChatId(chatId)).find((row) => row.filePath === target.filePath
+    && row.scope === target.scope && (row.mountPoint || null) === (target.mountPoint || null));
+  if (!entry || entry.isActive) return null;
+  const resolution = await resolveDocumentForRoute(chatContext, target, documentLog(chatId), 'write');
+  return resolution.ok && !(await documentExists(resolution.resolved)) ? entry : null;
+}
+
+/**
  * Write file content from the document editor
  */
 export async function handleWriteDocument(
@@ -577,12 +576,12 @@ export async function handleWriteDocument(
     return badRequest('Chat not found');
   }
 
+  const target = { filePath: data.filePath, scope: data.scope as DocEditScope, mountPoint: data.mountPoint };
+  const closedEntry = data.createOnly ? null : await closedEntryOfMissingFile(context, chatId, chatContext, target);
   const written = await writeDocumentResponse(
     chatContext,
     {
-      filePath: data.filePath,
-      scope: data.scope as DocEditScope,
-      mountPoint: data.mountPoint,
+      ...target,
       content: data.content,
       mtime: data.mtime,
       createOnly: data.createOnly,
@@ -592,6 +591,11 @@ export async function handleWriteDocument(
   if (!written.ok) {
     return written.response;
   }
+  if (closedEntry) {
+    logger.debug('A save made a deleted document again; it is open in its chat again', { chatId, chatDocumentId: closedEntry.id });
+    await context.repos.chatDocuments.update(closedEntry.id, { isActive: true });
+    await refreshDocumentMode(context.repos, chatId);
+  }
 
   const librarianMessage = data.diffContent
     ? await postLibrarianSaveAnnouncement({
@@ -599,7 +603,7 @@ export async function handleWriteDocument(
         diffContent: data.diffContent,
         // Derive from the content just written — its frontmatter is the
         // authority, and a brand-new hidden file isn't indexed yet.
-        hiddenFromCharacters: contentHiddenFromCharacters(data.content, data.filePath),
+        hiddenFromCharacters: contentHiddenFromCharacters(data.content, data.filePath, written.diskRelativePath),
       })
     : null;
 
@@ -657,12 +661,19 @@ export async function handleRenameDocument(
   }
   const resolvedOld = resolution.resolved;
   // Capture the read-policy BEFORE the rename moves the link off the old path,
-  // so a character_read:false document isn't announced to characters.
+  // so a character_read:false document isn't announced to characters. Nor is one
+  // that its new name closes (`notes.txt` renamed `notes.md`).
   const hiddenFromCharacters = await documentHiddenFromCharacters(
     resolvedOld.mountPointId,
     resolvedOld.relativePath,
-  );
+  ) || await fileHiddenAtNewPath(resolvedOld, { relativePath: newFilePath });
 
+  // Asked before the rename, as every move asks it (#1141): where a link leads
+  // is sure only while the file is still in its old place.
+  const before = await openDocumentsBeforeMove(
+    { scope: doc.scope, mountPoint: doc.mountPoint, mountPointId: resolvedOld.mountPointId, filePath: doc.filePath },
+    { repos, chatId },
+  );
   const renamed = await renameDocumentResponse(
     chatContext,
     resolvedOld,
@@ -690,6 +701,7 @@ export async function handleRenameDocument(
       oldFilePath: doc.filePath,
       newFilePath,
       newDisplayTitle,
+      before,
     },
     { repos, logFields: { chatId } },
   );
@@ -748,12 +760,11 @@ export async function handleDeleteDocument(
   const { resolved } = resolution;
 
   // Capture the read-policy BEFORE the delete removes the link row, so a
-  // character_read:false document isn't announced to characters.
-  const hiddenFromCharacters = await documentHiddenFromCharacters(
-    resolved.mountPointId,
-    resolved.relativePath,
+  // character_read:false document isn't announced to characters, and where it is open.
+  const { hiddenFromCharacters, closeDocuments } = await beforeDocumentDelete(
+    { scope: doc.scope, mountPoint: doc.mountPoint, mountPointId: resolved.mountPointId, relativePath: resolved.relativePath },
+    { repos, actingChatId: chatId, origin: async () => ({ kind: 'by-user' }) },
   );
-
   const deleted = await deleteDocumentResponse(resolved, target, documentLog(chatId));
   if (!deleted.ok) {
     return deleted.response;
@@ -761,6 +772,9 @@ export async function handleDeleteDocument(
 
   await repos.chatDocuments.closeDocumentById(chatId, doc.id);
   await refreshDocumentMode(repos, chatId);
+  // Every other place it is open: this chat by another path, other chats, a
+  // tab with no chat. This chat is told below.
+  await closeDocuments();
 
   const displayTitle = doc.displayTitle || path.basename(doc.filePath);
 

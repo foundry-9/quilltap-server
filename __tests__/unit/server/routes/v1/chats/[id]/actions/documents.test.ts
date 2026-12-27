@@ -74,7 +74,7 @@ describe('chats [id] document actions', () => {
           update: jest.fn(),
         },
         chatDocuments: {
-          findByChatId: jest.fn(),
+          findByChatId: jest.fn().mockResolvedValue([]),
           findRecentAcrossChats: jest.fn().mockResolvedValue([]),
           findActiveForChat: jest.fn(),
           openDocument: jest.fn(),

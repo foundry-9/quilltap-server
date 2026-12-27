@@ -34,6 +34,14 @@ var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
 var import_runtime = require("@quilltap/plugin-sdk/runtime");
 var logger = (0, import_runtime.createPluginLogger)("qtap-plugin-nanogpt");
 var INDEXED_SCALE = { min: 0, max: 4, default: 1, step: 0.1 };
+var THREE_FROM_ANYWHERE = {
+  dialect: "indexed",
+  support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
+};
+var THREE_BY_URL = {
+  dialect: "indexed",
+  support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url"] }
+};
 var NANOGPT_LORA_FAMILIES = [
   // ---- indexed: lora_url_N / lora_scale_N ---------------------------------
   {
@@ -54,12 +62,14 @@ var NANOGPT_LORA_FAMILIES = [
   {
     prefix: "wavespeed-ai/flux-2-klein-base-4b",
     dialect: "indexed",
-    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
+    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] },
+    retired: true
   },
   {
     prefix: "wavespeed-ai/flux-2-klein-base-9b",
     dialect: "indexed",
-    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
+    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] },
+    retired: true
   },
   {
     prefix: "z-image-turbo-lora",
@@ -69,8 +79,26 @@ var NANOGPT_LORA_FAMILIES = [
   {
     prefix: "wavespeed-ai/krea-v2/turbo-lora",
     dialect: "indexed",
-    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] }
+    support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ["url", "hf-repo"] },
+    retired: true
   },
+  { prefix: "flux-2-klein-base-4b/text-to-image-lora", ...THREE_FROM_ANYWHERE },
+  { prefix: "flux-2-klein-base-4b/edit-lora", ...THREE_FROM_ANYWHERE },
+  { prefix: "flux-2-klein-base-9b/text-to-image-lora", ...THREE_FROM_ANYWHERE },
+  { prefix: "flux-2-klein-base-9b/edit-lora", ...THREE_FROM_ANYWHERE },
+  { prefix: "krea-v2/turbo-lora", ...THREE_FROM_ANYWHERE },
+  { prefix: "minimax-h3/text-to-image", ...THREE_BY_URL },
+  { prefix: "minimax-h3/image-edit", ...THREE_BY_URL },
+  { prefix: "krea/v3/lora", ...THREE_BY_URL },
+  { prefix: "qwen-image-2.1/text-to-image-lora", ...THREE_BY_URL },
+  { prefix: "qwen-image-2.1/edit-lora", ...THREE_BY_URL },
+  { prefix: "anima/text-to-image-lora", ...THREE_BY_URL },
+  { prefix: "moss-image/text-to-image-lora", ...THREE_BY_URL },
+  { prefix: "p-h3-image", ...THREE_BY_URL },
+  { prefix: "blackforestlabs/flux-3/klein/text-to-image", ...THREE_BY_URL },
+  { prefix: "blackforestlabs/flux-3/klein/edit-image", ...THREE_BY_URL },
+  { prefix: "blackforestlabs/flux-3/klein/base/text-to-image", ...THREE_BY_URL },
+  { prefix: "blackforestlabs/flux-3/klein/base/edit-image", ...THREE_BY_URL },
   // ---- weights: lora_weights / lora_scale / hf_api_token ------------------
   {
     prefix: "pruna-ai/p-image/text-to-image-lora",
@@ -95,26 +123,27 @@ var NANOGPT_LORA_FAMILIES = [
   // ---- url: lora_url / lora_strength / lora_preset ------------------------
   {
     prefix: "flux-lora",
+    // `flux-lora/inpainting` has no LoRA field in NanoGPT's own studio, only a
+    // description that mentions adapters.
+    exact: true,
     dialect: "url",
     support: {
       maxLoras: 1,
       // fal's lora_strength floor is 0.1, not 0 — a zero would be rejected
       // rather than read as "no adapter".
-      scale: { min: 0.1, max: 4, default: 1, step: 0.1 },
+      scale: { min: 0.1, max: 4, default: 1, step: 0.05 },
       sourceKinds: ["url", "hf-repo"]
     }
   }
 ];
 function matchLoraFamily(model) {
   if (!model) return void 0;
-  return NANOGPT_LORA_FAMILIES.filter((family) => model === family.prefix || model.startsWith(family.prefix)).sort((a, b) => b.prefix.length - a.prefix.length)[0];
+  return NANOGPT_LORA_FAMILIES.filter((family) => model === family.prefix || !family.exact && model.startsWith(family.prefix)).sort((a, b) => b.prefix.length - a.prefix.length)[0];
 }
-var NANOGPT_PASSTHROUGH_KEYS = [
-  "num_inference_steps",
-  "guidance_scale",
-  "steps",
-  "strength"
-];
+function listsLoras(entry) {
+  return Boolean(entry?.tags?.includes("lora") || entry?.supported_parameters?.loras);
+}
+var NANOGPT_PASSTHROUGH_KEYS = ["strength"];
 function applyPassthroughParameters(body, profileParameters) {
   if (!profileParameters) return [];
   const attached = [];
@@ -196,6 +225,15 @@ function applyLoras(body, model, loras, profileParameters) {
   }
   return { keys, dropped, dialect: family.dialect };
 }
+function adapterFailureHint(error, loraKeys) {
+  const status = error?.status;
+  if (status !== 400 && status !== 422) return null;
+  if (!loraKeys.some((key) => /^lora_(url|weights)/.test(key))) return null;
+  const message = error instanceof Error ? error.message : String(error);
+  if (/lora/i.test(message)) return null;
+  return ADAPTER_FAILURE_HINT;
+}
+var ADAPTER_FAILURE_HINT = "This request carried a LoRA adapter, and NanoGPT gives this very answer when it cannot fetch one. Pray check that each adapter is a public, direct link to its weights file (or a public repository, where the model takes one) before blaming the prompt.";
 
 // plugins/dist/qtap-plugin-nanogpt/models.ts
 var NANOGPT_BASE_URL = "https://api.nano-gpt.com/api/v1";
@@ -299,7 +337,7 @@ var FLAGSHIP_IMAGE_MODELS = [
   { id: "flux-2-dev", name: "FLUX.2 Dev" },
   { id: "flux-2-pro", name: "FLUX.2 Pro" },
   { id: "recraft-v3", name: "Recraft V3" },
-  { id: "gpt-image-1.5", name: "GPT Image 1.5" }
+  { id: "gpt-image-2", name: "GPT Image 2" }
 ];
 var LORA_FAMILY_NAMES = {
   "flux-2-dev-lora": "FLUX.2 Dev LoRA",
@@ -309,6 +347,23 @@ var LORA_FAMILY_NAMES = {
   "wavespeed-ai/flux-2-klein-base-9b": "FLUX.2 Klein Base 9B (WaveSpeed)",
   "z-image-turbo-lora": "Z-Image Turbo LoRA",
   "wavespeed-ai/krea-v2/turbo-lora": "Krea V2 Turbo LoRA (WaveSpeed)",
+  "flux-2-klein-base-4b/text-to-image-lora": "FLUX.2 Klein Base 4B LoRA",
+  "flux-2-klein-base-4b/edit-lora": "FLUX.2 Klein Base 4B LoRA (edit)",
+  "flux-2-klein-base-9b/text-to-image-lora": "FLUX.2 Klein Base 9B LoRA",
+  "flux-2-klein-base-9b/edit-lora": "FLUX.2 Klein Base 9B LoRA (edit)",
+  "krea-v2/turbo-lora": "Krea V2 Turbo LoRA",
+  "krea/v3/lora": "Krea 3 LoRA",
+  "qwen-image-2.1/text-to-image-lora": "Qwen Image 2.1 LoRA",
+  "qwen-image-2.1/edit-lora": "Qwen Image 2.1 LoRA (edit)",
+  "anima/text-to-image-lora": "Anima LoRA",
+  "moss-image/text-to-image-lora": "MOSS Image LoRA",
+  "p-h3-image": "P-H3 Image",
+  "blackforestlabs/flux-3/klein/text-to-image": "FLUX.3 Klein",
+  "blackforestlabs/flux-3/klein/edit-image": "FLUX.3 Klein (edit)",
+  "blackforestlabs/flux-3/klein/base/text-to-image": "FLUX.3 Klein Base",
+  "blackforestlabs/flux-3/klein/base/edit-image": "FLUX.3 Klein Base (edit)",
+  "minimax-h3/text-to-image": "MiniMax H3 Image",
+  "minimax-h3/image-edit": "MiniMax H3 Image (edit)",
   "pruna-ai/p-image/text-to-image-lora": "Pruna P-Image LoRA (text to image)",
   "pruna-ai/p-image/edit-lora": "Pruna P-Image LoRA (edit)",
   "flux-lora": "FLUX LoRA (fal)"
@@ -322,7 +377,7 @@ var STATIC_IMAGE_MODELS = [
     loraSupport: family.support
   }))
 ];
-var STATIC_IMAGE_MODEL_IDS = STATIC_IMAGE_MODELS.map((m) => m.id);
+var STATIC_IMAGE_MODEL_IDS = STATIC_IMAGE_MODELS.map((m) => m.id).filter((id) => !NANOGPT_LORA_FAMILIES.some((family) => family.retired && family.prefix === id));
 var STATIC_EMBEDDING_MODELS = [
   {
     id: "text-embedding-3-small",
@@ -662,6 +717,112 @@ var NanoGPTProvider = class extends import_openai_compatible.OpenAICompatiblePro
 var import_runtime4 = require("@quilltap/plugin-sdk/runtime");
 var import_openai_compatible2 = require("@quilltap/plugin-sdk/openai-compatible");
 
+// plugins/dist/qtap-plugin-nanogpt/image-dials.ts
+var dial = (min, max, preset) => ({ min, max, default: preset });
+var underStudioNames = (steps, guidance, guidanceField = "CFGScale") => ({
+  steps: { ...steps, field: "steps" },
+  guidance: { ...guidance, field: guidanceField }
+});
+var STUDIO_DIALS = {
+  hidream: { steps: dial(10, 50, 50), guidance: dial(1, 15, 5) },
+  "hidream-i1-fast": { steps: dial(10, 50, 16), guidance: dial(1, 15, 1) },
+  "hidream-e1-1": { steps: dial(1, 50, 50), guidance: dial(0, 20, 3.5) },
+  "flux-lora": { steps: dial(1, 50, 28), guidance: dial(1, 20, 7) },
+  "flux-lora/inpainting": { steps: dial(1, 50, 28), guidance: dial(0, 35, 3.5) },
+  "flux-realism": { steps: dial(10, 50, 28), guidance: dial(1, 20, 7.5) },
+  "flux-dev-image-to-image": { steps: dial(10, 50, 40), guidance: dial(1, 12, 3.5) },
+  "flux-schnell": { steps: dial(1, 10, 4), guidance: dial(0, 5, 0) },
+  "flux-kontext": { guidance: dial(1, 12, 3.5) },
+  "juggernaut-z": { steps: dial(1, 50, 28), guidance: dial(0, 20, 3.5) },
+  "juggernaut-pro-flux": { steps: dial(10, 50, 30), guidance: dial(1, 15, 2.5) },
+  "juggernaut-lightning-flux": { steps: dial(1, 10, 4), guidance: dial(0.5, 5, 1) },
+  "stable-diffusion-v35-large": { steps: dial(1, 50, 28), guidance: dial(1, 20, 3.5) },
+  "stable-diffusion-v35-large/turbo": { steps: dial(1, 12, 4), guidance: dial(0, 20, 0) },
+  "qwen-image": { steps: dial(2, 50, 30), guidance: dial(1, 20, 2.5) },
+  "z-image-turbo": { steps: dial(1, 12, 9), guidance: dial(0, 20, 0) },
+  "ernie-image": { steps: dial(1, 100, 50), guidance: dial(1, 20, 5) },
+  "ernie-image/turbo": { steps: dial(1, 20, 8), guidance: dial(1, 20, 1) },
+  "boogu-image": { steps: dial(20, 50, 30), guidance: dial(1, 8, 4) },
+  "boogu-image/edit": { steps: dial(20, 50, 30), guidance: dial(1, 8, 4) },
+  "sensenova-u1-infographic": { steps: dial(10, 100, 50), guidance: dial(1, 10, 4) },
+  "seedream-v3": { guidance: dial(1, 10, 2.5) },
+  "speridlabs/iris-z": { steps: dial(1, 50, 50), guidance: dial(1, 20, 3.5) },
+  "speridlabs/iris-z/small": { steps: dial(1, 50, 50), guidance: dial(1, 20, 4) },
+  // The listing names both for this one; it is here for a cold catalog.
+  "moss-image": { steps: dial(1, 100, 50), guidance: dial(0, 10, 3) },
+  // ---- sent as `steps` and `CFGScale` (one as `cfg_scale`) ---------------
+  "runware:106@1": underStudioNames(dial(1, 50, 28), dial(1, 10, 2.5)),
+  "runware:107@1": underStudioNames(dial(1, 50, 28), dial(1, 10, 2.5)),
+  "fluently-xl": underStudioNames(dial(1, 50, 20), dial(1, 50, 7.5)),
+  "rev-animated": underStudioNames(dial(1, 50, 20), dial(1, 50, 7)),
+  proteus: underStudioNames(dial(10, 50, 20), dial(1, 15, 7.5)),
+  "dreamshaper-xl": underStudioNames(dial(1, 12, 6), dial(1, 10, 2)),
+  "dreamshaper-v1": underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  boltning: underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  "stoiqo-new-reality": underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  pixelwave: underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  "atomix-xl": underStudioNames(dial(1, 12, 12), dial(1, 15, 7.5)),
+  "cyberrealistic-pony-v9": underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  "cyberrealistic-xl": underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  "crystal-clear-xlightning": underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  "2dn-pony-v2": underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  "miusmius-xl": underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  "aniflatmix-anime": underStudioNames(dial(1, 12, 12), dial(1, 15, 7.5)),
+  "animagine-xl-31": underStudioNames(dial(1, 50, 28), dial(1, 15, 7)),
+  "aniflatmix-anime-sfwnsfw": underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  "infinite-illustrious": underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  "stable-diffusion-xl-turbo": underStudioNames(dial(1, 50, 4), dial(1, 15, 1)),
+  "hassaku-hentai": underStudioNames(dial(1, 12, 12), dial(1, 15, 7.5)),
+  "nsfw-gen-illustrious": underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  "artiwaifu-diffusion": underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  "wai-illustrious-sdxl": underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  "crystal-clear-xl": underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  "realpony-xl": underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  "custom-civitai": underStudioNames(dial(1, 60, 20), dial(1, 15, 7.5)),
+  "persona:376130@2456367": underStudioNames(dial(1, 50, 30), dial(1, 15, 6)),
+  "SDXL-ArliMix-v1": underStudioNames(dial(1, 100, 30), dial(1, 20, 7), "cfg_scale")
+};
+function settle(listed, known) {
+  if (listed === false) return void 0;
+  if (listed === true) return { ...known, field: void 0 };
+  return listed ?? known;
+}
+function imageDials(model, listed) {
+  if (!model) return {};
+  const known = Object.hasOwn(STUDIO_DIALS, model) ? STUDIO_DIALS[model] : void 0;
+  return {
+    steps: settle(listed?.num_inference_steps, known?.steps),
+    guidance: settle(listed?.guidance_scale, known?.guidance)
+  };
+}
+function fitDial(value, { min, max }) {
+  const wanted = typeof value === "string" ? Number(value) : value;
+  if (typeof wanted !== "number" || !Number.isFinite(wanted)) return value;
+  return Math.min(max ?? Infinity, Math.max(min ?? -Infinity, wanted));
+}
+function applyImageDials(body, dials, params) {
+  const keys = [];
+  const dropped = [];
+  const fitted = [];
+  const put = (key, offered, hostValue) => {
+    const saved = params.profileParameters?.[key];
+    const value = saved === void 0 || saved === null || saved === "" ? hostValue : saved;
+    if (value === void 0) return;
+    if (!offered) {
+      dropped.push(key);
+      return;
+    }
+    const sent = fitDial(value, offered);
+    const field = offered.field ?? key;
+    if (sent !== value && sent !== Number(value)) fitted.push({ key: field, saved: value, sent });
+    body[field] = sent;
+    keys.push(field);
+  };
+  put("num_inference_steps", dials.steps, params.steps);
+  put("guidance_scale", dials.guidance, params.guidanceScale);
+  return { keys, dropped, fitted };
+}
+
 // plugins/dist/qtap-plugin-nanogpt/image-sizes.ts
 var DEFAULT_AREA = 1024 * 1024;
 function parseDims(value) {
@@ -822,12 +983,6 @@ var NanoGPTImageProvider = class {
     if (params.seed !== void 0) {
       extraBody.seed = params.seed;
     }
-    if (params.guidanceScale !== void 0) {
-      extraBody.guidance_scale = params.guidanceScale;
-    }
-    if (params.steps !== void 0) {
-      extraBody.num_inference_steps = params.steps;
-    }
     if (params.negativePrompt) {
       extraBody.negative_prompt = params.negativePrompt;
     }
@@ -842,7 +997,25 @@ var NanoGPTImageProvider = class {
         });
       }
     }
-    const passthroughKeys = applyPassthroughParameters(extraBody, params.profileParameters);
+    const dials = applyImageDials(extraBody, imageDials(model, sizeCatalog), params);
+    if (dials.dropped.length > 0) {
+      logger4.debug("Leaving out steps or guidance the model does not take", {
+        context: "NanoGPTImageProvider.generateImage",
+        model,
+        dropped: dials.dropped
+      });
+    }
+    if (dials.fitted.length > 0) {
+      logger4.debug("Bringing steps or guidance into the range the model takes", {
+        context: "NanoGPTImageProvider.generateImage",
+        model,
+        fitted: dials.fitted
+      });
+    }
+    const passthroughKeys = [
+      ...dials.keys,
+      ...applyPassthroughParameters(extraBody, params.profileParameters)
+    ];
     const applied = applyLoras(extraBody, model, params.loras, params.profileParameters);
     logger4.debug("Posting NanoGPT image request", {
       context: "NanoGPTImageProvider.generateImage",
@@ -893,6 +1066,15 @@ var NanoGPTImageProvider = class {
         passthroughKeys,
         error: error instanceof Error ? error.message : String(error)
       });
+      const hint = adapterFailureHint(error, applied.keys);
+      if (hint && error instanceof Error) {
+        logger4.debug("Adding the unreachable-adapter hint to the NanoGPT image error", {
+          context: "NanoGPTImageProvider.generateImage",
+          model,
+          loraKeys: applied.keys
+        });
+        error.message = `${error.message} ${hint}`;
+      }
       throw error;
     }
     if (!("data" in response) || !response.data || !Array.isArray(response.data)) {
@@ -998,39 +1180,32 @@ var NanoGPTImageProvider = class {
     }
     const payload = await response.json();
     const entries = Array.isArray(payload.data) ? payload.data : [];
+    const loraModels = entries.filter(listsLoras);
     detailedCatalog = new Map(entries.map((entry) => [entry.id, entry]));
     detailedCatalogFetchedAt = Date.now();
     logger4.debug("Cached the detailed NanoGPT image catalog", {
       context: "NanoGPTImageProvider.fetchDetailedCatalog",
       count: entries.length,
-      loraTagged: entries.filter((e) => e.tags?.includes("lora")).length
+      loraModels: loraModels.length
     });
+    const unmapped = loraModels.filter((e) => !matchLoraFamily(e.id)).map((e) => e.id);
+    if (unmapped.length > 0) {
+      logger4.warn("NanoGPT lists LoRA models whose request format this plugin does not know", {
+        context: "NanoGPTImageProvider.fetchDetailedCatalog",
+        models: unmapped
+      });
+    }
     return entries;
   }
 };
-function getNanoGPTImageModels() {
-  const models = STATIC_IMAGE_MODELS.map((model) => ({ ...model }));
-  if (!catalogIsFresh()) {
-    return models;
-  }
-  const known = new Set(models.map((m) => m.id));
-  for (const entry of detailedCatalog.values()) {
-    if (known.has(entry.id)) continue;
-    if (entry.capabilities?.image_generation !== true) continue;
-    if (!entry.tags?.includes("lora")) continue;
-    if (matchLoraFamily(entry.id)) continue;
-    models.push({
-      id: entry.id,
-      name: entry.name ?? entry.id,
-      description: entry.description,
-      supportedSizes: entry.supported_parameters?.resolutions,
-      loraSupport: {
-        maxLoras: 1,
-        sourceKinds: ["url", "hf-repo"]
-      }
-    });
-  }
-  return models;
+var UNKNOWN_LORA_GROUP = {
+  title: "LoRA Adapters",
+  helpText: "NanoGPT assures us that this model takes LoRA adapters, but the form in which it wishes to receive them is not known to this establishment. Until it is, none will be sent, and pictures are painted without. Any adapters this profile keeps remain in its possession, quite unharmed.",
+  fields: []
+};
+function describeDial(dial2) {
+  const range = dial2.min !== void 0 && dial2.max !== void 0 ? `This model takes ${dial2.min} to ${dial2.max}. ` : "";
+  return range + (dial2.default !== void 0 ? `Blank leaves it at the model's own ${dial2.default}.` : "Blank leaves it to the model.");
 }
 function getNanoGPTImageOptionsSchema(model) {
   const entry = catalogEntry(model);
@@ -1069,32 +1244,25 @@ function getNanoGPTImageOptionsSchema(model) {
       ]
     });
   }
-  const diffusionModels = [
-    "flux-lora",
-    "flux-2-dev",
-    "flux-2-klein-4b",
-    "flux-2-klein-9b",
-    "z-image-turbo-lora",
-    "hidream",
-    "wavespeed-ai/*",
-    "pruna-ai/*"
-  ];
-  fields.push(
-    {
+  const dials = imageDials(model, entry?.supported_parameters);
+  if (dials.steps) {
+    fields.push({
       key: "num_inference_steps",
       label: "Inference Steps",
       type: "number",
-      helpText: "More steps, more refinement, more time and money. Blank leaves it to the model.",
-      appliesToModels: diffusionModels
-    },
-    {
+      helpText: `More steps, more refinement, more time. ${describeDial(dials.steps)}`,
+      default: dials.steps.default
+    });
+  }
+  if (dials.guidance) {
+    fields.push({
       key: "guidance_scale",
       label: "Guidance Scale",
       type: "number",
-      helpText: "How closely the model is held to the prompt. Low wanders and invents; high obeys and stiffens. Blank leaves it to the model.",
-      appliesToModels: diffusionModels
-    }
-  );
+      helpText: `How closely the model is held to the prompt. Low wanders and invents; high obeys and stiffens. ${describeDial(dials.guidance)}`,
+      default: dials.guidance.default
+    });
+  }
   fields.push({
     key: "lora_preset",
     label: "LoRA Preset",
@@ -1116,7 +1284,8 @@ function getNanoGPTImageOptionsSchema(model) {
         title: "NanoGPT Image Options",
         helpText: "NanoGPT routes each request to the named model's own atelier, so these controls mean whatever that establishment takes them to mean \u2014 and the ones it has no use for are simply not offered. Sizes and the image count come from the model's own advertised capabilities where NanoGPT publishes them.",
         fields
-      }
+      },
+      ...listsLoras(entry) && !matchLoraFamily(model) ? [UNKNOWN_LORA_GROUP] : []
     ]
   };
 }
@@ -1459,15 +1628,13 @@ var plugin = (0, import_runtime7.defineProvider)({
     createProvider: () => new NanoGPTImageProvider(),
     getConstraints: () => NANOGPT_IMAGE_CONSTRAINTS,
     /**
-     * Image models with their LoRA capabilities. The curated families carry a
-     * real `loraSupport` because their wire dialect is known statically —
-     * NanoGPT's listing advertises a `lora` tag but leaves
-     * `allowed_passthrough_parameters` empty, so the tag can say a model takes
-     * adapters and never which spelling it wants. Models the live catalog tags
-     * but the dialect table does not know are surfaced with the capability and
-     * no mapping, and the request builder refuses to guess for them.
+     * Image models with their LoRA capabilities. Only a family whose wire
+     * dialect is in the static table declares `loraSupport`. For most models
+     * NanoGPT's listing has only a `lora` tag, which cannot say which
+     * spelling a model wants, and declaring support on it would offer
+     * adapters that are never sent.
      */
-    getModels: () => getNanoGPTImageModels(),
+    getModels: () => STATIC_IMAGE_MODELS,
     /**
      * Image-profile options, built per model from the cached detailed catalog:
      * the size list is the model's own advertised resolutions, the image count

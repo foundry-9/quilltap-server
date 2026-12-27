@@ -27,6 +27,10 @@
  *   - lib/api/mount-file-route.ts
  */
 
+// What closes the documents open on a deleted file; the integration suite covers it.
+jest.mock('@/lib/services/librarian-notifications/deleted-open-documents', () => ({
+  closingOpenDocuments: () => async () => async () => undefined,
+}));
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, unknown> = {
     info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(),
@@ -336,6 +340,7 @@ describe('POST ?action=delete-file (#397)', () => {
       Object.assign(repos, { characters, docMountLinkMeta: { findSubjectsByLinkIds: jest.fn(async () => new Map()) } });
       Object.assign(repos.docMountFileLinks, {
         findByIdWithContent: jest.fn(async () => LINK),
+        findByIdsWithContentOrThrow: jest.fn(async () => [LINK]),
         removeSubjects: jest.fn(async () => 0),
       });
       repos.docMountFileLinks.findByMountPointAndPath.mockImplementation(async (_id: string, p: string) => (p === LINK.relativePath ? LINK : null));

@@ -21,7 +21,7 @@ import {
 import { CheapLLMTaskLostError } from '@/lib/memory/cheap-llm-tasks';
 import { createMemoryExtractionEvent } from '@/lib/services/system-events.service';
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service';
-import { enqueueMemoryExtraction, recordTurnReadThrough, turnExtractionWaitUntil, turnReadThrough } from '@/lib/background-jobs/queue-service';
+import { enqueueMemoryExtraction, joinedTurnOf, recordTurnReadThrough, turnExtractionWaitUntil, turnReadThrough } from '@/lib/background-jobs/queue-service';
 import { retireTurnMemoriesBeforeReread } from '@/lib/services/chat-message/message-edit-impact';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
@@ -76,6 +76,8 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
   enqueueMemoryExtraction: jest.fn().mockResolvedValue('job-next'),
   turnExtractionWaitUntil: jest.fn().mockResolvedValue(null),
   turnReadThrough: jest.fn().mockResolvedValue('line-1'),
+  recordTurnPutOff: jest.fn().mockResolvedValue(undefined),
+  joinedTurnOf: jest.fn().mockResolvedValue(null),
   recordTurnReadThrough: jest.fn().mockResolvedValue(undefined),
 }));
 
@@ -226,8 +228,8 @@ describe('handleMemoryExtraction (per-turn)', () => {
     await handleMemoryExtraction(job as any);
 
     expect(recordTurnReadThrough).toHaveBeenCalledWith(job, ['user-msg-1', 'line-1', 'line-2']);
-    await expect(mockRunTurn.mock.calls[0][1].earlierReadThrough()).resolves.toBe('line-1');
-    expect(turnReadThrough).toHaveBeenCalledWith(job);
+    await expect(mockRunTurn.mock.calls[0][1].earlierReadThrough('user-msg-1')).resolves.toBe('line-1');
+    expect(turnReadThrough).toHaveBeenCalledWith(job, 'user-msg-1');
   });
 
   it('defaults a missing anchor to null', async () => {
@@ -315,6 +317,34 @@ describe('handleMemoryExtraction (per-turn)', () => {
     await handleMemoryExtraction(buildJob() as any);
     expect(repositories.chats.updateMessage).not.toHaveBeenCalled();
     expect(createMemoryExtractionEvent).not.toHaveBeenCalled();
+    expect(enqueueMemoryExtraction).not.toHaveBeenCalled();
+  });
+
+  it('hands a turn whose opener was deleted to the turn its lines joined, with the attempts it has left (#1130)', async () => {
+    mockRunTurn.mockResolvedValue(passResult({ hadContributions: false }));
+    jest.mocked(joinedTurnOf).mockResolvedValueOnce({ turnOpenerMessageId: 'user-msg-0', lineIds: ['assistant-msg-1'] });
+    await handleMemoryExtraction({ ...buildJob(), attempts: 2, maxAttempts: 3 } as any);
+    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(
+      { chatId: 'chat-1', turnOpenerMessageId: 'user-msg-0', extractionAnchorMessageId: null, connectionProfileId: 'profile-1' },
+      expect.objectContaining({ maxAttempts: 2 }),
+    );
+    expect(recordTurnReadThrough).not.toHaveBeenCalled();
+  });
+
+  // In the job child, replacing a waiting job's payload can miss unseen.
+  it('hands a reread on as a job of its own', async () => {
+    mockRunTurn.mockResolvedValue(passResult({ hadContributions: false }));
+    jest.mocked(joinedTurnOf).mockResolvedValueOnce({ turnOpenerMessageId: 'user-msg-0', lineIds: ['assistant-msg-1'] });
+    await handleMemoryExtraction(buildJob({ backfill: true, reread: { messageIds: ['assistant-msg-1'], reason: 'message-edit' } }) as any);
+    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(
+      expect.objectContaining({ turnOpenerMessageId: 'user-msg-0', reread: { messageIds: ['assistant-msg-1'], reason: 'message-edit' } }),
+      expect.objectContaining({ skipDedupCheck: true }),
+    );
+  });
+
+  it('does not ask where the turn went when it was read', async () => {
+    await handleMemoryExtraction(buildJob() as any);
+    expect(joinedTurnOf).not.toHaveBeenCalled();
   });
 });
 

@@ -2015,7 +2015,10 @@
         },
         "description": { "type": "string", "description": "An SVG document's caption. Optional and additive: present only for a `.svg` that has one; exports before 5.0 omit it." },
         "originalFileName": { "type": "string", "minLength": 1, "description": "The name an SVG document was first stored under. Optional, `.svg` only; exports before 5.0 omit it." },
-        "originalMimeType": { "type": "string", "minLength": 1, "description": "The MIME type an SVG document was first stored with. Optional, `.svg` only; exports before 5.0 omit it." }
+        "originalMimeType": { "type": "string", "minLength": 1, "description": "The MIME type an SVG document was first stored with. Optional, `.svg` only; exports before 5.0 omit it." },
+        "allowEmbed": { "const": false, "description": "Never embedded. Present, and `false`, only for a file that is not Markdown and is closed by its link alone: the text of a Markdown file that was closed by its frontmatter, under another name. Optional and additive: exports before 5.0.4 omit it. An import can close a file by it and never opens one." },
+        "allowCharacterRead": { "const": false, "description": "Characters may not read the file. As `allowEmbed`." },
+        "allowCharacterWrite": { "const": false, "description": "Characters may not change the file. As `allowEmbed`." }
       }
     },
 
@@ -2056,6 +2059,9 @@
           "description": "Source-instance `doc_mount_blobs.id`.",
           "oneOf": [{ "$ref": "#/$defs/UUID" }, { "type": "null" }]
         },
+        "allowEmbed": { "const": false, "description": "Never embedded. Present, and `false`, only for a file that is not Markdown and is closed by its link alone: the text of a Markdown file that was closed by its frontmatter, under another name. Optional and additive: exports before 5.0.4 omit it. An import can close a file by it and never opens one." },
+        "allowCharacterRead": { "const": false, "description": "Characters may not read the file. As `allowEmbed`." },
+        "allowCharacterWrite": { "const": false, "description": "Characters may not change the file. As `allowEmbed`." },
         "dataBase64": { "type": "string", "contentEncoding": "base64" }
       }
     },
@@ -2139,6 +2145,9 @@
           "items": { "$ref": "#/$defs/UUID" },
           "description": "The ids the file is for (what files.linkedTo held). On import each is remapped where the import knows it, kept where it already names something on the receiving instance, and dropped otherwise."
         },
+        "allowEmbed": { "const": false, "description": "Never embedded. Present, and `false`, only for a file that is not Markdown and is closed by its link alone: the text of a Markdown file that was closed by its frontmatter, under another name. Optional and additive: exports before 5.0.4 omit it. An import can close a file by it and never opens one." },
+        "allowCharacterRead": { "const": false, "description": "Characters may not read the file. As `allowEmbed`." },
+        "allowCharacterWrite": { "const": false, "description": "Characters may not change the file. As `allowEmbed`." },
         "dataBase64": {
           "type": "string",
           "contentEncoding": "base64",

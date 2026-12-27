@@ -19,6 +19,7 @@ import { API } from '@/lib/api/contract';
 import { addTagSchema, removeTagSchema } from '@/lib/api/contract/schemas/images';
 import { resolveStoredFile, storedFileUrl, type ResolvedStoredFile } from '@/lib/files/stored-file-ref';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
+import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { toError } from '@/lib/error-utils';
 
 type CharacterGalleryLink = { characterId: string; characterName: string; linkId: string };
@@ -204,7 +205,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { r
       logger.debug('[Images v1] Refused to delete a stored file that is not a picture', { imageId: id, linkId: resolved.linkId });
       return notFound('Image');
     }
-    const result = await deleteStoredFile(resolved.linkId, { dissociate }, repos);
+    const result = await deleteStoredFile(resolved.linkId, { dissociate, watchRemoval: closingOpenDocuments(repos) }, repos);
     if (result.status === 'in-use') return fileInUseResponse(result.associations);
     if (result.status === 'not-found') return notFound('Image');
     logger.info('[Images v1] Image deleted', { imageId: id, linkId: resolved.linkId, via: resolved.via });

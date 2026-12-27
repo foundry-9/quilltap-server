@@ -50,7 +50,31 @@ body:
     id: why-it-survived
     attributes:
       label: Why it survived
-      description: Why tests, review or use didn't catch it sooner.
+      description: |
+        Why tests, review or use didn't catch it sooner. Say what the work never asked (a second
+        writer, a failed read, another process), not only that a test was missing.
+  - type: dropdown
+    id: fault-class
+    attributes:
+      label: Class
+      description: |
+        The kind of fault, judged from the root cause. Pick the one that fits best, and leave it
+        empty while the cause is unknown. A question number is the question in
+        [fault-classes.md](https://github.com/foundry-9/quilltap-server/blob/main/docs/developer/rules/fault-classes.md)
+        that would have found it. The classes continue the tally in docs/developer/BUG_ORIGINS_5_0.md.
+      options:
+        - Sibling paths — a rule or door applied on some paths, not their siblings (question 3)
+        - Time — the world changed while the work ran (question 1)
+        - Unusual input — empty, doubled, a boundary, another platform, two names for one thing (question 5)
+        - Failure read as empty — a failed or cut-off read taken for nothing or for success (question 2)
+        - Context — run where its assumptions do not hold, such as the job child or older data (question 4)
+        - Derived copy — a cache, index, mirror or title not refreshed on some write path (question 3)
+        - Unwired — written and never read, or a wrong constant or label (question 3)
+        - Accessibility and display — contrast, headings, forced colors
+        - Order — a destructive step before the one that can fail (question 2)
+        - Guard — a dedupe, wait or filter that drops or blocks legitimate work
+        - Blocking — unbounded work on the server's one thread (question 5)
+        - Other
   - type: input
     id: fix-site
     attributes:

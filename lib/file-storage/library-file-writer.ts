@@ -16,6 +16,7 @@
  * @module file-storage/library-file-writer
  */
 
+import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { logger as baseLogger } from '@/lib/logger';
 import { fileStorageManager } from './manager';
 import { writeUserUploadToMountStore, type UserUploadsSubfolder } from './user-uploads-bridge';
@@ -44,6 +45,8 @@ export interface WriteLibraryFileBytesInput extends LinkMetaWrite {
   keepFolderInUploads?: boolean;
   /** The link's caption (an imported or restored file's description). */
   description?: string;
+  /** What closed an imported file where it came from (`StoreFileInput.closedAs`); its link is made closed. */
+  closedAs?: DocumentPolicy;
 }
 
 /** What the bridge actually persisted — the values a `files` row must carry. */
@@ -98,6 +101,7 @@ export async function writeLibraryFileBytes(
         projectId,
         folderPath: input.folderPath || '/',
         ...(input.description ? { description: input.description } : {}),
+        ...(input.closedAs ? { closedAs: input.closedAs } : {}),
         ...metaWrite,
       })
     : await writeUserUploadToMountStore({
@@ -107,6 +111,7 @@ export async function writeLibraryFileBytes(
         subfolder,
         ...(uploadsFolder ? { folder: uploadsFolder } : {}),
         ...(input.description ? { description: input.description } : {}),
+        ...(input.closedAs ? { closedAs: input.closedAs } : {}),
         ...metaWrite,
       });
 

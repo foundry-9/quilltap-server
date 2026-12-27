@@ -366,6 +366,8 @@ const BLOCKS: Block[] = [
       'lib/mount-index/sync/types.ts': 'defines DISK_TEMP_SUFFIX (§7)',
       'lib/mount-index/sync/apply-disk.ts': 'passes DISK_TEMP_SUFFIX to writeFileAtomic as tempSuffix (§5.5)',
       'lib/mount-index/sync/walk-disk.ts': 'skips a stray DISK_TEMP_SUFFIX file (§5.5)',
+      'lib/mount-index/move-file-on-disk.ts':
+        'rewriteLink replaces a symbolic link by a new one renamed over it; writeFileAtomic writes only file contents (#1134)',
       'lib/database/backends/sqlite/instance-lock-core.ts': 'the instance lock keeps its temp file until spec 3 (§3, §5.5)',
     },
     catches: ["const tmp = `${target}.tmp`", "const tmp = path.join(dir, '.registry.json.qtwrite')"],

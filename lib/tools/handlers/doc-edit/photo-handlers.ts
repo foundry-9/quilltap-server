@@ -26,7 +26,7 @@ import {
 } from '@/lib/photos/keep-image-markdown';
 import { isPhotosRelativePath, PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
 import { SaveImageToAlbumError } from '@/lib/photos/save-image-to-album';
-import { linksAwaitingDelete, saveImageToAlbumInParent } from '@/lib/background-jobs/album-save-bridge';
+import { linksLeavingAlbum, saveImageToAlbumInParent } from '@/lib/background-jobs/album-save-bridge';
 import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { findStoredFilesByLinkIds, findStoredFilesBySha256, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { storedFileCaption } from '@/lib/files/stored-file-caption';
@@ -38,7 +38,9 @@ import {
   type DocEditToolContext,
   collectPeerCharacterIdsForReads,
   actingCharacterIsOpaqueToVaults,
+  isFileClosedToCharacter,
 } from './shared';
+import { pathsThroughLinks } from '@/lib/mount-index/indexed-place';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
@@ -53,12 +55,14 @@ import { isCharacterCaller, isHiddenFromCharacterCaller } from '@/lib/doc-edit/p
  * not found, so the refusal does not confirm it exists. The operator's own
  * gallery saves call `saveImageToAlbum` directly and never pass here.
  */
-function storedPictureClosedToCaller(
-  link: Pick<DocMountFileLinkWithContent, 'id' | 'relativePath' | 'allowCharacterRead'>,
+async function storedPictureClosedToCaller(
+  link: Pick<DocMountFileLinkWithContent, 'id' | 'mountPointId' | 'relativePath' | 'allowCharacterRead'>,
   context: DocEditToolContext
-): boolean {
+): Promise<boolean> {
+  if (!isCharacterCaller(context)) return false;
   const closed = isHiddenFromCharacterCaller(link.relativePath, context)
-    || (isCharacterCaller(context) && link.allowCharacterRead === false);
+    || link.allowCharacterRead === false
+    || await closedWhereItReallyIs(link, context);
   if (closed) {
     logger.debug('Picture tools: picture closed to this character; answered as not found', {
       linkId: link.id,
@@ -66,6 +70,36 @@ function storedPictureClosedToCaller(
     });
   }
   return closed;
+}
+
+/**
+ * Whether the place a picture's path leads to on disk closes it, or the file there
+ * does by its own text: one an earlier version filed under a linked folder has an
+ * open entry at a path that does not name `Disguises/`, and a file closed since the
+ * last scan has an open entry until the next. The doc tools' own gate is asked, or
+ * the tool goes on to say what kind of file it is.
+ */
+async function closedWhereItReallyIs(
+  link: Pick<DocMountFileLinkWithContent, 'id' | 'mountPointId' | 'relativePath'>,
+  context: DocEditToolContext
+): Promise<boolean> {
+  try {
+    const store = await getRepositories().docMountPoints.findById(link.mountPointId);
+    // Nothing on disk to follow or to ask: the picture's own row is the answer.
+    if (!store || store.mountType === 'database') return false;
+    const places = await pathsThroughLinks(store, link.relativePath);
+    if (Object.values(places).some((at) => isHiddenFromCharacterCaller(at, context))) return true;
+    return await isFileClosedToCharacter({
+      absolutePath: '', scope: 'document_store', mountPointId: store.id, mountType: store.mountType,
+      relativePath: link.relativePath, ...places,
+    }, context);
+  } catch (error) {
+    logger.warn('Picture tools: a picture\'s place on disk could not be followed; answered as not found', {
+      linkId: link.id,
+      error: getErrorMessage(error),
+    });
+    return true;
+  }
 }
 
 interface ResolvedCharacterVault {
@@ -146,7 +180,7 @@ export async function handleKeepImage(
   const vault = resolved.vault;
 
   const source = await resolveStoredFile(input.uuid, getRepositories(), { fromText: true });
-  if (source && storedPictureClosedToCaller(source.link, context)) {
+  if (source && await storedPictureClosedToCaller(source.link, context)) {
     // The same words saveImageToAlbum uses for a picture that is not there.
     return { success: false, error: `Image not found: ${input.uuid}` };
   }
@@ -274,6 +308,16 @@ function buildListedImage(
   return listed;
 }
 
+/**
+ * Whether an album entry is closed to characters: neither named nor counted. An
+ * album is in a vault, which is kept in the database, so its row is the answer.
+ */
+function isClosedInAlbum(link: Pick<DocMountFileLinkWithContent, 'id' | 'allowCharacterRead'>): boolean {
+  if (link.allowCharacterRead !== false) return false;
+  logger.debug('Picture tools: an album entry is closed to characters; left out', { linkId: link.id });
+  return true;
+}
+
 function matchesTagFilter(linkTags: string[], filter: string[] | undefined): boolean {
   if (!filter || filter.length === 0) return true;
   const lowered = new Set(linkTags.map(t => t.toLowerCase()));
@@ -363,7 +407,7 @@ export async function handleListImages(
           entry.relativePath
         );
         if (!link) continue;
-        if (!isPhotosRelativePath(link.relativePath)) continue;
+        if (!isPhotosRelativePath(link.relativePath) || isClosedInAlbum(link)) continue;
         const meta = parseKeptImageFrontmatter(link.extractedText ?? null);
         if (!matchesTagFilter(meta.tags, tagsFilter)) continue;
         if (!matchesSavedByFilter(meta, savedByFilter)) continue;
@@ -396,7 +440,7 @@ export async function handleListImages(
   for (const vault of vaults) {
     const links = await repos.docMountFileLinks.findByMountPointId(vault.mountPointId);
     for (const link of links) {
-      if (!isPhotosRelativePath(link.relativePath)) continue;
+      if (!isPhotosRelativePath(link.relativePath) || isClosedInAlbum(link)) continue;
       candidates.push({ link, vault });
     }
   }
@@ -451,23 +495,23 @@ export async function handleShowImage(
   // An album picture is shown as itself. Anything else — a generate_image
   // result, an upload, an older `files.id` — is shown through the copy kept
   // in *this* character's album, found by its bytes. In an autonomous room a
-  // copy deleted earlier in the turn still has its row until the turn commits;
-  // it does not count, so a picture kept again is shown by its new copy (#1100).
+  // copy deleted, or moved out of the album, earlier in the turn still has its
+  // row there until the turn commits; it does not count, so a picture kept again is shown by its new copy (#1100).
   const named = await resolveStoredFile(input.uuid, repos, { fromText: true });
   let link: DocMountFileLinkWithContent | null = named?.link ?? null;
-  const deletedLinkIds = await linksAwaitingDelete();
-  if (named && (!isPhotosRelativePath(named.link.relativePath) || deletedLinkIds.includes(named.linkId))) {
-    const collision = await findExistingPhotosLinkBySha(vault.mountPointId, named.link.sha256, deletedLinkIds);
+  const leavingLinkIds = await linksLeavingAlbum(vault.mountPointId);
+  if (named && (!isPhotosRelativePath(named.link.relativePath) || leavingLinkIds.includes(named.linkId))) {
+    const collision = await findExistingPhotosLinkBySha(vault.mountPointId, named.link.sha256, leavingLinkIds);
     link = collision ? await repos.docMountFileLinks.findByIdWithContent(collision.id) : null;
     logger.debug('show_image looked for a kept copy of a picture that is not in the album itself', {
       uuid: input.uuid,
       via: named.via,
       keptLinkId: link?.id ?? null,
-      pendingDeletes: deletedLinkIds.length,
+      leaving: leavingLinkIds.length,
     });
   }
 
-  if (!link) {
+  if (!link || isClosedInAlbum(link)) {
     return {
       success: false,
       error: `No kept image found for uuid ${input.uuid} in ${vault.characterName}'s vault. show_image only shows images that are already in your own album. To save this image there, call keep_image with this uuid; you can then show it. To be told what the image depicts, call describe_image with this uuid instead; that does not need the image to be in your album.`,
@@ -609,7 +653,7 @@ export async function handleDescribeImage(
   formattedText?: string;
 }> {
   const resolvedFound = await resolveDescribableImage(input.uuid);
-  const found = resolvedFound && storedPictureClosedToCaller(resolvedFound.link, context) ? null : resolvedFound;
+  const found = resolvedFound && await storedPictureClosedToCaller(resolvedFound.link, context) ? null : resolvedFound;
   if (!found) {
     return {
       success: false,

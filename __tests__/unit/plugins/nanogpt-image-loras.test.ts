@@ -2,9 +2,8 @@
  * NanoGPT LoRA wire dialects and per-model image options.
  *
  * NanoGPT spells LoRA fields three different ways across its model families,
- * and none of it is discoverable — the detailed listing tags a model `lora`
- * but leaves `allowed_passthrough_parameters` empty. So the dialect table is
- * static, and these tests are what keeps it honest:
+ * and the detailed listing seldom says which — most models carry only a `lora`
+ * tag. So the dialect table is static, and these tests are what keeps it honest:
  *
  *   1. each family maps to its own keys, with the right cap;
  *   2. an over-cap list is capped and the dropped sources are named — never
@@ -23,13 +22,14 @@ import {
   NANOGPT_LORA_FAMILIES,
   NANOGPT_PASSTHROUGH_KEYS,
 } from '@/plugins/dist/qtap-plugin-nanogpt/image-loras';
-import { STATIC_IMAGE_MODELS } from '@/plugins/dist/qtap-plugin-nanogpt/models';
+import { STATIC_IMAGE_MODEL_IDS, STATIC_IMAGE_MODELS } from '@/plugins/dist/qtap-plugin-nanogpt/models';
 import { getNanoGPTImageOptionsSchema } from '@/plugins/dist/qtap-plugin-nanogpt/image-provider';
 import { fieldAppliesToModel } from '@/lib/plugins/model-matchers';
+import { matchModel } from '@/lib/image-gen/orientation';
 
 describe('matchLoraFamily', () => {
   it('takes the longest matching prefix', () => {
-    expect(matchLoraFamily('flux-lora/inpainting')?.prefix).toBe('flux-lora');
+    expect(matchLoraFamily('flux-lora')?.prefix).toBe('flux-lora');
     expect(matchLoraFamily('flux-2-dev-lora-image-to-image')?.prefix).toBe('flux-2-dev-lora');
     expect(matchLoraFamily('wavespeed-ai/flux-2-klein-base-4b/edit-lora')?.prefix).toBe(
       'wavespeed-ai/flux-2-klein-base-4b',
@@ -40,6 +40,65 @@ describe('matchLoraFamily', () => {
     expect(matchLoraFamily('hidream')).toBeUndefined();
     expect(matchLoraFamily('recraft-v3')).toBeUndefined();
     expect(matchLoraFamily(undefined)).toBeUndefined();
+  });
+});
+
+/**
+ * #1128, #1143. Models NanoGPT's live catalog says take adapters. Their fields,
+ * strength range and source kinds are the ones its web studio gives, in the
+ * request its "API Request" dialog shows for the same public ids.
+ */
+describe('models NanoGPT lists as taking LoRAs (#1128, #1143)', () => {
+  const loras = [1, 2, 3].map((n) => ({ source: `https://example.test/${n}.safetensors`, scale: n }));
+
+  const FROM_ANYWHERE = [
+    'flux-2-klein-base-4b/text-to-image-lora',
+    'flux-2-klein-base-4b/edit-lora',
+    'flux-2-klein-base-9b/text-to-image-lora',
+    'flux-2-klein-base-9b/edit-lora',
+    'krea-v2/turbo-lora',
+  ];
+  const BY_URL = [
+    'krea/v3/lora',
+    'qwen-image-2.1/text-to-image-lora',
+    'qwen-image-2.1/edit-lora',
+    'anima/text-to-image-lora',
+    'moss-image/text-to-image-lora',
+    'p-h3-image',
+    'blackforestlabs/flux-3/klein/text-to-image',
+    'blackforestlabs/flux-3/klein/edit-image',
+    'blackforestlabs/flux-3/klein/base/text-to-image',
+    'blackforestlabs/flux-3/klein/base/edit-image',
+    'minimax-h3/text-to-image',
+    'minimax-h3/image-edit',
+  ];
+
+  it.each([
+    ...FROM_ANYWHERE.map((model) => ({ model, sourceKinds: ['url', 'hf-repo'] })),
+    ...BY_URL.map((model) => ({ model, sourceKinds: ['url'] })),
+  ])('sends $model three adapters with their strengths', ({ model, sourceKinds }) => {
+    expect(matchModel(STATIC_IMAGE_MODELS, model)?.loraSupport).toEqual({
+      maxLoras: 3,
+      scale: { min: 0, max: 4, default: 1, step: 0.1 },
+      sourceKinds,
+    });
+    const body: Record<string, unknown> = {};
+    expect(applyLoras(body, model, loras, undefined).dropped).toEqual([]);
+    expect(body).toEqual({
+      lora_url_1: loras[0].source,
+      lora_scale_1: 1,
+      lora_url_2: loras[1].source,
+      lora_scale_2: 2,
+      lora_url_3: loras[2].source,
+      lora_scale_3: 3,
+    });
+  });
+
+  it('declares none for the plain models beside them', () => {
+    for (const model of ['qwen-image-2.1/text-to-image', 'qwen-image-2.1/edit', 'anima/text-to-image', 'moss-image', 'flux-2-klein-base-4b/edit', 'flux-2-klein-base-4b/text-to-image', 'krea-v2/turbo', 'minimax-h3-image']) {
+      expect(matchLoraFamily(model)).toBeUndefined();
+      expect(matchModel(STATIC_IMAGE_MODELS, model)?.loraSupport).toBeUndefined();
+    }
   });
 });
 
@@ -151,10 +210,18 @@ describe('applyLoras — url dialect', () => {
 
   it('forwards a configured preset', () => {
     const body: Record<string, unknown> = {};
-    applyLoras(body, 'flux-lora/inpainting', [{ source: 'owner/style' }], {
+    applyLoras(body, 'flux-lora', [{ source: 'owner/style' }], {
       lora_preset: 'anime',
     });
     expect(body.lora_preset).toBe('anime');
+  });
+
+  it('sends flux-lora/inpainting nothing, since NanoGPT names no LoRA field for it', () => {
+    const body: Record<string, unknown> = {};
+    const result = applyLoras(body, 'flux-lora/inpainting', [{ source: 'owner/style' }], { lora_preset: 'anime' });
+    expect(matchLoraFamily('flux-lora/inpainting')).toBeUndefined();
+    expect(body).toEqual({});
+    expect(result.dropped).toEqual(['owner/style']);
   });
 });
 
@@ -223,19 +290,19 @@ describe('applyPassthroughParameters', () => {
   it('forwards only the allow-listed keys', () => {
     const body: Record<string, unknown> = {};
     const attached = applyPassthroughParameters(body, {
+      strength: 0.4,
       num_inference_steps: 28,
-      guidance_scale: 3.5,
       reasoning_effort: 'high',
       enablePromptCaching: true,
     });
-    expect(body).toEqual({ num_inference_steps: 28, guidance_scale: 3.5 });
-    expect(attached).toEqual(['num_inference_steps', 'guidance_scale']);
+    expect(body).toEqual({ strength: 0.4 });
+    expect(attached).toEqual(['strength']);
   });
 
   it('treats a blank string as unset', () => {
     const body: Record<string, unknown> = {};
-    applyPassthroughParameters(body, { guidance_scale: '', strength: 0.4 });
-    expect(body).toEqual({ strength: 0.4 });
+    applyPassthroughParameters(body, { strength: '' });
+    expect(body).toEqual({});
   });
 
   it('never carries the HuggingFace credential on the general list', () => {
@@ -258,8 +325,19 @@ describe('declared model catalogue', () => {
     }
   });
 
+  it('offers no id NanoGPT has stopped listing, and still sends adapters to a profile saved with one', () => {
+    expect(STATIC_IMAGE_MODEL_IDS).not.toContain('gpt-image-1.5');
+    expect(STATIC_IMAGE_MODEL_IDS.filter((id) => id.startsWith('wavespeed-ai/'))).toEqual([]);
+    expect(STATIC_IMAGE_MODEL_IDS).toContain('flux-2-dev-lora');
+    const model = 'wavespeed-ai/flux-2-klein-base-4b/edit-lora';
+    expect(matchModel(STATIC_IMAGE_MODELS, model)?.loraSupport?.maxLoras).toBe(3);
+    const body: Record<string, unknown> = {};
+    applyLoras(body, model, [{ source: 'inkwell/wash-style', scale: 0.5 }], undefined);
+    expect(body).toEqual({ lora_url_1: 'inkwell/wash-style', lora_scale_1: 0.5 });
+  });
+
   it('leaves the non-LoRA flagships without loraSupport', () => {
-    for (const id of ['hidream', 'recraft-v3', 'gpt-image-1.5']) {
+    for (const id of ['hidream', 'recraft-v3', 'gpt-image-2']) {
       expect(STATIC_IMAGE_MODELS.find(m => m.id === id)?.loraSupport).toBeUndefined();
     }
   });

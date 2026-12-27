@@ -81,10 +81,23 @@ import { chatActivityAt } from '@/lib/chat/chat-activity';
 import { CHARACTER_VAULT_FILE_PATHS } from '@/lib/characters/vault/layout';
 import { CORE_VAULT_FILE_SUMMARIES } from '@/lib/services/character-field-semantics';
 import { composeOutwardIdentity } from '@/lib/characters/public-identity';
+import { mayNameOpenDocument, rowsOpenToCharacter } from '@/lib/tools/handlers/doc-edit/shared';
 import { loadOutwardCast, ROOM_VIEWER, seatViewer } from '@/lib/characters/outward';
+
+/**
+ * The files of a store this report may name to the character: not one that is
+ * closed to characters, which the document tools say is not there.
+ */
+async function vaultRowsFor(mountPointId: string, characterId: string, context: SelfInventoryToolContext) {
+  const rows = await getRepositories().docMountFiles.findByMountPointId(mountPointId);
+  return rowsOpenToCharacter(mountPointId, rows, {
+    chatId: context.chatId, userId: context.userId, projectId: context.projectId, characterId,
+  });
+}
 
 async function buildVaultCharacterSection(
   character: Character,
+  context: SelfInventoryToolContext,
   includeAutomaticImages: boolean
 ): Promise<SelfInventoryVaultCharacterSection> {
   if (isMountIndexDegraded()) {
@@ -114,7 +127,7 @@ async function buildVaultCharacterSection(
     };
   }
 
-  const rows = await repos.docMountFiles.findByMountPointId(mountPointId);
+  const rows = await vaultRowsFor(mountPointId, character.id, context);
   // Named, not `qtap://self/…`: this tool result is read by everyone in the
   // chat, and another reader's `self` is their own vault (bug 256).
   const files = mapVaultFiles(rows, mountPoint.name, includeAutomaticImages, true, (rel) =>
@@ -133,10 +146,12 @@ async function buildVaultCharacterSection(
 /**
  * The nine core files of the character's vault — the overlay's single-file
  * paths, in its order — each with whether it exists and what belongs in it.
- * Matched case-insensitively, as the overlay's own lookups are.
+ * Matched case-insensitively, as the overlay's own lookups are. One that is
+ * closed to characters is reported missing, as `doc_read_file` answers for it.
  */
 async function buildVaultCoreFilesSection(
-  character: Character
+  character: Character,
+  context: SelfInventoryToolContext
 ): Promise<SelfInventoryVaultCoreFilesSection> {
   if (isMountIndexDegraded()) {
     return {
@@ -165,7 +180,7 @@ async function buildVaultCoreFilesSection(
     };
   }
 
-  const rows = await repos.docMountFiles.findByMountPointId(mountPointId);
+  const rows = await vaultRowsFor(mountPointId, character.id, context);
   const byLowerPath = new Map(rows.map((row) => [row.relativePath.toLowerCase(), row]));
 
   const files: SelfInventoryCoreFile[] = CHARACTER_VAULT_FILE_PATHS.map((corePath) => {
@@ -218,6 +233,7 @@ async function resolveMyGroups(characterId: string): Promise<ResolvedGroup[]> {
 
 async function buildVaultGroupsSection(
   characterId: string,
+  context: SelfInventoryToolContext,
   includeAutomaticImages: boolean
 ): Promise<SelfInventoryVaultGroupsSection> {
   if (isMountIndexDegraded()) {
@@ -243,7 +259,7 @@ async function buildVaultGroupsSection(
     for (const mountPointId of group.mountPointIds) {
       const mountPoint = await repos.docMountPoints.findById(mountPointId);
       if (!mountPoint) continue;
-      const rows = await repos.docMountFiles.findByMountPointId(mountPointId);
+      const rows = await vaultRowsFor(mountPointId, characterId, context);
       // A group store, not the acting character's own vault → address by name.
       const files = mapVaultFiles(rows, mountPoint.name, includeAutomaticImages, false, (rel) =>
         formatDocStoreUri({ mountPointName: mountPoint.name, mountPointId: mountPoint.id, path: rel })
@@ -986,12 +1002,13 @@ export function resolveQuilltapIncludedParts(
 
 export async function buildVaultWrapper(
   character: Character,
+  context: SelfInventoryToolContext,
   parts: SelfInventoryVaultIncludedParts,
   includeAutomaticImages: boolean
 ): Promise<SelfInventoryVaultSection> {
   const out: SelfInventoryVaultSection = { includedParts: parts };
   if (parts.character) {
-    out.character = await buildVaultCharacterSection(character, includeAutomaticImages).catch(
+    out.character = await buildVaultCharacterSection(character, context, includeAutomaticImages).catch(
       (err) => ({
         available: false as const,
         reason: 'error' as const,
@@ -1000,7 +1017,7 @@ export async function buildVaultWrapper(
     );
   }
   if (parts.groups) {
-    out.groups = await buildVaultGroupsSection(character.id, includeAutomaticImages).catch(
+    out.groups = await buildVaultGroupsSection(character.id, context, includeAutomaticImages).catch(
       (err) => ({
         available: false as const,
         reason: 'error' as const,
@@ -1009,7 +1026,7 @@ export async function buildVaultWrapper(
     );
   }
   if (parts.coreFiles) {
-    out.coreFiles = await buildVaultCoreFilesSection(character).catch((err) => ({
+    out.coreFiles = await buildVaultCoreFilesSection(character, context).catch((err) => ({
       available: false as const,
       reason: 'error' as const,
       message: toolFailureText(err, 'self_inventory'),
@@ -1164,9 +1181,21 @@ function buildHowToReach(uri: string, filePath: string): string {
   return `doc_read_file({ uri: "${uri}" })`;
 }
 
-async function buildContextFiles(chatId: string): Promise<SelfInventoryContextFiles> {
+/** The documents open in the chat, but not one the operator has open that is closed to characters. */
+async function buildContextFiles(
+  characterId: string,
+  context: SelfInventoryToolContext,
+  projectId: string | null
+): Promise<SelfInventoryContextFiles> {
   const repos = getRepositories();
-  const docs = await repos.chatDocuments.findByChatId(chatId);
+  const rows = await repos.chatDocuments.findByChatId(context.chatId);
+  const docs: typeof rows = [];
+  for (const row of rows) {
+    if (await mayNameOpenDocument(row, { projectId: projectId ?? undefined, characterId })) docs.push(row);
+  }
+  logger.debug('self_inventory: documents open in the chat', {
+    context: 'self-inventory-handler', chatId: context.chatId, open: rows.length, named: docs.length,
+  });
   const files: SelfInventoryContextFile[] = docs
     .map((d) => {
       const uri = buildContextFileUri(d.scope, d.mountPoint ?? null, d.filePath);
@@ -1221,7 +1250,7 @@ export async function buildContextSection(
   }
 
   if (parts.files) {
-    out.files = await buildContextFiles(context.chatId).catch((err) => ({
+    out.files = await buildContextFiles(character.id, context, context.projectId ?? chat?.projectId ?? null).catch((err) => ({
       available: false as const,
       message: toolFailureText(err, 'self_inventory'),
     }));

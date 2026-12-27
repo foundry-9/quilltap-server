@@ -12,7 +12,7 @@ It is an offering, not an order. The character has not forgotten anything, and t
 
 ## What goes in the Core folder
 
-Every character vault has a folder named `Core/`. A character's vault is the set of documents stored for them in the Scriptorium (Quilltap's document stores). Only Markdown (`.md`) files in `Core/`, including those in subfolders, are included in the whisper. Their frontmatter, the settings block at the top of a file, is removed, and the files are ordered by path.
+Every character vault has a folder named `Core/`. A character's vault is the set of documents stored for them in the Scriptorium (Quilltap's document stores). Only Markdown (`.md`) files in `Core/`, including those in subfolders, are included in the whisper. Their frontmatter, the settings block at the top of a file, is removed, and the files are ordered by path. A file whose frontmatter says `character_read: false` is left out. See [The Scriptorium](mount-points.md).
 
 Keep `Core/` small and deliberate: the character's foundational beliefs, lasting desires, the few sentences of their manifesto that matter most, and the patterns they would not want to lose in a long conversation. A handful of short documents works better than a large pile. Put old letters, scratch notes and day-to-day details elsewhere in the vault.
 

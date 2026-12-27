@@ -424,6 +424,7 @@ describe('NDJSON export → import round-trip — groups and document stores', (
           { mountPointId: 'mp-1', parentId: null, name: 'Notes', path: 'Notes' },
         ]),
       },
+      docMountFileLinks: { findByIdsWithContentOrThrow: jest.fn(async () => []) },
       docMountDocuments: {
         findByMountPointId: jest.fn(async () => [
           {
@@ -508,6 +509,7 @@ describe('NDJSON export → import round-trip — store link meta (refactor 4.17
     (getRepositories as jest.Mock).mockReturnValue({
       docMountPoints: { findById: jest.fn(async () => mountPoint), findAll: jest.fn(async () => [mountPoint]) },
       docMountFolders: { findByMountPointId: jest.fn(async () => []) },
+      docMountFileLinks: { findByIdsWithContentOrThrow: jest.fn(async () => []) },
       docMountDocuments: {
         findByMountPointId: jest.fn(async () => [{
           mountPointId: 'mp-vault', relativePath: 'notes.md', fileName: 'notes.md', fileType: 'markdown',

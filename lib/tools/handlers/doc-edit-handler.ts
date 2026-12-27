@@ -204,9 +204,10 @@ export async function executeDocEditTool(
 
     // A store that cannot take the write right now (being converted, or
     // disabled), or a move undone because a file was saved over at either end
-    // while it was under way (`moveFileOnDisk`): an ordinary refusal the model
-    // can read, not a fault.
-    if (error instanceof FileOpError && error.code === 'CONFLICT') {
+    // while it was under way (`moveFileOnDisk`), or a path that runs through an
+    // uploaded file (#1144) or is another spelling of one's name: an ordinary
+    // refusal the model can read, not a fault.
+    if (error instanceof FileOpError && ['CONFLICT', 'INVALID_PATH', 'DEST_EXISTS'].includes(error.code)) {
       logger.debug('Doc-edit tool refused', { toolName, message: error.message });
       return {
         success: false,
@@ -216,7 +217,13 @@ export async function executeDocEditTool(
     }
 
     const errorMsg = publicErrorMessage(error);
-    logger.error('Unexpected error in doc-edit tool', { toolName, error: getErrorMessage(error) });
+    if ((error as { code?: unknown } | null)?.code === 'UNSUPPORTED') {
+      // A refusal too: a new name that does not suit the content
+      // (`assertNameSuitsContent`), from either kind of store.
+      logger.debug('Doc-edit tool refused', { toolName, message: errorMsg });
+    } else {
+      logger.error('Unexpected error in doc-edit tool', { toolName, error: getErrorMessage(error) });
+    }
     return {
       success: false,
       error: errorMsg,

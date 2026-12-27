@@ -108,7 +108,7 @@ describe('the body schema', () => {
       prefer: 'newer',
       propagateDeletes: true,
       useManifest: true,
-    });
+    }, { watchRemoval: expect.any(Function) });
   });
 
   it('threads every flag through verbatim', async () => {
@@ -119,7 +119,7 @@ describe('the body schema', () => {
     expect(syncMountPointMock).toHaveBeenCalledWith(STORE, expect.objectContaining({
       dryRun: true, direction: 'to-store', prefer: 'disk',
       propagateDeletes: false, useManifest: false,
-    }));
+    }), { watchRemoval: expect.any(Function) });
   });
 
   it('refuses a missing targetPath', async () => {

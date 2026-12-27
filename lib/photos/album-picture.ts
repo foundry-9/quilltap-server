@@ -18,7 +18,7 @@ import { logger } from '@/lib/logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { transcodeBlobForStore } from '@/lib/mount-index/normalize-blob-image';
 import { normaliseBlobRelativePath } from '@/lib/mount-index/blob-transcode';
-import { reserveUniquePath } from '@/lib/mount-index/unique-path-reservation';
+import { reserveNewUploadPath } from '@/lib/mount-index/store-file';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import type { getRepositories } from '@/lib/database/repositories';
 import { getPhotoLinkSummaryBySha256, type PhotoLinker } from './photo-link-summary';
@@ -67,7 +67,9 @@ export const runAlbumSave = createKeyedLock('photos.album-picture.saves');
 /**
  * Run `write` with a free path in the store's `photos/` folder, under the
  * extension the stored picture has. The path is claimed until `write` settles,
- * so no other save or upload can pick it before the link exists.
+ * so no other save or upload can pick it before the link exists. Where `photos`
+ * is a symbolic link the path is in the folder it leads to (#1145): `write` files
+ * the picture, and its folder row, at the path it is given.
  */
 export async function withAlbumPath<T>(
   mountPointId: string,
@@ -75,7 +77,7 @@ export async function withAlbumPath<T>(
   picture: AlbumPicture,
   write: (relativePath: string) => Promise<T>
 ): Promise<T> {
-  const { relativePath, release } = await reserveUniquePath(
+  const { relativePath, release } = await reserveNewUploadPath(
     mountPointId,
     normaliseBlobRelativePath(buildPhotosRelativePath(filename), picture.storedMimeType)
   );

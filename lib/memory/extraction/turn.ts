@@ -13,7 +13,7 @@
  */
 
 import type { Character, MessageEvent } from '@/lib/schemas/types'
-import { buildTurnTranscript, type TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
+import { buildTurnTranscript, opensTurn, type TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
 import { logger } from '@/lib/logger'
 import type { ExtractionContext } from './context'
 import { admitPass, emptyPassResult, mergePassResult, planPass, sendPass, settlePasses, withholdPass, type PassResult } from './run'
@@ -31,12 +31,19 @@ export interface TurnLocator {
    */
   extractAfterMessageId?: string | null
   /**
-   * A live job's fallback for when the chat's `turn` cursor says nothing about
-   * this turn: how far an earlier job of this turn read it, or null. Asked only
-   * when the cursor has moved on to a later turn (#956), or the chat has none,
-   * as when that later turn was deleted (#1122) or joined to this one (#1125).
+   * For a live job, when the chat's `turn` cursor does not say it all: how far
+   * finished jobs read this turn, or null. Asked when the cursor says nothing
+   * about this turn, as it stands in another one (#956), or the chat has none,
+   * as when that later turn was deleted (#1122) or joined to this one (#1125). Asked too when the cursor stands inside this turn with lines after
+   * it, which may have been read before a deletion joined them to the turn
+   * (#1130); it is then given the cursor, and answers no earlier message.
    */
-  earlierReadThrough?: () => Promise<string | null>
+  earlierReadThrough?: (from: string | null) => Promise<string | null>
+  /**
+   * The job reads again for a rewritten line. With `extractAfterMessageId` it
+   * reads that line alone, which says nothing of the lines before it.
+   */
+  reread?: boolean
   /**
    * This is the turn's last reading (its job has no attempt left): should a
    * call be lost, what the others answered is saved all the same (#1113).
@@ -52,7 +59,9 @@ export interface TurnExtractionResult extends PassResult {
   /**
    * The turn's messages up to the last line read, in the chat's order, opener
    * included ({@link messagesRead}): the turn's position is placed by whichever
-   * of them is left, should the last one be deleted (#1127).
+   * of them is left, should the last one be deleted (#1127). For a turn closed
+   * by an anchor, only what this job read itself: such a turn can be a whole
+   * room, and a line before the job's own may still be unread.
    */
   readMessageIds: string[]
 }
@@ -163,32 +172,51 @@ async function liveTurnBound(ctx: ExtractionContext): Promise<string | null> {
   return (await ctx.cursors.read('turn')).afterMessageId
 }
 
+/** A turn's transcript, and the message whose followers alone are new in it. */
+interface BoundedTranscript {
+  transcript: TurnTranscript
+  after: string | null
+}
+
 /**
  * The transcript a live job reads: past `cursor`, or, when the cursor says
- * nothing about this turn (it stands in a later one, or the chat has none),
- * past what an earlier job of this turn read. With neither, the turn whole; so
- * too for a dry run and a backfill, which ask for neither.
+ * nothing about this turn (it stands in another one, or the chat has none),
+ * past what an earlier job of this turn read. A cursor inside the turn is
+ * carried on over lines that were read before they joined it (#1130). With
+ * neither, the turn whole; so too for a dry run and a backfill, which ask for
+ * neither.
  */
-async function liveTurnTranscript(ctx: ExtractionContext, locator: TurnLocator, cursor: string | null): Promise<TurnTranscript> {
-  const transcript = await turnTranscriptFor(ctx, { ...locator, extractAfterMessageId: cursor })
+async function liveTurnTranscript(ctx: ExtractionContext, locator: TurnLocator, cursor: string | null): Promise<BoundedTranscript> {
+  const readPast = async (after: string | null): Promise<BoundedTranscript> =>
+    ({ transcript: await turnTranscriptFor(ctx, { ...locator, extractAfterMessageId: after }), after })
+  const pastCursor = await readPast(cursor)
+  const { transcript } = pastCursor
   const last = transcript.latestAssistantMessageId
-  if (ctx.dryRun || ctx.backfill || !last || !locator.earlierReadThrough) return transcript
+  if (ctx.dryRun || ctx.backfill || !last || !locator.earlierReadThrough) return pastCursor
   const messages = await ctx.messages()
   const at = (id: string) => messages.findIndex(m => m.id === id)
   // A cursor naming a message the chat no longer has counts as none.
   const cursorAt = cursor ? at(cursor) : -1
-  if (cursorAt !== -1 && cursorAt <= at(last)) return transcript
-  // Past the turn's last line but still inside the turn: a line after it was
-  // read and then deleted, so the whole turn has been read (#1122).
-  if (transcript.characterSlices.length === 0) return transcript
-  const readThrough = await locator.earlierReadThrough()
-  logger.debug('[Memory] The turn cursor says nothing about this turn', {
+  const opener = transcript.turnOpenerMessageId
+  if (cursorAt === at(last)) return pastCursor
+  const insideWithMore = cursorAt !== -1 && cursorAt < at(last) && cursorAt >= (opener ? at(opener) : 0)
+  // Past the turn's last line but still inside the turn: it has all been read.
+  // Either a line after it was read and then deleted (#1122), or a later job of
+  // a stretch without a user message read past this one's anchor.
+  const inThisTurn = (index: number) => index > at(last) && !messages.slice(at(last) + 1, index + 1).some(opensTurn)
+  const wholeTurnRead = () => readPast(last)
+  if (!insideWithMore && inThisTurn(cursorAt)) return wholeTurnRead()
+  const readThrough = await locator.earlierReadThrough(insideWithMore ? cursor : null)
+  logger.debug('[Memory] Asked how far finished jobs read the turn', {
     chatId: ctx.chat.id,
-    turnOpenerMessageId: transcript.turnOpenerMessageId,
+    turnOpenerMessageId: opener,
     cursor,
+    cursorInTurn: insideWithMore,
     readThrough,
   })
-  return readThrough ? turnTranscriptFor(ctx, { ...locator, extractAfterMessageId: readThrough }) : transcript
+  if (insideWithMore && (!readThrough || at(readThrough) <= cursorAt)) return pastCursor
+  if (readThrough && inThisTurn(at(readThrough))) return wholeTurnRead()
+  return readThrough ? readPast(readThrough) : pastCursor
 }
 
 /**
@@ -212,22 +240,43 @@ async function messagesRead(ctx: ExtractionContext, transcript: TurnTranscript):
   return read.length > READ_MESSAGE_IDS_MAX ? [read[0], ...read.slice(1 - READ_MESSAGE_IDS_MAX)] : read
 }
 
+/** Those of the messages {@link messagesRead} answers that come after `after`, when it is one of the turn's. */
+async function readByThisJob(ctx: ExtractionContext, read: string[], after: string | null): Promise<string[]> {
+  if (!after) return read
+  const ids = (await ctx.messages()).map(m => m.id)
+  return read.filter(id => ids.indexOf(id) > ids.indexOf(after))
+}
+
 /**
  * Move the `turn` cursor to the turn's latest line, never backwards: a
  * regenerate's turns, and an autonomous room's speakers, can commit out of
- * order. The write is applied when the job completes, and is placed then by
+ * order. A reread of one line (`rereadAfter` is the line before it) moves it
+ * only from there on: short of that, a live job has still to read what lies
+ * between, and would take a cursor past its anchor to mean that it was read. The write is applied when the job completes, and is placed then by
  * what is left of `readMessageIds` (`setCursor`, #1127). A dry run moves
  * nothing.
  */
-async function advanceTurnCursor(ctx: ExtractionContext, transcript: TurnTranscript, readMessageIds: string[]): Promise<void> {
+async function advanceTurnCursor(
+  ctx: ExtractionContext,
+  transcript: TurnTranscript,
+  readMessageIds: string[],
+  rereadAfter: string | null,
+): Promise<void> {
   const messageId = transcript.latestAssistantMessageId
   if (ctx.dryRun || !messageId) return
   const current = (await ctx.cursors.read('turn')).afterMessageId
   if (current === messageId) return
-  if (current) {
+  if (current || rereadAfter) {
     const messages = await ctx.messages()
     const at = (id: string) => messages.findIndex(m => m.id === id)
-    if (at(current) > at(messageId)) return
+    const currentAt = current ? at(current) : -1
+    if (currentAt > at(messageId)) return
+    if (rereadAfter && currentAt < at(rereadAfter)) {
+      logger.debug('[Memory] A reread of one line leaves the cursor before lines not read yet', {
+        chatId: ctx.chat.id, cursor: current, rereadAfter,
+      })
+      return
+    }
   }
   await ctx.cursors.advance('turn', messageId, readMessageIds, transcript.turnOpenerMessageId)
 }
@@ -238,8 +287,9 @@ async function advanceTurnCursor(ctx: ExtractionContext, transcript: TurnTranscr
  * once its passes have run.
  */
 export async function runTurnExtraction(ctx: ExtractionContext, locator: TurnLocator): Promise<TurnExtractionResult> {
-  const transcript = locator.extractAfterMessageId
-    ? await turnTranscriptFor(ctx, locator)
+  const bound = locator.extractAfterMessageId ?? null
+  const { transcript, after } = bound
+    ? { transcript: await turnTranscriptFor(ctx, locator), after: bound }
     : await liveTurnTranscript(ctx, locator, await liveTurnBound(ctx))
   if (transcript.priorSlices?.length) {
     logger.debug('[Memory] Turn read past lines already extracted', {
@@ -251,8 +301,11 @@ export async function runTurnExtraction(ctx: ExtractionContext, locator: TurnLoc
   }
   const result = await runTurnPasses(ctx, transcript, { keepPartial: locator.lastAttempt === true })
   const readMessageIds = await messagesRead(ctx, transcript)
-  await advanceTurnCursor(ctx, transcript, readMessageIds)
-  return { ...result, readMessageIds }
+  await advanceTurnCursor(ctx, transcript, readMessageIds, locator.reread ? bound : null)
+  return {
+    ...result,
+    readMessageIds: locator.extractionAnchorMessageId ? await readByThisJob(ctx, readMessageIds, after) : readMessageIds,
+  }
 }
 
 /**

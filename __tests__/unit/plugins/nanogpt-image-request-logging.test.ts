@@ -15,6 +15,7 @@
  */
 
 import { NanoGPTImageProvider } from '@/plugins/dist/qtap-plugin-nanogpt/image-provider';
+import { ADAPTER_FAILURE_HINT } from '@/plugins/dist/qtap-plugin-nanogpt/image-loras';
 import * as pluginRuntime from '@quilltap/plugin-sdk/runtime';
 
 // Mock OpenAI (NanoGPT's images route is OpenAI-shaped).
@@ -165,6 +166,48 @@ describe('bug 111 — the failure path records the body that was posted', () => 
   });
 });
 
+describe('#1149 — a failure that may be an unreachable adapter says so', () => {
+  const WITH_ADAPTER = { ...LORA_PARAMS, model: 'flux-lora' };
+  const failure = (status: number, message: string) => Object.assign(new Error(message), { status });
+  const run = async (params: unknown, error: unknown): Promise<unknown> => {
+    (OpenAI as unknown as jest.Mock).mockImplementationOnce(() => ({
+      images: { generate: jest.fn().mockRejectedValue(error) },
+      models: { list: jest.fn() },
+    }));
+    return new NanoGPTImageProvider().generateImage(params as never, 'test-key').catch((e: unknown) => e);
+  };
+
+  it('adds the hint to a 400 about input pictures when an adapter was sent, and keeps the status', async () => {
+    const original = failure(400, '400 One or more input images could not be processed.');
+    const thrown = (await run(WITH_ADAPTER, original)) as Error & { status: number };
+    expect(thrown).toBe(original);
+    expect(thrown.status).toBe(400);
+    expect(thrown.message).toContain('input images could not be processed');
+    expect(thrown.message).toContain(ADAPTER_FAILURE_HINT);
+  });
+
+  it('adds it to a 422 too', async () => {
+    const thrown = (await run(WITH_ADAPTER, failure(422, '422 Failed to download the file.'))) as Error;
+    expect(thrown.message).toContain(ADAPTER_FAILURE_HINT);
+  });
+
+  it('adds nothing when the answer already names the adapter', async () => {
+    const thrown = (await run(WITH_ADAPTER, failure(400, '400 Each LoRA needs a valid HTTPS file URL.'))) as Error;
+    expect(thrown.message).toBe('400 Each LoRA needs a valid HTTPS file URL.');
+  });
+
+  it('adds nothing when no adapter was sent', async () => {
+    const { loras: _loras, ...plain } = WITH_ADAPTER as Record<string, unknown>;
+    const thrown = (await run(plain, failure(400, '400 Image generation failed.'))) as Error;
+    expect(thrown.message).toBe('400 Image generation failed.');
+  });
+
+  it('adds nothing to a failure that is not a 400 or 422', async () => {
+    const thrown = (await run(WITH_ADAPTER, failure(401, '401 Invalid session'))) as Error;
+    expect(thrown.message).toBe('401 Invalid session');
+  });
+});
+
 describe('the success path stays quiet', () => {
   it('logs nothing at error when the generation succeeds', async () => {
     const MockOpenAI = OpenAI as unknown as jest.MockedClass<typeof OpenAI>;
@@ -193,5 +236,34 @@ describe('the success path stays quiet', () => {
     ).rejects.toThrow('Invalid response from NanoGPT Images API');
 
     expect(logRecords().filter(r => r.level === 'error')).toHaveLength(1);
+  });
+});
+
+describe('#1128 — a LoRA model the dialect table lacks is named when the catalog is read', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it('warns with the unmapped ids only', async () => {
+    const entry = (id: string, tags: string[]) => ({ id, tags, capabilities: { image_generation: true } });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: [
+          entry('qwen-image-2.1/text-to-image-lora', ['lora']),
+          entry('hidream', ['text-to-image']),
+          entry('novelty/brand-new-lora', ['lora']),
+          // Untagged, but the listing names its fields, as MiniMax H3's does.
+          { ...entry('novelty/untagged', ['text-to-image']), supported_parameters: { loras: { max_items: 3 } } },
+        ],
+      }),
+    }) as never;
+
+    await new NanoGPTImageProvider().getAvailableModels('test-key');
+
+    const warnings = logRecords().filter(r => r.level === 'warn');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].context.models).toEqual(['novelty/brand-new-lora', 'novelty/untagged']);
   });
 });
