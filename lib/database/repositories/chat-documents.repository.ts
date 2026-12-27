@@ -18,6 +18,7 @@ import { getRawDatabase } from '../backends/sqlite/client';
 import { AbstractBaseRepository } from './base.repository';
 import { logger } from '@/lib/logger';
 import { processSingleton } from '@/lib/utils/process-singleton';
+import { publishRealtime } from '@/lib/realtime/bus';
 import { TypedQueryFilter } from '../interfaces';
 
 /**
@@ -132,6 +133,41 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
   ): Promise<void> {
     logger.debug('A chat document follows its file', { context: 'ChatDocumentsRepository.followMove', id, ...from });
     await this.update(id, data);
+  }
+
+  // ============================================================================
+  // Realtime: every writer of a row goes through these three
+  // ============================================================================
+
+  /**
+   * Tell the windows that show this chat that its open documents changed. From
+   * the write itself, so that a close made by a delete on a record's own page,
+   * a move's sweep, a job's replayed write, an import and a restore are all
+   * covered, with or without a Librarian note (#1153). A no-op in the job child.
+   */
+  private published(chatId: string): void {
+    publishRealtime('chatDocuments', chatId);
+  }
+
+  protected async _create(...args: Parameters<AbstractBaseRepository<ChatDocument>['_create']>): Promise<ChatDocument> {
+    const created = await super._create(...args);
+    this.published(created.chatId);
+    return created;
+  }
+
+  protected async _update(id: string, data: Partial<ChatDocument>): Promise<ChatDocument | null> {
+    const updated = await super._update(id, data);
+    if (updated) this.published(updated.chatId);
+    return updated;
+  }
+
+  protected async _delete(id: string): Promise<boolean> {
+    // The row says which chat it was of, and is gone afterwards. A failed read
+    // only costs the hint: the delete is what was asked for.
+    const row = await this.findById(id).catch(() => null);
+    const deleted = await super._delete(id);
+    if (deleted && row) this.published(row.chatId);
+    return deleted;
   }
 
   // ============================================================================

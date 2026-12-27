@@ -15,7 +15,7 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories } from '@/lib/repositories/factory';
 import { STANDALONE_CHAT_ID } from '@/lib/chat-documents/constants';
-import { refreshDocumentMode } from '@/lib/chat-documents/document-mode';
+import { changeOpenDocuments, refreshDocumentMode } from '@/lib/chat-documents/document-mode';
 import { openDocumentsBeforeMove, sweepChatDocumentsAfterDelete } from './move';
 
 /**
@@ -30,15 +30,18 @@ export async function deleteClosingDocuments(
   const at = { scope: 'document_store', mountPoint: mountPointId, mountPointId };
   const before = await openDocumentsBeforeMove({ ...at, filePath: relativePath });
   if (!(await remove())) return false;
-  const closed = await sweepChatDocumentsAfterDelete({ ...at, deletedPath: relativePath, before });
-  for (const chatId of new Set(closed.map((row) => row.chatId))) {
-    if (chatId === STANDALONE_CHAT_ID) continue;
-    try {
-      await refreshDocumentMode(getRepositories(), chatId);
-    } catch (error) {
-      logger.warn('Could not settle a chat that had a deleted record open', { chatId, mountPointId, relativePath, error: getErrorMessage(error) });
+  const closed = await changeOpenDocuments(async () => {
+    const rows = await sweepChatDocumentsAfterDelete({ ...at, deletedPath: relativePath, before });
+    for (const chatId of new Set(rows.map((row) => row.chatId))) {
+      if (chatId === STANDALONE_CHAT_ID) continue;
+      try {
+        await refreshDocumentMode(getRepositories(), chatId);
+      } catch (error) {
+        logger.warn('Could not settle a chat that had a deleted record open', { chatId, mountPointId, relativePath, error: getErrorMessage(error) });
+      }
     }
-  }
+    return rows;
+  });
   if (closed.length > 0) logger.debug('Closed the documents open on a deleted record', { mountPointId, relativePath, closed: closed.length });
   return true;
 }

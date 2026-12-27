@@ -60,6 +60,10 @@ interface BusState {
   pending: Map<string, PendingEvent>;
   /** Deliveries that came due while held for a lock; null or absent when not held. */
   held?: Array<() => void> | null;
+  /** How many {@link holdRealtimeWhile} changes are under way. */
+  settling?: number;
+  /** Deliveries that came due while one was; delivered when the last of them ends. */
+  unsettled?: Array<() => void>;
 }
 
 declare global {
@@ -133,6 +137,11 @@ export function publishRealtime(topic: RealtimeTopic | string, id?: string): voi
       log.debug('Realtime event held — the instance is locked', { topic, id });
       return;
     }
+    if (s.settling) {
+      (s.unsettled ??= []).push(flush);
+      log.debug('Realtime event held — a change is not whole yet', { topic, id });
+      return;
+    }
     const entry = s.pending.get(key);
     s.pending.delete(key);
     fanOut({
@@ -175,6 +184,32 @@ export function releaseRealtime(): void {
 }
 
 /**
+ * Run a change that is several writes, and let no event out until it has ended
+ * (#1165). Each write publishes its own hint, and one that came due between two
+ * of them would send a window to read a change that is half made. What comes due
+ * meanwhile is delivered when `work` ends, done or failed; nothing is dropped.
+ * Every topic waits, not only those of `work`, and for no longer than `work`
+ * runs, so `work` is database writes and nothing that waits on a model, a person
+ * or the network.
+ */
+export async function holdRealtimeWhile<T>(work: () => Promise<T>): Promise<T> {
+  if (IS_JOB_CHILD) return work();
+  const s = state();
+  s.settling = (s.settling ?? 0) + 1;
+  try {
+    return await work();
+  } finally {
+    s.settling = Math.max(0, (s.settling ?? 1) - 1);
+    if (s.settling === 0 && s.unsettled?.length) {
+      const due = s.unsettled;
+      s.unsettled = [];
+      log.debug('Realtime events released after a change ended', { events: due.length });
+      for (const deliver of due) deliver();
+    }
+  }
+}
+
+/**
  * Register a freshly upgraded socket. Returns a detach function; the handler
  * calls it on `close`/`error`.
  */
@@ -203,5 +238,7 @@ export function __resetRealtimeBusForTests(): void {
   for (const entry of s.pending.values()) clearTimeout(entry.timer);
   s.pending.clear();
   s.held = null;
+  s.settling = 0;
+  s.unsettled = [];
   s.sockets.clear();
 }

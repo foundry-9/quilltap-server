@@ -14,7 +14,7 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { STANDALONE_CHAT_ID } from '@/lib/chat-documents/constants';
-import { refreshDocumentMode } from '@/lib/chat-documents/document-mode';
+import { changeOpenDocuments, refreshDocumentMode } from '@/lib/chat-documents/document-mode';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { newSweepLookups, openDocumentsBeforeMove, sweepChatDocumentsAfterDelete, type ClosedDocument, type SweepLookups } from '@/lib/documents/core';
 import type { WatchRemoval } from '@/lib/files/delete-stored-file';
@@ -40,17 +40,29 @@ export async function closeDocumentsOfDeletedFile(
     hiddenFromCharacters?: boolean;
   },
 ): Promise<void> {
-  const closed = await sweepChatDocumentsAfterDelete(sweep, { repos, logFields: { actingChatId } });
+  // The rows and each chat's mode as one change; the notes after it, which are not part of it.
+  const unsettled = new Set<string>();
+  const closed = await changeOpenDocuments(async () => {
+    const rows = await sweepChatDocumentsAfterDelete(sweep, { repos, logFields: { actingChatId } });
+    for (const chatId of new Set(rows.map((row) => row.chatId))) {
+      if (chatId === STANDALONE_CHAT_ID) continue;
+      try {
+        await refreshDocumentMode(repos, chatId);
+      } catch (error) {
+        unsettled.add(chatId);
+        logger.warn('Could not settle a chat that had a deleted document open', { chatId, error: getErrorMessage(error) });
+      }
+    }
+    return rows;
+  });
   const isHidden = (row: ClosedDocument) =>
     !!hiddenFromCharacters || isUnderDisguisesFolder(row.filePath) || isUnderDisguisesFolder(row.ownPath);
   // One note for each chat, about a document it may be told of when it had one open.
   const told = [...closed].sort((a, b) => Number(isHidden(b)) - Number(isHidden(a)));
   const oneInChat = new Map(told.map((row) => [row.chatId, row] as const));
   for (const [chatId, row] of oneInChat) {
-    if (chatId === STANDALONE_CHAT_ID) continue;
+    if (chatId === STANDALONE_CHAT_ID || chatId === actingChatId || unsettled.has(chatId)) continue;
     try {
-      await refreshDocumentMode(repos, chatId);
-      if (chatId === actingChatId) continue;
       await postLibrarianDeleteAnnouncement({
         chatId,
         displayTitle: row.displayTitle || path.basename(row.filePath),
@@ -62,7 +74,7 @@ export async function closeDocumentsOfDeletedFile(
       });
       logger.debug('Closed a deleted document in another chat', { chatId, chatDocumentId: row.id, told: !isHidden(row) });
     } catch (error) {
-      logger.warn('Could not settle a chat that had a deleted document open', { chatId, error: getErrorMessage(error) });
+      logger.warn('Could not tell a chat that had a deleted document open', { chatId, error: getErrorMessage(error) });
     }
   }
 }

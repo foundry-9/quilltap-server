@@ -11,6 +11,7 @@ import { readDocument, writeDocument, DocumentConflictError } from '@/lib/docume
 import { resolveOperatorDocPathInStore } from '@/lib/documents/operator-doc-actions';
 import { resolveSearchableStores } from '@/lib/mount-index/searchable-stores';
 import { classifyMount } from '@/lib/mount-index/reach';
+import { linkedAlbumFolder } from '@/lib/photos/album-places';
 import type { ReplaceTargetId } from '@/lib/search-replace/targets';
 
 jest.mock('@/lib/logger', () => {
@@ -29,6 +30,7 @@ jest.mock('@/lib/documents/core', () => {
 jest.mock('@/lib/documents/operator-doc-actions', () => ({ resolveOperatorDocPathInStore: jest.fn() }));
 jest.mock('@/lib/mount-index/searchable-stores', () => ({ resolveSearchableStores: jest.fn() }));
 jest.mock('@/lib/mount-index/reach', () => ({ classifyMount: jest.fn() }));
+jest.mock('@/lib/photos/album-places', () => ({ linkedAlbumFolder: jest.fn(async () => null) }));
 // Folder names only: the modules that own them drag in the whole feature.
 jest.mock('@/lib/post-office/mailbox', () => ({ MAIL_FOLDER: 'Mail' }));
 jest.mock('@/lib/file-storage/conversation-summary-vault-bridge', () => ({ SUMMARIES_FOLDER: 'Conversation Summaries' }));
@@ -85,6 +87,20 @@ describe('classifyStoreDocument', () => {
     expect(classifyStoreDocument('character', 'photos/portrait.md')).toBeNull();
     expect(classifyStoreDocument('general', 'state.json')).toBeNull();
   });
+
+  it('leaves the folder a linked album is really in alone, in an owned store only (#1156)', () => {
+    expect(classifyStoreDocument('project', 'pictures/notes.md', 'pictures')).toBeNull();
+    expect(classifyStoreDocument('project', 'Pictures/prints/label.txt', 'pictures')).toBeNull();
+    expect(classifyStoreDocument('project', 'media/pictures/notes.md', 'media/pictures')).toBeNull();
+    // Beside the folder, not in it; and a store with no linked album.
+    expect(classifyStoreDocument('project', 'pictures.md', 'pictures')).toBe('documents');
+    expect(classifyStoreDocument('project', 'pictures-old/notes.md', 'pictures')).toBe('documents');
+    expect(classifyStoreDocument('project', 'pictures/notes.md')).toBe('documents');
+    // An item folder that is the album as well keeps its records' class.
+    expect(classifyStoreDocument('project', 'Atlas/Harbor.md', 'Atlas')).toBe('atlas');
+    // A store of the operator's own has no album: `photos/` is not skipped there either.
+    expect(classifyStoreDocument(null, 'pictures/notes.md', 'pictures')).toBe('documents');
+  });
 });
 
 describe('storeDocumentsHandler', () => {
@@ -131,6 +147,24 @@ describe('storeDocumentsHandler', () => {
     expect(resolveOperatorDocPathInStore).toHaveBeenCalledWith('fs-1', 'Daily/Monday.md');
     expect(previews[0].samples.map((s) => s.location)).toEqual(['Lore/River.md in Field Notes', 'Daily/Monday.md in Obsidian']);
     expect(writeDocument).not.toHaveBeenCalled();
+  });
+
+  it('skips what is in a linked album of an owned store kept in a folder, and asks no other store (#1156)', async () => {
+    jest.mocked(classifyMount).mockImplementation(async (id: string) =>
+      (id === 'fs-1' ? { scope: 'project', ownerId: 'p-1', ownerName: 'Harbor', archived: false } : null) as never);
+    jest.mocked(linkedAlbumFolder).mockImplementation(async (store) => (store?.id === 'fs-1' ? 'pictures' : null));
+    repos.docMountFileLinks.findByMountPointId.mockResolvedValue([
+      { relativePath: 'pictures/captions.md', fileType: 'markdown' },
+      { relativePath: 'Daily/Monday.md', fileType: 'markdown' },
+    ]);
+    jest.mocked(readDocument).mockResolvedValue({ content: 'Walked to Old Town.', mtime: 5, size: 19, source: 'document' });
+
+    const previews = await storeDocumentsHandler.scan(run, wanted('documents'));
+
+    expect(previews.map((p) => [p.id, p.records])).toEqual([['documents', 1]]);
+    expect(resolveOperatorDocPathInStore).toHaveBeenCalledTimes(1);
+    expect(resolveOperatorDocPathInStore).toHaveBeenCalledWith('fs-1', 'Daily/Monday.md');
+    expect(jest.mocked(linkedAlbumFolder).mock.calls.map(([store]) => store?.id)).toEqual(['fs-1']);
   });
 
   it('writes the store\'s current text back under its own mtime', async () => {

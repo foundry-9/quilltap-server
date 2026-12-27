@@ -122,7 +122,7 @@ export interface MovedFileOrigin {
  * job dispatcher, #1151). Without it their documents are closed without a word.
  */
 export interface RemovedFileOrigin {
-  deletedBy: { kind: 'by-user' } | { kind: 'by-character'; characterName: string };
+  deletedBy?: { kind: 'by-user' } | { kind: 'by-character'; characterName: string };
 }
 
 /**
@@ -993,6 +993,15 @@ interface LinkDocumentInput {
   fileId?: string;
   documentId?: string;
   linkId?: string;
+  /**
+   * Changes nothing here. The first write of a projection that gave records
+   * other file names (`projectArrayIntoVaultFolder`) carries the paths they left
+   * and took, all of them. In the job child the parent has nothing else to know
+   * the renames by: a projection always buffers a write, and a delete only when
+   * no other record took the old path (#1159, #1163). It follows them once the
+   * writes are made (`followRenamedRecords`, job dispatcher).
+   */
+  renames?: ReadonlyArray<{ from: string; to: string }>;
   /**
    * The mtime (ms) the writer read the document at. When the path is held by
    * a link whose `lastModified` differs, nothing is written and the write is
@@ -1991,7 +2000,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       async (db) => {
         const removed = db.transaction(() => removeLinkTx(db, linkId))();
         if (!removed) {
-          logger.debug('deleteWithGC: no such link', { linkId, deletedBy: origin?.deletedBy.kind });
+          logger.debug('deleteWithGC: no such link', { linkId, deletedBy: origin?.deletedBy?.kind });
           return { fileId: null, fileGC: false };
         }
         invalidateMountPoint(removed.mountPointId);

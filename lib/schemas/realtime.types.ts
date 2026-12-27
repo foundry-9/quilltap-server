@@ -38,6 +38,14 @@ export const REALTIME_TOPICS = [
    */
   'chatRuns',
   /**
+   * A chat's open documents: one opened, closed, or given another path or
+   * store, by anyone (`ChatDocumentsRepository`). Scoped by chat id; the
+   * chat-less document page's rows carry its sentinel id. An open Salon reads
+   * its documents again, so a file deleted or moved elsewhere without a
+   * Librarian note leaves no pane behind (#1153).
+   */
+  'chatDocuments',
+  /**
    * The chat lists only: a chat created, deleted, renamed or moved between
    * projects (`ChatsRepository`). Collection-wide. Kept apart from `chats`,
    * whose bare form sweeps every open Salon tab and whose row form is

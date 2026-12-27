@@ -5,6 +5,7 @@ import { salonOwnsKeyboard } from '@/lib/ui/salon/salon-keyboard';
 import { appendMessageOnce } from '@/lib/ui/salon/stream-helpers';
 import type { Message } from '@/lib/ui/salon/types';
 
+import { RealtimeService } from '../../data/realtime.service';
 import { shortcut } from '../../workspace/shortcut';
 import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { WorkspaceService } from '../../workspace/workspace.service';
@@ -65,17 +66,13 @@ export class SalonDocuments {
       wasGenerating = now;
     });
 
-    // A file deleted anywhere else (another chat, the Library) is closed here as
-    // well. The chat's mode does not change while other documents stay open, so
-    // the Librarian's note of the delete is what says so (#1151).
-    const lastDelete = computed(() => session.messages().filter((message) => message.systemKind?.startsWith('deleted-by-')).at(-1)?.id ?? null);
-    let known: string | null | undefined;
-    effect(() => {
-      if (!session.chat()) return;
-      const latest = lastDelete();
-      if (known !== undefined && latest !== null && latest !== known) untracked(() => void docs.reloadFromServer());
-      known = latest;
-    });
+    // The chat's open documents changed on the server: one was closed because its
+    // file was deleted somewhere else (another chat, the Library, the page of a
+    // scenario or an item), or follows a file that was moved. The chat's mode does
+    // not change while other documents stay open, and not every delete posts a
+    // Librarian note, so the rows themselves say so (#1151, #1153). This page's
+    // own opens and closes come back here too, and read what it already shows.
+    inject(RealtimeService).onTopic('chatDocuments', () => void docs.reloadFromServer(), () => session.chatId());
 
     this.answerKeys();
   }

@@ -92,6 +92,13 @@ export class ChatDocuments {
   private readonly panes = new Map<string, () => void>();
   /** The rename under way for a document. */
   private readonly renames = new Map<string, Promise<void>>();
+  /** How many of this page's own opens, closes and deletes have begun or ended: see {@link changing}. */
+  private changes = 0;
+  /** This page's own changes that are still being saved: see {@link stableRead}. */
+  private readonly writes = new Set<Promise<unknown>>();
+  /** One read of the server at a time, and one more for whoever asked meanwhile. */
+  private readonly reconcile = coalesced(() => this.reconcileOnce());
+  private readonly reloadFromServerOnce = coalesced(() => this.readModeAndDocuments());
 
   /** Ties the documents to their chat. Called once, by the view that provides them. */
   connect(source: ChatDocumentsSource): void {
@@ -252,7 +259,7 @@ export class ChatDocuments {
       return;
     }
     const errorToastId = toastIdFor('document-rename', docId);
-    const rename = renameDocumentForChat(this.chatId(), title, docId).then(
+    const rename = this.changing(renameDocumentForChat(this.chatId(), title, docId)).then(
       ({ document, librarianMessage }) => {
         this.update(docId, (e) => ({
           ...e,
@@ -308,9 +315,13 @@ export class ChatDocuments {
   }
 
   /** Read the chat's mode, its open documents and their text again. */
-  async reloadFromServer(): Promise<void> {
+  reloadFromServer(): Promise<void> {
+    return this.reloadFromServerOnce();
+  }
+
+  private async readModeAndDocuments(): Promise<void> {
     try {
-      const { chat } = await fetchChatDocumentState(this.chatId());
+      const { chat } = await this.stableRead(() => fetchChatDocumentState(this.chatId()));
       this.mode.set(getDocumentModeState(chat).mode);
       await this.reconcile();
     } catch (error) {
@@ -364,9 +375,35 @@ export class ChatDocuments {
     if (message) this.source?.onLibrarianMessage?.(message);
   }
 
-  /** A write that changes the chat's `documentMode`. A read which overlaps it would else take down what was just opened. */
-  private changing<T>(write: Promise<T>): Promise<T> {
-    return this.source?.changing?.(write) ?? write;
+  /**
+   * A change this page is making on the server. A read of the open documents
+   * that crosses one may have set out before it was saved, and would take down a
+   * pane that has just been opened, so such a read is made again
+   * ({@link stableRead}).
+   */
+  private async changing<T>(write: Promise<T>): Promise<T> {
+    this.changes += 1;
+    this.writes.add(write);
+    try {
+      return await (this.source?.changing?.(write) ?? write);
+    } finally {
+      this.writes.delete(write);
+      this.changes += 1;
+    }
+  }
+
+  /**
+   * A read of what the server holds that no change of this page's own began,
+   * ended or was under way during. A read that ends while a change is still
+   * being saved may be from before it, so it waits for the change and reads again.
+   */
+  private async stableRead<T>(read: () => Promise<T>): Promise<T> {
+    for (;;) {
+      await Promise.allSettled([...this.writes]);
+      const changes = this.changes;
+      const answer = await read();
+      if (changes === this.changes && this.writes.size === 0) return answer;
+    }
   }
 
   private async persistMode(documentMode: DocumentMode): Promise<void> {
@@ -514,9 +551,9 @@ export class ChatDocuments {
    * Bring the open documents into step with the server's: close the ones it no
    * longer has open, open the ones it has, read the rest again.
    */
-  private async reconcile(): Promise<void> {
+  private async reconcileOnce(): Promise<void> {
     try {
-      const { documents } = await fetchOpenDocumentRecords(this.chatId());
+      const { documents } = await this.stableRead(() => fetchOpenDocumentRecords(this.chatId()));
       const serverIds = new Set(documents.map((record) => record.id));
       // Their unsaved edits are saved first (#261).
       const held = new Set(await this.dropServerClosed(this.entries().map((e) => e.document.id).filter((id) => !serverIds.has(id))));
@@ -574,4 +611,32 @@ export class ChatDocuments {
       this.focused.set(null);
     }
   }
+}
+
+/**
+ * `run` one at a time. A call made while it runs gets one more run after it,
+ * however many such calls there are, and every caller waits for the last run:
+ * two reads of the server that overlap can answer in either order, and the
+ * older answer would be applied over the newer.
+ */
+function coalesced(run: () => Promise<void>): () => Promise<void> {
+  let running: Promise<void> | null = null;
+  let again = false;
+  return () => {
+    if (running) {
+      again = true;
+      return running;
+    }
+    running = (async () => {
+      try {
+        do {
+          again = false;
+          await run();
+        } while (again);
+      } finally {
+        running = null;
+      }
+    })();
+    return running;
+  };
 }
