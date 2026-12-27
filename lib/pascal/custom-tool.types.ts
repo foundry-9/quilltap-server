@@ -54,8 +54,9 @@ export {
   type ScannedPlaceholder,
 } from './placeholders';
 
-/** Well-known folder, at a store's root, holding custom-tool definitions. */
-export const TOOLS_FOLDER = 'Tools';
+// Well-known folder, at a store's root, holding custom-tool definitions. Its
+// name is kept where a domain can read it too (`lib/mount-index/tools-folder.ts`).
+export { TOOLS_FOLDER } from '@/lib/mount-index/tools-folder';
 
 /** Filename suffix that marks a document as a custom-tool definition. */
 export const TOOL_FILE_SUFFIX = '.tool.json';

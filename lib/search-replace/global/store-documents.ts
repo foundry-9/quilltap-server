@@ -54,16 +54,9 @@ import { PROJECT_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/projects/project-store/
 import { GROUP_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/groups/group-store/schema';
 import { SUMMARIES_FOLDER } from '@/lib/file-storage/conversation-summary-vault-bridge';
 import { COMMONPLACE_FOLDER } from '@/lib/memory/commonplace-file';
-import { TOOLS_FOLDER } from '@/lib/pascal/custom-tool.types';
-import { THEME_DRAFTS_FOLDER } from '@/lib/themes/drafts/location';
 import { PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
 import { linkedAlbumFolder } from '@/lib/photos/album-places';
-import { MAIL_FOLDER } from '@/lib/post-office/mailbox';
-import { SCENARIOS_FOLDER } from '@/lib/mount-index/scenarios-common';
-import { CHARACTER_WARDROBE_FOLDER } from '@/lib/mount-index/character-vault';
-import { INVENTORY_FOLDER } from '@/lib/inventory/folders';
-import { ATLAS_FOLDER } from '@/lib/atlas/folders';
-import { DISGUISES_FOLDER } from '@/lib/disguises/folders';
+import { isStateFolderPath, itemFolderFamilyOf } from '@/lib/mount-index/tier-item-folders';
 import { EDITABLE_TEXT_FILE_TYPES, type DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { rewriteDocumentText } from '../structured-text';
 import type { ReplaceTargetId } from '../targets';
@@ -101,8 +94,6 @@ const IDS = [
 // One folding rule for a store path segment, the store's own.
 const fold = foldStorePath;
 
-/** Folders that are never prose, in any owned store. */
-const SKIPPED_FOLDERS = new Set([TOOLS_FOLDER, THEME_DRAFTS_FOLDER, PHOTOS_FOLDER].map(fold));
 /** Mirrors in a character's vault, rewritten with their sources. */
 const VAULT_MIRROR_FOLDERS = new Set([SUMMARIES_FOLDER, COMMONPLACE_FOLDER].map(fold));
 /** A character's managed folders: the Characters class writes them. */
@@ -119,16 +110,6 @@ const OWNER_OVERLAY_FILES = new Set<string>(
 );
 /** Quilltap General's own state file. */
 const GENERAL_STATE_FILE = 'state.json';
-
-/** The item folders a tier store keeps, and the class each is. */
-const ITEM_FOLDER_CLASS = new Map<string, StoreDocumentTargetId>([
-  [fold(ATLAS_FOLDER), 'atlas'],
-  [fold(CHARACTER_WARDROBE_FOLDER), 'wardrobe'],
-  [fold(INVENTORY_FOLDER), 'inventory'],
-  [fold(DISGUISES_FOLDER), 'disguises'],
-  [fold(MAIL_FOLDER), 'mail'],
-  [fold(SCENARIOS_FOLDER), 'scenarios'],
-]);
 
 /**
  * Which class a text document in a store belongs to, or null when the sweep
@@ -162,11 +143,13 @@ export function classifyStoreDocument(
     return 'documents';
   }
 
-  if (SKIPPED_FOLDERS.has(first)) return null;
+  // Never prose, in any owned store: code and state (`Tools/`, `Themes/`) and the album.
+  if (isStateFolderPath(relativePath) || first === fold(PHOTOS_FOLDER)) return null;
   if (owner === 'character') {
     if (VAULT_MANAGED_FOLDERS.has(first) || VAULT_MIRROR_FOLDERS.has(first)) return null;
   }
-  const itemClass = ITEM_FOLDER_CLASS.get(first);
+  // The one list of item folders (`tier-item-folders`); a family is its class here.
+  const itemClass: StoreDocumentTargetId | null = itemFolderFamilyOf(relativePath);
   if (itemClass) return itemClass;
   // After the item folders: a link that makes one of them the album too does
   // not take its records out of their own class.

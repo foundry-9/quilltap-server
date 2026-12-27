@@ -311,13 +311,23 @@ export interface DocumentLinkFacts {
  * an `expectedMtime`, for the parent's replay of one buffered in the job child.
  * Such a write was made from something read at the path, so when the path is
  * empty by now it throws a `CONFLICT` {@link DatabaseStoreError}, nothing written.
+ *
+ * `renames` rides a projection's first write to the parent and changes nothing
+ * here (`LinkDocumentInput.renames`).
  */
 export async function writeDatabaseDocument(
   mountPointId: string,
   relativePath: string,
   content: string,
   expectedMtime?: number,
-  opts: { createOnly?: boolean; neverReplace?: boolean; announced?: boolean; linkFacts?: DocumentLinkFacts; mergeBase?: string | null } = {}
+  opts: {
+    createOnly?: boolean;
+    neverReplace?: boolean;
+    announced?: boolean;
+    linkFacts?: DocumentLinkFacts;
+    mergeBase?: string | null;
+    renames?: ReadonlyArray<{ from: string; to: string }>;
+  } = {}
 ): Promise<{ mtime: number }> {
   const repos = getRepositories();
   const rel = normaliseRelativePath(relativePath);
@@ -368,6 +378,7 @@ export async function writeDatabaseDocument(
     fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
     lastModified: now,
     ...opts.linkFacts,
+    ...(opts.renames?.length ? { renames: opts.renames } : {}),
   };
   if (opts.createOnly) {
     // The job child's proxy answers a buffered write with a stand-in, so the

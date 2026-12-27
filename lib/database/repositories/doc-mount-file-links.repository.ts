@@ -120,17 +120,9 @@ export interface MovedFileOrigin {
  * the chats that have it open are to be told. In the job child the delete is only
  * buffered, so the parent tells them once it has made it (`closeDeletedDocuments`,
  * job dispatcher, #1151). Without it their documents are closed without a word.
- *
- * `renames` is for a delete that ends a rename made as a write and a delete (a
- * record projected into a store under a new file name): the paths the records of
- * that projection left and took, all of them, since one that took a path another
- * left has no delete of its own. In the job child the parent has nothing else to
- * know the rename by, and follows it once the writes are made
- * (`followRenamedRecords`, job dispatcher, #1159).
  */
 export interface RemovedFileOrigin {
   deletedBy?: { kind: 'by-user' } | { kind: 'by-character'; characterName: string };
-  renames?: ReadonlyArray<{ from: string; to: string }>;
 }
 
 /**
@@ -1001,6 +993,15 @@ interface LinkDocumentInput {
   fileId?: string;
   documentId?: string;
   linkId?: string;
+  /**
+   * Changes nothing here. The first write of a projection that gave records
+   * other file names (`projectArrayIntoVaultFolder`) carries the paths they left
+   * and took, all of them. In the job child the parent has nothing else to know
+   * the renames by: a projection always buffers a write, and a delete only when
+   * no other record took the old path (#1159, #1163). It follows them once the
+   * writes are made (`followRenamedRecords`, job dispatcher).
+   */
+  renames?: ReadonlyArray<{ from: string; to: string }>;
   /**
    * The mtime (ms) the writer read the document at. When the path is held by
    * a link whose `lastModified` differs, nothing is written and the write is
