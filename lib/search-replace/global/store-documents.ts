@@ -24,8 +24,9 @@
  *  - `Conversation Summaries/` and `Commonplace/` are mirrors, rewritten when
  *    their sources (a chat's summary, a memory digest) are;
  *  - custom tool definitions (`Tools/`), theme drafts (`Themes/`), kept
- *    pictures (`photos/`) and Quilltap General's `state.json` are code or
- *    state, not prose.
+ *    pictures (`photos/`, or the folder that `photos` links to in a store
+ *    kept on disk) and Quilltap General's `state.json` are code or state,
+ *    not prose.
  *
  * File and folder names are never changed.
  *
@@ -46,7 +47,7 @@ import {
   CHARACTER_VAULT_LAYOUT_FOLDERS,
   CHARACTER_WARDROBE_JSON_PATH,
 } from '@/lib/characters/vault/layout';
-import { foldStorePath } from '@/lib/mount-index/store-path-fold';
+import { foldStorePath, isInsideStoreFolder } from '@/lib/mount-index/store-path-fold';
 import { detectNativeText } from '@/lib/mount-index/path-utils';
 import { policyFor } from '@/lib/doc-edit/document-policy';
 import { PROJECT_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/projects/project-store/schema';
@@ -56,6 +57,7 @@ import { COMMONPLACE_FOLDER } from '@/lib/memory/commonplace-file';
 import { TOOLS_FOLDER } from '@/lib/pascal/custom-tool.types';
 import { THEME_DRAFTS_FOLDER } from '@/lib/themes/drafts/location';
 import { PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
+import { linkedAlbumFolder } from '@/lib/photos/album-places';
 import { MAIL_FOLDER } from '@/lib/post-office/mailbox';
 import { SCENARIOS_FOLDER } from '@/lib/mount-index/scenarios-common';
 import { CHARACTER_WARDROBE_FOLDER } from '@/lib/mount-index/character-vault';
@@ -137,15 +139,19 @@ const ITEM_FOLDER_CLASS = new Map<string, StoreDocumentTargetId>([
  * other store. The item folders mean what they mean only in an owned store;
  * in a store of the operator's own (a folder of notes with a `Mail/` in it),
  * every text file is a plain document.
+ *
+ * `linkedAlbum` is the folder the store's `photos` link leads to, when it is a
+ * link (`linkedAlbumFolder`): the index files what is in the album under that
+ * folder's own name, and it is the album all the same (#1156).
  */
 export function classifyStoreDocument(
   owner: OwnerScope | null,
   relativePath: string,
+  linkedAlbum: string | null = null,
 ): StoreDocumentTargetId | null {
   const segments = ownVaultPathSegments(relativePath);
   if (segments.length === 0) return null;
   if (owner === null) return 'documents';
-
   const first = fold(segments[0]);
   const atRoot = segments.length === 1;
 
@@ -160,7 +166,12 @@ export function classifyStoreDocument(
   if (owner === 'character') {
     if (VAULT_MANAGED_FOLDERS.has(first) || VAULT_MIRROR_FOLDERS.has(first)) return null;
   }
-  return ITEM_FOLDER_CLASS.get(first) ?? 'documents';
+  const itemClass = ITEM_FOLDER_CLASS.get(first);
+  if (itemClass) return itemClass;
+  // After the item folders: a link that makes one of them the album too does
+  // not take its records out of their own class.
+  if (linkedAlbum !== null && isInsideStoreFolder(relativePath, linkedAlbum)) return null;
+  return 'documents';
 }
 
 /** One text document the sweep may rewrite. */
@@ -216,9 +227,11 @@ async function listCandidates(wanted: ReadonlySet<ReplaceTargetId>): Promise<Sto
           listing.candidates.push({ store, relativePath: doc.relativePath, classId, preloaded: doc.content ?? '' });
         }
       } else {
+        // Only a store kept in a folder can have its album behind a link.
+        const linkedAlbum = owner === null ? null : await linkedAlbumFolder(store);
         for (const link of await repos.docMountFileLinks.findByMountPointId(store.id)) {
           if (!isEditableText(link.fileType)) continue;
-          const classId = classifyStoreDocument(owner, link.relativePath);
+          const classId = classifyStoreDocument(owner, link.relativePath, linkedAlbum);
           if (!classId || !wanted.has(classId)) continue;
           listing.candidates.push({ store, relativePath: link.relativePath, classId });
         }

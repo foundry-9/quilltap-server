@@ -357,6 +357,26 @@ const canLinkSymbolically = process.platform !== 'win32';
       expect(await Promise.all(ids.map(openAt))).toEqual(['kept/quay.md', 'kept/maps/pier.md', 'kept/quay.md']);
       expect(await Promise.all(ids.map(readsAs))).toEqual(['quay', 'pier', 'quay']);
     });
+
+    it('is under photos/ with the rest of the album when photos was a link and the store goes into the database (#1158)', async () => {
+      await fs.symlink('kept', inShelf('photos'));
+      const ids = [await openAs('photos/maps/pier.md'), await openAs('kept/quay.md'), await openAs('alias.md')];
+      await convertStoreToDatabase(shelf);
+      expect(await Promise.all(ids.map(openAt))).toEqual(['photos/maps/pier.md', 'photos/quay.md', 'photos/quay.md']);
+      expect(await Promise.all(ids.map(readsAs))).toEqual(['pier', 'quay', 'quay']);
+      const paths = (await repos().docMountFileLinks.findByMountPointId(shelf)).map((link) => link.relativePath).sort();
+      expect(paths).toEqual(['photos/maps/pier.md', 'photos/quay.md']);
+      expect((await repos().docMountPoints.findById(shelf))?.conversionStatus).toBe('idle');
+    });
+
+    it('moves no folder when photos led out of the store', async () => {
+      // `photos` leads out of the store, so the store has no linked album.
+      await fs.mkdir(path.join(root, 'elsewhere'));
+      await fs.symlink('../elsewhere', inShelf('photos'));
+      await convertStoreToDatabase(shelf);
+      const paths = (await repos().docMountFileLinks.findByMountPointId(shelf)).map((link) => link.relativePath).sort();
+      expect(paths).toEqual(['kept/maps/pier.md', 'kept/quay.md']);
+    });
   });
 
   it('does not take a document open on a file for the upload whose folder became a link to it', async () => {

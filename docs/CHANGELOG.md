@@ -11,6 +11,8 @@
 - A conversation summary file that is renamed at start-up to match its chat's new title keeps the document a chat has open on it. Before, the open document stayed on the old path, where nothing exists (#1160).
 - A document that is closed because its file was deleted elsewhere now leaves the screen in a chat that has other documents open, even when no Librarian note is posted. This covers a scenario, system prompt, subprompt, history entry or item deleted on its own page, and a file that is closed to characters. Before, its tab stayed as an editable document, and the next edit created the deleted file again (#1153).
 - The list of recently opened documents in the document picker now updates when a document is opened, closed or moved in another window.
+- Converting a folder-backed store to the database no longer empties its album when `photos` was a symbolic link to another folder in the store. That folder is now renamed to `photos` in the database, and documents open in it follow. Before, the pictures stayed under the other folder's name, where the album does not look (#1158).
+- Search & Replace now leaves alone the text files in an album whose `photos` folder is a symbolic link, as it does those in an ordinary `photos/` folder. Before, they were reached under the linked folder's own name and changed (#1156).
 
 #### Internal
 
