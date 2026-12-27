@@ -288,7 +288,7 @@ describe('adoptDiskAsSource', () => {
 
     const adopted = await adoptDiskAsSource(onDisk);
 
-    expect(adopted).toEqual({ linksAdopted: 2, linksLeft: 0 });
+    expect(adopted).toEqual({ linksAdopted: 2, linksLeft: 0, linksKeptInDatabase: 0 });
     // Same link rows, now reading from disk.
     expect(linkRow(doc.id)).toMatchObject({ relativePath: 'notes/a.md', source: 'filesystem' });
     expect(linkRow(pdf.id)).toMatchObject({ relativePath: 'scans/report.pdf', source: 'filesystem' });
@@ -323,7 +323,7 @@ describe('adoptDiskAsSource', () => {
 
     const adopted = await adoptDiskAsSource(store({ mountType: 'filesystem', basePath: target }));
 
-    expect(adopted).toEqual({ linksAdopted: 0, linksLeft: 1 });
+    expect(adopted).toEqual({ linksAdopted: 0, linksLeft: 1, linksKeptInDatabase: 0 });
     expect(linkRow(doc.id)?.source).toBe('database');
     expect(count('doc_mount_documents')).toBe(1);
   });
@@ -441,6 +441,37 @@ describe('a picture in a store moved out to a folder (#1032)', () => {
     expect(await processMountFile(onDisk, abs(), PICTURE)).toEqual({ status: 'unchanged' });
 
     expect(await row()).toMatchObject({ conversionStatus: 'skipped', conversionError: null, sha256: sha(red) });
+  });
+
+  it('keeps its entry and caption through the scan when the store\'s patterns do not admit it (#1157)', async () => {
+    onDisk = store({ mountType: 'filesystem', basePath: target, includePatterns: ['*.md', '*.pdf'] });
+    const { link } = await links.linkBlobContent({
+      mountPointId: MP, relativePath: PICTURE, fileName: 'lighthouse.webp', folderId: null, fileType: 'blob',
+      originalFileName: 'lighthouse.webp', originalMimeType: 'image/webp', storedMimeType: 'image/webp',
+      sha256: sha(red), data: red, description: 'The lighthouse at dusk', normalizeImages: false,
+    });
+    const doc = await writeDoc('notes/a.md', '# A');
+    const pdf = await writeBlob('scans/report.pdf', PDF);
+    const left = await writeDoc('notes/list.txt', 'left out');
+    await writeStoreToDirectory(store(), target);
+
+    const adopted = await adoptDiskAsSource(onDisk);
+
+    // The text file the patterns leave out is re-pointed, for the scan to drop.
+    expect(adopted).toEqual({ linksAdopted: 3, linksLeft: 0, linksKeptInDatabase: 1 });
+    expect(linkRow(link.id)?.source).toBe('database');
+    expect(linkRow(doc.id)?.source).toBe('filesystem');
+    expect(linkRow(pdf.id)?.source).toBe('filesystem');
+
+    const result = await scanMountPoint(onDisk);
+
+    expect(result).toMatchObject({ filesDeleted: 1, errors: [] });
+    expect(await row()).toMatchObject({ id: link.id, source: 'database', sha256: sha(red), description: 'The lighthouse at dusk' });
+    expect(linkRow(left.id)).toBeUndefined();
+    expect(await links.sweepOrphanedFiles()).toBe(0);
+    expect(count('doc_mount_blobs')).toBe(1);
+    // The copy on disk is there too.
+    expect(sha(await fs.readFile(abs()))).toBe(sha(red));
   });
 
   it('leaves an entry whose bytes the database holds alone', async () => {

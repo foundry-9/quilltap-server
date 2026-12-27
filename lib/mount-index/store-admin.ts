@@ -37,6 +37,8 @@ import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { scanMountPoint, type ScanResult } from './scanner';
 import { attachMountPoint, detachMountPoint, refreshMountPoint } from './watcher';
 import { getErrorMessage } from '@/lib/error-utils';
+import { linkedAlbumFolder } from '@/lib/photos/album-places';
+import { PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
 
 const logger = createServiceLogger('MountIndex:StoreAdmin');
 
@@ -537,10 +539,14 @@ export async function convertStoreToDatabase(
     // through a symbolic link takes that path. Asked while the links can be read.
     const { openDocumentsBeforeMove, sweepChatDocumentsAfterConversion } = await import('@/lib/documents/core');
     const before = await openDocumentsBeforeMove({ scope: 'document_store', mountPoint: id, mountPointId: id, folderPath: '' });
+    // Likewise where the album really is: `photos` may be a link, and the
+    // database has no links (#1158).
+    const linkedAlbum = await linkedAlbumFolder(mountPoint);
     const convertResult = await convertMountPointToDatabase(mountPoint);
     await repos.docMountPoints.update(id, { mountType: 'database', basePath: '' });
     await sweepChatDocumentsAfterConversion({ mountPointId: id, before });
     await repos.docMountPoints.updateConversionStatus(id, 'idle');
+    if (linkedAlbum !== null) await refileLinkedAlbum(id, linkedAlbum);
 
     logger.info('Convert completed', {
       mountPointId: id,
@@ -570,6 +576,32 @@ export async function convertStoreToDatabase(
       throw new StoreAdminError(message, 'INCOMPLETE');
     }
     throw err;
+  }
+}
+
+/**
+ * Put the folder a store's `photos` link led to at `photos/`, once the store is
+ * in the database, where an album is only ever the `photos/` folder. Runs after
+ * the store is idle again: a store that is converting refuses writes.
+ *
+ * Best-effort. The conversion is already whole, and a store whose folder could
+ * not be renamed has every file it had; the person can rename the folder.
+ */
+async function refileLinkedAlbum(mountPointId: string, linkedAlbum: string): Promise<void> {
+  try {
+    const { folderExists, moveFolder } = await import('./folder-ops');
+    if (!(await folderExists({ mountPointId, relativePath: linkedAlbum }))) {
+      logger.debug('The folder a photos link led to came over empty; no album to re-file', { mountPointId, linkedAlbum });
+      return;
+    }
+    // The door for a folder move: it carries the folder's files, their index
+    // and the documents open on them.
+    await moveFolder({ mountPointId, fromPath: linkedAlbum, toPath: PHOTOS_FOLDER });
+    logger.info('Re-filed the album a photos link led to under photos/', { mountPointId, from: linkedAlbum });
+  } catch (err) {
+    logger.warn('Could not re-file the album a photos link led to; its pictures stay where they were', {
+      mountPointId, linkedAlbum, error: getErrorMessage(err),
+    });
   }
 }
 
@@ -634,6 +666,7 @@ export async function deconvertStoreToFilesystem(
       bytesWritten: deconvertResult.bytesWritten,
       linksAdopted: adopted.linksAdopted,
       linksLeft: adopted.linksLeft,
+      linksKeptInDatabase: adopted.linksKeptInDatabase,
       payloadsCollected,
       embeddingJobsEnqueued,
     });

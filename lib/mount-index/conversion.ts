@@ -29,6 +29,7 @@ import { flagsToClose, hardLinkDiffersOnDisk, policyAsHardLink, settleHardLinkGr
 import { detectBlobFileType, textDocumentTypeOf } from './path-utils';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import { foldStorePath } from './store-path-fold';
+import { admittedByPatterns } from './scanner';
 import { countStoreLinks } from './store-row-counts';
 import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { checkBasePathAvailability } from './base-path-availability';
@@ -564,6 +565,12 @@ export interface AdoptDiskResult {
   linksAdopted: number;
   /** Links whose file was not on disk, or could not be re-pointed; left as they were. */
   linksLeft: number;
+  /**
+   * Stored files (pictures, PDFs and other uploads) at paths the store's
+   * patterns do not admit: still read from the database, as an upload to a
+   * folder-backed store is.
+   */
+  linksKeptInDatabase: number;
 }
 
 /**
@@ -577,15 +584,35 @@ export interface AdoptDiskResult {
  * `mountPoint` is the store as it is NOW: filesystem-backed, with `basePath`
  * the directory that was written. A link whose file is not there is left
  * alone; the scan that follows a conversion decides what becomes of it.
+ *
+ * A stored file (a blob: a picture, a PDF, any upload kept as it came) at a
+ * path the store's patterns do not admit is not re-pointed (#1157). The scan
+ * that follows drops an entry for a file on disk it does not walk to, and the
+ * entry is all that holds the picture's caption and its place in the store's
+ * list. Left reading from the database, it is what an upload to a folder-backed
+ * store always is, which the scan keeps; the copy written to disk is only a
+ * copy. A text document at such a path is still re-pointed and then dropped
+ * from the index, as the patterns ask: its file is on disk, whole.
  */
 export async function adoptDiskAsSource(mountPoint: DocMountPoint): Promise<AdoptDiskResult> {
   const repos = getRepositories();
-  const result: AdoptDiskResult = { linksAdopted: 0, linksLeft: 0 };
+  const result: AdoptDiskResult = { linksAdopted: 0, linksLeft: 0, linksKeptInDatabase: 0 };
+  const storedFiles = new Set(
+    (await repos.docMountBlobs.listByMountPoint(mountPoint.id)).map(blob => foldStorePath(blob.relativePath)),
+  );
 
   // Every link of the store: the store was database-backed until now, so each
   // read its bytes from the database, whatever its content row once said.
   const links = await repos.docMountFileLinks.findByMountPointId(mountPoint.id);
   for (const link of links) {
+    if (storedFiles.has(foldStorePath(link.relativePath)) && !admittedByPatterns(mountPoint, link.relativePath)) {
+      result.linksKeptInDatabase += 1;
+      logger.debug('Left a stored file reading from the database: the store\'s patterns do not admit its path', {
+        mountPointId: mountPoint.id,
+        relativePath: link.relativePath,
+      });
+      continue;
+    }
     try {
       const stat = await fs.stat(containedPath(mountPoint.basePath, link.relativePath));
       // A file on disk cannot share its bytes with a file in another store the

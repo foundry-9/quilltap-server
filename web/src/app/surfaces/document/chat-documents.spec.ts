@@ -506,6 +506,38 @@ describe('what the server says is open', () => {
     expect(docs.documentMode()).toBe('split');
   });
 
+  it('is not read while a change of this page\'s own is still being saved', async () => {
+    const { docs } = await opened();
+    shelf.put('b.md', 'bee');
+    const release = shelf.hold('open-document');
+    const opening = docs.openDocument({ filePath: 'b.md' });
+    const reads = shelf.of('open-documents').length;
+    const reloading = docs.reloadFromServer();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // A read now could be from before the open was saved.
+    expect(shelf.of('open-documents')).toHaveLength(reads);
+    release();
+    await Promise.all([opening, reloading]);
+    expect(shelf.of('open-documents').length).toBeGreaterThan(reads);
+    expect(docs.openDocs().map((entry) => entry.document.filePath)).toEqual(['a.md', 'b.md']);
+  });
+
+  it('is read once at a time, and once more for every call made meanwhile', async () => {
+    const { docs } = await opened();
+    const reads = shelf.of('open-documents').length;
+    const release = shelf.hold('open-documents');
+    const first = docs.reloadFromServer();
+    await vi.waitFor(() => expect(shelf.of('open-documents')).toHaveLength(reads + 1));
+    // Closed on the server while the first read is out; three hints arrive.
+    shelf.open = [];
+    const later = [docs.reloadFromServer(), docs.reloadFromServer(), docs.reloadFromServer()];
+    release();
+    await Promise.all([first, ...later]);
+    expect(shelf.of('open-documents')).toHaveLength(reads + 2);
+    // The older answer, which still had the document, is not what stays.
+    expect(docs.openDocs()).toEqual([]);
+  });
+
   it('opens and brings forward a document opened in this chat from elsewhere', async () => {
     const docs = connected();
     shelf.put('a.md', 'one');

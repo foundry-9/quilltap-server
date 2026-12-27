@@ -2,6 +2,23 @@
 
 ## Recent Changes
 
+### 5.0.5
+
+#### Fixes
+
+- A file that a scan could not index is now indexed again by the next scan that can read it, even when its bytes have not changed, and the failure note is cleared. Before, a file closed to characters at a path its store had left out was never chunked or searchable once a scan had failed on it and the store began to index that path (#1161).
+- In an autonomous room, when a character renames an Atlas entry, garment, inventory item or disguise, a document that a chat has open on it now follows the item to its new file at the end of the turn. Before, the document was closed (#1159).
+- A conversation summary file that is renamed at start-up to match its chat's new title keeps the document a chat has open on it. Before, the open document stayed on the old path, where nothing exists (#1160).
+- A document that is closed because its file was deleted elsewhere now leaves the screen in a chat that has other documents open, even when no Librarian note is posted. This covers a scenario, system prompt, subprompt, history entry or item deleted on its own page, and a file that is closed to characters. Before, its tab stayed as an editable document, and the next edit created the deleted file again (#1153).
+- The list of recently opened documents in the document picker now updates when a document is opened, closed or moved in another window.
+- Converting a folder-backed store to the database no longer empties its album when `photos` was a symbolic link to another folder in the store. That folder is now renamed to `photos` in the database, and documents open in it follow. Before, the pictures stayed under the other folder's name, where the album does not look (#1158).
+- Converting a database-backed store back to a folder no longer drops uploaded pictures, and their captions, from the store when its include patterns leave them out, as the default patterns do. Such a file is still written to the folder, and its entry keeps reading from the database, as an upload to a folder-backed store does (#1157).
+- Search & Replace now leaves alone the text files in an album whose `photos` folder is a symbolic link, as it does those in an ordinary `photos/` folder. Before, they were reached under the linked folder's own name and changed (#1156).
+
+#### Internal
+
+- The gate test for deletes that close open documents now counts each `watchRemoval` against each delete in a file, comments and imports left out. A file with several deletes used to pass when only one of them closed (#1155).
+
 ### 5.0.4
 
 #### Fixes
