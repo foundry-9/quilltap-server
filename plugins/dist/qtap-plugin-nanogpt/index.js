@@ -225,6 +225,15 @@ function applyLoras(body, model, loras, profileParameters) {
   }
   return { keys, dropped, dialect: family.dialect };
 }
+function adapterFailureHint(error, loraKeys) {
+  const status = error?.status;
+  if (status !== 400 && status !== 422) return null;
+  if (!loraKeys.some((key) => /^lora_(url|weights)/.test(key))) return null;
+  const message = error instanceof Error ? error.message : String(error);
+  if (/lora/i.test(message)) return null;
+  return ADAPTER_FAILURE_HINT;
+}
+var ADAPTER_FAILURE_HINT = "This request carried a LoRA adapter, and NanoGPT gives this very answer when it cannot fetch one. Pray check that each adapter is a public, direct link to its weights file (or a public repository, where the model takes one) before blaming the prompt.";
 
 // plugins/dist/qtap-plugin-nanogpt/models.ts
 var NANOGPT_BASE_URL = "https://api.nano-gpt.com/api/v1";
@@ -1057,6 +1066,15 @@ var NanoGPTImageProvider = class {
         passthroughKeys,
         error: error instanceof Error ? error.message : String(error)
       });
+      const hint = adapterFailureHint(error, applied.keys);
+      if (hint && error instanceof Error) {
+        logger4.debug("Adding the unreachable-adapter hint to the NanoGPT image error", {
+          context: "NanoGPTImageProvider.generateImage",
+          model,
+          loraKeys: applied.keys
+        });
+        error.message = `${error.message} ${hint}`;
+      }
       throw error;
     }
     if (!("data" in response) || !response.data || !Array.isArray(response.data)) {

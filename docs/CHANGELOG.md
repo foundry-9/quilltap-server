@@ -120,6 +120,8 @@
 - Renaming or re-filing an Atlas entry, garment, inventory item or disguise no longer closes the document a chat has open on it; the document follows the item to its new file. It is still closed when the item is deleted (#1152).
 - An upload that is renamed because it held a path Quilltap needs for a record keeps its open document (#1152).
 - Converting a database-backed document store back to a folder no longer drops the search chunks of an SVG picture in its album, or reports the unchanged picture as modified (#1154).
+- When NanoGPT refuses a picture that was sent with a LoRA and its message does not mention the adapter, the error now adds that NanoGPT may not have been able to fetch it. NanoGPT answers an unreachable adapter with a message about input images or the prompt (#1149).
+- The NanoGPT plugin's notes now record which image settings and LoRA fields were confirmed against the API with paid pictures on 2026-12-27. No table entry changed (#1149).
 
 #### Documentation
 

@@ -197,6 +197,8 @@ A direct URL is an `https://` link to the weights file itself, not to a HuggingF
 
 If NanoGPT lists a model as taking LoRAs but Quilltap does not know how that model expects to receive them, Quilltap does not send any. After **Fetch Models**, the profile says so when you choose the model. Quilltap also sends no adapters to `flux-lora/inpainting`, because NanoGPT does not say how that model takes them.
 
+If NanoGPT cannot fetch an adapter, it refuses the picture without a charge, but its message may not mention the adapter: it can say that the input images could not be processed, or tell you to try a different prompt. When a request with an adapter is refused that way, Quilltap adds a note to the error that the adapter may be the cause. Check that the link opens without signing in and points at the weights file itself.
+
 ## Profile names must be unique
 
 Two image profiles cannot have the same name. The check ignores capital letters and extra spaces at the ends, so "Flux" and "  flux " count as the same name. If you try to save a name another image profile already has, the form shows a message like "An image profile named "flux" already exists" and nothing is saved. Choose a different name and save again. A connection profile or an embedding profile may share a name with an image profile; the rule applies within each kind.

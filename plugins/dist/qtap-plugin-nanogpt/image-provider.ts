@@ -28,6 +28,7 @@ import {
 import { openAIClient } from '@quilltap/plugin-sdk/openai-compatible';
 import { NANOGPT_BASE_URL, STATIC_IMAGE_MODEL_IDS } from './models';
 import {
+  adapterFailureHint,
   applyLoras,
   applyPassthroughParameters,
   listsLoras,
@@ -325,6 +326,18 @@ export class NanoGPTImageProvider implements ImageProviderBase {
         passthroughKeys,
         error: error instanceof Error ? error.message : String(error),
       });
+      // An adapter NanoGPT could not fetch comes back as a complaint about the
+      // prompt or the input pictures. Say so on the same error, which keeps
+      // its status for the callers that read it (#1149).
+      const hint = adapterFailureHint(error, applied.keys);
+      if (hint && error instanceof Error) {
+        logger.debug('Adding the unreachable-adapter hint to the NanoGPT image error', {
+          context: 'NanoGPTImageProvider.generateImage',
+          model,
+          loraKeys: applied.keys,
+        });
+        error.message = `${error.message} ${hint}`;
+      }
       throw error;
     }
 

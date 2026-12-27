@@ -21,8 +21,15 @@
  *
  * The API documentation names neither `steps` nor `CFGScale`. They rest on the
  * studio alone, like the LoRA fields: its "API Request" dialog puts a model's
- * settings, unrenamed, in the body of `POST /api/v1/images/generations`. No paid
- * picture has confirmed any entry of the table below. A model for which the
+ * settings, unrenamed, in the body of `POST /api/v1/images/generations`. Paid
+ * pictures on 2026-12-27, two per check at one seed, showed the API reading
+ * `steps` (`dreamshaper-xl`, `runware:106@1`, `SDXL-ArliMix-v1`), `CFGScale`
+ * (`fluently-xl`, `runware:106@1`), `num_inference_steps` (`flux-schnell`) and
+ * `guidance_scale` (`hidream`), ignoring `num_inference_steps` on
+ * `flux-2-klein-4b`, and giving `dreamshaper-xl` the table's values when both
+ * are left out. `cfg_scale` on `SDXL-ArliMix-v1` was not tested (the model was
+ * busy), and `juggernaut-lightning-flux` varies too much at one seed to tell 4
+ * steps from 8. The other entries rest on the studio. A model for which the
  * studio only sends a fixed step count (`flux-lightning`,
  * `sd3_base_medium.safetensors`, Ideogram 2) shows no such setting there and is
  * offered none here.

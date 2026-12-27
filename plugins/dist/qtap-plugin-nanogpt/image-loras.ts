@@ -35,8 +35,16 @@
  * with the model's public id and those same fields in the body. Both were read
  * from the studio's public scripts on 2026-12-26, and compared with every model
  * in the public listing that has LoRA fields there, for each family below that
- * is not `retired` (#1143, #1149). No paid picture has confirmed any of them, and
- * the API documentation names no LoRA field. The studio gives the `weights` pair
+ * is not `retired` (#1143, #1149). The API documentation names no
+ * LoRA field. On 2026-12-27 the API was sent a link that cannot be fetched and
+ * a made-up `owner/model-name` for one model of each family that is not
+ * `retired`. It refused every one without a charge, so it reads the fields.
+ * Qwen Image 2.1, Krea 3, Anima, MOSS Image, P-H3, FLUX.3 Klein and MiniMax H3
+ * turned the name down as not an HTTPS file link, which is the links-only rule
+ * below. Flux 2 Klein, Flux 2 Klein Base, Krea V2 Turbo and the `weights` and
+ * `url` families failed on the name only when fetching it. No picture was made
+ * with a real adapter, and a dead link comes back as a 400 that speaks of
+ * "input images". The studio gives the `weights` pair
  * no strength range, and calls the source of the `weights` and `url` families
  * only a URL; their ranges and the HuggingFace `owner/model-name` source are
  * older than this reading. The listing agrees where it says
@@ -388,3 +396,26 @@ export function applyLoras(
 
   return { keys, dropped, dialect: family.dialect };
 }
+
+/**
+ * What to add to a failed request's message when the failure may be an adapter
+ * NanoGPT could not fetch, or null when there is nothing to add.
+ *
+ * NanoGPT answers an unreachable adapter with the 400 or 422 it gives a bad
+ * prompt or a bad input picture ("One or more input images could not be
+ * processed", "Image generation failed. Please try a different prompt or
+ * image"), seen on 2026-12-27 for a link that cannot be fetched and for a
+ * repository that does not exist (#1149). The hint is added only when the
+ * request carried an adapter and the answer does not already speak of one.
+ */
+export function adapterFailureHint(error: unknown, loraKeys: readonly string[]): string | null {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (status !== 400 && status !== 422) return null;
+  if (!loraKeys.some((key) => /^lora_(url|weights)/.test(key))) return null;
+  const message = error instanceof Error ? error.message : String(error);
+  if (/lora/i.test(message)) return null;
+  return ADAPTER_FAILURE_HINT;
+}
+
+export const ADAPTER_FAILURE_HINT =
+  'This request carried a LoRA adapter, and NanoGPT gives this very answer when it cannot fetch one. Pray check that each adapter is a public, direct link to its weights file (or a public repository, where the model takes one) before blaming the prompt.';
