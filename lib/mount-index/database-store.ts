@@ -19,6 +19,7 @@
 import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { sha256OfString } from '@/lib/utils/sha256';
+import type { RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { getRepositories } from '@/lib/repositories/locator';
 import type { DocMountFile, DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import {
@@ -285,6 +286,10 @@ export interface DocumentLinkFacts {
   description?: string;
   originalFileName?: string;
   originalMimeType?: string;
+  /** Only ever `false`: the text is closed whatever it says under this name (`flagsToClose`). */
+  allowEmbed?: boolean;
+  allowCharacterRead?: boolean;
+  allowCharacterWrite?: boolean;
 }
 
 /**
@@ -437,7 +442,8 @@ export async function writeDatabaseDocument(
 
 export async function deleteDatabaseDocument(
   mountPointId: string,
-  relativePath: string
+  relativePath: string,
+  origin?: RemovedFileOrigin
 ): Promise<boolean> {
   const repos = getRepositories();
   const rel = normaliseRelativePath(relativePath);
@@ -448,7 +454,7 @@ export async function deleteDatabaseDocument(
   if (!link) return false;
 
   const afterLint = await lintInventoryChange({ kind: 'delete', mountPointId, relativePath: rel });
-  await repos.docMountFileLinks.deleteWithGC(link.id);
+  await (origin ? repos.docMountFileLinks.deleteWithGC(link.id, origin) : repos.docMountFileLinks.deleteWithGC(link.id));
 
   emitDocumentDeleted({ mountPointId, relativePath: rel });
   afterLint();

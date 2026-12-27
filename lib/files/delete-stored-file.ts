@@ -59,6 +59,13 @@ import { storedFileNameOf, storedMimeTypeOf } from './stored-file-records';
 
 const LOG_CONTEXT = 'files.delete-stored-file';
 
+/**
+ * Told of each file just before the store deletes it, with the path it is at
+ * then. What it answers runs when the file is gone, and not when the delete was
+ * refused or failed. Neither may throw.
+ */
+export type WatchRemoval = (file: { mountPointId: string; relativePath: string }) => Promise<() => Promise<void>>;
+
 export interface DeleteStoredFileOptions {
   /**
    * Delete a file in use too, and take it out of everything that uses it.
@@ -72,6 +79,13 @@ export interface DeleteStoredFileOptions {
    * that was refused or failed.
    */
   afterRemove?: () => Promise<void>;
+  /**
+   * What closes the documents that are open on the file (`closingOpenDocuments`,
+   * `lib/services/librarian-notifications/deleted-open-documents.ts`). Every
+   * route that deletes for the operator passes it, and a test holds them to it.
+   * It is handed in because this module may not import `lib/services`.
+   */
+  watchRemoval?: WatchRemoval;
 }
 
 export type DeleteStoredFileResult =
@@ -113,7 +127,7 @@ const REMOVE_ATTEMPTS = 3;
  */
 async function removeStoredLink(
   linkId: string,
-  opts: { dissociated: boolean; onlyAt?: Pick<DocMountFileLinkWithContent, 'mountPointId' | 'relativePath'> },
+  opts: { dissociated: boolean; onlyAt?: Pick<DocMountFileLinkWithContent, 'mountPointId' | 'relativePath'>; watchRemoval?: WatchRemoval },
   repos: RepositoryContainer,
 ): Promise<RemoveOutcome> {
   const { onlyAt } = opts;
@@ -130,7 +144,7 @@ async function removeStoredLink(
       });
       return { status: 'moved-away' };
     }
-    if (await removeLinkWhereItIs(link, opts.dissociated)) return { status: 'removed', mountPointId, relativePath };
+    if (await removeLinkWhereItIs(link, opts)) return { status: 'removed', mountPointId, relativePath };
     logger.debug('Nothing was at a stored file\'s path; reading its link again', {
       context: LOG_CONTEXT, linkId, mountPointId, relativePath, attempt,
     });
@@ -138,12 +152,26 @@ async function removeStoredLink(
   throw new FileOpError('The file was moved while it was being deleted, so it was not deleted. Try again.', 'CONFLICT');
 }
 
+/** The store's own delete, with whoever asked to be told of it ({@link WatchRemoval}). */
+async function deleteWatched(
+  file: Parameters<typeof deleteFile>[0],
+  watchRemoval: WatchRemoval | undefined,
+): ReturnType<typeof deleteFile> {
+  const afterwards = await watchRemoval?.(file);
+  const result = await deleteFile(file);
+  if (result.deleted) await afterwards?.();
+  return result;
+}
+
 /** The store's own delete at the link's path. False when nothing was there. */
-async function removeLinkWhereItIs(link: DocMountFileLinkWithContent, dissociated: boolean): Promise<boolean> {
+async function removeLinkWhereItIs(
+  link: DocMountFileLinkWithContent,
+  { dissociated, watchRemoval }: { dissociated: boolean; watchRemoval?: WatchRemoval },
+): Promise<boolean> {
   const at = { context: LOG_CONTEXT, linkId: link.id, mountPointId: link.mountPointId, relativePath: link.relativePath };
   // The store's own delete: guarded, by path (unique in its store), and it
   // tells open browsers the store changed.
-  const removed = await deleteFile({ mountPointId: link.mountPointId, relativePath: link.relativePath });
+  const removed = await deleteWatched({ mountPointId: link.mountPointId, relativePath: link.relativePath }, watchRemoval);
   if (!removed.deleted) return false;
 
   if (canGenerateThumbnail(storedMimeTypeOf(link))) {
@@ -192,7 +220,7 @@ export async function deleteStoredFile(
   const dissociated = opts.dissociate === true;
   // The subjects go with the link, so they are read before it does.
   const subjects = dissociated ? await subjectsOf(refIds, repos) : null;
-  const removed = await removeStoredLink(linkId, { dissociated }, repos);
+  const removed = await removeStoredLink(linkId, { dissociated, watchRemoval: opts.watchRemoval }, repos);
   // A file that somebody else deleted meanwhile is as gone as one deleted here.
   if (subjects) {
     await dissociateStoredFile(
@@ -259,7 +287,7 @@ async function chatsCarrying(
  */
 export async function deleteStoredFiles(
   linkIds: readonly string[],
-  opts: Pick<DeleteStoredFileOptions, 'dissociate'> = {},
+  opts: Pick<DeleteStoredFileOptions, 'dissociate' | 'watchRemoval'> = {},
   repos: RepositoryContainer = getRepositories(),
 ): Promise<DeleteStoredFilesResult> {
   const dissociate = opts.dissociate === true;
@@ -288,7 +316,7 @@ export async function deleteStoredFiles(
   let movedAway = 0;
   try {
     for (const link of links) {
-      const outcome = await removeStoredLink(link.id, { dissociated: dissociate, onlyAt: link }, repos);
+      const outcome = await removeStoredLink(link.id, { dissociated: dissociate, onlyAt: link, watchRemoval: opts.watchRemoval }, repos);
       if (outcome.status === 'moved-away') {
         movedAway++;
         continue;
@@ -355,7 +383,7 @@ export async function deleteStoreFileAtPath(
     logger.debug('Store file delete found its link', { context: LOG_CONTEXT, mountPointId, relativePath, indexedAt: link.relativePath, linkId: link.id });
     return deleteStoredFile(link.id, opts, repos);
   }
-  const result = await deleteFile({ mountPointId, relativePath });
+  const result = await deleteWatched({ mountPointId, relativePath }, opts.watchRemoval);
   logger.debug('Store file delete found no link; used the store\'s delete', {
     context: LOG_CONTEXT,
     mountPointId,

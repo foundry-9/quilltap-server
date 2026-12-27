@@ -28,6 +28,7 @@ import {
   postLibrarianBlobWriteAnnouncement,
   postLibrarianDeleteAnnouncement,
 } from '@/lib/services/librarian-notifications/writer';
+import { beforeDocumentDelete } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import type { DocWriteBlobInput, DocWriteBlobOutput } from '../../doc-write-blob-tool';
 import type { DocReadBlobInput, DocReadBlobOutput } from '../../doc-read-blob-tool';
 import type { DocListBlobsInput, DocListBlobsOutput } from '../../doc-list-blobs-tool';
@@ -42,6 +43,8 @@ import {
   assertWriteDoesNotTargetPeerVault,
   assertCharacterMayRead,
   assertCharacterMayWrite,
+  assertCharacterMayCreateAt,
+  PathNotWritableError,
   characterReadRuleFor,
   docStoreUriFor,
   buildDocStoreUriResolver,
@@ -147,20 +150,21 @@ async function resolveBlobMountPointForWrite(
 /**
  * The own-vault core guard for a blob path: a refusal result when an opaque
  * character addresses a root-level file or a core folder of her own vault,
- * else null. A path under `Disguises/` is answered as a missing blob to every
+ * else null. A path under `Disguises/` is answered with `closed` to every
  * character (the portraits there are never a character's to see).
  */
 function ownVaultBlobRefusal(
   mp: { id: string; ownVaultGuarded?: boolean },
   relativePath: string,
-  context: DocEditToolContext
+  context: DocEditToolContext,
+  closed: string,
 ): { success: false; error: string } | null {
   if (isHiddenFromCharacterCaller(relativePath, context)) {
-    logger.debug('Blob tools: Disguises/ is closed to characters; answered as not found', {
+    logger.debug('Blob tools: Disguises/ is closed to characters', {
       mountPointId: mp.id,
       characterId: context.characterId,
     });
-    return { success: false, error: `Blob not found: ${relativePath}` };
+    return { success: false, error: closed };
   }
   try {
     assertOwnVaultFileOpen({ ownVaultGuarded: mp.ownVaultGuarded, relativePath, mountPointId: mp.id }, context);
@@ -220,35 +224,43 @@ const placesOf = (gated: ResolvedPath): string[] =>
  * at. An upload is filed where a linked folder really is (#1145), so the place
  * the path leads to on disk is one of them, and `Disguises/`, the core of a
  * guarded own vault and a file's own policy close it there too. A read asks the
- * shared read gate, anything else the shared write gate.
+ * shared read gate, a delete the shared write gate, and a write, which succeeds
+ * where nothing is, the one for making something. `Disguises/` is answered as a
+ * blob that is not there, or for a write as every path that cannot be written.
+ * `asTyped` is the path a refused write names: a picture's `.webp` name is not one
+ * the caller gave.
  */
 async function blobGates(
   mp: { id: string; name: string; ownVaultGuarded?: boolean },
   relativePath: string,
   context: DocEditToolContext,
-  action: 'read' | 'write' | 'delete'
+  action: 'read' | 'write' | 'delete',
+  asTyped = relativePath,
 ): Promise<{ refusal: { success: false; error: string } } | { refusal: null; paths: string[] }> {
-  const refusal = ownVaultBlobRefusal(mp, relativePath, context);
+  const closed = action === 'write' ? new PathNotWritableError(asTyped).message : `Blob not found: ${relativePath}`;
+  const refusal = ownVaultBlobRefusal(mp, relativePath, context, closed);
   if (refusal) return { refusal };
   // Nothing is closed to the operator, whose read needs no look at the disk.
   if (action === 'read' && context.operatorOverride === true) return { refusal: null, paths: [relativePath] };
   const facts = { action, mountPointId: mp.id, relativePath, characterId: context.characterId };
-  const notFound = { refusal: { success: false as const, error: `Blob not found: ${relativePath}` } };
+  const asClosed = { refusal: { success: false as const, error: closed } };
   try {
     const gated = await blobPathForGates(mp, relativePath, await getRepositories().docMountPoints.findById(mp.id));
     if (placesOf(gated).some((p) => isHiddenFromCharacterCaller(p, context))) {
-      logger.debug('Blob tools: the path leads into Disguises/, which is closed to characters; answered as not found', facts);
-      return notFound;
+      logger.debug('Blob tools: the path leads into Disguises/, which is closed to characters', facts);
+      return asClosed;
     }
     if (action === 'read') await assertCharacterMayRead(gated, context);
-    else await assertCharacterMayWrite(gated, context);
+    else if (action === 'delete') await assertCharacterMayWrite(gated, context);
+    else await assertCharacterMayCreateAt(gated, context);
     return { refusal: null, paths: placesOf(gated) };
   } catch (err) {
     logger.debug('Blob tools: refused by the gates', { ...facts, error: getErrorMessage(err) });
+    if (err instanceof PathNotWritableError) return asClosed;
     // A blob closed to characters, and one behind links that go round in a
     // circle, are both answered as one that is not there.
     const code = (err as { code?: unknown } | null)?.code;
-    if (action !== 'write' && (code === 'NOT_FOUND' || code === 'ELOOP')) return notFound;
+    if (action !== 'write' && (code === 'NOT_FOUND' || code === 'ELOOP')) return asClosed;
     return { refusal: { success: false, error: toolFailureText(err, 'blobGates') } };
   }
 }
@@ -362,7 +374,7 @@ export async function handleWriteBlob(
   // whatever already holds the path.
   const gatedPaths: string[] = [];
   for (const candidatePath of candidatePaths) {
-    const gates = await blobGates(mp, candidatePath, context, 'write');
+    const gates = await blobGates(mp, candidatePath, context, 'write', target.path);
     if (gates.refusal) return gates.refusal;
     gatedPaths.push(...gates.paths);
   }
@@ -641,17 +653,21 @@ export async function handleDeleteBlob(
     if (own.refusal) return { success: false, error: `Blob not found: ${target.path}` };
   }
   // Asked before the delete takes the row away.
-  const hiddenFromCharacters = await documentHiddenFromCharacters(mp.id, blob.relativePath);
+  const { hiddenFromCharacters, closeDocuments } = await beforeDocumentDelete(
+    { scope: 'document_store', mountPoint: mp.id, mountPointId: mp.id, relativePath: blob.relativePath },
+    { actingChatId: context.chatId, origin: () => resolveActorOrigin(context) },
+  );
   const resolved = blobResolvedPath(mp, blob.relativePath);
   // The document core's one delete: the link's chunks, a hard-link group of
   // one and the bytes once no other link holds them, plus the store event. In
   // the job child the link delete is buffered and committed by the parent.
-  const outcome = await deleteDocument(resolved);
+  const outcome = await deleteDocument(resolved, { deletedBy: await resolveActorOrigin(context) });
   if (outcome !== 'deleted') {
     logger.debug('doc_delete_blob: nothing deleted', { mountPointId: mp.id, relativePath: blob.relativePath, outcome });
     return { success: false, error: `Blob not found: ${target.path}` };
   }
   logger.info('Deleted blob', { mountPointId: mp.id, relativePath: target.path });
+  await closeDocuments();
   const deletedUri = await docStoreUriFor({ mountPointId: mp.id, mountPointName: mp.name, relativePath: target.path });
   await postLibrarianDeleteAnnouncement({
     chatId: context.chatId,

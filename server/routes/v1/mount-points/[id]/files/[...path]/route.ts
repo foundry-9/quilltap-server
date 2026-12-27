@@ -36,6 +36,7 @@ import { findFileEntry } from '@/lib/mount-index/indexed-place';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { readMountFile, readMountFileBytes } from '@/lib/mount-index/read-file';
 import { moveFile } from '@/lib/mount-index/file-ops';
+import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { deleteStoreFileAtPath } from '@/lib/files/delete-stored-file';
 import { fileInUseResponse } from '@/lib/api/stored-file-delete';
 import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
@@ -289,7 +290,7 @@ export const DELETE = createContextParamsHandler<Params>(
     let relativePath = path.join('/');
     try {
       relativePath = joinPath(path);
-      const result = await deleteStoreFileAtPath(id, relativePath, { dissociate: new URL(req.url).searchParams.get('dissociate') === 'true' }, repos);
+      const result = await deleteStoreFileAtPath(id, relativePath, { dissociate: new URL(req.url).searchParams.get('dissociate') === 'true', watchRemoval: closingOpenDocuments(repos) }, repos);
       logger.info('[Mount Points v1] Delete through the item route', {
         mountPointId: id,
         relativePath,

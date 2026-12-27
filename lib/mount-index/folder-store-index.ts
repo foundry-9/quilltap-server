@@ -32,19 +32,23 @@ import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { strictestPolicy, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { callParent } from '@/lib/process/parent-call';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
+import { FileOpError } from './file-op-error';
 import { emitDocumentMoved } from './db-store-events';
 import { ensureFolderPath } from './folder-paths';
 import { withIndexPathLock } from './index-path-lock';
 import { reindexLinkGroupSiblings } from './link-groups';
 import { publishMountChange } from './realtime';
 import { resolveFsAbsolute } from './resolve-fs-absolute';
-import { detectFileType, indexedFileType, processMountFile, removeMountFile } from './scanner';
+import { flagsOf, flagsToClose, holdsOtherBytes, isMarkdownNameOfClosedLink } from './hard-link-names';
+import { CLOSED_UNREAD_STATUS, CLOSURE_ONLY_STATUS, closeNamesOnDisk, detectFileType, indexedFileType, processMountFile, removeMountFile } from './scanner';
 import { detectNativeText } from './path-utils';
 import { foldStorePath, sameStorePath } from './store-path-fold';
+import { policyOfMovedText } from './unindexed-file-policy';
 import { findUploadHiddenBy, indexedEntryPathAt, indexedPlaceOf, type IndexedPlace } from './indexed-place';
 
 const logger = createServiceLogger('MountIndex:FolderStoreIndex');
@@ -56,10 +60,18 @@ interface StorePath {
 
 /** What happened on disk, for the index to follow. Plain data: it crosses to the parent. */
 export type FolderStoreIndexChange =
-  /** `overUpload`: the write may have replaced an upload kept in the database, whose entry is the file's now. */
-  | { kind: 'file-written'; file: StorePath; overUpload?: boolean }
+  /**
+   * `overUpload`: the write may have replaced an upload kept in the database, whose entry is the file's now.
+   * `closedAs`: what closed the file the bytes came from; the entry is made closed.
+   */
+  | { kind: 'file-written'; file: StorePath; overUpload?: boolean; closedAs?: DocumentPolicy }
+  /** Asked before the disk is changed, and undone when it was not: see {@link closeBeforeArrival}. */
+  | { kind: 'file-arriving'; file: StorePath; sha256: string; sizeBytes: number; closedAs: DocumentPolicy }
+  | { kind: 'arrival-undone'; file: StorePath; sha256: string; flagsBefore: DocumentPolicy | null }
   | { kind: 'file-moved'; linkId: string; from: StorePath; to: StorePath }
   | { kind: 'file-removed'; file: StorePath }
+  /** Asked before the disk is changed: see {@link beforeNameLeaves}. */
+  | { kind: 'name-leaving'; mountPointId: string; absolutePath: string }
   | { kind: 'upload-removed'; linkId: string; file: StorePath }
   | { kind: 'folder-moved'; mountPointId: string; fromPath: string; toPath: string }
   | { kind: 'folder-removed'; folder: StorePath };
@@ -68,8 +80,11 @@ function storesOf(change: FolderStoreIndexChange): string[] {
   switch (change.kind) {
     case 'file-moved': return [...new Set([change.from.mountPointId, change.to.mountPointId])];
     case 'file-written':
+    case 'file-arriving':
+    case 'arrival-undone':
     case 'file-removed':
     case 'upload-removed': return [change.file.mountPointId];
+    case 'name-leaving':
     case 'folder-moved': return [change.mountPointId];
     case 'folder-removed': return [change.folder.mountPointId];
   }
@@ -81,6 +96,72 @@ export async function changeFolderStoreIndex(change: FolderStoreIndexChange): Pr
   logger.debug('Sending an index change of a folder-backed store to the parent', { ...change });
   await callParent<void>('changeFolderStoreIndex', change);
 }
+
+/**
+ * Ask before Quilltap takes a name of a file off the disk: deletes it, moves it, or
+ * replaces it with a new file under the same name. When it is the Markdown name of
+ * a file whose text closes it, the file's other names are closed by entries of
+ * their own first ({@link closeNamesOnDisk}): afterwards nothing says that
+ * `notes.txt` was a hard link of `notes.md`. When one of them cannot be closed, or
+ * the file cannot be looked at, the change is refused (`CONFLICT`) and the Markdown
+ * name stays, which goes on closing them.
+ */
+export async function beforeNameLeaves(store: Pick<DocMountPoint, 'id'>, absolutePath: string): Promise<void> {
+  try {
+    if (!(await isMarkdownNameOfClosedLink(absolutePath))) return;
+    await changeFolderStoreIndex({ kind: 'name-leaving', mountPointId: store.id, absolutePath });
+  } catch (err) {
+    logger.warn('Could not close the other names of a file whose Markdown name is about to go; the change is refused', {
+      mountPointId: store.id, absolutePath, error: getErrorMessage(err),
+    });
+    throw new FileOpError(
+      `${path.basename(absolutePath)} has other names on disk (hard links), and Quilltap could not keep those closed to characters without it. `
+      + 'Nothing was changed. Try again.',
+      'CONFLICT',
+    );
+  }
+}
+
+/**
+ * Close a path of a folder-backed store before a file that `closedAs` closes is put
+ * there, where the name does not say so (`notes.md` copied to `notes.txt`). Its
+ * entry is then all that keeps characters out, and indexing the file afterwards may
+ * fail, or never come to it. Throws when the entry cannot be made: the caller must
+ * then leave the disk as it is. A Markdown name, or one that no document tool
+ * reads, gets none.
+ *
+ * Answers what takes it back, for a caller whose change was not made. Given the
+ * path on disk, that leaves the closure in place when a file is there that was not
+ * there before: a write that failed half-way.
+ */
+export async function closeBeforeArrival(
+  store: DocMountPoint,
+  relativePath: string,
+  { sha256, sizeBytes }: { sha256: string; sizeBytes: number },
+  closedAs: DocumentPolicy | undefined,
+): Promise<(leftAt?: string) => Promise<void>> {
+  const nothingToUndo = async (): Promise<void> => undefined;
+  if (!closedAs || store.mountType === 'database' || detectNativeText(relativePath) === null
+    || isUnderDisguisesFolder(relativePath) || Object.keys(flagsToClose(relativePath, closedAs)).length === 0) return nothingToUndo;
+  const file: StorePath = { mountPointId: store.id, relativePath: await indexedEntryPathAt(store, relativePath) };
+  const before = await getRepositories().docMountFileLinks.findByMountPointAndPath(file.mountPointId, file.relativePath);
+  const flagsBefore = before ? flagsOf(before) : null;
+  if (flagsBefore && isSamePolicy(flagsBefore, strictestPolicy(flagsBefore, closedAs))) return nothingToUndo;
+  await changeFolderStoreIndex({ kind: 'file-arriving', file, sha256, sizeBytes, closedAs });
+  return async (leftAt) => {
+    try {
+      if (leftAt !== undefined && await holdsOtherBytes(leftAt, before?.sha256)) return;
+      await changeFolderStoreIndex({ kind: 'arrival-undone', file, sha256, flagsBefore });
+    } catch (err) {
+      logger.warn('Could not take back the closure of a path no file was put at; a scan of its store settles it', {
+        ...file, error: getErrorMessage(err),
+      });
+    }
+  };
+}
+
+const isSamePolicy = (one: DocumentPolicy, two: DocumentPolicy): boolean =>
+  one.embed === two.embed && one.characterRead === two.characterRead && one.characterWrite === two.characterWrite;
 
 /**
  * The parent's half for a change made in the job child. Tells open browsers
@@ -100,7 +181,13 @@ export async function changeFolderStoreIndexOnHost(change: FolderStoreIndexChang
 async function applyChange(change: FolderStoreIndexChange): Promise<void> {
   switch (change.kind) {
     case 'file-written':
-      await indexWrittenFile(change.file, change.overUpload);
+      await indexWrittenFile(change.file, change);
+      return;
+    case 'file-arriving':
+      await closeArrivingFile(change);
+      return;
+    case 'arrival-undone':
+      await undoArrival(change);
       return;
     case 'file-moved': {
       const { linkId, from } = change;
@@ -112,6 +199,9 @@ async function applyChange(change: FolderStoreIndexChange): Promise<void> {
     }
     case 'file-removed':
       await removeMountFile(change.file.mountPointId, change.file.relativePath);
+      return;
+    case 'name-leaving':
+      if (await closeNamesOnDisk(change.absolutePath) > 0) throw new Error('A name of the file could not be closed');
       return;
     case 'upload-removed':
       await removeUpload(change.linkId, change.file);
@@ -129,6 +219,50 @@ async function applyChange(change: FolderStoreIndexChange): Promise<void> {
       return;
     }
   }
+}
+
+/** The entry of {@link closeBeforeArrival}: the one at the path, closed, or one without chunks, which the indexer fills. */
+async function closeArrivingFile(
+  { file: { mountPointId, relativePath }, sha256, sizeBytes, closedAs }: Extract<FolderStoreIndexChange, { kind: 'file-arriving' }>,
+): Promise<void> {
+  await withIndexPathLock(mountPointId, relativePath, async () => {
+    const { docMountFileLinks } = getRepositories();
+    const existing = await docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+    const { embed, characterRead, characterWrite } = existing ? strictestPolicy(flagsOf(existing), closedAs) : closedAs;
+    const flags = { allowEmbed: embed, allowCharacterRead: characterRead, allowCharacterWrite: characterWrite };
+    if (existing) await docMountFileLinks.updatePolicyFlags(existing.id, flags);
+    else {
+      await docMountFileLinks.linkFilesystemFile({
+        mountPointId, relativePath, sha256, fileSizeBytes: sizeBytes, ...flags,
+        fileName: path.posix.basename(relativePath),
+        fileType: detectFileType(relativePath) ?? 'txt',
+        lastModified: new Date().toISOString(),
+        conversionStatus: CLOSURE_ONLY_STATUS,
+        plainTextLength: null,
+        chunkCount: 0,
+      });
+    }
+    logger.debug('Closed a path before a closed file is put there', { mountPointId, relativePath, hadEntry: existing !== null, ...flags });
+  });
+}
+
+/** Take back {@link closeArrivingFile}. An entry it made goes only while it is as it was made. */
+async function undoArrival(
+  { file: { mountPointId, relativePath }, sha256, flagsBefore }: Extract<FolderStoreIndexChange, { kind: 'arrival-undone' }>,
+): Promise<void> {
+  await withIndexPathLock(mountPointId, relativePath, async () => {
+    const { docMountFileLinks } = getRepositories();
+    const entry = await docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+    if (!entry) return;
+    if (flagsBefore) {
+      await docMountFileLinks.updatePolicyFlags(entry.id, {
+        allowEmbed: flagsBefore.embed, allowCharacterRead: flagsBefore.characterRead, allowCharacterWrite: flagsBefore.characterWrite,
+      });
+    } else if (entry.sha256 === sha256 && entry.source === 'filesystem' && entry.conversionStatus === CLOSURE_ONLY_STATUS) {
+      await docMountFileLinks.deleteWithGC(entry.id);
+    }
+    logger.debug('Took back the closure of a path no file was put at', { mountPointId, relativePath, hadEntry: flagsBefore !== null });
+  });
 }
 
 /**
@@ -275,7 +409,10 @@ export async function settleWrittenPlace(
  *
  * Best-effort: the bytes are on disk, and the next scan picks up what this missed.
  */
-async function indexWrittenFile({ mountPointId, relativePath: writtenPath }: StorePath, overUpload = false): Promise<void> {
+async function indexWrittenFile(
+  { mountPointId, relativePath: writtenPath }: StorePath,
+  { overUpload = false, closedAs }: { overUpload?: boolean; closedAs?: DocumentPolicy },
+): Promise<void> {
   const store = await getRepositories().docMountPoints.findById(mountPointId);
   if (!store || store.mountType === 'database') {
     logger.debug('No folder-backed store to index a written file in', { mountPointId, relativePath: writtenPath });
@@ -286,11 +423,12 @@ async function indexWrittenFile({ mountPointId, relativePath: writtenPath }: Sto
     const { reindexSingleFile } = await import('@/lib/doc-edit/reindex-file');
     const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
     const { relativePath, absolutePath } = await settleWrittenPlace(store, writtenPath, { overUpload });
-    if (indexedFileType(store, relativePath)) {
+    // The document indexer has no word for `closedAs`, which `file-ops.ts` passes in the parent too.
+    if (indexedFileType(store, relativePath) && !closedAs) {
       await reindexSingleFile(mountPointId, relativePath, absolutePath);
     } else {
-      const { status } = await processMountFile(store, absolutePath, relativePath, { overUpload });
-      logger.debug('Checked the entry of a written file its store does not index', { mountPointId, relativePath, status });
+      const { status } = await processMountFile(store, absolutePath, relativePath, { overUpload, closedAs });
+      logger.debug('Indexed a written file, or checked the entry of one its store does not index', { mountPointId, relativePath, status });
     }
     const siblings = await reindexLinkGroupSiblings(mountPointId, relativePath);
     const queued = await enqueueEmbeddingJobsForMountPoint(mountPointId);
@@ -356,32 +494,69 @@ async function moveFileLink(linkId: string, from: StorePath, to: StorePath, fold
     logger.debug('Moved link to its new location', { ...where, replaced });
   });
   // A file that is Markdown only by its new name has frontmatter nobody has read,
-  // and one out of `Disguises/` was re-opened by its path alone. One pass of the
-  // indexer over the unchanged bytes applies what the file says before the move
-  // is reported, so characters never find it open.
-  const maySayMore = !isUnderDisguisesFolder(to.relativePath) && (isUnderDisguisesFolder(from.relativePath)
-    || (detectNativeText(to.relativePath) === 'markdown' && detectNativeText(from.relativePath) !== 'markdown'));
+  // one that was Markdown only by its old name may have been closed since its
+  // entry was made, and one out of `Disguises/` was re-opened by its path alone.
+  // One pass of the indexer over the bytes applies what the file says before the
+  // move is reported, so characters never find it open. The last two are read as
+  // Markdown whatever the new name is: what closed them goes with the text.
+  const leavesDisguises = isUnderDisguisesFolder(from.relativePath);
+  const wasMarkdown = detectNativeText(from.relativePath) === 'markdown';
+  const maySayMore = !isUnderDisguisesFolder(to.relativePath)
+    && (leavesDisguises || (detectNativeText(to.relativePath) === 'markdown') !== wasMarkdown);
   // `moveLink` has read the text of an upload, whose bytes the database holds.
   const unread = maySayMore && (await docMountFileLinks.findByIdWithContent(linkId))?.source === 'filesystem';
   if (!replaced && !unread) return;
   const store = await docMountPoints.findById(to.mountPointId);
-  if (store) await readAgain(store, to.relativePath);
+  if (!store) return;
+  const read = await readAgain(store, to.relativePath, maySayMore && (leavesDisguises || wasMarkdown));
+  // Neither name is that of a text file: there is no frontmatter to have missed.
+  if (read || !maySayMore || (detectNativeText(from.relativePath) ?? detectNativeText(to.relativePath)) === null) return;
+  await closeByUnindexedText(store, linkId, to.relativePath);
 }
 
-/** One pass of the indexer over a file whose entry has moved. Best-effort: the next scan does the same. */
-async function readAgain(store: DocMountPoint, relativePath: string): Promise<void> {
+/**
+ * Apply what a moved file says to its entry when the indexer did not read it: the
+ * store's patterns leave its new path out, or it could not be read. In the second
+ * case nothing says that it is open, so it is closed until a pass of the indexer
+ * has read it (`isClosedUnread`), Markdown or not.
+ */
+async function closeByUnindexedText(store: DocMountPoint, linkId: string, relativePath: string): Promise<void> {
+  const { docMountFileLinks } = getRepositories();
+  const link = await docMountFileLinks.findByIdWithContent(linkId);
+  if (!link) return;
+  const asked = await policyOfMovedText(store, relativePath);
+  if (asked === null) {
+    await docMountFileLinks.update(linkId, { conversionStatus: CLOSED_UNREAD_STATUS });
+    await docMountFileLinks.updatePolicyFlags(linkId, { allowEmbed: false, allowCharacterRead: false, allowCharacterWrite: false });
+    logger.warn('A moved file could not be read for its own frontmatter; it is closed to characters until it can be', {
+      mountPointId: store.id, relativePath, linkId,
+    });
+    return;
+  }
+  const { embed, characterRead, characterWrite } = strictestPolicy(flagsOf(link), asked);
+  await docMountFileLinks.updatePolicyFlags(linkId, { allowEmbed: embed, allowCharacterRead: characterRead, allowCharacterWrite: characterWrite });
+  logger.debug('Read a moved file its store does not index for its policy', { mountPointId: store.id, relativePath, linkId, embed, characterRead, characterWrite });
+}
+
+/**
+ * One pass of the indexer over a file whose entry has moved. Best-effort: the
+ * next scan does the same. Answers whether the file was read.
+ */
+async function readAgain(store: DocMountPoint, relativePath: string, asMarkdown: boolean): Promise<boolean> {
   try {
-    const outcome = await processMountFile(store, resolveFsAbsolute(store, relativePath), relativePath);
+    const outcome = await processMountFile(store, resolveFsAbsolute(store, relativePath), relativePath, { asMarkdown });
     if ((outcome.status === 'new' || outcome.status === 'modified') && outcome.chunksCreated > 0) {
       const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
       await enqueueEmbeddingJobsForMountPoint(store.id);
     }
+    return !['in-cloud', 'names-unknown', 'unsupported'].includes(outcome.status);
   } catch (err) {
     logger.warn('Could not re-read a moved file; the next scan of its store will', {
       mountPointId: store.id,
       relativePath,
       error: getErrorMessage(err),
     });
+    return false;
   }
 }
 

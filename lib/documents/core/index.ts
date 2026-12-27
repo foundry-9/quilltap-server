@@ -22,13 +22,19 @@ export { writeDocument, afterDocumentWrite, createDocument, ensureDocument } fro
 export {
   renameDocument,
   computeRenameTarget,
+  newSweepLookups,
   openDocumentsBeforeMove,
   sweepChatDocumentsAfterMove,
   sweepChatDocumentsAfterFolderMove,
+  sweepChatDocumentsAfterDelete,
+  sweepChatDocumentsAfterConversion,
+  type ClosedDocument,
   type OpenBeforeMove,
   type RenameDocumentResult,
   type RenameTarget,
+  type SweepLookups,
 } from './move';
 export { deleteDocument } from './delete';
+export { deleteClosingDocuments } from './delete-closing';
 export type { DocumentWriteOptions } from './store-guard';
 export { viewTargetFor } from './view-target';

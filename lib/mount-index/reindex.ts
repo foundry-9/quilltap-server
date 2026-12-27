@@ -146,7 +146,9 @@ async function reindexFolderLink(
       return { status: 'failed', error: EMPTY_TEXT };
     case 'in-cloud':
     case 'unsupported':
-      // Not read: a cloud placeholder is not downloaded for a reindex, and
+    case 'names-unknown':
+    case 'closure-kept':
+      // Not indexed: a cloud placeholder is not downloaded for a reindex, and
       // the gate is the indexer's to apply.
       return { status: 'skipped' };
   }

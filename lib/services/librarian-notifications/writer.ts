@@ -76,8 +76,9 @@ export function contentHiddenFromCharacters(content: string, ...relativePaths: A
 
 /**
  * True when the indexed document at (mountPointId, relativePath) is
- * `character_read:false`. Returns false for non-mount scopes, missing links,
- * or any lookup error — an announcement is never blocked by a transient fault.
+ * `character_read:false`. Returns false for non-mount scopes and missing links.
+ * A lookup that fails says nothing of the file, so it counts as hidden: a note
+ * left out is a smaller loss than the name of a closed file in a chat.
  *
  * In a folder-backed store the entry is under the path as the disk has it, so
  * a file named through a symbolic link, or in other letters than the disk's, is
@@ -113,8 +114,11 @@ export async function documentHiddenFromCharacters(
     if (now?.characterRead !== false) return false;
     logger.debug('A document is hidden by its own text, which the index has not read yet', { mountPointId, relativePath, indexed: own !== null });
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    logger.warn('Could not tell whether a document is hidden from characters; it is not announced', {
+      mountPointId, relativePath, error: getErrorMessage(error),
+    });
+    return true;
   }
 }
 
@@ -169,6 +173,8 @@ export interface LibrarianFolderCreatedAnnouncement {
   scope: 'project' | 'document_store' | 'general';
   mountPoint?: string | null;
   origin: LibrarianActorOrigin;
+  /** Suppress the announcement: the folder is in `Disguises/`, by its path or by where that leads. */
+  hiddenFromCharacters: boolean;
 }
 
 export interface LibrarianFolderDeletedAnnouncement {
@@ -177,6 +183,8 @@ export interface LibrarianFolderDeletedAnnouncement {
   scope: 'project' | 'document_store' | 'general';
   mountPoint?: string | null;
   origin: LibrarianActorOrigin;
+  /** Suppress the announcement: the folder is in `Disguises/`, by its path or by where that leads. */
+  hiddenFromCharacters: boolean;
 }
 
 export interface LibrarianSaveAnnouncement {
@@ -538,6 +546,7 @@ export async function postLibrarianFolderCreatedAnnouncement(
   given: LibrarianFolderCreatedAnnouncement,
 ): Promise<MessageEvent | null> {
   const params = await withAnnouncedStore(given);
+  if (params.hiddenFromCharacters || isUnderDisguisesFolder(params.folderPath)) return null;
   const content = buildFolderCreatedContent(params);
   const opaqueContent = buildFolderCreatedOpaqueContent(params);
   const kindLabel = params.origin.kind === 'by-user' ? 'folder-created-by-user' : 'folder-created-by-character';
@@ -611,6 +620,7 @@ export async function postLibrarianFolderDeletedAnnouncement(
   given: LibrarianFolderDeletedAnnouncement,
 ): Promise<MessageEvent | null> {
   const params = await withAnnouncedStore(given);
+  if (params.hiddenFromCharacters || isUnderDisguisesFolder(params.folderPath)) return null;
   const content = buildFolderDeletedContent(params);
   const opaqueContent = buildFolderDeletedOpaqueContent(params);
   const kindLabel = params.origin.kind === 'by-user' ? 'folder-deleted-by-user' : 'folder-deleted-by-character';

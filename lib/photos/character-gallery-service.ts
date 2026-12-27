@@ -21,7 +21,7 @@
 
 import path from 'path';
 import { logger } from '@/lib/logger';
-import { deleteStoredFile } from '@/lib/files/delete-stored-file';
+import { deleteStoredFile, type WatchRemoval } from '@/lib/files/delete-stored-file';
 import type { FileAssociation } from '@/lib/files/get-file-associations';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
@@ -303,6 +303,8 @@ export interface RemoveFromCharacterGalleryInput {
    * not removed and the answer carries `inUse`.
    */
   dissociate?: boolean;
+  /** What closes the documents open on the picture (`DeleteStoredFileOptions.watchRemoval`). */
+  watchRemoval?: WatchRemoval;
   repos: ReturnType<typeof getRepositories>;
 }
 
@@ -334,7 +336,7 @@ export async function removeFromCharacterGallery(
     return { deleted: false, fileGC: false };
   }
 
-  const result = await deleteStoredFile(linkId, { dissociate: input.dissociate }, repos);
+  const result = await deleteStoredFile(linkId, { dissociate: input.dissociate, watchRemoval: input.watchRemoval }, repos);
   if (result.status === 'in-use') {
     logger.debug('Character gallery photo in use; nothing removed', { characterId, linkId });
     return { deleted: false, fileGC: false, inUse: result.associations };

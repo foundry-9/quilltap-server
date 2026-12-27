@@ -112,6 +112,8 @@ function makeCtx() {
     findRecentAcrossChats: jest.fn(async () => [] as unknown[]),
     openDocument: jest.fn(async () => undefined),
     findByFilePath: jest.fn(async (_filePath: string) => [] as unknown[]),
+    findPlaces: jest.fn((): Promise<unknown[]> => chatDocuments.findByFilePath('')),
+    findOpenForChat: jest.fn(async (_chatId: string) => [] as unknown[]),
     update: jest.fn(async (id: string) => ({ id }) as unknown),
   };
   // The stores a recorded reference is named from, for display.

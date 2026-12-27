@@ -112,6 +112,7 @@ function makeIndex(
       }),
     },
     docMountFileLinks: {
+      findByIdsWithContent: jest.fn(async (ids: string[]) => links.filter(l => ids.includes(l.id)).map(l => ({ ...l }))),
       findByMountPointId: jest.fn(async () => links.map(l => ({ ...l }))),
       findByMountPointAndPath: jest.fn(async (_mp: string, relativePath: string) => {
         const link = find(relativePath);

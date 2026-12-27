@@ -46,7 +46,7 @@ import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { normalizeLinkBlobImage } from '@/lib/mount-index/normalize-blob-image';
 import { invalidateAll, invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { ensureLinkNocaseUniqueIndex, ensureLinkGroupColumn } from './mount-index-case-repair';
-import { policyFor, strictestPolicy, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
+import { isClosedBeyondPath, policyFor, strictestPolicy, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { LIKE_ESCAPE_CHAR, escapeLikeLiteral, likeContainsPattern } from './like-escape';
 import { tableExists } from '../backends/sqlite/introspection';
@@ -113,6 +113,16 @@ export interface MovedFileOrigin {
    * list must reach the buffered write as it is, not as a copy.
    */
   madeFolderIds: string[];
+}
+
+/**
+ * Who deletes a file with {@link DocMountFileLinksRepository.deleteWithGC}, when
+ * the chats that have it open are to be told. In the job child the delete is only
+ * buffered, so the parent tells them once it has made it (`closeDeletedDocuments`,
+ * job dispatcher, #1151). Without it their documents are closed without a word.
+ */
+export interface RemovedFileOrigin {
+  deletedBy: { kind: 'by-user' } | { kind: 'by-character'; characterName: string };
 }
 
 /**
@@ -665,6 +675,23 @@ function writePolicyFlags(db: SyncDb, linkId: string, policy: DocumentPolicy): v
   ).run(policy.embed ? 1 : 0, policy.characterRead ? 1 : 0, policy.characterWrite ? 1 : 0, linkId);
 }
 
+/** What a blob's writer closes the link to ({@link LinkBlobInput.allowEmbed}), as a policy. */
+const closedByCaller = (
+  { allowEmbed, allowCharacterRead, allowCharacterWrite }: Pick<LinkBlobInput, 'allowEmbed' | 'allowCharacterRead' | 'allowCharacterWrite'>,
+): DocumentPolicy => ({ embed: allowEmbed !== false, characterRead: allowCharacterRead !== false, characterWrite: allowCharacterWrite !== false });
+
+/** Close a link that is there already as its writer asks ({@link closedByCaller}), inside the caller's transaction. */
+function closeAsAsked(db: SyncDb, linkId: string, input: Parameters<typeof closedByCaller>[0]): void {
+  const { embed, characterRead, characterWrite } = closedByCaller(input);
+  if (embed && characterRead && characterWrite) return;
+  db.prepare(
+    `UPDATE doc_mount_file_links
+        SET allowEmbed = min(coalesce(allowEmbed, 1), ?), allowCharacterRead = min(coalesce(allowCharacterRead, 1), ?), allowCharacterWrite = min(coalesce(allowCharacterWrite, 1), ?)
+      WHERE id = ?`
+  ).run(embed ? 1 : 0, characterRead ? 1 : 0, characterWrite ? 1 : 0, linkId);
+  logger.debug('Closed a stored file as its writer asks', { linkId, embed, characterRead, characterWrite });
+}
+
 /**
  * The policy of a file stored as bytes. An uploaded Markdown file has
  * frontmatter like any other, though its content row says `blob`, so it is read
@@ -681,6 +708,28 @@ function pathHasPolicy(relativePath: string): boolean {
   return isUnderDisguisesFolder(relativePath) || detectNativeText(relativePath) === 'markdown';
 }
 
+/**
+ * Whether new text for a link is read for frontmatter whatever its name: its
+ * hard-link group has a Markdown member, or it (or a member, which holds the same
+ * text) is closed as a file that was Markdown. A hard link converted without its
+ * Markdown name has only its flags to say so, and a save that did not ask them
+ * opened it. The person opens such a file as any other: by saving it without the
+ * line that closes it.
+ */
+function textHasFrontmatter(db: SyncDb, linkId: string | undefined, groupId: string | null | undefined): boolean {
+  if (!linkId) return false;
+  if (groupHasMarkdown(db, groupId)) return true;
+  const names = db.prepare(
+    `SELECT relativePath, allowEmbed, allowCharacterRead, allowCharacterWrite FROM doc_mount_file_links
+      WHERE id = ? OR (linkGroupId IS NOT NULL AND linkGroupId = ?)`
+  ).all(linkId, groupId ?? null) as Array<{ relativePath: string; allowEmbed: number; allowCharacterRead: number; allowCharacterWrite: number }>;
+  const closed = names.some((name) => detectNativeText(name.relativePath) !== null && isClosedBeyondPath(name.relativePath, {
+    embed: name.allowEmbed !== 0, characterRead: name.allowCharacterRead !== 0, characterWrite: name.allowCharacterWrite !== 0,
+  }));
+  if (closed) logger.debug('Reading new text for frontmatter: the file is closed as one that was Markdown', { linkId, linkGroupId: groupId ?? null });
+  return closed;
+}
+
 /** Whether a hard-link group has a member that is Markdown by its name, so that its text has frontmatter. */
 function groupHasMarkdown(db: SyncDb, groupId: string | null | undefined): boolean {
   if (!groupId) return false;
@@ -692,12 +741,13 @@ function groupHasMarkdown(db: SyncDb, groupId: string | null | undefined): boole
  * What new text says of a hard-link member's policy. A path with a policy of its
  * own (`own`) keeps to that. One with none (`notes.txt`) holds the same text as
  * the group's Markdown members, so what closes it for them closes it here: left
- * open, it would be the way round `character_read: false`. With no Markdown
- * member the text has no frontmatter, and the answer is null: no opinion.
+ * open, it would be the way round `character_read: false`. Where nothing says
+ * that the text has frontmatter ({@link textHasFrontmatter}), the answer is null:
+ * no opinion.
  */
-function memberPolicy(relativePath: string, own: DocumentPolicy, text: string, markdownGroup: boolean): DocumentPolicy | null {
+function memberPolicy(relativePath: string, own: DocumentPolicy, text: string, hasFrontmatter: boolean): DocumentPolicy | null {
   if (pathHasPolicy(relativePath)) return own;
-  if (!markdownGroup) return null;
+  if (!hasFrontmatter) return null;
   return strictestPolicy(own, policyFor(relativePath, 'markdown', text));
 }
 
@@ -751,11 +801,14 @@ function closeGroupMembersByText(db: SyncDb, linkId: string): void {
  * `notes.txt` has no frontmatter and the same bytes as `notes.md` do. The text
  * is read from the content row, an upload's from its bytes. A Markdown file
  * whose text is not held here (one on disk) and that leaves `Disguises/`
- * is re-opened by its path alone (#429): under
+ * is re-opened by its path alone (#429; `moveFileLink` reads one on disk): under
  * `Disguises/` all three flags are closed whatever the file says, so the link
  * holds no record of what its frontmatter asked for, and leaving it closed
  * left it closed for good — an unchanged file's scan never re-opens a flag.
- * The frontmatter of such a file is applied when an indexer next reads its
+ * A file that leaves `Disguises/` is read for frontmatter whatever its new name
+ * is: `letter.md` moved out as `letter.txt` still says `character_read: false`,
+ * and its flags cannot say whether the folder or the text closed it.
+ * The frontmatter of a Markdown file is applied when an indexer next reads its
  * text (`processMountFile` on changed bytes). Anywhere else the flags already
  * say what the content says, and are left alone. Returns whether it wrote.
  * Runs inside the caller's transaction.
@@ -779,12 +832,13 @@ function rederivePolicyForMove(db: SyncDb, linkId: string, fromPath: string, toP
         WHERE l.id = ?`
     ).get(linkId) as { fileType: FileType } | undefined;
     if (!row) return false;
-    const text = markdown ? heldTextOf(db, linkId) : null;
+    const text = heldTextOf(db, linkId);
     pathOnly = markdown && text === null;
     // A file on disk that never was under `Disguises/`: its flags are the ones
     // the scanner read from it.
     if (pathOnly && !outOf) return false;
-    policy = policyFor(toPath, markdown ? 'markdown' : locationFileType(toPath, row.fileType), text);
+    policy = policyFor(toPath, locationFileType(toPath, row.fileType), text);
+    if (text !== null) policy = strictestPolicy(policy, policyFor(toPath, 'markdown', text));
   }
   writePolicyFlags(db, linkId, policy);
   // A name that is Markdown now gives the text of the whole group frontmatter,
@@ -873,6 +927,14 @@ interface LinkBlobInput {
    */
   lastModified?: string;
   createdAt?: string;
+  /**
+   * `false` closes the link in the same write, whatever its name and bytes say
+   * (`flagsToClose`, `lib/mount-index/hard-link-names.ts`): closed afterwards, a
+   * failure in between left a closed file's bytes open. It never opens a flag.
+   */
+  allowEmbed?: boolean;
+  allowCharacterRead?: boolean;
+  allowCharacterWrite?: boolean;
   /**
    * Explicit row ids for `preserveIds` imports (archive/rehydrate, spec F4).
    * Honored only when the row in question is actually being *created*; an
@@ -1920,14 +1982,16 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    *
    * Returns the fileId of the deleted link (so callers can react), and a
    * boolean indicating whether the underlying file was garbage-collected.
+   *
+   * `origin` changes nothing here; see {@link RemovedFileOrigin}.
    */
-  async deleteWithGC(linkId: string): Promise<{ fileId: string | null; fileGC: boolean }> {
+  async deleteWithGC(linkId: string, origin?: RemovedFileOrigin): Promise<{ fileId: string | null; fileGC: boolean }> {
     return this.withRawDb(
       { fileId: null, fileGC: false },
       async (db) => {
         const removed = db.transaction(() => removeLinkTx(db, linkId))();
         if (!removed) {
-          logger.debug('deleteWithGC: no such link', { linkId });
+          logger.debug('deleteWithGC: no such link', { linkId, deletedBy: origin?.deletedBy.kind });
           return { fileId: null, fileGC: false };
         }
         invalidateMountPoint(removed.mountPointId);
@@ -2139,11 +2203,12 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         ).run(...values as never[]);
         // The new bytes say what characters may do with the file, as a
         // document's new text does.
-        const markdownGroup = groupHasMarkdown(db, existingLink.linkGroupId);
-        const heldText = markdownGroup ? input.data.toString('utf-8') : '';
-        const policyAt = (at: string) => memberPolicy(at, policyOfBlob(at, fileType, input.data), heldText, markdownGroup);
+        const hasFrontmatter = textHasFrontmatter(db, existingLink.id, existingLink.linkGroupId);
+        const heldText = hasFrontmatter ? input.data.toString('utf-8') : '';
+        const policyAt = (at: string) => memberPolicy(at, policyOfBlob(at, fileType, input.data), heldText, hasFrontmatter);
         const ownPolicy = policyAt(canonicalRel);
         if (ownPolicy) writePolicyFlags(db, linkId, ownPolicy);
+        closeAsAsked(db, linkId, input);
         // Bytes are shared, so the whole group moves; each member keeps its own
         // description, and loses only what it had derived from the old bytes.
         const fanned = fanOutGroupFileId(
@@ -2156,7 +2221,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         }
       } else {
         linkId = input.linkId ?? randomUUID();
-        const blobPolicy = policyOfBlob(canonicalRel, fileType, input.data);
+        const blobPolicy = strictestPolicy(policyOfBlob(canonicalRel, fileType, input.data), closedByCaller(input));
         db.prepare(
           `INSERT INTO doc_mount_file_links (
              id, fileId, mountPointId, relativePath, fileName, folderId,
@@ -2332,12 +2397,13 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       // Per-document policy (`policyFor`): closed under `Disguises/` whatever
       // the caller says; for markdown elsewhere, the frontmatter in `content`
       // unless the caller passed explicit flags; other native text (txt/json)
-      // carries no policy frontmatter → permissive. This keeps every database
+      // carries no policy frontmatter → permissive, unless it is closed as a
+      // file that was Markdown (`textHasFrontmatter`). This keeps every database
       // write self-correcting, including in-child autonomous writes that never
       // reach the reindex pass.
-      const markdownGroup = groupHasMarkdown(db, existingLink?.linkGroupId);
+      const hasFrontmatter = textHasFrontmatter(db, existingLink?.id, existingLink?.linkGroupId);
       const policyAt = (at: string) =>
-        memberPolicy(at, policyFor(at, locationFileType(at, input.fileType), input.content), input.content, markdownGroup);
+        memberPolicy(at, policyFor(at, locationFileType(at, input.fileType), input.content), input.content, hasFrontmatter);
       const parsedPolicy = policyAt(canonicalRel) ?? policyFor(canonicalRel, input.fileType, input.content);
       const pathClosed = isUnderDisguisesFolder(canonicalRel);
       const allowEmbed = (pathClosed ? false : input.allowEmbed ?? parsedPolicy.embed) ? 1 : 0;

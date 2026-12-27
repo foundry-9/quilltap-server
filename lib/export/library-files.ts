@@ -29,6 +29,7 @@ import {
   getUserUploadsMountPointId,
 } from '@/lib/instance-settings';
 import { projectOwnStoreId } from '@/lib/projects/project-file-stats';
+import { exportedClosedFlags } from './closed-flags';
 import type { ExportedLibraryFile, ExportedLinkMeta, LibraryFileStoreKind } from './types';
 
 const logger = baseLogger.child({ module: 'export:library-files' });
@@ -210,6 +211,7 @@ export function libraryFileRecord(
     subjects: context.subjects.get(link.id) ?? [],
     createdAt: link.createdAt,
     updatedAt: link.updatedAt,
+    ...exportedClosedFlags(link),
     ...(storedMimeType === null && { _bytesMissing: true }),
   };
 }

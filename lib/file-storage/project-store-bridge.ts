@@ -18,6 +18,7 @@
  * @module file-storage/project-store-bridge
  */
 
+import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { pickPrimaryProjectStore } from '@/lib/mount-index/project-store-naming';
@@ -132,6 +133,8 @@ interface WriteProjectFileInput extends LinkMetaWrite {
   contentType: string;
   folderPath?: string;
   description?: string;
+  /** What closed an imported file where it came from (`StoreFileInput.closedAs`); its link is made closed. */
+  closedAs?: DocumentPolicy;
 }
 
 /**
@@ -172,6 +175,7 @@ export async function writeProjectFileToMountStore(
     contentType: input.contentType,
     originalFileName: safeName,
     description: input.description,
+    ...(input.closedAs ? { closedAs: input.closedAs } : {}),
     ...linkMetaWriteOf(input),
     collision: 'unique-suffix',
     indexText: true,

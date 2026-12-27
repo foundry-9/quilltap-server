@@ -51,7 +51,8 @@ import { promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
-import type { OpenBeforeMove } from '@/lib/documents/core';
+import type { OpenBeforeMove, SweepLookups } from '@/lib/documents/core';
+import type { WatchRemoval } from '@/lib/files/delete-stored-file';
 import { FileOpError } from './file-op-error';
 import { FolderInUseError } from './folder-in-use-error';
 import { normaliseRelativePath } from './path-utils';
@@ -273,10 +274,15 @@ async function deleteFolderLink(mp: DocMountPoint, rel: string): Promise<void> {
   const at = await indexedFolderPath(mp, rel);
   const uploads = await uploadsHeldAgainst(mp, rel, at);
   if (uploads.length > 0) throw folderHoldsUploads(rel, uploads);
+  // A document open through the link keeps its file, under the file's own path.
+  const { openDocumentsBeforeMove, sweepChatDocumentsAfterDelete } = await import('@/lib/documents/core');
+  const store = { scope: 'document_store', mountPoint: mp.id, mountPointId: mp.id };
+  const before = await openDocumentsBeforeMove({ ...store, folderPath: rel });
   await fs.unlink(abs);
   for (const row of await folderRowsAt(mp, at, rel)) {
     await changeFolderStoreIndex({ kind: 'folder-removed', folder: { mountPointId: mp.id, relativePath: row.path } });
   }
+  await sweepChatDocumentsAfterDelete({ ...store, deletedPath: rel, before });
   logger.info('Deleted a symbolic link to a folder; the folder it led to stays', { mountPointId: mp.id, path: rel });
 }
 
@@ -516,12 +522,14 @@ export async function createFolder(input: { mountPointId: string; relativePath: 
  * a file something still uses (`FolderInUseError`, which names the uses).
  * `dissociate` takes the files out of those uses and goes ahead. A folder that
  * is a symbolic link is deleted as the link, with or without `recursive`.
+ * `watchRemoval` is told of each file as it goes ({@link WatchRemoval}).
  */
 export async function deleteFolder(input: {
   mountPointId: string;
   relativePath: string;
   recursive?: boolean;
   dissociate?: boolean;
+  watchRemoval?: WatchRemoval;
 }): Promise<FolderOpResult & { deletedFiles: number }> {
   const mp = await loadMount(input.mountPointId);
   const rel = normaliseRelativePath(input.relativePath);
@@ -557,7 +565,7 @@ export async function deleteFolder(input: {
   }
   // Loaded when needed: it brings the image library along, and only this path deletes files.
   const { deleteStoredFiles } = await import('@/lib/files/delete-stored-file');
-  const outcome = await deleteStoredFiles(tree.linkIds, { dissociate: input.dissociate });
+  const outcome = await deleteStoredFiles(tree.linkIds, { dissociate: input.dissociate, watchRemoval: input.watchRemoval });
   if (outcome.status === 'in-use') {
     logger.debug('Refused to delete a folder holding files in use', {
       mountPointId: mp.id,
@@ -741,8 +749,9 @@ export async function moveFolder(input: FolderTransferInput): Promise<FolderTran
       const results = await moveFilesBetweenStorage(moves);
       moved.push(...results.map((result) => ({ from: result.sourcePath, to: result.destPath })));
     } else {
+      const shared: SweepLookups = { links: new Map() };
       for (const move of moves) {
-        const result = await moveFile(move);
+        const result = await moveFile(move, { shared });
         moved.push({ from: move.sourcePath, to: result.destPath });
       }
     }

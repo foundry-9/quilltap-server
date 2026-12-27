@@ -167,7 +167,7 @@ Whenever a character creates, edits, moves, renames, copies or deletes a file or
 - **Move, rename or copy:** the note gives the old and new addresses.
 - **Folder created, moved or deleted:** the note says so.
 
-A very long new file or diff is cut to about 150 lines or 6,000 characters in the note, with a marker and a link to the full file. The file itself is never shortened. When a character moves a file that you have open in Document Mode, your open copy follows it to the new address. This is also true if you opened the file through a symbolic link to its folder, in a store kept in a folder on your computer. In an autonomous room, a file that the character opens and moves in the same turn is open at its new address, even if you had moved it somewhere else before the turn ended.
+A very long new file or diff is cut to about 150 lines or 6,000 characters in the note, with a marker and a link to the full file. The file itself is never shortened. When a character moves a file that you have open in Document Mode, your open copy follows it to the new address. This is also true if you opened the file through a symbolic link to it or to its folder, in a store kept in a folder on your computer. If a file is deleted in Document Mode, in the Library, or by a character in a chat, it is closed in every chat that has it open, and the Librarian posts a note there (unless the file is closed to characters). A file that is deleted from its own page, such as a scenario or a system prompt, or by clearing its editor, such as the dressing instructions or an image style, is closed without a note. When a character in an autonomous room deletes a file in a database-backed store, this happens at the end of the character's turn. If one of those chats still has unsaved text for the file, saving it creates the file again, and the document is open in that chat again. In an autonomous room, a file that the character opens and moves in the same turn is open at its new address, even if you had moved it somewhere else before the turn ended.
 
 ## When You and a Character Edit the Same Document
 
@@ -198,7 +198,7 @@ If a character deletes an empty folder with `doc_delete_folder`, and something i
 
 ## What Characters Cannot Change
 
-- A Markdown file whose front matter says `character_read: false` is invisible to characters. One with `character_write: false` cannot be changed, moved, renamed or deleted by them, and neither can its folder. Only front matter in Markdown files works this way. These flags never limit you. See [The Scriptorium](mount-points.md).
+- A Markdown file whose front matter says `character_read: false` is invisible to characters: the document tools do not list, search, read or count it, and the `self_inventory` and `project_info` tools do not name or count it. If you have it open in Document Mode, `doc_focus` treats it as not open. One with `character_write: false` can be read, but characters cannot change, move, rename or delete it. A folder that holds either kind of file cannot be moved or deleted by characters. A symbolic link to such a folder can, because the folder itself stays where it is. Only front matter in Markdown files works this way. These flags never limit you. See [The Scriptorium](mount-points.md).
 - A character cannot edit another character's defining files, or the `instructions.md`, `description.md`, `properties.json` and `state.json` at the top of a project's or group's store. See [Using Files with AI](files-with-ai.md).
 - Other characters' vaults are read-only, and only when **Shared Vaults** is on. See [Shared Character Vaults](shared-character-vaults.md).
 
@@ -241,6 +241,15 @@ While a store is being converted between a folder and the database, Quilltap ref
 ### The character says a file does not exist, but I can see it
 
 The file may be protected with `character_read: false`, or it may be in a store the character cannot reach. For a character without System Transparency, the top-level files and several folders of its own vault are closed too (see "Your Own Vault" above). A protected file is reported as missing so that characters cannot find it by name.
+
+### A tool says "That path cannot be written"
+
+The character tried to create a file or folder, or to move or copy one, to a path where characters may not write. The tool gives the same answer for every reason, so that it does not reveal a hidden file. The usual reasons are:
+
+- A Markdown file at that path has `character_read: false` or `character_write: false` in its front matter.
+- The path is in a `Disguises` folder, which is closed to characters.
+
+Nothing was changed. Ask the character to use a different path. To let characters write there, open the file yourself in Document Mode or the Scriptorium and change its front matter. A character that gets this answer can guess that something is at the path, so choose file names that give nothing away if that matters to you.
 
 ### A document tool changed something I did not want
 

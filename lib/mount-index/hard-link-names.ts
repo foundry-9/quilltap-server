@@ -14,6 +14,12 @@
  * saves by replacing the file leaves a file of its own under the old name. So a
  * group is enough to read a file's *own* text for frontmatter, which such a file
  * may still hold, and only the inode lets one file's text close another name.
+ * The index does not hold every name (the store's patterns can leave `notes.md`
+ * out), so the disk is asked as well (`names-on-disk.ts`).
+ *
+ * A closed file can lose its Markdown name: it is converted, moved or copied
+ * without it, or the name is deleted. Its flags then keep it closed, and new text
+ * is read for frontmatter while they do (`isClosedBeyondPath`).
  *
  * All of it matters only for text that closes something, so it is asked only then.
  *
@@ -23,14 +29,27 @@
 import { promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
-import { DEFAULT_DOCUMENT_POLICY, policyFor, strictestPolicy, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
+import { DEFAULT_DOCUMENT_POLICY, isClosedBeyondPath, policyFor, strictestPolicy, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
+import type { LinkPolicyFlags } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import { getErrorMessage } from '@/lib/error-utils';
+import { isJobChild } from '@/lib/process/runtime';
+import { callParent } from '@/lib/process/parent-call';
+import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import { resolveInside } from '@/lib/paths/resolve-inside';
+import { createCache } from '@/lib/utils/cache';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
+import { checkBasePathAvailability } from './base-path-availability';
+import { markdownNameOnDisk, type MarkdownNameAnswer } from './names-on-disk';
 import { detectNativeText } from './path-utils';
 
 const logger = createServiceLogger('MountIndex:HardLinkNames');
+
+/** The flags of an entry, as a policy. */
+export const flagsOf = (
+  { allowEmbed, allowCharacterRead, allowCharacterWrite }: Pick<DocMountFileLinkWithContent, 'allowEmbed' | 'allowCharacterRead' | 'allowCharacterWrite'>,
+): DocumentPolicy => ({ embed: allowEmbed, characterRead: allowCharacterRead, characterWrite: allowCharacterWrite });
 
 const isMarkdown = (relativePath: string): boolean => detectNativeText(relativePath) === 'markdown';
 
@@ -53,8 +72,13 @@ export interface NamedFile {
 
 /** What a file's other names mean for its text. */
 export interface OtherNames {
-  /** One of them is Markdown, so the text has frontmatter whatever name it is read by. */
-  hasMarkdown: boolean;
+  /**
+   * Whether one of them is Markdown, so that the text has frontmatter whatever
+   * name it is read by. `unknown` is for the moment only: it may close a file for
+   * whoever asks now, and one that is taken out of reach of its other names for
+   * good, but is never written to the entry of a file that can be asked about again.
+   */
+  markdown: MarkdownNameAnswer;
   /** The entries of the names that are this very file on disk. */
   sameFile: DocMountFileLinkWithContent[];
 }
@@ -65,9 +89,35 @@ export function textCloses(text: string): boolean {
   return !(embed && characterRead && characterWrite);
 }
 
+/** Whether a file is at a path whose bytes are not the ones of this hash. One that cannot be read counts. */
+export async function holdsOtherBytes(absolutePath: string, sha256: string | undefined): Promise<boolean> {
+  try {
+    return sha256OfBuffer(await fs.readFile(absolutePath)) !== sha256;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+}
+
+/**
+ * Whether the name at a path is a Markdown one of a file that has others, and whose
+ * text closes it: what the others would lose with it. Not for a symbolic link, of
+ * which only the link goes, nor for a cloud placeholder, which is not downloaded for this.
+ */
+export async function isMarkdownNameOfClosedLink(absolutePath: string): Promise<boolean> {
+  if (!isMarkdown(absolutePath)) return false;
+  try {
+    const stat = await fs.lstat(absolutePath);
+    if (!stat.isFile() || stat.nlink < 2 || isEvictedCloudPlaceholder(stat)) return false;
+    return textCloses(await fs.readFile(absolutePath, 'utf-8'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
 /** The other names of a file; none when its text closes nothing, whatever they are. */
 export async function otherNamesOf(file: NamedFile): Promise<OtherNames> {
-  const none: OtherNames = { hasMarkdown: false, sameFile: [] };
+  const none: OtherNames = { markdown: 'no', sameFile: [] };
   if (!file.entry?.linkGroupId && file.nlink < 2) return none;
   if (!textCloses(file.bytes.toString('utf-8'))) return none;
   const group = file.entry?.linkGroupId
@@ -79,16 +129,22 @@ export async function otherNamesOf(file: NamedFile): Promise<OtherNames> {
   const sameFile = file.nlink < 2 ? [] : await entriesOfFile(
     file.absolutePath, file.entry?.sha256 === file.sha256 && !file.anyHash ? { sha256: file.sha256, also: group } : {});
   const others = (names: DocMountFileLinkWithContent[]) => names.filter((name) => name.id !== file.entry?.id);
-  const names: OtherNames = { hasMarkdown: hasMarkdownName([...others(group), ...others(sameFile)]), sameFile: others(sameFile) };
+  const isIndexedAsMarkdown = hasMarkdownName([...others(group), ...others(sameFile)]);
+  // Its own Markdown name says all that another one could.
+  const askDisk = !isIndexedAsMarkdown && file.nlink > 1 && !isMarkdown(file.absolutePath);
+  const names: OtherNames = {
+    markdown: isIndexedAsMarkdown ? 'yes' : askDisk ? await markdownNameInStores(file.absolutePath) : 'no',
+    sameFile: others(sameFile),
+  };
   logger.debug('Looked for the other names of a file whose text closes it', {
-    group: file.entry?.linkGroupId ?? null, nlink: file.nlink, hasMarkdown: names.hasMarkdown, sameFile: names.sameFile.length,
+    group: file.entry?.linkGroupId ?? null, nlink: file.nlink, markdown: names.markdown, sameFile: names.sameFile.length,
   });
   return names;
 }
 
-/** Whether an entry with a Markdown name, in any store, is the very file at a path. */
-export async function hasMarkdownEntry(absolutePath: string): Promise<boolean> {
-  return (await entriesOfFile(absolutePath, { markdownOnly: true })).length > 0;
+/** Whether the file at a path has a Markdown name in any folder-backed store, indexed or not. */
+export async function markdownNameInStores(absolutePath: string): Promise<MarkdownNameAnswer> {
+  return markdownNameOnDisk(absolutePath, [...(await folderBackedStores()).values()].map((store) => store.basePath));
 }
 
 /**
@@ -98,7 +154,7 @@ export async function hasMarkdownEntry(absolutePath: string): Promise<boolean> {
  */
 async function entriesOfFile(
   absolutePath: string,
-  { sha256, also = [], markdownOnly = false }: { sha256?: string; also?: DocMountFileLinkWithContent[]; markdownOnly?: boolean },
+  { sha256, also = [] }: { sha256?: string; also?: DocMountFileLinkWithContent[] },
 ): Promise<DocMountFileLinkWithContent[]> {
   const { docMountFileLinks } = getRepositories();
   const stores = await folderBackedStores();
@@ -107,8 +163,7 @@ async function entriesOfFile(
     ? [await docMountFileLinks.findBySha256(sha256)]
     : await Promise.all([...stores.keys()].map((id) => docMountFileLinks.findByMountPointId(id)));
   for (const entry of look.flat()) found.set(entry.id, entry);
-  const candidates = [...found.values()].filter((entry) => entry.source !== 'database' && stores.has(entry.mountPointId)
-    && (!markdownOnly || isMarkdown(entry.relativePath)));
+  const candidates = [...found.values()].filter((entry) => entry.source !== 'database' && stores.has(entry.mountPointId));
 
   const file = await inodeAt(absolutePath);
   if (file === null) return [];
@@ -123,7 +178,7 @@ async function entriesOfFile(
 }
 
 /** Every store whose files are on disk, by its id. */
-async function folderBackedStores(): Promise<Map<string, DocMountPoint>> {
+export async function folderBackedStores(): Promise<Map<string, DocMountPoint>> {
   return new Map((await getRepositories().docMountPoints.findAll())
     .filter((store) => store.mountType !== 'database' && store.basePath).map((store) => [store.id, store]));
 }
@@ -163,13 +218,13 @@ export async function settleHardLinkGroup(
   file: Omit<NamedFile, 'entry'>,
 ): Promise<OtherNames> {
   const { docMountFileLinks } = getRepositories();
-  if (file.nlink < 2 && !entry.linkGroupId) return { hasMarkdown: false, sameFile: [] };
+  if (file.nlink < 2 && !entry.linkGroupId) return { markdown: 'no', sameFile: [] };
   // Read again: an earlier file of the store may have taken this one into its group, or out of it.
   let linkGroupId = (await docMountFileLinks.findByIdWithContent(entry.id))?.linkGroupId ?? null;
   if (linkGroupId) linkGroupId = await leaveOtherFiles(entry, file, linkGroupId);
 
   const names = await otherNamesOf({ ...file, entry: { id: entry.id, sha256: entry.sha256, linkGroupId } });
-  if (!names.hasMarkdown && !isMarkdown(entry.relativePath)) return names;
+  if (names.markdown === 'no' && !isMarkdown(entry.relativePath)) return names;
   for (const name of names.sameFile) {
     if (name.mountPointId !== store.id || (linkGroupId !== null && name.linkGroupId === linkGroupId)) continue;
     logger.debug('Bound two names of one closed file into a hard-link group', {
@@ -237,49 +292,212 @@ export async function hardLinkDiffersOnDisk(
   return differs;
 }
 
+/** Whether a file's own name, its folder or its entry has its text read for frontmatter, whatever its other names are. */
+const readsAsMarkdownItself = (relativePath: string, entry: DocMountFileLinkWithContent | null): boolean =>
+  isMarkdown(relativePath) || isUnderDisguisesFolder(relativePath) || (entry !== null && isClosedBeyondPath(relativePath, flagsOf(entry)));
+
 /**
- * What closes a file whose bytes go from disk into the database, for
- * {@link keepClosedAsHardLink}: its entry's flags while the entry is of these very
- * bytes, and what the text asks for where the file's own name or another one is
- * Markdown, whenever that name was saved.
+ * Whether another name of a file is Markdown, for {@link policyAsHardLink}: its link
+ * group's, or one on disk, indexed or not. Not asked where the file is read as
+ * Markdown anyway or its text closes nothing. {@link otherNamesOf} would find the
+ * entries of all the names besides, which takes a look at every file of every store.
+ */
+export async function hasMarkdownNameElsewhere(
+  relativePath: string,
+  { absolutePath, bytes, nlink, entry }: Omit<NamedFile, 'entry' | 'sha256'> & { entry: DocMountFileLinkWithContent | null },
+): Promise<MarkdownNameAnswer> {
+  if (readsAsMarkdownItself(relativePath, entry) || (!entry?.linkGroupId && nlink < 2) || !textCloses(bytes.toString('utf-8'))) return 'no';
+  const group = entry?.linkGroupId ? await getRepositories().docMountFileLinks.findByLinkGroupId(entry.linkGroupId) : [];
+  if (hasMarkdownName(group)) return 'yes';
+  return nlink > 1 ? markdownNameInStores(absolutePath) : 'no';
+}
+
+/**
+ * What closes a file whose bytes are about to be put under another name or in
+ * another store, for whoever puts them there (`closedAs`): its entry's flags while the
+ * entry is of these very bytes, and what the text asks for where the file's own
+ * name or another one (`markdown`) is Markdown, whenever that name was saved. A file from
+ * `Disguises/` is closed there by where it is, whatever it says, so its entry
+ * says nothing of the text. The text alone answers, under any name.
  */
 export function policyAsHardLink(
   relativePath: string,
   file: Pick<NamedFile, 'bytes' | 'sha256'>,
   entry: DocMountFileLinkWithContent | null,
-  names: OtherNames,
+  markdown: MarkdownNameAnswer,
 ): DocumentPolicy {
+  const closedByEntry = entry !== null && isClosedBeyondPath(relativePath, flagsOf(entry));
   return strictestPolicy(
-    entry?.sha256 === file.sha256
-      ? { embed: entry.allowEmbed, characterRead: entry.allowCharacterRead, characterWrite: entry.allowCharacterWrite }
-      : DEFAULT_DOCUMENT_POLICY,
-    names.hasMarkdown || isMarkdown(relativePath) ? policyFor(relativePath, 'markdown', file.bytes.toString('utf-8')) : DEFAULT_DOCUMENT_POLICY,
+    closedByEntry && entry.sha256 === file.sha256 ? flagsOf(entry) : DEFAULT_DOCUMENT_POLICY,
+    // By no path: the folder a file leaves has no say in what its text asks for.
+    markdown !== 'no' || readsAsMarkdownItself(relativePath, entry)
+      ? policyFor(null, 'markdown', file.bytes.toString('utf-8')) : DEFAULT_DOCUMENT_POLICY,
   );
 }
 
 /**
- * Keep a file closed that was closed as Markdown, by its own name (`relativePath`)
- * or as a hard link, when its bytes have just been taken into the database under a
- * name with no policy of its own (`now`). It only closes flags.
+ * The flags to close when text that `closedAs` closes is put at a path, for the
+ * writer that makes the entry: it is then never open, and nothing of it is queued
+ * for embedding. None for a Markdown path, whose text says so itself, and none is
+ * ever opened.
  */
-export async function keepClosedAsHardLink(
+export function flagsToClose(relativePath: string, closedAs: DocumentPolicy | undefined): Partial<LinkPolicyFlags> {
+  if (!closedAs || isMarkdown(relativePath)) return {};
+  return {
+    ...(closedAs.embed ? {} : { allowEmbed: false }),
+    ...(closedAs.characterRead ? {} : { allowCharacterRead: false }),
+    ...(closedAs.characterWrite ? {} : { allowCharacterWrite: false }),
+  };
+}
+
+/** Whether what closes an entry is, or may be, its text read as Markdown. */
+export const isClosedAsMarkdown = (entry: DocMountFileLinkWithContent): boolean =>
+  !(entry.allowEmbed && entry.allowCharacterRead && entry.allowCharacterWrite)
+  && detectNativeText(entry.relativePath) !== null
+  && (isMarkdown(entry.relativePath) || isUnderDisguisesFolder(entry.relativePath) || isClosedBeyondPath(entry.relativePath, flagsOf(entry)));
+
+/** The last time a closed file was seen at its path, and which file on disk it was. */
+interface SeenInPlace {
+  file: Inode;
+  at: number;
+}
+
+/**
+ * {@link SeenInPlace} by the id of the entry. Kept in the memory of the server
+ * process, whose scanner and folder watcher fill it, so it is empty after a restart.
+ */
+const seenInPlace = createCache<SeenInPlace>('mount-index.closed-in-place', { maxEntries: 10_000 });
+
+/** How much older than a sighting a change on disk must be to have come before it: disks keep coarse time. */
+const CLOCK_SLACK_MS = 2_000;
+
+/** Note that a closed file is at its path, as a look that began `at` found it. */
+export async function noteClosedInPlace(entry: DocMountFileLinkWithContent, absolutePath: string, at: number): Promise<void> {
+  if (!isClosedAsMarkdown(entry)) return;
+  const file = await inodeAt(absolutePath);
+  if (file) seenInPlace.set(entry.id, { file, at });
+}
+
+/** A closed file whose entry has gone. */
+interface GoneFile {
+  /** Null when it had not been seen since the server started. */
+  seen: SeenInPlace | null;
+  mountPointId: string;
+  goneAt: number;
+}
+
+/** How long a new file in the same store, though another one on disk, counts as a closed one that went: moved there by a copy and a delete. */
+const REPLACED_WITHIN_MS = 60_000;
+
+/**
+ * Files closed as Markdown whose entries have gone, by hash. Kept long enough for
+ * the scans of all the stores: one moved to another store is known there as the
+ * same file on disk.
+ */
+const recentlyGone = createCache<GoneFile[]>('mount-index.closed-entries-gone', { maxEntries: 1_000, ttlMs: 60 * 60_000 });
+/** How many files of one text are remembered. */
+const MAX_GONE_PER_TEXT = 16;
+
+/** Told of every entry of a file on disk that is removed because the file is gone, for {@link isClosedFileRenamed}. */
+export function noteEntryGone(entry: DocMountFileLinkWithContent): void {
+  if (entry.source === 'database' || !isClosedAsMarkdown(entry)) return;
+  const gone: GoneFile = { seen: seenInPlace.peek(entry.id) ?? null, mountPointId: entry.mountPointId, goneAt: Date.now() };
+  recentlyGone.set(entry.sha256, [gone, ...(recentlyGone.peek(entry.sha256) ?? [])].slice(0, MAX_GONE_PER_TEXT));
+}
+
+/**
+ * Whether a file with a closed one's text may be the very file. Its number on disk
+ * says so and not the disk's own, which can change when a drive is plugged in again.
+ * One that was never seen may be any file.
+ */
+const mayBeSameFile = (file: Inode | null, seen: SeenInPlace | null): boolean =>
+  seen === null || (file !== null && file.ino === seen.file.ino);
+
+/**
+ * Whether a file was there beside a closed one of the same text, and so is not
+ * that one renamed: it is another file on disk, and nothing has happened to it
+ * since the closed one was last seen at its path. A rename, and the removal of
+ * another name of the file, change its `ctime`; the rename of a folder above it
+ * does not, so where the closed one was never seen nothing tells the two apart. A
+ * copy made since is not told from a move to another disk. Both count as the closed file.
+ */
+function wasThereBeside(file: Inode & { ctimeMs: number }, seen: SeenInPlace | null): boolean {
+  return seen !== null && !mayBeSameFile(file, seen) && file.ctimeMs < seen.at - CLOCK_SLACK_MS;
+}
+
+/** A file on disk that {@link isClosedFileRenamed} is asked about. Plain data: it crosses to the parent. */
+export interface RenamedCandidate {
+  mountPointId: string;
+  relativePath: string;
+  absolutePath: string;
+  sha256: string;
+}
+
+/**
+ * Whether a file on disk the index has not met is one it knew closed as
+ * Markdown, renamed or moved by another program. The entry under the old name is
+ * all that said so, and it goes when the new one comes. In a scan the old entry
+ * is still there and its file is not; the folder watcher, or a scan of the store
+ * the file has left, can remove it first ({@link noteEntryGone}). A file that was
+ * edited as well as renamed is not known again, and a second file with the same
+ * text that was there all along is a file of its own ({@link wasThereBeside}).
+ *
+ * The parent process answers, since it alone remembers. When the job child cannot
+ * ask it, the file counts as closed.
+ */
+export async function isClosedFileRenamed(
+  mountPointId: string,
   relativePath: string,
-  was: DocumentPolicy,
-  now: { mountPointId: string; relativePath: string },
-): Promise<void> {
-  // Under a Markdown name the text says so itself, and a file from `Disguises/` was closed by where it was.
-  if (isMarkdown(now.relativePath) || isUnderDisguisesFolder(relativePath)) return;
-  if (was.embed && was.characterRead && was.characterWrite) return;
-  const { docMountFileLinks } = getRepositories();
-  const link = await docMountFileLinks.findByMountPointAndPath(now.mountPointId, now.relativePath);
-  if (!link) return;
-  const own: DocumentPolicy = { embed: link.allowEmbed, characterRead: link.allowCharacterRead, characterWrite: link.allowCharacterWrite };
-  const kept = strictestPolicy(own, was);
-  if (kept.embed === own.embed && kept.characterRead === own.characterRead && kept.characterWrite === own.characterWrite) return;
-  await docMountFileLinks.updatePolicyFlags(link.id, {
-    allowEmbed: kept.embed, allowCharacterRead: kept.characterRead, allowCharacterWrite: kept.characterWrite,
-  });
-  logger.debug('Kept a file that was closed as Markdown closed in the database', { ...now, from: relativePath, ...kept });
+  { absolutePath, bytes, sha256 }: Pick<NamedFile, 'absolutePath' | 'bytes' | 'sha256'>,
+): Promise<boolean> {
+  if (isMarkdown(relativePath) || detectNativeText(relativePath) === null || !textCloses(bytes.toString('utf-8'))) return false;
+  const candidate: RenamedCandidate = { mountPointId, relativePath, absolutePath, sha256 };
+  if (!isJobChild()) return isClosedFileRenamedOnHost(candidate);
+  try {
+    return await callParent<boolean>('isClosedFileRenamed', candidate);
+  } catch (error) {
+    logger.warn('Could not ask the parent whether a file is a closed one under another name; it counts as closed', {
+      mountPointId, relativePath, error: getErrorMessage(error),
+    });
+    return true;
+  }
+}
+
+/** The parent's half of {@link isClosedFileRenamed}: the text is known to close the file. */
+export async function isClosedFileRenamedOnHost({ mountPointId, relativePath, absolutePath, sha256 }: RenamedCandidate): Promise<boolean> {
+  const stat = await fs.stat(absolutePath, { bigint: true }).catch(() => null);
+  const isAnotherFile = (seen: SeenInPlace | null): boolean =>
+    stat !== null && wasThereBeside({ dev: stat.dev, ino: stat.ino, ctimeMs: Number(stat.ctimeNs) / 1e6 }, seen);
+  const isGoneOne = (gone: GoneFile): boolean => mayBeSameFile(stat, gone.seen)
+    || (gone.mountPointId === mountPointId && Date.now() - gone.goneAt < REPLACED_WITHIN_MS && !isAnotherFile(gone.seen));
+  let from: string | null = recentlyGone.peek(sha256)?.some(isGoneOne) ? '(entry already removed)' : null;
+  if (from === null) {
+    const stores = await folderBackedStores();
+    for (const entry of await getRepositories().docMountFileLinks.findBySha256(sha256)) {
+      const store = stores.get(entry.mountPointId);
+      if (!store || entry.source === 'database' || !isClosedAsMarkdown(entry)) continue;
+      if (await hasLeft(store, entry) && !isAnotherFile(seenInPlace.peek(entry.id) ?? null)) from = entry.relativePath;
+    }
+  }
+  if (from !== null) logger.debug('A new file is a closed one under another name; its text still closes it', { mountPointId, relativePath, from });
+  return from !== null;
+}
+
+/** Whether an entry's bytes are no longer at its path. Not when the store's own folder is away: that says nothing of the file. */
+async function hasLeft(store: DocMountPoint, entry: DocMountFileLinkWithContent): Promise<boolean> {
+  if (!(await checkBasePathAvailability(store.basePath)).available) return false;
+  try {
+    const at = Date.now();
+    const absolutePath = await resolveInside(store.basePath, entry.relativePath, { realpath: true });
+    if (sha256OfBuffer(await fs.readFile(absolutePath)) !== entry.sha256) return true;
+    await noteClosedInPlace(entry, absolutePath, at);
+    return false;
+  } catch (error) {
+    logger.debug('A closed file is not at its path any more, or cannot be read there', {
+      mountPointId: store.id, relativePath: entry.relativePath, error: getErrorMessage(error),
+    });
+    return true;
+  }
 }
 
 /** Whether one of a file's names is Markdown, so that its text has frontmatter. */
@@ -297,18 +515,18 @@ export function policyAmongNames(relativePath: string, fileType: string, text: s
  * Close a file's other names as its text asks, where one of its names is
  * Markdown. For a file just indexed, whose other names may have been indexed
  * before it, when nothing said that their text has frontmatter. It only closes
- * flags: the entries hold what the scan of each name last read. `names` are the
- * entries of this very file (`OtherNames.sameFile`), never a former hard link that
- * has since become a file of its own.
+ * flags: the entries hold what the scan of each name last read. Only the entries
+ * of this very file are closed (`OtherNames.sameFile`), never a former hard link
+ * that has since become a file of its own.
  */
 export async function closeOtherNames(
   relativePath: string,
   text: string,
-  names: readonly DocMountFileLinkWithContent[],
+  { markdown, sameFile }: OtherNames,
 ): Promise<void> {
-  if (names.length === 0 || !hasMarkdownName([{ relativePath }, ...names])) return;
-  for (const name of names) {
-    const now: DocumentPolicy = { embed: name.allowEmbed, characterRead: name.allowCharacterRead, characterWrite: name.allowCharacterWrite };
+  if (markdown !== 'yes' && !isMarkdown(relativePath)) return;
+  for (const name of sameFile) {
+    const now = flagsOf(name);
     const asked = strictestPolicy(now, policyFor(name.relativePath, 'markdown', text));
     if (asked.embed === now.embed && asked.characterRead === now.characterRead && asked.characterWrite === now.characterWrite) continue;
     await getRepositories().docMountFileLinks.updatePolicyFlags(name.id, {

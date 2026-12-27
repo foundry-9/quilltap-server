@@ -17,6 +17,7 @@
  */
 
 import { logger as baseLogger } from '@/lib/logger';
+import { carriedClosedFlags } from '@/lib/export/closed-flags';
 import type {
   QuilltapExport,
   QuilltapExportManifest,
@@ -407,6 +408,7 @@ export async function assembleExportFromStream(
             extractedTextSha256: blobRec.data.extractedTextSha256 ?? null,
             extractionStatus: blobRec.data.extractionStatus ?? 'none',
             extractionError: blobRec.data.extractionError ?? null,
+            ...carriedClosedFlags(blobRec.data),
           },
           chunks: new ChunkAccumulator(
             blobRec.data.chunkCount,

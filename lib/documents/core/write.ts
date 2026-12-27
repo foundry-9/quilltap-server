@@ -11,7 +11,10 @@ import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-s
 import { getRepositories } from '@/lib/repositories/factory';
 import { assertNoUploadAbove } from '@/lib/mount-index/indexed-place';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
+import { flagsToClose } from '@/lib/mount-index/hard-link-names';
+import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { getErrorMessage } from '@/lib/error-utils';
+import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { DocumentConflictError } from './errors';
 import { documentExists, encodingRefusal, heldInAnotherEncoding, pathTaken, takenByOtherSpelling, uploadHoldingPath } from './read';
 import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
@@ -59,34 +62,54 @@ export function isPathTakenError(error: unknown): boolean {
  *
  * A write to disk is on disk at once in either process, and nothing has
  * chunked it. In the job child it is the parent that does
- * ({@link indexInParent}).
+ * ({@link indexAtOnce}).
  */
 function storeWriterOwnsChunking(resolved: ResolvedPath): boolean {
   return resolved.mountType === 'database';
 }
 
 /**
- * Have the parent index a file the job child just wrote on disk: the file, its
- * hard-linked names, the embedding jobs and the store's stats. Chunks made here
- * would be buffered until the job ends and then replace the ones the store's
- * watcher had made from the disk meanwhile (#1121).
+ * Index a file just written on disk before going on: the file, its hard-linked
+ * names, the embedding jobs and the store's stats. For two writes:
  *
- * Waited for, unlike the refresh in the parent: no response is held up in a
- * job, and the job's next step on the file (a move, a delete) then finds its
- * index entry settled. A failure is logged, not thrown.
+ *  - one in the job child, where the parent does it. Chunks made here would be
+ *    buffered until the job ends and then replace the ones the store's watcher
+ *    had made from the disk meanwhile (#1121). No response is held up in a job,
+ *    and its next step on the file (a move, a delete) then finds the index
+ *    entry settled;
+ *  - one of a text that is closed to characters under a name that does not say
+ *    so (`closedAs`). Only its entry's flags can, so it has one at once.
+ *
+ * A failure is logged, not thrown: such a text was closed before it was put there
+ * ({@link closeBeforeWrite}).
  */
-async function indexInParent(mountPointId: string, relativePath: string): Promise<void> {
-  logger.debug('afterDocumentWrite: having the parent index a file on disk', { mountPointId, relativePath });
+async function indexAtOnce(mountPointId: string, relativePath: string, closedAs?: DocumentPolicy): Promise<void> {
+  logger.debug('afterDocumentWrite: indexing a file on disk at once', { mountPointId, relativePath, closed: !!closedAs });
   try {
     const { changeFolderStoreIndex } = await import('@/lib/mount-index/folder-store-index');
-    await changeFolderStoreIndex({ kind: 'file-written', file: { mountPointId, relativePath } });
+    await changeFolderStoreIndex({ kind: 'file-written', file: { mountPointId, relativePath }, ...(closedAs ? { closedAs } : {}) });
+    if (!isJobChild()) await getRepositories().docMountPoints.refreshStats(mountPointId);
   } catch (err) {
-    logger.warn('The parent could not index a file after a document write', {
+    logger.warn('Could not index a file at once after a document write', {
       mountPointId,
       path: relativePath,
       error: getErrorMessage(err),
     });
   }
+}
+
+/**
+ * Close the path of a new file on disk before its text is there, when `closedAs`
+ * closes it (`closeBeforeArrival`). Answers what takes that back. A database store
+ * makes the document closed in the write itself.
+ */
+async function closeBeforeWrite(resolved: ResolvedPath, content: string, closedAs?: DocumentPolicy): Promise<(leftAt?: string) => Promise<void>> {
+  const store = closedAs && resolved.mountPointId && resolved.mountType !== 'database'
+    ? await getRepositories().docMountPoints.findById(resolved.mountPointId) : null;
+  if (!store) return async () => undefined;
+  const { closeBeforeArrival } = await import('@/lib/mount-index/folder-store-index');
+  const bytes = Buffer.from(content, 'utf-8');
+  return closeBeforeArrival(store, resolved.relativePath, { sha256: sha256OfBuffer(bytes), sizeBytes: bytes.length }, closedAs);
 }
 
 /**
@@ -111,8 +134,8 @@ async function placeToIndex(
 /**
  * Re-index, embed and refresh store stats after a write lands in a store.
  * Fire-and-forget: the caller's response never waits on it, and a failure is
- * logged, not thrown. The one thing the returned promise waits for is a file on
- * disk written in the job child ({@link indexInParent}).
+ * logged, not thrown. The returned promise waits only for a file on disk that
+ * was written in the job child, or that `closedAs` closes ({@link indexAtOnce}).
  *
  * The gate is `mountPointId`, not `scope`: a `scope: 'project'` write into a
  * project's official store needs the same chunk/embed pass as a
@@ -127,11 +150,14 @@ async function placeToIndex(
  * here, not by the caller, so no caller can ask for the pass that would be
  * wrong.
  */
-export async function afterDocumentWrite(resolved: ResolvedPath): Promise<void> {
+export async function afterDocumentWrite(resolved: ResolvedPath, { closedAs }: { closedAs?: DocumentPolicy } = {}): Promise<void> {
   const mountPointId = resolved.mountPointId;
   if (!mountPointId) return;
   const writerChunks = storeWriterOwnsChunking(resolved);
-  if (!writerChunks && isJobChild()) return indexInParent(mountPointId, resolved.relativePath);
+  const closes = Object.keys(flagsToClose(resolved.relativePath, closedAs)).length > 0;
+  if (!writerChunks && (closes || isJobChild())) {
+    return indexAtOnce(mountPointId, resolved.relativePath, closes ? closedAs : undefined);
+  }
   logger.debug('afterDocumentWrite: scheduling store refresh', {
     mountPointId,
     relativePath: resolved.relativePath,
@@ -219,6 +245,8 @@ async function writeThroughStore(
   mergeBase?: string | null,
 ): Promise<{ mtime: number }> {
   await assertRoomForFile(resolved);
+  const closing = flagsToClose(resolved.relativePath, create?.closedAs);
+  const undoClosure = await closeBeforeWrite(resolved, content, create?.closedAs);
   let mtime: number;
   try {
     ({ mtime } = create
@@ -226,11 +254,13 @@ async function writeThroughStore(
         createOnly: true,
         ...(create.neverReplace ? { neverReplace: true } : {}),
         ...(create.announced ? { announced: true } : {}),
+        ...(Object.keys(closing).length > 0 ? { linkFacts: closing } : {}),
       })
       : mergeBase !== undefined
         ? await writeFileWithMtimeCheck(resolved, content, expectedMtime, { mergeBase })
         : await writeFileWithMtimeCheck(resolved, content, expectedMtime));
   } catch (error) {
+    await undoClosure(isPathTakenError(error) ? undefined : resolved.absolutePath);
     if (isWriteConflict(error)) {
       logger.debug('writeDocument: the document changed or went after it was read', {
         relativePath: resolved.relativePath,
@@ -246,7 +276,7 @@ async function writeThroughStore(
     mountPointId: resolved.mountPointId,
     bytes: content.length,
   });
-  await afterDocumentWrite(resolved);
+  await afterDocumentWrite(resolved, { closedAs: create?.closedAs });
   return { mtime };
 }
 
@@ -269,6 +299,12 @@ export interface CreateDocumentOptions extends DocumentWriteOptions {
    * `neverReplace`, a file the same job put at the path is still replaced.
    */
   announced?: boolean;
+  /**
+   * What closed the file the text comes from (`closingPolicyOf`,
+   * `lib/mount-index/file-ops.ts`): the new document's entry is made closed,
+   * where its own name would not have the text read for frontmatter.
+   */
+  closedAs?: DocumentPolicy;
 }
 
 /**

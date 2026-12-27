@@ -29,6 +29,8 @@ export function textHiddenAtNewPath(content: string, { relativePath, diskRelativ
  * {@link textHiddenAtNewPath} for a file about to move. Asked of the text, and
  * before the move: in the job child a move in a database store is only buffered,
  * and in a folder-backed store the file is indexed after the answer has gone.
+ * A file that cannot be read counts as closed: the index closes it too
+ * (`moveFileLink`), and nothing says that it is open.
  */
 export async function fileHiddenAtNewPath(source: ResolvedPath, to: NewPath): Promise<boolean> {
   if (textHiddenAtNewPath('', to)) return true;
@@ -36,9 +38,9 @@ export async function fileHiddenAtNewPath(source: ResolvedPath, to: NewPath): Pr
   try {
     return textHiddenAtNewPath((await readDocument(source)).content, to);
   } catch (error) {
-    logger.debug('No text to read for the policy of a file at its new path', {
+    logger.warn('A file could not be read for its policy at its new path; its move is not announced', {
       mountPointId: source.mountPointId, from: source.relativePath, to: to.relativePath, error: getErrorMessage(error),
     });
-    return false;
+    return true;
   }
 }

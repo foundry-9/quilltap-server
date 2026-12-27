@@ -115,6 +115,10 @@ export interface CreateBlobInput {
    * archive rehydrate — where the bytes must return exactly as archived.
    */
   normalizeImages?: boolean;
+  /** Forwarded to linkBlobContent: `false` closes the link in the same write. */
+  allowEmbed?: boolean;
+  allowCharacterRead?: boolean;
+  allowCharacterWrite?: boolean;
 }
 
 const GENERIC_MIME_TYPE = 'application/octet-stream';
@@ -315,6 +319,9 @@ export class DocMountBlobsRepository {
       linkId: input.linkId,
       blobId: input.blobId,
       normalizeImages: input.normalizeImages,
+      allowEmbed: input.allowEmbed,
+      allowCharacterRead: input.allowCharacterRead,
+      allowCharacterWrite: input.allowCharacterWrite,
     });
 
     const found = await this.findByMountPointAndPath(link.mountPointId, link.relativePath);

@@ -62,6 +62,7 @@ import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-s
 import { copyFile, linkFile, moveFile } from '@/lib/mount-index/file-ops';
 import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
 import { processMountFile, removeMountFile } from '@/lib/mount-index/scanner';
+import { policyOfUnindexedFile } from '@/lib/mount-index/unindexed-file-policy';
 import { createDocument, deleteDocument, renameDocument, writeDocument } from '@/lib/documents/core';
 import { reindexSingleFile } from '@/lib/doc-edit';
 import {
@@ -421,6 +422,51 @@ describe('a file written by a turn in a folder-backed store', () => {
     expect(rows().find(r => r.relativePath === 'b.md')?.id).toBe(twin);
     await expectIndexed('b.md', OLD_TEXT);
     await expectIndexed('moved.md', OLD_TEXT);
+  });
+
+  describe('when it is closed to characters', () => {
+    const inStore = (sourcePath: string, destPath: string) => ({ sourceMountPointId: FOLDER, sourcePath, destMountPointId: FOLDER, destPath });
+    const flags = () => Object.fromEntries((db.prepare(
+      'SELECT relativePath, allowCharacterRead AS open FROM doc_mount_file_links WHERE mountPointId = ?',
+    ).all(FOLDER) as Array<{ relativePath: string; open: number }>).map(r => [r.relativePath, r.open === 1]));
+    beforeEach(async () => {
+      await fs.writeFile(path.join(dir, 'sealed.md'), '---\ncharacter_read: false\n---\nThe harbormaster lied.\n');
+      await watcher('sealed.md');
+    });
+
+    it('is closed under the text name it is copied to', async () => {
+      await turn(async () => { await copyFile(inStore('sealed.md', 'copy.txt')); });
+      expect(flags()).toEqual({ 'a.md': true, 'sealed.md': false, 'copy.txt': false });
+    });
+
+    it('stays closed under a hard link the store leaves out, when it is deleted', async () => {
+      const patterns = { includePatterns: ['*.md'] };
+      mockRepos.docMountPoints.findById = async (id: string) => ({ ...store(id), ...patterns });
+      mockRepos.docMountPoints.findAll = async () => [{ ...store(FOLDER), ...patterns }];
+      await fs.link(path.join(dir, 'sealed.md'), path.join(dir, 'link.txt'));
+      await turn(() => remove('sealed.md'));
+      expect(flags()).toEqual({ 'a.md': true, 'link.txt': false });
+    });
+
+    // Only the parent has seen the file under its old name.
+    it('stays closed to a turn after another program renamed it and the watcher dropped its entry, or when the parent cannot say', async () => {
+      mockRepos.docMountPoints.findAll = async () => [store(FOLDER)];
+      const asked = jest.fn(async (method: string, ...args: unknown[]): Promise<unknown> => side.run('parent', async () => {
+        const answer = await dispatchHostRpc({ type: 'host-rpc', requestId: 'r', method: method as never, args: structuredClone(args) });
+        return answer.ok ? answer.result : Promise.reject(new Error(answer.error?.message));
+      }));
+      provideParentCaller(asked);
+      await fs.rename(path.join(dir, 'sealed.md'), path.join(dir, 'sealed.txt'));
+      await removeMountFile(FOLDER, 'sealed.md');
+      // A text of its own, which no closed file ever had.
+      await fs.writeFile(path.join(dir, 'open.txt'), '---\ncharacter_read: false\n---\nNobody lied.\n');
+      const policies = () => side.run('child', () => Promise.all(['sealed.txt', 'open.txt'].map(rel => policyOfUnindexedFile(store(FOLDER), rel))));
+      expect(await policies()).toEqual([expect.objectContaining({ characterRead: false }), null]);
+      expect(asked.mock.calls.map(([method]) => method)).toEqual(['isClosedFileRenamed', 'isClosedFileRenamed']);
+      asked.mockRejectedValue(new Error('the channel is closed'));
+      expect(await policies()).toEqual([expect.objectContaining({ characterRead: false }), expect.objectContaining({ characterRead: false })]);
+      await turn(async () => undefined);
+    });
   });
 
   it('has its recorded checksum refreshed when it is a picture with an entry, and gets no entry when it has none', async () => {

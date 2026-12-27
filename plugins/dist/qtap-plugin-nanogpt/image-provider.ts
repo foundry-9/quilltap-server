@@ -204,8 +204,8 @@ export class NanoGPTImageProvider implements ImageProviderBase {
 
     // NanoGPT's model-specific generation controls ride the request body as
     // flat keys alongside the OpenAI-compatible fields — the documented
-    // mechanism for `guidance_scale` / `num_inference_steps` / `strength` /
-    // `seed`, and the same channel the LoRA fields use. The OpenAI SDK
+    // mechanism for `guidance_scale` / `num_inference_steps` (which some models
+    // take under other names, see image-dials.ts) / `strength` / `seed`, and the same channel the LoRA fields use. The OpenAI SDK
     // serialises the params object as given, so extra keys travel; this is the
     // existing `seed` cast pattern, widened.
     const extraBody = requestParams as unknown as Record<string, unknown>;

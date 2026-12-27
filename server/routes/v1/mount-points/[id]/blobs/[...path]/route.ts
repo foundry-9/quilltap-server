@@ -28,6 +28,7 @@ import { logger } from '@/lib/logger';
 import { notFound, successResponse } from '@/lib/api/responses';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { joinMountPath, parseDescriptionBody } from '@/lib/api/mount-file-route';
+import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { deleteStoreFileAtPath } from '@/lib/files/delete-stored-file';
 import { fileInUseResponse } from '@/lib/api/stored-file-delete';
 import { findFileEntry } from '@/lib/mount-index/indexed-place';
@@ -117,7 +118,7 @@ export const DELETE = createContextParamsHandler<Params>(
       // delete: `deleteStoredFile` for an indexed file (what uses it is asked
       // first; `dissociate=true` takes it out of those uses), else the store's
       // own delete. An unknown store is a 404.
-      const result = await deleteStoreFileAtPath(id, relativePath, { dissociate: new URL(req.url).searchParams.get('dissociate') === 'true' }, repos);
+      const result = await deleteStoreFileAtPath(id, relativePath, { dissociate: new URL(req.url).searchParams.get('dissociate') === 'true', watchRemoval: closingOpenDocuments(repos) }, repos);
       if (result.status === 'in-use') return fileInUseResponse(result.associations);
       if (result.status === 'not-found') {
         logger.debug('[Mount Points v1] Nothing to delete at blob path', { mountPointId: id, relativePath });

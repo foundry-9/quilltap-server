@@ -52,6 +52,7 @@ jest.mock('@/lib/services/librarian-notifications/writer', () => ({
   postLibrarianCopyAnnouncement: jest.fn(async () => null),
   postLibrarianOpenAnnouncement: jest.fn(async () => null),
   postLibrarianMoveAnnouncement: jest.fn(async () => null),
+  postLibrarianDeleteAnnouncement: jest.fn(async () => null),
   postLibrarianChangesLostAnnouncement: jest.fn(async () => null),
   toLibrarianOpenKind: jest.fn(() => 'character'),
   documentHiddenFromCharacters: jest.fn(async () => false),
@@ -86,10 +87,11 @@ import { resolveDocEditPath } from '@/lib/doc-edit';
 import { ensureDocument, readDocument, renameDocument, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import { handleInsertText, handleWriteFile } from '@/lib/tools/handlers/doc-edit/text-handlers';
 import { handleDocFocus, handleOpenDocument } from '@/lib/tools/handlers/doc-edit/document-ui-handlers';
-import { handleCopyFile, handleMoveFile, handleMoveFolder } from '@/lib/tools/handlers/doc-edit/file-management-handlers';
+import { handleCopyFile, handleDeleteFile, handleMoveFile, handleMoveFolder } from '@/lib/tools/handlers/doc-edit/file-management-handlers';
 import {
   postLibrarianChangesLostAnnouncement,
   postLibrarianCopyAnnouncement,
+  postLibrarianDeleteAnnouncement,
   postLibrarianEditRefusedAnnouncement,
 } from '@/lib/services/librarian-notifications/writer';
 import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher';
@@ -862,7 +864,7 @@ describe('a copy whose destination is taken while it is under way (#1101)', () =
   let dir: string;
 
   /** The real doc_copy_file, from PLAN to COPY in the other store. */
-  const copy = async (destination: 'database' | 'filesystem') => {
+  const copy = async (destination: 'database' | 'filesystem', to = COPY) => {
     const inStore = (mountPointId: string, relativePath: string, mountType: string) => ({
       absolutePath: mountType === 'database' ? '' : path.join(dir, relativePath),
       scope: 'document_store', mountPointId, mountPointName: mountPointId === STORE ? 'Notes' : 'Archive',
@@ -871,7 +873,7 @@ describe('a copy whose destination is taken while it is under way (#1101)', () =
     jest.mocked(resolveDocEditPath).mockImplementation((async (_scope: string, relativePath: string) =>
       relativePath === PLAN ? inStore(STORE, PLAN, 'database') : inStore(ARCHIVE, relativePath, destination)) as never);
     return handleCopyFile(
-      { source_mount_point: 'Notes', source_path: PLAN, dest_mount_point: 'Archive', dest_path: COPY },
+      { source_mount_point: 'Notes', source_path: PLAN, dest_mount_point: 'Archive', dest_path: to },
       { chatId: 'chat-1', userId: 'user-1' } as never,
     );
   };
@@ -914,6 +916,21 @@ describe('a copy whose destination is taken while it is under way (#1101)', () =
     expect(await copy('database')).toEqual(refused);
     expect(await copied()).toBe(THEIRS);
     expect(announced).not.toHaveBeenCalled();
+  });
+
+  it('is made of a document the same turn wrote, closed as that text asks', async () => {
+    const readOnly = `---\ncharacter_write: false\n---\n${TEXT}`;
+    for (const start of ['new', 'edited']) {
+      if (start === 'new') await deleteDatabaseDocument(STORE, PLAN);
+      else await writeDatabaseDocument(STORE, PLAN, TEXT);
+      const to = `Notes/${start}.txt`;
+      await apply(await buffered(async () => {
+        await writeDatabaseDocument(STORE, PLAN, readOnly);
+        expect(await copy('database', to)).toMatchObject({ success: true });
+      }));
+      expect((await readDatabaseDocument(ARCHIVE, to)).content).toBe(readOnly);
+      expect(await repos.docMountFileLinks.findByMountPointAndPath(ARCHIVE, to)).toMatchObject({ allowCharacterRead: true, allowCharacterWrite: false });
+    }
   });
 
   it('is not written over the other file when the job child buffered it, and the refusal is told', async () => {
@@ -1947,6 +1964,60 @@ describe('a move of a document that was there before the turn (#1114)', () => {
         .toMatchObject({ success: true });
     };
     const moved = async (from: string, to: string) => expect(await toolMove(from, to)).toMatchObject({ success: true });
+
+    describe('on a file the turn deletes (#1151)', () => {
+      const told = jest.mocked(postLibrarianDeleteAnnouncement);
+      const ACTOR = randomUUID();
+      const toolDelete = async (relativePath: string) => {
+        resolveAsAsked();
+        expect(await handleDeleteFile({ path: relativePath } as never, { ...(ctx as object), characterId: ACTOR } as never))
+          .toMatchObject({ success: true });
+      };
+      const active = () => Object.fromEntries(rows().map(r => [r.id, !!r.isActive]));
+      beforeEach(() => {
+        repos.characters = { ...repos.characters, findById: async (id: string) => (id === ACTOR ? { id, name: 'Odalys' } : null) };
+      });
+
+      it('is closed in every chat once the delete is made, and the other chats are told who made it', async () => {
+        const [mine, theirs, other] = [await opened(FROM), await opened(FROM, ELSEWHERE), await opened(OTHER, ELSEWHERE)];
+        const writes = await buffered(() => toolDelete(FROM));
+        expect(active()).toEqual({ [mine]: true, [theirs]: true, [other]: true });
+        told.mockClear();
+        await apply(writes, CHAT);
+        expect(active()).toEqual({ [mine]: false, [theirs]: false, [other]: true });
+        expect(told.mock.calls.map(([note]) => note)).toEqual([expect.objectContaining({
+          chatId: ELSEWHERE, filePath: FROM, origin: { kind: 'by-character', characterName: 'Odalys' }, hiddenFromCharacters: false,
+        })]);
+      });
+
+      it('is closed at its new path when the turn moved the file first, and without a word when a record goes', async () => {
+        const [moved_, record] = [await opened(FROM, ELSEWHERE), await opened(OTHER, ELSEWHERE)];
+        const writes = await buffered(async () => {
+          await moved(FROM, TO);
+          await toolDelete(FROM);
+          await deleteDatabaseDocument(STORE, OTHER);
+        });
+        told.mockClear();
+        await apply(writes, CHAT);
+        expect(active()).toEqual({ [moved_]: false, [record]: false });
+        expect(told.mock.calls.filter(([note]) => !note.hiddenFromCharacters).map(([note]) => note.filePath)).toEqual([TO]);
+      });
+
+      it('stays open when the turn wrote the path again, or when the delete was not saved', async () => {
+        const mine = await opened(FROM);
+        await apply(await buffered(async () => {
+          await toolDelete(FROM);
+          await toolWrite('A second harbor.\n', FROM);
+        }), CHAT);
+        expect(active()).toEqual({ [mine]: true });
+
+        const writes = await buffered(() => toolDelete(FROM));
+        const remove = jest.spyOn(repos.docMountFileLinks, 'deleteWithGC').mockRejectedValueOnce(new Error('disk full'));
+        await apply(writes, CHAT);
+        remove.mockRestore();
+        expect(active()).toEqual({ [mine]: true });
+      });
+    });
 
     it('stays on the file it was opened on, and leaves the other file\'s own entries', async () => {
       await opened(FROM);

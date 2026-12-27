@@ -13,8 +13,11 @@ import {
   ChatDocument,
   ChatDocumentSchema,
 } from '@/lib/schemas/chat-document.types';
+import type { Database as DatabaseType } from 'better-sqlite3';
+import { getRawDatabase } from '../backends/sqlite/client';
 import { AbstractBaseRepository } from './base.repository';
 import { logger } from '@/lib/logger';
+import { processSingleton } from '@/lib/utils/process-singleton';
 import { TypedQueryFilter } from '../interfaces';
 
 /**
@@ -29,8 +32,27 @@ function foldSweepPath(filePath: string): string {
   return filePath.toLowerCase();
 }
 
+/** What a sweep asks of every row: which chat has which document, and where it is. */
+export type ChatDocumentPlace = Pick<ChatDocument, 'id' | 'chatId' | 'filePath' | 'scope' | 'mountPoint'>;
+
+/** The last answer of {@link ChatDocumentsRepository.findPlaces}, and the state of the database it was read in. */
+const lastPlaces = processSingleton('chat-documents.places', () => ({
+  read: null as { db: DatabaseType; state: string; places: readonly ChatDocumentPlace[] } | null,
+}));
+
+/**
+ * What tells one state of the main database from the next: how many rows this
+ * connection has changed, and the count SQLite keeps of the commits of others.
+ * Null inside a transaction, which may yet be rolled back.
+ */
+function stateOf(db: DatabaseType): string | null {
+  if (db.inTransaction) return null;
+  const { changes } = db.prepare('SELECT total_changes() AS changes').get() as { changes: number };
+  return `${changes}:${db.pragma('data_version', { simple: true })}`;
+}
+
 /** The rows at a path ({@link ChatDocumentsRepository.findByFilePath}); the job child's overlay asks it too. */
-export function rowsAtPath(rows: ChatDocument[], filePath: string): ChatDocument[] {
+export function rowsAtPath<T extends Pick<ChatDocument, 'filePath'>>(rows: readonly T[], filePath: string): T[] {
   const wanted = foldSweepPath(filePath);
   return rows.filter(r => foldSweepPath(r.filePath) === wanted);
 }
@@ -323,6 +345,25 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
       { oldPath, newPath },
       0,
     );
+  }
+
+  /**
+   * Where every row's document is, without parsing the rows: a delete or a move of
+   * many files asks for each of them, several times. So the answer is kept while
+   * nothing in the main database changes ({@link stateOf}), and is then the very
+   * same array. Throws when the table cannot be read.
+   */
+  async findPlaces(): Promise<readonly ChatDocumentPlace[]> {
+    const collection = await this.getCollection();
+    const db = getRawDatabase();
+    // Read before the rows: a change made while they are read must not pass for one they show.
+    const state = db ? stateOf(db) : null;
+    if (state !== null && lastPlaces.read?.db === db && lastPlaces.read?.state === state) return lastPlaces.read.places;
+    const rows = await collection.find({} as TypedQueryFilter<ChatDocument>);
+    const places = rows.map(({ id, chatId, filePath, scope, mountPoint }) => ({ id, chatId, filePath, scope, mountPoint: mountPoint ?? null }));
+    lastPlaces.read = db && state !== null ? { db, state, places } : null;
+    logger.debug('Read where the chat documents are', { context: 'ChatDocumentsRepository.findPlaces', rows: places.length, kept: state !== null });
+    return places;
   }
 
   /**

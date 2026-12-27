@@ -68,6 +68,10 @@ describe('which models are offered steps and guidance', () => {
     'hidream-o1-image',
     'qwen-image-2.1/text-to-image',
     'gpt-image-2',
+    // The studio sends these a step count of its own and shows no setting for it.
+    'flux-lightning',
+    'sd3_base_medium.safetensors',
+    'ideogram-ai/ideogram-v2',
   ])('offers neither for %s', (model) => {
     const keys = shownKeys(model);
     expect(keys).not.toContain('num_inference_steps');
@@ -89,6 +93,50 @@ describe('which models are offered steps and guidance', () => {
     expect(field('novelty/engraver', 'guidance_scale')).toBeUndefined();
     expect(field('hidream', 'guidance_scale')?.helpText).toContain('takes 2 to 6.');
     expect(field('hidream', 'num_inference_steps')?.helpText).toContain('takes 10 to 50.');
+  });
+});
+
+describe('a model that takes the two under other names (#1149)', () => {
+  const saved = { num_inference_steps: 9, guidance_scale: 5 };
+
+  it.each([
+    ['dreamshaper-xl', { steps: 9, CFGScale: 5 }],
+    ['animagine-xl-31', { steps: 9, CFGScale: 5 }],
+    ['wai-illustrious-sdxl', { steps: 9, CFGScale: 5 }],
+    ['persona:376130@2456367', { steps: 9, CFGScale: 5 }],
+    ['runware:106@1', { steps: 9, CFGScale: 5 }],
+    ['SDXL-ArliMix-v1', { steps: 9, cfg_scale: 5 }],
+  ])('offers both for %s and sends them under its own names only', async (model, sent) => {
+    expect(shownKeys(model)).toEqual(expect.arrayContaining(['num_inference_steps', 'guidance_scale']));
+    const body = await postedBody({ model, profileParameters: saved });
+    const names = ['steps', 'CFGScale', 'cfg_scale', 'num_inference_steps', 'guidance_scale'];
+    expect(Object.fromEntries(Object.entries(body).filter(([key]) => names.includes(key)))).toEqual(sent);
+  });
+
+  it('states the range and starting value of the model', () => {
+    expect(field('dreamshaper-xl', 'num_inference_steps')?.helpText).toContain("takes 1 to 12. Blank leaves it at the model's own 6.");
+    expect(field('dreamshaper-xl', 'guidance_scale')?.helpText).toContain("takes 1 to 10. Blank leaves it at the model's own 2.");
+  });
+
+  it('brings a value saved for another model into range', async () => {
+    const body = await postedBody({ model: 'dreamshaper-xl', profileParameters: { num_inference_steps: 28, guidance_scale: '15' } });
+    expect(body).toMatchObject({ steps: 12, CFGScale: 10 });
+  });
+
+  it("sends the host's own steps and guidance under those names too, and nothing when both are blank", async () => {
+    expect(await postedBody({ model: 'rev-animated', steps: 12, guidanceScale: 4 })).toMatchObject({ steps: 12, CFGScale: 4 });
+    const blank = await postedBody({ model: 'rev-animated', profileParameters: { num_inference_steps: '', guidance_scale: null } });
+    for (const key of ['steps', 'CFGScale', 'num_inference_steps', 'guidance_scale']) expect(blank).not.toHaveProperty(key);
+  });
+
+  it('uses the documented name for a setting the listing states', async () => {
+    await listModels([
+      { id: 'dreamshaper-xl', supported_parameters: { num_inference_steps: { min: 2, max: 8 }, guidance_scale: true } },
+    ]);
+    const body = await postedBody({ model: 'dreamshaper-xl', profileParameters: { num_inference_steps: 28, guidance_scale: 15 } });
+    expect(body).toMatchObject({ num_inference_steps: 8, guidance_scale: 10 });
+    expect(body).not.toHaveProperty('steps');
+    expect(body).not.toHaveProperty('CFGScale');
   });
 });
 

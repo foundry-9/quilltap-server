@@ -70,6 +70,7 @@ jest.mock('@/lib/documents/core', () => ({
   openDocumentsBeforeMove: jest.fn(),
   sweepChatDocumentsAfterMove: jest.fn(),
   sweepChatDocumentsAfterFolderMove: jest.fn(),
+  sweepChatDocumentsAfterDelete: jest.fn(async () => []),
 }));
 
 jest.mock('@/lib/services/librarian-notifications/writer', () => ({
@@ -354,7 +355,7 @@ describe('the folder guard sees a protected document under any spelling of the f
   it.each(spellings('Vault', 'Deeds'))('doc_delete_folder, typed with %s', async (_what, typed) => {
     await expect(
       handleDeleteFolder({ scope: 'document_store', mount_point: STORE.name, path: typed } as never, characterContext),
-    ).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    ).resolves.toMatchObject({ success: false, error: expect.stringContaining('Folder is not empty') });
     expect(deleteDatabaseFolder).not.toHaveBeenCalled();
   });
 
@@ -371,7 +372,7 @@ describe('the folder guard sees a protected document under any spelling of the f
   it('the store root is a folder that holds every document', async () => {
     await expect(
       handleDeleteFolder({ scope: 'document_store', mount_point: STORE.name, path: '.' } as never, characterContext),
-    ).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    ).resolves.toMatchObject({ success: false, error: expect.stringContaining('Folder is not empty') });
   });
 });
 

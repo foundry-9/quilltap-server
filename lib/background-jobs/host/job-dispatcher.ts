@@ -45,7 +45,7 @@ import { setMountChunkInvalidationListener } from '@/lib/mount-index/mount-chunk
 import { setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache';
 import { foldStorePath, isInsideStoreFolder } from '@/lib/mount-index/store-path-fold';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
-import type { MovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import type { MovedFileOrigin, RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { mergeDocumentEdit } from '@/lib/doc-edit/merge-edit';
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { policyFor } from '@/lib/doc-edit/document-policy';
@@ -491,7 +491,8 @@ async function applyWritesAtomically(
  *
  * The open documents (`chat_documents`, in the main database) of a file the
  * batch moves are re-pointed once the others have committed
- * ({@link followOpenDocuments}). The job's own writes to them stay in the main
+ * ({@link followOpenDocuments}), and those of a file it deletes are closed
+ * ({@link closeDeletedDocuments}). The job's own writes to them stay in the main
  * partition, but for the few that mean something else before a move than after
  * it ({@link openDocumentWritesThatWait}).
  *
@@ -532,6 +533,7 @@ export async function applyWritesUnsafe(
 
   // Before the realtime hints go out, so that what they have read again is right.
   if (movesFiles) await followOpenDocuments(writes, documents.made, opens, jobId);
+  await closeDeletedDocuments(documents.removed, chatId, jobId);
 
   // After every partition commits, drop the per-job staging directory so we
   // don't accumulate empty `<dataDir>/files/.staging/<jobId>/` shells, then
@@ -720,8 +722,17 @@ interface ReplayedDocuments {
   written: Map<string, string>;
   /** Each buffered {@link LINK_MOVE} that was made in a database-backed store. */
   made: Map<ChildWritePayload, MadeMove>;
+  /** The files of database-backed stores that the batch deleted. */
+  removed: RemovedFile[];
   /** The whole partition failed and was rolled back: none of it was saved. */
   dropped?: boolean;
+}
+
+/** A file a batch deleted, where it was at that moment. */
+interface RemovedFile extends FileAddress {
+  hiddenFromCharacters: boolean;
+  /** Who is said to have deleted it; without one, nobody is told. */
+  deletedBy?: RemovedFileOrigin['deletedBy'];
 }
 
 /** The buffered write that deletes a file from a store. */
@@ -1288,6 +1299,24 @@ async function databaseMoveOf(w: ChildWritePayload): Promise<MadeMove | null> {
   return { from: { mountPointId: link.mountPointId, relativePath: link.relativePath }, to: { mountPointId, relativePath } };
 }
 
+/**
+ * The file a buffered {@link LINK_DELETE} with a real link id is about to delete,
+ * for {@link closeDeletedDocuments}. Null in a folder-backed store, where the file
+ * went from disk when the tool ran and the job closed the open documents itself.
+ */
+async function databaseDeleteOf(w: ChildWritePayload): Promise<RemovedFile | null> {
+  const [linkId, origin] = w.args as [string, RemovedFileOrigin | undefined];
+  const { docMountFileLinks, docMountPoints } = getRepositories();
+  const link = await docMountFileLinks.findByIdWithContent(linkId);
+  if (!link || (await docMountPoints.findById(link.mountPointId))?.mountType !== 'database') return null;
+  return {
+    mountPointId: link.mountPointId,
+    relativePath: link.relativePath,
+    hiddenFromCharacters: link.allowCharacterRead === false || isUnderDisguisesFolder(link.relativePath),
+    ...(origin ? { deletedBy: origin.deletedBy } : {}),
+  };
+}
+
 /** A folder move that was left out ({@link refuseTakenFolderMove}). */
 interface UnmovedFolder {
   mountPointId: string;
@@ -1573,6 +1602,41 @@ async function followOpenDocuments(
   });
 }
 
+/**
+ * Close the documents that were open on the files a batch deleted in
+ * database-backed stores, and tell the other chats that had one open, as the tool
+ * does itself where a delete is not buffered (#1151). The job child closes nothing
+ * for such a delete, since it may yet be left out (`sweepChatDocumentsAfterDelete`).
+ * Run once the partitions have committed and the moves have been followed; a path
+ * that has a file again by then keeps its open documents. Best-effort.
+ */
+async function closeDeletedDocuments(removed: readonly RemovedFile[], chatId: string | undefined, jobId: string): Promise<void> {
+  if (removed.length === 0) return;
+  try {
+    // Most files a job deletes are open nowhere.
+    const openPaths = new Set((await getRepositories().chatDocuments.findPlaces()).map(row => row.filePath.toLowerCase()));
+    const open = removed.filter(({ relativePath }) => openPaths.has(relativePath.toLowerCase()));
+    if (open.length === 0) return;
+    const { closeDocumentsOfDeletedFile } = await import('@/lib/services/librarian-notifications/deleted-open-documents');
+    for (const { mountPointId, relativePath, hiddenFromCharacters, deletedBy } of open) {
+      await closeDocumentsOfDeletedFile(
+        {
+          scope: 'document_store', mountPoint: mountPointId, mountPointId, deletedPath: relativePath,
+          before: { ownPath: relativePath, throughLinks: [] },
+        },
+        {
+          ...(chatId ? { actingChatId: chatId } : {}),
+          origin: deletedBy ?? { kind: 'by-user' },
+          hiddenFromCharacters: hiddenFromCharacters || !deletedBy,
+        },
+      );
+    }
+    log.debug('Closed the documents open on files a batch deleted', { jobId, deleted: removed.length, wereOpen: open.length });
+  } catch (err) {
+    log.error('Could not close the documents open on files a committed batch deleted', { jobId, error: getErrorMessage(err) });
+  }
+}
+
 /** The buffered writes that change what a store holds, as a character's tools do. */
 function changesDocuments(w: ChildWritePayload): boolean {
   return [DOCUMENT_CONTENT_WRITE, LINK_BLOB_CONTENT, LINK_DELETE, LINK_MOVE, FOLDER_UPDATE, FOLDER_DELETE, DOC_MOUNT_FOLDER_CREATE]
@@ -1830,7 +1894,7 @@ async function applyPartition(
   writes: ChildWritePayload[],
   jobId: string,
 ): Promise<ReplayedDocuments> {
-  if (writes.length === 0) return { refused: [], written: new Map(), made: new Map() };
+  if (writes.length === 0) return { refused: [], written: new Map(), made: new Map(), removed: [] };
   if (!db) {
     throw new Error(
       `Cannot apply ${partition} writes for job ${jobId}: database connection is not initialized`,
@@ -1850,6 +1914,7 @@ async function applyPartition(
   let refused: RefusedDocumentWrite[] = [];
   const written: ReplayedDocuments['written'] = new Map();
   const made: ReplayedDocuments['made'] = new Map();
+  const removed: RemovedFile[] = [];
 
   db.exec('BEGIN IMMEDIATE');
   // A replayed write drops its store's cached chunks before this transaction
@@ -1948,6 +2013,8 @@ async function applyPartition(
         } else {
           // The link is gone from here on, whichever paths it was written at.
           deletedByJob.add(w.args[0] as string);
+          const file = await databaseDeleteOf(w);
+          if (file) removed.push(file);
           for (const [key, linkId] of addresses.links) {
             if (linkId === w.args[0]) addresses.links.delete(key);
           }
@@ -1979,7 +2046,7 @@ async function applyPartition(
       });
     }
     db.exec('COMMIT');
-    return { refused, written, made };
+    return { refused, written, made, removed };
   } catch (err) {
     try { db.exec('ROLLBACK'); } catch { /* may already be rolled back */ }
     // Undo any file renames that completed before the throw.
@@ -2003,7 +2070,7 @@ async function applySecondaryBestEffort(
   writes: ChildWritePayload[],
   jobId: string,
 ): Promise<ReplayedDocuments> {
-  if (writes.length === 0) return { refused: [], written: new Map(), made: new Map() };
+  if (writes.length === 0) return { refused: [], written: new Map(), made: new Map(), removed: [] };
   try {
     return await applyPartition(partition, db, writes, jobId);
   } catch (err) {
@@ -2013,7 +2080,7 @@ async function applySecondaryBestEffort(
       writeCount: writes.length,
       error: getErrorMessage(err),
     });
-    return { refused: [], written: new Map(), made: new Map(), dropped: true };
+    return { refused: [], written: new Map(), made: new Map(), removed: [], dropped: true };
   }
 }
 

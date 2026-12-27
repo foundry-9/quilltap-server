@@ -443,6 +443,25 @@ describe('LibraryBrowser: the picture views', () => {
     await vi.waitFor(() => expect(page().querySelector('[role="dialog"]')).toBeNull());
   });
 
+  it('goes to a hard link in an album whose photos folder is a symbolic link (#1150)', async () => {
+    const at = (relativePath: string, self: boolean) => ({ linkId: `link-${relativePath}`, mountPointId: 'mp-shelf', mountPointName: 'Cog Shelf', relativePath, self, grouped: true });
+    open(photosView('mp-shelf'), {
+      'GET /api/v1/mount-points/mp-shelf/files': {
+        files: [file('pictures/dusk.webp', { linkGroupId: 'g', linkCount: 2 }), file('pictures/1926/dusk.webp', { linkGroupId: 'g', linkCount: 2 })],
+        folders: ['pictures', 'pictures/1926'],
+        albumFolder: 'pictures',
+      },
+      'GET /api/v1/mount-points/mp-shelf/files/pictures/dusk.webp?action=links': {
+        linkGroupId: 'g',
+        locations: [at('pictures/dusk.webp', true), at('pictures/1926/dusk.webp', false)],
+      },
+    });
+    await vi.waitFor(() => expect(rows()).toEqual(['pictures/dusk.webp']));
+    await menu('dusk.webp', 'show-links');
+    await press('Go there');
+    await vi.waitFor(() => expect(rows()).toEqual(['pictures/1926/dusk.webp']));
+  });
+
   it('sets the avatar from the menu and tells its host', async () => {
     const host = open(characterAlbumView('char-1'), album);
     await vi.waitFor(() => expect(rows()).toEqual(['photos/a.webp', 'photos/b.webp']));

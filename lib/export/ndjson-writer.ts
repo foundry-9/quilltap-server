@@ -34,6 +34,7 @@ import { isTextDocumentFileType, type DocMountLinkMeta } from '@/lib/schemas/mou
 import { readStoredFileBytes } from '@/lib/files/stored-file-ref';
 import { findProjectFileStats } from '@/lib/projects/project-file-stats';
 import { docStoreExportExclusion } from './excluded-files';
+import { exportedClosedFlags } from './closed-flags';
 import {
   exportedLinkMeta,
   listExportableLibraryFiles,
@@ -47,6 +48,7 @@ import { isWardrobeItemDocumentPath, wardrobeItemIdForDocument } from '@/lib/war
 import { isDisguiseDocumentPath, parseDisguiseFile } from '@/lib/disguises/vault-readers';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
+import { detectNativeText } from '@/lib/mount-index/path-utils';
 import { openStoppable, RunStoppedError, type OpenRun } from '@/lib/process/stoppable-runs';
 
 const logger = baseLogger.child({ module: 'export:ndjson-writer' });
@@ -793,6 +795,16 @@ async function* streamOneStore(
       [...docs.map((d) => d.linkId), ...blobMetas.map((b) => b.linkId)]
         .filter((linkId): linkId is string => typeof linkId === 'string' && linkId.length > 0),
     );
+    // A Markdown file's own text says what closes it. Of any other file only its
+    // link does, so a failed read here must not pass for "open".
+    const flagged = new Map(
+      (await repos.docMountFileLinks.findByIdsWithContentOrThrow(
+        [...docs, ...blobMetas]
+          .filter(({ linkId, relativePath }) => linkId && detectNativeText(relativePath) !== 'markdown')
+          .map(({ linkId }) => linkId as string),
+      )).map((link) => [link.id, exportedClosedFlags(link)] as const).filter(([, flags]) => Object.keys(flags).length > 0),
+    );
+    if (flagged.size > 0) logger.debug('Exporting files that only their link closes to characters', { mountPointId: mp.id, files: flagged.size });
     /** The `doc_mount_link_meta` record for a link, when it has meta. */
     const metaRecordFor = (linkId: string | null | undefined): QtapRecord | null => {
       const meta = linkId ? linkMeta.meta.get(linkId) : undefined;
@@ -867,6 +879,7 @@ async function* streamOneStore(
             ...(svgLink?.description ? { description: svgLink.description } : {}),
             ...(svgLink?.originalFileName ? { originalFileName: svgLink.originalFileName } : {}),
             ...(svgLink?.originalMimeType ? { originalMimeType: svgLink.originalMimeType } : {}),
+            ...flagged.get(d.linkId),
           },
         };
         bump(counts, 'documentStoreDocuments');
@@ -911,6 +924,7 @@ async function* streamOneStore(
           extractedTextSha256: meta.extractedTextSha256 ?? null,
           extractionStatus: meta.extractionStatus ?? 'none',
           extractionError: meta.extractionError ?? null,
+          ...flagged.get(meta.linkId),
           chunkCount,
         },
       };

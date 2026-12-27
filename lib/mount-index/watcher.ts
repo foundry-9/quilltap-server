@@ -43,9 +43,12 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
   detectFileType,
+  isListedOnDiskNow,
   matchesPattern,
+  keepRenamedFilesClosed,
   processMountFile,
   removeMountFile,
+  staysClosedUnindexed,
   updateMountPointTotals,
   walkDirectory,
 } from './scanner';
@@ -228,6 +231,9 @@ async function handleAddOrChange(
     case 'unsupported':
       return;
     case 'empty':
+    // The indexer has logged why; the next scan comes back for it.
+    case 'names-unknown':
+    case 'closure-kept':
       return;
     case 'in-cloud':
       // iCloud / OneDrive evicting a file fires a change event. Reading it
@@ -271,7 +277,8 @@ async function handleUnlink(
 ): Promise<void> {
   if (!detectFileType(relativePath)) return;
 
-  const removed = await removeMountFile(watcher.mountPoint.id, relativePath);
+  const leaving = await getRepositories().docMountFileLinks.findByMountPointAndPath(watcher.mountPoint.id, relativePath);
+  const [removed] = await dropGoneFiles(watcher, leaving ? [leaving] : []);
   if (removed) {
     logger.info('Mount watcher removed file from index', {
       mountPointId: watcher.mountPoint.id,
@@ -280,6 +287,34 @@ async function handleUnlink(
     await updateMountPointTotals(watcher.mountPoint.id);
     schedulePublish(watcher);
   }
+}
+
+/**
+ * Drop the entries of files the watcher found gone; answers the ones that went.
+ * One closed to characters may have to stay (`keepRenamedFilesClosed`), and the
+ * look for that takes time, in which a file can come back (a sync client, a git
+ * checkout). Its own event may have been handled by then, so the disk is asked
+ * again just before an entry goes, as a scan asks it.
+ */
+async function dropGoneFiles<T extends Parameters<typeof staysClosedUnindexed>[1] & { id: string; source: string }>(
+  { mountPoint }: MountWatcher,
+  leaving: readonly T[],
+): Promise<T[]> {
+  // The database holds the only copy of an upload's bytes, whatever left the disk at its path.
+  const onDisk = leaving.filter((entry) => entry.source !== 'database');
+  if (onDisk.length === 0) return [];
+  const keptForNow = await keepRenamedFilesClosed(mountPoint, onDisk);
+  const dropped: T[] = [];
+  for (const entry of onDisk) {
+    if (keptForNow.has(entry.id) || await staysClosedUnindexed(mountPoint, entry)) {
+      logger.debug('Mount watcher kept the entry of a closed file', { mountPointId: mountPoint.id, relativePath: entry.relativePath });
+      continue;
+    }
+    if (await removeMountFile(mountPoint.id, entry.relativePath, {
+      unless: () => isListedOnDiskNow(mountPoint, entry.relativePath),
+    })) dropped.push(entry);
+  }
+  return dropped;
 }
 
 /**
@@ -348,13 +383,12 @@ async function removeIndexedBeneath(
   const doomed = indexed.filter(f => f.relativePath.startsWith(prefix));
   if (doomed.length === 0) return;
 
-  for (const file of doomed) {
-    await removeMountFile(watcher.mountPoint.id, file.relativePath);
-  }
+  const dropped = await dropGoneFiles(watcher, doomed);
+  if (dropped.length === 0) return;
   logger.info('Mount watcher removed a departed folder from index', {
     mountPointId: watcher.mountPoint.id,
     relativePath: folderRelativePath,
-    removed: doomed.length,
+    removed: dropped.length,
   });
   await updateMountPointTotals(watcher.mountPoint.id);
 }

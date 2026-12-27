@@ -38,6 +38,7 @@ import {
   type DocEditToolContext,
   collectPeerCharacterIdsForReads,
   actingCharacterIsOpaqueToVaults,
+  isFileClosedToCharacter,
 } from './shared';
 import { pathsThroughLinks } from '@/lib/mount-index/indexed-place';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -72,22 +73,26 @@ async function storedPictureClosedToCaller(
 }
 
 /**
- * Whether the place a picture's path leads to on disk closes it: one an earlier
- * version filed under a linked folder has an open entry at a path that does not
- * name `Disguises/`.
+ * Whether the place a picture's path leads to on disk closes it, or the file there
+ * does by its own text: one an earlier version filed under a linked folder has an
+ * open entry at a path that does not name `Disguises/`, and a file closed since the
+ * last scan has an open entry until the next. The doc tools' own gate is asked, or
+ * the tool goes on to say what kind of file it is.
  */
 async function closedWhereItReallyIs(
   link: Pick<DocMountFileLinkWithContent, 'id' | 'mountPointId' | 'relativePath'>,
   context: DocEditToolContext
 ): Promise<boolean> {
-  const { docMountPoints, docMountFileLinks } = getRepositories();
   try {
-    const store = await docMountPoints.findById(link.mountPointId);
-    for (const at of Object.values(await pathsThroughLinks(store, link.relativePath))) {
-      if (isHiddenFromCharacterCaller(at, context)) return true;
-      if ((await docMountFileLinks.findByMountPointAndPath(link.mountPointId, at))?.allowCharacterRead === false) return true;
-    }
-    return false;
+    const store = await getRepositories().docMountPoints.findById(link.mountPointId);
+    // Nothing on disk to follow or to ask: the picture's own row is the answer.
+    if (!store || store.mountType === 'database') return false;
+    const places = await pathsThroughLinks(store, link.relativePath);
+    if (Object.values(places).some((at) => isHiddenFromCharacterCaller(at, context))) return true;
+    return await isFileClosedToCharacter({
+      absolutePath: '', scope: 'document_store', mountPointId: store.id, mountType: store.mountType,
+      relativePath: link.relativePath, ...places,
+    }, context);
   } catch (error) {
     logger.warn('Picture tools: a picture\'s place on disk could not be followed; answered as not found', {
       linkId: link.id,
@@ -303,6 +308,16 @@ function buildListedImage(
   return listed;
 }
 
+/**
+ * Whether an album entry is closed to characters: neither named nor counted. An
+ * album is in a vault, which is kept in the database, so its row is the answer.
+ */
+function isClosedInAlbum(link: Pick<DocMountFileLinkWithContent, 'id' | 'allowCharacterRead'>): boolean {
+  if (link.allowCharacterRead !== false) return false;
+  logger.debug('Picture tools: an album entry is closed to characters; left out', { linkId: link.id });
+  return true;
+}
+
 function matchesTagFilter(linkTags: string[], filter: string[] | undefined): boolean {
   if (!filter || filter.length === 0) return true;
   const lowered = new Set(linkTags.map(t => t.toLowerCase()));
@@ -392,7 +407,7 @@ export async function handleListImages(
           entry.relativePath
         );
         if (!link) continue;
-        if (!isPhotosRelativePath(link.relativePath)) continue;
+        if (!isPhotosRelativePath(link.relativePath) || isClosedInAlbum(link)) continue;
         const meta = parseKeptImageFrontmatter(link.extractedText ?? null);
         if (!matchesTagFilter(meta.tags, tagsFilter)) continue;
         if (!matchesSavedByFilter(meta, savedByFilter)) continue;
@@ -425,7 +440,7 @@ export async function handleListImages(
   for (const vault of vaults) {
     const links = await repos.docMountFileLinks.findByMountPointId(vault.mountPointId);
     for (const link of links) {
-      if (!isPhotosRelativePath(link.relativePath)) continue;
+      if (!isPhotosRelativePath(link.relativePath) || isClosedInAlbum(link)) continue;
       candidates.push({ link, vault });
     }
   }
@@ -496,7 +511,7 @@ export async function handleShowImage(
     });
   }
 
-  if (!link) {
+  if (!link || isClosedInAlbum(link)) {
     return {
       success: false,
       error: `No kept image found for uuid ${input.uuid} in ${vault.characterName}'s vault. show_image only shows images that are already in your own album. To save this image there, call keep_image with this uuid; you can then show it. To be told what the image depicts, call describe_image with this uuid instead; that does not need the image to be in your album.`,

@@ -30,6 +30,7 @@ import {
   readDatabaseDocument,
   writeDatabaseDocument,
   DatabaseStoreError,
+  type DocumentLinkFacts,
 } from '@/lib/mount-index/database-store';
 import {
   type TieredMountPool,
@@ -1183,7 +1184,7 @@ export async function writeFileWithMtimeCheck(
   target: ResolvedPath,
   content: string,
   expectedMtime?: number,
-  opts: { createOnly?: boolean; neverReplace?: boolean; announced?: boolean; mergeBase?: string | null } = {}
+  opts: { createOnly?: boolean; neverReplace?: boolean; announced?: boolean; mergeBase?: string | null; linkFacts?: DocumentLinkFacts } = {}
 ): Promise<{ mtime: number }> {
   if (isDatabaseBacked(target)) {
     if (!target.mountPointId) {
@@ -1194,6 +1195,7 @@ export async function writeFileWithMtimeCheck(
         createOnly: true,
         ...(opts.neverReplace ? { neverReplace: true } : {}),
         ...(opts.announced ? { announced: true } : {}),
+        ...(opts.linkFacts ? { linkFacts: opts.linkFacts } : {}),
       });
     }
     if (opts.mergeBase !== undefined) {

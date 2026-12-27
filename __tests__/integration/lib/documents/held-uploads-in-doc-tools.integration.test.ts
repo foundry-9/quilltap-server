@@ -199,7 +199,6 @@ describe.each(['database', 'filesystem'] as const)('an upload kept in the databa
     expect(await found('keeper', {}, character())).toEqual([]);
     const calls: Array<[string, object]> = [
       ['doc_read_file', {}],
-      ['doc_write_file', { content: 'Mine now.' }],
       ['doc_str_replace', { find: 'lied', replace: 'slept' }],
       ['doc_insert_text', { position: { at: 'end' }, content: 'More.' }],
     ];
@@ -207,6 +206,9 @@ describe.each(['database', 'filesystem'] as const)('an upload kept in the databa
       expect(await useTool(tool, { path: 'Secrets/keeper.md', ...input }, character()))
         .toMatchObject({ success: false, error: expect.stringContaining('File not found: Secrets/keeper.md') });
     }
+    // A write would make a file where nothing is, so it is told what it is of any path it may not write at.
+    expect(await useTool('doc_write_file', { path: 'Secrets/keeper.md', content: 'Mine now.' }, character()))
+      .toMatchObject({ success: false, error: expect.stringContaining('That path cannot be written: Secrets/keeper.md') });
     expect(await listed()).toContain('Secrets/keeper.md');
     expect(await found('keeper')).toEqual(['Secrets/keeper.md']);
     expect(await useTool('doc_read_file', { path: 'Secrets/keeper.md' })).toMatchObject({ success: true, result: { content: text } });

@@ -215,6 +215,9 @@ export interface ChildShutdownAckMessage {
  *     a folder-backed store (`changeFolderStoreIndexOnHost`): the disk has
  *     changed already, so the index does not wait for the job (#1116, #1121). Sent
  *     through `callParent` (`lib/process/parent-call.ts`)
+ *   - `isClosedFileRenamed` — whether a file on disk is a closed one that another
+ *     program renamed (`isClosedFileRenamedOnHost`): only the parent's scanner and
+ *     folder watcher have seen the file under its old name. Also `callParent`
  * `writeCharacterAvatarToVault`/`writeLanternBackgroundToMountStore`/
  * `writeWardrobeItemImage` embed a
  * server-generated `blobId`/`linkId` (deduped by sha, so the id may reference a
@@ -251,7 +254,8 @@ export interface ChildHostRpcRequestMessage {
     | 'remirrorContextSummary'
     | 'advanceFoldCursor'
     | 'linkFragments'
-    | 'changeFolderStoreIndex';
+    | 'changeFolderStoreIndex'
+    | 'isClosedFileRenamed';
   args: unknown[];
 }
 

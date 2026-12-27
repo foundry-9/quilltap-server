@@ -20,18 +20,26 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { convertBufferToPlainText, type SupportedFileType } from './converters';
 import { chunkStoreFile } from './chunker';
 import { textFileTypeFor } from './text-file-types';
-import { DocMountPoint } from '@/lib/schemas/mount-index.types';
-import { strictestPolicy } from '@/lib/doc-edit/document-policy';
+import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { DEFAULT_DOCUMENT_POLICY, isClosedBeyondPath, policyFor, strictestPolicy, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { assertBasePathAvailable, checkBasePathAvailability } from './base-path-availability';
 import { foldStorePath } from './store-path-fold';
-import { closeOtherNames, otherNamesOf, policyAmongNames } from './hard-link-names';
+import {
+  closeOtherNames, flagsOf, folderBackedStores, isClosedAsMarkdown, isClosedFileRenamed, markdownNameInStores, noteClosedInPlace, noteEntryGone, otherNamesOf,
+  policyAmongNames, textCloses,
+} from './hard-link-names';
+import { namesOnDisk } from './names-on-disk';
+import { mayHaveFrontmatter } from './unindexed-file-policy';
 import { withIndexPathLock } from './index-path-lock';
+import { detectNativeText } from './path-utils';
 import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import { walkTree } from '@/lib/files/walk';
-import { locateEntry, PathOutsideBaseError, resolveInside } from '@/lib/paths/resolve-inside';
+import { isInside, locateEntry, PathOutsideBaseError, resolveInside } from '@/lib/paths/resolve-inside';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
+import { processSingleton } from '@/lib/utils/process-singleton';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
 const logger = createServiceLogger('MountIndex:Scanner');
@@ -82,6 +90,10 @@ export type ProcessFileOutcome =
   | { status: 'unsupported' }
   | { status: 'empty' }
   | { status: 'in-cloud' }
+  /** Its text closes it if another name of it is Markdown, and that could not be told now: the index is as it was. */
+  | { status: 'names-unknown' }
+  /** A file its store does not index, whose entry stays only to keep it closed. */
+  | { status: 'closure-kept' }
   | { status: 'new'; chunksCreated: number }
   | { status: 'modified'; chunksCreated: number };
 
@@ -249,7 +261,7 @@ function isNotThereError(err: unknown): boolean {
  * A look that fails for any reason but "not there" answers true: a read that
  * failed is no evidence that the file is gone.
  */
-async function isListedOnDiskNow(mountPoint: DocMountPoint, relativePath: string): Promise<boolean> {
+export async function isListedOnDiskNow(mountPoint: DocMountPoint, relativePath: string): Promise<boolean> {
   if (
     excludedByPatterns(relativePath, mountPoint.excludePatterns) ||
     !includedByPatterns(relativePath, mountPoint.includePatterns)
@@ -413,6 +425,12 @@ async function recordIndexedFile(
   }
 }
 
+/** What is known of why a file is closed, beyond its name and its entry ({@link processMountFile}). */
+interface ClosedBefore {
+  asMarkdown?: boolean;
+  closedAs?: DocumentPolicy;
+}
+
 /**
  * Process a single file under a mount point — hash, compare, convert, chunk,
  * and persist if changed. Does NOT enqueue embedding jobs; callers are
@@ -447,12 +465,16 @@ async function recordIndexedFile(
  * @param options.force - Index the file even when its bytes are unchanged
  * @param options.overUpload - Quilltap wrote the file, perhaps over an upload kept
  *   in the database; an entry of that upload becomes the file's
+ * @param options.asMarkdown - Read the text for frontmatter whatever the name: the
+ *   file has just left a Markdown name or `Disguises/`, and its own text still closes it
+ * @param options.closedAs - What closed the file its bytes were copied or moved from:
+ *   the entry is made closed, before anything of it can be queued for embedding
  */
 export async function processMountFile(
   mountPoint: DocMountPoint,
   absolutePath: string,
   relativePath: string,
-  options: { force?: boolean; overUpload?: boolean } = {},
+  options: { force?: boolean; overUpload?: boolean } & ClosedBefore = {},
 ): Promise<ProcessFileOutcome> {
   if (isJobChild()) {
     throw new Error('processMountFile runs in the parent; the job child goes through changeFolderStoreIndex');
@@ -461,15 +483,71 @@ export async function processMountFile(
   if (!fileType) {
     // A type the indexer reads was turned away by the store's patterns, and a
     // database-backed store has no file on disk: neither has anything to refresh.
-    if (mountPoint.mountType === 'database' || detectFileType(relativePath)) return { status: 'unsupported' };
+    if (mountPoint.mountType === 'database') return { status: 'unsupported' };
+    const unindexedType = detectFileType(relativePath);
+    if (unindexedType) {
+      return withIndexPathLock(mountPoint.id, relativePath, () =>
+        keepUnindexedFileClosed(mountPoint, absolutePath, relativePath, unindexedType, options));
+    }
     return withIndexPathLock(mountPoint.id, relativePath, () =>
       refreshUnreadableFile(mountPoint, absolutePath, relativePath, !!options.overUpload),
     );
   }
 
-  return withIndexPathLock(mountPoint.id, relativePath, () =>
-    indexFileOnDisk(mountPoint, absolutePath, relativePath, fileType, !!options.force),
+  let hasUnknownNames = false;
+  const outcome = await withIndexPathLock(mountPoint.id, relativePath, () =>
+    indexFileOnDisk(mountPoint, absolutePath, relativePath, fileType, { ...options, onUnknownNames: () => { hasUnknownNames = true; } }),
   );
+  // Behind no lock: each name is indexed behind its own.
+  if (hasUnknownNames) await closeNamesOnDisk(absolutePath, { onlyLeftOut: true });
+  return outcome;
+}
+
+/**
+ * Close the other names of a closed Markdown file, each by an entry of its own, so
+ * that it stays closed when the Markdown name goes. A name its store's patterns
+ * leave out has no entry otherwise, and is met by no scan, so nothing would say
+ * afterwards that it was closed. `onlyLeftOut` is for the indexer, which closes the
+ * entries it has itself ({@link closeOtherNames}); without it every name is closed,
+ * one that no scan has met yet too. Answers how many names could not be given an
+ * entry though they are there. Parent process only.
+ */
+export async function closeNamesOnDisk(absolutePath: string, { onlyLeftOut = false }: { onlyLeftOut?: boolean } = {}): Promise<number> {
+  const stores: Array<{ store: DocMountPoint; base: string }> = [];
+  for (const store of (await folderBackedStores()).values()) {
+    // A store whose folder is away has no name to close.
+    const base = await fs.realpath(store.basePath).catch(() => null);
+    if (base !== null) stores.push({ store, base });
+  }
+  const own = await fs.realpath(absolutePath).catch(() => absolutePath);
+  const { paths, incomplete } = await namesOnDisk(absolutePath, stores.map(({ base }) => base));
+  let closed = 0;
+  let failed = 0;
+  for (const name of paths) {
+    const native = detectNativeText(name);
+    if (name === own || native === null || native === 'markdown') continue;
+    for (const { store, base } of stores) {
+      if (!isInside(base, name, false)) continue;
+      const relativePath = path.relative(base, name);
+      if (onlyLeftOut && indexedFileType(store, relativePath)) continue;
+      try {
+        const outcome = await processMountFile(store, name, relativePath, { asMarkdown: true });
+        if (outcome.status !== 'unsupported') closed++;
+        if ((outcome.status === 'new' || outcome.status === 'modified') && outcome.chunksCreated > 0) {
+          const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
+          await enqueueEmbeddingJobsForMountPoint(store.id);
+        }
+      } catch (error) {
+        if (!isNotThereError(error)) failed++;
+        logger.warn('Another name of a closed file could not be given an entry that says so', {
+          mountPointId: store.id, relativePath, error: getErrorMessage(error),
+        });
+      }
+    }
+  }
+  if (incomplete) logger.warn('A closed file may have names in a folder that could not be looked at', { absolutePath, found: paths.length });
+  logger.debug('Closed the names of a closed file on disk', { absolutePath, names: paths.length, closed, failed, onlyLeftOut });
+  return failed;
 }
 
 /**
@@ -547,16 +625,93 @@ async function refreshUnreadableFile(
   return { status: 'modified', chunksCreated: 0 };
 }
 
+/**
+ * {@link processMountFile}'s pass over a text file its store's patterns leave
+ * out. Such a file has no entry, with one exception: one that is not Markdown and
+ * is closed as a file that was (`isClosedBeyondPath`), one that another program has
+ * renamed (`isClosedFileRenamed`) and a hard link of one included. Nothing but an entry says
+ * so, and the doc tools read what is not indexed too, so it keeps one, without
+ * chunks, until its text no longer asks to be closed. A Markdown file needs none:
+ * its text is asked (`policyOfUnindexedFile`).
+ */
+async function keepUnindexedFileClosed(
+  mountPoint: DocMountPoint,
+  absolutePath: string,
+  relativePath: string,
+  fileType: SupportedFileType,
+  { asMarkdown = false, closedAs = DEFAULT_DOCUMENT_POLICY }: ClosedBefore,
+): Promise<ProcessFileOutcome> {
+  const native = detectNativeText(relativePath);
+  if (native === null || native === 'markdown' || isUnderDisguisesFolder(relativePath)) return { status: 'unsupported' };
+  const repos = getRepositories();
+  const existing = await repos.docMountFileLinks.findByMountPointAndPath(mountPoint.id, relativePath);
+  if (existing?.source === 'database') return { status: 'unsupported' };
+  const wasClosed = existing !== null && isClosedBeyondPath(relativePath, flagsOf(existing));
+  const isKnownClosed = wasClosed || asMarkdown || isClosedBeyondPath(relativePath, closedAs);
+  // Else it may be a closed file that another program renamed; most are not, by their first bytes.
+  if (!isKnownClosed && !(await opensWithFrontmatterOnDisk(absolutePath))) return { status: 'unsupported' };
+
+  const stat = await fs.stat(absolutePath);
+  if (isEvictedCloudPlaceholder(stat)) return { status: 'in-cloud' };
+  const bytes = await fs.readFile(absolutePath);
+  const sha256 = sha256OfBuffer(bytes);
+  const text = bytes.toString('utf-8');
+  if (!isKnownClosed && !(stat.nlink > 1 && textCloses(text) && (await markdownNameInStores(absolutePath)) === 'yes')
+    && !(await isClosedFileRenamed(mountPoint.id, relativePath, { absolutePath, bytes, sha256 }))) return { status: 'unsupported' };
+  const policy = strictestPolicy(closedAs, policyFor(relativePath, 'markdown', text));
+  if (!isClosedBeyondPath(relativePath, policy)) {
+    if (wasClosed) await repos.docMountFileLinks.deleteWithGC(existing.id);
+    logger.debug('A file its store does not index no longer asks to be closed', { mountPointId: mountPoint.id, relativePath, wasClosed });
+    return { status: 'unsupported' };
+  }
+  const now = existing && flagsOf(existing);
+  if (now && isClosureOnly(existing) && existing.sha256 === sha256 && existing.relativePath === relativePath
+    && now.embed === policy.embed && now.characterRead === policy.characterRead && now.characterWrite === policy.characterWrite) {
+    return { status: 'closure-kept' };
+  }
+  await recordIndexedFile(existing?.id ?? null, {
+    mountPointId: mountPoint.id,
+    relativePath,
+    fileName: path.basename(relativePath),
+    fileType,
+    sha256,
+    fileSizeBytes: bytes.length,
+    lastModified: stat.mtime.toISOString(),
+    conversionStatus: CLOSURE_ONLY_STATUS,
+    plainTextLength: null,
+    allowEmbed: policy.embed,
+    allowCharacterRead: policy.characterRead,
+    allowCharacterWrite: policy.characterWrite,
+  }, []);
+  logger.debug('Kept an entry for a file its store does not index, to keep it closed', { mountPointId: mountPoint.id, relativePath, ...policy });
+  return { status: 'closure-kept' };
+}
+
+/** Whether a file starts as frontmatter does. No for one that cannot be read, or whose bytes are in the cloud: neither is known to be closed. */
+async function opensWithFrontmatterOnDisk(absolutePath: string): Promise<boolean> {
+  try {
+    return !isEvictedCloudPlaceholder(await fs.stat(absolutePath)) && await mayHaveFrontmatter(absolutePath);
+  } catch (error) {
+    logger.debug('A file its store does not index could not be looked at', { absolutePath, error: getErrorMessage(error) });
+    return false;
+  }
+}
+
 /** {@link processMountFile}'s pass over one file, behind its indexing lock. */
 async function indexFileOnDisk(
   mountPoint: DocMountPoint,
   absolutePath: string,
   relativePath: string,
   fileType: SupportedFileType,
-  force: boolean,
+  { force: forced = false, asMarkdown = false, closedAs: closedBefore, onUnknownNames }: {
+    force?: boolean;
+    /** Told when the file is closed as Markdown and the disk has more names of it than the index. */
+    onUnknownNames?: () => void;
+  } & ClosedBefore,
 ): Promise<ProcessFileOutcome> {
   const repos = getRepositories();
 
+  const lookedAt = Date.now();
   const stat = await fs.stat(absolutePath);
   // No per-file log here: a scan of an iCloud-synced folder meets thousands
   // of these and rolled the log over several times. scanMountPoint logs one
@@ -575,8 +730,28 @@ async function indexFileOnDisk(
   // The file's hard links: one with a Markdown name gives the text frontmatter
   // under every name. The text is what that is read from.
   const names = await otherNamesOf({ absolutePath, bytes, sha256, nlink: stat.nlink, entry: existing });
-  const hasFrontmatter = fileType === 'markdown' || names.hasMarkdown;
+  // So does being closed as one that had such a name: a save opens it only when
+  // the text no longer asks for it.
+  // And so does having been one under another name, whatever had this path before.
+  const readsAsMarkdown = asMarkdown || names.markdown === 'yes'
+    || (existing !== null && isClosedBeyondPath(relativePath, flagsOf(existing)))
+    || (existing?.sha256 !== sha256 && await isClosedFileRenamed(mountPoint.id, relativePath, { absolutePath, bytes, sha256 }));
+  const hasFrontmatter = fileType === 'markdown' || readsAsMarkdown;
+  // Under a Markdown name the text says it all.
+  const closedAs = (fileType === 'markdown' ? undefined : closedBefore) ?? DEFAULT_DOCUMENT_POLICY;
+  // An entry closed because its text could not be read when it moved says nothing of the
+  // text, and one kept while the store left the file out has no chunks of it.
+  const force = forced || (existing !== null && (isClosedUnread(existing) || isClosureOnly(existing)));
+  if (names.markdown === 'unknown' && !hasFrontmatter && (force || existing?.sha256 !== sha256)) {
+    // Closed flags would hold for good, and open ones would let search have the
+    // text. Until its names can be looked for, the gates ask the file itself.
+    logger.warn('Left a file out of the index for now: whether another name of it is Markdown cannot be told', {
+      mountPointId: mountPoint.id, relativePath, indexed: existing !== null,
+    });
+    return { status: 'names-unknown' };
+  }
   const rawText = hasFrontmatter ? bytes.toString('utf8') : '';
+  if (hasFrontmatter && stat.nlink > names.sameFile.length + 1 && textCloses(rawText)) onUnknownNames?.();
 
   if (existing && existing.sha256 === sha256 && force) {
     logger.debug('Indexing a file with unchanged bytes again: forced', {
@@ -606,9 +781,10 @@ async function indexFileOnDisk(
     // moved out of there is re-opened by its path alone (the link kept no record
     // of what the file asked for), so its own frontmatter is applied again here
     // (#429). It only ever closes; it never opens a flag.
-    const now = { embed: existing.allowEmbed, characterRead: existing.allowCharacterRead, characterWrite: existing.allowCharacterWrite };
-    if ((hasFrontmatter || isUnderDisguisesFolder(relativePath)) && (now.embed || now.characterRead || now.characterWrite)) {
-      const { embed, characterRead, characterWrite } = strictestPolicy(now, policyAmongNames(relativePath, fileType, rawText, names.hasMarkdown));
+    const now = flagsOf(existing);
+    if ((hasFrontmatter || isClosedBeyondPath(relativePath, closedAs) || isUnderDisguisesFolder(relativePath)) && (now.embed || now.characterRead || now.characterWrite)) {
+      const { embed, characterRead, characterWrite } = strictestPolicy(
+        strictestPolicy(now, closedAs), policyAmongNames(relativePath, fileType, rawText, readsAsMarkdown));
       if (embed !== now.embed || characterRead !== now.characterRead || characterWrite !== now.characterWrite) {
         await repos.docMountFileLinks.updatePolicyFlags(existing.id, {
           allowEmbed: embed,
@@ -624,7 +800,8 @@ async function indexFileOnDisk(
         });
       }
     }
-    await closeOtherNames(relativePath, rawText, names.sameFile);
+    await closeOtherNames(relativePath, rawText, names);
+    await noteClosedInPlace(existing, absolutePath, lookedAt);
     return { status: 'unchanged' };
   }
 
@@ -669,8 +846,9 @@ async function indexFileOnDisk(
 
   // Per-document policy (`policyFor`): closed under `Disguises/`; elsewhere
   // the markdown frontmatter, which the text still carries. Non-markdown files
-  // keep the permissive defaults, unless they are a hard link of a Markdown one.
-  const policy = policyAmongNames(relativePath, fileType, rawText, names.hasMarkdown);
+  // keep the permissive defaults, unless they are a hard link of a Markdown one,
+  // or are closed as one that was.
+  const policy = strictestPolicy(closedAs, policyAmongNames(relativePath, fileType, rawText, readsAsMarkdown));
 
   // linkFilesystemFile finds-or-creates the content row by sha (keeping its
   // UUID stable across rewrites) and (re)points the link at the new content.
@@ -681,7 +859,11 @@ async function indexFileOnDisk(
     allowCharacterRead: policy.characterRead,
     allowCharacterWrite: policy.characterWrite,
   }, chunks);
-  await closeOtherNames(relativePath, rawText, names.sameFile);
+  await closeOtherNames(relativePath, rawText, names);
+  if (isClosedBeyondPath(relativePath, policy) || (hasFrontmatter && textCloses(rawText)) || isUnderDisguisesFolder(relativePath)) {
+    const entry = await repos.docMountFileLinks.findByMountPointAndPath(mountPoint.id, relativePath);
+    if (entry) await noteClosedInPlace(entry, absolutePath, lookedAt);
+  }
 
   const outcome: 'new' | 'modified' = existing ? 'modified' : 'new';
   logger.debug('Indexed a file on disk', {
@@ -693,6 +875,33 @@ async function indexFileOnDisk(
     withHeadings: chunks.filter(chunk => chunk.headingContext).length,
   });
   return { status: outcome, chunksCreated: chunks.length };
+}
+
+/** What {@link isClosureOnly} knows an entry by. An entry that has this status for another reason has no chunks either. */
+export const CLOSURE_ONLY_STATUS = 'skipped' as const;
+
+/**
+ * Whether an entry was only kept to say that its file is closed, without chunks,
+ * while the store's patterns left the file out ({@link keepUnindexedFileClosed}), or
+ * before the file was put there (`closeBeforeArrival`).
+ * When the store does index the path, the file's bytes are unchanged and its text
+ * has never been indexed.
+ */
+const isClosureOnly = (entry: { source: string; conversionStatus: string }): boolean =>
+  entry.source === 'filesystem' && entry.conversionStatus === CLOSURE_ONLY_STATUS;
+
+/** What {@link isClosedUnread} knows an entry by, with every flag closed. */
+export const CLOSED_UNREAD_STATUS = 'pending' as const;
+
+/**
+ * Whether an entry was closed because its file could not be read when it moved
+ * (`moveFileLink`). The next pass that reads the file takes the flags from its text.
+ */
+function isClosedUnread(
+  entry: { source: string; conversionStatus: string; relativePath: string; allowEmbed: boolean; allowCharacterRead: boolean; allowCharacterWrite: boolean },
+): boolean {
+  return entry.source === 'filesystem' && entry.conversionStatus === CLOSED_UNREAD_STATUS
+    && !entry.allowEmbed && !entry.allowCharacterRead && !entry.allowCharacterWrite && !isUnderDisguisesFolder(entry.relativePath);
 }
 
 /**
@@ -724,6 +933,7 @@ export async function removeMountFile(
       return false;
     }
 
+    noteEntryGone(existing);
     await repos.docMountFileLinks.deleteWithGC(existing.id);
     logger.debug('Removed a file from the index', { mountPointId, relativePath });
     return true;
@@ -751,6 +961,142 @@ export async function updateMountPointTotals(mountPointId: string): Promise<void
     totals.linkChunks,
     totals.bytes
   );
+}
+
+/**
+ * Whether the entry of a file the store's patterns leave out stays to keep the
+ * file closed ({@link keepUnindexedFileClosed}). A file that is there and cannot
+ * be read keeps it.
+ */
+export async function staysClosedUnindexed(
+  mountPoint: DocMountPoint,
+  entry: { relativePath: string; allowEmbed: boolean; allowCharacterRead: boolean; allowCharacterWrite: boolean },
+): Promise<boolean> {
+  if (indexedFileType(mountPoint, entry.relativePath) || !isClosedBeyondPath(entry.relativePath, flagsOf(entry))) return false;
+  try {
+    const absolutePath = await resolveInside(mountPoint.basePath, entry.relativePath, { realpath: true });
+    return (await processMountFile(mountPoint, absolutePath, entry.relativePath)).status !== 'unsupported';
+  } catch (err) {
+    const kept = !(isNotThereError(err) || err instanceof PathOutsideBaseError);
+    logger.debug('Could not read a closed file its store does not index', {
+      mountPointId: mountPoint.id, relativePath: entry.relativePath, kept, error: getErrorMessage(err),
+    });
+    return kept;
+  }
+}
+
+/** Whether nothing is at an entry's path. Not when the disk cannot say. */
+async function isGoneFromDisk(mountPoint: DocMountPoint, relativePath: string): Promise<boolean> {
+  try {
+    await fs.stat(await resolveInside(mountPoint.basePath, relativePath, { realpath: true }));
+    return false;
+  } catch (err) {
+    return isNotThereError(err);
+  }
+}
+
+/** One look for renamed files that has not begun, and the entries it is for. */
+interface RenameLook {
+  closed: Map<string, DocMountFileLinkWithContent>;
+  /** Paths the caller could not read, or did not. */
+  unread: Set<string>;
+  answer: Promise<ReadonlySet<string>>;
+}
+
+/** The look each store has waiting, which whoever comes meanwhile joins. */
+const waitingLooks = processSingleton('mount-index.scanner.renameLooks', () => new Map<string, RenameLook>());
+const oneLookAtATime = createKeyedLock('mount-index.renamedClosedFiles');
+
+/**
+ * Keep closed the files that closed ones were renamed to where the store's
+ * patterns leave the new path out. Neither the scan nor the folder watcher looks
+ * there, and the entry under the old name, about to go because the file has left
+ * its path, is all that says the file was closed. So ask this before the entries
+ * are removed. It walks the store, and only when one of them was closed as
+ * Markdown; the folder watcher asks for each file by itself, so those that ask
+ * while a walk goes on share the next one.
+ *
+ * Answers the ids of the entries that must stay for now: a file of the same size
+ * could not be read, whether the store indexes it or not (`unread` names those the
+ * caller failed at), or a folder could not be listed, and it may be the closed one.
+ */
+export async function keepRenamedFilesClosed(
+  mountPoint: DocMountPoint,
+  leaving: readonly { id: string }[],
+  { unread = [] }: { unread?: readonly string[] } = {},
+): Promise<ReadonlySet<string>> {
+  if (isJobChild() || mountPoint.mountType === 'database' || leaving.length === 0) return new Set();
+  const { docMountFileLinks } = getRepositories();
+  const closed: DocMountFileLinkWithContent[] = [];
+  for (const entry of await docMountFileLinks.findByIdsWithContent(leaving.map((one) => one.id))) {
+    // One kept for a path the store leaves out is still in its place.
+    if (entry.source !== 'database' && isClosedAsMarkdown(entry) && await isGoneFromDisk(mountPoint, entry.relativePath)) closed.push(entry);
+  }
+  if (closed.length === 0) return new Set();
+
+  let look = waitingLooks.get(mountPoint.id);
+  if (!look) {
+    const started: RenameLook = { closed: new Map(), unread: new Set(), answer: Promise.resolve(new Set<string>()) };
+    waitingLooks.set(mountPoint.id, started);
+    started.answer = oneLookAtATime(mountPoint.id, async () => {
+      waitingLooks.delete(mountPoint.id);
+      return lookForRenamedFiles(mountPoint, [...started.closed.values()], started.unread);
+    });
+    look = started;
+  }
+  for (const entry of closed) look.closed.set(entry.id, entry);
+  for (const relativePath of unread) look.unread.add(relativePath);
+  return look.answer;
+}
+
+/** The one walk of {@link keepRenamedFilesClosed}. It holds each file only while it looks at it. */
+async function lookForRenamedFiles(
+  mountPoint: DocMountPoint,
+  closed: readonly DocMountFileLinkWithContent[],
+  unread: ReadonlySet<string>,
+): Promise<ReadonlySet<string>> {
+  const sizes = new Set(closed.map((entry) => entry.fileSizeBytes));
+  const unsure = new Set<string>();
+  /** Any of the closed files may be what could not be looked at, or only those of its size when that is known. */
+  const keepEntries = (relativePath: string, size: number | null, reason: string): void => {
+    for (const entry of closed) if (size === null || entry.fileSizeBytes === size) unsure.add(entry.id);
+    logger.warn('A file or folder that could not be read may be a closed file under another name; the entry of that one stays', {
+      mountPointId: mountPoint.id, relativePath, reason,
+    });
+  };
+  let looked = 0;
+  let kept = 0;
+  await walkTree(mountPoint.basePath, async ({ relativePath, absolutePath, dirent }) => {
+    if (dirent.isDirectory()) return true;
+    const native = dirent.isFile() ? detectNativeText(relativePath) : null;
+    if (native === null || native === 'markdown') return false;
+    looked++;
+    let size: number | null = null;
+    try {
+      const stat = await fs.stat(absolutePath);
+      size = stat.size;
+      if (!sizes.has(size)) return false;
+      if (isEvictedCloudPlaceholder(stat)) keepEntries(relativePath, size, 'its bytes are in the cloud');
+      else if (unread.has(relativePath)) keepEntries(relativePath, size, 'the scan could not index it');
+      else {
+        await (await fs.open(absolutePath, 'r')).close();
+        // The scan and the watcher look at the other paths themselves.
+        if (!indexedFileType(mountPoint, relativePath)
+          && (await processMountFile(mountPoint, absolutePath, relativePath)).status === 'closure-kept') kept++;
+      }
+    } catch (error) {
+      if (!isNotThereError(error)) keepEntries(relativePath, size, getErrorMessage(error));
+    }
+    return false;
+  }, {
+    onReadError: (relativeDir, error) => {
+      if (!isNotThereError(error)) keepEntries(relativeDir, null, getErrorMessage(error));
+    },
+  });
+  logger.debug('Looked for closed files that were renamed', {
+    mountPointId: mountPoint.id, closed: closed.length, looked, kept, entriesKept: unsure.size,
+  });
+  return unsure;
 }
 
 /**
@@ -858,6 +1204,8 @@ export async function scanMountPoint(
     // 4. Track which paths we see on disk (for stale detection). A cloud
     //    placeholder counts as seen, so its index entry survives the sweep.
     const seenPaths = new Set<string>();
+    /** Files that are there and were not read: one of them may be a closed file under another name. */
+    const unread: string[] = [];
 
     // 5. Process each file on disk
     for (const { relativePath, absolutePath } of filesOnDisk) {
@@ -874,6 +1222,13 @@ export async function scanMountPoint(
             continue;
           case 'in-cloud':
             result.filesInCloud++;
+            unread.push(relativePath);
+            continue;
+          case 'names-unknown':
+            unread.push(relativePath);
+            result.errors.push(`${relativePath}: a folder that may hold another name of this file could not be read; it is indexed by the next scan that can`);
+            continue;
+          case 'closure-kept':
             continue;
           case 'new':
             result.filesNew++;
@@ -885,6 +1240,7 @@ export async function scanMountPoint(
             break;
         }
       } catch (fileError) {
+        unread.push(relativePath);
         const errorMsg = getErrorMessage(fileError);
         logger.warn('Error processing file during mount scan', {
           relativePath,
@@ -915,6 +1271,8 @@ export async function scanMountPoint(
     let keptUnderUnreadable = 0;
     let keptDatabaseHeld = 0;
     let keptOnDisk = 0;
+    const keptForNow = await keepRenamedFilesClosed(mountPoint, [...existingByPath]
+      .filter(([foldedPath, existing]) => !seenPaths.has(foldedPath) && existing.source !== 'database').map(([, existing]) => existing), { unread });
     for (const [foldedPath, existing] of existingByPath) {
       if (seenPaths.has(foldedPath)) continue;
       if (existing.source === 'database') {
@@ -925,6 +1283,11 @@ export async function scanMountPoint(
         keptUnderUnreadable++;
         continue;
       }
+      if (keptForNow.has(existing.id)) {
+        result.errors.push(`${existing.relativePath}: no longer there, but closed to characters; its entry stays until a file or folder that may hold it under another name can be read`);
+        continue;
+      }
+      if (await staysClosedUnindexed(mountPoint, existing)) continue;
       const removed = await removeMountFile(mountPoint.id, existing.relativePath, {
         unless: async () => {
           const onDisk = await isListedOnDiskNow(mountPoint, existing.relativePath);

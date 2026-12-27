@@ -42,6 +42,8 @@ Below the page title is an album list. It starts on **My Photos**. You can inste
 
 A single album is the `photos/` folder of one store, so it can have folders of its own. They are listed above the pictures. Click one to go into it, and use the path across the top to go back. **New folder** makes a folder, and **Upload here** adds pictures from your computer to the folder you are in. A character's album here is the same one shown in the **Photos** card on the character's page, so a change in one place shows in both.
 
+In a store that is a folder on your disk, `photos` can be a symbolic link to another folder in the same store. The album then shows the pictures in that other folder, and new pictures are filed there.
+
 ## Browsing
 
 The page shows the pictures as tiles. **List** and **Pictures** above them switch between rows and tiles, and Quilltap remembers your choice for all picture views. A count line says how many pictures there are.

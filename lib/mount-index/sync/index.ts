@@ -28,6 +28,7 @@ import {
   birthtimeIsSettable,
   ensureTargetDirectory,
   readDiskFile,
+  resolveInTarget,
   targetExists,
 } from './apply-disk';
 import { applyStoreAction, readStoreBytes } from './apply-store';
@@ -46,7 +47,13 @@ import {
   type SyncSummary,
 } from './types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { policyFor, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
+import { opensWithFrontmatter } from '@/lib/doc-edit/markdown-parser';
+import { textCloses } from '@/lib/mount-index/hard-link-names';
+import { markdownNameOnDisk } from '@/lib/mount-index/names-on-disk';
+import { detectNativeText } from '@/lib/mount-index/path-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
+import type { WatchRemoval } from '@/lib/files/delete-stored-file';
 
 export class SyncRefusedError extends Error {
   constructor(message: string, public readonly code: string) {
@@ -63,9 +70,15 @@ export class SyncRefusedError extends Error {
  */
 const inFlight = processSingleton('mount-index.sync.inFlight', () => new Set<string>());
 
+/**
+ * `watchRemoval` closes the documents open on a file the run deletes from the
+ * store (`closingOpenDocuments`). It is handed in, as to every delete, because
+ * this module may not import `lib/services`.
+ */
 export async function syncMountPoint(
   mountPoint: DocMountPoint,
-  options: SyncOptions
+  options: SyncOptions,
+  { watchRemoval }: { watchRemoval?: WatchRemoval } = {}
 ): Promise<SyncReport> {
   const started = Date.now();
   await assertSyncable(mountPoint);
@@ -78,7 +91,7 @@ export async function syncMountPoint(
   }
   inFlight.add(mountPoint.id);
   try {
-    return await runSync(mountPoint, options, started);
+    return await runSync(mountPoint, options, started, watchRemoval);
   } finally {
     inFlight.delete(mountPoint.id);
   }
@@ -132,7 +145,8 @@ async function assertSyncable(mountPoint: DocMountPoint): Promise<void> {
 async function runSync(
   mountPoint: DocMountPoint,
   options: SyncOptions,
-  started: number
+  started: number,
+  watchRemoval?: WatchRemoval
 ): Promise<SyncReport> {
   const targetPath = path.resolve(options.targetPath);
   const warnings: string[] = [];
@@ -237,7 +251,7 @@ async function runSync(
   });
 
   if (!options.dryRun) {
-    await applyPlan(mountPoint, targetPath, plan, warnings);
+    await applyPlan(mountPoint, targetPath, plan, warnings, watchRemoval);
     if (options.useManifest) {
       await writeManifest(
         targetPath,
@@ -269,6 +283,21 @@ function heldPathsOf(walk: DiskWalkResult): string[] {
 }
 
 /**
+ * What closes a file about to be taken into the store as `notes.txt` (or under a
+ * name that is not a text file's, `notes.md.bak`): a Markdown
+ * name of it in the synced folder, as its text asks. The store keeps the two as
+ * separate files, so nothing in it would say so. Names that cannot be looked for
+ * close it too: the store cannot ask again.
+ */
+async function closedAsHardLink(targetPath: string, relativePath: string, bytes: Buffer): Promise<DocumentPolicy | undefined> {
+  if (detectNativeText(relativePath) === 'markdown' || !opensWithFrontmatter(bytes.toString('utf-8', 0, 16))) return undefined;
+  const text = bytes.toString('utf-8');
+  if (!textCloses(text) || (await markdownNameOnDisk(resolveInTarget(targetPath, relativePath), [targetPath])) === 'no') return undefined;
+  logger.debug('A file taken into the store is a hard link of a closed Markdown file', { targetPath, relativePath });
+  return policyFor(null, 'markdown', text);
+}
+
+/**
  * Run the plan in order, recording each action's outcome on the action itself.
  *
  * A failing action never aborts the run: the rest of the plan is independent
@@ -280,14 +309,17 @@ async function applyPlan(
   mountPoint: DocMountPoint,
   targetPath: string,
   plan: SyncAction[],
-  warnings: string[]
+  warnings: string[],
+  watchRemoval?: WatchRemoval
 ): Promise<void> {
   for (const action of plan) {
     if (action.side === null) continue;
     try {
       const bytes = await bytesFor(mountPoint, targetPath, action);
       if (action.side === 'store') {
-        await applyStoreAction(mountPoint.id, action, bytes);
+        const closedAs = bytes ? await closedAsHardLink(targetPath, action.relativePath, bytes) : undefined;
+        const extra = { ...(closedAs ? { closedAs } : {}), ...(watchRemoval && action.kind === 'delete' ? { watchRemoval } : {}) };
+        await (Object.keys(extra).length > 0 ? applyStoreAction(mountPoint.id, action, bytes, extra) : applyStoreAction(mountPoint.id, action, bytes));
       } else {
         await applyDiskAction(targetPath, action, bytes);
       }

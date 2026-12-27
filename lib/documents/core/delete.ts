@@ -8,6 +8,7 @@ import { logger } from '@/lib/logger';
 import { deleteResolvedFile, type ResolvedPath } from '@/lib/doc-edit';
 import { deleteDatabaseDocument } from '@/lib/mount-index/database-store';
 import { assertMissingNotUnreachable, statDocument, uploadedFileAt } from './read';
+import type { RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
 
 /**
@@ -22,14 +23,18 @@ import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
  * ({@link assertMissingNotUnreachable}).
  * Refused, before anything is looked up, when the store is being converted or
  * is disabled ({@link guardDocumentWrite}).
+ *
+ * `deletedBy` is for a caller that tells the chats that have the file open: in the
+ * job child it goes with the buffered delete, and the parent tells them.
  */
 export async function deleteDocument(
   resolved: ResolvedPath,
-  opts: DocumentWriteOptions = {},
+  opts: DocumentWriteOptions & Partial<RemovedFileOrigin> = {},
 ): Promise<'deleted' | 'not-found' | 'not-a-file'> {
   await guardDocumentWrite(resolved, 'delete', 'deleteDocument', opts);
   if (resolved.mountType === 'database' && resolved.mountPointId) {
-    if (await deleteDatabaseDocument(resolved.mountPointId, resolved.relativePath)) {
+    const at = [resolved.mountPointId, resolved.relativePath] as const;
+    if (await (opts.deletedBy ? deleteDatabaseDocument(...at, { deletedBy: opts.deletedBy }) : deleteDatabaseDocument(...at))) {
       logger.debug('deleteDocument: deleted database document', {
         mountPointId: resolved.mountPointId,
         relativePath: resolved.relativePath,

@@ -37,6 +37,8 @@
  * @module import/quilltap-import/import-files
  */
 
+import { bundledClosedAs } from '@/lib/export/closed-flags';
+import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { logger } from '@/lib/logger';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
@@ -191,6 +193,8 @@ export interface IncomingStoredFile {
    * `refiledFromFolder`, 4.19 on). `library_file` records only.
    */
   refiledFromFolder?: string | null;
+  /** What closes the file to characters when its text would not say so ({@link bundledClosedAs}). */
+  closedAs?: DocumentPolicy;
 }
 
 /**
@@ -233,6 +237,7 @@ function incomingFromLibraryFile(file: ExportedLibraryFileWithBytes): IncomingSt
     tags: [...(file.meta.tags ?? [])],
     subjects: [...(file.subjects ?? [])],
     refiledFromFolder: file.meta.refiledFromFolder ?? null,
+    closedAs: bundledClosedAs(file),
   };
 }
 
@@ -499,6 +504,7 @@ async function importIncomingStoredFile(
         subfolder: 'imported',
         keepFolderInUploads: true,
         ...(file.description ? { description: file.description } : {}),
+        ...(file.closedAs ? { closedAs: file.closedAs } : {}),
         ...linkMetaWriteFor(file, tags, kept),
       });
 

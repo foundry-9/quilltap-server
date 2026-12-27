@@ -33,8 +33,13 @@
  * fields, the strength's range and what a source may be. Its "API Request"
  * dialog shows the request the settings make: `POST /api/v1/images/generations`
  * with the model's public id and those same fields in the body. Both were read
- * from the studio's public scripts on 2026-12-26 for every `indexed` family
- * below that is not `retired` (#1143). The listing agrees where it says
+ * from the studio's public scripts on 2026-12-26, and compared with every model
+ * in the public listing that has LoRA fields there, for each family below that
+ * is not `retired` (#1143, #1149). No paid picture has confirmed any of them, and
+ * the API documentation names no LoRA field. The studio gives the `weights` pair
+ * no strength range, and calls the source of the `weights` and `url` families
+ * only a URL; their ranges and the HuggingFace `owner/model-name` source are
+ * older than this reading. The listing agrees where it says
  * anything: `supported_parameters.loras.url_fields` for MiniMax H3, and "up to
  * three" at "strengths from 0 to 4" in the descriptions of Krea 3, P-H3 and
  * FLUX.3 Klein.
@@ -184,7 +189,7 @@ export const NANOGPT_LORA_FAMILIES: NanoGPTLoraFamily[] = [
       maxLoras: 1,
       // fal's lora_strength floor is 0.1, not 0 — a zero would be rejected
       // rather than read as "no adapter".
-      scale: { min: 0.1, max: 4, default: 1, step: 0.1 },
+      scale: { min: 0.1, max: 4, default: 1, step: 0.05 },
       sourceKinds: ['url', 'hf-repo'],
     },
   },

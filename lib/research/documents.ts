@@ -27,7 +27,7 @@ import type { AccessibleMountPoint } from '@/lib/doc-edit/path-resolver'
 import { resolveDocEditPath, isTextFile } from '@/lib/doc-edit/path-resolver'
 import { buildDocStoreUriResolver } from '@/lib/doc-edit/uri-producers'
 import { readDocument } from '@/lib/documents/core'
-import { characterReadRuleFor } from '@/lib/tools/handlers/doc-edit/shared'
+import { characterReadRuleFor, rowsLeftOpen } from '@/lib/tools/handlers/doc-edit/shared'
 import type { DocMountResearchRow } from '@/lib/database/repositories/doc-mount-file-links.repository'
 import {
   clipLine,
@@ -105,28 +105,31 @@ async function targetStores(
 /**
  * The rows a scope may be told of: under a pool, none that is closed to
  * characters, by its row or by the file on disk, which may have been closed since
- * the last scan. Asked before a file is named or its text read.
+ * the last scan. Asked before a file is named, counted or dated, or its text read.
+ * `onlyCounted` is for an answer that names no file (`characterReadRuleFor`).
  */
 async function openRows(
   scope: ResearchScope,
   rows: DocMountResearchRow[],
   userId: string,
+  { onlyCounted = false }: { onlyCounted?: boolean } = {},
 ): Promise<DocMountResearchRow[]> {
   if (scope.kind === 'everything') return rows
-  const rules = new Map<string, Awaited<ReturnType<typeof characterReadRuleFor>>>()
-  const open: DocMountResearchRow[] = []
+  const byStore = new Map<string, DocMountResearchRow[]>()
   for (const row of rows) {
-    let rule = rules.get(row.mountPointId)
-    if (!rule) {
-      rule = await characterReadRuleFor(row.mountPointId, { chatId: '', userId, mountPool: scope.pool })
-      rules.set(row.mountPointId, rule)
-    }
-    if (!(await rule.isClosedOnDisk(row.relativePath))) open.push(row)
+    const ofStore = byStore.get(row.mountPointId)
+    if (ofStore) ofStore.push(row)
+    else byStore.set(row.mountPointId, [row])
   }
-  logger.debug('Left the files closed to characters out of a pool search', {
-    stores: rules.size, rows: rows.length, closed: rows.length - open.length,
+  const open = new Set<DocMountResearchRow>()
+  for (const [mountPointId, ofStore] of byStore) {
+    const { isClosedOnDisk } = await characterReadRuleFor(mountPointId, { chatId: '', userId, mountPool: scope.pool }, { onlyCounted })
+    for (const row of await rowsLeftOpen(ofStore, isClosedOnDisk)) open.add(row)
+  }
+  logger.debug('Left the files closed to characters out of a pool search or listing', {
+    stores: byStore.size, rows: rows.length, closed: rows.length - open.size, onlyCounted,
   })
-  return open
+  return rows.filter((row) => open.has(row))
 }
 
 /** A filesystem-backed file's text, through the path resolver and the document core. */
@@ -361,7 +364,8 @@ export async function listDocuments(
 
   if (!query.store || !query.store.trim()) {
     const stores = await withOwners(await storesInScope(scope))
-    const rows = await repos.docMountFileLinks.scanForResearch(stores.map((s) => s.id), { withText: false })
+    const rows = await openRows(
+      scope, await repos.docMountFileLinks.scanForResearch(stores.map((s) => s.id), { withText: false }), ctx.userId, { onlyCounted: true })
     const stats = new Map<string, { count: number; newest: string }>()
     for (const row of rows) {
       const stat = stats.get(row.mountPointId) ?? { count: 0, newest: '' }

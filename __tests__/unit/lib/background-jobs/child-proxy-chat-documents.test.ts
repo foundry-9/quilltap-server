@@ -15,7 +15,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { getRepositories as realRepositorySource } from '@/lib/database/repositories';
 import { PathResolutionError, resolveDocEditPath } from '@/lib/doc-edit';
 import { ensureDocument, readDocument, viewTargetFor } from '@/lib/documents/core';
-import { assertCharacterMayWrite } from '@/lib/tools/handlers/doc-edit/shared';
+import { assertCharacterMayCreateAt } from '@/lib/tools/handlers/doc-edit/shared';
 import {
   __resetProxyCacheForTesting,
   flushPendingWrites,
@@ -52,7 +52,11 @@ jest.mock('@/lib/tools/handlers/doc-edit/shared', () => {
     buildReadResolutionContext: jest.fn(async () => ({ characterId: 'char-1' })),
     buildWriteResolutionContext: jest.fn(async () => ({ characterId: 'char-1' })),
     assertCharacterMayRead: jest.fn(async () => undefined),
-    assertCharacterMayWrite: jest.fn(async () => undefined),
+    assertCharacterMayCreateAt: jest.fn(async () => undefined),
+    mayNameOpenDocument: jest.fn(async () => true),
+    // The mocked resolver above, not the one `shared` has.
+    resolvePathToCreate: jest.fn((...args: Parameters<typeof resolveDocEditPath>) =>
+      jest.requireMock<typeof import('@/lib/doc-edit')>('@/lib/doc-edit').resolveDocEditPath(...args)),
     resolveActorOrigin: jest.fn(async () => undefined),
     uriForResolvedPath: jest.fn(async () => 'qtap://Lore/Notes/plan.md'),
   };
@@ -221,15 +225,15 @@ describe('a new document at a path the caller names (create: true)', () => {
   });
 
   it('is refused where the character may not write, and makes nothing', async () => {
-    jest.mocked(assertCharacterMayWrite).mockRejectedValueOnce(
-      new PathResolutionError('This document is read-only to characters: Journal/first.md', 'ACCESS_DENIED'),
+    jest.mocked(assertCharacterMayCreateAt).mockRejectedValueOnce(
+      new PathResolutionError('That path cannot be written: Journal/first.md.', 'ACCESS_DENIED'),
     );
 
     const opened = await runWithJobScope('job-create-refused', async () =>
       handleOpenDocument({ mount_point: 'Lore', path: 'Journal/first.md', create: true }, ctx));
 
     expect(opened.success).toBe(false);
-    expect(opened.error).toContain('read-only to characters');
+    expect(opened.error).toContain('That path cannot be written');
     expect(ensureDocument).not.toHaveBeenCalled();
   });
 

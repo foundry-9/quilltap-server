@@ -325,7 +325,8 @@ export async function projectArrayIntoVaultFolder<T>(
       unicodeCaseVariant: writtenLower.has(relPath.toLowerCase()),
     });
     try {
-      await deleteDatabaseDocument(mountPointId, relPath);
+      const { deleteClosingDocuments } = await import('@/lib/documents/core');
+      await deleteClosingDocuments({ mountPointId, relativePath: relPath }, () => deleteDatabaseDocument(mountPointId, relPath));
     } catch (err) {
       logger.warn('Failed to delete stale vault file during folder projection', {
         characterId,

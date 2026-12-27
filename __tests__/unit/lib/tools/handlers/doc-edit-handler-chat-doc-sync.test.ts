@@ -142,7 +142,9 @@ const mockRepos = {
   },
   chatDocuments: {
     findByFilePath: jest.fn().mockResolvedValue([]),
+    findPlaces: jest.fn((): Promise<unknown[]> => mockRepos.chatDocuments.findByFilePath()),
     findUnderFolder: jest.fn().mockResolvedValue([]),
+    findOpenForChat: jest.fn().mockResolvedValue([]),
     update: jest.fn().mockImplementation(async (id: string) => ({ id })),
   },
   // Per-document policy gates look these up; no protected docs in these tests.

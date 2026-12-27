@@ -25,7 +25,7 @@ import { sha256OfBuffer, sha256OfString } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountPoint, DocMountFile } from '@/lib/schemas/mount-index.types';
 import { assertPersistentTarget } from './persistent-target';
-import { hardLinkDiffersOnDisk, keepClosedAsHardLink, policyAsHardLink, settleHardLinkGroup } from './hard-link-names';
+import { flagsToClose, hardLinkDiffersOnDisk, policyAsHardLink, settleHardLinkGroup } from './hard-link-names';
 import { detectBlobFileType, textDocumentTypeOf } from './path-utils';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import { foldStorePath } from './store-path-fold';
@@ -255,7 +255,8 @@ export async function convertMountPointToDatabase(
       const names = await settleHardLinkGroup(mountPoint, file, {
         absolutePath, bytes, sha256, nlink: (await fs.stat(absolutePath)).nlink, anyHash: true,
       });
-      const closedAs = policyAsHardLink(file.relativePath, { bytes, sha256 }, file, names);
+      // Closed by the write itself: a retry passes over a file the database holds.
+      const closedAs = policyAsHardLink(file.relativePath, { bytes, sha256 }, file, names.markdown);
 
       // A database store holds text as a string. A text-named file that is
       // not valid UTF-8 would not survive that, so it keeps its bytes as a
@@ -279,6 +280,7 @@ export async function convertMountPointToDatabase(
           contentSha256,
           plainTextLength: content.length,
           fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
+          ...flagsToClose(file.relativePath, closedAs),
         });
         contentRow = linked.file;
         result.documentsWritten += 1;
@@ -304,11 +306,11 @@ export async function convertMountPointToDatabase(
           storedMimeType,
           sha256,
           data: bytes,
+          ...flagsToClose(file.relativePath, closedAs),
         });
         contentRow = linked.file;
         result.blobsWritten += 1;
       }
-      await keepClosedAsHardLink(file.relativePath, closedAs, { mountPointId: mountPoint.id, relativePath: file.relativePath });
 
       // Both writers find a database content row for the bytes (or make one)
       // and re-point the link at it; the row the scanner made, which says the

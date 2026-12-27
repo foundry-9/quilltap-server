@@ -131,7 +131,7 @@ var NANOGPT_LORA_FAMILIES = [
       maxLoras: 1,
       // fal's lora_strength floor is 0.1, not 0 — a zero would be rejected
       // rather than read as "no adapter".
-      scale: { min: 0.1, max: 4, default: 1, step: 0.1 },
+      scale: { min: 0.1, max: 4, default: 1, step: 0.05 },
       sourceKinds: ["url", "hf-repo"]
     }
   }
@@ -710,6 +710,10 @@ var import_openai_compatible2 = require("@quilltap/plugin-sdk/openai-compatible"
 
 // plugins/dist/qtap-plugin-nanogpt/image-dials.ts
 var dial = (min, max, preset) => ({ min, max, default: preset });
+var underStudioNames = (steps, guidance, guidanceField = "CFGScale") => ({
+  steps: { ...steps, field: "steps" },
+  guidance: { ...guidance, field: guidanceField }
+});
 var STUDIO_DIALS = {
   hidream: { steps: dial(10, 50, 50), guidance: dial(1, 15, 5) },
   "hidream-i1-fast": { steps: dial(10, 50, 16), guidance: dial(1, 15, 1) },
@@ -722,7 +726,7 @@ var STUDIO_DIALS = {
   "flux-kontext": { guidance: dial(1, 12, 3.5) },
   "juggernaut-z": { steps: dial(1, 50, 28), guidance: dial(0, 20, 3.5) },
   "juggernaut-pro-flux": { steps: dial(10, 50, 30), guidance: dial(1, 15, 2.5) },
-  "juggernaut-lightning-flux": { steps: dial(1, 10, 8), guidance: dial(0.5, 5, 1) },
+  "juggernaut-lightning-flux": { steps: dial(1, 10, 4), guidance: dial(0.5, 5, 1) },
   "stable-diffusion-v35-large": { steps: dial(1, 50, 28), guidance: dial(1, 20, 3.5) },
   "stable-diffusion-v35-large/turbo": { steps: dial(1, 12, 4), guidance: dial(0, 20, 0) },
   "qwen-image": { steps: dial(2, 50, 30), guidance: dial(1, 20, 2.5) },
@@ -736,11 +740,42 @@ var STUDIO_DIALS = {
   "speridlabs/iris-z": { steps: dial(1, 50, 50), guidance: dial(1, 20, 3.5) },
   "speridlabs/iris-z/small": { steps: dial(1, 50, 50), guidance: dial(1, 20, 4) },
   // The listing names both for this one; it is here for a cold catalog.
-  "moss-image": { steps: dial(1, 100, 50), guidance: dial(0, 10, 3) }
+  "moss-image": { steps: dial(1, 100, 50), guidance: dial(0, 10, 3) },
+  // ---- sent as `steps` and `CFGScale` (one as `cfg_scale`) ---------------
+  "runware:106@1": underStudioNames(dial(1, 50, 28), dial(1, 10, 2.5)),
+  "runware:107@1": underStudioNames(dial(1, 50, 28), dial(1, 10, 2.5)),
+  "fluently-xl": underStudioNames(dial(1, 50, 20), dial(1, 50, 7.5)),
+  "rev-animated": underStudioNames(dial(1, 50, 20), dial(1, 50, 7)),
+  proteus: underStudioNames(dial(10, 50, 20), dial(1, 15, 7.5)),
+  "dreamshaper-xl": underStudioNames(dial(1, 12, 6), dial(1, 10, 2)),
+  "dreamshaper-v1": underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  boltning: underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  "stoiqo-new-reality": underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  pixelwave: underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  "atomix-xl": underStudioNames(dial(1, 12, 12), dial(1, 15, 7.5)),
+  "cyberrealistic-pony-v9": underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  "cyberrealistic-xl": underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  "crystal-clear-xlightning": underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  "2dn-pony-v2": underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  "miusmius-xl": underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  "aniflatmix-anime": underStudioNames(dial(1, 12, 12), dial(1, 15, 7.5)),
+  "animagine-xl-31": underStudioNames(dial(1, 50, 28), dial(1, 15, 7)),
+  "aniflatmix-anime-sfwnsfw": underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  "infinite-illustrious": underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  "stable-diffusion-xl-turbo": underStudioNames(dial(1, 50, 4), dial(1, 15, 1)),
+  "hassaku-hentai": underStudioNames(dial(1, 12, 12), dial(1, 15, 7.5)),
+  "nsfw-gen-illustrious": underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  "artiwaifu-diffusion": underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  "wai-illustrious-sdxl": underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  "crystal-clear-xl": underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  "realpony-xl": underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  "custom-civitai": underStudioNames(dial(1, 60, 20), dial(1, 15, 7.5)),
+  "persona:376130@2456367": underStudioNames(dial(1, 50, 30), dial(1, 15, 6)),
+  "SDXL-ArliMix-v1": underStudioNames(dial(1, 100, 30), dial(1, 20, 7), "cfg_scale")
 };
 function settle(listed, known) {
   if (listed === false) return void 0;
-  if (listed === true) return known ?? {};
+  if (listed === true) return { ...known, field: void 0 };
   return listed ?? known;
 }
 function imageDials(model, listed) {
@@ -769,9 +804,10 @@ function applyImageDials(body, dials, params) {
       return;
     }
     const sent = fitDial(value, offered);
-    if (sent !== value && sent !== Number(value)) fitted.push({ key, saved: value, sent });
-    body[key] = sent;
-    keys.push(key);
+    const field = offered.field ?? key;
+    if (sent !== value && sent !== Number(value)) fitted.push({ key: field, saved: value, sent });
+    body[field] = sent;
+    keys.push(field);
   };
   put("num_inference_steps", dials.steps, params.steps);
   put("guidance_scale", dials.guidance, params.guidanceScale);

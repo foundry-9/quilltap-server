@@ -49,7 +49,7 @@ import type { DocMountPoint, GenerationModeration } from '@/lib/schemas/mount-in
 import { findUncensoredImages, withGenerationModeration } from './uncensored-images';
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
 import { getErrorMessage } from '@/lib/error-utils'
-import { deleteStoredFile } from '@/lib/files/delete-stored-file';
+import { deleteStoredFile, type WatchRemoval } from '@/lib/files/delete-stored-file';
 import type { FileAssociation } from '@/lib/files/get-file-associations';
 import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 
@@ -528,6 +528,8 @@ export interface RemoveFromUserGalleryInput {
    * not removed and the answer carries `inUse`.
    */
   dissociate?: boolean;
+  /** What closes the documents open on the picture (`DeleteStoredFileOptions.watchRemoval`). */
+  watchRemoval?: WatchRemoval;
   userId: string;
   repos: ReturnType<typeof getRepositories>;
 }
@@ -547,7 +549,7 @@ export async function removeFromUserGallery(
   if (!(await isUserGalleryLink(link, repos))) {
     throw new Error('Link is not a gallery entry');
   }
-  const result = await deleteStoredFile(linkId, { dissociate: input.dissociate }, repos);
+  const result = await deleteStoredFile(linkId, { dissociate: input.dissociate, watchRemoval: input.watchRemoval }, repos);
   if (result.status === 'in-use') {
     logger.debug('[UserGallery] Photo in use; nothing removed', { linkId });
     return { deleted: false, fileGC: false, inUse: result.associations };

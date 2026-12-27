@@ -7,9 +7,10 @@
  * enforcement for the whole tool family:
  *
  *   - assertCharacterMayRead  (doc_read_*, doc_open_document, copy source)
- *   - assertCharacterMayWrite (doc_write/str_replace/insert/update_*, delete, move, copy dest)
+ *   - assertCharacterMayWrite (doc_str_replace/insert/update_*, delete, move source)
+ *   - assertCharacterMayCreateAt (doc_write_file, a new folder or document, move and copy dest)
  *   - characterReadRuleFor (doc_list_files / doc_grep filtering)
- *   - assertFolderHasNoWriteProtectedDescendants (doc_delete_folder / doc_move_folder)
+ *   - assertCharacterMayMoveFolder (doc_move_folder; doc_delete_folder asks folderHoldsProtectedFile)
  *
  * Security-critical invariants pinned here:
  *   - character_read:false reads/writes report NOT_FOUND (existence not leaked)
@@ -47,8 +48,9 @@ jest.mock('@/lib/repositories/factory', () => ({
 import {
   assertCharacterMayRead,
   assertCharacterMayWrite,
+  assertCharacterMayCreateAt,
   characterReadRuleFor,
-  assertFolderHasNoWriteProtectedDescendants,
+  assertCharacterMayMoveFolder,
   type DocEditToolContext,
 } from '@/lib/tools/handlers/doc-edit/shared';
 import { PathResolutionError } from '@/lib/doc-edit';
@@ -175,6 +177,28 @@ describe('assertCharacterMayWrite', () => {
   });
 });
 
+describe('assertCharacterMayCreateAt', () => {
+  beforeEach(() => { jest.clearAllMocks(); });
+
+  it.each(['file', 'folder'] as const)('gives one answer for a closed file and a read-only one, for a new %s', async (making) => {
+    const said = [];
+    for (const allowCharacterRead of [true, false]) {
+      wireRepos([{ id: 'l1', relativePath: 'Notes/x.md', allowCharacterRead, allowCharacterWrite: false }]);
+      said.push((await expectPathError(assertCharacterMayCreateAt(resolved('Notes/x.md'), charCtx, making), 'ACCESS_DENIED')).message);
+    }
+    expect(said[0]).toBe(said[1]);
+    expect(said[0]).toMatch(/^That path cannot be written: Notes\/x\.md\./);
+    expect(said[0]).not.toMatch(/read-only|closed|hidden|exists/i);
+  });
+
+  it('lets a free path and an open file through, and never stops the operator', async () => {
+    wireRepos([{ id: 'l1', relativePath: 'Notes/open.md' }, { id: 'l2', relativePath: 'Notes/k.md', allowCharacterRead: false }]);
+    await expect(assertCharacterMayCreateAt(resolved('Notes/new.md'), charCtx)).resolves.toBeUndefined();
+    await expect(assertCharacterMayCreateAt(resolved('Notes/open.md'), charCtx)).resolves.toBeUndefined();
+    await expect(assertCharacterMayCreateAt(resolved('Notes/k.md'), operatorCtx)).resolves.toBeUndefined();
+  });
+});
+
 describe('characterReadRuleFor', () => {
   beforeEach(() => { jest.clearAllMocks(); });
 
@@ -195,23 +219,21 @@ describe('characterReadRuleFor', () => {
   });
 });
 
-describe('assertFolderHasNoWriteProtectedDescendants', () => {
+describe('assertCharacterMayMoveFolder', () => {
   beforeEach(() => { jest.clearAllMocks(); });
 
-  it.each([
-    ['naming a protected document inside the folder that may be read', true],
-    ['and does not name one that may not be read', false],
-  ])('throws ACCESS_DENIED %s', async (_what, readable) => {
-    wireRepos([
-      { id: 'a', relativePath: 'Roleplay/notes.md', allowCharacterRead: true, allowCharacterWrite: true },
-      { id: 'b', relativePath: 'Roleplay/secret.md', allowCharacterRead: readable, allowCharacterWrite: false },
-    ]);
-    const err = await expectPathError(
-      assertFolderHasNoWriteProtectedDescendants(resolved('Roleplay'), charCtx),
-      'ACCESS_DENIED'
-    );
-    expect(err.message).toContain('protected document');
-    expect(err.message.includes('Roleplay/secret.md')).toBe(readable);
+  it('throws ACCESS_DENIED in the same words for a closed document and for a read-only one, naming neither', async () => {
+    const said = [];
+    for (const readable of [true, false]) {
+      wireRepos([
+        { id: 'a', relativePath: 'Roleplay/notes.md', allowCharacterRead: true, allowCharacterWrite: true },
+        { id: 'b', relativePath: 'Roleplay/secret.md', allowCharacterRead: readable, allowCharacterWrite: false },
+      ]);
+      const err = await expectPathError(assertCharacterMayMoveFolder(resolved('Roleplay'), charCtx), 'ACCESS_DENIED');
+      expect(err.message).not.toContain('secret');
+      said.push(err.message);
+    }
+    expect(said[0]).toBe(said[1]);
   });
 
   it('resolves when the folder contains only open documents', async () => {
@@ -219,7 +241,7 @@ describe('assertFolderHasNoWriteProtectedDescendants', () => {
       { id: 'a', relativePath: 'Roleplay/notes.md', allowCharacterRead: true, allowCharacterWrite: true },
     ]);
     await expect(
-      assertFolderHasNoWriteProtectedDescendants(resolved('Roleplay'), charCtx)
+      assertCharacterMayMoveFolder(resolved('Roleplay'), charCtx)
     ).resolves.toBeUndefined();
   });
 
@@ -230,7 +252,7 @@ describe('assertFolderHasNoWriteProtectedDescendants', () => {
       { id: 'b', relativePath: 'Notes/open.md', allowCharacterRead: true, allowCharacterWrite: true },
     ]);
     await expect(
-      assertFolderHasNoWriteProtectedDescendants(resolved('Notes'), charCtx)
+      assertCharacterMayMoveFolder(resolved('Notes'), charCtx)
     ).resolves.toBeUndefined();
   });
 
@@ -239,7 +261,7 @@ describe('assertFolderHasNoWriteProtectedDescendants', () => {
       { id: 'b', relativePath: 'Roleplay/secret.md', allowCharacterRead: false, allowCharacterWrite: false },
     ]);
     await expect(
-      assertFolderHasNoWriteProtectedDescendants(resolved('Roleplay'), operatorCtx)
+      assertCharacterMayMoveFolder(resolved('Roleplay'), operatorCtx)
     ).resolves.toBeUndefined();
   });
 });
@@ -295,7 +317,7 @@ describe('a path the disk spells differently from the caller', () => {
     wireStore([{ id: 'l1', relativePath: stored, allowCharacterWrite: false }]);
 
     await expectPathError(
-      assertFolderHasNoWriteProtectedDescendants(typedAs(typedFolder, 'Caf\u00e9'), charCtx),
+      assertCharacterMayMoveFolder(typedAs(typedFolder, 'Caf\u00e9'), charCtx),
       'ACCESS_DENIED',
     );
   });

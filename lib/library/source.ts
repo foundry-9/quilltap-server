@@ -85,6 +85,8 @@ export interface PhotoDetail {
 export interface ListingResponse {
   files: DocMountBrowserEntry[]
   folders: string[]
+  /** Where the store's album is filed when its `photos` folder is a symbolic link to another folder in it, else null. */
+  albumFolder?: string | null
 }
 
 /** One My Photos entry as `GET /api/v1/photos` answers it. */

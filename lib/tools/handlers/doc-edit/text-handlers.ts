@@ -71,6 +71,8 @@ import {
   uriForResolvedPath,
   assertCharacterMayRead,
   assertCharacterMayWrite,
+  assertCharacterMayCreateAt,
+  resolvePathToCreate,
   managedFieldNoteFor,
   characterReadRuleFor,
   publishedMountPoint,
@@ -442,12 +444,10 @@ export async function handleWriteFile(
     return { success: false, error: 'A `path` or a `uri` is required.' };
   }
   const scope = (input.scope || 'document_store') as DocEditScope;
-  const resolved = await resolveDocEditPath(scope, input.path, await buildWriteResolutionContext(input, context));
+  const resolved = await resolvePathToCreate(scope, input.path, await buildWriteResolutionContext(input, context));
   if (!isTextFile(resolved.relativePath)) {
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
-  // character_write:false (or character_read:false) → blocked for characters.
-  await assertCharacterMayWrite(resolved, context);
 
   const mime = detectMimeFromExtension(resolved.relativePath);
   let contentToWrite: string;
@@ -482,6 +482,11 @@ export async function handleWriteFile(
     }
     contentToWrite = input.content;
   }
+
+  // character_write:false (or character_read:false) → blocked for characters.
+  // After the content is checked: a call that could write nothing anywhere must
+  // not tell what is at the path.
+  await assertCharacterMayCreateAt(resolved, context);
 
   // Capture the pre-image before writing so the Librarian announcement can
   // show a diff (existing file) or report the new contents (creation).

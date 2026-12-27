@@ -457,10 +457,12 @@ afterAll(async () => {
         context as never,
       );
 
-      for (const [tool, named] of [
-        ['doc_write_blob', 'masks/portrait.webp'], ['doc_write_blob', 'masks/new.bin'], ['doc_delete_blob', 'masks/portrait.webp'],
+      for (const [tool, named, refusal] of [
+        ['doc_write_blob', 'masks/portrait.webp', 'That path cannot be written: '],
+        ['doc_write_blob', 'masks/new.bin', 'That path cannot be written: '],
+        ['doc_delete_blob', 'masks/portrait.webp', 'Blob not found: '],
       ] as const) {
-        expect(await blobTool(tool, named, character)).toMatchObject({ success: false, error: `Blob not found: ${named}` });
+        expect(await blobTool(tool, named, character)).toMatchObject({ success: false, error: expect.stringContaining(`${refusal}${named}`) });
       }
       expect(await paths()).toEqual(['Disguises/portrait.webp', 'tide.md']);
       expect(await bytesAt('Disguises/portrait.webp')).toBe('the harbor');

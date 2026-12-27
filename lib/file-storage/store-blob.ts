@@ -17,6 +17,7 @@
  * @module file-storage/store-blob
  */
 
+import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { storeMountFile } from '@/lib/mount-index/store-file';
@@ -98,6 +99,8 @@ export interface WriteStoreBlobInput extends LinkMetaWrite {
    * (the project upload, `doc_write_blob`) leaves it off.
    */
   allowDisabledStore?: boolean;
+  /** What closed an imported file where it came from (`StoreFileInput.closedAs`); its link is made closed. */
+  closedAs?: DocumentPolicy;
 }
 
 /**
@@ -126,6 +129,7 @@ export async function writeStoreBlob(input: WriteStoreBlobInput): Promise<Stored
     enqueueEmbedding: indexText,
     assetStorage: 'database',
     allowDisabledStore: input.allowDisabledStore === true,
+    ...(input.closedAs ? { closedAs: input.closedAs } : {}),
   });
   if (!stored.blobId || !stored.linkId) {
     throw new Error(`Blob write to ${stored.relativePath} produced no blob link`);

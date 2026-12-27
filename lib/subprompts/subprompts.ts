@@ -520,7 +520,8 @@ export async function deleteCharacterSubprompt(
     logger.info('Deleted subprompt', { characterId, vaultId, subpromptId, deleted: false });
     return false;
   }
-  const deleted = await deleteDatabaseDocument(vaultId, current.path);
+  const { deleteClosingDocuments } = await import('@/lib/documents/core');
+  const deleted = await deleteClosingDocuments({ mountPointId: vaultId, relativePath: current.path }, () => deleteDatabaseDocument(vaultId, current.path));
   logger.info('Deleted subprompt', { characterId, vaultId, subpromptId, path: current.path, deleted });
   return deleted;
 }

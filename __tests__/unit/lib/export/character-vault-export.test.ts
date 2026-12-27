@@ -151,6 +151,7 @@ function installRepos(options: {
         { mountPointId: MOUNT_ID, parentId: null, name: 'photos', path: '/photos' },
       ]),
     },
+    docMountFileLinks: { findByIdsWithContentOrThrow: jest.fn(async () => []) },
     docMountDocuments: {
       findByMountPointId: jest.fn(async () => [
         {

@@ -64,6 +64,7 @@ import os from 'os';
 import path from 'path';
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { createCache } from '@/lib/utils/cache';
 import { getRepositories } from '@/lib/repositories/factory';
 import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { processMountFile, scanMountPoint } from '@/lib/mount-index/scanner';
@@ -162,6 +163,17 @@ const writesOf = (at: string): Array<[string, object]> => [
   ['doc_delete_blob', { path: at }],
   ['doc_delete_file', { path: at }],
 ];
+/**
+ * What a call is told of a path characters may not write at. One that would make
+ * something there succeeds where nothing is, so it cannot be told that the file is
+ * missing: it gets the one answer for every such path.
+ */
+const refusalAt = (input: object, at: string, ordinary = /not found/i): RegExp => {
+  const call = input as { path?: string; content?: string; heading?: string; position?: object; data_base64?: string; create?: boolean; new_path?: string; dest_path?: string };
+  const writesWhole = call.content !== undefined && call.heading === undefined && call.position === undefined;
+  return writesWhole || call.data_base64 !== undefined || call.create || call.new_path === at || call.dest_path === at
+    ? /^That path cannot be written: / : ordinary;
+};
 const text = (flags: string) => `---\n${flags}\n---\n# Keeper\n\nThe lantern keeper lied.`;
 
 /** The bytes a store keeps at a path, to show that a refused call changed nothing. */
@@ -203,7 +215,7 @@ describe.each(['database', 'filesystem'] as const)('an uploaded Markdown file in
 
     for (const [tool, input] of [...readsOf(at), ...writesOf(at)]) {
       const answer = await useTool(tool, input);
-      expect({ tool, input, ...answer }).toMatchObject({ success: false, error: expect.stringMatching(/not found/i) });
+      expect({ tool, input, ...answer }).toMatchObject({ success: false, error: expect.stringMatching(refusalAt(input, at)) });
       expect(JSON.stringify(answer)).not.toContain('lied');
     }
     expect(await bytesAt(at)).toBe(secret);
@@ -214,11 +226,11 @@ describe.each(['database', 'filesystem'] as const)('an uploaded Markdown file in
     expect((await useTool('doc_list_blobs', {})).result!.blobs!.map((b) => b.relative_path)).toEqual(['Letters/open.md']);
     expect((await useTool('doc_grep', { query: 'lantern', mount_point: undefined })).result!.matches!.map((m) => m.path).sort())
       .toEqual(['Letters/open.md', 'source.md']);
-    for (const [tool, input] of [
-      ['doc_move_folder', { path: 'Letters', new_path: 'Post' }],
-      ['doc_delete_folder', { path: 'Letters' }],
+    for (const [tool, input, refusal] of [
+      ['doc_move_folder', { path: 'Letters', new_path: 'Post' }, 'This folder cannot be moved: Letters.'],
+      ['doc_delete_folder', { path: 'Letters' }, 'Folder is not empty: Letters.'],
     ] as const) {
-      expect(await useTool(tool, input)).toMatchObject({ success: false, error: expect.stringContaining('protected document') });
+      expect(await useTool(tool, input)).toMatchObject({ success: false, error: expect.stringContaining(refusal) });
     }
   });
 
@@ -238,16 +250,17 @@ describe.each(['database', 'filesystem'] as const)('an uploaded Markdown file in
       return said;
     };
     const missing = await answers('Letters/nothing.md');
+    await upload('Drafts/page.md', 'A page.');
     for (const at of mountType === 'filesystem' ? ['Letters/k.md', 'disk.md'] : ['Letters/k.md']) {
       expect(await answers(at)).toEqual(missing);
-      expect(await useTool('doc_create_folder', { path: at })).toMatchObject({ success: false, error: `File not found: ${at}` });
+      expect(await useTool('doc_create_folder', { path: at })).toMatchObject({ success: false, error: expect.stringMatching(/^That path cannot be written: /) });
       if (mountType !== 'filesystem') continue;
       for (const [tool, input] of [
         ['doc_write_file', { path: `${at}/x.md`, content: 'x' }],
         ['doc_create_folder', { path: `${at}/deep` }],
-        ['doc_move_folder', { path: 'Letters', new_path: `${at}/deep` }],
+        ['doc_move_folder', { path: 'Drafts', new_path: `${at}/deep` }],
       ] as const) {
-        expect({ tool, ...(await useTool(tool, input)) }).toMatchObject({ tool, success: false, error: expect.stringMatching(/^File not found/) });
+        expect({ tool, ...(await useTool(tool, input)) }).toMatchObject({ tool, success: false, error: expect.stringMatching(/^That path cannot be written: /) });
       }
     }
     expect(await linkAt('Letters/k.md')).not.toBeNull();
@@ -298,6 +311,87 @@ describe.each(['database', 'filesystem'] as const)('an uploaded Markdown file in
     expect(missing['<path> 0 doc_read_file']).toBe('[false,"File not found: <path>",""]');
     for (const at of paths) expect(await answers(at)).toEqual(missing);
     expect(await bytesAt('Letters/k.md')).toBe(closed);
+  });
+
+  it('gets from every tool that makes something the answer of any path characters may not write at', async () => {
+    const closed = text('character_read: false');
+    await upload('Letters/k.md', closed);
+    await upload('Letters/hours.md', text('character_write: false'));
+    const paths = ['Letters/k.md', 'Letters/hours.md', 'Disguises/none.md'];
+    if (mountType === 'filesystem') {
+      await fs.mkdir(path.join(root, 'Letters'), { recursive: true });
+      await fs.writeFile(path.join(root, 'Letters/disk.md'), closed);
+      paths.push('Letters/disk.md', 'Letters/disk.md/x.md', 'Letters/k.md/x.md', 'Letters/hours.md/x.md');
+    }
+    await upload('Drafts/page.md', 'A page.');
+    const bytes = Buffer.from('Mine.').toString('base64');
+    for (const at of paths) {
+      const calls: Array<[string, object]> = [
+        ['doc_write_file', { path: at, content: 'Mine.' }],
+        ['doc_write_blob', { path: at, data_base64: bytes, mime_type: 'text/markdown' }],
+        ['doc_open_document', { path: at, create: true }],
+        ['doc_create_folder', { path: at }],
+        ['doc_move_file', { path: 'Letters/open.md', new_path: at }],
+        ['doc_copy_file', { source_mount_point: other, source_path: 'source.md', dest_mount_point: store, dest_path: at }],
+        ['doc_move_folder', { path: 'Drafts', new_path: at }],
+      ];
+      for (const [tool, input] of calls) {
+        const { success, error } = await useTool(tool, input);
+        expect({ tool, at, success, error }).toEqual({
+          tool, at, success: false,
+          error: `That path cannot be written: ${at}. Characters may not put anything there; nothing was changed. Choose another path.`,
+        });
+      }
+    }
+    expect(await bytesAt('Letters/k.md')).toBe(closed);
+    expect(await bytesAt('Letters/open.md')).toBe('# Keeper\n\nThe lantern is lit.');
+    expect(await bytesAt('Drafts/page.md')).toBe('A page.');
+  });
+
+  it('is not told from a missing one by a call that could make nothing anywhere', async () => {
+    await upload('Letters/k.md', text('character_read: false'));
+    await fs.mkdir(path.join(root, 'Shelf'), { recursive: true });
+    await useTool('doc_create_folder', { path: 'Shelf' }, OPERATOR);
+    await upload('Shelf.md/page.md', 'A page.', other);
+    await useTool('doc_create_folder', { mount_point: other, path: 'Shelf.md' }, OPERATOR);
+    const said = async (at: string) => {
+      const answers = [];
+      for (const [tool, input] of [
+        ['doc_write_file', { path: at, content: { not: 'text' } }],
+        ['doc_write_blob', { path: at, data_base64: '', mime_type: 'text/markdown' }],
+        ['doc_move_file', { path: 'Shelf', new_path: at }],
+        ['doc_move_file', { path: 'nowhere.md', new_path: at }],
+        ['doc_copy_file', { source_mount_point: other, source_path: 'Shelf.md', dest_mount_point: store, dest_path: at }],
+      ] as Array<[string, object]>) {
+        const answer = await useTool(tool, input);
+        expect({ tool, ...answer }).toMatchObject({ tool, success: false });
+        answers.push(answer.error!.replaceAll(at, '<path>'));
+      }
+      return answers;
+    };
+    expect(await said('Letters/k.md')).toEqual(await said('Letters/nothing.md'));
+  });
+
+  it('is told by no folder tool from a read-only one in the folder', async () => {
+    await upload('Closed/k.md', text('character_read: false'));
+    await upload('Fixed/k.md', text('character_write: false'));
+    if (mountType === 'database') await upload('Full/k.md', 'An open page.');
+    if (mountType === 'filesystem') for (const folder of ['Closed', 'Fixed', 'Full']) {
+      await fs.mkdir(path.join(root, folder), { recursive: true });
+      await fs.writeFile(path.join(root, folder, 'open.md'), 'An open page.');
+    }
+    const said = async (tool: string, folder: string, input: object = {}) => {
+      const { success, error, formattedText } = await useTool(tool, { path: folder, ...input });
+      return JSON.stringify([success, error, formattedText]).replaceAll(folder, '<folder>');
+    };
+    const moved = await said('doc_move_folder', 'Closed', { new_path: 'Mine' });
+    expect(moved).toContain('This folder cannot be moved: <folder>.');
+    expect(await said('doc_move_folder', 'Fixed', { new_path: 'Mine' })).toBe(moved);
+    // Nor, when it is to be deleted, from any folder that is not empty.
+    const full = await said('doc_delete_folder', 'Full');
+    expect(full).toContain('Folder is not empty: <folder>.');
+    for (const folder of ['Closed', 'Fixed']) expect(await said('doc_delete_folder', folder)).toBe(full);
+    expect(await linkAt('Closed/k.md')).not.toBeNull();
   });
 
   it('is not told from a missing one by a new document asked for at its other name', async () => {
@@ -356,7 +450,7 @@ describe.each(['database', 'filesystem'] as const)('an uploaded Markdown file in
     }
     for (const [tool, input] of writesOf(at)) {
       expect({ tool, ...(await useTool(tool, input)) }).toMatchObject({
-        tool, success: false, error: expect.stringContaining('read-only to characters'),
+        tool, success: false, error: expect.stringMatching(refusalAt(input, at, /read-only to characters/)),
       });
     }
     expect(await bytesAt(at)).toBe(hours);
@@ -575,11 +669,11 @@ it('a closed Markdown file in a database-backed store is closed though its conte
       expect({ tool, ...answer }).toMatchObject({ tool, success: false, error: expect.stringMatching(/not found/i) });
     }
     expect(await useTool('doc_write_file', { path: 'Letters/hours.md', content: 'x' }))
-      .toMatchObject({ success: false, error: expect.stringContaining('read-only') });
+      .toMatchObject({ success: false, error: expect.stringContaining('That path cannot be written') });
     expect((await useTool('doc_list_files', {})).result!.files!.map((f) => f.path).sort()).toEqual(['Letters', 'Letters/hours.md', 'quay.md']);
     expect((await useTool('doc_grep', { query: 'lied' })).result!.matches!.map((m) => m.path).sort()).toEqual(['Letters/hours.md', 'quay.md']);
     const refused = await useTool('doc_move_folder', { path: 'Letters', new_path: 'Mine' });
-    expect(refused).toMatchObject({ success: false, error: expect.stringContaining('protected document') });
+    expect(refused).toMatchObject({ success: false, error: expect.stringContaining('This folder cannot be moved') });
     expect(refused.error).not.toContain('a.md');
   });
 
@@ -648,6 +742,8 @@ it('a closed Markdown file in a database-backed store is closed though its conte
   it('is not found, quoted or named by the research tools once it is closed, before the next scan', async () => {
     for (const name of ['keeper.md', 'quay.md']) await fs.writeFile(at(name), text('mood: calm'));
     await fs.link(at('keeper.md'), at('keeper.txt'));
+    await fs.utimes(at('keeper.md'), new Date('2026-05-05T12:00:00Z'), new Date('2026-05-05T12:00:00Z'));
+    await fs.utimes(at('quay.md'), new Date('2026-03-03T12:00:00Z'), new Date('2026-03-03T12:00:00Z'));
     await scan();
     const scope = { kind: 'pool', pool: character().mountPool } as never;
     const ctx = { userId: 'user-1' };
@@ -660,14 +756,27 @@ it('a closed Markdown file in a database-backed store is closed though its conte
       const answer = await listDocuments(scope, { store }, ctx);
       return answer.ok ? answer.text : answer.error;
     };
+    /** The line of a listing of every store in reach. */
+    const storeLine = async (inScope = scope) => {
+      const answer = await listDocuments(inScope, {}, ctx);
+      const { name } = (await getRepositories().docMountPoints.findById(store))!;
+      return answer.ok ? answer.text.split('\n').find((line) => line.startsWith(`- ${name} `)) : answer.error;
+    };
     expect((await found({ name: 'keeper' })).paths).toEqual(['keeper.md']);
     expect(await listed()).toContain('keeper.md');
+    expect(await storeLine()).toMatch(/3 files, last modified 2026-05-05/);
 
     await fs.writeFile(at('keeper.md'), closing.replace('lied', 'robbed him'));
     expect((await found({ text: 'robbed' })).said).not.toContain('keeper.');
     expect((await found({ name: 'keeper' })).said).not.toContain('keeper.');
     expect((await found({ text: 'lied' })).paths).toEqual(['quay.md']);
     expect(await listed()).not.toContain('keeper.');
+    // Neither counted nor dated in the list of stores, before the scan and after it.
+    createCache('doc-edit.counted-on-disk').clear(); // the disk is asked once a minute for this
+    expect(await storeLine()).toMatch(/1 file, last modified 2026-03-03/);
+    expect(await storeLine({ kind: 'everything' } as never)).toMatch(/3 files/);
+    await scan();
+    expect(await storeLine()).toMatch(/1 file, last modified 2026-03-03/);
     expect((await found({ text: 'robbed' }, { kind: 'everything' } as never)).paths).toHaveLength(1);
   });
 
@@ -987,7 +1096,7 @@ describe('a folder-backed store with linked folders', () => {
 
     const at = 'Linked/keeper.md';
     for (const [tool, input] of characterRead ? writesOf(at) : [...readsOf(at), ...writesOf(at)]) {
-      expect({ tool, ...(await useTool(tool, input)) }).toMatchObject({ tool, success: false, error: expect.stringMatching(refusal) });
+      expect({ tool, ...(await useTool(tool, input)) }).toMatchObject({ tool, success: false, error: expect.stringMatching(refusalAt(input, at, refusal)) });
     }
     expect(await fs.readFile(path.join(root, 'Real/keeper.md'), 'utf-8')).toBe(content);
   });
@@ -999,22 +1108,24 @@ describe('a folder-backed store with linked folders', () => {
     await fs.symlink(path.join(root, 'Disguises'), path.join(root, 'pub'));
     const before = (await links().findByMountPointId(store)).map((l) => l.relativePath).sort();
 
-    for (const [tool, input] of [...readsOf('pub/mask.md'), ...writesOf('pub/mask.md'), ...writesOf('pub/new.md')]) {
-      const answer = await useTool(tool, input);
-      expect({ tool, input, ...answer }).toMatchObject({ success: false, error: expect.stringMatching(/not found/i) });
+    for (const at of ['pub/mask.md', 'pub/new.md']) {
+      for (const [tool, input] of [...readsOf(at), ...writesOf(at)]) {
+        const answer = await useTool(tool, input);
+        expect({ tool, input, ...answer }).toMatchObject({ success: false, error: expect.stringMatching(refusalAt(input, at)) });
+      }
     }
     const picture = { data_base64: Buffer.from('new').toString('base64'), mime_type: 'application/octet-stream' };
-    for (const [tool, input] of [
-      ['doc_read_blob', { path: 'pub/portrait.webp' }],
-      ['doc_write_blob', { path: 'pub/portrait.webp', ...picture }],
-      ['doc_write_blob', { path: 'pub/another.bin', ...picture }],
-      ['doc_delete_blob', { path: 'pub/portrait.webp' }],
-      ['doc_create_folder', { path: 'pub/Inner' }],
-      ['doc_delete_folder', { path: 'pub' }],
-      ['doc_move_folder', { path: 'pub', new_path: 'mine' }],
-      ['doc_move_folder', { path: 'Letters', new_path: 'pub/Letters' }],
+    for (const [tool, input, refusal] of [
+      ['doc_read_blob', { path: 'pub/portrait.webp' }, 'not found'],
+      ['doc_write_blob', { path: 'pub/portrait.webp', ...picture }, 'cannot be written'],
+      ['doc_write_blob', { path: 'pub/another.bin', ...picture }, 'cannot be written'],
+      ['doc_delete_blob', { path: 'pub/portrait.webp' }, 'not found'],
+      ['doc_create_folder', { path: 'pub/Inner' }, 'cannot be written'],
+      ['doc_delete_folder', { path: 'pub' }, 'not found'],
+      ['doc_move_folder', { path: 'pub', new_path: 'mine' }, 'not found'],
+      ['doc_move_folder', { path: 'Letters', new_path: 'pub/Letters' }, 'cannot be written'],
     ] as const) {
-      expect({ tool, ...(await useTool(tool, input)) }).toMatchObject({ tool, success: false, error: expect.stringMatching(/not found/i) });
+      expect({ tool, ...(await useTool(tool, input)) }).toMatchObject({ tool, success: false, error: expect.stringContaining(refusal) });
     }
     expect((await useTool('doc_list_blobs', { folder: 'pub' })).result!.blobs).toEqual([]);
     expect((await useTool('doc_list_files', { folder: 'pub' })).result!.files).toEqual([]);
@@ -1062,7 +1173,7 @@ describe('a folder-backed store with linked folders', () => {
       for (const [tool, input] of [...readsOf(at), ...writesOf(at)]) {
         const answer = await useTool(tool, input);
         expect({ tool, at, ...answer }).toMatchObject({ tool, success: false });
-        if (tool.endsWith('_blob') || target.startsWith('..')) expect({ tool, at, error: answer.error }).toMatchObject({ error: expect.stringMatching(/not found/i) });
+        if (tool.endsWith('_blob') || target.startsWith('..')) expect({ tool, at, error: answer.error }).toMatchObject({ error: expect.stringMatching(refusalAt(input, at)) });
         expect(JSON.stringify(answer)).not.toContain('lied');
       }
     }
@@ -1082,7 +1193,7 @@ describe('a folder-backed store with linked folders', () => {
       ['doc_read_file', { path: 'pub/alias.md' }],
       ['doc_move_file', { path: 'open.md', new_path: 'pub/alias.md' }],
     ] as const) {
-      expect({ tool, ...(await useTool(tool, input)) }).toMatchObject({ tool, success: false, error: expect.stringMatching(/not found/i) });
+      expect({ tool, ...(await useTool(tool, input)) }).toMatchObject({ tool, success: false, error: expect.stringMatching(refusalAt(input, 'pub/alias.md')) });
     }
     expect(await fs.readdir(path.join(root, 'Disguises'))).toEqual(['alias.md']);
     expect(await useTool('doc_delete_file', { path: 'pub/alias.md' }, OPERATOR)).toMatchObject({ success: true });
@@ -1092,7 +1203,7 @@ describe('a folder-backed store with linked folders', () => {
   it.each([
     ['closed', 'character_read: false'],
     ['read-only', 'character_write: false'],
-  ])('neither moves nor names a %s upload through a folder link under a linked parent', async (what, flags) => {
+  ])('neither moves nor names a %s upload through a folder link under a linked parent', async (_what, flags) => {
     const sealed = text(flags);
     await upload('Real/sub/k.md', sealed);
     await fs.mkdir(path.join(root, 'Elsewhere'));
@@ -1103,12 +1214,41 @@ describe('a folder-backed store with linked folders', () => {
     for (const folder of ['Real/sub', 'Linked/sub']) {
       for (const [tool, input] of [['doc_delete_folder', { path: folder }], ['doc_move_folder', { path: folder, new_path: 'Mine' }]] as const) {
         const answer = await useTool(tool, input);
-        expect({ tool, folder, ...answer }).toMatchObject({ tool, folder, success: false, error: expect.stringContaining('protected document') });
-        if (what === 'closed') expect(JSON.stringify(answer)).not.toContain('k.md');
+        expect({ tool, folder, ...answer }).toMatchObject({ tool, folder, success: false, error: expect.stringMatching(/^(This folder cannot be moved|Folder is not empty): /) });
+        // Whichever it is: naming the one and not the other would tell them apart.
+        expect(JSON.stringify(answer)).not.toContain('k.md');
       }
     }
     expect(await bytesAt('Real/sub/k.md')).toBe(sealed);
     expect(await linkAt('Mine/k.md')).toBeNull();
+  });
+
+  it('moves and deletes a link to a folder that holds a protected file as a link to any folder', async () => {
+    for (const [folder, flags] of [['Plain', 'mood: calm'], ['Closed', 'character_read: false'], ['Fixed', 'character_write: false']]) {
+      await fs.mkdir(path.join(root, folder));
+      await fs.writeFile(path.join(root, folder, 'open.md'), 'An open page.');
+      await fs.writeFile(path.join(root, folder, 'k.md'), text(flags));
+      await fs.symlink(path.join(root, folder), path.join(root, `To${folder}`));
+    }
+    await scanMountPoint((await getRepositories().docMountPoints.findById(store))!);
+    // Neither one the index does not know yet makes a difference.
+    await fs.writeFile(path.join(root, 'Closed/new.md'), text('character_read: false'));
+    const said = async (tool: string, folder: string, input: object = {}) => {
+      const { success, error, formattedText } = await useTool(tool, input);
+      return JSON.stringify([success, error, formattedText]).replaceAll(folder, '<folder>');
+    };
+    for (const [tool, input] of [
+      ['doc_move_folder', (folder: string) => ({ path: `To${folder}`, new_path: `Via${folder}` })],
+      ['doc_delete_folder', (folder: string) => ({ path: `Via${folder}` })],
+    ] as const) {
+      const plain = await said(tool, 'Plain', input('Plain'));
+      expect({ tool, plain }).toEqual({ tool, plain: expect.stringContaining('[true') });
+      for (const folder of ['Closed', 'Fixed']) expect({ tool, folder, said: await said(tool, folder, input(folder)) }).toEqual({ tool, folder, said: plain });
+    }
+    // The files stay where they are, and as closed; the folder itself is still kept.
+    expect((await fs.readdir(path.join(root, 'Closed'))).sort()).toEqual(['k.md', 'new.md', 'open.md']);
+    expect((await linkAt('Closed/k.md'))!.allowCharacterRead).toBe(false);
+    expect(await useTool('doc_delete_folder', { path: 'Closed' })).toMatchObject({ success: false, error: expect.stringContaining('Folder is not empty') });
   });
 
   it('answers for Disguises/, and for what leads there, as for a path where nothing is', async () => {
@@ -1150,17 +1290,17 @@ describe('a folder-backed store with linked folders', () => {
     for (const at of ['Private/s.md', 'Real/new.md', 'Linked/new.md']) {
       for (const [tool, input] of [...readsOf(at), ...writesOf(at)]) {
         const answer = await useTool(tool, input);
-        expect({ tool, at, ...answer }).toMatchObject({ tool, success: false, error: expect.stringMatching(/not found/i) });
+        expect({ tool, at, ...answer }).toMatchObject({ tool, success: false, error: expect.stringMatching(refusalAt(input, at)) });
         expect(JSON.stringify(answer)).not.toContain('lied');
       }
     }
-    expect(await useTool('doc_write_file', { path: 'Private/hours.md', content: 'x' })).toMatchObject({ success: false, error: expect.stringContaining('read-only') });
+    expect(await useTool('doc_write_file', { path: 'Private/hours.md', content: 'x' })).toMatchObject({ success: false, error: expect.stringContaining('That path cannot be written') });
     expect((await useTool('doc_list_files', {})).result!.files!.map((f) => f.path).sort())
       .toEqual(['Letters', 'Letters/open.md', 'Private', 'Private/hours.md', 'Private/open.md', 'Real']);
     expect((await useTool('doc_list_files', { folder: 'Linked' })).result!.files).toEqual([]);
     expect((await useTool('doc_grep', { query: 'lied' })).result!.matches!.map((m) => m.path)).toEqual(['Private/hours.md']);
     const refused = await useTool('doc_move_folder', { path: 'Private', new_path: 'Mine' });
-    expect(refused).toMatchObject({ success: false, error: expect.stringContaining('protected document') });
+    expect(refused).toMatchObject({ success: false, error: expect.stringContaining('This folder cannot be moved') });
     expect(refused.error).not.toMatch(/s\.md|hours\.md/);
 
     expect((await useTool('doc_grep', { query: 'lied' }, OPERATOR)).result!.matches).toHaveLength(3);
@@ -1175,7 +1315,7 @@ describe('a folder-backed store with linked folders', () => {
     for (const typed of ['maps/CAF\u00c9.md', 'maps/Cafe\u0301.md']) {
       for (const [tool, input] of [...writesOf(typed), ['doc_move_file', { path: 'mine.md', new_path: typed }], ['doc_write_file', { path: `${typed}/x.md`, content: 'x' }]] as Array<[string, object]>) {
         const answer = await useTool(tool, input);
-        expect({ tool, typed, ...answer }).toMatchObject({ tool, success: false, error: expect.stringMatching(/not found/i) });
+        expect({ tool, typed, ...answer }).toMatchObject({ tool, success: false, error: expect.stringMatching(refusalAt(input, typed)) });
         expect(JSON.stringify(answer)).not.toContain('Caf\u00e9');
       }
     }

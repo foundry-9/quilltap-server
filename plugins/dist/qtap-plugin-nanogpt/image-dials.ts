@@ -13,9 +13,19 @@
  * A model in neither has no such setting: the form does not offer one, and a
  * value the profile keeps from an earlier model is not sent.
  *
- * Many older models (the SDXL and Illustrious set) have `steps` and `CFGScale`
- * in the studio instead. The image API documentation names neither, so they are
- * not offered here.
+ * Most models take the two under the documented names. The older SDXL and
+ * Illustrious set, and two Flux 1 models, take `steps` and `CFGScale` in the
+ * studio instead, and one takes `steps` and `cfg_scale` (#1149). The profile and
+ * its form keep one pair of keys for all of them, the documented ones, and
+ * {@link ImageDial.field} is the name a model's value is sent under.
+ *
+ * The API documentation names neither `steps` nor `CFGScale`. They rest on the
+ * studio alone, like the LoRA fields: its "API Request" dialog puts a model's
+ * settings, unrenamed, in the body of `POST /api/v1/images/generations`. No paid
+ * picture has confirmed any entry of the table below. A model for which the
+ * studio only sends a fixed step count (`flux-lightning`,
+ * `sd3_base_medium.safetensors`, Ideogram 2) shows no such setting there and is
+ * offered none here.
  *
  * @module qtap-plugin-nanogpt/image-dials
  */
@@ -27,17 +37,19 @@ export interface ImageDial {
   min?: number;
   max?: number;
   default?: number;
+  /** The request field the model takes it under; absent for the documented name. */
+  field?: string;
 }
 
 /** A listing entry's value for a setting: its bounds, or a bare `true`. */
-export type CatalogDial = ImageDial | boolean;
+export type CatalogDial = Omit<ImageDial, 'field'> | boolean;
 
 export interface ImageDials {
   steps?: ImageDial;
   guidance?: ImageDial;
 }
 
-/** A value brought into the model's range on its way out. */
+/** A value brought into the model's range on its way out, under the request field it went to. */
 export interface FittedDial {
   key: string;
   saved: unknown;
@@ -46,11 +58,21 @@ export interface FittedDial {
 
 const dial = (min: number, max: number, preset: number): ImageDial => ({ min, max, default: preset });
 
+/** A pair of settings the studio sends as `steps` and, unless named otherwise, `CFGScale`. */
+const underStudioNames = (steps: ImageDial, guidance: ImageDial, guidanceField = 'CFGScale'): ImageDials => ({
+  steps: { ...steps, field: 'steps' },
+  guidance: { ...guidance, field: guidanceField },
+});
+
 /**
- * The models whose settings in NanoGPT's web studio (nano-gpt.com/media) have
- * the two fields, with the studio's ranges and defaults. Read from the studio's
- * public scripts on 2026-12-26. Each id is listed whole: `hidream` has both and
- * `hidream-o1-image` has neither.
+ * The models whose settings in NanoGPT's web studio (nano-gpt.com/media) have a
+ * step count or a guidance scale, with the studio's ranges and the values it
+ * starts at. Read from the studio's public scripts on 2026-12-26 and compared
+ * with the whole public listing the same day. Each id is listed whole: `hidream`
+ * has both and `hidream-o1-image` has neither. The studio has a second default on
+ * the slider itself, which differs from the starting value for five models
+ * (`juggernaut-lightning-flux` starts at 4 steps, not 8); the starting value is
+ * the one it sends for a setting nobody touched, so it is the one here.
  */
 const STUDIO_DIALS: Record<string, ImageDials> = {
   hidream: { steps: dial(10, 50, 50), guidance: dial(1, 15, 5) },
@@ -64,7 +86,7 @@ const STUDIO_DIALS: Record<string, ImageDials> = {
   'flux-kontext': { guidance: dial(1, 12, 3.5) },
   'juggernaut-z': { steps: dial(1, 50, 28), guidance: dial(0, 20, 3.5) },
   'juggernaut-pro-flux': { steps: dial(10, 50, 30), guidance: dial(1, 15, 2.5) },
-  'juggernaut-lightning-flux': { steps: dial(1, 10, 8), guidance: dial(0.5, 5, 1) },
+  'juggernaut-lightning-flux': { steps: dial(1, 10, 4), guidance: dial(0.5, 5, 1) },
   'stable-diffusion-v35-large': { steps: dial(1, 50, 28), guidance: dial(1, 20, 3.5) },
   'stable-diffusion-v35-large/turbo': { steps: dial(1, 12, 4), guidance: dial(0, 20, 0) },
   'qwen-image': { steps: dial(2, 50, 30), guidance: dial(1, 20, 2.5) },
@@ -79,12 +101,48 @@ const STUDIO_DIALS: Record<string, ImageDials> = {
   'speridlabs/iris-z/small': { steps: dial(1, 50, 50), guidance: dial(1, 20, 4) },
   // The listing names both for this one; it is here for a cold catalog.
   'moss-image': { steps: dial(1, 100, 50), guidance: dial(0, 10, 3) },
+
+  // ---- sent as `steps` and `CFGScale` (one as `cfg_scale`) ---------------
+  'runware:106@1': underStudioNames(dial(1, 50, 28), dial(1, 10, 2.5)),
+  'runware:107@1': underStudioNames(dial(1, 50, 28), dial(1, 10, 2.5)),
+  'fluently-xl': underStudioNames(dial(1, 50, 20), dial(1, 50, 7.5)),
+  'rev-animated': underStudioNames(dial(1, 50, 20), dial(1, 50, 7)),
+  proteus: underStudioNames(dial(10, 50, 20), dial(1, 15, 7.5)),
+  'dreamshaper-xl': underStudioNames(dial(1, 12, 6), dial(1, 10, 2)),
+  'dreamshaper-v1': underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  boltning: underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  'stoiqo-new-reality': underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  pixelwave: underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  'atomix-xl': underStudioNames(dial(1, 12, 12), dial(1, 15, 7.5)),
+  'cyberrealistic-pony-v9': underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  'cyberrealistic-xl': underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  'crystal-clear-xlightning': underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  '2dn-pony-v2': underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  'miusmius-xl': underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  'aniflatmix-anime': underStudioNames(dial(1, 12, 12), dial(1, 15, 7.5)),
+  'animagine-xl-31': underStudioNames(dial(1, 50, 28), dial(1, 15, 7)),
+  'aniflatmix-anime-sfwnsfw': underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  'infinite-illustrious': underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  'stable-diffusion-xl-turbo': underStudioNames(dial(1, 50, 4), dial(1, 15, 1)),
+  'hassaku-hentai': underStudioNames(dial(1, 12, 12), dial(1, 15, 7.5)),
+  'nsfw-gen-illustrious': underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  'artiwaifu-diffusion': underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  'wai-illustrious-sdxl': underStudioNames(dial(1, 50, 20), dial(1, 15, 7.5)),
+  'crystal-clear-xl': underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  'realpony-xl': underStudioNames(dial(1, 50, 20), dial(1, 15, 7)),
+  'custom-civitai': underStudioNames(dial(1, 60, 20), dial(1, 15, 7.5)),
+  'persona:376130@2456367': underStudioNames(dial(1, 50, 30), dial(1, 15, 6)),
+  'SDXL-ArliMix-v1': underStudioNames(dial(1, 100, 30), dial(1, 20, 7), 'cfg_scale'),
 };
 
-/** The listing's word on a setting, else the table's; `false` in the listing is a "no". */
+/**
+ * The listing's word on a setting, else the table's; `false` in the listing is a
+ * "no". The listing speaks of a setting by its documented name, so that is the
+ * name it is then sent under.
+ */
 function settle(listed: CatalogDial | null | undefined, known: ImageDial | undefined): ImageDial | undefined {
   if (listed === false) return undefined;
-  if (listed === true) return known ?? {};
+  if (listed === true) return { ...known, field: undefined };
   return listed ?? known;
 }
 
@@ -110,11 +168,11 @@ function fitDial(value: unknown, { min, max }: ImageDial): unknown {
 
 /**
  * Put the steps and guidance on a request body, for a model that has them. The
- * profile's own option (under the wire name) outranks the host's `steps` and
- * `guidanceScale`. A value outside the range the model states, usually one saved
- * for another model, is sent as the nearest the model takes. Returns the wire
- * names written, those changed to fit, and those left out because the model has
- * no such setting.
+ * profile's own option (under the documented name) outranks the host's `steps`
+ * and `guidanceScale`, and goes out under the name the model takes. A value
+ * outside the range the model states, usually one saved for another model, is
+ * sent as the nearest the model takes. Returns the request fields written, those
+ * changed to fit, and the options left out because the model has no such setting.
  */
 export function applyImageDials(
   body: Record<string, unknown>,
@@ -134,9 +192,10 @@ export function applyImageDials(
       return;
     }
     const sent = fitDial(value, offered);
-    if (sent !== value && sent !== Number(value)) fitted.push({ key, saved: value, sent });
-    body[key] = sent;
-    keys.push(key);
+    const field = offered.field ?? key;
+    if (sent !== value && sent !== Number(value)) fitted.push({ key: field, saved: value, sent });
+    body[field] = sent;
+    keys.push(field);
   };
   put('num_inference_steps', dials.steps, params.steps);
   put('guidance_scale', dials.guidance, params.guidanceScale);

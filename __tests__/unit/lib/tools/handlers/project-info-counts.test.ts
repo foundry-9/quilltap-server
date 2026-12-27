@@ -2,16 +2,14 @@
  * `project_info get_info` counts a project's chats and memories with one
  * COUNT each (every table indexes `projectId`), never by loading every chat
  * and memory in the instance — memories with their embeddings — and filtering
- * in JS. Its files are what is filed under the project (refactor 4.17 Phase 8:
- * its rows and the link meta in its own store, `findProjectFileStats`, tested
- * in `project-file-stats.test.ts`).
+ * in JS. It gives no count of the files filed under the project, since that one
+ * (`findProjectFileStats`) is the person's and counts files closed to characters.
+ * The store's own counts are tested in
+ * `closed-files-in-character-reports.integration.test.ts`.
  */
 
-import { executeProjectInfoTool } from '@/lib/tools/handlers/project-info-handler'
+import { executeProjectInfoTool, formatProjectInfoResults } from '@/lib/tools/handlers/project-info-handler'
 import { getRepositories } from '@/lib/repositories/factory'
-import { findProjectFileStats } from '@/lib/projects/project-file-stats'
-
-jest.mock('@/lib/projects/project-file-stats', () => ({ findProjectFileStats: jest.fn() }))
 
 const PROJECT = 'project-1'
 
@@ -37,32 +35,19 @@ function wireRepos() {
 }
 
 describe('project_info get_info — counts', () => {
-  beforeEach(() => {
-    jest.mocked(findProjectFileStats).mockReset()
-  })
-
-  it('counts chats and memories by projectId in SQL, and the files filed under the project', async () => {
-    jest.mocked(findProjectFileStats).mockResolvedValue(new Map([[PROJECT, { count: 9, lastFileActivity: new Date() }]]))
+  it('counts chats and memories by projectId in SQL, and not the files filed under the project', async () => {
     const repos = wireRepos()
 
     const output = await executeProjectInfoTool({ action: 'get_info' }, { userId: 'user-1', projectId: PROJECT })
 
     expect(output.success).toBe(true)
-    expect(output.data).toEqual(expect.objectContaining({ chatCount: 4, fileCount: 9, memoryCount: 31 }))
+    expect(output.data).toEqual(expect.objectContaining({ chatCount: 4, memoryCount: 31 }))
+    expect(output.data).not.toHaveProperty('fileCount')
     for (const repo of [repos.chats, repos.memories]) {
       expect(repo.count).toHaveBeenCalledWith({ projectId: PROJECT })
       expect(repo.findAll).not.toHaveBeenCalled()
     }
-    expect(findProjectFileStats).toHaveBeenCalledWith([PROJECT], repos)
-  })
-
-  it('counts no files for a project with none filed', async () => {
-    jest.mocked(findProjectFileStats).mockResolvedValue(new Map([[PROJECT, { count: 0, lastFileActivity: null }]]))
-    wireRepos()
-
-    const output = await executeProjectInfoTool({ action: 'get_info' }, { userId: 'user-1', projectId: PROJECT })
-
-    expect(output.success).toBe(true)
-    expect(output.data).toEqual(expect.objectContaining({ fileCount: 0 }))
+    expect(formatProjectInfoResults(output)).toContain('Chats: 4, Memories: 31')
+    expect(formatProjectInfoResults(output)).not.toContain('Files:')
   })
 })

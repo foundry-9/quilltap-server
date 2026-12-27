@@ -77,7 +77,7 @@ it('passes dissociate through', async () => {
   const res = await send({ path: 'Trip', recursive: true, dissociate: true });
 
   expect(res.status).toBe(200);
-  expect(deleteFolderMock).toHaveBeenCalledWith({ mountPointId: 'store-1', relativePath: 'Trip', recursive: true, dissociate: true });
+  expect(deleteFolderMock).toHaveBeenCalledWith({ mountPointId: 'store-1', relativePath: 'Trip', recursive: true, dissociate: true, watchRemoval: expect.any(Function) });
 });
 
 it('leaves every other refusal to the shared file-operation answer', async () => {

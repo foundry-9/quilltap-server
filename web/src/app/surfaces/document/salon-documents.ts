@@ -20,6 +20,7 @@ const DOCUMENT_TOOLS: ReadonlySet<string> = new Set([
   'doc_move_file',
   'doc_move_folder',
   'doc_delete_file',
+  'doc_delete_blob',
   'doc_delete_folder',
 ]);
 
@@ -62,6 +63,18 @@ export class SalonDocuments {
       const now = generating();
       if (wasGenerating && !now) untracked(() => void docs.handleLLMEditEnd());
       wasGenerating = now;
+    });
+
+    // A file deleted anywhere else (another chat, the Library) is closed here as
+    // well. The chat's mode does not change while other documents stay open, so
+    // the Librarian's note of the delete is what says so (#1151).
+    const lastDelete = computed(() => session.messages().filter((message) => message.systemKind?.startsWith('deleted-by-')).at(-1)?.id ?? null);
+    let known: string | null | undefined;
+    effect(() => {
+      if (!session.chat()) return;
+      const latest = lastDelete();
+      if (known !== undefined && latest !== null && latest !== known) untracked(() => void docs.reloadFromServer());
+      known = latest;
     });
 
     this.answerKeys();

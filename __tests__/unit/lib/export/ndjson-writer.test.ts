@@ -80,6 +80,7 @@ interface WriterGlobalRepos {
   roleplayTemplates: { findById: jest.Mock; findAll: jest.Mock };
   docMountPoints: { findById: jest.Mock; findAll: jest.Mock };
   docMountFolders: { findByMountPointId: jest.Mock };
+  docMountFileLinks: { findByIdsWithContentOrThrow: jest.Mock };
   docMountDocuments: { findByMountPointId: jest.Mock };
   docMountBlobs: { listByMountPoint: jest.Mock; readData: jest.Mock };
   docMountLinkMeta: { findByLinkIdsOrThrow: jest.Mock; findSubjectsByLinkIdsOrThrow: jest.Mock };
@@ -165,6 +166,7 @@ function makeGlobalRepos(): WriterGlobalRepos {
         .fn<() => Promise<unknown[]>>()
         .mockResolvedValue([]),
     },
+    docMountFileLinks: { findByIdsWithContentOrThrow: jest.fn(async () => []) },
     docMountDocuments: {
       findByMountPointId: jest
         .fn<() => Promise<unknown[]>>()

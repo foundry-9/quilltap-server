@@ -12,6 +12,7 @@ import {
   isArchiveBundleId,
   readArchiveSidecar,
 } from '@/lib/characters/archive-bundles';
+import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { toError } from '@/lib/error-utils';
 
 /**
@@ -47,7 +48,7 @@ export async function handleDeleteFile(
     });
 
     if (resolved) {
-      const result = await deleteStoredFile(resolved.linkId, { dissociate }, ctx.repos);
+      const result = await deleteStoredFile(resolved.linkId, { dissociate, watchRemoval: closingOpenDocuments(ctx.repos) }, ctx.repos);
       if (result.status === 'in-use') return fileInUseResponse(result.associations);
       if (result.status === 'not-found') return notFound('File');
       return successResponse<FileDeletedResponse>({ success: true });

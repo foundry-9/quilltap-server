@@ -35,6 +35,8 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { DocMountFile, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { FileOpError } from './file-op-error';
+import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
+import { flagsToClose } from './hard-link-names';
 import { normaliseRelativePath, detectNativeText, mimeForExtension, detectBlobFileType, isExtractableBlobPath, textDocumentTypeOf } from './path-utils';
 import { destExists, writeFsFileBytes, resolveFsAbsolute } from './file-ops';
 import { resolveFsEntry, assertStoreFolderReachable } from './resolve-fs-absolute';
@@ -109,6 +111,12 @@ export interface StoreFileInput {
    * character's `doc_write_blob` leaves it off and is refused (#424).
    */
   allowDisabledStore?: boolean;
+  /**
+   * What closed the file the bytes were copied or moved from. Under a name that
+   * is not Markdown nothing else says so; the entry is made closed, before its
+   * chunks are queued for embedding. It never opens a file.
+   */
+  closedAs?: DocumentPolicy;
 }
 
 export interface StoreFileResult {
@@ -387,6 +395,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       replace,
       // Not asked to overwrite: a file that arrived since the check is kept.
       createOnly: strategy === 'error-if-exists' && !input.force,
+      closedAs: input.closedAs,
     });
     // Written through a symbolic link, the file's entry is under its own path.
     const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, fsResult.indexedPath);
@@ -452,8 +461,9 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
         captionGiven: input.description !== undefined,
       });
     }
-    const { mtime } = linkFacts
-      ? await writeDatabaseDocument(mp.id, rel, text, input.expectedMtime, { linkFacts })
+    const closing = flagsToClose(rel, input.closedAs);
+    const { mtime } = linkFacts || Object.keys(closing).length > 0
+      ? await writeDatabaseDocument(mp.id, rel, text, input.expectedMtime, { linkFacts: { ...linkFacts, ...closing } })
       : await writeDatabaseDocument(mp.id, rel, text, input.expectedMtime);
 
     // The document is already chunked (`writeDatabaseDocument` does it inline
@@ -576,6 +586,8 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       // What to convert was decided above, by the path asked for. Asked again
       // here, of the path the upload is filed at, the answer could be another one.
       ...(transcodeImages ? { normalizeImages: false } : {}),
+      // Whatever the new name is: a blob tool gives a character the bytes of any file.
+      ...flagsToClose(finalPath, input.closedAs),
     });
   } finally {
     reservation?.release();

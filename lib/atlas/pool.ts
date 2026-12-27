@@ -68,11 +68,12 @@ export function shadowAtlasLayers(
 function atlasTier(
   mountPointIds: readonly string[],
   originOf: (mountPointId: string) => AtlasOrigin,
+  opts?: { openToCharacters: boolean },
 ): TierSpec<PooledAtlasEntry> {
   return {
     mountPointIds,
     read: async (mountPointId) =>
-      (await readAtlasRecords(mountPointId)).map((record) => ({ ...record, origin: originOf(mountPointId), mountPointId })),
+      (await readAtlasRecords(mountPointId, opts)).map((record) => ({ ...record, origin: originOf(mountPointId), mountPointId })),
   };
 }
 
@@ -119,7 +120,8 @@ async function ownTierOf(
 
 /**
  * Load one character's Atlas pool: own vault, groups, the project's stores and
- * General, shadowed. Each tier fails soft.
+ * General, shadowed. Each tier fails soft. It is what the character is told, so an
+ * entry whose file is closed to characters is left out, before it can shadow another.
  */
 export async function loadAtlasPool(
   repos: Pick<RepositoryContainer, 'characters'> & Partial<Pick<RepositoryContainer, 'projects'>>,
@@ -135,11 +137,12 @@ export async function loadAtlasPool(
     projectOrigin(repos, projectId),
   ]);
   const groupOrigins = groupOriginMap(groups);
+  const open = { openToCharacters: true };
   const read = await readTiers('atlas', [
-    atlasTier(own ? [own.mountPointId] : [], () => (own as { origin: AtlasOrigin }).origin),
-    atlasTier(Array.from(groupOrigins.keys()), (mp) => groupOrigins.get(mp) as AtlasOrigin),
-    atlasTier(projectMounts.filter((mp) => mp !== own?.mountPointId), () => projectTag),
-    atlasTier(generalMountPointId ? [generalMountPointId] : [], () => GENERAL_ATLAS_ORIGIN),
+    atlasTier(own ? [own.mountPointId] : [], () => (own as { origin: AtlasOrigin }).origin, open),
+    atlasTier(Array.from(groupOrigins.keys()), (mp) => groupOrigins.get(mp) as AtlasOrigin, open),
+    atlasTier(projectMounts.filter((mp) => mp !== own?.mountPointId), () => projectTag, open),
+    atlasTier(generalMountPointId ? [generalMountPointId] : [], () => GENERAL_ATLAS_ORIGIN, open),
   ]);
   const [ownLayer, groupLayer, projectLayer, generalLayer] = read.layers;
   const pool = shadowAtlasLayers(read.layers, read.unread);

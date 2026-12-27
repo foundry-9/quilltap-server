@@ -52,7 +52,7 @@ import {
 import { saveToCharacterGallery } from './character-gallery-service';
 import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { withGenerationModeration } from './uncensored-images';
-import { deleteStoredFile } from '@/lib/files/delete-stored-file';
+import { deleteStoredFile, type WatchRemoval } from '@/lib/files/delete-stored-file';
 import type { FileAssociation } from '@/lib/files/get-file-associations';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -283,6 +283,8 @@ export interface DeleteAvatarRollInput extends AvatarRollActionInput {
    * and the answer carries `inUse`.
    */
   dissociate?: boolean;
+  /** What closes the documents open on the picture (`DeleteStoredFileOptions.watchRemoval`). */
+  watchRemoval?: WatchRemoval;
 }
 
 export interface DeleteAvatarRollOutput {
@@ -338,6 +340,7 @@ export async function deleteAvatarRoll(
       rollLink.linkId,
       {
         dissociate: input.dissociate,
+        watchRemoval: input.watchRemoval,
         afterRemove: async () => {
           chatsScrubbed = await scrubChatAvatars(characterId, [rollLink.linkId], repos);
         },

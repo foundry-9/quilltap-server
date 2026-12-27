@@ -116,6 +116,12 @@ jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
   enqueueEmbeddingJobsForMountPoint: jest.fn().mockResolvedValue(undefined),
 }));
 
+// What closes the source is asked of the store itself; the integration suite covers it.
+jest.mock('@/lib/mount-index/file-ops', () => ({
+  ...jest.requireActual('@/lib/mount-index/file-ops'),
+  closingPolicyOf: jest.fn(async () => ({ embed: true, characterRead: true, characterWrite: true })),
+}));
+
 jest.mock('@/lib/mount-index/blob-transcode', () => ({
   transcodeToWebP: jest.fn(),
   normaliseBlobRelativePath: jest.fn(),

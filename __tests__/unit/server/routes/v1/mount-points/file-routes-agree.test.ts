@@ -27,6 +27,10 @@
  *   - lib/api/mount-file-route.ts
  */
 
+// What closes the documents open on a deleted file; the integration suite covers it.
+jest.mock('@/lib/services/librarian-notifications/deleted-open-documents', () => ({
+  closingOpenDocuments: () => async () => async () => undefined,
+}));
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, unknown> = {
     info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(),

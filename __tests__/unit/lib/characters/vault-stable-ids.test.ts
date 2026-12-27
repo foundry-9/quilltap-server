@@ -61,6 +61,7 @@ jest.mock('@/lib/documents/core', () => ({
     return { ok: true };
   }),
   deleteDocument: jest.fn(async (r: { relativePath: string }) => (vault.delete(r.relativePath) ? 'deleted' : 'not-found')),
+  deleteClosingDocuments: jest.fn(async (_at: unknown, remove: () => Promise<boolean>) => remove()),
   sweepChatDocumentsAfterMove: (...args: unknown[]) => sweepMock(...args),
 }));
 

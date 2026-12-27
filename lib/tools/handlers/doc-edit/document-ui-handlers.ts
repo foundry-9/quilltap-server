@@ -39,33 +39,38 @@ import {
   buildWriteResolutionContext,
   uriForResolvedPath,
   assertCharacterMayRead,
-  assertCharacterMayWrite,
+  assertCharacterMayCreateAt,
+  resolvePathToCreate,
   resolveActorOrigin,
   publishedMountPoint,
   ownMoveBoundFor,
+  mayNameOpenDocument,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { toolFailureText } from '@/lib/tool-failure';
 
 /**
- * Resolve which open document a per-document UI tool (doc_focus / doc_close)
- * targets. With several documents open at once, the caller names one by file
- * path (optionally narrowed by scope / mount_point); when no path is given we
- * default to the most recently opened document. `target` is null when nothing
- * is open or the named document isn't currently open; `open` is every document
- * the chat has open, so a caller can tell those two apart.
+ * Resolve which open document a per-document UI tool (doc_focus) targets. With
+ * several documents open at once, the caller names one by file path (optionally
+ * narrowed by scope / mount_point); when no path is given we default to the most
+ * recently opened document. Null when nothing is open or the named document
+ * isn't. A document that is closed to characters counts as not open for a
+ * character: the tool's answer names its target.
  */
 async function resolveOpenDocTarget(
-  context: Pick<DocEditToolContext, 'chatId' | 'characterId'>,
+  context: Pick<DocEditToolContext, 'chatId' | 'characterId' | 'projectId' | 'operatorOverride'>,
   selector: { path?: string; scope?: string; mount_point?: string },
-): Promise<{ target: ChatDocument | null; open: ChatDocument[] }> {
+): Promise<ChatDocument | null> {
   const repos = getRepositories();
   const open = await repos.chatDocuments.findOpenForChat(context.chatId);
-  if (open.length === 0) return { target: null, open };
+  const mayName = async (document: ChatDocument) =>
+    context.operatorOverride === true || await mayNameOpenDocument(document, context);
   if (!selector.path) {
     // findOpenForChat is oldest-first, so the last entry is the newest open.
-    return { target: open[open.length - 1], open };
+    for (const document of [...open].reverse()) if (await mayName(document)) return document;
+    if (open.length > 0) logger.debug('doc_focus: every open document is closed to characters', { chatId: context.chatId, open: open.length });
+    return null;
   }
   // A row records its store by id; the caller names it however it likes (its
   // name, `self`, a name it used to carry). Compare the stores, not the words.
@@ -73,13 +78,15 @@ async function resolveOpenDocTarget(
     ? undefined
     : await resolveMountPointRef(selector.mount_point, context.characterId);
   const stores = wanted === undefined ? [] : await repos.docMountPoints.findAll();
-  const match = open.find(
+  const matches = open.filter(
     (d) =>
       d.filePath === selector.path &&
       (selector.scope === undefined || d.scope === selector.scope) &&
       (wanted === undefined || sameStoreRef(d.mountPoint, wanted, stores)),
   );
-  return { target: match ?? null, open };
+  for (const document of matches) if (await mayName(document)) return document;
+  logger.debug('doc_focus: no open document the caller may know of has the path', { chatId: context.chatId, matches: matches.length });
+  return null;
 }
 
 /**
@@ -165,7 +172,7 @@ export async function handleOpenDocument(
   let createdAtPath = false;
   if (filePath && input.create === true) {
     try {
-      const resolved = await resolveDocEditPath(
+      const resolved = await resolvePathToCreate(
         requestedScope,
         filePath,
         await buildWriteResolutionContext({ mount_point: input.mount_point }, context),
@@ -175,7 +182,7 @@ export async function handleOpenDocument(
         return { success: false, error: `A new document must be a text file, such as a .md file: ${filePath}` };
       }
       // character_write:false, a peer's vault, an owner-managed file → refused.
-      await assertCharacterMayWrite(resolved, context);
+      await assertCharacterMayCreateAt(resolved, context);
       if (await movedHereUnread(resolved, context.chatId)) {
         return {
           success: false,
@@ -395,7 +402,7 @@ export async function handleDocFocus(
 ): Promise<{ success: boolean; result?: unknown; error?: string; formattedText?: string }> {
   // Resolve which open document this focus targets so the client scrolls the
   // correct pane when several are open. Pass the identity through in the result.
-  const { target } = await resolveOpenDocTarget(context, {
+  const target = await resolveOpenDocTarget(context, {
     path: input.path,
     scope: input.scope,
     mount_point: input.mount_point,

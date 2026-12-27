@@ -368,10 +368,14 @@ export async function markMailAlertsDelivered(
  * Discard a letter from a vault. Deletes through `deleteDatabaseDocument` —
  * never a raw link delete — so a hard-linked letter loses only this link, a
  * group of one is dissolved, and the file row and its content are collected
- * once no link remains. Returns false when there was no such letter.
+ * once no link remains. It is closed wherever it is open in Document Mode. Returns
+ * false when there was no such letter.
  */
 export async function discardLetter(vaultId: string, path: string): Promise<boolean> {
-  const deleted = await deleteDatabaseDocumentIfExists(vaultId, path);
+  // Loaded when needed: the document core reaches the job host, which releases held letters through here.
+  const { deleteClosingDocuments } = await import('@/lib/documents/core');
+  const deleted = await deleteClosingDocuments(
+    { mountPointId: vaultId, relativePath: path }, () => deleteDatabaseDocumentIfExists(vaultId, path));
   logger.debug('Letter discarded', { vaultId, path, deleted });
   return deleted;
 }

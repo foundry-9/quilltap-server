@@ -491,8 +491,8 @@ const canLinkSymbolically = process.platform !== 'win32';
       expect(await blobAt('doc_delete_blob', 'quay.md', operator)).toMatchObject({ success: false, error: expect.stringContaining('doc_delete_file') });
 
       const character = { characterId: 'char-1', mountPool: { participantMountPointIds: [], groupMountPointIds: [], projectMountPointIds: [shelf], globalMountPointId: null } };
-      for (const [tool, what] of [['doc_write_blob', 'File'], ['doc_delete_blob', 'Blob']] as const) {
-        expect(await blobAt(tool, 'secret.md', character)).toMatchObject({ success: false, error: `${what} not found: alias/secret.md` });
+      for (const [tool, what] of [['doc_write_blob', 'That path cannot be written'], ['doc_delete_blob', 'Blob not found']] as const) {
+        expect(await blobAt(tool, 'secret.md', character)).toMatchObject({ success: false, error: expect.stringContaining(`${what}: alias/secret.md`) });
       }
       expect(await pathsIndexed()).toEqual(['kept/quay.md', 'kept/secret.md']);
     });

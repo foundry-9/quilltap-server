@@ -369,7 +369,7 @@ describe('doc_write_blob', () => {
       const result = await handleWriteBlob({ mount_point: 'Lore', path: 'images/map.png', ...png } as never, ctx);
 
       expect(result.success).toBe(false);
-      expect(result.error).toMatch(/read-only to characters/);
+      expect(result.error).toMatch(/^That path cannot be written: /);
       expect(storeFile).not.toHaveBeenCalled();
     });
 
@@ -410,12 +410,12 @@ describe('doc_write_blob', () => {
     const result = await handleWriteBlob({ mount_point: 'Lore', path: 'scans/deed.pdf', ...payload } as never, ctx);
 
     expect(result.success).toBe(false);
-    expect(result.error).toMatch(/read-only to characters/);
+    expect(result.error).toMatch(/^That path cannot be written: /);
     expect(storeFile).not.toHaveBeenCalled();
     expect(postLibrarianBlobWriteAnnouncement).not.toHaveBeenCalled();
   });
 
-  it('reports a character_read:false file as not found, and says nothing of what it is', async () => {
+  it('answers for a character_read:false file as for a read-only one, and says nothing of what it is', async () => {
     links.findByMountPointAndPath.mockResolvedValue({
       id: 'l8', fileId: 'f8', relativePath: 'Notes/private.md', allowCharacterRead: false, allowCharacterWrite: false,
     });
@@ -427,7 +427,7 @@ describe('doc_write_blob', () => {
     );
 
     expect(result.success).toBe(false);
-    expect(result.error).toMatch(/File not found/);
+    expect(result.error).toMatch(/^That path cannot be written: Notes\/private\.md\./);
     expect(result.error).not.toMatch(/document|blob/i);
     expect(storeFile).not.toHaveBeenCalled();
   });
@@ -443,7 +443,7 @@ describe('doc_write_blob', () => {
     const result = await handleWriteBlob({ mount_point: 'Lore', path: './scans//deed.pdf', ...payload } as never, ctx);
 
     expect(result.success).toBe(false);
-    expect(result.error).toMatch(/read-only to characters/);
+    expect(result.error).toMatch(/^That path cannot be written: /);
     expect(storeFile).not.toHaveBeenCalled();
   });
 
