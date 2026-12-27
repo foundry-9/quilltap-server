@@ -161,6 +161,19 @@ function excludedByPatterns(relativePath: string, excludePatterns: readonly stri
 }
 
 /**
+ * Whether a folder-backed store's patterns have the walk go to this path, of
+ * whatever type. An entry for a file on disk at a path they do not admit is
+ * dropped by the next scan, so whoever is about to make one asks first (#1157).
+ */
+export function admittedByPatterns(
+  mountPoint: Pick<DocMountPoint, 'includePatterns' | 'excludePatterns'>,
+  relativePath: string,
+): boolean {
+  return !excludedByPatterns(relativePath, mountPoint.excludePatterns ?? [])
+    && includedByPatterns(relativePath, mountPoint.includePatterns ?? []);
+}
+
+/**
  * Whether a store indexes this path, and as what: the one file-type gate
  * every indexer asks (#400) — the scan and the watcher, the document core's
  * re-chunk after a write, an operator reindex.
@@ -181,8 +194,7 @@ export function indexedFileType(
 ): SupportedFileType | null {
   const fileType = detectFileType(relativePath);
   if (!fileType || mountPoint.mountType === 'database') return fileType;
-  if (excludedByPatterns(relativePath, mountPoint.excludePatterns ?? [])) return null;
-  return includedByPatterns(relativePath, mountPoint.includePatterns ?? []) ? fileType : null;
+  return admittedByPatterns(mountPoint, relativePath) ? fileType : null;
 }
 
 /**
@@ -262,12 +274,7 @@ function isNotThereError(err: unknown): boolean {
  * failed is no evidence that the file is gone.
  */
 export async function isListedOnDiskNow(mountPoint: DocMountPoint, relativePath: string): Promise<boolean> {
-  if (
-    excludedByPatterns(relativePath, mountPoint.excludePatterns) ||
-    !includedByPatterns(relativePath, mountPoint.includePatterns)
-  ) {
-    return false;
-  }
+  if (!admittedByPatterns(mountPoint, relativePath)) return false;
 
   try {
     // The usual answer, without listing a directory: it is gone.

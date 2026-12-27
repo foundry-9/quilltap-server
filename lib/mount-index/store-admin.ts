@@ -666,6 +666,7 @@ export async function deconvertStoreToFilesystem(
       bytesWritten: deconvertResult.bytesWritten,
       linksAdopted: adopted.linksAdopted,
       linksLeft: adopted.linksLeft,
+      linksKeptInDatabase: adopted.linksKeptInDatabase,
       payloadsCollected,
       embeddingJobsEnqueued,
     });
