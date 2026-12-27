@@ -877,7 +877,11 @@ async function indexFileOnDisk(
   return { status: outcome, chunksCreated: chunks.length };
 }
 
-/** What {@link isClosureOnly} knows an entry by. An entry that has this status for another reason has no chunks either. */
+/**
+ * The status of an entry kept only to close its file. It is not enough to know one
+ * by: a stored blob has it too, with the chunks of its record when it is an album
+ * picture. {@link isClosureOnly} asks the rest.
+ */
 export const CLOSURE_ONLY_STATUS = 'skipped' as const;
 
 /**
@@ -886,9 +890,19 @@ export const CLOSURE_ONLY_STATUS = 'skipped' as const;
  * before the file was put there (`closeBeforeArrival`).
  * When the store does index the path, the file's bytes are unchanged and its text
  * has never been indexed.
+ *
+ * It has no text and no chunks, and is closed beyond what its path asks, or has
+ * since been moved into `Disguises/`, where the path closes everything. A picture
+ * that a deconversion left on disk has the same status and source, and a pass over
+ * its bytes would replace its record's chunks with none (#1154).
  */
-const isClosureOnly = (entry: { source: string; conversionStatus: string }): boolean =>
-  entry.source === 'filesystem' && entry.conversionStatus === CLOSURE_ONLY_STATUS;
+const isClosureOnly = (
+  entry: Pick<DocMountFileLinkWithContent,
+    'source' | 'conversionStatus' | 'relativePath' | 'chunkCount' | 'plainTextLength' | 'allowEmbed' | 'allowCharacterRead' | 'allowCharacterWrite'>,
+): boolean =>
+  entry.source === 'filesystem' && entry.conversionStatus === CLOSURE_ONLY_STATUS
+  && !entry.chunkCount && !entry.plainTextLength
+  && (isClosedBeyondPath(entry.relativePath, flagsOf(entry)) || isUnderDisguisesFolder(entry.relativePath));
 
 /** What {@link isClosedUnread} knows an entry by, with every flag closed. */
 export const CLOSED_UNREAD_STATUS = 'pending' as const;

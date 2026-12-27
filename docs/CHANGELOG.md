@@ -116,6 +116,10 @@
 - Security: When a closed file is copied, moved, renamed or imported under a name that is not Markdown, Quilltap now closes the new name before the file is put there. If that cannot be done, it reports an error and leaves the files as they were. Before, a failed write to the index could leave the new file open.
 - Security: Quilltap no longer deletes, moves or replaces a closed Markdown file on disk when it cannot keep the file's other hard links closed. It reports an error instead, and the file stays.
 - Security: A closed file that is stored as uploaded bytes in a database-backed store is now closed in the same step that stores it, for an upload, a folder sync, a store conversion and a `.qtap` import.
+- A document open in a chat now follows its file when you rename a general, project or group scenario, or rename a folder in the Atlas, Wardrobe, Inventory or Disguises. Before, it stayed on the old path, where nothing exists (#1152).
+- Renaming or re-filing an Atlas entry, garment, inventory item or disguise no longer closes the document a chat has open on it; the document follows the item to its new file. It is still closed when the item is deleted (#1152).
+- An upload that is renamed because it held a path Quilltap needs for a record keeps its open document (#1152).
+- Converting a database-backed document store back to a folder no longer drops the search chunks of an SVG picture in its album, or reports the unchanged picture as modified (#1154).
 
 #### Documentation
 

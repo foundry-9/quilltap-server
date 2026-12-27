@@ -2,7 +2,8 @@
  * A file deleted for the operator is closed wherever it is open (#1151). The
  * delete door (`lib/files/delete-stored-file.ts`) may not import `lib/services`,
  * so whoever calls it for a route hands it `closingOpenDocuments`. This holds
- * every caller to that.
+ * every caller to that, and every caller of a move to the counterpart: the open
+ * documents follow the file (#1152).
  */
 
 import { readSourceFiles } from '../../helpers/source-tree';
@@ -122,4 +123,40 @@ it('passes watchRemoval to every sync a route runs', () => {
     .filter(({ rel, text }) => !rel.includes('__tests__') && rel !== 'lib/mount-index/sync/index.ts' && codeOf(text).includes('syncMountPoint('));
   expect(callers.length).toBeGreaterThan(0);
   for (const { text } of callers) expect(codeOf(text)).toMatch(/syncMountPoint\([^;]*watchRemoval/);
+});
+
+/** A call of a function that moves a file or a folder in a store, under its own name. */
+const MOVE = /(?<!function |\.)\b(?:moveDatabaseFile|moveDatabaseDocument|moveDatabaseFolder|renameDocument)\(/g;
+
+/** What a caller of those does, so that the open documents follow: once for each move. */
+const FOLLOWS = /(?<!function )\b(?:sweepChatDocumentsAfter(?:Folder)?Move|followMovedFiles|followMovedFolder)\(/g;
+const followsEach = (text: string): boolean => {
+  const code = codeOf(text);
+  return (code.match(FOLLOWS) ?? []).length >= (code.match(MOVE) ?? []).length;
+};
+
+/** Callers that sweep nothing, and why. */
+const MOVE_EXEMPT: Record<string, string> = {
+  'lib/mount-index/database-store.ts': 'the store\'s own moves; their callers sweep',
+  'lib/documents/core/move.ts': 'the document core\'s own rename; its callers sweep',
+  'lib/documents/operator-doc-http.ts': 'answers the two Document Mode rename routes, which sweep after it',
+  'lib/startup/sync-conversation-summary-titles.ts': 'Quilltap\'s own summary of a conversation, renamed at start-up',
+};
+
+it('has the open documents follow every move in a store, or says why not', () => {
+  const callers = readSourceFiles({ roots: ['lib', 'server'], extensions: ['.ts'] })
+    .filter(({ text }) => (codeOf(text).match(MOVE) ?? []).length > 0);
+  expect(callers.map(({ rel }) => rel)).toEqual(expect.arrayContaining([
+    'lib/scenarios/location.ts', 'lib/mount-index/item-folder-ops.ts', 'lib/mount-index/vault-projection.ts', 'lib/characters/vault/items.ts',
+  ]));
+  expect(callers.filter(({ rel, text }) => !(rel in MOVE_EXEMPT) && !followsEach(text)).map(({ rel }) => rel)).toEqual([]);
+  expect(Object.keys(MOVE_EXEMPT).filter((rel) => !callers.some((caller) => caller.rel === rel))).toEqual([]);
+});
+
+it.each([
+  ['a move that sweeps nothing', "import { sweepChatDocumentsAfterMove } from '@/lib/documents/core';\nawait moveDatabaseDocument(id, a, b);", false],
+  ['a second move that sweeps nothing', 'await moveDatabaseDocument(id, a, b);\nawait sweepChatDocumentsAfterMove(at);\nawait moveDatabaseFolder(id, c, d);', false],
+  ['a move that sweeps', 'await moveDatabaseFolder(id, a, b);\nawait sweepChatDocumentsAfterFolderMove(at);', true],
+])('sees through %s', (_what, text, follows) => {
+  expect(followsEach(text)).toBe(follows);
 });
