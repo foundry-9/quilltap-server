@@ -146,7 +146,6 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
-  createCache('mount-index.closed-entries-gone').clear();
   jest.mocked(enqueueEmbeddingJobsForMountPoint).mockClear();
   for (const { id, root: folder } of made.splice(0)) {
     for (const link of await links().findByMountPointId(id)) await links().deleteWithGC(link.id);

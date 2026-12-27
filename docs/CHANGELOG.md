@@ -22,6 +22,7 @@
 
 - `changeOpenDocuments` (`lib/chat-documents/document-mode.ts`) is the door for a change to which documents a chat has open together with its mode; it holds realtime hints back until the change has ended (`holdRealtimeWhile`). A gate test counts, in each file, the calls of `refreshDocumentMode` and the writes of `documentMode` together against the calls of the door, comments left out. Applying a job's writes holds the hints the same way when a document the job opened waits for a file move.
 - The fixed folders of an owned store are one list (`lib/mount-index/tier-item-folders.ts`: `itemFolderFamilyOf`, `isStateFolderPath`, `fixedFolderOf`), which Search & Replace and store conversion both ask. A gate test fails when either names such a folder itself. `classifyMountOrThrow` is `classifyMount` for a caller that acts on "no owner": a failed read throws.
+- The tests no longer fail now and then with a `.txt` file indexed as closed to characters. The scanner remembers closed files whose index entries went, by text and inode number, and a later test's new file with the same text could be handed the same inode number. `jest.setup.ts` now clears that memory before every test, unit and integration (#1167).
 - The gate test for deletes that close open documents now counts each `watchRemoval` against each delete in a file, comments and imports left out. A file with several deletes used to pass when only one of them closed (#1155).
 
 ### 5.0.4
