@@ -635,6 +635,63 @@ const canLinkSymbolically = process.platform !== 'win32';
         expect(await notices(there)).toEqual([]);
       });
 
+      describe('renamed by a projection', () => {
+        const entry = { name: 'New Quay', at: 'Atlas/Old Quay.md' };
+        const project = () => projectArrayIntoVaultFolder(
+          vault, 'Atlas', [entry], (one) => ({ fileName: `${one.name}.md`, content: 'The quay.' }), characterId,
+          { currentPathOf: (one) => one.at });
+        /** The projection as a character's tool runs it in an autonomous room: buffered, then applied by the parent. */
+        const projectInJob = async (beforeApply: () => Promise<unknown>) => {
+          const { __resetProxyCacheForTesting, flushPendingWrites, getChildRepositoriesProxy, runWithJobScope } =
+            await import('@/lib/background-jobs/child/child-repositories-proxy');
+          const { provideChildRepositories, _resetRepositoriesForTesting } = await import('@/lib/repositories/factory');
+          const { applyWritesUnsafe } = await import('@/lib/background-jobs/host/job-dispatcher');
+          provideChildRepositories(getChildRepositoriesProxy);
+          const saved = process.env.QUILLTAP_JOB_CHILD;
+          process.env.QUILLTAP_JOB_CHILD = '1';
+          // The container is kept once it is built: the next one asked for is the child's.
+          _resetRepositoriesForTesting();
+          let writes;
+          try {
+            writes = await runWithJobScope('job-1159', async () => {
+              await project();
+              return flushPendingWrites();
+            });
+          } finally {
+            if (saved === undefined) delete process.env.QUILLTAP_JOB_CHILD;
+            else process.env.QUILLTAP_JOB_CHILD = saved;
+            __resetProxyCacheForTesting();
+            _resetRepositoriesForTesting();
+          }
+          await beforeApply();
+          await applyWritesUnsafe('job-1159', writes, 'AUTONOMOUS_ROOM_TURN', there);
+        };
+        let renamed: string;
+        let stale: string;
+        beforeEach(async () => {
+          await writeDatabaseDocument(vault, 'Atlas/Old Quay.md', 'The quay.');
+          await writeDatabaseDocument(vault, 'Atlas/Stale.md', 'An entry that has gone.');
+          renamed = await openIn(there, 'Atlas/Old Quay.md', 'document_store', vault);
+          stale = await openIn(there, 'Atlas/Stale.md', 'document_store', vault);
+        });
+
+        it('follows the record to its new file, and one that has gone is closed', async () => {
+          await project();
+          expect(await row(renamed)).toMatchObject({ filePath: 'Atlas/New Quay.md', isActive: true });
+          expect((await row(stale))?.isActive).toBe(false);
+        });
+
+        it('follows it at the end of a turn in an autonomous room (#1159)', async () => {
+          await projectInJob(async () => {
+            // Nothing is saved before the parent has made the writes.
+            expect(await row(renamed)).toMatchObject({ filePath: 'Atlas/Old Quay.md', isActive: true });
+          });
+          expect(await row(renamed)).toMatchObject({ filePath: 'Atlas/New Quay.md', displayTitle: 'New Quay.md', isActive: true });
+          expect((await row(stale))?.isActive).toBe(false);
+          expect(await repos().chats.findById(there)).toMatchObject({ documentMode: 'split' });
+        });
+      });
+
       it('stays open when nothing was deleted', async () => {
         await writeDatabaseDocument(vault, 'Atlas/Kept.md', 'Kept.');
         const id = await openIn(there, 'Atlas/Kept.md', 'document_store', vault);

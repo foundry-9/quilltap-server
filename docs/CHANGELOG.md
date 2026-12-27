@@ -7,6 +7,8 @@
 #### Fixes
 
 - A file that a scan could not index is now indexed again by the next scan that can read it, even when its bytes have not changed, and the failure note is cleared. Before, a file closed to characters at a path its store had left out was never chunked or searchable once a scan had failed on it and the store began to index that path (#1161).
+- In an autonomous room, when a character renames an Atlas entry, garment, inventory item or disguise, a document that a chat has open on it now follows the item to its new file at the end of the turn. Before, the document was closed (#1159).
+- A conversation summary file that is renamed at start-up to match its chat's new title keeps the document a chat has open on it. Before, the open document stayed on the old path, where nothing exists (#1160).
 
 ### 5.0.4
 

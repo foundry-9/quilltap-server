@@ -16,7 +16,8 @@
  *   - renames the file to the chat's current title (the same name rule the
  *     writer uses — {@link summaryFileName}, falling back to
  *     {@link disambiguatedSummaryFileName} when another conversation holds the
- *     name). A rename moves the link row only, so chunks and embeddings stay.
+ *     name). A rename moves the link row only, so chunks and embeddings stay,
+ *     and a document a chat has open on the file follows it to the new name.
  *   - rewrites the frontmatter `conversationTitle` when it differs. The write
  *     re-chunks the file and queues its embedding again; frontmatter is stripped
  *     before chunking, so the vectors come back the same, but the document layer
@@ -48,6 +49,7 @@ import {
   moveDatabaseDocument,
   databaseDocumentExists,
 } from '@/lib/mount-index/database-store';
+import { sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import { parseFrontmatter, updateFrontmatterInContent } from '@/lib/doc-edit/markdown-parser';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -185,6 +187,14 @@ export async function syncConversationSummaryTitles(): Promise<ConversationSumma
           });
         } else if (target !== path) {
           await moveDatabaseDocument(mountPointId, path, target);
+          // A chat may have the file open in Document Mode (#1160).
+          await sweepChatDocumentsAfterMove({
+            scope: 'document_store',
+            mountPoint: mountPointId,
+            mountPointId,
+            oldFilePath: path,
+            newFilePath: target,
+          });
           logger.debug('Renamed conversation summary to current chat title', {
             characterId: character.id,
             chatId,

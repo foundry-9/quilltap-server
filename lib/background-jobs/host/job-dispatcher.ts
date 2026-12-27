@@ -533,6 +533,8 @@ export async function applyWritesUnsafe(
 
   // Before the realtime hints go out, so that what they have read again is right.
   if (movesFiles) await followOpenDocuments(writes, documents.made, opens, jobId);
+  // Before the closing: a document that has followed its record is open on no deleted file.
+  await followRenamedRecords(documents.removed, documents.written, jobId);
   await closeDeletedDocuments(documents.removed, chatId, jobId);
 
   // After every partition commits, drop the per-job staging directory so we
@@ -733,6 +735,8 @@ interface RemovedFile extends FileAddress {
   hiddenFromCharacters: boolean;
   /** Who is said to have deleted it; without one, nobody is told. */
   deletedBy?: RemovedFileOrigin['deletedBy'];
+  /** The renames its delete ended ({@link followRenamedRecords}). */
+  renames?: RemovedFileOrigin['renames'];
 }
 
 /** The buffered write that deletes a file from a store. */
@@ -1313,7 +1317,8 @@ async function databaseDeleteOf(w: ChildWritePayload): Promise<RemovedFile | nul
     mountPointId: link.mountPointId,
     relativePath: link.relativePath,
     hiddenFromCharacters: link.allowCharacterRead === false || isUnderDisguisesFolder(link.relativePath),
-    ...(origin ? { deletedBy: origin.deletedBy } : {}),
+    ...(origin?.deletedBy ? { deletedBy: origin.deletedBy } : {}),
+    ...(origin?.renames?.length ? { renames: origin.renames } : {}),
   };
 }
 
@@ -1600,6 +1605,48 @@ async function followOpenDocuments(
   log.debug('Open documents settled after a batch that moves files', {
     jobId, moves: made.size, waited: waiting.size, followed,
   });
+}
+
+/**
+ * Point the open documents of every record a batch renamed at its new file. A
+ * projection renames a record's file by writing the new one and deleting the old
+ * (`projectArrayIntoVaultFolder`), which the parent would take for a file that
+ * was deleted and close its documents; in the Salon they follow (#1152, #1159).
+ * The job child reports the renames with each delete that ended one, and cannot
+ * save the rows itself (`rowMover`). A rename counts only when the batch saved
+ * the write at its new path: where that was refused, the record is not there,
+ * and the delete closes the documents as before. Best-effort.
+ */
+async function followRenamedRecords(
+  removed: readonly RemovedFile[],
+  written: ReplayedDocuments['written'],
+  jobId: string,
+): Promise<void> {
+  const byStore = new Map<string, Map<string, { from: string; to: string }>>();
+  for (const { mountPointId, renames } of removed) {
+    for (const { from, to } of renames ?? []) {
+      if (typeof from !== 'string' || typeof to !== 'string' || !from || !to) continue;
+      const moves = byStore.get(mountPointId) ?? new Map<string, { from: string; to: string }>();
+      moves.set(`${foldStorePath(from)}\u0000${foldStorePath(to)}`, { from, to });
+      byStore.set(mountPointId, moves);
+    }
+  }
+  if (byStore.size === 0) return;
+  try {
+    const saved = new Set(written.values());
+    const { followMovedFiles } = await import('@/lib/mount-index/vault-projection');
+    let followed = 0;
+    let left = 0;
+    for (const [mountPointId, moves] of byStore) {
+      const made = [...moves.values()].filter(({ to }) => saved.has(documentAddress({ mountPointId, relativePath: to })));
+      left += moves.size - made.length;
+      followed += made.length;
+      await followMovedFiles(mountPointId, made);
+    }
+    log.debug('Open documents followed the records a batch renamed', { jobId, followed, left });
+  } catch (err) {
+    log.error('Could not have the open documents follow the records a committed batch renamed', { jobId, error: getErrorMessage(err) });
+  }
 }
 
 /**

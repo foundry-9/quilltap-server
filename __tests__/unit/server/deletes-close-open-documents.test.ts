@@ -140,7 +140,6 @@ const MOVE_EXEMPT: Record<string, string> = {
   'lib/mount-index/database-store.ts': 'the store\'s own moves; their callers sweep',
   'lib/documents/core/move.ts': 'the document core\'s own rename; its callers sweep',
   'lib/documents/operator-doc-http.ts': 'answers the two Document Mode rename routes, which sweep after it',
-  'lib/startup/sync-conversation-summary-titles.ts': 'Quilltap\'s own summary of a conversation, renamed at start-up',
 };
 
 it('has the open documents follow every move in a store, or says why not', () => {
