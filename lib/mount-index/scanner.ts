@@ -740,8 +740,10 @@ async function indexFileOnDisk(
   // Under a Markdown name the text says it all.
   const closedAs = (fileType === 'markdown' ? undefined : closedBefore) ?? DEFAULT_DOCUMENT_POLICY;
   // An entry closed because its text could not be read when it moved says nothing of the
-  // text, and one kept while the store left the file out has no chunks of it.
-  const force = forced || (existing !== null && (isClosedUnread(existing) || isClosureOnly(existing)));
+  // text, and one kept while the store left the file out has no chunks of it. Nor is
+  // one a scan could not index known to hold what its file does: its hash may be of
+  // bytes that were never chunked, as when it was kept only to close the file (#1161).
+  const force = forced || (existing !== null && (isClosedUnread(existing) || isClosureOnly(existing) || isFailedScan(existing)));
   if (names.markdown === 'unknown' && !hasFrontmatter && (force || existing?.sha256 !== sha256)) {
     // Closed flags would hold for good, and open ones would let search have the
     // text. Until its names can be looked for, the gates ask the file itself.
@@ -903,6 +905,14 @@ const isClosureOnly = (
   entry.source === 'filesystem' && entry.conversionStatus === CLOSURE_ONLY_STATUS
   && !entry.chunkCount && !entry.plainTextLength
   && (isClosedBeyondPath(entry.relativePath, flagsOf(entry)) || isUnderDisguisesFolder(entry.relativePath));
+
+/**
+ * Whether a scan marked the entry as one it could not index (`scanMountPoint`).
+ * The mark replaces whatever the status said before, so nothing can be told from
+ * it but that the file is to be indexed again, changed or not.
+ */
+const isFailedScan = (entry: { source: string; conversionStatus: string }): boolean =>
+  entry.source === 'filesystem' && entry.conversionStatus === 'failed';
 
 /** What {@link isClosedUnread} knows an entry by, with every flag closed. */
 export const CLOSED_UNREAD_STATUS = 'pending' as const;

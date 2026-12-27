@@ -2,6 +2,12 @@
 
 ## Recent Changes
 
+### 5.0.5
+
+#### Fixes
+
+- A file that a scan could not index is now indexed again by the next scan that can read it, even when its bytes have not changed, and the failure note is cleared. Before, a file closed to characters at a path its store had left out was never chunked or searchable once a scan had failed on it and the store began to index that path (#1161).
+
 ### 5.0.4
 
 #### Fixes
