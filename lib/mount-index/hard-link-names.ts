@@ -405,6 +405,50 @@ export function noteEntryGone(entry: DocMountFileLinkWithContent): void {
   recentlyGone.set(entry.sha256, [gone, ...(recentlyGone.peek(entry.sha256) ?? [])].slice(0, MAX_GONE_PER_TEXT));
 }
 
+/** A file on disk as plain text: it crosses to the parent. */
+const fileKey = ({ dev, ino }: Inode): string => `${dev}:${ino}`;
+
+/**
+ * The file at a path ({@link forgetFreedFile}'s key), when the path is its only
+ * name: taking the name off the disk then frees its number for the next file the
+ * disk makes. Null for a symbolic link, of which only the link goes, for a file
+ * with another hard link, which lives on under it, and for one that cannot be
+ * looked at. Asked just before the name is removed; a hard link made in between
+ * is not seen.
+ */
+export async function fileWithOneName(absolutePath: string): Promise<string | null> {
+  try {
+    const stat = await fs.lstat(absolutePath, { bigint: true });
+    return stat.isFile() && stat.nlink === BigInt(1) ? fileKey(stat) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Forget the closed files that were last seen as a file Quilltap itself has just
+ * removed for good ({@link fileWithOneName}, and an unlink that succeeded). Such a
+ * file is under no other name, and the disk hands its number to a file it makes
+ * later, which {@link mayBeSameFile} would take for the closed one when it holds
+ * the same text (#1169). True of every file remembered at that number, whenever it
+ * went: the number was free to be given again. One that was never seen at its path
+ * stays remembered, since nothing says which file it was, and so does one that
+ * another program deleted.
+ */
+export function forgetFreedFile(freed: string): void {
+  let forgotten = 0;
+  for (const sha256 of recentlyGone.keys()) {
+    const gone = recentlyGone.peek(sha256);
+    if (!gone) continue;
+    const kept = gone.filter(({ seen }) => seen === null || fileKey(seen.file) !== freed);
+    if (kept.length === gone.length) continue;
+    forgotten += gone.length - kept.length;
+    if (kept.length === 0) recentlyGone.delete(sha256);
+    else recentlyGone.set(sha256, kept);
+  }
+  if (forgotten > 0) logger.debug('Forgot closed files that Quilltap removed from the disk itself', { freed, forgotten });
+}
+
 /**
  * Whether a file with a closed one's text may be the very file. Its number on disk
  * says so and not the disk's own, which can change when a drive is plugged in again.

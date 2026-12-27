@@ -78,6 +78,8 @@ import { convertStoreToDatabase } from '@/lib/mount-index/store-admin';
 import { adoptDiskAsSource, writeStoreToDirectory } from '@/lib/mount-index/conversion';
 import { syncMountPoint } from '@/lib/mount-index/sync';
 import { markdownNameOnDisk } from '@/lib/mount-index/names-on-disk';
+import { fileWithOneName, forgetFreedFile } from '@/lib/mount-index/hard-link-names';
+import { changeFolderStoreIndex } from '@/lib/mount-index/folder-store-index';
 import { policyOfFileChangedSince, policyOfUnindexedFile } from '@/lib/mount-index/unindexed-file-policy';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler';
@@ -869,6 +871,73 @@ describe('a closed Markdown file that another program renames', () => {
     expect(await flagsAt('sealed.md')).toBeNull();
     expect(await flagsAt(target)).toEqual(CLOSED);
     expect(await flagsAt('Private/other.txt')).toBeNull();
+  });
+});
+
+describe('a closed Markdown file that Quilltap itself takes off the disk', () => {
+  const remembered = () => createCache<unknown[]>('mount-index.closed-entries-gone');
+
+  it('is not taken for a new file of the same text, in its store or in another (#1169)', async () => {
+    ({ id: store, root } = await openStore('filesystem'));
+    const annex = await openStore('filesystem');
+    await put('sealed.md', closing);
+    await scan();
+    await deleteFile({ mountPointId: store, relativePath: 'sealed.md' });
+    expect(remembered().size).toBe(0);
+    // Whatever number the disk gives them, the closed file's own included.
+    await put('fresh.txt', closing);
+    await fs.writeFile(path.join(annex.root, 'fresh.txt'), closing);
+    await scan();
+    await scan(annex.id);
+    expect([await flagsAt('fresh.txt'), await flagsAt('fresh.txt', annex.id)]).toEqual([OPEN, OPEN]);
+  });
+
+  it('is not taken for a new file in the store it was moved out of', async () => {
+    ({ id: store, root } = await openStore('filesystem'));
+    const annex = await openStore('filesystem');
+    await put('sealed.md', closing);
+    await scan();
+    await moveFile({ sourceMountPointId: store, sourcePath: 'sealed.md', destMountPointId: annex.id, destPath: 'sealed.md' });
+    expect(remembered().size).toBe(0);
+    await put('fresh.txt', closing);
+    await scan();
+    expect([await flagsAt('fresh.txt'), await flagsAt('sealed.md', annex.id)]).toEqual([OPEN, CLOSED]);
+  });
+
+  it('is forgotten when the folder watcher removed its entry first', async () => {
+    ({ id: store, root } = await openStore('filesystem'));
+    await put('sealed.md', closing);
+    await scan();
+    const freed = await fileWithOneName(at('sealed.md'));
+    await fs.rm(at('sealed.md'));
+    await removeMountFile(store, 'sealed.md');
+    expect(remembered().size).toBe(1);
+    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: store, relativePath: 'sealed.md' }, freed: freed! });
+    expect(remembered().size).toBe(0);
+  });
+
+  it('is still known when another program deleted it, or when it lives on under another name', async () => {
+    ({ id: store, root } = await openStore('filesystem'));
+    await put('sealed.md', closing);
+    await put('kept.md', text('character_read: false', 'Under two names.'));
+    await scan();
+    await fs.rm(at('sealed.md'));
+    await scan();
+    expect(remembered().size).toBe(1);
+    forgetFreedFile('0:0');
+    expect(remembered().size).toBe(1);
+
+    if (process.platform === 'win32') return;
+    const outside = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'hard-link-closure-outside-')));
+    try {
+      await fs.link(at('kept.md'), path.join(outside, 'kept.txt'));
+      expect(await fileWithOneName(at('kept.md'))).toBeNull();
+      await fs.symlink(path.join(outside, 'kept.txt'), at('pointer.txt'));
+      expect(await fileWithOneName(at('pointer.txt'))).toBeNull();
+      expect(await fileWithOneName(at('nothing.txt'))).toBeNull();
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
   });
 });
 

@@ -44,7 +44,7 @@ import { withIndexPathLock } from './index-path-lock';
 import { reindexLinkGroupSiblings } from './link-groups';
 import { publishMountChange } from './realtime';
 import { resolveFsAbsolute } from './resolve-fs-absolute';
-import { flagsOf, flagsToClose, holdsOtherBytes, isMarkdownNameOfClosedLink } from './hard-link-names';
+import { flagsOf, flagsToClose, forgetFreedFile, holdsOtherBytes, isMarkdownNameOfClosedLink } from './hard-link-names';
 import { CLOSED_UNREAD_STATUS, CLOSURE_ONLY_STATUS, closeNamesOnDisk, detectFileType, indexedFileType, processMountFile, removeMountFile } from './scanner';
 import { detectNativeText } from './path-utils';
 import { foldStorePath, sameStorePath } from './store-path-fold';
@@ -69,7 +69,8 @@ export type FolderStoreIndexChange =
   | { kind: 'file-arriving'; file: StorePath; sha256: string; sizeBytes: number; closedAs: DocumentPolicy }
   | { kind: 'arrival-undone'; file: StorePath; sha256: string; flagsBefore: DocumentPolicy | null }
   | { kind: 'file-moved'; linkId: string; from: StorePath; to: StorePath }
-  | { kind: 'file-removed'; file: StorePath }
+  /** `freed`: the file, when Quilltap took its only name off the disk itself (`fileWithOneName`): it is not one that another program renamed. */
+  | { kind: 'file-removed'; file: StorePath; freed?: string }
   /** Asked before the disk is changed: see {@link beforeNameLeaves}. */
   | { kind: 'name-leaving'; mountPointId: string; absolutePath: string }
   | { kind: 'upload-removed'; linkId: string; file: StorePath }
@@ -199,6 +200,8 @@ async function applyChange(change: FolderStoreIndexChange): Promise<void> {
     }
     case 'file-removed':
       await removeMountFile(change.file.mountPointId, change.file.relativePath);
+      // After the entry has gone, whoever removed it: the folder watcher may have been first.
+      if (change.freed) forgetFreedFile(change.freed);
       return;
     case 'name-leaving':
       if (await closeNamesOnDisk(change.absolutePath) > 0) throw new Error('A name of the file could not be closed');

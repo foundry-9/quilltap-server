@@ -2,6 +2,16 @@
 
 ## Recent Changes
 
+### 5.0.6
+
+#### Fixes
+
+- A new text file that is not Markdown (`.txt` and the like) is no longer closed to characters and left out of embedding because it holds the same text as a closed file that Quilltap deleted, or moved to another store, in the last hour. Before, the new file was closed when it was saved in the same store within a minute, or when the disk gave it the deleted file's inode number. A closed file that another program deleted is still remembered for an hour, so a new file with its text can still be closed this way (#1169).
+
+#### Internal
+
+- A delete or a cross-store move of a file in a folder-backed store now tells the index which file it removed for good (`fileWithOneName`, sent as `freed` on the `file-removed` change), and `forgetFreedFile` (`lib/mount-index/hard-link-names.ts`) drops what the scanner remembered of closed files last seen as that file. A file with another hard link, a symbolic link, and a name that was already gone are not reported.
+
 ### 5.0.5
 
 #### Fixes

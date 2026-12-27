@@ -65,7 +65,7 @@ import { reindexLinkGroupSiblings } from './link-groups';
 import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
 import { DEFAULT_DOCUMENT_POLICY, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
-import { hasMarkdownNameElsewhere, policyAsHardLink } from './hard-link-names';
+import { fileWithOneName, hasMarkdownNameElsewhere, policyAsHardLink } from './hard-link-names';
 import { getErrorMessage } from '@/lib/error-utils';
 
 // Re-exported so existing imports from '@/lib/mount-index/file-ops' keep
@@ -1219,17 +1219,20 @@ async function deleteAtSource(
   if (isFilesystemMount(mp)) {
     const abs = await resolveFsEntry(mp, relativePath);
     await beforeNameLeaves(mp, abs);
+    // The file, when this removes it for good: the index then knows it was no rename by another program.
+    let freed = await fileWithOneName(abs) ?? undefined;
     try {
       await fs.unlink(abs);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      freed = undefined;
     }
     if (sourceInfo.linkId) {
       const indexedAt = sourceInfo.indexedPath ?? relativePath;
       logger.debug('Dropping the index entry of a file moved out of a folder-backed store', {
-        mountPointId: mp.id, relativePath, indexedAt,
+        mountPointId: mp.id, relativePath, indexedAt, freed: freed !== undefined,
       });
-      await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath: indexedAt } });
+      await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath: indexedAt }, freed });
     }
     return;
   }
@@ -1285,10 +1288,13 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
   }
   const abs = isAnotherFile ? null : found;
   if (abs !== null) await beforeNameLeaves(mp, abs);
+  // The file, when this removes it for good: not when its name was already gone, which says nothing of the file.
+  let freed = abs === null ? undefined : await fileWithOneName(abs) ?? undefined;
   try {
     if (abs !== null) await fs.unlink(abs);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    freed = undefined;
     if (!isUpload) await assertStoreFolderReachable(mp, relativePath);
   }
   if (isUpload) {
@@ -1296,7 +1302,7 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
     // child too: the job may put a file on disk at the path next (#1131).
     await changeFolderStoreIndex({ kind: 'upload-removed', linkId: link.id, file: { mountPointId: mp.id, relativePath } });
   } else if (link) {
-    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath } });
+    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath }, freed });
   }
   const entryLink = isAnotherFile || sameStorePath(entryRel, relativePath)
     ? null
@@ -1306,7 +1312,7 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
     logger.debug('Dropping the index entry of a file deleted through a linked folder', {
       mountPointId: mp.id, relativePath, indexedAt: entryRel,
     });
-    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath: entryRel } });
+    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath: entryRel }, freed });
   }
   if (link || dropsEntryLink) refreshStatsUnwatched(mp.id);
   return abs === null ? 'upload-only' : 'path-cleared';
