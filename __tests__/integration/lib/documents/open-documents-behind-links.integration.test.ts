@@ -386,6 +386,35 @@ const canLinkSymbolically = process.platform !== 'win32';
       expect((await repos().docMountPoints.findById(shelf))?.conversionStatus).toBe('idle');
     });
 
+    it('leaves an owned store\'s Tools folder where it is when photos was a link to it', async () => {
+      await fs.mkdir(inShelf('Tools'));
+      await fs.writeFile(inShelf('Tools/notes.md'), 'tools');
+      await fs.symlink('Tools', inShelf('photos'));
+      await scanMountPoint((await repos().docMountPoints.findById(shelf))!);
+      const project = await repos().projects.create({ name: `Harbor tools ${randomUUID()}`, description: '' } as never);
+      await repos().projects.update(project.id, { officialMountPointId: shelf } as never).catch(() => undefined);
+      await convertStoreToDatabase(shelf);
+      const paths = (await repos().docMountFileLinks.findByMountPointId(shelf)).map((link) => link.relativePath).sort();
+      expect(paths).toEqual(['Tools/notes.md', 'kept/maps/pier.md', 'kept/quay.md']);
+    });
+
+    it('leaves the folder where it is when whose the store is could not be read', async () => {
+      await fs.mkdir(inShelf('Atlas'));
+      await fs.writeFile(inShelf('Atlas/Old Town.md'), 'old town');
+      await fs.symlink('Atlas', inShelf('photos'));
+      await scanMountPoint((await repos().docMountPoints.findById(shelf))!);
+      const read = jest.spyOn(repos().projects, 'findByStorePointerRawOrThrow').mockRejectedValue(new Error('the database is busy'));
+      try {
+        await convertStoreToDatabase(shelf);
+        expect(read).toHaveBeenCalled();
+      } finally {
+        read.mockRestore();
+      }
+      const paths = (await repos().docMountFileLinks.findByMountPointId(shelf)).map((link) => link.relativePath).sort();
+      expect(paths).toEqual(['Atlas/Old Town.md', 'kept/maps/pier.md', 'kept/quay.md']);
+      expect((await repos().docMountPoints.findById(shelf))?.conversionStatus).toBe('idle');
+    });
+
     it('re-files a folder named like an item folder in a store that belongs to no one', async () => {
       await fs.mkdir(inShelf('Atlas'));
       await fs.writeFile(inShelf('Atlas/Old Town.md'), 'old town');

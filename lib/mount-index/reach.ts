@@ -42,7 +42,7 @@
  * @module mount-index/reach
  */
 
-import { getGeneralMountPointId } from '@/lib/instance-settings';
+import { getGeneralMountPointId, getGeneralMountPointIdOrThrow } from '@/lib/instance-settings';
 import { logger } from '@/lib/logger';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
@@ -580,10 +580,48 @@ export async function classifyMount(
   mountPointId: string,
   repos: Pick<RepositoryContainer, 'characters' | 'projects' | 'groups'> = getRepositories(),
 ): Promise<MountOwnerInfo | null> {
-  if (mountPointId === (await getGeneralMountPointId())) {
+  return classify(mountPointId, {
+    general: getGeneralMountPointId,
+    character: (id) => repos.characters.findByStorePointerRaw(id),
+    project: (id) => repos.projects.findByStorePointerRaw(id),
+    group: (id) => repos.groups.findByStorePointerRaw(id),
+  });
+}
+
+/**
+ * {@link classifyMount} for a caller that does something to a store because it
+ * belongs to no one (a conversion re-files a folder whose name would otherwise
+ * be an owner's, #1164). Each of the reads above answers null when it fails, so
+ * there "could not read" is "no owner"; here a failed read throws, and null
+ * means that every read was made and found nothing.
+ *
+ * @throws whatever a read threw
+ */
+export async function classifyMountOrThrow(
+  mountPointId: string,
+  repos: Pick<RepositoryContainer, 'characters' | 'projects' | 'groups'> = getRepositories(),
+): Promise<MountOwnerInfo | null> {
+  return classify(mountPointId, {
+    general: getGeneralMountPointIdOrThrow,
+    character: (id) => repos.characters.findByStorePointerRawOrThrow(id),
+    project: (id) => repos.projects.findByStorePointerRawOrThrow(id),
+    group: (id) => repos.groups.findByStorePointerRawOrThrow(id),
+  });
+}
+
+/** The reads {@link classify} makes; the two callers differ only in what a failed one does. */
+interface OwnerReads {
+  general: () => Promise<string | null>;
+  character: (mountPointId: string) => Promise<unknown>;
+  project: (mountPointId: string) => Promise<{ id: string; name: string } | null>;
+  group: (mountPointId: string) => Promise<{ id: string; name: string } | null>;
+}
+
+async function classify(mountPointId: string, reads: OwnerReads): Promise<MountOwnerInfo | null> {
+  if (mountPointId === (await reads.general())) {
     return { scope: 'general', ownerId: null, ownerName: 'Quilltap General', archived: false };
   }
-  const character = (await repos.characters.findByStorePointerRaw(mountPointId)) as ReachCharacterRow | null;
+  const character = (await reads.character(mountPointId)) as ReachCharacterRow | null;
   if (character) {
     return {
       scope: 'character',
@@ -593,9 +631,9 @@ export async function classifyMount(
       character,
     };
   }
-  const project = await repos.projects.findByStorePointerRaw(mountPointId);
+  const project = await reads.project(mountPointId);
   if (project) return { scope: 'project', ownerId: project.id, ownerName: project.name, archived: false };
-  const group = await repos.groups.findByStorePointerRaw(mountPointId);
+  const group = await reads.group(mountPointId);
   if (group) return { scope: 'group', ownerId: group.id, ownerName: group.name, archived: false };
   return null;
 }

@@ -54,11 +54,9 @@ import { PROJECT_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/projects/project-store/
 import { GROUP_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/groups/group-store/schema';
 import { SUMMARIES_FOLDER } from '@/lib/file-storage/conversation-summary-vault-bridge';
 import { COMMONPLACE_FOLDER } from '@/lib/memory/commonplace-file';
-import { TOOLS_FOLDER } from '@/lib/pascal/custom-tool.types';
-import { THEME_DRAFTS_FOLDER } from '@/lib/themes/drafts/location';
 import { PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
 import { linkedAlbumFolder } from '@/lib/photos/album-places';
-import { itemFolderFamilyOf } from '@/lib/mount-index/tier-item-folders';
+import { isStateFolderPath, itemFolderFamilyOf } from '@/lib/mount-index/tier-item-folders';
 import { EDITABLE_TEXT_FILE_TYPES, type DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { rewriteDocumentText } from '../structured-text';
 import type { ReplaceTargetId } from '../targets';
@@ -96,8 +94,6 @@ const IDS = [
 // One folding rule for a store path segment, the store's own.
 const fold = foldStorePath;
 
-/** Folders that are never prose, in any owned store. */
-const SKIPPED_FOLDERS = new Set([TOOLS_FOLDER, THEME_DRAFTS_FOLDER, PHOTOS_FOLDER].map(fold));
 /** Mirrors in a character's vault, rewritten with their sources. */
 const VAULT_MIRROR_FOLDERS = new Set([SUMMARIES_FOLDER, COMMONPLACE_FOLDER].map(fold));
 /** A character's managed folders: the Characters class writes them. */
@@ -147,7 +143,8 @@ export function classifyStoreDocument(
     return 'documents';
   }
 
-  if (SKIPPED_FOLDERS.has(first)) return null;
+  // Never prose, in any owned store: code and state (`Tools/`, `Themes/`) and the album.
+  if (isStateFolderPath(relativePath) || first === fold(PHOTOS_FOLDER)) return null;
   if (owner === 'character') {
     if (VAULT_MANAGED_FOLDERS.has(first) || VAULT_MIRROR_FOLDERS.has(first)) return null;
   }

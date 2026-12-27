@@ -8,7 +8,7 @@
 import fs from 'fs';
 import path from 'path';
 
-import { itemFolderFamilyOf } from '@/lib/mount-index/tier-item-folders';
+import { fixedFolderOf, isStateFolderPath, itemFolderFamilyOf } from '@/lib/mount-index/tier-item-folders';
 
 const ROOT = path.resolve(__dirname, '../../../..');
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8');
@@ -33,12 +33,35 @@ describe('itemFolderFamilyOf', () => {
   });
 });
 
-describe('the callers that need to know an item folder', () => {
-  const callers = ['lib/search-replace/global/store-documents.ts', 'lib/mount-index/store-admin.ts'];
+describe('the folders of code and state', () => {
+  it('are Tools/ and Themes/, and what is under them', () => {
+    expect(isStateFolderPath('Tools')).toBe(true);
+    expect(isStateFolderPath('tools/dice.json')).toBe(true);
+    expect(isStateFolderPath('Themes/abc/theme.json')).toBe(true);
+    expect(isStateFolderPath('notes/Tools/dice.json')).toBe(false);
+    expect(isStateFolderPath('Atlas/Old Town.md')).toBe(false);
+  });
 
-  it.each(callers)('%s asks the one list, and names no item folder itself', (file) => {
+  it('are fixed folders with the families\' own', () => {
+    expect(fixedFolderOf('Tools')).toBe('state');
+    expect(fixedFolderOf('Themes/abc')).toBe('state');
+    expect(fixedFolderOf('Atlas/coast')).toBe('atlas');
+    expect(fixedFolderOf('kept/maps')).toBeNull();
+    expect(fixedFolderOf('photos')).toBeNull();
+  });
+});
+
+describe('the callers that need to know a fixed folder', () => {
+  const callers: Array<[string, string]> = [
+    ['lib/search-replace/global/store-documents.ts', 'itemFolderFamilyOf('],
+    ['lib/mount-index/store-admin.ts', 'fixedFolderOf('],
+  ];
+
+  it.each(callers)('%s asks the one list, and names no fixed folder itself', (file, asks) => {
     const text = read(file);
-    expect(text).toContain('itemFolderFamilyOf(');
-    expect(text).not.toMatch(/\b(ATLAS_FOLDER|INVENTORY_FOLDER|DISGUISES_FOLDER|MAIL_FOLDER|SCENARIOS_FOLDER|CHARACTER_WARDROBE_FOLDER)\b/);
+    expect(text).toContain(asks);
+    expect(text).not.toMatch(
+      /\b(ATLAS_FOLDER|INVENTORY_FOLDER|DISGUISES_FOLDER|MAIL_FOLDER|SCENARIOS_FOLDER|CHARACTER_WARDROBE_FOLDER|TOOLS_FOLDER|THEME_DRAFTS_FOLDER)\b/,
+    );
   });
 });

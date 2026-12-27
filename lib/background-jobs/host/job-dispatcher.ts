@@ -19,7 +19,7 @@ import { getRepositories, type RepositoryContainer } from '@/lib/repositories/fa
 import { getMaxConcurrentJobs } from '@/lib/instance-settings';
 import type { Database } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
-import { publishRealtime } from '@/lib/realtime/bus';
+import { holdRealtimeWhile, publishRealtime } from '@/lib/realtime/bus';
 import { topicsForCompletedJob, topicsForWriteBatch } from '@/lib/realtime/job-topics';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
@@ -520,19 +520,25 @@ export async function applyWritesUnsafe(
   // Commonplace mirror can be refreshed once the delete has committed.
   const deletedDigestBuckets = await lookupDeletedDigestBuckets(writes, jobId);
 
-  let documents: ReplayedDocuments;
-  if (isMainPrimaryJobType(jobType)) {
-    await applyPartition('main', getRawDatabase(), parts.main, jobId);
-    documents = await applySecondaryBestEffort('mountIndex', getRawMountIndexDatabase(), parts.mountIndex, jobId);
-    await applySecondaryBestEffort('llmLogs', getRawLLMLogsDatabase(), parts.llmLogs, jobId);
-  } else {
-    documents = await applyPartition('mountIndex', getRawMountIndexDatabase(), parts.mountIndex, jobId);
-    await applyPartition('llmLogs', getRawLLMLogsDatabase(), parts.llmLogs, jobId);
-    await applyPartition('main', getRawDatabase(), parts.main, jobId);
-  }
-
-  // Before the realtime hints go out, so that what they have read again is right.
-  if (movesFiles) await followOpenDocuments(writes, documents.made, opens, jobId);
+  // An open that waits for its move is made after the partitions, while the mode
+  // the job set for the chat is written with the main one. No hint goes out
+  // between the two (#1165); for any other batch the hints go as they come due.
+  const applyAll = async (): Promise<ReplayedDocuments> => {
+    let replayed: ReplayedDocuments;
+    if (isMainPrimaryJobType(jobType)) {
+      await applyPartition('main', getRawDatabase(), parts.main, jobId);
+      replayed = await applySecondaryBestEffort('mountIndex', getRawMountIndexDatabase(), parts.mountIndex, jobId);
+      await applySecondaryBestEffort('llmLogs', getRawLLMLogsDatabase(), parts.llmLogs, jobId);
+    } else {
+      replayed = await applyPartition('mountIndex', getRawMountIndexDatabase(), parts.mountIndex, jobId);
+      await applyPartition('llmLogs', getRawLLMLogsDatabase(), parts.llmLogs, jobId);
+      await applyPartition('main', getRawDatabase(), parts.main, jobId);
+    }
+    // Before the realtime hints go out, so that what they have read again is right.
+    if (movesFiles) await followOpenDocuments(writes, replayed.made, opens, jobId);
+    return replayed;
+  };
+  const documents = opens.waiting.size > 0 ? await holdRealtimeWhile(applyAll) : await applyAll();
   // Before the closing: a document that has followed its record is open on no deleted file.
   await followRenamedRecords(documents.renamed, documents.written, jobId);
   await closeDeletedDocuments(documents.removed, chatId, jobId);
