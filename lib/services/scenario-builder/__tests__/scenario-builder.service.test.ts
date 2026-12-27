@@ -248,6 +248,22 @@ describe('runScenarioBuilder — tool context and loop invocation', () => {
     expect(loopArgs.toolContext).not.toHaveProperty('operatorSurface')
   })
 
+  test('a run with no chat hands the loop no chat id; only its tools get a made-up one (#1129)', async () => {
+    await runScenarioBuilder(baseOptions(), makeController())
+
+    const loopArgs = jest.mocked(runOneShotToolLoop).mock.calls[0][0]
+    expect(loopArgs.chatId).toBeNull()
+    expect(loopArgs.toolContext.chatId).toMatch(/^[0-9a-f-]{36}$/)
+  })
+
+  test('a run from a chat hands the loop and its tools that chat', async () => {
+    await runScenarioBuilder(baseOptions({ chat: { id: 'chat-1' } }), makeController())
+
+    const loopArgs = jest.mocked(runOneShotToolLoop).mock.calls[0][0]
+    expect(loopArgs.chatId).toBe('chat-1')
+    expect(loopArgs.toolContext.chatId).toBe('chat-1')
+  })
+
   test('logType SCENARIO_BUILDER is passed to runOneShotToolLoop', async () => {
     const controller = makeController()
     await runScenarioBuilder(baseOptions(), controller)

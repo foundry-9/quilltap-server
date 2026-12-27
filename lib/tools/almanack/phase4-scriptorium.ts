@@ -27,8 +27,12 @@ import {
 } from '@/lib/instance-settings';
 import { listAllCustomTools } from '@/lib/pascal/custom-tools';
 import { PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
+import { linkedAlbumFolder } from '@/lib/photos/album-places';
+import { getRepositories } from '@/lib/repositories/factory';
+import { escapeLikeLiteral } from '@/lib/database/repositories/like-escape';
 import { MAIL_FOLDER } from '@/lib/post-office/mailbox';
 import { WARDROBE_INSTRUCTIONS_PATH } from '@/lib/mount-index/character-vault';
+import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { TOOLS_FOLDER } from '@/lib/pascal/custom-tool.types';
 import { INVENTORY_FOLDER } from '@/lib/inventory/folders';
 import { ATLAS_FOLDER } from '@/lib/atlas/folders';
@@ -100,6 +104,13 @@ async function collectMountOwnership(userId: string): Promise<MountOwnership> {
 }
 
 /**
+ * The LIKE pattern of the paths inside a folder, for a column under `lower()`: SQLite
+ * folds ASCII letters only, so an accented capital stays as it is. A linked album can
+ * have any name, a `_` or a `%` in it included.
+ */
+const underFolder = (folder: string): string => `${escapeLikeLiteral(foldStorePath(folder))}/%`;
+
+/**
  * Count links whose path sits under `folder/` within the given mounts.
  * `excludeRelativePath` drops one exact (lowercased) path from the count —
  * used to keep `Wardrobe/instructions.md` out of the garment figures.
@@ -113,10 +124,10 @@ function countLinksInFolder(
   const exclusion = excludeRelativePath ? ' AND lower("relativePath") != ?' : '';
   return mountCount(
     `SELECT COUNT(*) AS n FROM "doc_mount_file_links"
-     WHERE "mountPointId" IN ${sql} AND lower("relativePath") LIKE ?${exclusion}`,
+     WHERE "mountPointId" IN ${sql} AND lower("relativePath") LIKE ? ESCAPE '\\'${exclusion}`,
     [
       ...params,
-      `${folder.toLowerCase()}/%`,
+      underFolder(folder),
       ...(excludeRelativePath ? [excludeRelativePath.toLowerCase()] : []),
     ],
     `scriptorium.countLinksInFolder:${folder}`,
@@ -213,8 +224,8 @@ function bytesInFolder(mountIds: Iterable<string>, folder: string): number {
     `SELECT COALESCE(SUM(f."fileSizeBytes"), 0) AS bytes
      FROM "doc_mount_file_links" l
      JOIN "doc_mount_files" f ON f."id" = l."fileId"
-     WHERE l."mountPointId" IN ${sql} AND lower(l."relativePath") LIKE ?`,
-    [...params, `${folder.toLowerCase()}/%`],
+     WHERE l."mountPointId" IN ${sql} AND lower(l."relativePath") LIKE ? ESCAPE '\\'`,
+    [...params, underFolder(folder)],
     `scriptorium.bytesInFolder:${folder}`,
   );
   return num(row?.bytes);
@@ -604,6 +615,12 @@ export async function collectScriptorium(
   // --- Photos -------------------------------------------------------------
 
   const galleryIds = ownership.uploadsMountId ? [ownership.uploadsMountId] : [];
+  // In a store on disk `photos` can be a link, and the album is then filed where it leads (#1150).
+  const linkedGallery = ownership.uploadsMountId
+    ? await linkedAlbumFolder(await getRepositories().docMountPoints.findById(ownership.uploadsMountId)) : null;
+  const galleryFolders = [PHOTOS_FOLDER, ...(linkedGallery === null ? [] : [linkedGallery])];
+  const overGallery = (count: (mountIds: string[], folder: string) => number): number =>
+    galleryFolders.reduce((sum, folder) => sum + count(galleryIds, folder), 0);
 
   // --- Scenarios by tier --------------------------------------------------
 
@@ -680,8 +697,8 @@ export async function collectScriptorium(
     photos: {
       characterVaultPhotos: countLinksInFolder(vaultIds, PHOTOS_FOLDER),
       characterVaultBytes: bytesInFolder(vaultIds, PHOTOS_FOLDER),
-      userGalleryPhotos: countLinksInFolder(galleryIds, PHOTOS_FOLDER),
-      userGalleryBytes: bytesInFolder(galleryIds, PHOTOS_FOLDER),
+      userGalleryPhotos: overGallery(countLinksInFolder),
+      userGalleryBytes: overGallery(bytesInFolder),
     },
     scenarios,
     stateCascade: {

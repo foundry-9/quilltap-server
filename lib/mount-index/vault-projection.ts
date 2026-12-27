@@ -53,7 +53,9 @@ export interface ProjectArrayOptions<T = unknown> {
    * current file is still one of its candidate names (its own name or a
    * `-N` suffix of it) keeps that file, so two items whose names collide
    * keep their files on every write instead of trading them. Without it,
-   * names are handed out in item order.
+   * names are handed out in item order. An item written at another path than
+   * its current one was renamed or re-filed, and the documents open on it
+   * follow; without this its old file is only a stale one, and they are closed.
    */
   currentPathOf?: (item: T) => string | null | undefined;
 }
@@ -137,6 +139,7 @@ export async function setAsideUpload(mountPointId: string, relativePath: string)
   let target = suffixedName(relativePath, n);
   while (await isPathLinked(mountPointId, target)) target = suffixedName(relativePath, ++n);
   await moveDatabaseFile({ mountPointId, relativePath }, { mountPointId, relativePath: target });
+  await followMovedFiles(mountPointId, [{ from: relativePath, to: target }]);
   logger.warn('Renamed an upload that held a path a record cannot do without', {
     mountPointId,
     relativePath,
@@ -146,10 +149,60 @@ export async function setAsideUpload(mountPointId: string, relativePath: string)
 }
 
 /**
+ * Point the documents open on files that now have another path at that path
+ * (#1152). A file that takes the path another one leaves goes after it, so that
+ * the documents of the two are not mixed. Files that traded paths have no such
+ * order: their documents stay at the path they were opened by.
+ */
+async function followMovedFiles(mountPointId: string, moves: ReadonlyArray<{ from: string; to: string }>): Promise<void> {
+  if (moves.length === 0) return;
+  // The document core sits above this module, so it is loaded when it is needed.
+  const { sweepChatDocumentsAfterMove } = await import('@/lib/documents/core');
+  const leaving = new Set(moves.map(({ from }) => foldStorePath(from)));
+  let waiting = [...moves];
+  while (waiting.length > 0) {
+    const blocked: typeof waiting = [];
+    for (const move of waiting) {
+      if (leaving.has(foldStorePath(move.to))) {
+        blocked.push(move);
+        continue;
+      }
+      await sweepChatDocumentsAfterMove({
+        scope: 'document_store',
+        mountPoint: mountPointId,
+        mountPointId,
+        oldFilePath: move.from,
+        newFilePath: move.to,
+      });
+      leaving.delete(foldStorePath(move.from));
+    }
+    if (blocked.length === waiting.length) {
+      logger.debug('Files traded paths; the documents open on them stay where they are', { mountPointId, moves: blocked });
+      return;
+    }
+    waiting = blocked;
+  }
+}
+
+/** The same for the documents open on files in a folder that was moved within its store. */
+export async function followMovedFolder(mountPointId: string, oldFolderPath: string, newFolderPath: string): Promise<void> {
+  const { sweepChatDocumentsAfterFolderMove } = await import('@/lib/documents/core');
+  await sweepChatDocumentsAfterFolderMove({
+    scope: 'document_store',
+    mountPoint: mountPointId,
+    mountPointId,
+    oldFolderPath,
+    newFolderPath,
+  });
+}
+
+/**
  * Replace a vault folder's contents with a fresh projection of an array.
  * Files corresponding to items in `items` are written; any other files
  * currently in the folder are deleted, so the vault listing matches the
- * incoming array exactly. Naming collisions are disambiguated with
+ * incoming array exactly. The documents open on a deleted file are closed, but
+ * those of an item whose file only has another path now (`opts.currentPathOf`)
+ * follow it there. Naming collisions are disambiguated with
  * `-1`, `-2`, … suffixes — per folder in recursive mode, so `A/Coat.md` and
  * `B/Coat.md` both keep their names.
  *
@@ -303,6 +356,17 @@ export async function projectArrayIntoVaultFolder<T>(
     await writeDatabaseDocument(mountPointId, relPath, mappedItems[idx].content);
   }
 
+  // Before the sweep below, which closes what is still open on a file it deletes.
+  if (opts?.currentPathOf) {
+    const moves: Array<{ from: string; to: string }> = [];
+    items.forEach((item, idx) => {
+      const from = opts.currentPathOf!(item);
+      const to = `${folder}/${assigned[idx]}`;
+      if (from && foldStorePath(from) !== foldStorePath(to)) moves.push({ from, to });
+    });
+    await followMovedFiles(mountPointId, moves);
+  }
+
   const folderPrefixLength = folder.length + 1;
   const writtenLower = new Set([...writtenPaths].map((p) => p.toLowerCase()));
   for (const [relPath, doc] of existingByPath) {
@@ -325,7 +389,8 @@ export async function projectArrayIntoVaultFolder<T>(
       unicodeCaseVariant: writtenLower.has(relPath.toLowerCase()),
     });
     try {
-      await deleteDatabaseDocument(mountPointId, relPath);
+      const { deleteClosingDocuments } = await import('@/lib/documents/core');
+      await deleteClosingDocuments({ mountPointId, relativePath: relPath }, () => deleteDatabaseDocument(mountPointId, relPath));
     } catch (err) {
       logger.warn('Failed to delete stale vault file during folder projection', {
         characterId,

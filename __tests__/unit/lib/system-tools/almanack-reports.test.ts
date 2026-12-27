@@ -130,7 +130,7 @@ describe('Almanack reports on links (refactor 4.17 Phase 8 part 2)', () => {
     const res = await handleCapabilitiesReportDelete(postReq({ reportId }), context)
 
     expect(res.status).toBe(200)
-    expect(deleteStoredFile).toHaveBeenCalledWith(reportId, { dissociate: true }, repos)
+    expect(deleteStoredFile).toHaveBeenCalledWith(reportId, { dissociate: true, watchRemoval: expect.any(Function) }, repos)
     expect(repos.files.delete).not.toHaveBeenCalled()
   })
 

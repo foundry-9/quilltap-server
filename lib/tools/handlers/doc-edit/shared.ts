@@ -9,10 +9,13 @@
  * @module tools/handlers/doc-edit/shared
  */
 
+import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { hiddenPeerCharacterIds } from '@/lib/disguises/vault-privacy';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import {
   PathResolutionError,
+  resolveDocEditPath,
+  type DocEditScope,
   type ResolvedPath,
 } from '@/lib/doc-edit';
 // Import the pure codec directly (not the barrel) so this module — and the
@@ -31,8 +34,13 @@ import {
   peerVaultCoreRefusal,
 } from '@/lib/characters/vault/core-guard';
 import { managedFieldGuidance } from '@/lib/services/character-field-semantics';
-import { resolveSelfVaultMountPointId } from '@/lib/doc-edit/path-resolver';
+import { canonicaliseDocEditPath, FileNotFoundError, resolveSelfVaultMountPointId } from '@/lib/doc-edit/path-resolver';
+import { assertMissingNotUnreachable, statDocument, uploadedFileAt } from '@/lib/documents/core';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
+import { findUploadHoldingPath, pathsThroughLinks, type PathsThroughLinks } from '@/lib/mount-index/indexed-place';
+import { policyOfFileChangedSince, policyOfUnindexedFile, protectedUnindexedFilesUnder } from '@/lib/mount-index/unindexed-file-policy';
+import { foldStorePath, isInsideStoreFolder } from '@/lib/mount-index/store-path-fold';
+import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { PROJECT_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/projects/project-store/schema';
 import { GROUP_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/groups/group-store/schema';
 
@@ -48,6 +56,7 @@ import { isParticipantPresent } from '@/lib/schemas/chat.types';
 import type { LibrarianActorOrigin } from '@/lib/services/librarian-notifications/writer';
 import type { TieredMountPool } from '@/lib/mount-index/tiered-mount-pool';
 import { isJobChild } from '@/lib/process/runtime';
+import { createCache } from '@/lib/utils/cache';
 import { getErrorMessage } from '@/lib/error-utils';
 
 export const logger = createServiceLogger('DocEdit:Handler');
@@ -319,8 +328,119 @@ export async function assertWriteDoesNotTargetPeerVault(
 //
 // Existence-leak rule: a `character_read:false` file must produce the SAME
 // not-found error as a genuinely missing file, so a character can't probe for
-// protected filenames. The write gate therefore checks readability first.
+// protected filenames. The write gate therefore checks readability first, and
+// every tool that finds nothing at a path answers through `answerFileNotFound`,
+// as the gates do. What a tool can say of a path by its name alone (not a text
+// file) it says before the gate, or a closed file and a missing one would differ.
+//
+// A call that would make something at a path cannot give that answer: where
+// nothing is, it succeeds. It asks `assertCharacterMayCreateAt` (and resolves its
+// path with `resolvePathToCreate`), and every reason a character may not write at
+// a path gets the one answer of `answerNotWritable`, which says none of them.
 // ============================================================================
+
+/**
+ * The one answer for a path at which there is no file for the caller: nothing is
+ * there, or what is there is closed to characters.
+ *
+ * @throws FileNotFoundError
+ * @throws FileOpError `CONFLICT` when the store's own folder is not there, so that every file reads as missing
+ */
+export async function answerFileNotFound(resolved: ResolvedPath): Promise<never> {
+  await assertMissingNotUnreachable(resolved);
+  throw new FileNotFoundError(resolved.relativePath);
+}
+
+/**
+ * The one answer for a path at which a character may not make a file or a folder:
+ * a file closed to characters is there, or a read-only one, or the path runs
+ * through either, or it is in `Disguises/`. It does not say which, so it is not a
+ * sign of a closed file; that something keeps the path cannot be hidden.
+ */
+export class PathNotWritableError extends PathResolutionError {
+  constructor(relativePath: string) {
+    super(
+      `That path cannot be written: ${relativePath}. Characters may not put anything there; nothing was changed. Choose another path.`,
+      'ACCESS_DENIED',
+    );
+  }
+}
+
+/**
+ * {@link PathNotWritableError}, thrown.
+ *
+ * @throws FileOpError `CONFLICT` when the store's own folder is not there, as for a path where nothing is
+ */
+async function answerNotWritable(resolved: ResolvedPath): Promise<never> {
+  await assertMissingNotUnreachable(resolved);
+  throw new PathNotWritableError(resolved.relativePath);
+}
+
+/**
+ * `resolveDocEditPath` for a path at which a tool is to make something. The
+ * resolver answers a character for `Disguises/`, and for what leads there, with a
+ * missing file's words, which say nothing to a caller that expects the path to be
+ * free ({@link PathNotWritableError}).
+ */
+export async function resolvePathToCreate(...args: Parameters<typeof resolveDocEditPath>): Promise<ResolvedPath> {
+  try {
+    return await resolveDocEditPath(...args);
+  } catch (error) {
+    if (!(error instanceof FileNotFoundError)) throw error;
+    const [scope, relativePath] = args;
+    logger.debug('A path to make something at is closed to the caller; answered as not writable', { scope });
+    throw new PathNotWritableError(canonicaliseDocEditPath(relativePath, { scope }));
+  }
+}
+
+/** What a read through the document core answers, or {@link answerFileNotFound} when nothing is at the path. */
+export async function readOrNotFound<T>(resolved: ResolvedPath, read: Promise<T>): Promise<T> {
+  try {
+    return await read;
+  } catch (error) {
+    if (!isNothingThere(error)) throw error;
+    logger.debug('Nothing to read at the path', { mountPointId: resolved.mountPointId, relativePath: resolved.relativePath });
+    return answerFileNotFound(resolved);
+  }
+}
+
+/** Whether a read failed because nothing is at the path, or because the path runs through a file. */
+export function isNothingThere(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code === 'ENOENT' || code === 'ENOTDIR';
+}
+
+/** Whether a document, a folder or an upload is at a path. */
+export async function isSomethingAt(resolved: ResolvedPath): Promise<boolean> {
+  return (await statDocument(resolved)) !== null || (await uploadedFileAt(resolved)) !== null;
+}
+
+/**
+ * {@link answerFileNotFound} unless something is at the path. A tool with two
+ * paths asks it of the source right after the source's gate: anything said about
+ * the destination first would tell a closed source from a missing one.
+ */
+export async function assertSomethingAt(resolved: ResolvedPath): Promise<void> {
+  if (!(await isSomethingAt(resolved))) await answerFileNotFound(resolved);
+}
+
+/** What a gate needs to know about where a read or a write lands. */
+type WriteTarget = { mountPointId?: string; relativePath: string } & PathsThroughLinks;
+
+/**
+ * Every path a gate that goes by path must ask about: the one as typed, and in
+ * a folder-backed store the one it leads to on disk, which is another where the
+ * path runs through a symbolic link (`ResolvedPath.diskRelativePath`), and the one
+ * of a link at the end of it (`ResolvedPath.entryRelativePath`).
+ */
+function pathsOf(target: WriteTarget): string[] {
+  return [target.relativePath, target.diskRelativePath, target.entryRelativePath].filter((p): p is string => p !== undefined);
+}
+
+/** Whether a path is in `Disguises/`, as typed or where it leads on disk: such a file or folder is never named to a character. */
+export function leadsIntoDisguises(target: WriteTarget): boolean {
+  return pathsOf(target).some((p) => isUnderDisguisesFolder(p));
+}
 
 /**
  * The own-vault core guard for a file operation (read, write, create, delete,
@@ -329,11 +449,11 @@ export async function assertWriteDoesNotTargetPeerVault(
  * No-op unless the resolution carried `ownVaultGuarded`.
  */
 export function assertOwnVaultFileOpen(
-  target: { ownVaultGuarded?: boolean; relativePath: string; mountPointId?: string },
+  target: { ownVaultGuarded?: boolean } & WriteTarget,
   context: DocEditToolContext
 ): void {
   if (!target.ownVaultGuarded) return;
-  if (!isOwnVaultCorePath(target.relativePath, 'file')) return;
+  if (!pathsOf(target).some((p) => isOwnVaultCorePath(p, 'file'))) return;
   logger.info('Refused own-vault core file for an opaque character', {
     characterId: context.characterId,
     mountPointId: target.mountPointId,
@@ -367,8 +487,6 @@ export function ownVaultEntryFilter(
 // The operator (operatorOverride) is never restricted and never lectured.
 // ============================================================================
 
-/** What a gate needs to know about where a write lands. */
-type WriteTarget = { mountPointId?: string; relativePath: string };
 
 /**
  * Refuse a write (create, edit, move, delete) into the core of ANOTHER
@@ -385,7 +503,7 @@ export async function assertPeerVaultCoreClosedToWrites(
 ): Promise<void> {
   if (context.operatorOverride === true) return;
   if (!context.characterId || !target.mountPointId) return;
-  if (!isPeerVaultClosedToWrites(target.relativePath, operation)) return;
+  if (!pathsOf(target).some((p) => isPeerVaultClosedToWrites(p, operation))) return;
   const owner = await getRepositories().characters.findByStorePointerRaw(target.mountPointId);
   if (!owner || owner.id === context.characterId) return;
   logger.info('Refused write to another character\'s core vault files', {
@@ -415,8 +533,11 @@ export async function assertNotOwnerOverlayFile(
 ): Promise<void> {
   if (context.operatorOverride === true) return;
   if (!target.mountPointId) return;
-  const segments = ownVaultPathSegments(target.relativePath);
-  if (segments.length !== 1 || !OWNER_OVERLAY_FILE_KEYS.has(segments[0].toLowerCase())) return;
+  const isOverlayFile = pathsOf(target).some((p) => {
+    const segments = ownVaultPathSegments(p);
+    return segments.length === 1 && OWNER_OVERLAY_FILE_KEYS.has(segments[0].toLowerCase());
+  });
+  if (!isOverlayFile) return;
   const repos = getRepositories();
   const project = await repos.projects.findByStorePointerRaw(target.mountPointId);
   const group = project ? null : await repos.groups.findByStorePointerRaw(target.mountPointId);
@@ -538,34 +659,132 @@ async function refreshOwnIdentityStacks(characterId: string, relativePath: strin
   }
 }
 
+/** What the index says a character may do with a file. */
+interface PathPolicy {
+  characterRead: boolean;
+  characterWrite: boolean;
+}
+
 /**
- * The index row whose policy governs a resolved path: the one at the path as
- * given, and failing that the one at the path as the disk spells it
- * (`ResolvedPath.diskRelativePath`). The second look is what stops a file in a
- * folder-backed store from being opened under a spelling its policy row is
- * not filed under.
+ * The policy that governs a resolved path, or null when the index has no row
+ * for it. In a folder-backed store two rows can speak for one file: the one at
+ * the path as given, and the one at the path the disk has for it
+ * (`ResolvedPath.diskRelativePath`), which is another where the path runs
+ * through a linked folder or is spelled otherwise. An entry an earlier version
+ * left under the path as typed may still say the file is open (#1135), so both
+ * are asked and the stricter flag holds. A link at the end of the path is asked
+ * about by its own path as well, since an upload can be filed there.
+ *
+ * A row is the answer where there is one: the writers derive its flags from the
+ * file's text (`policyFor`), an upload's included. A file on disk can be newer
+ * than its row, though, and {@link policyAt} says what else can close the path.
  */
-async function policyLinkFor(resolved: ResolvedPath) {
+async function policyLinkFor(resolved: ResolvedPath): Promise<PathPolicy | null> {
   if (!resolved.mountPointId) return null;
-  const links = getRepositories().docMountFileLinks;
-  const link = await links.findByMountPointAndPath(resolved.mountPointId, resolved.relativePath);
-  if (link || !resolved.diskRelativePath) return link;
-  const onDisk = await links.findByMountPointAndPath(resolved.mountPointId, resolved.diskRelativePath);
-  if (onDisk) {
-    logger.debug('Policy looked up under the disk spelling of a path', {
+  const store = await folderBackedStoreOf(resolved);
+  const fileAt = resolved.diskRelativePath ?? resolved.relativePath;
+  const found: PathPolicy[] = [];
+  for (const relativePath of pathsOf(resolved)) {
+    const policy = await policyAt(resolved.mountPointId, store, relativePath, relativePath === fileAt);
+    if (policy) found.push(policy);
+  }
+  if (found.length === 0) return null;
+  const policy: PathPolicy = {
+    characterRead: found.every((one) => one.characterRead),
+    characterWrite: found.every((one) => one.characterWrite),
+  };
+  if (pathsOf(resolved).length > 1) {
+    logger.debug('Policy looked up under a path as typed and as the disk has it', {
       mountPointId: resolved.mountPointId,
-      typed: resolved.relativePath,
-      onDisk: resolved.diskRelativePath,
+      paths: pathsOf(resolved),
+      found: found.length,
+      ...policy,
     });
   }
-  return onDisk;
+  return policy;
+}
+
+/** The store of a path when its files are on disk; null for a database-backed one. */
+async function folderBackedStoreOf(resolved: ResolvedPath): Promise<DocMountPoint | null> {
+  if (!resolved.mountPointId || resolved.mountType === 'database') return null;
+  return getRepositories().docMountPoints.findById(resolved.mountPointId);
+}
+
+/**
+ * The policy at one path: its row's, and for a file on disk saved since the row
+ * was made, what it says for itself now as well (the stricter holds). Without a
+ * row, in a folder-backed store,
+ * that of an upload whose accented name is this one in another spelling (a file
+ * put here would take its place), else what a file on disk that is not
+ * indexed says for itself (`onDisk`: the path is where the file is). Null when
+ * nothing there has a policy.
+ */
+async function policyAt(
+  mountPointId: string,
+  store: DocMountPoint | null,
+  relativePath: string,
+  onDisk = true,
+): Promise<PathPolicy | null> {
+  const row = await getRepositories().docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath)
+    ?? (store ? await findUploadHoldingPath(store, relativePath) : null);
+  if (row) {
+    // Asked at the path as given: an upload found by another spelling is not the file there.
+    const now = store && onDisk ? await policyOfFileChangedSince(store, { ...row, relativePath }) : null;
+    return {
+      characterRead: row.allowCharacterRead !== false && now?.characterRead !== false,
+      characterWrite: row.allowCharacterWrite !== false && now?.characterWrite !== false,
+    };
+  }
+  return store && onDisk ? policyOfUnindexedFile(store, relativePath) : null;
+}
+
+/**
+ * Whether the file at a path is closed to the calling character. For a tool that
+ * says what is at a path which is not the kind of thing it is for (the folder
+ * tools): it then answers as if nothing were there. Also for a document the operator
+ * pointed at that a turn is about to hand to a character (`doc-references-section.ts`).
+ */
+export async function isFileClosedToCharacter(
+  resolved: ResolvedPath,
+  context: Pick<DocEditToolContext, 'operatorOverride' | 'characterId'> = {},
+): Promise<boolean> {
+  if (context.operatorOverride === true) return false;
+  const closed = (await policyLinkFor(resolved))?.characterRead === false;
+  if (closed) {
+    logger.info('The file at a path is closed to characters', {
+      mountPointId: resolved.mountPointId, relativePath: resolved.relativePath, characterId: context.characterId,
+    });
+  }
+  return closed;
+}
+
+/**
+ * Whether a path runs through a file that `isInTheWay` says a character may not
+ * know of or change. In a folder-backed store the write would be refused by
+ * naming the file that is in the way; in a database-backed one nothing is.
+ */
+async function runsThroughFile(resolved: ResolvedPath, isInTheWay: (policy: PathPolicy) => boolean): Promise<boolean> {
+  const store = await folderBackedStoreOf(resolved);
+  if (!store) return false;
+  const folders = new Set(pathsOf(resolved).flatMap((p) => {
+    const names = p.split('/').slice(0, -1);
+    return names.map((_, i) => names.slice(0, i + 1).join('/'));
+  }));
+  for (const folder of folders) {
+    const policy = await policyAt(store.id, store, folder);
+    if (!policy || !isInTheWay(policy)) continue;
+    logger.debug('A path runs through a file characters may not change', { mountPointId: store.id, relativePath: resolved.relativePath });
+    return true;
+  }
+  return false;
 }
 
 /**
  * Throw a not-found-style PathResolutionError when the acting character may not
  * read the resolved document (`character_read:false`). No-op for the operator,
- * for non-mount scopes (project-legacy / general have no policy row), and for
- * paths with no link row yet (a not-yet-indexed file).
+ * for non-mount scopes (a project's legacy directory has no policy row), and for
+ * paths at which nothing has a policy. A Markdown file with no link row (left out
+ * by the store's patterns, or not indexed yet) is asked for its own.
  */
 export async function assertCharacterMayRead(
   resolved: ResolvedPath,
@@ -574,24 +793,26 @@ export async function assertCharacterMayRead(
   if (context.operatorOverride === true) return;
   assertOwnVaultFileOpen(resolved, context);
   if (!resolved.mountPointId) return;
-  const link = await policyLinkFor(resolved);
-  if (link && link.allowCharacterRead === false) {
+  const policy = await policyLinkFor(resolved);
+  if (policy && !policy.characterRead) {
     logger.info('Blocked character read of character_read:false document', {
       mountPointId: resolved.mountPointId,
       relativePath: resolved.relativePath,
       characterId: context.characterId,
     });
     // Mirror the "missing file" shape so existence isn't leaked.
-    throw new PathResolutionError(`File not found: ${resolved.relativePath}`, 'NOT_FOUND');
+    return answerFileNotFound(resolved);
   }
 }
 
 /**
- * Throw when the acting character may not mutate the resolved document. Checks
- * the read gate first: a `character_read:false` file is reported as not-found
- * (don't leak existence); a readable-but-`character_write:false` file is
- * reported as read-only. No-op for the operator and non-mount scopes. A path
- * with no link row (a brand-new file being created) is allowed.
+ * Throw when the acting character may not change the resolved document, which the
+ * tool expects to be there. Checks the read gate first: a `character_read:false`
+ * file is reported as not-found (don't leak existence); a
+ * readable-but-`character_write:false` file is reported as read-only. No-op for
+ * the operator and non-mount scopes. A path where nothing has a policy is allowed,
+ * but not one below a closed file. A tool that can make a file at the path asks
+ * {@link assertCharacterMayCreateAt} instead.
  */
 export async function assertCharacterMayWrite(
   resolved: ResolvedPath,
@@ -606,17 +827,23 @@ export async function assertCharacterMayWrite(
   await assertPeerVaultCoreClosedToWrites(resolved, context);
   await assertNotOwnerOverlayFile(resolved, context);
   if (!resolved.mountPointId) return;
-  const link = await policyLinkFor(resolved);
-  if (!link) return; // creating a new file — no policy row to honour yet
-  if (link.allowCharacterRead === false) {
+  if (await runsThroughFile(resolved, (one) => !one.characterRead)) {
+    logger.info('Blocked a character\'s write below a file closed to characters (reported as not-found)', {
+      mountPointId: resolved.mountPointId, relativePath: resolved.relativePath, characterId: context.characterId,
+    });
+    return answerFileNotFound(resolved);
+  }
+  const policy = await policyLinkFor(resolved);
+  if (!policy) return; // nothing there has a policy to honour
+  if (!policy.characterRead) {
     logger.info('Blocked character write of character_read:false document (reported as not-found)', {
       mountPointId: resolved.mountPointId,
       relativePath: resolved.relativePath,
       characterId: context.characterId,
     });
-    throw new PathResolutionError(`File not found: ${resolved.relativePath}`, 'NOT_FOUND');
+    return answerFileNotFound(resolved);
   }
-  if (link.allowCharacterWrite === false) {
+  if (!policy.characterWrite) {
     logger.info('Blocked character write of character_write:false document', {
       mountPointId: resolved.mountPointId,
       relativePath: resolved.relativePath,
@@ -630,68 +857,233 @@ export async function assertCharacterMayWrite(
 }
 
 /**
- * Build the set of relativePaths (lowercased) in a mount point that are hidden
- * from characters by `character_read:false`. Empty for the operator (sees
- * everything) or when no link is blocked. Used by doc_list_files / doc_grep,
- * which enumerate files directly rather than resolving each one.
+ * Throw when the acting character may not make a file or a folder at a path, or
+ * replace the file there: for a tool whose call succeeds where nothing is
+ * (`doc_write_file`, `doc_write_blob`, `doc_open_document` with `create`,
+ * `doc_create_folder`, and the destination of a move or a copy). A closed file, a
+ * read-only one and a path through either all get {@link answerNotWritable}. What
+ * is refused by the path alone (a vault's core, a project's settings files) is
+ * said first, in its own words: it is said whether or not a file is there. Ask it
+ * after everything else that can be wrong with the call, or a call that could
+ * never have made a file tells the two apart. No-op for the operator and non-mount
+ * scopes.
  */
-export async function getCharacterBlockedReadPaths(
-  mountPointId: string,
-  context: DocEditToolContext
-): Promise<Set<string>> {
-  const blocked = new Set<string>();
-  if (context.operatorOverride === true) return blocked;
-  const repos = getRepositories();
-  const links = await repos.docMountFileLinks.findByMountPointId(mountPointId);
-  for (const link of links) {
-    if (link.allowCharacterRead === false) {
-      blocked.add(link.relativePath.toLowerCase());
-    }
-  }
-  return blocked;
+export async function assertCharacterMayCreateAt(
+  resolved: ResolvedPath,
+  context: DocEditToolContext,
+  making: 'file' | 'folder' = 'file',
+): Promise<void> {
+  if (context.operatorOverride === true) return;
+  if (making === 'file') assertOwnVaultFileOpen(resolved, context);
+  await assertPeerVaultCoreClosedToWrites(resolved, context, making);
+  if (making === 'file') await assertNotOwnerOverlayFile(resolved, context);
+  if (!resolved.mountPointId) return;
+  const isClosedOrReadOnly = (policy: PathPolicy) => !policy.characterRead || !policy.characterWrite;
+  const policy = await policyLinkFor(resolved);
+  if (!(policy && isClosedOrReadOnly(policy)) && !(await runsThroughFile(resolved, isClosedOrReadOnly))) return;
+  logger.info('Blocked a character from making something at a path a protected file keeps (reported as not writable)', {
+    mountPointId: resolved.mountPointId,
+    relativePath: resolved.relativePath,
+    making,
+    characterId: context.characterId,
+  });
+  return answerNotWritable(resolved);
 }
 
 /**
- * Guard a folder delete/move: if any document under `folderRelativePath` is
- * `character_write:false` (or `character_read:false`, which is stricter still),
- * fail the whole operation naming the protected document, so a character can't
- * relocate or delete a protected file by operating on its parent folder. No-op
- * for the operator and non-mount scopes.
+ * What an enumeration of a store must leave out for the caller
+ * ({@link characterReadRuleFor}). A tool that names or quotes a file of a
+ * folder-backed store asks `isClosedOnDisk`, also when it goes by the index rows:
+ * the file may have been closed since the last scan.
  */
-export async function assertFolderHasNoWriteProtectedDescendants(
+export interface CharacterReadRule {
+  /** Closed by its index row. */
+  isClosed: (relativePath: string) => boolean;
+  /** The same for a file met on disk, which may have no row or a newer text: then the file itself says. */
+  isClosedOnDisk: (relativePath: string) => Promise<boolean>;
+}
+
+/** Files of a folder-backed store asked for their policy at once. */
+const DISK_CHECKS_AT_ONCE = 64;
+
+/** The rows of files that a {@link CharacterReadRule} leaves open, many asked at once. */
+export async function rowsLeftOpen<T extends { relativePath: string }>(
+  rows: readonly T[],
+  isClosedOnDisk: CharacterReadRule['isClosedOnDisk'],
+): Promise<T[]> {
+  const open: T[] = [];
+  for (let i = 0; i < rows.length; i += DISK_CHECKS_AT_ONCE) {
+    const batch = rows.slice(i, i + DISK_CHECKS_AT_ONCE);
+    const closed = await Promise.all(batch.map((row) => isClosedOnDisk(row.relativePath)));
+    open.push(...batch.filter((_, index) => !closed[index]));
+  }
+  return open;
+}
+
+/** What the files of a store last said on disk, by store and then by path, for a caller that only counts them. */
+const countedOnDisk = createCache<Map<string, { lastModified: string; closed: boolean }>>('doc-edit.counted-on-disk', { maxEntries: 16, ttlMs: 60_000 });
+
+/**
+ * The files of a store that `character_read: false` hides from the calling
+ * character, as two tests for a listing or a search. Everything is open to the
+ * operator.
+ *
+ * `onlyCounted` is for a summary that says how many files a store holds and names
+ * none: a file on disk is then asked once a minute at most, however often the
+ * summary is, since a store can hold a hundred thousand of them. Its row is still
+ * asked every time.
+ */
+export async function characterReadRuleFor(
+  mountPointId: string,
+  context: DocEditToolContext,
+  { onlyCounted = false }: { onlyCounted?: boolean } = {},
+): Promise<CharacterReadRule> {
+  if (context.operatorOverride === true) return { isClosed: () => false, isClosedOnDisk: async () => false };
+  const { docMountFileLinks, docMountPoints } = getRepositories();
+  const indexed = new Map((await docMountFileLinks.findByMountPointId(mountPointId))
+    .map((link) => [foldStorePath(link.relativePath), link]));
+  const store = await docMountPoints.findById(mountPointId);
+  logger.debug('Reading a store\'s files by what characters may read', {
+    mountPointId, characterId: context.characterId, closed: [...indexed.values()].filter((link) => link.allowCharacterRead === false).length,
+  });
+  const isClosed = (relativePath: string) => indexed.get(foldStorePath(relativePath))?.allowCharacterRead === false;
+  let counted: Map<string, { lastModified: string; closed: boolean }> | null = null;
+  if (onlyCounted && store && store.mountType !== 'database') {
+    counted = countedOnDisk.peek(mountPointId) ?? new Map();
+    // Set once, so that all of it is a minute old at most.
+    if (countedOnDisk.peek(mountPointId) === undefined) countedOnDisk.set(mountPointId, counted);
+  }
+  return {
+    isClosed,
+    isClosedOnDisk: async (relativePath) => {
+      // A database-backed store has no file on disk to say more than the row.
+      if (!store || store.mountType === 'database' || isClosed(relativePath)) return isClosed(relativePath);
+      const key = foldStorePath(relativePath);
+      const row = indexed.get(key);
+      const known = row && counted?.get(key);
+      if (known && known.lastModified === row.lastModified) return known.closed;
+      const closed = (await (row ? policyOfFileChangedSince(store, row) : policyOfUnindexedFile(store, relativePath)))?.characterRead === false;
+      if (row) counted?.set(key, { lastModified: row.lastModified, closed });
+      return closed;
+    },
+  };
+}
+
+/**
+ * The rows of a store that the calling character may be told of
+ * ({@link characterReadRuleFor}, and nothing under `Disguises/`): for a report that
+ * names, counts or dates the files of a store. Filter first, then count.
+ */
+export async function rowsOpenToCharacter<T extends { relativePath: string }>(
+  mountPointId: string,
+  rows: readonly T[],
+  context: DocEditToolContext,
+  { onlyCounted = false }: { onlyCounted?: boolean } = {},
+): Promise<T[]> {
+  if (context.operatorOverride === true) return [...rows];
+  const { isClosedOnDisk } = await characterReadRuleFor(mountPointId, context, { onlyCounted });
+  const open = await rowsLeftOpen(rows.filter((row) => !isUnderDisguisesFolder(row.relativePath)), isClosedOnDisk);
+  logger.debug('Left the files closed to characters out of a report on a store', {
+    mountPointId, characterId: context.characterId, rows: rows.length, closed: rows.length - open.length,
+  });
+  return open;
+}
+
+/**
+ * Whether a document that is open in a chat may be named to the calling
+ * character. The operator can open any file there, so the row is resolved as the
+ * operator resolves it. One whose store cannot be found or read is not named:
+ * nothing says that it is open to characters.
+ */
+export async function mayNameOpenDocument(
+  document: { scope: DocEditScope; mountPoint?: string | null; filePath: string },
+  context: Pick<DocEditToolContext, 'projectId' | 'characterId'>,
+): Promise<boolean> {
+  try {
+    const resolved = await resolveDocEditPath(document.scope, document.filePath, {
+      mountPoint: document.mountPoint ?? undefined, projectId: context.projectId, operatorOverride: true,
+    });
+    return !leadsIntoDisguises(resolved) && !(await isFileClosedToCharacter(resolved, { characterId: context.characterId }));
+  } catch (error) {
+    logger.warn('An open document could not be checked for its policy; it is not named to the character', {
+      scope: document.scope, characterId: context.characterId, error: getErrorMessage(error),
+    });
+    return false;
+  }
+}
+
+/**
+ * Whether any document in a folder is `character_write:false` (or
+ * `character_read:false`, which is stricter still), so that a character may
+ * neither move nor delete the folder. It answers only yes or no: a refusal that
+ * names a read-only document and not a closed one tells which it was. A Markdown
+ * file on disk with no index row, or
+ * saved since its row was made, counts by its own frontmatter. The folder is
+ * looked for under every path it has ({@link pathsOf}), or a folder link reached
+ * through a linked parent would be moved with the uploads filed under its own
+ * path. A path that ends in a symbolic link is the link: moving or deleting it
+ * leaves what it leads to alone, so only an upload filed under the link's own path
+ * counts, and a link to a folder with a protected document is a link like any
+ * other. Always false for the operator and non-mount scopes.
+ */
+export async function folderHoldsProtectedFile(
   resolved: ResolvedPath,
   context: DocEditToolContext
-): Promise<void> {
-  if (context.operatorOverride === true) return;
-  if (!resolved.mountPointId) return;
+): Promise<boolean> {
+  if (context.operatorOverride === true) return false;
+  if (!resolved.mountPointId) return false;
   const repos = getRepositories();
   const links = await repos.docMountFileLinks.findByMountPointId(resolved.mountPointId);
-  // Normalise the folder path to a POSIX-style prefix with a trailing slash so
-  // "Notes" doesn't match "Notes-archive/x.md".
-  const folder = resolved.relativePath.replace(/\\/g, '/').replace(/\/+$/, '');
-  const prefix = folder === '' ? '' : `${folder.toLowerCase()}/`;
-  // The folder as the disk spells it, when that is another spelling: the
-  // index files its documents under that one.
-  const diskFolder = resolved.diskRelativePath?.replace(/\/+$/, '');
-  const diskPrefix = diskFolder ? `${diskFolder.toLowerCase()}/` : null;
-  for (const link of links) {
-    const rel = link.relativePath.toLowerCase();
-    const inFolder =
-      prefix === '' ? true : rel.startsWith(prefix) || (diskPrefix !== null && rel.startsWith(diskPrefix));
-    if (!inFolder) continue;
+  const isLink = resolved.entryPath !== undefined;
+  const ownPaths = isLink ? pathsOf({ ...resolved, diskRelativePath: undefined }) : pathsOf(resolved);
+  const folders = [...new Set(ownPaths.map((p) => p.replace(/\\/g, '/').replace(/\/+$/, '')))];
+  const found = (protectedPath: string): true => {
+    logger.info('A folder holds a document characters may not move or delete', {
+      mountPointId: resolved.mountPointId,
+      folder: resolved.relativePath,
+      protectedPath,
+      characterId: context.characterId,
+    });
+    return true;
+  };
+  // The store's own folder holds everything; "Notes" does not hold "Notes-archive/x.md".
+  const inFolder = links.filter((link) => (!isLink || link.source === 'database') && folders.some((folder) => folder === '' || isInsideStoreFolder(link.relativePath, folder)));
+  for (const link of inFolder) {
     if (link.allowCharacterWrite === false || link.allowCharacterRead === false) {
-      logger.info('Blocked folder operation over a protected document', {
-        mountPointId: resolved.mountPointId,
-        folder: resolved.relativePath,
-        protectedPath: link.relativePath,
-        characterId: context.characterId,
-      });
-      throw new PathResolutionError(
-        `This folder contains a protected document (${link.relativePath}) that characters may not move or delete. The operation was cancelled.`,
-        'ACCESS_DENIED'
-      );
+      return found(link.relativePath);
     }
   }
+  if (isLink) {
+    logger.debug('A folder path is a symbolic link; what it leads to is not asked about', {
+      mountPointId: resolved.mountPointId, folder: resolved.relativePath, uploads: inFolder.length,
+    });
+    return false;
+  }
+  const store = await folderBackedStoreOf(resolved);
+  if (!store) return false;
+  for (const link of inFolder) {
+    const now = await policyOfFileChangedSince(store, link);
+    if (now && !(now.characterRead && now.characterWrite)) return found(link.relativePath);
+  }
+  const indexed = new Set(links.map((link) => foldStorePath(link.relativePath)));
+  // On disk the paths lead to one folder, and its files are indexed where it really is.
+  const [unindexed] = await protectedUnindexedFilesUnder(
+    store, resolved.diskRelativePath ?? resolved.relativePath, (p) => indexed.has(foldStorePath(p)));
+  return unindexed !== undefined && found(unindexed);
+}
+
+/**
+ * Refuse to move a folder that holds a protected document
+ * ({@link folderHoldsProtectedFile}), in the same words whichever kind it is. A
+ * folder to be deleted is refused as one that is not empty, which it is.
+ */
+export async function assertCharacterMayMoveFolder(resolved: ResolvedPath, context: DocEditToolContext): Promise<void> {
+  if (!(await folderHoldsProtectedFile(resolved, context))) return;
+  await assertMissingNotUnreachable(resolved);
+  throw new PathResolutionError(
+    `This folder cannot be moved: ${resolved.relativePath}. It holds something characters may not move or delete; nothing was changed.`,
+    'ACCESS_DENIED',
+  );
 }
 
 /**

@@ -15,6 +15,7 @@ import {
   getUserGalleryEntry,
   removeFromUserGallery,
 } from '@/lib/photos/user-gallery-service';
+import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-delete';
@@ -42,7 +43,7 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
     try {
       if (!id) return badRequest('Missing gallery entry id');
 
-      const result = await removeFromUserGallery({ linkId: id, dissociate: new URL(req.url).searchParams.get('dissociate') === 'true', userId: user.id, repos });
+      const result = await removeFromUserGallery({ linkId: id, dissociate: new URL(req.url).searchParams.get('dissociate') === 'true', watchRemoval: closingOpenDocuments(repos), userId: user.id, repos });
       if (result.inUse) return fileInUseResponse(result.inUse);
       if (!result.deleted) return notFound('Gallery entry');
 

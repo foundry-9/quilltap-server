@@ -153,6 +153,7 @@ const PATH_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'MISSING_CONTEXT',
   'UNSUPPORTED',
   'INVALID',
+  'DEST_EXISTS',
 ]);
 
 /** Reasons whose own messages name a place on disk, so they are never sent: a path no file can have, and a store whose folder is not there. */
@@ -392,10 +393,9 @@ export async function writeDocumentResponse(
   ctx: DocumentAccessContext,
   params: DocumentTarget & { content: string; mtime?: number; createOnly?: boolean },
   log: DocumentHttpLog,
-): Promise<{ ok: true; mtime: number } | DocumentHttpFailure> {
+): Promise<{ ok: true; mtime: number; diskRelativePath?: string } | DocumentHttpFailure> {
   try {
-    const { mtime } = await writeDocumentFile(ctx, params);
-    return { ok: true, mtime };
+    return { ok: true, ...(await writeDocumentFile(ctx, params)) };
   } catch (error) {
     const message = getErrorMessage(error);
 

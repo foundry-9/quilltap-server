@@ -22,6 +22,7 @@
  * @module photos/user-gallery-service
  */
 
+import path from 'path';
 import { truncateText } from '@/lib/utils/truncate-text'
 import { logger } from '@/lib/logger';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
@@ -31,7 +32,6 @@ import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
-import { searchDocumentChunks } from '@/lib/mount-index/document-search';
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service';
 import type { getRepositories } from '@/lib/database/repositories';
 import {
@@ -43,13 +43,13 @@ import {
 } from './keep-image-markdown';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
 import { albumPictureFor, findPhotoLinkerByHashes, runAlbumSave, withAlbumPath } from './album-picture';
-import { PHOTOS_FOLDER, isPhotosRelativePath } from './photos-paths';
+import { albumPathTester, isInAlbum, searchAlbums } from './album-places';
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
-import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
+import type { DocMountPoint, GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { findUncensoredImages, withGenerationModeration } from './uncensored-images';
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
 import { getErrorMessage } from '@/lib/error-utils'
-import { deleteStoredFile } from '@/lib/files/delete-stored-file';
+import { deleteStoredFile, type WatchRemoval } from '@/lib/files/delete-stored-file';
 import type { FileAssociation } from '@/lib/files/get-file-associations';
 import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 
@@ -67,7 +67,7 @@ async function isUserGalleryLink(
   link: { mountPointId: string; relativePath: string },
   repos: ReturnType<typeof getRepositories>
 ): Promise<boolean> {
-  if (!isPhotosRelativePath(link.relativePath)) return false;
+  if (!(await isInAlbum(link, repos))) return false;
   const mountPoint = await repos.docMountPoints.findById(link.mountPointId);
   return !!mountPoint && isUserGalleryMount(mountPoint);
 }
@@ -211,7 +211,7 @@ export async function saveToUserGallery(
     // photos/ folder. Use the link summary helper to find any existing entry.
     const existingInGallery = await findPhotoLinkerByHashes(
       picture.knownHashes,
-      l => l.mountPointId === target.mountPointId && isPhotosRelativePath(l.relativePath),
+      l => l.mountPointId === target.mountPointId && l.isPhotoAlbum,
       repos
     );
     if (existingInGallery) {
@@ -221,7 +221,7 @@ export async function saveToUserGallery(
     }
 
     return withAlbumPath(target.mountPointId, filename, picture, async (requestedPath) => {
-      const folderId = await ensureFolderPath(target.mountPointId, PHOTOS_FOLDER);
+      const folderId = await ensureFolderPath(target.mountPointId, path.posix.dirname(requestedPath));
       return repos.docMountFileLinks.linkBlobContent({
         mountPointId: target.mountPointId,
         relativePath: requestedPath,
@@ -368,8 +368,9 @@ export async function listUserGallery(
   }> = [];
   for (const mp of mountPoints) {
     const links = await repos.docMountFileLinks.findByMountPointId(mp.id);
+    const isAlbumPath = await albumPathTester(mp);
     for (const link of links) {
-      if (isPhotosRelativePath(link.relativePath)) {
+      if (isAlbumPath(link.relativePath)) {
         allPhotoLinks.push({ link, mountPointId: mp.id });
       }
     }
@@ -399,13 +400,12 @@ export async function listUserGallery(
   if (query && query.trim().length > 0) {
     const photoMountIds = Array.from(new Set(allPhotoLinks.map(e => e.mountPointId)));
     const queryEmbedding = await generateEmbeddingForUser(query);
-    const hits = await searchDocumentChunks(queryEmbedding.embedding, {
+    const hits = await searchAlbums(queryEmbedding.embedding, {
       mountPointIds: photoMountIds,
-      pathPrefix: `${PHOTOS_FOLDER}/`,
       query,
       applyLiteralPhraseBoost: true,
       limit: effectiveLimit * 8,
-    });
+    }, repos);
     // Build (mountPointId, lowerRelativePath) -> score so we can match the
     // primary link back exactly. Photos with the same caption text across
     // two mounts would otherwise collide on path alone.
@@ -508,7 +508,7 @@ export async function listUserGallery(
 async function resolveAlbumMountPoints(
   mountPointId: string | null,
   repos: ReturnType<typeof getRepositories>
-): Promise<Array<{ id: string }>> {
+): Promise<DocMountPoint[]> {
   if (!mountPointId) {
     const enabled = await repos.docMountPoints.findEnabled();
     return enabled.filter(isUserGalleryMount);
@@ -528,6 +528,8 @@ export interface RemoveFromUserGalleryInput {
    * not removed and the answer carries `inUse`.
    */
   dissociate?: boolean;
+  /** What closes the documents open on the picture (`DeleteStoredFileOptions.watchRemoval`). */
+  watchRemoval?: WatchRemoval;
   userId: string;
   repos: ReturnType<typeof getRepositories>;
 }
@@ -547,7 +549,7 @@ export async function removeFromUserGallery(
   if (!(await isUserGalleryLink(link, repos))) {
     throw new Error('Link is not a gallery entry');
   }
-  const result = await deleteStoredFile(linkId, { dissociate: input.dissociate }, repos);
+  const result = await deleteStoredFile(linkId, { dissociate: input.dissociate, watchRemoval: input.watchRemoval }, repos);
   if (result.status === 'in-use') {
     logger.debug('[UserGallery] Photo in use; nothing removed', { linkId });
     return { deleted: false, fileGC: false, inUse: result.associations };

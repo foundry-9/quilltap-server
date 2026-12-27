@@ -55,7 +55,7 @@ jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
 }));
 jest.mock('@/lib/doc-edit/reindex-file', () => ({ reindexSingleFile: jest.fn(async () => undefined) }));
 jest.mock('@/lib/mount-index/realtime', () => ({ publishMountChange: jest.fn() }));
-jest.mock('@/lib/documents/core', () => ({ sweepChatDocumentsAfterMove: jest.fn(async () => 1) }));
+jest.mock('@/lib/documents/core', () => ({ openDocumentsBeforeMove: jest.fn(async () => ({ ownPath: '', throughLinks: [] })), sweepChatDocumentsAfterMove: jest.fn(async () => 1) }));
 
 // An image is "converted" by a stand-in: any `image/png` comes back as WebP.
 // A WebP goes through the real transcoder, which decides by its bytes.
@@ -542,6 +542,7 @@ describe('a move inside one store', () => {
       mountPointId: DB_A,
       oldFilePath: 'draft.md',
       newFilePath: 'final.md',
+      before: { ownPath: '', throughLinks: [] },
     });
   });
 
@@ -557,6 +558,7 @@ describe('a move inside one store', () => {
       mountPointId: DB_A,
       oldFilePath: 'draft.md',
       newFilePath: 'drafts/draft.md',
+      before: { ownPath: '', throughLinks: [] },
       newMountPointId: DB_B,
     });
   });

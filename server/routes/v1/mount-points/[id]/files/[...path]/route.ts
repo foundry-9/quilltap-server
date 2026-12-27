@@ -32,9 +32,11 @@ import { logger } from '@/lib/logger';
 import { badRequest, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { dispositionFor } from '@/lib/api/content-disposition';
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
+import { findFileEntry } from '@/lib/mount-index/indexed-place';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { readMountFile, readMountFileBytes } from '@/lib/mount-index/read-file';
 import { moveFile } from '@/lib/mount-index/file-ops';
+import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { deleteStoreFileAtPath } from '@/lib/files/delete-stored-file';
 import { fileInUseResponse } from '@/lib/api/stored-file-delete';
 import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
@@ -114,7 +116,9 @@ async function handleLinks(ctx: RequestContext, id: string, path: string[]): Pro
   try {
     relativePath = joinPath(path);
     const { repos } = ctx;
-    const link = await repos.docMountFileLinks.findByMountPointAndPath(id, relativePath);
+    const store = await repos.docMountPoints.findById(id);
+    // Named through a linked folder, the file's entry is under its own path.
+    const link = store ? await findFileEntry(store, relativePath, repos) : null;
     if (!link) return notFound('File');
     const siblings = await repos.docMountFileLinks.findByFileId(link.fileId);
     const grouped = link.linkGroupId
@@ -286,7 +290,7 @@ export const DELETE = createContextParamsHandler<Params>(
     let relativePath = path.join('/');
     try {
       relativePath = joinPath(path);
-      const result = await deleteStoreFileAtPath(id, relativePath, { dissociate: new URL(req.url).searchParams.get('dissociate') === 'true' }, repos);
+      const result = await deleteStoreFileAtPath(id, relativePath, { dissociate: new URL(req.url).searchParams.get('dissociate') === 'true', watchRemoval: closingOpenDocuments(repos) }, repos);
       logger.info('[Mount Points v1] Delete through the item route', {
         mountPointId: id,
         relativePath,

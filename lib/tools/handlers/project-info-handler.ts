@@ -10,7 +10,7 @@
 import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { pickPrimaryProjectStore } from '@/lib/mount-index/project-store-naming'
-import { findProjectFileStats } from '@/lib/projects/project-file-stats'
+import { rowsOpenToCharacter } from './doc-edit/shared'
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types'
 import {
   ProjectInfoToolOutput,
@@ -20,7 +20,7 @@ import {
   ProjectDocumentStoreInfo,
   validateProjectInfoInput,
 } from '../project-info-tool'
-import { toError } from '@/lib/error-utils'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 import { publicErrorMessage } from '@/lib/public-error-text'
 
 /**
@@ -74,16 +74,16 @@ async function executeGetInfo(
     }
   }
 
-  // Count associated items in SQL (each table indexes projectId); the files
-  // are its rows and the link meta in its own store (findProjectFileStats)
-  const [chatCount, fileCount, memoryCount] = await Promise.all([
+  // Count associated items in SQL (each table indexes projectId). The files are
+  // counted in the project's store, below, where those closed to characters are
+  // left out; `findProjectFileStats` counts every one, for the person's pages.
+  const [chatCount, memoryCount] = await Promise.all([
     repos.chats.count({ projectId: context.projectId }),
-    countProjectFiles(context.projectId),
     repos.memories.count({ projectId: context.projectId }),
   ])
-  logger.debug('Project info counts', { projectId: context.projectId, chatCount, fileCount, memoryCount })
+  logger.debug('Project info counts', { projectId: context.projectId, chatCount, memoryCount })
 
-  const documentStore = await resolveProjectDocumentStore(context.projectId, project.officialMountPointId)
+  const documentStore = await resolveProjectDocumentStore(context, project.officialMountPointId)
 
   return {
     id: project.id,
@@ -91,7 +91,6 @@ async function executeGetInfo(
     description: project.description,
     allowAnyCharacter: project.allowAnyCharacter,
     characterRoster,
-    fileCount,
     chatCount,
     memoryCount,
     documentStore,
@@ -99,29 +98,20 @@ async function executeGetInfo(
 }
 
 /**
- * How many files are filed under the project: its rows and the links with
- * meta in its own store, enabled or not, one file once
- * (`findProjectFileStats`; refactor 4.17 Phase 8).
- */
-async function countProjectFiles(projectId: string): Promise<number> {
-  const count = (await findProjectFileStats([projectId], getRepositories())).get(projectId)?.count ?? 0
-  logger.debug('Project info: filed files', { projectId, count })
-  return count
-}
-
-/**
  * Resolve the project's own Scriptorium store: the one the
  * project names (`officialMountPointId`) among its links, whatever it is
  * called. Returns null if the project has no link or the mount index DB is
- * unavailable — the rest of the project info stays usable either way.
+ * unavailable — the rest of the project info stays usable either way. Its files
+ * and blobs are counted as a listing shows them to a character: without those
+ * that are closed to characters.
  */
 async function resolveProjectDocumentStore(
-  projectId: string,
+  context: ProjectInfoToolContext,
   officialMountPointId: string | null | undefined,
 ): Promise<ProjectDocumentStoreInfo | null> {
   const repos = getRepositories()
   try {
-    const links = await repos.projectDocMountLinks.findByProjectId(projectId)
+    const links = await repos.projectDocMountLinks.findByProjectId(context.projectId)
     if (!links.length) return null
 
     const mountPoints: DocMountPoint[] = []
@@ -141,14 +131,22 @@ async function resolveProjectDocumentStore(
       repos.docMountFiles.findByMountPointId(chosen.id),
       repos.docMountBlobs.listByMountPoint(chosen.id),
     ])
+    const caller = { chatId: '', userId: context.userId, projectId: context.projectId }
+    const openFiles = await rowsOpenToCharacter(chosen.id, files, caller, { onlyCounted: true })
+    // Every blob is one of the files, which are asked on disk only once.
+    const openPaths = new Set(openFiles.map((file) => file.relativePath))
+    const openBlobs = blobs.filter((blob) => openPaths.has(blob.relativePath))
     return {
       mountPointId: chosen.id,
       name: chosen.name,
       storeType: chosen.storeType,
-      fileCount: files.length,
-      blobCount: blobs.length,
+      fileCount: openFiles.length,
+      blobCount: openBlobs.length,
     }
-  } catch {
+  } catch (error) {
+    logger.warn('Project info: the project\'s document store could not be read; left out of the answer', {
+      projectId: context.projectId, error: getErrorMessage(error),
+    })
     return null
   }
 }
@@ -275,7 +273,7 @@ export function formatProjectInfoResults(output: ProjectInfoToolOutput): string 
       const parts = [
         `Project: ${info.name}`,
         info.description ? `Description: ${info.description}` : null,
-        `Files: ${info.fileCount}, Chats: ${info.chatCount}, Memories: ${info.memoryCount}`,
+        `Chats: ${info.chatCount}, Memories: ${info.memoryCount}`,
         info.allowAnyCharacter
           ? 'Project files and wardrobe: open to every character'
           : info.characterRoster.length > 0

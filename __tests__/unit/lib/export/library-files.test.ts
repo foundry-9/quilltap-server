@@ -43,6 +43,9 @@ const link = (id: string, mountPointId: string, relativePath: string, descriptio
   fileSizeBytes: 3,
   fileType: 'blob',
   source: 'database',
+  allowEmbed: true,
+  allowCharacterRead: true,
+  allowCharacterWrite: true,
   createdAt: NOW,
   updatedAt: NOW,
 });

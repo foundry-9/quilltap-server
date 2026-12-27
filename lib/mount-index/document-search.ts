@@ -18,6 +18,8 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getChunksForMountPoints } from './mount-chunk-cache'
 import { resolveSearchableStores } from './searchable-stores'
+import { policyOfFileChangedSince } from './unindexed-file-policy'
+import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types'
 
 const logger = createServiceLogger('DocumentSearch')
 
@@ -153,6 +155,7 @@ export async function searchDocumentChunks(
   const lowerPrefix = pathPrefix ? pathPrefix.toLowerCase() : null
 
   let chunksInScope = allChunks
+  const readable = new Map<string, DocMountFileLinkWithContent>()
   if (lowerPrefix || !includeBlocked) {
     const allowedLinkIds = new Set<string>()
     for (const mpId of mountPointIds) {
@@ -161,6 +164,7 @@ export async function searchDocumentChunks(
         if (lowerPrefix && !link.relativePath.toLowerCase().startsWith(lowerPrefix)) continue
         if (!includeBlocked && link.allowCharacterRead === false) continue
         allowedLinkIds.add(link.id)
+        if (!includeBlocked) readable.set(link.id, link)
       }
     }
     chunksInScope = allChunks.filter(c => allowedLinkIds.has(c.linkId))
@@ -197,11 +201,41 @@ export async function searchDocumentChunks(
     }
   })
 
-  const scored = scoredAll
+  const ranked = scoredAll
     .filter(item => item.score >= minScore)
     .sort((a, b) => b.score - a.score)
-    .slice(0, limit)
 
+  if (ranked.length === 0) {
+    return []
+  }
+
+  const mountPoints = await repos.docMountPoints.findAll()
+
+  // A file on disk can have been closed since its row was made, as the doc
+  // tools' gate allows for. Only the chunks about to be answered are asked
+  // about, and the next one takes the place of one left out.
+  const storeById = new Map(mountPoints.map(mp => [mp.id, mp]))
+  const closedNow = new Map<string, boolean>()
+  const isClosedNow = async (linkId: string): Promise<boolean> => {
+    const link = readable.get(linkId)
+    const store = link && storeById.get(link.mountPointId)
+    if (!link || !store) return false
+    let closed = closedNow.get(linkId)
+    if (closed === undefined) {
+      closed = (await policyOfFileChangedSince(store, link))?.characterRead === false
+      closedNow.set(linkId, closed)
+    }
+    return closed
+  }
+  const scored: typeof ranked = []
+  for (const item of ranked) {
+    if (scored.length >= limit) break
+    if (!(await isClosedNow(item.chunk.linkId))) scored.push(item)
+  }
+  logger.debug('Document search asked the files on disk whether they are still open', {
+    asked: closedNow.size,
+    closed: [...closedNow.values()].filter(Boolean).length,
+  })
   if (scored.length === 0) {
     return []
   }
@@ -209,7 +243,6 @@ export async function searchDocumentChunks(
   // Build metadata maps for mount points and files (from the surviving rows
   // only — no need to look up files we won't render).
   const mountPointMap = new Map<string, string>()
-  const mountPoints = await repos.docMountPoints.findAll()
   for (const mp of mountPoints) {
     mountPointMap.set(mp.id, mp.name)
   }

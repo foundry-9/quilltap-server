@@ -52,6 +52,7 @@ jest.mock('@/lib/services/librarian-notifications/writer', () => ({
   postLibrarianCopyAnnouncement: jest.fn(async () => null),
   postLibrarianOpenAnnouncement: jest.fn(async () => null),
   postLibrarianMoveAnnouncement: jest.fn(async () => null),
+  postLibrarianDeleteAnnouncement: jest.fn(async () => null),
   postLibrarianChangesLostAnnouncement: jest.fn(async () => null),
   toLibrarianOpenKind: jest.fn(() => 'character'),
   documentHiddenFromCharacters: jest.fn(async () => false),
@@ -76,6 +77,7 @@ import {
   deleteDatabaseDocument,
   deleteDatabaseFolder,
   moveDatabaseDocument,
+  moveDatabaseFile,
   moveDatabaseFolder,
   readDatabaseBlobForDocument,
   readDatabaseDocument,
@@ -85,10 +87,11 @@ import { resolveDocEditPath } from '@/lib/doc-edit';
 import { ensureDocument, readDocument, renameDocument, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import { handleInsertText, handleWriteFile } from '@/lib/tools/handlers/doc-edit/text-handlers';
 import { handleDocFocus, handleOpenDocument } from '@/lib/tools/handlers/doc-edit/document-ui-handlers';
-import { handleCopyFile, handleMoveFile, handleMoveFolder } from '@/lib/tools/handlers/doc-edit/file-management-handlers';
+import { handleCopyFile, handleDeleteFile, handleMoveFile, handleMoveFolder } from '@/lib/tools/handlers/doc-edit/file-management-handlers';
 import {
   postLibrarianChangesLostAnnouncement,
   postLibrarianCopyAnnouncement,
+  postLibrarianDeleteAnnouncement,
   postLibrarianEditRefusedAnnouncement,
 } from '@/lib/services/librarian-notifications/writer';
 import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher';
@@ -437,6 +440,47 @@ describe('doc_write_file with no expected_mtime (#1005)', () => {
   });
 });
 
+describe('an uploaded text file the turn deletes, or moves and replaces', () => {
+  const NOTE = 'Drafts/n.txt';
+  const LONG = Array.from({ length: 60 }, (_, n) => `Line ${n} of the uploaded log.`).join('\n');
+  const upload = async () => {
+    await repos.docMountFileLinks.linkBlobContent({
+      mountPointId: STORE, relativePath: NOTE, fileName: 'n.txt', folderId: null,
+      originalFileName: 'n.txt', originalMimeType: 'text/plain', storedMimeType: 'text/plain',
+      sha256: sha256OfString(LONG), data: Buffer.from(LONG),
+    });
+    await pause();
+  };
+  const readable = async () => (await readDatabaseBlobForDocument(STORE, NOTE)) !== null;
+
+  it('is gone for the turn, and a short new document there is saved though the user deleted the upload too', async () => {
+    await upload();
+    const writes = await buffered(async () => {
+      expect(await readable()).toBe(true);
+      await deleteDatabaseDocument(STORE, NOTE);
+      expect(await readable()).toBe(false);
+      await toolWrite('New.\n', NOTE);
+      expect(await readable()).toBe(false);
+    });
+    await deleteDatabaseDocument(STORE, NOTE);
+    await apply(writes);
+    expect((await stored(NOTE)).content).toBe('New.\n');
+    expect(refusal).not.toHaveBeenCalled();
+  });
+
+  it('does not come back when the document that replaced it goes', async () => {
+    await upload();
+    await buffered(async () => {
+      await moveDatabaseFile({ mountPointId: STORE, relativePath: NOTE }, { mountPointId: STORE, relativePath: 'Archive/n.txt' });
+      // A move alone changes nothing the turn reads.
+      expect(await readable()).toBe(true);
+      await writeDatabaseDocument(STORE, NOTE, 'New.\n');
+      await deleteDatabaseDocument(STORE, NOTE);
+      expect(await readable()).toBe(false);
+    });
+  });
+});
+
 describe('a document deleted or moved while the turn ran (#1007)', () => {
   const change = () => edit(PLAN, t => t.replace('the pier', 'the lighthouse'));
   const gone = {
@@ -781,6 +825,8 @@ describe('a new file where one was, in a folder-backed store (#1090)', () => {
   beforeEach(async () => {
     dir = await fs.mkdtemp(path.join(os.tmpdir(), 'qt-folder-create-'));
     await fs.mkdir(path.join(dir, 'Drafts'));
+    // As the indexer records a file on disk; any other row is an upload kept in the database.
+    db.prepare("UPDATE doc_mount_files SET source = 'filesystem'").run();
     repos.docMountPoints.findById = async (id: string) => ({
       id, name: 'Notes', mountType: 'filesystem', basePath: dir, enabled: true, conversionStatus: 'idle',
       includePatterns: [], excludePatterns: [],
@@ -818,7 +864,7 @@ describe('a copy whose destination is taken while it is under way (#1101)', () =
   let dir: string;
 
   /** The real doc_copy_file, from PLAN to COPY in the other store. */
-  const copy = async (destination: 'database' | 'filesystem') => {
+  const copy = async (destination: 'database' | 'filesystem', to = COPY) => {
     const inStore = (mountPointId: string, relativePath: string, mountType: string) => ({
       absolutePath: mountType === 'database' ? '' : path.join(dir, relativePath),
       scope: 'document_store', mountPointId, mountPointName: mountPointId === STORE ? 'Notes' : 'Archive',
@@ -827,7 +873,7 @@ describe('a copy whose destination is taken while it is under way (#1101)', () =
     jest.mocked(resolveDocEditPath).mockImplementation((async (_scope: string, relativePath: string) =>
       relativePath === PLAN ? inStore(STORE, PLAN, 'database') : inStore(ARCHIVE, relativePath, destination)) as never);
     return handleCopyFile(
-      { source_mount_point: 'Notes', source_path: PLAN, dest_mount_point: 'Archive', dest_path: COPY },
+      { source_mount_point: 'Notes', source_path: PLAN, dest_mount_point: 'Archive', dest_path: to },
       { chatId: 'chat-1', userId: 'user-1' } as never,
     );
   };
@@ -870,6 +916,21 @@ describe('a copy whose destination is taken while it is under way (#1101)', () =
     expect(await copy('database')).toEqual(refused);
     expect(await copied()).toBe(THEIRS);
     expect(announced).not.toHaveBeenCalled();
+  });
+
+  it('is made of a document the same turn wrote, closed as that text asks', async () => {
+    const readOnly = `---\ncharacter_write: false\n---\n${TEXT}`;
+    for (const start of ['new', 'edited']) {
+      if (start === 'new') await deleteDatabaseDocument(STORE, PLAN);
+      else await writeDatabaseDocument(STORE, PLAN, TEXT);
+      const to = `Notes/${start}.txt`;
+      await apply(await buffered(async () => {
+        await writeDatabaseDocument(STORE, PLAN, readOnly);
+        expect(await copy('database', to)).toMatchObject({ success: true });
+      }));
+      expect((await readDatabaseDocument(ARCHIVE, to)).content).toBe(readOnly);
+      expect(await repos.docMountFileLinks.findByMountPointAndPath(ARCHIVE, to)).toMatchObject({ allowCharacterRead: true, allowCharacterWrite: false });
+    }
   });
 
   it('is not written over the other file when the job child buffered it, and the refusal is told', async () => {
@@ -1425,8 +1486,8 @@ describe('a move of a document that was there before the turn (#1114)', () => {
       });
       // The same file may be sent there again, and a missing one is still missing.
       expect(await toolMove(FROM, TO)).toMatchObject({ success: true });
-      expect(await toolMove('Drafts/None.md', TO)).toEqual({
-        success: false, error: 'Source file not found: Drafts/None.md',
+      await expect(toolMove('Drafts/None.md', TO)).rejects.toMatchObject({
+        code: 'NOT_FOUND', message: 'File not found: Drafts/None.md',
       });
       await editPlan();
     }));
@@ -1622,9 +1683,99 @@ describe('a move of a document that was there before the turn (#1114)', () => {
       expect(refusal.mock.calls).toEqual([lostNote()]);
     });
 
-    it('is told of apart from a new document the turn wrote at its old path', async () => {
-      await turn(async () => { await move(FROM, TO); await toolWrite('A second harbor.\n', FROM); });
-      expect(refusal.mock.calls).toEqual([lostNote(), [expect.objectContaining({ filePath: FROM, reason: 'gone' })]]);
+    describe('and the turn wrote a new document at its old path (#1136)', () => {
+      const SECOND = 'A second harbor.\n';
+      const ELSEWHERE = 'Notes/Haven.md';
+      const replace = async () => { await toolMove(FROM, TO); await toolWrite(SECOND, FROM); };
+
+      it('has the new one saved, and is the only one told of', async () => {
+        await turn(replace);
+        expect(await everything()).toEqual({ [PLAN]: TEXT, [FROM]: SECOND, [OTHER]: QUAY });
+        expect(refusal.mock.calls).toEqual([lostNote()]);
+      });
+
+      it('has the new one saved with a further rewrite of it', async () => {
+        await turn(async () => { await replace(); await pause(); await toolWrite('A third harbor.\n', FROM); });
+        expect((await stored(FROM)).content).toBe('A third harbor.\n');
+        expect(refusal.mock.calls).toEqual([lostNote()]);
+      });
+
+      it.each<[string, () => Promise<unknown>, Record<string, string>]>([
+        ['deleted', () => remove(FROM), {}],
+        ['moved', () => move(FROM, ELSEWHERE), { [ELSEWHERE]: SECOND }],
+      ])('has the new one %s where the turn did that to it later', async (_what, then, left) => {
+        await turn(async () => { await replace(); await then(); });
+        expect(await everything()).toEqual({ [PLAN]: TEXT, [OTHER]: QUAY, ...left });
+        expect(refusal.mock.calls).toEqual([lostNote()]);
+      });
+
+      it('has the new one saved where somebody else moved the original instead', async () => {
+        await turn(replace, () => move(FROM, ELSEWHERE));
+        expect(await everything()).toEqual({ [PLAN]: TEXT, [FROM]: SECOND, [OTHER]: QUAY, [TO]: HARBOR });
+        expect(refusal).not.toHaveBeenCalled();
+      });
+
+      it('has the new one saved where somebody else moved the original and took its destination', async () => {
+        await turn(replace, async () => {
+          await move(FROM, ELSEWHERE);
+          await writeDatabaseDocument(STORE, TO, THEIRS);
+        });
+        expect(await everything()).toEqual({
+          [PLAN]: TEXT, [FROM]: SECOND, [OTHER]: QUAY, [TO]: THEIRS, [ELSEWHERE]: HARBOR,
+        });
+        expect(refusal.mock.calls).toEqual([unmoved({ stillAt: ELSEWHERE })]);
+      });
+
+      it('has the new one refused where somebody else made another file there', async () => {
+        await turn(replace, async () => {
+          await remove();
+          await writeDatabaseDocument(STORE, FROM, THEIRS);
+        });
+        expect(await everything()).toEqual({ [PLAN]: TEXT, [FROM]: THEIRS, [OTHER]: QUAY });
+        expect(refusal.mock.calls).toEqual([lostNote(), [expect.objectContaining({ filePath: FROM, reason: 'changed' })]]);
+      });
+
+      it('has the new one saved where the turn had deleted the original', async () => {
+        await turn(async () => { await remove(); await toolWrite(SECOND, FROM); });
+        expect(await everything()).toEqual({ [PLAN]: TEXT, [FROM]: SECOND, [OTHER]: QUAY });
+        expect(refusal).not.toHaveBeenCalled();
+      });
+
+      it('is not brought back by a rewrite of it made before the move', async () => {
+        await turn(async () => { await toolWrite('Rewritten.\n', FROM); await move(FROM, TO); });
+        expect(await everything()).toEqual({ [PLAN]: TEXT, [OTHER]: QUAY });
+        expect(refusal.mock.calls).toEqual([lostNote({ editLost: true })]);
+      });
+
+      it('is not brought back by a rewrite of it after a rename in letter case', async () => {
+        await turn(async () => { await move(FROM, 'Drafts/HARBOR.md'); await toolWrite('Rewritten.\n', FROM); });
+        expect(await everything()).toEqual({ [PLAN]: TEXT, [OTHER]: QUAY });
+        expect(refusal.mock.calls).toEqual([
+          lostNote({ movedTo: 'Drafts/HARBOR.md' }), [expect.objectContaining({ filePath: FROM, reason: 'gone' })],
+        ]);
+      });
+
+      it('is not brought back by a rewrite of it after it was moved away and back in letter case', async () => {
+        await turn(async () => {
+          expect(await toolMove(FROM, TO)).toMatchObject({ success: true });
+          expect(await toolMove(FROM, 'Drafts/HARBOR.md')).toMatchObject({ success: true });
+          await toolWrite('Rewritten.\n', FROM);
+        });
+        expect(await everything()).toEqual({ [PLAN]: TEXT, [OTHER]: QUAY });
+        expect(refusal.mock.calls).toEqual([
+          lostNote({ movedTo: 'Drafts/HARBOR.md' }), [expect.objectContaining({ filePath: FROM, reason: 'gone' })],
+        ]);
+      });
+
+      it('has the new one saved when it was moved away, back in letter case, and away again', async () => {
+        await turn(async () => {
+          await toolMove(FROM, NEW);
+          await toolMove(FROM, 'Drafts/HARBOR.md');
+          await replace();
+        });
+        expect(await everything()).toEqual({ [PLAN]: TEXT, [FROM]: SECOND, [OTHER]: QUAY });
+        expect(refusal.mock.calls).toEqual([lostNote()]);
+      });
     });
 
     it.each<[string, boolean, () => Promise<unknown>]>([
@@ -1637,9 +1788,8 @@ describe('a move of a document that was there before the turn (#1114)', () => {
         await toolWrite('A second harbor.\n', FROM);
         await edit(FROM, t => `${t}\nWith a line more.\n`);
       });
-      expect(refusal.mock.calls).toEqual([
-        lostNote(edited ? { editLost: true } : {}), [expect.objectContaining({ filePath: FROM, reason: 'gone' })],
-      ]);
+      expect((await stored(FROM)).content).toBe('A second harbor.\n\nWith a line more.\n');
+      expect(refusal.mock.calls).toEqual([lostNote(edited ? { editLost: true } : {})]);
     });
 
     describe('with another file at its new path', () => {
@@ -1814,6 +1964,60 @@ describe('a move of a document that was there before the turn (#1114)', () => {
         .toMatchObject({ success: true });
     };
     const moved = async (from: string, to: string) => expect(await toolMove(from, to)).toMatchObject({ success: true });
+
+    describe('on a file the turn deletes (#1151)', () => {
+      const told = jest.mocked(postLibrarianDeleteAnnouncement);
+      const ACTOR = randomUUID();
+      const toolDelete = async (relativePath: string) => {
+        resolveAsAsked();
+        expect(await handleDeleteFile({ path: relativePath } as never, { ...(ctx as object), characterId: ACTOR } as never))
+          .toMatchObject({ success: true });
+      };
+      const active = () => Object.fromEntries(rows().map(r => [r.id, !!r.isActive]));
+      beforeEach(() => {
+        repos.characters = { ...repos.characters, findById: async (id: string) => (id === ACTOR ? { id, name: 'Odalys' } : null) };
+      });
+
+      it('is closed in every chat once the delete is made, and the other chats are told who made it', async () => {
+        const [mine, theirs, other] = [await opened(FROM), await opened(FROM, ELSEWHERE), await opened(OTHER, ELSEWHERE)];
+        const writes = await buffered(() => toolDelete(FROM));
+        expect(active()).toEqual({ [mine]: true, [theirs]: true, [other]: true });
+        told.mockClear();
+        await apply(writes, CHAT);
+        expect(active()).toEqual({ [mine]: false, [theirs]: false, [other]: true });
+        expect(told.mock.calls.map(([note]) => note)).toEqual([expect.objectContaining({
+          chatId: ELSEWHERE, filePath: FROM, origin: { kind: 'by-character', characterName: 'Odalys' }, hiddenFromCharacters: false,
+        })]);
+      });
+
+      it('is closed at its new path when the turn moved the file first, and without a word when a record goes', async () => {
+        const [moved_, record] = [await opened(FROM, ELSEWHERE), await opened(OTHER, ELSEWHERE)];
+        const writes = await buffered(async () => {
+          await moved(FROM, TO);
+          await toolDelete(FROM);
+          await deleteDatabaseDocument(STORE, OTHER);
+        });
+        told.mockClear();
+        await apply(writes, CHAT);
+        expect(active()).toEqual({ [moved_]: false, [record]: false });
+        expect(told.mock.calls.filter(([note]) => !note.hiddenFromCharacters).map(([note]) => note.filePath)).toEqual([TO]);
+      });
+
+      it('stays open when the turn wrote the path again, or when the delete was not saved', async () => {
+        const mine = await opened(FROM);
+        await apply(await buffered(async () => {
+          await toolDelete(FROM);
+          await toolWrite('A second harbor.\n', FROM);
+        }), CHAT);
+        expect(active()).toEqual({ [mine]: true });
+
+        const writes = await buffered(() => toolDelete(FROM));
+        const remove = jest.spyOn(repos.docMountFileLinks, 'deleteWithGC').mockRejectedValueOnce(new Error('disk full'));
+        await apply(writes, CHAT);
+        remove.mockRestore();
+        expect(active()).toEqual({ [mine]: true });
+      });
+    });
 
     it('stays on the file it was opened on, and leaves the other file\'s own entries', async () => {
       await opened(FROM);
@@ -1997,6 +2201,90 @@ describe('a move of a document that was there before the turn (#1114)', () => {
       await apply(writes);
       expect(entries()).toEqual({ [mine]: taken ? FROM : TO, [theirs]: taken ? FROM : TO });
       expect(rows().map(r => r.isActive)).toEqual([0, 0]);
+    });
+
+    describe('when somebody else had moved the file first (#1136)', () => {
+      const AWAY = 'Notes/Haven.md';
+      const openRows = () => rows().filter(r => r.isActive).map(r => r.filePath);
+
+      it.each<[string, () => Promise<void>]>([
+        ['after moving it', async () => { await moved(FROM, TO); await toolOpen(FROM); }],
+        ['before moving it', async () => { await toolOpen(FROM); await moved(FROM, TO); }],
+        ['between two moves', async () => { await moved(FROM, NEW); await toolOpen(FROM); await moved(FROM, TO); }],
+        ['twice', async () => { await toolOpen(FROM); await moved(FROM, TO); await toolOpen(FROM); }],
+      ])('is open where the turn moved it, when the turn opened it by its old path %s', async (_what, work) => {
+        const writes = await buffered(work);
+        await move(FROM, AWAY);
+        await apply(writes);
+        expect(rows().map(r => [r.filePath, r.displayTitle, r.isActive])).toEqual([[TO, 'Harbor.md', 1]]);
+      });
+
+      it('is open where somebody else put it, when the turn\'s move was left out', async () => {
+        const writes = await buffered(async () => { await moved(FROM, TO); await toolOpen(FROM); });
+        await move(FROM, AWAY);
+        await writeDatabaseDocument(STORE, TO, THEIRS);
+        await apply(writes);
+        expect(openRows()).toEqual([AWAY]);
+      });
+
+      it('keeps the one entry the chat had', async () => {
+        const mine = await opened(FROM);
+        const writes = await buffered(async () => { await moved(FROM, TO); await toolOpen(FROM); });
+        await move(FROM, AWAY);
+        await repos.chatDocuments.update(mine, { filePath: AWAY });
+        await apply(writes);
+        expect(entries()).toEqual({ [mine]: TO });
+      });
+
+      it.each<[string, (id: string) => Promise<unknown>]>([
+        ['by its entry', id => getRepositories().chatDocuments.closeDocumentById(CHAT, id)],
+        ['with all that was open', () => getRepositories().chatDocuments.closeDocument(CHAT)],
+      ])('stays closed when the turn closed it again %s', async (_what, close) => {
+        const mine = await opened(FROM);
+        const writes = await buffered(async () => {
+          await moved(FROM, TO);
+          await toolOpen(FROM);
+          await close(mine);
+        });
+        await move(FROM, AWAY);
+        await repos.chatDocuments.update(mine, { filePath: AWAY });
+        await apply(writes);
+        expect(openRows()).toEqual([]);
+      });
+
+      it('leaves alone the entries of another file that is at the old path now', async () => {
+        const writes = await buffered(async () => { await moved(FROM, TO); await toolOpen(FROM); });
+        await move(FROM, AWAY);
+        await writeDatabaseDocument(STORE, FROM, THEIRS);
+        const theirs = await opened(FROM, ELSEWHERE);
+        await apply(writes);
+        expect(entries()[theirs]).toBe(FROM);
+        expect(await openIn()).toEqual([TO]);
+
+        // The same where it is this chat that has the other file open.
+        await repos.chatDocuments.closeDocument(CHAT);
+        await writeDatabaseDocument(STORE, OTHER, QUAY);
+        await pause();
+        const again = await buffered(async () => { await moved(OTHER, NEW); await toolOpen(OTHER); });
+        await move(OTHER, 'Notes/Pier.md');
+        await writeDatabaseDocument(STORE, OTHER, THEIRS);
+        const mine = await opened(OTHER);
+        await apply(again);
+        expect(entries()[mine]).toBe(OTHER);
+      });
+
+      it('is told apart from a new document the turn wrote and opened at the old path', async () => {
+        const writes = await buffered(async () => {
+          await toolOpen(FROM);
+          await moved(FROM, TO);
+          await toolWrite('A second harbor.\n', FROM);
+          await toolOpen(FROM);
+        });
+        await move(FROM, AWAY);
+        await apply(writes);
+        expect((await stored(FROM)).content).toBe('A second harbor.\n');
+        expect((await openIn())).toEqual([TO, FROM]);
+      });
     });
 
     it('stays closed when the turn opens a new document where it was', async () => {

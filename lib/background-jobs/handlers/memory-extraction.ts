@@ -10,7 +10,9 @@
  *    A live turn's jobs run one at a time: one that finds another ahead of it
  *    queues itself again for later and ends (#956). A `reread` (an edited
  *    line, a swipe re-roll) waits the same way, and retires what the job ahead
- *    wrote before it reads the turn whole (#1009).
+ *    wrote before it reads the turn whole (#1009). A job whose opener was
+ *    deleted hands the lines that stayed to a job of the turn they joined
+ *    (#1130).
  *  - `'other-fold'` / `'episode-fold'` — a fold pass's catch-up over the
  *    chat's backlog past that pass's cursor. A job that leaves slices unread
  *    (the slice cap, or a slice lost to a timeout after others were read)
@@ -50,7 +52,9 @@ import { withRecallLines } from '@/lib/memory/recall/deliver';
 import { retireTurnMemoriesBeforeReread } from '@/lib/services/chat-message/message-edit-impact';
 import {
   enqueueMemoryExtraction,
+  joinedTurnOf,
   memoryExtractionPassOf,
+  recordTurnPutOff,
   recordTurnReadThrough,
   turnExtractionWaitUntil,
   turnReadThrough,
@@ -163,8 +167,10 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
       scheduledAt: waitUntil,
       lane: laneOfJob(job),
       // A reread's follow-up is always a job of its own; see requeueRereadAfterRetiring.
-      ...(payload.reread ? { skipDedupCheck: true } : {}),
+      // An anchored turn's would be absorbed by this very job, which is running.
+      ...(payload.reread || payload.extractionAnchorMessageId ? { skipDedupCheck: true } : {}),
     });
+    await recordTurnPutOff(job);
     logger.debug('[MemoryExtraction] Another job of this turn is ahead; deferred to a follow-up', {
       jobId: job.id,
       chatId: payload.chatId,
@@ -236,10 +242,12 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
     turnOpenerMessageId: payload.turnOpenerMessageId,
     extractionAnchorMessageId: payload.extractionAnchorMessageId ?? null,
     extractAfterMessageId: payload.extractAfterMessageId ?? null,
-    earlierReadThrough: () => turnReadThrough(job),
+    earlierReadThrough: from => turnReadThrough(job, from),
+    ...(payload.reread ? { reread: true } : {}),
     ...(job.attempts >= job.maxAttempts ? { lastAttempt: true } : {}),
   });
   if (!result.hadContributions) {
+    if (await handOnJoinedTurn(job, payload)) return;
     logger.info('[MemoryExtraction] Turn has no character contributions; skipping', {
       jobId: job.id,
       chatId: payload.chatId,
@@ -260,6 +268,48 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
   // debug panel shows what the turn's extraction did.
   await finishExtractionJob(job, ctx, result, { taskLabel: 'memory-extraction', debugMessageId: result.sourceMessageId });
   await recordTurnReadThrough(job, result.readMessageIds);
+}
+
+/**
+ * A turn job that read nothing because its opener was deleted: queue a job for
+ * the turn its remaining lines have joined (#1130). True when it did.
+ *
+ * It is asked here, after the reading, so that a job which had read its turn
+ * when the opener went never has it read twice. A live job's successor reads
+ * past the `turn` cursor, or past what the joined turn's own jobs noted, so
+ * only the lines that joined are new to it. A reread or a backfill reads its
+ * turn whole, whatever was read before; its successor is a reread of the
+ * joined turn, which retires that turn's memories first. Like every reread
+ * queued from a running job, it is a row of its own
+ * ({@link requeueRereadAfterRetiring}).
+ */
+async function handOnJoinedTurn(job: BackgroundJob, payload: MemoryExtractionPayload): Promise<boolean> {
+  const joined = await joinedTurnOf(job);
+  if (!joined) return false;
+  const rereads = !!(payload.backfill || payload.reread);
+  const followUpJobId = await enqueueMemoryExtraction({
+    chatId: payload.chatId,
+    turnOpenerMessageId: joined.turnOpenerMessageId,
+    extractionAnchorMessageId: null,
+    connectionProfileId: payload.connectionProfileId,
+    ...(payload.backfill ? { backfill: true } : {}),
+    ...(rereads
+      ? { reread: { messageIds: joined.lineIds, reason: payload.reread?.reason ?? 'message-edit' } }
+      : {}),
+  }, {
+    lane: laneOfJob(job),
+    maxAttempts: Math.max(1, job.maxAttempts - job.attempts + 1),
+    ...(rereads ? { skipDedupCheck: true } : {}),
+  });
+  logger.info('[MemoryExtraction] Turn\'s opener was deleted; its lines go to a job of the turn they joined', {
+    jobId: job.id,
+    chatId: payload.chatId,
+    turnOpenerMessageId: payload.turnOpenerMessageId,
+    joinedTurnOpenerMessageId: joined.turnOpenerMessageId,
+    lines: joined.lineIds.length,
+    followUpJobId,
+  });
+  return true;
 }
 
 /**

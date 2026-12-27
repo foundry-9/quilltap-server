@@ -38,6 +38,7 @@ jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn(a
 jest.mock('@/lib/services/librarian-notifications/writer', () => ({
   postLibrarianMoveAnnouncement: jest.fn(),
   documentHiddenFromCharacters: jest.fn(async () => false),
+  contentHiddenFromCharacters: jest.fn(() => false),
 }));
 
 const moveLink = jest.fn();

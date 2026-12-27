@@ -18,6 +18,7 @@
  * @module file-storage/manager
  */
 
+import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { LocalFileStorageBackend } from './backends/local';
 import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
 import { createLogger } from '@/lib/logging/create-logger';
@@ -69,6 +70,9 @@ interface UploadFileParams extends LinkMetaWrite {
 
   /** The link's caption, when the caller has one */
   description?: string;
+
+  /** What closed an imported file where it came from (`StoreFileInput.closedAs`); its link is made closed. */
+  closedAs?: DocumentPolicy;
 }
 
 /**
@@ -224,6 +228,7 @@ class FileStorageManager {
         contentType,
         folderPath,
         ...(params.description ? { description: params.description } : {}),
+        ...(params.closedAs ? { closedAs: params.closedAs } : {}),
         // The link's meta crosses with the bytes (over host-RPC in the job
         // child) and is written in the parent with the link.
         ...linkMetaWriteOf(params),

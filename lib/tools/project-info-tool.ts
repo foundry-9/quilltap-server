@@ -55,6 +55,7 @@ export interface ProjectDocumentStoreInfo {
   mountPointId: string
   name: string
   storeType: 'documents' | 'character'
+  /** Files in the store that characters may read, and those of them kept as blobs. */
   fileCount: number
   blobCount: number
 }
@@ -68,7 +69,6 @@ export interface ProjectInfoResult {
   description?: string | null
   allowAnyCharacter: boolean
   characterRoster: ProjectCharacterInfo[]
-  fileCount: number
   chatCount: number
   memoryCount: number
   documentStore?: ProjectDocumentStoreInfo | null

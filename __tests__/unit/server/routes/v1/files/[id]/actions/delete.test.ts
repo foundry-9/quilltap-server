@@ -91,7 +91,7 @@ describe('files item delete action', () => {
 
       expect(response.status).toBe(200);
       expect(mockResolve).toHaveBeenCalledWith('link-1', ctx.repos, { fromText: true });
-      expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-1', { dissociate: false }, ctx.repos);
+      expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-1', { dissociate: false, watchRemoval: expect.any(Function) }, ctx.repos);
       expect(mockDeleteBundle).not.toHaveBeenCalled();
     });
 
@@ -101,7 +101,7 @@ describe('files item delete action', () => {
       const response = await handleDeleteFile(makeRequest(), ctx, 'row-1');
 
       expect(response.status).toBe(200);
-      expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-9', { dissociate: false }, ctx.repos);
+      expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-9', { dissociate: false, watchRemoval: expect.any(Function) }, ctx.repos);
     });
 
     it('answers FILE_HAS_ASSOCIATIONS with the uses when the door refuses', async () => {
@@ -125,7 +125,7 @@ describe('files item delete action', () => {
       const response = await handleDeleteFile(makeRequest(url), ctx, 'link-1');
 
       expect(response.status).toBe(200);
-      expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-1', { dissociate: true }, ctx.repos);
+      expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-1', { dissociate: true, watchRemoval: expect.any(Function) }, ctx.repos);
     });
 
     it('answers 404 when the link was gone before the door reached it', async () => {

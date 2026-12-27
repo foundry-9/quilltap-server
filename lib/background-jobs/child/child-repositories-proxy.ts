@@ -562,6 +562,20 @@ export function pendingLinkDeletes(): string[] {
   return scope ? Array.from(scope.removedDocLinkIds.keys()) : [];
 }
 
+/**
+ * The document-store links the running job has moved, and where each is going.
+ * The moves land with the deletes of {@link pendingLinkDeletes}, and work sent to
+ * the parent meanwhile still finds those links at their old paths. Paths are in
+ * lower case. Empty outside a job scope.
+ */
+export function pendingLinkMoves(): Array<{ linkId: string; mountPointId: string; relativePath: string }> {
+  const scope = jobScopeStore.getStore();
+  return Array.from(scope?.movedDocLinks ?? [], ([linkId, { to }]) => {
+    const [mountPointId, relativePath] = to.split('\u0000');
+    return { linkId, mountPointId, relativePath };
+  });
+}
+
 function hasDocumentOverlay(scope: JobScope | undefined): scope is JobScope {
   return !!scope && (scope.documents.size > 0 || scope.removedDocLinkIds.size > 0);
 }
@@ -635,6 +649,24 @@ const SINGLE_PATH_DOCUMENT_READS: ReadonlySet<string> = new Set([
   'docMountDocuments.findByMountPointAndPath',
   'docMountFileLinks.findByMountPointAndPath',
 ]);
+
+/**
+ * `docMountBlobs.findByMountPointAndPath` with the job's own writes: null once
+ * the job has deleted the upload at the path, moved it away and replaced it
+ * ({@link linkLeftPathAt}), or written a document over it. Otherwise a document
+ * read fell back to the deleted upload's text, and a new document there went out
+ * as a replacement of it: when somebody else had deleted the upload first, the
+ * parent refused the write as one of a file that was gone.
+ */
+function overlayBlobAtPath(scope: JobScope, args: unknown[], row: unknown): unknown {
+  const [mountPointId, relativePath] = args;
+  const linkId = (row as { linkId?: unknown } | null)?.linkId;
+  if (typeof mountPointId !== 'string' || typeof relativePath !== 'string' || typeof linkId !== 'string') return row;
+  if (linkLeftPathAt(scope, linkId, mountPointId, relativePath) === undefined
+    && !scope.documents.has(documentKey(mountPointId, relativePath))) return row;
+  log.debug('Blob read sees a path this job emptied or wrote a document to', { jobId: scope.jobId, relativePath });
+  return null;
+}
 
 /**
  * Patch a single-path read (`docMountDocuments.findByMountPointAndPath` or
@@ -1739,6 +1771,7 @@ const OVERLAY_ANSWERED_WRITES: Readonly<Record<string, ReadonlySet<string>>> = {
   // The document overlay answers these from the job's own document writes.
   'docMountDocuments.findByMountPointAndPath': new Set(['docMountFileLinks.linkDocumentContent', 'docMountFileLinks.deleteWithGC']),
   'docMountFileLinks.findByMountPointAndPath': new Set(['docMountFileLinks.linkDocumentContent', 'docMountFileLinks.deleteWithGC']),
+  'docMountBlobs.findByMountPointAndPath': new Set(['docMountFileLinks.linkDocumentContent', 'docMountFileLinks.deleteWithGC']),
   'docMountDocuments.findManyByMountPointsInFolder': new Set(['docMountFileLinks.linkDocumentContent', 'docMountFileLinks.deleteWithGC']),
   // A listing of a whole store follows the deletes only: a document the job
   // created is still missing from it, so a document write still warns.
@@ -1885,6 +1918,10 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
           if (SINGLE_PATH_DOCUMENT_READS.has(`${repoKey}.${key}`) && hasDocumentOverlay(scope)
             && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
             return (answered as Promise<unknown>).then((res) => overlaySinglePathRead(scope, `${repoKey}.${key}`, args, res));
+          }
+          if (repoKey === 'docMountBlobs' && key === 'findByMountPointAndPath' && hasDocumentOverlay(scope)
+            && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {
+            return (answered as Promise<unknown>).then((res) => overlayBlobAtPath(scope, args, res));
           }
           if (`${repoKey}.${key}` in WHOLE_STORE_READS && scope && (scope.removedDocLinkIds.size > 0 || scope.movedDocLinks.size > 0)
             && answered && typeof (answered as PromiseLike<unknown>).then === 'function') {

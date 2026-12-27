@@ -100,6 +100,7 @@ function wireRepos() {
         mp === GROUP_STORE ? { id: 'g1', name: 'The Crew' } : null
       ),
     },
+    docMountPoints: { findById: jest.fn(async () => null) },
     docMountFileLinks: {
       findByMountPointAndPath: jest.fn(async () => null),
       findByMountPointId: jest.fn(async () => []),

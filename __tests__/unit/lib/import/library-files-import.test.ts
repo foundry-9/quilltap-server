@@ -124,7 +124,7 @@ describe('importFiles — library_file records', () => {
       docMountLinkAliases: { findLinkIdByLegacyFileId: jest.fn().mockResolvedValue(null) },
       docMountBlobs: {
         findByFileId: jest.fn().mockResolvedValue({ id: 'blob-here' }),
-        updateDescription: jest.fn().mockResolvedValue(null),
+        updateDescription: jest.fn().mockResolvedValue({ id: 'blob-here' }),
       },
     }
     ;(writeUserUploadToMountStore as jest.Mock).mockImplementation(async () => ({
@@ -304,6 +304,28 @@ describe('importFiles — library_file records', () => {
     expect(warnings.some((w) => w.includes('its contents were kept'))).toBe(true)
   })
 
+  it('keeps the file and its references when only its caption cannot be saved', async () => {
+    const here = { id: 'link-here', sha256: createHash('sha256').update(BYTES).digest('hex'), fileId: 'content-here', mountPointId: 'mp-uploads', description: 'Old caption' }
+    repos.docMountBlobs.updateDescription.mockResolvedValue(null)
+    const captionWarning = expect.stringContaining('The caption of "plate.webp" could not be saved')
+
+    // The file the bundle names is here.
+    repos.docMountFileLinks.findByIdWithContent.mockResolvedValue({ ...here, id: 'link-old' })
+    const overwritten = emptyIdMaps()
+    expect(await importFiles([], options('overwrite'), repos as never, overwritten, warnings, [libraryFile()])).toEqual({ files: 1, skipped: 0 })
+    expect(overwritten.storedFiles.get('link-old')).toBe('link-old')
+    expect(warnings).toContainEqual(captionWarning)
+
+    // Another file here holds the same contents.
+    warnings.length = 0
+    repos.docMountFileLinks.findByIdWithContent.mockResolvedValue(null)
+    repos.docMountFileLinks.findBySha256.mockResolvedValue([here])
+    const reused = emptyIdMaps()
+    expect(await importFiles([], options('overwrite'), repos as never, reused, warnings, [libraryFile()])).toEqual({ files: 1, skipped: 0 })
+    expect(reused.storedFiles.get('link-old')).toBe('link-here')
+    expect(warnings).toContainEqual(captionWarning)
+  })
+
   it('files a project file whose project is not here in Uploads, with a warning', async () => {
     const idMaps = emptyIdMaps()
 
@@ -352,7 +374,7 @@ describe('importFiles — content already stored here (#659)', () => {
       docMountLinkAliases: { findLinkIdByLegacyFileId: jest.fn().mockResolvedValue(null) },
       docMountBlobs: {
         findByFileId: jest.fn().mockResolvedValue({ id: 'blob-held' }),
-        updateDescription: jest.fn().mockResolvedValue(null),
+        updateDescription: jest.fn().mockResolvedValue({ id: 'blob-here' }),
       },
     }
     let n = 0

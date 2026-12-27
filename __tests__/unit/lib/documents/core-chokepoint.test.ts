@@ -25,6 +25,7 @@ const PRIMITIVES = [
   'readDatabaseBlobAsDocument',
   'readDatabaseBlobForDocument',
   'moveDatabaseDocument',
+  'moveDatabaseFile',
   'deleteDatabaseDocument',
   'reindexSingleFile',
 ]

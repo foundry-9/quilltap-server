@@ -24,8 +24,9 @@ jest.mock('@/lib/documents/core/write', () => ({ afterDocumentWrite: jest.fn() }
 function repoWith(paths: string[]) {
   const rows = paths.map((filePath, i) => ({ id: `r${i}`, chatId: 'chat-1', scope: 'general', mountPoint: null, filePath }))
   const repo = new ChatDocumentsRepository()
-  const stubs = repo as unknown as { findAll: jest.Mock; findByFilter: jest.Mock; update: jest.Mock }
+  const stubs = repo as unknown as { findAll: jest.Mock; findPlaces: jest.Mock; findByFilter: jest.Mock; update: jest.Mock }
   stubs.findAll = jest.fn().mockResolvedValue(rows)
+  stubs.findPlaces = stubs.findAll
   // The store's own equality filter is exact: it knows nothing of casing.
   stubs.findByFilter = jest.fn(async (filter: { filePath?: string }) => rows.filter((r) => r.filePath === filter.filePath))
   stubs.update = jest.fn(async (id: string, data: object) => ({ id, ...data }))

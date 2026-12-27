@@ -181,7 +181,7 @@ export async function projectChatTranscript(
             // A blob, or an SVG its store keeps as a document, which is a
             // picture all the same. Any other document has only its
             // announcement.
-            const blob = await repos.docMountBlobs.findByFileId(mountLink.fileId);
+            const blob = await repos.docMountBlobs.findByLinkId(mountLink.id);
             const mimeType = blob?.storedMimeType ?? (isStoredSvgDocument(mountLink) ? storedMimeTypeOf(mountLink) : null);
             if (!mimeType) continue;
             if (!blob) {

@@ -5,8 +5,8 @@
  * different mount points. For same-store duplication, the LLM can still read
  * the file and write a copy, or a future tool can add that capability.
  *
- * Text files only, matching doc_move_file / doc_write_file. Binary assets are
- * out of scope here — the blob family (doc_*_blob) handles those.
+ * Text files only: the handler refuses any other source (`isTextFile`), and the
+ * description says so, or a model learns it from a wasted call (#1132).
  *
  * Destination path semantics:
  *   - Empty / "." / "/"  → copy to dest store root using source basename
@@ -73,7 +73,7 @@ export const docCopyFileToolDefinition = {
   function: {
     name: 'doc_copy_file',
     description:
-      'Copy a file from one document store to a different document store. The source and destination must be in different document stores. If dest_path points to an existing folder, the file is copied into it using the source filename; otherwise dest_path is treated as the full destination path (with filename). Parent directories are created automatically. Will not overwrite an existing file at the destination.',
+      'Copy a file from one document store to a different one. Copies text files only (Markdown, JSON and similar), not pictures or PDFs. If dest_path points to an existing folder, the file is copied into it using the source filename; otherwise dest_path is treated as the full destination path (with filename). Parent directories are created automatically. Will not overwrite an existing file at the destination.',
     parameters: zodToOpenAISchema(docCopyFileToolInputSchema),
   },
 };

@@ -82,7 +82,7 @@ Models you can pick, by provider:
 - **Grok:** grok-imagine-image, grok-imagine-image-pro, grok-2-image.
 - **OpenRouter:** a few image models at first, and every model OpenRouter routes that produces images after **Fetch Models**, including models that produce only an image.
 - **Z.AI:** cogview-4-250304, glm-image.
-- **NanoGPT:** hidream, the flux-2 family, recraft-v3 and gpt-image-1.5 at first, with about two hundred more after **Fetch Models**.
+- **NanoGPT:** hidream, the flux-2 family, recraft-v3 and gpt-image-2 at first, with about two hundred more after **Fetch Models**.
 
 Creating a profile does not call the image service, so it costs nothing. To check that it works, click **Test** in the form (or **Test** on the key's row), then ask for a picture in a chat. That picture is billed by your provider.
 
@@ -92,7 +92,8 @@ Quilltap asks each provider's plugin which options the chosen model really uses,
 
 - **Your values are kept when you switch models.** An option the new model does not use is hidden, not erased. Switch back and it is still there.
 - **A blank option means "let the model decide".** The greyed number you see is the default that will apply.
-- Options you may see include **Default Size**, **Quality**, **Style** (where the provider offers it), and **Inference Steps** and **Guidance Scale** (for open-weight models that use them).
+- Options you may see include **Default Size**, **Quality**, **Style** (where the provider offers it), and **Inference Steps** and **Guidance Scale** (for models that have those settings).
+- For NanoGPT, **Inference Steps** and **Guidance Scale** appear only for models that NanoGPT gives those settings, such as `hidream`, `flux-lora`, `qwen-image` and `z-image-turbo`, and older SDXL and Illustrious models such as `dreamshaper-xl`, `animagine-xl-31` and `wai-illustrious-sdxl`. The text under each field gives the range the model takes and the value it uses if you leave the field blank. If you switch to a model without these settings, the values stay saved in the profile but are not sent. They are used again when you choose a model that has them. A saved value outside the new model's range is sent as the nearest value the model takes, and the profile keeps your number.
 
 Some providers have only a few options. Google shows **Default Aspect Ratio**. Z.AI shows **Default Size**, with Z.AI's recommended sizes. Grok has no options here; you steer a Grok picture with the prompt. OpenRouter shows no options.
 
@@ -145,10 +146,10 @@ If you set an option the chosen model does not support, such as Extra High quali
 
 A LoRA is a small add-on file that changes a model's style, such as a look, a face or a way of drawing. Not every model accepts them, and the ones that do differ in how many they take and how they want them described.
 
-When you choose a model that accepts adapters, a **LoRA Adapters (Optional)** panel appears under the options. If the model does not accept adapters, the panel is not shown. Click **Add LoRA** to add a row. Each row has:
+When you choose a model that accepts adapters, a **LoRA Adapters (Optional)** panel appears under the options. If the model does not accept adapters, the panel is not shown. If the profile already has adapters and you switch to such a model, a note says that pictures will be made without them. The adapters stay saved, and they are used again when you choose a model that accepts them. Click **Add LoRA** to add a row. Each row has:
 
-- **Source** (required). Where the weights are: a HuggingFace `owner/model-name`, or a direct URL to a `.safetensors` file. The panel says which kinds the chosen model accepts.
-- **Strength.** How strongly the adapter applies. The slider's range and starting value come from the model. Leave it alone to use the model's default.
+- **Source** (required). Where the weights are: a HuggingFace `owner/model-name`, or a direct URL to a `.safetensors` file. The panel says which kinds the chosen model accepts. If a row's source is a kind the model does not accept, the row is marked in amber and left out of every request until you change the source or the model.
+- **Strength.** How strongly the adapter applies. The slider's range and starting value come from the model. Leave it alone to use the model's default. If you switch to a model with a narrower range, a strength outside it is sent as the nearest value the model allows.
 - **Trigger Phrase (optional).** Many adapters only work when a particular word or phrase is in the prompt. Whatever you enter here is added to the prompt for every picture this profile paints.
 
 Adapters are applied in the order listed. A profile's LoRAs apply everywhere that profile paints: pictures asked for in a chat, character avatars, story backgrounds and wardrobe previews.
@@ -177,13 +178,26 @@ Two things to watch for:
 
 ### Presets are not adapters
 
-Some models, such as the `flux-lora` family, have a **LoRA Preset** field in the options. That is a different thing: the name of a style the provider already has, not weights you fetched. Putting a HuggingFace address in the preset field will not work. Put adapters in the **Source** row and preset names in the preset field. You can use either one without the other.
+Some models, such as `flux-lora`, have a **LoRA Preset** field in the options. That is a different thing: the name of a style the provider already has, not weights you fetched. Putting a HuggingFace address in the preset field will not work. Put adapters in the **Source** row and preset names in the preset field. You can use either one without the other.
 
 ### How many adapters a model takes
 
-Each model has a limit, and the panel shows your count, such as "2 of 3". **Add LoRA** is disabled at the limit. If you move a profile with many adapters to a model that takes fewer, the extra rows are marked in amber and are left out of every request until you remove earlier ones or switch back. Nothing is deleted, and switching back restores the full set.
+Each model has a limit, and the panel shows your count, such as "2 of 3". A row whose source the model does not accept is not counted. **Add LoRA** is disabled at the limit. If you move a profile with many adapters to a model that takes fewer, the extra rows are marked in amber and are left out of every request until you remove earlier ones or switch back. Nothing is deleted, and switching back restores the full set.
 
-For NanoGPT, the `flux-2-dev-lora` models take four adapters, the Flux 2 Klein, Z-Image and Krea families take three, and the `flux-lora` and Pruna families take one. If NanoGPT lists a LoRA-capable model whose format Quilltap does not know, the panel offers a single adapter, but Quilltap does not guess at the request format and writes a note in the logs.
+For NanoGPT:
+
+| Models | Adapters | What a **Source** can be |
+|---|---|---|
+| Flux 2 Dev LoRA (`flux-2-dev-lora`) | 4 | A HuggingFace `owner/model-name` or a direct URL |
+| Flux 2 Klein, Flux 2 Klein Base (the ids that end in `-lora`), Z-Image Turbo LoRA, Krea V2 Turbo LoRA | 3 | A HuggingFace `owner/model-name` or a direct URL |
+| Krea 3 LoRA, Qwen Image 2.1 LoRA, Anima LoRA, MOSS Image LoRA, P-H3 (`p-h3-image`), FLUX.3 Klein, MiniMax H3 (`minimax-h3/text-to-image` and `minimax-h3/image-edit`) | 3 | A direct URL only |
+| `flux-lora`, Pruna P-Image LoRA | 1 | A HuggingFace `owner/model-name` or a direct URL |
+
+A direct URL is an `https://` link to the weights file itself, not to a HuggingFace page. For a file on HuggingFace, use its download link, which has `/resolve/` in it. NanoGPT can charge a different price for a picture made with adapters.
+
+If NanoGPT lists a model as taking LoRAs but Quilltap does not know how that model expects to receive them, Quilltap does not send any. After **Fetch Models**, the profile says so when you choose the model. Quilltap also sends no adapters to `flux-lora/inpainting`, because NanoGPT does not say how that model takes them.
+
+If NanoGPT cannot fetch an adapter, it refuses the picture without a charge, but its message may not mention the adapter: it can say that the input images could not be processed, or tell you to try a different prompt. When a request with an adapter is refused that way, Quilltap adds a note to the error that the adapter may be the cause. Check that the link opens without signing in and points at the weights file itself.
 
 ## Profile names must be unique
 
@@ -278,9 +292,9 @@ Pictures stay in the chat history, can be downloaded, used as attachments in oth
 
 ### NanoGPT
 
-- hidream is the default, with the flux-2 family, recraft-v3, gpt-image-1.5 and about two hundred more.
+- hidream is the default, with the flux-2 family, recraft-v3, gpt-image-2 and about two hundred more.
 - One pay-as-you-go key for pictures, chat and embeddings.
-- The Flux 2 Dev, Flux 2 Klein, Z-Image, Krea, Pruna P-Image and `flux-lora` families accept LoRAs.
+- Many of its models accept LoRAs, including the Flux 2, FLUX.3 Klein, Z-Image, Krea, Qwen Image 2.1, MiniMax H3 and Pruna P-Image families. See "How many adapters a model takes" above for the list.
 - Each model has its own native sizes. Quilltap picks the closest one to what you ask for.
 - A few models, such as the newer GPT Image families, offer quality tiers. After **Fetch Models**, a **Quality** list appears for those models only.
 

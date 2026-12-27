@@ -39,7 +39,10 @@ You can also make a folder from inside a **Move to…** or **Copy to…** dialog
 
 - To tidy within Quilltap Uploads, leave the store as it is and choose a folder.
 - To give a file to a project, choose the project's store. That is how a general file becomes a project file.
-- Moving or copying a folder carries everything inside it.
+- Moving a folder within its store carries everything inside it.
+- Copying a folder copies every file Quilltap lists in it. In a store that reads a folder on your computer, the folder can also hold files the store does not index, and symbolic links. Those are not copied, and a message names them (hidden files, such as `.DS_Store`, are not named). Check for that message before you delete the original.
+- Moving a folder to another store is refused if it holds files the store does not index, or symbolic links. Move or remove those on your computer first.
+- In a store that reads a folder on your computer, you may have made symbolic links (entries that only point to another file or folder). When you move a folder within the store, the links inside it still open the same files afterwards. Links elsewhere that point into the moved folder are not updated. If the folder is itself a link, deleting it removes only the link, and it cannot be moved to another store.
 - A copy never replaces an existing file, and neither does a move. If the destination already has a file of that name, the action fails. Rename one of the files and try again.
 
 A moved file keeps its description and its place in the search index, so nothing is re-embedded. If you have it open in a chat and you rename it or move it within the same store, the chat follows it to the new location.

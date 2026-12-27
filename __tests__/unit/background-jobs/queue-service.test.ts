@@ -577,15 +577,18 @@ describe('a turn that gets another line while its extraction runs (#956)', () =>
   });
 
   describe('how far the turn was read, once a later turn has moved the cursor', () => {
-    it('is noted on the finished job, and not for an anchored turn', async () => {
+    it('is noted on the finished job, for an anchored turn too, and not when nothing was read', async () => {
       const mine = job('mine', 'PROCESSING');
       await recordTurnReadThrough(mine as any, ['u1', 'line-1']);
       expect(backgroundJobs.update).toHaveBeenCalledWith('mine', { payload: { ...live, readThroughMessageIds: ['u1', 'line-1'] } });
 
       backgroundJobs.update.mockClear();
       await recordTurnReadThrough(mine as any, []);
-      await recordTurnReadThrough(job('anchored', 'PROCESSING', { payload: { ...live, extractionAnchorMessageId: 'a1' } }) as any, ['a1']);
       expect(backgroundJobs.update).not.toHaveBeenCalled();
+      await recordTurnReadThrough(job('anchored', 'PROCESSING', { payload: { ...live, extractionAnchorMessageId: 'a1' } }) as any, ['a1']);
+      expect(backgroundJobs.update).toHaveBeenCalledWith('anchored', {
+        payload: expect.objectContaining({ extractionAnchorMessageId: 'a1', readThroughMessageIds: ['a1'] }),
+      });
     });
 
     it('is the furthest message still in the chat that a finished job of this turn noted', async () => {
@@ -662,6 +665,22 @@ describe('a turn that gets another line while its extraction runs (#956)', () =>
       expect(await wait([job('earlier', 'PROCESSING')], self)).not.toBeNull();
       expect(await wait([job('earlier', 'PROCESSING', { payload: { ...live, backfill: true } })], self)).not.toBeNull();
       expect(await wait([], self)).toBeNull();
+    });
+
+    it('holds back a greeting\'s anchored job and an unanchored one of its stretch (#1130), and two speakers\'', async () => {
+      const greeting = { ...live, turnOpenerMessageId: null };
+      const anchored = (id: string) => ({ ...greeting, extractionAnchorMessageId: id });
+      const reread = { ...greeting, backfill: true, reread: { messageIds: ['a1'], reason: 'message-edit' } };
+      const waits = async (theirs: Record<string, unknown>, own: Record<string, unknown>) =>
+        (await wait([job('earlier', 'PROCESSING', { payload: theirs })], { ...mine, payload: own as any })) !== null;
+      expect(await waits(anchored('a1'), reread)).toBe(true);
+      expect(await waits(reread, anchored('a2'))).toBe(true);
+      expect(await waits(greeting, anchored('a2'))).toBe(true);
+      expect(await waits(anchored('a1'), greeting)).toBe(true);
+      expect(await waits(anchored('a1'), anchored('a2'))).toBe(true);
+      expect(await waits({ ...reread, extractionAnchorMessageId: 'a1' }, anchored('a2'))).toBe(false);
+      expect(await waits({ ...greeting, backfill: true }, anchored('a2'))).toBe(false);
+      expect(await waits(live, anchored('a2'))).toBe(false);
     });
 
     it('never holds back a backfill, and runs when the queue cannot be read', async () => {

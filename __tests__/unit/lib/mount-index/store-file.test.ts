@@ -10,6 +10,7 @@
  * folder-ensure, reindex, fs writer). No real database or filesystem.
  */
 
+import os from 'os';
 import { describe, it, expect, beforeEach } from '@jest/globals';
 
 jest.mock('@/lib/logging/create-logger', () => ({
@@ -73,7 +74,7 @@ const reindexMock = reindexSingleFile as jest.Mock;
 let repos: any;
 
 function makeMount(mountType: 'database' | 'filesystem') {
-  return { id: MOUNT_ID, name: 'Test Mount', enabled: true, conversionStatus: 'idle', mountType, basePath: mountType === 'filesystem' ? '/tmp/mnt' : '' };
+  return { id: MOUNT_ID, name: 'Test Mount', enabled: true, conversionStatus: 'idle', mountType, basePath: mountType === 'filesystem' ? os.tmpdir() : '' };
 }
 
 beforeEach(() => {
@@ -94,6 +95,7 @@ beforeEach(() => {
       }),
       update: jest.fn().mockResolvedValue(undefined),
     },
+    docMountFolders: { findByMountPointAndPath: jest.fn().mockResolvedValue(null) },
     docMountChunks: { deleteByLinkId: jest.fn().mockResolvedValue(undefined) },
     docMountBlobs: {
       updateExtractedText: jest.fn().mockResolvedValue(null),
@@ -482,7 +484,7 @@ describe('storeMountFile — binary blobs', () => {
 describe('storeMountFile — filesystem mounts', () => {
   it('writes bytes to disk via writeFsFileBytes (auto storage)', async () => {
     repos.docMountPoints.findById.mockResolvedValue(makeMount('filesystem'));
-    writeFsMock.mockResolvedValue({ sha256: 'sha-fs', sizeBytes: 7, mtime: 123 });
+    writeFsMock.mockResolvedValue({ sha256: 'sha-fs', sizeBytes: 7, mtime: 123, indexedPath: 'notes/a.txt' });
     repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue({ id: 'l', fileId: 'f', fileType: 'txt' });
 
     const result = await storeMountFile({
@@ -527,7 +529,7 @@ describe('storeMountFile — filesystem mounts', () => {
   it('error-if-exists + force replaces the file where it stands, never deleting it first', async () => {
     repos.docMountPoints.findById.mockResolvedValue(makeMount('filesystem'));
     destExistsMock.mockResolvedValue(true);
-    writeFsMock.mockResolvedValue({ sha256: 's', sizeBytes: 1, mtime: 1 });
+    writeFsMock.mockResolvedValue({ sha256: 's', sizeBytes: 1, mtime: 1, indexedPath: 'a.txt' });
     await storeMountFile({ mountPointId: MOUNT_ID, relativePath: 'a.txt', data: Buffer.from('x'), force: true });
     expect(deleteAtDestMock).not.toHaveBeenCalled();
     expect(writeFsMock).toHaveBeenCalledWith(expect.objectContaining({ id: MOUNT_ID }), 'a.txt', Buffer.from('x'), { replace: true, createOnly: false });

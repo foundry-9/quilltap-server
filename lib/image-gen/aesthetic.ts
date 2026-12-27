@@ -31,6 +31,7 @@ import {
   deleteDatabaseDocument,
 } from '@/lib/mount-index/database-store';
 import { assertFixedPathsFree } from '@/lib/mount-index/vault-projection';
+import { deleteClosingDocuments } from '@/lib/documents/core';
 import type { OutwardCharacter } from '@/lib/characters/outward';
 import { wearsOwnFace } from '@/lib/image-gen/depicted-figure';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -121,7 +122,8 @@ export async function readStoreFile(
 
 /**
  * Editor writer: empty/whitespace content deletes the file (so clearing a
- * project override restores the fallback); otherwise create-or-update it. An
+ * project override restores the fallback) and closes it wherever it is open in
+ * Document Mode; otherwise create-or-update it. An
  * upload that is not a document at that path refuses both with
  * `FixedPathOccupiedError` (#1033).
  */
@@ -132,7 +134,8 @@ export async function writeStoreFile(
 ): Promise<void> {
   await assertFixedPathsFree(mountPointId, [filename]);
   if (!content || !content.trim()) {
-    const removed = await deleteDatabaseDocument(mountPointId, filename);
+    const removed = await deleteClosingDocuments(
+      { mountPointId, relativePath: filename }, () => deleteDatabaseDocument(mountPointId, filename));
     logger.debug('Store file cleared from its editor', { mountPointId, filename, removed });
     return;
   }

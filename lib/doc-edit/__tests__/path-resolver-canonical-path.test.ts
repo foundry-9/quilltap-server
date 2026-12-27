@@ -30,6 +30,7 @@ import {
   writeDocument,
   deleteDocument,
   renameDocument,
+  openDocumentsBeforeMove,
   sweepChatDocumentsAfterMove,
   sweepChatDocumentsAfterFolderMove,
 } from '@/lib/documents/core';
@@ -62,10 +63,14 @@ jest.mock('@/lib/documents/core', () => ({
   writeDocument: jest.fn(),
   statDocument: jest.fn(),
   pathTaken: jest.fn(),
+  uploadedFileAt: jest.fn(),
+  assertMissingNotUnreachable: jest.fn(),
   renameDocument: jest.fn(),
   deleteDocument: jest.fn(),
+  openDocumentsBeforeMove: jest.fn(),
   sweepChatDocumentsAfterMove: jest.fn(),
   sweepChatDocumentsAfterFolderMove: jest.fn(),
+  sweepChatDocumentsAfterDelete: jest.fn(async () => []),
 }));
 
 jest.mock('@/lib/services/librarian-notifications/writer', () => ({
@@ -350,7 +355,7 @@ describe('the folder guard sees a protected document under any spelling of the f
   it.each(spellings('Vault', 'Deeds'))('doc_delete_folder, typed with %s', async (_what, typed) => {
     await expect(
       handleDeleteFolder({ scope: 'document_store', mount_point: STORE.name, path: typed } as never, characterContext),
-    ).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    ).resolves.toMatchObject({ success: false, error: expect.stringContaining('Folder is not empty') });
     expect(deleteDatabaseFolder).not.toHaveBeenCalled();
   });
 
@@ -367,7 +372,7 @@ describe('the folder guard sees a protected document under any spelling of the f
   it('the store root is a folder that holds every document', async () => {
     await expect(
       handleDeleteFolder({ scope: 'document_store', mount_point: STORE.name, path: '.' } as never, characterContext),
-    ).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    ).resolves.toMatchObject({ success: false, error: expect.stringContaining('Folder is not empty') });
   });
 });
 
@@ -384,6 +389,8 @@ describe('the Librarian\'s read-policy check is asked about the canonical path',
 
 describe('open documents follow a move under the canonical paths', () => {
   it('doc_move_file sweeps chat_documents by the paths the store holds, not the paths as typed', async () => {
+    const before = { ownPath: 'Ledgers/open.md', throughLinks: [] };
+    jest.mocked(openDocumentsBeforeMove).mockResolvedValue(before);
     jest.mocked(renameDocument).mockResolvedValue({ ok: true });
 
     const result = await handleMoveFile(
@@ -392,8 +399,12 @@ describe('open documents follow a move under the canonical paths', () => {
     );
 
     expect(result.success).toBe(true);
+    expect(openDocumentsBeforeMove).toHaveBeenCalledWith(
+      expect.objectContaining({ filePath: 'Ledgers/open.md', mountPointId: STORE.id }),
+      expect.anything(),
+    );
     expect(sweepChatDocumentsAfterMove).toHaveBeenCalledWith(
-      expect.objectContaining({ oldFilePath: 'Ledgers/open.md', newFilePath: 'Ledgers/moved.md' }),
+      expect.objectContaining({ oldFilePath: 'Ledgers/open.md', newFilePath: 'Ledgers/moved.md', before }),
       expect.anything(),
     );
   });

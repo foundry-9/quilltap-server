@@ -21,7 +21,7 @@ import type { LibraryEntry, PhotoDetail } from '@/lib/library/source';
 import { findStoredCopies } from '@/lib/library/stored-copies';
 import { isPictureView, viewAllows, type LibraryActionId, type LibraryItemAction, type LibraryLayout, type LibraryView } from '@/lib/library/views';
 import { viewWording } from '@/lib/library/wording';
-import { folderName, isUnderFolder, joinFolder, parentFolder, rebaseFolder } from '@/lib/mount-index/item-folders';
+import { folderName, isUnderFolder, joinFolder, parentFolder } from '@/lib/mount-index/item-folders';
 import { apiErrorMessage } from '@/lib/query/fetcher';
 import type { DocMountLinkLocation } from '@/lib/schemas/mount-index.types';
 import { formatBytes } from '@/lib/utils/format-bytes';
@@ -371,7 +371,7 @@ export class LibraryListing {
     if (transfer.kind === 'folder') {
       const source = this.store();
       if (!source) return null;
-      return { mode: transfer.mode, source, subject: `folder "${folderName(transfer.path)}"`, folder: parentFolder(this.toStorePath(transfer.path)) };
+      return { mode: transfer.mode, source, subject: `folder "${folderName(transfer.path)}"`, folder: this.source().listedFolder(parentFolder(transfer.path)) };
     }
     const [first] = transfer.entries;
     const source = first ? this.storeOf(first) : null;
@@ -623,11 +623,17 @@ export class LibraryListing {
     const name = folderName(path);
     const ops = this.source().ops();
     try {
-      await (mode === 'move' ? ops.moveFolder : ops.copyFolder)(this.toStorePath(path), {
-        mountPointId: destination.mountPointId,
-        path: joinFolder(destination.folder, name),
-      });
+      const from = this.toStorePath(path);
+      const to = { mountPointId: destination.mountPointId, path: joinFolder(destination.folder, name) };
+      let leftOut: string[] = [];
+      if (mode === 'move') await ops.moveFolder(from, to);
+      else leftOut = (await ops.copyFolder(from, to)).leftOut ?? [];
       this.toasts.success(`Folder "${name}" ${PAST[mode]}`);
+      if (leftOut.length > 0) {
+        const named = leftOut.slice(0, 3).join(', ');
+        const more = leftOut.length > 3 ? ` and ${leftOut.length - 3} more` : '';
+        this.toasts.info(`Left behind, for this store keeps no account of them: ${named}${more}`);
+      }
       this.transfer.set(null);
     } catch (error) {
       this.toasts.error(apiErrorMessage(error, `The folder would not be ${PAST[mode]}`));
@@ -686,10 +692,10 @@ export class LibraryListing {
   }
 
   protected revealLocation(location: DocMountLinkLocation): void {
-    const folder = parentFolder(location.relativePath);
-    const root = this.source().root();
-    if (!this.flat() && location.mountPointId === this.source().storeId() && isUnderFolder(folder, root)) {
-      this.state.navigate(OWN_TIER, rebaseFolder(folder, root, ''));
+    const inStore = !this.flat() && location.mountPointId === this.source().storeId();
+    const folder = inStore ? this.source().folderInView(parentFolder(location.relativePath)) : null;
+    if (folder !== null) {
+      this.state.navigate(OWN_TIER, folder);
     } else if (this.canOpenStores()) {
       this.storeOpened.emit(location.mountPointId);
     } else {

@@ -362,6 +362,7 @@ describe('NDJSON export — held_mail records', () => {
         (getRepositories as jest.Mock).mockReturnValue({
       docMountPoints: { findById: jest.fn(async () => MOUNT), findAll: jest.fn(async () => [MOUNT]) },
       docMountFolders: { findByMountPointId: jest.fn(async () => []) },
+      docMountFileLinks: { findByIdsWithContentOrThrow: jest.fn(async () => []) },
       docMountDocuments: { findByMountPointId: jest.fn(async () => [DISGUISE_DOC]) },
       docMountBlobs: { listByMountPoint: jest.fn(async () => []) },
       docMountLinkMeta: {

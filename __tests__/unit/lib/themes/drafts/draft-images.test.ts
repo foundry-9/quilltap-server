@@ -6,6 +6,9 @@
  */
 
 jest.mock('@/lib/instance-settings', () => ({ getGeneralMountPointId: async () => 'general' }));
+jest.mock('@/lib/repositories/factory', () => ({
+  getRepositories: () => ({ docMountPoints: { findById: async (id: string) => ({ id, mountType: 'database', basePath: '' }) } }),
+}));
 
 import sharp from 'sharp';
 import { randomBytes } from 'crypto';

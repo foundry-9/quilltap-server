@@ -108,7 +108,7 @@ export async function executeSelfInventoryTool(
 
   const vaultParts = resolveVaultIncludedParts(requested);
   if (vaultParts) {
-    result.vault = await buildVaultWrapper(character, vaultParts, includeAutomaticImages);
+    result.vault = await buildVaultWrapper(character, context, vaultParts, includeAutomaticImages);
   }
 
   const vaultAccessParts = resolveVaultAccessIncludedParts(requested);

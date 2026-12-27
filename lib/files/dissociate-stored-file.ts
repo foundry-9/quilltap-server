@@ -1,7 +1,7 @@
 /**
  * Dissociating a stored file (refactor 4.17 file identity spec §5.8 step 2):
- * take it out of everything that uses it, so a delete that follows leaves no
- * reference naming it.
+ * take it out of everything that uses it, once its delete has gone through, so
+ * no reference goes on naming it.
  *
  * Under every id a reference to the file may hold (its link id, and the id of
  * a `files` row describing it), it:
@@ -40,8 +40,8 @@ export interface DissociateStoredFileInput {
   /** The name the note in each message gives the file. */
   fileName: string;
   /**
-   * The subjects to walk in place of the link's own: only for a `files` row
-   * no link holds, whose `linkedTo` is all there is.
+   * The subjects to walk in place of the link's own: those a delete read
+   * before the link went, or the `linkedTo` of a `files` row no link holds.
    */
   subjects?: readonly string[];
   /**
@@ -137,7 +137,7 @@ export async function dissociateStoredFile(
     linkId: input.linkId,
     refIds,
     subjectCount: subjects.length,
-    subjectsFrom: input.subjects ? 'row' : 'link',
+    subjectsFrom: input.subjects ? 'caller' : 'link',
     chatsKnown: input.chatIds?.length ?? null,
   });
 

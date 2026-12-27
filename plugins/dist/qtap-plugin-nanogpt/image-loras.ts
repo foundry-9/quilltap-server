@@ -2,26 +2,59 @@
  * NanoGPT LoRA dialects and per-model image options.
  *
  * NanoGPT's image route takes **flat, model-specific body keys** alongside the
- * common OpenAI-compatible fields — the same passthrough class as the
- * documented `guidance_scale` / `num_inference_steps` / `strength` / `seed`
- * controls. LoRAs ride that channel, and three different families spell them
+ * common OpenAI-compatible fields — the same class as the documented
+ * `guidance_scale` / `num_inference_steps` (see `image-dials.ts`) / `strength` /
+ * `seed` controls. LoRAs ride that channel, and three different families spell them
  * three different ways:
  *
  *   - `indexed`  — `lora_url_1`/`lora_scale_1` … up to 3 or 4 pairs
- *                  (the wavespeed-hosted Flux 2 / Klein / Z-Image / Krea set)
+ *                  (the Flux 2 / Klein / Z-Image / Krea / Qwen Image 2.1 /
+ *                  Anima / MOSS / P-H3 / MiniMax H3 set)
  *   - `weights`  — a single `lora_weights` + `lora_scale`, plus an optional
  *                  `hf_api_token` for private or gated HuggingFace weights
  *                  (the pruna p-image set)
  *   - `url`      — a single `lora_url` + `lora_strength`, plus an optional
  *                  `lora_preset` (the fal-hosted flux-lora set)
  *
- * None of this is discoverable: the detailed model listing carries a `lora`
- * *tag* but leaves `allowed_passthrough_parameters` empty, so the tag can only
- * tell us a model takes adapters — never which spelling it wants. Hence a
- * static family table here, matched longest-prefix-first. A LoRA-tagged model
- * this table does not know gets the capability **without** a wire mapping and
- * a "family unknown" warning: guessing a dialect would post a body the model
- * silently ignores, which is the one failure mode nobody can see.
+ * The detailed model listing does not settle this. Most LoRA models carry only
+ * a `lora` *tag*, which says a model takes adapters but never which spelling it
+ * wants. The MiniMax H3 pair carry no tag but do name their fields, in
+ * `supported_parameters.loras`. The FLUX.3 Klein models have neither, and
+ * mention adapters only in their description. Hence a static family table
+ * here, matched longest-prefix-first. A LoRA model
+ * this table does not know declares **no** LoRA support, so the profile editor
+ * says the adapters cannot be sent instead of offering rows that go nowhere
+ * (#1128): guessing a dialect would post a body the model silently ignores,
+ * which is the one failure mode nobody can see. The catalog fetch logs a
+ * warning naming any model with the tag or the field that is missing here.
+ *
+ * **Where the fields come from.** NanoGPT publishes them in its web studio
+ * (nano-gpt.com/media). Its settings table gives, for each model, the LoRA
+ * fields, the strength's range and what a source may be. Its "API Request"
+ * dialog shows the request the settings make: `POST /api/v1/images/generations`
+ * with the model's public id and those same fields in the body. Both were read
+ * from the studio's public scripts on 2026-12-26, and compared with every model
+ * in the public listing that has LoRA fields there, for each family below that
+ * is not `retired` (#1143, #1149). The API documentation names no
+ * LoRA field. On 2026-12-27 the API was sent a link that cannot be fetched and
+ * a made-up `owner/model-name` for one model of each family that is not
+ * `retired`. It refused every one without a charge, so it reads the fields.
+ * Qwen Image 2.1, Krea 3, Anima, MOSS Image, P-H3, FLUX.3 Klein and MiniMax H3
+ * turned the name down as not an HTTPS file link, which is the links-only rule
+ * below. Flux 2 Klein, Flux 2 Klein Base, Krea V2 Turbo and the `weights` and
+ * `url` families failed on the name only when fetching it. No picture was made
+ * with a real adapter, and a dead link comes back as a 400 that speaks of
+ * "input images". The studio gives the `weights` pair
+ * no strength range, and calls the source of the `weights` and `url` families
+ * only a URL; their ranges and the HuggingFace `owner/model-name` source are
+ * older than this reading. The listing agrees where it says
+ * anything: `supported_parameters.loras.url_fields` for MiniMax H3, and "up to
+ * three" at "strengths from 0 to 4" in the descriptions of Krea 3, P-H3 and
+ * FLUX.3 Klein.
+ *
+ * To add a model, have its fields from one of those places, from the API
+ * documentation, or from a picture made with an adapter that shows. Until then
+ * its profile says that the adapters cannot be sent ({@link listsLoras}).
  *
  * @module qtap-plugin-nanogpt/image-loras
  */
@@ -37,16 +70,35 @@ export type NanoGPTLoraDialect = 'indexed' | 'weights' | 'url';
 export interface NanoGPTLoraFamily {
   /** Model-id prefix; the longest matching prefix wins. */
   prefix: string;
+  /** The entry is for the one model whose id is `prefix`: NanoGPT names no LoRA field for the longer ids. */
+  exact?: true;
   dialect: NanoGPTLoraDialect;
   support: ImageLoraSupport;
+  /**
+   * NanoGPT's catalog no longer lists the family's ids. It is kept for the
+   * profiles that name one, and is not offered to a new one.
+   */
+  retired?: true;
 }
 
 /**
- * Wavespeed-hosted indexed families: `lora_scale_N` runs 0.0–4.0, default 1,
+ * The indexed families: `lora_scale_N` runs 0.0–4.0, default 1,
  * step 0.1. The Flux 2 dev LoRA pair takes four adapters; everything else in
  * the family takes three.
  */
 const INDEXED_SCALE = { min: 0, max: 4, default: 1, step: 0.1 } as const;
+
+/** Three adapters, each a HuggingFace `owner/model-name` or a link to the weights file. */
+const THREE_FROM_ANYWHERE: Pick<NanoGPTLoraFamily, 'dialect' | 'support'> = {
+  dialect: 'indexed',
+  support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ['url', 'hf-repo'] },
+};
+
+/** Three adapters, each an `https://` link to the weights file and nothing else. */
+const THREE_BY_URL: Pick<NanoGPTLoraFamily, 'dialect' | 'support'> = {
+  dialect: 'indexed',
+  support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ['url'] },
+};
 
 /**
  * The family table, in no particular order — {@link matchLoraFamily} sorts by
@@ -75,11 +127,13 @@ export const NANOGPT_LORA_FAMILIES: NanoGPTLoraFamily[] = [
     prefix: 'wavespeed-ai/flux-2-klein-base-4b',
     dialect: 'indexed',
     support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ['url', 'hf-repo'] },
+    retired: true,
   },
   {
     prefix: 'wavespeed-ai/flux-2-klein-base-9b',
     dialect: 'indexed',
     support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ['url', 'hf-repo'] },
+    retired: true,
   },
   {
     prefix: 'z-image-turbo-lora',
@@ -90,7 +144,25 @@ export const NANOGPT_LORA_FAMILIES: NanoGPTLoraFamily[] = [
     prefix: 'wavespeed-ai/krea-v2/turbo-lora',
     dialect: 'indexed',
     support: { maxLoras: 3, scale: INDEXED_SCALE, sourceKinds: ['url', 'hf-repo'] },
+    retired: true,
   },
+  { prefix: 'flux-2-klein-base-4b/text-to-image-lora', ...THREE_FROM_ANYWHERE },
+  { prefix: 'flux-2-klein-base-4b/edit-lora', ...THREE_FROM_ANYWHERE },
+  { prefix: 'flux-2-klein-base-9b/text-to-image-lora', ...THREE_FROM_ANYWHERE },
+  { prefix: 'flux-2-klein-base-9b/edit-lora', ...THREE_FROM_ANYWHERE },
+  { prefix: 'krea-v2/turbo-lora', ...THREE_FROM_ANYWHERE },
+  { prefix: 'minimax-h3/text-to-image', ...THREE_BY_URL },
+  { prefix: 'minimax-h3/image-edit', ...THREE_BY_URL },
+  { prefix: 'krea/v3/lora', ...THREE_BY_URL },
+  { prefix: 'qwen-image-2.1/text-to-image-lora', ...THREE_BY_URL },
+  { prefix: 'qwen-image-2.1/edit-lora', ...THREE_BY_URL },
+  { prefix: 'anima/text-to-image-lora', ...THREE_BY_URL },
+  { prefix: 'moss-image/text-to-image-lora', ...THREE_BY_URL },
+  { prefix: 'p-h3-image', ...THREE_BY_URL },
+  { prefix: 'blackforestlabs/flux-3/klein/text-to-image', ...THREE_BY_URL },
+  { prefix: 'blackforestlabs/flux-3/klein/edit-image', ...THREE_BY_URL },
+  { prefix: 'blackforestlabs/flux-3/klein/base/text-to-image', ...THREE_BY_URL },
+  { prefix: 'blackforestlabs/flux-3/klein/base/edit-image', ...THREE_BY_URL },
 
   // ---- weights: lora_weights / lora_scale / hf_api_token ------------------
   {
@@ -117,12 +189,15 @@ export const NANOGPT_LORA_FAMILIES: NanoGPTLoraFamily[] = [
   // ---- url: lora_url / lora_strength / lora_preset ------------------------
   {
     prefix: 'flux-lora',
+    // `flux-lora/inpainting` has no LoRA field in NanoGPT's own studio, only a
+    // description that mentions adapters.
+    exact: true,
     dialect: 'url',
     support: {
       maxLoras: 1,
       // fal's lora_strength floor is 0.1, not 0 — a zero would be rejected
       // rather than read as "no adapter".
-      scale: { min: 0.1, max: 4, default: 1, step: 0.1 },
+      scale: { min: 0.1, max: 4, default: 1, step: 0.05 },
       sourceKinds: ['url', 'hf-repo'],
     },
   },
@@ -130,15 +205,25 @@ export const NANOGPT_LORA_FAMILIES: NanoGPTLoraFamily[] = [
 
 /**
  * The family whose dialect applies to `model` — exact prefix match, longest
- * first, so `flux-lora/inpainting` lands on `flux-lora` and
- * `wavespeed-ai/flux-2-klein-base-4b/edit-lora` lands on its own base entry
- * rather than on some shorter neighbour.
+ * first, so `wavespeed-ai/flux-2-klein-base-4b/edit-lora` lands on its own base
+ * entry rather than on some shorter neighbour. An `exact` entry takes no longer
+ * id, so `flux-lora/inpainting` has none.
  */
 export function matchLoraFamily(model: string | undefined): NanoGPTLoraFamily | undefined {
   if (!model) return undefined;
   return NANOGPT_LORA_FAMILIES
-    .filter((family) => model === family.prefix || model.startsWith(family.prefix))
+    .filter((family) => model === family.prefix || (!family.exact && model.startsWith(family.prefix)))
     .sort((a, b) => b.prefix.length - a.prefix.length)[0];
+}
+
+/**
+ * Whether NanoGPT's listing says the model takes adapters: by a tag on most
+ * models and by a field on others.
+ */
+export function listsLoras(
+  entry: { tags?: string[]; supported_parameters?: { loras?: unknown } } | undefined,
+): boolean {
+  return Boolean(entry?.tags?.includes('lora') || entry?.supported_parameters?.loras);
 }
 
 /**
@@ -146,14 +231,10 @@ export function matchLoraFamily(model: string | undefined): NanoGPTLoraFamily | 
  * else. The host hands over the profile's whole residual bag on purpose —
  * deciding what reaches the wire is the plugin's job, and an allow-list is the
  * only version of that decision that cannot leak a stray key into someone's
- * bill.
+ * bill. `num_inference_steps` and `guidance_scale` are not here: they go only
+ * to a model that has them (`applyImageDials` in `image-dials.ts`).
  */
-export const NANOGPT_PASSTHROUGH_KEYS: readonly string[] = [
-  'num_inference_steps',
-  'guidance_scale',
-  'steps',
-  'strength',
-];
+export const NANOGPT_PASSTHROUGH_KEYS: readonly string[] = ['strength'];
 
 /**
  * The two LoRA-adjacent keys deliberately *absent* from the list above.
@@ -206,10 +287,9 @@ export interface AppliedLoras {
  * `model`, mutating `body`.
  *
  * The host has already capped the list against whatever `loraSupport` this
- * plugin declared for the model, so an over-cap list should not reach here —
- * but a model whose family this table does not know resolves capability from
- * the live catalog's `lora` tag alone, and then there is no cap and no
- * spelling. That case drops the whole list loudly rather than posting a body
+ * plugin declared for the model, and strips it entirely for a model whose
+ * family this table does not know, so neither should reach here. If one does,
+ * the unknown family drops the whole list loudly rather than posting a body
  * the model will ignore.
  *
  * **An empty adapter list is not an early exit.** `lora_preset` names a style
@@ -316,3 +396,26 @@ export function applyLoras(
 
   return { keys, dropped, dialect: family.dialect };
 }
+
+/**
+ * What to add to a failed request's message when the failure may be an adapter
+ * NanoGPT could not fetch, or null when there is nothing to add.
+ *
+ * NanoGPT answers an unreachable adapter with the 400 or 422 it gives a bad
+ * prompt or a bad input picture ("One or more input images could not be
+ * processed", "Image generation failed. Please try a different prompt or
+ * image"), seen on 2026-12-27 for a link that cannot be fetched and for a
+ * repository that does not exist (#1149). The hint is added only when the
+ * request carried an adapter and the answer does not already speak of one.
+ */
+export function adapterFailureHint(error: unknown, loraKeys: readonly string[]): string | null {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (status !== 400 && status !== 422) return null;
+  if (!loraKeys.some((key) => /^lora_(url|weights)/.test(key))) return null;
+  const message = error instanceof Error ? error.message : String(error);
+  if (/lora/i.test(message)) return null;
+  return ADAPTER_FAILURE_HINT;
+}
+
+export const ADAPTER_FAILURE_HINT =
+  'This request carried a LoRA adapter, and NanoGPT gives this very answer when it cannot fetch one. Pray check that each adapter is a public, direct link to its weights file (or a public repository, where the model takes one) before blaming the prompt.';

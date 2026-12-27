@@ -40,13 +40,15 @@ Then end your turn and wait. Do not start fixing on a guess at the answer.
 One bug at a time, in the order the human gave or by severity. Each fix can go to a subagent, briefed with the issue, the triage notes and the fix site:
 
 1. Fix the root cause at the fix site — not the symptom.
-2. Add a regression test that fails without the fix.
-3. Add a `docs/CHANGELOG.md` entry (plain voice) and a `help/*.md` update if the change is user-visible.
-4. Run `npx tsc` and the tests you touched.
-5. The commit message carries `Fixes #N`. On an unprotected branch the coordinator commits each fix on its own; on `main` or `bugfix` it is left for the human's `/commit`, and the ledger lists the issue numbers so the message can carry them.
+2. **Fix the class, not the report** ([fault-classes.md](../../docs/developer/rules/fault-classes.md#fixing-a-bug-the-class-not-the-report)). Name the rule the bug breaks, then look at every place that rule applies: the function's other callers, the sibling tools, routes, providers and surfaces, and the opposite direction (source and destination, create and overwrite). Put the fix in the door they share, or fix each sibling here. If the fix adds a guard (a wait, a drop, a dedupe, a refusal), check what it does to the next request that is not a duplicate. A sibling too large for this fix is a new finding: report it, and it goes to the human like any other.
+3. Add a regression test that fails without the fix, and one for each neighbor you looked at: the other input, the other order, the second caller. A test that asserts the faulty result is changed, and the report says so.
+4. Correct the comments, rules files and help pages that state the old behavior.
+5. Add a `docs/CHANGELOG.md` entry (plain voice) and a `help/*.md` update if the change is user-visible.
+6. Run `npx tsc` and the tests you touched.
+7. The commit message carries `Fixes #N`. On an unprotected branch the coordinator commits each fix on its own; on `main` or `bugfix` it is left for the human's `/commit`, and the ledger lists the issue numbers so the message can carry them.
 
 A fix that turns out larger or riskier than its triage said goes back to the human before it goes any further.
 
 ## Report
 
-The table again, with each bug's outcome: **FIXED** (test, and commit if there is one), **DEFERRED** (issue number), **CLOSED**, **DROPPED**, or **STILL OPEN — awaiting the human**. Count what is left open at each severity: an open blocker is a reason not to release, and the final report says so.
+The table again, with each bug's outcome: **FIXED** (test, and commit if there is one), **DEFERRED** (issue number), **CLOSED**, **DROPPED**, or **STILL OPEN — awaiting the human**. For each fixed bug, say where the fix looked for siblings and what it found there: fixed with it, newly reported, or none. Count what is left open at each severity: an open blocker is a reason not to release, and the final report says so.

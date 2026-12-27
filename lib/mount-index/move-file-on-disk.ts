@@ -1,5 +1,5 @@
 /**
- * Moving a file on disk without ever replacing another.
+ * Moving a file, or a folder, on disk without ever replacing another.
  *
  * `fs.rename` replaces whatever file is at the destination and says nothing,
  * so a check for a free destination made before it leaves a gap: a file saved
@@ -32,15 +32,21 @@
  * If the old name is not removed the new one is taken back, so a failed move
  * does not leave the file in two places.
  *
+ * A folder is moved whole by {@link moveFolderOnDisk}. The relative symbolic
+ * links in it, and the folder itself when it is one, are rewritten to lead to
+ * the same places from their new one (#1134, #1137).
+ *
  * @module mount-index/move-file-on-disk
  */
 
 import path from 'path';
+import { randomUUID } from 'crypto';
 import { constants as fsConstants, promises as fs } from 'fs';
 import type { BigIntStats } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getErrorMessage } from '@/lib/error-utils';
-import { followLinkText, isInside, realpathDeepest } from '@/lib/paths/resolve-inside';
+import { walkTree } from '@/lib/files/walk';
+import { followLinkText, isInside, locateEntry, realpathDeepest } from '@/lib/paths/resolve-inside';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { FileOpError } from './file-op-error';
 import { foldDiskPath } from './same-disk-file';
@@ -179,6 +185,19 @@ async function moveByCopy(from: string, to: string, source: BigIntStats): Promis
 }
 
 /**
+ * The entry a link's text names when read from `folder` (a real path). Followed
+ * name by name: a `..` after a linked folder goes up from where that folder
+ * really is, which `path.resolve` does not know. The last name is not followed,
+ * so a link to another link still leads to that link.
+ */
+async function entryNamedBy(folder: string, text: string): Promise<string> {
+  return path.join(await followLinkText(folder, path.dirname(text)), path.basename(text));
+}
+
+/** A relative link's text for `target`, read from `folder`. */
+const relativeLinkText = (folder: string, target: string): string => path.relative(folder, target) || '.';
+
+/**
  * What the symbolic link at `from` has to say at `to` to lead to the same
  * place. A relative link is read from the folder it is in, so in another folder
  * it needs another text (#1126). An absolute one, or one that stays in its
@@ -201,10 +220,7 @@ async function linkTextFor(from: string, to: string, within: string | undefined)
   if (path.isAbsolute(written)) return written;
   const [fromFolder, toFolder] = await Promise.all([fs.realpath(path.dirname(from)), fs.realpath(path.dirname(to))]);
   if (fromFolder === toFolder) return written;
-  // Followed name by name: a `..` after a linked folder goes up from where that
-  // folder really is, which `path.resolve` does not know.
-  const targetFolder = await followLinkText(fromFolder, path.dirname(written));
-  const rewritten = path.relative(toFolder, path.join(targetFolder, path.basename(written))) || '.';
+  const rewritten = relativeLinkText(toFolder, await entryNamedBy(fromFolder, written));
   if (rewritten !== written) logger.debug('Rewrote a relative symbolic link for its new folder', { from, to, written, rewritten });
   return rewritten;
 }
@@ -282,4 +298,184 @@ export async function moveFileOnDisk(from: string, to: string, opts: { within?: 
     logger.debug('Moved a file on disk', { from, to, outcome });
   }
   return outcome;
+}
+
+/** A symbolic link inside a folder about to move, and the text it needs afterwards. */
+interface LinkRewrite {
+  /** Where the link is, from the folder that moves. */
+  relativePath: string;
+  written: string;
+  rewritten: string;
+}
+
+/** Real paths of a folder that moves: where it is, and where it is going. */
+interface FolderMove {
+  from: string;
+  to: string;
+}
+
+/**
+ * The text a link inside a moving folder needs at its new place, or `written`
+ * when that still leads to the same place there. `folder` is the real path of
+ * the folder the link is in, before the move.
+ *
+ * A link breaks in two ways: it climbs out of the moved folder with `..`, and
+ * the folder gets another parent; or it comes into the folder from outside, by
+ * the folder's old name. Another link on the way, inside the moved folder,
+ * changes nothing: it is kept leading where it did as well.
+ */
+async function linkTextAfterFolderMove(move: FolderMove, folder: string, written: string): Promise<string> {
+  const isMoving = (place: string) => isInside(move.from, place);
+  const rebase = (place: string) => path.join(move.to, path.relative(move.from, place));
+  const newParent = path.dirname(move.from) !== path.dirname(move.to);
+
+  const named = await entryNamedBy(folder, written);
+  const namesLink = await fs.lstat(named).then((st) => st.isSymbolicLink(), () => false);
+  // The disk's own spelling, for the comparison with the moved folder's path.
+  const target = namesLink ? named : await realpathDeepest(named);
+
+  const absolute = path.isAbsolute(written);
+  const root = absolute ? path.parse(written).root : '';
+  const names = path.dirname(written).slice(root.length).split(path.sep === '\\' ? /[\\/]/ : '/');
+  let breaks = false;
+  let current = absolute ? root : folder;
+  const goTo = (next: string, name: string): void => {
+    if (isMoving(next) ? !isMoving(current) : isMoving(current) && name === '..' && newParent) breaks = true;
+    current = next;
+  };
+  for (const name of names) goTo(await followLinkText(current, name), name);
+  goTo(target, path.basename(written));
+  if (!breaks) return written;
+
+  const newTarget = isMoving(target) ? rebase(target) : target;
+  return absolute ? newTarget : relativeLinkText(rebase(folder), newTarget);
+}
+
+/**
+ * The links inside a folder that would lead elsewhere once it has moved. Linked
+ * folders are not entered. A link that cannot be worked out (it leads round in
+ * a circle) or a folder that cannot be read is left as it is: neither stops the
+ * move.
+ */
+async function planLinkRewrites(move: FolderMove): Promise<LinkRewrite[]> {
+  const rewrites: LinkRewrite[] = [];
+  await walkTree(
+    move.from,
+    async ({ relativePath, absolutePath, dirent }) => {
+      if (!dirent.isSymbolicLink()) return true;
+      try {
+        const written = await fs.readlink(absolutePath);
+        const rewritten = await linkTextAfterFolderMove(move, path.dirname(absolutePath), written);
+        if (rewritten !== written) rewrites.push({ relativePath, written, rewritten });
+      } catch (err) {
+        logger.warn('Could not follow a symbolic link in a folder being moved; it is moved as it is written', {
+          link: absolutePath, error: getErrorMessage(err),
+        });
+      }
+      return false;
+    },
+    {
+      onReadError: (relativeDir, err) => logger.warn('Could not read a folder being moved; symbolic links in it are not checked', {
+        folder: path.join(move.from, relativeDir), error: getErrorMessage(err),
+      }),
+    },
+  );
+  return rewrites;
+}
+
+/**
+ * Give a link its new text: a new link beside it takes its name in one step, so
+ * a failure leaves the old one. Best-effort. The folder has moved by now with
+ * everything in it, and one link that could not be rewritten is no reason to
+ * take that back; it is logged with its path.
+ */
+async function rewriteLink(link: string, { written, rewritten }: LinkRewrite): Promise<void> {
+  const beside = `${link}.${randomUUID()}.tmp`;
+  try {
+    if (await fs.readlink(link) !== written) {
+      logger.warn('A symbolic link in a moved folder was changed meanwhile; leaving it', { link });
+      return;
+    }
+    await fs.symlink(rewritten, beside);
+    await fs.rename(beside, link);
+    logger.debug('Rewrote a symbolic link in a moved folder', { link, written, rewritten });
+  } catch (err) {
+    await fs.unlink(beside).catch(() => undefined);
+    logger.warn('Could not rewrite a symbolic link in a moved folder; it no longer leads where it did', {
+      link, written, rewritten, error: getErrorMessage(err),
+    });
+  }
+}
+
+/**
+ * Whether anything is at a path. A symbolic link counts, even a broken one,
+ * which `fs.access` calls a free path. A path below a file, or below a broken
+ * link, can never hold a folder, and is a `FileOpError` `INVALID_PATH`.
+ */
+export async function isPathHeld(absolutePath: string): Promise<boolean> {
+  if (await entryIsThere(absolutePath)) return true;
+  let above = path.dirname(absolutePath);
+  while (above !== path.dirname(above) && !(await entryIsThere(above))) above = path.dirname(above);
+  if (await fs.stat(above).then((st) => st.isDirectory(), () => false)) return false;
+  logger.debug('A destination is below something that is not a folder', { destination: absolutePath, above });
+  throw new FileOpError(
+    `The destination cannot be made: ${path.basename(above)}, which is part of its path, is not a folder.`,
+    'INVALID_PATH'
+  );
+}
+
+/** An `lstat` that finds nothing says `ENOENT`, or `ENOTDIR` below a file. */
+async function entryIsThere(absolutePath: string): Promise<boolean> {
+  try {
+    await fs.lstat(absolutePath);
+    return true;
+  } catch (err) {
+    if (['ENOENT', 'ENOTDIR'].includes(errorCode(err) ?? '')) return false;
+    throw err;
+  }
+}
+
+/**
+ * Move a folder on disk, whole, making the destination's parent folders. The
+ * answer is `destination-taken`, and nothing has changed, when anything is at
+ * the destination, a broken symbolic link included (#1138). A folder that
+ * arrives there after that check is replaced only if it is empty. A folder
+ * into itself, or to a path below a file, is a `FileOpError` `INVALID_PATH`; a
+ * system error is thrown as it is.
+ *
+ * `from` may be a symbolic link to a folder: the link moves, and leads where it
+ * did ({@link moveFileOnDisk}). A symbolic link inside the folder that would
+ * lead elsewhere from its new place is rewritten; one that still works keeps
+ * its text. Links elsewhere that lead into the folder are not followed up.
+ */
+export async function moveFolderOnDisk(from: string, to: string): Promise<DiskMoveOutcome> {
+  if (await isSameEntryInAnotherCase(from, to)) {
+    await fs.rename(from, to);
+    logger.debug('Respelled a folder on disk', { from, to });
+    return 'renamed';
+  }
+  if (await isPathHeld(to)) {
+    logger.debug('Something is at the destination of a folder move on disk; nothing was moved', { from, to });
+    return 'destination-taken';
+  }
+
+  const isLink = (await fs.lstat(from)).isSymbolicLink();
+  const move: FolderMove = {
+    from: await fs.realpath(from),
+    to: (await locateEntry(path.dirname(to), to)).entryPath,
+  };
+  if (isInside(from, to) || (!isLink && isInside(move.from, move.to))) {
+    throw new FileOpError(`A folder cannot be put inside itself: ${path.basename(from)}`, 'INVALID_PATH');
+  }
+
+  if (isLink) {
+    await fs.mkdir(path.dirname(to), { recursive: true });
+    return moveFileOnDisk(from, to);
+  }
+  const rewrites = await planLinkRewrites(move);
+  await fs.mkdir(path.dirname(to), { recursive: true });
+  await fs.rename(from, to);
+  for (const rewrite of rewrites) await rewriteLink(path.join(to, rewrite.relativePath), rewrite);
+  logger.debug('Moved a folder on disk', { from, to, linksRewritten: rewrites.length });
+  return 'renamed';
 }

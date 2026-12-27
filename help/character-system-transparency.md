@@ -82,7 +82,7 @@ Transparency off closes doors only to other characters' vaults and to the charac
 
 ## The Disguises Folder Is Always Closed
 
-No character can read the `Disguises/` folder in any vault or store, whether their transparency is on or off, and even when they are the one wearing the disguise. The document tools answer that nothing is there, and listings and search leave the folder out. A letter delivered to a character for a disguise they wear is closed the same way, though their mail tools still read it. Disguises are yours to manage from the Salon and Aurora. See [Disguises](disguises.md).
+No character can read the `Disguises/` folder in any vault or store, whether their transparency is on or off, and even when they are the one wearing the disguise. The document tools answer that nothing is there, and listings and search leave the folder out. A tool that tries to create something there answers that the path cannot be written. A letter delivered to a character for a disguise they wear is closed the same way, though their mail tools still read it. Disguises are yours to manage from the Salon and Aurora. See [Disguises](disguises.md).
 
 ## When the Switch Is On
 

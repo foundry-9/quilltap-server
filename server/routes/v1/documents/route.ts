@@ -6,8 +6,9 @@
  * (`lib/documents/core`, through `lib/documents/operator-doc-actions`) and the
  * same HTTP mapping (`lib/documents/operator-doc-http`) as the chat-scoped
  * document actions, but creates no
- * chat_documents rows for a chat and posts no Librarian announcements — there
- * is no conversation to notify.
+ * chat_documents rows for a chat and posts no Librarian announcements of its
+ * own — there is no conversation to notify. A delete is the exception: chats
+ * that have the file open are told that it was closed there.
  *
  * GET  /api/v1/documents?action=accessible-stores - every enabled store (always "look everywhere")
  * POST /api/v1/documents?action=recent-documents  - recently-opened documents across all chats
@@ -33,7 +34,7 @@ import {
   resolveGeneralLibrary,
   resolveOperatorDocPath,
 } from '@/lib/documents/operator-doc-actions';
-import { documentExists, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
+import { documentExists, openDocumentsBeforeMove, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import {
   documentTargetFields,
   openDocumentFields,
@@ -51,6 +52,7 @@ import {
   documentStoreFields,
   type DocumentHttpLog,
 } from '@/lib/documents/operator-doc-http';
+import { beforeDocumentDelete } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { getErrorMessage } from '@/lib/error-utils';
 import { readDiagramLinkSource } from '@/lib/documents/diagram-link-source';
 import { MAX_RECENT_DOCUMENTS, STANDALONE_CHAT_ID } from '@/lib/chat-documents/constants';
@@ -354,6 +356,12 @@ async function handleRenameDocument(
     return resolution.response;
   }
 
+  // Asked before the rename, as every move asks it (#1141): where a link leads
+  // is sure only while the file is still in its old place.
+  const before = await openDocumentsBeforeMove(
+    { scope: data.scope, mountPoint: data.mountPoint, mountPointId: resolution.resolved.mountPointId, filePath: data.filePath },
+    { repos },
+  );
   const renamed = await renameDocumentResponse(
     STANDALONE_ACCESS_CONTEXT,
     resolution.resolved,
@@ -373,6 +381,7 @@ async function handleRenameDocument(
       oldFilePath: data.filePath,
       newFilePath,
       newDisplayTitle,
+      before,
     },
     { repos },
   );
@@ -390,10 +399,13 @@ async function handleRenameDocument(
   });
 }
 
-/** Delete a standalone document's underlying file. */
+/**
+ * Delete a standalone document's underlying file. The chats that have it open
+ * are told, and it is closed there.
+ */
 async function handleDeleteDocument(
   req: Request,
-  _ctx: RequestContext,
+  { repos }: RequestContext,
 ): Promise<ApiResponse> {
   const body = await req.json();
   const data = deleteDocumentSchema.parse(body);
@@ -404,10 +416,17 @@ async function handleDeleteDocument(
     return resolution.response;
   }
 
+  // Asked while the file is still there.
+  const { mountPointId, relativePath } = resolution.resolved;
+  const { closeDocuments } = await beforeDocumentDelete(
+    { scope: data.scope, mountPoint: data.mountPoint, mountPointId, relativePath },
+    { repos, origin: async () => ({ kind: 'by-user' }) },
+  );
   const deleted = await deleteDocumentResponse(resolution.resolved, target, STANDALONE_LOG);
   if (!deleted.ok) {
     return deleted.response;
   }
+  await closeDocuments();
 
   return successResponse({ success: true });
 }

@@ -22,7 +22,7 @@ import { rawQuery } from '../manager';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { safeQuery } from './safe-query';
 import { runAtomicallyOnMainDb } from './main-db';
-import { moveCursorsOffDoomedMessages } from './memory-extraction-cursors.repository';
+import { moveCursorsOffDoomedMessages, noteTurnsJoinedByDeletion } from './memory-extraction-cursors.repository';
 import {
   computeSpokenThisCycleAfterMessage,
   computeCycleOrderAfterMessage,
@@ -614,7 +614,9 @@ export class ChatMessagesOps {
    *
    * A memory extraction cursor on one of them steps back to an earlier message
    * that stays, or is cleared, in the same transaction (#1122;
-   * {@link moveCursorsOffDoomedMessages}).
+   * {@link moveCursorsOffDoomedMessages}). A waiting extraction job of a turn
+   * that loses its opener is told where the turn's lines went (#1130;
+   * {@link noteTurnsJoinedByDeletion}).
    */
   async deleteMessagesByIds(chatId: string, messageIds: string[]): Promise<number> {
     if (messageIds.length === 0) return 0;
@@ -627,6 +629,7 @@ export class ChatMessagesOps {
       // delete that removed nothing must not announce a transcript change.
       const removed = runAtomicallyOnMainDb('Message delete', (db) => {
         moveCursorsOffDoomedMessages(db, chatId, messageIds);
+        noteTurnsJoinedByDeletion(db, chatId, messageIds);
         return db.prepare(`DELETE FROM "chat_messages" WHERE "chatId" = ? AND "id" IN ${list.sql}`)
           .run(chatId, ...list.params).changes;
       });

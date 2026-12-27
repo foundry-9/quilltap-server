@@ -19,6 +19,7 @@
 import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { sha256OfString } from '@/lib/utils/sha256';
+import type { RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { getRepositories } from '@/lib/repositories/locator';
 import type { DocMountFile, DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import {
@@ -285,6 +286,10 @@ export interface DocumentLinkFacts {
   description?: string;
   originalFileName?: string;
   originalMimeType?: string;
+  /** Only ever `false`: the text is closed whatever it says under this name (`flagsToClose`). */
+  allowEmbed?: boolean;
+  allowCharacterRead?: boolean;
+  allowCharacterWrite?: boolean;
 }
 
 /**
@@ -437,7 +442,8 @@ export async function writeDatabaseDocument(
 
 export async function deleteDatabaseDocument(
   mountPointId: string,
-  relativePath: string
+  relativePath: string,
+  origin?: RemovedFileOrigin
 ): Promise<boolean> {
   const repos = getRepositories();
   const rel = normaliseRelativePath(relativePath);
@@ -448,7 +454,7 @@ export async function deleteDatabaseDocument(
   if (!link) return false;
 
   const afterLint = await lintInventoryChange({ kind: 'delete', mountPointId, relativePath: rel });
-  await repos.docMountFileLinks.deleteWithGC(link.id);
+  await (origin ? repos.docMountFileLinks.deleteWithGC(link.id, origin) : repos.docMountFileLinks.deleteWithGC(link.id));
 
   emitDocumentDeleted({ mountPointId, relativePath: rel });
   afterLint();
@@ -508,16 +514,17 @@ async function findDatabaseFile(mountPointId: string, rel: string): Promise<Foun
  * document tools refuse. A blob whose name is not a text name holds bytes
  * that are not a text document, and a text name would have the store read
  * those bytes as one, so that is refused as well. An uploaded text file kept
- * as a blob may take any name.
+ * as a blob may take any name. The document core asks this too, for a file
+ * whose bytes a folder-backed store keeps in the database.
  */
-function assertNameSuitsContent(file: FoundDatabaseFile, fromRel: string, toRel: string): void {
-  if (file.document && !detectNativeText(toRel)) {
+export function assertNameSuitsContent(isDocument: boolean, fromRel: string, toRel: string): void {
+  if (isDocument && !detectNativeText(toRel)) {
     throw new DatabaseStoreError(
       `Target path has unsupported extension: ${path.extname(toRel) || '(none)'}. A text document keeps a text name (.md, .txt, .json, .yaml, .svg, .mmd, …).`,
       'UNSUPPORTED'
     );
   }
-  if (!file.document && !detectNativeText(fromRel) && detectNativeText(toRel)) {
+  if (!isDocument && !detectNativeText(fromRel) && detectNativeText(toRel)) {
     throw new DatabaseStoreError(
       `Target path has unsupported extension: ${path.extname(toRel)}. ${fromRel} is not a text document and cannot take a text document's name.`,
       'UNSUPPORTED'
@@ -560,8 +567,9 @@ async function destinationFolderId(mountPointId: string, rel: string, made?: str
 /**
  * Move or rename a file (a document or an uploaded blob) inside a
  * database-backed store or into another one. The one move for database
- * stores: `moveDatabaseDocument` (the document core, scenarios, summaries) and
- * the store browser's and CLI's moves (`file-ops.ts`) both come here.
+ * stores: the document core's rename, `moveDatabaseDocument` (scenarios,
+ * summaries) and the store browser's and CLI's moves (`file-ops.ts`) all come
+ * here.
  *
  * - The new name must suit the content (`assertNameSuitsContent`).
  * - The destination must be free; a case-only rename in one store is allowed
@@ -597,7 +605,7 @@ export async function moveDatabaseFile(
   if (!file) {
     throw new DatabaseStoreError(`Source file not found: ${fromRel}`, 'NOT_FOUND');
   }
-  assertNameSuitsContent(file, fromRel, toRel);
+  assertNameSuitsContent(!!file.document, fromRel, toRel);
 
   const caseOnlyRename = sameStore && fromRel !== toRel && sameStorePath(fromRel, toRel);
   if (caseOnlyRename) {
@@ -703,7 +711,7 @@ export async function copyDatabaseFile(
   if (!file) {
     throw new DatabaseStoreError(`Source file not found: ${fromRel}`, 'NOT_FOUND');
   }
-  assertNameSuitsContent(file, fromRel, toRel);
+  assertNameSuitsContent(!!file.document, fromRel, toRel);
   if (await repos.docMountFileLinks.findByMountPointAndPath(to.mountPointId, toRel)) {
     throw new DatabaseStoreError(`Target already exists: ${toRel}`, 'CONFLICT');
   }

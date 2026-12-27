@@ -356,6 +356,7 @@ describe('Librarian opaque builders', () => {
   const folderCreatedParams = {
     chatId: 'c-1',
     folderPath: 'drafts/',
+    hiddenFromCharacters: false,
     scope: 'project' as const,
     mountPoint: null,
     origin: { kind: 'by-user' as const },

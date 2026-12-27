@@ -533,8 +533,13 @@ export async function convertStoreToDatabase(
       });
     });
 
+    // The database holds each file at its own path only, so a document open
+    // through a symbolic link takes that path. Asked while the links can be read.
+    const { openDocumentsBeforeMove, sweepChatDocumentsAfterConversion } = await import('@/lib/documents/core');
+    const before = await openDocumentsBeforeMove({ scope: 'document_store', mountPoint: id, mountPointId: id, folderPath: '' });
     const convertResult = await convertMountPointToDatabase(mountPoint);
     await repos.docMountPoints.update(id, { mountType: 'database', basePath: '' });
+    await sweepChatDocumentsAfterConversion({ mountPointId: id, before });
     await repos.docMountPoints.updateConversionStatus(id, 'idle');
 
     logger.info('Convert completed', {

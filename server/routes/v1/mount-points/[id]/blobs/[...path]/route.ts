@@ -10,6 +10,8 @@
  * The [...path] catch-all carries the blob's relativePath within the mount
  * point (e.g. "images/avatar.webp"). This keeps Markdown references like
  * `![alt](images/avatar.webp)` resolvable against `/api/v1/mount-points/:id/blobs/`.
+ * In a folder-backed store the path may run through a linked folder: every verb
+ * then goes on with the path the index holds the file under (`findFileEntry`).
  *
  * Text documents (Markdown/txt/JSON/JSONL) live in `doc_mount_documents`, not
  * `doc_mount_blobs`, so GET falls back to the documents table when no blob
@@ -26,8 +28,10 @@ import { logger } from '@/lib/logger';
 import { notFound, successResponse } from '@/lib/api/responses';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { joinMountPath, parseDescriptionBody } from '@/lib/api/mount-file-route';
+import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { deleteStoreFileAtPath } from '@/lib/files/delete-stored-file';
 import { fileInUseResponse } from '@/lib/api/stored-file-delete';
+import { findFileEntry } from '@/lib/mount-index/indexed-place';
 import { captionTargetAt, writeCaption } from '@/lib/mount-index/link-caption';
 import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import { mimeForExtension } from '@/lib/mount-index/path-utils';
@@ -41,10 +45,22 @@ const joinPath = joinMountPath;
 export const GET = createContextParamsHandler<Params>(
   async (req: Request, { repos }: RequestContext, { id, path }) => {
     try {
-      const relativePath = joinPath(path);
+      let relativePath = joinPath(path);
       // `?download=1` saves rather than renders; see lib/api/content-disposition.
       const disposition = dispositionFor(req);
-      const meta = await repos.docMountBlobs.findByMountPointAndPath(id, relativePath);
+      let meta = await repos.docMountBlobs.findByMountPointAndPath(id, relativePath);
+      if (!meta) {
+        // An upload named through a linked folder is filed under its own path.
+        const store = await repos.docMountPoints.findById(id);
+        const entry = store ? await findFileEntry(store, relativePath, repos) : null;
+        if (entry && entry.relativePath !== relativePath) {
+          logger.debug('[Mount Points v1] Blob path leads to a file indexed elsewhere', {
+            mountPointId: id, relativePath, indexedAt: entry.relativePath, linkId: entry.id,
+          });
+          relativePath = entry.relativePath;
+          meta = await repos.docMountBlobs.findByMountPointAndPath(id, relativePath);
+        }
+      }
       if (meta) {
         const data = await repos.docMountBlobs.readData(meta.id);
         if (!data) return notFound('Blob data');
@@ -102,7 +118,7 @@ export const DELETE = createContextParamsHandler<Params>(
       // delete: `deleteStoredFile` for an indexed file (what uses it is asked
       // first; `dissociate=true` takes it out of those uses), else the store's
       // own delete. An unknown store is a 404.
-      const result = await deleteStoreFileAtPath(id, relativePath, { dissociate: new URL(req.url).searchParams.get('dissociate') === 'true' }, repos);
+      const result = await deleteStoreFileAtPath(id, relativePath, { dissociate: new URL(req.url).searchParams.get('dissociate') === 'true', watchRemoval: closingOpenDocuments(repos) }, repos);
       if (result.status === 'in-use') return fileInUseResponse(result.associations);
       if (result.status === 'not-found') {
         logger.debug('[Mount Points v1] Nothing to delete at blob path', { mountPointId: id, relativePath });

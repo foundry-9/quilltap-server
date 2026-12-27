@@ -33,6 +33,7 @@ import { readJsonBody } from '@/lib/api/request-body';
 import { reindexLinks, enqueueEmbeddingJobsScoped } from '@/lib/mount-index/reindex';
 import { copyFile, moveFile, writeFile, linkFile } from '@/lib/mount-index/file-ops';
 import { copyFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
+import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { deleteStoreFileAtPath } from '@/lib/files/delete-stored-file';
 import { unlinkFileFromGroup } from '@/lib/mount-index/link-groups';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
@@ -210,7 +211,7 @@ const handleSync: ActionHandler<IdParams> = async (req, { repos }, { id }) => {
       prefer: body.data.prefer,
     });
 
-    const report = await syncMountPoint(mountPoint, body.data);
+    const report = await syncMountPoint(mountPoint, body.data, { watchRemoval: closingOpenDocuments(repos) });
 
     logger.info('[Mount Points v1] Sync complete', {
       mountPointId: id,
@@ -326,7 +327,7 @@ const handleDeleteFile: ActionHandler<IdParams> = async (req, { repos }, { id })
   if (!body.ok) return body.response;
   const { path, dissociate } = body.data;
   try {
-    const result = await deleteStoreFileAtPath(id, path, { dissociate: dissociate === true }, repos);
+    const result = await deleteStoreFileAtPath(id, path, { dissociate: dissociate === true, watchRemoval: closingOpenDocuments(repos) }, repos);
     logger.info('[Mount Points v1] Delete through the delete-file action', {
       mountPointId: id,
       relativePath: path,
@@ -346,7 +347,9 @@ const handleDeleteFolder = fileOpAction({
   invalid: 'Delete folder requires a non-empty path',
   label: 'delete folder',
   run: (id, body) =>
-    deleteFolder({ mountPointId: id, relativePath: body.path, recursive: body.recursive, dissociate: body.dissociate }),
+    deleteFolder({
+      mountPointId: id, relativePath: body.path, recursive: body.recursive, dissociate: body.dissociate, watchRemoval: closingOpenDocuments(),
+    }),
   // The same answer every other stored-file delete gives for a file in use.
   refusal: (error) => (error instanceof FolderInUseError ? fileInUseResponse(error.associations) : null),
 });

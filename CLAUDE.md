@@ -81,6 +81,20 @@ The code is built on chokepoints: for most decisions there is one function allow
 | Help pages (`help/*.md`) | [help-docs.md](docs/developer/rules/help-docs.md) |
 | Tests | [TESTING_GUIDE.md](docs/developer/TESTING_GUIDE.md) |
 
+### Five questions for every change
+
+Most of the 270 bugs found around 5.0.0 were in code that was right for one path, one moment and one outcome; nothing had asked about the others. Ask these when you design a change, write the answers into its spec or issue (the Enhancement form's "The five questions" section), and ask them again of the finished diff. [fault-classes.md](docs/developer/rules/fault-classes.md) has the examples and the door for each.
+
+1. **What can change while this runs?** Anything read before an `await` may be stale after it: a person edits, deletes or clicks again, and a job, a tool call or another window writes. A write after a wait checks what it read (an mtime, a hash, a status) or reads again, and it writes the field it changed, never the whole object it loaded.
+2. **What if a step fails?** "Could not read" is never "nothing there": a read that feeds a write, a delete or a decision is the strict one. Build the new thing before removing the old. A model's answer that is cut off, refused or misshapen is a failure, not content.
+3. **Who else writes this, and who else reads it or keeps a copy?** Every way in (the UI, a route, a tool, an autonomous room, an import, a restore, the CLI, a job, another window) keeps the same rule, so the rule lives in the door they share. Every copy (a query cache, an index, a mirror, a title, a vector) follows every writer. Two lists that must agree are one list.
+4. **Where else does this run, and on what data?** In the job child, with no chat, beside a second window, on a row an older version wrote or a restore brought in. Before code gets a new caller, list what the old one gave it for free.
+5. **Zero, two, many, huge, slow?** Empty input, two of what is usually one, thousands of rows on the server's one thread, a call that never answers.
+
+**Fix the class, not the report.** Name the rule the bug breaks, find every place that rule applies (the function's other callers, the sibling tools, routes, providers and surfaces, the opposite direction), and fix it at the door in the same change, or file each case you leave. If the fix adds a guard (a wait, a drop, a dedupe, a refusal), say what it does to the next request that is not a duplicate. More than half the bugs found while fixing 5.0.x name an earlier fix that stopped at the reported case or opened a new one.
+
+**Finish the door.** A door is done when every caller goes through it and a gate fails on the next bypass; a rule that is only a sentence gets broken. A case you leave unhandled is an issue, not a comment.
+
 ### Conventions
 
 - **Logging:** every new or touched backend path fires debug logs, with appropriate levels elsewhere, via the built-in logging system.

@@ -48,6 +48,18 @@ jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
   InstanceLockError: class InstanceLockError extends Error {},
 }));
 
+// Started and not waited for by a write, and it would outlive the suite.
+jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
+  ...jest.requireActual('@/lib/mount-index/embedding-scheduler'),
+  enqueueEmbeddingJobsForMountPoint: jest.fn(async () => 0),
+}));
+
+// A conversion back to a folder starts one, not waited for either.
+jest.mock('@/lib/mount-index/watcher', () => ({
+  ...jest.requireActual('@/lib/mount-index/watcher'),
+  refreshMountPoint: jest.fn(async () => undefined),
+}));
+
 jest.mock('@/lib/services/markdown-renderer.service', () => ({
   renderMarkdownToHtml: jest.fn(async () => ''),
   canPreRenderMessage: () => false,
@@ -73,6 +85,8 @@ import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { startupState } from '@/lib/startup/startup-state';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { moveFile } from '@/lib/mount-index/file-ops';
+import { scanMountPoint } from '@/lib/mount-index/scanner';
+import { deconvertStoreToFilesystem } from '@/lib/mount-index/store-admin';
 import { syncMountPoint } from '@/lib/mount-index/sync';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { loadChatFilesForLLM, uploadChatFile, type ChatFileUploadResult } from '@/lib/chat-files';
@@ -82,6 +96,7 @@ import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-atta
 import { projectChatTranscript } from '@/lib/chat/transcript-projection';
 import { listChatGallery } from '@/lib/photos/chat-gallery';
 import { saveLinkToCharacterGallery } from '@/lib/photos/character-gallery-service';
+import { saveImageToAlbum } from '@/lib/photos/save-image-to-album';
 import { generateImageDescription } from '@/lib/chat/file-attachment-fallback';
 import { streamExportRecords } from '@/lib/export/ndjson-writer';
 import { importDocumentStores } from '@/lib/import/quilltap-import/import-document-stores';
@@ -455,5 +470,34 @@ describe('its caption', () => {
     );
     expect(warnings).toEqual([]);
     expect(await linkAt(idMaps.mountPoints.get(storeId)!, 'art/map.svg')).toMatchObject({ fileType: 'txt', ...facts });
+  });
+});
+
+describe('one in the album of a store converted back to a folder (#1154)', () => {
+  it('keeps its record\'s chunks, and the scan finds nothing modified', async () => {
+    const repos = getRepositories();
+    const albumId = await makeStore('Harbor Album');
+    const { relativePath, linkId } = await saveImageToAlbum({
+      mountPointId: albumId, fileId: await putSvg('art/quay.svg', svg(60)), caption: 'The quay',
+      attribution: { name: 'You', id: 'user-1', role: 'user' },
+    });
+    // A picture with no record: the same status, and no chunks.
+    const plain = await storeMountFile({
+      mountPointId: albumId, relativePath: 'noise.svg', originalMimeType: 'image/svg+xml', enqueueEmbedding: false,
+      data: Buffer.concat([Buffer.from('<svg>'), Buffer.from([0xff, 0xfe]), Buffer.from('</svg>')]),
+    });
+    expect(plain.kind).toBe('blob');
+    const chunksOf = async () => (await repos.docMountChunks.findByLinkId(linkId)).map(({ id, content }) => ({ id, content }));
+    const before = await chunksOf();
+    expect(before).toHaveLength(1);
+
+    const folder = path.join(workDir, 'harbor-album');
+    await fs.mkdir(folder);
+    const { mountPoint, scanResult } = await deconvertStoreToFilesystem(albumId, folder);
+    const settled = { filesScanned: 2, filesNew: 0, filesModified: 0, filesDeleted: 0, errors: [] };
+    expect(scanResult).toMatchObject(settled);
+    expect(await scanMountPoint(mountPoint)).toMatchObject(settled);
+    expect(await linkAt(albumId, relativePath)).toMatchObject({ id: linkId, source: 'filesystem', conversionStatus: 'skipped', chunkCount: 1 });
+    expect(await chunksOf()).toEqual(before);
   });
 });

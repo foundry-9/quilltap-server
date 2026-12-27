@@ -28,6 +28,9 @@ jest.mock('@/lib/mount-index/scanner', () => {
   const actual = jest.requireActual('@/lib/mount-index/scanner');
   return {
     detectFileType: actual.detectFileType,
+    isListedOnDiskNow: jest.fn(),
+    keepRenamedFilesClosed: jest.fn(),
+    staysClosedUnindexed: jest.fn(),
     matchesPattern: actual.matchesPattern,
     processMountFile: jest.fn(),
     removeMountFile: jest.fn(),
@@ -62,8 +65,11 @@ import { attachMountPoint, detachMountPoint, stopMountWatchers } from '@/lib/mou
 import { watch } from 'fs';
 import fs from 'fs/promises';
 import {
+  isListedOnDiskNow,
+  keepRenamedFilesClosed,
   processMountFile,
   removeMountFile,
+  staysClosedUnindexed,
   walkDirectory,
 } from '@/lib/mount-index/scanner';
 import { reindexLinkGroupSiblings } from '@/lib/mount-index/link-groups';
@@ -78,6 +84,10 @@ const mockStat = fs.stat as jest.Mock;
 const mockProcess = processMountFile as jest.Mock;
 const mockRemove = removeMountFile as jest.Mock;
 const mockWalk = walkDirectory as jest.Mock;
+const mockKeep = keepRenamedFilesClosed as jest.Mock;
+const mockListed = isListedOnDiskNow as jest.Mock;
+const mockStaysClosed = staysClosedUnindexed as jest.Mock;
+const entryOf = (relativePath: string) => ({ id: `entry of ${relativePath}`, relativePath, source: 'filesystem' });
 const mockGetRepositories = getRepositories as jest.Mock;
 const mockPublish = publishMountChange as jest.Mock;
 
@@ -126,7 +136,11 @@ beforeEach(() => {
   mockWatch.mockImplementation(() => fakeFsWatcher());
   mockProcess.mockResolvedValue({ status: 'unchanged' });
   mockRemove.mockResolvedValue(false);
+  mockKeep.mockResolvedValue(new Set());
+  mockListed.mockResolvedValue(false);
+  mockStaysClosed.mockResolvedValue(false);
   mockGetRepositories.mockReturnValue({
+    docMountFileLinks: { findByMountPointAndPath: jest.fn(async (_id: string, relativePath: string) => entryOf(relativePath)) },
     docMountFiles: { findByMountPointId: jest.fn().mockResolvedValue([]) },
   });
 });
@@ -168,7 +182,52 @@ describe('document-store watcher domain', () => {
     listener('rename', 'Notes/old.md');
     await jest.advanceTimersByTimeAsync(800);
 
-    expect(mockRemove).toHaveBeenCalledWith(expect.stringMatching(/^mp-/), 'Notes/old.md');
+    expect(mockRemove).toHaveBeenCalledWith(expect.stringMatching(/^mp-/), 'Notes/old.md', { unless: expect.any(Function) });
+  });
+
+  it('looks for a closed file under a new name before its entry goes, and keeps the entry while it cannot tell', async () => {
+    const mp = makeMountPoint();
+    const listener = await attachTracked(mp);
+    mockLstat.mockRejectedValue(enoent);
+    const order: string[] = [];
+    mockKeep.mockImplementation(async (_mp, [entry]) => {
+      order.push(`look for ${entry.relativePath}`);
+      return new Set(entry.relativePath === 'unsure.md' ? [entry.id] : []);
+    });
+    mockRemove.mockImplementation(async (_id, relativePath) => { order.push(`drop ${relativePath}`); return true; });
+
+    listener('rename', 'sealed.md');
+    await jest.advanceTimersByTimeAsync(800);
+    listener('rename', 'unsure.md');
+    await jest.advanceTimersByTimeAsync(800);
+
+    expect(mockKeep).toHaveBeenCalledWith(mp, [entryOf('sealed.md')]);
+    expect(order).toEqual(['look for sealed.md', 'drop sealed.md', 'look for unsure.md']);
+  });
+
+  it('asks the disk again before an entry goes: the file may have come back', async () => {
+    const mp = makeMountPoint();
+    const listener = await attachTracked(mp);
+    mockLstat.mockRejectedValue(enoent);
+    listener('rename', 'Notes/plan.md');
+    await jest.advanceTimersByTimeAsync(800);
+    const { unless } = mockRemove.mock.calls[0][2];
+    mockListed.mockResolvedValue(true);
+    expect(await unless()).toBe(true);
+    expect(mockListed).toHaveBeenCalledWith(mp, 'Notes/plan.md');
+  });
+
+  it('keeps an upload, whose only bytes are in the database', async () => {
+    const listener = await attachTracked(makeMountPoint());
+    mockLstat.mockRejectedValue(enoent);
+    mockGetRepositories.mockReturnValue({
+      docMountFileLinks: { findByMountPointAndPath: jest.fn(async (_id: string, relativePath: string) => ({ ...entryOf(relativePath), source: 'database' })) },
+      docMountFiles: { findByMountPointId: jest.fn(async () => [{ ...entryOf('Lore/kept.md'), source: 'database' }, entryOf('Lore/a.md')]) },
+    });
+    listener('rename', 'letter.md');
+    listener('rename', 'Lore');
+    await jest.advanceTimersByTimeAsync(800);
+    expect(mockRemove.mock.calls.map(c => c[1])).toEqual(['Lore/a.md']);
   });
 
   it('drops nothing when it is the store\'s own folder that left', async () => {

@@ -13,6 +13,7 @@ import { createDatabaseFolder } from '@/lib/mount-index/database-store';
 import { createFilesystemFolder } from '@/lib/mount-index/scanner';
 import { publishMountChange } from '@/lib/mount-index/realtime';
 import { BasePathUnavailableError } from '@/lib/mount-index/base-path-availability';
+import { assertNoUploadAlong, indexedEntryPathAt } from '@/lib/mount-index/indexed-place';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { isSafeRelativePath, normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { guardStoreWrite } from '@/lib/mount-index/store-write-guard';
@@ -63,6 +64,10 @@ export const POST = createContextParamsHandler<{ id: string }>(
         return badRequest('Mount point has no base path configured');
       }
 
+      // A directory at or below the path of an upload the store keeps in the
+      // database would hide the upload (#1144): INVALID_PATH, a 400 below.
+      await assertNoUploadAlong(mountPoint, rel, await indexedEntryPathAt(mountPoint, rel));
+
       try {
         await createFilesystemFolder(baseDir, id, rel);
       } catch (folderErr) {
@@ -80,6 +85,10 @@ export const POST = createContextParamsHandler<{ id: string }>(
         }
         if (folderErr instanceof Error && folderErr.message.includes('escapes')) {
           return badRequest('Folder path escapes mount point boundary');
+        }
+        if ((folderErr as NodeJS.ErrnoException).code === 'ELOOP') {
+          logger.debug('[Mount Points v1] Folder path goes round in a circle of links', { mountPointId: id, path: rel });
+          return badRequest('Folder path goes round in a circle of symbolic links');
         }
         throw folderErr;
       }

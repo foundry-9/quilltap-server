@@ -249,12 +249,28 @@ export function imageTransportingProviderNames(): string[] {
 // FULL FACTS
 // ============================================================================
 
-/** The plugin's image models, or the image provider's own model list when it declares none. */
+/**
+ * Whether a declared image model is one to offer. An entry that declares LoRA
+ * support for a model the image provider's own list leaves out is there for
+ * profiles saved with it (`resolveLoraSupport` reads it): the provider has
+ * stopped listing the model.
+ */
+function offersImageModel(plugin: ProviderPlugin, model: ImageGenerationModelInfo): boolean {
+  if (!model.loraSupport) return true;
+  try {
+    const supported = plugin.image?.createProvider().supportedModels;
+    return !Array.isArray(supported) || supported.includes(model.id);
+  } catch {
+    return true; // no model list without a base URL
+  }
+}
+
+/** The plugin's image models to offer, or the image provider's own model list when it declares none. */
 function imageModelsOf(plugin: ProviderPlugin): ImageGenerationModelInfo[] {
   if (!plugin.image) return [];
   if (typeof plugin.image.getModels === 'function') {
     try {
-      return plugin.image.getModels();
+      return plugin.image.getModels().filter((model) => offersImageModel(plugin, model));
     } catch (error) {
       logger.warn('[ProviderCatalogue] Image getModels threw', {
         provider: plugin.metadata.providerName,

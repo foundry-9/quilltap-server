@@ -62,7 +62,7 @@ function repos() {
       findByIdWithContent: jest.fn(async (id: string) => (id === NOTES_LINK.id ? NOTES_LINK : null)),
       findByFileId: jest.fn(async () => []),
     },
-    docMountBlobs: { findById: jest.fn(async () => null), findByFileId: jest.fn(async () => null) },
+    docMountBlobs: { findById: jest.fn(async () => null), findByLinkId: jest.fn(async () => null) },
     docMountDocuments: {
       findByFileId: jest.fn(async (fileId: string) =>
         fileId === NOTES_LINK.fileId ? { fileId, content: '# The harbour plan' } : null),

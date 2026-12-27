@@ -41,7 +41,7 @@ import {
 } from '@/lib/files/stored-file-ref';
 import type { ChatGalleryEntry, ChatGalleryResult, ChatGallerySource } from './chat-gallery.types';
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
-import { isPhotosRelativePath } from './photos-paths';
+import { isInAlbum } from './album-places';
 import { isStoredSvgDocument, nativeTextAttachmentMime } from '@/lib/mount-index/path-utils';
 import type { RepositoryContainer } from '@/lib/database/repositories';
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/chat.types';
@@ -149,7 +149,7 @@ export async function resolveMessageAttachmentEntries(
         if (!mountLink) continue;
         if (seen.has(mountLink.id) || skipIds.has(mountLink.id)) continue;
 
-        const blob = await repos.docMountBlobs.findByFileId(mountLink.fileId);
+        const blob = await repos.docMountBlobs.findByLinkId(mountLink.id);
         if (blob) {
           resolved.push({
             id: mountLink.id,
@@ -536,7 +536,7 @@ async function passMessageAttachments(
       createdAt: entry.createdAt,
       // A link that lives in a `photos/` folder is an album image the chat is
       // being shown again; anything else is a document store's file, attached.
-      source: isPhotosRelativePath(entry.relativePath) ? 'kept' : 'attachment',
+      source: (await isInAlbum(entry, repos)) ? 'kept' : 'attachment',
       messageId: entry.messageId,
       isCurrent: false,
       // The album or the store owns these bytes, not the chat.

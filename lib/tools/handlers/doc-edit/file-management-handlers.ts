@@ -13,11 +13,15 @@ import fs from 'fs/promises';
 import {
   resolveDocEditPath,
   assertDiskEntryInStore,
+  deleteResolvedFile,
+  moveResolvedFolder,
   isTextFile,
   parseQtapUri,
+  PathResolutionError,
   type DocEditScope,
   type ResolvedPath,
 } from '@/lib/doc-edit';
+import { FileNotFoundError } from '@/lib/doc-edit/path-resolver';
 import type { DocMoveFileInput, DocMoveFileOutput } from '../../doc-move-file-tool';
 import type { DocCopyFileInput, DocCopyFileOutput } from '../../doc-copy-file-tool';
 import type { DocDeleteFileInput, DocDeleteFileOutput } from '../../doc-delete-file-tool';
@@ -31,7 +35,8 @@ import {
   deleteDatabaseFolder,
   moveDatabaseFolder,
 } from '@/lib/mount-index/database-store';
-import { createFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
+import { createFolder, deleteFolder, folderExists, moveFolder } from '@/lib/mount-index/folder-ops';
+import { closingPolicyOf } from '@/lib/mount-index/file-ops';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import {
   postLibrarianDeleteAnnouncement,
@@ -42,6 +47,7 @@ import {
   documentHiddenFromCharacters,
 } from '@/lib/services/librarian-notifications/writer';
 import {
+  assertMissingNotUnreachable,
   readDocument,
   createDocument,
   statDocument,
@@ -49,9 +55,13 @@ import {
   pictureWithoutText,
   renameDocument,
   deleteDocument,
+  openDocumentsBeforeMove,
+  sweepChatDocumentsAfterDelete,
   sweepChatDocumentsAfterMove,
   sweepChatDocumentsAfterFolderMove,
 } from '@/lib/documents/core';
+import { beforeDocumentDelete } from '@/lib/services/librarian-notifications/deleted-open-documents';
+import { fileHiddenAtNewPath, textHiddenAtNewPath } from '@/lib/services/librarian-notifications/hidden-at-new-path';
 import {
   logger,
   type DocEditToolContext,
@@ -62,10 +72,19 @@ import {
   uriForResolvedPath,
   assertCharacterMayRead,
   assertCharacterMayWrite,
-  assertFolderHasNoWriteProtectedDescendants,
+  assertCharacterMayCreateAt,
+  assertCharacterMayMoveFolder,
+  folderHoldsProtectedFile,
+  resolvePathToCreate,
+  isFileClosedToCharacter,
   assertPeerVaultCoreClosedToWrites,
   publishedMountPoint,
   ownMoveBoundFor,
+  answerFileNotFound,
+  assertSomethingAt,
+  isNothingThere,
+  isSomethingAt,
+  leadsIntoDisguises,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -86,20 +105,39 @@ export async function handleMoveFile(
   // Resolve source path
   const writeContext = await buildWriteResolutionContext(input, context);
   const resolvedSource = await resolveDocEditPath(scope, input.path, writeContext);
-  const resolvedDest = await resolveDocEditPath(scope, input.new_path, writeContext);
 
   // A move removes the source path — gate it by character_write. The
-  // destination is gated too in case it would overwrite a protected file
-  // (assertCharacterMayWrite is a no-op when the destination doesn't exist yet).
+  // destination is asked about last: what is wrong with the source is said
+  // first, or a move that could never be made would tell what is there.
   await assertCharacterMayWrite(resolvedSource, context);
-  await assertCharacterMayWrite(resolvedDest, context);
+  await assertSomethingAt(resolvedSource);
+  const sourceIsFolder = () => {
+    logger.debug('doc_move_file: refused a folder', {
+      mountPointId: resolvedSource.mountPointId,
+      from: resolvedSource.relativePath,
+    });
+    // Name only tools a model is offered: doc_move_folder is not one
+    // (#1124), and a turn that allows no deletions has no
+    // doc_delete_folder (#1133).
+    return {
+      success: false,
+      error:
+        `Path is a folder, not a file: ${input.path}. doc_move_file moves files only; nothing was moved. ` +
+        `To rename or move a folder, move each file in it to the new folder path with doc_move_file ` +
+        `(parent folders are created). The old folder then stays behind empty, unless you have a tool to delete it.`,
+    };
+  };
+  if ((await statDocument(resolvedSource)) === 'folder') return sourceIsFolder();
+  const resolvedDest = await resolvePathToCreate(scope, input.new_path, writeContext);
+  await assertCharacterMayCreateAt(resolvedDest, context);
 
   // Capture the source's read-policy before the move relocates its link, so a
   // character_read:false document isn't announced to characters (operator path).
+  // The new path can close it too.
   const hiddenFromCharacters = await documentHiddenFromCharacters(
     resolvedSource.mountPointId,
     resolvedSource.relativePath,
-  );
+  ) || await fileHiddenAtNewPath(resolvedSource, resolvedDest);
 
   const destinationTaken = {
     success: false,
@@ -116,26 +154,27 @@ export async function handleMoveFile(
     return destinationTaken;
   }
 
+  // Where the store's open documents are, asked before the move: one open by a
+  // path through a linked folder follows its file too (#1141).
+  const openAt = {
+    scope,
+    mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
+    mountPointId: resolvedSource.mountPointId,
+  };
+  const before = await openDocumentsBeforeMove(
+    { ...openAt, filePath: resolvedSource.relativePath },
+    { chatId: context.chatId },
+  );
+
   // The core checks the source and the destination, moves the link row or
   // the file, and refreshes a moved file on disk.
   const moved = await renameDocument(resolvedSource, resolvedDest);
   if (!moved.ok) {
     switch (moved.reason) {
       case 'source-missing':
-        return { success: false, error: `Source file not found: ${input.path}` };
+        return answerFileNotFound(resolvedSource);
       case 'source-not-a-file':
-        logger.debug('doc_move_file: refused a folder', {
-          mountPointId: resolvedSource.mountPointId,
-          from: resolvedSource.relativePath,
-        });
-        // Name only tools a model is offered: doc_move_folder is not one (#1124).
-        return {
-          success: false,
-          error:
-            `Path is a folder, not a file: ${input.path}. doc_move_file moves files only; nothing was moved. ` +
-            `To rename or move a folder, move each file in it to the new folder path with doc_move_file ` +
-            `(parent folders are created), then remove the empty folder with doc_delete_folder.`,
-        };
+        return sourceIsFolder();
       case 'destination-taken':
         return destinationTaken;
     }
@@ -146,11 +185,10 @@ export async function handleMoveFile(
   // canonical paths: a row holds the path the store holds, not the spelling
   // this call happened to type.
   await sweepChatDocumentsAfterMove({
-    scope,
-    mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
-    mountPointId: resolvedSource.mountPointId,
+    ...openAt,
     oldFilePath: resolvedSource.relativePath,
     newFilePath: resolvedDest.relativePath,
+    before,
   }, { logFields: { chatId: context.chatId } });
 
   logger.info('Moved document', {
@@ -275,12 +313,13 @@ export async function handleCopyFile(
   const resolvedSource = await resolveDocEditPath('document_store', sourcePath, readContext);
   // You can't copy what you can't read — gate the source by character_read.
   await assertCharacterMayRead(resolvedSource, context);
+  await assertSomethingAt(resolvedSource);
 
   // Initial destination resolve is against the raw dest_path; we re-resolve
   // below once we know whether to append the source basename.
   const destRelInput = destPath ?? '';
   const initialDestRel = destRelInput.trim() === '' || destRelInput.trim() === '/' ? '.' : destRelInput;
-  const initialResolvedDest = await resolveDocEditPath('document_store', initialDestRel, writeContext);
+  const initialResolvedDest = await resolvePathToCreate('document_store', initialDestRel, writeContext);
 
   // Same-store guard: compare by mountPointId, which is the authoritative
   // identifier after lookup collapses name-vs-id inputs.
@@ -295,19 +334,47 @@ export async function handleCopyFile(
     };
   }
 
+  // The source is read before anything is said of the destination: a copy that
+  // could never be made must not tell what is there.
+  // The source must be a file (an upload counts — readDocument reads it).
+  if ((await statDocument(resolvedSource)) === 'folder') {
+    return { success: false, error: `Source path is a folder, not a file: ${sourcePath}.` };
+  }
+
+  // The copy is made from the text, so a source that does not decode is
+  // refused: its copy would be a damaged one.
+  let content: string;
+  try {
+    const source = await readDocument(resolvedSource);
+    if (source.notUtf8) {
+      logger.debug('doc_copy_file: the source is not valid UTF-8', { path: sourcePath });
+      return { success: false, error: `Source file is not saved as UTF-8 text, so it cannot be copied without damaging it: ${sourcePath}` };
+    }
+    if (source.source === 'blob-text') {
+      logger.info('doc_copy_file: refused to copy the text derived from a file kept as a picture', { path: sourcePath });
+      return { success: false, error: `Source file is kept as a picture, so it cannot be copied as text: ${sourcePath}. The text shown for it is its record or description, not the file itself.` };
+    }
+    content = source.content;
+  } catch (error) {
+    if (isNothingThere(error)) {
+      // A picture with nothing to read is there all the same (#1096).
+      if (await pictureWithoutText(resolvedSource)) {
+        logger.info('doc_copy_file: refused to copy a file kept as a picture, which has no text', { path: sourcePath });
+        return { success: false, error: `Source file is kept as a picture, so it cannot be copied as text: ${sourcePath}.` };
+      }
+      return answerFileNotFound(resolvedSource);
+    }
+    throw error;
+  }
+
   const sourceBasename = path.posix.basename(sourcePath.split(path.sep).join('/'));
   const finalDestRel = await resolveCopyDestination(initialResolvedDest, destRelInput, sourceBasename);
 
   // Re-resolve with the final relative path so downstream existence checks,
   // reindex, and write all see the true destination.
-  const resolvedDest = await resolveDocEditPath('document_store', finalDestRel, writeContext);
-  // Gate the destination by character_write (no-op when it doesn't exist yet).
-  await assertCharacterMayWrite(resolvedDest, context);
-
-  // The source must be a file (an upload counts — readDocument reads it).
-  if ((await statDocument(resolvedSource)) === 'folder') {
-    return { success: false, error: `Source path is a folder, not a file: ${sourcePath}.` };
-  }
+  const resolvedDest = await resolvePathToCreate('document_store', finalDestRel, writeContext);
+  // Gate the destination by what may be written there (no-op when it is free).
+  await assertCharacterMayCreateAt(resolvedDest, context);
 
   // Refuse to overwrite — match doc_move_file semantics. A folder gets its
   // own answer; anything else that holds the path (a document, or an uploaded
@@ -330,39 +397,16 @@ export async function handleCopyFile(
     return destinationTaken;
   }
 
-  // The copy is made from the text, so a source that does not decode is
-  // refused: its copy would be a damaged one.
-  let content: string;
-  try {
-    const source = await readDocument(resolvedSource);
-    if (source.notUtf8) {
-      logger.debug('doc_copy_file: the source is not valid UTF-8', { path: sourcePath });
-      return { success: false, error: `Source file is not saved as UTF-8 text, so it cannot be copied without damaging it: ${sourcePath}` };
-    }
-    if (source.source === 'blob-text') {
-      logger.info('doc_copy_file: refused to copy the text derived from a file kept as a picture', { path: sourcePath });
-      return { success: false, error: `Source file is kept as a picture, so it cannot be copied as text: ${sourcePath}. The text shown for it is its record or description, not the file itself.` };
-    }
-    content = source.content;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      // A picture with nothing to read is there all the same (#1096).
-      if (await pictureWithoutText(resolvedSource)) {
-        logger.info('doc_copy_file: refused to copy a file kept as a picture, which has no text', { path: sourcePath });
-        return { success: false, error: `Source file is kept as a picture, so it cannot be copied as text: ${sourcePath}.` };
-      }
-      return { success: false, error: `Source file not found: ${sourcePath}` };
-    }
-    throw error;
-  }
-
   // The core creates parent folders (disk) or folder rows (database), then
   // refreshes the destination store. The write is create-only: a file that
   // took the path after the check above is kept (#1101). In the job child a
   // database store's write is only buffered; the parent keeps such a file too,
   // even one this same job put there (`neverReplace`), and has the Librarian
   // say the copy was not saved, an empty file's included.
-  const made = await createDocument(resolvedDest, content, { neverReplace: true });
+  // What closes the source to characters closes the copy, whatever its name.
+  const closedAs = resolvedSource.mountPointId
+    ? await closingPolicyOf(resolvedSource.mountPointId, resolvedSource.relativePath, resolvedDest.relativePath) : undefined;
+  const made = await createDocument(resolvedDest, content, { neverReplace: true, closedAs });
   if (!made.created) {
     logger.info('doc_copy_file refused to copy to a path taken while the copy was being made', {
       mountPointId: resolvedDest.mountPointId,
@@ -391,11 +435,12 @@ export async function handleCopyFile(
     destUri: copiedUri,
     origin: await resolveActorOrigin(context),
     // Gate by the source's read-policy: a character_read:false source must not
-    // be named in an announcement to characters (operator path).
+    // be named in an announcement to characters (operator path). Nor must a copy
+    // that its new name or folder closes.
     hiddenFromCharacters: await documentHiddenFromCharacters(
       resolvedSource.mountPointId,
       resolvedSource.relativePath,
-    ),
+    ) || textHiddenAtNewPath(content, resolvedDest),
   });
 
   const result: DocCopyFileOutput = {
@@ -430,21 +475,23 @@ export async function handleDeleteFile(
   await assertCharacterMayWrite(resolved, context);
 
   // Capture the read-policy before the delete removes the link row, so a
-  // character_read:false document isn't announced to characters (operator path).
-  const hiddenFromCharacters = await documentHiddenFromCharacters(
-    resolved.mountPointId,
-    resolved.relativePath,
-  );
+  // character_read:false document isn't announced to characters (operator path),
+  // and where the file is open.
+  const { hiddenFromCharacters, closeDocuments } = await beforeDocumentDelete({
+    scope,
+    mountPoint: publishedMountPoint(resolved, input.mount_point),
+    mountPointId: resolved.mountPointId,
+    relativePath: resolved.relativePath,
+  }, { actingChatId: context.chatId, origin: () => resolveActorOrigin(context) });
 
-  const outcome = await deleteDocument(resolved);
-  if (outcome === 'not-found') {
-    return { success: false, error: `File not found: ${input.path}` };
-  }
+  const outcome = await deleteDocument(resolved, { deletedBy: await resolveActorOrigin(context) });
+  if (outcome === 'not-found') return answerFileNotFound(resolved);
   if (outcome === 'not-a-file') {
-    return { success: false, error: `Path is a folder, not a file: ${input.path}. Use doc_delete_folder to remove folders.` };
+    return { success: false, error: `Path is a folder, not a file: ${input.path}. doc_delete_file deletes files only; nothing was deleted.` };
   }
 
   logger.info('Deleted document', { path: input.path, scope, mountType: resolved.mountType });
+  await closeDocuments();
 
   await postLibrarianDeleteAnnouncement({
     chatId: context.chatId,
@@ -480,9 +527,10 @@ export async function handleCreateFolder(
     return { success: false, error: 'A `path` or a `uri` is required.' };
   }
   const scope = (input.scope || 'document_store') as DocEditScope;
-  const resolved = await resolveDocEditPath(scope, input.path, await buildWriteResolutionContext(input, context));
-  // No folder is made inside another character's core.
-  await assertPeerVaultCoreClosedToWrites(resolved, context, 'folder');
+  const resolved = await resolvePathToCreate(scope, input.path, await buildWriteResolutionContext(input, context));
+  // No folder is made inside another character's core, nor at or below a file the
+  // character may not change: the store would refuse it by naming that file.
+  await assertCharacterMayCreateAt(resolved, context, 'folder');
 
   // Database-backed mounts: create explicit folder rows
   if (resolved.mountType === 'database' && resolved.mountPointId) {
@@ -495,6 +543,7 @@ export async function handleCreateFolder(
         scope: scope as 'project' | 'document_store' | 'general',
         mountPoint: publishedMountPoint(resolved, input.mount_point),
         origin: await resolveActorOrigin(context),
+        hiddenFromCharacters: leadsIntoDisguises(resolved),
       });
       return {
         success: true,
@@ -534,6 +583,7 @@ export async function handleCreateFolder(
     scope: scope as 'project' | 'document_store' | 'general',
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
+    hiddenFromCharacters: leadsIntoDisguises(resolved),
   });
 
   const result: DocCreateFolderOutput = {
@@ -549,6 +599,42 @@ export async function handleCreateFolder(
   };
 }
 
+/**
+ * The place of a path given as a folder, or null when it is in `Disguises/` or
+ * leads there: the resolver answers a character with a missing file's words, and
+ * a folder tool has its own for a folder that is not there.
+ */
+async function resolveFolderOrNothing(...args: Parameters<typeof resolveDocEditPath>): Promise<ResolvedPath | null> {
+  try {
+    return await resolveDocEditPath(...args);
+  } catch (error) {
+    if (!(error instanceof FileNotFoundError)) throw error;
+    logger.debug('A path given as a folder is closed to the caller; answered as missing', { scope: args[0] });
+    return null;
+  }
+}
+
+/**
+ * Whether a path given as a folder is, to the caller, one where nothing is: truly
+ * nothing, or a file closed to characters. Asked in one place, before anything
+ * else is looked up, so the two get the same answer whatever else is wrong with
+ * the call. A project's legacy directory is in no store and closes nothing.
+ *
+ * @throws FileOpError `CONFLICT` when the store's own folder is not there
+ */
+async function isNothingToCaller(resolved: ResolvedPath, context: DocEditToolContext): Promise<boolean> {
+  if (!resolved.mountPointId) return false;
+  const nothing = await isFileClosedToCharacter(resolved, context)
+    // A link at the end of the path is there even when it leads nowhere.
+    || !(resolved.entryPath !== undefined || await isSomethingAt(resolved)
+      || await folderExists({ mountPointId: resolved.mountPointId, relativePath: resolved.relativePath }));
+  if (nothing) {
+    await assertMissingNotUnreachable(resolved);
+    logger.debug('No folder at the path for this caller', { mountPointId: resolved.mountPointId, relativePath: resolved.relativePath });
+  }
+  return nothing;
+}
+
 // --- doc_delete_folder ---
 
 export async function handleDeleteFolder(
@@ -560,10 +646,25 @@ export async function handleDeleteFolder(
     return { success: false, error: 'A `path` or a `uri` is required.' };
   }
   const scope = (input.scope || 'document_store') as DocEditScope;
-  const resolved = await resolveDocEditPath(scope, input.path, await buildWriteResolutionContext(input, context));
-  // A character may not delete a folder that holds a protected document.
-  await assertFolderHasNoWriteProtectedDescendants(resolved, context);
-  await assertPeerVaultCoreClosedToWrites(resolved, context, 'folder');
+  const resolved = await resolveFolderOrNothing(scope, input.path, await buildWriteResolutionContext(input, context));
+  if (resolved) await assertPeerVaultCoreClosedToWrites(resolved, context, 'folder');
+  // A file closed to characters is no folder and no file to them.
+  if (!resolved || await isNothingToCaller(resolved, context)) {
+    return { success: false, error: `Folder not found: ${input.path}` };
+  }
+  const notEmpty = {
+    success: false,
+    error: `Folder is not empty: ${input.path}. Only empty folders can be deleted. Use doc_list_files to see the contents.`,
+    formattedText: `Error: Folder "${input.path}" is not empty. Only empty folders can be deleted.`,
+  };
+  // A character may not delete a folder that holds a protected document. Such a
+  // folder is not empty, and is refused as any other that is not. A symbolic link
+  // to one is deleted as any link is: what it leads to stays.
+  if (await folderHoldsProtectedFile(resolved, context)) {
+    await assertMissingNotUnreachable(resolved);
+    logger.debug('doc_delete_folder: refused a folder that holds a protected document as not empty', { path: input.path, scope });
+    return notEmpty;
+  }
 
   // Database-backed mount: delete explicit folder rows
   if (resolved.mountType === 'database' && resolved.mountPointId) {
@@ -576,6 +677,7 @@ export async function handleDeleteFolder(
         scope: scope as 'project' | 'document_store' | 'general',
         mountPoint: publishedMountPoint(resolved, input.mount_point),
         origin: await resolveActorOrigin(context),
+        hiddenFromCharacters: leadsIntoDisguises(resolved),
       });
       return {
         success: true,
@@ -585,15 +687,11 @@ export async function handleDeleteFolder(
     } catch (error) {
       const errorMsg = toolFailureText(error, 'handleDeleteFolder');
       if (errorMsg.includes('not empty')) {
-        return {
-          success: false,
-          error: `Folder is not empty: ${input.path}. Only empty folders can be deleted. Use doc_list_files to see the contents.`,
-          formattedText: `Error: Folder "${input.path}" is not empty. Only empty folders can be deleted.`,
-        };
+        return notEmpty;
       }
       if (errorMsg.toLowerCase().includes('not found')) {
         if (await databaseDocumentExists(resolved.mountPointId, resolved.relativePath)) {
-          return { success: false, error: `Path is a file, not a folder: ${input.path}. Use doc_delete_file to delete files.` };
+          return { success: false, error: `Path is a file, not a folder: ${input.path}. doc_delete_folder deletes folders only; nothing was deleted.` };
         }
       }
       return { success: false, error: errorMsg };
@@ -618,15 +716,22 @@ export async function handleDeleteFolder(
       if (error instanceof FileOpError && error.code === 'SOURCE_NOT_FOUND') {
         return { success: false, error: `Folder not found: ${input.path}` };
       }
-      if (error instanceof FileOpError && error.code === 'CONFLICT' && errorMsg.includes('not empty')) {
-        return {
-          success: false,
-          error: `Folder is not empty: ${input.path}. Only empty folders can be deleted. Use doc_list_files to see the contents.`,
-          formattedText: `Error: Folder "${input.path}" is not empty. Only empty folders can be deleted.`,
-        };
+      // The listing does not show an upload kept in the database, so the store's
+      // own refusal, which names it, is passed on.
+      const holdsUploads = errorMsg.includes('uploaded file(s)');
+      if (error instanceof FileOpError && error.code === 'CONFLICT' && errorMsg.includes('not empty') && !holdsUploads) {
+        return notEmpty;
       }
       return { success: false, error: errorMsg };
     }
+  } else if (stat && resolved.entryPath !== undefined) {
+    // In a project's legacy directory, a symbolic link to a folder: the link
+    // goes, and the folder it leads to stays, as in a store. So do the
+    // documents open through it, under their files' own paths.
+    const openAt = { scope, mountPoint: publishedMountPoint(resolved, input.mount_point), mountPointId: resolved.mountPointId };
+    const before = await openDocumentsBeforeMove({ ...openAt, folderPath: resolved.relativePath }, { chatId: context.chatId });
+    await deleteResolvedFile(resolved);
+    await sweepChatDocumentsAfterDelete({ ...openAt, deletedPath: resolved.relativePath, before }, { logFields: { chatId: context.chatId } });
   } else {
     // A project's legacy directory, in no store.
     if (!stat) {
@@ -655,6 +760,7 @@ export async function handleDeleteFolder(
     scope: scope as 'project' | 'document_store' | 'general',
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
+    hiddenFromCharacters: leadsIntoDisguises(resolved),
   });
 
   const result: DocDeleteFolderOutput = {
@@ -684,15 +790,21 @@ export async function handleMoveFolder(
 
   // Resolve source path
   const writeContext = await buildWriteResolutionContext(input, context);
-  const resolvedSource = await resolveDocEditPath(scope, input.path, writeContext);
-  const resolvedDest = await resolveDocEditPath(scope, input.new_path, writeContext);
+  const resolvedSource = await resolveFolderOrNothing(scope, input.path, writeContext);
 
-  // Moving a folder relocates everything under it — a character may not move a
-  // folder that holds a protected document.
-  await assertFolderHasNoWriteProtectedDescendants(resolvedSource, context);
   // Neither end of a folder move may lie in another character's core.
-  await assertPeerVaultCoreClosedToWrites(resolvedSource, context, 'folder');
-  await assertPeerVaultCoreClosedToWrites(resolvedDest, context, 'folder');
+  if (resolvedSource) await assertPeerVaultCoreClosedToWrites(resolvedSource, context, 'folder');
+  // As in doc_delete_folder: a closed file at the source is answered as nothing
+  // there, and before anything is said of the destination, which is refused as
+  // every write to such a file is.
+  if (!resolvedSource || await isNothingToCaller(resolvedSource, context)) {
+    return { success: false, error: `Source folder not found: ${input.path}` };
+  }
+  // Moving a folder relocates everything under it — a character may not move a
+  // folder that holds a protected document. A symbolic link to one moves alone.
+  await assertCharacterMayMoveFolder(resolvedSource, context);
+  const resolvedDest = await resolvePathToCreate(scope, input.new_path, writeContext);
+  await assertCharacterMayCreateAt(resolvedDest, context, 'folder');
 
   // Database-backed mount: route move through the database-store module
   if (resolvedSource.mountType === 'database' && resolvedSource.mountPointId) {
@@ -726,6 +838,7 @@ export async function handleMoveFolder(
         mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
         origin: await resolveActorOrigin(context),
         isFolder: true,
+        hiddenFromCharacters: leadsIntoDisguises(resolvedSource) || leadsIntoDisguises(resolvedDest),
       });
       return {
         success: true,
@@ -750,60 +863,53 @@ export async function handleMoveFolder(
       return { success: false, error: `Source path is not a folder: ${input.path}` };
     }
   } catch {
-    return { success: false, error: `Source folder not found: ${input.path}` };
+    // In a store the folder move answers: one that holds only uploads kept in
+    // the database has no directory.
+    if (!resolvedSource.mountPointId) return { success: false, error: `Source folder not found: ${input.path}` };
   }
 
-  if (resolvedSource.mountPointId) {
-    // A folder-backed store: the store's folder move renames the directory
-    // and carries its folder rows and file links along in place (ids,
-    // captions, chunks and embeddings kept; each link's policy re-derived
-    // from its new path), and sweeps the open documents under it.
-    try {
+  try {
+    if (resolvedSource.mountPointId) {
+      // A folder-backed store: the store's folder move renames the directory
+      // and carries its folder rows and file links along in place (ids,
+      // captions, chunks and embeddings kept; each link's policy re-derived
+      // from its new path), and sweeps the open documents under it.
       await moveFolder({
         mountPointId: resolvedSource.mountPointId,
         fromPath: resolvedSource.relativePath,
         destMountPointId: resolvedDest.mountPointId,
         toPath: resolvedDest.relativePath,
+        chatId: context.chatId,
       });
-    } catch (error) {
-      const errorMsg = publicErrorMessage(error);
-      logger.debug('doc_move_folder refused by the store', { from: input.path, to: input.new_path, scope, error: getErrorMessage(error) });
-      if (error instanceof FileOpError && error.code === 'DEST_EXISTS') {
-        return { success: false, error: `Destination already exists: ${input.new_path}. Move will not overwrite existing folders.` };
-      }
-      if (error instanceof FileOpError && error.code === 'SOURCE_NOT_FOUND') {
-        return { success: false, error: `Source folder not found: ${input.path}` };
-      }
-      return { success: false, error: errorMsg };
+    } else {
+      // A project's legacy directory, in no store: nothing is indexed, so the
+      // move on disk is all there is, and the open documents follow it here:
+      // this project's, by whichever path they were open (#1151).
+      const openAt = {
+        scope,
+        mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
+        mountPointId: resolvedSource.mountPointId,
+      };
+      const before = await openDocumentsBeforeMove({ ...openAt, folderPath: resolvedSource.relativePath }, { chatId: context.chatId });
+      await moveResolvedFolder(resolvedSource, resolvedDest);
+      await sweepChatDocumentsAfterFolderMove({
+        ...openAt,
+        oldFolderPath: resolvedSource.relativePath,
+        newFolderPath: resolvedDest.relativePath,
+        before,
+      }, { logFields: { chatId: context.chatId } });
     }
-  } else {
-    // A project's legacy directory, in no store. Check the destination doesn't
-    // already exist; skip for a case-only rename — on a case-insensitive
-    // filesystem the probe would find the source itself.
-    const folderCaseOnlyRename =
-      resolvedSource.absolutePath !== resolvedDest.absolutePath &&
-      resolvedSource.absolutePath.toLowerCase() === resolvedDest.absolutePath.toLowerCase();
-    if (!folderCaseOnlyRename) {
-      try {
-        await fs.access(resolvedDest.absolutePath);
-        return { success: false, error: `Destination already exists: ${input.new_path}. Move will not overwrite existing folders.` };
-      } catch {
-        // Good — destination doesn't exist
-      }
+  } catch (error) {
+    const errorMsg = publicErrorMessage(error);
+    logger.debug('doc_move_folder refused', { from: input.path, to: input.new_path, scope, error: getErrorMessage(error) });
+    if ((error instanceof FileOpError && error.code === 'DEST_EXISTS')
+      || (error instanceof PathResolutionError && error.code === 'PATH_TAKEN')) {
+      return { success: false, error: `Destination already exists: ${input.new_path}. Move will not overwrite existing folders.` };
     }
-
-    assertDiskEntryInStore(resolvedSource);
-    assertDiskEntryInStore(resolvedDest);
-    await fs.mkdir(path.dirname(resolvedDest.absolutePath), { recursive: true });
-    await fs.rename(resolvedSource.absolutePath, resolvedDest.absolutePath);
-
-    await sweepChatDocumentsAfterFolderMove({
-      scope,
-      mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
-      mountPointId: resolvedSource.mountPointId,
-      oldFolderPath: resolvedSource.relativePath,
-      newFolderPath: resolvedDest.relativePath,
-    }, { logFields: { chatId: context.chatId } });
+    if (error instanceof FileOpError && error.code === 'SOURCE_NOT_FOUND') {
+      return { success: false, error: `Source folder not found: ${input.path}` };
+    }
+    return { success: false, error: errorMsg };
   }
 
   logger.info('Moved folder', {
@@ -823,6 +929,7 @@ export async function handleMoveFolder(
     mountPoint: publishedMountPoint(resolvedSource, input.mount_point),
     origin: await resolveActorOrigin(context),
     isFolder: true,
+    hiddenFromCharacters: leadsIntoDisguises(resolvedSource) || leadsIntoDisguises(resolvedDest),
   });
 
   const result: DocMoveFolderOutput = {

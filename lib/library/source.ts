@@ -85,6 +85,8 @@ export interface PhotoDetail {
 export interface ListingResponse {
   files: DocMountBrowserEntry[]
   folders: string[]
+  /** Where the store's album is filed when its `photos` folder is a symbolic link to another folder in it, else null. */
+  albumFolder?: string | null
 }
 
 /** One My Photos entry as `GET /api/v1/photos` answers it. */
@@ -311,9 +313,10 @@ export function buildStoreOps(id: string, settle: (...others: Array<string | und
         postAction(id, 'move-folder', { fromPath, toPath: dest.path, destMountPointId: dest.mountPointId }),
       (_from, dest) => dest.mountPointId,
     ),
+    /** `leftOut` names the files and links the copy left behind. */
     copyFolder: withSettle(
       (fromPath: string, dest: FileDestination) =>
-        postAction(id, 'copy-folder', { fromPath, toPath: dest.path, destMountPointId: dest.mountPointId }),
+        postAction<{ leftOut?: string[] }>(id, 'copy-folder', { fromPath, toPath: dest.path, destMountPointId: dest.mountPointId }),
       (_from, dest) => dest.mountPointId,
     ),
     moveFile: withSettle(

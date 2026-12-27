@@ -38,6 +38,7 @@ import {
   assertCharacterMayWrite,
   managedFieldNoteFor,
   publishedMountPoint,
+  readOrNotFound,
 } from './shared';
 import { toolFailureText } from '@/lib/tool-failure';
 import { glyphHiddenUnifiedDiff, hideGlyphSvg, restoreHiddenGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
@@ -63,17 +64,16 @@ export async function handleReadFrontmatter(
   }
   const scope = (input.scope || 'document_store') as DocEditScope;
   const resolved = await resolveDocEditPath(scope, input.path, await buildReadResolutionContext(input, context));
-  await assertCharacterMayRead(resolved, context);
-
   if (!isTextFile(resolved.relativePath)) {
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
   if (isDiagramFilePath(resolved.relativePath)) {
     return { success: false, error: diagramNotMarkdownError(input.path) };
   }
+  await assertCharacterMayRead(resolved, context);
 
   const uri = await uriForResolvedPath(resolved);
-  const { content } = await readDocument(resolved);
+  const { content } = await readOrNotFound(resolved, readDocument(resolved));
   // An Atlas entry's glyph SVG never reaches a model.
   const parsed = parseFrontmatter(hideGlyphSvg(resolved.relativePath, content));
 
@@ -122,16 +122,15 @@ export async function handleUpdateFrontmatter(
   }
   const scope = (input.scope || 'document_store') as DocEditScope;
   const resolved = await resolveDocEditPath(scope, input.path, await buildWriteResolutionContext(input, context));
-  await assertCharacterMayWrite(resolved, context);
-
   if (!isTextFile(resolved.relativePath)) {
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
   if (isDiagramFilePath(resolved.relativePath)) {
     return { success: false, error: diagramNotMarkdownError(input.path) };
   }
+  await assertCharacterMayWrite(resolved, context);
 
-  const { content, mtime: readMtime } = await readDocumentForEdit(resolved);
+  const { content, mtime: readMtime } = await readOrNotFound(resolved, readDocumentForEdit(resolved));
 
   // A glyph SVG the character was shown as a placeholder (doc_read_frontmatter)
   // and handed back is written as it was, not as the placeholder.
@@ -153,7 +152,7 @@ export async function handleUpdateFrontmatter(
     mountPoint: publishedMountPoint(resolved, input.mount_point),
     origin: await resolveActorOrigin(context),
     change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, content, newContent, displayTitle) },
-    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
+    hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath, resolved.diskRelativePath, resolved.entryRelativePath),
   });
 
   const result: DocUpdateFrontmatterOutput = {
@@ -191,17 +190,16 @@ export async function handleReadHeading(
   }
   const scope = (input.scope || 'document_store') as DocEditScope;
   const resolved = await resolveDocEditPath(scope, input.path, await buildReadResolutionContext(input, context));
-  await assertCharacterMayRead(resolved, context);
-
   if (!isTextFile(resolved.relativePath)) {
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
   if (isDiagramFilePath(resolved.relativePath)) {
     return { success: false, error: diagramNotMarkdownError(input.path) };
   }
+  await assertCharacterMayRead(resolved, context);
 
   const uri = await uriForResolvedPath(resolved);
-  const { content } = await readDocument(resolved);
+  const { content } = await readOrNotFound(resolved, readDocument(resolved));
 
   try {
     const heading = findHeadingSection(content, headingArg, levelArg);
@@ -246,16 +244,15 @@ export async function handleUpdateHeading(
   }
   const scope = (input.scope || 'document_store') as DocEditScope;
   const resolved = await resolveDocEditPath(scope, input.path, await buildWriteResolutionContext(input, context));
-  await assertCharacterMayWrite(resolved, context);
-
   if (!isTextFile(resolved.relativePath)) {
     return { success: false, error: `File is not a supported text format: ${input.path}` };
   }
   if (isDiagramFilePath(resolved.relativePath)) {
     return { success: false, error: diagramNotMarkdownError(input.path) };
   }
+  await assertCharacterMayWrite(resolved, context);
 
-  const { content, mtime: readMtime } = await readDocumentForEdit(resolved);
+  const { content, mtime: readMtime } = await readOrNotFound(resolved, readDocumentForEdit(resolved));
 
   try {
     const heading = findHeadingSection(content, headingArg, levelArg);
@@ -278,7 +275,7 @@ export async function handleUpdateHeading(
       mountPoint: publishedMountPoint(resolved, input.mount_point),
       origin: await resolveActorOrigin(context),
       change: { kind: 'edited', diff: glyphHiddenUnifiedDiff(resolved.relativePath, content, newContent, displayTitle) },
-      hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath),
+      hiddenFromCharacters: contentHiddenFromCharacters(newContent, resolved.relativePath, resolved.diskRelativePath, resolved.entryRelativePath),
     });
 
     const result: DocUpdateHeadingOutput = {

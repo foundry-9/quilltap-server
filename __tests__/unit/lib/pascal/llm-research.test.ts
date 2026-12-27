@@ -511,12 +511,19 @@ describe('the model', () => {
     expect(mockLoop.mock.calls[0][0].userMessage).toContain('Asked from: the proving bench')
   })
 
-  it('gives a bench run a synthetic chat id, since the LLM log takes only a UUID', async () => {
+  it('logs and accounts a bench run to no chat, and gives its tools a made-up id (#1129)', async () => {
     primeRepos({ chat: null })
     await consult({ chatId: null as never })
     const loopArgs = mockLoop.mock.calls[0][0]
-    expect(loopArgs.chatId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
-    expect(loopArgs.toolContext.chatId).toBe(loopArgs.chatId)
+    expect(loopArgs.chatId).toBeNull()
+    expect(loopArgs.toolContext.chatId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+  })
+
+  it('logs and accounts a run from a chat to that chat', async () => {
+    await consult()
+    const loopArgs = mockLoop.mock.calls[0][0]
+    expect(loopArgs.chatId).toBe('chat-1')
+    expect(loopArgs.toolContext.chatId).toBe('chat-1')
   })
 })
 

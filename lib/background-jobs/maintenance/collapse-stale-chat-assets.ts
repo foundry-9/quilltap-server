@@ -53,7 +53,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { findStoredFilesBySubject, type StoredFileRecord } from '@/lib/files/stored-file-records';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
-import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
+import { isInAlbum } from '@/lib/photos/album-places';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { resolveStaleChatDays, retentionCutoff } from './retention-constants';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -211,7 +211,7 @@ async function skipReason(
   }
 
   // The link itself is an album picture: never a superseded leftover.
-  if (isPhotosRelativePath(record.link.relativePath)) return 'album-link';
+  if (await isInAlbum(record.link, repos)) return 'album-link';
 
   // Promoted to a character default or used as an avatar override (possibly in
   // another, still-active chat): character-level content, out of scope.

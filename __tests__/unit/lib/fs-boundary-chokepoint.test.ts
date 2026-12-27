@@ -55,7 +55,11 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/mount-index/converters/txt-converter.ts',
   'lib/mount-index/file-ops.ts',
   'lib/mount-index/folder-ops.ts',
+  'lib/mount-index/indexed-place.ts', // lstat along a path, to tell a symbolic link from another spelling
   'lib/mount-index/persistent-target.ts',
+  'lib/mount-index/names-on-disk.ts', // the names of a file on disk, those the index leaves out included
+  'lib/mount-index/hard-link-names.ts', // whether two index entries are one file on disk
+  'lib/mount-index/unindexed-file-policy.ts', // the frontmatter of a file on disk that its index entry does not answer for
   'lib/mount-index/move-file-on-disk.ts',
   'lib/mount-index/same-disk-file.ts',
   'lib/mount-index/read-file.ts',

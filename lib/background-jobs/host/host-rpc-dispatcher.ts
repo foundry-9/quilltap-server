@@ -71,6 +71,8 @@
  * replayed when the job ends met rows that had come to mean other files, and
  * its failure took the turn's other document changes with it (#1116); buffered
  * chunks replaced the watcher's newer, embedded ones (#1121).
+ * `isClosedFileRenamed` is a question and writes nothing: what it is answered
+ * from is in the parent's memory, which its scanner and folder watcher fill.
  *
  * Each bridge short-circuits to `callHost(...)` when running in the child;
  * the parent re-enters the same bridge here on its RW connection (where
@@ -274,6 +276,12 @@ async function runMethod(
       const change = args[0] as Parameters<typeof changeFolderStoreIndexOnHost>[0];
       log.debug('Host RPC: following a change on disk in a folder-backed store', { ...change });
       return changeFolderStoreIndexOnHost(change);
+    }
+    case 'isClosedFileRenamed': {
+      const { isClosedFileRenamedOnHost } = await import('@/lib/mount-index/hard-link-names');
+      const candidate = args[0] as Parameters<typeof isClosedFileRenamedOnHost>[0];
+      log.debug('Host RPC: asking whether a file is a closed one under another name', { ...candidate });
+      return isClosedFileRenamedOnHost(candidate);
     }
     default: {
       const exhaustive: never = method;

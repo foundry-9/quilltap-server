@@ -41,6 +41,7 @@ import {
 } from '@/lib/mount-index/database-store';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
+import { followMovedFolder } from '@/lib/mount-index/vault-projection';
 
 /** The four tiers a vault folder can belong to. */
 export type VaultFolderMountScope = 'character' | 'group' | 'project' | 'general';
@@ -284,6 +285,12 @@ export async function renameFolderIn<T extends FiledItem>(
         }
         throw error;
       }
+      // Files open in Document Mode stay open at their new place (#1152).
+      await followMovedFolder(
+        mount.mountPointId,
+        itemFolderStorePath(tree.rules, from),
+        itemFolderStorePath(tree.rules, to),
+      );
     }
     const items = await tree.read(mount);
     const itemCount = items.filter((i) => !i.archivedAt && isSameFolder(i.folder, to)).length;

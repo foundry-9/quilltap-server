@@ -183,6 +183,12 @@ describe('resolveWardrobeDesignReach — native web search', () => {
 })
 
 describe('runWardrobeInstructionDesign — the slate and the context', () => {
+  it('no chat is behind the run: none is logged or accounted, and only the tools get a made-up id (#1129)', async () => {
+    await runWardrobeInstructionDesign(options(), makeController())
+    expect(loopArgs().chatId).toBeNull()
+    expect(loopArgs().toolContext.chatId).toMatch(/^[0-9a-f-]{36}$/)
+  })
+
   it('everything on: read-only stores, web search, curl, ceiling read, operator surface', async () => {
     await runWardrobeInstructionDesign(options(), makeController())
 

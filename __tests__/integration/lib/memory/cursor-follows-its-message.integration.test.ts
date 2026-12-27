@@ -7,7 +7,9 @@
  *
  * A turn's job places its cursor, and notes what it read, when it completes;
  * a message can go before then (#1127). And the turn cursor never vouches for an
- * unread turn that a deletion joined to its own (#1125).
+ * unread turn that a deletion joined to its own (#1125). A job that finds its own
+ * turn's opener gone hands the lines that stayed to a job of the turn they
+ * joined (#1130).
  *
  * A real instance with a stubbed model that records the lines it is shown. The
  * job child is its real repository proxy; its writes are held, then applied by
@@ -110,6 +112,7 @@ import {
   runFoldPass,
   runTurnExtraction,
 } from '@/lib/memory/extraction';
+import { regenerateEditedMessageMemories } from '@/lib/services/chat-message/message-edit-impact';
 import { PRIOR_TURN_CONTEXT_HEADING } from '@/lib/memory/extraction/window';
 import { summaryReaders } from '@/lib/chat/context/seat-reach';
 import type { ExtractionCursorPass } from '@/lib/schemas/memory-extraction-cursor.types';
@@ -711,6 +714,24 @@ describe('a turn joined to an earlier one by deleting its opener (#1125)', () =>
     expect(selfReads()).toEqual([{ lines: ['b0', 'b1'], prior: [] }]);
   });
 
+  // The live trigger closes a greeting's job with an anchor.
+  it.each([['after it was read', false], ['while its job ran', true]])(
+    'leaves a greeting to be read by its anchored job, and nothing twice (opener deleted %s)', async (_case, running) => {
+      await newChat(0);
+      await say('b0', 'u1', 'b1');
+      const waiting = await turnJob(null, failed, { extractionAnchorMessageId: ids.b0 });
+      if (running) duringCall = () => remove('u1');
+      await runJob(await turnJob('u1'));
+      if (!running) await remove('u1');
+      expect(await cursor('turn')).toBeNull();
+      await runJob(waiting);
+      expect(selfReads()).toEqual([{ lines: ['b0'], prior: [] }]);
+
+      await say('s1');
+      await runJob(await turnJob(null, {}, { extractionAnchorMessageId: ids.s1 }));
+      expect(selfReads()).toEqual([{ lines: ['s1'], prior: ['b0', 'b1'] }]);
+    });
+
   it('is not read again when the earlier turn was read already', async () => {
     await newChat(3);
     await runJob(await turnJob('u2'));
@@ -746,5 +767,451 @@ describe('a turn joined to an earlier one by deleting its opener (#1125)', () =>
     expect(await cursor('turn')).toBeNull();
     expect(await cursor('other-fold')).toBe('b3');
     expect(await cursor('episode-fold')).toBe('b3');
+  });
+});
+
+// The job looks for its turn by the opener's id.
+describe('a turn\'s own job that runs after its opener was deleted (#1130)', () => {
+  const failed = { status: 'FAILED' };
+
+  /** Run the chat's waiting extraction jobs, those they queue included, oldest first; what the self passes read in all. */
+  async function runWaiting(): Promise<ReturnType<typeof selfReads>> {
+    const all: typeof asked = [];
+    for (let n = 0; n < 10; n++) {
+      const [next] = await repos().backgroundJobs.findAbsorbers('MEMORY_EXTRACTION', ['PENDING', 'FAILED'], {
+        payloadField: 'chatId', payloadValue: chatId,
+      });
+      if (!next) {
+        asked = all;
+        return selfReads();
+      }
+      await runJob(next);
+      all.push(...asked);
+    }
+    throw new Error('the jobs keep queueing each other');
+  }
+  const jobs = () => repos().backgroundJobs.findAbsorbers('MEMORY_EXTRACTION', ['PENDING', 'PROCESSING', 'FAILED', 'COMPLETED'], {
+    payloadField: 'chatId', payloadValue: chatId,
+  });
+
+  it.each([['waiting for its retry', failed], ['queued', { status: 'PENDING', attempts: 0 }]])(
+    'has the kept reply read as part of the turn before (%s)', async (_case, state) => {
+      await newChat(3);
+      await runJob(await turnJob('u2'));
+      await turnJob('u3', state);
+      await remove('u3');
+      expect(await runWaiting()).toEqual([{ lines: ['b3'], prior: ['u2', 'b2'] }]);
+      expect(await cursor('turn')).toBe('b3');
+    });
+
+  it('does so when a later turn has taken the cursor', async () => {
+    await newChat(4);
+    await runJob(await turnJob('u2'));
+    await turnJob('u3', failed);
+    await runJob(await turnJob('u4'));
+    await remove('u3');
+    expect(await runWaiting()).toEqual([{ lines: ['b3'], prior: ['u2', 'b2'] }]);
+    expect(await cursor('turn')).toBe('b4');
+  });
+
+  it.each([['the cursor still on it', false], ['a later turn read since', true]])(
+    'does so when the turn before is the greeting, read by its anchored job (%s)', async (_case, later) => {
+      await newChat(0);
+      await say('b0', 'u1', 'b1');
+      await runJob(await turnJob(null, {}, { extractionAnchorMessageId: ids.b0 }));
+      await turnJob('u1', failed);
+      if (later) {
+        await say('u2', 'b2');
+        await runJob(await turnJob('u2'));
+      }
+      await remove('u1');
+      expect(await runWaiting()).toEqual([{ lines: ['b1'], prior: ['b0'] }]);
+    });
+
+  it.each([['the turn before', 'u2', 'u3', ['u2', 'b2', 'b3']], ['the greeting', null, 'u1', ['b0', 'b1']]])(
+    'has every line read once when the job of %s waits too', async (_case, before, own, lines) => {
+      await newChat(0);
+      await say('b0', 'u1', 'b1');
+      if (before) await say('u2', 'b2', 'u3', 'b3');
+      await turnJob(before, failed, before ? {} : { extractionAnchorMessageId: ids.b0 });
+      await turnJob(own, failed);
+      await remove(own);
+      const reads = await runWaiting();
+      expect(reads.flatMap((r) => r.lines).sort()).toEqual([...lines].sort());
+    });
+
+  it('has every line read once when the turn before is read only after it', async () => {
+    await newChat(3);
+    const own = await turnJob('u3', failed);
+    await turnJob('u2', failed);
+    await remove('u3');
+    await runJob(own);
+    expect(asked).toEqual([]);
+    expect((await runWaiting()).flatMap((r) => r.lines).sort()).toEqual(['b2', 'b3', 'u2']);
+  });
+
+  it('lets a job waiting for the joined turn take the lines', async () => {
+    await newChat(3);
+    const own = await turnJob('u3', failed);
+    const waiting = await turnJob('u2', { status: 'PENDING', attempts: 0 });
+    await remove('u3');
+    await runJob(own);
+    expect((await jobs()).map((j) => j.id).sort()).toEqual([own.id, waiting.id].sort());
+  });
+
+  it.each([['at once', [['u3', 'b3']]], ['one after the other', [['u3'], ['b3']]]])(
+    'queues nothing when the reply goes too (%s)', async (_case, deletions) => {
+      await newChat(3);
+      await runJob(await turnJob('u2'));
+      await turnJob('u3', failed);
+      for (const names of deletions) await remove(...names);
+      const before = (await jobs()).length;
+      expect(await runWaiting()).toEqual([]);
+      expect(await jobs()).toHaveLength(before);
+    });
+
+  it('reads nothing again when the turn had been read', async () => {
+    await newChat(3);
+    await runJob(await turnJob('u2'));
+    await runJob(await turnJob('u3'));
+    await remove('u3');
+    expect(await runWaiting()).toEqual([]);
+  });
+
+  it('reads only the newest line when an earlier job of the turn had read the rest', async () => {
+    await newChat(3);
+    await runJob(await turnJob('u2'));
+    await runJob(await turnJob('u3'));
+    await say('s3');
+    await turnJob('u3', { status: 'PENDING', attempts: 0 });
+    await remove('u3');
+    expect(await runWaiting()).toEqual([{ lines: ['s3'], prior: ['u2', 'b2', 'b3'] }]);
+  });
+
+  it.each([['nothing new', []], ['a new line', ['s3']]])(
+    'reads only what was unread when a later turn holds the cursor (%s)', async (_case, added) => {
+      await newChat(3);
+      await runJob(await turnJob('u2'));
+      await runJob(await turnJob('u3'));
+      await say(...added, 'u4', 'b4');
+      await turnJob('u3', { status: 'PENDING', attempts: 0 });
+      await runJob(await turnJob('u4'));
+      await remove('u3');
+      expect(await runWaiting()).toEqual(added.length ? [{ lines: added, prior: ['u2', 'b2', 'b3'] }] : []);
+    });
+
+  it('does not pass over an unread line that stands before one already read', async () => {
+    await newChat(4);
+    await runJob(await turnJob('u2'));
+    await turnJob('u3', failed);
+    await runJob(await turnJob('u4'));
+    await remove('u3', 'u4');
+    expect((await runWaiting()).flatMap((r) => r.lines)).toContain('b3');
+  });
+
+  it.each([['first', ['u3', 'u4']], ['last', ['u4', 'u3']]])(
+    'has each line read once when two openers go while a turn is read (its own %s)', async (_case, openers) => {
+      await newChat(4);
+      await runJob(await turnJob('u2'));
+      await turnJob('u4', failed);
+      duringCall = async () => { for (const name of openers) await remove(name); };
+      await runJob(await turnJob('u3'));
+      expect(selfReads()).toEqual([{ lines: ['u3', 'b3'], prior: [] }]);
+      expect(await runWaiting()).toEqual([{ lines: ['b4'], prior: ['u2', 'b2', 'b3'] }]);
+    });
+
+  it('follows the lines through a second deletion', async () => {
+    await newChat(3);
+    await runJob(await turnJob('u1'));
+    await runJob(await turnJob('u2'));
+    await turnJob('u3', failed);
+    await remove('u3');
+    await remove('u2');
+    expect(await cursor('turn')).toBe('b2');
+    expect(await runWaiting()).toEqual([{ lines: ['b3'], prior: ['u1', 'b1', 'b2'] }]);
+  });
+
+  it('counts as a job still to read the joined turn when a later turn joins it as well', async () => {
+    await newChat(4);
+    await runJob(await turnJob('u2'));
+    await turnJob('u3', failed);
+    await runJob(await turnJob('u4'));
+    await remove('u3');
+    await remove('u4');
+    expect(await cursor('turn')).toBeNull();
+    expect((await runWaiting())[0].lines).toContain('b3');
+  });
+
+  it('is not handed on by a job that had read the turn when the opener went', async () => {
+    await newChat(3);
+    await runJob(await turnJob('u2'));
+    const own = await turnJob('u3');
+    duringCall = () => remove('u3');
+    await runJob(own);
+    expect(selfReads()).toEqual([{ lines: ['u3', 'b3'], prior: [] }]);
+    expect(await cursor('turn')).toBe('b3');
+    expect(await runWaiting()).toEqual([]);
+  });
+
+  it.each([['its retry', false], ['a follow-up made without the note', true]])(
+    'is handed on when the opener went while the job ran, by %s', async (_case, deferred) => {
+      await newChat(3);
+      await runJob(await turnJob('u2'));
+      const own = await turnJob('u3');
+      if (deferred) {
+        // The job put itself off as the opener went: its copy of the payload was the older one.
+        await remove('u3');
+        await repos().backgroundJobs.markCompleted(own.id);
+        await turnJob('u3', { status: 'PENDING', attempts: 0 });
+      } else {
+        callsLost = true;
+        duringCall = () => remove('u3');
+        await expect(side.run('child', () => runWithJobScope(own.id, () => handleMemoryExtraction(own)))).rejects.toThrow('timed out');
+        callsLost = false;
+        await repos().backgroundJobs.update(own.id, { status: 'FAILED' } as any);
+      }
+      expect(await runWaiting()).toEqual([{ lines: ['b3'], prior: ['u2', 'b2'] }]);
+    });
+
+  it('is handed on from the job child', async () => {
+    await newChat(3);
+    await runJob(await turnJob('u2'));
+    const own = await turnJob('u3', failed);
+    await remove('u3');
+    const writes = await side.run('child', () => runWithJobScope(own.id, async () => {
+      await handleMemoryExtraction(own);
+      return flushPendingWrites();
+    }));
+    await applyWritesUnsafe(own.id, structuredClone(writes), 'MEMORY_EXTRACTION', chatId);
+    await repos().backgroundJobs.markCompleted(own.id);
+    expect(await runWaiting()).toEqual([{ lines: ['b3'], prior: ['u2', 'b2'] }]);
+  });
+
+  it('has an edited line read again although a live job of the joined turn is claimed meanwhile', async () => {
+    await newChat(3);
+    await runJob(await turnJob('u2'));
+    await runJob(await turnJob('u3'));
+    const own = await turnJob('u3', {}, { backfill: true, reread: { messageIds: [ids.b3], reason: 'message-edit' } });
+    await remove('u3');
+    await say('s2');
+    const live = await turnJob('u2', { status: 'PENDING', attempts: 0, startedAt: null });
+    const writes = await side.run('child', () => runWithJobScope(own.id, async () => {
+      await handleMemoryExtraction(own);
+      return flushPendingWrites();
+    }));
+    await repos().backgroundJobs.update(live.id, { status: 'PROCESSING', attempts: 1 } as any);
+    await applyWritesUnsafe(own.id, structuredClone(writes), 'MEMORY_EXTRACTION', chatId);
+    await repos().backgroundJobs.markCompleted(own.id);
+    await runJob(live);
+    expect(selfReads().flatMap((r) => r.lines)).toEqual(['s2']);
+    expect(await runWaiting()).toEqual([{ lines: ['u2', 'b2', 'b3', 's2'], prior: [] }]);
+  });
+
+  it.each([
+    ['a reread', { backfill: true, reread: { messageIds: ['b3'], reason: 'message-edit' } }],
+    ['a backfill', { backfill: true }],
+  ])('has the joined turn read whole, once, when it was %s', async (_case, payload) => {
+    await newChat(3);
+    await runJob(await turnJob('u2'));
+    const old = (await repos().memories.findBySourceMessageId(ids.b2)).map((m) => m.id);
+    expect(old).not.toEqual([]);
+    await turnJob('u3', failed, payload);
+    await remove('u3');
+    expect(await runWaiting()).toEqual([{ lines: ['u2', 'b2', 'b3'], prior: [] }]);
+    const left = (await repos().memories.findBySourceMessageId(ids.b2)).map((m) => m.id);
+    expect(left.filter((id) => old.includes(id))).toEqual([]);
+  });
+});
+
+it('a room\'s line is not read again when its job runs after the next speaker\'s', async () => {
+  await newChat(0, 'autonomous');
+  await say('b1', 's1', 'b2', 's2');
+  const anchored = (name: string, extra = {}) => turnJob(null, extra, { extractionAnchorMessageId: ids[name] });
+  await runJob(await anchored('s1'));
+  const late = await anchored('b2', { status: 'FAILED' });
+  await runJob(await anchored('s2'));
+  expect(read()).toEqual(['b2', 's2']);
+  await runJob(late);
+  expect(asked).toEqual([]);
+  expect(await cursor('turn')).toBe('s2');
+});
+
+// The greeting's live job has an anchor; a reread of it, or a job handed on to it, has none.
+describe('two jobs of a greeting', () => {
+  const anchored = (name: string, extra = {}) => turnJob(null, extra, { extractionAnchorMessageId: ids[name] });
+  const queue = (status: 'PENDING' | 'COMPLETED') =>
+    repos().backgroundJobs.findAbsorbers('MEMORY_EXTRACTION', [status], { payloadField: 'chatId', payloadValue: chatId });
+
+  it('do not run at once when it is edited while its live job runs: only its new text is remembered (#1009)', async () => {
+    await newChat(0);
+    await say('b0');
+    duringCall = async () => {
+      await repos().chats.updateMessage(chatId, ids.b0, { content: 'say-x9' } as any);
+      const messages = (await repos().chats.getMessages(chatId)).filter((m) => m.type === 'message') as any;
+      const { jobId } = await regenerateEditedMessageMemories((await repos().chats.findById(chatId))!, messages, messages[0]);
+      const reread = (await repos().backgroundJobs.findById(jobId!))!;
+      const before = asked;
+      await runJob({ ...reread, startedAt: at(), attempts: 1 });
+      expect(asked).toEqual([]);
+      asked = before;
+    };
+    await runJob(await anchored('b0'));
+    const old = (await repos().memories.findBySourceMessageId(ids.b0)).map((m) => m.id);
+    expect(old).not.toEqual([]);
+
+    // The reread's follow-up retires those first, then its own follow-up reads.
+    for (let n = 0; n < 3; n++) {
+      const [next] = await queue('PENDING');
+      if (next) await runJob(next);
+    }
+    expect(selfReads()).toEqual([{ lines: ['x9'], prior: [] }]);
+    const left = (await repos().memories.findBySourceMessageId(ids.b0)).map((m) => m.id);
+    expect(left).not.toEqual([]);
+    expect(left.filter((id) => old.includes(id))).toEqual([]);
+  });
+
+  it('do not run at once when a line is spoken while a job handed on to it runs; the line is still read', async () => {
+    await newChat(0);
+    await say('b0', 'b1');
+    const handedOn = await turnJob(null);
+    await say('s1');
+    const late = await anchored('s1');
+    await runJob(late);
+    expect(asked).toEqual([]);
+    await runJob(handedOn);
+    const [followUp] = await queue('PENDING');
+    expect(followUp.payload).toMatchObject({ extractionAnchorMessageId: ids.s1 });
+    expect(followUp.payload).not.toHaveProperty('putOff');
+    // The handed-on job had read the line by then.
+    await runJob(followUp);
+    expect(asked).toEqual([]);
+  });
+
+  it('count a job that put itself off as having read nothing', async () => {
+    await newChat(0);
+    await say('b0');
+    const running = await turnJob(null);
+    await runJob(await anchored('b0'));
+    expect(asked).toEqual([]);
+    await repos().backgroundJobs.delete(running.id);
+    await runJob((await queue('PENDING'))[0]);
+    expect(selfReads()).toEqual([{ lines: ['b0'], prior: [] }]);
+  });
+});
+
+/** The jobs of a chat, run one after another beside each other's calls: every line is read once. */
+describe('a line is read once, and none is passed over', () => {
+  type Job = Awaited<ReturnType<typeof turnJob>>;
+  const anchored = (name: string, extra = {}) => turnJob(null, extra, { extractionAnchorMessageId: ids[name] });
+  const failed = { status: 'FAILED' };
+  const waiting = { status: 'PENDING', attempts: 0, startedAt: null };
+  const queue = (...statuses: string[]) =>
+    repos().backgroundJobs.findAbsorbers('MEMORY_EXTRACTION', statuses as never, { payloadField: 'chatId', payloadValue: chatId });
+
+  /** Run a job to its end, and answer what it alone read. */
+  async function readBy(job: Job): Promise<ReturnType<typeof selfReads>> {
+    const before = asked;
+    asked = [];
+    await runJob(job);
+    const reads = selfReads();
+    asked = before;
+    return reads;
+  }
+  async function drain(): Promise<ReturnType<typeof selfReads>> {
+    const reads: ReturnType<typeof selfReads> = [];
+    for (let n = 0; n < 12; n++) {
+      const [next] = await queue('PENDING', 'FAILED');
+      if (!next) return reads;
+      reads.push(...await readBy(next));
+    }
+    throw new Error('the jobs put each other off for ever');
+  }
+  const linesOf = (...reads: ReturnType<typeof selfReads>[]) => reads.flat().flatMap((r) => r.lines);
+
+  it('a room\'s unread line, when a later one was read again after a new version', async () => {
+    await newChat(0, 'autonomous');
+    await say('b1', 's1', 'b2');
+    await runJob(await anchored('b1'));
+    const early = await anchored('s1', failed);
+    const late = await anchored('b2', failed);
+    await regenerate('b2', 'b3');
+    const messages = (await repos().chats.getMessages(chatId)).filter((m) => m.type === 'message') as any;
+    const { jobId } = await regenerateEditedMessageMemories(
+      (await repos().chats.findById(chatId))!, messages, messages.find((m: any) => m.id === ids.b2), { reason: 'swipe-regenerate' },
+    );
+
+    expect(await readBy((await repos().backgroundJobs.findById(jobId!))!)).toEqual([{ lines: ['b3'], prior: ['b1', 's1'] }]);
+    expect(await cursor('turn')).toBe('b1');
+    expect(await readBy(early)).toEqual([{ lines: ['s1'], prior: ['b1'] }]);
+    expect(linesOf(await readBy(late), await drain())).toEqual([]);
+  });
+
+  it('a turn being read when its opener and the next one go', async () => {
+    await newChat(4);
+    await runJob(await turnJob('u2'));
+    const third = await turnJob('u3');
+    const fourth = await turnJob('u4', waiting);
+    const beside: ReturnType<typeof selfReads>[] = [];
+    duringCall = async () => {
+      await remove('u3');
+      await remove('u4');
+      beside.push(await readBy(fourth));
+      for (const next of await queue('PENDING')) beside.push(await readBy(next));
+    };
+    expect(await readBy(third)).toEqual([{ lines: ['u3', 'b3'], prior: [] }]);
+    expect(linesOf(...beside)).toEqual([]);
+    expect(await drain()).toEqual([{ lines: ['b4'], prior: ['u2', 'b2', 'b3'] }]);
+  });
+
+  it('a turn being read when its opener goes and a line is spoken in the turn it joined', async () => {
+    await newChat(3);
+    await runJob(await turnJob('u2'));
+    const third = await turnJob('u3');
+    let beside: ReturnType<typeof selfReads> = [];
+    duringCall = async () => {
+      await remove('u3');
+      await say('s3');
+      beside = await readBy(await turnJob('u2'));
+    };
+    expect(await readBy(third)).toEqual([{ lines: ['u3', 'b3'], prior: [] }]);
+    expect(beside).toEqual([]);
+    expect(await drain()).toEqual([{ lines: ['s3'], prior: ['u2', 'b2', 'b3'] }]);
+  });
+
+  it('a turn read already, when the cursor stands in one before it', async () => {
+    await newChat(3);
+    const first = await turnJob('u1', failed);
+    await runJob(await turnJob('u2'));
+    await runJob(await turnJob('u3'));
+    await remove('b3');
+    await remove('u3');
+    await runJob(first);
+    expect(await cursor('turn')).toBe('b1');
+    await say('s2');
+    expect(await readBy(await turnJob('u2'))).toEqual([{ lines: ['s2'], prior: ['u2', 'b2'] }]);
+  });
+
+  it('a greeting whose last line was deleted before another turn joined it', async () => {
+    await newChat(0);
+    await say('b0', 's0', 'u1', 'b1', 'u2', 'b2');
+    await runJob(await anchored('s0'));
+    await turnJob('u1', failed);
+    await runJob(await turnJob('u2'));
+    await remove('s0');
+    await remove('u1');
+    expect(await drain()).toEqual([{ lines: ['b1'], prior: ['b0'] }]);
+  });
+
+  it('a room\'s line whose job still runs when the next speaker\'s starts', async () => {
+    await newChat(0, 'autonomous');
+    await say('b1', 's1', 'b2');
+    await runJob(await anchored('b1'));
+    const running = await anchored('s1');
+    const next = await anchored('b2', waiting);
+    let beside: ReturnType<typeof selfReads> = [];
+    duringCall = async () => { beside = await readBy(next); };
+    expect(await readBy(running)).toEqual([{ lines: ['s1'], prior: ['b1'] }]);
+    expect(beside).toEqual([]);
+    expect(await drain()).toEqual([{ lines: ['b2'], prior: ['b1', 's1'] }]);
   });
 });

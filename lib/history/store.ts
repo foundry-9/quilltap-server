@@ -20,6 +20,7 @@ import {
   ensureDocument,
   writeDocument,
   readDocument,
+  deleteClosingDocuments,
   deleteDocument,
   pathTaken,
   DocumentConflictError,
@@ -162,8 +163,13 @@ export async function replaceHistoryDocument(
   await writeDocument(resolved, content, expectedMtime)
 }
 
-/** Delete a document. */
+/** Delete a document, and close it where it is open in Document Mode. */
 export async function deleteHistoryDocument(mountPointId: string, relativePath: string): Promise<'deleted' | 'not-found' | 'not-a-file'> {
   const resolved = await resolveHistoryPath(mountPointId, relativePath)
-  return deleteDocument(resolved)
+  let outcome: Awaited<ReturnType<typeof deleteDocument>> = 'not-found'
+  await deleteClosingDocuments({ mountPointId, relativePath: resolved.relativePath }, async () => {
+    outcome = await deleteDocument(resolved)
+    return outcome === 'deleted'
+  })
+  return outcome
 }

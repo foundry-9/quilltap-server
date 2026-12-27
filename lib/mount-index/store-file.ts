@@ -35,8 +35,14 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { DocMountFile, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { FileOpError } from './file-op-error';
+import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
+import { flagsToClose } from './hard-link-names';
 import { normaliseRelativePath, detectNativeText, mimeForExtension, detectBlobFileType, isExtractableBlobPath, textDocumentTypeOf } from './path-utils';
 import { destExists, writeFsFileBytes, resolveFsAbsolute } from './file-ops';
+import { resolveFsEntry, assertStoreFolderReachable } from './resolve-fs-absolute';
+import { assertNoUploadAbove, findHeldUpload, findUploadHoldingPath, indexedEntryPathAt } from './indexed-place';
+import { isPathHeld } from './move-file-on-disk';
+import { sameStorePath } from './store-path-fold';
 import { isSvgFilePath } from './text-file-types';
 import { normaliseBlobRelativePath } from './blob-transcode';
 import { transcodeBlobForStore } from './normalize-blob-image';
@@ -105,12 +111,20 @@ export interface StoreFileInput {
    * character's `doc_write_blob` leaves it off and is refused (#424).
    */
   allowDisabledStore?: boolean;
+  /**
+   * What closed the file the bytes were copied or moved from. Under a name that
+   * is not Markdown nothing else says so; the entry is made closed, before its
+   * chunks are queued for embedding. It never opens a file.
+   */
+  closedAs?: DocumentPolicy;
 }
 
 export interface StoreFileResult {
   mountPointId: string;
   /** The path actually written (may differ from the input after transcode
-   *  extension rewrite or a `unique-suffix` collision bump). */
+   *  extension rewrite or a `unique-suffix` collision bump, and for an upload a
+   *  folder-backed store keeps in the database when the path runs through a
+   *  linked folder: it is filed where that folder really is). */
   relativePath: string;
   /**
    * How the store holds the file after the write. An `.svg` written over a
@@ -234,6 +248,82 @@ export async function extractBlobText(args: {
 }
 
 /**
+ * Where a folder-backed store files an upload whose bytes it keeps in the
+ * database: where the path really is, as a file on disk is filed, never under a
+ * linked folder (#1145). An upload that is already there to be written over, one
+ * an earlier version filed under a link included, keeps the path it has.
+ *
+ * @throws FileOpError `CONFLICT` when the store's folder is not there, so that
+ *   neither a link nor a file at the path could be seen
+ */
+async function settleUploadPath(mp: DocMountPoint, relativePath: string, strategy: CollisionStrategy): Promise<string> {
+  const held = strategy === 'unique-suffix' ? null : await findHeldUpload(mp, relativePath);
+  if (held) return held.relativePath;
+  await assertStoreFolderReachable(mp, relativePath);
+  const settled = await indexedEntryPathAt(mp, relativePath);
+  if (settled !== relativePath) {
+    logger.debug('storeMountFile: an upload through a linked folder is filed where the folder really is', {
+      mountPointId: mp.id, relativePath, filedAt: settled,
+    });
+  }
+  return settled;
+}
+
+/**
+ * Whether something in a folder-backed store other than an upload has the path
+ * of one: a file, a folder or a link on disk, or a folder that is only a row. An
+ * upload there would be hidden from every read. So does another upload whose
+ * accented name is this one in other letter case or Unicode form, since a file
+ * that later takes either name would hide the other. A path below a file or below
+ * another upload is refused, since no folder can be there (#1144).
+ *
+ * @throws FileOpError `INVALID_PATH`
+ */
+async function isHeldAgainstUpload(mp: DocMountPoint, relativePath: string): Promise<boolean> {
+  if (await isPathHeld(await resolveFsEntry(mp, relativePath))) return true;
+  await assertNoUploadAbove(mp, relativePath);
+  const holder = await findUploadHoldingPath(mp, relativePath);
+  if (holder && !sameStorePath(holder.relativePath, relativePath)) return true;
+  return (await getRepositories().docMountFolders.findByMountPointAndPath(mp.id, relativePath)) !== null;
+}
+
+/**
+ * {@link reserveUniquePath}, past the names that only the disk of a
+ * folder-backed store shows are taken. The ones passed over stay claimed while
+ * it looks, so that each try is offered the next.
+ */
+async function reserveUploadPath(mp: DocMountPoint, desired: string): Promise<PathReservation> {
+  const passedOver: PathReservation[] = [];
+  try {
+    for (;;) {
+      const reservation = await reserveUniquePath(mp.id, desired);
+      try {
+        if (!isFilesystemMount(mp) || !(await isHeldAgainstUpload(mp, reservation.relativePath))) return reservation;
+      } catch (err) {
+        reservation.release();
+        throw err;
+      }
+      passedOver.push(reservation);
+    }
+  } finally {
+    for (const reservation of passedOver) reservation.release();
+  }
+}
+
+/**
+ * A free path for a new file whose bytes the database is to keep, claimed until
+ * it is linked: for a writer that calls `linkBlobContent` itself (the album
+ * saves). In a folder-backed store it is the place an upload to that path is
+ * filed at ({@link settleUploadPath}), so the caller goes on with the
+ * reservation's path and not the one it asked for.
+ */
+export async function reserveNewUploadPath(mountPointId: string, desired: string): Promise<PathReservation> {
+  const mp = await getRepositories().docMountPoints.findById(mountPointId);
+  if (!mp || !isFilesystemMount(mp)) return reserveUniquePath(mountPointId, desired);
+  return reserveUploadPath(mp, await settleUploadPath(mp, desired, 'unique-suffix'));
+}
+
+/**
  * Store a freshly-supplied file into a mount point, ingesting it the same way
  * regardless of which surface (REST / bridge / CLI) called in.
  */
@@ -305,8 +395,10 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       replace,
       // Not asked to overwrite: a file that arrived since the check is kept.
       createOnly: strategy === 'error-if-exists' && !input.force,
+      closedAs: input.closedAs,
     });
-    const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel);
+    // Written through a symbolic link, the file's entry is under its own path.
+    const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, fsResult.indexedPath);
     return {
       mountPointId: mp.id,
       relativePath: rel,
@@ -369,8 +461,9 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
         captionGiven: input.description !== undefined,
       });
     }
-    const { mtime } = linkFacts
-      ? await writeDatabaseDocument(mp.id, rel, text, input.expectedMtime, { linkFacts })
+    const closing = flagsToClose(rel, input.closedAs);
+    const { mtime } = linkFacts || Object.keys(closing).length > 0
+      ? await writeDatabaseDocument(mp.id, rel, text, input.expectedMtime, { linkFacts: { ...linkFacts, ...closing } })
       : await writeDatabaseDocument(mp.id, rel, text, input.expectedMtime);
 
     // The document is already chunked (`writeDatabaseDocument` does it inline
@@ -433,11 +526,12 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   // A transcoder that declines hands back the very buffer it was given.
   const converted = transcoded.data !== input.data;
 
-  let finalPath = normaliseBlobRelativePath(rel, transcoded.storedMimeType);
+  const askedPath = normaliseBlobRelativePath(rel, transcoded.storedMimeType);
+  let finalPath = isFilesystemMount(mp) ? await settleUploadPath(mp, askedPath, strategy) : askedPath;
 
   let reservation: PathReservation | null = null;
   if (strategy === 'unique-suffix') {
-    reservation = await reserveUniquePath(mp.id, finalPath);
+    reservation = await reserveUploadPath(mp, finalPath);
     finalPath = reservation.relativePath;
   } else if (strategy === 'error-if-exists' && (await destExists(mp, finalPath))) {
     if (!input.force) {
@@ -450,6 +544,16 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       mountPointId: mp.id,
       relativePath: finalPath,
     });
+  }
+
+  if (strategy !== 'unique-suffix' && isFilesystemMount(mp) && (await isHeldAgainstUpload(mp, finalPath))) {
+    logger.debug('storeMountFile: something other than an upload to replace has the path; nothing stored', {
+      mountPointId: mp.id, relativePath: finalPath,
+    });
+    throw new FileOpError(
+      `Destination already exists: ${finalPath}. It is a file or a folder in the store's own folder, or an upload whose name differs only in letter case or accents, which this upload cannot replace.`,
+      'DEST_EXISTS'
+    );
   }
 
   // The link is what makes a reserved path visible to the next resolver; the
@@ -479,6 +583,11 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       // then keeps the caption the link already has (bug 155).
       description: input.description,
       data: transcoded.data,
+      // What to convert was decided above, by the path asked for. Asked again
+      // here, of the path the upload is filed at, the answer could be another one.
+      ...(transcodeImages ? { normalizeImages: false } : {}),
+      // Whatever the new name is: a blob tool gives a character the bytes of any file.
+      ...flagsToClose(finalPath, input.closedAs),
     });
   } finally {
     reservation?.release();

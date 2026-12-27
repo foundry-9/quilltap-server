@@ -33,6 +33,8 @@ import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { sha256OfString } from '@/lib/utils/sha256';
+import { bundledClosedAs } from '@/lib/export/closed-flags';
+import { flagsToClose } from '@/lib/mount-index/hard-link-names';
 import { withImportedItemFileGlyph } from './import-glyphs';
 
 /**
@@ -388,6 +390,7 @@ export async function importDocumentStores(
         plainTextLength: changed ? content.length : doc.plainTextLength,
         fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
         ...bundledSvgFacts(doc, relativePath),
+        ...flagsToClose(relativePath, bundledClosedAs(doc)),
         ...(options.preserveIds
           ? { fileId: doc.fileId ?? undefined, linkId: doc.linkId ?? undefined }
           : {}),
@@ -452,6 +455,7 @@ export async function importDocumentStores(
         // A character archived and rehydrated has to round-trip identically,
         // and the bundle's recorded sha256 has to keep matching the bytes.
         normalizeImages: false,
+        ...flagsToClose(blob.relativePath, bundledClosedAs(blob)),
         ...(options.preserveIds
           ? {
               fileId: blob.fileId ?? undefined,

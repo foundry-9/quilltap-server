@@ -33,6 +33,7 @@ jest.mock('@/lib/doc-edit', () => {
   return {
     resolveDocEditPath: jest.fn(),
     assertDiskEntryInStore: jest.fn(),
+    moveResolvedFolder: jest.fn(),
     readFileWithMtime: jest.fn(),
     writeFileWithMtimeCheck: jest.fn(),
     getAccessibleMountPoints: jest.fn().mockResolvedValue([]),
@@ -41,6 +42,7 @@ jest.mock('@/lib/doc-edit', () => {
     findUniqueMatch: jest.fn(),
     findAllMatches: jest.fn(),
     reindexSingleFile: jest.fn(),
+    statResolvedFile: jest.fn().mockResolvedValue({ isFile: false }),
     parseFrontmatter: jest.fn(),
     updateFrontmatterInContent: jest.fn(),
     findHeadingSection: jest.fn(),
@@ -125,20 +127,21 @@ jest.mock('@/lib/mount-index/folder-ops', () => ({
   createFolder: jest.fn(),
   deleteFolder: jest.fn(),
   moveFolder: jest.fn(),
+  folderExists: jest.fn(),
 }))
 
 import fs from 'fs/promises'
 import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler'
-import { assertDiskEntryInStore, PathResolutionError, resolveDocEditPath } from '@/lib/doc-edit'
+import { moveResolvedFolder, PathResolutionError, resolveDocEditPath } from '@/lib/doc-edit'
 import { getRepositories } from '@/lib/repositories/factory'
-import { createFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops'
+import { createFolder, deleteFolder, folderExists, moveFolder } from '@/lib/mount-index/folder-ops'
 import { FileOpError } from '@/lib/mount-index/file-op-error'
 
 const mockRepos = {
   chats: { findById: jest.fn().mockResolvedValue(null) },
   characters: { findById: jest.fn().mockResolvedValue(null), findByStorePointerRaw: jest.fn().mockResolvedValue(null) },
   projects: { findById: jest.fn().mockResolvedValue(null) },
-  docMountPoints: { findAll: jest.fn().mockResolvedValue([]) },
+  docMountPoints: { findAll: jest.fn().mockResolvedValue([]), findById: jest.fn().mockResolvedValue(null) },
   chatDocuments: {
     findByFilePath: jest.fn().mockResolvedValue([]),
     findUnderFolder: jest.fn().mockResolvedValue([]),
@@ -171,6 +174,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   jest.mocked(getRepositories).mockReturnValue(mockRepos as never)
   jest.mocked(fs.stat).mockResolvedValue(DIR as never)
+  jest.mocked(folderExists).mockResolvedValue(true)
 })
 
 describe('doc_create_folder', () => {
@@ -241,6 +245,7 @@ describe('doc_move_folder', () => {
       fromPath: 'Lore',
       destMountPointId: 'mp-fs',
       toPath: 'Archive/Lore',
+      chatId: 'chat-1',
     })
     expect(fs.rename).not.toHaveBeenCalled()
   })
@@ -257,16 +262,17 @@ describe('doc_move_folder', () => {
     expect(result.error).toContain('Destination already exists: Canon')
   })
 
-  it('still renames a project\'s legacy directory on disk', async () => {
+  // What that move does to the disk: lib/doc-edit/__tests__/project-store-agreement.test.ts.
+  it('moves a project\'s legacy directory through the path resolver\'s folder move, not raw fs', async () => {
     jest.mocked(resolveDocEditPath)
       .mockResolvedValueOnce(legacy('Lore') as never)
       .mockResolvedValueOnce(legacy('Canon') as never)
-    jest.mocked(fs.access).mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))
 
     const result = await executeDocEditTool('doc_move_folder', { scope: 'project', path: 'Lore', new_path: 'Canon' }, context)
 
     expect(result.success).toBe(true)
-    expect(fs.rename).toHaveBeenCalledWith('/files/p-1/Lore', '/files/p-1/Canon')
+    expect(moveResolvedFolder).toHaveBeenCalledWith(legacy('Lore'), legacy('Canon'))
+    expect(fs.rename).not.toHaveBeenCalled()
     expect(moveFolder).not.toHaveBeenCalled()
   })
 
@@ -274,10 +280,9 @@ describe('doc_move_folder', () => {
     jest.mocked(resolveDocEditPath)
       .mockResolvedValueOnce(legacy('annex/Lore') as never)
       .mockResolvedValueOnce(legacy('Canon') as never)
-    jest.mocked(fs.access).mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))
-    jest.mocked(assertDiskEntryInStore).mockImplementationOnce(() => {
-      throw new PathResolutionError('annex/Lore is a symbolic link in a folder outside the store.', 'ACCESS_DENIED')
-    })
+    jest.mocked(moveResolvedFolder).mockRejectedValueOnce(
+      new PathResolutionError('annex/Lore is a symbolic link in a folder outside the store.', 'ACCESS_DENIED'),
+    )
 
     const result = await executeDocEditTool('doc_move_folder', { scope: 'project', path: 'annex/Lore', new_path: 'Canon' }, context)
 

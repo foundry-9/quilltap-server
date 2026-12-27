@@ -99,6 +99,14 @@ jest.mock('@/lib/chat/context/standing-facts', () => ({
   resolveStandingFactsSection: jest.fn(async () => null),
 }))
 
+// Which files are closed to characters is asked of the document tools' gate,
+// which loads the same converters. The real gate is tested in
+// closed-files-in-character-reports.integration.test.ts.
+jest.mock('@/lib/tools/handlers/doc-edit/shared', () => ({
+  rowsOpenToCharacter: jest.fn(async (_mountPointId: string, rows: unknown[]) => rows),
+  mayNameOpenDocument: jest.fn(async () => true),
+}))
+
 import fs from 'fs'
 import {
   executeSelfInventoryTool,

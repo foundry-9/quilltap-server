@@ -173,8 +173,13 @@ export function buildOneShotToolInstructions(opts: {
 export interface RunOneShotToolLoopOptions {
   repos: ReturnType<typeof getRepositories>
   userId: string
-  /** Tool scope and log attribution; may be synthetic (no chat row behind it). */
-  chatId: string
+  /**
+   * The chat the run's model calls are logged and accounted to; null when no
+   * chat is behind the run. Never a made-up id: accounting would add tokens and
+   * cost to a chat that does not exist (#1129). The tools' id, which may be
+   * made up, is `toolContext.chatId`; it also correlates the run's log lines.
+   */
+  chatId: string | null
   connectionProfile: ConnectionProfile
   apiKey: string
   systemPrompt: string
@@ -234,6 +239,8 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
     logLabel = 'One-shot loop',
   } = opts
   const agentKind: AgentInstructionKind = opts.agentKind ?? 'research'
+  // Names the run in the log whether or not it has a chat.
+  const runId = toolContext.chatId
   // The research kit's soft guards: each adds a message, none ends the run.
   const researchGuard = researchGuardFor(agentKind, { maxAgentTurns, surface: logLabel })
 
@@ -246,6 +253,7 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
 
   logger.debug(`${logLabel}: starting`, {
     chatId,
+    runId,
     provider: connectionProfile.provider,
     model: connectionProfile.modelName,
     toolCount: built.tools.length,
@@ -267,6 +275,7 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
     apiKey,
     userId,
     chatId,
+    runId,
     logType,
     tools: built.tools,
     modelSupportsNativeTools: built.modelSupportsNativeTools,
@@ -290,6 +299,7 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
       onStuck: ({ turn, duplicateCount, staleIterations }) => {
         logger.warn(`${logLabel} stuck in tool-call loop, forcing final response`, {
           chatId,
+          runId,
           turn,
           duplicateCount,
           staleIterations,
@@ -298,6 +308,7 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
       beforeToolStep: ({ turn, toolCalls }) => {
         logger.debug(`${logLabel}: tool turn`, {
           chatId,
+          runId,
           turn,
           tools: toolCalls.map((tc) => tc.name),
         })
@@ -308,7 +319,7 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
   if (loop.kind === 'aborted') {
     logger.debug(
       loop.phase === 'between-turns' ? `${logLabel}: aborted between turns` : `${logLabel}: aborted mid-stream`,
-      { chatId, turn: loop.turns },
+      { chatId, runId, turn: loop.turns },
     )
     return { ok: false, detail: 'aborted' }
   }
@@ -341,18 +352,19 @@ export async function runOneShotToolLoop(opts: RunOneShotToolLoopOptions): Promi
       onBudget
         ? `${logLabel} exhausted its turn budget without a final response`
         : `${logLabel} ended with an empty answer before its turn budget`,
-      { chatId, maxAgentTurns, turns: agentTurnCount, finishReason: lastFinishReason },
+      { chatId, runId, maxAgentTurns, turns: agentTurnCount, finishReason: lastFinishReason },
     )
   }
 
   if (!finalAnswer) {
-    logger.debug(`${logLabel} produced an empty answer`, { chatId, turns: agentTurnCount })
+    logger.debug(`${logLabel} produced an empty answer`, { chatId, runId, turns: agentTurnCount })
     return { ok: false, detail: 'empty response' }
   }
 
   const endedWithoutReason = !salvaged && loop.endedWithoutReason
   logger.debug(`${logLabel}: finished`, {
     chatId,
+    runId,
     turns: agentTurnCount,
     toolsExecuted,
     answerLength: finalAnswer.length,

@@ -1,3 +1,6 @@
+import { promises as fs } from 'fs';
+import os from 'os';
+import path from 'path';
 import { collapseStaleChatAssets } from '@/lib/background-jobs/maintenance/collapse-stale-chat-assets';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
@@ -138,7 +141,8 @@ beforeEach(() => {
     ),
   };
 
-  mockGetRepositories.mockReturnValue({ characters, chats } as any);
+  const docMountPoints = { findById: jest.fn(async (id: string) => ({ id, mountType: 'database', basePath: '' })) };
+  mockGetRepositories.mockReturnValue({ characters, chats, docMountPoints } as any);
 
   // Keep-set ids resolve to their content hashes.
   const shaById: Record<string, string> = { 'bg-current': 'sha-current', 'av-current': 'sha-avc' };
@@ -264,6 +268,24 @@ describe('collapseStaleChatAssets', () => {
       filed = { 'chat-stale': [{ ...genFile('link-photo', 'sha-photo'), relativePath: 'photos/kept.webp' }] };
       await collapseStaleChatAssets(NOW);
       expect(mockStoreDelete).not.toHaveBeenCalled();
+    });
+
+    it('keeps an image filed where the photos folder of its store leads, and no other there', async () => {
+      const shelf = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'linked-album-')));
+      try {
+        await fs.mkdir(path.join(shelf, 'maps'));
+        await fs.symlink('maps', path.join(shelf, 'photos'));
+        jest.mocked(mockGetRepositories().docMountPoints.findById).mockImplementation(
+          async (id: string) => ({ id, mountType: 'filesystem', basePath: shelf }) as any);
+        filed = { 'chat-stale': [
+          { ...genFile('link-kept', 'sha-kept'), relativePath: 'maps/kept.webp' },
+          { ...genFile('link-old', 'sha-old'), relativePath: 'generated/old.webp' },
+        ] };
+        await collapseStaleChatAssets(NOW);
+        expect(deletedLinkIds()).toEqual(['link-old']);
+      } finally {
+        await fs.rm(shelf, { recursive: true, force: true });
+      }
     });
 
     it('still reaps a superseded avatar whose only link is its history copy', async () => {

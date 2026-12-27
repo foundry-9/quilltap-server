@@ -299,6 +299,15 @@ function storeLocation(
         const caseOnly = sameStorePath(resolved, newPath);
         if (!caseOnly && (await isNameTaken(newPath))) throw new ScenarioConflictError(cleaned);
         await moveDatabaseDocument(mountPointId, resolved, newPath);
+        // Loaded here, as for a delete below. Best-effort: the rename has landed.
+        const { sweepChatDocumentsAfterMove } = await import('@/lib/documents/core');
+        await sweepChatDocumentsAfterMove({
+          scope: 'document_store',
+          mountPoint: mountPointId,
+          mountPointId,
+          oldFilePath: resolved,
+          newFilePath: newPath,
+        });
         logger.debug('[ScenarioLocation] Renamed scenario', {
           scope,
           id,
@@ -314,7 +323,9 @@ function storeLocation(
     },
     async delete(path) {
       const resolved = requirePath(path);
-      const deleted = await deleteDatabaseDocument(mountPointId, resolved);
+      // Loaded here: the document core reaches back to this module's callers.
+      const { deleteClosingDocuments } = await import('@/lib/documents/core');
+      const deleted = await deleteClosingDocuments({ mountPointId, relativePath: resolved }, () => deleteDatabaseDocument(mountPointId, resolved));
       if (!deleted) throw new ScenarioNotFoundError(resolved);
       logger.debug('[ScenarioLocation] Deleted scenario', { scope, id, mountPointId, path: resolved });
     },

@@ -34,7 +34,14 @@ jest.mock('@/lib/doc-edit/uri-producers', () => ({
 }))
 jest.mock('@/lib/documents/core', () => ({ readDocument: (...a: unknown[]) => mockReadDocument(...a) }))
 jest.mock('@/lib/tools/handlers/doc-edit/shared', () => ({
-  getCharacterBlockedReadPaths: (...a: unknown[]) => mockBlocked(...a),
+  rowsLeftOpen: async (rows: Array<{ relativePath: string }>, isClosedOnDisk: (p: string) => Promise<boolean>) => {
+    const closed = await Promise.all(rows.map((row) => isClosedOnDisk(row.relativePath)))
+    return rows.filter((_, i) => !closed[i])
+  },
+  characterReadRuleFor: async (...a: unknown[]) => {
+    const closed: Set<string> = await mockBlocked(...a)
+    return { isClosed: (p: string) => closed.has(p), isClosedOnDisk: async (p: string) => closed.has(p) }
+  },
 }))
 jest.mock('@/lib/mount-index/reach', () => ({
   classifyMount: (...a: unknown[]) => mockClassify(...a),

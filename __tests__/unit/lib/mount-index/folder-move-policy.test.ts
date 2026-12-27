@@ -33,7 +33,7 @@ jest.mock('@/lib/mount-index/mount-chunk-cache', () => ({
   getChunksForMountPoints: jest.fn(),
 }));
 jest.mock('@/lib/mount-index/scanner', () => ({
-  processMountFile: jest.fn(),
+  processMountFile: jest.fn(async () => ({ status: 'unchanged' })),
   createFilesystemFolder: jest.fn(),
   listFilesystemFolders: jest.fn(async () => []),
 }));
@@ -44,7 +44,7 @@ jest.mock('@/lib/mount-index/db-store-events', () => ({
   emitDocumentWritten: jest.fn(),
 }));
 jest.mock('@/lib/mount-index/realtime', () => ({ publishMountChange: jest.fn() }));
-jest.mock('@/lib/documents/core', () => ({ sweepChatDocumentsAfterFolderMove: jest.fn(async () => 0) }));
+jest.mock('@/lib/documents/core', () => ({ openDocumentsBeforeMove: jest.fn(async () => ({ ownPath: '', throughLinks: [] })), sweepChatDocumentsAfterFolderMove: jest.fn(async () => 0) }));
 
 function loadDriver() {
   const repoRoot = process.cwd();
@@ -267,7 +267,7 @@ describe('moving a folder in a folder-backed store', () => {
     expect(flagsOf(link.id)).toEqual({ allowCharacterRead: 1, allowCharacterWrite: 1, allowEmbed: 1 });
     // The file's own frontmatter is applied by a pass of the indexer, now.
     const { processMountFile } = jest.requireMock('@/lib/mount-index/scanner') as { processMountFile: jest.Mock };
-    expect(processMountFile).toHaveBeenCalledWith(expect.anything(), path.join(base, 'Masks/note.md'), 'Masks/note.md');
+    expect(processMountFile).toHaveBeenCalledWith(expect.anything(), path.join(base, 'Masks/note.md'), 'Masks/note.md', { asMarkdown: true });
   });
 
   it('still closes a Markdown file moved into Disguises/', async () => {

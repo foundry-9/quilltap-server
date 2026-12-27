@@ -5,6 +5,9 @@
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import os from 'os'
+import path from 'path'
 
 // ---------------------------------------------------------------------------
 // Module mocks
@@ -132,6 +135,34 @@ describe('searchDocumentChunks', () => {
 
     const results = await searchDocumentChunks(new Float32Array([1, 0, 0]))
     expect(results).toEqual([])
+  })
+
+  it('leaves out a file closed on disk since its row was made, and answers the next one instead', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'document-search-'))
+    try {
+      writeFileSync(path.join(root, 'shut.md'), '---\ncharacter_read: false\n---\nThe keeper lied.')
+      writeFileSync(path.join(root, 'open.md'), 'The lamp is lit.')
+      const repos = makeRepos()
+      const store = { id: 'mp-1', name: 'Archive', basePath: root, mountType: 'filesystem', enabled: true }
+      repos.docMountPoints.findAll = jest.fn().mockResolvedValue([store])
+      const links = ['shut.md', 'open.md'].map((relativePath) => ({
+        id: relativePath, mountPointId: 'mp-1', fileId: relativePath, fileName: relativePath, relativePath,
+        allowCharacterRead: true, source: 'filesystem', lastModified: '2026-01-01T00:00:00.000Z', linkGroupId: null,
+      }))
+      repos.docMountFileLinks.findByMountPointId = jest.fn().mockResolvedValue(links)
+      repos.docMountFileLinks.findByIdWithContent = jest.fn(async (id: string) => links.find((link) => link.id === id)) as never
+      repos.docMountChunks.findAllWithEmbeddingsByMountPointIds = jest.fn().mockResolvedValue([
+        makeChunk({ id: 'c1', linkId: 'shut.md', embedding: [1, 0, 0] }),
+        makeChunk({ id: 'c2', linkId: 'open.md', embedding: [0.8, 0, 0] }),
+      ])
+      mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
+      const search = async (options: object) =>
+        (await searchDocumentChunks(new Float32Array([1, 0, 0]), { mountPointIds: ['mp-1'], limit: 1, ...options })).map((hit) => hit.relativePath)
+      expect(await search({})).toEqual(['open.md'])
+      expect(await search({ includeBlocked: true })).toEqual(['shut.md'])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('returns chunks above the minimum score threshold', async () => {

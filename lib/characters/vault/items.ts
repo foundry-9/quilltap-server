@@ -167,18 +167,20 @@ export async function rewriteFolderItem<T extends { id: string }>(
   return target;
 }
 
-/** Delete one item's file. */
+/** Delete one item's file, and close it where it is open in Document Mode. */
 export async function removeFolderItem<T extends { id: string }>(
   entry: VaultFolderEntry<T>,
   ctx: VaultContext,
   located: LocatedItem<T>,
 ): Promise<void> {
-  const { deleteDocument } = await documentCore();
-  const outcome = await deleteDocument(
-    await resolvedVaultPath(ctx, located.relativePath),
+  const { deleteClosingDocuments, deleteDocument } = await documentCore();
+  const resolved = await resolvedVaultPath(ctx, located.relativePath);
+  let outcome: Awaited<ReturnType<typeof deleteDocument>> = 'not-found';
+  await deleteClosingDocuments({ mountPointId: ctx.mountPointId, relativePath: located.relativePath }, async () => {
     // As for a rename above: the character's own record (#424).
-    { allowDisabledStore: true },
-  );
+    outcome = await deleteDocument(resolved, { allowDisabledStore: true });
+    return outcome === 'deleted';
+  });
   logger.debug('[CharacterVault] Removed an item file', {
     ...ctx,
     folder: entry.folder,

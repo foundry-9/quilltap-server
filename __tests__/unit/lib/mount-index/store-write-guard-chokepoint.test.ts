@@ -39,7 +39,7 @@ const GUARDED: Record<string, string[]> = {
   'lib/mount-index/file-ops.ts': [
     'writeFileUnpublished',
     'copyFileUnpublished',
-    'moveFileUnpublished',
+    'planMove', // the first thing moveFileUnpublished and moveFilesBetweenStorage do
     'linkFileUnpublished',
     'deleteFileUnpublished',
   ],

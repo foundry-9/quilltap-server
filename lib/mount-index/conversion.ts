@@ -25,6 +25,7 @@ import { sha256OfBuffer, sha256OfString } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountPoint, DocMountFile } from '@/lib/schemas/mount-index.types';
 import { assertPersistentTarget } from './persistent-target';
+import { flagsToClose, hardLinkDiffersOnDisk, policyAsHardLink, settleHardLinkGroup } from './hard-link-names';
 import { detectBlobFileType, textDocumentTypeOf } from './path-utils';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import { foldStorePath } from './store-path-fold';
@@ -130,6 +131,10 @@ function mimeTypeForFileType(fileType: DocMountFile['fileType']): string {
  * doc_mount_documents; other file types (pdf, docx) land in doc_mount_blobs.
  * The doc_mount_files row and its chunks stay in place so embeddings survive.
  *
+ * Hard links stay what they are on disk: the names of one closed file share a
+ * hard-link group in the database, and a former link that has become a file of
+ * its own, in this store or another, is in no group with them (`settleHardLinkGroup`).
+ *
  * Does NOT delete the user's original files on disk. A file whose bytes the
  * store already keeps in the database is left as it is (there is nothing on
  * disk to read). Only a file the disk says is not there (`ENOENT`) loses its
@@ -198,7 +203,9 @@ export async function convertMountPointToDatabase(
     // written with `assetStorage: 'database'`, a Console attachment). The
     // database already holds them, and the disk has nothing to read: the link
     // stays as it is, and the store's switch makes it what it already was.
-    if (file.source === 'database') {
+    // A hard link of a file in a store converted before this one says so too,
+    // and its file here may have a text of its own by now.
+    if (file.source === 'database' && !(await hardLinkDiffersOnDisk(mountPoint, file))) {
       logger.debug('File already held in the database; link kept as it is', {
         mountPointId: mountPoint.id,
         relativePath: file.relativePath,
@@ -242,6 +249,15 @@ export async function convertMountPointToDatabase(
         continue;
       }
 
+      // The last pass that can ask the disk which files are hard links of
+      // each other: `notes.txt` is closed only because it is `notes.md` too.
+      const sha256 = sha256OfBuffer(bytes);
+      const names = await settleHardLinkGroup(mountPoint, file, {
+        absolutePath, bytes, sha256, nlink: (await fs.stat(absolutePath)).nlink, anyHash: true,
+      });
+      // Closed by the write itself: a retry passes over a file the database holds.
+      const closedAs = policyAsHardLink(file.relativePath, { bytes, sha256 }, file, names.markdown);
+
       // A database store holds text as a string. A text-named file that is
       // not valid UTF-8 would not survive that, so it keeps its bytes as a
       // blob instead. Every text type the store keeps as a document goes in as
@@ -264,6 +280,7 @@ export async function convertMountPointToDatabase(
           contentSha256,
           plainTextLength: content.length,
           fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
+          ...flagsToClose(file.relativePath, closedAs),
         });
         contentRow = linked.file;
         result.documentsWritten += 1;
@@ -278,7 +295,6 @@ export async function convertMountPointToDatabase(
         }
         const blobFileType = isText ? 'blob' : detectBlobFileType(file.relativePath);
         const storedMimeType = mimeTypeForFileType(blobFileType);
-        const sha256 = sha256OfBuffer(bytes);
         const linked = await repos.docMountFileLinks.linkBlobContent({
           mountPointId: mountPoint.id,
           relativePath: file.relativePath,
@@ -290,6 +306,7 @@ export async function convertMountPointToDatabase(
           storedMimeType,
           sha256,
           data: bytes,
+          ...flagsToClose(file.relativePath, closedAs),
         });
         contentRow = linked.file;
         result.blobsWritten += 1;

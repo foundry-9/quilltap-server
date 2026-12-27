@@ -78,7 +78,7 @@ beforeEach(() => {
     },
     docMountBlobs: {
       findByFileId: jest.fn(async () => ({ id: 'blob-1', storedMimeType: 'image/webp' })),
-      updateDescription: jest.fn(async () => null),
+      updateDescription: jest.fn(async () => ({ id: 'blob-1' })),
     },
     files: {
       findById: jest.fn(async () => null),
@@ -145,7 +145,7 @@ describe('importWardrobeItemImages', () => {
     repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue({
       id: 'vault-link-1', fileId: 'mount-file-1', relativePath: `Wardrobe/images/${ITEM_ID}/coat.svg`, fileType: 'txt', source: 'database',
     })
-    repos.docMountFileLinks.update = jest.fn(async () => null)
+    repos.docMountFileLinks.update = jest.fn(async () => ({ id: 'vault-link-1' }))
     repos.docMountBlobs.findByFileId.mockResolvedValue(null)
     const warnings: string[] = []
 
@@ -214,6 +214,20 @@ describe('importWardrobeItemImages', () => {
     idMaps.characters.clear()
     expect(await importWardrobeItemImages([makeCharacter()], idMaps, [])).toBe(0)
     expect(repos.docMountFileLinks.findByMountPointAndPath).not.toHaveBeenCalled()
+  })
+
+  it('keeps the picture on the item when only its caption cannot be saved', async () => {
+    const character = makeCharacter()
+    Object.assign((character.wardrobeItems![0] as unknown as { _imageFiles: object[] })._imageFiles[0], { description: 'An opera coat' })
+    repos.docMountBlobs.updateDescription.mockResolvedValue(null)
+    const warnings: string[] = []
+    const idMaps = makeIdMaps()
+
+    expect(await importWardrobeItemImages([character], idMaps, warnings)).toBe(1)
+
+    expect(idMaps.storedFiles.get('file-1')).toBe('vault-link-1')
+    expect(repos.wardrobe.update).toHaveBeenCalledWith(ITEM_ID, { imageFileId: 'vault-link-1' }, NEW_CHAR)
+    expect(warnings).toEqual([expect.stringContaining(`The caption of "${LEAF}" could not be saved`)])
   })
 
   it('turns a meta write failure into a warning, never a throw', async () => {

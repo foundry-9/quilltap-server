@@ -32,7 +32,7 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3'
 import { runAtomicallyOnMainDb } from './main-db'
-import { hasUnfinishedTurnExtraction } from './background-jobs.repository'
+import { hasUnfinishedTurnExtraction, noteTurnJoined } from './background-jobs.repository'
 import { sqlInList } from '../backends/sqlite/in-list'
 import { tableExists } from '../backends/sqlite/introspection'
 import { liveSwipeVariantIds, withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
@@ -87,6 +87,18 @@ function turnOpenerAt(places: readonly MessagePlace[], index: number): number {
   return places.slice(0, index + 1).findLastIndex(m => m.role === 'USER' && !m.systemSender)
 }
 
+/**
+ * The openers of the turns that the turn opened at `openerAt` joins when it
+ * loses its opener: the nearest one before it that stays (null: the greeting),
+ * and any after that one that go too.
+ */
+function openersJoined(places: readonly MessagePlace[], openerAt: number, doomed: ReadonlySet<string>): Array<string | null> {
+  const before = places.slice(0, openerAt).filter(m => m.role === 'USER' && !m.systemSender)
+  const stays = before.findLastIndex(m => !doomed.has(m.id))
+  const ids = before.slice(Math.max(stays, 0)).map(m => m.id)
+  return stays === -1 ? [null, ...ids] : ids
+}
+
 /** What a turn's extraction read, for {@link MemoryExtractionCursorsRepository.setCursor} to place its cursor by. */
 export interface CursorAdvance {
   /** The turn's messages up to the one named, its opener included. */
@@ -127,8 +139,10 @@ function placeOfAdvance(db: DatabaseType, chatId: string, cursorId: string, mess
     return null
   }
   const opener = advance.turnOpenerMessageId
+  // A job of the turn read is no reason to hold back: it is this one, or it
+  // reads what comes after (#1130).
   if (opener && !order.has(opener)
-    && hasUnfinishedTurnExtraction(db, chatId, places[turnOpenerAt(places, target)]?.id ?? null)) {
+    && hasUnfinishedTurnExtraction(db, chatId, places[turnOpenerAt(places, target)]?.id ?? null, opener)) {
     log('The turn read has joined one still to be read; cursor left', { turnOpenerMessageId: opener })
     return null
   }
@@ -180,9 +194,7 @@ export function moveCursorsOffDoomedMessages(db: DatabaseType, chatId: string, d
     const openerAt = cursor.pass === 'turn' ? turnOpenerAt(places, from) : -1
     const leavesTurn = nearest !== null && order.get(nearest)! < openerAt
     const joinsUnreadTurn = nearest !== null && !leavesTurn && openerAt !== -1 && doomed.has(places[openerAt].id)
-      && hasUnfinishedTurnExtraction(
-        db, chatId, places.slice(0, openerAt).findLast(m => m.role === 'USER' && !m.systemSender && !doomed.has(m.id))?.id ?? null,
-      )
+      && openersJoined(places, openerAt, doomed).some(opener => hasUnfinishedTurnExtraction(db, chatId, opener))
     const target = leavesTurn || joinsUnreadTurn ? null : nearest
     if (target === cursor.messageId) continue
     if (target) {
@@ -197,6 +209,47 @@ export function moveCursorsOffDoomedMessages(db: DatabaseType, chatId: string, d
     })
   }
   return moved
+}
+
+/**
+ * When the user message that opened a turn is deleted and lines of the turn
+ * stay, they join the turn before. A job still to read them looks for its turn
+ * by the deleted message, so note on it where they went (#1130,
+ * {@link noteTurnJoined}).
+ *
+ * Call it in the transaction that deletes the rows, before they go and after
+ * {@link moveCursorsOffDoomedMessages}, which judges by where each job's turn
+ * stood until now.
+ */
+export function noteTurnsJoinedByDeletion(db: DatabaseType, chatId: string, doomedIds: readonly string[]): void {
+  if (doomedIds.length === 0 || !tableExists(db, 'background_jobs')) return
+  const list = sqlInList(doomedIds)
+  const opensTurn = db.prepare(
+    `SELECT 1 FROM "chat_messages"
+      WHERE "chatId" = ? AND "type" = 'message' AND "role" = 'USER' AND "systemSender" IS NULL AND "id" IN ${list.sql} LIMIT 1`,
+  ).get(chatId, ...list.params)
+  if (!opensTurn) return
+
+  const doomed = new Set(doomedIds)
+  let openerId: string | null = null
+  let joinedOpenerId: string | null = null
+  let lineIds: string[] = []
+  const closeTurn = () => {
+    if (openerId && doomed.has(openerId) && lineIds.length > 0) {
+      noteTurnJoined(db, chatId, openerId, { turnOpenerMessageId: joinedOpenerId, lineIds })
+    }
+  }
+  for (const m of messagePlaces(db, chatId)) {
+    if (m.role === 'USER' && !m.systemSender) {
+      closeTurn()
+      if (openerId && !doomed.has(openerId)) joinedOpenerId = openerId
+      openerId = m.id
+      lineIds = []
+    } else if (m.role === 'ASSISTANT' && !m.systemSender && !doomed.has(m.id)) {
+      lineIds.push(m.id)
+    }
+  }
+  closeTurn()
 }
 
 export class MemoryExtractionCursorsRepository extends AbstractBaseRepository<MemoryExtractionCursor> {

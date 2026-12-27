@@ -94,7 +94,7 @@ it('DELETE of an unused picture deletes its link through deleteStoredFile', asyn
   const res = await DELETE(new Request('http://localhost:3000/api/v1/images/link-chart', { method: 'DELETE' }), ctx('link-chart'))
 
   expect(res.status).toBe(200)
-  expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-chart', { dissociate: false }, mockRepos)
+  expect(mockDeleteStoredFile).toHaveBeenCalledWith('link-chart', { dissociate: false, watchRemoval: expect.any(Function) }, mockRepos)
   expect((mockRepos as any).characters.update).not.toHaveBeenCalled()
 })
 

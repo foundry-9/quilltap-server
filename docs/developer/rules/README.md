@@ -6,6 +6,20 @@ The rules that apply to every task (spelling, voice, commits, hard stops) are in
 
 A new rule or chokepoint is added to the file for its area here (and to this index if it is a new section), not to CLAUDE.md.
 
+## [Fault classes: the questions to ask of every change](fault-classes.md)
+
+Read before designing a feature or writing its spec, fixing a bug, giving existing code a new caller, or planning a port or rewrite. It belongs to no one area: it holds the questions that find which doors a change must go through, taken from the bugs found around 5.0.0.
+
+- What can change while this runs
+- What happens when a step fails
+- Who else writes this, and who else reads it or keeps a copy
+- Where else this runs, and on what data
+- Zero, two, many, huge, slow
+- Fixing a bug: the class, not the report
+- Doors: finishing one, and known gaps
+- Tests
+- Ports and rewrites
+
 ## [The Commonplace Book (character memory)](memory.md)
 
 Read before changing anything under `lib/memory/`, or any code that creates, edits, links, scores, recalls or deletes a memory.

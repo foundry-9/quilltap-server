@@ -31,7 +31,10 @@ jest.mock('@/lib/mount-index/database-store', () => ({
 }))
 const mockFindLink = jest.fn()
 jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: () => ({ docMountFileLinks: { findByMountPointAndPath: mockFindLink } }),
+  getRepositories: () => ({
+    docMountFileLinks: { findByMountPointAndPath: mockFindLink },
+    docMountPoints: { findById: async (id: string) => ({ id, mountType: 'database', basePath: '' }) },
+  }),
 }))
 
 import { readFileWithMtime, resolveDocEditPath, writeFileWithMtimeCheck } from '@/lib/doc-edit'

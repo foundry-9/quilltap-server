@@ -62,6 +62,7 @@ import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-s
 import { copyFile, linkFile, moveFile } from '@/lib/mount-index/file-ops';
 import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
 import { processMountFile, removeMountFile } from '@/lib/mount-index/scanner';
+import { policyOfUnindexedFile } from '@/lib/mount-index/unindexed-file-policy';
 import { createDocument, deleteDocument, renameDocument, writeDocument } from '@/lib/documents/core';
 import { reindexSingleFile } from '@/lib/doc-edit';
 import {
@@ -326,6 +327,24 @@ describe('a file written by a turn in a folder-backed store', () => {
     expect(rows()).toEqual([{ id: original, relativePath: 'a.md', description: CAPTION }]);
   });
 
+  const itWithLinks = process.platform === 'win32' ? it.skip : it;
+  itWithLinks('is indexed where it really is when written through a symbolic link or a linked folder (#1135)', async () => {
+    await fs.mkdir(path.join(dir, 'Drafts'));
+    await fs.symlink('../a.md', path.join(dir, 'Drafts/link.md'));
+    await fs.mkdir(path.join(dir, 'Kept'));
+    await fs.symlink('Kept', path.join(dir, 'Alias'));
+    await turn(async () => {
+      await edit('Drafts/link.md', EDITED);
+      await write('Alias/new.md', NEW_TEXT);
+      await copyFile({ sourceMountPointId: FOLDER, sourcePath: 'a.md', destMountPointId: FOLDER, destPath: 'Alias/copy.md' });
+    });
+
+    expect(paths()).toEqual(['Kept/copy.md', 'Kept/new.md', 'a.md']);
+    await expectIndexed('a.md', EDITED);
+    await expectIndexed('Kept/new.md', NEW_TEXT);
+    expect(rows().find(r => r.relativePath === 'a.md')).toEqual({ id: original, relativePath: 'a.md', description: CAPTION });
+  });
+
   it('keeps the text saved outside the room after the edit', async () => {
     await turn(() => edit('a.md', EDITED), async () => {
       await fs.writeFile(path.join(dir, 'a.md'), LATER);
@@ -405,6 +424,51 @@ describe('a file written by a turn in a folder-backed store', () => {
     await expectIndexed('moved.md', OLD_TEXT);
   });
 
+  describe('when it is closed to characters', () => {
+    const inStore = (sourcePath: string, destPath: string) => ({ sourceMountPointId: FOLDER, sourcePath, destMountPointId: FOLDER, destPath });
+    const flags = () => Object.fromEntries((db.prepare(
+      'SELECT relativePath, allowCharacterRead AS open FROM doc_mount_file_links WHERE mountPointId = ?',
+    ).all(FOLDER) as Array<{ relativePath: string; open: number }>).map(r => [r.relativePath, r.open === 1]));
+    beforeEach(async () => {
+      await fs.writeFile(path.join(dir, 'sealed.md'), '---\ncharacter_read: false\n---\nThe harbormaster lied.\n');
+      await watcher('sealed.md');
+    });
+
+    it('is closed under the text name it is copied to', async () => {
+      await turn(async () => { await copyFile(inStore('sealed.md', 'copy.txt')); });
+      expect(flags()).toEqual({ 'a.md': true, 'sealed.md': false, 'copy.txt': false });
+    });
+
+    it('stays closed under a hard link the store leaves out, when it is deleted', async () => {
+      const patterns = { includePatterns: ['*.md'] };
+      mockRepos.docMountPoints.findById = async (id: string) => ({ ...store(id), ...patterns });
+      mockRepos.docMountPoints.findAll = async () => [{ ...store(FOLDER), ...patterns }];
+      await fs.link(path.join(dir, 'sealed.md'), path.join(dir, 'link.txt'));
+      await turn(() => remove('sealed.md'));
+      expect(flags()).toEqual({ 'a.md': true, 'link.txt': false });
+    });
+
+    // Only the parent has seen the file under its old name.
+    it('stays closed to a turn after another program renamed it and the watcher dropped its entry, or when the parent cannot say', async () => {
+      mockRepos.docMountPoints.findAll = async () => [store(FOLDER)];
+      const asked = jest.fn(async (method: string, ...args: unknown[]): Promise<unknown> => side.run('parent', async () => {
+        const answer = await dispatchHostRpc({ type: 'host-rpc', requestId: 'r', method: method as never, args: structuredClone(args) });
+        return answer.ok ? answer.result : Promise.reject(new Error(answer.error?.message));
+      }));
+      provideParentCaller(asked);
+      await fs.rename(path.join(dir, 'sealed.md'), path.join(dir, 'sealed.txt'));
+      await removeMountFile(FOLDER, 'sealed.md');
+      // A text of its own, which no closed file ever had.
+      await fs.writeFile(path.join(dir, 'open.txt'), '---\ncharacter_read: false\n---\nNobody lied.\n');
+      const policies = () => side.run('child', () => Promise.all(['sealed.txt', 'open.txt'].map(rel => policyOfUnindexedFile(store(FOLDER), rel))));
+      expect(await policies()).toEqual([expect.objectContaining({ characterRead: false }), null]);
+      expect(asked.mock.calls.map(([method]) => method)).toEqual(['isClosedFileRenamed', 'isClosedFileRenamed']);
+      asked.mockRejectedValue(new Error('the channel is closed'));
+      expect(await policies()).toEqual([expect.objectContaining({ characterRead: false }), expect.objectContaining({ characterRead: false })]);
+      await turn(async () => undefined);
+    });
+  });
+
   it('has its recorded checksum refreshed when it is a picture with an entry, and gets no entry when it has none', async () => {
     const inStore = (sourcePath: string, destPath: string) => ({ sourceMountPointId: FOLDER, sourcePath, destMountPointId: FOLDER, destPath });
     const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -473,6 +537,40 @@ describe('a file the turn deleted in a folder-backed store', () => {
     expect(buffered).not.toContain('docMountChunks.replaceForLink');
     expect(paths()).toEqual([]);
     expect(db.prepare('SELECT COUNT(*) AS n FROM doc_mount_chunks WHERE mountPointId = ?').get(FOLDER).n).toBe(0);
+  });
+});
+
+describe('an upload the turn deleted, whose bytes the folder-backed store keeps in the database', () => {
+  let upload: string;
+  beforeEach(async () => {
+    const data = Buffer.from('The chart as it was uploaded.\n');
+    ({ link: { id: upload } } = await mockRepos.docMountFileLinks.linkBlobContent({
+      mountPointId: FOLDER, relativePath: 'u.md', fileName: 'u.md', folderId: null, description: 'Uploaded',
+      originalFileName: 'u.md', originalMimeType: 'text/markdown', storedMimeType: 'text/markdown',
+      data, sha256: createHash('sha256').update(data).digest('hex'),
+    }));
+  });
+
+  it.each([['before the commit', true], ['never', false]])('leaves its path to a new file, the watcher passing %s (#1131)', async (_when, passes) => {
+    const buffered = await turn(async () => {
+      await remove('u.md');
+      expect(paths()).toEqual(['a.md']);
+      await write('u.md', NEW_TEXT);
+    }, async () => { if (passes) await watcher('a.md', 'u.md'); });
+
+    expect(buffered).not.toContain('docMountFileLinks.deleteWithGC');
+    expect(paths()).toEqual(['a.md', 'u.md']);
+    expect(textOf('u.md')).toBe(NEW_TEXT.trim());
+    expect(rows().find(r => r.relativePath === 'u.md')?.id).not.toBe(upload);
+  });
+
+  it('leaves its path to a moved file, which keeps its entry and caption (#1131)', async () => {
+    await turn(async () => {
+      await remove('u.md');
+      await move('a.md', 'u.md');
+    }, () => watcher('a.md', 'u.md'));
+    expect(paths()).toEqual(['u.md']);
+    expectOriginalAt('u.md');
   });
 });
 

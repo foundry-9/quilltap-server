@@ -35,6 +35,7 @@
  * @module file-storage/user-uploads-bridge
  */
 
+import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { getUserUploadsMountPointId } from '@/lib/instance-settings';
 import { safeStoreFolder, sanitizeLeafName } from './bridge-path-helpers';
 import { logger } from '@/lib/logger';
@@ -76,6 +77,8 @@ interface WriteUserUploadInput extends LinkMetaWrite {
    */
   folder?: string | null;
   description?: string;
+  /** What closed an imported file where it came from (`StoreFileInput.closedAs`); its link is made closed. */
+  closedAs?: DocumentPolicy;
 }
 
 /**
@@ -108,6 +111,7 @@ export async function writeUserUploadToMountStore(
     contentType: input.contentType,
     originalFileName: safeName,
     description: input.description,
+    ...(input.closedAs ? { closedAs: input.closedAs } : {}),
     ...linkMetaWriteOf(input),
     collision: 'unique-suffix',
     indexText: true,
