@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 9 of 463 rows have landed; the last is S8.P3 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 15 of 463 rows have landed; the last is S12.P1 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -115,18 +115,18 @@ The high-severity faults that need nothing built and stop for nobody, with one r
 | S9.P2 | The database's only copy is not dropped from the disk side |  | B |  | L174, L179 | |
 | S9.P1 | Watchers and claims that hold |  | B |  | L173, L177, L180 | |
 | S9.P3 | What may be deconverted, and empty folders |  | B W |  | L175, L182 | |
-| S10.P2 | An updater that refuses a block it cannot read |  | B |  | L187 | |
+| S10.P2 | An updater that refuses a block it cannot read |  | B |  | #1184 (L187) | 2026-12-28 |
 | S10.P1 | A section edit keeps its lines |  | B |  | L186 | |
-| S12.P1 | A refused document tool call does not run |  | B |  | L218 | |
+| S12.P1 | A refused document tool call does not run |  | B |  | #1185 (L218) | 2026-12-28 |
 | S12.P2 | No tool call from a cut-off reply runs, in any protocol |  | B |  | L223, L229, L248 | |
 | S12.P37 | Extraction does not mark a half-read stretch as read |  | B |  | L219 | |
 | S12.P36 | A room whose use cannot be counted is paused |  | B |  | L221 | |
 | S12.P4 | The help chat replays its history as the consoles do, and runs calls beside its answer |  | B |  | L222, L242 | |
-| S14.P1 | A woken character's memories keep their chat, project and dates |  | B |  | L266 | |
+| S14.P1 | A woken character's memories keep their chat, project and dates |  | B |  | #1187 (L266) | 2026-12-28 |
 | S14.P2 | Characters can read an imported SillyTavern conversation |  | B |  | L267 | |
-| S15.P1 | The built-in stores are made again |  | B |  | L283 | |
+| S15.P1 | The built-in stores are made again |  | B |  | #1188 (L283) | 2026-12-28 |
 | S13.P1 | Counts come from one query |  | B | deferrable | L250, L260 | |
-| S13.P6 | Global search reads one page of memories |  | B |  | L251 | |
+| S13.P6 | Global search reads one page of memories |  | B |  | #1186 (L251) | 2026-12-28 |
 
 ### Stage 2: gates and test foundations
 
@@ -142,7 +142,7 @@ One comment stripper, one helper for a fence and the gate over the gates; a chea
 | S17.P7 | Stale allowances, first half | S17.P5 |  |  |  | |
 | S17.P9 | Fences for the doors that have none | S17.P5 |  |  |  | |
 | S17.P10 | A real instance from a template |  |  |  |  | |
-| S17.P11 | fakeRepositories |  |  |  |  | |
+| S17.P11 | fakeRepositories |  |  |  |  | 2026-12-28 |
 | S17.P12 | The ratchet on repository mocks | S17.P11 |  |  |  | |
 | S17.P21 | A path rule must be earned |  |  |  |  | |
 | S16.P5 | The gates see the CLI | S17.P1, S17.P5 |  |  |  | |
