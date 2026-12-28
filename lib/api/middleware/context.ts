@@ -182,6 +182,8 @@ export async function runGatedRequest<T extends Response>(
     }
     return response;
   }, {
+    // `route()` in server/app.ts marks it open, under its route pattern.
+    operation: false,
     close: () => {
       wasCut = true;
       cutOff(lockedResponse());

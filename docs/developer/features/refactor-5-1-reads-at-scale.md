@@ -1,6 +1,6 @@
 # Refactor 5.1 — Reads at scale on one thread
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S13.P1 and S13.P6 have landed (§9). Spec S13 of the 5.1 backend refactor. Lets a read name the columns it needs, gives the transcript and the chat list narrow readers, makes a loop over many rows give the event loop a turn, reports it when something holds the loop, and puts a limit on the last waits that have none.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S13.P1, S13.P6 and S13.P13 have landed (§9). Spec S13 of the 5.1 backend refactor. Lets a read name the columns it needs, gives the transcript and the chat list narrow readers, makes a loop over many rows give the event loop a turn, reports it when something holds the loop, and puts a limit on the last waits that have none.
 
 Line numbers drift, so sites are named by file and symbol. The other specs are S1 to S17; §3 says what each owns. The set is listed in the [index](refactor-5-1.md), and the order of work in the [runbook](refactor-5-1-runbook.md).
 
@@ -597,6 +597,18 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 | No limit on vectors kept in memory. | Eviction adds the block this spec removes. | not built |
 
 ## 9. Outcome
+
+**S13.P13, 2026-12-28. The log says when the event loop was held.** §5.6 is built. A hold of 250 ms or more is a warning with what was open, one of 100 ms or more a debug line, and the Almanack has a line, **Longest Pause of the Server**. It closes no item of §4.
+
+- **Departure: the register of what is open is a file of its own**, `lib/process/open-operations.ts`. The start-up phase runner uses it, and nothing may load the logger before the database key. `event-loop-delay.ts` exports `runOperation` again, so callers find it where §5.6 says.
+- **Departure: `watchEventLoopDelay` does not wrap `monitorEventLoopDelay`.** That one counts from its first tick and drops the time since its last. In a trial, a job that held the thread for 300 ms from start to end read as 0. Ours is a 10 ms timer over a `createHistogram()`, and counts a hold still going at `stop()`. It gives lateness, so an idle loop reads near 0 and not near the sampling interval.
+- **Departure: the register also keeps what closed since the last look**, while the reports run. A request that holds the loop and then answers closes before any timer can fire, so the open ones alone would never list it.
+- **The number left out** is written in one more line when the ten seconds are over, or at the stop. Otherwise a count would be lost whenever no third hold came. A debug line does not hold back a warning.
+- A timer that fires a minute or more late in a process that used almost no CPU is a computer that slept. It is an information line and not a hold.
+- A hold is measured by how late the timer is, so it can be up to 100 ms longer than the line says, and one just over 250 ms may be logged at debug.
+- **Added: the doors where more work already goes.** A streamed reply does its work after its request has answered, so `route()` alone would not name a Salon turn. Every stream and all detached work are runs the lock can stop, and `stoppable-runs.ts` now marks them open under their labels. All the interval schedulers are marked, not only maintenance, and so is what a fire-and-forget start-up phase leaves running. A job in the child is marked with its type.
+- Not marked yet: what the server does for the job child (applying a job's writes, answering its requests), the folder watchers and the WebSocket handlers. A hold there is reported with nothing open. S4.P15 marks the jobs that run in the server.
+- Items struck: none.
 
 **S13.P1, 2026-12-28. Counts come from one query.** L250 and L260 are closed. On the old code the character list ran 30 statements on `chats` for 30 characters, each reading every column of the chats it found. It now runs one, over `participants` alone. The chats picker read every column of every memory, once per character, and compared each memory with each chat. It now runs one grouped count, whatever the number of chats.
 

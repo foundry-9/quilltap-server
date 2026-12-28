@@ -32,6 +32,7 @@ import {
   STARTUP_PHASE_STARTED,
 } from '@/lib/startup/phases/runner'
 import type { StartupContext, StartupPhase } from '@/lib/startup/phases/types'
+import { operationsOpenSince } from '@/lib/process/open-operations'
 
 const ROOT = path.join(__dirname, '../../../..')
 const SERVER_TABLE = path.join(ROOT, 'lib/startup/phases/server.ts')
@@ -197,10 +198,11 @@ describe('the phase tables', () => {
         .filter((d) => !d.importClause?.isTypeOnly)
         .map((d) => (d.moduleSpecifier as ts.StringLiteral).text)
     }
-    expect(imports('lib/startup/phases/server.ts')).toEqual(['@/lib/error-utils'])
+    expect(imports('lib/startup/phases/server.ts')).toEqual(['@/lib/error-utils', '@/lib/process/open-operations'])
     expect(imports('lib/startup/phases/child.ts')).toEqual([])
     expect(imports('lib/startup/phases/types.ts')).toEqual([])
-    expect(imports('lib/startup/phases/runner.ts')).toEqual(['@/lib/error-utils', '@/lib/startup/failure-text', '@/lib/logging/level'])
+    expect(imports('lib/startup/phases/runner.ts')).toEqual(['@/lib/error-utils', '@/lib/startup/failure-text', '@/lib/logging/level', '@/lib/process/open-operations'])
+    expect(imports('lib/process/open-operations.ts')).toEqual(['@/lib/utils/process-singleton'])
     expect(imports('lib/startup/failure-text.ts')).toEqual(['@/lib/public-error-text'])
     expect(imports('lib/public-error-text.ts')).toEqual(['@/lib/error-utils', '@/lib/utils/process-singleton'])
     expect(imports('lib/utils/process-singleton.ts')).toEqual([])
@@ -327,6 +329,22 @@ describe('runStartupPhases', () => {
     )
     expect(order).toEqual(['a', 'b'])
     expect(outcome).toBe('completed')
+  })
+
+  it('marks each phase open under its id while it runs, one that throws included', async () => {
+    const seen: string[][] = []
+    const look = () => { seen.push(operationsOpenSince(performance.now())) }
+    const { ctx } = mockedContext()
+    await runStartupPhases(
+      [
+        serverPhase('a', { level: 'warn', message: 'x' }, async () => { look(); throw new Error('deliberate') }),
+        serverPhase('b', 'fail-startup', async () => { look() }),
+      ],
+      'server',
+      ctx,
+    )
+    look()
+    expect(seen).toEqual([['start-up: a'], ['start-up: b'], []])
   })
 
   it("stops at 'halt' and resolves", async () => {

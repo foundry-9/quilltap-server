@@ -69,6 +69,7 @@ jest.mock('@/lib/background-jobs/interval-scheduler', () => ({
 }));
 
 import { runScheduledMaintenance } from '@/lib/background-jobs/scheduled-maintenance';
+import { operationsOpenSince } from '@/lib/process/open-operations';
 import { getRepositories } from '@/lib/repositories/factory';
 import { sweepUnsentConsoleUploads } from '@/lib/background-jobs/maintenance/sweep-unsent-console-uploads';
 import { pruneEmbeddingStatus } from '@/lib/embedding/prune-embedding-status';
@@ -138,6 +139,17 @@ describe('runScheduledMaintenance — the #699 steps', () => {
     expect(summary.embeddingStatusPruned.deadProfileRows).toBe(0);
     expect(reconcileConversationRendering).toHaveBeenCalledTimes(1);
     expect(summary.conversationRenders.enqueued).toBe(1);
+  });
+
+  it('marks each sweep open under its name while it runs, for a report of a held event loop', async () => {
+    let inside: string[] = [];
+    deleteOrphaned.mockImplementationOnce(async () => {
+      inside = operationsOpenSince(performance.now());
+      throw new Error('chunks table locked');
+    });
+    await runScheduledMaintenance();
+    expect(inside).toEqual(['maintenance: orphan-conversation-chunks']);
+    expect(operationsOpenSince(performance.now())).toEqual([]);
   });
 
   it('sweeps unsent console uploads, and lists a failure (#1055)', async () => {

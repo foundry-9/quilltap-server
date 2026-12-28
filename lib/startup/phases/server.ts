@@ -9,8 +9,9 @@
  * never merged, so a throw stops or continues the same work it always did.
  *
  * This module loads before the database key is provisioned: it imports types
- * and `lib/error-utils.ts` (which imports nothing), and each `run` loads what
- * it needs with `await import()`. `provision-db-key` must finish before
+ * and `lib/error-utils.ts` and `lib/process/open-operations.ts` (neither of
+ * which reaches the logger), and each `run` loads what it needs with
+ * `await import()`. `provision-db-key` must finish before
  * anything loads the logger or `env`.
  *
  * Adding a phase: docs/developer/rules/platform.md, "Start-up phases".
@@ -19,6 +20,7 @@
  */
 
 import { getErrorMessage } from '@/lib/error-utils';
+import { runOperation } from '@/lib/process/open-operations';
 import type { StartupContext, StartupPhase } from './types';
 
 const SERVER = ['server'] as const;
@@ -42,6 +44,16 @@ function booted(ctx: StartupContext) {
 /** A phase's own catch, at warn, with today's message. */
 function warn(message: string) {
   return { level: 'warn' as const, message };
+}
+
+/**
+ * What a fire-and-forget phase leaves running, marked open under the phase's
+ * name, for a report of a held event loop: the runner's own mark ends when the
+ * phase returns. Around the work itself and never around a wait for another
+ * phase's.
+ */
+function inBackground<T>(id: string, work: Promise<T>): Promise<T> {
+  return runOperation(`start-up, in the background: ${id}`, () => work);
 }
 
 export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
@@ -771,7 +783,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     async run(ctx) {
       const { logger } = booted(ctx);
       const { backfillCharacterVaults } = await import('@/lib/startup/backfill-character-vaults');
-      ctx.vaultBackfillSettled = backfillCharacterVaults()
+      ctx.vaultBackfillSettled = inBackground('character-vault-backfill', backfillCharacterVaults()
         .then(async () => {
           // Store names: one case-insensitive namespace, each live vault
           // named after its character, every unlinked vault retired to
@@ -847,7 +859,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
             context: SERVER_STARTUP_LOG_CONTEXT,
             error: getErrorMessage(backfillError),
           });
-        });
+        }));
     },
   },
 
@@ -870,7 +882,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     async run(ctx) {
       const { logger } = booted(ctx);
       const { scanAllMountPoints } = await import('@/lib/mount-index/scan-runner');
-      const mountScanSettled = scanAllMountPoints({ only: 'database' })
+      const mountScanSettled = inBackground('mount-point-scan', scanAllMountPoints({ only: 'database' }))
         .catch((scanError) => {
           logger.warn('Document mount point scan failed', {
             context: SERVER_STARTUP_LOG_CONTEXT,
@@ -881,7 +893,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
         // what new uploads get at ingest. A no-op once they all have it.
         .then(async () => {
           const { backfillUploadBlobText } = await import('@/lib/startup/backfill-upload-blob-text');
-          await backfillUploadBlobText();
+          await inBackground('mount-point-scan', backfillUploadBlobText());
         })
         .catch((backfillError) => {
           logger.warn('Uploaded-blob text backfill could not start', {
@@ -893,7 +905,10 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
 
       // Not part of mountScanSettled: the gate releases without it.
       void mountScanSettled
-        .then(() => scanAllMountPoints({ only: 'filesystem', reportStartupProgress: false }))
+        .then(() => inBackground(
+          'mount-point-scan',
+          scanAllMountPoints({ only: 'filesystem', reportStartupProgress: false }),
+        ))
         .catch((scanError) => {
           logger.warn('Filesystem document store scan failed', {
             context: SERVER_STARTUP_LOG_CONTEXT,
@@ -1060,7 +1075,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       ctx.fileReferencesSettled = Promise.allSettled([ctx.vaultBackfillSettled, ctx.mountScanSettled])
         .then(async () => {
           const { settleLegacyFileReferences } = await import('@/lib/startup/settle-legacy-file-references');
-          await settleLegacyFileReferences();
+          await inBackground('settle-legacy-file-references', settleLegacyFileReferences());
         })
         .catch(async (settleError) => {
           logger.warn('Error settling legacy file references; it runs again next boot', {
@@ -1080,6 +1095,14 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     onError: warn('Error starting background schedulers, continuing startup'),
     async run(ctx) {
       const { logger } = booted(ctx);
+
+      // First, so that what the rest starts is seen: a log line whenever
+      // something holds the event loop, until the server shuts down.
+      const { startHeldLoopReports } = await import('@/lib/process/event-loop-delay');
+      const { registerShutdownDrain } = await import('@/lib/process-lifecycle');
+      const stopHeldLoopReports = startHeldLoopReports();
+      registerShutdownDrain('held event loop reports', async () => stopHeldLoopReports());
+
       const { scheduleCleanup } = await import('@/lib/background-jobs/scheduled-cleanup');
       scheduleCleanup();
 
@@ -1167,7 +1190,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       const { reconcileConversationRendering } = await import(
         '@/lib/startup/reconcile-conversation-rendering'
       );
-      reconcileConversationRendering().catch((reconcileError) => {
+      inBackground('reconcile-conversation-rendering', reconcileConversationRendering()).catch((reconcileError) => {
         logger.warn('Conversation render reconciliation failed', {
           context: SERVER_STARTUP_LOG_CONTEXT,
           error: getErrorMessage(reconcileError),
@@ -1233,7 +1256,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       const { reconcileEmbeddingDimensions } = await import(
         '@/lib/startup/reconcile-embedding-dimensions'
       );
-      reconcileEmbeddingDimensions().catch((dimReconcileError) => {
+      inBackground('reconcile-embedding-dimensions', reconcileEmbeddingDimensions()).catch((dimReconcileError) => {
         logger.warn('Embedding dimension reconciliation failed', {
           context: SERVER_STARTUP_LOG_CONTEXT,
           error: getErrorMessage(dimReconcileError),
@@ -1252,7 +1275,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     onError: warn('Failed to import the embedding status prune'),
     async run() {
       const { pruneEmbeddingStatus } = await import('@/lib/embedding/prune-embedding-status');
-      void pruneEmbeddingStatus();
+      void inBackground('prune-embedding-status', pruneEmbeddingStatus());
     },
   },
 
@@ -1269,7 +1292,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     onError: warn('Failed to import the TF-IDF refit check'),
     async run() {
       const { checkBuiltinRefit } = await import('@/lib/embedding/builtin-refit-policy');
-      void checkBuiltinRefit();
+      void inBackground('builtin-refit-check', checkBuiltinRefit());
     },
   },
 
@@ -1288,7 +1311,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       const { logger } = booted(ctx);
       const { rewriteCommonplaceMirrorsOnce } = await import('@/lib/startup/rewrite-commonplace-mirrors');
       void Promise.allSettled([ctx.vaultBackfillSettled])
-        .then(() => rewriteCommonplaceMirrorsOnce())
+        .then(() => inBackground('rewrite-commonplace-mirrors', rewriteCommonplaceMirrorsOnce()))
         .catch((rewriteError) => {
           logger.warn('Commonplace mirror rewrite failed; it runs again next boot', {
             context: SERVER_STARTUP_LOG_CONTEXT,

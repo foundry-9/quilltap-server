@@ -1,0 +1,238 @@
+/**
+ * Seeing a held event loop.
+ *
+ * The server is one thread and SQLite calls are synchronous, so one long read
+ * or loop stops every request, stream and Stop until it ends.
+ * {@link startHeldLoopReports} logs it when that happens, with the names of
+ * what was open at the time ({@link runOperation}); {@link watchEventLoopDelay}
+ * measures one stretch of work. Both watch a timer and see how late it fires.
+ *
+ * A timer cannot know which open operation held the thread. The report lists
+ * them all, longest open first, and does not name a culprit. When only one is
+ * open, that is the one; when none is, the work has no name yet and should go
+ * through one of the doors `lib/process/open-operations.ts` lists.
+ *
+ * One statement or one `JSON.parse` cannot yield, so a long hold is not always
+ * a loop that forgot to.
+ *
+ * @module process/event-loop-delay
+ */
+
+import { createHistogram } from 'node:perf_hooks'
+import { logger } from '@/lib/logger'
+import { processSingleton } from '@/lib/utils/process-singleton'
+import { forgetClosedOperations, operationsOpenSince } from './open-operations'
+
+export { runOperation } from './open-operations'
+
+const log = logger.child({ module: 'process:event-loop' })
+
+// ============================================================================
+// One stretch of work
+// ============================================================================
+
+/** How often {@link watchEventLoopDelay} looks. */
+const SAMPLE_EVERY_MS = 10
+
+/** How late the event loop ran, in milliseconds. An idle loop is near 0. */
+export interface LoopDelay {
+  p50Ms: number
+  p99Ms: number
+  maxMs: number
+}
+
+/**
+ * Measure the event loop's delay from now until `stop()`. Several may run at
+ * once, and none keeps the process alive.
+ *
+ * Not Node's `monitorEventLoopDelay`: that one starts counting at its first
+ * tick and forgets the time since its last, so a job that holds the thread
+ * from its first line to its last reads as no delay at all. Here a hold still
+ * going when `read()` or `stop()` is called is counted.
+ */
+export function watchEventLoopDelay(): { read(): LoopDelay; stop(): LoopDelay } {
+  const lateness = createHistogram()
+  let due = performance.now() + SAMPLE_EVERY_MS
+  let stopped: LoopDelay | null = null
+
+  const record = (now: number): void => {
+    // A histogram takes whole numbers of at least 1: microseconds.
+    lateness.record(Math.max(1, Math.round((now - due) * 1000)))
+    due = now + SAMPLE_EVERY_MS
+  }
+  const timer = setInterval(() => record(performance.now()), SAMPLE_EVERY_MS)
+  timer.unref()
+
+  const read = (): LoopDelay => {
+    if (stopped) return stopped
+    const now = performance.now()
+    if (now > due) record(now)
+    if (lateness.count === 0) return { p50Ms: 0, p99Ms: 0, maxMs: 0 }
+    return {
+      p50Ms: lateness.percentile(50) / 1000,
+      p99Ms: lateness.percentile(99) / 1000,
+      maxMs: lateness.max / 1000,
+    }
+  }
+
+  return {
+    read,
+    stop: () => {
+      stopped = read()
+      clearInterval(timer)
+      return stopped
+    },
+  }
+}
+
+// ============================================================================
+// Reports of a held loop
+// ============================================================================
+
+/** A hold this long is worth a warning. The unit of work warns at the same length. */
+const WARN_MS = 250
+/** A hold this long is logged at debug, and is the least the Almanack mentions. */
+const NOTICE_MS = 100
+const CHECK_EVERY_MS = 100
+/** The same operations are reported at most once in this long. */
+const REPEAT_WINDOW_MS = 10_000
+/** A timer this late, in a process that hardly ran meanwhile, is a computer that slept. */
+const SLEEP_MIN_MS = 60_000
+const SLEEP_MAX_CPU_SHARE = 0.01
+
+/** One time the loop was held, and what was open then, longest open first. */
+export interface HeldLoop {
+  heldMs: number
+  operations: string[]
+  at: string
+}
+
+/** What {@link heldLoopRecord} answers. */
+export interface HeldLoopRecord {
+  /** False when the reports have not run in this process, so `longest` says nothing. */
+  measured: boolean
+  longest: HeldLoop | null
+}
+
+/** One set of operations already reported at one level, and what has been left out since. */
+interface RepeatWindow {
+  level: 'warn' | 'debug'
+  operations: string[]
+  until: number
+  leftOut: number
+  longestMs: number
+}
+
+const reports = processSingleton('process.heldLoopReports', () => ({
+  stop: null as (() => void) | null,
+  measured: false,
+  longest: null as HeldLoop | null,
+}))
+
+/** The longest hold since the process started. For the Almanack. */
+export function heldLoopRecord(): HeldLoopRecord {
+  return { measured: reports.measured, longest: reports.longest }
+}
+
+function cpuMs(): number {
+  const { user, system } = process.cpuUsage()
+  return (user + system) / 1000
+}
+
+/**
+ * Report, from now until the returned function is called, each time the event
+ * loop is held: a warning at `warnMs`, a debug line from 100 ms. The job child
+ * passes `Infinity`, since a hold there stops a job and not the server.
+ *
+ * A hold is measured by how late a timer fires, so it was at least as long as
+ * the line says and at most `everyMs` longer. The same operations are reported
+ * once in ten seconds; if they held the loop again in that time, one more line
+ * at the end of it says how often and how long. Other operations, and a
+ * warning after a debug line, are reported at once.
+ *
+ * One set of reports runs in a process: a second start returns the first's stop.
+ */
+export function startHeldLoopReports(options: { warnMs?: number; everyMs?: number } = {}): () => void {
+  if (reports.stop) {
+    log.debug('Held event loop reports are already running')
+    return reports.stop
+  }
+  const warnMs = options.warnMs ?? WARN_MS
+  const everyMs = options.everyMs ?? CHECK_EVERY_MS
+  const windows = new Map<string, RepeatWindow>()
+
+  /** The line owed for a window that has ended, or is being ended. True when there was one. */
+  const reportLeftOut = (window: RepeatWindow): boolean => {
+    if (window.leftOut === 0) return false
+    log[window.level]('Event loop held again by the same open operations', {
+      times: window.leftOut,
+      longestMs: Math.round(window.longestMs),
+      openWhileHeld: window.operations,
+    })
+    window.leftOut = 0
+    window.longestMs = 0
+    return true
+  }
+
+  const report = (now: number, heldMs: number, busyMs: number, operations: string[]): void => {
+    if (heldMs >= SLEEP_MIN_MS && busyMs < heldMs * SLEEP_MAX_CPU_SHARE) {
+      log.info('The process did not run for a while; the computer was probably asleep', {
+        forMs: Math.round(heldMs),
+      })
+      return
+    }
+    if (heldMs > (reports.longest?.heldMs ?? 0)) {
+      reports.longest = { heldMs, operations, at: new Date().toISOString() }
+    }
+    const level = heldMs >= warnMs ? 'warn' : 'debug'
+    const key = JSON.stringify([level, operations])
+    const window = windows.get(key)
+    if (window) {
+      window.leftOut += 1
+      window.longestMs = Math.max(window.longestMs, heldMs)
+      return
+    }
+    windows.set(key, { level, operations, until: now + REPEAT_WINDOW_MS, leftOut: 0, longestMs: 0 })
+    log[level]('Event loop held: nothing else ran meanwhile', {
+      heldMs: Math.round(heldMs),
+      // Well under heldMs, the thread was waiting (for a disk, usually) and not computing.
+      cpuMs: Math.round(busyMs),
+      openWhileHeld: operations,
+    })
+  }
+
+  let due = performance.now() + everyMs
+  let cpuBefore = cpuMs()
+  const timer = setInterval(() => {
+    const now = performance.now()
+    const cpuNow = cpuMs()
+    for (const [key, window] of windows) {
+      if (now < window.until) continue
+      if (reportLeftOut(window)) window.until = now + REPEAT_WINDOW_MS
+      else windows.delete(key)
+    }
+    const heldMs = now - due
+    if (heldMs >= Math.min(NOTICE_MS, warnMs)) {
+      report(now, heldMs, cpuNow - cpuBefore, operationsOpenSince(due))
+    }
+    forgetClosedOperations(true)
+    due = now + everyMs
+    cpuBefore = cpuNow
+  }, everyMs)
+  timer.unref()
+  forgetClosedOperations(true)
+  reports.measured = true
+
+  const stop = (): void => {
+    if (reports.stop !== stop) return
+    reports.stop = null
+    clearInterval(timer)
+    for (const window of windows.values()) reportLeftOut(window)
+    windows.clear()
+    forgetClosedOperations(false)
+    log.debug('Held event loop reports stopped')
+  }
+  reports.stop = stop
+  log.debug('Held event loop reports started', { warnMs: Number.isFinite(warnMs) ? warnMs : null, everyMs })
+  return stop
+}

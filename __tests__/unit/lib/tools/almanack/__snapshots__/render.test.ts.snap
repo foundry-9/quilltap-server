@@ -23,6 +23,7 @@ and what has accumulated. Safe to share — see the privacy note in the help pag
 - **Background Job Process**: running, 2 job(s) in flight
 - **Open Browser Connections**: 3
 - **SQLite Library**: 3.50.4
+- **Longest Pause of the Server**: 1.24 s on 7/28/2026, 10:15:00 AM (at work then: scheduled run: jobs.maintenanceScheduler, GET /api/v1/characters/[id])
 - **Total Memory**: 64.0 GB
 - **Free Memory**: 8.0 GB
 - **Uptime**: 2h 1m

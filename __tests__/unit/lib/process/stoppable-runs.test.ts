@@ -14,6 +14,7 @@ import {
   stopRunsForLock,
   untilRunStopped,
 } from '@/lib/process/stoppable-runs'
+import { operationsOpenSince } from '@/lib/process/open-operations'
 
 const never = () => new Promise<never>(() => undefined)
 
@@ -164,4 +165,36 @@ it('is one registry however many copies of the module there are', async () => {
   await other.stopRunsForLock()
   expect(onStop).toHaveBeenCalledTimes(1)
   expect(() => openStoppable('late')).toThrow('locked')
+})
+
+describe('the name of a run in a report of a held event loop', () => {
+  const open = () => operationsOpenSince(performance.now())
+
+  it('is its label, while it runs, is pulled by a reader or goes on detached', async () => {
+    let inside: string[] = []
+    await expect(runStoppable('reply', async () => { inside = open(); throw new Error('no') })).rejects.toThrow('no')
+    expect(inside).toEqual(['reply'])
+
+    const run = openStoppable('export')
+    expect(open()).toEqual(['export'])
+    run.end()
+
+    let finish!: () => void
+    runDetached('after-turn', () => new Promise<void>((resolve) => { finish = resolve }))
+    expect(open()).toEqual(['after-turn'])
+    finish()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(open()).toEqual([])
+  })
+
+  it('is left out for a run that something else names, or that does no work', async () => {
+    await runStoppable('request GET /some/path', async () => { expect(open()).toEqual([]) }, { operation: false })
+    expect(open()).toEqual([])
+  })
+
+  it('is not left behind by a run the lock refused', async () => {
+    await stopRunsForLock()
+    expect(() => openStoppable('late')).toThrow('locked')
+    expect(open()).toEqual([])
+  })
 })

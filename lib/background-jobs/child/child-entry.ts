@@ -36,6 +36,7 @@ import { runAttributedToJob } from '../activity-registry';
 import { activityKindForJobType } from '../activity-kinds';
 import type { BackgroundJob } from '@/lib/schemas/types';
 import { hasParentChannel, isJobChild } from '@/lib/process/runtime';
+import { runOperation, startHeldLoopReports } from '@/lib/process/event-loop-delay';
 import { provideParentCaller } from '@/lib/process/parent-call';
 import { raiseConnectAttemptTimeout } from '@/lib/net/connect-attempt-timeout';
 import { registerInstanceDiskRoots } from '@/lib/paths/disk-roots';
@@ -63,6 +64,9 @@ if (!hasParentChannel()) {
   log.error('child-entry started without an IPC channel; refusing to run');
   process.exit(1);
 }
+
+// At debug only: a held loop here holds a job, and not the server.
+startHeldLoopReports({ warnMs: Infinity });
 
 // Jobs call providers from here, and the setting is per process.
 raiseConnectAttemptTimeout();
@@ -223,7 +227,8 @@ async function runJob(job: BackgroundJob): Promise<void> {
       // inside the handler collapses into it; inline work of another kind
       // (a Concierge classification during scene tracking, say) still counts
       // and mirrors up to the parent.
-      await runAttributedToJob(activityKindForJobType(job.type), () => handler(job));
+      await runAttributedToJob(activityKindForJobType(job.type), () =>
+        runOperation(job.type, () => handler(job)));
       // Cheap-LLM tasks this process could not send for size are told to
       // their chats once (#772); the notice's write rides this job's flush.
       // Loaded only when there is something to say.

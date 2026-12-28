@@ -10,6 +10,7 @@
 import { gunzipSync } from 'node:zlib'
 
 import { compileRoutePattern } from '@/lib/api/contract/route-pattern'
+import { operationsOpenSince } from '@/lib/process/open-operations'
 import { handleRequest } from '@/server/app'
 import type { PagesHandler } from '@/server/http/pages'
 import { createRouter, type RouteRow } from '@/server/http/router'
@@ -112,6 +113,38 @@ describe('routing', () => {
     expect(res.status).toBe(500)
     expect(await res.json()).toEqual({ error: 'Internal server error' })
     expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN')
+  })
+})
+
+describe('the name of a request in a report of a held event loop', () => {
+  const seen: string[][] = []
+  const look = async () => {
+    seen.push(operationsOpenSince(performance.now()))
+    return Response.json({})
+  }
+  const looking = createRouter([row('/api/v1/things/[id]', { GET: look, POST: look })])
+
+  beforeEach(() => { seen.length = 0 })
+
+  it('is its method and route pattern, with no id and no query string', async () => {
+    await handleRequest(request('/api/v1/things/abc-123?q=a+private+search'), { pages, router: looking })
+    await handleRequest(request('/api/v1/things/abc-123', { method: 'POST' }), { pages, router: looking })
+    expect(seen).toEqual([['GET /api/v1/things/[id]'], ['POST /api/v1/things/[id]']])
+    expect(operationsOpenSince(performance.now())).toEqual([])
+  })
+
+  it('names no path when no route matches or the path does not decode', async () => {
+    const answers: number[] = []
+    const names: string[][] = []
+    const spy = { ...looking, handle: (req: Request) => {
+      names.push(operationsOpenSince(performance.now()))
+      return looking.handle(req)
+    } }
+    for (const path of ['/api/v1/nothing/abc-123', '/api/v1/things/%E0%A4%A']) {
+      answers.push((await handleRequest(request(path), { pages, router: spy })).status)
+    }
+    expect(answers).toEqual([404, 400])
+    expect(names).toEqual([['GET /api (no such route)'], ['GET /api (no such route)']])
   })
 })
 

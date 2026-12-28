@@ -77,6 +77,7 @@ import {
 } from './maintenance/retention-constants';
 import { createIntervalScheduler } from './interval-scheduler';
 import { getErrorMessage } from '@/lib/error-utils';
+import { runOperation } from '@/lib/process/open-operations';
 
 const moduleLogger = logger.child({ module: 'scheduled-maintenance' });
 
@@ -175,7 +176,8 @@ async function runStartupMaintenanceTick(): Promise<void> {
 /**
  * Run one sweep and record its result through `apply`. A throw is swallowed —
  * logged under `warnMessage` and pushed onto `summary.failures` as `key` — so
- * a failing sweep can never abort the ones after it.
+ * a failing sweep can never abort the ones after it. A report of a held event
+ * loop names the sweep by `key`, beside the scheduler's run.
  */
 async function runSweep<T>(
   summary: MaintenanceSweepSummary,
@@ -185,7 +187,7 @@ async function runSweep<T>(
   apply: (result: T) => void,
 ): Promise<void> {
   try {
-    apply(await sweep());
+    apply(await runOperation(`maintenance: ${key}`, sweep));
   } catch (error) {
     summary.failures.push(key);
     moduleLogger.warn(warnMessage, {

@@ -11,7 +11,9 @@
  * 2. **The router** (`server/http/router.ts`) for `/api/` paths; the `pages`
  *    handler the caller supplies for everything else: the Angular app
  *    (`server/http/pages.ts`).
- *    A throw from either is a 500 with the one error body.
+ *    A throw from either is a 500 with the one error body. An API request is
+ *    an open operation while it runs, so that a held event loop can be put
+ *    down to it (`lib/process/event-loop-delay.ts`).
  * 3. **Security headers** (`server/http/security-headers.ts`), only where the
  *    response has not set the header itself.
  * 4. **Compression** (`server/http/compression.ts`).
@@ -24,6 +26,7 @@ import { requestUrl } from '@/lib/api/request-url';
 import { categoryErrorResponse, serverError } from '@/lib/api/responses';
 import { toError } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
+import { runOperation } from '@/lib/process/event-loop-delay';
 
 import { compressResponse } from './http/compression';
 import { createNodeRequestListener } from './http/node-bridge';
@@ -66,9 +69,30 @@ function gate(request: Request, pathname: string, isApi: boolean): Response | nu
   return null;
 }
 
-async function route(request: Request, isApi: boolean, options: HandleRequestOptions): Promise<Response> {
+/**
+ * What a report of a held event loop calls this request: its method and route
+ * pattern, never the path or the query string, which carry ids and searches.
+ */
+function operationLabel(request: Request, pathname: string, router: Router): string {
+  let pattern: string | undefined;
   try {
-    return isApi ? await (options.router ?? apiRouter).handle(request) : await options.pages(request);
+    pattern = router.match(pathname)?.row.pattern;
+  } catch {
+    // A segment that does not decode: the router answers it with a 400.
+  }
+  return `${request.method.toUpperCase()} ${pattern ?? '/api (no such route)'}`;
+}
+
+async function route(
+  request: Request,
+  pathname: string,
+  isApi: boolean,
+  options: HandleRequestOptions,
+): Promise<Response> {
+  try {
+    if (!isApi) return await options.pages(request);
+    const router = options.router ?? apiRouter;
+    return await runOperation(operationLabel(request, pathname, router), () => router.handle(request));
   } catch (error) {
     log.error('Request failed before it was answered', { method: request.method, url: request.url }, toError(error));
     return serverError();
@@ -81,7 +105,7 @@ export async function handleRequest(request: Request, options: HandleRequestOpti
   const isApi = pathname.startsWith('/api/');
   log.debug('Request', { method: request.method, pathname });
 
-  const answered = gate(request, pathname, isApi) ?? (await route(request, isApi, options));
+  const answered = gate(request, pathname, isApi) ?? (await route(request, pathname, isApi, options));
   return compressResponse(request, withSecurityHeaders(answered));
 }
 

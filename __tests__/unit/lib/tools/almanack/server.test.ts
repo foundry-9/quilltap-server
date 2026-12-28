@@ -36,6 +36,11 @@ jest.mock('@/lib/realtime/bus', () => ({
   realtimeListenerCount: () => mockRealtimeListenerCount(),
 }))
 
+const mockHeldLoopRecord = jest.fn()
+jest.mock('@/lib/process/event-loop-delay', () => ({
+  heldLoopRecord: () => mockHeldLoopRecord(),
+}))
+
 const mockMainRow = jest.fn()
 jest.mock('@/lib/tools/almanack/db', () => ({
   mainRow: (...args: unknown[]) => mockMainRow(...args),
@@ -58,6 +63,7 @@ beforeEach(() => {
     childCrashed: false,
   })
   mockRealtimeListenerCount.mockReturnValue(0)
+  mockHeldLoopRecord.mockReturnValue({ measured: true, longest: null })
   mockMainRow.mockResolvedValue({ version: '3.50.4' })
 })
 
@@ -112,6 +118,15 @@ describe('collectServerInfo', () => {
     expect(info.sqliteVersion).toBe('3.50.4')
   })
 
+  it('carries the longest hold of the event loop', async () => {
+    const record = {
+      measured: true,
+      longest: { heldMs: 640, operations: ['POST /api/v1/ui/search'], at: '2026-07-28T10:15:00.000Z' },
+    }
+    mockHeldLoopRecord.mockReturnValue(record)
+    expect((await collectServerInfo()).heldLoop).toEqual(record)
+  })
+
   it('reports an unknown SQLite version when the query fails', async () => {
     mockMainRow.mockResolvedValue(null)
     expect((await collectServerInfo()).sqliteVersion).toBeNull()
@@ -128,6 +143,7 @@ describe('emptyServerInfo', () => {
       jobChild: { running: false, crashed: false, inFlight: 0 },
       liveConnections: 0,
       sqliteVersion: null,
+      heldLoop: { measured: false, longest: null },
     })
   })
 })

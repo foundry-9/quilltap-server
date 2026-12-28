@@ -15,7 +15,9 @@
  * (`LOG_LEVEL`, else info, read at the call), so a line shows exactly when the
  * logger would have written it. Before `boot-progress` nothing may load the
  * logger (the database key comes first), so this module imports only the
- * level table and `lib/error-utils.ts`, neither of which imports anything.
+ * level table, `lib/error-utils.ts`, the failure text and
+ * `lib/process/open-operations.ts` (each phase is an open operation while it
+ * runs), none of which reaches it.
  *
  * The job child's bundle includes this module (through `child-startup.ts`),
  * so it must not import the server's table: that lives in `../run-phases.ts`.
@@ -26,6 +28,7 @@
 import { getErrorMessage } from '@/lib/error-utils';
 import { startupFailureText } from '@/lib/startup/failure-text';
 import { LogLevel, LOG_LEVELS } from '@/lib/logging/level';
+import { runOperation } from '@/lib/process/open-operations';
 import type {
   StartupContext,
   StartupPhase,
@@ -176,7 +179,7 @@ export async function runStartupPhases(
 
     let result: void | 'halt' = undefined;
     try {
-      result = await phase.run(ctx);
+      result = await runOperation(`start-up: ${phase.id}`, () => phase.run(ctx));
     } catch (error) {
       if (phase.onError === 'propagate') throw error;
       if (phase.onError === 'fail-startup') {

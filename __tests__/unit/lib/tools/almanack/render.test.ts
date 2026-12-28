@@ -15,6 +15,7 @@
 import { renderAlmanackMarkdown } from '@/lib/tools/almanack/render'
 import { ALMANACK_PHASES, ALMANACK_TITLE } from '@/lib/tools/almanack/phases'
 import { emptyWireRecords } from '@/lib/tools/almanack/phase6-wire-records'
+import type { AlmanackReportData } from '@/lib/tools/almanack/types'
 import { makeAlmanackFixture } from '@/__tests__/helpers/almanack/fixture'
 
 // The date stamps below go through `toLocaleString()`, which formats in the
@@ -340,6 +341,20 @@ describe('renderAlmanackMarkdown', () => {
       expect(md).toContain('- **Background Job Process**: running, 2 job(s) in flight')
       expect(md).toContain('- **Open Browser Connections**: 3')
       expect(md).toContain('- **SQLite Library**: 3.50.4')
+    })
+
+    it('says how long the server was held at the longest, and what was at work', () => {
+      const line = (heldLoop: AlmanackReportData['server']['heldLoop']) =>
+        renderAlmanackMarkdown(makeAlmanackFixture({ server: { ...makeAlmanackFixture().server, heldLoop } }))
+          .split('\n')
+          .find((l) => l.startsWith('- **Longest Pause of the Server**'))
+      const at = '2026-07-28T10:15:00.000Z'
+      expect(line({ measured: true, longest: { heldMs: 640, operations: ['GET /api/v1/a', 'import'], at } }))
+        .toMatch(/: 640 ms on .+ \(at work then: GET \/api\/v1\/a, import\)$/)
+      expect(line({ measured: true, longest: { heldMs: 640, operations: [], at } }))
+        .toContain('(at work then: nothing that has a name)')
+      expect(line({ measured: true, longest: null })).toContain(': never held for a tenth of a second')
+      expect(line({ measured: false, longest: null })).toContain(': not measured')
     })
 
     it('says a loopback address is this machine only, and brackets an IPv6 address', () => {

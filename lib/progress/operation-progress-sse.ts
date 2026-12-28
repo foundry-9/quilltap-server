@@ -65,6 +65,7 @@ export function operationProgressSseResponse<E extends BaseProgressEvent>(
       };
 
       relay = openStoppable('progress-relay', {
+        operation: false,
         onStop: () => {
           const event = { kind: 'error', message: new RunStoppedError().message, ts: Date.now() };
           safeEnqueue(controller, encoder.encode(`data: ${JSON.stringify(event)}\n\n`));

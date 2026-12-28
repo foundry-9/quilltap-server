@@ -9,6 +9,7 @@
  */
 
 import type { UsageTally } from '@/lib/llm/profile-usage';
+import type { HeldLoopRecord } from '@/lib/process/event-loop-delay';
 
 
 // ============================================================================
@@ -50,6 +51,8 @@ export interface ServerInfo {
   liveConnections: number;
   /** `sqlite_version()` of the encrypted driver; null when it could not be asked. */
   sqliteVersion: string | null;
+  /** The longest time something held the server's one thread since it started. */
+  heldLoop: HeldLoopRecord;
 }
 
 /** One database's on-disk footprint. */

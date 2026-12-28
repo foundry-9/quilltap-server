@@ -39,6 +39,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { processSingleton } from '@/lib/utils/process-singleton'
+import { openOperation } from './open-operations'
 
 /** How long the lock waits for the runs it stopped to put away what they had. */
 const STOP_SETTLE_TIMEOUT_MS = 5_000
@@ -64,9 +65,15 @@ export interface StoppableRunOptions {
    * clause for the sentence the user reads: `'a backup is being made'`.
    */
   mustFinish?: string
+  /**
+   * False for a run that a report of a held event loop should not list under
+   * its label (`lib/process/open-operations.ts`): a request, which `route()`
+   * marks open under its route pattern, and a relay, which does no work.
+   */
+  operation?: boolean
 }
 
-interface StoppableRun extends Omit<StoppableRunOptions, 'mustFinish'> {
+interface StoppableRun extends Omit<StoppableRunOptions, 'mustFinish' | 'operation'> {
   readonly label: string
   /** Null for an ordinary run, and once a must-finish run has given that up. */
   mustFinish: string | null
@@ -78,6 +85,8 @@ interface StoppableRun extends Omit<StoppableRunOptions, 'mustFinish'> {
   readonly controller: AbortController
   readonly ended: Promise<void>
   readonly markEnded: () => void
+  /** Ends its mark as an open operation. */
+  readonly closeOperation: () => void
 }
 
 interface RunsState {
@@ -106,10 +115,12 @@ function register(label: string, options: StoppableRunOptions, leftBehind = fals
   const ended = new Promise<void>((resolve) => { markEnded = resolve })
   let markReleased!: () => void
   const released = new Promise<void>((resolve) => { markReleased = resolve })
+  const { mustFinish, operation, ...handlers } = options
   const run: StoppableRun = {
-    ...options,
+    ...handlers,
     label,
-    mustFinish: options.mustFinish ?? null,
+    mustFinish: mustFinish ?? null,
+    closeOperation: operation === false ? () => {} : openOperation(label),
     controller: new AbortController(),
     ended,
     markEnded,
@@ -126,6 +137,7 @@ function register(label: string, options: StoppableRunOptions, leftBehind = fals
 
 function unregister(run: StoppableRun): void {
   if (!state.open.delete(run)) return
+  run.closeOperation()
   run.markEnded()
   run.markReleased()
   logger.debug('[StoppableRuns] Run ended', { label: run.label, stopped: run.controller.signal.aborted, open: state.open.size })

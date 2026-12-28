@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- The log now says when something stops the whole server for a quarter of a second or more, and what was running at the time. Before, nothing recorded it. The Almanack shows the longest such pause since the server started.
 - `doc_update_heading` no longer joins the next heading onto the end of the new text. Before, new text without a final line break ran into the heading after it, which stopped being a heading, and new text for a heading on the last line of a file became part of that heading. The heading tools also no longer take a `#` comment in front matter, or a `#` line in a code block that contains a shorter code fence, for a heading.
 - The character list opens faster when there are many characters and chats, and no longer holds up the whole server while it loads. Before, it loaded every chat of every character to show how many there are. They are now counted in one query. A character's page, its stats and the chat count in the help Guide are counted the same way.
 - Choosing chats to export no longer stops the server while it works out how many memories each chat has. Before, it loaded every memory of every character and compared each one with each chat. The memory counts for characters and in the export preview are also counted in one query.
@@ -58,6 +59,7 @@
 
 #### Internal
 
+- `startHeldLoopReports` and `watchEventLoopDelay` (`lib/process/event-loop-delay.ts`) measure a held event loop. What is open is marked with `runOperation` (`lib/process/open-operations.ts`) in `route()` of `server/app.ts`, `lib/process/stoppable-runs.ts`, the interval schedulers, each maintenance sweep and the start-up phases. The job child reports at debug only.
 - The test that compares every repository read with a real instance calls `memories.searchSummaries` with a real query, so the call reaches the database.
 - Tests that read source remove comments in one way: `stripComments` for code and the new `stripCssComments` for stylesheets (`__tests__/helpers/source-tree.ts`). Sixteen tests had an expression of their own, which took a `/*` inside a string or a `//` comment for the start of a comment and hid about 1,000 lines of `lib/` from four of the tests that guard shared rules. Four more dropped lines by how they begin. No violation was hidden. `stripComments` now also knows a regular expression that follows a keyword such as `return`. `gate-hygiene.test.ts` fails on a new private one.
 - `chats.countByCharacterIds`, `chats.countSalonChats` and `memories.countByCharacterIds` count in SQL and throw when the read fails. `previewExport` counts memories with the grouped counts and no longer loads them.

@@ -6,6 +6,7 @@
  */
 
 import { createIntervalScheduler } from '@/lib/background-jobs/interval-scheduler';
+import { operationsOpenSince } from '@/lib/process/open-operations';
 
 let keySeq = 0;
 /** A fresh process-wide key per test: the registry outlives each test. */
@@ -41,6 +42,21 @@ describe('createIntervalScheduler', () => {
     expect(scheduler.isRunning()).toBe(false);
     await jest.advanceTimersByTimeAsync(5_000);
     expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('is open under the scheduler\'s name while it runs, and not after a run that fails', async () => {
+    const key = freshKey();
+    let inside: string[] = [];
+    const scheduler = createIntervalScheduler({ key, run: async () => {
+      inside = operationsOpenSince(performance.now());
+      throw new Error('deliberate');
+    } });
+    scheduler.start(1_000);
+    await jest.advanceTimersByTimeAsync(1_000);
+    await scheduler.settle();
+    scheduler.stop();
+    expect(inside).toEqual([`scheduled run: ${key}`]);
+    expect(operationsOpenSince(performance.now())).toEqual([]);
   });
 
   it('runs at once on start when asked, through the start-up variant when given', async () => {

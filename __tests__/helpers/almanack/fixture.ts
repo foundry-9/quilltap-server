@@ -43,6 +43,14 @@ export function makeAlmanackFixture(
       jobChild: { running: true, crashed: false, inFlight: 2 },
       liveConnections: 3,
       sqliteVersion: '3.50.4',
+      heldLoop: {
+        measured: true,
+        longest: {
+          heldMs: 1240,
+          operations: ['scheduled run: jobs.maintenanceScheduler', 'GET /api/v1/characters/[id]'],
+          at: '2026-07-28T10:15:00.000Z',
+        },
+      },
     },
     databaseSecurity: {
       passphraseProtected: true,

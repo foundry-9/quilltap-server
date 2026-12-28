@@ -104,6 +104,14 @@ function formatMs(ms: number | null): string {
   return `${(ms / 1000).toFixed(2)} s`;
 }
 
+/** The longest hold of the event loop, and the labels open at the time (fixed names, never anything a person wrote). */
+function formatHeldLoop({ measured, longest }: AlmanackReportData['server']['heldLoop']): string {
+  if (!measured) return 'not measured';
+  if (!longest) return 'never held for a tenth of a second';
+  const open = longest.operations.length > 0 ? longest.operations.join(', ') : 'nothing that has a name';
+  return `${formatMs(longest.heldMs)} on ${formatDateTime(longest.at)} (at work then: ${open})`;
+}
+
 function percent(value: number): string {
   return `${(value * 100).toFixed(1)}%`;
 }
@@ -164,6 +172,7 @@ function renderPremises(push: Push, data: AlmanackReportData): void {
   push(`- **Background Job Process**: ${formatJobChild(data.server.jobChild)}`);
   push(`- **Open Browser Connections**: ${data.server.liveConnections}`);
   push(`- **SQLite Library**: ${data.server.sqliteVersion ?? 'unknown'}`);
+  push(`- **Longest Pause of the Server**: ${formatHeldLoop(data.server.heldLoop)}`);
   push(`- **Total Memory**: ${formatBytes(data.runtimeEnvironment.totalMemoryBytes)}`);
   push(`- **Free Memory**: ${formatBytes(data.runtimeEnvironment.freeMemoryBytes)}`);
   push(

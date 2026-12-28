@@ -26,6 +26,7 @@
 import { logger } from '@/lib/logger';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { registerShutdownDrain } from '@/lib/process-lifecycle';
+import { runOperation } from '@/lib/process/open-operations';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const log = logger.child({ module: 'jobs:interval-scheduler' });
@@ -116,7 +117,7 @@ export function createIntervalScheduler(options: IntervalSchedulerOptions): Inte
     log.debug('Scheduled run starting', { scheduler: key, label });
     const current = (async () => {
       try {
-        await run();
+        await runOperation(`scheduled run: ${key}`, run);
       } catch (error) {
         log.error('Scheduled run failed', { scheduler: key, label, error: getErrorMessage(error) });
       }
