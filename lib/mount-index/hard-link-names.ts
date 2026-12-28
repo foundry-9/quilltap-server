@@ -26,7 +26,8 @@
  * @module mount-index/hard-link-names
  */
 
-import { promises as fs } from 'fs';
+import { promises as fs, type BigIntStats } from 'fs';
+import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { DEFAULT_DOCUMENT_POLICY, isClosedBeyondPath, policyFor, strictestPolicy, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
@@ -356,9 +357,19 @@ export const isClosedAsMarkdown = (entry: DocMountFileLinkWithContent): boolean 
   && detectNativeText(entry.relativePath) !== null
   && (isMarkdown(entry.relativePath) || isUnderDisguisesFolder(entry.relativePath) || isClosedBeyondPath(entry.relativePath, flagsOf(entry)));
 
+/**
+ * A file on disk as it was seen: its number, and when the disk says it was made
+ * (`birthtimeNs`). The next file to get the number was made later; whether a
+ * rename keeps the time depends on the disk ({@link keepsTimeOfBirth}). Null where
+ * the disk does not say.
+ */
+type FileSeen = Inode & { born: bigint | null };
+
+const fileSeen = ({ dev, ino, birthtimeNs }: BigIntStats): FileSeen => ({ dev, ino, born: birthtimeNs > BigInt(0) ? birthtimeNs : null });
+
 /** The last time a closed file was seen at its path, and which file on disk it was. */
 interface SeenInPlace {
-  file: Inode;
+  file: FileSeen;
   at: number;
 }
 
@@ -374,8 +385,8 @@ const CLOCK_SLACK_MS = 2_000;
 /** Note that a closed file is at its path, as a look that began `at` found it. */
 export async function noteClosedInPlace(entry: DocMountFileLinkWithContent, absolutePath: string, at: number): Promise<void> {
   if (!isClosedAsMarkdown(entry)) return;
-  const file = await inodeAt(absolutePath);
-  if (file) seenInPlace.set(entry.id, { file, at });
+  const stat = await fs.stat(absolutePath, { bigint: true }).catch(() => null);
+  if (stat) seenInPlace.set(entry.id, { file: fileSeen(stat), at });
 }
 
 /** A closed file whose entry has gone. */
@@ -429,8 +440,9 @@ export async function fileWithOneName(absolutePath: string): Promise<string | nu
  * Forget the closed files that were last seen as a file Quilltap itself has just
  * removed for good ({@link fileWithOneName}, and an unlink that succeeded). Such a
  * file is under no other name, and the disk hands its number to a file it makes
- * later, which {@link mayBeSameFile} would take for the closed one when it holds
- * the same text (#1169). True of every file remembered at that number, whenever it
+ * later, which {@link hasSameNumber} would take for the closed one when it holds
+ * the same text (#1169), where no time of birth can be trusted to tell them apart
+ * ({@link isBornLater}). True of every file remembered at that number, whenever it
  * went: the number was free to be given again. One that was never seen at its path
  * stays remembered, since nothing says which file it was, and so does one that
  * another program deleted.
@@ -450,23 +462,70 @@ export function forgetFreedFile(freed: string): void {
 }
 
 /**
- * Whether a file with a closed one's text may be the very file. Its number on disk
- * says so and not the disk's own, which can change when a drive is plugged in again.
- * One that was never seen may be any file.
+ * Whether a file with a closed one's text may be the very file, by its number on
+ * disk; not by the disk's own, which can change when a drive is plugged in again.
+ * One that was never seen may be any file. The number alone does not say it is the
+ * file: {@link isBornLater}.
  */
-const mayBeSameFile = (file: Inode | null, seen: SeenInPlace | null): boolean =>
+const hasSameNumber = (file: Inode | null, seen: SeenInPlace | null): boolean =>
   seen === null || (file !== null && file.ino === seen.file.ino);
+
+/**
+ * The kinds of disk (`statfs` type, on Linux) whose time of birth is the file's for
+ * good: ext2/3/4, XFS, Btrfs and tmpfs. They are also the ones that give a freed
+ * number to the next file. Left out on purpose, with every other platform: APFS and
+ * NTFS do not give a number again, macOS lowers a time of birth when an earlier
+ * modification time is set, NTFS gives a renamed file the time of the name it takes
+ * (tunneling), overlayfs gives a file from a lower layer a new one with its old
+ * number when it is first renamed, and a network or FUSE disk may make one up.
+ */
+const BIRTH_IS_FOR_GOOD_ON: ReadonlySet<bigint> = new Set([0xef53, 0x58465342, 0x9123683e, 0x01021994].map(BigInt));
+
+/**
+ * Whether the disk the file at a path is on keeps the time a file was made, so
+ * that a later time of birth is another file: only a disk in
+ * {@link BIRTH_IS_FOR_GOOD_ON}, and one that cannot be asked counts as none. Even
+ * there the time can be a copy of the `ctime`, which a rename changes, where
+ * `statx` cannot be called (libuv then fills it in so). Such a copy always equals
+ * the `ctime`. So a time of birth that differs from the `ctime` of its own file is
+ * a kept one, and so is that of the folder the file is in, on the same disk, which
+ * got a later `ctime` when the file was put there. False when neither shows it: a
+ * file and its folder made in the same moment, or `statx` out of reach.
+ */
+async function keepsTimeOfBirth(absolutePath: string, stat: BigIntStats): Promise<boolean> {
+  if (process.platform !== 'linux') return false;
+  const disk = await fs.statfs(absolutePath, { bigint: true }).catch(() => null);
+  if (disk === null || !BIRTH_IS_FOR_GOOD_ON.has(disk.type)) return false;
+  if (stat.birthtimeNs !== stat.ctimeNs) return true;
+  const folder = await fs.stat(path.dirname(absolutePath), { bigint: true }).catch(() => null);
+  return folder !== null && folder.dev === stat.dev && folder.birthtimeNs > BigInt(0) && folder.birthtimeNs !== folder.ctimeNs;
+}
+
+/**
+ * Whether a file that has a closed one's number is another file all the same: the
+ * disk gives the number of a file that is gone to the next one it makes (#1169),
+ * and that one was made later than the closed one. Only where both times are
+ * known, the new one is the later (both from the disk's clock, never the
+ * server's), and the disk is known to keep them ({@link keepsTimeOfBirth}, asked
+ * only then); otherwise the number decides, and the file counts as the closed one.
+ */
+async function isBornLater(absolutePath: string, stat: BigIntStats, seen: SeenInPlace): Promise<boolean> {
+  const { born } = fileSeen(stat);
+  if (born === null || seen.file.born === null || born <= seen.file.born) return false;
+  return keepsTimeOfBirth(absolutePath, stat);
+}
 
 /**
  * Whether a file was there beside a closed one of the same text, and so is not
  * that one renamed: it is another file on disk, and nothing has happened to it
- * since the closed one was last seen at its path. A rename, and the removal of
+ * since the closed one was last seen at its path. By the number alone: a new file
+ * that was given the closed one's number has a `ctime` later than that. A rename, and the removal of
  * another name of the file, change its `ctime`; the rename of a folder above it
  * does not, so where the closed one was never seen nothing tells the two apart. A
  * copy made since is not told from a move to another disk. Both count as the closed file.
  */
 function wasThereBeside(file: Inode & { ctimeMs: number }, seen: SeenInPlace | null): boolean {
-  return seen !== null && !mayBeSameFile(file, seen) && file.ctimeMs < seen.at - CLOCK_SLACK_MS;
+  return seen !== null && !hasSameNumber(file, seen) && file.ctimeMs < seen.at - CLOCK_SLACK_MS;
 }
 
 /** A file on disk that {@link isClosedFileRenamed} is asked about. Plain data: it crosses to the parent. */
@@ -512,9 +571,16 @@ export async function isClosedFileRenamedOnHost({ mountPointId, relativePath, ab
   const stat = await fs.stat(absolutePath, { bigint: true }).catch(() => null);
   const isAnotherFile = (seen: SeenInPlace | null): boolean =>
     stat !== null && wasThereBeside({ dev: stat.dev, ino: stat.ino, ctimeMs: Number(stat.ctimeNs) / 1e6 }, seen);
-  const isGoneOne = (gone: GoneFile): boolean => mayBeSameFile(stat, gone.seen)
+  const isSameFile = async (seen: SeenInPlace | null): Promise<boolean> =>
+    hasSameNumber(stat, seen) && !(stat !== null && seen !== null && await isBornLater(absolutePath, stat, seen));
+  const isGoneOne = async (gone: GoneFile): Promise<boolean> => await isSameFile(gone.seen)
     || (gone.mountPointId === mountPointId && Date.now() - gone.goneAt < REPLACED_WITHIN_MS && !isAnotherFile(gone.seen));
-  let from: string | null = recentlyGone.peek(sha256)?.some(isGoneOne) ? '(entry already removed)' : null;
+  let from: string | null = null;
+  for (const gone of recentlyGone.peek(sha256) ?? []) {
+    if (!await isGoneOne(gone)) continue;
+    from = '(entry already removed)';
+    break;
+  }
   if (from === null) {
     const stores = await folderBackedStores();
     for (const entry of await getRepositories().docMountFileLinks.findBySha256(sha256)) {
