@@ -1,6 +1,6 @@
 # Refactor 5.1 — Document acts shared by tools and routes
 
-**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S10 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)); S1 to S17 are the specs that the index lists. Gives each document verb (open, write, edit, move, copy, delete, and the folder verbs) one function that the `doc_*` tools and the Document Mode routes both call; gives listing and searching one enumerator; makes "missing" a statement that was checked; and fixes twelve bugs.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S10.P2 has landed (§9). Spec S10 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)); S1 to S17 are the specs that the index lists. Gives each document verb (open, write, edit, move, copy, delete, and the folder verbs) one function that the `doc_*` tools and the Document Mode routes both call; gives listing and searching one enumerator; makes "missing" a statement that was checked; and fixes twelve bugs.
 
 Line numbers drift. This spec names things by file and symbol. Find each site by name before editing.
 
@@ -98,7 +98,7 @@ Read in the code on HEAD. "Run" means the pure function was called from a scratc
 | Id | Severity | Title | Site | Evidence | Phase |
 |---|---|---|---|---|---|
 | L186 | high | Updating a section joins the next heading onto the end of the new text | `lib/doc-edit/markdown-parser.ts` `replaceHeadingContent` | run | S10.P1 |
-| L187 | high | Updating a document's properties deletes the existing ones when the YAML has one error | `lib/doc-edit/markdown-parser.ts` `updateFrontmatterInContent` | run | S10.P2 |
+| L187 (#1184) | high | Updating a document's properties deletes the existing ones when the YAML has one error | `lib/doc-edit/markdown-parser.ts` `updateFrontmatterInContent` | run | S10.P2 |
 | L188 | medium | Opening a document by tool records the path as typed, so one document can be open twice | `DE/document-ui-handlers.ts` `handleOpenDocument` | traced | S10.P4 |
 | L189 | medium | The listing tool ignores `recursive: false` in every database-backed store | `DE/text-handlers.ts` `handleListFiles`; `lib/mount-index/database-store.ts` `listDatabaseFiles` | traced | S10.P5 |
 | L190 | medium | The search tool matches its path as a raw case-sensitive prefix in a database store | `DE/text-handlers.ts` `handleGrep` | traced | S10.P5 |
@@ -723,6 +723,23 @@ By hand on the scratch instance: P7 and P15 in the browser; P13 on a store with 
 
 ## 9. Outcome
 
-Nothing has landed yet.
+### S10.P2 — 2026-12-28
+
+L187 was reproduced and is fixed: in the function for one YAML error, a duplicate key, prose between two rules, a list and an alias to nothing, merging and replacing, with Unix and Windows line ends; and through the tools, in both kinds of store. Nothing was struck.
+
+Landed as planned: `readFrontmatter`, `FrontmatterUnreadableError`, the updater's refusal of an unreadable and of an unclosed block, the two tools, the letters, the summary titles, and `parseFrontmatter` as a wrapper.
+
+Departures and additions:
+
+- **The 409 for a scenario comes from the scenario location's `update`.** §6 puts it in `setScenarioDefaultInFolder`. No route calls that function on a file as it stands: choosing a default, archiving and saving are all a `PUT` that renders the whole file again from what the list read, and that deleted a block nobody could read. `update` now asks `readFrontmatterForWrite` first. `setScenarioDefaultInFolder` refuses as well, before it demotes the old default. Rename and delete still work on such a file.
+- **`doc_read_frontmatter` answers a failure,** not a success with a different sentence, so that `frontmatter: null` means only that there is none.
+- **`markAlerted` leaves an unreadable letter alone and does not throw.** `read_mail` marks a letter before it hands it over, and would have refused to read the letter.
+- The summary title pass read the conversation's id with the lenient reader and skipped such a file without a word, before it reached the updater. It now counts an error and goes on.
+- `readFrontmatterForWrite`, `isBrokenFrontmatter` and `describeBrokenFrontmatter` are exported beside the names in §5.2.
+- The updater has one more caller, `withPolicyLinesOf` (`lib/mount-index/vault-projection.ts`). It updates text that Quilltap has just rendered, which always parses, so it is unchanged.
+
+What the refusal does to an ordinary request: a file with no block, an empty block or only a comment in it is updated as before. A page that starts with a `---` divider is refused until another line stands above it, and the message says so.
+
+Left for S10.P21: the callers that still ask `parseFrontmatter` and then write. `composeStandingFile` in `lib/history/standing.ts`, and `withPolicyLinesOf` for the file it replaces.
 
 The two high items (L186, L187) are P1 and P2, which need nothing, so neither waits for the foundation.

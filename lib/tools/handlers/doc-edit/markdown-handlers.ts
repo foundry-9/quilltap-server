@@ -12,7 +12,9 @@ import { isDiagramFilePath } from '@/lib/markdown/diagrams';
 import {
   resolveDocEditPath,
   isTextFile,
-  parseFrontmatter,
+  readFrontmatter,
+  isBrokenFrontmatter,
+  describeBrokenFrontmatter,
   updateFrontmatterInContent,
   findHeadingSection,
   readHeadingContent,
@@ -29,6 +31,7 @@ import type { DocUpdateHeadingInput, DocUpdateHeadingOutput } from '../../doc-up
 
 import {
   type DocEditToolContext,
+  logger,
   applyQtapUriToInput,
   buildReadResolutionContext,
   buildWriteResolutionContext,
@@ -75,9 +78,19 @@ export async function handleReadFrontmatter(
   const uri = await uriForResolvedPath(resolved);
   const { content } = await readOrNotFound(resolved, readDocument(resolved));
   // An Atlas entry's glyph SVG never reaches a model.
-  const parsed = parseFrontmatter(hideGlyphSvg(resolved.relativePath, content));
+  const read = readFrontmatter(hideGlyphSvg(resolved.relativePath, content));
 
-  if (parsed.data === null) {
+  if (isBrokenFrontmatter(read)) {
+    // Never "no frontmatter found": that invites an update, which is refused.
+    const problem = describeBrokenFrontmatter(read);
+    logger.debug('doc_read_frontmatter: the block cannot be read', { mountPointId: resolved.mountPointId, path: resolved.relativePath, problem });
+    return {
+      success: false,
+      error: `${input.path} has front matter that cannot be read. ${problem}. Read the file itself to see it.`,
+    };
+  }
+
+  if (read.kind === 'none') {
     return {
       success: true,
       result: { frontmatter: null, path: input.path, uri },
@@ -86,7 +99,7 @@ export async function handleReadFrontmatter(
   }
 
   // Filter to specific keys if requested
-  let frontmatter = parsed.data;
+  let frontmatter = read.data;
   if (input.keys && input.keys.length > 0) {
     const filtered: Record<string, unknown> = {};
     for (const key of input.keys) {

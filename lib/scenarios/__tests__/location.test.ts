@@ -263,6 +263,17 @@ describe('the store tiers', () => {
     expect(isScenarioContentArchived(stores.files.get(`${GENERAL_MOUNT}|Scenarios/tea.md`)!)).toBe(true)
   })
 
+  it('keeps the old default when the new one has front matter that cannot be read', async () => {
+    stores.put(GENERAL_MOUNT, 'Scenarios/a.md', '---\nisDefault: true\n---\nA.')
+    stores.put(GENERAL_MOUNT, 'Scenarios/b.md', '---\nname: B: the second\n---\nB.')
+    const location = await resolveScenarioLocation('general', null, stores.repos)
+    await expect(location!.setDefault('Scenarios/b.md')).rejects.toMatchObject({ name: 'FrontmatterUnreadableError' })
+    expect(mockWrite).not.toHaveBeenCalled()
+    // One that is not chosen is no obstacle to the others.
+    await location!.setDefault(null)
+    expect(mockWrite.mock.calls.map(([, path]) => path)).toEqual(['Scenarios/a.md'])
+  })
+
   it('clears the default when asked for none', async () => {
     stores.put(GENERAL_MOUNT, 'Scenarios/a.md', '---\nisDefault: true\n---\nA.')
     const location = await resolveScenarioLocation('general', null, stores.repos)

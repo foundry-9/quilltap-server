@@ -53,6 +53,7 @@ Whenever a character is about to take a turn, the Post Office checks their mailb
 - Each letter is announced once. After that it is marked as announced.
 - If the character's turn fails before their reply is saved, the letter was not really heard, so it is announced again on their next turn.
 - For a character who answers through [the Courier](the-courier.md), a letter is marked as announced when you submit the pasted reply. If you cancel the turn, it is announced again on their next turn.
+- If someone edits a letter's file and its frontmatter can no longer be read (for example, the closing `---` line is gone), the letter is not announced. It stays in the mailbox, where the character can still list and read it. Correct the frontmatter and it is announced on the character's next turn, unless it was already marked as announced.
 - The announcement is visible to every character, including those who normally keep staff messages at arm's length, so they still learn that mail has arrived.
 
 ### Letters to the character you are playing

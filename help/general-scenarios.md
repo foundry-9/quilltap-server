@@ -112,6 +112,9 @@ Check the file uses `isDefault: true`, not `default: true`, and that the scenari
 **Two scenarios claim to be the default.**
 The page shows a warning. Edit one file, or use the radio button on the one you want.
 
+**A message says the front matter cannot be read.**
+The file's header has a mistake, such as a missing closing `---` line or a value with a colon in it that is not in quotation marks. Saving, archiving, or choosing the scenario as the default is refused, so that the header is not lost. The message says what is wrong. Open the file in Quilltap General, correct it, and try again.
+
 **I changed a scenario but my existing chat did not change.**
 A chat gets a copy of the text when it starts. Use **Change scenario** in the chat's sidebar to apply a different one.
 

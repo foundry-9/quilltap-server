@@ -51,7 +51,7 @@ Details that matter:
 | `doc_write_file` | Creates a file, or replaces a file's entire contents. The write fails if someone changed the file after the tool started, or if a new file's path was taken in the meantime. `expected_mtime` (the modification time from an earlier read) also makes it fail if someone changed the file since that read. A write that would delete most of an existing file is refused unless it sets `allow_shrink: true` (see Troubleshooting) |
 | `doc_str_replace` | Replaces exact text. The text to find must occur exactly once. The character is expected to read the file first and include enough surrounding text to be unique |
 | `doc_insert_text` | Inserts text before or after a unique anchor string, or at the start or end of the file |
-| `doc_update_frontmatter` | Sets, changes or removes front matter keys. By default it merges with what is there. A value of `null` deletes a key. Set `replace_all` to replace the whole block instead. It creates a front matter block if none exists |
+| `doc_update_frontmatter` | Sets, changes or removes front matter keys. By default it merges with what is there. A value of `null` deletes a key. Set `replace_all` to replace the whole block instead. It creates a front matter block if none exists. It changes nothing if there is a block that cannot be read (see Troubleshooting) |
 | `doc_update_heading` | Replaces the text under one heading. By default it keeps any subheadings and replaces only the text before the first one. Set `preserve_subheadings` to false to replace the whole section |
 
 `doc_str_replace` and `doc_grep` match accented letters loosely by default, so "Nimue" finds "Nimuë". Set `normalize_diacritics` to false for an exact match. `doc_str_replace` also has a `case_sensitive` option, on by default.
@@ -229,6 +229,17 @@ In a store kept in a folder on your computer, another program or character saved
 `doc_write_file` replaces a whole file with the text the character sends. Sometimes a model tries to "save" a long file by copying it into the tool call and stops partway, which would leave only the beginning of the file. To prevent this, Quilltap refuses a write to an existing file when the new text is less than half the size of the old file and more than 20 lines shorter. Nothing is written, and the character is told to use `doc_str_replace` or `doc_insert_text` to change part of the file.
 
 If the character really does mean to replace the file with much shorter text, it can call `doc_write_file` again with `allow_shrink: true`. New files, small edits and modest cuts are not affected.
+
+### A tool says the front matter cannot be read
+
+The file starts with a `---` line, but what follows is not a list of properties. Common causes are:
+
+- A value with a colon in it that is not in quotation marks. Write `title: "The Inn: a tale"`, not `title: The Inn: a tale`.
+- The same property written twice.
+- No closing `---` line.
+- Ordinary text between two `---` lines, meant as a divider at the top of the page.
+
+`doc_read_frontmatter` says that the block cannot be read. `doc_update_frontmatter` refuses to change it, with `replace_all` too, so that nothing in the block is lost. The message says what is wrong and, when it is known, on which line. Correct the block yourself in Document Mode, or ask the character to correct it as ordinary text, then try again. If the `---` line is only a divider, put another line above it.
 
 ### A tool says the file is not saved as UTF-8 text
 

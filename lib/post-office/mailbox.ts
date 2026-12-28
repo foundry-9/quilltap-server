@@ -30,7 +30,10 @@ import {
   DatabaseStoreError,
 } from '@/lib/mount-index/database-store';
 import {
-  parseFrontmatter,
+  FrontmatterUnreadableError,
+  describeBrokenFrontmatter,
+  isBrokenFrontmatter,
+  readFrontmatter,
   serializeFrontmatter,
   updateFrontmatterInContent,
 } from '@/lib/doc-edit/markdown-parser';
@@ -84,6 +87,8 @@ export interface ForDisguise {
 export interface ParsedLetter {
   frontmatter: MailFrontmatter;
   body: string;
+  /** What is wrong with the letter's frontmatter, when it is there and cannot be read: `frontmatter` is then only defaults. */
+  brokenFrontmatter?: string;
 }
 
 /** Summary of a delivered letter, used by listings and the mail check. */
@@ -97,6 +102,8 @@ export interface DeliveredLetterSummary {
   inReplyTo: string | null;
   /** Set when the letter was addressed to a disguise the recipient wears. */
   forDisguiseName?: string;
+  /** Set when the letter's frontmatter cannot be read, so whether it was announced is not known. */
+  brokenFrontmatter?: string;
 }
 
 export interface DeliverLetterParams {
@@ -154,9 +161,10 @@ export function composeLetterContent(frontmatter: MailFrontmatter, body: string)
 
 /** Parse a delivered letter's content into structured metadata + body. */
 export function parseLetter(content: string): ParsedLetter {
-  const parsed = parseFrontmatter(content);
-  const data = parsed.data ?? {};
-  const body = content.slice(parsed.bodyStartOffset).replace(/^(?:\r?\n)+/, '');
+  const read = readFrontmatter(content);
+  const data = read.kind === 'block' ? read.data : {};
+  const bodyStartOffset = read.kind === 'block' || read.kind === 'unreadable' ? read.bodyStartOffset : 0;
+  const body = content.slice(bodyStartOffset).replace(/^(?:\r?\n)+/, '');
   return {
     frontmatter: {
       from: typeof data.from === 'string' ? data.from : 'Someone',
@@ -169,6 +177,7 @@ export function parseLetter(content: string): ParsedLetter {
       ...(typeof data.deliveredToCharacterId === 'string' ? { deliveredToCharacterId: data.deliveredToCharacterId } : {}),
     },
     body,
+    ...(isBrokenFrontmatter(read) ? { brokenFrontmatter: describeBrokenFrontmatter(read) } : {}),
   };
 }
 
@@ -286,6 +295,7 @@ export async function listMailbox(vaultId: string): Promise<DeliveredLetterSumma
       alerted: letter.frontmatter.alerted,
       inReplyTo: letter.frontmatter.inReplyTo,
       ...(letter.frontmatter.forDisguiseName ? { forDisguiseName: letter.frontmatter.forDisguiseName } : {}),
+      ...(letter.brokenFrontmatter ? { brokenFrontmatter: letter.brokenFrontmatter } : {}),
     });
   }
   return sortNewestFirst(summaries);
@@ -294,16 +304,29 @@ export async function listMailbox(vaultId: string): Promise<DeliveredLetterSumma
 /**
  * Collect the letters that have NOT yet been announced by Suparṇā, newest-first.
  * Missing/empty mailbox → `[]`, never an error.
+ *
+ * A letter whose frontmatter cannot be read is left out: its mark is lost and
+ * cannot be written ({@link markAlerted}), so it would be announced on every
+ * turn. It stays in the mailbox and can be read.
  */
 export async function collectUnalertedMail(vaultId: string): Promise<DeliveredLetterSummary[]> {
   const all = await listMailbox(vaultId);
-  const unalerted = all.filter((l) => l.alerted !== true);
-  return unalerted;
+  return all.filter((letter) => {
+    if (letter.brokenFrontmatter) {
+      logger.warn('A letter is not announced: its frontmatter cannot be read', {
+        vaultId, path: letter.path, problem: letter.brokenFrontmatter,
+      });
+      return false;
+    }
+    return letter.alerted !== true;
+  });
 }
 
 /**
  * Flip a letter's `alerted` flag to true (content update; no link/folder GC, so
- * it replays safely from the forked child). No-op + warn if the letter is gone.
+ * it replays safely from the forked child). No-op + warn if the letter is gone,
+ * or if its frontmatter cannot be read: such a letter is never announced, and
+ * reading it must not fail for want of a mark.
  */
 export async function markAlerted(vaultId: string, path: string): Promise<void> {
   try {
@@ -313,6 +336,12 @@ export async function markAlerted(vaultId: string, path: string): Promise<void> 
   } catch (err) {
     if (err instanceof DatabaseStoreError && err.code === 'NOT_FOUND') {
       logger.warn('markAlerted: letter no longer present', { vaultId, path });
+      return;
+    }
+    if (err instanceof FrontmatterUnreadableError) {
+      logger.warn('markAlerted: the letter is left as it is; its frontmatter cannot be read', {
+        vaultId, path, problem: err.problem, line: err.line,
+      });
       return;
     }
     throw err;

@@ -25,7 +25,7 @@ import type { ScenarioItemRoute } from '@/lib/api/contract/families/scenarios';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { badRequest, created, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { badRequest, conflict, created, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import {
   SCENARIOS_FOLDER,
   createScenarioSchema,
@@ -42,6 +42,7 @@ import {
   resolveScenarioLocation,
   type StoreScenarioLocation,
 } from '@/lib/scenarios/location';
+import { FrontmatterUnreadableError } from '@/lib/doc-edit/markdown-parser';
 import { toError } from '@/lib/error-utils';
 
 /**
@@ -73,6 +74,10 @@ export function scenarioErrorResponse(error: unknown): ApiResponse | null {
   if (error instanceof ScenarioNotFoundError) return notFound('Scenario');
   if (error instanceof ScenarioConflictError || error instanceof ScenarioFilenameError) {
     return badRequest(error.message);
+  }
+  if (error instanceof FrontmatterUnreadableError) {
+    logger.debug('A scenario was not written: its front matter cannot be read', { problem: error.problem, line: error.line });
+    return conflict(error.message);
   }
   if (error instanceof z.ZodError) {
     return badRequest(`Invalid request body: ${error.issues.map(i => i.message).join('; ')}`);

@@ -91,6 +91,10 @@ The default scenario needs `isDefault: true` in its frontmatter. A file that say
 
 The card shows a warning. Choose one with the radio button. Quilltap rewrites the others.
 
+### A message says the front matter cannot be read
+
+The scenario's file starts with a `---` line, but the settings below it have a mistake, such as a missing closing `---` line or a value with a colon in it that is not in quotation marks. Saving, archiving, or choosing the scenario as the default is refused, so that the settings in the file are not lost. The message says what is wrong. Open the file in the project's document store, correct it, and try again.
+
 ### I edited a scenario, but an old chat did not change
 
 The text is copied into a chat when the chat starts. Use **Reload from source** in the chat's **Scenario** control to pull in the new text.

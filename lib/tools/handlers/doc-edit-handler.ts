@@ -87,6 +87,7 @@ import { validateKeepImageInput } from '../keep-image-tool';
 import { validateListImagesInput } from '../list-images-tool';
 import { validateShowImageInput } from '../show-image-tool';
 import { validateDescribeImageInput } from '../describe-image-tool';
+import { FrontmatterUnreadableError } from '@/lib/doc-edit/markdown-parser';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
@@ -208,6 +209,16 @@ export async function executeDocEditTool(
     // uploaded file (#1144) or is another spelling of one's name: an ordinary
     // refusal the model can read, not a fault.
     if (error instanceof FileOpError && ['CONFLICT', 'INVALID_PATH', 'DEST_EXISTS'].includes(error.code)) {
+      logger.debug('Doc-edit tool refused', { toolName, message: error.message });
+      return {
+        success: false,
+        error: error.message,
+        formattedText: `Error: ${error.message}`,
+      };
+    }
+
+    // Front matter that is there and cannot be read is not written over.
+    if (error instanceof FrontmatterUnreadableError) {
       logger.debug('Doc-edit tool refused', { toolName, message: error.message });
       return {
         success: false,

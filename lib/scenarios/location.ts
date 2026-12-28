@@ -51,6 +51,7 @@ import {
   type ListScenariosResult,
   type ParsedScenario,
 } from '@/lib/mount-index/scenarios-common';
+import { readFrontmatterForWrite } from '@/lib/doc-edit/markdown-parser';
 import { parseScenarioFile, parseScenarioFilesByPath } from '@/lib/characters/vault/parsers';
 import type {
   DocMountDocumentWithLink as DocMountDocument,
@@ -266,6 +267,9 @@ function storeLocation(
       const resolved = requirePath(path);
       const existing = await findDoc(resolved);
       if (!existing) throw new ScenarioNotFoundError(resolved);
+      // The whole file is written again from what the list read in it. Properties
+      // that could not be read are in no list, so the save would delete them.
+      readFrontmatterForWrite(existing.content);
       await writeDatabaseDocument(
         mountPointId,
         resolved,

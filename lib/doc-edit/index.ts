@@ -48,6 +48,10 @@ export {
 
 export {
   parseFrontmatter,
+  readFrontmatter,
+  isBrokenFrontmatter,
+  describeBrokenFrontmatter,
+  FrontmatterUnreadableError,
   serializeFrontmatter,
   updateFrontmatterInContent,
   parseHeadingTree,
@@ -55,6 +59,7 @@ export {
   readHeadingContent,
   replaceHeadingContent,
   type ParsedFrontmatter,
+  type FrontmatterRead,
   type HeadingInfo,
 } from './markdown-parser';
 

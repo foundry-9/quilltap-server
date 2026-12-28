@@ -1153,7 +1153,7 @@ Every scenario is addressed through one chokepoint, `resolveScenarioLocation` / 
 
 Scenarios are Markdown files with frontmatter (`name`, `description`, `isDefault`, `archived`). The general, project and group tiers share one endpoint shape (`/api/v1/scenarios`, `/api/v1/projects/[id]/scenarios`, `/api/v1/groups/[id]/scenarios`). Each collection route ensures the backing store and its `Scenarios/` folder exist first. Frontmatter is parsed and default-conflict resolution applied on read.
 
-`[scenarioPath]` is the URL-encoded filename relative to `Scenarios/`; a bare filename, with or without `.md`, is accepted and the prefix applied server-side. `..` segments are rejected.
+`[scenarioPath]` is the URL-encoded filename relative to `Scenarios/`; a bare filename, with or without `.md`, is accepted and the prefix applied server-side. `..` segments are rejected. `PUT` answers `409` and changes nothing when the file's frontmatter is there and cannot be read (a YAML error, or no closing `---`): the whole file is rewritten, so the properties in it would be lost.
 
 #### Archived scenarios
 

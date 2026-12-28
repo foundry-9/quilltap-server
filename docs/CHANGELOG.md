@@ -6,6 +6,10 @@
 
 #### Fixes
 
+- Updating a document's front matter no longer deletes the properties that are there when the block has a mistake in it. Before, `doc_update_frontmatter` replaced a block with one YAML error, or ordinary text between two `---` lines, with only the new properties. It now refuses, with `replace_all` too, and says what is wrong and on which line. It also refuses a block with no closing `---` line.
+- `doc_read_frontmatter` now says when a file has front matter that cannot be read. Before, it answered "No frontmatter found".
+- Saving, archiving or choosing as the default a general, project or group scenario whose front matter cannot be read is now refused with `409` and a message that says what is wrong. Before, the settings in the file were deleted.
+- A letter whose front matter cannot be read is no longer overwritten when it is announced or read. It is not announced, and it stays in the mailbox.
 - A stored file whose database record could not be read is no longer taken for a file that does not exist. Before, if that read failed while you force-deleted a file, the file's uses (its attachments, portraits and links to chats) were removed although the file stayed. A `.qtap` export could finish without its library files, a folder delete could go on as if the folder held no stored files, and the sweeps of unsent console uploads and of old thumbnails could treat live files as gone. Each now stops and reports the error.
 - The `log_grep` tool now reports an error when the logs database cannot be opened. Before, it answered that nothing matched.
 - An import now reports stored files, pictures and file details that it cannot read at the destination, instead of treating them as absent.

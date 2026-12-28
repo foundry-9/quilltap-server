@@ -54,72 +54,122 @@ export function frontmatterAsIn(content: string, block: string): string {
   return byteOrderMarkOf(content) + withLineEndsOf(content, block);
 }
 
+/** What is at the start of a text: no block, one that can be read, or one that is there and cannot be. */
+export type FrontmatterRead =
+  | { kind: 'none' }
+  /** An opening line and no closing one, so nothing says where the body starts. */
+  | { kind: 'unclosed' }
+  /** A block that is no set of properties. `line` is the line of the file, counted from 1, when it is known. */
+  | { kind: 'unreadable'; problem: string; line: number | null; bodyStartLine: number; bodyStartOffset: number }
+  | { kind: 'block'; data: Record<string, unknown>; bodyStartLine: number; bodyStartOffset: number };
+
+/** What a YAML error says, without the place in the block and the excerpt it adds, and the line of the file it is on. */
+function yamlProblem(error: unknown): { problem: string; line: number | null } {
+  const problem = getErrorMessage(error).split('\n')[0].replace(/ at line \d+, column \d+:?\s*$/, '');
+  const at = error instanceof YAML.YAMLParseError ? error.linePos?.[0]?.line : undefined;
+  // The block's first line is the file's second.
+  return { problem, line: at === undefined ? null : at + 1 };
+}
+
 /**
- * Parse YAML frontmatter from file content.
- * Frontmatter must start at the very beginning of the file with `---`. A byte
- * order mark before it and Windows line ends are read as any text editor reads
- * them; the offsets answered are those of the content as given.
+ * Read the YAML frontmatter of file content. It must start at the very beginning
+ * of the file with `---`. A byte order mark before it and Windows line ends are
+ * read as any text editor reads them; the offsets answered are those of the
+ * content as given.
+ *
+ * A block that cannot be read is never "no properties": whoever writes, deletes
+ * or decides by the answer stops at `unreadable` and `unclosed`.
  */
-export function parseFrontmatter(content: string): ParsedFrontmatter {
-  if (!opensWithFrontmatter(content)) {
-    return {
-      data: null,
-      bodyStartLine: 0,
-      bodyStartOffset: 0,
-    };
-  }
+export function readFrontmatter(content: string): FrontmatterRead {
+  if (!opensWithFrontmatter(content)) return { kind: 'none' };
 
+  // The closing --- is on its own line.
   const lines = content.split('\n');
-  let closingIndex = -1;
+  const closingIndex = lines.findIndex((line, index) => index > 0 && withoutCarriageReturn(line) === '---');
+  if (closingIndex === -1) return { kind: 'unclosed' };
 
-  // Find the closing --- delimiter (must be on its own line)
-  for (let i = 1; i < lines.length; i++) {
-    if (withoutCarriageReturn(lines[i]) === '---') {
-      closingIndex = i;
-      break;
-    }
-  }
-
-  // No closing delimiter found
-  if (closingIndex === -1) {
-    logger.warn('Frontmatter block has no closing --- delimiter');
-    return {
-      data: null,
-      bodyStartLine: 0,
-      bodyStartOffset: 0,
-    };
-  }
-
-  // Extract YAML content between delimiters
-  const yamlLines = lines.slice(1, closingIndex).map(withoutCarriageReturn);
-  const yamlContent = yamlLines.join('\n');
-
-  let parsedData: Record<string, unknown> | null = null;
-  try {
-    const parsed = YAML.parse(yamlContent);
-    // Ensure we have a plain object (YAML.parse can return primitives or null)
-    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      parsedData = parsed as Record<string, unknown>;
-    } else if (parsed === null || yamlContent.trim() === '') {
-      // Empty frontmatter is valid
-      parsedData = {};
-    } else {
-      logger.warn('Frontmatter did not parse to a plain object');
-      parsedData = null;
-    }
-  } catch (err) {
-    logger.warn(`Failed to parse frontmatter YAML: ${getErrorMessage(err)}`);
-    parsedData = null;
-  }
-
-  // Calculate body start position
   const bodyStartLine = closingIndex + 1;
   const bodyStartOffset = lines.slice(0, closingIndex + 1).join('\n').length + 1; // +1 for the final newline
+  const unreadable = (problem: string, line: number | null): FrontmatterRead =>
+    ({ kind: 'unreadable', problem, line, bodyStartLine, bodyStartOffset });
 
+  let data: unknown;
+  try {
+    data = YAML.parse(lines.slice(1, closingIndex).map(withoutCarriageReturn).join('\n'));
+  } catch (error) {
+    const { problem, line } = yamlProblem(error);
+    return unreadable(problem, line);
+  }
+  // An empty block is valid; a list, or a line of prose, is not a set of properties.
+  if (data === null) return { kind: 'block', data: {}, bodyStartLine, bodyStartOffset };
+  if (typeof data !== 'object' || Array.isArray(data)) {
+    return unreadable('It holds text or a list where `name: value` lines belong', 2);
+  }
+  return { kind: 'block', data: data as Record<string, unknown>, bodyStartLine, bodyStartOffset };
+}
+
+/** A block that {@link readFrontmatter} found and could not read. */
+export type BrokenFrontmatter = Extract<FrontmatterRead, { kind: 'unclosed' | 'unreadable' }>;
+
+/** Whether a block is there and cannot be read. */
+export const isBrokenFrontmatter = (read: FrontmatterRead): read is BrokenFrontmatter =>
+  read.kind === 'unclosed' || read.kind === 'unreadable';
+
+const problemOf = (read: BrokenFrontmatter): { problem: string; line: number | null } =>
+  (read.kind === 'unreadable'
+    ? { problem: read.problem, line: read.line }
+    : { problem: 'It has an opening `---` line and no closing one', line: null });
+
+/** What is wrong with a block that cannot be read, and on which line of the file. */
+export function describeBrokenFrontmatter(read: BrokenFrontmatter): string {
+  const { problem, line } = problemOf(read);
+  return line === null ? problem : `${problem} (line ${line})`;
+}
+
+/** A write was refused because the file's frontmatter is there and cannot be read. Nothing was changed. */
+export class FrontmatterUnreadableError extends Error {
+  readonly problem: string;
+  /** The line of the file, counted from 1, when it is known. */
+  readonly line: number | null;
+
+  constructor(read: BrokenFrontmatter) {
+    super(
+      'The front matter (the block that a `---` line opens at the top of the file) cannot be read. '
+      + `${describeBrokenFrontmatter(read)}. Nothing was changed. Correct the block in the text of the file and try again. `
+      + 'If it is not meant to hold properties, start the file with another line.',
+    );
+    this.name = 'FrontmatterUnreadableError';
+    ({ problem: this.problem, line: this.line } = problemOf(read));
+  }
+}
+
+/**
+ * The frontmatter of a file that is about to be written over.
+ *
+ * @throws FrontmatterUnreadableError when a block is there and cannot be read, or never ends.
+ */
+export function readFrontmatterForWrite(content: string): Exclude<FrontmatterRead, BrokenFrontmatter> {
+  const read = readFrontmatter(content);
+  if (isBrokenFrontmatter(read)) {
+    logger.debug('Refused to write over frontmatter that cannot be read', { kind: read.kind, problem: describeBrokenFrontmatter(read) });
+    throw new FrontmatterUnreadableError(read);
+  }
+  return read;
+}
+
+/**
+ * {@link readFrontmatter} with one answer, `data: null`, for no block and for one
+ * that cannot be read. For readers that only show text; new code asks
+ * `readFrontmatter`.
+ */
+export function parseFrontmatter(content: string): ParsedFrontmatter {
+  const read = readFrontmatter(content);
+  if (isBrokenFrontmatter(read)) logger.warn('Frontmatter cannot be read', { problem: describeBrokenFrontmatter(read) });
+  if (read.kind === 'none' || read.kind === 'unclosed') return { data: null, bodyStartLine: 0, bodyStartOffset: 0 };
   return {
-    data: parsedData,
-    bodyStartLine,
-    bodyStartOffset,
+    data: read.kind === 'block' ? read.data : null,
+    bodyStartLine: read.bodyStartLine,
+    bodyStartOffset: read.bodyStartOffset,
   };
 }
 
@@ -137,17 +187,22 @@ export function serializeFrontmatter(data: Record<string, unknown>): string {
  * ends of the one it replaces (or of the file's first line), and a byte order mark
  * stays at the start of the file.
  *
+ * A block that is there and cannot be read is refused, with `replaceAll` too:
+ * what looks like a block may be prose between two rules, and nobody who asked to
+ * change the properties asked to delete it.
+ *
  * @param content - Full file content
  * @param updates - Key-value pairs to set (null value deletes a key)
  * @param replaceAll - If true, replace entire frontmatter instead of merging
  * @returns Updated file content
+ * @throws FrontmatterUnreadableError when a block is there and cannot be read, or never ends. Nothing is changed.
  */
 export function updateFrontmatterInContent(
   content: string,
   updates: Record<string, unknown>,
   replaceAll: boolean = false
 ): string {
-  const parsed = parseFrontmatter(content);
+  const current = readFrontmatterForWrite(content);
 
   // Determine new frontmatter data
   let newData: Record<string, unknown>;
@@ -155,7 +210,7 @@ export function updateFrontmatterInContent(
     newData = updates;
   } else {
     // Merge with existing data
-    newData = { ...(parsed.data || {}) };
+    newData = current.kind === 'block' ? { ...current.data } : {};
     for (const [key, value] of Object.entries(updates)) {
       if (value === null) {
         delete newData[key];
@@ -169,7 +224,7 @@ export function updateFrontmatterInContent(
   const newFrontmatter = frontmatterAsIn(content, serializeFrontmatter(newData));
 
   // Extract body content
-  const bodyContent = content.substring(Math.max(parsed.bodyStartOffset, byteOrderMarkOf(content).length));
+  const bodyContent = content.substring(current.kind === 'block' ? current.bodyStartOffset : byteOrderMarkOf(content).length);
 
   return newFrontmatter + bodyContent;
 }

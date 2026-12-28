@@ -24,7 +24,8 @@
  *     has no "frontmatter-only" write and this is the price of keeping one door.
  *
  * Nothing else in the file changes (`updatedAt` stays the fold's). Files whose
- * chat is gone are left alone — the chat-delete sweep owns those. Archived
+ * chat is gone are left alone — the chat-delete sweep owns those. A file whose
+ * frontmatter cannot be read is left alone too, and counted as an error. Archived
  * characters are skipped, as the writer skips them (their summaries are packed
  * in the archive bundle). A no-op on an instance whose files already match.
  *
@@ -50,7 +51,7 @@ import {
   databaseDocumentExists,
 } from '@/lib/mount-index/database-store';
 import { sweepChatDocumentsAfterMove } from '@/lib/documents/core';
-import { parseFrontmatter, updateFrontmatterInContent } from '@/lib/doc-edit/markdown-parser';
+import { FrontmatterUnreadableError, isBrokenFrontmatter, readFrontmatter, updateFrontmatterInContent } from '@/lib/doc-edit/markdown-parser';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('Startup:ConversationSummaryTitleSync');
@@ -167,7 +168,10 @@ export async function syncConversationSummaryTitles(): Promise<ConversationSumma
       result.files++;
       try {
         const { content } = await readDatabaseDocument(mountPointId, entry.relativePath);
-        const { data } = parseFrontmatter(content);
+        const read = readFrontmatter(content);
+        // Which conversation it belongs to cannot be read; counted below.
+        if (isBrokenFrontmatter(read)) throw new FrontmatterUnreadableError(read);
+        const data = read.kind === 'block' ? read.data : null;
         const chatId = data && typeof data.conversationId === 'string' ? data.conversationId : null;
         if (!chatId) continue;
 

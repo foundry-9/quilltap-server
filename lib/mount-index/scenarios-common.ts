@@ -261,6 +261,9 @@ export function buildScenarioList(
  *
  * No transaction — partial failure leaves the alphabetical-tiebreaker rule
  * to handle the consequence (a soft warning surfaces to the user).
+ *
+ * @throws FrontmatterUnreadableError when the chosen file has frontmatter that
+ *   cannot be read. Nothing is changed: the old default stays.
  */
 export async function setScenarioDefaultInFolder(
   mountPointId: string,

@@ -252,6 +252,22 @@ describe('folder repair', () => {
 });
 
 describe('PUT', () => {
+  it.each([
+    ['cannot be parsed', '---\nname: Tea: the long one\narchived: true\n---\nPour.'],
+    ['never ends', '---\nname: Tea\narchived: true\n\nPour.'],
+  ])('answers 409 and changes nothing when the front matter %s', async (_what, content) => {
+    stores.put(MOUNT, 'Scenarios/tea.md', content);
+    stores.put(MOUNT, 'Scenarios/old.md', '---\nisDefault: true\n---\nOld.');
+    const { PUT } = handlers();
+
+    // Choosing a default and archiving are saves of the whole file from the list.
+    const res = await PUT(req('https://x.test/', { body: 'Pour.', isDefault: true }), ctx(), { id: 'proj-1', scenarioPath: 'tea' });
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain('Nothing was changed');
+    expect(mockWrite).not.toHaveBeenCalled();
+  });
+
   it('preserves an archived flag the body never mentions', async () => {
     stores.put(MOUNT, 'Scenarios/tea.md', '---\nname: Tea\narchived: true\n---\n\nold body');
     const { PUT } = handlers();

@@ -176,4 +176,23 @@ describe('syncConversationSummaryTitles', () => {
     expect(mockMove).not.toHaveBeenCalled();
     expect(mockWrite).not.toHaveBeenCalled();
   });
+
+  it('counts a file whose front matter cannot be read, leaves it alone and goes on', async () => {
+    mockChats.set(CHAT_A, { id: CHAT_A, title: 'New Title' });
+    mockChats.set(CHAT_B, { id: CHAT_B, title: 'The Midnight Train' });
+    const broken = summaryFile(CHAT_A, 'Old: a tale');
+    const unclosed = `---\nconversationId: ${CHAT_A}\n\nThey met.\n`;
+    addVault('char-1', 'mp-1', {
+      'Conversation Summaries/A.md': broken,
+      'Conversation Summaries/B.md': unclosed,
+      'Conversation Summaries/C.md': summaryFile(CHAT_B, 'Arrival'),
+      'Conversation Summaries/Notes.md': 'No block here.',
+    });
+
+    const result = await syncConversationSummaryTitles();
+
+    expect(result).toMatchObject({ files: 4, errors: 2, renamed: 1, retitled: 1 });
+    expect(mockStore.get('mp-1')!.get('Conversation Summaries/A.md')).toBe(broken);
+    expect(mockStore.get('mp-1')!.get('Conversation Summaries/B.md')).toBe(unclosed);
+  });
 });
