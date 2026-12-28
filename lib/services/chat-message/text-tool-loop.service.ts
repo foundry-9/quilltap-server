@@ -18,6 +18,8 @@
  * `processToolCalls`, strips the markers from the response, builds a fresh
  * conversation slate (formattedMessages + stripped assistant turn + one
  * synthetic user message per tool result), and re-streams a continuation.
+ * A reply that was cut off runs none of its calls: each is answered as not run,
+ * in the strategy's framing, and the model is asked again within the same limit.
  * On stream failure the partial continuation is preserved via the caller's
  * `preservePartialOnError` closure before the error re-throws.
  *
@@ -39,6 +41,7 @@ import {
   type StreamOptions,
 } from './streaming.service'
 import { processToolCalls } from './tool-execution.service'
+import { cutOffToolResults, textToolCallCutOff } from './requested-tool-calls'
 
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor'
 import type { GeneratedImage, StreamingState, ToolMessage } from './types'
@@ -62,6 +65,11 @@ export interface TextToolStrategy {
   /** Removes the strategy's markers from the response. Called once on the
    * pre-continuation text *and* once on the final combined response. */
   strip: (response: string) => string
+  /** The call a cut-off reply was still writing, for a protocol whose text shows
+   * one. Asked only about a reply that was cut off. */
+  parseUnfinished?: (response: string) => ParsedTextToolCall[]
+  /** Removes that call from the reply; {@link strip} takes out the whole ones. */
+  stripUnfinished?: (response: string) => string
   /** Formats a single tool result for inclusion in the continuation slate as
    * a synthetic `user`-role message. Each strategy frames results in the
    * style symmetric with the markers it just stripped. */
@@ -149,14 +157,18 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
     preservePartialOnError,
   } = opts
 
-  if (!streaming.fullResponse || !strategy.hasMarkers(streaming.fullResponse)) {
-    return
-  }
+  if (!streaming.fullResponse) return
+  const provider = streaming.effectiveProfile.provider
+  const first = readTextCalls(strategy, streaming.fullResponse, streaming.rawResponse, provider)
+  if (!first.found) return
 
   // Raw (un-stripped) response from each stream pass — the primary stream
   // first, then each continuation. Stripped and joined at the end into the
   // user-visible message body.
   const rawResponses: string[] = [streaming.fullResponse]
+  // The provider's own response behind each of them, which says how it ended.
+  // One that never came stays undefined.
+  const providerResponses: unknown[] = [streaming.rawResponse]
   // Accumulated (assistant, tool_result+) pairs sent back to the model on
   // every continuation. The assistant entries keep their `<tool_call>` markers
   // so the causal chain stays intact for the model — it sees its own request
@@ -179,9 +191,13 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
       break
     }
     const latest = rawResponses[rawResponses.length - 1]
-    if (!strategy.hasMarkers(latest)) break
+    const requested = iterations === 0
+      ? first
+      : readTextCalls(strategy, latest, providerResponses[rawResponses.length - 1], provider)
+    if (!requested.found) break
 
-    const parsedToolCalls = strategy.parse(latest)
+    const { cutOff } = requested
+    const parsedToolCalls = requested.calls()
     if (parsedToolCalls.length === 0) break
 
     const callSignature = JSON.stringify(
@@ -189,7 +205,8 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
     )
     const duplicateCount = toolCallHistory.filter(s => s === callSignature).length
 
-    if (duplicateCount >= MAX_DUPLICATE_TOOL_CALLS) {
+    // A cut-off batch never ran, so it is no repeat of one that was answered.
+    if (!cutOff && duplicateCount >= MAX_DUPLICATE_TOOL_CALLS) {
       logger.warn('Text-tool loop: repeated identical tool calls; nudging model to respond', {
         chatId,
         characterName: character.name,
@@ -239,16 +256,17 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
           controller,
           encoder,
           rawResponses,
+          providerResponses,
         })
       } catch (nudgeError) {
-        streaming.fullResponse = assembleStripped(strategy, rawResponses)
+        streaming.fullResponse = assembleStripped(strategy, rawResponses, providerResponses, provider)
         await preservePartialOnError(nudgeError)
         throw nudgeError
       }
       break
     }
 
-    toolCallHistory.push(callSignature)
+    if (!cutOff) toolCallHistory.push(callSignature)
     iterations++
 
     logger.info(
@@ -264,13 +282,24 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
       },
     )
 
-    const results = await processToolCalls(
-      parsedToolCalls,
-      toolContext,
-      controller,
-      encoder,
-      { characterName: character.name, characterId: character.id },
-    )
+    if (cutOff) {
+      logger.warn('Text tool call(s) cut off; not running them', {
+        cutOff,
+        chatId,
+        strategy: strategy.name,
+        iteration: iterations,
+        tools: parsedToolCalls.map(tc => tc.name),
+      })
+    }
+    const results = cutOff
+      ? cutOffToolResults(parsedToolCalls, cutOff)
+      : await processToolCalls(
+          parsedToolCalls,
+          toolContext,
+          controller,
+          encoder,
+          { characterName: character.name, characterId: character.id },
+        )
     // Remember which assembled segment this batch's prose ends at — `latest` is
     // the segment that emitted the markers, and its continuation isn't pushed
     // until below. The actual offset is resolved once at final assembly so
@@ -316,9 +345,10 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
         controller,
         encoder,
         rawResponses,
+        providerResponses,
       })
     } catch (continuationError) {
-      streaming.fullResponse = assembleStripped(strategy, rawResponses)
+      streaming.fullResponse = assembleStripped(strategy, rawResponses, providerResponses, provider)
       await preservePartialOnError(continuationError)
       throw continuationError
     }
@@ -333,7 +363,7 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
     })
   }
 
-  const assembled = assembleStrippedWithOffsets(strategy, rawResponses)
+  const assembled = assembleStrippedWithOffsets(strategy, rawResponses, providerResponses, provider)
   streaming.fullResponse = assembled.text
   // Stamp each batch's tool messages with the prose offset where its emitting
   // segment ends — the boundary at which the block splices back into the bubble.
@@ -342,6 +372,23 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
     if (typeof anchor === 'number') {
       for (const tm of batchToolMessages) tm.anchorOffset = anchor
     }
+  }
+}
+
+/** Why a reply's calls cannot be trusted; for Text-block its text can show it too. */
+function cutOffOf(strategy: TextToolStrategy, response: string, providerResponse: unknown, provider: string) {
+  return textToolCallCutOff(providerResponse, provider, strategy.parseUnfinished ? response : '')
+}
+
+/** Whether a reply asks for a tool in this strategy's format, and whether it was cut off. */
+function readTextCalls(strategy: TextToolStrategy, response: string, providerResponse: unknown, provider: string) {
+  const cutOff = cutOffOf(strategy, response, providerResponse, provider)
+  const hasMarkers = strategy.hasMarkers(response)
+  const unfinished = cutOff ? strategy.parseUnfinished?.(response) ?? [] : []
+  return {
+    cutOff,
+    found: hasMarkers || unfinished.length > 0,
+    calls: () => [...(hasMarkers ? strategy.parse(response) : []), ...unfinished],
   }
 }
 
@@ -363,6 +410,8 @@ interface StreamContinuationArgs {
    * begins, then each chunk's content is concatenated onto it. Lets the caller
    * recover partial content if the stream throws mid-iteration. */
   rawResponses: string[]
+  /** Grows beside `rawResponses`; an entry is set when its stream has finished. */
+  providerResponses: unknown[]
 }
 
 async function streamContinuation(args: StreamContinuationArgs): Promise<void> {
@@ -381,6 +430,7 @@ async function streamContinuation(args: StreamContinuationArgs): Promise<void> {
     controller,
     encoder,
     rawResponses,
+    providerResponses,
   } = args
 
   safeEnqueue(controller, encodeStatusEvent(encoder, {
@@ -392,6 +442,9 @@ async function streamContinuation(args: StreamContinuationArgs): Promise<void> {
 
   const continuationMessages: typeof formattedMessages = [...formattedMessages, ...ledger]
   rawResponses.push('')
+  providerResponses.push(undefined)
+  // The earlier response says nothing about how this one ends.
+  streaming.rawResponse = undefined
   const idx = rawResponses.length - 1
 
   for await (const chunk of streamMessage({
@@ -421,6 +474,7 @@ async function streamContinuation(args: StreamContinuationArgs): Promise<void> {
       streaming.usage = chunk.usage || null
       streaming.cacheUsage = chunk.cacheUsage || null
       streaming.rawResponse = chunk.rawResponse
+      providerResponses[idx] = chunk.rawResponse
       // Kept beside the raw response it came with (#548). Text tools thread
       // no tool-call turn, so nothing here hands them back; a native loop
       // after this pass must not see an earlier response's blocks.
@@ -432,8 +486,13 @@ async function streamContinuation(args: StreamContinuationArgs): Promise<void> {
   }
 }
 
-function assembleStripped(strategy: TextToolStrategy, rawResponses: string[]): string {
-  return assembleStrippedWithOffsets(strategy, rawResponses).text
+function assembleStripped(
+  strategy: TextToolStrategy,
+  rawResponses: string[],
+  providerResponses: unknown[],
+  provider: string,
+): string {
+  return assembleStrippedWithOffsets(strategy, rawResponses, providerResponses, provider).text
 }
 
 /**
@@ -443,16 +502,22 @@ function assembleStripped(strategy: TextToolStrategy, rawResponses: string[]): s
  * the end offset of the last kept segment before them. Calling `strategy.strip`
  * exactly once per response keeps the costed strip count stable and lets the
  * tool loop resolve every batch's prose anchor from a single assembly pass.
+ * A response that was cut off also loses the call it was still writing.
  */
 function assembleStrippedWithOffsets(
   strategy: TextToolStrategy,
   rawResponses: string[],
+  providerResponses: unknown[],
+  provider: string,
 ): { text: string; segmentEndOffsets: number[] } {
   const segmentEndOffsets: number[] = []
   const kept: string[] = []
   let runningLen = 0
   for (let i = 0; i < rawResponses.length; i++) {
-    const stripped = strategy.strip(rawResponses[i])
+    const cutOff = cutOffOf(strategy, rawResponses[i], providerResponses[i], provider)
+    const stripped = strategy.strip(
+      cutOff && strategy.stripUnfinished ? strategy.stripUnfinished(rawResponses[i]) : rawResponses[i],
+    )
     if (stripped.trim().length > 0) {
       if (kept.length > 0) runningLen += 2 // the '\n\n' separator before this segment
       runningLen += stripped.length

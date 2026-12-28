@@ -5,7 +5,9 @@
 import {
   parseTextBlockCalls,
   convertTextBlockToToolCallRequest,
+  findUnfinishedTextBlock,
   stripTextBlockMarkers,
+  stripUnfinishedTextBlock,
   hasTextBlockMarkers,
   mapTextBlockToolName,
 } from '../text-block-parser'
@@ -356,5 +358,46 @@ describe('hasTextBlockMarkers', () => {
 
   it('returns true for blocks without params', () => {
     expect(hasTextBlockMarkers('[[SEARCH]]food[[/SEARCH]]')).toBe(true)
+  })
+})
+
+describe('findUnfinishedTextBlock, the call a cut-off reply was still writing', () => {
+  it.each([
+    ['content that was never closed', 'She leans in. [[WHISPER to="Ada"]]Meet me at the do', 'whisper'],
+    ['a closing tag cut short', 'She leans in. [[whisper to="Ada"]]Meet me.[[/whis', 'whisper'],
+    ['a parameter cut short', 'She leans in. [[whisper to="Ada" message="Meet [me', 'whisper'],
+    ['a self-closing tag cut short', 'She leans in. [[rng type="d6" /]', 'rng'],
+    ['a tool the map does not list', 'She leans in. [[doc_write_file path="a.md"]]Once', 'doc_write_file'],
+    ['a tool name and nothing more', 'She leans in. [[whisper', 'whisper'],
+    ['a parameter name cut short', 'She leans in. [[whisper targ', 'whisper'],
+    ['an alias with a parameter', 'She leans in. [[to="x" [[note title="Dock"]]The ti', 'create_note'],
+  ])('finds %s', (_label, response, name) => {
+    expect(findUnfinishedTextBlock(response)?.name).toBe(name)
+    expect(stripUnfinishedTextBlock(response)).toMatch(/^She leans in\.( \[\[to="x")?$/)
+  })
+
+  it('looks only after the last closed block, and leaves that block alone', () => {
+    const response = '[[rng type="d6" /]] Then [[search]]harbor'
+    expect(findUnfinishedTextBlock(response)).toEqual({ name: 'search', startIndex: response.indexOf('[[search') })
+    expect(stripUnfinishedTextBlock(response)).toBe('[[rng type="d6" /]] Then')
+  })
+
+  it.each([
+    ['no marker', 'Just normal text, cut'],
+    ['closed blocks', '[[search]]harbor[[/search]] [[rng type="d6" /]] and th'],
+    ['a wiki link', 'She points at [[Harbor]] and the [[North Wall]] beyond'],
+    ['a wiki link that shares a loose alias', 'A [[note]] lies on the ta'],
+    ['a wiki link cut short', 'She points at [[Harb'],
+    ['nothing', ''],
+  ])('finds nothing in %s', (_label, response) => {
+    expect(findUnfinishedTextBlock(response)).toBeNull()
+    expect(stripUnfinishedTextBlock(response)).toBe(response)
+  })
+
+  it('reads a very long reply full of openings without stalling', () => {
+    const started = Date.now()
+    expect(findUnfinishedTextBlock('[[a b="'.repeat(5000))).not.toBeNull()
+    expect(findUnfinishedTextBlock('[[Harbor]] '.repeat(20000))).toBeNull()
+    expect(Date.now() - started).toBeLessThan(2000)
   })
 })

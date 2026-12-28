@@ -55,6 +55,7 @@ import { detectToolCallsInResponse, processToolCalls } from './tool-execution.se
 import { buildAssistantToolCallMessage, buildToolResultMessages } from './tool-call-threading'
 import { buildForceFinalMessage, generateIterationSummary, type ResolvedAgentMode } from './agent-mode-resolver.service'
 import { cutOffToolResults, readRequestedToolCalls } from './requested-tool-calls'
+import { submitFinalResponseText } from '@/lib/services/agent-loop/submit-final-response'
 
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { Character } from '@/lib/schemas/types'
@@ -226,7 +227,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
         realWorkIterations++
       }
 
-      const args = submitFinalCall.arguments as { response?: string; summary?: string; confidence?: number }
+      const args = submitFinalCall.arguments as { response?: unknown; summary?: string; confidence?: number }
       agentModeCompleted = true
 
       safeEnqueue(controller, encodeStatusEvent(encoder, {
@@ -245,16 +246,16 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
           chatId,
           iterations: toolIterations,
           proseLength: currentResponse.length,
-          suppressedFinalResponseLength: args.response?.length,
+          suppressedFinalResponseLength: submitFinalResponseText(args.response, '').length,
           summary: args.summary,
           confidence: args.confidence,
         })
       } else {
-        const agentFinalResponse = args.response || currentResponse
+        const agentFinalResponse = submitFinalResponseText(args.response, currentResponse)
         logger.info('Agent mode completed via submit_final_response', {
           chatId,
           iterations: toolIterations,
-          responseLength: agentFinalResponse?.length,
+          responseLength: agentFinalResponse.length,
           summary: args.summary,
           confidence: args.confidence,
         })
@@ -498,15 +499,15 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
               const finalToolCalls = detectToolCallsInResponse(chunk.rawResponse, streaming.effectiveProfile.provider)
               const submitCall = finalToolCalls.find(tc => tc.name === 'submit_final_response')
               if (submitCall) {
-                const args = submitCall.arguments as { response?: string }
-                if (args.response) {
+                const submitted = submitFinalResponseText(submitCall.arguments.response, '')
+                if (submitted) {
                   // Structured answer replaces the streamed prose — captured
                   // offsets no longer map. Drop them (bottom-of-bubble fallback).
                   for (const tm of toolMessages) tm.anchorOffset = undefined
                   // Reasoning offsets are invalid too — drop the segments; the
                   // flat reasoningContent still renders as a leading block.
                   streaming.reasoningSegments = undefined
-                  streaming.fullResponse = args.response
+                  streaming.fullResponse = submitted
                 }
               }
             }

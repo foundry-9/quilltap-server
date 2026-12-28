@@ -51,12 +51,14 @@ export function extractFinishReason(raw: unknown): string | null {
  * hit the token ceiling." Compared case-insensitively so Google's `MAX_TOKENS`,
  * Anthropic's `max_tokens`, OpenAI/OpenAI-compatible `length`, and the
  * Responses API's `max_output_tokens` (OpenAI and Grok, from
- * `incomplete_details.reason`) all match (#228).
+ * `incomplete_details.reason`) all match (#228). So does Anthropic's
+ * `model_context_window_exceeded`: the reply ran into the end of the window.
  */
 export function isTruncatedFinishReason(reason: string | null | undefined): boolean {
   if (!reason) return false;
   const r = reason.toLowerCase();
-  return r === 'max_tokens' || r === 'max_output_tokens' || r === 'length' || r === 'model_length';
+  return r === 'max_tokens' || r === 'max_output_tokens' || r === 'length' || r === 'model_length'
+    || r === 'model_context_window_exceeded';
 }
 
 /**
@@ -77,6 +79,27 @@ export function endedWithoutFinishReason(raw: unknown, provider: string | null |
   if (!provider || !PROVIDERS_STATING_A_FINISH_REASON.has(provider)) return false;
   if (!raw || typeof raw !== 'object') return false;
   return extractFinishReason(raw) === null;
+}
+
+/**
+ * Bundled providers whose every finished reply comes with a raw response that
+ * says why it ended.
+ */
+const PROVIDERS_FINISHING_WITH_A_REASON: ReadonlySet<string> = new Set([
+  'ANTHROPIC', 'GOOGLE', 'GROK', 'LLAMA_CPP', 'OLLAMA', 'OPENAI', 'OPENROUTER',
+]);
+
+/**
+ * Whether a reply's stream was closed before the model had finished, for the
+ * decision to run a tool call written in its text. A missing raw response
+ * counts: OpenAI's and Grok's placeholder ending has none, and an Ollama
+ * stream that is cut has no final chunk at all.
+ *
+ * This is wider than {@link endedWithoutFinishReason}, which decides whether a
+ * reply gets the "may be missing its ending" notice.
+ */
+export function closedBeforeFinishing(raw: unknown, provider: string | null | undefined): boolean {
+  return !!provider && PROVIDERS_FINISHING_WITH_A_REASON.has(provider) && extractFinishReason(raw) === null;
 }
 
 /**

@@ -1,6 +1,6 @@
 # Refactor 5.1: How a reply ended, and one tool loop (S12)
 
-**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S12.P1 has landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of the work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). Every model answer says how it ended, and its text cannot be used as a whole answer until that has been judged. Model JSON is read against a schema. The five tool loops become one. Every tool call is parsed and refused in one place, and a tool can say "done, but a later step failed". An autonomous room's limits are counted from usage accounting instead of the optional LLM log.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S12.P1 and S12.P2 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of the work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). Every model answer says how it ended, and its text cannot be used as a whole answer until that has been judged. Model JSON is read against a schema. The five tool loops become one. Every tool call is parsed and refused in one place, and a tool can say "done, but a later step failed". An autonomous room's limits are counted from usage accounting instead of the optional LLM log.
 
 Line numbers drift, so this spec names files and symbols. Find each site by name before editing. Counts were taken on 2026-12-28 with `ggrep` over `lib` and `server`, leaving out `__tests__`; the pattern is given beside each.
 
@@ -96,13 +96,13 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 | L220 | high | OpenRouter: an error sent partway through a reply is ignored | `plugins/dist/qtap-plugin-openrouter/provider.ts` `streamViaChatCompletions`, `sendViaChatCompletions` | traced | P5 |
 | L221 | high | A room's token, spend and daily limits never apply while the LLM log is off or unreadable | `lib/background-jobs/handlers/autonomous-room-turn.ts` | traced | P36 |
 | L222 | high | A help chat fails on Anthropic after a silent tool call, and most providers lose earlier tool results | `lib/services/help-chat/orchestrator.service.ts`, history built from `getMessages` | traced; the provider's refusal not tested | P4 |
-| L223 | high | A Simple JSON tool call cut off at the output limit is repaired and run | `lib/services/chat-message/text-tool-loop.service.ts` `runTextToolPass` | traced; `jsonrepair` was run | P2 |
+| L223 (#1200) | high | A Simple JSON tool call cut off at the output limit is repaired and run | `lib/services/chat-message/text-tool-loop.service.ts` `runTextToolPass` | traced; `jsonrepair` was run | P2 |
 | L224 | medium | A plugin tool that never answers holds the turn with no limit | `lib/plugins/tool-registry.ts` `executeTool` | traced | P9 |
 | L225 | medium | A reply cut off at the output limit is filed with no notice | `lib/services/chat-message/message-finalizer.service.ts` | traced | P15 |
 | L226 | medium | Ollama, Google, Anthropic, OpenAI and Grok replies closed partway get no notice | `lib/llm/extract-finish-reason.ts` `endedWithoutFinishReason` | traced | P14 (plugin half in P5) |
 | L227 | medium | Answer confirmation can replace a whole reply with a cut-off correction | `lib/services/chat-message/answer-confirmation.service.ts` `parseReaffirmationVerdict` | traced | P17 |
 | L228 | medium | A history sweep moves past a stretch whose draft was cut off or misshapen | `lib/history/draft.ts` `parseHistoryDraft`; `sweep.ts` | traced | P19 |
-| L229 | medium | Anthropic: a stream closed partway runs a half-written tool call with empty arguments | `lib/llm/incomplete-tool-calls.ts` `findIncompleteToolCalls` | traced | P2 |
+| L229 (#1201) | medium | Anthropic: a stream closed partway runs a half-written tool call with empty arguments | `lib/llm/incomplete-tool-calls.ts` `findIncompleteToolCalls` | traced | P2 |
 | L230 | medium | Auto-Configure clears a saved profile's Uncensored mark when no model could judge it | `lib/services/auto-configure.service.ts` `profileUpdateFromAutoConfigure` | traced | P10 |
 | L231 | medium | Summon From Lore and the AI Wizard cut long sources, and Summon skips unreadable files, without saying so | `lib/services/file-content-extractor.ts` `truncated`; `ai-import.service.ts` `buildSourceContext` | traced | P11 |
 | L232 | medium | Auto-Configure saves invented settings from an empty, cut-off or misshapen answer | `lib/services/auto-configure.service.ts` `validateResult`, `analyzeWithProfile` | traced | P21 |
@@ -121,7 +121,7 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 | L245 | low | Answer confirmation gives up, but its model calls go on and are billed | `lib/services/chat-message/answer-confirmation.service.ts` `runAnswerConfirmation` | traced | P24 |
 | L246 | low | Six services call the provider with no key when a profile's key has been deleted | `carina`, `ai-import`, `character-wizard`, `character-optimizer`, `external-prompt-generator`, `auto-configure` services | traced | P12 |
 | L247 | low | The danger classification cache ignores the threshold and custom instructions, and keeps failures | `lib/services/dangerous-content/gatekeeper.service.ts` `classificationCache` | traced | P7 |
-| L248 | low | A final answer sent as an object instead of text breaks the Salon and help replies | `lib/services/chat-message/native-tool-loop.service.ts` `runNativeToolLoop` | traced | P2 |
+| L248 (#1202) | low | A final answer sent as an object instead of text breaks the Salon and help replies | `lib/services/chat-message/native-tool-loop.service.ts` `runNativeToolLoop` | traced | P2 |
 | L249 | low | A custom tool whose announcement fails is reported failed after its effects landed | `lib/tools/handlers/run-custom-handler.ts` `executeRunCustomTool` | traced | P31 |
 
 An API key that is switched off (`isActive: false`) is still sent for any profile that names it. S5 left the ruling to this spec: the call is refused (P12). It is not in the ledger; P12 writes the failing test and files the issue.
@@ -858,5 +858,26 @@ Departures:
 - A gate came early: `__tests__/unit/lib/tools/parse-tool-input.test.ts` fails on a parse that falls back to the raw arguments. The gate of P31 covers more and can replace it.
 
 Left for P31: `computedToolEffect` parses the raw arguments, blanks included, so `doc_open_document` with `create: null` counts as a write when its effect is judged. That is the stricter reading, as before. The `validate*Input` functions stay until P32, as planned.
+
+### S12.P2 — 2026-12-28
+
+L223, L229 and L248 were reproduced and are fixed. Nothing was struck.
+
+Landed as planned: `textToolCallCutOff` in `requested-tool-calls.ts`, asked by `runTextToolPass` for every reply; a cut-off batch answered with `cutOffToolResults` in the strategy's framing, within the round limit; Anthropic's `content` blocks in `findIncompleteToolCalls`; `model_context_window_exceeded` as a limit; `submitFinalResponseText` in its own module, used at both places in `runNativeToolLoop` and in the help chat.
+
+Departures and choices:
+
+- The core and the help chat ask through `readRequestedTextBlockCalls`, which returns the calls, `cutOff` and the prose, so the text-block branch is not written twice. P25's port can take it over.
+- `textToolCallCutOff` also condemns a reply whose stream closed early, as §5.7 says, with a table of the providers that always give a reason (`closedBeforeFinishing`, `lib/llm/extract-finish-reason.ts`). It counts a missing raw response, which is what the OpenAI and Grok placeholder and a cut Ollama stream leave. It is the first group of `PROVIDER_ENDINGS`; P13 replaces it. `endedWithoutFinishReason` and the notice are unchanged until P14.
+- Every call in an Anthropic message with no `stop_reason` is refused, the finished ones included.
+- The half-written text block is also reported to the model, as a half-written native call is, also when the opening marker itself was cut.
+- An unclosed marker is stripped only from a reply that was cut off or stopped. In a finished reply everything after the marker is prose, and stripping it would lose the text. A marker with no parameters counts only under a tool's own name, so a wiki link is not taken for a call. A stopped console or help reply loses it too.
+- The fixture of `text-tool-loop.service.test.ts` named Google, which always states a reason, on replies with none. It now names a generic server.
+
+Left for later rows:
+
+- A Simple JSON call cut off by a server that may omit its reason still runs when the server gave none. Only the ending can tell (§5.7), and P13 does not change that.
+- A Simple JSON call in a reply that a provider's filter ended partway (`content_filter`) is still repaired and run. That is the `refused` ending; P13 and P25 decide what a refused reply's calls do.
+- `makePreservePartialOnError` saves the partial reply of a failed first stream with its tool markers in it, in every text format.
 
 **High-severity items and early guards.** L218, L222 and L223 (P1, P4, P2) and L220 (P5) need nothing built. L219 and L221 were behind larger phases and were split: P37 and P36 are the guards, and P18 and P8 keep the rest. No high item of this spec waits for a foundation.

@@ -9,6 +9,11 @@
  * `readRequestedToolCalls` (`lib/services/chat-message/requested-tool-calls.ts`),
  * so it can tell the model the call was cut off.
  *
+ * Anthropic's parser skips nothing: a call whose arguments had not arrived when
+ * the stream closed is handed over with none. Its message then has no
+ * `stop_reason`, and every call in it counts as unfinished, because Anthropic
+ * states a reason on every message it finishes.
+ *
  * Only a reply the provider reports as cut off, or one that gives no finish
  * reason at all, should be read this way: the caller checks first.
  *
@@ -17,7 +22,7 @@
 
 import { parseJsonOr } from '@/lib/utils/safe-json'
 
-/** A call the parser skipped. Its arguments cannot be read, so they are empty. */
+/** A call that was cut off. Its arguments cannot be trusted, so they are empty. */
 export interface IncompleteToolCall {
   name: string
   arguments: Record<string, unknown>
@@ -71,11 +76,26 @@ function namedCalls(raw: unknown): Array<{ name: string; args: string; callId?: 
   return calls
 }
 
-/** The named function calls in a raw response whose arguments were cut off. */
+/** The calls of an Anthropic message that ended with no `stop_reason`. */
+function unfinishedAnthropicCalls(raw: unknown): IncompleteToolCall[] {
+  if (!raw || typeof raw !== 'object') return []
+  const message = raw as { type?: unknown; stop_reason?: unknown; content?: unknown }
+  if (message.type !== 'message' || message.stop_reason !== null || !Array.isArray(message.content)) return []
+  const calls: IncompleteToolCall[] = []
+  for (const entry of message.content) {
+    const block = entry as { type?: unknown; id?: unknown; name?: unknown } | null
+    if (block?.type !== 'tool_use' || typeof block.name !== 'string' || !block.name) continue
+    calls.push({ name: block.name, arguments: {}, callId: typeof block.id === 'string' && block.id ? block.id : undefined })
+  }
+  return calls
+}
+
+/** The named function calls in a raw response that were cut off. */
 export function findIncompleteToolCalls(raw: unknown): IncompleteToolCall[] {
-  return namedCalls(raw)
+  const halfWritten = namedCalls(raw)
     .filter((call) => !isWholeArguments(call.args))
     .map(({ name, callId }) => ({ name, arguments: {}, callId }))
+  return [...halfWritten, ...unfinishedAnthropicCalls(raw)]
 }
 
 /**

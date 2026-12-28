@@ -50,6 +50,7 @@ import {
   runToolLoopCore,
 } from '@/lib/services/agent-loop/tool-loop-core'
 import { stripTextBlockMarkersFromResponse } from '@/lib/services/chat-message/pseudo-tool.service'
+import { stripUnfinishedTextBlock } from '@/lib/tools/legacy/text-block-parser'
 import { triggerContextSummaryCheck } from '@/lib/services/chat-message/memory-trigger.service'
 import { resolveToolResultVerbatimTurns } from '@/lib/llm/connection-profile-utils'
 import { applyImageTransportBudget } from '@/lib/chat/image-transport-budget'
@@ -562,7 +563,7 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
   // Stopped, by the operator or by the lock. As with a stopped Salon turn, what
   // reached the screen is the reply, and the thinking goes.
   if (loop.kind !== 'done') {
-    const kept = (useTextBlockTools ? stripTextBlockMarkersFromResponse(streamedText) : streamedText).trim()
+    const kept = (useTextBlockTools ? stripTextBlockMarkersFromResponse(stripUnfinishedTextBlock(streamedText)) : streamedText).trim()
     const byLock = isCurrentRunStopped()
     logger.info('Console turn stopped; keeping what streamed', {
       persona: persona.label,

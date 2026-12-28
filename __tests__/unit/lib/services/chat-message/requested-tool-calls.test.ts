@@ -6,7 +6,7 @@
 
 import { cutOffToolResults, readRequestedToolCalls } from '@/lib/services/chat-message/requested-tool-calls'
 import { detectToolCallsInResponse } from '@/lib/services/chat-message/tool-execution.service'
-import { parseOpenAIToolCalls } from '@quilltap/plugin-sdk/runtime'
+import { parseAnthropicToolCalls, parseOpenAIToolCalls } from '@quilltap/plugin-sdk/runtime'
 
 jest.mock('@/lib/services/chat-message/tool-execution.service', () => ({ detectToolCallsInResponse: jest.fn() }))
 
@@ -51,6 +51,35 @@ describe('readRequestedToolCalls', () => {
 
   it('does not call a reply cut off that gave another reason', () => {
     expect(read(reply('tool_calls', WHOLE, HALF))).toEqual({ ids: ['c1'], cutOff: null })
+  })
+})
+
+// Anthropic's plugin opens a call with `input: {}` and fills it when the block
+// closes, so a stream closed partway hands over a call with no arguments (L229).
+describe('readRequestedToolCalls, an Anthropic message', () => {
+  const HALF_USE = { type: 'tool_use', id: 'toolu-1', name: 'doc_write_file', input: {} }
+  const WHOLE_USE = { type: 'tool_use', id: 'toolu-0', name: 'roll_dice', input: { sides: 20 } }
+  const message = (stop_reason: string | null, ...content: unknown[]) => ({ type: 'message', role: 'assistant', content, stop_reason })
+
+  beforeEach(() => {
+    jest.mocked(detectToolCallsInResponse).mockImplementation((raw) => parseAnthropicToolCalls(raw) as never)
+  })
+
+  it('takes a call in a message with no stop reason for a cut-off one, once', () => {
+    expect(read(message(null, HALF_USE), 'ANTHROPIC')).toEqual({ ids: ['toolu-1'], cutOff: 'no-finish-reason' })
+  })
+
+  it('runs none of its calls, the finished ones included, and keeps their order', () => {
+    expect(read(message(null, WHOLE_USE, HALF_USE), 'ANTHROPIC')).toEqual({ ids: ['toolu-0', 'toolu-1'], cutOff: 'no-finish-reason' })
+  })
+
+  it('names the context window as a limit', () => {
+    expect(read(message('model_context_window_exceeded', HALF_USE), 'ANTHROPIC')).toEqual({ ids: ['toolu-1'], cutOff: 'output-limit' })
+  })
+
+  it('runs a call with no arguments from a finished message, and finds nothing in one that asks for no tool', () => {
+    expect(read(message('tool_use', HALF_USE), 'ANTHROPIC')).toEqual({ ids: ['toolu-1'], cutOff: null })
+    expect(read(message(null, { type: 'text', text: 'Once' }), 'ANTHROPIC')).toEqual({ ids: [], cutOff: null })
   })
 })
 

@@ -1,4 +1,4 @@
-import { extractFinishReason, extractRefusalText, isTruncatedFinishReason, endedWithoutFinishReason } from '../extract-finish-reason';
+import { closedBeforeFinishing, extractFinishReason, extractRefusalText, isTruncatedFinishReason, endedWithoutFinishReason } from '../extract-finish-reason';
 
 describe('extractFinishReason', () => {
   it('reads OpenAI Chat Completions / Z.AI / OpenRouter shape', () => {
@@ -47,6 +47,7 @@ describe('isTruncatedFinishReason', () => {
     expect(isTruncatedFinishReason('length')).toBe(true);
     expect(isTruncatedFinishReason('model_length')).toBe(true);
     expect(isTruncatedFinishReason('max_output_tokens')).toBe(true); // Responses API (#228)
+    expect(isTruncatedFinishReason('model_context_window_exceeded')).toBe(true); // Anthropic
   });
 
   it('does not match a natural stop or a missing reason', () => {
@@ -54,6 +55,23 @@ describe('isTruncatedFinishReason', () => {
     expect(isTruncatedFinishReason('stop')).toBe(false);
     expect(isTruncatedFinishReason(null)).toBe(false);
     expect(isTruncatedFinishReason(undefined)).toBe(false);
+  });
+});
+
+describe('closedBeforeFinishing', () => {
+  it('takes a missing reason, or no raw response at all, for a closed stream from a provider that always gives one', () => {
+    expect(closedBeforeFinishing({ type: 'message', stop_reason: null }, 'ANTHROPIC')).toBe(true);
+    expect(closedBeforeFinishing({ candidates: [{}] }, 'GOOGLE')).toBe(true);
+    expect(closedBeforeFinishing({ choices: [{ finish_reason: null }] }, 'OPENROUTER')).toBe(true);
+    expect(closedBeforeFinishing(undefined, 'OPENAI')).toBe(true);
+    expect(closedBeforeFinishing(null, 'OLLAMA')).toBe(true);
+  });
+
+  it('says nothing about a stated reason, or a provider that may leave it out', () => {
+    expect(closedBeforeFinishing({ choices: [{ finish_reason: 'stop' }] }, 'OLLAMA')).toBe(false);
+    expect(closedBeforeFinishing({ choices: [{ finish_reason: null }] }, 'OPENAI_COMPATIBLE')).toBe(false);
+    expect(closedBeforeFinishing(undefined, 'DEEPSEEK')).toBe(false);
+    expect(closedBeforeFinishing(undefined, undefined)).toBe(false);
   });
 });
 

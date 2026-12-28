@@ -848,3 +848,56 @@ describe('native-tool-loop.service — thinking blocks (#548)', () => {
     expect(streaming.thinkingBlocks).toBeUndefined()
   })
 })
+
+// The `response` argument is model-written JSON, not always a string (L248).
+describe('native-tool-loop.service — a final answer that is not text', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    streamMessageCalls.length = 0
+    nextStreamMessageScripts = []
+    nextStreamMessageBehaviours = []
+    mockDetectToolCalls.mockReset()
+    mockProcessToolCalls.mockReset()
+  })
+
+  const agentMode = { enabled: true, maxTurns: 5, enabledSource: 'chat', flavor: 'research' }
+  const submit = (response: unknown) => [{ name: 'submit_final_response', arguments: { response }, callId: 'tc-s' }]
+
+  async function submitAfterWork(response: unknown) {
+    mockDetectToolCalls
+      .mockReturnValueOnce([{ name: 'doc_open_file', arguments: { path: 'a.md' }, callId: 'tc-1' }])
+      .mockReturnValueOnce(submit(response))
+    mockProcessToolCalls.mockResolvedValueOnce({
+      toolMessages: [{ toolName: 'doc_open_file', content: 'opened', callId: 'tc-1', success: true }],
+      generatedImagePaths: [],
+    })
+    nextStreamMessageScripts = [[{ content: 'Done.' }, { done: true, rawResponse: { id: 'raw-2' } }]]
+    const opts = makeBaseOpts({ agentMode })
+    await runNativeToolLoop(opts as any)
+    return opts.streaming.fullResponse
+  }
+
+  it('writes an object out as JSON after real tool work', async () => {
+    const text = await submitAfterWork({ summary: 'Two ships' })
+    expect(typeof text).toBe('string')
+    expect(JSON.parse(text)).toEqual({ summary: 'Two ships' })
+  })
+
+  it('keeps the prose when the answer is a number', async () => {
+    expect(await submitAfterWork(42)).toBe('Done.')
+  })
+
+  it('writes an object out as JSON on the forced final pass', async () => {
+    mockDetectToolCalls
+      .mockReturnValueOnce([{ name: 'doc_open_file', arguments: {}, callId: 'tc-1' }])
+      .mockReturnValueOnce(submit({ summary: 'Two ships' }))
+    mockProcessToolCalls.mockResolvedValueOnce({ toolMessages: [], generatedImagePaths: [] })
+    nextStreamMessageScripts = [
+      [{ done: true, rawResponse: { id: 'raw-2' } }],
+      [{ content: 'Prose.' }, { done: true, rawResponse: { id: 'raw-3' } }],
+    ]
+    const opts = makeBaseOpts({ agentMode: { ...agentMode, maxTurns: 1 } })
+    await runNativeToolLoop(opts as any)
+    expect(JSON.parse(opts.streaming.fullResponse)).toEqual({ summary: 'Two ships' })
+  })
+})

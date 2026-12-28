@@ -567,6 +567,10 @@ Check that **Supports image attachments (vision input)** is ticked and the model
 
 Check that **Allow tool use** is ticked, that the profile does not show **No Tools**, and that the chat's tool settings allow the tool. For a local model, try **Simple JSON** in **Tool format**.
 
+### A tool call failed because it was cut off
+
+The model reached its output limit, or the connection closed, while it was still writing the call. Quilltap does not run half a call, or any other call in the same reply. It tells the model what happened and lets it try again. If this keeps happening, raise **Max Tokens** or empty the box to use the provider's own limit.
+
 ### A profile I deleted is still in a chat
 
 Chats and characters that used a deleted profile need another one chosen.

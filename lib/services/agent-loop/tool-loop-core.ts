@@ -37,7 +37,7 @@ import {
   processToolCalls,
   type StreamController,
 } from '@/lib/services/chat-message/tool-execution.service'
-import { cutOffToolResults, readRequestedToolCalls, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
+import { cutOffToolResults, readRequestedTextBlockCalls, readRequestedToolCalls, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
 import {
   buildAssistantToolCallMessage,
   buildToolResultMessages,
@@ -47,11 +47,8 @@ import {
   buildNativeToolSystemInstructions,
   checkShouldUseTextBlockTools,
   buildTextBlockSystemInstructions,
-  parseTextBlocksFromResponse,
-  stripTextBlockMarkersFromResponse,
   type TextBlockEnabledToolOptions,
 } from '@/lib/services/chat-message/pseudo-tool.service'
-import { hasTextBlockMarkers } from '@/lib/tools'
 import {
   buildAgentModeInstructions,
   buildForceFinalMessage,
@@ -61,7 +58,7 @@ import {
 import { normalizeToolCallSignature, type ResearchLoopGuard } from '@/lib/services/console-engine/loop-guard'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { endedWithoutFinishReason, extractFinishReason } from '@/lib/llm/extract-finish-reason'
-import { getErrorMessage } from '@/lib/error-utils'
+import { submitFinalResponseText } from './submit-final-response'
 
 const logger = createServiceLogger('ToolLoopCore')
 
@@ -275,37 +272,6 @@ export type ToolLoopCoreResult =
  * Run the agent loop to an answer (or an abort). Never salvages: a run that
  * ends with no answer returns an empty `response` and the caller words it.
  */
-/**
- * The text a `submit_final_response` call submits. Its `response` argument is
- * model-written and not always a string: a non-empty string is taken as is,
- * an object or array is written out as JSON, and anything else (empty,
- * missing, a number) falls back to the prose the model wrote around the call.
- * A non-string must never become the response: the text helpers downstream
- * (`extractSubmitFinalResponseFromText`) call string methods on it.
- */
-export function submitFinalResponseText(value: unknown, fallback: string): string {
-  if (typeof value === 'string') return value.length > 0 ? value : fallback
-  if (value !== null && typeof value === 'object') {
-    try {
-      const json = JSON.stringify(value, null, 2)
-      logger.debug('submit_final_response carried a non-string response; writing it out as JSON', {
-        kind: Array.isArray(value) ? 'array' : 'object',
-        length: json?.length ?? 0,
-      })
-      if (typeof json === 'string' && json.length > 0) return json
-    } catch (error) {
-      logger.debug('submit_final_response response could not be written out as JSON; using the prose', {
-        error: getErrorMessage(error),
-      })
-    }
-    return fallback
-  }
-  if (value !== undefined && value !== null) {
-    logger.debug('submit_final_response carried a non-text response; using the prose', { type: typeof value })
-  }
-  return fallback
-}
-
 export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLoopCoreResult> {
   const {
     messages,
@@ -412,7 +378,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
     // Detect tool calls (native or text-block).
     let hasToolCalls = false
     let toolCallsToProcess: LoopToolCall[] | null = null
-    // Why native calls came in a reply that was cut off, or null. None of a
+    // Why the calls came in a reply that was cut off, or null. None of a
     // cut-off reply's calls is run, not even the whole ones (#1082, #1091).
     let callsCutOff: ToolCallCutOff | null = null
 
@@ -423,12 +389,13 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
         hasToolCalls = true
         callsCutOff = requested.cutOff
       }
-    } else if (useTextBlockTools && hasTextBlockMarkers(currentResponse)) {
-      const parsed = parseTextBlocksFromResponse(currentResponse)
-      if (parsed.length > 0) {
-        toolCallsToProcess = parsed
+    } else if (useTextBlockTools) {
+      const requested = readRequestedTextBlockCalls(rawResponse, connectionProfile.provider, currentResponse)
+      if (requested.toolCalls.length > 0) {
+        toolCallsToProcess = requested.toolCalls
         hasToolCalls = true
-        currentResponse = stripTextBlockMarkersFromResponse(currentResponse)
+        callsCutOff = requested.cutOff
+        currentResponse = requested.prose
       }
     }
 

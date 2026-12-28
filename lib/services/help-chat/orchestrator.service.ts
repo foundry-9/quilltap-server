@@ -35,7 +35,7 @@ import {
   saveToolMessages,
   createToolContext,
 } from '@/lib/services/chat-message/tool-execution.service'
-import { cutOffToolResults, readRequestedToolCalls, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
+import { cutOffToolResults, readRequestedTextBlockCalls, readRequestedToolCalls, type RequestedTextToolCall, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
 import {
   buildAssistantToolCallMessage,
   buildToolResultMessages,
@@ -45,11 +45,11 @@ import {
   buildNativeToolSystemInstructions,
   checkShouldUseTextBlockTools,
   buildTextBlockSystemInstructions,
-  parseTextBlocksFromResponse,
   stripTextBlockMarkersFromResponse,
   determineTextBlockToolOptions,
 } from '@/lib/services/chat-message/pseudo-tool.service'
-import { hasTextBlockMarkers } from '@/lib/tools'
+import { stripUnfinishedTextBlock } from '@/lib/tools/legacy/text-block-parser'
+import { submitFinalResponseText } from '@/lib/services/agent-loop/submit-final-response'
 import {
   buildAgentModeInstructions,
   buildForceFinalMessage,
@@ -476,7 +476,9 @@ async function processHelpResponse(
     if (isCurrentTurnStopped()) stopped = true
 
     if (stopped) {
-      fullResponse = useTextBlockTools ? stripTextBlockMarkersFromResponse(currentResponse) : currentResponse
+      fullResponse = useTextBlockTools
+        ? stripTextBlockMarkersFromResponse(stripUnfinishedTextBlock(currentResponse))
+        : currentResponse
       logger.info('Help chat reply stopped; keeping what streamed', {
         chatId,
         by: isCurrentRunStopped() ? 'lock' : 'operator',
@@ -492,7 +494,7 @@ async function processHelpResponse(
     // Check for tool calls
     let hasToolCalls = false
     let toolCallsToProcess: Array<{ name: string; arguments: Record<string, unknown>; callId?: string }> | null = null
-    // Set to the cause when native calls came in a reply that was cut off and a
+    // Set to the cause when calls came in a reply that was cut off and a
     // turn is left to ask again: none of them runs, and a submit_final_response
     // among them is not taken as the answer (#1083). On the last turn nothing
     // runs either way.
@@ -500,29 +502,27 @@ async function processHelpResponse(
     lastReplyCutOff = isTruncatedFinishReason(extractFinishReason(rawResponse))
     lastReplyUnexplained = endedWithoutFinishReason(rawResponse, connectionProfile.provider)
 
+    let requested: { toolCalls: RequestedTextToolCall[]; cutOff: ToolCallCutOff | null } | null = null
     if (modelSupportsNativeTools && !useTextBlockTools) {
-      const requested = readRequestedToolCalls(rawResponse, connectionProfile.provider)
-      if (requested.toolCalls.length > 0) {
-        toolCallsToProcess = requested.toolCalls
-        hasToolCalls = true
-        if (requested.cutOff) {
-          retryCutOffCalls = agentTurnCount < maxAgentTurns ? requested.cutOff : null
-          logger.warn('Help chat tool call(s) cut off; not running them', {
-            cutOff: requested.cutOff,
-            chatId,
-            characterName: character.name,
-            turn: agentTurnCount,
-            toolNames: requested.toolCalls.map(tc => tc.name),
-            willRetry: retryCutOffCalls !== null,
-          })
-        }
-      }
-    } else if (useTextBlockTools && hasTextBlockMarkers(currentResponse)) {
-      const parsed = parseTextBlocksFromResponse(currentResponse)
-      if (parsed.length > 0) {
-        toolCallsToProcess = parsed
-        hasToolCalls = true
-        currentResponse = stripTextBlockMarkersFromResponse(currentResponse)
+      requested = readRequestedToolCalls(rawResponse, connectionProfile.provider)
+    } else if (useTextBlockTools) {
+      const textCalls = readRequestedTextBlockCalls(rawResponse, connectionProfile.provider, currentResponse)
+      currentResponse = textCalls.prose
+      requested = textCalls
+    }
+    if (requested && requested.toolCalls.length > 0) {
+      toolCallsToProcess = requested.toolCalls
+      hasToolCalls = true
+      if (requested.cutOff) {
+        retryCutOffCalls = agentTurnCount < maxAgentTurns ? requested.cutOff : null
+        logger.warn('Help chat tool call(s) cut off; not running them', {
+          cutOff: requested.cutOff,
+          chatId,
+          characterName: character.name,
+          turn: agentTurnCount,
+          toolNames: requested.toolCalls.map(tc => tc.name),
+          willRetry: retryCutOffCalls !== null,
+        })
       }
     }
 
@@ -536,7 +536,7 @@ async function processHelpResponse(
       const submitCall = toolCallsToProcess.find((tc) =>
         tc.name === 'submit_final_response'
       )
-      const finalContent = (submitCall?.arguments?.response as string) || currentResponse
+      const finalContent = submitFinalResponseText(submitCall?.arguments?.response, currentResponse)
       if (finalContent && finalContent !== currentResponse) {
         // The LLM put the response in the tool call, send it as content
         safeEnqueue(controller, encodeContentChunk(encoder, finalContent))

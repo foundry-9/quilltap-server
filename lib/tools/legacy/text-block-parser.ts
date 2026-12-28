@@ -497,3 +497,47 @@ export function hasTextBlockMarkers(response: string): boolean {
   // Also matches backslash-escaped quotes: [[WORD param=\"value\"]]
   return /\[\[\w+[\s\w="'\\\/]*\]\]/i.test(response)
 }
+
+/** Every tool name the markers map to. */
+const TEXT_BLOCK_TOOL_NAMES: ReadonlySet<string> = new Set(Object.values(TEXT_BLOCK_TOOL_NAME_MAP))
+
+/** A whole opening tag at the start of the text. */
+const OPENING_TAG = /^\[\[\w+((?:\s+\w+\s*=\s*(?:\\?"[^"\\]*(?:\\.[^"\\]*)*\\?"|'[^']*'))*)\s*\]\]/
+
+/** An opening tag the text ends inside of: in its parameters, or before any. */
+const OPENING_TAG_IN_PARAMS = /^\[\[\w+\s+\w+\s*=/
+const OPENING_TAG_WITHOUT_PARAMS = /^\[\[\w+\s*(?:\w*|\/?\]?)$/
+
+/**
+ * The call a reply was still writing when it ended: a marker opened after the
+ * last closed block and never closed, or cut off inside its opening tag. Null
+ * when there is none.
+ *
+ * Ask only about a reply that was cut off. In a finished one an unclosed marker
+ * is something the model wrote, and everything after it is prose. A marker with
+ * no parameters counts only under a tool's own name, so that a `[[wiki link]]`
+ * or a loose alias such as `[[note]]` is not taken for a call.
+ */
+export function findUnfinishedTextBlock(response: string): { name: string; startIndex: number } | null {
+  const closed = parseTextBlockCalls(response)
+  const from = closed.reduce((end, block) => Math.max(end, block.endIndex), 0)
+  const tail = response.slice(from)
+
+  for (const match of tail.matchAll(/\[\[(\w+)/g)) {
+    const rest = tail.slice(match.index)
+    const name = mapTextBlockToolName(match[1])
+    const isToolName = TEXT_BLOCK_TOOL_NAMES.has(match[1].toLowerCase())
+    const opening = OPENING_TAG.exec(rest)
+    const unfinished = opening
+      ? opening[1] !== '' || isToolName
+      : !rest.includes(']]') && (OPENING_TAG_IN_PARAMS.test(rest) || (isToolName && OPENING_TAG_WITHOUT_PARAMS.test(rest)))
+    if (unfinished) return { name, startIndex: from + match.index }
+  }
+  return null
+}
+
+/** The reply without the call it was still writing when it was cut off. */
+export function stripUnfinishedTextBlock(response: string): string {
+  const unfinished = findUnfinishedTextBlock(response)
+  return unfinished ? response.slice(0, unfinished.startIndex).trimEnd() : response
+}

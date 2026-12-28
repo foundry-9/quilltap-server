@@ -5,7 +5,7 @@
  * at the next `text.trim()` (`extractSubmitFinalResponseFromText`).
  */
 
-import { submitFinalResponseText } from '@/lib/services/agent-loop/tool-loop-core'
+import { submitFinalResponseText } from '@/lib/services/agent-loop/submit-final-response'
 import { extractSubmitFinalResponseFromText } from '@/lib/services/chat-message/agent-mode-resolver.service'
 
 jest.mock('@/lib/services/chat-message/streaming.service', () => ({ streamMessage: jest.fn() }))

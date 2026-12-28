@@ -48,14 +48,10 @@ const mockSafeEnqueue = jest.fn((controller: { enqueue: (chunk: unknown) => void
 const mockEncodeContentChunk = jest.fn((_encoder: TextEncoder, text: string) => ({ contentChunk: text }))
 const mockEncodeStatusEvent = jest.fn((_encoder: TextEncoder, payload: unknown) => ({ status: payload }))
 
-jest.mock('@/lib/logging/create-logger', () => ({
-  createServiceLogger: jest.fn(() => ({
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-  })),
-}))
+jest.mock('@/lib/logging/create-logger', () => {
+  const create = () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() })
+  return { createServiceLogger: create, createLogger: create }
+})
 
 jest.mock('@/lib/services/chat-message/streaming.service', () => ({
   streamMessage: (opts: Record<string, unknown>) => mockStreamMessageImpl(opts),
@@ -78,11 +74,17 @@ jest.mock('@/lib/services/chat-message/tool-execution.service', () => ({
 const {
   runTextToolPass,
 } = require('@/lib/services/chat-message/text-tool-loop.service') as typeof import('@/lib/services/chat-message/text-tool-loop.service')
+const {
+  unfinishedTextBlockCalls,
+} = require('@/lib/services/chat-message/requested-tool-calls') as typeof import('@/lib/services/chat-message/requested-tool-calls')
+const simpleJson = require('@/lib/tools/simple-json-parser') as typeof import('@/lib/tools/simple-json-parser')
+const textBlock = require('@/lib/tools/legacy/text-block-parser') as typeof import('@/lib/tools/legacy/text-block-parser')
 
 function makeStreaming(overrides: Partial<Record<string, unknown>> = {}) {
   return {
     fullResponse: 'plain narration <tool_use>foo</tool_use>',
-    effectiveProfile: { provider: 'GOOGLE', modelName: 'gemini', baseUrl: null } as any,
+    // A generic server: it may leave the finish reason out, as these replies do.
+    effectiveProfile: { provider: 'OPENAI_COMPATIBLE', modelName: 'local', baseUrl: null } as any,
     effectiveApiKey: 'k',
     usage: null,
     cacheUsage: null,
@@ -432,6 +434,147 @@ describe('text-tool-loop.service', () => {
 
       const sent = streamMessageCalls[0]!
       expect(sent.stop).toBeUndefined()
+    })
+  })
+
+  // A reply cut off partway through a call: the parser repairs half a Simple
+  // JSON call into a whole one, so only the reply's ending tells (L223).
+  describe('a reply that was cut off', () => {
+    const ended = (finish_reason: string | null) => ({ choices: [{ finish_reason }] })
+    const ANSWER: ChunkLike[] = [{ content: 'She waits.' }, { done: true, rawResponse: ended('stop') }]
+
+    const simpleJsonStrategy = () => ({
+      name: 'simple-json' as const,
+      hasMarkers: simpleJson.hasSimpleJsonMarkers,
+      parse: (r: string) => simpleJson.parseSimpleJsonCalls(r).map(simpleJson.convertSimpleJsonToToolCallRequest),
+      strip: simpleJson.stripSimpleJsonMarkers,
+      formatToolResult: (name: string, content: string) => `<tool_result name="${name}">\n${content}\n</tool_result>`,
+      stopSequences: ['</tool_call>'],
+    })
+    const textBlockStrategy = () => ({
+      name: 'text-block' as const,
+      hasMarkers: textBlock.hasTextBlockMarkers,
+      parse: (r: string) => textBlock.parseTextBlockCalls(r).map(textBlock.convertTextBlockToToolCallRequest),
+      strip: textBlock.stripTextBlockMarkers,
+      parseUnfinished: unfinishedTextBlockCalls,
+      stripUnfinished: textBlock.stripUnfinishedTextBlock,
+      formatToolResult: (name: string, content: string) => `[Tool Result: ${name}]\n${content}`,
+    })
+    /** One pass over `text`, which ended as `raw` says. */
+    async function run(strategy: unknown, text: string, raw: unknown, provider = 'OPENAI_COMPATIBLE') {
+      const opts = makeBaseOpts({
+        strategy,
+        streaming: makeStreaming({
+          fullResponse: text,
+          rawResponse: raw,
+          effectiveProfile: { provider, modelName: 'm', baseUrl: null },
+        }),
+      })
+      await runTextToolPass(opts as any)
+      return opts
+    }
+    const sentMessages = (call: number) => streamMessageCalls[call]!.messages as Array<{ role: string; content: string }>
+
+    const HALF_WHISPER = 'She leans in. <tool_call>{"name":"whisper","arguments":{"target":"Ada","message":"Meet me at the dock at nin'
+    const WHOLE_WHISPER = 'She leans in. <tool_call>{"name":"whisper","arguments":{"target":"Ada","message":"Meet me at nine."}}'
+
+    it('does not run a Simple JSON whisper cut off at the output limit, and tells the model', async () => {
+      nextStreamMessageChunks = ANSWER
+      const opts = await run(simpleJsonStrategy(), HALF_WHISPER, ended('length'))
+
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(streamMessageCalls).toHaveLength(1)
+      const messages = sentMessages(0)
+      expect(messages[1]).toMatchObject({ role: 'assistant', content: HALF_WHISPER })
+      expect(messages[2].role).toBe('user')
+      expect(messages[2].content).toContain('<tool_result name="whisper">')
+      expect(messages[2].content).toContain('NOT executed')
+      expect(messages[2].content).toContain('output token limit')
+      expect(opts.toolMessages).toEqual([expect.objectContaining({ toolName: 'whisper', success: false })])
+      expect(opts.streaming.fullResponse).toBe('She leans in.\n\nShe waits.')
+    })
+
+    it.each([
+      ['a context window that ran out (Anthropic)', 'ANTHROPIC', { type: 'message', stop_reason: 'model_context_window_exceeded', content: [] }],
+      ['an Anthropic message with no stop reason', 'ANTHROPIC', { type: 'message', stop_reason: null, content: [] }],
+      ['no reason from OpenRouter', 'OPENROUTER', ended(null)],
+      ['the OpenAI placeholder ending, which has no raw response', 'OPENAI', undefined],
+      ['an Ollama stream with no closing chunk', 'OLLAMA', null],
+    ])('does not run a Simple JSON call after %s', async (_label, provider, raw) => {
+      nextStreamMessageChunks = [{ content: 'She waits.' }, { done: true, rawResponse: { type: 'message', stop_reason: 'end_turn', choices: [{ finish_reason: 'stop' }] } }]
+      await run(simpleJsonStrategy(), HALF_WHISPER, raw, provider)
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(sentMessages(0)[2].content).toContain('NOT executed')
+    })
+
+    it('runs a whole Simple JSON call, also from a server that never states a reason', async () => {
+      nextStreamMessageChunks = ANSWER
+      await run(simpleJsonStrategy(), WHOLE_WHISPER, ended('stop'), 'OPENROUTER')
+      await run(simpleJsonStrategy(), WHOLE_WHISPER, ended(null))
+      expect(mockProcessToolCalls).toHaveBeenCalledTimes(2)
+    })
+
+    it('judges each continuation by its own ending, one with no closing chunk included', async () => {
+      streamMessageChunkQueue = [[{ content: HALF_WHISPER }], ANSWER]
+      await run(simpleJsonStrategy(), WHOLE_WHISPER, ended('stop'), 'OLLAMA')
+      expect(mockProcessToolCalls).toHaveBeenCalledTimes(1)
+      expect(streamMessageCalls).toHaveLength(2)
+      expect(sentMessages(1)[4].content).toContain('NOT executed')
+    })
+
+    it('stops asking at the round limit, and does not take the retries for repeated calls', async () => {
+      nextStreamMessageChunks = [{ content: HALF_WHISPER }, { done: true, rawResponse: ended('length') }]
+      await run(simpleJsonStrategy(), HALF_WHISPER, ended('length'))
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(streamMessageCalls).toHaveLength(5)
+      expect(JSON.stringify(streamMessageCalls)).not.toContain('already called the same tool')
+    })
+
+    it('runs none of a cut-off reply\'s text blocks, the closed ones included, and saves no open marker', async () => {
+      nextStreamMessageChunks = ANSWER
+      const opts = await run(
+        textBlockStrategy(),
+        'Dice first. [[rng type="d6"/]] [[whisper to="Ada"]]Meet me at the do',
+        ended('length'),
+      )
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(opts.toolMessages.map((tm: { toolName: string; success: boolean }) => [tm.toolName, tm.success])).toEqual([
+        ['rng', false],
+        ['whisper', false],
+      ])
+      expect(opts.streaming.fullResponse).toBe('Dice first.\n\nShe waits.')
+    })
+
+    it('tells the model when the opening marker itself was cut off', async () => {
+      nextStreamMessageChunks = ANSWER
+      const opts = await run(textBlockStrategy(), 'She leans in. [[whisper to="Ad', ended('length'))
+      expect(sentMessages(0)[2].content).toContain('[Tool Result: whisper]')
+      expect(opts.streaming.fullResponse).toBe('She leans in.\n\nShe waits.')
+    })
+
+    it('is wired into the pass a Salon turn runs, in both text formats', async () => {
+      const { runTurnTextToolPasses } = require('@/lib/services/chat-message/turn-tools.service') as typeof import('@/lib/services/chat-message/turn-tools.service')
+      nextStreamMessageChunks = ANSWER
+      for (const [mode, text] of [['text-block', 'She leans in. [[whisper to="Ad'], ['simple-json', HALF_WHISPER]] as const) {
+        const opts = makeBaseOpts({ streaming: makeStreaming({ fullResponse: text, rawResponse: ended('length') }) })
+        await runTurnTextToolPasses({
+          ...opts,
+          resolvedToolMode: mode,
+          useTextBlockTools: true,
+          actualTools: [],
+          useNativeWebSearch: false,
+        } as any)
+        expect(opts.toolMessages).toEqual([expect.objectContaining({ toolName: 'whisper', success: false })])
+        expect(opts.streaming.fullResponse).toBe('She leans in.\n\nShe waits.')
+      }
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+    })
+
+    it('leaves a finished reply with an unclosed marker as it was written', async () => {
+      const text = 'See [[Harbor]] for the map, and [[whisper to="Ada"]] too.'
+      const opts = await run(textBlockStrategy(), text, ended('stop'))
+      expect(streamMessageCalls).toHaveLength(0)
+      expect(opts.streaming.fullResponse).toBe(text)
     })
   })
 })

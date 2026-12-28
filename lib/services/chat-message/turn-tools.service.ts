@@ -41,6 +41,8 @@ import { effectiveToolLoopCall } from './native-tool-loop.service'
 import { runTextToolPass, type RunTextToolPassOptions, type TextToolStrategy } from './text-tool-loop.service'
 import { getProvider } from '@/lib/plugins/provider-registry'
 import { hasTextBlockMarkers } from '@/lib/tools'
+import { stripUnfinishedTextBlock } from '@/lib/tools/legacy/text-block-parser'
+import { unfinishedTextBlockCalls } from './requested-tool-calls'
 import { characterKindPolicy } from '@/lib/characters/kind'
 import type { FormatToolsFor, ProfileToolFormat } from './types'
 import type { InstanceSettings } from '@/lib/instance-settings'
@@ -534,6 +536,8 @@ export async function runTurnTextToolPasses(opts: TurnTextToolPassesOptions): Pr
         hasMarkers: hasTextBlockMarkers,
         parse: parseTextBlocksFromResponse,
         strip: stripTextBlockMarkersFromResponse,
+        parseUnfinished: unfinishedTextBlockCalls,
+        stripUnfinished: stripUnfinishedTextBlock,
         formatToolResult: formatBracketedToolResult,
       }
 

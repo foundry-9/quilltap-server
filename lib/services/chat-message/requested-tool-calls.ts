@@ -9,12 +9,24 @@
  * arrives with empty arguments. So a loop runs none of a cut-off reply's calls;
  * it answers each with `cutOffToolResults` and asks the model again.
  *
+ * A call written in the reply's text follows the same rule. The text cannot
+ * show it, because half a Simple JSON call is repaired into a whole one, so
+ * every text pass asks `textToolCallCutOff` about the ending first. A Text-block
+ * loop reads its calls through `readRequestedTextBlockCalls`.
+ *
  * @module services/chat-message/requested-tool-calls
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
-import { endedWithoutFinishReason, extractFinishReason, isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
+import { closedBeforeFinishing, endedWithoutFinishReason, extractFinishReason, isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
 import { findIncompleteToolCalls, hasCallWithNoArgumentText } from '@/lib/llm/incomplete-tool-calls'
+import {
+  convertTextBlockToToolCallRequest,
+  findUnfinishedTextBlock,
+  parseTextBlockCalls,
+  stripTextBlockMarkers,
+  stripUnfinishedTextBlock,
+} from '@/lib/tools/legacy/text-block-parser'
 import { detectToolCallsInResponse } from './tool-execution.service'
 import type { ToolProcessingResult } from './types'
 
@@ -25,6 +37,13 @@ const logger = createServiceLogger('RequestedToolCalls')
  * it ended partway through a call and the provider never said why (#1091).
  */
 export type ToolCallCutOff = 'output-limit' | 'no-finish-reason'
+
+/** A tool call read from a reply's text, which has no call id. */
+export interface RequestedTextToolCall {
+  name: string
+  arguments: Record<string, unknown>
+  callId?: string
+}
 
 /**
  * The tool result returned for a tool call that was cut off mid-arguments. The
@@ -58,13 +77,17 @@ function cutOffCause(rawResponse: unknown, provider: string, incompleteCalls: nu
  * The tool calls a response asks for, and why they were cut off (`cutOff`, null
  * when they were not). The provider's parser skips a call whose arguments are
  * not whole JSON, so in a cut-off response the skipped ones are added back: the
- * model did ask for them, and must be told they did not run.
+ * model did ask for them, and must be told they did not run. Anthropic's parser
+ * skips none, so a call it already gave is not added twice.
  */
 export function readRequestedToolCalls(rawResponse: unknown, provider: string) {
   const toolCalls = detectToolCallsInResponse(rawResponse, provider)
-  const incomplete = findIncompleteToolCalls(rawResponse)
-  const cutOff = cutOffCause(rawResponse, provider, incomplete.length)
+  const unfinished = findIncompleteToolCalls(rawResponse)
+  const cutOff = cutOffCause(rawResponse, provider, unfinished.length)
   if (!cutOff) return { toolCalls, cutOff }
+
+  const read = new Set(toolCalls.map(tc => tc.callId).filter(Boolean))
+  const incomplete = unfinished.filter(tc => !tc.callId || !read.has(tc.callId))
 
   logger.debug('Response was cut off', {
     provider,
@@ -73,6 +96,53 @@ export function readRequestedToolCalls(rawResponse: unknown, provider: string) {
     incompleteToolCalls: incomplete.map(tc => tc.name),
   })
   return { toolCalls: [...toolCalls, ...incomplete], cutOff }
+}
+
+/**
+ * Why the calls written in a reply's text cannot be trusted, or null when they
+ * can be run: the reply reached a limit, its stream closed before the model had
+ * finished, or it gave no reason and `response` ends inside a `[[TOOL …]]`
+ * block. For a protocol other than Text-block pass an empty `response`: only
+ * the ending can tell there.
+ */
+export function textToolCallCutOff(rawResponse: unknown, provider: string, response: string): ToolCallCutOff | null {
+  const finishReason = extractFinishReason(rawResponse)
+  if (isTruncatedFinishReason(finishReason)) return 'output-limit'
+  if (finishReason !== null) return null
+  return closedBeforeFinishing(rawResponse, provider) || findUnfinishedTextBlock(response) ? 'no-finish-reason' : null
+}
+
+/** The call a cut-off reply was still writing as a text block: none, or one. */
+export function unfinishedTextBlockCalls(response: string): RequestedTextToolCall[] {
+  const unfinished = findUnfinishedTextBlock(response)
+  return unfinished ? [{ name: unfinished.name, arguments: {} }] : []
+}
+
+/**
+ * The text-block calls a reply asks for, why they were cut off (`cutOff`, null
+ * when they were not), and its prose without the markers. As with native calls,
+ * the one a cut-off reply was still writing is listed with the others, because
+ * the model must be told that it did not run. A reply with no call keeps its
+ * text as it is.
+ */
+export function readRequestedTextBlockCalls(
+  rawResponse: unknown,
+  provider: string,
+  response: string,
+): { toolCalls: RequestedTextToolCall[]; cutOff: ToolCallCutOff | null; prose: string } {
+  const cutOff = textToolCallCutOff(rawResponse, provider, response)
+  const whole = parseTextBlockCalls(response).map(convertTextBlockToToolCallRequest)
+  const unfinished = cutOff ? unfinishedTextBlockCalls(response) : []
+  const toolCalls = [...whole, ...unfinished]
+  if (toolCalls.length === 0) return { toolCalls, cutOff, prose: response }
+
+  logger.debug('Read text-block tool calls', {
+    provider,
+    cutOff,
+    wholeToolCalls: whole.map(tc => tc.name),
+    incompleteToolCalls: unfinished.map(tc => tc.name),
+  })
+  return { toolCalls, cutOff, prose: stripTextBlockMarkers(cutOff ? stripUnfinishedTextBlock(response) : response) }
 }
 
 /**

@@ -18,6 +18,7 @@ import {
   detectToolCallsInResponse,
   processToolCalls,
 } from '@/lib/services/chat-message/tool-execution.service'
+import { checkShouldUseTextBlockTools } from '@/lib/services/chat-message/pseudo-tool.service'
 import { resolveAllHelpContentForUrl } from '@/lib/help-chat/context-resolver'
 import { buildHelpChatSystemPrompt } from '@/lib/help-chat/system-prompt-builder'
 
@@ -81,7 +82,6 @@ jest.mock('@/lib/services/chat-message/pseudo-tool.service', () => ({
   buildNativeToolSystemInstructions: jest.fn().mockReturnValue(''),
   checkShouldUseTextBlockTools: jest.fn().mockReturnValue(false),
   buildTextBlockSystemInstructions: jest.fn().mockReturnValue(''),
-  parseTextBlocksFromResponse: jest.fn().mockReturnValue([]),
   stripTextBlockMarkersFromResponse: jest.fn((text: string) => text),
   determineTextBlockToolOptions: jest.fn().mockReturnValue({}),
 }))
@@ -117,6 +117,7 @@ jest.mock('@/lib/help-chat/context-resolver', () => ({
 const mockBuildTools = buildTools as jest.MockedFunction<typeof buildTools>
 const mockStreamMessage = streamMessage as jest.MockedFunction<typeof streamMessage>
 const mockDetectToolCalls = detectToolCallsInResponse as jest.MockedFunction<typeof detectToolCallsInResponse>
+const mockCheckShouldUseTextBlockTools = checkShouldUseTextBlockTools as jest.MockedFunction<typeof checkShouldUseTextBlockTools>
 const mockProcessToolCalls = processToolCalls as jest.MockedFunction<typeof processToolCalls>
 const mockResolveAllHelpContentForUrl = resolveAllHelpContentForUrl as jest.MockedFunction<
   typeof resolveAllHelpContentForUrl
@@ -539,6 +540,29 @@ describe('handleHelpChatMessage', () => {
       const { saved } = await run({ text: 'Let me see.', raw: cutOff(HALF_SUBMIT) }, ANSWER)
       expect(mockStreamMessage).toHaveBeenCalledTimes(2)
       expect(saved.at(-1)).toEqual(['ASSISTANT', 'Under Appearance.'])
+    })
+
+    it('does not run a text-block call from a cut-off reply, and saves no open marker', async () => {
+      mockCheckShouldUseTextBlockTools.mockReturnValueOnce(true)
+      const { sent, saved } = await run(
+        { text: 'One moment. [[help_search]]theme[[/help_search]] [[help_settings category="app', raw: cutOff() },
+        ANSWER,
+      )
+      // Text-block mode never reads native calls, so the ones queued are left.
+      mockDetectToolCalls.mockReset().mockReturnValue([])
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      const rejected = sent[1].filter((m) => String(m.content).includes('NOT executed'))
+      expect(rejected.map((m) => m.role)).toEqual(['user', 'user'])
+      expect(saved).toContainEqual(['ASSISTANT', 'One moment.'])
+      expect(saved).toContainEqual(['ASSISTANT', 'Under Appearance.'])
+    })
+
+    it('writes out a final answer that arrives as an object', async () => {
+      const calls = [{ name: 'submit_final_response', arguments: { response: { answer: 'Under Appearance.' } }, callId: 'c1' }]
+      const { saved } = await run({ raw: { choices: [{ finish_reason: 'tool_calls' }] }, calls })
+      const answer = saved.find(([role]) => role === 'ASSISTANT')?.[1]
+      expect(typeof answer).toBe('string')
+      expect(JSON.parse(answer as string)).toEqual({ answer: 'Under Appearance.' })
     })
 
     it('does not tell the model it has the data after repeated cut-offs', async () => {
