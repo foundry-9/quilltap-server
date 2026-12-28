@@ -5,48 +5,8 @@
  * jobs are queued and never run.
  */
 
-// --- Mocks (hoisted). The block a real-instance suite copies; see
-// __tests__/helpers/real-instance.ts.
-jest.mock('better-sqlite3', () => ({
-  __esModule: true,
-  default: require(require('path').join(process.cwd(), 'node_modules', 'better-sqlite3')),
-}));
-jest.unmock('@/lib/database/manager');
-jest.unmock('@/lib/repositories/factory');
 jest.unmock('@/lib/embedding/vector-store');
 jest.unmock('@/lib/auth/session');
-jest.unmock('@/lib/plugins/provider-validation');
-jest.mock('@/lib/logger', () => {
-  const makeLogger = (): Record<string, unknown> => ({
-    info: jest.fn(),
-    debug: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    child: jest.fn(() => makeLogger()),
-  });
-  return { logger: makeLogger() };
-});
-jest.mock('@/lib/database/backends/sqlite/protection', () => ({
-  ...jest.requireActual('@/lib/database/backends/sqlite/protection'),
-  startPeriodicCheckpoints: jest.fn(),
-}));
-jest.mock('@/lib/database/backends/sqlite/llm-logs-protection', () => ({
-  ...jest.requireActual('@/lib/database/backends/sqlite/llm-logs-protection'),
-  startLLMLogsPeriodicCheckpoints: jest.fn(),
-}));
-jest.mock('@/lib/database/backends/sqlite/mount-index-protection', () => ({
-  ...jest.requireActual('@/lib/database/backends/sqlite/mount-index-protection'),
-  startMountIndexPeriodicCheckpoints: jest.fn(),
-}));
-jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
-  acquireInstanceLock: jest.fn(),
-  releaseActiveInstanceLock: jest.fn(),
-  releaseInstanceLock: jest.fn(),
-  startLockHeartbeat: jest.fn(),
-  stopLockHeartbeat: jest.fn(),
-  registerInstanceLockShutdownHandler: jest.fn(),
-  InstanceLockError: class InstanceLockError extends Error {},
-}));
 
 // The route middleware asks whether start-up is over.
 jest.mock('@/lib/startup/startup-state', () => ({
@@ -61,6 +21,7 @@ jest.mock('fontkit', () => ({}));
 // Nothing here may claim a job: the queue is what the tests read.
 jest.mock('@/lib/background-jobs/processor', () => ({ ensureProcessorRunning: jest.fn() }));
 
+import '../../../helpers/real-instance-mocks';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
 import { handleMemoryRegenerateChat } from '@/lib/background-jobs/handlers/memory-regenerate-chat';

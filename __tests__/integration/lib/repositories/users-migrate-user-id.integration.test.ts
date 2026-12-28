@@ -11,51 +11,7 @@
  * `withTransaction` opens, so this also shows they commit with it.
  */
 
-// --- Mocks (hoisted). The block a real-instance suite copies; see
-// __tests__/helpers/real-instance.ts.
-jest.mock('better-sqlite3', () => ({
-  __esModule: true,
-  default: require(require('path').join(process.cwd(), 'node_modules', 'better-sqlite3')),
-}));
-jest.unmock('@/lib/database/manager');
-jest.unmock('@/lib/repositories/factory');
-// The setup file's stand-in lacks functions the profile reads call; the real
-// module answers for a provider the (empty) plugin registry does not know.
-jest.unmock('@/lib/plugins/provider-validation');
-jest.mock('@/lib/logger', () => {
-  const makeLogger = (): Record<string, unknown> => ({
-    info: jest.fn(),
-    debug: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    child: jest.fn(() => makeLogger()),
-  });
-  return { logger: makeLogger() };
-});
-// The periodic checkpoint timers would keep the worker alive; the checks and
-// one-off checkpoints are real.
-jest.mock('@/lib/database/backends/sqlite/protection', () => ({
-  ...jest.requireActual('@/lib/database/backends/sqlite/protection'),
-  startPeriodicCheckpoints: jest.fn(),
-}));
-jest.mock('@/lib/database/backends/sqlite/llm-logs-protection', () => ({
-  ...jest.requireActual('@/lib/database/backends/sqlite/llm-logs-protection'),
-  startLLMLogsPeriodicCheckpoints: jest.fn(),
-}));
-jest.mock('@/lib/database/backends/sqlite/mount-index-protection', () => ({
-  ...jest.requireActual('@/lib/database/backends/sqlite/mount-index-protection'),
-  startMountIndexPeriodicCheckpoints: jest.fn(),
-}));
-jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
-  acquireInstanceLock: jest.fn(),
-  releaseActiveInstanceLock: jest.fn(),
-  releaseInstanceLock: jest.fn(),
-  startLockHeartbeat: jest.fn(),
-  stopLockHeartbeat: jest.fn(),
-  registerInstanceLockShutdownHandler: jest.fn(),
-  InstanceLockError: class InstanceLockError extends Error {},
-}));
-
+import '../../../helpers/real-instance-mocks';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';

@@ -1,7 +1,11 @@
 'use strict';
 
-// Jest globalSetup — arms the V8 Sparkplug segfault guard (below) before any
-// suite runs.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+// Jest globalSetup — arms the V8 Sparkplug segfault guard (below) and makes the
+// folder of the run's instance templates before any suite runs.
 //
 // The real-binding suites (db-backup, graph-integrity, memories-commands, the
 // migration / content-hash / run-sql-handler suites) load the actual SQLCipher
@@ -40,4 +44,8 @@ function armSparkplugGuard() {
 
 module.exports = async function globalSetup() {
   armSparkplugGuard();
+  // Where each worker sets aside the instance that `startRealInstance(prefix,
+  // { template: true })` copies (__tests__/helpers/real-instance.ts). Workers
+  // inherit the variable; jest.global-teardown.js removes the folder.
+  process.env.QUILLTAP_TEST_TEMPLATES = fs.mkdtempSync(path.join(os.tmpdir(), 'quilltap-templates-'));
 };

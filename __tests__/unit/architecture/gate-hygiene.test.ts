@@ -20,6 +20,11 @@
  * Rule 3: no test runs `git grep`. It searches text with its comments in.
  *
  * Rule 4: every entry of the lists still needs its place.
+ *
+ * Rule 5: a suite on a real instance takes its mocks from
+ * `__tests__/helpers/real-instance-mocks.ts` and sets none of them itself. Jest
+ * runs the suite's own mock first, so the shared one would replace it without a
+ * word.
  */
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -330,5 +335,72 @@ describe('no test runs git grep', () => {
     ["the CLI's own grep", "run(['docs', 'grep', 'harbor'])"],
   ])('passes %s', (_what, source) => {
     expect(runsGitGrep(source)).toBe(false)
+  })
+})
+
+// ─── Rule 5: one block of mocks for a real instance ──────────────────────────
+
+const INSTANCE_MOCKS = '__tests__/helpers/real-instance-mocks.ts'
+
+/** The modules a file mocks or unmocks, by the names it gives them. */
+const mockedBy = (text: string): string[] =>
+  [...stripComments(text).matchAll(/\bjest\s*\.\s*(?:mock|unmock|doMock|dontMock)\s*(?:<[^;]{0,200}?>\s*)?\(\s*(['"`])([^'"`]+)\1/g)].map((match) => match[2])
+
+const SHARED_MOCKS = new Set(mockedBy(FILES.find(({ rel }) => rel === INSTANCE_MOCKS)?.text ?? ''))
+
+/** What is wrong with how a suite on a real instance gets its mocks; `null` when nothing is, or when it uses none. */
+function instanceMocksFault(text: string): string | null {
+  const code = stripComments(text)
+  const loads = (name: string) => new RegExp(String.raw`(?:\bfrom|\bimport\s*\(?|\brequire(?:Actual)?\s*(?:<[^;]{0,200}?>\s*)?\()\s*(['"])[^'"]*\/${name}\1`).test(code)
+  const takesShared = loads('real-instance-mocks')
+  if (!takesShared) return loads('real-instance') ? `does not import ${INSTANCE_MOCKS}` : null
+  const own = mockedBy(text).filter((name) => SHARED_MOCKS.has(name))
+  return own.length > 0 ? `mocks ${own.join(', ')} itself, and ${INSTANCE_MOCKS} replaces that` : null
+}
+
+/** Suites that need another stand-in for one of the shared modules, and which. */
+const OWN_INSTANCE_MOCKS: Readonly<Record<string, string>> = {
+  '__tests__/integration/lib/memory/cursor-follows-its-message.integration.test.ts': "a factory that answers the job child's proxy inside a job",
+  '__tests__/integration/lib/memory/fold-cursor-commits.integration.test.ts': "a factory that answers the job child's proxy inside a job",
+  '__tests__/integration/lib/memory/scene-close-cursor.integration.test.ts': "a factory that answers the job child's proxy inside a job",
+  '__tests__/unit/helpers/fake-repositories.test.ts': 'a manager and a factory that are real only while the instance is up',
+}
+
+describe('a suite on a real instance takes the shared mocks', () => {
+  const found = FILES.filter(({ rel }) => isTest(rel) && rel !== SELF)
+    .map(({ rel, text }) => ({ rel, fault: instanceMocksFault(text) }))
+    .filter(({ fault }) => fault !== null)
+
+  it('reads the shared block', () => {
+    expect([...SHARED_MOCKS]).toEqual(expect.arrayContaining(['better-sqlite3', '@/lib/database/manager', '@/lib/logger']))
+  })
+
+  it('every suite does, or says what it needs instead', () => {
+    expect(found.filter(({ rel }) => !(rel in OWN_INSTANCE_MOCKS)).map(({ rel, fault }) => `${rel}: ${fault}`)).toEqual([])
+  })
+
+  it('every suite with its own still needs it', () => {
+    expect(Object.keys(OWN_INSTANCE_MOCKS).filter((rel) => !found.some((suite) => suite.rel === rel))).toEqual([])
+  })
+
+  it.each([
+    ['a suite without the shared block', "import { startRealInstance } from '../../helpers/real-instance'"],
+    ['the same, by a dynamic import', "const { startRealInstance } = await import('../../helpers/real-instance')"],
+    ['the same, by require', "const { startRealInstance } = require('../../helpers/real-instance')"],
+    ['the same, by requireActual', "const { startRealInstance } = jest.requireActual('../../helpers/real-instance')"],
+    ['the same, by a typed requireActual', "const real = jest.requireActual<RealInstanceModule>('../../helpers/real-instance')"],
+    ['a mock beside the shared block, loaded by a dynamic import', "jest.mock('@/lib/logger', mine)\nawait import('../../helpers/real-instance-mocks')"],
+    ['a mock the shared block replaces', "jest.mock('@/lib/logger', () => ({ logger: mine }))\nimport '../../helpers/real-instance-mocks'"],
+    ['a typed one', "jest.mock<typeof import('@/lib/logger')>('@/lib/logger', mine)\nimport '../../helpers/real-instance-mocks'"],
+  ])('catches %s', (_what, source) => {
+    expect(instanceMocksFault(source)).not.toBeNull()
+  })
+
+  it.each([
+    ['the shared block', "import '../../helpers/real-instance-mocks'\nimport { startRealInstance } from '../../helpers/real-instance'"],
+    ['a mock of another module beside it', "jest.mock('@/lib/mount-index/watcher', mine)\nimport '../../helpers/real-instance-mocks'"],
+    ['a suite with no instance', "jest.mock('@/lib/logger', () => ({ logger: mine }))"],
+  ])('passes %s', (_what, source) => {
+    expect(instanceMocksFault(source)).toBeNull()
   })
 })

@@ -616,3 +616,17 @@ Departures from the plan:
 
 - **A rule whose file is gone fails too.** Without that, a rule left behind by a move would pass, since a file that is not there imports nothing. A phase that moves a file with a rule corrects the rule in the same change.
 - **A glob that holds a `*` is not checked,** even if it matches one file today, because the four rules for route names are patterns. A phase that lifts one file writes its whole path.
+
+**S17.P10 — A real instance from a template (2026-12-28).** Landed: `startRealInstance(prefix, { template: true })`, `breakTable` and `closeDatabase` on the instance, and `__tests__/helpers/real-instance-mocks.ts`, which 71 suites now import. The four that need another factory or manager keep a copy: `cursor-follows-its-message`, `fold-cursor-commits`, `scene-close-cursor` and `fake-repositories`. With the modules loaded, a copy starts in about 80 ms, against about 250 ms for an instance the migrations build. The phase closes no item, so none is struck.
+
+Before it, on a machine busy with other work, `npm run test:unit` took 102 s (2,605 suites, 396 s of processor time) and `npm run test:integration` 88 s (119 suites, 141 s of processor time). Compare the processor times after P20, since the others depend on the load.
+
+Departures from the plan:
+
+- **The template is a folder of the run, not of the process.** Each test file has its own modules and globals, so nothing in memory can hold it. `jest.global-setup.js` makes the folder, each worker builds its template there by a rename, and the new `jest.global-teardown.js` removes it, so a watch run does not start from a stale one.
+- **A mock set from another module holds, but not for a module already loaded.** So `real-instance-mocks.ts` throws when a source module was loaded before it. One more case came up: Jest runs a suite's own `jest.mock` before its imports, so the shared mock would replace the suite's without a word. Rule 5 of `gate-hygiene.test.ts` refuses that, and refuses a new copy of the block.
+- **`breakTable` damages the table and does not drop it,** as P11 advised, and its indexes with it, since an index can answer a read alone. Other connections see the damage. It returns a function that mends the table, and it refuses a virtual table.
+- **`closeDatabase` leaves the shut handle in place,** so that statements fail. If the client let go of it, the backend would open the main database again at the next read.
+- **The suites still build their own instance.** Only the mock block moved. P13 to P19 turn the option on as they convert.
+- **`stop()` now takes off the SIGHUP listener too.** It was left on the worker for each instance started.
+- **`job-replay.ts` was not there yet,** so nothing moved. S2.P2 writes it on the template; the three memory suites with their own factory are its first candidates.

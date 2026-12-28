@@ -24,6 +24,8 @@ const jestConfig: Config = {
   // Runs once before the whole suite: arms the V8 Sparkplug segfault guard
   // (nodejs/node#62393 — see the note in jest.global-setup.js).
   globalSetup: '<rootDir>/jest.global-setup.js',
+  // Removes the templates the run's workers built for real test instances.
+  globalTeardown: '<rootDir>/jest.global-teardown.js',
   // Add more setup options before each test is run
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
   // @swc/jest compiles with the repository's .swcrc and adds jest.mock

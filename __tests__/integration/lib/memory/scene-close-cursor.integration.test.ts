@@ -9,8 +9,8 @@
  * applied by the real dispatcher.
  */
 
-// --- Mocks (hoisted). The block a real-instance suite copies; see
-// __tests__/helpers/real-instance.ts.
+// --- Mocks (hoisted). A copy of __tests__/helpers/real-instance-mocks.ts with
+// another factory, one that answers the job child's proxy inside a job.
 jest.mock('better-sqlite3', () => ({
   __esModule: true,
   default: require(require('path').join(process.cwd(), 'node_modules', 'better-sqlite3')),

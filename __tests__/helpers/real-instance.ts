@@ -9,46 +9,61 @@
  * repositories create their tables as a running server's first requests do.
  * Reads and writes then go through `getRepositories()` against real files.
  *
- * The calling suite must declare these mocks itself (Jest hoists `jest.mock`
- * per file, so a helper cannot do it for them):
+ * With `{ template: true }` the first call in a Jest worker builds that
+ * instance and sets it aside, and every call, the first included, connects to
+ * a copy of its files. Prefer it: it connects in about a third of the time. A
+ * suite about the migrations or about what a start-up finds builds its own
+ * instance.
  *
- *   - `better-sqlite3` → the real binding by absolute path (the root
- *     `__mocks__/better-sqlite3.ts` stands in for it otherwise);
- *   - `jest.unmock('@/lib/database/manager')`,
- *     `jest.unmock('@/lib/repositories/factory')` and
- *     `jest.unmock('@/lib/plugins/provider-validation')` (all mocked in
- *     `jest.setup.ts`; the last one's stand-in lacks functions profile reads
- *     call);
- *   - the integrity-check and checkpoint timers of the three databases and
- *     the instance lock, which would otherwise keep the worker alive.
- *
- * See `__tests__/integration/lib/repositories/single-user-equivalence.integration.test.ts`
- * for the block to copy.
+ * The suite's first import is `./real-instance-mocks`, which has the mocks an
+ * instance needs: the real driver, manager and factory, and stand-ins for the
+ * checkpoint timers and the instance lock.
  */
 
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import type { Database } from 'better-sqlite3';
 
 import { initializeDatabase, closeDatabase, _resetForTesting } from '@/lib/database/manager';
+import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
+import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
+import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { getRepositories, _resetRepositoriesForTesting } from '@/lib/repositories/factory';
+import type { InstanceDatabase } from '@/migrations/bootstrap/schema-snapshot';
 import type { MigrationRunResult } from '@/migrations/types';
 
-const LIFECYCLE_EVENTS = ['SIGTERM', 'SIGINT', 'uncaughtException', 'unhandledRejection'] as const;
+const LIFECYCLE_EVENTS = ['SIGTERM', 'SIGINT', 'SIGHUP', 'uncaughtException', 'unhandledRejection'] as const;
+
+const RAW_HANDLES: Record<InstanceDatabase, () => Database | null> = {
+  main: getRawDatabase,
+  mountIndex: getRawMountIndexDatabase,
+  llmLogs: getRawLLMLogsDatabase,
+};
 
 export interface RealInstance {
   /** The instance's base directory (`data/`, `files/`, `logs/` live under it). */
   baseDir: string;
+  /**
+   * Damage a table, in whichever database has it, so that every read and write
+   * of it is a real `SQLITE_CORRUPT`, on every connection. The rest of the
+   * database still works. The table is damaged and not dropped: a repository
+   * that ensures its table would make a dropped one again and find it empty.
+   *
+   * @returns mends the table; its rows are as they were
+   */
+  breakTable(name: string): () => void;
+  /**
+   * Shut one database's handle and leave it in place, so that every statement
+   * on it fails until the instance stops.
+   */
+  closeDatabase(name: InstanceDatabase): void;
   /** Close the databases, restore the environment and delete the directory. */
   stop(): Promise<void>;
 }
 
-/**
- * Create the instance, migrate it and connect. Throws if any migration
- * failed, deferred failures included, naming it, since a half-migrated
- * instance proves nothing.
- */
-export interface RealInstanceOptions {
+interface FreshInstanceOptions {
+  template?: false;
   /**
    * Build the instance by running every migration from the 2.8 schema
    * instead of creating it at the current schema (`migrations/bootstrap`).
@@ -66,13 +81,92 @@ export interface RealInstanceOptions {
   afterMigrations?: (baseDir: string, result: MigrationRunResult) => void;
 }
 
+interface TemplateInstanceOptions {
+  /** Copy the worker's template instead of running the migrations. */
+  template: true;
+  replayChain?: never;
+  beforeMigrations?: never;
+  afterMigrations?: never;
+}
+
+export type RealInstanceOptions = FreshInstanceOptions | TemplateInstanceOptions;
+
+/**
+ * Create the instance and connect. Throws if any migration failed, deferred
+ * failures included, naming it, since a half-migrated instance proves nothing.
+ */
 export async function startRealInstance(
   prefix: string,
   options: RealInstanceOptions = {},
 ): Promise<RealInstance> {
+  const template = options.template ? await ensureTemplate() : undefined;
   const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}-`));
-  const savedDataDir = process.env.QUILLTAP_DATA_DIR;
-  process.env.QUILLTAP_DATA_DIR = baseDir;
+  const connection = await connect(baseDir, {
+    // Nothing here has to outlive a power cut.
+    environment: template === undefined ? {} : { SQLITE_SYNCHRONOUS: 'off' },
+    prepare: () => (template === undefined
+      ? migrate(baseDir, options)
+      : fs.cpSync(template, baseDir, { recursive: true, mode: fs.constants.COPYFILE_FICLONE })),
+  });
+  if (template === undefined) await touchEveryRepository();
+
+  return {
+    baseDir,
+    breakTable,
+    closeDatabase(name) {
+      openHandle(name).close();
+    },
+    async stop() {
+      await connection.disconnect();
+      fs.rmSync(baseDir, { recursive: true, force: true });
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The template
+// ---------------------------------------------------------------------------
+
+/**
+ * The folder of this worker's template, built if this is the first call in the
+ * worker. The folder and not a variable holds it: each test file has its own
+ * modules and globals. `jest.global-setup.js` makes the place for it and
+ * `jest.global-teardown.js` removes it, so no run sees another's.
+ */
+async function ensureTemplate(): Promise<string> {
+  const root = process.env.QUILLTAP_TEST_TEMPLATES;
+  if (!root) throw new Error('startRealInstance: QUILLTAP_TEST_TEMPLATES is not set; jest.global-setup.js sets it');
+  const template = path.join(root, `instance-${process.env.JEST_WORKER_ID ?? '1'}`);
+  if (fs.existsSync(template)) return template;
+
+  // Built beside its place and then renamed, so that a build that fails, or a
+  // worker that dies in one, leaves no half a template behind.
+  const building = fs.mkdtempSync(path.join(root, 'building-'));
+  const connection = await connect(building, {
+    environment: { SQLITE_SYNCHRONOUS: 'off' },
+    prepare: () => migrate(building, {}),
+  });
+  try {
+    await touchEveryRepository();
+  } finally {
+    await connection.disconnect();
+  }
+  fs.renameSync(building, template);
+  return template;
+}
+
+// ---------------------------------------------------------------------------
+// Building and connecting
+// ---------------------------------------------------------------------------
+
+/** Point the process at `baseDir`, let `prepare` fill it, and connect the backend. */
+async function connect(
+  baseDir: string,
+  { environment, prepare }: { environment: Record<string, string>; prepare: () => void | Promise<void> },
+): Promise<{ disconnect(): Promise<void> }> {
+  const wanted: Record<string, string> = { ...environment, QUILLTAP_DATA_DIR: baseDir };
+  const saved = Object.keys(wanted).map((name) => [name, process.env[name]] as const);
+  Object.assign(process.env, wanted);
   const listenersBefore = new Map(
     LIFECYCLE_EVENTS.map((event) => [event, process.listeners(event as NodeJS.Signals)]),
   );
@@ -81,6 +175,38 @@ export async function startRealInstance(
   // A repository remembers that it has ensured its table. An instance started
   // earlier in this process must not answer for this one's databases.
   _resetRepositoriesForTesting();
+  await prepare();
+  await initializeDatabase();
+
+  return {
+    async disconnect() {
+      await closeDatabase();
+      // A suite that read the ledger (`loadMigrationState`) reopened the
+      // migration connection; left open, the next instance in this process
+      // would run its migrations against this one's deleted file.
+      const { migrationRunner } = await import('@/migrations');
+      await migrationRunner.cleanup();
+      _resetForTesting();
+      _resetRepositoriesForTesting();
+      for (const [name, value] of saved) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      // Connecting the backend installs the process's stop and fatal handlers
+      // (lib/process-lifecycle.ts); left on the worker, Jest's own SIGTERM at
+      // the end of the run would run a real shutdown.
+      for (const event of LIFECYCLE_EVENTS) {
+        const kept = listenersBefore.get(event) ?? [];
+        for (const listener of process.listeners(event as NodeJS.Signals)) {
+          if (!kept.includes(listener)) process.removeListener(event, listener as (...args: unknown[]) => void);
+        }
+      }
+      (globalThis as { __quilltapProcessLifecycle?: unknown }).__quilltapProcessLifecycle = undefined;
+    },
+  };
+}
+
+async function migrate(baseDir: string, options: RealInstanceOptions): Promise<void> {
   // Loaded here rather than at the top so a suite that never starts an
   // instance does not pull in every migration.
   const { migrationRunner } = await import('@/migrations');
@@ -96,11 +222,13 @@ export async function startRealInstance(
   }
 
   options.afterMigrations?.(baseDir, result);
+}
 
-  await initializeDatabase();
-
-  // The dedicated-database repositories (mount index, LLM logs) create their
-  // tables on first access; a joined read before then finds no table.
+/**
+ * The dedicated-database repositories (mount index, LLM logs) create their
+ * tables on first access; a joined read before then finds no table.
+ */
+async function touchEveryRepository(): Promise<void> {
   const repos = getRepositories() as unknown as Record<string, { findAll?: () => Promise<unknown> }>;
   for (const repo of Object.values(repos)) {
     if (repo && typeof repo.findAll === 'function') await repo.findAll();
@@ -109,30 +237,58 @@ export async function startRealInstance(
   // `findAll`: the connections repository ensures it, with its generated
   // `idx_api_keys_createdAt`, on the first read of the keys (#767).
   await getRepositories().connections.getApiKeys();
+}
 
-  return {
-    baseDir,
-    async stop() {
-      await closeDatabase();
-      // A suite that read the ledger (`loadMigrationState`) reopened the
-      // migration connection; left open, the next instance in this process
-      // would run its migrations against this one's deleted file.
-      await migrationRunner.cleanup();
-      _resetForTesting();
-      _resetRepositoriesForTesting();
-      if (savedDataDir === undefined) delete process.env.QUILLTAP_DATA_DIR;
-      else process.env.QUILLTAP_DATA_DIR = savedDataDir;
-      fs.rmSync(baseDir, { recursive: true, force: true });
-      // Connecting the backend installs the process's stop and fatal handlers
-      // (lib/process-lifecycle.ts); left on the worker, Jest's own SIGTERM at
-      // the end of the run would run a real shutdown.
-      for (const event of LIFECYCLE_EVENTS) {
-        const kept = listenersBefore.get(event) ?? [];
-        for (const listener of process.listeners(event as NodeJS.Signals)) {
-          if (!kept.includes(listener)) process.removeListener(event, listener as (...args: unknown[]) => void);
-        }
-      }
-      (globalThis as { __quilltapProcessLifecycle?: unknown }).__quilltapProcessLifecycle = undefined;
-    },
+// ---------------------------------------------------------------------------
+// Damage
+// ---------------------------------------------------------------------------
+
+function openHandle(name: InstanceDatabase): Database {
+  const db = RAW_HANDLES[name]();
+  if (!db?.open) throw new Error(`The test instance's ${name} database is not open`);
+  return db;
+}
+
+/**
+ * The table's root page is taken for an index's, and the root page of each of
+ * its indexes for a table's. SQLite sees at the first step into either that
+ * the page is of the wrong kind. The indexes go too, because a read that an
+ * index answers by itself never opens the table.
+ */
+function breakTable(name: string): () => void {
+  interface SchemaRow { rowid: number; type: string; rootpage: number }
+  const holder = (Object.keys(RAW_HANDLES) as InstanceDatabase[])
+    .map((key) => RAW_HANDLES[key]())
+    .find((db) => db?.open && db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+  if (!holder) throw new Error(`breakTable: no open database of the test instance has a table "${name}"`);
+
+  const own = holder
+    .prepare('SELECT rowid, type, rootpage FROM sqlite_master WHERE tbl_name = ? AND rootpage > 0')
+    .all(name) as SchemaRow[];
+  const pagesOf = (type: string) => holder
+    .prepare('SELECT rootpage FROM sqlite_master WHERE type = ? AND tbl_name <> ? AND rootpage > 0')
+    .pluck().all(type, name) as number[];
+  const pages: Record<string, number[]> = { table: pagesOf('index'), index: pagesOf('table') };
+  // A virtual table has no page of its own, and a table WITHOUT ROWID has an index's.
+  const kind = holder.prepare('SELECT type, wr FROM pragma_table_list WHERE name = ?').get(name) as { type: string; wr: number };
+  if (kind.type !== 'table' || kind.wr === 1) throw new Error(`breakTable: "${name}" is not an ordinary table`);
+
+  const point = (rows: SchemaRow[]) => {
+    holder.unsafeMode(true);
+    try {
+      holder.pragma('writable_schema = ON');
+      const update = holder.prepare('UPDATE sqlite_master SET rootpage = ? WHERE rowid = ?');
+      holder.transaction(() => {
+        for (const row of rows) update.run(row.rootpage, row.rowid);
+        // Other connections, and statements already prepared, read the schema again.
+        holder.pragma(`schema_version = ${(holder.pragma('schema_version', { simple: true }) as number) + 1}`);
+      })();
+    } finally {
+      holder.pragma('writable_schema = RESET');
+      holder.unsafeMode(false);
+    }
   };
+  // A page each: SQLite refuses two indexes of one table on the same page.
+  point(own.map((row, i) => ({ ...row, rootpage: pages[row.type][i % pages[row.type].length] })));
+  return () => point(own);
 }

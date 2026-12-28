@@ -9,47 +9,6 @@
  * which watchers are open and hands them an event.
  */
 
-// --- Mocks (hoisted). The block a real-instance suite copies; see
-// __tests__/helpers/real-instance.ts.
-jest.mock('better-sqlite3', () => ({
-  __esModule: true,
-  default: require(require('path').join(process.cwd(), 'node_modules', 'better-sqlite3')),
-}));
-jest.unmock('@/lib/database/manager');
-jest.unmock('@/lib/repositories/factory');
-jest.unmock('@/lib/plugins/provider-validation');
-jest.mock('@/lib/logger', () => {
-  const makeLogger = (): Record<string, unknown> => ({
-    info: jest.fn(),
-    debug: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    child: jest.fn(() => makeLogger()),
-  });
-  return { logger: makeLogger() };
-});
-jest.mock('@/lib/database/backends/sqlite/protection', () => ({
-  ...jest.requireActual('@/lib/database/backends/sqlite/protection'),
-  startPeriodicCheckpoints: jest.fn(),
-}));
-jest.mock('@/lib/database/backends/sqlite/llm-logs-protection', () => ({
-  ...jest.requireActual('@/lib/database/backends/sqlite/llm-logs-protection'),
-  startLLMLogsPeriodicCheckpoints: jest.fn(),
-}));
-jest.mock('@/lib/database/backends/sqlite/mount-index-protection', () => ({
-  ...jest.requireActual('@/lib/database/backends/sqlite/mount-index-protection'),
-  startMountIndexPeriodicCheckpoints: jest.fn(),
-}));
-jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
-  acquireInstanceLock: jest.fn(),
-  releaseActiveInstanceLock: jest.fn(),
-  releaseInstanceLock: jest.fn(),
-  startLockHeartbeat: jest.fn(),
-  stopLockHeartbeat: jest.fn(),
-  registerInstanceLockShutdownHandler: jest.fn(),
-  InstanceLockError: class InstanceLockError extends Error {},
-}));
-
 /** Every folder watcher made, and whether it is still open. */
 const mockWatchers: Array<{ root: string; open: boolean; on: { file: (rel: string, stat: unknown) => Promise<void> } }> = [];
 jest.mock('@/lib/files/recursive-watcher', () => ({
@@ -60,6 +19,7 @@ jest.mock('@/lib/files/recursive-watcher', () => ({
   }),
 }));
 
+import '../../../helpers/real-instance-mocks';
 import fsp from 'fs/promises';
 import os from 'os';
 import path from 'path';

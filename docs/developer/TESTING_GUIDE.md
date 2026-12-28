@@ -30,7 +30,7 @@ Quilltap uses Jest for unit testing with the following goals:
 
 - **Unit tests** (`__tests__/unit/`, and `__tests__/` folders beside the source under `lib/` and `packages/`) - Test individual functions, classes, and modules in isolation
 - **Integration tests** (`__tests__/integration/`, named `*.integration.test.*`) - Test migrations, repositories, the CLI and multi-module interactions against real SQLite, under `jest.integration.config.ts`. None lives in the unit tree (`__tests__/unit/helpers/tests-exercise-source-guard.test.ts` fails if one does)
-  - A suite that needs the whole data layer (every migration, all three databases, `getRepositories()`) starts a throwaway instance with `startRealInstance` (`__tests__/helpers/real-instance.ts`) and copies the mock block from `__tests__/integration/lib/repositories/single-user-equivalence.integration.test.ts` (the real `better-sqlite3` by absolute path, the manager and repository factory unmocked, the checkpoint timers and instance lock stubbed). That suite's snapshot is the proof that the `userId` refactor phases change nothing a user sees.
+  - A suite that needs the whole data layer (every migration, all three databases, `getRepositories()`) starts a throwaway instance with `startRealInstance` (`__tests__/helpers/real-instance.ts`), and its first import is `__tests__/helpers/real-instance-mocks`; see [A real instance](#a-real-instance)
 
 - **Angular specs** (`web/src/**/*.spec.ts`, Vitest through `ng test`) - Test the app's components, services and `inject…` functions in jsdom. See [Testing the Angular App](#testing-the-angular-app)
 - **End-to-end tests** (`web/e2e/`, Playwright) - Drive a real browser against the built server on a fresh data folder, with axe audits of the same pages. Their guide is [web/e2e/README.md](../../web/e2e/README.md): how to add a spec, run one project and use the provider stand-in.
@@ -212,13 +212,34 @@ describe('asyncFunction', () => {
 })
 ```
 
+### A real instance
+
+`startRealInstance` makes a throwaway instance in a temporary folder: three encrypted databases at the current schema, with the rows a new instance has, behind the real `getRepositories()`.
+
+```typescript
+import '../../../helpers/real-instance-mocks'   // the first import, before anything from the source
+
+import { startRealInstance, type RealInstance } from '../../../helpers/real-instance'
+import { getRepositories } from '@/lib/repositories/factory'
+
+let instance: RealInstance
+beforeAll(async () => { instance = await startRealInstance('qt-harbor', { template: true }) })
+afterAll(async () => { await instance?.stop() })
+```
+
+- **`{ template: true }` is the way to start one.** The first call in a Jest worker builds an instance and sets it aside; every call connects to a copy of its files. Without the option the migration runner builds a new one each time: leave it out in a suite about the migrations, or one that uses `replayChain`, `beforeMigrations` or `afterMigrations`, which a template does not take. An instance from the template does not wait for the disk (`synchronous` is off). `jest.global-setup.js` makes the folder of the templates for each run and `jest.global-teardown.js` removes it.
+- **`real-instance-mocks` has the mocks an instance needs:** the real driver, manager and factory, and stand-ins for the logger, the checkpoint timers and the instance lock. It throws when a source module was loaded before it. Mocks of other modules go beside it as usual. Do not mock one of its own modules: Jest runs the suite's mock first, and the shared one replaces it. A suite that needs another stand-in for one of them copies the block and is listed, with its reason, in `gate-hygiene.test.ts`, which fails on any other.
+- **`instance.breakTable(name)`** damages a table, so that every read and write of it is a real `SQLITE_CORRUPT` on every connection, while the other tables work. It returns a function that mends it. A dropped table is no substitute: a repository that ensures its table makes it again and finds it empty.
+- **`instance.closeDatabase('main' | 'mountIndex' | 'llmLogs')`** shuts one database's handle and leaves it in place, so that every statement on it fails until the instance stops.
+- One instance is connected at a time. Stop it before starting the next.
+
 ### Testing with Repositories
 
 First choose what the code is tested on:
 
 | The code | Test it with |
 |---|---|
-| reads, decides, writes; or deletes; or replaces; or opens a unit of work | a real instance (`startRealInstance`, see [Test Types](#test-types)): a mock cannot show a lost update, a unique index or a rollback |
+| reads, decides, writes; or deletes; or replaces; or opens a unit of work | a [real instance](#a-real-instance): a mock cannot show a lost update, a unique index or a rollback |
 | runs in the job child and writes | `inJobChild` for one call; a real instance and the real proxy for a whole handler |
 | calls a model or a provider and reads one or two rows | `fakeRepositories` |
 | pure | neither |
@@ -852,6 +873,7 @@ The GitHub Actions runner is roughly two to three times slower than a developer 
 - [jest.setup.ts](../../jest.setup.ts) - Global mocks and setup
 - [test-factories.ts](../../__tests__/unit/lib/fixtures/test-factories.ts) - Test data factories
 - [fake-repositories.ts](../../__tests__/helpers/fake-repositories.ts) - The stand-in for the repositories
+- [real-instance.ts](../../__tests__/helpers/real-instance.ts) and [real-instance-mocks.ts](../../__tests__/helpers/real-instance-mocks.ts) - A real instance, and the mocks it needs
 - [sqlite-fault.ts](../../__tests__/helpers/sqlite-fault.ts) - Errors as the SQLite driver throws them
 - [mock-repositories.ts](../../__tests__/unit/lib/fixtures/mock-repositories.ts) - Repository mocks (retired)
 - [__tests__/unit/](../../__tests__/unit/) - Example unit tests

@@ -76,6 +76,7 @@
 
 #### Internal
 
+- `startRealInstance(prefix, { template: true })` starts a test instance from a copy of one built once per Jest worker, in about a third of the time. `breakTable` and `closeDatabase` on the instance make a read fail as a damaged or closed database does. The block of mocks that 71 suites copied is now `__tests__/helpers/real-instance-mocks.ts`, and a gate refuses a new copy.
 - The layering test checks each path rule in `architecture/layers.json` that names one file: it must give a `reason`, the file must exist, and the file may import nothing above the layer the rule names. No baseline applies. The eight existing rules now give their reasons.
 - The CLI's own SQL is counted per module in `architecture/cli-sql.json`, and `__tests__/unit/cli/cli-sql.test.ts` fails when it grows, when the CLI gains SQL that changes data, or when a comment holds a new copy of a server rule. The gate on deletes from `doc_mount_*` now scans the CLI, with `maintenance-commands.js` allowed.
 - `startHeldLoopReports` and `watchEventLoopDelay` (`lib/process/event-loop-delay.ts`) measure a held event loop. What is open is marked with `runOperation` (`lib/process/open-operations.ts`) in `route()` of `server/app.ts`, `lib/process/stoppable-runs.ts`, the interval schedulers, each maintenance sweep and the start-up phases. The job child reports at debug only.

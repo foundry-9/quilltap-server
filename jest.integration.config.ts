@@ -18,6 +18,8 @@ const config: Config = {
   // (nodejs/node#62393 — see the note in jest.global-setup.js) and heals a
   // stale native SQLCipher binding before the real-binding suites load it.
   globalSetup: '<rootDir>/jest.global-setup.js',
+  // Removes the templates the run's workers built for real test instances.
+  globalTeardown: '<rootDir>/jest.global-teardown.js',
   // Add more setup options before each test is run
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts', '<rootDir>/jest.integration.setup.ts'],
   // The same compiler as the unit config's (@swc/jest with .swcrc).

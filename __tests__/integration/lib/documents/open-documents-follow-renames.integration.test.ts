@@ -4,53 +4,13 @@
  * gone (#1152). A real instance and the real doors.
  */
 
-// --- Mocks (hoisted). The block a real-instance suite copies; see
-// __tests__/helpers/real-instance.ts.
-jest.mock('better-sqlite3', () => ({
-  __esModule: true,
-  default: require(require('path').join(process.cwd(), 'node_modules', 'better-sqlite3')),
-}));
-jest.unmock('@/lib/database/manager');
-jest.unmock('@/lib/repositories/factory');
-jest.unmock('@/lib/plugins/provider-validation');
-jest.mock('@/lib/logger', () => {
-  const makeLogger = (): Record<string, unknown> => ({
-    info: jest.fn(),
-    debug: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    child: jest.fn(() => makeLogger()),
-  });
-  return { logger: makeLogger() };
-});
-jest.mock('@/lib/database/backends/sqlite/protection', () => ({
-  ...jest.requireActual('@/lib/database/backends/sqlite/protection'),
-  startPeriodicCheckpoints: jest.fn(),
-}));
-jest.mock('@/lib/database/backends/sqlite/llm-logs-protection', () => ({
-  ...jest.requireActual('@/lib/database/backends/sqlite/llm-logs-protection'),
-  startLLMLogsPeriodicCheckpoints: jest.fn(),
-}));
-jest.mock('@/lib/database/backends/sqlite/mount-index-protection', () => ({
-  ...jest.requireActual('@/lib/database/backends/sqlite/mount-index-protection'),
-  startMountIndexPeriodicCheckpoints: jest.fn(),
-}));
-jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
-  acquireInstanceLock: jest.fn(),
-  releaseActiveInstanceLock: jest.fn(),
-  releaseInstanceLock: jest.fn(),
-  startLockHeartbeat: jest.fn(),
-  stopLockHeartbeat: jest.fn(),
-  registerInstanceLockShutdownHandler: jest.fn(),
-  InstanceLockError: class InstanceLockError extends Error {},
-}));
-
 // Started and not waited for by a save, and it would outlive the suite.
 jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
   ...jest.requireActual('@/lib/mount-index/embedding-scheduler'),
   enqueueEmbeddingJobsForMountPoint: jest.fn(async () => 0),
 }));
 
+import '../../../helpers/real-instance-mocks';
 import { basename } from 'path';
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
