@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 15 of 463 rows have landed; the last is S12.P1 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 21 of 463 rows have landed; the last is S9.P1 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -111,21 +111,21 @@ The high-severity faults that need nothing built and stop for nobody, with one r
 | S3.P1 | A claim or completion cannot land in another job's transaction |  | B | deferrable | #1180 (L054) | 2026-12-28 |
 | S8.P2 | A move between kinds checks its source |  | B |  | #1181 (L158) | 2026-12-28 |
 | S8.P3 | Uploads honor both preconditions |  | B |  | #1182 (L163), #1183 (L164) | 2026-12-28 |
-| S8.P4 | Replace by upload keeps the file | S8.P3 | B W | deferrable | L159, L167, L168 | |
+| S8.P4 | Replace by upload keeps the file | S8.P3 | B W | deferrable | #1193 (L159), #1194 (L167), #1195 (L168) | 2026-12-28 |
 | S9.P2 | The database's only copy is not dropped from the disk side |  | B |  | L174, L179 | |
-| S9.P1 | Watchers and claims that hold |  | B |  | L173, L177, L180 | |
+| S9.P1 | Watchers and claims that hold |  | B |  | #1197 (L173), #1198 (L177), #1199 (L180) | 2026-12-28 |
 | S9.P3 | What may be deconverted, and empty folders |  | B W |  | L175, L182 | |
 | S10.P2 | An updater that refuses a block it cannot read |  | B |  | #1184 (L187) | 2026-12-28 |
-| S10.P1 | A section edit keeps its lines |  | B |  | L186 | |
+| S10.P1 | A section edit keeps its lines |  | B |  | #1189 (L186) | 2026-12-28 |
 | S12.P1 | A refused document tool call does not run |  | B |  | #1185 (L218) | 2026-12-28 |
 | S12.P2 | No tool call from a cut-off reply runs, in any protocol |  | B |  | L223, L229, L248 | |
 | S12.P37 | Extraction does not mark a half-read stretch as read |  | B |  | L219 | |
 | S12.P36 | A room whose use cannot be counted is paused |  | B |  | L221 | |
 | S12.P4 | The help chat replays its history as the consoles do, and runs calls beside its answer |  | B |  | L222, L242 | |
 | S14.P1 | A woken character's memories keep their chat, project and dates |  | B |  | #1187 (L266) | 2026-12-28 |
-| S14.P2 | Characters can read an imported SillyTavern conversation |  | B |  | L267 | |
+| S14.P2 | Characters can read an imported SillyTavern conversation |  | B |  | #1196 (L267) | 2026-12-28 |
 | S15.P1 | The built-in stores are made again |  | B |  | #1188 (L283) | 2026-12-28 |
-| S13.P1 | Counts come from one query |  | B | deferrable | L250, L260 | |
+| S13.P1 | Counts come from one query |  | B | deferrable | #1191 (L250), #1192 (L260) | 2026-12-28 |
 | S13.P6 | Global search reads one page of memories |  | B |  | #1186 (L251) | 2026-12-28 |
 
 ### Stage 2: gates and test foundations
@@ -134,7 +134,7 @@ One comment stripper, one helper for a fence and the gate over the gates; a chea
 
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
-| S17.P1 | One comment stripper |  | C |  | L301 | |
+| S17.P1 | One comment stripper |  | C |  | #1190 (L301) | 2026-12-28 |
 | S17.P2 | Each delete closes its own document | S17.P1 |  |  | L302 | |
 | S17.P3 | The write-return gate covers what the child loads |  |  |  | L303 | |
 | S17.P4 | One way to the container |  |  |  | L304 | |
@@ -935,6 +935,8 @@ A deferred live pass goes here, with its row, what to check and what is ready fo
 
 - **S4.P2** — On the scratch instance, with jobs running and waiting, restore a backup with **Replace Existing Data**. Check that the Tasks Queue holds none of the old jobs afterwards, that no message or memory from before appears in the restored chats, and that a new job runs. Do the same with **Delete All Data**. The integration test covers both with a stand-in for the job child.
 - **S3.P1** — On the scratch instance, run several background jobs at once and make one fail while its results are saved. Check that each of the others runs once, that the failed one is tried again, and that nothing stays marked as running afterwards. The integration test covers this with a stand-in for the job child.
+- **S13.P1** — The first by-hand pass of the spec's section 7 was not run. On the scratch instance, time the character list, the home page, the Console, the delete dialog, a search, a post in the longest chat, and deleting a character with many memories. The before-numbers can still be taken from the commit before this row landed (a7f0ce02c).
+- **S8.P4** — On the scratch instance, replace a picture that two chats show. Check that both chats show the new one.
 
 ## 8. Log
 
