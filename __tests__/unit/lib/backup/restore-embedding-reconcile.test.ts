@@ -19,6 +19,7 @@ import { restore } from '@/lib/backup/restore/restore'
 import { parseBackupZip } from '@/lib/backup/restore/archive'
 import { getRepositories } from '@/lib/repositories/factory'
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
+import { reconcileConversationRendering } from '@/lib/startup/reconcile-conversation-rendering'
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions'
 import { enqueueEmbeddingReindexAll } from '@/lib/background-jobs/queue-service'
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service'
@@ -85,6 +86,10 @@ jest.mock('@/lib/profiles/names', () => ({
 
 jest.mock('@/lib/startup/reconcile-embedding-dimensions', () => ({
   reconcileEmbeddingDimensions: jest.fn(),
+}))
+
+jest.mock('@/lib/startup/reconcile-conversation-rendering', () => ({
+  reconcileConversationRendering: jest.fn(),
 }))
 
 jest.mock('@/lib/background-jobs/queue-service', () => ({
@@ -251,6 +256,16 @@ describe.each(MODES)('restore (%s) — post-restore embedding repair', (mode) =>
     expect(enqueueOrder).toBeLessThan(reconcileOrder)
 
     expect(summary.warnings.some((w) => w.includes('compact backup'))).toBe(true)
+  })
+
+  it('looks for chats with no search data once, after the embedding check', async () => {
+    primeArchive({ backupFormat: 4, compact: true })
+
+    await restore('/tmp/backup.zip', { mode })
+
+    const renders = reconcileConversationRendering as jest.Mock
+    expect(renders).toHaveBeenCalledTimes(1)
+    expect(renders.mock.invocationCallOrder[0]).toBeGreaterThan(mockedReconcile.mock.invocationCallOrder[0])
   })
 
   it('says so plainly when a compact archive lands with no embedding profile', async () => {

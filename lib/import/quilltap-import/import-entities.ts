@@ -28,6 +28,7 @@ import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
 import { type ImportOptions, type IdMappingState, type ImportCounts, arrivalDates, countsFrom, noteWritten } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { archivedRotationOf } from '@/lib/backup/chat-rotation';
+import { settleReplayedChat } from '@/lib/backup/replayed-chat';
 import { countChatMessages, isMessageRow } from '@/lib/backup/chat-rows';
 import { remintChatMessageIds, remapImportedMessageId, type RemintedChatMessages } from './message-id-remap';
 import { importResolver } from './reconcile';
@@ -479,7 +480,8 @@ export async function importChats(
   let messages = 0;
 
   for (const chat of chats) {
-    const { id: _, messages: _msgs, createdAt, updatedAt, ...chatData } = withoutLegacyOwner(chat);
+    const { id: _, messages: _msgs, createdAt: _createdAt, updatedAt: _updatedAt, ...chatData } = withoutLegacyOwner(chat);
+    const dates = arrivalDates(chat, options);
 
     // What `create` has to report. It is published only once the chat is in
     // for good: an overwrite can still be rolled back after `create` returns.
@@ -527,7 +529,7 @@ export async function importChats(
         );
         const newChat = await repos.chats.create(
           duplicate ? { ...row, title: `${chatData.title} (imported)` } : row,
-          id ? { id } : undefined
+          { ...(id ? { id } : {}), ...dates }
         );
         createdTitle = newChat.title;
         bundledCursors = cursors;
@@ -535,16 +537,23 @@ export async function importChats(
           newChat.id, source, reminted, Boolean(replacing), idMaps, repos, createWarnings
         );
         // The replay struck every past speaker from the turn queue and the
-        // cycle's order. A chat that keeps an emptied queue is still a chat,
-        // so a failure here is a warning, not a failed import.
+        // cycle's order, and dated the chat to this moment. A seed's dates are
+        // the moment it was laid down, so there only the rotation goes back. A
+        // chat with a wrong date or an emptied queue is still a chat, so a
+        // failure here is a warning, not a failed import.
         const rotation = archivedRotationOf(chat);
-        if (Object.keys(rotation).length > 0) {
-          try {
+        try {
+          if (options.dates !== 'now') {
+            await settleReplayedChat(repos.chats, newChat.id, {
+              ...rotation,
+              ...(dates.updatedAt ? { updatedAt: dates.updatedAt } : {}),
+            });
+          } else if (Object.keys(rotation).length > 0) {
             await repos.chats.update(newChat.id, rotation);
-          } catch (error) {
-            createWarnings.push(`Failed to restore the turn order of chat "${chat.title}": ${publicErrorMessage(error)}`);
-            moduleLogger.warn('Failed to restore an imported chat\'s turn order', { chatId: newChat.id, error: getErrorMessage(error) });
           }
+        } catch (error) {
+          createWarnings.push(`Failed to restore the last-activity date and turn order of chat "${chat.title}": ${publicErrorMessage(error)}`);
+          moduleLogger.warn('Failed to restore an imported chat\'s last-activity date and turn order', { chatId: newChat.id, error: getErrorMessage(error) });
         }
         publishAttachedRows = await writeAttachedRows?.({
           sourceId: chat.id, id: newChat.id, replacing: Boolean(replacing), warnings: createWarnings,

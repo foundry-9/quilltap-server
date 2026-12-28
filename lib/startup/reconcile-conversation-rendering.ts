@@ -42,7 +42,8 @@
  * no over-budget, whisper-only or splittable chunk left.
  *
  * Runs at start-up and from the daily maintenance sweep, so an instance that
- * stays up for weeks does not wait for a restart.
+ * stays up for weeks does not wait for a restart, and at the end of a restore,
+ * whose archive may have left the chunks out (a compact backup).
  *
  * This reconcile now heals STALE chats too — conversation-chunk embeddings are
  * no longer cold-tiered (the maintenance sweep leaves them alone; see

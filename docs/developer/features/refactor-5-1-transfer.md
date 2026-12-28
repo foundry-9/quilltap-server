@@ -1,6 +1,6 @@
 # Refactor 5.1 — Data that travels: backup, restore, import, export (S14)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Landed: P1, P2. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Landed: P1, P2, P3. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
 
 Counts are from the tree on 2026-12-28. Line numbers drift, so sites are named by file and symbol. Other specs are named S1 to S17.
 
@@ -88,7 +88,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L265 | high | A backup that could not read some chats, transcripts or memories says it is whole, and a Replace restore then loses them | `lib/backup/backup-service.ts` `collectUserData` | traced | P13 |
 | L266 (#1187) | high | Waking an archived character strips its memories' chat, project and dates | `lib/import/quilltap-import/import-entities.ts` `importMemories`, called by the wake in `lib/characters/archive-service.ts` with `preserveIds` | traced | P1 |
 | L267 (#1196) | high | Characters in an imported SillyTavern chat cannot read the imported conversation | `lib/import/sillytavern-import-service.ts` `importMultiCharacterChat`, `importLegacyChat` | traced | P2. P17 mends the chats already here |
-| L268 | medium | Imported chats are all dated to the moment of the import | `import-entities.ts` `importChats`; both SillyTavern paths | traced | P3 |
+| L268 (#1208) | medium | Imported chats are all dated to the moment of the import | `import-entities.ts` `importChats`; both SillyTavern paths | traced | P3 |
 | L269 | medium | An export can contain a chat with no messages and no warning | `ndjson-writer.ts` `streamChats` | traced | P14 |
 | L270 | medium | A SillyTavern import that fails leaves new characters and half a chat, and a retry makes them again | `sillytavern-import-service.ts` `importMultiCharacterChat` | traced | P4 |
 | L271 | medium | An imported or duplicated autonomous room starts running on its own | `importChats`; `restore` in new-account mode; read by `handleAutonomousRoomScheduleTick` and `healWedgedRuns` | traced | P5 |
@@ -100,7 +100,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L277 | medium | An import with Skip still adds members and stores to a group already here | `lib/import/quilltap-import/execute.ts` step 7d | traced | P6 |
 | L278 | medium | After a Duplicate import, a pending inform cannot be withdrawn in either chat | `lib/import/quilltap-import/reconcile.ts` `remapChatInform`; `handleCancelInform` | traced | P10 |
 | L279 | medium | Import as New Data leaves every disguise without its portrait | `restore.ts` steps 22f-ter and 22f-quater | traced | P11 |
-| L280 | low | Imported chats, and chats of a compact restore, are missing from conversation search until a turn, a restart or the daily sweep | `lib/import/`; `restore.ts` step 24a. The help states the limit for a compact restore, not for an import | traced | P3 |
+| L280 (#1209) | low | Imported chats, and chats of a compact restore, are missing from conversation search until a turn, a restart or the daily sweep | `lib/import/`; `restore.ts` step 24a. The help states the limit for a compact restore, not for an import | traced | P3 |
 | L281 | low | Restoring an older backup brings back the retired multi-character prefill | `lib/llm/connection-profile-legacy-fields.ts` `seedLegacyConnectionProfileFields` | traced | P15 |
 
 ### Further candidates, not verified
@@ -113,7 +113,7 @@ Each gets a failing test in the phase named. One that passes on HEAD is struck h
 | A backup made while the LLM-logs database is degraded has no logs and does not say so | `collectUserData` | unverified | P13 |
 | A theme bundle or plugin folder that could not be copied into a backup is only logged | `backup-service.ts` | unverified | P13 |
 | `_tagNames` is written in exports and read nowhere, so tags are lost between instances | `ndjson-writer.ts`; no reader found in `lib`, `server` or `web/src` | unverified | P7 |
-| A SillyTavern chat's message count includes every swipe | `importMultiCharacterChat` | unverified | P3 |
+| A SillyTavern chat's message count includes every swipe | `importMultiCharacterChat` | struck: its test passes. Every chat's count does (`countsAsVisibleMessage`) | P3 |
 | A SillyTavern line whose date cannot be read is dated now, out of order | `parseSendDate`, in both `sillytavern-import-service.ts` and `lib/sillytavern/chat.ts` | unverified | P2 |
 | The example chat of Summon From Lore dates its seat after its lines, so the first character loses them when a second is seated | `lib/services/ai-import.service.ts` | unverified | P2 |
 | Memory dates, one-way memory links and prefill return with an older backup | the five repairs named in §5.6 | unverified, but for L281 | P15 |
@@ -756,3 +756,23 @@ Closes L267. Its tests failed before the fix, for the wizard import, the one-cha
 - A number whose year has more than four digits counts as unreadable, because the message schema refuses it. Spaces around a date are trimmed.
 
 **Left.** Chats already here are P17's. `parseSendDate` does not read SillyTavern's own compact form (`2023-11-16@07h45m32s`), which older files use for lines and many headers use for `create_date`. Such lines keep the order of the file, dated by the import when no other date helps.
+
+### S14.P3 — 2026-12-28
+
+Closes L268 and L280. Their tests failed before the fix: L268 for a `.qtap` file under each strategy and for both SillyTavern paths; L280 for the same, and for a compact restore in both modes. The candidate about swipes in the message count was struck.
+
+**What landed.** `settleReplayedChat` (`lib/backup/replayed-chat.ts`) dates a chat by its last stored line once its transcript has been replayed, and writes the archived `updatedAt` and turn rotation with it. `importChats`, both SillyTavern paths and restore call it. `importChats` also creates the chat with the file's dates, through `arrivalDates`. `queueImportedChatRenders` (`lib/import/queue-chat-renders.ts`) queues one render in the backfill lane for each chat written. A restore calls `reconcileConversationRendering` after the embedding check (step 25a), and its warning about a compact backup no longer says that chats wait to be touched. The tests are in `__tests__/integration/lib/import/imported-chat-dates.integration.test.ts` and `__tests__/integration/lib/backup/compact-restore-renders.integration.test.ts`.
+
+**Struck.** A SillyTavern chat's count does include every swipe, and so does the count of a chat whose reply was regenerated here: `countsAsVisibleMessage` counts each version as one row, and S13.P3 and S7.P11 keep that rule. The importers no longer write a count of their own, which gave the same number.
+
+**Departures.**
+
+- Restore's own copy of the write after a replay moved into `settleReplayedChat`, so there is one. S7.P11 and S7.P12 take it into the replay door.
+- The last line is read in the strict scope. A failed read answered null, which would have been written as "no character ever spoke". It is now a warning (a log line for SillyTavern), and the chat keeps the date of the replay.
+- A SillyTavern file has no date of a last change, so `updatedAt` is the date of its last line.
+- With `dates: 'now'` only the rotation is written back.
+- The renders of a `.qtap` import are queued at its end and not as each chat is written, because the render names the speakers, and the seats are matched to the characters here only then. An import that fails partway queues them for the chats that landed.
+- The test of a compact restore is a new integration suite. `compact-backup.test.ts` mocks the database and makes backups only.
+- Seven existing integration suites now stand in for the job processor or, in one case, index their chat first, because an import or a restore of a chat queues a job.
+
+**Left.** Chats imported before this keep the date of their import. P17 mends the SillyTavern ones. No phase mends a chat that came from a `.qtap` file.

@@ -175,6 +175,10 @@ beforeAll(async () => {
   const seat = { id: seatId, type: 'CHARACTER', characterId: crypto.randomUUID(), controlledBy: 'llm', status: 'active', isActive: true, displayOrder: 0, createdAt: now, updatedAt: now };
   ({ id: chatId } = await repos().chats.create({ title: 'The Lamplighters', participants: [seat] } as never));
   await repos().chats.addMessage(chatId, line('The lamps are lit.') as never);
+  // Indexed for search, so that a restore has no render of its own to queue.
+  await repos().conversationChunks.upsert({
+    chatId, interchangeIndex: 0, content: 'The lamps are lit.', participantNames: [], messageIds: [], embedding: new Float32Array([1, 0, 0]),
+  } as never);
   ({ zipPath } = await createBackup(SINGLE_USER_ID));
 }, 240_000);
 

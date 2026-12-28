@@ -57,7 +57,7 @@ A **full** backup includes the search data (embeddings) for your memories, chat 
 
 A **compact** backup leaves that search data out. Everything you wrote still travels: characters, chats, messages, memories, files and settings. Only the search data is dropped, and Quilltap rebuilds it from your text.
 
-When you restore a compact backup, Quilltap queues a re-indexing job straight away. You can read everything immediately. Searching by meaning works fully again once the Tasks Queue (the background job list) finishes. Chat and document search data is rebuilt as you open those chats and stores. If you use a paid embedding provider, re-indexing costs money.
+When you restore a compact backup, Quilltap queues a re-indexing job straight away. You can read everything immediately. Searching by meaning works fully again once the Tasks Queue (the background job list) finishes. Each chat is queued to be indexed again too, so you do not need to open it. Document search data is rebuilt as you open those stores. If you use a paid embedding provider, re-indexing costs money.
 
 Choose full in almost every case. A restore is usually for recovering this same instance, where the search data is still valid and would be costly to rebuild. Choose compact when the file size is the problem, such as a full disk, a slow connection or an email attachment limit.
 

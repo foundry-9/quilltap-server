@@ -46,6 +46,7 @@ import type { DefaultableProfile } from '@/lib/database/repositories/defaultable
 import { memoryIndex } from '@/lib/memory/index-store';
 import { dropChildMemoryIndex } from '@/lib/memory/index-store/child-cache';
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions';
+import { reconcileConversationRendering } from '@/lib/startup/reconcile-conversation-rendering';
 import {
   requireCommonplaceMirrorRewrite,
   rewriteCommonplaceMirrorsAfterRestore,
@@ -83,6 +84,7 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { insertUnderPolicy, OutcomeTally, type InsertOutcome } from '../insert-policy';
 import { archivedRotationOf } from '../chat-rotation';
+import { settleReplayedChat } from '../replayed-chat';
 import { isMessageRow } from '../chat-rows';
 import { assertReplaceKeepsNothingUnread } from '../unread-parts';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
@@ -455,8 +457,7 @@ async function restoreArchive(
       // which the replay struck every past speaker from.
       try {
         const { updatedAt: archivedUpdatedAt } = archivedTimestamps(chat);
-        await repos.chats.update(createdChat.id, {
-          lastMessageAt: await repos.chats.getLastPlayedMessageAt(createdChat.id),
+        await settleReplayedChat(repos.chats, createdChat.id, {
           ...archivedRotationOf(chat),
           ...(archivedUpdatedAt ? { updatedAt: archivedUpdatedAt } : {}),
         });
@@ -1956,8 +1957,8 @@ async function restoreArchive(
         });
         warnings.push(
           'This was a compact backup, so search indexes were rebuilt rather than restored — ' +
-            'search will warm back up as re-indexing completes. Conversation and document ' +
-            'chunks are rebuilt as those chats and stores are next touched.'
+            'search will warm back up as re-indexing completes. Document chunks are rebuilt ' +
+            'as those stores are next touched.'
         );
       } else {
         warnings.push(
@@ -2010,6 +2011,15 @@ async function restoreArchive(
             'searching the help will warm back up as that completes.'
     );
   }
+
+  // 25a. Conversation search. A chat whose chunks the archive left out (every
+  // chat of a compact backup) has none, and nothing above makes them. This
+  // queues a render, in the backfill lane, for each chat that lacks them; with
+  // the chunks in the archive it finds nothing to do. After the embedding
+  // check, so that a chunk is embedded once under the settled profile. It
+  // never throws, and what it could not queue the daily sweep finds.
+  const renderResult = await reconcileConversationRendering();
+  moduleLogger.debug('Post-restore conversation render reconcile complete', { ...renderResult });
 
   // 26. Embedding profiles left without the key they need (#648): a backup
   // leaves keys out, so in another instance a restored profile has none.

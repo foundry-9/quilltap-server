@@ -45,6 +45,8 @@ jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
   registerInstanceLockShutdownHandler: jest.fn(),
   InstanceLockError: class InstanceLockError extends Error {},
 }));
+// A chat that is imported or restored is queued for search: no real job child runs it.
+jest.mock('@/lib/background-jobs/processor', () => ({ ensureProcessorRunning: jest.fn() }));
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';

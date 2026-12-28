@@ -56,6 +56,7 @@ import {
   importInstanceSettings,
 } from './import-configuration';
 import { reconcileRelationships } from './reconcile';
+import { queueImportedChatRenders } from '../queue-chat-renders';
 import { applyImportSelection } from './selection';
 import { enqueueEmbeddingGenerate } from '@/lib/background-jobs/queue-service';
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service';
@@ -318,6 +319,12 @@ async function preflightPreserveIds(
       skipCount: idMaps.preserveIdsSkips.size,
     });
   }
+}
+
+/** Queue one render for each chat this import wrote, under the id it has here; a skipped chat gets none. */
+async function queueRendersOfWrittenChats(idMaps: IdMappingState): Promise<void> {
+  const chatIds = [...idMaps.writtenChats].flatMap((sourceId) => idMaps.chats.get(sourceId) ?? []);
+  await withRepositoryFallbacks(() => queueImportedChatRenders(chatIds));
 }
 
 /**
@@ -970,6 +977,9 @@ async function executeImportStrict(
     await withRepositoryFallbacks(() =>
       enqueueImportedMemoryEmbeddings(userId, importedMemoryRefs, warnings)
     );
+    // The same for the chats' own index, now that their seats name the
+    // characters that are here.
+    await queueRendersOfWrittenChats(idMaps);
 
     // Destination character IDs — for the `duplicate` strategy every value is a
     // freshly created character (see import-characters). The Salon "Summon from
@@ -998,6 +1008,9 @@ async function executeImportStrict(
       userId,
       error: errorMessage,
     });
+
+    // What landed before the failure stays, so it is made searchable too.
+    await queueRendersOfWrittenChats(idMaps);
 
     return {
       success: false,

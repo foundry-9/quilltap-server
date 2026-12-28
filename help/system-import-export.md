@@ -42,6 +42,7 @@ If Quilltap cannot read your files or their details while it exports (for exampl
 Some things are left out on purpose. The importing instance rebuilds or already has them.
 
 - **Search data for memories.** A memory's embedding (the numbers that let search find it by meaning) only makes sense with the model that produced it, so embeddings are not exported. They make up most of the weight, so exports stay small. On import, Quilltap queues each memory for re-indexing with your own embedding profile. Semantic search over the new memories works once the Tasks Queue finishes. If no embedding profile is set up, the import tells you, and the memories are indexed as soon as you set one up. The memories are readable the whole time.
+- **Search data for chats.** The search data of a chat stays behind for the same reason. On import, Quilltap queues each chat it adds or replaces, and characters and the assistants can find the conversation by meaning once the Tasks Queue finishes. This uses your embedding profile, so a paid embedding provider charges for it.
 - **Plugin secrets.** Password-type settings are removed. The import preview lists which ones to type back in. Imported plugin settings are merged into what the plugin already has here, so a secret you have already entered is left alone. If the plugin was not installed on the exporting instance, Quilltap cannot tell which settings are sensitive, so it withholds all of them.
 - **Theme drafts.** The `Themes/` folder of the Quilltap General document store, where the theme editor keeps works in progress, is never exported. Share finished themes as `.qtap-theme` bundles instead. Backups do include drafts.
 - **API keys** in any profile.
@@ -140,7 +141,7 @@ A Quilltap older than 4.17 imports the settings it knows, but it does not match 
 
 ## Relationships
 
-Quilltap keeps connections between imported items intact. A character keeps its default connection profile, image profile, roleplay template, default partner and tags. A chat keeps its participants, each participant's profiles and template, its project and its tags. A memory keeps its character, chat, project, tags and dates. Profiles and templates keep their tags.
+Quilltap keeps connections between imported items intact. A character keeps its default connection profile, image profile, roleplay template, default partner and tags. A chat keeps its participants, each participant's profiles and template, its project, its tags and its dates. An old chat therefore appears in your chat list by the date of its last message, not at the top. A memory keeps its character, chat, project, tags and dates. Profiles and templates keep their tags.
 
 An export of chats alone carries memories but not the cast. On import, each memory attaches to the character with the same identity already in your Quilltap. A memory whose character cannot be found, or is archived, is set aside, and the import summary says so. A characters export carries memories but not the chats or projects they came from. On import, each memory is linked to its chat and project again if they are already in your Quilltap. If they are not, the memory arrives without that link. A groups export carries the groups but not their members or stores. Members and stores already here are reattached, and missing ones are named in the warnings.
 
