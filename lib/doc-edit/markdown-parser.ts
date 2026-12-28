@@ -246,42 +246,50 @@ export interface HeadingInfo {
   contentEnd: number;
 }
 
+/** A line that opens a code fence. What follows backticks holds no backtick, or the line is a code span. */
+const OPENING_FENCE = /^\s*(`{3,}(?=[^`]*$)|~{3,})/;
+
+/** Whether a line ends a code fence: the same character, at least as many of them, and nothing after. */
+const closesFence = (line: string, fence: string): boolean => {
+  const text = line.trim();
+  return text.length >= fence.length && text === fence[0].repeat(text.length);
+};
+
 /**
  * Parse all headings from markdown content into a tree with section ranges.
  * Each heading's content range extends to the next heading of same or higher level.
  *
- * Headings inside fenced code blocks (``` or ~~~) are ignored. Windows line ends
- * are read as any other; the offsets are those of the content as given.
+ * A frontmatter block has no headings, whether it can be read or not: a `#` line
+ * in it is a comment. Headings inside fenced code blocks (``` or ~~~) are ignored.
+ * Windows line ends are read as any other; the offsets are those of the content as
+ * given, and none is past its end.
  */
 export function parseHeadingTree(content: string): HeadingInfo[] {
   const lines = content.split('\n');
   const headings: HeadingInfo[] = [];
 
-  // Track fenced code block state
-  let inCodeBlock = false;
-  let codeBlockDelimiter = '';
+  const frontmatter = readFrontmatter(content);
+  const { bodyStartLine, bodyStartOffset } = 'bodyStartLine' in frontmatter
+    ? frontmatter
+    : { bodyStartLine: 0, bodyStartOffset: 0 };
 
-  // Character offset tracking
-  let currentOffset = 0;
-  const lineOffsets: number[] = [0]; // Start of each line
+  // The characters that opened the code fence a line is in, or null outside one
+  let openFence: string | null = null;
 
-  for (let i = 0; i < lines.length; i++) {
+  // Character offset of the line being read
+  let currentOffset = bodyStartOffset;
+
+  for (let i = bodyStartLine; i < lines.length; i++) {
     const line = lines[i];
 
-    // Check for code block delimiters (``` or ~~~)
-    const tripleBacktick = line.trimStart().startsWith('```');
-    const tildeFence = line.trimStart().startsWith('~~~');
-
-    if (tripleBacktick && (!inCodeBlock || codeBlockDelimiter === '```')) {
-      inCodeBlock = !inCodeBlock;
-      codeBlockDelimiter = inCodeBlock ? '```' : '';
-    } else if (tildeFence && (!inCodeBlock || codeBlockDelimiter === '~~~')) {
-      inCodeBlock = !inCodeBlock;
-      codeBlockDelimiter = inCodeBlock ? '~~~' : '';
+    if (openFence !== null) {
+      if (closesFence(line, openFence)) openFence = null;
+    } else {
+      openFence = OPENING_FENCE.exec(line)?.[1] ?? null;
     }
 
     // Only parse headings outside code blocks
-    if (!inCodeBlock) {
+    if (openFence === null) {
       const match = withoutCarriageReturn(line).match(/^(#{1,6})\s+(.+)$/);
       if (match) {
         const level = match[1].length;
@@ -292,7 +300,7 @@ export function parseHeadingTree(content: string): HeadingInfo[] {
           level,
           line: i,
           offset: currentOffset,
-          contentStart: currentOffset + line.length + 1, // +1 for newline
+          contentStart: Math.min(currentOffset + line.length + 1, content.length), // +1 for newline, if there is one
           contentEnd: -1, // Will be computed next
         });
       }
@@ -307,7 +315,7 @@ export function parseHeadingTree(content: string): HeadingInfo[] {
     const heading = headings[i];
 
     // Find next heading with same or higher level (lower level number)
-    let nextHeadingOffset = currentOffset; // Default to EOF
+    let nextHeadingOffset = content.length; // Default to EOF
     for (let j = i + 1; j < headings.length; j++) {
       if (headings[j].level <= heading.level) {
         nextHeadingOffset = headings[j].offset;
@@ -386,7 +394,10 @@ export function readHeadingContent(content: string, heading: HeadingInfo): strin
 /**
  * Replace all content under a heading.
  * If preserveSubheadings is true, only replaces content before the first subheading.
- * The new content takes the file's line ends.
+ * The new content takes the file's line ends, and is put on lines of its own: a
+ * line end is added after a heading that ends the file without one, and after new
+ * content that would otherwise run into the heading that follows. Empty content
+ * clears the section and adds nothing.
  */
 export function replaceHeadingContent(
   content: string,
@@ -394,31 +405,23 @@ export function replaceHeadingContent(
   newContent: string,
   preserveSubheadings: boolean = true
 ): string {
-  const replacement = withLineEndsOf(content, newContent);
-  if (!preserveSubheadings) {
-    // Simple case: replace everything from contentStart to contentEnd
-    return content.substring(0, heading.contentStart) + replacement + content.substring(heading.contentEnd);
+  // Everything under the heading is replaced, or what is before its first subheading (deeper level).
+  const firstSubheading = preserveSubheadings
+    ? parseHeadingTree(content).find((other) =>
+      other.level > heading.level && other.offset >= heading.contentStart && other.offset < heading.contentEnd)
+    : undefined;
+
+  const before = content.substring(0, heading.contentStart);
+  const after = content.substring(firstSubheading?.offset ?? heading.contentEnd);
+  if (newContent === '') return before + after;
+
+  const lineEnd = withLineEndsOf(content, '\n');
+  const lineEndBefore = before.endsWith('\n') ? '' : lineEnd;
+  const lineEndAfter = after === '' || newContent.endsWith('\n') ? '' : lineEnd;
+  if (lineEndBefore || lineEndAfter) {
+    logger.debug('Added a line end to keep a replaced section on lines of its own', {
+      level: heading.level, line: heading.line, before: lineEndBefore !== '', after: lineEndAfter !== '',
+    });
   }
-
-  // Find first subheading (higher level number = deeper nesting) within this heading's section
-  const headings = parseHeadingTree(content);
-  let firstSubheadingOffset = heading.contentEnd; // Default to section end
-
-  for (const other of headings) {
-    if (
-      other.level > heading.level &&
-      other.offset >= heading.contentStart &&
-      other.offset < heading.contentEnd
-    ) {
-      firstSubheadingOffset = other.offset;
-      break; // Take the first one found
-    }
-  }
-
-  // Replace only content before the first subheading
-  return (
-    content.substring(0, heading.contentStart) +
-    replacement +
-    content.substring(firstSubheadingOffset)
-  );
+  return before + lineEndBefore + withLineEndsOf(content, newContent) + lineEndAfter + after;
 }

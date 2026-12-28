@@ -1,6 +1,6 @@
 # Refactor 5.1 — Document acts shared by tools and routes
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S10.P2 has landed (§9). Spec S10 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)); S1 to S17 are the specs that the index lists. Gives each document verb (open, write, edit, move, copy, delete, and the folder verbs) one function that the `doc_*` tools and the Document Mode routes both call; gives listing and searching one enumerator; makes "missing" a statement that was checked; and fixes twelve bugs.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S10.P1 and S10.P2 have landed (§9). Spec S10 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)); S1 to S17 are the specs that the index lists. Gives each document verb (open, write, edit, move, copy, delete, and the folder verbs) one function that the `doc_*` tools and the Document Mode routes both call; gives listing and searching one enumerator; makes "missing" a statement that was checked; and fixes twelve bugs.
 
 Line numbers drift. This spec names things by file and symbol. Find each site by name before editing.
 
@@ -97,7 +97,7 @@ Read in the code on HEAD. "Run" means the pure function was called from a scratc
 
 | Id | Severity | Title | Site | Evidence | Phase |
 |---|---|---|---|---|---|
-| L186 | high | Updating a section joins the next heading onto the end of the new text | `lib/doc-edit/markdown-parser.ts` `replaceHeadingContent` | run | S10.P1 |
+| L186 (#1189) | high | Updating a section joins the next heading onto the end of the new text | `lib/doc-edit/markdown-parser.ts` `replaceHeadingContent` | run | S10.P1 |
 | L187 (#1184) | high | Updating a document's properties deletes the existing ones when the YAML has one error | `lib/doc-edit/markdown-parser.ts` `updateFrontmatterInContent` | run | S10.P2 |
 | L188 | medium | Opening a document by tool records the path as typed, so one document can be open twice | `DE/document-ui-handlers.ts` `handleOpenDocument` | traced | S10.P4 |
 | L189 | medium | The listing tool ignores `recursive: false` in every database-backed store | `DE/text-handlers.ts` `handleListFiles`; `lib/mount-index/database-store.ts` `listDatabaseFiles` | traced | S10.P5 |
@@ -722,6 +722,21 @@ By hand on the scratch instance: P7 and P15 in the browser; P13 on a store with 
 | Moving a file into or out of a project is an operation below the route, not an act. | Nobody acts in a chat, and there is no note to post. | P25 |
 
 ## 9. Outcome
+
+### S10.P1 — 2026-12-28
+
+L186 was reproduced and is fixed, with and without `preserve_subheadings`, for a heading on the last line, and with both kinds of line end. The two candidates of §4 that this phase takes failed their tests as well and are fixed. Nothing was struck.
+
+Landed as planned: `replaceHeadingContent` and `parseHeadingTree` as §5.2 has them.
+
+Details the plan did not settle:
+
+- **An `unreadable` block has no headings either.** A page that starts with a `---` divider and has a second one further down reads as such a block, so the heading tools no longer find a heading between the two. They answer that the heading was not found and list the ones there are; nothing is changed. This is the reading S10.P2 gave such a page. An `unclosed` block hides nothing, because nothing says where it ends.
+- **A line of three backticks with another backtick after them is a code span**, not a fence, as CommonMark says. It hid every heading after it.
+- The offsets of a heading on the last line stop at the end of the text. They were one past it.
+- Empty text under a heading that ends the file adds no line end.
+
+What the added line end does to an ordinary request: text that ends its own last line, and text for the last section, are written as they were given.
 
 ### S10.P2 — 2026-12-28
 

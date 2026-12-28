@@ -1,0 +1,114 @@
+/**
+ * Replacing the text under a heading leaves every other line of the file as it
+ * was: the new text is put on lines of its own, and only a heading a reader
+ * would see is taken for one.
+ */
+import {
+  findHeadingSection, parseHeadingTree, readHeadingContent, replaceHeadingContent,
+} from '@/lib/doc-edit/markdown-parser';
+
+const headingsOf = (content: string) => parseHeadingTree(content).map(({ text }) => text);
+
+describe.each([['Unix', '\n'], ['Windows', '\r\n']])('a section replaced in a file with %s line ends', (_what, lineEnd) => {
+  const inFile = (...lines: string[]) => lines.join(lineEnd);
+  const replace = (content: string, heading: string, text: string, preserveSubheadings?: boolean) =>
+    replaceHeadingContent(content, findHeadingSection(content, heading), text, preserveSubheadings);
+
+  const content = inFile('# Quay', 'The tide is out.', '## Boats', 'Four.', '# Lamps', 'Lit.', '');
+
+  it('leaves the next heading a heading when the new text has no final line end', () => {
+    const kept = replace(content, 'Quay', 'The tide is in.\nAt last.');
+    expect(kept).toBe(inFile('# Quay', 'The tide is in.', 'At last.', '## Boats', 'Four.', '# Lamps', 'Lit.', ''));
+    expect(headingsOf(kept)).toEqual(['Quay', 'Boats', 'Lamps']);
+
+    const whole = replace(content, 'Quay', 'The tide is in.', false);
+    expect(whole).toBe(inFile('# Quay', 'The tide is in.', '# Lamps', 'Lit.', ''));
+    expect(headingsOf(whole)).toEqual(['Quay', 'Lamps']);
+  });
+
+  it('adds nothing to new text that ends its last line', () => {
+    expect(replace(content, 'Boats', `Five.${lineEnd}`)).toBe(content.replace('Four.', 'Five.'));
+    expect(replace(content, 'Boats', `Five.${lineEnd}${lineEnd}`)).toBe(content.replace('Four.', `Five.${lineEnd}`));
+  });
+
+  it('puts the text under a heading that is the last line of the file', () => {
+    const last = inFile('# Quay', 'The tide is out.', '# Lamps');
+    for (const preserve of [true, false]) {
+      expect(replace(last, 'Lamps', 'Lit.', preserve)).toBe(inFile('# Quay', 'The tide is out.', '# Lamps', 'Lit.'));
+      expect(replace(last, 'Lamps', '', preserve)).toBe(last);
+    }
+    expect(readHeadingContent(last, findHeadingSection(last, 'Lamps'))).toBe('');
+  });
+
+  it('adds no line end after the last section, where nothing follows', () => {
+    expect(replace(content, 'Lamps', 'Out.')).toBe(inFile('# Quay', 'The tide is out.', '## Boats', 'Four.', '# Lamps', 'Out.'));
+  });
+
+  it('is cleared by empty text', () => {
+    expect(replace(content, 'Boats', '')).toBe(inFile('# Quay', 'The tide is out.', '## Boats', '# Lamps', 'Lit.', ''));
+    expect(replace(content, 'Quay', '', false)).toBe(inFile('# Quay', '# Lamps', 'Lit.', ''));
+  });
+
+  it('fills a section that had no text', () => {
+    expect(replace(inFile('# Quay', '# Lamps', ''), 'Quay', 'The tide is in.'))
+      .toBe(inFile('# Quay', 'The tide is in.', '# Lamps', ''));
+  });
+});
+
+it('a file that is one heading and nothing else takes text under it', () => {
+  expect(replaceHeadingContent('# Quay', findHeadingSection('# Quay', 'Quay'), 'The tide is in.')).toBe('# Quay\nThe tide is in.');
+});
+
+describe.each([['Unix', '\n'], ['Windows', '\r\n']])('front matter in a file with %s line ends', (_what, lineEnd) => {
+  const inFile = (...lines: string[]) => lines.join(lineEnd);
+
+  it.each([
+    ['that can be read', 'title: Quay'],
+    ['that cannot be read', 'title: Quay: a tale'],
+  ])('%s has no headings, and those after it are found where they are', (_which, property) => {
+    const content = inFile('---', '# Notes', property, '---', '# Notes', 'The tide is out.', '');
+    const [heading, ...others] = parseHeadingTree(content);
+    expect(others).toEqual([]);
+    expect(heading).toMatchObject({ text: 'Notes', line: 4 });
+    expect(content.slice(heading.offset, heading.contentEnd)).toBe(inFile('# Notes', 'The tide is out.', ''));
+    expect(replaceHeadingContent(content, findHeadingSection(content, 'Notes'), 'In.\n'))
+      .toBe(inFile('---', '# Notes', property, '---', '# Notes', 'In.', ''));
+  });
+});
+
+it('a comment in a block that is the whole file is no heading', () => {
+  expect(headingsOf('---\n# Notes\ntitle: Quay\n---')).toEqual([]);
+});
+
+it('a rule at the top of a file, with no second one, hides no heading', () => {
+  expect(headingsOf('---\n\n# Quay\n\nThe tide is out.\n')).toEqual(['Quay']);
+});
+
+describe('a code fence', () => {
+  it.each([
+    ['a shorter fence', '````', ['```', '# not one', '```', '# nor this']],
+    ['a shorter fence of tildes', '~~~~', ['~~~', '# not one', '~~~', '# nor this']],
+    ['the other kind of fence', '```', ['~~~~', '# not one', '~~~~', '# nor this']],
+    ['a fence with a language', '```', ['```js', '# not one']],
+  ])('is not ended by %s', (_what, fence, inside) => {
+    expect(headingsOf(['# Quay', fence, ...inside, fence, '# Lamps', ''].join('\n'))).toEqual(['Quay', 'Lamps']);
+  });
+
+  it.each([
+    ['as long', '```', '```'],
+    ['longer', '```', '`````'],
+    ['followed by spaces', '~~~', '~~~  '],
+    ['with a Windows line end', '```js\r', '```\r'],
+    ['opened with a language', '```md', '```'],
+  ])('is ended by a fence of its kind that is %s', (_what, open, close) => {
+    expect(headingsOf(['# Quay', open, '# not one', close, '# Lamps', ''].join('\n'))).toEqual(['Quay', 'Lamps']);
+  });
+
+  it('is not opened by a code span written with three backticks', () => {
+    expect(headingsOf('```tide``` is a word.\n# Quay\n')).toEqual(['Quay']);
+  });
+
+  it('that never ends runs to the end of the file', () => {
+    expect(headingsOf('# Quay\n```\n# not one\n')).toEqual(['Quay']);
+  });
+});

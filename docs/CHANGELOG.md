@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- `doc_update_heading` no longer joins the next heading onto the end of the new text. Before, new text without a final line break ran into the heading after it, which stopped being a heading, and new text for a heading on the last line of a file became part of that heading. The heading tools also no longer take a `#` comment in front matter, or a `#` line in a code block that contains a shorter code fence, for a heading.
 - Updating a document's front matter no longer deletes the properties that are there when the block has a mistake in it. Before, `doc_update_frontmatter` replaced a block with one YAML error, or ordinary text between two `---` lines, with only the new properties. It now refuses, with `replace_all` too, and says what is wrong and on which line. It also refuses a block with no closing `---` line.
 - `doc_read_frontmatter` now says when a file has front matter that cannot be read. Before, it answered "No frontmatter found".
 - Saving, archiving or choosing as the default a general, project or group scenario whose front matter cannot be read is now refused with `409` and a message that says what is wrong. Before, the settings in the file were deleted.

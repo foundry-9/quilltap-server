@@ -41,7 +41,7 @@ Details that matter:
 - Without a `mount_point`, `doc_list_files` and `doc_grep` look in every store the character can reach. `doc_list_files` also takes `folder` (list one folder) and `recursive` (on by default; set it to false to skip subfolders).
 - `doc_list_files` leaves out clutter by default: hidden system files such as `.DS_Store`, and the automatic images Quilltap generates in `character-avatars` and `story-backgrounds` folders. Pass `includeAutomaticImages: true` to include them. Images a character saved on purpose to an album are always listed.
 - `doc_grep` ignores case by default (`case_sensitive`), matches literal text unless `is_regex` is true, can show `context_lines` lines around each match, and returns at most 100 matching lines unless `max_results` says otherwise. Searching for plain words also ignores the difference between curly and straight quotes.
-- `doc_read_heading` takes the heading text without the `#` marks. If the same heading text appears at more than one level, `level` (1 to 6) chooses which.
+- `doc_read_heading` takes the heading text without the `#` marks. If the same heading text appears at more than one level, `level` (1 to 6) chooses which. `doc_update_heading` finds its heading the same way. A line that starts with `#` inside the front matter or a code block is not a heading.
 - A file you attached to a chat is readable and searchable too, by `doc_read_file` and `doc_grep` alike. A Markdown, text or JSON upload is returned as it arrived. For a PDF or Word document, the tool returns the text extracted when it was uploaded, with a short note saying so. A Markdown or text upload can also be edited like any other document, and the first edit files it as an ordinary document. In a store kept in a folder on your computer, that edit saves it into the folder. Such a store can also hold uploads that are kept in the database and not in the folder. The tools list, search and read those as they do the files in the folder. If the folder has a file at the same path as such an upload, the tools use the file in the folder.
 
 ### Editing
@@ -52,7 +52,7 @@ Details that matter:
 | `doc_str_replace` | Replaces exact text. The text to find must occur exactly once. The character is expected to read the file first and include enough surrounding text to be unique |
 | `doc_insert_text` | Inserts text before or after a unique anchor string, or at the start or end of the file |
 | `doc_update_frontmatter` | Sets, changes or removes front matter keys. By default it merges with what is there. A value of `null` deletes a key. Set `replace_all` to replace the whole block instead. It creates a front matter block if none exists. It changes nothing if there is a block that cannot be read (see Troubleshooting) |
-| `doc_update_heading` | Replaces the text under one heading. By default it keeps any subheadings and replaces only the text before the first one. Set `preserve_subheadings` to false to replace the whole section |
+| `doc_update_heading` | Replaces the text under one heading. By default it keeps any subheadings and replaces only the text before the first one. Set `preserve_subheadings` to false to replace the whole section. The new text is put on lines of its own, so the heading after it stays a heading. Empty text clears the section |
 
 `doc_str_replace` and `doc_grep` match accented letters loosely by default, so "Nimue" finds "Nimuë". Set `normalize_diacritics` to false for an exact match. `doc_str_replace` also has a `case_sensitive` option, on by default.
 
