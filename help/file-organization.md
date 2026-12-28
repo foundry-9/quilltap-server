@@ -99,7 +99,7 @@ If a file is hard-linked, deleting one address leaves the file at its other addr
 
 ### Move to… says the file already exists
 
-The destination folder already has a file of that name. Rename the file you are moving, or the one at the destination.
+The destination folder already has a file of that name. Rename the file you are moving, or the one at the destination. You can also see this when a file took the name while yours was being moved or copied. That file is kept, and yours is still where it was.
 
 ### The move says the file was changed
 

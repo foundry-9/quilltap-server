@@ -89,7 +89,7 @@ beforeEach(() => {
     docMountFileLinks: {
       findByMountPointAndPath: jest.fn().mockResolvedValue(null),
       linkBlobContent: jest.fn().mockResolvedValue({
-        link: { id: 'link-1', fileId: 'file-1' },
+        link: { id: 'link-1', fileId: 'file-1', lastModified: '2026-03-04T05:06:07.008Z' },
         file: { id: 'file-1' },
         blobId: 'blob-1',
       }),
@@ -120,7 +120,7 @@ describe('storeMountFile — native-text documents', () => {
       enqueueEmbedding: false,
     });
 
-    expect(writeDocMock).toHaveBeenCalledWith(MOUNT_ID, 'notes/intro.md', '# hello', undefined);
+    expect(writeDocMock).toHaveBeenCalledWith(MOUNT_ID, 'notes/intro.md', '# hello', undefined, { createOnly: true });
     expect(transcodeMock).not.toHaveBeenCalled();
     expect(result.kind).toBe('document');
     expect(result.fileType).toBe('markdown');
@@ -161,9 +161,10 @@ describe('storeMountFile — native-text documents', () => {
       relativePath: 'a.txt',
       data: Buffer.from('x'),
       expectedMtime: 999,
+      force: true,
       enqueueEmbedding: false,
     });
-    expect(writeDocMock).toHaveBeenCalledWith(MOUNT_ID, 'a.txt', 'x', 999);
+    expect(writeDocMock).toHaveBeenCalledWith(MOUNT_ID, 'a.txt', 'x', 999, {});
   });
 
   it('throws DEST_EXISTS (error-if-exists) when any file already holds the path and no force (#940)', async () => {
@@ -181,7 +182,7 @@ describe('storeMountFile — native-text documents', () => {
     await storeMountFile({
       mountPointId: MOUNT_ID, relativePath: 'a.md', data: Buffer.from('x'), force: true, enqueueEmbedding: false,
     });
-    expect(writeDocMock).toHaveBeenCalledWith(MOUNT_ID, 'a.md', 'x', undefined);
+    expect(writeDocMock).toHaveBeenCalledWith(MOUNT_ID, 'a.md', 'x', undefined, {});
   });
 
   it('with treatNativeTextAsDocument=false stores native text as a blob', async () => {
@@ -197,6 +198,66 @@ describe('storeMountFile — native-text documents', () => {
     expect(writeDocMock).not.toHaveBeenCalled();
     expect(repos.docMountFileLinks.linkBlobContent).toHaveBeenCalled();
     expect(result.kind).toBe('blob');
+  });
+});
+
+describe('storeMountFile — what the caller expects of the path (S8.P3)', () => {
+  const write = (relativePath: string, opts: Partial<Parameters<typeof storeMountFile>[0]> = {}) => storeMountFile({
+    mountPointId: MOUNT_ID, relativePath, data: Buffer.from('x'), transcodeImages: false, enqueueEmbedding: false, ...opts,
+  });
+  const passed = () => repos.docMountFileLinks.linkBlobContent.mock.calls.map(([input]: any[]) => ({
+    at: input.relativePath, createOnly: input.createOnly, expectedMtime: input.expectedMtime,
+  }));
+
+  it('hands an upload\'s precondition to the store, and none for a plain overwrite', async () => {
+    await write('a.bin');
+    await write('a.bin', { force: true });
+    await write('a.bin', { force: true, expectedMtime: 0 });
+    await write('a.bin', { collisionStrategy: 'overwrite', expectedMtime: 7 });
+    // Without force nothing at the path may be replaced, whatever its age.
+    await write('a.bin', { expectedMtime: 7 });
+    expect(passed()).toEqual([
+      { at: 'a.bin', createOnly: true },
+      { at: 'a.bin' },
+      { at: 'a.bin', expectedMtime: 0 },
+      { at: 'a.bin', expectedMtime: 7 },
+      { at: 'a.bin', createOnly: true },
+    ]);
+  });
+
+  it('turns the store\'s refusals into DEST_EXISTS and CONFLICT, and extracts and announces nothing', async () => {
+    repos.docMountFileLinks.linkBlobContent.mockResolvedValueOnce({ pathTaken: true });
+    await expect(write('a.pdf')).rejects.toMatchObject({ name: 'FileOpError', code: 'DEST_EXISTS' });
+    repos.docMountFileLinks.linkBlobContent.mockResolvedValueOnce({ mtimeConflict: true, currentMtime: 8 });
+    await expect(write('a.pdf', { force: true, expectedMtime: 7 })).rejects.toMatchObject({ name: 'FileOpError', code: 'CONFLICT' });
+
+    expect(convertMock).not.toHaveBeenCalled();
+    expect(jest.requireMock('@/lib/mount-index/db-store-events').emitDocumentWritten).not.toHaveBeenCalled();
+  });
+
+  it('tells a document whose path was taken from a write that failed', async () => {
+    const { DatabaseStoreError } = jest.requireMock('@/lib/mount-index/database-store');
+    writeDocMock.mockRejectedValueOnce(Object.assign(new DatabaseStoreError(), { code: 'PATH_TAKEN' }));
+    await expect(write('a.md')).rejects.toMatchObject({ name: 'FileOpError', code: 'DEST_EXISTS' });
+    writeDocMock.mockRejectedValueOnce(new Error('disk full'));
+    await expect(write('a.md')).rejects.toThrow('disk full');
+  });
+
+  it('goes on to the next free name when the first is taken, and gives every name back', async () => {
+    const names = ['a.bin', 'a (2).bin', 'a (3).bin'];
+    uniquePathMock.mockImplementation(async (_mp: string, _wanted: string, isReserved: (p: string) => boolean) => names.find((n) => !isReserved(n)));
+    repos.docMountFileLinks.linkBlobContent.mockResolvedValueOnce({ pathTaken: true }).mockResolvedValueOnce({ pathTaken: true });
+
+    expect(await write('a.bin', { collisionStrategy: 'unique-suffix' })).toMatchObject({ relativePath: 'a (3).bin' });
+    expect(passed()).toEqual(names.map((at) => ({ at, createOnly: true })));
+
+    repos.docMountFileLinks.linkBlobContent.mockResolvedValueOnce({ pathTaken: true }).mockRejectedValueOnce(new Error('disk full'));
+    await expect(write('a.bin', { collisionStrategy: 'unique-suffix' })).rejects.toThrow('disk full');
+    expect(await write('a.bin', { collisionStrategy: 'unique-suffix' })).toMatchObject({ relativePath: 'a.bin' });
+  });
+
+  it('answers the time the store recorded, and not the clock', async () => {
+    expect((await write('a.bin')).mtime).toBe(Date.parse('2026-03-04T05:06:07.008Z'));
   });
 });
 

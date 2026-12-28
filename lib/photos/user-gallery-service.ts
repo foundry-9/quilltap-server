@@ -236,6 +236,7 @@ export async function saveToUserGallery(
         extractedText: markdown,
         extractedTextSha256,
         extractionStatus: 'converted',
+        createOnly: true,
       });
     });
   });

@@ -1194,7 +1194,8 @@ export async function writeFsFileBytes(
  * of its link) and never deletes it first, so a write that fails leaves the
  * old file, and one that succeeds keeps its link id, chunks and caption.
  * `createOnly` says the caller was not asked to overwrite, for a folder, whose
- * writer would otherwise write over a file that arrived after the check.
+ * writer would otherwise write over a file that arrived after the check. The
+ * pipeline needs no telling: without `overwrite` its write is create-only.
  *
  * Loaded lazily: `store-file.ts` imports this module for its folder branch.
  */

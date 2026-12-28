@@ -100,7 +100,7 @@ Private findings: see `.claude/plans/`.
 | Convert leaves out files that have no entry (a picture, an empty text file) and gives no count | `conversion.ts` `convertMountPointToDatabase` | unverified | S9.P23 |
 | A folder move matches rows with `toLowerCase()` and not `foldStorePath`, so moving `Élan/` can take the rows of `élan/` on a case-sensitive disk | `folder-store-index.ts` `moveFolderRows` | taken over | Struck here: S8.P1 owns it (L160) |
 | A conversation chunk made only of whispers never gets a vector, so the same jobs are queued again when the chat is opened | `lib/scriptorium/cold-chunk-reembed.ts` | unverified | S6.P19 |
-| A blob write answers the clock and not the link's own date | `store-file.ts` `storeMountFile` | unverified | S8.P3 |
+| A blob write answers the clock and not the link's own date | `store-file.ts` `storeMountFile` | confirmed and fixed | S8.P3 |
 | `moveLink` and `addLinkAt` keep the folder casing as typed | links repository | unverified | S8.P21 |
 
 ## 5. Design

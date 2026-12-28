@@ -4,7 +4,10 @@
  * `resolveUniqueRelativePath` only checks. Without a claim, two concurrent
  * writes aiming at the same free path (two pictures of one item in the same
  * second, two uploads of one name into an album) would both pick it, and the
- * second `linkBlobContent` would re-point the first's link. Every writer that
+ * second `linkBlobContent` would re-point the first's link. A claim is only seen
+ * by writers that ask for a free name, so the write itself is create-only, and
+ * {@link writeAtFreePath} goes on to the next name when another writer (a save
+ * to that very path) got there first. Every writer that
  * picks a free name for a new blob goes through here: `storeMountFile`'s
  * `unique-suffix` strategy and the album saves (`lib/photos/album-picture.ts`).
  *
@@ -17,6 +20,7 @@
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helpers';
 import { processSingleton } from '@/lib/utils/process-singleton';
+import type { PathTaken } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { foldStorePath } from './store-path-fold';
 
 const logger = createServiceLogger('MountIndex:UniquePathReservation');
@@ -50,5 +54,32 @@ export async function reserveUniquePath(mountPointId: string, desired: string): 
       return { relativePath, release: () => void reservedPaths.delete(key) };
     }
     logger.debug('Free path was claimed while resolving; trying again', { mountPointId, candidate: relativePath });
+  }
+}
+
+/**
+ * Run a create-only `write` at a free path, and at the next one when it answers
+ * that something took the path in the meantime. A name that turned out to be
+ * taken stays claimed until the end, so that each try is offered another. The
+ * claims are given up once the file is there or the write has failed.
+ *
+ * `write` must make the check with the write (`createOnly` on
+ * `linkBlobContent` or `writeDatabaseDocument`).
+ */
+export async function writeAtFreePath<T extends object>(
+  reserve: () => Promise<PathReservation>,
+  write: (relativePath: string) => Promise<T | PathTaken>,
+): Promise<T> {
+  const claimed: PathReservation[] = [];
+  try {
+    for (;;) {
+      const reservation = await reserve();
+      claimed.push(reservation);
+      const written = await write(reservation.relativePath);
+      if (!('pathTaken' in written)) return written;
+      logger.debug('A file arrived at the free path first; taking the next one', { relativePath: reservation.relativePath });
+    }
+  } finally {
+    for (const reservation of claimed) reservation.release();
   }
 }

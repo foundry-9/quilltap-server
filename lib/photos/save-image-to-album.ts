@@ -312,6 +312,7 @@ export async function saveImageToAlbum(
         extractedText: markdown,
         extractedTextSha256,
         extractionStatus: 'converted',
+        createOnly: true,
       });
     });
   });

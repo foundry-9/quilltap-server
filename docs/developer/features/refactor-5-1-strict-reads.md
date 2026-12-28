@@ -146,7 +146,7 @@ Seen in the same files, not traced a second time. Each is looked at in the phase
 | `chats.repository.ts` `setTurnMode` | moves `updatedAt` against its own rule (unverified) | S7.P18 |
 | `chats.update(id, {})` in the message routes and `regenerate-swipe.service.ts` | meant to move `updatedAt`, does not (unverified) | S7.P16, where an empty patch is refused |
 | `lib/embedding/reapply-profile.ts` | a vector made meanwhile is overwritten (unverified) | S3.P4 |
-| `store-file.ts` `storeMountFile`, a blob's `mtime` | answers the present time, not the link's (unverified) | S8.P3 |
+| `store-file.ts` `storeMountFile`, a blob's `mtime` | answers the present time, not the link's (confirmed and fixed) | S8.P3 |
 | `moveLink`, `addLinkAt` | the folder is stored in the casing typed (unverified) | S8.P21 |
 | `lib/console-engine/engine.ts` and the help chat's `orchestrator.service.ts`, `getMessages` | a failed transcript read sends the model an empty history (unverified; found by S12) | S1.P25 |
 

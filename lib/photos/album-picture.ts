@@ -19,6 +19,8 @@ import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { transcodeBlobForStore } from '@/lib/mount-index/normalize-blob-image';
 import { normaliseBlobRelativePath } from '@/lib/mount-index/blob-transcode';
 import { reserveNewUploadPath } from '@/lib/mount-index/store-file';
+import { writeAtFreePath } from '@/lib/mount-index/unique-path-reservation';
+import type { PathTaken } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import type { getRepositories } from '@/lib/database/repositories';
 import { getPhotoLinkSummaryBySha256, type PhotoLinker } from './photo-link-summary';
@@ -70,22 +72,19 @@ export const runAlbumSave = createKeyedLock('photos.album-picture.saves');
  * so no other save or upload can pick it before the link exists. Where `photos`
  * is a symbolic link the path is in the folder it leads to (#1145): `write` files
  * the picture, and its folder row, at the path it is given.
+ *
+ * `write` is create-only (`createOnly` on `linkBlobContent`): a claim says
+ * nothing to a writer that names its own path, so a file can still arrive there.
+ * It is then left as it is, and `write` is run again with the next free name.
  */
-export async function withAlbumPath<T>(
+export async function withAlbumPath<T extends object>(
   mountPointId: string,
   filename: string,
   picture: AlbumPicture,
-  write: (relativePath: string) => Promise<T>
+  write: (relativePath: string) => Promise<T | PathTaken>
 ): Promise<T> {
-  const { relativePath, release } = await reserveNewUploadPath(
-    mountPointId,
-    normaliseBlobRelativePath(buildPhotosRelativePath(filename), picture.storedMimeType)
-  );
-  try {
-    return await write(relativePath);
-  } finally {
-    release();
-  }
+  const wanted = normaliseBlobRelativePath(buildPhotosRelativePath(filename), picture.storedMimeType);
+  return writeAtFreePath(() => reserveNewUploadPath(mountPointId, wanted), write);
 }
 
 /**

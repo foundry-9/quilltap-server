@@ -122,9 +122,8 @@ export async function writeStoreBlob(input: WriteStoreBlobInput): Promise<Stored
     description: input.description,
     collisionStrategy: input.collision,
     // Stays a blob even when it is text: the bridges' callers read it back as
-    // bytes, never as a document. An SVG is converted below instead: the
-    // document branch has no `unique-suffix`, and would write over a drawing
-    // of the same name.
+    // bytes, never as a document. An SVG is converted below instead, once its
+    // link and what is recorded beside it are there.
     treatNativeTextAsDocument: false,
     transcodeImages: true,
     extractText: indexText,

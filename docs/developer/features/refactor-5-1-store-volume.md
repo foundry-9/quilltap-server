@@ -1,6 +1,6 @@
 # Refactor 5.1 — Document stores: one interface, one path type (S8)
 
-**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P2 has landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P2 and S8.P3 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
 
 Line numbers drift. Find each site by file and symbol before editing.
 
@@ -90,8 +90,8 @@ Counts are matching lines from `rg` over the `.ts` files in `lib/` and `server/`
 | L160 | medium | Deleting, copying or moving a folder also takes files from a folder whose name differs only in case | `lib/mount-index/folder-ops.ts` `under`, `readFolderTree`; `folder-store-index.ts` `moveFolderRows` | traced | S8.P1 |
 | L161 | medium | In a database store a file and a folder can share one path, and files can lie below a file | `file-ops.ts` `isAtPath`; `database-store.ts` `moveDatabaseFile`, `copyDatabaseFile`, `createDatabaseFolder`, `moveDatabaseFolder`; `folder-paths.ts` `ensureFolder` | traced | S8.P7 |
 | L162 | medium | An ordinary save to a folder store truncates the file before writing it | `lib/doc-edit/path-resolver.ts` `writeFileWithMtimeCheck`; `file-ops.ts` `writeFsFileBytes` | traced | S8.P12 |
-| L163 | medium | The check that a file has not changed is ignored when the file is an upload | `lib/mount-index/store-file.ts` `storeMountFile` | traced | S8.P3 |
-| L164 | medium | Creating a file without overwrite can replace one that arrived meanwhile in a database store | `store-file.ts` `storeMountFile`; `file-ops.ts` `writeDestBytes` | traced | S8.P3 |
+| L163 (#1182) | medium | The check that a file has not changed is ignored when the file is an upload | `lib/mount-index/store-file.ts` `storeMountFile` | traced | S8.P3 |
+| L164 (#1183) | medium | Creating a file without overwrite can replace one that arrived meanwhile in a database store | `store-file.ts` `storeMountFile`; `file-ops.ts` `writeDestBytes` | traced | S8.P3 |
 | L165 | medium | Directory sync silently leaves out one of two store files whose names differ only in the case of an accented letter | `lib/mount-index/sync/walk-store.ts` `walkStore` | traced | S8.P6 |
 | L166 | medium | A folder move in a database store can stop halfway, leaving files at their old paths | `database-store.ts` `moveDatabaseFolder` | traced | S8.P11 |
 | L167 | medium | "Replace" in the chat upload takes the file away from the other chats that used it | `lib/chat-files.ts` `uploadChatFile` | traced | S8.P4 |
@@ -701,6 +701,27 @@ Each new gate carries planted cases that it must catch, and fails on a stale all
 20. **The unverified candidates are tested in the phase that rewrites their code** (before S8.P25). They are not filed until a test fails.
 
 ## 9. Outcome
+
+### S8.P3 — 2026-12-28
+
+L163 and L164 were reproduced and are fixed. L163: over an upload in a database store, and over one that a folder store keeps in the database, both when it was replaced before the write and (in a database store) while the write was being stored. L164: for text, for uploads and for text kept as bytes, by two creates started together and by a file that arrives between the check and the write; and for a write, a copy and a move through `file-ops.ts`. The `mtime` answered for an upload was the clock's and not the link's, as §5.1 says. Nothing was struck.
+
+Landed as planned: the overloads of `linkBlobContent`, both preconditions in `storeMountFile`, the question to `findHeldUpload`, and the stored `mtime`. `writeDestBytes` needed no change but its comment: without `overwrite` its write is create-only through `storeMountFile`. The private `writeBlobLink` is gone, since the public method now does what it did.
+
+Departures and additions:
+
+- **The three album saves are create-only too.** They call `linkBlobContent` themselves under a reserved name, and a reservation says nothing to an upload to that very path. The picture there was replaced. They now take the next free name, through `writeAtFreePath` (`unique-path-reservation.ts`), which `storeMountFile`'s `unique-suffix` shares.
+- **`unique-suffix` works for a text document.** That branch had no such strategy and wrote over the file at the path. No caller used it that way; `writeStoreBlob` avoided it on purpose, and its comment is corrected.
+- **The look for a held upload is strict.** A read that fails is an error, not "nothing there".
+- Without `force`, a stale `expected_mtime` in a database store is answered `DEST_EXISTS` even when the file arrived during the write. Any file at the path refuses such a write, whatever its age.
+
+What the guards do to an ordinary request: a write without `force` to a free path, and a forced one with the current `mtime`, land as before. A second write that sends the `mtime` it was answered is taken. A forced write with no `expected_mtime` still replaces what is there.
+
+Left as they are:
+
+- In a folder store the check and the write are still two steps, for a file on disk and for a held upload. An upload that arrives during a create on disk also gives up its entry to the new file (`overUpload`). S8.P24's disk lock is for this.
+- An `expected_mtime` for a file that is gone makes it again (decision 14, S8.P28).
+- The sync asks what is at a path and then writes (`apply-store.ts`), and the SVG conversion reads a picture and then writes it back (`svg-blob-conversion.ts`). The importer writes blobs over what is at the path. None of these was tested.
 
 ### S8.P2 — 2026-12-28
 

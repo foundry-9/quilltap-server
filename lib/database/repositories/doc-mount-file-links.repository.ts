@@ -1076,8 +1076,24 @@ interface LinkedDocument {
 }
 
 /**
- * Thrown inside `linkDocumentContent`'s transaction to roll it back when a
- * create-only write finds the path held. Never leaves the method.
+ * What a writer may ask of the path, checked inside its own transaction:
+ * `createOnly`, that nothing is there; `expectedMtime`, that a file there still
+ * has the `lastModified` (ms) the writer read.
+ */
+interface LinkWritePrecondition {
+  createOnly?: boolean;
+  expectedMtime?: number;
+}
+
+/** What a create-only write is answered when something holds its path. Nothing was written. */
+export interface PathTaken {
+  pathTaken: true;
+}
+
+/**
+ * Thrown inside a writer's transaction (`linkDocumentContent`,
+ * `linkBlobContent`) to roll it back when a create-only write finds the path
+ * held. Never leaves the method.
  */
 class PathTakenRollback extends Error {}
 
@@ -2079,23 +2095,21 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * folderId, description) and per-consumer extraction state. A second
    * caller hard-linking the same bytes into another mount gets a fresh
    * link row pointing at the same fileId.
+   *
+   * With neither precondition a file at the path is written over, whatever it
+   * is. With `createOnly`, a path that any file holds is answered
+   * `{ pathTaken: true }`; with `expectedMtime`, a path whose link has changed
+   * since is answered `{ mtimeConflict: true }`. Nothing is then written. Both
+   * are checked inside the write's own transaction, after the image has been
+   * converted, as {@link linkDocumentContent} checks them. A path that holds
+   * nothing is written whatever `expectedMtime` says.
    */
-  async linkBlobContent(rawInput: LinkBlobInput): Promise<LinkedBlob> {
-    const written = await this.writeBlobLink(rawInput);
-    if ('mtimeConflict' in written) {
-      throw new Error(`A blob write with no expected mtime was refused for one: ${rawInput.relativePath}`);
-    }
-    return written;
-  }
-
-  /**
-   * {@link linkBlobContent}'s write. With `expectedMtime` (the text writer's,
-   * {@link writeTextIntoPicture}), a path whose link has changed since is
-   * answered `{ mtimeConflict: true }` with nothing written, checked inside
-   * the write's own transaction as {@link linkDocumentContent} checks it.
-   */
-  private async writeBlobLink(rawInput: LinkBlobInput, expectedMtime?: number): Promise<LinkedBlob | MtimeConflict> {
+  async linkBlobContent(rawInput: LinkBlobInput & { createOnly?: undefined; expectedMtime?: undefined }): Promise<LinkedBlob>;
+  async linkBlobContent(rawInput: LinkBlobInput & { createOnly: true }): Promise<LinkedBlob | PathTaken>;
+  async linkBlobContent(rawInput: LinkBlobInput & { expectedMtime: number }): Promise<LinkedBlob | MtimeConflict>;
+  async linkBlobContent(rawInput: LinkBlobInput & LinkWritePrecondition): Promise<LinkedBlob | PathTaken | MtimeConflict> {
     const db = await this.ensureRawDb();
+    const { createOnly, expectedMtime } = rawInput;
 
     // Normalize image bytes BEFORE the hash is computed, so the stored sha256
     // describes the bytes that actually land in the row.
@@ -2199,6 +2213,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       // must agree with this lookup compares through `foldStorePath`
       // (`lib/mount-index/store-path-fold.ts`), never `toLowerCase()` (#224).
       const existingLink = findLinkAtPath(db, input.mountPointId, canonicalRel);
+      // Either one rolls back the content rows and folders made above.
+      if (existingLink && createOnly === true) throw new PathTakenRollback();
       assertExpectedMtime(existingLink, expectedMtime);
 
       const description = input.description ?? '';
@@ -2321,6 +2337,13 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     try {
       written = tx();
     } catch (error) {
+      if (error instanceof PathTakenRollback) {
+        logger.debug('linkBlobContent: create-only write found the path held; nothing written', {
+          mountPointId: input.mountPointId,
+          relativePath: input.relativePath,
+        });
+        return { pathTaken: true };
+      }
       if (error instanceof MtimeConflictRollback) {
         logger.debug('linkBlobContent: the file changed since the writer read it; nothing written', {
           mountPointId: input.mountPointId,
@@ -2382,10 +2405,10 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * bytes and leaves it a blob, with its record, caption and chunks: the
    * record has no other home, and a document link has nowhere to keep it.
    */
-  async linkDocumentContent(input: LinkDocumentInput & { createOnly: true }): Promise<LinkedDocument | { pathTaken: true }>;
+  async linkDocumentContent(input: LinkDocumentInput & { createOnly: true }): Promise<LinkedDocument | PathTaken>;
   async linkDocumentContent(input: LinkDocumentInput & { expectedMtime: number }): Promise<LinkedDocument | MtimeConflict | PathGone>;
   async linkDocumentContent(input: Omit<LinkDocumentInput, 'expectedMtime'>): Promise<LinkedDocument>;
-  async linkDocumentContent(input: LinkDocumentInput & { createOnly?: boolean }): Promise<LinkedDocument | { pathTaken: true } | MtimeConflict | PathGone> {
+  async linkDocumentContent(input: LinkDocumentInput & { createOnly?: boolean }): Promise<LinkedDocument | PathTaken | MtimeConflict | PathGone> {
     const db = await this.ensureRawDb();
 
     const picture = findPictureRecordLink(db, input.mountPointId, input.relativePath);
@@ -2645,7 +2668,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   private async writeTextIntoPicture(
     input: LinkDocumentInput & { createOnly?: boolean },
     picture: PictureRecordLink,
-  ): Promise<LinkedDocument | { pathTaken: true } | MtimeConflict> {
+  ): Promise<LinkedDocument | PathTaken | MtimeConflict> {
     const where = { mountPointId: input.mountPointId, relativePath: input.relativePath };
     if (input.createOnly === true) {
       logger.debug('linkDocumentContent: create-only write found the path held; nothing written', where);
@@ -2653,7 +2676,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     }
     const mimeType = mimeForExtension(input.relativePath);
     logger.debug('linkDocumentContent: the picture here has an album record; writing its bytes and keeping the record', where);
-    const written = await this.writeBlobLink({
+    const blob: LinkBlobInput = {
       ...where,
       fileName: input.fileName,
       folderId: input.folderId,
@@ -2667,7 +2690,10 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       normalizeImages: false,
       ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.lastModified !== undefined ? { lastModified: input.lastModified } : {}),
-    }, input.expectedMtime);
+    };
+    const written = input.expectedMtime === undefined
+      ? await this.linkBlobContent(blob)
+      : await this.linkBlobContent({ ...blob, expectedMtime: input.expectedMtime });
     if ('mtimeConflict' in written) return written;
     return { link: written.link, file: written.file, documentId: null, groupSiblings: written.groupSiblings };
   }

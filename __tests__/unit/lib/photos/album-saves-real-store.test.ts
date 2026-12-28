@@ -179,6 +179,27 @@ describe('an album holds a picture once, whatever form it is handed in', () => {
     expect(emitDocumentWritten).toHaveBeenCalledWith({ mountPointId: VAULT, relativePath: rows[0].relativePath })
   })
 
+  it.each(albumSaves)('%s takes the next free name when a file arrives at the one it picked (S8.P3)', async (_name, save) => {
+    const source = await putPng(STORE_A, await png(200))
+    const links = repos.docMountFileLinks
+    const link = links.linkBlobContent.bind(links)
+    let taken = ''
+    const spy = jest.spyOn(links, 'linkBlobContent').mockImplementationOnce(async (input: any) => {
+      // Written by a writer that claims no name: an upload to that very path.
+      taken = input.relativePath
+      await link({ ...input, description: 'somebody else', data: await png(10), extractedText: null, createOnly: undefined })
+      return link(input)
+    })
+
+    const saved = await save(source.link.id)
+    spy.mockRestore()
+
+    expect(saved.relativePath).not.toBe(taken)
+    expect(albumRows().map((r) => [r.relativePath, r.description === 'somebody else']).sort()).toEqual(
+      [[taken, true], [saved.relativePath, false]].sort(),
+    )
+  })
+
   it('refuses the same PNG uploaded twice', async () => {
     const upload = async () =>
       saveToCharacterGallery({ characterId: 'c', data: await png(200), filename: 'cover.png', mimeType: 'image/png', repos })

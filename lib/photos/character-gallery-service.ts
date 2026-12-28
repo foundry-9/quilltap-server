@@ -187,6 +187,7 @@ export async function saveToCharacterGallery(
         extractedText: markdown,
         extractedTextSha256,
         extractionStatus: 'converted',
+        createOnly: true,
       });
     });
   });

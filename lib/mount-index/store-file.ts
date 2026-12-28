@@ -10,7 +10,7 @@
  *   - image transcode to WebP,
  *   - PDF/DOCX text extraction + chunk/embedding enqueue,
  *   - content-addressed dedup (by sha256) and folder-row ensure,
- *   - mtime-based optimistic concurrency (text path),
+ *   - the caller's precondition (`expectedMtime`, create-only), for text and uploads,
  *   - the `emitDocumentWritten` store event.
  *
  * `file-ops` (the store browser's copy, move and write) hands its bytes here
@@ -32,6 +32,8 @@ import { createHash } from 'crypto';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import type { MtimeConflict, PathTaken } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { DocMountFile, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { FileOpError } from './file-op-error';
@@ -49,10 +51,10 @@ import { transcodeBlobForStore } from './normalize-blob-image';
 import { convertBufferToPlainText } from './converters';
 import { ensureFolderPath } from './folder-paths';
 import { emitDocumentWritten } from './db-store-events';
-import { writeDatabaseDocument } from './database-store';
+import { DatabaseStoreError, writeDatabaseDocument } from './database-store';
 import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
-import { reserveUniquePath, type PathReservation } from './unique-path-reservation';
+import { reserveUniquePath, writeAtFreePath, type PathReservation } from './unique-path-reservation';
 import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -65,6 +67,9 @@ const logger = createServiceLogger('MountIndex:StoreFile');
  *  - `error-if-exists`: throw `DEST_EXISTS` unless `force` (then overwrite).
  *  - `overwrite`: upsert in place; rely on `expectedMtime` for conflict detection.
  *  - `unique-suffix`: pick a free ` (2)`, ` (3)`… path (bridges/attachments).
+ *
+ * The first (without `force`) and the last never replace a file: the store is
+ * asked again with the write, so one that arrived since the check is kept.
  */
 export type CollisionStrategy = 'error-if-exists' | 'overwrite' | 'unique-suffix';
 
@@ -101,7 +106,12 @@ export interface StoreFileInput {
   description?: string;
   /** Overwrite an existing destination (for `error-if-exists`). */
   force?: boolean;
-  /** Optimistic-concurrency guard for the native-text document path. */
+  /**
+   * The mtime (ms) the caller read the file at, for a write that may replace it:
+   * a file that has changed since is a `CONFLICT`, whatever kind it is. A path
+   * that holds nothing is written. Not read by a write that may not replace a
+   * file in a database store, since any file there refuses that.
+   */
   expectedMtime?: number;
   /** Transcode bitmap images to WebP (default true). */
   transcodeImages?: boolean;
@@ -158,6 +168,7 @@ export interface StoreFileResult {
   converted: boolean;
   sizeBytes: number;
   storedMimeType: string;
+  /** The stored one (ms): sent back as `expectedMtime`, it matches until the next write. */
   mtime: number;
   /** Present for database mounts (document + blob paths). */
   fileId?: string;
@@ -329,9 +340,9 @@ async function reserveUploadPath(mp: DocMountPoint, desired: string): Promise<Pa
 /**
  * A free path for a new file whose bytes the database is to keep, claimed until
  * it is linked: for a writer that calls `linkBlobContent` itself (the album
- * saves). In a folder-backed store it is the place an upload to that path is
- * filed at ({@link settleUploadPath}), so the caller goes on with the
- * reservation's path and not the one it asked for.
+ * saves), create-only and through `writeAtFreePath`. In a folder-backed store
+ * it is the place an upload to that path is filed at ({@link settleUploadPath}),
+ * so the caller goes on with the reservation's path and not the one it asked for.
  */
 export async function reserveNewUploadPath(mountPointId: string, desired: string): Promise<PathReservation> {
   const mp = await getRepositories().docMountPoints.findById(mountPointId);
@@ -365,6 +376,39 @@ async function assertNotPendingInTurn(mountPointId: string, relativePath: string
   );
 }
 
+const pathHeld = (relativePath: string) =>
+  new FileOpError(`Destination already exists: ${relativePath}. Use force to overwrite.`, 'DEST_EXISTS');
+
+const changedSinceRead = () =>
+  new FileOpError(`File was modified by another process (mtime mismatch). Reload and try again.`, 'CONFLICT');
+
+/**
+ * The `expectedMtime` check of a write to a folder-backed store: of the file on
+ * disk or, where there is none, of the upload the store keeps in the database,
+ * which is what a read of the path answered with. Nothing at all is no conflict.
+ *
+ * @throws FileOpError `CONFLICT`
+ */
+async function assertUnchangedInFolderStore(mp: DocMountPoint, relativePath: string, expectedMtime: number): Promise<void> {
+  let currentMtime: number;
+  let held = false;
+  try {
+    currentMtime = (await fs.stat(resolveFsAbsolute(mp, relativePath))).mtime.getTime();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    // The strict read: one that failed must not pass for a path that is free.
+    const upload = await withStrictRepositoryFailures(() => findHeldUpload(mp, relativePath));
+    if (!upload) return;
+    held = true;
+    currentMtime = new Date(upload.lastModified).getTime();
+  }
+  if (currentMtime === expectedMtime) return;
+  logger.debug('storeMountFile: the file changed since the caller read it; nothing written', {
+    mountPointId: mp.id, relativePath, expectedMtime, currentMtime, held,
+  });
+  throw changedSinceRead();
+}
+
 /**
  * Store a freshly-supplied file into a mount point, ingesting it the same way
  * regardless of which surface (REST / bridge / CLI) called in.
@@ -396,6 +440,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     allowDisabled: input.allowDisabledStore === true,
   });
   const strategy: CollisionStrategy = input.collisionStrategy ?? 'error-if-exists';
+  const createOnly = strategy === 'error-if-exists' && !input.force;
   const assetStorage: AssetStorageMode = input.assetStorage ?? 'auto';
   const transcodeImages = input.transcodeImages ?? true;
   const extractText = input.extractText ?? true;
@@ -407,26 +452,11 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   // ---------------------------------------------------------------------------
   if (assetStorage === 'auto' && isFilesystemMount(mp)) {
     // Optimistic concurrency: reject when the on-disk file changed under us.
-    if (input.expectedMtime !== undefined) {
-      try {
-        const abs = resolveFsAbsolute(mp, rel);
-        const stat = await fs.stat(abs);
-        if (stat.mtime.getTime() !== input.expectedMtime) {
-          throw new FileOpError(
-            `File was modified by another process (mtime mismatch). Reload and try again.`,
-            'CONFLICT'
-          );
-        }
-      } catch (err) {
-        // ENOENT is fine — the file doesn't exist yet, so there's no conflict.
-        if (err instanceof FileOpError) throw err;
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-      }
-    }
+    if (input.expectedMtime !== undefined) await assertUnchangedInFolderStore(mp, rel, input.expectedMtime);
     let replace = false;
     if (strategy === 'error-if-exists' && (await destExists(mp, rel))) {
       if (!input.force) {
-        throw new FileOpError(`Destination already exists: ${rel}. Use force to overwrite.`, 'DEST_EXISTS');
+        throw pathHeld(rel);
       }
       // Forced: replaced where it stands (a checked rename over it), never
       // deleted first, so a failed write leaves it and its index entry whole.
@@ -436,7 +466,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     const fsResult = await writeFsFileBytes(mp, rel, input.data, {
       replace,
       // Not asked to overwrite: a file that arrived since the check is kept.
-      createOnly: strategy === 'error-if-exists' && !input.force,
+      createOnly,
       closedAs: input.closedAs,
     });
     // Written through a symbolic link, the file's entry is under its own path.
@@ -478,9 +508,9 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   if (treatNativeTextAsDocument && nativeText && mp.mountType === 'database') {
     // Any file at the path counts, not only a document: an uploaded text file
     // is kept as a blob, and the document would replace it.
-    if (strategy === 'error-if-exists' && !input.force && (await destExists(mp, rel))) {
+    if (createOnly && (await destExists(mp, rel))) {
       logger.debug('storeMountFile: refused a text write over an existing file', { mountPointId: mp.id, relativePath: rel });
-      throw new FileOpError(`Destination already exists: ${rel}. Use force to overwrite.`, 'DEST_EXISTS');
+      throw pathHeld(rel);
     }
     const text = input.data.toString('utf-8');
     // writeDatabaseDocument upserts + enforces the expectedMtime check (throws
@@ -504,9 +534,29 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       });
     }
     const closing = flagsToClose(rel, input.closedAs);
-    const { mtime } = linkFacts || Object.keys(closing).length > 0
-      ? await writeDatabaseDocument(mp.id, rel, text, input.expectedMtime, { linkFacts: { ...linkFacts, ...closing } })
-      : await writeDatabaseDocument(mp.id, rel, text, input.expectedMtime);
+    const facts = linkFacts || Object.keys(closing).length > 0 ? { linkFacts: { ...linkFacts, ...closing } } : {};
+    // The store asks again with the write: a file that arrived since is kept.
+    const createDocumentAt = async (at: string): Promise<{ at: string; mtime: number } | PathTaken> => {
+      try {
+        return { at, mtime: (await writeDatabaseDocument(mp.id, at, text, undefined, { createOnly: true, ...facts })).mtime };
+      } catch (err) {
+        if (err instanceof DatabaseStoreError && err.code === 'PATH_TAKEN') return { pathTaken: true };
+        throw err;
+      }
+    };
+    let written: { at: string; mtime: number } | PathTaken;
+    if (strategy === 'unique-suffix') {
+      written = await writeAtFreePath(() => reserveUploadPath(mp, rel), createDocumentAt);
+    } else if (createOnly) {
+      written = await createDocumentAt(rel);
+    } else {
+      written = { at: rel, mtime: (await writeDatabaseDocument(mp.id, rel, text, input.expectedMtime, facts)).mtime };
+    }
+    if ('pathTaken' in written) {
+      logger.debug('storeMountFile: a file arrived at the path of a new document; it was kept', { mountPointId: mp.id, relativePath: rel });
+      throw pathHeld(rel);
+    }
+    const { at: storedAt, mtime } = written;
 
     // The document is already chunked (`writeDatabaseDocument` does it inline
     // in this process); a second pass here deleted and rebuilt the same
@@ -517,12 +567,12 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     Promise.resolve(followUp).catch(err => {
       logger.warn('storeMountFile: follow-up failed after a native-text write', {
         mountPointId: mp.id,
-        relativePath: rel,
+        relativePath: storedAt,
         error: getErrorMessage(err),
       });
     });
 
-    const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel);
+    const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, storedAt);
     const sizeBytes = Buffer.byteLength(text, 'utf-8');
     // The link says what the store holds: text written over a picture with an
     // album record leaves it a picture (`linkDocumentContent`).
@@ -531,14 +581,14 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     if (keptAsPicture) {
       logger.debug('storeMountFile: the picture here has an album record; its bytes were replaced and it is still a blob', {
         mountPointId: mp.id,
-        relativePath: rel,
+        relativePath: storedAt,
         linkId: link.id,
         blobId,
       });
     }
     return {
       mountPointId: mp.id,
-      relativePath: rel,
+      relativePath: storedAt,
       kind: keptAsPicture ? 'blob' : 'document',
       fileType: link?.fileType ?? nativeText,
       sha256: link?.sha256 ?? createHash('sha256').update(text, 'utf-8').digest('hex'),
@@ -569,57 +619,40 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   const converted = transcoded.data !== input.data;
 
   const askedPath = normaliseBlobRelativePath(rel, transcoded.storedMimeType);
-  let finalPath = isFilesystemMount(mp) ? await settleUploadPath(mp, askedPath, strategy) : askedPath;
+  const wantedPath = isFilesystemMount(mp) ? await settleUploadPath(mp, askedPath, strategy) : askedPath;
 
-  let reservation: PathReservation | null = null;
-  if (strategy === 'unique-suffix') {
-    reservation = await reserveUploadPath(mp, finalPath);
-    finalPath = reservation.relativePath;
-  } else if (strategy === 'error-if-exists' && (await destExists(mp, finalPath))) {
-    if (!input.force) {
-      throw new FileOpError(`Destination already exists: ${finalPath}. Use force to overwrite.`, 'DEST_EXISTS');
-    }
+  if (strategy === 'error-if-exists' && (await destExists(mp, wantedPath))) {
+    if (!input.force) throw pathHeld(wantedPath);
     // Forced: `linkBlobContent` below re-points the link already at the path,
     // as 'overwrite' does. Deleting it first lost the file when the write then
     // failed, and a new link lost the old one's chunks, caption and policy.
     logger.debug('storeMountFile: forced overwrite of a database blob in place', {
       mountPointId: mp.id,
-      relativePath: finalPath,
+      relativePath: wantedPath,
     });
   }
 
-  if (strategy !== 'unique-suffix' && isFilesystemMount(mp) && (await isHeldAgainstUpload(mp, finalPath))) {
+  if (strategy !== 'unique-suffix' && isFilesystemMount(mp) && (await isHeldAgainstUpload(mp, wantedPath))) {
     logger.debug('storeMountFile: something other than an upload to replace has the path; nothing stored', {
-      mountPointId: mp.id, relativePath: finalPath,
+      mountPointId: mp.id, relativePath: wantedPath,
     });
     throw new FileOpError(
-      `Destination already exists: ${finalPath}. It is a file or a folder in the store's own folder, or an upload whose name differs only in letter case or accents, which this upload cannot replace.`,
+      `Destination already exists: ${wantedPath}. It is a file or a folder in the store's own folder, or an upload whose name differs only in letter case or accents, which this upload cannot replace.`,
       'DEST_EXISTS'
     );
   }
 
-  if (input.pendingInTurn) await assertNotPendingInTurn(mp.id, finalPath, input.pendingInTurn);
-
-  // The link is what makes a reserved path visible to the next resolver; the
-  // reservation is released once it exists (or the write failed).
-  const mirrorFileType = detectBlobFileType(finalPath);
-  let linked: Awaited<ReturnType<typeof repos.docMountFileLinks.linkBlobContent>>;
-  try {
-    const folderDir = path.posix.dirname(finalPath);
+  const blobInputAt = async (at: string) => {
+    if (input.pendingInTurn) await assertNotPendingInTurn(mp.id, at, input.pendingInTurn);
+    const folderDir = path.posix.dirname(at);
     const folderId = folderDir !== '.' && folderDir !== '' ? await ensureFolderPath(mp.id, folderDir) : null;
-
-    // 'overwrite' re-points an existing link at the new content. Its stale
-    // chunks need no delete here: `linkBlobContent` retires the text and
-    // chunks derived from the old bytes in its own transaction, and keeps
-    // what was never derived from them (bug 155); the re-chunk below then
-    // runs behind the indexing lock (`reindexSingleFile`).
-    linked = await repos.docMountFileLinks.linkBlobContent({
+    return {
       mountPointId: mp.id,
-      relativePath: finalPath,
-      fileName: path.posix.basename(finalPath),
+      relativePath: at,
+      fileName: path.posix.basename(at),
       folderId,
-      fileType: mirrorFileType,
-      originalFileName: input.originalFileName ?? path.posix.basename(finalPath),
+      fileType: detectBlobFileType(at),
+      originalFileName: input.originalFileName ?? path.posix.basename(at),
       originalMimeType,
       storedMimeType: transcoded.storedMimeType,
       sha256: transcoded.sha256,
@@ -631,10 +664,46 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       // here, of the path the upload is filed at, the answer could be another one.
       ...(transcodeImages ? { normalizeImages: false } : {}),
       // Whatever the new name is: a blob tool gives a character the bytes of any file.
-      ...flagsToClose(finalPath, input.closedAs),
+      ...flagsToClose(at, input.closedAs),
+    };
+  };
+  const { docMountFileLinks } = repos;
+  const createBlobAt = async (at: string) => docMountFileLinks.linkBlobContent({ ...(await blobInputAt(at)), createOnly: true });
+
+  // What the caller expects of the path is checked by the store, with the write:
+  // the checks above were made before other work, and a file can have arrived or
+  // changed since.
+  //
+  // An overwrite re-points an existing link at the new content. Its stale
+  // chunks need no delete here: `linkBlobContent` retires the text and
+  // chunks derived from the old bytes in its own transaction, and keeps
+  // what was never derived from them (bug 155); the re-chunk below then
+  // runs behind the indexing lock (`reindexSingleFile`).
+  let finalPath = wantedPath;
+  let linked: Awaited<ReturnType<typeof createBlobAt>> | MtimeConflict;
+  if (strategy === 'unique-suffix') {
+    // A reservation makes the path visible to the next one that looks for a
+    // free name, until the link does; it says nothing to a write to that path.
+    linked = await writeAtFreePath(() => reserveUploadPath(mp, wantedPath), (at) => {
+      finalPath = at;
+      return createBlobAt(at);
     });
-  } finally {
-    reservation?.release();
+  } else if (createOnly) {
+    linked = await createBlobAt(wantedPath);
+  } else if (input.expectedMtime !== undefined) {
+    linked = await docMountFileLinks.linkBlobContent({ ...(await blobInputAt(wantedPath)), expectedMtime: input.expectedMtime });
+  } else {
+    linked = await docMountFileLinks.linkBlobContent(await blobInputAt(wantedPath));
+  }
+  if ('pathTaken' in linked) {
+    logger.debug('storeMountFile: a file arrived at the path of a new one; it was kept', { mountPointId: mp.id, relativePath: wantedPath });
+    throw pathHeld(wantedPath);
+  }
+  if ('mtimeConflict' in linked) {
+    logger.debug('storeMountFile: the upload changed since the caller read it; nothing written', {
+      mountPointId: mp.id, relativePath: wantedPath, expectedMtime: input.expectedMtime, currentMtime: linked.currentMtime,
+    });
+    throw changedSinceRead();
   }
   const { link, file, blobId } = linked;
 
@@ -675,12 +744,14 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     mountPointId: mp.id,
     relativePath: finalPath,
     kind: 'blob',
-    fileType: mirrorFileType,
+    fileType: detectBlobFileType(finalPath),
     sha256: transcoded.sha256,
     converted,
     sizeBytes: transcoded.sizeBytes,
     storedMimeType: transcoded.storedMimeType,
-    mtime: Date.now(),
+    // The link's own, which a read of the file answers too. The clock is later,
+    // and a caller that sent it back was told that its own write was another's.
+    mtime: new Date(link.lastModified).getTime(),
     fileId: file.id,
     linkId: link.id,
     blobId,
