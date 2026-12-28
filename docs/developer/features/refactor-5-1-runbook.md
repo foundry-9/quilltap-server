@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 45 of 463 rows have landed; the last is S11.P6 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 50 of 463 rows have landed; the last is S8.P1 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -136,7 +136,7 @@ One comment stripper, one helper for a fence and the gate over the gates; a chea
 |---|---|---|---|---|---|---|
 | S17.P1 | One comment stripper |  | C |  | #1190 (L301) | 2026-12-28 |
 | S17.P2 | Each delete closes its own document | S17.P1 |  |  | L302 | |
-| S17.P3 | The write-return gate covers what the child loads |  |  |  | L303 | |
+| S17.P3 | The write-return gate covers what the child loads |  |  |  | #1230 (L303) | 2026-12-28 |
 | S17.P4 | One way to the container |  |  |  | L304 | |
 | S17.P5 | One helper for a fence, and the gate over the gates | S17.P1 |  |  |  | 2026-12-28 |
 | S17.P7 | Stale allowances, first half | S17.P5 |  |  |  | |
@@ -165,7 +165,7 @@ The other high faults that can be fixed now, held out of stage 1 because they ca
 | S13.P3 | Posting a line counts in SQL |  | B |  | #1211 (L259) | 2026-12-28 |
 | S7.P32 | The replay loops let the server breathe | S13.P3 | B |  |  | 2026-12-28 |
 | S14.P3 | An imported chat keeps its dates and can be searched |  | B |  | #1208 (L268), #1209 (L280) | 2026-12-28 |
-| S7.P11 | The replay door, for restore and .qtap import | S7.P32, S13.P3, S14.P3 | B ! | deferrable | L116 | |
+| S7.P11 | The replay door, for restore and .qtap import | S7.P32, S13.P3, S14.P3 | B ! | deferrable | #1228 (L116) | 2026-12-28 |
 | S7.P12 | The replay door, for SillyTavern and Continue Elsewhere | S7.P11, S14.P3 | B |  | L114 | |
 | S14.P15 | A repair says whether a restore must run it |  | B |  | L281 | |
 | S14.P17 | SillyTavern chats that are already here | S14.P2, S14.P3, S14.P15 | B M C | deferrable |  | |
@@ -178,7 +178,7 @@ Medium and low faults in document stores and their index. S11.P6 comes first, so
 |---|---|---|---|---|---|---|
 | S11.P6 | Remove and atomically are one option |  | B |  | #1229 (L203) | 2026-12-28 |
 | S8.P5 | The portrait and the summary | S8.P4, S11.P6 | B |  |  | |
-| S8.P1 | Which files are in a folder |  | B |  | L160, L169 | |
+| S8.P1 | Which files are in a folder |  | B |  | #1236 (L160), #1237 (L169) | 2026-12-28 |
 | S8.P6 | Sync names twins in the store |  | B |  | L165 | |
 | S8.P7 | One path is a file or a folder | S8.P1 | B |  | L161 | |
 | S8.P8 | A broken link can be deleted |  | B |  | L170 | |
@@ -271,7 +271,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
 | S1.P5 | Settings that decide something |  | B |  | #1224 (L018), #1225 (L019), #1226 (L020), #1227 (L031) | 2026-12-28 |
-| S2.P1 | A settings patch door |  | B |  | L037 | |
+| S2.P1 | A settings patch door |  | B |  | #1231 (L037) | 2026-12-28 |
 | S2.P2 | A door for changing one store file; the mailbox and the shared wardrobe move | S10.P2 | B |  | L047, L052 | |
 | S2.P3 | Scenario updates change what they name | S2.P2 | B W |  | L045, L051 | |
 | S5.P1 | An unreadable body is a 400 |  | B |  | L083, L087, L088 | |
@@ -281,7 +281,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S5.P35 | A loopback-bound server answers only to the addresses it was told about |  | B |  |  | |
 | S4.P1 | A merged request keeps what it asked for |  | B |  | #1218 (L068), #1219 (L071) | 2026-12-28 |
 | S4.P4 | Confirmed text is tried again | S4.P3 | B |  | L065 | |
-| S4.P5 | Status sets with names | S5.P2 | B |  | L076 | |
+| S4.P5 | Status sets with names | S5.P2 | B |  | #1232 (L076) | 2026-12-28 |
 | S4.P6 | A verdict whose switch failed is applied later |  | B |  | L077 | |
 | S4.P7 | What was paid for is recorded, and the buffer is sealed | S4.P3 | B |  | L062, L072 | |
 | S4.P8 | The staged-file path goes |  |  |  |  | |
@@ -938,6 +938,7 @@ A deferred live pass goes here, with its row, what to check and what is ready fo
 - **S13.P1** — The first by-hand pass of the spec's section 7 was not run. On the scratch instance, time the character list, the home page, the Console, the delete dialog, a search, a post in the longest chat, and deleting a character with many memories. The before-numbers can still be taken from the commit before this row landed (a7f0ce02c).
 - **S8.P4** — On the scratch instance, replace a picture that two chats show. Check that both chats show the new one.
 - **S13.P13** — No pass of its own is required, but on the next scratch-instance pass check that a slow action writes an "Event loop held" line naming its route or run, and that a new Almanack shows "Longest Pause of the Server".
+- **S7.P11** — On the scratch instance, keep a chat open in one tab, overwrite it by a `.qtap` import and then by a **Replace** restore from another window, and check that the first tab shows the replaced chat and the next line posted.
 
 ## 8. Log
 
