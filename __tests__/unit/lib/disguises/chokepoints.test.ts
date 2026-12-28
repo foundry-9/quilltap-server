@@ -1,107 +1,182 @@
 /**
- * The Disguises' grep fences (disguises spec, "Tests"): one binder of the
- * folder store, one writer of `Disguises/` files, one door for the link
- * policy, and a location that publishes `disguises` on every write and never
- * on a read.
+ * The Disguises' fences (disguises spec, "Tests"): one binder of the folder
+ * store, one writer of `Disguises/` files, one door for the link policy, and a
+ * location that publishes `disguises` on every write and never on a read.
  */
 
-import { execFileSync } from 'child_process'
-import { readFileSync } from 'fs'
-import path from 'path'
+import { defineFence, hitAt } from '../../../helpers/fence'
 
-const ROOT = path.resolve(__dirname, '../../../..')
+const SOURCE = ['lib', 'server', 'web/src', 'packages'] as const
+const SEES = ['lib/disguises/vault-writes.ts', 'server/main.ts', 'web/src/app/app.ts'] as const
 
-// No shell, as the Atlas's fences: `git grep` exits 1 when nothing matches.
-function grep(pattern: string, dirs: string[]): string[] {
-  try {
-    const out = execFileSync('git', ['grep', '--untracked', '-lE', pattern, '--', ...dirs], {
-      cwd: ROOT,
-      encoding: 'utf8',
-    })
-    return out.split('\n').filter(Boolean)
-  } catch (error) {
-    if ((error as { status?: number }).status === 1) return []
-    throw error
-  }
-}
-
-const SOURCE = ['lib/*.ts', 'server/*.ts', 'web/src/*.ts', 'packages/*.ts']
-
-it('only lib/disguises/vault-writes.ts binds the folder store for disguises', () => {
-  const binders = grep('createItemFolderStore<DisguiseRecord>|kind: .disguises.,', SOURCE)
-    .filter((f) => readFileSync(path.join(ROOT, f), 'utf8').includes('createItemFolderStore'))
-  expect(binders).toEqual(['lib/disguises/vault-writes.ts'])
+defineFence({
+  name: 'the disguise store',
+  door: 'the store bound in lib/disguises/vault-writes.ts',
+  roots: SOURCE,
+  sees: SEES,
+  find: (file) =>
+    file.code.includes('createItemFolderStore')
+      ? [...file.code.matchAll(/createItemFolderStore<DisguiseRecord>|kind: .disguises.,/g)].map((m) => hitAt(file, m.index, m[0].length))
+      : [],
+  allowed: { 'lib/disguises/vault-writes.ts': 'the door itself' },
+  catches: [
+    'const store = createItemFolderStore<DisguiseRecord>(config)',
+    "const store = createItemFolderStore({ kind: 'disguises', folder })",
+  ],
+  passes: ["publish({ kind: 'disguises', id })", "const store = createItemFolderStore<AtlasEntry>({ kind: 'atlas', folder })"],
 })
 
-it('nothing outside lib/disguises/ writes a disguise file through the writer', () => {
-  const writers = grep('(create|update|delete)Disguises?(Many)?InMount', SOURCE)
-  // The 4.17 Phase 4 boot step re-addresses disguise portraits (`imageFileId`)
-  // through the writer's guarded `updateMany`, as it does every item family's.
-  expect(writers.filter((f) => ![
-    'lib/disguises/vault-writes.ts',
-    'lib/disguises/location.ts',
-    'lib/startup/settle-legacy-file-references.ts',
-  ].includes(f))).toEqual([])
-  const projectors = grep('projectArrayIntoVaultFolder\\(', ['lib/disguises/*.ts'])
-  expect(projectors).toEqual([])
+defineFence({
+  name: 'disguise files',
+  door: 'the disguise location (lib/disguises/location.ts)',
+  roots: SOURCE,
+  sees: SEES,
+  find: /(?:create|update|delete)Disguises?(?:Many)?InMount/,
+  allowed: {
+    'lib/disguises/vault-writes.ts': 'defines the writers',
+    'lib/disguises/location.ts': 'the door itself',
+    'lib/startup/settle-legacy-file-references.ts':
+      "re-addresses portraits at start-up through the writer's guarded update, as it does for every item family",
+  },
+  catches: ['await updateDisguiseInMount(mountPointId, id, patch)', 'await updateDisguisesManyInMount(mountPointId, plans)'],
+  passes: ['await location.update(id, patch)'],
 })
 
-it('policyFromContent has no caller outside lib/doc-edit/document-policy.ts', () => {
-  const callers = grep('policyFromContent\\(', SOURCE)
-  expect(callers.filter((f) => f !== 'lib/doc-edit/document-policy.ts')).toEqual([])
-  // Nor is it re-exported for one.
-  const reexports = grep('policyFromContent', ['lib/doc-edit/index.ts'])
-  expect(reexports).toEqual([])
+defineFence({
+  name: 'item projection in the Disguises',
+  door: 'the store bound in lib/disguises/vault-writes.ts',
+  roots: ['lib/disguises'],
+  sees: ['lib/disguises/vault-writes.ts'],
+  find: /projectArrayIntoVaultFolder\(/,
+  catches: ['await projectArrayIntoVaultFolder(mountPointId, folder, items)'],
+  passes: ['const store = createItemFolderStore<DisguiseRecord>(config)'],
 })
 
-it('disguises are never embedded: the writer asks the embedding scheduler for nothing', () => {
-  const text = readFileSync(path.join(ROOT, 'lib/disguises/vault-writes.ts'), 'utf8')
-  expect(text).not.toMatch(/embedding-scheduler|enqueueEmbedding|embedAfter\(/)
+defineFence({
+  name: 'policyFromContent',
+  door: 'the readers of lib/doc-edit/document-policy.ts, which take the link',
+  roots: SOURCE,
+  sees: SEES,
+  find: /policyFromContent\(/,
+  allowed: { 'lib/doc-edit/document-policy.ts': 'the door itself' },
+  catches: ['const policy = policyFromContent(text)'],
+  passes: ['const policy = await policyOfLink(link)'],
 })
 
-it('the location publishes through the kernel writer under the disguises topic', () => {
-  const text = readFileSync(path.join(ROOT, 'lib/disguises/location.ts'), 'utf8')
-  expect(text).toContain("locationWriter('disguises'")
-  expect(text).not.toMatch(/publishRealtime\(/)
+defineFence({
+  name: 'policyFromContent handed on',
+  door: 'the readers of lib/doc-edit/document-policy.ts: the index does not export this one',
+  roots: ['lib/doc-edit/index.ts'],
+  sees: ['lib/doc-edit/index.ts'],
+  find: /policyFromContent/,
+  catches: ["export { policyFromContent } from './document-policy'"],
+  passes: ["export { parsePolicy } from './document-policy'"],
 })
 
-it('the outward brand is applied in one file', () => {
-  const branders = grep('as OutwardCharacter([^A-Za-z]|$)', SOURCE)
-  expect(branders).toEqual(['lib/characters/outward/brand.ts'])
+defineFence({
+  name: 'disguises and embeddings',
+  door: 'nothing: a disguise is never embedded',
+  roots: ['lib/disguises/vault-writes.ts'],
+  sees: ['lib/disguises/vault-writes.ts'],
+  find: /embedding-scheduler|enqueueEmbedding|embedAfter\(/,
+  catches: ["import { scheduleEmbedding } from '@/lib/mount-index/embedding-scheduler'", 'embedAfter(write)'],
+  passes: ['const store = createItemFolderStore<DisguiseRecord>(config)'],
 })
 
-it('only wear.ts and the arrival step write the disguise ledger at runtime', () => {
-  const writers = grep('disguiseTimeline\\.record\\(', SOURCE)
-  expect(writers.sort()).toEqual(['lib/disguises/arrival.ts', 'lib/disguises/wear.ts'])
+// Its one allowance must still match, so this also holds that the location has the writer.
+defineFence({
+  name: "the disguises topic's writer",
+  door: 'the disguise location (lib/disguises/location.ts), which publishes on every write',
+  roots: SOURCE,
+  sees: SEES,
+  find: /locationWriter\('disguises'/,
+  allowed: { 'lib/disguises/location.ts': 'the door itself' },
+  catches: ["const writer = locationWriter('disguises', where)"],
+  passes: ["const writer = locationWriter('atlas', where)"],
 })
 
-it('only lib/post-office/ reads or writes held mail', () => {
-  const users = grep('repos\\(\\)\\.heldMail|repos\\.heldMail|\\.heldMail\\.', SOURCE)
-    .filter((f) => !f.startsWith('lib/database/repositories/') && !f.startsWith('lib/backup/') && !f.startsWith('lib/export/') && !f.startsWith('lib/import/'))
-  expect(users).toEqual(['lib/post-office/held-mail.ts'])
+defineFence({
+  name: 'publishing from the disguise location',
+  door: 'the kernel writer (locationWriter), which publishes once for each write',
+  roots: ['lib/disguises/location.ts'],
+  sees: ['lib/disguises/location.ts'],
+  find: /publishRealtime\(/,
+  catches: ["publishRealtime('disguises', id)"],
+  passes: ["const writer = locationWriter('disguises', where)"],
 })
 
-it('the ledger is read on a prompt path only through the door and the disguise modules', () => {
-  const readers = grep("from '@/lib/disguises/ledger-loader'|from './ledger-loader'", SOURCE)
-  const allowed = (f: string) =>
-    f.startsWith('lib/characters/outward/') ||
-    f.startsWith('lib/disguises/') ||
-    f.startsWith('lib/post-office/') ||
-    f === 'lib/chat/speaker-names.ts' ||
-    // Not prompt paths: the extraction context, casting defaults and arrivals.
-    f === 'lib/memory/extraction/context.ts' ||
-    f.startsWith('lib/chat/opening/')
-  expect(readers.filter((f) => !allowed(f))).toEqual([])
-  // Nor is the read re-exported under another name for a caller to reach it.
-  expect(grep('loadDisguiseLedger as ', SOURCE)).toEqual([])
+defineFence({
+  name: 'the outward brand',
+  door: 'the outward door (lib/characters/outward/)',
+  roots: SOURCE,
+  sees: SEES,
+  find: /as OutwardCharacter(?![A-Za-z])/,
+  allowed: { 'lib/characters/outward/brand.ts': 'the one place that brands' },
+  catches: ['return shown as OutwardCharacter'],
+  passes: ['return cast as OutwardCharacterList', 'const shown: OutwardCharacter = brand(character)'],
 })
 
-it('a cast is built only by the door: callers use loadOutwardCast, never buildOutwardCast', () => {
-  const builders = grep('buildOutwardCast\\(', SOURCE).filter(
-    (f) =>
-      !f.startsWith('lib/characters/outward/') &&
-      !f.startsWith('lib/disguises/') &&
-      !f.includes('__tests__/'),
-  )
-  expect(builders).toEqual([])
+defineFence({
+  name: 'writes to the disguise ledger',
+  door: 'wearing (lib/disguises/wear.ts), or the arrival step (lib/disguises/arrival.ts)',
+  roots: SOURCE,
+  sees: SEES,
+  find: /disguiseTimeline\.record\(/,
+  allowed: {
+    'lib/disguises/wear.ts': 'records what is put on or taken off',
+    'lib/disguises/arrival.ts': 'records what a character arrives in',
+  },
+  catches: ['await repos.disguiseTimeline.record(entry)'],
+  passes: ['const entries = await repos.disguiseTimeline.findByChatId(chatId)'],
+})
+
+defineFence({
+  name: 'held mail',
+  door: 'the Post Office (lib/post-office/held-mail.ts)',
+  roots: SOURCE,
+  exclude: ['lib/database/repositories', 'lib/backup', 'lib/export', 'lib/import'],
+  sees: ['lib/post-office/held-mail.ts', 'server/main.ts', 'web/src/app/app.ts'],
+  find: [/repos\(\)\.heldMail/, /repos\.heldMail/, /\.heldMail\./],
+  allowed: { 'lib/post-office/held-mail.ts': 'the door itself' },
+  catches: ['const held = repos.heldMail', 'await getRepositories().heldMail.create(letter)'],
+  passes: ['const held = await readHeldMail(chatId)'],
+})
+
+defineFence({
+  name: 'reads of the disguise ledger',
+  door: 'the outward door (lib/characters/outward/)',
+  roots: SOURCE,
+  exclude: ['lib/characters/outward', 'lib/disguises', 'lib/post-office'],
+  sees: ['lib/chat/speaker-names.ts', 'server/main.ts', 'web/src/app/app.ts'],
+  find: /from '(?:@\/lib\/disguises|\.)\/ledger-loader'/,
+  allowed: {
+    'lib/chat/speaker-names.ts': 'names each line by who the speaker appeared to be',
+    'lib/memory/extraction/context.ts': 'not a prompt path: the extraction context',
+    'lib/chat/opening/arrival.ts': 'not a prompt path: a character arrives',
+    'lib/chat/opening/cast.ts': 'not a prompt path: the casting of a new chat',
+    'lib/chat/opening/defaults.ts': 'not a prompt path: the casting defaults',
+  },
+  catches: ["import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'"],
+  passes: ["import { loadOutwardCast } from '@/lib/characters/outward'"],
+})
+
+defineFence({
+  name: 'the ledger reader under another name',
+  door: 'loadDisguiseLedger by its own name, so that the fence on its readers sees each one',
+  roots: SOURCE,
+  sees: SEES,
+  find: /loadDisguiseLedger as /,
+  catches: ["export { loadDisguiseLedger as loadLedger } from './ledger-loader'"],
+  passes: ["import { loadDisguiseLedger } from './ledger-loader'"],
+})
+
+defineFence({
+  name: 'building a cast',
+  door: 'loadOutwardCast (lib/characters/outward/)',
+  roots: SOURCE,
+  exclude: ['lib/characters/outward', 'lib/disguises'],
+  sees: ['lib/chat/speaker-names.ts', 'server/main.ts', 'web/src/app/app.ts'],
+  find: /buildOutwardCast\(/,
+  catches: ['const cast = buildOutwardCast(characters, ledger)'],
+  passes: ['const cast = await loadOutwardCast(chatId)'],
 })

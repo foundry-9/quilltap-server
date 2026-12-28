@@ -14,7 +14,7 @@ jest.mock('@/lib/plugins/provider-registry', () => ({
 import { embeddingFailureKind } from '@/lib/embedding/failure-kind'
 import { EmbeddingError, generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
 import { getRepositories } from '@/lib/repositories/factory'
-import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
+import { defineFence } from '../../../helpers/fence'
 
 it.each([
   "This model's maximum context length is 8192 tokens, however you requested 9001 tokens",
@@ -72,10 +72,14 @@ describe('not set up, in the words of the embedding service', () => {
   })
 })
 
-it('is the only code that reads an embedding failure\'s message for its kind', () => {
-  // The SQL of reconcile-conversation-rendering asks something else: which chunks were too long.
-  const judges = readSourceFiles({ roots: ['lib', 'server'], extensions: ['.ts'] })
-    .filter(({ text }) => /cannot embed empty input|empty input\\b|isPermanentEmbeddingError|non-finite\/|not yet fitted\//i.test(stripComments(text)))
-    .map(({ rel }) => rel)
-  expect(judges).toEqual(['lib/embedding/failure-kind.ts'])
+// The SQL of reconcile-conversation-rendering asks something else: which chunks were too long.
+defineFence({
+  name: "judging an embedding failure's message",
+  door: 'embeddingFailureKind (lib/embedding/failure-kind.ts)',
+  roots: ['lib', 'server'],
+  sees: ['lib/embedding/embedding-service.ts', 'server/main.ts'],
+  find: /cannot embed empty input|empty input\\b|isPermanentEmbeddingError|non-finite\/|not yet fitted\//i,
+  allowed: { 'lib/embedding/failure-kind.ts': 'the door itself' },
+  catches: ['if (/\\bempty input\\b/i.test(message)) return', 'if (isPermanentEmbeddingError(error)) return'],
+  passes: ["if (embeddingFailureKind(error) === 'text') return", "const reason = 'Empty input: nothing to embed'"],
 })

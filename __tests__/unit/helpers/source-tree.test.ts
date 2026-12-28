@@ -222,6 +222,8 @@ describe('one walker for the grep-tests', () => {
 
   /** Tests that walk a directory that is not source, and read a code folder separately. */
   const ALLOWED = new Set<string>([
+    // Lists its files through source-tree.ts; the walks are in its planted samples.
+    '__tests__/unit/architecture/gate-hygiene.test.ts',
     // A lock file's temporary directory.
     '__tests__/unit/lib/database/instance-lock-file-states.test.ts',
     // Loads each built plugin's `index.js` and `manifest.json`; it runs them, it does not grep them.

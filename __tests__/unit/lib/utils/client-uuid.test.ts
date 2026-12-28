@@ -1,29 +1,14 @@
 /**
  * `clientUuid()` — the one door for a random id in browser code — and its
- * grep fence. Browsers leave `crypto.randomUUID` undefined outside a secure
+ * fence. Browsers leave `crypto.randomUUID` undefined outside a secure
  * context, so a page served over plain HTTP from another device threw on every
  * bare call (#705).
  */
 
-import { execFileSync } from 'child_process'
-import path from 'path'
 import { clientUuid } from '@/lib/utils/client-uuid'
+import { defineFence } from '../../../helpers/fence'
 
-const ROOT = path.resolve(__dirname, '../../../..')
 const V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
-
-function grep(pattern: string, pathspecs: string[]): string[] {
-  try {
-    const out = execFileSync('git', ['grep', '--untracked', '-nE', pattern, '--', ...pathspecs], {
-      cwd: ROOT,
-      encoding: 'utf8',
-    })
-    return out.split('\n').filter(Boolean)
-  } catch (error) {
-    if ((error as { status?: number }).status === 1) return []
-    throw error
-  }
-}
 
 describe('clientUuid', () => {
   const original = globalThis.crypto.randomUUID
@@ -52,21 +37,13 @@ describe('clientUuid', () => {
   })
 })
 
-/** Browser code: the Angular app, and what `lib/` keeps for it. */
-const CLIENT_PATHS = [
-  'lib/ui/*.ts',
-  'lib/workspace/*.ts',
-  'web/src/*.ts',
-]
-const BARE_CALL = 'crypto\\.randomUUID\\('
-
-it('client code never calls crypto.randomUUID() directly', () => {
-  expect(grep(BARE_CALL, CLIENT_PATHS)).toEqual([])
-})
-
-it('the fence reaches the Angular app, and catches a bare call there', () => {
-  expect(grep('injectQuery', CLIENT_PATHS).some((hit) => hit.startsWith('web/src/app/'))).toBe(true)
-  const planted = 'const id = crypto.randomUUID()'
-  expect(new RegExp(BARE_CALL).test(planted)).toBe(true)
-  expect(new RegExp(BARE_CALL).test('const id = clientUuid()')).toBe(false)
+// Browser code: the Angular app, and what `lib/` keeps for it.
+defineFence({
+  name: 'crypto.randomUUID() in browser code',
+  door: 'clientUuid() (lib/utils/client-uuid.ts)',
+  roots: ['lib/ui', 'lib/workspace', 'web/src'],
+  sees: ['web/src/app/app.ts'],
+  find: /crypto\.randomUUID\(/,
+  catches: ['const id = crypto.randomUUID()'],
+  passes: ['const id = clientUuid()'],
 })

@@ -20,7 +20,7 @@ import {
   withConnectionTurn,
 } from '@/lib/database/connection-turn';
 import { logger } from '@/lib/logger';
-import { readSourceFiles } from '../../../helpers/source-tree';
+import { defineFence, enclosingFunction, hitAt, type FenceFile, type Hit } from '../../../helpers/fence';
 
 /** A promise and the function that settles it. */
 function gate(): { opened: Promise<void>; open: () => void } {
@@ -160,47 +160,54 @@ describe('withConnectionTurn', () => {
 
 // The claim, the outcomes and the sweeps are the dispatcher's alone, and it
 // makes each in a turn: made bare, one can be undone with another job's writes.
-describe('the job queue changes hands only inside a turn', () => {
-  const QUEUE_WRITES = new Set([
-    'claimNextJob', 'markCompleted', 'markFailed', 'returnToQueue', 'resetAllProcessingJobs', 'resetStuckJobs',
-  ]);
-  const DISPATCHER = 'lib/background-jobs/host/job-dispatcher.ts';
+const QUEUE_WRITES = new Set([
+  'claimNextJob', 'markCompleted', 'markFailed', 'returnToQueue', 'resetAllProcessingJobs', 'resetStuckJobs',
+]);
 
-  /** `file:line method` of each queue write on a `backgroundJobs` repository that is not inside `inQueueTurn(…)`. */
-  function bareQueueWrites(rel: string, text: string): string[] {
-    if (!text.includes('backgroundJobs')) return [];
-    const source = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true);
-    const found: string[] = [];
-    const inTurn = (node: ts.Node): boolean => {
-      for (let p = node.parent; p; p = p.parent) {
-        if (ts.isCallExpression(p) && ts.isIdentifier(p.expression) && p.expression.text === 'inQueueTurn') return true;
-      }
-      return false;
-    };
-    const visit = (node: ts.Node): void => {
-      if (
-        ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
-        && QUEUE_WRITES.has(node.expression.name.text)
-        && /\bbackgroundJobs$/.test(node.expression.expression.getText(source))
-        && !(rel === DISPATCHER && inTurn(node))
-      ) {
-        found.push(`${rel}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1} ${node.expression.name.text}`);
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(source);
-    return found;
-  }
+/** Each queue write on a `backgroundJobs` repository that is not inside `inQueueTurn(…)`. */
+function bareQueueWrites(file: FenceFile): Hit[] {
+  if (!file.code.includes('backgroundJobs')) return [];
+  const source = file.ast();
+  const found: Hit[] = [];
+  const inTurn = (node: ts.Node): boolean => {
+    for (let p = node.parent; p; p = p.parent) {
+      if (ts.isCallExpression(p) && ts.isIdentifier(p.expression) && p.expression.text === 'inQueueTurn') return true;
+    }
+    return false;
+  };
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+      && QUEUE_WRITES.has(node.expression.name.text)
+      && /\bbackgroundJobs$/.test(node.expression.expression.getText(source))
+      && !inTurn(node)
+    ) {
+      const at = node.getStart(source);
+      found.push({ ...hitAt(file, at, node.end - at), within: enclosingFunction(file, at) });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
 
-  it('the detector tells a bare write from one in a turn', () => {
-    expect(bareQueueWrites(DISPATCHER, 'await repos.backgroundJobs.claimNextJob()')).toEqual([`${DISPATCHER}:1 claimNextJob`]);
-    expect(bareQueueWrites(DISPATCHER, "await inQueueTurn('claim', () => repos.backgroundJobs.claimNextJob())")).toEqual([]);
-    expect(bareQueueWrites('server/x.ts', "inQueueTurn('claim', () => repos.backgroundJobs.claimNextJob())")).toHaveLength(1);
-  });
+defineFence({
+  name: 'queue writes outside a turn',
+  door: 'inQueueTurn (lib/background-jobs/host/job-dispatcher.ts)',
+  roots: ['lib', 'server'],
+  sees: ['lib/background-jobs/host/job-dispatcher.ts', 'server/main.ts'],
+  find: bareQueueWrites,
+  catches: ['await repos.backgroundJobs.claimNextJob()'],
+  passes: ["await inQueueTurn('claim', () => repos.backgroundJobs.claimNextJob())"],
+});
 
-  it('no server code makes one bare', () => {
-    const files = readSourceFiles({ roots: ['lib', 'server'] });
-    expect(files.length).toBeGreaterThan(100);
-    expect(files.flatMap(({ rel, text }) => bareQueueWrites(rel, text))).toEqual([]);
-  });
+defineFence({
+  name: 'the queue turn',
+  door: "the dispatcher's own functions: the claim, the outcomes and the sweeps are its alone",
+  roots: ['lib', 'server'],
+  sees: ['lib/background-jobs/host/job-dispatcher.ts', 'server/main.ts'],
+  find: /\binQueueTurn\b/,
+  allowed: { 'lib/background-jobs/host/job-dispatcher.ts': 'the door itself' },
+  catches: ["await inQueueTurn('claim', () => repos.backgroundJobs.claimNextJob())"],
+  passes: ["await withConnectionTurn('main', 'claim', claim)"],
 });

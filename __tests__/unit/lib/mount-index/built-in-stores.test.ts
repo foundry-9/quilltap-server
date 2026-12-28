@@ -14,7 +14,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { rawQuery } from '@/lib/database/manager';
 import { InstanceSettingsWriteInChildError, setBuiltInStorePointer } from '@/lib/instance-settings';
 import { ensureBuiltInStores } from '@/lib/mount-index/built-in-stores';
-import { readSourceFiles, stripComments } from '../../../helpers/source-tree';
+import { defineFence } from '../../../helpers/fence';
 
 describe('in the job child', () => {
   it('makes nothing, since its writes would wait for the end of the job', async () => {
@@ -29,18 +29,26 @@ describe('in the job child', () => {
   });
 });
 
-describe('one door', () => {
-  const files = readSourceFiles({ roots: ['lib', 'server'] }).map((file) => ({ rel: file.rel, text: stripComments(file.text) }));
-  const naming = (pattern: RegExp) => files.filter((file) => pattern.test(file.text)).map((file) => file.rel);
+defineFence({
+  name: 'the pointer setter',
+  door: 'ensureBuiltInStores (lib/mount-index/built-in-stores.ts)',
+  roots: ['lib', 'server'],
+  sees: ['lib/mount-index/built-in-stores.ts', 'server/main.ts'],
+  find: /\bsetBuiltInStorePointer\b/,
+  allowed: {
+    'lib/instance-settings/index.ts': 'defines the setter',
+    'lib/mount-index/built-in-stores.ts': 'the door itself',
+  },
+  catches: ["await setBuiltInStorePointer('generalMountPointId', id)"],
+  passes: ['await ensureBuiltInStores()'],
+});
 
-  it('is the only caller of the pointer setter', () => {
-    expect(naming(/\bsetBuiltInStorePointer\b/).sort()).toEqual(['lib/instance-settings/index.ts', 'lib/mount-index/built-in-stores.ts']);
-  });
-
-  it('has no writer beside it', () => {
-    const bypass = /\bwrite(?:Setting|InstanceSettingTextSync)\(\s*(?:['"](?:general|userUploads|lanternBackgrounds)MountPointId['"]|KEY_(?:GENERAL|USER_UPLOADS|LANTERN_BACKGROUNDS)_MOUNT_POINT_ID)/;
-    expect(naming(bypass)).toEqual([]);
-    expect(bypass.test("writeInstanceSettingTextSync('generalMountPointId', id)")).toBe(true);
-    expect(bypass.test("writeSetting(KEY_LAST_MAINTENANCE_SWEEP_AT, now)")).toBe(false);
-  });
+defineFence({
+  name: 'built-in store pointers written as plain settings',
+  door: 'ensureBuiltInStores (lib/mount-index/built-in-stores.ts)',
+  roots: ['lib', 'server'],
+  sees: ['lib/mount-index/built-in-stores.ts', 'server/main.ts'],
+  find: /\bwrite(?:Setting|InstanceSettingTextSync)\(\s*(?:['"](?:general|userUploads|lanternBackgrounds)MountPointId['"]|KEY_(?:GENERAL|USER_UPLOADS|LANTERN_BACKGROUNDS)_MOUNT_POINT_ID)/,
+  catches: ["writeInstanceSettingTextSync('generalMountPointId', id)", 'writeSetting(KEY_USER_UPLOADS_MOUNT_POINT_ID, id)'],
+  passes: ['writeSetting(KEY_LAST_MAINTENANCE_SWEEP_AT, now)'],
 });

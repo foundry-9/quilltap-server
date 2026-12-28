@@ -1,41 +1,27 @@
 /**
- * The name roster's grep fence: a scan for people goes through
+ * The name roster's fence: a scan for people goes through
  * `lib/chat/name-roster.ts`. A matcher built per person lets "Marie" claim the
  * first word of "Marie Red Cloud", which is how two characters who share part
  * of a name came to be mistaken for each other.
  */
 
-import { execFileSync } from 'child_process'
-import path from 'path'
+import { defineFence } from '../../../helpers/fence'
+import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
-const ROOT = path.resolve(__dirname, '../../../..')
-
-// No shell; `git grep` exits 1 when nothing matches, and any other failure is
-// the test's to report.
-function grep(pattern: string, dirs: string[]): string[] {
-  try {
-    const out = execFileSync('git', ['grep', '--untracked', '-lE', pattern, '--', ...dirs], {
-      cwd: ROOT,
-      encoding: 'utf8',
-    })
-    return out.split('\n').filter(Boolean)
-  } catch (error) {
-    if ((error as { status?: number }).status === 1) return []
-    throw error
-  }
-}
-
-const SOURCE = ['lib/*.ts', 'server/*.ts', 'web/src/*.ts']
-
-it('only the roster, the Atlas matcher and the chip markers build a name matcher', () => {
-  // The Atlas matcher is the roster's twin for things; the chip markers place
-  // a name the server has already read, with the longer names around it.
-  expect(grep('buildNameMatcher\\(', SOURCE).sort()).toEqual([
-    'lib/atlas/match.ts',
-    'lib/chat/mention-markers.ts',
-    'lib/chat/name-mentions.ts',
-    'lib/chat/name-roster.ts',
-  ])
+defineFence({
+  name: 'name matchers',
+  door: "the name roster (lib/chat/name-roster.ts) to find people's names in text",
+  roots: ['lib', 'server', 'web/src'],
+  sees: ['lib/chat/name-roster.ts', 'server/main.ts', 'web/src/app/app.ts'],
+  find: /buildNameMatcher\(/,
+  allowed: {
+    'lib/chat/name-roster.ts': 'the door itself',
+    'lib/chat/name-mentions.ts': 'defines the matcher the door builds',
+    'lib/atlas/match.ts': "the roster's twin for things that are not people",
+    'lib/chat/mention-markers.ts': 'places a name the server has already read, with the longer names around it',
+  },
+  catches: ['const matcher = buildNameMatcher(character.name, options)'],
+  passes: ['const roster = buildNameRoster(people)', 'type Build = typeof buildNameMatcher'],
 })
 
 it('every scan that reads people’s names in text asks the roster whose they are', () => {
@@ -46,6 +32,8 @@ it('every scan that reads people’s names in text asks the roster whose they ar
     'lib/memory/about-character-resolution.ts',
     'lib/services/scene-picture/prepare.ts',
   ]
-  const users = grep("from '@/lib/chat/name-roster'", SOURCE)
-  for (const reader of readers) expect(users).toContain(reader)
+  const users = readSourceFiles({ roots: readers })
+    .filter(({ text }) => stripComments(text).includes("from '@/lib/chat/name-roster'"))
+    .map(({ rel }) => rel)
+  expect(users).toEqual([...readers].sort())
 })

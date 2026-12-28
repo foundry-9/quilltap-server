@@ -50,7 +50,7 @@ import type { ExtractionCursorMap } from '@/lib/schemas/memory-extraction-cursor
 import type { MessageEvent } from '@/lib/schemas/types'
 import { strictRepositoryFailuresActive } from '@/lib/database/repositories/strict-failures'
 import { admissionOutcome } from '../../../../helpers/admission-mock'
-import { readSourceFiles, stripComments } from '../../../../helpers/source-tree'
+import { defineFence } from '../../../../helpers/fence'
 import { makeExtractionContext, seatMessage, type TestContextOptions, type TestSeat } from '../../../../helpers/extraction-context'
 
 const mockExecute = jest.mocked(executeCheapLLMTask)
@@ -289,11 +289,25 @@ describe('a dry run while the embedder is down', () => {
   })
 })
 
-it('extraction never admits a candidate it has just embedded, only a window it has prepared', () => {
-  const callers = readSourceFiles({ roots: ['lib/memory/extraction'] })
-    .filter(({ text }) => /\b(admitCandidate|admitRow|prepareCandidate|admitPreparedCandidate)\(/.test(stripComments(text)))
-  expect(callers.map(({ rel }) => rel)).toEqual(['lib/memory/extraction/run.ts'])
-  expect(stripComments(callers[0].text)).not.toMatch(/\b(admitCandidate|admitRow)\(/)
+defineFence({
+  name: 'admission from extraction',
+  door: "the pass's own window (lib/memory/extraction/run.ts), which prepares every candidate before it admits one",
+  roots: ['lib/memory/extraction'],
+  sees: ['lib/memory/extraction/run.ts'],
+  find: /\b(?:prepareCandidate|admitPreparedCandidate)\(/,
+  allowed: { 'lib/memory/extraction/run.ts': 'the door itself' },
+  catches: ['const preparation = await prepareCandidate(candidate, options)', 'await admitPreparedCandidate(prepared, options)'],
+  passes: ['const outcome = await runPass(pass, window)'],
+})
+
+defineFence({
+  name: 'extraction admits a candidate it has just embedded',
+  door: 'prepareCandidate for the whole window, then admitPreparedCandidate for each',
+  roots: ['lib/memory/extraction'],
+  sees: ['lib/memory/extraction/run.ts'],
+  find: /\b(?:admitCandidate|admitRow)\(/,
+  catches: ['await admitCandidate(candidate, options)', 'await admitRow(row)'],
+  passes: ['await admitPreparedCandidate(prepared, options)'],
 })
 
 describe('the hourly limit', () => {

@@ -466,13 +466,44 @@ describe('Module', () => {
 
 A grep-test reads the source tree and fails when a pattern appears where it should not: a chokepoint fence ("only this module may call that"), a guard ("nothing under here spells that path"), or a ratchet that tolerates known violations and may only shrink. They are how the "one door per decision" rules in CLAUDE.md stay true.
 
-- **Name** the file `*-chokepoint.test.ts`, `*-fence.test.ts` or `*-guard.test.ts`.
-- **List files through [`__tests__/helpers/source-tree.ts`](../../__tests__/helpers/source-tree.ts)**, never with your own `readdirSync` walk. `readSourceFiles({ roots, extensions?, includeTests?, exclude? })` returns `{ rel, abs, text }` for each file, and `listSourceFiles` returns only the repo-relative paths. The list comes from `git ls-files --cached --others --exclude-standard`, so `.gitignore` is the one ignore list (`node_modules`, `dist`, `coverage`, plugin installs and agent worktrees never appear) and a new file that is not yet staged is still scanned. A test states its roots, its allowlists and its patterns, and nothing else.
-- **Defaults:** `.ts` files (and `.tsx`, of which there are none); tests and mocks (`__tests__/`, `__mocks__/`, `*.test.*`, `*.spec.*`) are dropped unless `includeTests: true`. Use `exclude` (repo-relative path prefixes, or patterns tested against the path) to leave out generated or deliberately exempt folders, and `extensions` when the fence covers `.js`, `.mjs` or `.css` too.
-- **Comments:** when a comment could match the pattern (a docblock naming the thing the fence forbids), run the text through `stripComments`. It blanks `//` and block comments outside strings, templates and regular expressions, and keeps the line breaks, so a failure can still cite a line number. For a stylesheet, use `stripCssComments`. Never remove comments with an expression or a line filter of your own: a private one takes the `/*` in a string such as `'Tools/*.tool.json'` for the start of a comment and blanks the code after it, so the fence passes over what it should catch. `__tests__/unit/architecture/gate-hygiene.test.ts` fails on a new one. Its short list of exceptions gives each one's reason. YAML, Dockerfiles and shell scripts are neither code nor CSS: drop their `#` lines, which the gate does not refuse.
-- **A ratchet** computes `{ file: count }`, keeps its baseline as a literal object in the test file, and passes both to `compareWithBaseline`, which returns `added`, `grown`, `shrunk` and `gone`. The test fails on any non-empty list, naming the files: new or grown violations are fixed; shrunk or gone ones come out of the baseline in the same commit. The baseline always equals the tree. One exception: the layer ratchet (`__tests__/unit/architecture/layering.test.ts`) keeps its baseline in `architecture/baseline.json`, keyed by file edge, because ESLint reads it too ("Layers" in [platform.md](rules/platform.md#layers)).
-- **Prove the fence can fail.** A fence that scans nothing passes forever: assert the file count is above a floor, or that a known file is in the list, and add a case that shows the pattern catches what it should.
-- **Cost.** A grep-test reads thousands of files, and there are about a hundred of them: before 2026-12-14 they were a fifth of the unit suite's CPU time. `stripComments` keeps one answer per text for the life of a test file, so call it freely, but read the tree once (in `beforeAll` or a module-level constant) and share it between cases. `buildImportGraph(roots, { emitted: true })` transpiles every file, about half a minute for the whole tree; it keeps each file's answer in `.cache/quilltap-tests/` (ignored by git), keyed by the file's content, and CI restores that folder.
+**Write it with `defineFence`** ([`__tests__/helpers/fence.ts`](../../__tests__/helpers/fence.ts)). A fence is a table entry, and the helper registers its Jest cases:
+
+```ts
+import { defineFence } from '../../../helpers/fence'
+
+defineFence({
+  name: 'name matchers',
+  door: "the name roster (lib/chat/name-roster.ts) to find people's names in text",
+  roots: ['lib', 'server', 'web/src'],
+  sees: ['lib/chat/name-roster.ts', 'server/main.ts'],
+  find: /buildNameMatcher\(/,
+  allowed: {
+    'lib/chat/name-roster.ts': 'the door itself',
+    'lib/atlas/match.ts#buildAtlasMatcher': "the roster's twin for things that are not people",
+  },
+  catches: ['const matcher = buildNameMatcher(character.name, options)'],
+  passes: ['const roster = buildNameRoster(people)'],
+})
+```
+
+- **Name** the file `*-chokepoint.test.ts`, `*-fence.test.ts` or `*-guard.test.ts`. A fence may also stand in the suite of the door it holds.
+- **`door`** is what to write instead. It is in the failure message, with each place and line.
+- **`roots`, `extensions`, `exclude`:** the default is `.ts` files (and `.tsx`, of which there are none). Set `extensions` when the fence covers `.js` or `.mjs` too. `exclude` takes repo-relative path prefixes, or patterns tested against the path. Tests and mocks (`__tests__/`, `__mocks__/`, `*.test.*`, `*.spec.*`) are always left out.
+- **`sees`** names files that must be in the scan, so that a wrong root cannot pass. Each root must hold a file, too.
+- **`find`** is a pattern, a list of them, or a function that takes the file and answers hits. The patterns run over the code without its comments, and over the whole file at once, so `[^)]*` crosses lines. A function gets `code` (no comments), `text` (with them) and `ast()` (the TypeScript syntax tree). It makes its hits with `hitAt`, and names the function around one with `enclosingFunction` if an allowance needs it.
+- **`allowed`** gives a reason, of at least three words, to each `file` or `file#function` that may match. Prefer the function: a file often holds both the door and something that should go through it. The door's own file is an allowance like any other. An allowance that matches nothing fails, so it cannot be used again.
+- **`baseline`** makes the fence a ratchet: `{ file: count }` for the known violations. The count must equal the tree. A new or grown one is fixed; a shrunk or gone one is lowered in the same commit. A baseline that only one test reads stays in the test. One that a second reader needs goes in `architecture/`.
+- **`catches` and `passes`** are source the fence must catch and source it must let through. Neither may be empty: a fence with no planted case does not compile. Each `catches` sample is also tried after a string that holds a glob, where it must still be caught, and inside a comment, where it must not.
+
+**A test that reads source and is no fence** fails `__tests__/unit/architecture/gate-hygiene.test.ts`, which reads every test outside `web/`. A test reads source when it imports a shared walker (`source-tree`, `import-graph`, `web-gate`, `web-source-gates`, `layer-map` or `module-state`), or reads a code file by a path under `lib/`, `server/`, `migrations/` or `packages/`. A graph test, a test over live objects or a registry test keeps its own form: give the reason in `OTHER_FORM` of that test. The tests written before the helper are debts, listed in `architecture/gate-hygiene.json`. That list only shrinks. Never add a new test to it. When you rework one of them, move it onto `defineFence` and take it off the list.
+
+What holds for every test that reads source:
+
+- **List files through [`__tests__/helpers/source-tree.ts`](../../__tests__/helpers/source-tree.ts)**, as `defineFence` does, never with your own `readdirSync` walk. `readSourceFiles({ roots, extensions?, includeTests?, exclude? })` returns `{ rel, abs, text }` for each file, and `listSourceFiles` returns only the repo-relative paths. The list comes from `git ls-files --cached --others --exclude-standard`, so `.gitignore` is the one ignore list (`node_modules`, `dist`, `coverage`, plugin installs and agent worktrees never appear) and a new file that is not yet staged is still scanned.
+- **Never `git grep`.** It searches the text with its comments in, and each platform's `grep` reads a pattern its own way. The hygiene test refuses it.
+- **Comments:** when a comment could match the pattern (a docblock naming the thing the fence forbids), run the text through `stripComments` (a fence's patterns already are). It blanks `//` and block comments outside strings, templates and regular expressions, and keeps the line breaks, so a failure can still cite a line number. For a stylesheet, use `stripCssComments`. Never remove comments with an expression or a line filter of your own: a private one takes the `/*` in a string such as `'Tools/*.tool.json'` for the start of a comment and blanks the code after it, so the fence passes over what it should catch. `__tests__/unit/architecture/gate-hygiene.test.ts` fails on a new one. Its short list of exceptions gives each one's reason. YAML, Dockerfiles and shell scripts are neither code nor CSS: drop their `#` lines, which the gate does not refuse.
+- **The layer ratchet** (`__tests__/unit/architecture/layering.test.ts`) keeps its baseline in `architecture/baseline.json`, keyed by file edge, because ESLint reads it too ("Layers" in [platform.md](rules/platform.md#layers)).
+- **Cost.** A grep-test reads thousands of files, and there are about a hundred of them: before 2026-12-14 they were a fifth of the unit suite's CPU time. `stripComments` keeps one answer per text for the life of a test file, so call it freely, but read the tree once and share it between cases. The fences of one test file share what they read. `buildImportGraph(roots, { emitted: true })` transpiles every file, about half a minute for the whole tree; it keeps each file's answer in `.cache/quilltap-tests/` (ignored by git), keyed by the file's content, and CI restores that folder.
 - **One walker.** `__tests__/unit/helpers/source-tree.test.ts` fails if another test both walks a directory and reads source under `lib/`, `migrations/`, `packages/` or `plugins/`. A test that walks a temporary directory it built, or a folder that is not source, goes on that test's allowlist with a reason. A new grep-test is not an exception.
 
 ## Type-checking tests

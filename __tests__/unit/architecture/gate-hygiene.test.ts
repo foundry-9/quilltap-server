@@ -9,11 +9,40 @@
  * blanks the code after it up to the next real end of one. A filter that drops
  * lines by how they begin loses code that follows a comment on its line, and
  * keeps a comment that follows code.
+ *
+ * Rule 2: a test that reads source does it as a fence (`defineFence`,
+ * `__tests__/helpers/fence.ts`), which cannot go without its planted cases and
+ * its check for stale entries. What is no fence has another form and says so in
+ * `OTHER_FORM`, or was there before the helper and is a debt, listed in
+ * `architecture/gate-hygiene.json`. That list only shrinks: a new test is never
+ * added to it.
+ *
+ * Rule 3: no test runs `git grep`. It searches text with its comments in.
+ *
+ * Rule 4: every entry of the lists still needs its place.
  */
 
-import { readSourceFiles, stripComments } from '../../helpers/source-tree'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import path from 'node:path'
+import ts from 'typescript'
+
+import { readSourceFiles, REPO_ROOT, stripComments } from '../../helpers/source-tree'
 
 const SELF = '__tests__/unit/architecture/gate-hygiene.test.ts'
+
+/** Every test outside `web/`, and the shared helpers, once for all the rules. */
+const FILES = readSourceFiles({
+  roots: ['.'],
+  extensions: ['.ts', '.tsx', '.js', '.mjs'],
+  includeTests: true,
+  exclude: ['web', '__tests__/helpers/source-tree.ts'],
+}).filter(({ rel }) => isTest(rel) || rel.startsWith('__tests__/helpers/'))
+
+function isTest(rel: string): boolean {
+  return /\.test\.[cm]?[jt]sx?$/.test(rel)
+}
+
+// ─── Rule 1: one comment stripper ────────────────────────────────────────────
 
 /** What a private stripper looks like, read in the test's own source with its comments removed. */
 const PRIVATE_STRIPPER: readonly RegExp[] = [
@@ -39,17 +68,11 @@ const STRIPPER_ALLOWED: Readonly<Record<string, string>> = {
 }
 
 describe('a test removes comments through source-tree.ts', () => {
-  const tests = readSourceFiles({
-    roots: ['.'],
-    extensions: ['.ts', '.tsx', '.js', '.mjs'],
-    includeTests: true,
-    exclude: ['web', '__tests__/helpers/source-tree.ts'],
-  }).filter(({ rel }) => /\.test\.[cm]?[jt]sx?$/.test(rel) || rel.startsWith('__tests__/helpers/'))
-  const found = tests.filter(({ text }) => stripsByItself(text)).map(({ rel }) => rel)
+  const found = FILES.filter(({ text }) => stripsByItself(text)).map(({ rel }) => rel)
 
   it('reads the tests of the server, the packages and the shared helpers', () => {
-    expect(tests.length).toBeGreaterThan(2000)
-    expect(tests.map(({ rel }) => rel)).toEqual(expect.arrayContaining([
+    expect(FILES.length).toBeGreaterThan(2000)
+    expect(FILES.map(({ rel }) => rel)).toEqual(expect.arrayContaining([
       SELF,
       '__tests__/helpers/web-source-gates.ts',
       'packages/quilltap/lib/__tests__/child-process-env.test.js',
@@ -83,5 +106,228 @@ describe('a test removes comments through source-tree.ts', () => {
     ['a path that starts at the root', "rel.startsWith('/')"],
   ])('passes %s', (_what, source) => {
     expect(stripsByItself(source)).toBe(false)
+  })
+})
+
+// ─── Rule 2: a test that reads source is a fence ─────────────────────────────
+
+/** The helpers that hand a test the source tree. `fence.ts` is not one: it is the way to be seen by none of this. */
+const WALKER = /(?:^|\/)(?:source-tree|import-graph|web-gate|web-source-gates|layer-map|module-state)$/
+/** A path into the source, from the root or from a test beside it. */
+const SOURCE_PATH = /^(?:\.{1,2}\/)*((?:lib|server|migrations|packages)(?:\/.*)?)$/
+const CODE_FILE = /\.[cm]?[jt]sx?$/
+
+/** Whether an expression names a module or a mock of one, and not a file to read. */
+function namesAModule(node: ts.Node): boolean {
+  const { parent } = node
+  if (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent) || ts.isLiteralTypeNode(parent)) return true
+  return ts.isCallExpression(parent) && parent.arguments[0] === node && /^(?:import|jest\..+|\w*[rR]equire(?:\..+)?)$/.test(parent.expression.getText())
+}
+
+/** Whether an import takes the repository's root from the walker, and no file. */
+function takesOnlyTheRoot(node: ts.Node): boolean {
+  if (!ts.isImportDeclaration(node)) return false
+  const names = node.importClause?.namedBindings
+  return names !== undefined && ts.isNamedImports(names) && names.elements.every((name) => (name.propertyName ?? name.name).text === 'REPO_ROOT')
+}
+
+/** The path in the source that an expression spells, as far as it is literal; `null` when it spells none. */
+function sourcePathOf(node: ts.Node): { rel: string; open: boolean } | null {
+  let spelled: string | undefined
+  let open = false
+  if (ts.isStringLiteralLike(node)) spelled = node.text
+  else if (ts.isTemplateExpression(node)) {
+    spelled = node.head.text
+    open = true
+  } else if (ts.isCallExpression(node) && /(?:^|\.)(?:join|resolve)$/.test(node.expression.getText())) {
+    // path.join(ROOT, 'lib', 'x.ts'); a first part of '/app' is no place in this tree.
+    if (node.arguments[0] !== undefined && ts.isStringLiteralLike(node.arguments[0]) && node.arguments[0].text.startsWith('/')) return null
+    const parts = node.arguments.map((part) => (ts.isStringLiteralLike(part) ? part.text : null))
+    const start = parts.findIndex((part) => part !== null && SOURCE_PATH.test(part))
+    if (start === -1) return null
+    const end = parts.indexOf(null, start)
+    open = end !== -1
+    spelled = parts.slice(start, open ? end : undefined).join('/')
+  }
+  const rel = spelled === undefined ? undefined : SOURCE_PATH.exec(spelled)?.[1]
+  return rel === undefined ? null : { rel, open }
+}
+
+const isFolder = (abs: string): boolean => statSync(abs, { throwIfNoEntry: false })?.isDirectory() ?? false
+
+/**
+ * Whether a path a test spells is code it reads. A folder is, when something
+ * goes after it or the test lists folders; a package's own folder with nothing
+ * after it is where a test loads or runs the package from.
+ */
+function isRead({ rel, open }: { rel: string; open: boolean }, lists: boolean): boolean {
+  const abs = path.join(REPO_ROOT, rel)
+  return CODE_FILE.test(rel) ? existsSync(abs) : (open || (lists && !/^packages(?:\/[^/]+)?$/.test(rel))) && isFolder(abs)
+}
+
+/** How a test gets at the source: through a walker, or by reading a file of it. `null` when it does neither. */
+function readsSource(rel: string, text: string): string | null {
+  const readsFiles = /\breadFile(?:Sync)?\b/.test(text)
+  const lists = /\breaddir(?:Sync)?\b/.test(text)
+  if (!readsFiles && !/source-tree|import-graph|web-gate|web-source-gates|layer-map|module-state/.test(text)) return null
+  let how: string | null = null
+  const visit = (node: ts.Node): void => {
+    if (how !== null) return
+    if (ts.isStringLiteralLike(node) && WALKER.test(node.text) && namesAModule(node) && !takesOnlyTheRoot(node.parent)) {
+      how = `uses ${node.text.split('/').pop()}`
+      return
+    }
+    // What is loaded as a module runs; its text is not read.
+    if (ts.isExpression(node) && namesAModule(node)) return
+    const found = readsFiles ? sourcePathOf(node) : null
+    if (found !== null && isRead(found, lists)) {
+      how = `reads ${found.rel}`
+      return
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true))
+  return how
+}
+
+/** Tests that read source and are no fence, for a reason that stays true. */
+const OTHER_FORM: Readonly<Record<string, string>> = {
+  // Graph tests: a rule over the imports of many files at once.
+  '__tests__/unit/architecture/layering.test.ts': 'the import graph against the layer map',
+  '__tests__/unit/architecture/repository-locator.test.ts': 'the import graph from every entry point',
+  '__tests__/unit/cli/cli-core-purity.test.ts': 'the closure of the files the CLI bundles',
+  '__tests__/unit/server/dev-job-child-source.test.ts': 'the import graph from the job child',
+  '__tests__/unit/server/dev-restart.test.ts': 'the closure of the files that restart the development server',
+  '__tests__/unit/web-gates/source-gates.test.ts': 'the import graph of the Angular app, and pairs of files',
+  // Tests over live objects: the source is compared with what the running code has.
+  '__tests__/unit/helpers/fake-repositories.test.ts': 'compares the live container with the classes in the source',
+  '__tests__/unit/lib/repositories/method-classification-guard.test.ts': 'classifies every method of the live container',
+  // Registry tests: a list the code ships and the files it names must be the same.
+  '__tests__/unit/lib/api/contract/registry-completeness.test.ts': 'the API registry against the route files',
+  '__tests__/unit/lib/api/contract/query-params.test.ts': 'each registry route against the parameters its files read',
+  '__tests__/unit/lib/api/contract/responses.test.ts': 'the registry of response types against their files',
+  '__tests__/unit/lib/keyboard/shortcuts-registry.test.ts': 'the shortcut registry against the calls that bind it',
+  '__tests__/unit/lib/startup/phase-table.test.ts': 'the start-up table, its order and the call in each phase',
+  '__tests__/unit/architecture/module-state.test.ts': 'the inventory of module state, with a reason for each item in its own file',
+  // Rules over the tests themselves, and over the helpers.
+  [SELF]: 'reads the tests, and holds planted ones',
+  '__tests__/unit/helpers/source-tree.test.ts': 'tests the walker and the stripper themselves',
+  '__tests__/unit/helpers/tests-exercise-source-guard.test.ts': 'reads the tests and not the source',
+  '__tests__/unit/web-gates/a11y-shell-role.test.ts': 'runs a lint gate on files it plants',
+  '__tests__/unit/web-gates/e2e-selectors.test.ts': 'runs a lint gate on files it plants',
+  '__tests__/unit/web-gates/markup-gates.test.ts': 'runs the lint gates on files it plants',
+  // What one match in one file cannot say. The rest of these tests are fences.
+  '__tests__/unit/lib/utils/utility-chokepoints.test.ts': 'two files that give their state one name',
+  '__tests__/unit/lib/chat/name-roster-chokepoint.test.ts': 'five named scans each ask the roster',
+  // The path is of a file that runs. What the test reads is what that wrote.
+  '__tests__/unit/config/child-bundle-import-meta.test.ts': "reads the built bundle and the server's list of packages",
+  '__tests__/unit/lib/cli-core/plugin-kit-inline-sdk.test.ts': 'builds a plugin and reads its bundle',
+  '__tests__/unit/lib/database/instance-lock-file-states.test.ts': "runs the CLI's lock code and reads the lock file",
+  '__tests__/unit/lib/database/suspend-keeps-instance-lock.test.ts': "runs the CLI's lock code and reads the lock file",
+  '__tests__/unit/lib/startup/dbkey-mismatch-exit-log.test.ts': 'runs the key check in a process and reads its log',
+  '__tests__/unit/packages/quilltap-themes-create.test.ts': 'runs the CLI and reads the theme it makes',
+  '__tests__/unit/packages/quilltap/lock-helpers.test.js': "runs the CLI's lock code and reads the lock file",
+}
+
+const DEBTS = (
+  JSON.parse(readFileSync(path.join(REPO_ROOT, 'architecture', 'gate-hygiene.json'), 'utf8')) as { debts: string[] }
+).debts
+
+describe('a test that reads source is a fence', () => {
+  const found = new Map<string, string>()
+  for (const { rel, text } of FILES) {
+    const how = isTest(rel) ? readsSource(rel, text) : null
+    if (how !== null) found.set(rel, how)
+  }
+
+  it('no new test reads source by itself', () => {
+    const fresh = [...found].filter(([rel]) => !(rel in OTHER_FORM) && !DEBTS.includes(rel)).map(([rel, how]) => `${rel}: ${how}`)
+    if (fresh.length > 0) {
+      throw new Error(
+        `These tests read source and are no fence. Write them with defineFence (__tests__/helpers/fence.ts; "Grep-tests" in ` +
+          `docs/developer/TESTING_GUIDE.md), or give the reason for another form in OTHER_FORM here.\n  ${fresh.join('\n  ')}`,
+      )
+    }
+  })
+
+  it('every debt and every other form still needs its place', () => {
+    const stale = [...DEBTS, ...Object.keys(OTHER_FORM)].filter((rel) => !found.has(rel))
+    if (stale.length > 0) {
+      throw new Error(`These no longer read source by themselves: take them off the list.\n  ${stale.join('\n  ')}`)
+    }
+  })
+
+  it('no test is on both lists, and none twice', () => {
+    expect(DEBTS.filter((rel) => rel in OTHER_FORM)).toEqual([])
+    expect(DEBTS).toEqual([...new Set(DEBTS)].sort())
+  })
+
+  it('every other form has a reason', () => {
+    expect(Object.entries(OTHER_FORM).filter(([, reason]) => reason.split(/\s+/).length < 3)).toEqual([])
+  })
+
+  it.each([
+    ['a shared walker', "import { readSourceFiles } from '../../helpers/source-tree'"],
+    ['a shared walker, required', "const { stripComments } = require('../../../../__tests__/helpers/source-tree')"],
+    ['the import graph', "import { buildImportGraph } from '../../helpers/import-graph'"],
+    ['a file by its path', "const text = readFileSync(path.join(ROOT, 'lib/error-utils.ts'), 'utf8')"],
+    ['a file by its parts', "const text = fs.readFileSync(path.join(process.cwd(), 'server', 'main.ts'), 'utf8')"],
+    ['a file from beside it', "const text = await readFile(resolve(__dirname, '../../lib/error-utils.ts'), 'utf8')"],
+    ['a file through a helper', "const read = (rel) => readFileSync(join(ROOT, rel), 'utf8')\nread('server/main.ts')"],
+    ['files with their names put in', "for (const name of NAMES) readFileSync(path.join(ROOT, 'lib', name), 'utf8')"],
+    ['files of a folder', "for (const name of readdirSync('lib/utils')) readFileSync(name, 'utf8')"],
+    ['a path with a name put in', "readFileSync(`lib/utils/${name}.ts`, 'utf8')"],
+  ])('sees %s', (_what, source) => {
+    expect(readsSource('planted.test.ts', source)).not.toBeNull()
+  })
+
+  it.each([
+    ['a fence', "import { defineFence } from '../../helpers/fence'\ndefineFence({ roots: ['lib'] })"],
+    ['the root alone', "import { REPO_ROOT } from '../../helpers/source-tree'"],
+    ['a module it imports', "import { x } from '../../lib/error-utils'\njest.mock('../../lib/error-utils')\nreadFileSync(tmp)"],
+    ['a module it loads by its path', "const lock = require(path.join(__dirname, '../../lib/error-utils.ts'))\nreadFileSync(tmp)"],
+    ['a file it made', "readFileSync(path.join(tmp, 'data', 'x.json'), 'utf8')"],
+    ['a file of another tree', "readFileSync(path.join('/app', 'server', 'main.ts'), 'utf8')"],
+    ['a file that is not code', "readFileSync(path.join(ROOT, 'packages/quilltap/package.json'), 'utf8')"],
+    ['a path it reads nothing at', "expect(layerOf('lib/error-utils.ts')).toBe('foundation')"],
+  ])('leaves %s alone', (_what, source) => {
+    expect(readsSource('planted.test.ts', source)).toBeNull()
+  })
+})
+
+// ─── Rule 3: no git grep ─────────────────────────────────────────────────────
+
+const GIT_GREP: readonly RegExp[] = [
+  // execFileSync('git', ['grep', …]), whatever stands between the two
+  /(['"`])git\1\s*,[^;]{0,80}?(['"`])grep\2/,
+  // execSync('git grep …')
+  /(['"`])git\s+(?:-\S+\s+(?:\S+\s+)?)*grep\b/,
+]
+
+const runsGitGrep = (text: string): boolean => {
+  const code = stripComments(text)
+  return GIT_GREP.some((pattern) => pattern.test(code))
+}
+
+describe('no test runs git grep', () => {
+  it('none does', () => {
+    expect(FILES.filter(({ rel, text }) => rel !== SELF && runsGitGrep(text)).map(({ rel }) => rel)).toEqual([])
+  })
+
+  it.each([
+    ['its arguments in a list', "execFileSync('git', ['grep', '-lE', pattern, '--', ...dirs], { cwd: ROOT })"],
+    ['a list over two lines', "spawnSync(\n  'git',\n  ['-C', ROOT, 'grep', '-n', pattern],\n)"],
+    ['a command line', "execSync('git grep -n pattern')"],
+    ['a command line with an option first', 'execSync(`git -C ${ROOT} grep -n pattern`)'],
+  ])('catches %s', (_what, source) => {
+    expect(runsGitGrep(source)).toBe(true)
+  })
+
+  it.each([
+    ['another command of git', "execFileSync('git', ['ls-files', '-z'])"],
+    ['a mention in a comment', "// 'git grep' searched text with its comments in\nconst grep = 1"],
+    ["the CLI's own grep", "run(['docs', 'grep', 'harbor'])"],
+  ])('passes %s', (_what, source) => {
+    expect(runsGitGrep(source)).toBe(false)
   })
 })

@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { parseToolInput } from '@/lib/tools/parse-tool-input';
 import { llmNumber } from '@/lib/tools/llm-number';
 import { DOC_EDIT_TOOL_NAMES, executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler';
-import { readSourceFiles, stripComments } from '../../../helpers/source-tree';
+import { defineFence } from '../../../helpers/fence';
 
 const schema = z.object({
   title: z.string(),
@@ -86,21 +86,16 @@ describe('every document and picture tool parses before it runs', () => {
   });
 });
 
-/** A failed parse replaced by the raw arguments: `validateX(input) ?? input`, `parsed ?? input`. */
-const RAW_FALLBACK = /(?:\bvalidate\w*\([^()]*\)|\bparsed\w*)\s*\?\?\s*\(?\s*(?:raw\w*|input|args|toolCall\.arguments)\b/;
-
-describe('gate: a failed parse never falls back to the raw arguments', () => {
-  it('knows the shapes it looks for', () => {
-    expect(RAW_FALLBACK.test('tool.handle((tool.validate(input) ?? input) as never)')).toBe(true);
-    expect(RAW_FALLBACK.test('resolveRequestedSections(parsed ?? input)')).toBe(true);
-    expect(RAW_FALLBACK.test('(parsed ?? (input as { a?: boolean }))?.a')).toBe(true);
-    expect(RAW_FALLBACK.test('const limit = parsed.limit ?? 20')).toBe(false);
-  });
-
-  it('finds none in the tools or the executor', () => {
-    const files = readSourceFiles({ roots: ['lib/tools', 'lib/chat'], extensions: ['.ts'] });
-    expect(files.length).toBeGreaterThan(100);
-    const found = files.filter((f) => RAW_FALLBACK.test(stripComments(f.text))).map((f) => f.rel);
-    expect(found).toEqual([]);
-  });
+defineFence({
+  name: 'a failed parse replaced by the raw arguments',
+  door: 'parseToolInput (lib/tools/parse-tool-input.ts), and refuse the call when it fails',
+  roots: ['lib/tools', 'lib/chat'],
+  sees: ['lib/tools/parse-tool-input.ts', 'lib/chat/name-roster.ts'],
+  find: /(?:\bvalidate\w*\([^()]*\)|\bparsed\w*)\s*\?\?\s*\(?\s*(?:raw\w*|input|args|toolCall\.arguments)\b/,
+  catches: [
+    'tool.handle((tool.validate(input) ?? input) as never)',
+    'resolveRequestedSections(parsed ?? input)',
+    '(parsed ?? (input as { a?: boolean }))?.a',
+  ],
+  passes: ['const limit = parsed.limit ?? 20'],
 });
