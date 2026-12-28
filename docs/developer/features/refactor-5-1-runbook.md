@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 39 of 463 rows have landed; the last is S5.P2 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 45 of 463 rows have landed; the last is S11.P6 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -158,7 +158,7 @@ The other high faults that can be fixed now, held out of stage 1 because they ca
 | S6.P3 | Which messages use a file is read from the messages | S1.P2 | B |  | #1215 (L110) | 2026-12-28 |
 | S11.P1 | A character delete takes only its own pictures | S1.P2, S6.P3 | B W ! |  | L198, L199, L207 | |
 | S13.P4 | A chat's pictures are listed in one query and deleted in batches | S1.P2, S6.P3, S11.P1 | B |  | L252, L254 | |
-| S12.P5 | OpenRouter errors are errors, and Ollama always closes its stream |  | B P |  | L220 | |
+| S12.P5 | OpenRouter errors are errors, and Ollama always closes its stream |  | B P |  | #1223 (L220) | 2026-12-28 |
 | S15.P2 | One source list for the server and the CLI |  | B C |  | #1207 (L282) | 2026-12-28 |
 | S11.P2 | A chat delete is one transaction |  | B |  | L200, L211 | |
 | S11.P12 | The wipe is a table | S4.P2 | B ! |  | #1210 (L201) | 2026-12-28 |
@@ -176,7 +176,7 @@ Medium and low faults in document stores and their index. S11.P6 comes first, so
 
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
-| S11.P6 | Remove and atomically are one option |  | B |  | L203 | |
+| S11.P6 | Remove and atomically are one option |  | B |  | #1229 (L203) | 2026-12-28 |
 | S8.P5 | The portrait and the summary | S8.P4, S11.P6 | B |  |  | |
 | S8.P1 | Which files are in a folder |  | B |  | L160, L169 | |
 | S8.P6 | Sync names twins in the store |  | B |  | L165 | |
@@ -270,7 +270,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
-| S1.P5 | Settings that decide something |  | B |  | L018, L019, L020, L031 | |
+| S1.P5 | Settings that decide something |  | B |  | #1224 (L018), #1225 (L019), #1226 (L020), #1227 (L031) | 2026-12-28 |
 | S2.P1 | A settings patch door |  | B |  | L037 | |
 | S2.P2 | A door for changing one store file; the mailbox and the shared wardrobe move | S10.P2 | B |  | L047, L052 | |
 | S2.P3 | Scenario updates change what they name | S2.P2 | B W |  | L045, L051 | |
@@ -279,7 +279,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S5.P4 | Key import goes through the key store |  | B |  | L086 | |
 | S5.P6 | Stored bytes are always checked for freshness |  | B | deferrable | L084 | |
 | S5.P35 | A loopback-bound server answers only to the addresses it was told about |  | B |  |  | |
-| S4.P1 | A merged request keeps what it asked for |  | B |  | L068, L071 | |
+| S4.P1 | A merged request keeps what it asked for |  | B |  | #1218 (L068), #1219 (L071) | 2026-12-28 |
 | S4.P4 | Confirmed text is tried again | S4.P3 | B |  | L065 | |
 | S4.P5 | Status sets with names | S5.P2 | B |  | L076 | |
 | S4.P6 | A verdict whose switch failed is applied later |  | B |  | L077 | |
@@ -350,8 +350,8 @@ The table registry, the table layer and one unit of work; the primitives S2 buil
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
 | S3.P4 | One door for the two async transactions; the unused operators go | S3.P1, S3.P3 | B |  |  | |
-| S3.P5 | The table registry |  | n |  |  | |
-| S3.P6 | The registry is checked against the snapshot | S3.P5 | n |  |  | |
+| S3.P5 | The table registry |  | n |  |  | 2026-12-28 |
+| S3.P6 | The registry is checked against the snapshot | S3.P5 | n |  |  | 2026-12-28 |
 | S3.P7 | Codecs come from the registry | S3.P5, S3.P6 |  |  |  | |
 | S3.P8 | The migration for the indexes only use created |  | M | deferrable |  | |
 | S11.P25 | No line without its chat | S11.P2 | B M ! | deferrable |  | |
