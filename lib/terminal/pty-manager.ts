@@ -780,22 +780,33 @@ class PtyManager {
    * tick's orphan sweep.
    */
   disposeChatSessions(chatId: string): number {
-    const sessionIds = Array.from(this.sessions.entries())
-      .filter(([, session]) => session.meta.chatId === chatId)
-      .map(([id]) => id);
+    const count = this.disposeSessions((session) => session.meta.chatId === chatId);
+    if (count > 0) {
+      ptyLogger.info('[PTY] Terminated sessions of deleted chat', { chatId, count });
+    } else {
+      ptyLogger.debug('[PTY] No live sessions for deleted chat', { chatId });
+    }
+    return count;
+  }
 
+  /**
+   * Terminate every live session and drop them from the map: a wipe is about
+   * to delete every chat. Unlike {@link suspend} it neither waits for the
+   * shells nor refuses new ones. Answers how many there were.
+   */
+  disposeAllSessions(): number {
+    const count = this.disposeSessions(() => true);
+    if (count > 0) ptyLogger.info('[PTY] Terminated every session for a wipe', { count });
+    return count;
+  }
+
+  private disposeSessions(which: (session: PtySession) => boolean): number {
+    const sessionIds = Array.from(this.sessions.entries())
+      .filter(([, session]) => which(session))
+      .map(([id]) => id);
     for (const id of sessionIds) {
       this.terminate(id);
       this.sessions.delete(id);
-    }
-
-    if (sessionIds.length > 0) {
-      ptyLogger.info('[PTY] Terminated sessions of deleted chat', {
-        chatId,
-        count: sessionIds.length,
-      });
-    } else {
-      ptyLogger.debug('[PTY] No live sessions for deleted chat', { chatId });
     }
     return sessionIds.length;
   }

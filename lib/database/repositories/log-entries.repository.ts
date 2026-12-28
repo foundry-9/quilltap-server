@@ -145,23 +145,6 @@ export class LogEntriesRepository extends AbstractDedicatedDbRepository<LogEntry
   // Retention
   // ============================================================================
 
-  /**
-   * Delete every entry. Used by replace-mode restore and "delete all my data",
-   * whose per-user deletes never reach this instance-wide table. Returns how
-   * many went (0 while the logs DB is degraded).
-   */
-  async deleteAll(): Promise<number> {
-    return this.withRawDb(
-      0,
-      (db) => {
-        const result = db.prepare(`DELETE FROM log_entries`).run();
-        logger.info('Deleted all log entries', { deletedCount: result.changes });
-        return result.changes;
-      },
-      'Error deleting all log entries'
-    );
-  }
-
   /** Delete entries older than `retentionDays`. Returns how many went. */
   async cleanupOldEntries(retentionDays: number): Promise<number> {
     if (retentionDays <= 0) return 0;

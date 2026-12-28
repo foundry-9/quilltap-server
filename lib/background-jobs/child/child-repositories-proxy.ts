@@ -1754,7 +1754,6 @@ const CHILD_UNSUPPORTED_METHODS: Record<string, string> = {
  */
 const FORBIDDEN_METHODS: Set<string> = new Set([
   'backgroundJobs.claimNextJob',
-  'backgroundJobs.deleteAll',
   'backgroundJobs.findNextScheduledAt',
   'backgroundJobs.markCompleted',
   'backgroundJobs.markFailed',

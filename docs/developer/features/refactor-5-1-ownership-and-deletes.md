@@ -1,6 +1,6 @@
 # Refactor 5.1 — Ownership, cascades and replaces (S11)
 
-**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Part of the 5.1 backend refactor. It gives every reference to a row an answer to "what happens when that row is deleted", puts every delete of an owner behind one function, makes every replace build the new thing before the old one goes, and lets a failed replace restore put the old data back. The index of the specs is [refactor-5-1.md](refactor-5-1.md), and the order of the phases is in the [runbook](refactor-5-1-runbook.md).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S11.P12 has landed (§9). Part of the 5.1 backend refactor. It gives every reference to a row an answer to "what happens when that row is deleted", puts every delete of an owner behind one function, makes every replace build the new thing before the old one goes, and lets a failed replace restore put the old data back. The index of the specs is [refactor-5-1.md](refactor-5-1.md), and the order of the phases is in the [runbook](refactor-5-1-runbook.md).
 
 Counts are from the tree on 2026-12-28. Line numbers drift, so sites are named by file and symbol.
 
@@ -105,7 +105,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L210 | low | private findings: see .claude/plans/ | private findings: see .claude/plans/ | traced | P10 |
 | L212 | low | The stale-chat sweep never removes superseded avatars | `skipReason`, `lib/background-jobs/maintenance/collapse-stale-chat-assets.ts` | traced | P11 |
 | L046 | low | Deleting a tag can leave it on records and undo a tag change made meanwhile | `DELETE`, `server/routes/v1/tags/[id]/route.ts`. Moved here from S2.P7 | traced; the second half has no reachable gap today | P14 |
-| L201 | medium | "Delete all data" can leave API keys and rows and report a complete reset | `deleteUserData`, `deleteAllUserData`, `lib/backup/restore/delete-service.ts`. A key that does not validate survives every time | traced | P12 |
+| L201 (#1210) | medium | "Delete all data" can leave API keys and rows and report a complete reset | `deleteUserData`, `deleteAllUserData`, `lib/backup/restore/delete-service.ts`. A key that does not validate survives every time | traced | P12 |
 
 ### Further candidates, not verified
 
@@ -707,4 +707,23 @@ This row carries a private fix: private findings: see .claude/plans/.
 
 ## 9. Outcome
 
-Nothing has landed yet.
+### S11.P12 — 2026-12-28
+
+L201 was reproduced and is fixed. Nothing was struck. The candidate in S15 §4 about rows left in the retired `wardrobe_items` table was reproduced too, and the same change fixes it.
+
+Landed as planned: `WIPE_PLAN` (`lib/backup/restore/wipe-plan.ts`), `wipe-plan.test.ts` against the schema snapshot, and `wipe-everything.integration.test.ts`. The preview counts with the same record. `clearFormat3Entities`, the per-row deletes and the three copies of the enumeration are gone. S4.P2's suite passes unedited. `restore` calls the wipe where it did.
+
+Departures and additions:
+
+- The wipe itself is `lib/backup/restore/wipe.ts` (`runWipe`, `countWipe`). The plan file is data only.
+- The three transactions, one for each database, are nested. A table that cannot be cleared in any of them rolls back all three, where the plan promised that only for its own database. The main database commits first. A commit that fails after that (a full disk) can still leave stores or logs behind, which a second wipe takes; P23's copy covers it.
+- The plan has 57 entries, not 56: the count in §1 left out the virtual table `chat_messages_fts`. It has a rule of its own, `clear-index`, and goes before the messages, or the delete trigger would work through the index line by line.
+- The order of the entries is part of the plan: a table stands before the ones it points at, or the cascade takes its rows and its count reads zero. The test holds this.
+- Two retired tables an instance can still have are cleared as well: `wardrobe_items` (`RETIRED_MAIN_TABLES`), and `files` through `clearLegacyFileRows` as before.
+- `instance_settings` is `keep`, as §5.7 says, but for the preference keys, which a wipe has removed since 4.17. `deleteInstancePreferences` is now synchronous and runs inside the main database's transaction. It used to run after the wipe in a transaction of its own, so a failure there would have been reported with everything already gone, and would have stopped a replace restore before its first row. A test holds this.
+- A database that is not open cannot be cleared, and does not make the wipe throw: P23 wants a damaged one not to stop the restore that would mend it. It is named in the restore's warnings and in the `warnings` of Delete All Data. Before, a closed mount index was passed over in silence. An archive bundle that cannot be deleted is named there too.
+- The wipe drops the memory index, the frozen archives and the mount chunk cache in the server process. The per-row deletes did that only for the memories they found.
+- `ptyManager.disposeAllSessions` ends the live shells. It does not wait for them or refuse new ones; the exclusive scope (P22) does.
+- Removed because nothing calls them now: `deleteAll` of the job, LLM log and log entry repositories, and the retire reason `restore-replace`. `restore-service.test.ts`, whose cases all counted mocked rows for the preview, went with the two suites the phase names.
+
+The wipe holds the server's one thread while it runs. With 100,000 messages in a test instance it took 0.6 seconds.

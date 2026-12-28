@@ -95,3 +95,18 @@ describe('ptyManager.disposeChatSessions', () => {
     expect(ptyManager.disposeChatSessions('chat-none')).toBe(0);
   });
 });
+
+describe('ptyManager.disposeAllSessions', () => {
+  it("terminates every chat's sessions and leaves the map empty", () => {
+    const a = fakeSession('a', 'chat-1');
+    const b = fakeSession('b', 'chat-2');
+    sessions.set('a', a);
+    sessions.set('b', b);
+
+    expect(ptyManager.disposeAllSessions()).toBe(2);
+
+    for (const session of [a, b]) expect(session.pty.kill).toHaveBeenCalledWith('SIGHUP');
+    expect(sessions.size).toBe(0);
+    expect(ptyManager.disposeAllSessions()).toBe(0);
+  });
+});

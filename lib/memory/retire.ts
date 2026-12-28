@@ -74,8 +74,6 @@ export type RetireReason =
   | 'character-delete'
   /** A character archived: its memories travel in the bundle, not the database. */
   | 'character-archive'
-  /** A restore replacing the data it is about to write back. */
-  | 'restore-replace'
   /** Housekeeping retention: superseded cold rows past `coldRetentionDays`. */
   | 'retention'
   /** The near-duplicate fold removing the rows it folded into a survivor. */

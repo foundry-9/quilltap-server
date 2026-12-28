@@ -28,7 +28,7 @@ import {
   updateInstanceSettings,
   writeImportedInstanceSetting,
 } from '@/lib/instance-settings'
-import { deleteInstancePreferences, restoreInstanceSettingRows } from '@/lib/instance-settings/restore-rows'
+import { restoreInstanceSettingRows } from '@/lib/instance-settings/restore-rows'
 
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'))
 
@@ -95,16 +95,12 @@ describe('settings realtime hints (#1064)', () => {
     expect(hints()).toEqual([])
   })
 
-  it('publishes for a restore that wrote or cleared a setting, and not for state keys alone', async () => {
+  it('publishes for a restore that wrote a setting, and not for state keys alone', async () => {
     await restoreInstanceSettingRows([{ key: 'lastMaintenanceSweepAt', value: '2026-08-01T00:00:00.000Z' }], { mode: 'replace' })
-    await deleteInstancePreferences()
     expect(hints()).toEqual([])
 
     await restoreInstanceSettingRows([{ key: 'timezone', value: '"Asia/Tokyo"' }], { mode: 'replace' })
     expect(hints()).toEqual([['settings']])
-
-    await deleteInstancePreferences()
-    expect(hints()).toEqual([['settings'], ['settings']])
   })
 
   it('publishes nothing when a restore kept the instance’s own preference', async () => {

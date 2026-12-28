@@ -84,6 +84,8 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 - It cannot be undone. You must tick **I understand this action cannot be undone** before **Start Restore** becomes available.
 - If Quilltap could not read some of your data when the backup was made, the backup does not hold it, and replacing would delete it with nothing to put back. In that case the dialog lists what is missing and shows a second box, **I accept that these will be deleted and that this backup cannot bring them back**. **Start Restore** stays unavailable until you tick that box too. To keep the data, use **Import as New Data** instead. Backups made before Quilltap 5.0.1 do not record this in a form Quilltap can check, so for those, read the preview yourself.
 - Background tasks stop while the data is replaced. Tasks that are running get a few seconds to finish. Every task in the Tasks Queue, waiting or finished, is then removed, because it belongs to the data being replaced. New tasks, such as re-indexing, start when the restore is done.
+- Open terminals are closed.
+- Your current data is deleted in one step, damaged items included. If part of it cannot be deleted, the restore stops with an error and nothing has been deleted. If one of Quilltap's database files could not be opened, the rest is replaced, and a warning in the summary names that file.
 - Anything you created after the backup was made is lost.
 - Default profiles are restored as they were in the backup.
 - A backup made before Quilltap 4.17 can hold two profiles of the same kind whose names differ only in capital letters or spaces. The later one arrives with a number added, for example "Flux (2)", because names are now unique within each kind.

@@ -245,22 +245,6 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   }
 
   /**
-   * Delete every log (Delete All, a replace-mode restore's delete pass)
-   * @returns Promise<number> Number of logs deleted
-   */
-  async deleteAll(): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const count = await this.deleteMany({});
-        logger.debug('Deleted every LLM log', { count });
-        return count;
-      },
-      'Error deleting all LLM logs',
-      {}
-    );
-  }
-
-  /**
    * Cleanup old logs based on retention days
    * @param retentionDays Number of days to retain logs (delete older than this)
    * @returns Promise<number> Number of logs deleted

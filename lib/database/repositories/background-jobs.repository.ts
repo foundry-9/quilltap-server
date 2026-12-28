@@ -836,23 +836,6 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   }
 
   /**
-   * Delete every job, whatever its status: the first step of a wipe
-   * (`deleteUserData`), with the processor held (`withJobsSuspended`). Throws
-   * when it cannot.
-   */
-  async deleteAll(): Promise<number> {
-    return this.safeQuery(
-      async () => {
-        const count = await this.deleteMany({});
-        logger.debug('Deleted every background job', { context: 'BackgroundJobsRepository.deleteAll', count });
-        return count;
-      },
-      'Error deleting all background jobs',
-      {}
-    );
-  }
-
-  /**
    * Reap finished jobs on per-status retention windows, keyed off
    * `completedAt`. COMPLETED jobs are reaped after the shorter window; DEAD
    * (retry-exhausted) jobs after the longer one. PENDING, PROCESSING, FAILED,

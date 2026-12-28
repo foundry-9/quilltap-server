@@ -3,7 +3,7 @@
  * registry (refactor 4.17 spec 6, §5.1 and §5.4).
  *
  *  - A **replace** restore clears the preference keys first
- *    ({@link deleteInstancePreferences}, from the delete service) and then
+ *    ({@link deleteInstancePreferences}, inside the wipe's transaction) and then
  *    writes every archived key.
  *  - A **new-account** restore writes a preference key only where the
  *    instance has none, so the instance keeps its own preferences; upserts
@@ -21,6 +21,7 @@
  * @module instance-settings/restore-rows
  */
 
+import type { Database as DatabaseType } from 'better-sqlite3';
 import { sqlInList } from '@/lib/database/backends/sqlite/in-list';
 import { runAtomicallyOnMainDb } from '@/lib/database/repositories/main-db';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -126,16 +127,18 @@ export async function restoreInstanceSettingRows(
 }
 
 /**
- * Delete every preference key, ahead of a replace restore (and with the rest
- * of the user's data in an account reset). Answers how many were stored.
+ * Delete every preference key, as part of a wipe: ahead of a replace restore,
+ * and with the rest of the person's data in Delete All Data. Answers how many
+ * were stored.
+ *
+ * Synchronous, and on the connection it is given, so that it stands or falls
+ * with the transaction the wipe has open (`lib/backup/restore/wipe.ts`). It
+ * publishes nothing for the same reason: the wipe's caller announces the
+ * changed settings once everything is committed.
  */
-export async function deleteInstancePreferences(): Promise<number> {
+export function deleteInstancePreferences(db: DatabaseType): number {
   const keys = sqlInList(PREFERENCE_KEYS);
-  const deleted = runAtomicallyOnMainDb(
-    'Instance settings delete',
-    (db) => db.prepare(`DELETE FROM "instance_settings" WHERE "key" IN ${keys.sql}`).run(...keys.params).changes,
-  );
+  const deleted = db.prepare(`DELETE FROM "instance_settings" WHERE "key" IN ${keys.sql}`).run(...keys.params).changes;
   logger.debug('[InstanceSettings] Deleted the instance preferences', { deleted });
-  if (deleted > 0) publishSettingsChanged(PREFERENCE_KEYS);
   return deleted;
 }

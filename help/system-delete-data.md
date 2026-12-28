@@ -31,6 +31,7 @@ Delete All Data removes:
 - Your document stores in the Scriptorium and their contents. A store that points at a folder on your disk (a filesystem or Obsidian store) is removed from Quilltap, but the files in that folder are not touched.
 - The LLM request logs and the Log (entries characters wrote with their log tool), annotations, and text replacement rules.
 - Backup `.zip` files kept in Quilltap's file library.
+- Open terminals, which are closed.
 - Every task in the Tasks Queue, waiting or finished. Tasks that are running get a few seconds to finish first, and no task runs while your data is being deleted.
 
 Archived-character bundles are the one thing you can choose to keep. See the section on archived characters below.
@@ -49,7 +50,7 @@ This is a data wipe. It does not remove your instance or its folders, and it doe
 
 1. Go to **Settings** and open the **Security** group.
 2. Scroll to the **Advanced** divider and find the **Delete All Data** card.
-3. Click **Delete All Data**. A dialog opens and shows what will be deleted, with counts for characters, chats, projects, tags, files, memories and API keys, and a total.
+3. Click **Delete All Data**. A dialog opens and shows what will be deleted, with counts for characters, chats, projects, tags, files, memories and API keys, and a total. Damaged items that Quilltap cannot show elsewhere are counted and deleted too.
 4. If archived-character bundles exist, a checkbox offers to keep them. It is ticked by default.
 5. Click **Continue**. The button is disabled if there is nothing to delete.
 6. Type `DELETE` in the box. Typing is converted to capitals. The red **Delete everything** button stays disabled until the box reads `DELETE`.
@@ -79,7 +80,13 @@ Quilltap found nothing to delete, or the preview is still loading. If the previe
 The box must read exactly `DELETE`.
 
 **The deletion failed.**
-The dialog shows an error and returns to the confirmation step, and Quilltap logs the details. Some data may already be gone. Try again, and if it keeps failing, check the log in the instance's `logs` folder.
+The dialog shows an error and returns to the confirmation step, and Quilltap logs the details. Quilltap deletes the contents of its databases in one step, so if any part cannot be deleted, all of it is still there. Try again. If it keeps failing, restart Quilltap and check the log in the instance's `logs` folder.
+
+**The dialog says a database could not be opened.**
+Quilltap keeps your data in three database files, and one of them could not be opened when Quilltap started. Everything in the other files has been deleted, but what is in that one is still there. Restart Quilltap and use Delete All Data again. If the message comes back, see [Database Protection](database-protection.md).
+
+**The dialog says archived-character bundles could not be deleted.**
+Everything else has been deleted. The bundles are files in the instance's `files` folder, and the computer did not let Quilltap remove them. Check that no other program is using that folder, then use Delete All Data again with the box unticked.
 
 **The dialog says the built-in document stores could not all be made.**
 Your data has been deleted, but Quilltap could not make one or more of its own stores again. Until it does, uploads and general scenarios may not work. Restart Quilltap, which tries again. If they are still missing, check the log.

@@ -542,6 +542,19 @@ describe('chokepoint grep-tests', () => {
   it('only retire.ts deletes memory rows', () => {
     expect(filesMatching(/\.bulkDeleteUnsafe\(/)).toEqual(['lib/memory/retire.ts'])
     expect(filesMatching(/memories\.(delete|deleteForCharacter|deleteBySourceMessageId|deleteByChatId|bulkDelete)\(/)).toEqual([])
+    // Never by hand in SQL either. Migrations are not the running app's.
+    expect(filesMatching(/DELETE\s+FROM\s+["'`\\]*memories\b/i).filter((rel) => !rel.startsWith('migrations/'))).toEqual([])
+  })
+
+  it('but for the wipe, which clears whole tables and is run by the delete service alone', () => {
+    expect(filesMatching(/from ['"][^'"]*\/wipe-plan['"]/)).toEqual([
+      'lib/backup/restore/delete-service.ts', // the names of the kinds and the databases
+      'lib/backup/restore/wipe.ts',
+    ])
+    expect(filesMatching(/\brunWipe\(/)).toEqual([
+      'lib/backup/restore/delete-service.ts',
+      'lib/backup/restore/wipe.ts',
+    ])
   })
 
   it('admission, import, restore and consolidation are the only inserts (invariant 4)', () => {

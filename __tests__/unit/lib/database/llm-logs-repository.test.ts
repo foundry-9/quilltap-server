@@ -454,17 +454,6 @@ describe('LLMLogsRepository', () => {
     });
   });
 
-  describe('deleteAll', () => {
-    it('deletes every log', async () => {
-      mockCollection.deleteMany.mockResolvedValue({ deletedCount: 15 });
-
-      const result = await repo.deleteAll();
-
-      expect(result).toBe(15);
-      expect(mockCollection.deleteMany).toHaveBeenCalledWith({});
-    });
-  });
-
   describe('cleanupOldLogs', () => {
     it('deletes logs older than retention period', async () => {
       mockCollection.deleteMany.mockResolvedValue({ deletedCount: 100 });

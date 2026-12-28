@@ -258,6 +258,7 @@ async function restoreArchive(
   if (mode === 'replace') {
     await deleteUserData({
       keepArchivedCharacterBundles: options.keepArchivedCharacterBundles !== false,
+      warnings,
     });
   }
 

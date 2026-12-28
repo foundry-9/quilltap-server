@@ -1,11 +1,11 @@
 /**
- * Every row a user owns, for the two operations that must not miss one:
- * backup and data deletion (#202).
+ * Every row a user owns, for an operation that must not miss one, such as a
+ * backup (#202). Data deletion reads no rows: it clears tables
+ * (`lib/backup/restore/wipe.ts`).
  *
  * The hydrated `findAll()` of a store-backed repository drops a character,
  * project or group whose document store cannot be read, so enumerating with it
- * silently left such a row out of a backup (with all its memories) and behind
- * after a replace restore or "delete all my data". Here the slim rows are read
+ * silently left such a row out of a backup (with all its memories). Here the slim rows are read
  * raw and the hydrated ones laid over them: a row that hydrates comes back
  * whole, one that does not comes back as its raw row and is reported.
  *

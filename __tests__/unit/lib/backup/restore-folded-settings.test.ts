@@ -387,13 +387,13 @@ describe('state keys of instance_settings through a backup and a restore', () =>
   })
 })
 
-describe('deleteInstancePreferences (a replace restore clears them first)', () => {
+describe('deleteInstancePreferences (the wipe of a replace restore clears them first)', () => {
   it('deletes the preference keys and leaves the settings and state keys', async () => {
     await updateInstanceSettings({ timezone: 'Europe/Paris', composerEmoji: false })
     db.prepare('INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?)').run('taboo', '{"phrases":[]}')
     db.prepare('INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?)').run('generalMountPointId', 'store-1')
 
-    await expect(deleteInstancePreferences()).resolves.toBe(2)
+    expect(deleteInstancePreferences(db)).toBe(2)
 
     const keys = db.prepare('SELECT "key" FROM "instance_settings" ORDER BY "key"').all().map((r: { key: string }) => r.key)
     expect(keys).toEqual(['generalMountPointId', 'taboo'])

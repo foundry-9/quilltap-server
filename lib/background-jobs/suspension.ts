@@ -4,7 +4,8 @@
  * A replace restore and Delete All Data take away what every job was working
  * on, and a restore puts rows back under the same ids. A job that ran through
  * one would write its result into the new data. So both run inside
- * {@link withJobsSuspended}, and `deleteUserData` empties the queue first.
+ * {@link withJobsSuspended}, and the wipe empties the queue with the rest
+ * (`lib/backup/restore/wipe-plan.ts`).
  *
  * It holds the job processor and the interval schedulers as the lock does,
  * each hold under its own name: a restore that ends while the instance is

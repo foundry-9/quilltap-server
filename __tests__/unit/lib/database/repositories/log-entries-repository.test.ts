@@ -3,7 +3,7 @@
  * in-memory SQLite database standing in for the LLM logs file: the generated
  * table and its extra indexes, the filtered newest-first read, the regex
  * search (and its flags), retention pruning, and the backup's whole-table
- * read and replace-mode wipe.
+ * read.
  */
 
 import path from 'path';
@@ -156,17 +156,12 @@ describe('LogEntriesRepository', () => {
 
   it('round-trips an entry under its own id and timestamps, as a restore writes it', async () => {
     const [original] = await repo.findAllEntries();
-    await repo.deleteAll();
+    mockDb.prepare('DELETE FROM log_entries').run();
 
     const { id, createdAt, updatedAt, ...data } = original;
     await repo.create(data, { id, createdAt, updatedAt });
 
     expect(await repo.findAllEntries()).toEqual([original]);
-  });
-
-  it('deletes every entry for a replace-mode restore', async () => {
-    expect(await repo.deleteAll()).toBe(4);
-    expect(await repo.findAllEntries()).toEqual([]);
   });
 
   it('prunes entries older than the retention window, and nothing at zero', async () => {
