@@ -1,6 +1,6 @@
 # Refactor 5.1 — The database layer: one transaction door
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S3.P1, S3.P3 and S3.P5 have landed (§9). Spec S3 of the [5.1 backend refactor](refactor-5-1.md); its phases are queued in the [runbook](refactor-5-1-runbook.md). It gives the repositories a synchronous typed table layer and one unit of work, moves both async transactions onto it, replaces the two definitions of each table with one registry, and makes the filter language refuse what it cannot answer before shrinking it.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S3.P1, S3.P3, S3.P5 and S3.P6 have landed (§9). Spec S3 of the [5.1 backend refactor](refactor-5-1.md); its phases are queued in the [runbook](refactor-5-1-runbook.md). It gives the repositories a synchronous typed table layer and one unit of work, moves both async transactions onto it, replaces the two definitions of each table with one registry, and makes the filter language refuse what it cannot answer before shrinking it.
 
 Line numbers drift, so sites are named by file and symbol. The other specs are named S1 to S17; what each owns is in §3.
 
@@ -662,3 +662,18 @@ Two columns hold JSON and have no codec, today or in the registry, because their
 - `character_plugin_data.data` is not decoded at all: an object saved for a character comes back as its JSON text. This was reproduced on a real instance. It is an existing fault outside this phase, which changes no behavior, and it is reported to be filed. A `json` codec is not enough by itself: a plain string is stored as it is today, not as JSON, so the fix must still read such rows.
 
 S3.P7 deletes the other side of the comparison test, so that test goes with it.
+
+### S3.P6 — 2026-12-28
+
+`__tests__/unit/lib/database/table-registry.test.ts` creates the three databases from the snapshot and compares them with `ALL_TABLES`, both ways. The registry of S3.P5 matched at the first run: 57 tables, and no column on one side only. Nothing was struck: the phase closes no item.
+
+The gate asks a little more than §5.8 lists:
+
+- A table is compared within its own database, so one registered under the wrong database fails.
+- An `extraColumns` entry that the schema has since taken is stale too, not only one whose column has gone.
+- The tables with no row schema are compared by their column lists.
+- Names must match in case. SQLite ignores case, but a row that is read does not.
+
+Each failure has a planted case, and every registered table is left out of each side in turn.
+
+`rules/data-and-jobs.md` has the rule for a new column and the five answers for a new table. Two of the answers have no check yet: the realtime declaration (S6.P8) and the arrival in an import and a restore (S14.P20). The rule says so, and those rows change that sentence when their gates land.

@@ -1,6 +1,7 @@
 /**
  * The table registry: every table of the three databases, with its columns and
- * how each is stored. A new table is an entry here, in the file for its area.
+ * how each is stored. A new table is an entry here, in the file for its area;
+ * `table-registry.test.ts` compares the registry with the schema snapshot.
  *
  * Nothing reads it yet: the repositories still take a table name, and learn
  * their codecs from `ensureCollection` and the lists in `initializeDatabase`.

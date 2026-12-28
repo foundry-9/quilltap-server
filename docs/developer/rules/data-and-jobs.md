@@ -68,6 +68,18 @@ A job that must not be queued twice is enqueued with `enqueueDeduped` (`lib/back
 
 **A schema change is a migration and a regenerated snapshot.** A new instance is not built by the migrations: the runner creates its three databases from `migrations/bootstrap/current-schema.generated.json` and settles the migrations unrun (#712). So any change to what a database holds — a migration, an index or table a repository creates on first use, a DDL module — is followed by `npm run build:schema-bootstrap`, which rewrites the snapshot from an instance built by the whole chain. Never edit the snapshot by hand. `bootstrap-matches-chain.integration.test.ts` builds an instance each way and fails on any difference (schema objects and their statements, columns, `user_version`, rows, ledger); `npm run lint` fails when the snapshot's list of migrations is not the registry's. `upgrade-from-last-release.integration.test.ts` creates an instance from the snapshot in the last release's tree and fails unless the migrations added since bring it to the current snapshot and leave nothing to run at the next start; `scripts/compare-instance-schema.mjs` makes the same comparison for a real instance. The release checklist's `migrations` step ([brief](../../../.claude/release-checklist/migrations.md)) runs both.
 
+**The table registry says what the databases hold.** `ALL_TABLES` (`lib/database/tables/`, one file per area) has a definition for every table of the three databases: `defineTable` with the schema of its stored row, or `defineRawTable` with its columns when only raw SQL uses it. **A new column goes in three places in one change: the migration, the rebuilt snapshot and the row's schema.** One that is kept out of the schema on purpose is named in the definition's `extraColumns`, with the reason in a comment. `table-registry.test.ts` creates the three databases from the snapshot and fails on a table that only one side has, a schema field with no column, a column nobody names, and an `extraColumns` entry that has gone or that the schema now has. A field that is computed and never stored therefore does not belong in a row's schema.
+
+**A new table owes five answers, in the change that adds it:**
+
+1. **Registry:** its definition, in the file for its area under `lib/database/tables/` and in that file's list.
+2. **Wipe:** its rule in `WIPE_PLAN` (below, under Import and restore).
+3. **Realtime:** the topic its writes publish, or that no screen lists it (above, under Realtime hints).
+4. **Arrival:** what a backup, an export, a restore and an import do with its rows.
+5. **`DDL.md`**, with the snapshot rebuilt.
+
+Tests hold the first two and the snapshot. The other answers are not checked, so write them down in the spec or issue.
+
 ## Writing migrations
 
 Every migration in `migrations/scripts/` (listed in `index.ts`) must satisfy two rules so the startup loading screen can describe it:
