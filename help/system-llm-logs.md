@@ -80,7 +80,7 @@ A character's own page also has an **LLM Logs** section in its history area that
 
 Open **Settings**, choose **Data & Maintenance**, and open the **LLM Logging** card. The heading inside the card reads **LLM Request Logging**.
 
-- **Enable Logging**. On by default. When it is off, nothing new is recorded and the Inspector button disappears.
+- **Enable Logging**. On by default. When it is off, nothing new is recorded and the Inspector button disappears. An [autonomous room](autonomous-rooms.md) with a token or spending limit, and every autonomous room while a daily token budget is set, pauses until logging is on again, because those limits are counted from the logs.
 - **Keep LLM logs for**. 30 days by default, and greyed out while logging is off. LLM logs older than this are deleted automatically. Enter 0 to keep them forever, or any number up to 365 (higher numbers are set to 365). The value is saved when you leave the field or press Enter. An empty or non-numeric entry is ignored and the old value returns.
 
 The automatic cleanup of LLM logs runs only while logging is on and **Keep LLM logs for** is above 0.

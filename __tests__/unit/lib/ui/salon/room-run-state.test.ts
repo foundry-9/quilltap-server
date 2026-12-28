@@ -9,6 +9,7 @@ describe('describeRunStateMessage', () => {
     [null, null],
     ['budget:turns', 'The run has spoken its allotted number of turns.'],
     ['budget:tokens_user_daily', 'Your daily token budget is spent; the room waits for tomorrow.'],
+    ['budget:usage_unreadable', 'The room’s expenditure could not be counted, so it waits. See that LLM logging is switched on, or remove the limits on tokens and spending, then resume it.'],
     ['manual:stopped', 'Stopped by your hand.'],
     ['restart:interrupted', 'Quilltap was shut down mid-run; the room was paused where it stood.'],
     ['no_eligible_speaker:all_absent', 'Nobody was fit to take the next turn (all_absent).'],

@@ -131,6 +131,27 @@ export function assembleInstanceSettings(rows: readonly StoredSettingRow[]): Ins
 }
 
 /**
+ * Whether a field's stored value is damaged: not JSON, or refused by its
+ * schema, so that {@link assembleInstanceSettings} answers the default in its
+ * place. A field that is not stored, or is stored as `null` ("unset"), is not
+ * damaged.
+ */
+export function isPreferenceDamaged(rows: readonly StoredSettingRow[], field: InstanceSettingsField): boolean {
+  const key = PREFERENCE_KEY_OF_FIELD[field];
+  const raw = rows.find((row) => row.key === key)?.value;
+  if (raw === undefined) return false;
+  const decoded = parseStored(key, raw);
+  if (!decoded.ok) return true;
+  let value = decoded.value;
+  if (value !== null && isPreferenceGroupKey(key)) {
+    if (typeof value !== 'object' || Array.isArray(value)) return true;
+    value = (value as Record<string, unknown>)[field];
+  }
+  if (value === undefined || value === null) return false;
+  return !FIELD_SCHEMAS[field].safeParse(value).success;
+}
+
+/**
  * The keys a validated patch touches, with the value each should hold:
  * a one-column field replaces its key whole; the fields of a group key are
  * laid over `currentGroups` (the group objects as stored now, read leniently),

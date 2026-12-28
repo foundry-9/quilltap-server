@@ -25,6 +25,8 @@ const BUDGET_REASON: Record<string, string> = {
   tokens_room: 'The run has spent its allotted tokens.',
   spend: 'The run has reached its spending cap.',
   tokens_user_daily: 'Your daily token budget is spent; the room waits for tomorrow.',
+  usage_unreadable:
+    'The room’s expenditure could not be counted, so it waits. See that LLM logging is switched on, or remove the limits on tokens and spending, then resume it.',
 }
 
 /**

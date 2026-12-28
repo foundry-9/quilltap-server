@@ -47,7 +47,7 @@ import {
   postRunStartAnnouncement,
   type AutonomousRoomKind,
 } from './autonomous-room-announce';
-import { getInstanceSettings } from '@/lib/instance-settings';
+import { getInstanceSettingsOrThrow } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getErrorMessage } from '@/lib/error-utils';
 import { readFramesWith } from '@/lib/chat/frame-stream';
@@ -439,6 +439,56 @@ async function grantGraceTurn(
   await enqueueAutonomousRoomTurn({ chatId, runId });
 }
 
+/**
+ * Whether a limit that is counted from the LLM log (tokens, spend, the daily
+ * token budget) applies to this room. Turns and time are counted on the chat
+ * row and need no log.
+ */
+function isLimitedByUse(
+  chat: Pick<ChatMetadataBase, 'budgetMaxTokens' | 'budgetEstimatedSpendCapUSD'>,
+  dailyTokenBudget: number | null,
+): boolean {
+  return chat.budgetMaxTokens != null || chat.budgetEstimatedSpendCapUSD != null || dailyTokenBudget != null;
+}
+
+/** The run's tokens so far. Throws when they cannot be read. */
+async function readRunTokens(
+  repos: ReturnType<typeof getRepositories>,
+  chat: ChatMetadataBase,
+  runId: string,
+): Promise<number> {
+  const includeCacheHits = (chat.budgetExcludeCacheHits ?? 1) === 0;
+  return (await repos.llmLogs.getTotalTokenUsageForRun(runId, { includeCacheHits })).totalTokens;
+}
+
+/** Every room's tokens since local midnight. Throws when they cannot be read. */
+async function readDailyTokens(repos: ReturnType<typeof getRepositories>, now: number): Promise<number> {
+  return (await repos.llmLogs.getAutonomousTokenUsageSince(lastLocalMidnightIso(now))).totalTokens;
+}
+
+/**
+ * Pause a run whose limits cannot be checked, because a limit that cannot be
+ * counted is not a limit. The run keeps its id and its counts, so a resume
+ * goes on where it stopped, and checks again.
+ */
+async function pauseUncountableRun(chatId: string, scheduleCron: string | null | undefined, notice: string): Promise<void> {
+  const at = new Date();
+  // A slot that came due while the room was running must not begin a new run
+  // over the one just paused.
+  const nextRunIso = recomputeNextRun(scheduleCron, at);
+  await transitionRunState(chatId, 'paused', {
+    runStateMessage: 'budget:usage_unreadable',
+    runPausedAt: at.toISOString(),
+    ...(nextRunIso ? { scheduleNextRunAt: nextRunIso } : {}),
+  });
+  await postAutonomousRoomAnnouncement(chatId, 'autonomous-room-paused', notice);
+}
+
+const LOGGING_OFF_NOTICE =
+  'The Host lays a hand upon the bell: this room has a limit on its tokens or its spending, and neither can be counted while LLM logging is off. The room is paused. Switch LLM logging on (Settings, Data & Maintenance), or remove the limits, the daily token budget among them, and then resume.';
+const COUNT_FAILED_NOTICE =
+  'The Host lays a hand upon the bell: the tokens this room has used could not be counted, so its limits cannot be kept. The last turn is saved, and the room is paused. Resume when you please, and the count will be tried again.';
+
 export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as AutonomousRoomTurnPayload;
   const { chatId, runId } = payload;
@@ -551,13 +601,37 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   }
 
   // 4. Pre-turn budget check
-  const chatSettings = await getInstanceSettings();
-  const dailyTokenBudget = chatSettings?.autonomousRoomSettings?.dailyTokenBudget ?? null;
+  //    Read strictly: the defaults a failed read would answer hold no daily
+  //    budget and say that logging is on.
+  const chatSettings = await getInstanceSettingsOrThrow({ require: ['autonomousRoomSettings'] });
+  const dailyTokenBudget = chatSettings.autonomousRoomSettings?.dailyTokenBudget ?? null;
   let dailyTokensSpent = 0;
-  if (dailyTokenBudget != null) {
-    const since = lastLocalMidnightIso(now);
-    const usage = await repos.llmLogs.getAutonomousTokenUsageSince(since);
-    dailyTokensSpent = usage.totalTokens;
+  if (isLimitedByUse(chat, dailyTokenBudget)) {
+    if (chatSettings.llmLoggingSettings?.enabled === false) {
+      logger.warn('Autonomous-room turn: LLM logging is off, so the limits cannot be counted; pausing the room', {
+        context: HANDLER, chatId, runId, dailyTokenBudget,
+        budgetMaxTokens: chat.budgetMaxTokens, budgetEstimatedSpendCapUSD: chat.budgetEstimatedSpendCapUSD,
+      });
+      await pauseUncountableRun(chatId, chat.scheduleCron, LOGGING_OFF_NOTICE);
+      return;
+    }
+    // The run's own sum is read again after the turn, where it is used. It is
+    // tried here so that a room whose count is unreadable calls no model.
+    try {
+      const runTokens = await readRunTokens(repos, chat, runId);
+      if (dailyTokenBudget != null) dailyTokensSpent = await readDailyTokens(repos, now);
+      logger.debug('Autonomous-room turn: use can be counted', {
+        context: HANDLER, chatId, runId, runTokens, dailyTokensSpent, dailyTokenBudget,
+      });
+    } catch (error) {
+      logger.error('Autonomous-room turn: use could not be counted before the turn; failing the job', {
+        context: HANDLER, chatId, runId, error: getErrorMessage(error),
+      });
+      throw new Error(
+        `the room's use could not be counted, so no model was called: ${getErrorMessage(error)}`,
+        { cause: error },
+      );
+    }
   }
 
   const budget = checkBudget(chat, now, { dailyTokenBudget, dailyTokensSpent });
@@ -752,15 +826,18 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   // A room can opt into counting every token (the pre-normalization behavior)
   // by setting `budgetExcludeCacheHits = 0` at creation; in that mode the
   // repository adds the stripped cache reads back from `cacheUsage`.
-  const includeCacheHits = (chat.budgetExcludeCacheHits ?? 1) === 0;
-  const runUsage = await repos.llmLogs.getTotalTokenUsageForRun(runId, { includeCacheHits });
+  //
+  // A count that cannot be read is not zero. The turn is already written, so a
+  // failure here is held in `countFailure` and pauses the run below, rather
+  // than failing the job and losing the reply.
+  let countFailure: string | null = null;
   // The monotonic floor is the local `chat` snapshot — 0 for a fresh run
   // (committed upstream by the run-start contract, or mutated to 0 in the
   // legacy idle→running fallback) or the preserved count for a resumed run —
   // NOT the re-read `post`. See the long comment above for why `post` is unsafe
   // in the fallback case (its `runTokensConsumed` reads the previous run's
   // stale total off the readonly DB while the reset is still buffered).
-  const newTokensConsumed = Math.max(runUsage.totalTokens, chat.runTokensConsumed ?? 0);
+  let newTokensConsumed = chat.runTokensConsumed ?? 0;
 
   // Turn accounting: increment off the local `chat` snapshot (0 for a fresh
   // run, preserved count for a resumed run), not the re-read `post`. See the
@@ -772,18 +849,25 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   // by run id, so it converges one turn behind, and floored on the local
   // `chat` snapshot so a transient low read can't un-exhaust the run.
   let newSpendUSD = chat.runSpendUSD ?? 0;
-  if (chat.budgetEstimatedSpendCapUSD != null) {
-    const usageByModel = await repos.llmLogs.getUsageByModelForRun(runId);
-    const { spendUSD, unpricedModels } = await estimateRunSpendUSD(usageByModel);
-    newSpendUSD = Math.max(spendUSD, chat.runSpendUSD ?? 0);
-    if (unpricedModels.length > 0) {
-      logger.warn('Autonomous-room turn: spend cap set, but some models have no price data and count as $0', {
-        context: HANDLER, chatId, runId, unpricedModels,
+  let postDailySpent = 0;
+  try {
+    newTokensConsumed = Math.max(await readRunTokens(repos, chat, runId), newTokensConsumed);
+    if (chat.budgetEstimatedSpendCapUSD != null) {
+      const usageByModel = await repos.llmLogs.getUsageByModelForRun(runId);
+      const { spendUSD, unpricedModels } = await estimateRunSpendUSD(usageByModel);
+      newSpendUSD = Math.max(spendUSD, newSpendUSD);
+      if (unpricedModels.length > 0) {
+        logger.warn('Autonomous-room turn: spend cap set, but some models have no price data and count as $0', {
+          context: HANDLER, chatId, runId, unpricedModels,
+        });
+      }
+      logger.debug('Autonomous-room turn: run spend updated', {
+        context: HANDLER, chatId, runId, runSpendUSD: newSpendUSD, capUSD: chat.budgetEstimatedSpendCapUSD,
       });
     }
-    logger.debug('Autonomous-room turn: run spend updated', {
-      context: HANDLER, chatId, runId, runSpendUSD: newSpendUSD, capUSD: chat.budgetEstimatedSpendCapUSD,
-    });
+    if (dailyTokenBudget != null) postDailySpent = await readDailyTokens(repos, Date.now());
+  } catch (error) {
+    countFailure = getErrorMessage(error);
   }
 
   await repos.chats.update(chatId, {
@@ -792,16 +876,29 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
     ...(chat.budgetEstimatedSpendCapUSD != null ? { runSpendUSD: newSpendUSD } : {}),
   } as unknown as Partial<ChatMetadataBase>);
 
+  if (countFailure !== null) {
+    // The caps come off `post`: they may have been edited during the turn, and
+    // this handler never writes them.
+    const limited = isLimitedByUse(post, dailyTokenBudget);
+    logger.warn('Autonomous-room turn: use could not be counted after the turn', {
+      context: HANDLER, chatId, runId, limited, error: countFailure,
+    });
+    if (limited) {
+      if (post.runState === 'paused' || post.runState === 'stopped') {
+        logger.info('Autonomous-room turn: the operator paused or stopped the room during the turn; leaving it so', {
+          context: HANDLER, chatId, runId, runState: post.runState,
+        });
+        return;
+      }
+      await pauseUncountableRun(chatId, post.scheduleCron, COUNT_FAILED_NOTICE);
+      return;
+    }
+  }
+
   // 9. End-of-run check
   const postCheck = await repos.chats.findById(chatId);
   if (!postCheck || postCheck.currentRunId !== runId) {
     return;
-  }
-  let postDailySpent = 0;
-  if (dailyTokenBudget != null) {
-    const since = lastLocalMidnightIso(Date.now());
-    const usage = await repos.llmLogs.getAutonomousTokenUsageSince(since);
-    postDailySpent = usage.totalTokens;
   }
   // Pass the freshly-computed counter values into the budget check rather
   // than `postCheck.run{Turns,Tokens}Consumed` — the update we just queued

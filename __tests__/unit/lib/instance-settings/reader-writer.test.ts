@@ -12,6 +12,7 @@ import {
   InstanceSettingsWriteInChildError,
   defaultInstanceSettings,
   getInstanceSettings,
+  getInstanceSettingsOrThrow,
   updateInstanceSettings,
 } from '@/lib/instance-settings'
 import { legacyRowToKeys, pickInstanceRow, repairLegacyRow } from '@/lib/instance-settings/legacy-row'
@@ -102,6 +103,46 @@ describe('getInstanceSettings', () => {
     expect((await getInstanceSettings()).timezone).toBe('Asia/Tokyo')
     store('timezone', 'Europe/Paris')
     expect((await getInstanceSettings()).timezone).toBe('Europe/Paris')
+  })
+})
+
+describe('getInstanceSettingsOrThrow', () => {
+  const REQUIRE = { require: ['autonomousRoomSettings', 'customTools'] } as const
+  const storeRaw = (key: string, value: string) =>
+    db.prepare('INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?)').run(key, value)
+
+  it('answers what getInstanceSettings answers, before and after anything is saved', async () => {
+    await expect(getInstanceSettingsOrThrow(REQUIRE)).resolves.toEqual(defaultInstanceSettings())
+    store('autonomousRoomSettings', { ...defaultInstanceSettings().autonomousRoomSettings, dailyTokenBudget: 500 })
+    store('pascal', { customTools: false })
+
+    const settings = await getInstanceSettingsOrThrow(REQUIRE)
+
+    expect(settings).toEqual(await getInstanceSettings())
+    expect(settings.autonomousRoomSettings.dailyTokenBudget).toBe(500)
+    expect(settings.customTools).toBe(false)
+  })
+
+  it('throws when the read fails', async () => {
+    jest.mocked(rawQuery).mockRejectedValueOnce(new Error('no database'))
+    await expect(getInstanceSettingsOrThrow()).rejects.toThrow('no database')
+  })
+
+  it.each([
+    ['a value that is not JSON', 'autonomousRoomSettings', '{not json'],
+    ['a value its schema refuses', 'autonomousRoomSettings', '{"dailyTokenBudget":"lots"}'],
+    ['a group that is not an object', 'pascal', '[]'],
+    ['a group field its schema refuses', 'pascal', '{"customTools":"sometimes"}'],
+  ])('throws on %s, only for a field it requires', async (_label, key, value) => {
+    storeRaw(key, value)
+    await expect(getInstanceSettingsOrThrow(REQUIRE)).rejects.toThrow('damaged')
+    await expect(getInstanceSettingsOrThrow({ require: ['timezone'] })).resolves.toEqual(defaultInstanceSettings())
+  })
+
+  it('does not take an unset value, or another field of the group, for damage', async () => {
+    storeRaw('autonomousRoomSettings', 'null')
+    storeRaw('pascal', '{"autoDetectRng":"sometimes"}')
+    await expect(getInstanceSettingsOrThrow(REQUIRE)).resolves.toEqual(defaultInstanceSettings())
   })
 })
 

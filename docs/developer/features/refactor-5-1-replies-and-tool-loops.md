@@ -1,6 +1,6 @@
 # Refactor 5.1: How a reply ended, and one tool loop (S12)
 
-**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S12.P1 and S12.P2 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of the work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). Every model answer says how it ended, and its text cannot be used as a whole answer until that has been judged. Model JSON is read against a schema. The five tool loops become one. Every tool call is parsed and refused in one place, and a tool can say "done, but a later step failed". An autonomous room's limits are counted from usage accounting instead of the optional LLM log.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S12.P1, S12.P2 and S12.P36 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of the work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). Every model answer says how it ended, and its text cannot be used as a whole answer until that has been judged. Model JSON is read against a schema. The five tool loops become one. Every tool call is parsed and refused in one place, and a tool can say "done, but a later step failed". An autonomous room's limits are counted from usage accounting instead of the optional LLM log.
 
 Line numbers drift, so this spec names files and symbols. Find each site by name before editing. Counts were taken on 2026-12-28 with `ggrep` over `lib` and `server`, leaving out `__tests__`; the pattern is given beside each.
 
@@ -94,7 +94,7 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 | L218 (#1185) | high | A document tool call with invalid arguments runs anyway | `lib/tools/handlers/doc-edit-handler.ts` `executeDocEditTool` | traced; the pure functions were run | P1 |
 | L219 | high | Memory extraction treats a cut-off or unreadable answer as a finished pass | `lib/memory/extraction/parse.ts` `parseJsonItems`; `run.ts` `wasLost` | traced | P37 |
 | L220 | high | OpenRouter: an error sent partway through a reply is ignored | `plugins/dist/qtap-plugin-openrouter/provider.ts` `streamViaChatCompletions`, `sendViaChatCompletions` | traced | P5 |
-| L221 | high | A room's token, spend and daily limits never apply while the LLM log is off or unreadable | `lib/background-jobs/handlers/autonomous-room-turn.ts` | traced | P36 |
+| L221 (#1212) | high | A room's token, spend and daily limits never apply while the LLM log is off or unreadable | `lib/background-jobs/handlers/autonomous-room-turn.ts` | traced | P36 |
 | L222 | high | A help chat fails on Anthropic after a silent tool call, and most providers lose earlier tool results | `lib/services/help-chat/orchestrator.service.ts`, history built from `getMessages` | traced; the provider's refusal not tested | P4 |
 | L223 (#1200) | high | A Simple JSON tool call cut off at the output limit is repaired and run | `lib/services/chat-message/text-tool-loop.service.ts` `runTextToolPass` | traced; `jsonrepair` was run | P2 |
 | L224 | medium | A plugin tool that never answers holds the turn with no limit | `lib/plugins/tool-registry.ts` `executeTool` | traced | P9 |
@@ -879,5 +879,22 @@ Left for later rows:
 - A Simple JSON call cut off by a server that may omit its reason still runs when the server gave none. Only the ending can tell (§5.7), and P13 does not change that.
 - A Simple JSON call in a reply that a provider's filter ended partway (`content_filter`) is still repaired and run. That is the `refused` ending; P13 and P25 decide what a refused reply's calls do.
 - `makePreservePartialOnError` saves the partial reply of a failed first stream with its tool markers in it, in every text format.
+
+### S12.P36 — 2026-12-28
+
+L221 was reproduced, with LLM logging off and with a degraded logs database, and is fixed. Nothing was struck.
+
+Landed as planned: with logging off, a room with a token limit or a spending limit, and every room while a daily token budget is set, is paused with `budget:usage_unreadable` before any model is called. The three sums throw when they cannot read. A sum that fails after the turn pauses the run, and the reply and the turn count are kept.
+
+Departures and choices:
+
+- **A read that fails before the turn is not retried.** §5.9 and the phase say that the job is, but `enqueueAutonomousRoomTurn` gives a turn job one attempt, because a retry would also repeat a paid turn. The handler throws, as planned, and `reconcileFailedAutonomousTurn` pauses the room with the failure's own words (`turn_failed:`). No model is called. P8 has the same sentence and should not count on a retry.
+- For a room with a token or a spending limit, the run's token sum is also tried before the turn. The plan named only the daily sum there, but a degraded logs database stays so until a restart, and each Resume or scheduled start would have spent one more uncounted turn.
+- `getInstanceSettingsOrThrow({ require })` came early, in the form S1.P5 plans, because the lenient reader's defaults hold no daily budget. The handler requires `autonomousRoomSettings`. It does not require `llmLoggingSettings`: a damaged value reads as "on" for the writer of the log too, so the rows are there.
+- After the turn, a room limited only by turns or time whose token sum fails keeps the count it had, with a warning. A Pause or Stop pressed during the turn is not written over.
+- The pause moves a cron slot that came due during the run on to the next one, as the other budget pauses do. Otherwise the schedule would begin a new run over the paused one at once.
+- The repository test is `llm-logs-null-filters.repository.test.ts`, on real SQLite. The file the plan names does not exist.
+
+Left for P8: a price lookup that fails counts a model as unpriced, at $0, as a model without a price does. The help sentences that P8 removes are in three pages: `autonomous-rooms.md`, `system-llm-logs.md` and `chat-settings-ai-services.md`.
 
 **High-severity items and early guards.** L218, L222 and L223 (P1, P4, P2) and L220 (P5) need nothing built. L219 and L221 were behind larger phases and were split: P37 and P36 are the guards, and P18 and P8 keep the rest. No high item of this spec waits for a foundation.

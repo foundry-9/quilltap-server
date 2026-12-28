@@ -39,12 +39,14 @@ import {
   type ConsoleUploadEntry,
   type ConsoleUploads,
   type InstanceSettings,
+  type InstanceSettingsField,
   type InstanceSettingsPatch,
   type PreferenceGroupKey,
 } from './keys';
 import {
   assembleInstanceSettings,
   encodePreferenceValue,
+  isPreferenceDamaged,
   preferenceValuesOfPatch,
   readGroupFields,
   type StoredSettingRow,
@@ -858,16 +860,21 @@ function loadMainDb(): Promise<typeof import('@/lib/database/repositories/main-d
   return mainDb;
 }
 
+async function readPreferenceRows(): Promise<StoredSettingRow[]> {
+  return (await rawQuery<StoredSettingRow[]>(SELECT_PREFERENCES, PREFERENCE_KEY_LIST.params)) ?? [];
+}
+
 /**
  * Every instance-wide preference, with the defaults before anything has been
  * saved. Never null. Read fresh on every call, with no cache: the job child
  * reads the parent's writes through its own read-only connection. A failed
- * read answers the defaults, with a warning.
+ * read answers the defaults, with a warning; where a default would decide
+ * something, read with {@link getInstanceSettingsOrThrow}.
  */
 export async function getInstanceSettings(): Promise<InstanceSettings> {
   let rows: StoredSettingRow[];
   try {
-    rows = (await rawQuery<StoredSettingRow[]>(SELECT_PREFERENCES, PREFERENCE_KEY_LIST.params)) ?? [];
+    rows = await readPreferenceRows();
   } catch (error) {
     logger.warn('[InstanceSettings] Failed to read the instance settings; answering defaults', {
       error: getErrorMessage(error),
@@ -875,6 +882,31 @@ export async function getInstanceSettings(): Promise<InstanceSettings> {
     return defaultInstanceSettings();
   }
   logger.debug('[InstanceSettings] Read the instance settings', { storedKeys: rows.length });
+  return assembleInstanceSettings(rows);
+}
+
+/**
+ * {@link getInstanceSettings} for a caller that a default would mislead (a
+ * budget, a retention window): a failed read throws, and so does a damaged
+ * stored value of a field named in `require`. Any other damaged value reads as
+ * its default, with a warning.
+ */
+export async function getInstanceSettingsOrThrow(
+  { require = [] }: { require?: readonly InstanceSettingsField[] } = {},
+): Promise<InstanceSettings> {
+  let rows: StoredSettingRow[];
+  try {
+    rows = await readPreferenceRows();
+  } catch (error) {
+    logger.error('[InstanceSettings] Failed to read the instance settings', { error: getErrorMessage(error) });
+    throw error;
+  }
+  const damaged = require.filter((field) => isPreferenceDamaged(rows, field));
+  if (damaged.length > 0) {
+    logger.error('[InstanceSettings] A required preference is damaged', { damaged });
+    throw new Error(`These saved settings are damaged and cannot be read: ${damaged.join(', ')}`);
+  }
+  logger.debug('[InstanceSettings] Read the instance settings strictly', { storedKeys: rows.length, required: require });
   return assembleInstanceSettings(rows);
 }
 

@@ -9,11 +9,13 @@
  * When the logs DB is in degraded mode (corruption, permissions, etc.),
  * getCollection() throws and all safeQuery fallbacks kick in — returning
  * empty arrays, 0 counts, etc. The rest of the app continues normally.
+ * The three sums an autonomous room's limits are checked against throw
+ * instead: a count that could not be read is not a count of zero.
  */
 
 import { logger } from '@/lib/logger';
 import { LLMLog, LLMLogSchema, LLMLogType } from '@/lib/schemas/types';
-import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
+import { AbstractDedicatedDbRepository, type RawDbFailureMode } from './dedicated-db.repository';
 import { TypedQueryFilter, QueryOptions } from '../interfaces';
 import { requireLLMLogsDb } from '../backends/sqlite/llm-logs-guard';
 import { sqlInList } from '../backends/sqlite/in-list';
@@ -309,13 +311,15 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * Used by the autonomous-room daily token budget check (4.6 Private
    * Character Rooms) — the rollover boundary is instance-local midnight, so
    * the caller computes the ISO timestamp for that boundary and passes it
-   * here. Returns zeroed totals when no logs match.
+   * here. Returns zeroed totals when no logs match, and throws when the logs
+   * cannot be read.
    */
   async getAutonomousTokenUsageSince(sinceTimestamp: string): Promise<TokenTotals> {
     return this.sumTokenUsage(
       '"autonomousRunId" IS NOT NULL AND "createdAt" >= ?',
       [sinceTimestamp],
       'llm-logs.getAutonomousTokenUsageSince',
+      { onFailure: 'rethrow' },
     );
   }
 
@@ -337,12 +341,17 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * `{ includeCacheHits: true }` to add those stripped cache reads back from
    * each row's `cacheUsage.cacheReadInputTokens` — the "count every token"
    * budget mode (per-room `budgetExcludeCacheHits = 0`).
+   *
+   * Throws when the logs cannot be read.
    */
   async getTotalTokenUsageForRun(
     autonomousRunId: string,
     options: { includeCacheHits?: boolean } = {},
   ): Promise<TokenTotals> {
-    return this.sumTokenUsage('"autonomousRunId" = ?', [autonomousRunId], 'llm-logs.getTotalTokenUsageForRun', options);
+    return this.sumTokenUsage('"autonomousRunId" = ?', [autonomousRunId], 'llm-logs.getTotalTokenUsageForRun', {
+      ...options,
+      onFailure: 'rethrow',
+    });
   }
 
   /**
@@ -355,7 +364,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
     where: string,
     params: unknown[],
     context: string,
-    options: { includeCacheHits?: boolean } = {},
+    options: { includeCacheHits?: boolean; onFailure?: RawDbFailureMode } = {},
   ): Promise<TokenTotals> {
     const cacheReads = options.includeCacheHits
       ? ` + COALESCE(json_extract("cacheUsage", '$.cacheReadInputTokens'), 0)`
@@ -369,6 +378,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
       params,
       context,
       [],
+      options.onFailure,
     );
     logger.debug('[LLMLogs] Token usage summed', { context, totalTokens: row?.totalTokens ?? null });
     return row ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
@@ -387,6 +397,8 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * anything is added up. Capping the totals instead would let one row's
    * excess eat another row's uncached prompt, so the cap sits in the subquery
    * (the two-argument `MIN` / `MAX` are SQLite's scalar functions).
+   *
+   * Throws when the logs cannot be read.
    */
   async getUsageByModelForRun(autonomousRunId: string): Promise<LLMLogRunUsageRow[]> {
     const context = 'llm-logs.getUsageByModelForRun';
@@ -413,6 +425,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
       [autonomousRunId],
       context,
       [],
+      'rethrow',
     );
     logger.debug('[LLMLogs] Run usage summed by model', { context, autonomousRunId, models: rows.length });
     return rows;
@@ -463,19 +476,21 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * the query throws. A caller that must tell a failed query from an empty
    * answer (the Almanack) reads inside `withStrictRepositoryFailures`, where
    * a query that throws keeps throwing, and so does a database that cannot be
-   * opened.
+   * opened. `'rethrow'` asks for the same without a scope.
    */
   private aggregate<R>(
     sql: string,
     params: unknown[],
     context: string,
     fallback: R[],
+    onFailure: RawDbFailureMode = 'fallback',
   ): Promise<R[]> {
     return this.withRawDb(
       fallback,
       (db) => db.prepare(sql).all(...(params as never[])) as R[],
       'LLM logs aggregate query failed',
       { context },
+      onFailure,
     );
   }
 

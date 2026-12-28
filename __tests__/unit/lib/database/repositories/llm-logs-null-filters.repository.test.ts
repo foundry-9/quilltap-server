@@ -22,8 +22,12 @@ jest.mock('@/lib/logger', () => {
 });
 
 let mockDb: DatabaseType;
+let mockDegraded = false;
 jest.mock('@/lib/database/backends/sqlite/llm-logs-guard', () => ({
-  requireLLMLogsDb: () => mockDb,
+  requireLLMLogsDb: () => {
+    if (mockDegraded) throw new Error('The LLM logs database is degraded');
+    return mockDb;
+  },
 }));
 
 import { LLMLogsRepository } from '@/lib/database/repositories/llm-logs.repository';
@@ -56,6 +60,7 @@ describe('LLMLogsRepository null filters (real SQLite)', () => {
   let repo: LLMLogsRepository;
 
   beforeEach(() => {
+    mockDegraded = false;
     mockDb = new Database(':memory:');
     repo = new LLMLogsRepository();
   });
@@ -127,7 +132,19 @@ describe('LLMLogsRepository null filters (real SQLite)', () => {
     it('answers zero when the read fails', async () => {
       mockDb.exec('DROP TABLE llm_logs');
       await expect(repo.getTotalTokenUsage()).resolves.toEqual(NONE);
-      await expect(repo.getUsageByModelForRun(RUN)).resolves.toEqual([]);
+    });
+
+    // The three sums a room's limits are checked against: an unread count is
+    // not a count of zero.
+    it.each([
+      ['the query fails', () => { mockDb.exec('DROP TABLE llm_logs'); }],
+      ['a row is malformed', () => { mockDb.prepare(`UPDATE llm_logs SET "usage" = 'not json'`).run(); }],
+      ['the logs database is degraded', () => { mockDegraded = true; }],
+    ])('throws from the sums that limit a room when %s', async (_label, breakIt) => {
+      breakIt();
+      await expect(repo.getTotalTokenUsageForRun(RUN)).rejects.toThrow();
+      await expect(repo.getUsageByModelForRun(RUN)).rejects.toThrow();
+      await expect(repo.getAutonomousTokenUsageSince('2026-08-01T00:00:00.000Z')).rejects.toThrow();
     });
 
     it('answers a malformed row with the fallback, and throws only in a strict scope', async () => {

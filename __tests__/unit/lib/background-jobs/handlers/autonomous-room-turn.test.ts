@@ -19,7 +19,8 @@ import {
 import { enqueueAutonomousRoomTurn } from '@/lib/background-jobs/queue-service'
 import { checkAndGenerateSummaryIfNeeded } from '@/lib/chat/context-summary'
 import { estimateRunSpendUSD } from '@/lib/services/cost-estimation.service'
-import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
+import { getInstanceSettings, getInstanceSettingsOrThrow, defaultInstanceSettings } from '@/lib/instance-settings'
+import { LLMLogsRepository } from '@/lib/database/repositories/llm-logs.repository'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 jest.mock('@/lib/logger', () => ({
@@ -33,6 +34,12 @@ jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
   getInstanceSettings: jest.fn(),
+  getInstanceSettingsOrThrow: jest.fn(),
+}))
+// The logs database as it is after it could not be opened: degraded for as long
+// as the process runs. Only the tests that use the real repository reach it.
+jest.mock('@/lib/database/backends/sqlite/llm-logs-guard', () => ({
+  requireLLMLogsDb: () => { throw new Error('The LLM logs database is degraded') },
 }))
 jest.mock('@/lib/services/chat-message/orchestrator.service', () => ({
   handleSendMessage: jest.fn(),
@@ -58,6 +65,12 @@ jest.mock('@/lib/services/cost-estimation.service', () => ({
 }))
 
 const mockGetInstanceSettings = jest.mocked(getInstanceSettings)
+const mockGetInstanceSettingsOrThrow = jest.mocked(getInstanceSettingsOrThrow)
+/** What both readers of the settings answer. */
+const settingsAre = (settings: ReturnType<typeof defaultInstanceSettings>) => {
+  mockGetInstanceSettings.mockResolvedValue(settings)
+  mockGetInstanceSettingsOrThrow.mockResolvedValue(settings)
+}
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockHandleSendMessage = handleSendMessage as jest.MockedFunction<typeof handleSendMessage>
 const mockSelectNextSpeaker = selectNextSpeaker as jest.MockedFunction<typeof selectNextSpeaker>
@@ -164,7 +177,7 @@ const drainableStream = (...frames: StreamFrame[]) => new ReadableStream<Uint8Ar
 
 beforeEach(() => {
   jest.clearAllMocks()
-  mockGetInstanceSettings.mockResolvedValue(defaultInstanceSettings())
+  settingsAre(defaultInstanceSettings())
   mockHandleSendMessage.mockResolvedValue(drainableStream() as never)
   // The handler only reads talkativeness / archived state out of this map; these
   // tests drive `selectNextSpeaker` directly, so an empty map is enough.
@@ -612,7 +625,7 @@ describe('handleAutonomousRoomTurn — pacing milestones', () => {
       jobId: 'job-1',
       chatId: 'chat-1',
     })
-    mockGetInstanceSettings.mockResolvedValue({ autonomousRoomSettings: { dailyTokenBudget: 10_000 } } as never)
+    settingsAre({ autonomousRoomSettings: { dailyTokenBudget: 10_000 } } as never)
     repos.llmLogs.getAutonomousTokenUsageSince = jest.fn(async () => ({ totalTokens: 9_500 })) as never
     mockGetRepositories.mockReturnValue(repos as never)
 
@@ -669,7 +682,7 @@ describe('handleAutonomousRoomTurn — context-summary fold', () => {
   it('runs the fold awaited+untagged from the handler when a cheap-LLM is configured', async () => {
     const { repos } = createBufferedRepos({ chat: baseChat(), jobId: 'job-1', chatId: 'chat-1' })
     // A cheap-LLM is configured → the fold should run.
-    mockGetInstanceSettings.mockResolvedValue({ cheapLLMSettings: { provider: 'anthropic' } } as never)
+    settingsAre({ cheapLLMSettings: { provider: 'anthropic' } } as never)
     // The responding participant (p1) has no profile of its own → falls back to the default.
     ;(repos as Record<string, unknown>).connections = {
       findAll: jest.fn(async () => ([
@@ -933,5 +946,158 @@ describe('handleAutonomousRoomTurn — a seat marked as the operator’s', () =>
     expect(mockHandleSendMessage).not.toHaveBeenCalled()
     expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
     expect(state.chatUpdates.at(-1)).toMatchObject({ runState: 'error', runStateMessage: expect.stringMatching(/^turn_error:.*play/) })
+  })
+})
+
+describe('handleAutonomousRoomTurn — a room whose use cannot be counted', () => {
+  const settings = (overrides: { logging?: boolean; dailyTokenBudget?: number } = {}) => {
+    const defaults = defaultInstanceSettings()
+    return {
+      ...defaults,
+      llmLoggingSettings: { ...defaults.llmLoggingSettings, enabled: overrides.logging ?? true },
+      autonomousRoomSettings: { ...defaults.autonomousRoomSettings, dailyTokenBudget: overrides.dailyTokenBudget ?? null },
+    }
+  }
+  const setUp = (chat: Record<string, unknown> = {}) => {
+    const buffered = createBufferedRepos({ chat: baseChat(chat), jobId: 'job-1', chatId: 'chat-1' })
+    mockGetRepositories.mockReturnValue(buffered.repos as never)
+    return buffered
+  }
+  const pauses = (state: ReturnType<typeof createBufferedRepos>['state']) =>
+    state.chatUpdates.filter((u) => u.runState === 'paused')
+  const notices = (state: ReturnType<typeof createBufferedRepos>['state']) =>
+    (state.messageAdds as Array<{ systemKind?: string; content?: string }>).filter(
+      (m) => m.systemKind === 'autonomous-room-paused',
+    )
+  const READ_FAILED = async () => { throw new Error('disk I/O error') }
+
+  describe('with LLM logging off', () => {
+    it.each([
+      ['a token limit', { budgetMaxTokens: 5_000 }, undefined],
+      ['a spending limit', { budgetEstimatedSpendCapUSD: 1 }, undefined],
+      ['a daily token budget', {}, 10_000],
+    ])('pauses a room with %s before any model is called', async (_label, chat, dailyTokenBudget) => {
+      const { state } = setUp({ ...chat, scheduleCron: '0 4 * * *' })
+      settingsAre(settings({ logging: false, dailyTokenBudget }) as never)
+
+      await handleAutonomousRoomTurn(baseJob() as never)
+
+      expect(mockHandleSendMessage).not.toHaveBeenCalled()
+      expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+      expect(pauses(state)).toEqual([
+        expect.objectContaining({
+          runStateMessage: 'budget:usage_unreadable',
+          runPausedAt: expect.any(String),
+          scheduleNextRunAt: expect.any(String),
+        }),
+      ])
+      // The run is held, not begun again: its id and its counts stay.
+      expect(state.chatUpdates.some((u) => 'currentRunId' in u || 'runTokensConsumed' in u)).toBe(false)
+      expect(notices(state)).toHaveLength(1)
+      expect(notices(state)[0].content).toContain('LLM logging')
+    })
+
+    it('leaves a room limited only by turns and time alone', async () => {
+      const { state } = setUp({ budgetMaxTurns: 100, budgetMaxWallClockMs: Number.MAX_SAFE_INTEGER })
+      settingsAre(settings({ logging: false }) as never)
+
+      await handleAutonomousRoomTurn(baseJob() as never)
+
+      expect(mockHandleSendMessage).toHaveBeenCalledTimes(1)
+      expect(pauses(state)).toEqual([])
+      expect(mockEnqueueAutonomousRoomTurn).toHaveBeenCalledTimes(1)
+    })
+
+    it('goes on once logging is on again', async () => {
+      setUp({ budgetMaxTokens: 5_000 })
+      settingsAre(settings({ logging: true }) as never)
+
+      await handleAutonomousRoomTurn(baseJob() as never)
+
+      expect(mockHandleSendMessage).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('before the turn', () => {
+    it.each([
+      ['a token limit', { budgetMaxTokens: 5_000 }, undefined],
+      ['a spending limit', { budgetEstimatedSpendCapUSD: 1 }, undefined],
+      ['a daily token budget', {}, 10_000],
+    ])('fails a room with %s, with no model called, while the logs database is degraded', async (_label, chat, dailyTokenBudget) => {
+      const { repos } = setUp(chat)
+      repos.llmLogs = new LLMLogsRepository() as never
+      settingsAre(settings({ dailyTokenBudget }) as never)
+
+      await expect(handleAutonomousRoomTurn(baseJob() as never)).rejects.toThrow('could not be counted')
+      expect(mockHandleSendMessage).not.toHaveBeenCalled()
+    })
+
+    it('fails when the settings, and with them the daily budget, cannot be read', async () => {
+      setUp()
+      // As the real ones do: the lenient reader answers defaults.
+      mockGetInstanceSettings.mockResolvedValue(defaultInstanceSettings())
+      mockGetInstanceSettingsOrThrow.mockRejectedValue(new Error('disk I/O error'))
+
+      await expect(handleAutonomousRoomTurn(baseJob() as never)).rejects.toThrow('disk I/O error')
+      expect(mockHandleSendMessage).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('after the turn', () => {
+    const failsAfterTurn = (
+      repos: ReturnType<typeof createBufferedRepos>['repos'],
+      method: 'getTotalTokenUsageForRun' | 'getUsageByModelForRun' | 'getAutonomousTokenUsageSince',
+    ) => mockHandleSendMessage.mockImplementation(async () => {
+      repos.llmLogs[method] = jest.fn(READ_FAILED) as never
+      return drainableStream() as never
+    })
+
+    it.each([
+      ['token sum', 'getTotalTokenUsageForRun', { budgetMaxTokens: 5_000 }, undefined],
+      ['spend sum', 'getUsageByModelForRun', { budgetEstimatedSpendCapUSD: 1 }, undefined],
+      ['daily sum', 'getAutonomousTokenUsageSince', {}, 10_000],
+    ] as const)('pauses the run and keeps the turn when the %s fails', async (_label, method, chat, dailyTokenBudget) => {
+      const { state, repos } = setUp(chat)
+      settingsAre(settings({ dailyTokenBudget }) as never)
+      failsAfterTurn(repos, method)
+
+      await handleAutonomousRoomTurn(baseJob() as never)
+
+      // Resolved, so the job's writes (the reply among them) are kept.
+      expect(state.chatUpdates).toContainEqual(expect.objectContaining({ runTurnsConsumed: 6, runTokensConsumed: 1000 }))
+      expect(pauses(state)).toEqual([
+        expect.objectContaining({ runStateMessage: 'budget:usage_unreadable', runPausedAt: expect.any(String) }),
+      ])
+      expect(notices(state)).toHaveLength(1)
+      expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+    })
+
+    it('goes on in a room limited only by turns, keeping the count it had', async () => {
+      const { state, repos } = setUp({ budgetMaxTurns: 100 })
+      failsAfterTurn(repos, 'getTotalTokenUsageForRun')
+
+      await handleAutonomousRoomTurn(baseJob() as never)
+
+      expect(state.chatUpdates).toContainEqual(expect.objectContaining({ runTurnsConsumed: 6, runTokensConsumed: 1000 }))
+      expect(pauses(state)).toEqual([])
+      expect(mockEnqueueAutonomousRoomTurn).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not write over a pause the operator pressed during the turn', async () => {
+      const { state, repos } = setUp({ budgetMaxTokens: 5_000 })
+      mockHandleSendMessage.mockImplementation(async () => {
+        repos.llmLogs.getTotalTokenUsageForRun = jest.fn(READ_FAILED) as never
+        state.committed.runState = 'paused'
+        state.committed.runStateMessage = 'manual:paused'
+        return drainableStream() as never
+      })
+
+      await handleAutonomousRoomTurn(baseJob() as never)
+
+      expect(pauses(state)).toEqual([])
+      expect(notices(state)).toEqual([])
+      expect(state.chatUpdates).toContainEqual(expect.objectContaining({ runTurnsConsumed: 6 }))
+      expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+    })
   })
 })

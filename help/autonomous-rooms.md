@@ -48,6 +48,8 @@ A run ends when the first of its limits is reached. These live in the **Budget c
 
 Type a whole number above zero for turns, tokens and minutes, with or without separators: `1000000` and `1,000,000` are the same. The spend cap can also have cents, such as `2.50`, with a point before the cents. Anything else, such as `100k` or `0`, is refused. A note appears under the field when you leave it, and **Create Autonomous Room** (or **Save Changes**, when you edit a room) stays greyed out until you correct the entry or clear it. The reason is shown beside the button.
 
+**Max tokens**, the **Spend cap** and the daily token budget (described below) are counted from Quilltap's LLM logs, the record it keeps of each call to a model. They need **Enable Logging** to be on, as it is by default. If logging is off, a room with one of these limits pauses before its next turn, and no model is called. It also pauses if the logs cannot be read. A room limited only by turns or minutes runs with logging off. See [LLM Logs](system-llm-logs.md).
+
 When a per-run limit is reached the room's state becomes **Out of budget**. A new run can be started later (see the section on pausing and starting below).
 
 ### Count only the dear tokens
@@ -224,6 +226,8 @@ Characters form memories from autonomous rooms like any other chat. Every memory
 
 **All my rooms paused at once.** The daily token budget was reached. It counts the tokens all your rooms used that day together. Raise or clear the budget in **Settings**, then click **Resume**, or wait for the next day. Scheduled rooms start a new run at their next scheduled time.
 
+**The room says its use could not be counted.** It has a token limit or a spend cap, or you have set a daily token budget, and Quilltap cannot count what the room has used. Usually LLM logging is off. Open **Settings**, choose **Data & Maintenance**, open the **LLM Logging** card and turn on **Enable Logging**. Or remove those limits: clear **Max tokens** and **Spend cap** with **Edit**, and clear **Daily token budget** in **Settings**. Then click **Resume**. The run goes on where it stopped. Turns a room took earlier while logging was off are not counted.
+
 **A character keeps getting refused.** Check the room's mode and the character's connection profile. See [the Concierge](the-concierge.md).
 
 **The room is missing from the Salon list.** That is the default visibility. Use **Show Autonomous Rooms** in the user menu, or the toolbar badge.
@@ -244,3 +248,4 @@ Characters with help tools enabled can navigate directly to this page:
 - [Chat Turn Manager](chat-turn-manager.md) — how the next speaker is chosen
 - [The Concierge](the-concierge.md) — refusal handling and chat modes
 - [Salon Host Introductions](salon-host-introductions.md) — the Host's other messages
+- [LLM Logs](system-llm-logs.md) — the record that token and spending limits are counted from
