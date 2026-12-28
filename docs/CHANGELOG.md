@@ -15,6 +15,8 @@
 - A file that is closed to characters, or is in a `Disguises` folder, can no longer be attached to a chat with **Attach file from library**; the request is refused with the reason and no Librarian note is posted. An attachment whose file is closed, including one closed after it was attached, is no longer sent to a character's model. The consoles are not affected.
 - A closed Markdown file copied in Quilltap to a name that is not a text file's, such as `notes.md.bak`, in a folder-backed store is now recorded as closed, so it stays closed when it is later moved or converted into a database-backed store.
 
+- When Quilltap starts after this update, it reads once every text file that is not Markdown (`.txt`, `.yaml` and the like) and closes to characters the ones whose text begins with frontmatter that says `character_read: false` or `character_write: false`. Such a file can be a closed Markdown file that was renamed or copied, which a save or an import before 5.0.4 had left open. A text file with one of those lines that was never closed is closed too. You are told how many files were closed, and each is named in the log. `embed: false` alone closes nothing. To open a file again, delete the line and save. A file that cannot be read at that start (its store's folder is disconnected, or the file is kept in the cloud) is judged by the text Quilltap last indexed from it; if there is none, you are told how many files were not checked, and they are named in the log. Restoring a backup made before 5.0.6 does the same for the files it restores.
+
 #### Internal
 
 - The scanner's memory of a closed file at its path now holds the file's time of birth beside its inode number (`FileSeen` in `lib/mount-index/hard-link-names.ts`). `isClosedFileRenamedOnHost` takes a new file with the number of a closed one that went for another file when it was made later and the disk is known to keep that time (`isBornLater`, `keepsTimeOfBirth`: Linux, a `statfs` type in `BIRTH_IS_FOR_GOOD_ON`, and a time that differs from the `ctime` of the file or of its folder on the same device). On macOS, Windows, overlayfs and network disks, and where the time is missing or may be a copy of the `ctime` (Linux without `statx`), the inode number decides as before.
@@ -24,6 +26,8 @@
 
 - `documentHiddenFromCharacters` moved to `lib/mount-index/hidden-from-characters.ts` (the Librarian writer still exports it) so that `loadChatFilesForLLM` can ask it; `LoadChatFilesOptions.operatorReach` is for the consoles. `projectArrayIntoVaultFolder` carries a file's policy lines into its new render (`withPolicyLinesOf`). `closeBeforeArrival` no longer skips a name that is not a text file's.
 - New tests fail when the code that takes back a closure made in advance is removed: after a failed move, import, `doc_copy_file` and `doc_move_file`, on a held path, and where a half-made copy is left on disk; and when a project's imported library file loses its `closedAs`.
+
+- New migration `close-other-text-by-frontmatter-v1` (`closeHeldTextByFrontmatter` in `migrations/lib/held-markdown-policy.ts`). For a file on disk it reads the top 64 KiB through `resolveInsideSync`, falls back to the file's first indexed chunk where the file cannot be looked at, and counts the rest as `unread`. It yields every 200 files and only lowers flags. `backupPredatesOtherTextPass` (`lib/backup/restore/other-text-pass.ts`) decides whether a restore runs the pass (step 22q-bis, after the last write of a store file, over the links that restore wrote).
 
 ### 5.0.5
 

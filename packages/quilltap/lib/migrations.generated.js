@@ -1215,5 +1215,9 @@ module.exports = [
   {
     "id": "close-held-markdown-by-frontmatter-v1",
     "description": "Scriptorium: Markdown files kept in the database are closed to characters as their frontmatter asks"
+  },
+  {
+    "id": "close-other-text-by-frontmatter-v1",
+    "description": "Scriptorium: text files that are not Markdown are closed to characters where their own frontmatter says so"
   }
 ];
