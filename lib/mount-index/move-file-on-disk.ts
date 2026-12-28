@@ -102,8 +102,15 @@ async function takeBack(to: string, placed: BigIntStats): Promise<void> {
   }
 }
 
-const sourceChanged = (from: string) => new FileOpError(
+/** The refusal of a move whose source is not what was read any more. `from` is any path of the file. */
+export const sourceChanged = (from: string) => new FileOpError(
   `${path.basename(from)} was changed while it was being moved. The newer file was left where it is, and nothing was moved.`,
+  'CONFLICT'
+);
+
+/** The refusal of a move whose source somebody else deleted, renamed or moved first. */
+export const sourceGone = (from: string) => new FileOpError(
+  `${path.basename(from)} was deleted or moved by something else while it was being moved. Nothing was moved.`,
   'CONFLICT'
 );
 
@@ -116,6 +123,51 @@ const destinationReplaced = (from: string) => new FileOpError(
 /** Whether the file a copy or a new link made at `to` has been replaced since. */
 const isReplaced = async (to: string, placed: BigIntStats): Promise<boolean> =>
   !sameInode(await fs.lstat(to, { bigint: true }), placed);
+
+/** What was at a path when its bytes were read, for {@link unlinkUnchanged}. */
+export interface SeenOnDisk {
+  /** The directory entry itself: a symbolic link's own. */
+  entry: BigIntStats;
+  /** The file the bytes come from: another one than the entry when that is a symbolic link. */
+  file: BigIntStats;
+}
+
+/** Look at a path before its bytes are read. */
+export async function seeOnDisk(absolutePath: string): Promise<SeenOnDisk> {
+  const entry = await fs.lstat(absolutePath, { bigint: true });
+  return { entry, file: entry.isSymbolicLink() ? await fs.stat(absolutePath, { bigint: true }) : entry };
+}
+
+/** Whether a path still leads to the same file by the same entry, and neither has been written to. */
+export const isAsSeen = (now: SeenOnDisk, seen: SeenOnDisk): boolean =>
+  sameUnchanged(now.entry, seen.entry) && sameUnchanged(now.file, seen.file);
+
+/** Unlink a name, unless `refusal`, asked immediately before, answers with the reason it must stay. */
+async function unlinkUnlessRefused(absolutePath: string, refusal: () => Promise<FileOpError | null>): Promise<void> {
+  const refused = await refusal();
+  if (refused) throw refused;
+  await fs.unlink(absolutePath);
+}
+
+/**
+ * Remove a name whose bytes were copied somewhere else, only while it is still
+ * the file that was read (`seen`, from {@link seeOnDisk}). A file saved there
+ * since is kept and the call is a `CONFLICT`; so is one that has gone, because
+ * what took it has the file. A save that changes neither the size nor the
+ * modification time is not seen, and the check and the removal are two calls,
+ * as in every move here.
+ */
+export async function unlinkUnchanged(absolutePath: string, seen: SeenOnDisk): Promise<void> {
+  try {
+    await unlinkUnlessRefused(absolutePath, async () =>
+      isAsSeen(await seeOnDisk(absolutePath), seen) ? null : sourceChanged(absolutePath));
+  } catch (err) {
+    if (err instanceof FileOpError) logger.debug('A file changed after it was read; it was not removed', { absolutePath });
+    if (errorCode(err) !== 'ENOENT') throw err;
+    logger.debug('A file to be removed after it was read has gone already', { absolutePath });
+    throw sourceGone(absolutePath);
+  }
+}
 
 /**
  * Remove the old name, or take the new one (`placed`) back and throw. `refusal`
@@ -130,9 +182,7 @@ async function removeSource(
   refusal: (now: BigIntStats) => Promise<FileOpError | null>
 ): Promise<void> {
   try {
-    const refused = await refusal(await fs.lstat(from, { bigint: true }));
-    if (refused) throw refused;
-    await fs.unlink(from);
+    await unlinkUnlessRefused(from, async () => refusal(await fs.lstat(from, { bigint: true })));
   } catch (err) {
     logger.warn('The source of a move was not removed; undoing the move', { from, to, error: getErrorMessage(err) });
     await takeBack(to, placed);

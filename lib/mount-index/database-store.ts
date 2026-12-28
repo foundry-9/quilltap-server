@@ -19,7 +19,7 @@
 import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { sha256OfString } from '@/lib/utils/sha256';
-import type { RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import type { DeletedLink, ReadOfLink, RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { getRepositories } from '@/lib/repositories/locator';
 import type { DocMountFile, DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import {
@@ -451,11 +451,33 @@ export async function writeDatabaseDocument(
 // DELETE
 // ============================================================================
 
+/**
+ * Delete the file at a path. False when nothing is there.
+ *
+ * `onlyIf` is for a move that has copied the file somewhere else: the delete is
+ * of that link, as it was read, and answers `'changed'` with nothing deleted
+ * when another file is at the path, or the file or its caption was saved, or
+ * the file was moved, since.
+ * In the job child the delete is only buffered, so the parent asks, and keeps
+ * the file when the answer is no.
+ */
 export async function deleteDatabaseDocument(
   mountPointId: string,
   relativePath: string,
   origin?: RemovedFileOrigin
-): Promise<boolean> {
+): Promise<boolean>;
+export async function deleteDatabaseDocument(
+  mountPointId: string,
+  relativePath: string,
+  origin: RemovedFileOrigin | undefined,
+  opts: { onlyIf: ReadOfLink & { linkId: string } }
+): Promise<boolean | 'changed'>;
+export async function deleteDatabaseDocument(
+  mountPointId: string,
+  relativePath: string,
+  origin?: RemovedFileOrigin,
+  opts?: { onlyIf: ReadOfLink & { linkId: string } }
+): Promise<boolean | 'changed'> {
   const repos = getRepositories();
   const rel = normaliseRelativePath(relativePath);
   await guardDatabaseStoreWrite(mountPointId, 'delete', 'deleteDatabaseDocument', rel);
@@ -463,9 +485,22 @@ export async function deleteDatabaseDocument(
   // this was the last link, the file row with its document (no FK cascade).
   const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, rel);
   if (!link) return false;
+  if (opts && link.id !== opts.onlyIf.linkId) {
+    logger.debug('Another file has taken the path of the one to delete; kept', { mountPointId, relativePath: rel });
+    return 'changed';
+  }
 
   const afterLint = await lintInventoryChange({ kind: 'delete', mountPointId, relativePath: rel });
-  await (origin ? repos.docMountFileLinks.deleteWithGC(link.id, origin) : repos.docMountFileLinks.deleteWithGC(link.id));
+  if (opts) {
+    const { fileId, descriptionUpdatedAt } = opts.onlyIf;
+    // Undefined in the job child, whose delete is only buffered.
+    const deleted: DeletedLink | undefined =
+      await repos.docMountFileLinks.deleteWithGC(link.id, origin, {
+        onlyIf: { fileId, descriptionUpdatedAt, mountPointId, relativePath: rel },
+      });
+    if (deleted?.changed) return 'changed';
+    if (deleted && deleted.fileId === null) return false;
+  } else await (origin ? repos.docMountFileLinks.deleteWithGC(link.id, origin) : repos.docMountFileLinks.deleteWithGC(link.id));
 
   emitDocumentDeleted({ mountPointId, relativePath: rel });
   afterLint();

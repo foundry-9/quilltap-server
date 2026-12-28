@@ -126,6 +126,41 @@ export interface RemovedFileOrigin {
 }
 
 /**
+ * What a caller read of a link before it asks for the link's delete: a move that
+ * has copied the file somewhere else. The content id names the bytes (every save
+ * of other bytes gives the link another), and the caption's time its caption.
+ */
+export interface ReadOfLink {
+  fileId: string;
+  descriptionUpdatedAt: string | null;
+}
+
+/**
+ * {@link ReadOfLink}, and where the link was. A move or a rename keeps the link's
+ * id, content and caption, so without its place a file moved since would pass for
+ * the one that was read.
+ */
+export interface ReadOfLinkAt extends ReadOfLink {
+  mountPointId: string;
+  relativePath: string;
+}
+
+/** Whether a link's row is as it was read. A name in another case is the same path ({@link pathEquals}). */
+function isAsRead(db: SyncDb, linkId: string, read: ReadOfLinkAt): boolean {
+  return db.prepare(
+    `SELECT 1 FROM doc_mount_file_links
+      WHERE id = ? AND fileId = ? AND descriptionUpdatedAt IS ? AND mountPointId = ? AND ${pathEquals('relativePath')}`,
+  ).get(linkId, read.fileId, read.descriptionUpdatedAt ?? null, read.mountPointId, read.relativePath) !== undefined;
+}
+
+/** {@link DocMountFileLinksRepository.deleteWithGC}'s answer. `changed`: refused by `onlyIf`, nothing deleted. */
+export interface DeletedLink {
+  fileId: string | null;
+  fileGC: boolean;
+  changed?: true;
+}
+
+/**
  * Delete every chunk row belonging to `linkIds`; returns how many went.
  *
  * Tolerates a mount index whose `doc_mount_chunks` table has not been created
@@ -1995,12 +2030,28 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * boolean indicating whether the underlying file was garbage-collected.
    *
    * `origin` changes nothing here; see {@link RemovedFileOrigin}.
+   *
+   * With `onlyIf`, a link that holds other bytes or another caption by now, or is
+   * at another path or in another store, is kept and the answer is `changed`,
+   * checked inside the delete's transaction. It is an answer
+   * and not an error, so a delete buffered in the job child cannot fail its
+   * batch. A delete that fails then throws, since the caller has to know.
    */
-  async deleteWithGC(linkId: string, origin?: RemovedFileOrigin): Promise<{ fileId: string | null; fileGC: boolean }> {
-    return this.withRawDb(
+  async deleteWithGC(linkId: string, origin?: RemovedFileOrigin, { onlyIf }: { onlyIf?: ReadOfLinkAt } = {}): Promise<DeletedLink> {
+    return this.withRawDb<DeletedLink>(
       { fileId: null, fileGC: false },
       async (db) => {
-        const removed = db.transaction(() => removeLinkTx(db, linkId))();
+        const removed = db.transaction(() => {
+          if (onlyIf) {
+            const stands = db.prepare('SELECT 1 FROM doc_mount_file_links WHERE id = ?').get(linkId) !== undefined;
+            if (stands && !isAsRead(db, linkId, onlyIf)) return 'changed' as const;
+          }
+          return removeLinkTx(db, linkId);
+        })();
+        if (removed === 'changed') {
+          logger.debug('deleteWithGC: the file, its caption or its place changed after it was read; kept', { linkId });
+          return { fileId: null, fileGC: false, changed: true };
+        }
         if (!removed) {
           logger.debug('deleteWithGC: no such link', { linkId, deletedBy: origin?.deletedBy?.kind });
           return { fileId: null, fileGC: false };
@@ -2009,7 +2060,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         return { fileId: removed.fileId, fileGC: removed.fileCollected };
       },
       'Error deleting file link with GC',
-      { linkId }
+      { linkId },
+      onlyIf ? 'rethrow' : 'fallback',
     );
   }
 

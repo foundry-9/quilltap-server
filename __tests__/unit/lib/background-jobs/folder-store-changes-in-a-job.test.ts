@@ -564,6 +564,22 @@ describe('an upload the turn deleted, whose bytes the folder-backed store keeps 
     expect(rows().find(r => r.relativePath === 'u.md')?.id).not.toBe(upload);
   });
 
+  it('stays, and the turn is told, when it is not what a move had read, or has gone (S8.P2)', async () => {
+    const { fileId, descriptionUpdatedAt } = await mockRepos.docMountFileLinks.findByIdWithContent(upload);
+    const removal = {
+      kind: 'upload-removed' as const, linkId: upload, file: { mountPointId: FOLDER, relativePath: 'u.md' }, onlyIf: { fileId, descriptionUpdatedAt },
+    };
+    const answers: unknown[] = [];
+    await turn(async () => {
+      answers.push(await changeFolderStoreIndex({ ...removal, onlyIf: { fileId: randomUUID(), descriptionUpdatedAt } }));
+      expect(paths()).toContain('u.md');
+      answers.push(await changeFolderStoreIndex(removal));
+      answers.push(await changeFolderStoreIndex(removal));
+    });
+    expect(answers).toEqual(['changed', undefined, 'changed']);
+    expect(paths()).toEqual(['a.md']);
+  });
+
   it('leaves its path to a moved file, which keeps its entry and caption (#1131)', async () => {
     await turn(async () => {
       await remove('u.md');

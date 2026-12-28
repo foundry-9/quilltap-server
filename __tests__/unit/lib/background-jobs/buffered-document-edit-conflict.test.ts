@@ -2017,6 +2017,34 @@ describe('a move of a document that was there before the turn (#1114)', () => {
         remove.mockRestore();
         expect(active()).toEqual({ [mine]: true });
       });
+
+      it('stays open, and the file stays, when the delete was of what a move had copied and the file was saved since (S8.P2)', async () => {
+        const mine = await opened(FROM);
+        const removeWhatWasRead = async () => {
+          const { id: linkId, fileId } = await getRepositories().docMountFileLinks.findByMountPointAndPath(STORE, FROM) as { id: string; fileId: string };
+          expect(await deleteDatabaseDocument(STORE, FROM, undefined, { onlyIf: { linkId, fileId, descriptionUpdatedAt: null } })).toBe(true);
+        };
+        const writes = await buffered(async () => {
+          await editPlan();
+          await removeWhatWasRead();
+        });
+        await writeDatabaseDocument(STORE, FROM, THEIRS);
+        await apply(writes, CHAT);
+        expect((await stored(FROM)).content).toBe(THEIRS);
+        expect((await stored()).content).toBe(EDITED);
+        expect(active()).toEqual({ [mine]: true });
+
+        // Renamed by somebody before the delete is applied: it stays there too.
+        const late = await buffered(removeWhatWasRead);
+        await moveDatabaseDocument(STORE, FROM, 'kept.md');
+        await apply(late, CHAT);
+        expect((await stored('kept.md')).content).toBe(THEIRS);
+        await moveDatabaseDocument(STORE, 'kept.md', FROM);
+
+        await apply(await buffered(removeWhatWasRead), CHAT);
+        expect(paths()).not.toContain(FROM);
+        expect(active()).toEqual({ [mine]: false });
+      });
     });
 
     it('stays on the file it was opened on, and leaves the other file\'s own entries', async () => {

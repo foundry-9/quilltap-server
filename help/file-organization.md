@@ -49,7 +49,7 @@ A moved file keeps its description and its place in the search index, so nothing
 
 Two cases are different:
 
-- **A move between a store that reads a folder and a database-backed store** copies the file across and then removes the original. The file is stored afresh in the new store, so it is indexed again there and its description is not carried over. Quilltap removes the original only after the copy is safely in place.
+- **A move between a store that reads a folder and a database-backed store** copies the file across and then removes the original. The file is stored afresh in the new store, so it is indexed again there. A picture's description goes with it into a database-backed store. A store that reads a folder has nowhere to keep a description, so Quilltap refuses to move a file that has one there; copy it instead. Quilltap removes the original only after the copy is safely in place, and only if nobody changed it in the meantime (see "The move says the file was changed" below).
 - **An image moved or copied from a store that reads a folder into a database-backed store** is stored the way an uploaded image is: PNG, JPEG, GIF, TIFF, HEIC and AVIF pictures become WebP, and the file name ends in `.webp`. A large lossless WebP (512 KB or more) is re-compressed and keeps its name.
 
 A copy is always a separate file. Editing the copy never changes the original. To have one file at two addresses, use a hard link (below).
@@ -100,6 +100,12 @@ If a file is hard-linked, deleting one address leaves the file at its other addr
 ### Move to… says the file already exists
 
 The destination folder already has a file of that name. Rename the file you are moving, or the one at the destination.
+
+### The move says the file was changed
+
+Someone or something saved the file, or changed its description, while Quilltap was moving it between a store that reads a folder and a database-backed store. The newer version is still where it was. Quilltap takes its own copy back out of the other store, unless somebody edited that copy too. Open the file to check that it is what you want, then move it again.
+
+When you move a whole folder, the message also names the files that had already been moved. They are in the other store, and the rest are still in the original folder. If you move the folder again, choose another destination or move the remaining files yourself, because the folder now exists there.
 
 ### I cannot move a file out of a store
 

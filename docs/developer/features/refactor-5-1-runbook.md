@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 7 of 463 rows have landed; the last is S3.P1 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 8 of 463 rows have landed; the last is S8.P2 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -107,7 +107,7 @@ The high-severity faults that need nothing built and stop for nobody, with one r
 | S4.P2 | No job runs through a wipe |  | B | deferrable | #1178 (L058) | 2026-12-28 |
 | S4.P3 | An extraction embeds before it admits |  | B |  | #1179 (L059) | 2026-12-28 |
 | S3.P1 | A claim or completion cannot land in another job's transaction |  | B | deferrable | #1180 (L054) | 2026-12-28 |
-| S8.P2 | A move between kinds checks its source |  | B |  | L158 | |
+| S8.P2 | A move between kinds checks its source |  | B |  | #1181 (L158) | 2026-12-28 |
 | S8.P3 | Uploads honor both preconditions |  | B |  | L163, L164 | |
 | S8.P4 | Replace by upload keeps the file | S8.P3 | B W | deferrable | L159, L167, L168 | |
 | S9.P2 | The database's only copy is not dropped from the disk side |  | B |  | L174, L179 | |

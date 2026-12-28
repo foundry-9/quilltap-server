@@ -46,7 +46,7 @@ import { setMountChunkInvalidationListener } from '@/lib/mount-index/mount-chunk
 import { setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache';
 import { foldStorePath, isInsideStoreFolder } from '@/lib/mount-index/store-path-fold';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
-import type { MovedFileOrigin, RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import type { DeletedLink, MovedFileOrigin, RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { mergeDocumentEdit } from '@/lib/doc-edit/merge-edit';
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { policyFor } from '@/lib/doc-edit/document-policy';
@@ -2118,6 +2118,7 @@ async function replayInTransaction(
           continue;
         }
       }
+      let deleting: RemovedFile | null = null;
       if (w.method === LINK_DELETE || w.method === LINK_MOVE) {
         const resolved = resolveBufferedLink(w, addresses, jobId);
         if (!resolved) continue;
@@ -2151,16 +2152,10 @@ async function replayInTransaction(
           }
           const move = await databaseMoveOf(w);
           if (move) made.set(raw, move);
+          noLongerUnmoved(w.args[0]);
         } else {
-          // The link is gone from here on, whichever paths it was written at.
-          deletedByJob.add(w.args[0] as string);
-          const file = await databaseDeleteOf(w);
-          if (file) removed.push(file);
-          for (const [key, linkId] of addresses.links) {
-            if (linkId === w.args[0]) addresses.links.delete(key);
-          }
+          deleting = await databaseDeleteOf(w);
         }
-        noLongerUnmoved(w.args[0]);
       }
 
       // The picture went after the job described it, deleted by somebody else
@@ -2173,8 +2168,21 @@ async function replayInTransaction(
       }
 
       const result = applyRepositoryWrite(w);
-      if (result && typeof (result as { then?: unknown }).then === 'function') {
-        await result;
+      const answer: unknown = result && typeof (result as { then?: unknown }).then === 'function' ? await result : result;
+      if (w.method === LINK_DELETE) {
+        if ((answer as DeletedLink | undefined)?.changed) {
+          log.warn('A buffered delete was not made: the file, its caption or its place changed after the job read it; it stays', {
+            jobId, linkId: w.args[0], mountPointId: deleting?.mountPointId, relativePath: deleting?.relativePath,
+          });
+          continue;
+        }
+        // The link is gone from here on, whichever paths it was written at.
+        deletedByJob.add(w.args[0] as string);
+        if (deleting) removed.push(deleting);
+        for (const [key, linkId] of addresses.links) {
+          if (linkId === w.args[0]) addresses.links.delete(key);
+        }
+        noLongerUnmoved(w.args[0]);
       }
     }
     await lookAtLostDestinations(refused, jobId);

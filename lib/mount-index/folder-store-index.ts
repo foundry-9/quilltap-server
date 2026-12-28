@@ -32,6 +32,7 @@ import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import type { ReadOfLink } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { strictestPolicy, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { callParent } from '@/lib/process/parent-call';
@@ -74,7 +75,8 @@ export type FolderStoreIndexChange =
   | { kind: 'file-removed'; file: StorePath; freed?: string }
   /** Asked before the disk is changed: see {@link beforeNameLeaves}. */
   | { kind: 'name-leaving'; mountPointId: string; absolutePath: string }
-  | { kind: 'upload-removed'; linkId: string; file: StorePath }
+  /** `onlyIf`: what a move read before it copied the upload elsewhere; one saved or moved since is kept, and the answer is `changed`. */
+  | { kind: 'upload-removed'; linkId: string; file: StorePath; onlyIf?: ReadOfLink }
   | { kind: 'folder-moved'; mountPointId: string; fromPath: string; toPath: string }
   | { kind: 'folder-removed'; folder: StorePath };
 
@@ -92,11 +94,14 @@ function storesOf(change: FolderStoreIndexChange): string[] {
   }
 }
 
+/** `changed` when an `onlyIf` refused the change and nothing was done. */
+type IndexChangeAnswer = 'changed' | void;
+
 /** Bring the index in step with a change just made on disk, from either process. */
-export async function changeFolderStoreIndex(change: FolderStoreIndexChange): Promise<void> {
+export async function changeFolderStoreIndex(change: FolderStoreIndexChange): Promise<IndexChangeAnswer> {
   if (!isJobChild()) return applyChange(change);
   logger.debug('Sending an index change of a folder-backed store to the parent', { ...change });
-  await callParent<void>('changeFolderStoreIndex', change);
+  return callParent<IndexChangeAnswer>('changeFolderStoreIndex', change);
 }
 
 /**
@@ -172,8 +177,8 @@ const isSamePolicy = (one: DocumentPolicy, two: DocumentPolicy): boolean =>
  * and recounts the stores too: in the child neither could be done, and a store
  * with no watcher running has nobody else to do it.
  */
-export async function changeFolderStoreIndexOnHost(change: FolderStoreIndexChange): Promise<void> {
-  await applyChange(change);
+export async function changeFolderStoreIndexOnHost(change: FolderStoreIndexChange): Promise<IndexChangeAnswer> {
+  if (await applyChange(change) === 'changed') return 'changed';
   for (const mountPointId of storesOf(change)) {
     publishMountChange(mountPointId);
     await getRepositories().docMountPoints.refreshStats(mountPointId).catch((err: unknown) => {
@@ -182,7 +187,7 @@ export async function changeFolderStoreIndexOnHost(change: FolderStoreIndexChang
   }
 }
 
-async function applyChange(change: FolderStoreIndexChange): Promise<void> {
+async function applyChange(change: FolderStoreIndexChange): Promise<IndexChangeAnswer> {
   switch (change.kind) {
     case 'file-written':
       await indexWrittenFile(change.file, change);
@@ -212,8 +217,7 @@ async function applyChange(change: FolderStoreIndexChange): Promise<void> {
       if (await closeNamesOnDisk(change.absolutePath) > 0) throw new Error('A name of the file could not be closed');
       return;
     case 'upload-removed':
-      await removeUpload(change.linkId, change.file);
-      return;
+      return removeUpload(change.linkId, change.file, change.onlyIf);
     case 'folder-moved':
       await moveFolderRows(change.mountPointId, change.fromPath, change.toPath);
       return;
@@ -277,15 +281,18 @@ async function undoArrival(
 /**
  * Delete an upload whose bytes the store keeps in the database. By its id, and
  * only while it still is one: a row that has come to stand for a file on disk
- * is that file's.
+ * is that file's. With `onlyIf`, one that is no more as it was read is kept too,
+ * and so is one that has gone or is not at the path any more: `changed`.
  */
-async function removeUpload(linkId: string, { mountPointId, relativePath }: StorePath): Promise<void> {
-  await withIndexPathLock(mountPointId, relativePath, async () => {
+async function removeUpload(linkId: string, { mountPointId, relativePath }: StorePath, onlyIf?: ReadOfLink): Promise<IndexChangeAnswer> {
+  return withIndexPathLock(mountPointId, relativePath, async (): Promise<IndexChangeAnswer> => {
     const { docMountFileLinks } = getRepositories();
     const link = await docMountFileLinks.findByIdWithContent(linkId);
-    const removed = link?.source === 'database';
-    if (removed) await docMountFileLinks.deleteWithGC(linkId);
+    let removed = link?.source === 'database';
+    if (removed && onlyIf) removed = (await docMountFileLinks.deleteWithGC(linkId, undefined, { onlyIf: { ...onlyIf, mountPointId, relativePath } })).fileId !== null;
+    else if (removed) await docMountFileLinks.deleteWithGC(linkId);
     logger.debug('Asked to delete an upload kept in the database', { mountPointId, relativePath, linkId, removed });
+    if (onlyIf && !removed) return 'changed';
   });
 }
 

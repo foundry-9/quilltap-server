@@ -1,6 +1,6 @@
 # Refactor 5.1 — Document stores: one interface, one path type (S8)
 
-**Status:** Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P2 has landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
 
 Line numbers drift. Find each site by file and symbol before editing.
 
@@ -85,7 +85,7 @@ Counts are matching lines from `rg` over the `.ts` files in `lib/` and `server/`
 
 | Id | Severity | Fault | Site | Evidence | Phase |
 |---|---|---|---|---|---|
-| L158 | high | Moving a file between a folder and a database store deletes an edit saved during the move | `lib/mount-index/file-ops.ts` `moveFileUnpublished`, `moveFilesBetweenStorage`, `deleteAtSource` | traced | S8.P2 |
+| L158 (#1181) | high | Moving a file between a folder and a database store deletes an edit saved during the move | `lib/mount-index/file-ops.ts` `moveFileUnpublished`, `moveFilesBetweenStorage`, `deleteAtSource` | traced | S8.P2 |
 | L159 | high | Replacing a file by upload deletes the original before the new one is stored | `server/routes/v1/files/shared.ts` `saveFileEntry`; `lib/chat-files.ts` `uploadChatFile` | traced | S8.P4 |
 | L160 | medium | Deleting, copying or moving a folder also takes files from a folder whose name differs only in case | `lib/mount-index/folder-ops.ts` `under`, `readFolderTree`; `folder-store-index.ts` `moveFolderRows` | traced | S8.P1 |
 | L161 | medium | In a database store a file and a folder can share one path, and files can lie below a file | `file-ops.ts` `isAtPath`; `database-store.ts` `moveDatabaseFile`, `copyDatabaseFile`, `createDatabaseFolder`, `moveDatabaseFolder`; `folder-paths.ts` `ensureFolder` | traced | S8.P7 |
@@ -702,4 +702,25 @@ Each new gate carries planted cases that it must catch, and fails on a stale all
 
 ## 9. Outcome
 
-Nothing has landed yet.
+### S8.P2 — 2026-12-28
+
+L158 was reproduced and is fixed: for a file in both directions, for a folder's files in both directions, for an upload that a folder store keeps in the database, and for a caption written during the move. Nothing was struck.
+
+Landed as planned: `readSourceBytes` answers what it read, `unlinkUnchanged` is shared with `removeSource`, `deleteWithGC` and `deleteDatabaseDocument` take `onlyIf`, and a changed source is a `CONFLICT` whose copy is taken back.
+
+Departures and additions:
+
+- **A source that has gone refuses the move too.** §5.1 speaks only of a changed one. Before, a file that somebody deleted or renamed during the move came back at the destination, or was in two places. A move on disk already counted this as a failure.
+- **The copy is taken back by the same rule.** Refusals are now more common, and `removeMoveCopy` deleted the copy by its path, so an edit of the copy would have been lost in the same way. A copy that has been changed stays beside the source, with a warning in the log.
+- **Found with the tests and fixed:** when the source had gone from disk and dropping its index entry then failed, the move took back the only copy. That failure is now logged and left to the next scan.
+- `upload-removed` takes `onlyIf` as well, and `changeFolderStoreIndex` answers `changed`. §5.1 did not name this third way to remove a source.
+- `deleteDatabaseDocument`'s `onlyIf` also holds the link id, so another file that took the path is kept. `deleteWithGC` compares the store and the path too: a rename keeps the link id, the content id and the caption's time, and both an upload renamed during the move and a file renamed between the path lookup and the delete were still deleted without that. A rename that changes only the case of the name is the same path to the store and does not refuse the move. With `onlyIf`, `deleteWithGC` throws on a database error instead of answering as if there were no link.
+- For a file on disk, the caption on its index entry is checked just before the unlink.
+- A source that is a symbolic link is compared as the link and as the file it leads to.
+- `API.md` and the help page said that a caption is never carried between the two kinds of store. Both are corrected.
+
+What the guard does to an ordinary request: a save of the same text does not refuse a move in the database. On disk it does, because the time has changed, and the person moves the file again. Copies are never refused.
+
+In the job child the expectation goes with the buffered delete, and the dispatcher leaves a refused one out. A document that the job itself wrote and then moved between kinds would be refused as well, because its content id is new; both files stay. No tool makes such a move today, and S4.P18 ends the case.
+
+Left as they are: a save that changes neither size nor time, and one between the check and the unlink. An item moved between tiers (`createItemTransfer`, `lib/mount-index/item-transfer.ts`) is also written at the destination from an earlier read and then deleted by id; S11.P9 owns it. Filing a stray file (`fileIntoUploads`, `lib/files/stray-files.ts`) removes the loose file by its path after the copy; it is in no phase, and has not been tested.
