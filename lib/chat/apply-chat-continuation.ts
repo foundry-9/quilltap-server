@@ -46,7 +46,8 @@ import {
 import { historyCutFor, lateJoinCutFor } from '@/lib/chat/context/message-attribution';
 import { isRunningSummaryRow, summaryReachesPastCut } from '@/lib/chat/context/running-summary';
 import { isEstablishedFact } from '@/lib/chat/established-fact';
-import { sleep } from '@/lib/utils/sleep';
+import { sleep, yieldToEventLoop } from '@/lib/utils/sleep';
+import { MESSAGES_PER_TURN } from '@/lib/search-replace/message-plan';
 import { isUserDrivenSeat } from '@/lib/schemas/participant-seats';
 import {
   isUserPersonaInRoom,
@@ -526,7 +527,10 @@ export async function applyChatContinuation(
   // a seat's history may begin between any two of them.
   let lastCopyAt = Date.parse(linkBubble?.createdAt ?? '') || 0;
   const copied: CopiedRow[] = [];
-  for (const source of carryover) {
+  for (const [index, source] of carryover.entries()) {
+    // Taken before the copy is dated: a line can be posted during it, and the
+    // copy must not be dated before that line.
+    if (index > 0 && index % MESSAGES_PER_TURN === 0) await yieldToEventLoop();
     const copyAt = Math.max(Date.now(), lastCopyAt + 1);
     const projected = projectMessageForNewChat(source, participantMap, freshSeatIds, new Date(copyAt).toISOString());
     if (!projected) continue;
@@ -545,6 +549,12 @@ export async function applyChatContinuation(
   }
 
   const replayedMessageCount = copied.length;
+  logger.debug('[ChatContinuation] Carryover replayed', {
+    newChatId,
+    sourceChatId,
+    carriedRows: carryover.length,
+    replayedMessageCount,
+  });
 
   // Fast writes can date the last copies a little ahead of the clock. Let it
   // catch up, so that whatever is posted next sorts below the carryover.

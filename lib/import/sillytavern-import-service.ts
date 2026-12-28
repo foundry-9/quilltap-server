@@ -16,6 +16,8 @@ import { enrichWithDefaultImage } from '@/lib/api/middleware/enrichment'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { settleReplayedChat } from '@/lib/backup/replayed-chat'
 import { getErrorMessage } from '@/lib/error-utils'
+import { MESSAGES_PER_TURN } from '@/lib/search-replace/message-plan'
+import { yieldToEventLoop } from '@/lib/utils/sleep'
 import { queueImportedChatRenders } from './queue-chat-renders'
 
 const importLogger = logger.child({ module: 'sillytavern-import' })
@@ -479,7 +481,10 @@ export async function importMultiCharacterChat(
     startedAt,
   })
 
-  for (const row of rows) await repos.chats.addMessage(created.id, row)
+  for (const [index, row] of rows.entries()) {
+    if (index > 0 && index % MESSAGES_PER_TURN === 0) await yieldToEventLoop()
+    await repos.chats.addMessage(created.id, row)
+  }
   const messageCount = rows.length
   const chat = await finishImportedChat(created, rows.map((row) => row.createdAt), repos)
 
@@ -605,7 +610,8 @@ export async function importLegacyChat(
   })
 
   // Add messages
-  for (const msg of importedData.messages) {
+  for (const [index, msg] of importedData.messages.entries()) {
+    if (index > 0 && index % MESSAGES_PER_TURN === 0) await yieldToEventLoop()
     await repos.chats.addMessage(created.id, {
       id: crypto.randomUUID(),
       type: 'message',

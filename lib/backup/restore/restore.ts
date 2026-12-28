@@ -103,6 +103,8 @@ import { reconcileStoreNames } from '@/lib/mount-index/reconcile-store-names';
 import { reconcileChatDocumentStores } from '@/lib/chat-documents/store-ref';
 import type { Character } from '@/lib/schemas/types';
 import { isRetiredChatEventType } from '@/lib/schemas/types';
+import { MESSAGES_PER_TURN } from '@/lib/search-replace/message-plan';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 
 const moduleLogger = logger.child({ module: 'backup:restore-service' });
 
@@ -435,7 +437,10 @@ async function restoreArchive(
       // A system event (what a background task spent) is replayed beside the
       // messages; `addMessage` leaves the chat's own totals alone for it, and
       // it is not counted as a message here either (#989).
-      for (const message of keptMessages) {
+      // The server gets a turn between lines, so the chat can be opened, and a
+      // line posted to it, before the last one is in.
+      for (const [index, message] of keptMessages.entries()) {
+        if (index > 0 && index % MESSAGES_PER_TURN === 0) await yieldToEventLoop();
         try {
           await repos.chats.addMessage(createdChat.id, message);
           if (isMessageRow(message)) messagesRestored++;

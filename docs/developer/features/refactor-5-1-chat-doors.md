@@ -1,6 +1,6 @@
 # Refactor 5.1 — Chat doors: lines, seats, turns and the chat row
 
-**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). Nothing has landed. It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32 has landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
 
 Names, not line numbers, say where things are. Find each site by name before editing.
 
@@ -718,4 +718,12 @@ Live checks on the scratch instance: P11 (restore a backup with a long chat whil
 
 ## 9. Outcome
 
-Nothing has landed yet.
+**S7.P32, 2026-12-28. The replay loops let the server breathe.** On the old code a timer set before 500 rows were replayed fired only after the last one, for every caller. Each loop now yields every `MESSAGES_PER_TURN` (50) rows: `restore.ts`, `addImportedMessages`, both loops in `sillytavern-import-service.ts` and the one in `apply-chat-continuation.ts`. An import that replaces a chat does not yield, and the test holds that too. L114 stays open for S7.P12.
+
+- **Departure: two loops in `sillytavern-import-service.ts`, not three.** S14.P2 made one of the wizard's two. S7.P12 has two to convert there.
+- **Added: a sentence in `help/system-import-export.md`**, because a chat can now be seen before all its lines are in.
+- The test also posts a line to the chat on the first turn the loop gives, for each caller: the line stands, every old line is in, and `messageCount` is the count of the rows. While the rows go in, the only reads of `chat_messages` are counts.
+- A row still costs one `COUNT` over the chat's rows, so in a very long chat 50 rows are 50 counts between two turns. S7.P11 and S7.P12 end that.
+- Left for the door (S7.P11, S7.P12): the turn order is still written after the last line (`settleReplayedChat`, `replicateTurnState`), so a turn taken while the lines go in is undone in the rotation. §5.5 has the door write it with the first batch.
+- Left for S11.P25: a chat deleted while its lines go in leaves the later lines without a chat, because `chat_messages` has no foreign key and `addMessage` does not look. With the key those lines are refused. The door (S7.P11) should then stop at the first such refusal and say so once, not once for each line.
+- Items struck: none; the row closes none.

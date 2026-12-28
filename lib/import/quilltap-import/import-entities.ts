@@ -37,6 +37,8 @@ import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { withImportedGlyph, withImportedTagGlyph } from './import-glyphs';
+import { MESSAGES_PER_TURN } from '@/lib/search-replace/message-plan';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 
 const CHARACTER_TARGETS = { side: 'import' as const, targets: new Set<IdTarget>(['character']) };
 
@@ -300,6 +302,9 @@ function transcriptRefusal(chat: ChatMetadata & { messages: ChatEvent[] }, idMap
  * for a chat that is new here, but when the chat is `replacing` one it throws,
  * as does a transcript none of whose messages landed, so that the caller's
  * transaction puts the old transcript back (#1020).
+ *
+ * The server gets a turn every {@link MESSAGES_PER_TURN} rows, but never when
+ * `replacing`: another request's writes would land in that transaction.
  */
 async function addImportedMessages(
   newChatId: string,
@@ -332,12 +337,14 @@ async function addImportedMessages(
     newChatId,
     messageCount: countChatMessages(toInsert),
     rowCount: toInsert.length,
+    yields: !replacing,
     remintedMessageIds: Boolean(reminted),
     droppedMessageRefs: reminted?.droppedRefs ?? 0,
   });
 
   let added = 0;
   for (const [index, message] of toInsert.entries()) {
+    if (!replacing && index > 0 && index % MESSAGES_PER_TURN === 0) await yieldToEventLoop();
     try {
       await repos.chats.addMessage(newChatId, message);
       if (isMessageRow(message)) added++;

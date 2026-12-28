@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Quilltap keeps answering while a long chat is restored, imported from a `.qtap` file or from SillyTavern, or carried over by Continue Elsewhere. Before, nothing else could run until the chat's last message was in. The chat can now be opened before all of its messages are there. An import that replaces a chat already here still holds the server until that chat is in.
 - Posting or deleting a line in a long chat no longer reads the whole chat again to count its messages. The messages are now counted in the database without reading their text.
 - A chat's message count is no longer set to 0, and its last activity no longer cleared, when its messages cannot be read just after a line is posted or deleted. Both now stay as they were until the next change that can be counted. A line that is in the chat but damaged is now counted.
 - A chat whose messages cannot be read no longer loses its entries in conversation search. Before, they were removed when the chat's stored message count was 0, which the same failure could cause.
