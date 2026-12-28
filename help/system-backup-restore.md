@@ -83,6 +83,7 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 - Use it to recover from corruption or to move to a new computer.
 - It cannot be undone. You must tick **I understand this action cannot be undone** before **Start Restore** becomes available.
 - If Quilltap could not read some of your data when the backup was made, the backup does not hold it, and replacing would delete it with nothing to put back. In that case the dialog lists what is missing and shows a second box, **I accept that these will be deleted and that this backup cannot bring them back**. **Start Restore** stays unavailable until you tick that box too. To keep the data, use **Import as New Data** instead. Backups made before Quilltap 5.0.1 do not record this in a form Quilltap can check, so for those, read the preview yourself.
+- Background tasks stop while the data is replaced. Tasks that are running get a few seconds to finish. Every task in the Tasks Queue, waiting or finished, is then removed, because it belongs to the data being replaced. New tasks, such as re-indexing, start when the restore is done.
 - Anything you created after the backup was made is lost.
 - Default profiles are restored as they were in the backup.
 - A backup made before Quilltap 4.17 can hold two profiles of the same kind whose names differ only in capital letters or spaces. The later one arrives with a number added, for example "Flux (2)", because names are now unique within each kind.
@@ -91,6 +92,7 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 
 - Use it to merge data from another instance, or to try a backup out safely.
 - Existing data is left untouched. Items from the backup become additional copies.
+- Background tasks keep running, and none are removed.
 - Your chat and display settings stay as they are. On a new installation where some of them have never been saved, those take the backup's values. A backup setting that points at a profile, template, tag or character points at that item's new copy.
 - A profile from the backup whose name is already used by a profile of the same kind here arrives with a number added, for example "Flux (2)". Names are compared ignoring capital letters and extra spaces.
 - Your default connection, image and embedding profiles stay the defaults. Profiles from the backup arrive as ordinary profiles, even if they were the defaults where the backup was made. To use one as a default, edit it in **Settings** and tick the default box (**Set as default connection profile**, **Set as default image profile** or **Set as default embedding profile**).
@@ -148,6 +150,9 @@ Images and uploaded files make up most of the size. Try a compact backup, or del
 
 **The restore failed or the file was refused.**
 Check that the file is a Quilltap backup `.zip` and is not damaged or only partly downloaded. A file that Quilltap does not recognize as a backup is refused at the preview step. A `.qtap` file is a different thing. Use Import Data for that. If the restore itself failed, you can click **Start Restore** again without choosing the file again. Quilltap keeps the uploaded file for an hour after a failed try. If the message says "Upload not found or expired", click **Back** until you reach the first step, then click **Next** to send the file again.
+
+**The message says a background task could not be stopped.**
+Nothing has been deleted. Wait a minute and click **Start Restore** again. If the message comes back, restart Quilltap, then choose the file again.
 
 **Characters or chats are missing after a restore.**
 Look at the warnings in the restore summary. If you used **Import as New Data**, the items are added as new copies rather than replacing existing ones.

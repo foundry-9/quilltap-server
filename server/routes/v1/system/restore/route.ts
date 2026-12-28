@@ -12,6 +12,7 @@ import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { restore, previewRestore } from '@/lib/backup/restore-service';
 import { IncompleteBackupError } from '@/lib/backup/unread-parts';
+import { JobsStillRunningError } from '@/lib/background-jobs/suspension';
 import { consumeRestoreUpload, findRestoreUpload, receiveRestoreUpload } from '@/lib/backup/temporary-storage';
 import { logger } from '@/lib/logger';
 import { badRequest, errorResponse, serverError, type ApiResponse } from '@/lib/api/responses';
@@ -84,7 +85,9 @@ async function handlePreview(req: Request): Promise<ApiResponse> {
  *
  * A replace with a backup that says it could not read part of its instance
  * answers 409 `BACKUP_INCOMPLETE`, naming the parts in `details.unread`, with
- * nothing deleted, unless `acceptMissingData` is true (#1001).
+ * nothing deleted, unless `acceptMissingData` is true (#1001). A replace that
+ * cannot stop the running background jobs answers 409 `JOBS_STILL_RUNNING`,
+ * with nothing deleted either.
  */
 async function handleRestore(req: Request): Promise<ApiResponse> {
   // A malformed body is the middleware's 400. Replace mode spares
@@ -108,6 +111,10 @@ async function handleRestore(req: Request): Promise<ApiResponse> {
       acceptMissingData,
     })), { mustFinish: 'a backup is being restored' });
   } catch (error) {
+    if (error instanceof JobsStillRunningError) {
+      logger.warn('[System Restore v1] Refused a replace: a job could not be stopped', { uploadId });
+      return errorResponse(error.message, 409, { code: error.code });
+    }
     if (!(error instanceof IncompleteBackupError)) throw error;
     logger.warn('[System Restore v1] Refused a replace: the backup is missing parts', {
       uploadId,

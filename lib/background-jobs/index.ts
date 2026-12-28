@@ -49,7 +49,7 @@ export {
 // Handler types
 export type { JobHandler } from './handlers';
 
-// Every interval scheduler, held for a lock and resumed at the unlock
+// Every interval scheduler, held for a lock or a wipe and resumed after it
 export { suspendIntervalSchedulers, resumeIntervalSchedulers } from './interval-scheduler';
 
 // Scheduled cleanup

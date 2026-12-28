@@ -8,11 +8,12 @@
 
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
-import { serverError, successResponse } from '@/lib/api/responses';
+import { errorResponse, serverError, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { deleteAllUserData, previewDeleteAllUserData } from '@/lib/backup/restore-service';
 import { toError } from '@/lib/error-utils';
 import { runStoppable } from '@/lib/process/stoppable-runs';
+import { JobsStillRunningError, withJobsSuspended } from '@/lib/background-jobs/suspension';
 
 const DELETE_CONFIRMATION = 'DELETE_ALL_MY_DATA';
 
@@ -47,7 +48,8 @@ export async function handleDeleteData(req: Request, context: RequestContext) {
 
     const summary = await runStoppable(
       'delete-data',
-      () => deleteAllUserData({ keepArchivedCharacterBundles }),
+      // No job runs through the wipe: its result would be written afterwards.
+      () => withJobsSuspended('delete-data', () => deleteAllUserData({ keepArchivedCharacterBundles })),
       { mustFinish: 'all data is being deleted' },
     );
 
@@ -56,6 +58,10 @@ export async function handleDeleteData(req: Request, context: RequestContext) {
     return successResponse({ success: true, summary });
   } catch (error) {
     if (error instanceof z.ZodError) throw error;
+    if (error instanceof JobsStillRunningError) {
+      logger.warn('[System Tools v1] Refused to delete all data: a job could not be stopped', { userId: user.id });
+      return errorResponse(error.message, 409, { code: error.code });
+    }
     logger.error(
       '[System Tools v1] Delete all data failed',
       { userId: user.id },

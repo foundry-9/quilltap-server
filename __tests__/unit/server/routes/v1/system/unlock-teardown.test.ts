@@ -52,7 +52,7 @@ jest.mock('@/lib/logger', () => {
 
 jest.mock('@/lib/background-jobs', () => ({
   ensureProcessorRunning: jest.fn(),
-  suspendProcessor: jest.fn(async () => undefined),
+  suspendProcessor: jest.fn(async () => true),
   resumeProcessor: jest.fn(),
   suspendIntervalSchedulers: jest.fn(async () => undefined),
   resumeIntervalSchedulers: jest.fn(),
@@ -140,7 +140,7 @@ describe('bug 64 — unlock route teardown wiring', () => {
     jest.mocked(getDatabaseEncryptionState).mockReturnValue('plaintext' as never);
     jest.mocked(suspendDatabase).mockResolvedValue({ suspended: true, closeFailures: [] });
     jest.mocked(resumeDatabase).mockResolvedValue({} as never);
-    jest.mocked(suspendProcessor).mockResolvedValue(undefined);
+    jest.mocked(suspendProcessor).mockResolvedValue(true);
     jest.mocked(suspendIntervalSchedulers).mockResolvedValue(undefined);
     jest.mocked(unlockDbKey).mockImplementation(() => { keyState = 'resolved'; return true; });
     jest.mocked(startupState.getPhase).mockReturnValue('complete');
@@ -341,7 +341,7 @@ describe('bug 64 — unlock route teardown wiring', () => {
 
     it('waits for the job child to be gone before it closes the databases', async () => {
       let childGone!: () => void;
-      jest.mocked(suspendProcessor).mockReturnValue(new Promise<void>(resolve => { childGone = resolve; }));
+      jest.mocked(suspendProcessor).mockReturnValue(new Promise<boolean>(resolve => { childGone = () => resolve(true); }));
 
       const locking = POST(postRequest('lock'));
       await new Promise(resolve => setImmediate(resolve));
@@ -437,7 +437,7 @@ describe('bug 64 — unlock route teardown wiring', () => {
       // Unlocking inside that window would restart the child just before the
       // lock clears the key.
       let childGone!: () => void;
-      jest.mocked(suspendProcessor).mockReturnValue(new Promise<void>(resolve => { childGone = resolve; }));
+      jest.mocked(suspendProcessor).mockReturnValue(new Promise<boolean>(resolve => { childGone = () => resolve(true); }));
 
       const locking = POST(postRequest('lock'));
       await new Promise(resolve => setImmediate(resolve));

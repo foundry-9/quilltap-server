@@ -16,7 +16,9 @@
  * so every scheduler is also held for the lock: `suspendIntervalSchedulers`
  * stops them all and waits for runs in progress, and `resumeIntervalSchedulers`
  * starts again the ones it stopped (#437). A start that arrives while they are
- * held is remembered and honoured at the resume.
+ * held is remembered and honoured at the resume. A wipe holds them too
+ * (`suspension.ts`), so a hold names its holder and the schedulers start again
+ * when the last one lets go.
  *
  * @module background-jobs/interval-scheduler
  */
@@ -51,6 +53,13 @@ export interface IntervalScheduler {
   settle(): Promise<void>;
 }
 
+/**
+ * Who holds the schedulers and the job processor stopped: the lock, or one
+ * wipe (`suspension.ts` makes the name, a new one each time, so that two that
+ * overlap cannot release each other).
+ */
+export type SuspensionHolder = 'lock' | `restore:${string}` | `delete-data:${string}`;
+
 interface SchedulerState {
   interval: ReturnType<typeof setInterval> | null;
   startup: ReturnType<typeof setTimeout> | null;
@@ -75,15 +84,17 @@ interface RegisteredScheduler {
 }
 
 /**
- * Every scheduler in the process, and whether they are held for a lock. A
+ * Every scheduler in the process, and the starts a hold keeps back. A
  * process singleton like each scheduler's own state, so any copy of the
  * lock route sees the schedulers start-up started.
  */
 const registry = processSingleton('jobs.intervalSchedulerRegistry', () => ({
   schedulers: new Map<string, RegisteredScheduler>(),
-  suspended: false,
   held: new Map<string, HeldStart>(),
 }));
+
+/** Who holds the schedulers stopped. They start again when the last one lets go. */
+const suspensionHolders = processSingleton('jobs.intervalSchedulerHolders', () => new Set<SuspensionHolder>());
 
 /** Bind one scheduler. Call at module level; the state is shared process-wide. */
 export function createIntervalScheduler(options: IntervalSchedulerOptions): IntervalScheduler {
@@ -155,8 +166,10 @@ export function createIntervalScheduler(options: IntervalSchedulerOptions): Inte
 
   const scheduler: IntervalScheduler = {
     start(intervalMs: number): void {
-      if (registry.suspended && !state.running) {
-        log.debug('Schedulers are held for a lock; this start waits for the resume', { scheduler: key, intervalMs });
+      if (suspensionHolders.size > 0 && !state.running) {
+        log.debug('Schedulers are held; this start waits for the resume', {
+          scheduler: key, intervalMs, holders: [...suspensionHolders],
+        });
         registry.held.set(key, { intervalMs, withStartup: true });
         return;
       }
@@ -197,19 +210,19 @@ export function createIntervalScheduler(options: IntervalSchedulerOptions): Inte
 }
 
 /**
- * How long a lock waits for scheduler runs in progress. A run that hangs (a
+ * How long a hold waits for scheduler runs in progress. A run that hangs (a
  * stalled model call in the room tick) must not keep the instance unlocked.
  */
 export const SUSPEND_SETTLE_TIMEOUT_MS = 15_000;
 
 /**
- * Stop every running scheduler and wait for the runs in progress, for a lock:
- * the databases are about to close under them. Each one stopped is started
- * again by {@link resumeIntervalSchedulers}, and so is any start that arrives
- * in between. Call it before the databases close.
+ * Stop every running scheduler and wait for the runs in progress: the
+ * databases are about to close under them, or to be emptied. Each one stopped
+ * is started again by {@link resumeIntervalSchedulers}, and so is any start
+ * that arrives in between. Call it before the databases close.
  */
-export async function suspendIntervalSchedulers(): Promise<void> {
-  registry.suspended = true;
+export async function suspendIntervalSchedulers(holder: SuspensionHolder): Promise<void> {
+  suspensionHolders.add(holder);
   const stopped: string[] = [];
   for (const [key, entry] of registry.schedulers) {
     if (!entry.scheduler.isRunning()) continue;
@@ -221,7 +234,7 @@ export async function suspendIntervalSchedulers(): Promise<void> {
       stopped.push(key);
     }
   }
-  log.info('Interval schedulers held for a lock', { stopped });
+  log.info('Interval schedulers held', { holder, stopped });
   const settled = Promise.all([...registry.schedulers.values()].map(entry => entry.scheduler.settle()));
   let timer: ReturnType<typeof setTimeout> | null = null;
   const timedOut = new Promise<'timeout'>(resolve => {
@@ -231,22 +244,27 @@ export async function suspendIntervalSchedulers(): Promise<void> {
   const outcome = await Promise.race([settled.then(() => 'settled' as const), timedOut]);
   if (timer) clearTimeout(timer);
   if (outcome === 'timeout') {
-    log.warn('An interval scheduler run was still going when the lock stopped waiting for it', {
+    log.warn('An interval scheduler run was still going when the hold stopped waiting for it', {
+      holder,
       timeoutMs: SUSPEND_SETTLE_TIMEOUT_MS,
     });
   } else {
-    log.debug('Interval scheduler runs in progress have settled');
+    log.debug('Interval scheduler runs in progress have settled', { holder });
   }
 }
 
 /**
- * End a {@link suspendIntervalSchedulers}: start again each scheduler it
- * stopped, and each start that waited on it. A scheduler that had already run
- * its start-up run does not run it again. A no-op when nothing was suspended.
+ * End one holder's {@link suspendIntervalSchedulers}. When it was the last,
+ * start again each scheduler that was stopped, and each start that waited. A
+ * scheduler that had already run its start-up run does not run it again. A
+ * no-op for a holder that holds nothing.
  */
-export function resumeIntervalSchedulers(): void {
-  if (!registry.suspended) return;
-  registry.suspended = false;
+export function resumeIntervalSchedulers(holder: SuspensionHolder): void {
+  if (!suspensionHolders.delete(holder)) return;
+  if (suspensionHolders.size > 0) {
+    log.debug('Interval schedulers stay stopped: something else holds them', { holder, holders: [...suspensionHolders] });
+    return;
+  }
   const held = [...registry.held.entries()];
   registry.held.clear();
   for (const [key, start] of held) {
@@ -254,5 +272,5 @@ export function resumeIntervalSchedulers(): void {
     if (!entry) continue;
     entry.begin(start.intervalMs, start.withStartup);
   }
-  log.info('Interval schedulers resumed after an unlock', { resumed: held.map(([key]) => key) });
+  log.info('Interval schedulers resumed', { holder, resumed: held.map(([key]) => key) });
 }

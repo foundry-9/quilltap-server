@@ -402,7 +402,7 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
   // where it was never suspended and the deferred start-up below starts it.
   try {
     const { resumeProcessor } = await import('@/lib/background-jobs');
-    resumeProcessor();
+    resumeProcessor('lock');
   } catch (wakeErr) {
     unlockLogger.warn('Could not resume the background job processor after unlock', {
       error: getErrorMessage(wakeErr),
@@ -423,7 +423,7 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
   // were held.
   try {
     const { resumeIntervalSchedulers } = await import('@/lib/background-jobs');
-    resumeIntervalSchedulers();
+    resumeIntervalSchedulers('lock');
   } catch (wakeErr) {
     unlockLogger.warn('Could not resume the interval schedulers after unlock', {
       error: getErrorMessage(wakeErr),
@@ -670,7 +670,7 @@ async function performLock(): Promise<ApiResponse | LockHeldOff> {
   // unlock (`resumeProcessor` in `handleUnlock`).
   try {
     const { suspendProcessor } = await import('@/lib/background-jobs');
-    await suspendProcessor();
+    await suspendProcessor('lock');
   } catch (stopErr) {
     unlockLogger.warn('Error stopping the background job processor during lock', {
       error: getErrorMessage(stopErr),
@@ -685,7 +685,7 @@ async function performLock(): Promise<ApiResponse | LockHeldOff> {
   // in `handleUnlock` starts them again.
   try {
     const { suspendIntervalSchedulers } = await import('@/lib/background-jobs');
-    await suspendIntervalSchedulers();
+    await suspendIntervalSchedulers('lock');
   } catch (stopErr) {
     unlockLogger.warn('Error holding the interval schedulers during lock', {
       error: getErrorMessage(stopErr),

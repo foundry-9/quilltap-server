@@ -31,6 +31,7 @@ Delete All Data removes:
 - Your document stores in the Scriptorium and their contents. A store that points at a folder on your disk (a filesystem or Obsidian store) is removed from Quilltap, but the files in that folder are not touched.
 - The LLM request logs and the Log (entries characters wrote with their log tool), annotations, and text replacement rules.
 - Backup `.zip` files kept in Quilltap's file library.
+- Every task in the Tasks Queue, waiting or finished. Tasks that are running get a few seconds to finish first, and no task runs while your data is being deleted.
 
 Archived-character bundles are the one thing you can choose to keep. See the section on archived characters below.
 
@@ -78,6 +79,9 @@ The box must read exactly `DELETE`.
 
 **The deletion failed.**
 The dialog shows an error and returns to the confirmation step, and Quilltap logs the details. Some data may already be gone. Try again, and if it keeps failing, check the log in the instance's `logs` folder.
+
+**The message says a background task could not be stopped.**
+Nothing has been deleted. Wait a minute and try again. If the message comes back, restart Quilltap and try once more.
 
 **I only want to remove some things.**
 Delete individual chats, characters or files from their own screens, or use **Replace Existing Data** in a restore if you want to swap everything for a backup. Delete All Data is for starting from nothing.

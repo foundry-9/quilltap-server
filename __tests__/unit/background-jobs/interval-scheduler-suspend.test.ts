@@ -23,7 +23,7 @@ describe('suspendIntervalSchedulers / resumeIntervalSchedulers (#437)', () => {
   });
 
   afterEach(() => {
-    resumeIntervalSchedulers();
+    resumeIntervalSchedulers('lock');
     jest.useRealTimers();
     globalThis.__quilltapProcessLifecycle = undefined;
   });
@@ -37,7 +37,7 @@ describe('suspendIntervalSchedulers / resumeIntervalSchedulers (#437)', () => {
     expect(run).toHaveBeenCalledTimes(1);
 
     let suspended = false;
-    const suspending = suspendIntervalSchedulers().then(() => { suspended = true; });
+    const suspending = suspendIntervalSchedulers('lock').then(() => { suspended = true; });
     await flush();
     expect(scheduler.isRunning()).toBe(false);
     expect(suspended).toBe(false);
@@ -49,7 +49,7 @@ describe('suspendIntervalSchedulers / resumeIntervalSchedulers (#437)', () => {
     jest.advanceTimersByTime(5000);
     expect(run).toHaveBeenCalledTimes(1);
 
-    resumeIntervalSchedulers();
+    resumeIntervalSchedulers('lock');
     expect(scheduler.isRunning()).toBe(true);
     jest.advanceTimersByTime(1000);
     expect(run).toHaveBeenCalledTimes(2);
@@ -66,8 +66,8 @@ describe('suspendIntervalSchedulers / resumeIntervalSchedulers (#437)', () => {
     scheduler.start(1000);
     expect(startupRun).toHaveBeenCalledTimes(1);
 
-    await suspendIntervalSchedulers();
-    resumeIntervalSchedulers();
+    await suspendIntervalSchedulers('lock');
+    resumeIntervalSchedulers('lock');
 
     expect(startupRun).toHaveBeenCalledTimes(1);
     expect(scheduler.isRunning()).toBe(true);
@@ -76,14 +76,14 @@ describe('suspendIntervalSchedulers / resumeIntervalSchedulers (#437)', () => {
 
   it('holds a start that arrives while suspended until the resume', async () => {
     const run = jest.fn(async () => undefined);
-    await suspendIntervalSchedulers();
+    await suspendIntervalSchedulers('lock');
     const scheduler = createIntervalScheduler({ key: freshKey(), run, startup: {} });
     scheduler.start(1000);
 
     expect(scheduler.isRunning()).toBe(false);
     expect(run).not.toHaveBeenCalled();
 
-    resumeIntervalSchedulers();
+    resumeIntervalSchedulers('lock');
     expect(scheduler.isRunning()).toBe(true);
     expect(run).toHaveBeenCalledTimes(1);
     scheduler.stop();
@@ -92,11 +92,28 @@ describe('suspendIntervalSchedulers / resumeIntervalSchedulers (#437)', () => {
   it('leaves a scheduler stopped on purpose stopped', async () => {
     const run = jest.fn(async () => undefined);
     const scheduler = createIntervalScheduler({ key: freshKey(), run });
-    await suspendIntervalSchedulers();
+    await suspendIntervalSchedulers('lock');
     scheduler.start(1000);
     scheduler.stop();
 
-    resumeIntervalSchedulers();
+    resumeIntervalSchedulers('lock');
     expect(scheduler.isRunning()).toBe(false);
+  });
+
+  it('stays held until the last holder lets go', async () => {
+    const run = jest.fn(async () => undefined);
+    const scheduler = createIntervalScheduler({ key: freshKey(), run });
+    scheduler.start(1000);
+    await suspendIntervalSchedulers('lock');
+    await suspendIntervalSchedulers('restore:one');
+
+    resumeIntervalSchedulers('restore:one');
+    jest.advanceTimersByTime(5000);
+    expect(scheduler.isRunning()).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+
+    resumeIntervalSchedulers('lock');
+    expect(scheduler.isRunning()).toBe(true);
+    scheduler.stop();
   });
 });

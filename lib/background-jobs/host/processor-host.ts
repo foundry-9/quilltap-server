@@ -15,7 +15,8 @@
  *     drains the process lifecycle (`lib/process-lifecycle.ts`) waits for
  *     before the databases close
  *   - drain it the same way for a deliberate stop (the Tasks Queue's Stop
- *     Queue), which is neither a crash nor a reason to respawn
+ *     Queue), which is neither a crash nor a reason to respawn, and for a
+ *     lock or a wipe, which also hold it stopped
  *
  * The live `ChildProcess` and the dispatcher state are on `globalThis`, so
  * one child serves the process however many copies of this module there are:
@@ -49,6 +50,7 @@ import {
 } from './job-dispatcher';
 import { dispatchHostRpc } from './host-rpc-dispatcher';
 import { applyChildActivityDelta, resetChildActivity } from '../activity-registry';
+import type { SuspensionHolder } from '../interval-scheduler';
 import { applyChildAgentRun, resetChildAgentRuns } from '@/lib/agent-runs/registry';
 import { registerShutdownDrain } from '@/lib/process-lifecycle';
 import { startupState } from '@/lib/startup/startup-state';
@@ -80,13 +82,26 @@ interface HostState {
   stopped?: boolean;
   /** The child a deliberate stop is draining; its exit is expected. */
   stoppedChild?: ChildProcess | null;
+  /**
+   * Every child forked whose 'close' has not come: it may still be running, or
+   * have a result on its channel that this process has not read.
+   */
+  openChildren?: Set<ChildProcess>;
   /** The deliberate stop in progress, if any. */
   stopping?: Promise<void> | null;
   /**
-   * The processor is held stopped for a lock (`suspendProcessor`): unlike a
-   * plain stop, no start reaches it until `resumeProcessor`.
+   * Who holds the processor stopped (`suspendProcessor`: a lock, a wipe).
+   * Unlike a plain stop, no start reaches it until the last of them has let
+   * go (`resumeProcessor`).
    */
-  suspended?: boolean;
+  holders?: Set<SuspensionHolder>;
+  /**
+   * The processor is due to run once nothing holds it: it ran when the first
+   * holder stopped it, or a start was asked for since. Stop Queue clears it.
+   */
+  startWhenReleased?: boolean;
+  /** A crashed child's respawn is waiting out its backoff. */
+  respawnDue?: boolean;
   /** A development restart for a code change in progress, if any. */
   codeRestart?: Promise<void> | null;
   /** Another code change arrived while {@link HostState.codeRestart} ran. */
@@ -116,6 +131,16 @@ function getState(): HostState {
   // lacks the newer field.
   globalThis.__quilltapJobHost.pendingParentWork ??= new Set();
   return globalThis.__quilltapJobHost;
+}
+
+/** The holders of the processor. A state object of an earlier build has none. */
+function getHolders(): Set<SuspensionHolder> {
+  return (getState().holders ??= new Set());
+}
+
+/** The children that have not closed. A state object of an earlier build has none. */
+function getOpenChildren(): Set<ChildProcess> {
+  return (getState().openChildren ??= new Set());
 }
 
 /** Keep `work` in `pendingParentWork` until it settles. */
@@ -223,8 +248,10 @@ function spawnChild(): ChildProcess {
 
   state.child = child;
   state.spawning = false;
+  getOpenChildren().add(child);
 
   child.on('message', handleChildMessage);
+  child.on('close', () => getOpenChildren().delete(child));
 
   // Whether this child has been asked to go, by a shutdown or a deliberate
   // stop. Its exit, and a message it was too far gone to read (`write EPIPE`),
@@ -253,6 +280,13 @@ function spawnChild(): ChildProcess {
     if (state.stoppedChild === child) {
       // A deliberate stop: `stopProcessor` drains and abandons; no respawn.
       state.stoppedChild = null;
+      if (!state.stopped) {
+        // It outlived its stop, and a start came while it lingered, which
+        // could not fork a second child beside it.
+        log.debug('Background-job child gone late; starting the processor that was asked for meanwhile');
+        ensureProcessorRunning();
+        return;
+      }
       log.debug('Background-job child stopped on request; not respawning');
       return;
     }
@@ -262,15 +296,17 @@ function spawnChild(): ChildProcess {
     // dispatcher) and hand those jobs back once the IPC channel has closed, so
     // a result the child sent just before it died is applied, not abandoned.
     stopDispatcher();
+    // Tracked from here, not from the close: a suspension that begins between
+    // the two waits for those results as well.
     const lostJobIds = getInFlightJobIds();
-    child.once('close', () => {
-      trackParentWork(
+    trackParentWork(new Promise<void>((resolve, reject) => {
+      child.once('close', () => {
         abandonInFlightJobs(
           `Background-job child exited (code ${code ?? 'none'}, signal ${signal ?? 'none'}) before the job finished`,
           lostJobIds,
-        ),
-      );
-    });
+        ).then(() => resolve(), reject);
+      });
+    }));
 
     if (code !== 0) {
       recordRestart();
@@ -281,7 +317,9 @@ function spawnChild(): ChildProcess {
         });
         return;
       }
+      state.respawnDue = true;
       setTimeout(() => {
+        state.respawnDue = false;
         if (!state.shuttingDown && !state.stopped && !state.child) {
           if (!pepperAvailable()) {
             log.debug('Not respawning background-job child: encryption key not resolved yet');
@@ -509,10 +547,12 @@ export function ensureProcessorRunning(): void {
   // re-enters the crash loop because the give-up path only suppresses the
   // setTimeout respawn — not the lazy spawn from this entrypoint.
   if (state.childCrashed) return;
-  // Held for a lock: a start now would fork a child that opens the databases
-  // the lock is closing. `resumeProcessor` starts it.
-  if (state.suspended) {
-    log.debug('Not starting the processor: it is suspended until the instance is unlocked');
+  // Held: a start now would fork a child that opens the databases a lock is
+  // closing, or claims jobs while a wipe empties them. `resumeProcessor`
+  // starts it.
+  if (getHolders().size > 0) {
+    log.debug('Not starting the processor: it is held', { holders: [...getHolders()] });
+    state.startWhenReleased = true;
     return;
   }
   // A stop still draining: start again once it has finished.
@@ -552,12 +592,20 @@ export function ensureProcessorRunning(): void {
  * does, and hand back through the ordinary failure path whatever it did not
  * finish. The stop lasts until the processor is started again
  * (`ensureProcessorRunning`); its exit neither respawns the child nor counts
- * against the crash budget. Resolves once the child is gone.
+ * against the crash budget. While something holds the processor
+ * ({@link suspendProcessor}), it also cancels the start due at the release.
+ * Resolves once the child is gone, or has been killed and given a moment to go.
  */
-export function stopProcessor(
-  abandonReason = 'The Tasks Queue was stopped before the job finished',
-): Promise<void> {
-  return stopChild(() => abandonInFlightJobs(abandonReason), 'Processor stopped on request');
+export function stopProcessor(): Promise<void> {
+  const holders = getHolders();
+  if (holders.size > 0 && !isJobChild()) {
+    log.debug('Processor stopped on request while it is held; it stays stopped after the release', { holders: [...holders] });
+    getState().startWhenReleased = false;
+  }
+  return stopChild(
+    () => abandonInFlightJobs('The Tasks Queue was stopped before the job finished'),
+    'Processor stopped on request',
+  );
 }
 
 /**
@@ -605,7 +653,7 @@ export const CODE_RESTART_IDLE_POLL_MS = 250;
 function runningForCodeRestart(child: ChildProcess): boolean {
   const state = getState();
   return state.child === child && !child.killed &&
-    !state.shuttingDown && !state.suspended && !state.stopped && !state.stopping;
+    !state.shuttingDown && getHolders().size === 0 && !state.stopped && !state.stopping;
 }
 
 /**
@@ -698,46 +746,79 @@ async function restartIdleChildForCodeChange(changedFiles: string): Promise<void
 }
 
 /**
- * Stop the processor because the instance is being locked, and hold it
- * stopped. The job child has its own keyed handles on all three databases and
- * a copy of the key in its environment, so a lock that left it running would
- * lock only this process.
+ * Stop the processor and hold it stopped, for a lock or for a wipe
+ * (`withJobsSuspended`, `suspension.ts`). The job child has its own keyed
+ * handles on all three databases and a copy of the key in its environment, so
+ * a lock that left it running would lock only this process. And a job that
+ * ran through a wipe would write what it made of the old data into the new.
  *
- * Call it BEFORE the databases are suspended: it stops the child the way
+ * Call it BEFORE the databases are closed or emptied: it stops the child the way
  * `stopProcessor` does, then waits for this process to finish applying what
  * the child's jobs wrote and for the post-commit hooks those applies started,
- * all of which need the databases open. Resolves once nothing here will touch
- * a database again.
+ * all of which need the databases open.
  *
- * Unlike a plain stop, no start gets through until {@link resumeProcessor}.
+ * Resolves true once no child is left and nothing here will touch a database
+ * again. Resolves false when a child is still there although it was killed:
+ * it can then still send a result, which this process would apply. The hold
+ * is in place either way. A wipe must not begin on false; a lock goes on.
+ *
+ * Unlike a plain stop, no start gets through until every holder has called
+ * {@link resumeProcessor}: a lock and a restore cannot release each other.
  * An enqueue or a poll that wakes the processor in the moment between the
  * child's exit and the key leaving memory would otherwise fork a new child
  * with the key.
  */
-export async function suspendProcessor(): Promise<void> {
-  if (isJobChild()) return;
+export async function suspendProcessor(holder: SuspensionHolder): Promise<boolean> {
+  // The job child has no processor to stop, and cannot stop the server's.
+  if (isJobChild()) return false;
 
   const state = getState();
-  state.suspended = true;
-  log.info('Suspending the background-job processor for a lock');
-  await stopProcessor();
+  const holders = getHolders();
+  if (holders.size === 0) {
+    state.startWhenReleased = !state.stopped && (!!state.child || !!state.respawnDue);
+  }
+  holders.add(holder);
+  log.info('Suspending the background-job processor', { holder, startWhenReleased: state.startWhenReleased });
+  // Not `stopProcessor`: that is Stop Queue, which cancels the start at the release.
+  await stopChild(
+    () => abandonInFlightJobs('Background jobs were stopped before the job finished'),
+    'Processor stopped for a suspension',
+  );
+  // Asked before the wait: what a child sent before it closed is in
+  // `pendingParentWork` by then, so the wait covers it. One that closes during
+  // the wait needs another.
+  let childGone = getOpenChildren().size === 0;
   await settleParentWork();
-  log.info('Background-job processor suspended', { childGone: !state.child });
+  if (!childGone && getOpenChildren().size === 0) {
+    childGone = true;
+    await settleParentWork();
+  }
+  if (childGone) log.info('Background-job processor suspended', { holder });
+  else log.warn('Background-job processor held, but its child has not gone', { holder });
+  return childGone;
 }
 
 /**
- * End a {@link suspendProcessor} and start the processor again. A no-op when
- * the processor was never suspended (a start that began locked: start-up
- * itself starts the processor once the key arrives).
+ * End one holder's {@link suspendProcessor}. When it was the last, start the
+ * processor again if it was running when it was stopped or a start was asked
+ * for since; a queue that was stopped on purpose stays stopped. A no-op for a
+ * holder that holds nothing (a start that began locked: start-up itself
+ * starts the processor once the key arrives).
  */
-export function resumeProcessor(): void {
+export function resumeProcessor(holder: SuspensionHolder): void {
   if (isJobChild()) return;
 
   const state = getState();
-  if (!state.suspended) return;
-  state.suspended = false;
-  log.info('Resuming the background-job processor after an unlock');
-  ensureProcessorRunning();
+  const holders = getHolders();
+  if (!holders.delete(holder)) return;
+  if (holders.size > 0) {
+    log.debug('The background-job processor stays stopped: something else holds it', { holder, holders: [...holders] });
+    return;
+  }
+  const start = state.startWhenReleased === true;
+  state.startWhenReleased = false;
+  log.info('Background-job processor released', { holder, starting: start });
+  if (start) ensureProcessorRunning();
 }
 
 export function isProcessorRunning(): boolean {

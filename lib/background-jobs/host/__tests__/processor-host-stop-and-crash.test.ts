@@ -20,7 +20,7 @@
  * `suspendProcessor` stops it, waits for this process to finish applying its
  * results, and holds it stopped until `resumeProcessor` — a plain stop would
  * be undone by the next enqueue or poll, which could land before the key had
- * left memory.
+ * left memory. A wipe holds it the same way (S4.P2), each under its own name.
  */
 
 import { EventEmitter } from 'events';
@@ -321,13 +321,13 @@ describe('processor host: a child that goes away', () => {
       ensureProcessorRunning();
       const child = children[0];
 
-      const suspended = suspendProcessor();
+      const suspended = suspendProcessor('lock');
       expect(stopDispatcher).toHaveBeenCalled();
       expect(child.send).toHaveBeenCalledWith({ type: 'shutdown' });
       expect(settlePostCommitWork).not.toHaveBeenCalled();
 
       childGoesAway(child, 0);
-      await suspended;
+      await expect(suspended).resolves.toBe(true);
 
       expect(abandonInFlightJobs).toHaveBeenCalledTimes(1);
       // The applies and their post-commit hooks need the databases, which the
@@ -338,7 +338,7 @@ describe('processor host: a child that goes away', () => {
 
     it('holds: nothing that wakes the processor forks a child until it is resumed', async () => {
       ensureProcessorRunning();
-      const suspended = suspendProcessor();
+      const suspended = suspendProcessor('lock');
       childGoesAway(children[0], 0);
       await suspended;
 
@@ -355,7 +355,7 @@ describe('processor host: a child that goes away', () => {
       // A plain stop honours such a start. Here the key is about to leave
       // memory, and the child it forked would have kept a copy.
       ensureProcessorRunning();
-      const suspended = suspendProcessor();
+      const suspended = suspendProcessor('lock');
 
       ensureProcessorRunning();
       childGoesAway(children[0], 0);
@@ -366,7 +366,7 @@ describe('processor host: a child that goes away', () => {
     });
 
     it('holds with no child running, too', async () => {
-      await suspendProcessor();
+      await suspendProcessor('lock');
 
       ensureProcessorRunning();
 
@@ -375,11 +375,11 @@ describe('processor host: a child that goes away', () => {
 
     it('starts again when resumed', async () => {
       ensureProcessorRunning();
-      const suspended = suspendProcessor();
+      const suspended = suspendProcessor('lock');
       childGoesAway(children[0], 0);
       await suspended;
 
-      resumeProcessor();
+      resumeProcessor('lock');
 
       expect(mockFork).toHaveBeenCalledTimes(2);
       expect(startDispatcher).toHaveBeenCalledTimes(2);
@@ -389,9 +389,128 @@ describe('processor host: a child that goes away', () => {
     it('a resume with nothing suspended starts nothing', () => {
       // A start that began locked: start-up itself starts the processor, at
       // its own point in the sequence.
-      resumeProcessor();
+      resumeProcessor('lock');
 
       expect(mockFork).not.toHaveBeenCalled();
+    });
+
+    it('leaves a queue that was stopped on purpose stopped, unless a start was asked for meanwhile', async () => {
+      ensureProcessorRunning();
+      const stopped = stopProcessor();
+      childGoesAway(children[0], 0);
+      await stopped;
+
+      await suspendProcessor('lock');
+      resumeProcessor('lock');
+      expect(mockFork).toHaveBeenCalledTimes(1);
+
+      await suspendProcessor('lock');
+      ensureProcessorRunning();
+      resumeProcessor('lock');
+      expect(mockFork).toHaveBeenCalledTimes(2);
+    });
+
+    it('a Stop Queue pressed while it holds lasts past the release, until a start is asked for', async () => {
+      ensureProcessorRunning();
+      const suspended = suspendProcessor('restore:one');
+      // Pressed while the child still drains, after a start was asked for.
+      ensureProcessorRunning();
+      const stopped = stopProcessor();
+      childGoesAway(children[0], 0);
+      await Promise.all([suspended, stopped]);
+
+      resumeProcessor('restore:one');
+      await jest.advanceTimersByTimeAsync(RESTART_BACKOFF_MS);
+      expect(mockFork).toHaveBeenCalledTimes(1);
+
+      // Pressed once the child has gone, and followed by an enqueue.
+      ensureProcessorRunning();
+      expect(mockFork).toHaveBeenCalledTimes(2);
+      const again = suspendProcessor('restore:two');
+      childGoesAway(children[1], 0);
+      await again;
+      await stopProcessor();
+      ensureProcessorRunning();
+      resumeProcessor('restore:two');
+      expect(mockFork).toHaveBeenCalledTimes(3);
+    });
+
+    it('says whether the child is gone, for as long as one that was killed has not closed', async () => {
+      ensureProcessorRunning();
+      const child = children[0];
+      const suspended = suspendProcessor('restore:one');
+      await jest.advanceTimersByTimeAsync(CHILD_DRAIN_TIMEOUT_MS + CHILD_KILL_GRACE_MS);
+      await expect(suspended).resolves.toBe(false);
+      resumeProcessor('restore:one');
+
+      // Asked again while it lingers: there is nothing left to stop, but it is still there.
+      await expect(suspendProcessor('restore:two')).resolves.toBe(false);
+      // Exited, with its last messages still unread: a result among them would be applied.
+      child.emit('exit', null, 'SIGKILL');
+      await expect(suspendProcessor('restore:three')).resolves.toBe(false);
+      child.emit('close', null, 'SIGKILL');
+      await expect(suspendProcessor('restore:four')).resolves.toBe(true);
+    });
+
+    it('starts the queue again once a child that would not go has gone', async () => {
+      ensureProcessorRunning();
+      const suspended = suspendProcessor('restore:one');
+      await jest.advanceTimersByTimeAsync(CHILD_DRAIN_TIMEOUT_MS + CHILD_KILL_GRACE_MS);
+      await suspended;
+      resumeProcessor('restore:one');
+      expect(mockFork).toHaveBeenCalledTimes(1);
+
+      childGoesAway(children[0], null, 'SIGKILL');
+
+      expect(mockFork).toHaveBeenCalledTimes(2);
+      expect(getProcessorStatus()).toMatchObject({ running: true, childCrashed: false });
+    });
+
+    it('starts again a child that had crashed and was waiting to be respawned', async () => {
+      ensureProcessorRunning();
+      childGoesAway(children[0], 1);
+
+      await suspendProcessor('lock');
+      await jest.advanceTimersByTimeAsync(RESTART_BACKOFF_MS * 2);
+      expect(mockFork).toHaveBeenCalledTimes(1);
+
+      resumeProcessor('lock');
+      expect(mockFork).toHaveBeenCalledTimes(2);
+    });
+
+    it('waits for a crashed child whose last messages have not been read yet', async () => {
+      ensureProcessorRunning();
+      children[0].emit('exit', 1, null);
+      let done = false;
+      const suspended = suspendProcessor('restore:one').then((gone) => { done = true; return gone; });
+      await jest.advanceTimersByTimeAsync(10);
+      expect(done).toBe(false);
+
+      children[0].emit('close', 1, null);
+      await expect(suspended).resolves.toBe(true);
+      expect(abandonInFlightJobs).toHaveBeenCalledTimes(1);
+      resumeProcessor('restore:one');
+    });
+  });
+
+  describe('two holders', () => {
+    it.each([
+      ['restore:one', 'lock'],
+      ['lock', 'restore:one'],
+      ['restore:one', 'restore:two'],
+    ] as const)('%s letting go does not release %s', async (first, second) => {
+      ensureProcessorRunning();
+      const suspended = Promise.all([suspendProcessor(first), suspendProcessor(second)]);
+      childGoesAway(children[0], 0);
+      await suspended;
+
+      resumeProcessor(first);
+      resumeProcessor(first);
+      ensureProcessorRunning();
+      expect(mockFork).toHaveBeenCalledTimes(1);
+
+      resumeProcessor(second);
+      expect(mockFork).toHaveBeenCalledTimes(2);
     });
   });
 });

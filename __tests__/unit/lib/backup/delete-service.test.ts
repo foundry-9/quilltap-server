@@ -28,6 +28,7 @@ jest.mock('@/lib/characters/archive-bundles', () => ({
 
 const mockRawQuery = jest.fn();
 const mockLogEntriesDeleteAll = jest.fn();
+const mockBackgroundJobsDeleteAll = jest.fn();
 jest.mock('@/lib/database/manager', () => ({
   rawQuery: (...args: unknown[]) => mockRawQuery(...args),
 }));
@@ -110,6 +111,7 @@ jest.mock('@/lib/repositories/factory', () => ({
     roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]), delete: jest.fn() },
     folders: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
     wardrobe: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
+    backgroundJobs: { deleteAll: (...args: unknown[]) => mockBackgroundJobsDeleteAll(...args) },
     logEntries: { deleteAll: (...args: unknown[]) => mockLogEntriesDeleteAll(...args) },
     characters: { findAllRaw: (...args: unknown[]) => mockCharactersFindAllRaw(...args) },
     projects: { findAllRaw: (...args: unknown[]) => mockProjectsFindAllRaw(...args) },
@@ -154,10 +156,27 @@ describe('delete-service keepArchivedCharacterBundles', () => {
     mockMemoriesFindByCharacterId.mockResolvedValue([]);
     mockRetireMemories.mockResolvedValue({ retired: 0 });
     mockLogEntriesDeleteAll.mockResolvedValue(0);
+    mockBackgroundJobsDeleteAll.mockResolvedValue(0);
     mockCharactersFindAllRaw.mockResolvedValue([]);
     mockProjectsFindAllRaw.mockResolvedValue([]);
     mockLlmLogsDeleteAll.mockResolvedValue(0);
     mockMainDb.db = null;
+  });
+
+  it('empties the job queue before anything else, and deletes nothing when it cannot (S4.P2)', async () => {
+    mockCharactersFindAllRaw.mockResolvedValue([{ id: 'char-1' }]);
+    await deleteUserData();
+    const queueCleared = mockBackgroundJobsDeleteAll.mock.invocationCallOrder[0];
+    for (const later of [mockRetireMemories, mockLlmLogsDeleteAll, mockCharactersDelete, mockRawQuery]) {
+      expect(queueCleared).toBeLessThan(later.mock.invocationCallOrder[0]);
+    }
+
+    jest.clearAllMocks();
+    mockBackgroundJobsDeleteAll.mockRejectedValue(new Error('database is locked'));
+    await expect(deleteUserData()).rejects.toThrow('database is locked');
+    for (const later of [mockRetireMemories, mockLlmLogsDeleteAll, mockCharactersDelete, mockRawQuery]) {
+      expect(later).not.toHaveBeenCalled();
+    }
   });
 
   it('deletes a character, project and its memories even when their store cannot be read', async () => {

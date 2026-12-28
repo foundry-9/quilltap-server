@@ -38,6 +38,7 @@ import { POST as routePOST } from '@/server/routes/v1/system/restore/route';
 import { restore, previewRestore } from '@/lib/backup/restore-service';
 import { consumeRestoreUpload } from '@/lib/backup/temporary-storage';
 import { IncompleteBackupError } from '@/lib/backup/unread-parts';
+import { JobsStillRunningError } from '@/lib/background-jobs/suspension';
 
 /** The test mocks `@/lib/api/middleware`, so the exported handler takes the request context after the request. */
 const POST = routePOST as unknown as (req: Request, ctx: never) => Promise<Response>;
@@ -89,6 +90,13 @@ describe('a backup that is missing parts (#1001)', () => {
     expect(body).toMatchObject({ code: 'BACKUP_INCOMPLETE', details: { unread: UNREAD } });
     expect(body.error).toContain('the text of the stored documents');
     expect(body.error).toContain('nothing has been deleted');
+  });
+
+  it('answers 409 when a background task could not be stopped, saying nothing was deleted', async () => {
+    jest.mocked(restore).mockRejectedValue(new JobsStillRunningError());
+    const res = await send({});
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'JOBS_STILL_RUNNING', error: expect.stringContaining('nothing has been deleted') });
   });
 
   it('accepts no loss unless the request says so', async () => {

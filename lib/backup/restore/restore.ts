@@ -1,9 +1,9 @@
 /**
  * Restore orchestrator. Extracts the archive once, optionally deletes existing
- * data (replace mode) or remaps every UUID (new-account mode), then re-inserts
- * every entity in dependency order with its backup/remapped id preserved so
- * cross-references stay valid. Per-entity failures are collected as warnings
- * rather than aborting the whole restore.
+ * data (replace mode, with background jobs stopped) or remaps every UUID
+ * (new-account mode), then re-inserts every entity in dependency order with
+ * its backup/remapped id preserved so cross-references stay valid. Per-entity
+ * failures are collected as warnings rather than aborting the whole restore.
  *
  * @module backup/restore/restore
  */
@@ -57,6 +57,7 @@ import type { RestoreOptions, RestoreSummary } from '../types';
 import { UuidRemapper } from '../uuid-remapper';
 import { parseBackupZip, getFileFromExtractedBackup, getArchiveBundleFromExtractedBackup, cleanupDir } from './archive';
 import { readArchiveFile, listNpmPluginsInExtractedBackup } from './archive-guard';
+import { withJobsSuspended } from '@/lib/background-jobs/suspension';
 import { deleteUserData } from './delete-service';
 import { instanceSettingRowsOfArchive } from './archived-settings';
 import {
@@ -205,1830 +206,1849 @@ export async function restore(
 
   moduleLogger.info('Starting restore operation', { mode });
 
-  const warnings: string[] = [];
-
   // Extract zip to temp directory once — all file reads come from disk
-  const { data: parsedData, extractDir, rootFolder } = await parseBackupZip(zipPath);
-  const rootPath = rootFolder ? path.join(extractDir, rootFolder) : extractDir;
+  const archive = await parseBackupZip(zipPath);
 
   try {
-    let data = parsedData;
+    if (mode !== 'replace') return await restoreArchive(archive, options);
 
-    // What the backup itself could not carry whole (#202) is worth repeating.
-    for (const note of parsedData.manifest?.warnings ?? []) {
-      warnings.push(`The backup noted: ${note}`);
-    }
-
-    // For replace mode, delete existing data first. Archived-character
-    // bundles survive by default (spec §4.7) — the restore replaces the
-    // tombstone rows, so what's kept is a loose, importable bundle.
-    //
     // What the backup says it could not read would be deleted with nothing to
     // put in its place, so such a restore is refused here, before the wipe,
     // unless the operator has accepted the loss (#1001).
-    if (mode === 'replace') {
-      assertReplaceKeepsNothingUnread(parsedData.manifest, options.acceptMissingData === true);
-      await deleteUserData({
-        keepArchivedCharacterBundles: options.keepArchivedCharacterBundles !== false,
-      });
-    }
+    assertReplaceKeepsNothingUnread(archive.data.manifest, options.acceptMissingData === true);
 
-    // The store files this instance holds before anything is restored (none after
-    // the wipe of a replace). Step 22q-bis reads only the ones written from here on.
-    // After a replace the wipe has just run, and whatever is there afterwards is the
-    // restore's; beside what is here, a list that could not be made leaves the pass unmade.
-    const linksBeforeRestore = storeLinkIdsNow() ?? (mode === 'replace' ? new Set<string>() : null);
+    // No job runs from before the wipe to the last step: one that did would
+    // write what it made of the old data into the restored data. The jobs the
+    // restore queues itself run once it ends.
+    return await withJobsSuspended('restore', () => restoreArchive(archive, options));
+  } finally {
+    // Always clean up the extracted temp directory
+    await cleanupDir(archive.extractDir);
+  }
+}
 
-    // For new-account mode, remap all UUIDs
-    let wardrobeImagePointerFixes: WardrobeImagePointerFix[] = [];
-    let inventoryImagePointerFixes: ItemImagePointerFix[] = [];
-    let atlasImagePointerFixes: ItemImagePointerFix[] = [];
-    // Kept for the instance settings, whose ids are remapped as they are
-    // written (22o), after every row the backup carries has its new id.
-    let remapper: UuidRemapper | null = null;
-    if (mode === 'new-account') {
-      remapper = new UuidRemapper();
-      // Planned against the original data with the same remapper, so each
-      // pointer resolves to the id its link (or an older backup's row) receives.
-      wardrobeImagePointerFixes = planWardrobeImagePointerFixes(data, remapper);
-      inventoryImagePointerFixes = planInventoryImagePointerFixes(data, remapper);
-      atlasImagePointerFixes = planAtlasImagePointerFixes(data, remapper);
-      data = remapBackupData(data, remapper);
-    }
+/**
+ * Everything after the archive has been read and checked: the wipe of a
+ * replace (or the new ids of an import as new data), then every row and file.
+ */
+async function restoreArchive(
+  archive: Awaited<ReturnType<typeof parseBackupZip>>,
+  options: RestoreOptions,
+): Promise<RestoreSummary> {
+  const { mode } = options;
+  const { data: parsedData, extractDir, rootFolder } = archive;
+  const rootPath = rootFolder ? path.join(extractDir, rootFolder) : extractDir;
+  const warnings: string[] = [];
 
-    const repos = getRepositories();
-    const globalRepos = getRepositories();
+  let data = parsedData;
 
-    // Bug 185: a character's vault and a project's or group's official store
-    // travel in the archive beside the entity, and come back at 22a–22f. The
-    // entities' create paths would mint a fresh store and leave the archive's
-    // orphaned, so each entity whose archived pointer names a carried store is
-    // written bound to it instead (first claim wins; see store-claims.ts). In
-    // new-account mode the pointers were remapped with the stores' own ids.
-    const storeClaims = makeStoreClaimMap(data.docMountPoints || []);
-    // Entities bound to an archived store, kept so a store whose own row fails
-    // to restore at 22a can be replaced before anything reads through it.
-    const boundCharacters: Array<{ character: Character; mountPointId: string }> = [];
-    const boundProjects: Array<{ project: Awaited<ReturnType<typeof globalRepos.projects.createBoundToStore>>; mountPointId: string }> = [];
-    const boundGroups: Array<{ group: Awaited<ReturnType<typeof globalRepos.groups.createBoundToStore>>; mountPointId: string }> = [];
-    const noteStoreFallback = (kind: StoreOwnerKind, id: string, name: string, claim: StoreClaim): void => {
-      if (claim.bound || claim.reason === 'no-pointer') return;
-      const why =
-        claim.reason === 'not-carried'
-          ? 'the backup does not carry the store it pointed at'
-          : claim.reason === 'wrong-kind'
-            ? 'the store it pointed at is the wrong kind'
-            : `its store is already claimed by ${claim.claimedBy?.kind} ${claim.claimedBy?.id}`;
-      warnings.push(`The ${kind} "${name}" was given a fresh, empty store because ${why}`);
-      moduleLogger.warn('Restored entity falls back to a fresh store', { kind, id, reason: claim.reason, claimedBy: claim.claimedBy });
-    };
+  // What the backup itself could not carry whole (#202) is worth repeating.
+  for (const note of parsedData.manifest?.warnings ?? []) {
+    warnings.push(`The backup noted: ${note}`);
+  }
 
-    // Restore in dependency order
-    // All entities preserve their backup/remapped IDs via CreateOptions.id,
-    // so cross-references (characterId in participants, tags, etc.) are already correct.
-    //
-    // Every row goes in through the one insert policy (`lib/backup/insert-policy.ts`)
-    // under its backup id, and every count in the summary is a tally of
-    // outcomes — never the length of the array the backup carried.
-    const restoreRow = async (
-      tally: OutcomeTally,
-      kind: string,
-      label: string,
-      id: string,
-      create: () => Promise<unknown>,
-      findExisting?: () => Promise<{ id: string } | null>,
-    ): Promise<InsertOutcome> =>
-      tally.add(await insertUnderPolicy({
-        kind,
-        label,
-        incomingId: id,
-        strategy: 'skip',
-        preserveIds: true,
-        findExisting,
-        create: async () => {
-          await create();
-          return { id };
-        },
-        warnings,
-        action: 'restore',
-      }));
-
-    // 1. Tags (no dependencies)
-    const tagTally = new OutcomeTally();
-    for (const tag of data.tags) {
-      const { createdAt, updatedAt, ...tagData } = withoutLegacyOwner(tag);
-      await restoreRow(tagTally, 'tag', tag.name, tag.id, () =>
-        repos.tags.create({ ...tagData, nameLower: tagData.nameLower || tagData.name.toLowerCase() }, { id: tag.id, ...archivedTimestamps(tag) }));
-    }
-
-    // 2–4. Connection, image and embedding profiles (no entity dependencies,
-    // but have tag refs): the one profile restore loop, per kind in order.
-    const profileTallies = {} as Record<ProfileKind, OutcomeTally>;
-    for (const kind of PROFILE_KINDS) {
-      const base = profileKindBase(kind);
-      const tally = new OutcomeTally();
-      profileTallies[kind] = tally;
-      await restoreProfilesOfKind(base, data[base.bundleKey] as DefaultableProfile[], mode, {
-        repos,
-        restoreRow: (label, id, create) => restoreRow(tally, base.noun, label, id, create),
-        archivedTimestamps,
-      });
-    }
-
-    // 5. Files — DEFERRED to step 22a-bis (after doc-store mounts exist).
-    // Every user file now lands in a document store: project-bound files go
-    // through the project-store bridge, project-less files through the Quilltap
-    // Uploads bridge. Neither target can resolve at this point in the restore —
-    // projects arrive at 13, and the mount-point rows (including the Quilltap
-    // Uploads mount, which `deleteUserData` truncates in replace mode while
-    // deliberately leaving its `instance_settings` pointer dangling) arrive at
-    // 22a. Restoring here worked only when the target instance happened to
-    // already hold those stores; into a fresh or wiped instance — the
-    // disaster-recovery case — not one byte landed.
-
-    // 6. Characters. One bound to its archived vault is written as a slim row
-    // only; its vault arrives at 22a–22f, so nothing may read it through the
-    // overlay before then (memories below check ownership by id for that
-    // reason). Anything else is created with a fresh vault, as before.
-    const restoredCharacterIds = new Set<string>();
-    const characterTally = new OutcomeTally();
-    for (const character of data.characters) {
-      const outcome = await restoreRow(characterTally, 'character', character.name, character.id, async () => {
-        const { createdAt, updatedAt, ...charData } = withoutLegacyOwner(character);
-        const claim = storeClaims.claim('character', character.id, character.characterDocumentMountPointId);
-        if (claim.bound) {
-          const created = await globalRepos.characters.createBoundToStore(
-            charData,
-            claim.mountPointId,
-            { id: character.id, ...archivedTimestamps(character) }
-          );
-          // Keep the backup's own record: it carries the content, which the
-          // fallback at 22a-i needs if the vault fails to arrive.
-          boundCharacters.push({ character: { ...created, ...charData, id: created.id }, mountPointId: claim.mountPointId });
-        } else {
-          noteStoreFallback('character', character.id, character.name, claim);
-          await repos.characters.create(charData, { id: character.id, ...archivedTimestamps(character) });
-        }
-      });
-      if (outcome.status === 'created') restoredCharacterIds.add(character.id);
-    }
-
-    // 7. Chats (with messages)
-    let messagesRestored = 0;
-    let systemEventsRestored = 0;
-    const chatTally = new OutcomeTally();
-    for (const chat of data.chats) {
-      await restoreRow(chatTally, 'chat', chat.title, chat.id, async () => {
-        const { createdAt, updatedAt, messages, ...bundledChat } = withoutLegacyOwner(chat);
-        // Cursors travel on the chat under their legacy names; they are written
-        // to memory_extraction_cursors once the chat exists.
-        const { chat: chatData, cursors } = takeBundleCursors(bundledChat);
-        // A backup taken before bug 158 holds the chat's scenario in
-        // `contextSummary` as well as `scenarioText`. Restoring the instance
-        // exactly would restore the defect with it, and the migration that
-        // cleared those rows will not run again — so it is corrected on the way
-        // in. The scenario itself is untouched.
-        // A backup from before the three Concierge states carries only the
-        // legacy pair; derive the state so the restored chat keeps its behaviour.
-        const createdChat = await repos.chats.create(withConciergeModeFromLegacy(stripScenarioSeededSummary(chatData)), { id: chat.id, ...archivedTimestamps(chat) });
-        await restoreBundleCursors(createdChat.id, cursors);
-
-        // Add messages to the chat. A backup from a version that still wrote
-        // retired event rows (`context-summary`) may carry them; they are
-        // skipped, not failed.
-        const keptMessages = messages.filter((message) => !isRetiredChatEventType(message.type));
-        if (keptMessages.length < messages.length) {
-          moduleLogger.debug('Skipping retired chat event rows in the backup', {
-            chatId: chat.id,
-            skipped: messages.length - keptMessages.length,
-          });
-        }
-        // A system event (what a background task spent) is replayed beside the
-        // messages; `addMessage` leaves the chat's own totals alone for it, and
-        // it is not counted as a message here either (#989).
-        for (const message of keptMessages) {
-          try {
-            await repos.chats.addMessage(createdChat.id, message);
-            if (isMessageRow(message)) messagesRestored++;
-            else systemEventsRestored++;
-          } catch (msgError) {
-            moduleLogger.warn('Failed to restore message', { chatId: chat.id, error: getErrorMessage(msgError) });
-            warnings.push(`Failed to restore message in chat "${chat.title}": ${publicErrorMessage(msgError)}`);
-          }
-        }
-
-        // `addMessage` stamps `lastMessageAt` with the wall clock, so replaying
-        // a transcript dates every restored chat to the instant of the restore
-        // — which is the timestamp every list sorts and displays by, so the
-        // whole history would land in one flat heap. Re-derive it from the
-        // transcript we just wrote, under the one predicate that defines it
-        // (`lib/chat/chat-activity.ts`). Null when no character ever posted,
-        // where readers fall back to `createdAt`. `addMessage` stamps
-        // `updatedAt` the same way, so the archive's own value goes back on in
-        // the same write (#454). So do the turn queue and the cycle's order,
-        // which the replay struck every past speaker from.
-        try {
-          const { updatedAt: archivedUpdatedAt } = archivedTimestamps(chat);
-          await repos.chats.update(createdChat.id, {
-            lastMessageAt: await repos.chats.getLastPlayedMessageAt(createdChat.id),
-            ...archivedRotationOf(chat),
-            ...(archivedUpdatedAt ? { updatedAt: archivedUpdatedAt } : {}),
-          });
-        } catch (stampError) {
-          moduleLogger.warn('Failed to restore last-activity date and turn order', { chatId: chat.id, error: getErrorMessage(stampError) });
-          warnings.push(`Failed to restore the last-activity date and turn order of chat "${chat.title}": ${publicErrorMessage(stampError)}`);
-        }
-      });
-    }
-    moduleLogger.debug('Restored chat transcripts', { messages: messagesRestored, systemEvents: systemEventsRestored });
-
-    // 9. Memories
-    // IDs are preserved during creation, so characterId/aboutCharacterId already point
-    // to the correct (preserved) character IDs — no remapping needed.
-    //
-    // Ownership is checked against the characters just restored rather than by
-    // a hydrated character read, which goes through the vault overlay
-    // and would throw for a character bound to a vault not yet restored (22a).
-    //
-    // The memory's own id is preserved too, and that matters: memories reference
-    // each other through `relatedMemoryIds`, which uuid-remap rewrites in lockstep
-    // with `id` for new-account restores. Letting the repository mint a fresh id
-    // here would leave every one of those edges pointing at a memory that no longer
-    // exists, quietly flattening the Commonplace Book's graph on restore.
-    const memoryTally = new OutcomeTally();
-    // A character this restore wrote is the target user's; any other must
-    // already exist, read raw (no overlay) and remembered.
-    const memoryOwnerChecks = new Map<string, boolean>();
-    const memoryOwnerIsTargetUser = async (characterId: string): Promise<boolean> => {
-      if (restoredCharacterIds.has(characterId)) return true;
-      let owned = memoryOwnerChecks.get(characterId);
-      if (owned === undefined) {
-        owned = (await globalRepos.characters.findByIdRaw(characterId)) !== null;
-        memoryOwnerChecks.set(characterId, owned);
-      }
-      return owned;
-    };
-    // An archive written before Phase B of the memory refactor carries the
-    // retired vector mirror beside the rows. The row is the only copy now, so
-    // a memory that arrived without an embedding takes the mirror's.
-    const legacyVectors = new Map((data.vectorEntries || []).map((e) => [e.id, e.embedding]));
-    let legacyVectorsAdopted = 0;
-    const charactersWithRestoredMemories = new Set<string>();
-    for (const memory of data.memories) {
-      await restoreRow(memoryTally, 'memory', memory.id, memory.id, async () => {
-        const { id, createdAt, updatedAt, ...memoryData } = memory;
-
-        // Strip legacy personaId from old backups (column no longer exists)
-        const { personaId: _legacyPersonaId, ...cleanMemoryData } = memoryData as Record<string, unknown>;
-        // Pre-fix backups wrote embeddings as index-keyed objects (bug 181).
-        const decodedEmbedding = decodeIndexKeyedEmbedding(cleanMemoryData.embedding);
-        if (decodedEmbedding !== cleanMemoryData.embedding) {
-          moduleLogger.debug('Decoded index-keyed memory embedding', {
-            memoryId: id,
-            dimensions: (decodedEmbedding as number[]).length,
-          });
-          cleanMemoryData.embedding = decodedEmbedding;
-        }
-        const legacy = legacyVectors.get(id);
-        const hasEmbedding = Array.isArray(cleanMemoryData.embedding) && cleanMemoryData.embedding.length > 0;
-        const adoptsLegacyVector = !hasEmbedding && Array.isArray(legacy) && legacy.length > 0;
-        if (adoptsLegacyVector) {
-          cleanMemoryData.embedding = legacy;
-        }
-        if (!(await memoryOwnerIsTargetUser(cleanMemoryData.characterId as string))) {
-          throw new Error('Character not found or access denied');
-        }
-        await globalRepos.memories.create(cleanMemoryData as Parameters<typeof globalRepos.memories.create>[0], { id, ...archivedTimestamps(memory) });
-        charactersWithRestoredMemories.add(memory.characterId);
-        if (adoptsLegacyVector) legacyVectorsAdopted++;
-      });
-    }
-    // The index is the rows just written; drop any cached copy so the next
-    // search reads them. The job child keeps its own copies, and jobs go on
-    // running during a restore: one that searched while the rows were being
-    // written cached a partial index, so the child is told as well (#1012).
-    memoryIndex.reloadAll();
-    for (const characterId of charactersWithRestoredMemories) {
-      dropChildMemoryIndex(characterId);
-    }
-    moduleLogger.debug('Restored memories', {
-      total: data.memories.length,
-      restored: memoryTally.written,
-      characters: charactersWithRestoredMemories.size,
-      legacyVectorsAdopted,
+  // For replace mode, delete existing data first. Archived-character
+  // bundles survive by default (spec §4.7) — the restore replaces the
+  // tombstone rows, so what's kept is a loose, importable bundle.
+  if (mode === 'replace') {
+    await deleteUserData({
+      keepArchivedCharacterBundles: options.keepArchivedCharacterBundles !== false,
     });
+  }
 
-    // 10–11. Prompt and roleplay templates (user-created only). Restored
-    // under their backup ids like every other row, so the chats, characters,
-    // projects and settings that name a template still find it (#190). A row
-    // already holding the id is kept and the backup's skipped.
-    const promptTemplateTally = new OutcomeTally();
-    for (const template of data.promptTemplates) {
-      const { id, createdAt, updatedAt, ...templateData } = withoutLegacyOwner(template);
-      await restoreRow(promptTemplateTally, 'prompt template', template.name, template.id,
-        () => globalRepos.promptTemplates.create(templateData, { id: template.id, ...archivedTimestamps(template) }),
-        () => globalRepos.promptTemplates.findById(template.id));
-    }
-    const roleplayTemplateTally = new OutcomeTally();
-    for (const template of data.roleplayTemplates) {
-      const { id, createdAt, updatedAt, ...templateData } = withoutLegacyOwner(template);
-      await restoreRow(roleplayTemplateTally, 'roleplay template', template.name, template.id,
-        () => globalRepos.roleplayTemplates.create(templateData, { id: template.id, ...archivedTimestamps(template) }),
-        () => globalRepos.roleplayTemplates.findById(template.id));
-    }
+  // The store files this instance holds before anything is restored (none after
+  // the wipe of a replace). Step 22q-bis reads only the ones written from here on.
+  // After a replace the wipe has just run, and whatever is there afterwards is the
+  // restore's; beside what is here, a list that could not be made leaves the pass unmade.
+  const linksBeforeRestore = storeLinkIdsNow() ?? (mode === 'replace' ? new Set<string>() : null);
 
-    // 12. Provider Models (global cache)
-    const providerModelsTally = new OutcomeTally();
-    for (const model of data.providerModels) {
-      await restoreRow(providerModelsTally, 'provider model', String(model.modelId), model.id, async () => {
-        const { id, createdAt, updatedAt, ...modelData } = model;
-        await globalRepos.providerModels.upsertModel(modelData);
-      });
-    }
+  // For new-account mode, remap all UUIDs
+  let wardrobeImagePointerFixes: WardrobeImagePointerFix[] = [];
+  let inventoryImagePointerFixes: ItemImagePointerFix[] = [];
+  let atlasImagePointerFixes: ItemImagePointerFix[] = [];
+  // Kept for the instance settings, whose ids are remapped as they are
+  // written (22o), after every row the backup carries has its new id.
+  let remapper: UuidRemapper | null = null;
+  if (mode === 'new-account') {
+    remapper = new UuidRemapper();
+    // Planned against the original data with the same remapper, so each
+    // pointer resolves to the id its link (or an older backup's row) receives.
+    wardrobeImagePointerFixes = planWardrobeImagePointerFixes(data, remapper);
+    inventoryImagePointerFixes = planInventoryImagePointerFixes(data, remapper);
+    atlasImagePointerFixes = planAtlasImagePointerFixes(data, remapper);
+    data = remapBackupData(data, remapper);
+  }
 
-    // 13. Projects. Bound to the archived official store when the archive
-    // carries it (bug 185) — slim row only, no fresh store and no link; the
-    // archive's link rows arrive at 22h. Otherwise a fresh store, as before.
-    const projectTally = new OutcomeTally();
-    for (const project of data.projects) {
-      await restoreRow(projectTally, 'project', project.name, project.id, async () => {
-        // userId no longer exists on Project (projects are global).
-        const { createdAt, updatedAt, ...projectData } = project;
-        const claim = storeClaims.claim('project', project.id, project.officialMountPointId);
-        if (claim.bound) {
-          const created = await globalRepos.projects.createBoundToStore(projectData, claim.mountPointId, { id: project.id, ...archivedTimestamps(project) });
-          boundProjects.push({ project: created, mountPointId: claim.mountPointId });
-        } else {
-          noteStoreFallback('project', project.id, project.name, claim);
-          await repos.projects.create(projectData, { id: project.id, ...archivedTimestamps(project) });
-        }
-      });
-    }
+  const repos = getRepositories();
+  const globalRepos = getRepositories();
 
-    // 13a. Groups — parallel to projects: a slim row bound to the archived
-    // official store when the archive carries it, otherwise `groups.create`
-    // provisions a fresh store and writes the hydrated description /
-    // instructions / state / properties into it. Membership and
-    // additional-store links are restored later (22h-i / 22h-ii), once
-    // doc-mount points exist.
-    const groupTally = new OutcomeTally();
-    for (const group of data.groups || []) {
-      await restoreRow(groupTally, 'group', group.name, group.id, async () => {
-        const { createdAt, updatedAt, ...groupData } = group;
-        const claim = storeClaims.claim('group', group.id, group.officialMountPointId);
-        if (claim.bound) {
-          const created = await globalRepos.groups.createBoundToStore(groupData, claim.mountPointId, { id: group.id, ...archivedTimestamps(group) });
-          boundGroups.push({ group: created, mountPointId: claim.mountPointId });
-        } else {
-          noteStoreFallback('group', group.id, group.name, claim);
-          await repos.groups.create(groupData, { id: group.id, ...archivedTimestamps(group) });
-        }
-      });
-    }
+  // Bug 185: a character's vault and a project's or group's official store
+  // travel in the archive beside the entity, and come back at 22a–22f. The
+  // entities' create paths would mint a fresh store and leave the archive's
+  // orphaned, so each entity whose archived pointer names a carried store is
+  // written bound to it instead (first claim wins; see store-claims.ts). In
+  // new-account mode the pointers were remapped with the stores' own ids.
+  const storeClaims = makeStoreClaimMap(data.docMountPoints || []);
+  // Entities bound to an archived store, kept so a store whose own row fails
+  // to restore at 22a can be replaced before anything reads through it.
+  const boundCharacters: Array<{ character: Character; mountPointId: string }> = [];
+  const boundProjects: Array<{ project: Awaited<ReturnType<typeof globalRepos.projects.createBoundToStore>>; mountPointId: string }> = [];
+  const boundGroups: Array<{ group: Awaited<ReturnType<typeof globalRepos.groups.createBoundToStore>>; mountPointId: string }> = [];
+  const noteStoreFallback = (kind: StoreOwnerKind, id: string, name: string, claim: StoreClaim): void => {
+    if (claim.bound || claim.reason === 'no-pointer') return;
+    const why =
+      claim.reason === 'not-carried'
+        ? 'the backup does not carry the store it pointed at'
+        : claim.reason === 'wrong-kind'
+          ? 'the store it pointed at is the wrong kind'
+          : `its store is already claimed by ${claim.claimedBy?.kind} ${claim.claimedBy?.id}`;
+    warnings.push(`The ${kind} "${name}" was given a fresh, empty store because ${why}`);
+    moduleLogger.warn('Restored entity falls back to a fresh store', { kind, id, reason: claim.reason, claimedBy: claim.claimedBy });
+  };
 
-    // 14. LLM Logs
-    const llmLogTally = new OutcomeTally();
-    if (isLLMLogsDegraded()) {
-      moduleLogger.warn('Skipping LLM logs restore — logs database is in degraded mode');
-      warnings.push('LLM logs were not restored because the logs database is in degraded mode');
-    } else {
-      for (const log of data.llmLogs) {
-        const { id, createdAt, ...logData } = withoutLegacyOwner(log);
-        await restoreRow(llmLogTally, 'LLM log', log.id, log.id, () => repos.llmLogs.create(logData, { id, createdAt }));
+  // Restore in dependency order
+  // All entities preserve their backup/remapped IDs via CreateOptions.id,
+  // so cross-references (characterId in participants, tags, etc.) are already correct.
+  //
+  // Every row goes in through the one insert policy (`lib/backup/insert-policy.ts`)
+  // under its backup id, and every count in the summary is a tally of
+  // outcomes — never the length of the array the backup carried.
+  const restoreRow = async (
+    tally: OutcomeTally,
+    kind: string,
+    label: string,
+    id: string,
+    create: () => Promise<unknown>,
+    findExisting?: () => Promise<{ id: string } | null>,
+  ): Promise<InsertOutcome> =>
+    tally.add(await insertUnderPolicy({
+      kind,
+      label,
+      incomingId: id,
+      strategy: 'skip',
+      preserveIds: true,
+      findExisting,
+      create: async () => {
+        await create();
+        return { id };
+      },
+      warnings,
+      action: 'restore',
+    }));
+
+  // 1. Tags (no dependencies)
+  const tagTally = new OutcomeTally();
+  for (const tag of data.tags) {
+    const { createdAt, updatedAt, ...tagData } = withoutLegacyOwner(tag);
+    await restoreRow(tagTally, 'tag', tag.name, tag.id, () =>
+      repos.tags.create({ ...tagData, nameLower: tagData.nameLower || tagData.name.toLowerCase() }, { id: tag.id, ...archivedTimestamps(tag) }));
+  }
+
+  // 2–4. Connection, image and embedding profiles (no entity dependencies,
+  // but have tag refs): the one profile restore loop, per kind in order.
+  const profileTallies = {} as Record<ProfileKind, OutcomeTally>;
+  for (const kind of PROFILE_KINDS) {
+    const base = profileKindBase(kind);
+    const tally = new OutcomeTally();
+    profileTallies[kind] = tally;
+    await restoreProfilesOfKind(base, data[base.bundleKey] as DefaultableProfile[], mode, {
+      repos,
+      restoreRow: (label, id, create) => restoreRow(tally, base.noun, label, id, create),
+      archivedTimestamps,
+    });
+  }
+
+  // 5. Files — DEFERRED to step 22a-bis (after doc-store mounts exist).
+  // Every user file now lands in a document store: project-bound files go
+  // through the project-store bridge, project-less files through the Quilltap
+  // Uploads bridge. Neither target can resolve at this point in the restore —
+  // projects arrive at 13, and the mount-point rows (including the Quilltap
+  // Uploads mount, which `deleteUserData` truncates in replace mode while
+  // deliberately leaving its `instance_settings` pointer dangling) arrive at
+  // 22a. Restoring here worked only when the target instance happened to
+  // already hold those stores; into a fresh or wiped instance — the
+  // disaster-recovery case — not one byte landed.
+
+  // 6. Characters. One bound to its archived vault is written as a slim row
+  // only; its vault arrives at 22a–22f, so nothing may read it through the
+  // overlay before then (memories below check ownership by id for that
+  // reason). Anything else is created with a fresh vault, as before.
+  const restoredCharacterIds = new Set<string>();
+  const characterTally = new OutcomeTally();
+  for (const character of data.characters) {
+    const outcome = await restoreRow(characterTally, 'character', character.name, character.id, async () => {
+      const { createdAt, updatedAt, ...charData } = withoutLegacyOwner(character);
+      const claim = storeClaims.claim('character', character.id, character.characterDocumentMountPointId);
+      if (claim.bound) {
+        const created = await globalRepos.characters.createBoundToStore(
+          charData,
+          claim.mountPointId,
+          { id: character.id, ...archivedTimestamps(character) }
+        );
+        // Keep the backup's own record: it carries the content, which the
+        // fallback at 22a-i needs if the vault fails to arrive.
+        boundCharacters.push({ character: { ...created, ...charData, id: created.id }, mountPointId: claim.mountPointId });
+      } else {
+        noteStoreFallback('character', character.id, character.name, claim);
+        await repos.characters.create(charData, { id: character.id, ...archivedTimestamps(character) });
       }
-    }
+    });
+    if (outcome.status === 'created') restoredCharacterIds.add(character.id);
+  }
 
-    // 15. Plugin Configs
-    let pluginConfigsRestored = 0;
-    let pluginChoicesRestored = 0;
-    for (const config of data.pluginConfigs || []) {
-      try {
-        const { id, createdAt, updatedAt, _redactedKeys, ...configData } = config;
-        // The on/off choice goes through its one writer, on as well as off:
-        // without it a plugin the user had switched off silently came back
-        // on after a restore (#609). The plugins are reloaded once below.
-        if (typeof configData.enabled === 'boolean') {
-          await persistPluginEnablement(configData.pluginName, configData.enabled);
-          pluginChoicesRestored++;
-        }
-        // Use upsert to merge with existing configs or create new ones.
-        await globalRepos.pluginConfigs.upsertForPlugin(configData.pluginName, configData.config as Record<string, unknown>);
-        pluginConfigsRestored++;
-        const redacted = _redactedKeys ?? [];
-        if (redacted.length > 0) {
-          moduleLogger.debug('Restored plugin config without its secrets', { pluginName: config.pluginName, redacted });
-          warnings.push(
-            redacted.includes('*')
-              ? `Plugin "${config.pluginName}" was backed up without its settings because its manifest was unavailable; re-enter them.`
-              : `Plugin "${config.pluginName}" was restored without these secret settings: ${redacted.join(', ')}. Re-enter them.`
-          );
-        }
-      } catch (error) {
-        warnings.push(`Failed to restore plugin config for "${config.pluginName}": ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to restore plugin config', { pluginName: config.pluginName, error });
-      }
-    }
+  // 7. Chats (with messages)
+  let messagesRestored = 0;
+  let systemEventsRestored = 0;
+  const chatTally = new OutcomeTally();
+  for (const chat of data.chats) {
+    await restoreRow(chatTally, 'chat', chat.title, chat.id, async () => {
+      const { createdAt, updatedAt, messages, ...bundledChat } = withoutLegacyOwner(chat);
+      // Cursors travel on the chat under their legacy names; they are written
+      // to memory_extraction_cursors once the chat exists.
+      const { chat: chatData, cursors } = takeBundleCursors(bundledChat);
+      // A backup taken before bug 158 holds the chat's scenario in
+      // `contextSummary` as well as `scenarioText`. Restoring the instance
+      // exactly would restore the defect with it, and the migration that
+      // cleared those rows will not run again — so it is corrected on the way
+      // in. The scenario itself is untouched.
+      // A backup from before the three Concierge states carries only the
+      // legacy pair; derive the state so the restored chat keeps its behaviour.
+      const createdChat = await repos.chats.create(withConciergeModeFromLegacy(stripScenarioSeededSummary(chatData)), { id: chat.id, ...archivedTimestamps(chat) });
+      await restoreBundleCursors(createdChat.id, cursors);
 
-    // 15a. Reload the plugins once, so the restored on/off choices take
-    // effect without a restart, as the switch in Settings does (#609).
-    if (pluginChoicesRestored > 0) {
-      moduleLogger.debug('Reloading plugins after restoring their on/off choices', { pluginChoicesRestored });
-      try {
-        await reloadPlugins();
-      } catch (error) {
-        // The choices are saved; they take effect at the next reload or restart.
-        moduleLogger.warn('Could not reload the plugins after restoring their on/off choices', {
-          error: getErrorMessage(error),
+      // Add messages to the chat. A backup from a version that still wrote
+      // retired event rows (`context-summary`) may carry them; they are
+      // skipped, not failed.
+      const keptMessages = messages.filter((message) => !isRetiredChatEventType(message.type));
+      if (keptMessages.length < messages.length) {
+        moduleLogger.debug('Skipping retired chat event rows in the backup', {
+          chatId: chat.id,
+          skipped: messages.length - keptMessages.length,
         });
-        warnings.push('Plugin on/off choices were restored but could not be applied at once; they take effect after a restart.');
       }
-    }
-
-    // 16. Chat settings: the preferences are instance-settings keys now,
-    // restored with the other keys at 22o (an archive of format 1–4 carries
-    // them as a row, folded into keys there).
-
-    // 17. Folders: the legacy folders table was dropped in 4.17. A backup
-    // that carries its rows has them ignored (parseBackupZip no longer reads
-    // data/folders.json).
-
-    // 19. Wardrobe Items — DEFERRED to step 22g (after doc-store mounts exist).
-    // Wardrobe is vault-only: `wardrobe.create` writes into the character's
-    // Character Vault / Quilltap General document store and now refuses a
-    // SQL-row fallback. At this point in the restore those mounts haven't been
-    // recreated yet (they land at 22a), so resolving the vault would fail.
-    // Items from a post-cutover backup already restore as `Wardrobe/*.md`
-    // documents via 22c–22e; only LEGACY (pre-cutover) backups carry
-    // `data.wardrobeItems`, and those are seeded into the vault at 22g.
-    const wardrobeItemTally = new OutcomeTally();
-
-    // 20. Outfit Presets — REMOVED: presets are now composite WardrobeItems and
-    // were folded into data.wardrobeItems at parse time for back-compat with
-    // older backups. Nothing to restore here.
-
-    // 21. Character Plugin Data (depends on characters)
-    const characterPluginDataTally = new OutcomeTally();
-    for (const cpd of data.characterPluginData || []) {
-      await restoreRow(characterPluginDataTally, 'character plugin data for plugin', String(cpd.pluginName), cpd.id, async () => {
-        const { id, createdAt, updatedAt, ...cpdData } = cpd;
-        await globalRepos.characterPluginData.create(cpdData, { id: cpd.id, ...archivedTimestamps(cpd) });
-      });
-    }
-
-    // 22. Conversation Annotations (depends on chats). A backup made before
-    // 5.0.3 names no writers' seats; those the migration would have filled in
-    // are filled in here, since a restore runs no migrations (#1017).
-    const conversationAnnotationsTally = new OutcomeTally();
-    const writerSeats = soleWriterSeats(
-      data.conversationAnnotations || [],
-      new Map(data.chats.map((chat) => [chat.id, chat.participants])),
-    );
-    moduleLogger.debug('Restoring conversation annotations', {
-      annotations: data.conversationAnnotations?.length ?? 0,
-      seatsFilledIn: writerSeats.size,
-    });
-    for (const annotation of data.conversationAnnotations || []) {
-      await restoreRow(conversationAnnotationsTally, 'conversation annotation', String(annotation.id), annotation.id, async () => {
-        const { id, createdAt, updatedAt, ...annotationData } = annotation;
-        const participantId = annotation.participantId ?? writerSeats.get(annotation.id) ?? null;
-        await globalRepos.conversationAnnotations.create({ ...annotationData, participantId }, { id: annotation.id, ...archivedTimestamps(annotation) });
-      });
-    }
-
-    // ========================================================================
-    // Format-3 entities (depend on the entities created above)
-    // ========================================================================
-
-    // 22a. Document store mount points. The archive carries these rows as the
-    // raw `SELECT *` gave them up — pattern arrays as JSON text, `enabled` as
-    // INTEGER 0/1 — so coerce back to domain shape or every row is rejected by
-    // the repository schema and the stores come back unreachable.
-    //
-    // Store names are one case-insensitive namespace (bug 186): a store keeps
-    // its archived name when it is free, otherwise takes the next ` (N)` —
-    // the case in new-account mode, where the archive's stores arrive beside
-    // the instance's own. The archive's createdAt is kept, since a retired
-    // vault's name is stamped with it. The reconcile at the end of the
-    // restore then names each live vault after its character.
-    let docMountPointsRestored = 0;
-    const restoredMountPointIds = new Set<string>();
-    const takenStoreNames = new Set((await globalRepos.docMountPoints.findAll()).map((mp) => mp.name));
-    for (const mp of data.docMountPoints || []) {
-      try {
-        const { id, createdAt, updatedAt, ...mpData } = coerceDocMountPointRow(mp);
-        const name = nextUniqueMountPointName(takenStoreNames, mpData.name);
-        if (name !== mpData.name) {
-          moduleLogger.debug('Restored document store under a free name', { mountPointId: mp.id, archived: mpData.name, name });
+      // A system event (what a background task spent) is replayed beside the
+      // messages; `addMessage` leaves the chat's own totals alone for it, and
+      // it is not counted as a message here either (#989).
+      for (const message of keptMessages) {
+        try {
+          await repos.chats.addMessage(createdChat.id, message);
+          if (isMessageRow(message)) messagesRestored++;
+          else systemEventsRestored++;
+        } catch (msgError) {
+          moduleLogger.warn('Failed to restore message', { chatId: chat.id, error: getErrorMessage(msgError) });
+          warnings.push(`Failed to restore message in chat "${chat.title}": ${publicErrorMessage(msgError)}`);
         }
-        await globalRepos.docMountPoints.create({ ...mpData, name }, { id: mp.id, ...(createdAt ? { createdAt } : {}) });
-        takenStoreNames.add(name);
-        restoredMountPointIds.add(mp.id);
-        docMountPointsRestored++;
-      } catch (error) {
-        warnings.push(`Failed to restore document store "${mp.name}": ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to restore doc mount point', { mountPointId: mp.id, error });
       }
-    }
 
-    // 22a-i. An entity bound to an archived store (6 / 13 / 13a) whose store
-    // row just failed to restore would point at nothing, and every read of it
-    // would throw. Give it a fresh store populated from its backup row — what
-    // the create path would have done.
-    for (const { character, mountPointId } of boundCharacters) {
-      if (restoredMountPointIds.has(mountPointId)) continue;
-      // An archived character is a tombstone: never provision it a vault.
-      if (character.archivedAt) {
-        warnings.push(`The archived character "${character.name}" could not be restored readable, because its vault could not be restored`);
-        moduleLogger.warn('Archived character vault failed to restore; tombstone left unhealed', { characterId: character.id, mountPointId });
+      // `addMessage` stamps `lastMessageAt` with the wall clock, so replaying
+      // a transcript dates every restored chat to the instant of the restore
+      // — which is the timestamp every list sorts and displays by, so the
+      // whole history would land in one flat heap. Re-derive it from the
+      // transcript we just wrote, under the one predicate that defines it
+      // (`lib/chat/chat-activity.ts`). Null when no character ever posted,
+      // where readers fall back to `createdAt`. `addMessage` stamps
+      // `updatedAt` the same way, so the archive's own value goes back on in
+      // the same write (#454). So do the turn queue and the cycle's order,
+      // which the replay struck every past speaker from.
+      try {
+        const { updatedAt: archivedUpdatedAt } = archivedTimestamps(chat);
+        await repos.chats.update(createdChat.id, {
+          lastMessageAt: await repos.chats.getLastPlayedMessageAt(createdChat.id),
+          ...archivedRotationOf(chat),
+          ...(archivedUpdatedAt ? { updatedAt: archivedUpdatedAt } : {}),
+        });
+      } catch (stampError) {
+        moduleLogger.warn('Failed to restore last-activity date and turn order', { chatId: chat.id, error: getErrorMessage(stampError) });
+        warnings.push(`Failed to restore the last-activity date and turn order of chat "${chat.title}": ${publicErrorMessage(stampError)}`);
+      }
+    });
+  }
+  moduleLogger.debug('Restored chat transcripts', { messages: messagesRestored, systemEvents: systemEventsRestored });
+
+  // 9. Memories
+  // IDs are preserved during creation, so characterId/aboutCharacterId already point
+  // to the correct (preserved) character IDs — no remapping needed.
+  //
+  // Ownership is checked against the characters just restored rather than by
+  // a hydrated character read, which goes through the vault overlay
+  // and would throw for a character bound to a vault not yet restored (22a).
+  //
+  // The memory's own id is preserved too, and that matters: memories reference
+  // each other through `relatedMemoryIds`, which uuid-remap rewrites in lockstep
+  // with `id` for new-account restores. Letting the repository mint a fresh id
+  // here would leave every one of those edges pointing at a memory that no longer
+  // exists, quietly flattening the Commonplace Book's graph on restore.
+  const memoryTally = new OutcomeTally();
+  // A character this restore wrote is the target user's; any other must
+  // already exist, read raw (no overlay) and remembered.
+  const memoryOwnerChecks = new Map<string, boolean>();
+  const memoryOwnerIsTargetUser = async (characterId: string): Promise<boolean> => {
+    if (restoredCharacterIds.has(characterId)) return true;
+    let owned = memoryOwnerChecks.get(characterId);
+    if (owned === undefined) {
+      owned = (await globalRepos.characters.findByIdRaw(characterId)) !== null;
+      memoryOwnerChecks.set(characterId, owned);
+    }
+    return owned;
+  };
+  // An archive written before Phase B of the memory refactor carries the
+  // retired vector mirror beside the rows. The row is the only copy now, so
+  // a memory that arrived without an embedding takes the mirror's.
+  const legacyVectors = new Map((data.vectorEntries || []).map((e) => [e.id, e.embedding]));
+  let legacyVectorsAdopted = 0;
+  const charactersWithRestoredMemories = new Set<string>();
+  for (const memory of data.memories) {
+    await restoreRow(memoryTally, 'memory', memory.id, memory.id, async () => {
+      const { id, createdAt, updatedAt, ...memoryData } = memory;
+
+      // Strip legacy personaId from old backups (column no longer exists)
+      const { personaId: _legacyPersonaId, ...cleanMemoryData } = memoryData as Record<string, unknown>;
+      // Pre-fix backups wrote embeddings as index-keyed objects (bug 181).
+      const decodedEmbedding = decodeIndexKeyedEmbedding(cleanMemoryData.embedding);
+      if (decodedEmbedding !== cleanMemoryData.embedding) {
+        moduleLogger.debug('Decoded index-keyed memory embedding', {
+          memoryId: id,
+          dimensions: (decodedEmbedding as number[]).length,
+        });
+        cleanMemoryData.embedding = decodedEmbedding;
+      }
+      const legacy = legacyVectors.get(id);
+      const hasEmbedding = Array.isArray(cleanMemoryData.embedding) && cleanMemoryData.embedding.length > 0;
+      const adoptsLegacyVector = !hasEmbedding && Array.isArray(legacy) && legacy.length > 0;
+      if (adoptsLegacyVector) {
+        cleanMemoryData.embedding = legacy;
+      }
+      if (!(await memoryOwnerIsTargetUser(cleanMemoryData.characterId as string))) {
+        throw new Error('Character not found or access denied');
+      }
+      await globalRepos.memories.create(cleanMemoryData as Parameters<typeof globalRepos.memories.create>[0], { id, ...archivedTimestamps(memory) });
+      charactersWithRestoredMemories.add(memory.characterId);
+      if (adoptsLegacyVector) legacyVectorsAdopted++;
+    });
+  }
+  // The index is the rows just written; drop any cached copy so the next
+  // search reads them. The job child keeps its own copies, and jobs go on
+  // running while a backup is imported as new data: one that searched while
+  // the rows were being written cached a partial index, so the child is told
+  // as well (#1012).
+  memoryIndex.reloadAll();
+  for (const characterId of charactersWithRestoredMemories) {
+    dropChildMemoryIndex(characterId);
+  }
+  moduleLogger.debug('Restored memories', {
+    total: data.memories.length,
+    restored: memoryTally.written,
+    characters: charactersWithRestoredMemories.size,
+    legacyVectorsAdopted,
+  });
+
+  // 10–11. Prompt and roleplay templates (user-created only). Restored
+  // under their backup ids like every other row, so the chats, characters,
+  // projects and settings that name a template still find it (#190). A row
+  // already holding the id is kept and the backup's skipped.
+  const promptTemplateTally = new OutcomeTally();
+  for (const template of data.promptTemplates) {
+    const { id, createdAt, updatedAt, ...templateData } = withoutLegacyOwner(template);
+    await restoreRow(promptTemplateTally, 'prompt template', template.name, template.id,
+      () => globalRepos.promptTemplates.create(templateData, { id: template.id, ...archivedTimestamps(template) }),
+      () => globalRepos.promptTemplates.findById(template.id));
+  }
+  const roleplayTemplateTally = new OutcomeTally();
+  for (const template of data.roleplayTemplates) {
+    const { id, createdAt, updatedAt, ...templateData } = withoutLegacyOwner(template);
+    await restoreRow(roleplayTemplateTally, 'roleplay template', template.name, template.id,
+      () => globalRepos.roleplayTemplates.create(templateData, { id: template.id, ...archivedTimestamps(template) }),
+      () => globalRepos.roleplayTemplates.findById(template.id));
+  }
+
+  // 12. Provider Models (global cache)
+  const providerModelsTally = new OutcomeTally();
+  for (const model of data.providerModels) {
+    await restoreRow(providerModelsTally, 'provider model', String(model.modelId), model.id, async () => {
+      const { id, createdAt, updatedAt, ...modelData } = model;
+      await globalRepos.providerModels.upsertModel(modelData);
+    });
+  }
+
+  // 13. Projects. Bound to the archived official store when the archive
+  // carries it (bug 185) — slim row only, no fresh store and no link; the
+  // archive's link rows arrive at 22h. Otherwise a fresh store, as before.
+  const projectTally = new OutcomeTally();
+  for (const project of data.projects) {
+    await restoreRow(projectTally, 'project', project.name, project.id, async () => {
+      // userId no longer exists on Project (projects are global).
+      const { createdAt, updatedAt, ...projectData } = project;
+      const claim = storeClaims.claim('project', project.id, project.officialMountPointId);
+      if (claim.bound) {
+        const created = await globalRepos.projects.createBoundToStore(projectData, claim.mountPointId, { id: project.id, ...archivedTimestamps(project) });
+        boundProjects.push({ project: created, mountPointId: claim.mountPointId });
+      } else {
+        noteStoreFallback('project', project.id, project.name, claim);
+        await repos.projects.create(projectData, { id: project.id, ...archivedTimestamps(project) });
+      }
+    });
+  }
+
+  // 13a. Groups — parallel to projects: a slim row bound to the archived
+  // official store when the archive carries it, otherwise `groups.create`
+  // provisions a fresh store and writes the hydrated description /
+  // instructions / state / properties into it. Membership and
+  // additional-store links are restored later (22h-i / 22h-ii), once
+  // doc-mount points exist.
+  const groupTally = new OutcomeTally();
+  for (const group of data.groups || []) {
+    await restoreRow(groupTally, 'group', group.name, group.id, async () => {
+      const { createdAt, updatedAt, ...groupData } = group;
+      const claim = storeClaims.claim('group', group.id, group.officialMountPointId);
+      if (claim.bound) {
+        const created = await globalRepos.groups.createBoundToStore(groupData, claim.mountPointId, { id: group.id, ...archivedTimestamps(group) });
+        boundGroups.push({ group: created, mountPointId: claim.mountPointId });
+      } else {
+        noteStoreFallback('group', group.id, group.name, claim);
+        await repos.groups.create(groupData, { id: group.id, ...archivedTimestamps(group) });
+      }
+    });
+  }
+
+  // 14. LLM Logs
+  const llmLogTally = new OutcomeTally();
+  if (isLLMLogsDegraded()) {
+    moduleLogger.warn('Skipping LLM logs restore — logs database is in degraded mode');
+    warnings.push('LLM logs were not restored because the logs database is in degraded mode');
+  } else {
+    for (const log of data.llmLogs) {
+      const { id, createdAt, ...logData } = withoutLegacyOwner(log);
+      await restoreRow(llmLogTally, 'LLM log', log.id, log.id, () => repos.llmLogs.create(logData, { id, createdAt }));
+    }
+  }
+
+  // 15. Plugin Configs
+  let pluginConfigsRestored = 0;
+  let pluginChoicesRestored = 0;
+  for (const config of data.pluginConfigs || []) {
+    try {
+      const { id, createdAt, updatedAt, _redactedKeys, ...configData } = config;
+      // The on/off choice goes through its one writer, on as well as off:
+      // without it a plugin the user had switched off silently came back
+      // on after a restore (#609). The plugins are reloaded once below.
+      if (typeof configData.enabled === 'boolean') {
+        await persistPluginEnablement(configData.pluginName, configData.enabled);
+        pluginChoicesRestored++;
+      }
+      // Use upsert to merge with existing configs or create new ones.
+      await globalRepos.pluginConfigs.upsertForPlugin(configData.pluginName, configData.config as Record<string, unknown>);
+      pluginConfigsRestored++;
+      const redacted = _redactedKeys ?? [];
+      if (redacted.length > 0) {
+        moduleLogger.debug('Restored plugin config without its secrets', { pluginName: config.pluginName, redacted });
+        warnings.push(
+          redacted.includes('*')
+            ? `Plugin "${config.pluginName}" was backed up without its settings because its manifest was unavailable; re-enter them.`
+            : `Plugin "${config.pluginName}" was restored without these secret settings: ${redacted.join(', ')}. Re-enter them.`
+        );
+      }
+    } catch (error) {
+      warnings.push(`Failed to restore plugin config for "${config.pluginName}": ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to restore plugin config', { pluginName: config.pluginName, error });
+    }
+  }
+
+  // 15a. Reload the plugins once, so the restored on/off choices take
+  // effect without a restart, as the switch in Settings does (#609).
+  if (pluginChoicesRestored > 0) {
+    moduleLogger.debug('Reloading plugins after restoring their on/off choices', { pluginChoicesRestored });
+    try {
+      await reloadPlugins();
+    } catch (error) {
+      // The choices are saved; they take effect at the next reload or restart.
+      moduleLogger.warn('Could not reload the plugins after restoring their on/off choices', {
+        error: getErrorMessage(error),
+      });
+      warnings.push('Plugin on/off choices were restored but could not be applied at once; they take effect after a restart.');
+    }
+  }
+
+  // 16. Chat settings: the preferences are instance-settings keys now,
+  // restored with the other keys at 22o (an archive of format 1–4 carries
+  // them as a row, folded into keys there).
+
+  // 17. Folders: the legacy folders table was dropped in 4.17. A backup
+  // that carries its rows has them ignored (parseBackupZip no longer reads
+  // data/folders.json).
+
+  // 19. Wardrobe Items — DEFERRED to step 22g (after doc-store mounts exist).
+  // Wardrobe is vault-only: `wardrobe.create` writes into the character's
+  // Character Vault / Quilltap General document store and now refuses a
+  // SQL-row fallback. At this point in the restore those mounts haven't been
+  // recreated yet (they land at 22a), so resolving the vault would fail.
+  // Items from a post-cutover backup already restore as `Wardrobe/*.md`
+  // documents via 22c–22e; only LEGACY (pre-cutover) backups carry
+  // `data.wardrobeItems`, and those are seeded into the vault at 22g.
+  const wardrobeItemTally = new OutcomeTally();
+
+  // 20. Outfit Presets — REMOVED: presets are now composite WardrobeItems and
+  // were folded into data.wardrobeItems at parse time for back-compat with
+  // older backups. Nothing to restore here.
+
+  // 21. Character Plugin Data (depends on characters)
+  const characterPluginDataTally = new OutcomeTally();
+  for (const cpd of data.characterPluginData || []) {
+    await restoreRow(characterPluginDataTally, 'character plugin data for plugin', String(cpd.pluginName), cpd.id, async () => {
+      const { id, createdAt, updatedAt, ...cpdData } = cpd;
+      await globalRepos.characterPluginData.create(cpdData, { id: cpd.id, ...archivedTimestamps(cpd) });
+    });
+  }
+
+  // 22. Conversation Annotations (depends on chats). A backup made before
+  // 5.0.3 names no writers' seats; those the migration would have filled in
+  // are filled in here, since a restore runs no migrations (#1017).
+  const conversationAnnotationsTally = new OutcomeTally();
+  const writerSeats = soleWriterSeats(
+    data.conversationAnnotations || [],
+    new Map(data.chats.map((chat) => [chat.id, chat.participants])),
+  );
+  moduleLogger.debug('Restoring conversation annotations', {
+    annotations: data.conversationAnnotations?.length ?? 0,
+    seatsFilledIn: writerSeats.size,
+  });
+  for (const annotation of data.conversationAnnotations || []) {
+    await restoreRow(conversationAnnotationsTally, 'conversation annotation', String(annotation.id), annotation.id, async () => {
+      const { id, createdAt, updatedAt, ...annotationData } = annotation;
+      const participantId = annotation.participantId ?? writerSeats.get(annotation.id) ?? null;
+      await globalRepos.conversationAnnotations.create({ ...annotationData, participantId }, { id: annotation.id, ...archivedTimestamps(annotation) });
+    });
+  }
+
+  // ========================================================================
+  // Format-3 entities (depend on the entities created above)
+  // ========================================================================
+
+  // 22a. Document store mount points. The archive carries these rows as the
+  // raw `SELECT *` gave them up — pattern arrays as JSON text, `enabled` as
+  // INTEGER 0/1 — so coerce back to domain shape or every row is rejected by
+  // the repository schema and the stores come back unreachable.
+  //
+  // Store names are one case-insensitive namespace (bug 186): a store keeps
+  // its archived name when it is free, otherwise takes the next ` (N)` —
+  // the case in new-account mode, where the archive's stores arrive beside
+  // the instance's own. The archive's createdAt is kept, since a retired
+  // vault's name is stamped with it. The reconcile at the end of the
+  // restore then names each live vault after its character.
+  let docMountPointsRestored = 0;
+  const restoredMountPointIds = new Set<string>();
+  const takenStoreNames = new Set((await globalRepos.docMountPoints.findAll()).map((mp) => mp.name));
+  for (const mp of data.docMountPoints || []) {
+    try {
+      const { id, createdAt, updatedAt, ...mpData } = coerceDocMountPointRow(mp);
+      const name = nextUniqueMountPointName(takenStoreNames, mpData.name);
+      if (name !== mpData.name) {
+        moduleLogger.debug('Restored document store under a free name', { mountPointId: mp.id, archived: mpData.name, name });
+      }
+      await globalRepos.docMountPoints.create({ ...mpData, name }, { id: mp.id, ...(createdAt ? { createdAt } : {}) });
+      takenStoreNames.add(name);
+      restoredMountPointIds.add(mp.id);
+      docMountPointsRestored++;
+    } catch (error) {
+      warnings.push(`Failed to restore document store "${mp.name}": ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to restore doc mount point', { mountPointId: mp.id, error });
+    }
+  }
+
+  // 22a-i. An entity bound to an archived store (6 / 13 / 13a) whose store
+  // row just failed to restore would point at nothing, and every read of it
+  // would throw. Give it a fresh store populated from its backup row — what
+  // the create path would have done.
+  for (const { character, mountPointId } of boundCharacters) {
+    if (restoredMountPointIds.has(mountPointId)) continue;
+    // An archived character is a tombstone: never provision it a vault.
+    if (character.archivedAt) {
+      warnings.push(`The archived character "${character.name}" could not be restored readable, because its vault could not be restored`);
+      moduleLogger.warn('Archived character vault failed to restore; tombstone left unhealed', { characterId: character.id, mountPointId });
+      continue;
+    }
+    try {
+      // The backup's own record carries the content; a fresh vault gets it
+      // (the same provisioning a create performs — never a raw row, #148).
+      await globalRepos.characters.provisionOfficialStore({ ...character, characterDocumentMountPointId: null });
+      warnings.push(`The character "${character.name}" was given a fresh vault because its own could not be restored`);
+      moduleLogger.warn('Re-provisioned a character vault whose archived store failed to restore', { characterId: character.id, mountPointId });
+    } catch (error) {
+      warnings.push(`Failed to give the character "${character.name}" a vault: ${publicErrorMessage(error)}`);
+      moduleLogger.error('Failed to re-provision character vault after restore', { characterId: character.id, mountPointId }, toError(error));
+    }
+  }
+  const reprovisionStores = [
+    ...boundProjects.map(({ project, mountPointId }) => ({ kind: 'project', entity: project, mountPointId, provision: () => globalRepos.projects.provisionOfficialStore(project) })),
+    ...boundGroups.map(({ group, mountPointId }) => ({ kind: 'group', entity: group, mountPointId, provision: () => globalRepos.groups.provisionOfficialStore(group) })),
+  ];
+  for (const { kind, entity, mountPointId, provision } of reprovisionStores) {
+    if (restoredMountPointIds.has(mountPointId)) continue;
+    try {
+      await provision();
+      warnings.push(`The ${kind} "${entity.name}" was given a fresh store because its own could not be restored`);
+      moduleLogger.warn('Re-provisioned an official store whose archived store failed to restore', { kind, id: entity.id, mountPointId });
+    } catch (error) {
+      warnings.push(`Failed to give the ${kind} "${entity.name}" a store: ${publicErrorMessage(error)}`);
+      moduleLogger.error('Failed to re-provision official store after restore', { kind, id: entity.id, mountPointId }, toError(error));
+    }
+  }
+  moduleLogger.info('Restored entities bound to their archived stores', {
+    characters: boundCharacters.length,
+    projects: boundProjects.length,
+    groups: boundGroups.length,
+    storesCarried: (data.docMountPoints || []).length,
+    storesRestored: restoredMountPointIds.size,
+  });
+
+  // 22a-bis. Files (deferred from step 5). The mount points now exist, so
+  // both bridges resolve: projects (13) own their official stores and the
+  // Quilltap Uploads mount is back under the id its `instance_settings`
+  // pointer still names.
+  //
+  // Only a backup made before 4.19 carries `files.json` (the retired
+  // `files` table; refactor 4.17 Phase 11). Its rows are folded into the
+  // links, meta and aliases the backup carries, and no `files` row is
+  // written for any of them. In new-account mode, file IDs are remapped but
+  // on-disk filenames use original IDs: `parsedFiles` (original) for disk
+  // lookup, `legacyFiles` (remapped) for everything written.
+  //
+  // Bug 12: a second-generation archive (a backup of an instance that was
+  // itself restored) already carries the doc-store rows (file/link/blob) for
+  // a project-less user file — its storageKey points at an archived mount
+  // blob that 22c–22f restore verbatim, and its link already sits at
+  // `restored/<name>`. Re-ingesting it below would mint a *new* blob + link
+  // at that same path (the replay gets there first), so 22d's archived link
+  // then collides on UNIQUE(mountPointId, relativePath) and loses its id, and
+  // the store rows duplicate one more copy per generation. So detect the
+  // carried rows and skip the replay: the fold maps each to the archived
+  // link that holds its bytes. First-generation archives are unaffected —
+  // their files' bytes aren't yet in a mount blob, so the storageKey isn't a
+  // `mount-blob:` key and the replay runs as before.
+  const legacyFiles = data.files ?? [];
+  const parsedFiles = parsedData.files ?? [];
+  const carriedStorageKeyFor = makeCarriedStoreRowsResolver(
+    parsedData.docMountBlobs || [],
+    data.docMountBlobs || [],
+    parsedData.docMountPoints || [],
+    data.docMountPoints || [],
+  );
+
+  // Each row's carried key (null: its bytes are in no store the backup
+  // carries, so the replay re-ingests them), by index.
+  const carriedStorageKeys = legacyFiles.map((_file, i) => carriedStorageKeyFor(parsedFiles[i]?.storageKey));
+
+  // The archived files.json folded into link identity (refactor 4.17 file
+  // identity §5.9, Phase 10), before anything is written: each carried row
+  // matched to the archived link that holds its bytes, by the 4.17
+  // migration's rule, with the aliases and link meta that gives. Pure over
+  // the backup's own rows, links, blobs, aliases and meta, as about to be
+  // written (remapped in new-account mode). Its meta lands at 22d-ter, its
+  // map, aliases and the rows' captions, projects and folders at 22p.
+  const foldInput = {
+    rows: legacyFiles.map((file, i) => ({
+      row: file,
+      archivedId: parsedFiles[i]?.id ?? file.id,
+      carriedStorageKey: carriedStorageKeys[i],
+    })),
+    links: (data.docMountFileLinks || []).map(link => ({
+      id: link.id,
+      fileId: link.fileId,
+      mountPointId: link.mountPointId,
+      relativePath: link.relativePath,
+      fileName: link.fileName,
+      originalFileName: link.originalFileName ?? null,
+      createdAt: link.createdAt,
+    })),
+    blobs: (data.docMountBlobs || []).map(blob => ({ id: blob.id, fileId: blob.fileId })),
+    aliases: (data.docMountLinkAliases || []).filter(alias => DocMountLinkAliasSchema.safeParse(alias).success),
+    linkIdsWithMeta: (data.docMountLinkMeta || []).map(meta => meta.linkId),
+  };
+  let fileFold: ReturnType<typeof foldLegacyFileRows>;
+  try {
+    fileFold = foldLegacyFileRows(foldInput);
+    moduleLogger.debug('Folded the backup\'s file rows into link identity', fileFold.result);
+    if (fileFold.result.unmatched > 0) {
+      // A carried row no archived link holds: its upload was deleted from
+      // its store while the row stayed, so it named nothing the source
+      // instance showed. There is no `files` row to restore it as; it is
+      // counted in the one warning about files left out (22h-bis).
+      moduleLogger.debug('Left out backup file rows no stored copy holds', { unmatched: fileFold.result.unmatched });
+    }
+  } catch (error) {
+    // A backup whose rows the fold cannot read still restores; only the
+    // replayed rows are re-addressed then.
+    warnings.push(`Failed to match the backup's files to their stored copies: ${publicErrorMessage(error)}`);
+    moduleLogger.warn('Failed to fold the backup\'s file rows; carried rows keep their ids', { error });
+    fileFold = foldLegacyFileRows({ rows: [], links: [], blobs: [], aliases: [], linkIdsWithMeta: [] });
+  }
+
+  // The rows the replay re-ingested, with the links their writes made, for 22p.
+  const replayedFileRows: ReplayedFileRow[] = [];
+  // Rows whose bytes are nowhere: not in the backup, not on this instance.
+  let filesWithoutBytes = 0;
+  // Rows filed for a project that is not here (the backup did not carry it,
+  // or it failed to restore): replayed into Uploads `restored/` instead.
+  let filesOfAbsentProjects = 0;
+  // Whether each project a replayed row names is here (restored at 13, or
+  // already present), read once per project. The raw row: a project bound
+  // to its archived store has no store content to overlay until 22e.
+  const projectHereMemo = new Map<string, boolean>();
+  const isProjectHere = async (projectId: string): Promise<boolean> => {
+    let here = projectHereMemo.get(projectId);
+    if (here === undefined) {
+      here = !!(await repos.projects.findByIdRaw(projectId));
+      projectHereMemo.set(projectId, here);
+    }
+    return here;
+  };
+
+  // Re-ingest one user file's bytes through the bridges, with what its row
+  // knew beside the new link (meta, subjects, caption, the project it was
+  // filed for, and for a project-less file the folder it recorded, since
+  // `restored/` is flat); no `files` row is written. The bridges may
+  // transcode bytes (bitmaps → WebP); the link records what was stored.
+  const replayFile = async (file: (typeof legacyFiles)[number], originalFile: (typeof parsedFiles)[number]): Promise<void> => {
+    const fileBuffer = await readReplayBytes(rootPath, originalFile, data.manifest?.backupFormat);
+    if (!fileBuffer) {
+      filesWithoutBytes++;
+      moduleLogger.debug('Backup file row has its bytes nowhere; leaving it out', { fileId: file.id, name: file.originalFilename });
+      return;
+    }
+    // Project-bound files restore into the project mount (via FSM →
+    // project-store-bridge). Project-less files land in the Quilltap
+    // Uploads mount under restored/, not the catch-all _general/. A row
+    // filed for a project that is not here has no store to go to and must
+    // not name the project as a subject (it would name nothing): it lands
+    // under restored/ too, as the carried rows' facts do (22p).
+    let projectId = file.projectId ?? null;
+    if (projectId && !(await isProjectHere(projectId))) {
+      filesOfAbsentProjects++;
+      moduleLogger.debug('Backup file row\'s project is not here; replaying it into Uploads', { fileId: file.id, projectId });
+      projectId = null;
+    }
+    const written = linkMetaFromFileRow(file);
+    const refiledFromFolder = projectId ? null : recordedFolderOf(file.folderPath);
+    const subjects = [...(written?.subjects ?? []), ...(projectId ? [projectId] : [])];
+    const { linkId: restoredLinkId } = await writeLibraryFileBytes({
+      filename: file.originalFilename,
+      content: fileBuffer,
+      contentType: file.mimeType,
+      projectId,
+      folderPath: file.folderPath,
+      subfolder: 'restored',
+      ...(file.description ? { description: file.description } : {}),
+      ...(written
+        ? {
+            meta: { ...written.meta, ...(refiledFromFolder ? { refiledFromFolder } : {}) },
+            subjects: Array.from(new Set(subjects)),
+          }
+        : {}),
+    });
+    replayedFileRows.push({ id: file.id, archivedId: originalFile.id, linkId: restoredLinkId });
+    moduleLogger.debug('Replayed a backup file row as a stored file', {
+      fileId: file.id,
+      linkId: restoredLinkId,
+      projectId,
+      refiledFromFolder,
+    });
+  };
+
+  // A project bound to its archived store (13) has no link to it until 22h,
+  // and the bridge finds a project's store through its links — so a file of
+  // that project that still needs its bytes re-ingested waits until then,
+  // when it lands as an ordinary write into the populated store.
+  const boundProjectIds = new Set(boundProjects.map(({ project }) => project.id));
+  const deferredFileIndices: number[] = [];
+
+  for (let i = 0; i < legacyFiles.length; i++) {
+    const file = legacyFiles[i];
+    const originalFile = parsedFiles[i]; // original IDs for disk lookup
+    try {
+      // Carried store rows (Bug 12): skip the replay. The fold maps the row
+      // to the archived link that holds its bytes. This covers
+      // project-bound files too: with the project bound to its archived
+      // store (bug 185), a replay would write into the very store whose
+      // archived link for the file lands at 22d and would collide with it.
+      if (carriedStorageKeys[i]) continue;
+
+      if (file.projectId && boundProjectIds.has(file.projectId)) {
+        deferredFileIndices.push(i);
         continue;
       }
-      try {
-        // The backup's own record carries the content; a fresh vault gets it
-        // (the same provisioning a create performs — never a raw row, #148).
-        await globalRepos.characters.provisionOfficialStore({ ...character, characterDocumentMountPointId: null });
-        warnings.push(`The character "${character.name}" was given a fresh vault because its own could not be restored`);
-        moduleLogger.warn('Re-provisioned a character vault whose archived store failed to restore', { characterId: character.id, mountPointId });
-      } catch (error) {
-        warnings.push(`Failed to give the character "${character.name}" a vault: ${publicErrorMessage(error)}`);
-        moduleLogger.error('Failed to re-provision character vault after restore', { characterId: character.id, mountPointId }, toError(error));
-      }
-    }
-    const reprovisionStores = [
-      ...boundProjects.map(({ project, mountPointId }) => ({ kind: 'project', entity: project, mountPointId, provision: () => globalRepos.projects.provisionOfficialStore(project) })),
-      ...boundGroups.map(({ group, mountPointId }) => ({ kind: 'group', entity: group, mountPointId, provision: () => globalRepos.groups.provisionOfficialStore(group) })),
-    ];
-    for (const { kind, entity, mountPointId, provision } of reprovisionStores) {
-      if (restoredMountPointIds.has(mountPointId)) continue;
-      try {
-        await provision();
-        warnings.push(`The ${kind} "${entity.name}" was given a fresh store because its own could not be restored`);
-        moduleLogger.warn('Re-provisioned an official store whose archived store failed to restore', { kind, id: entity.id, mountPointId });
-      } catch (error) {
-        warnings.push(`Failed to give the ${kind} "${entity.name}" a store: ${publicErrorMessage(error)}`);
-        moduleLogger.error('Failed to re-provision official store after restore', { kind, id: entity.id, mountPointId }, toError(error));
-      }
-    }
-    moduleLogger.info('Restored entities bound to their archived stores', {
-      characters: boundCharacters.length,
-      projects: boundProjects.length,
-      groups: boundGroups.length,
-      storesCarried: (data.docMountPoints || []).length,
-      storesRestored: restoredMountPointIds.size,
-    });
 
-    // 22a-bis. Files (deferred from step 5). The mount points now exist, so
-    // both bridges resolve: projects (13) own their official stores and the
-    // Quilltap Uploads mount is back under the id its `instance_settings`
-    // pointer still names.
-    //
-    // Only a backup made before 4.19 carries `files.json` (the retired
-    // `files` table; refactor 4.17 Phase 11). Its rows are folded into the
-    // links, meta and aliases the backup carries, and no `files` row is
-    // written for any of them. In new-account mode, file IDs are remapped but
-    // on-disk filenames use original IDs: `parsedFiles` (original) for disk
-    // lookup, `legacyFiles` (remapped) for everything written.
-    //
-    // Bug 12: a second-generation archive (a backup of an instance that was
-    // itself restored) already carries the doc-store rows (file/link/blob) for
-    // a project-less user file — its storageKey points at an archived mount
-    // blob that 22c–22f restore verbatim, and its link already sits at
-    // `restored/<name>`. Re-ingesting it below would mint a *new* blob + link
-    // at that same path (the replay gets there first), so 22d's archived link
-    // then collides on UNIQUE(mountPointId, relativePath) and loses its id, and
-    // the store rows duplicate one more copy per generation. So detect the
-    // carried rows and skip the replay: the fold maps each to the archived
-    // link that holds its bytes. First-generation archives are unaffected —
-    // their files' bytes aren't yet in a mount blob, so the storageKey isn't a
-    // `mount-blob:` key and the replay runs as before.
-    const legacyFiles = data.files ?? [];
-    const parsedFiles = parsedData.files ?? [];
-    const carriedStorageKeyFor = makeCarriedStoreRowsResolver(
-      parsedData.docMountBlobs || [],
-      data.docMountBlobs || [],
-      parsedData.docMountPoints || [],
-      data.docMountPoints || [],
-    );
-
-    // Each row's carried key (null: its bytes are in no store the backup
-    // carries, so the replay re-ingests them), by index.
-    const carriedStorageKeys = legacyFiles.map((_file, i) => carriedStorageKeyFor(parsedFiles[i]?.storageKey));
-
-    // The archived files.json folded into link identity (refactor 4.17 file
-    // identity §5.9, Phase 10), before anything is written: each carried row
-    // matched to the archived link that holds its bytes, by the 4.17
-    // migration's rule, with the aliases and link meta that gives. Pure over
-    // the backup's own rows, links, blobs, aliases and meta, as about to be
-    // written (remapped in new-account mode). Its meta lands at 22d-ter, its
-    // map, aliases and the rows' captions, projects and folders at 22p.
-    const foldInput = {
-      rows: legacyFiles.map((file, i) => ({
-        row: file,
-        archivedId: parsedFiles[i]?.id ?? file.id,
-        carriedStorageKey: carriedStorageKeys[i],
-      })),
-      links: (data.docMountFileLinks || []).map(link => ({
-        id: link.id,
-        fileId: link.fileId,
-        mountPointId: link.mountPointId,
-        relativePath: link.relativePath,
-        fileName: link.fileName,
-        originalFileName: link.originalFileName ?? null,
-        createdAt: link.createdAt,
-      })),
-      blobs: (data.docMountBlobs || []).map(blob => ({ id: blob.id, fileId: blob.fileId })),
-      aliases: (data.docMountLinkAliases || []).filter(alias => DocMountLinkAliasSchema.safeParse(alias).success),
-      linkIdsWithMeta: (data.docMountLinkMeta || []).map(meta => meta.linkId),
-    };
-    let fileFold: ReturnType<typeof foldLegacyFileRows>;
-    try {
-      fileFold = foldLegacyFileRows(foldInput);
-      moduleLogger.debug('Folded the backup\'s file rows into link identity', fileFold.result);
-      if (fileFold.result.unmatched > 0) {
-        // A carried row no archived link holds: its upload was deleted from
-        // its store while the row stayed, so it named nothing the source
-        // instance showed. There is no `files` row to restore it as; it is
-        // counted in the one warning about files left out (22h-bis).
-        moduleLogger.debug('Left out backup file rows no stored copy holds', { unmatched: fileFold.result.unmatched });
-      }
+      await replayFile(file, originalFile);
     } catch (error) {
-      // A backup whose rows the fold cannot read still restores; only the
-      // replayed rows are re-addressed then.
-      warnings.push(`Failed to match the backup's files to their stored copies: ${publicErrorMessage(error)}`);
-      moduleLogger.warn('Failed to fold the backup\'s file rows; carried rows keep their ids', { error });
-      fileFold = foldLegacyFileRows({ rows: [], links: [], blobs: [], aliases: [], linkIdsWithMeta: [] });
+      warnings.push(`Failed to restore file "${file.originalFilename}": ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to restore file', { fileId: file.id, error });
     }
+  }
 
-    // The rows the replay re-ingested, with the links their writes made, for 22p.
-    const replayedFileRows: ReplayedFileRow[] = [];
-    // Rows whose bytes are nowhere: not in the backup, not on this instance.
-    let filesWithoutBytes = 0;
-    // Rows filed for a project that is not here (the backup did not carry it,
-    // or it failed to restore): replayed into Uploads `restored/` instead.
-    let filesOfAbsentProjects = 0;
-    // Whether each project a replayed row names is here (restored at 13, or
-    // already present), read once per project. The raw row: a project bound
-    // to its archived store has no store content to overlay until 22e.
-    const projectHereMemo = new Map<string, boolean>();
-    const isProjectHere = async (projectId: string): Promise<boolean> => {
-      let here = projectHereMemo.get(projectId);
-      if (here === undefined) {
-        here = !!(await repos.projects.findByIdRaw(projectId));
-        projectHereMemo.set(projectId, here);
-      }
-      return here;
-    };
-
-    // Re-ingest one user file's bytes through the bridges, with what its row
-    // knew beside the new link (meta, subjects, caption, the project it was
-    // filed for, and for a project-less file the folder it recorded, since
-    // `restored/` is flat); no `files` row is written. The bridges may
-    // transcode bytes (bitmaps → WebP); the link records what was stored.
-    const replayFile = async (file: (typeof legacyFiles)[number], originalFile: (typeof parsedFiles)[number]): Promise<void> => {
-      const fileBuffer = await readReplayBytes(rootPath, originalFile, data.manifest?.backupFormat);
-      if (!fileBuffer) {
-        filesWithoutBytes++;
-        moduleLogger.debug('Backup file row has its bytes nowhere; leaving it out', { fileId: file.id, name: file.originalFilename });
-        return;
-      }
-      // Project-bound files restore into the project mount (via FSM →
-      // project-store-bridge). Project-less files land in the Quilltap
-      // Uploads mount under restored/, not the catch-all _general/. A row
-      // filed for a project that is not here has no store to go to and must
-      // not name the project as a subject (it would name nothing): it lands
-      // under restored/ too, as the carried rows' facts do (22p).
-      let projectId = file.projectId ?? null;
-      if (projectId && !(await isProjectHere(projectId))) {
-        filesOfAbsentProjects++;
-        moduleLogger.debug('Backup file row\'s project is not here; replaying it into Uploads', { fileId: file.id, projectId });
-        projectId = null;
-      }
-      const written = linkMetaFromFileRow(file);
-      const refiledFromFolder = projectId ? null : recordedFolderOf(file.folderPath);
-      const subjects = [...(written?.subjects ?? []), ...(projectId ? [projectId] : [])];
-      const { linkId: restoredLinkId } = await writeLibraryFileBytes({
-        filename: file.originalFilename,
-        content: fileBuffer,
-        contentType: file.mimeType,
-        projectId,
-        folderPath: file.folderPath,
-        subfolder: 'restored',
-        ...(file.description ? { description: file.description } : {}),
-        ...(written
-          ? {
-              meta: { ...written.meta, ...(refiledFromFolder ? { refiledFromFolder } : {}) },
-              subjects: Array.from(new Set(subjects)),
-            }
-          : {}),
-      });
-      replayedFileRows.push({ id: file.id, archivedId: originalFile.id, linkId: restoredLinkId });
-      moduleLogger.debug('Replayed a backup file row as a stored file', {
-        fileId: file.id,
-        linkId: restoredLinkId,
-        projectId,
-        refiledFromFolder,
-      });
-    };
-
-    // A project bound to its archived store (13) has no link to it until 22h,
-    // and the bridge finds a project's store through its links — so a file of
-    // that project that still needs its bytes re-ingested waits until then,
-    // when it lands as an ordinary write into the populated store.
-    const boundProjectIds = new Set(boundProjects.map(({ project }) => project.id));
-    const deferredFileIndices: number[] = [];
-
-    for (let i = 0; i < legacyFiles.length; i++) {
-      const file = legacyFiles[i];
-      const originalFile = parsedFiles[i]; // original IDs for disk lookup
-      try {
-        // Carried store rows (Bug 12): skip the replay. The fold maps the row
-        // to the archived link that holds its bytes. This covers
-        // project-bound files too: with the project bound to its archived
-        // store (bug 185), a replay would write into the very store whose
-        // archived link for the file lands at 22d and would collide with it.
-        if (carriedStorageKeys[i]) continue;
-
-        if (file.projectId && boundProjectIds.has(file.projectId)) {
-          deferredFileIndices.push(i);
-          continue;
-        }
-
-        await replayFile(file, originalFile);
-      } catch (error) {
-        warnings.push(`Failed to restore file "${file.originalFilename}": ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to restore file', { fileId: file.id, error });
-      }
-    }
-
-    // 22a-ter. Character archive bundles: each bundle's encrypted bytes and its
-    // `bundle.json` sidecar back under `files/<id>/` (refactor 4.17 Phase 11).
-    // A 4.19 backup carries them as such; an older one as `ARCHIVE` rows,
-    // read into sidecars when the backup was parsed. In new-account mode the
-    // bundle took a new id, which `characters.archiveFileId` followed. A
-    // bundle already here under that id (one a replace restore spared) is
-    // kept as it is.
-    let archiveBundlesRestored = 0;
-    let archiveBundlesWithoutBytes = 0;
-    for (const bundle of data.archiveBundles ?? []) {
-      const id = bundle.sidecar.id;
-      try {
-        if (archiveBundleExistsSync(id)) {
-          if (!(await readArchiveSidecar(id))) await writeArchiveSidecar(bundle.sidecar);
-          moduleLogger.debug('Archive bundle already here; kept', { archiveFileId: id });
-          continue;
-        }
-        const bytes = await getArchiveBundleFromExtractedBackup(rootPath, bundle);
-        if (!bytes) {
-          archiveBundlesWithoutBytes++;
-          continue;
-        }
-        await writeArchiveBundleBytes(id, bytes);
-        await writeArchiveSidecar(bundle.sidecar);
-        archiveBundlesRestored++;
-      } catch (error) {
-        warnings.push(`Failed to restore the archived character bundle "${bundle.sidecar.originalFilename}": ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to restore an archive bundle', { archiveFileId: id, error });
-      }
-    }
-    if (archiveBundlesWithoutBytes > 0) {
-      warnings.push(`${archiveBundlesWithoutBytes} archived character bundle(s) were described in the backup without their contents and were left out`);
-    }
-    moduleLogger.debug('Restored archive bundles', {
-      carried: data.archiveBundles?.length ?? 0,
-      restored: archiveBundlesRestored,
-      withoutBytes: archiveBundlesWithoutBytes,
-    });
-
-    // 22b. Document store folders — sort by path length so parents precede
-    // children (parentId is a self-FK into the same table).
-    const docMountFolderTally = new OutcomeTally();
-    const sortedFolders = [...(data.docMountFolders || [])].sort(
-      (a, b) => (a.path?.length ?? 0) - (b.path?.length ?? 0)
-    );
-    for (const folder of sortedFolders) {
-      const { id, createdAt, updatedAt, ...folderData } = folder;
-      await restoreRow(docMountFolderTally, 'doc-store folder', folder.name, folder.id, () => globalRepos.docMountFolders.create(folderData, { id: folder.id, ...archivedTimestamps(folder) }));
-    }
-
-    // 22c. Document store file content rows (content-addressed by sha256).
-    const docMountFilesTally = new OutcomeTally();
-    for (const file of data.docMountFiles || []) {
-      await restoreRow(docMountFilesTally, 'doc-store file row', String(file.id), file.id, async () => {
-        const { id, createdAt, updatedAt, ...fileData } = file;
-        await globalRepos.docMountFiles.create(fileData, { id: file.id, ...archivedTimestamps(file) });
-      });
-    }
-
-    // 22d. Document store file links (hard links to file content). Same
-    // storage-type coercion as 22a — the three policy flags arrive as
-    // INTEGER 0/1 and the schema demands booleans.
-    const docMountFileLinksTally = new OutcomeTally();
-    for (const link of data.docMountFileLinks || []) {
-      await restoreRow(docMountFileLinksTally, 'doc-store file link', String(link.relativePath), link.id, async () => {
-        const { id, createdAt, updatedAt, ...linkData } = coerceDocMountFileLinkRow(link);
-        await globalRepos.docMountFileLinks.create(linkData, { id: link.id, ...archivedTimestamps(link) });
-      });
-    }
-
-    // 22d-i. Folder references. The rows above went in as the backup held them,
-    // and a backup made before 5.0.2 can hold a link or a folder whose folder
-    // row is gone (#1110). The migration that repairs those has run here
-    // already, or never will (#1118), so the same repair runs now: before any
-    // later step finds a file's folder, and leaving each row's archived date.
+  // 22a-ter. Character archive bundles: each bundle's encrypted bytes and its
+  // `bundle.json` sidecar back under `files/<id>/` (refactor 4.17 Phase 11).
+  // A 4.19 backup carries them as such; an older one as `ARCHIVE` rows,
+  // read into sidecars when the backup was parsed. In new-account mode the
+  // bundle took a new id, which `characters.archiveFileId` followed. A
+  // bundle already here under that id (one a replace restore spared) is
+  // kept as it is.
+  let archiveBundlesRestored = 0;
+  let archiveBundlesWithoutBytes = 0;
+  for (const bundle of data.archiveBundles ?? []) {
+    const id = bundle.sidecar.id;
     try {
-      const mountIndexDb = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
-      if (mountIndexDb && hasMissingFolderRefs(mountIndexDb)) {
-        const refiled = repairMissingFolderRefs(mountIndexDb, {
-          stampUpdatedAt: false,
-          onSkipped: (kind, id, error) =>
-            moduleLogger.warn('Could not re-file a restored row whose folder is missing', { kind, id, error: getErrorMessage(error) }),
-        });
-        moduleLogger.info('Re-filed document-store rows whose folder was missing', refiled);
-        if (refiled.skipped > 0) {
-          warnings.push(`${refiled.skipped} document-store file(s) or folder(s) name a folder that is missing and could not be re-filed`);
-        }
-      } else {
-        moduleLogger.debug('No document-store rows to re-file', { mountIndexAvailable: !!mountIndexDb });
+      if (archiveBundleExistsSync(id)) {
+        if (!(await readArchiveSidecar(id))) await writeArchiveSidecar(bundle.sidecar);
+        moduleLogger.debug('Archive bundle already here; kept', { archiveFileId: id });
+        continue;
       }
+      const bytes = await getArchiveBundleFromExtractedBackup(rootPath, bundle);
+      if (!bytes) {
+        archiveBundlesWithoutBytes++;
+        continue;
+      }
+      await writeArchiveBundleBytes(id, bytes);
+      await writeArchiveSidecar(bundle.sidecar);
+      archiveBundlesRestored++;
     } catch (error) {
-      warnings.push(`Failed to re-file document-store rows whose folder is missing: ${publicErrorMessage(error)}`);
-      moduleLogger.warn('Failed to re-file document-store rows whose folder is missing', { error });
+      warnings.push(`Failed to restore the archived character bundle "${bundle.sidecar.originalFilename}": ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to restore an archive bundle', { archiveFileId: id, error });
     }
+  }
+  if (archiveBundlesWithoutBytes > 0) {
+    warnings.push(`${archiveBundlesWithoutBytes} archived character bundle(s) were described in the backup without their contents and were left out`);
+  }
+  moduleLogger.debug('Restored archive bundles', {
+    carried: data.archiveBundles?.length ?? 0,
+    restored: archiveBundlesRestored,
+    withoutBytes: archiveBundlesWithoutBytes,
+  });
 
-    // 22d-bis. Link aliases: each retired files.id the 4.17 reference rewrite
-    // re-addressed, and its link (refactor 4.17 file identity §5.4). Put back
-    // as they were (`INSERT OR IGNORE`: an alias already here is kept); restore
-    // never translates ids through them. In new-account mode the link follows
-    // its remap and the retired id stays verbatim, since the text that quotes
-    // it is not rewritten.
-    let docMountLinkAliasesRestored = 0;
-    const carriedAliases = data.docMountLinkAliases || [];
-    if (carriedAliases.length > 0) {
-      try {
-        const validAliases = carriedAliases.filter(alias => DocMountLinkAliasSchema.safeParse(alias).success);
-        if (validAliases.length < carriedAliases.length) {
-          warnings.push(`${carriedAliases.length - validAliases.length} link alias(es) in the backup were malformed and were skipped`);
-        }
-        docMountLinkAliasesRestored = await globalRepos.docMountLinkAliases.addAliases(validAliases);
-        moduleLogger.debug('Restored link aliases', {
-          carried: carriedAliases.length,
-          valid: validAliases.length,
-          restored: docMountLinkAliasesRestored,
-        });
-      } catch (error) {
-        warnings.push(`Failed to restore link aliases: ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to restore link aliases', { error });
-      }
-    }
+  // 22b. Document store folders — sort by path length so parents precede
+  // children (parentId is a self-FK into the same table).
+  const docMountFolderTally = new OutcomeTally();
+  const sortedFolders = [...(data.docMountFolders || [])].sort(
+    (a, b) => (a.path?.length ?? 0) - (b.path?.length ?? 0)
+  );
+  for (const folder of sortedFolders) {
+    const { id, createdAt, updatedAt, ...folderData } = folder;
+    await restoreRow(docMountFolderTally, 'doc-store folder', folder.name, folder.id, () => globalRepos.docMountFolders.create(folderData, { id: folder.id, ...archivedTimestamps(folder) }));
+  }
 
-    // 22d-ter. Link meta and subjects: what a files row knew, beside its link
-    // (refactor 4.17 file identity §5.5, Phase 7). Put back as they were
-    // (`INSERT OR IGNORE`), for links this restore brought back; a row whose
-    // link did not land names nothing and is skipped. In new-account mode
-    // the link, the tags and the subject ids have followed their remaps. A
-    // backup made before 4.18 carries none: the file fold's meta, planned
-    // from its rows for the links it matched, lands right after.
-    let docMountLinkMetaRestored = 0;
-    let docMountLinkSubjectsRestored = 0;
-    const carriedLinkMeta = data.docMountLinkMeta || [];
-    const carriedLinkSubjects = data.docMountLinkSubjects || [];
-    if (carriedLinkMeta.length > 0 || carriedLinkSubjects.length > 0) {
-      try {
-        const validMeta = carriedLinkMeta.flatMap(row => {
-          const parsed = DocMountLinkMetaSchema.safeParse(row);
-          return parsed.success ? [parsed.data] : [];
-        });
-        const validSubjects = carriedLinkSubjects.flatMap(row => {
-          const parsed = DocMountLinkSubjectSchema.safeParse(row);
-          return parsed.success ? [parsed.data] : [];
-        });
-        const malformed = (carriedLinkMeta.length - validMeta.length) + (carriedLinkSubjects.length - validSubjects.length);
-        if (malformed > 0) {
-          warnings.push(`${malformed} link meta or subject row(s) in the backup were malformed and were skipped`);
-        }
-        const added = await globalRepos.docMountLinkMeta.addRows(validMeta, validSubjects);
-        docMountLinkMetaRestored = added.meta;
-        docMountLinkSubjectsRestored = added.subjects;
-        moduleLogger.debug('Restored link meta and subjects', {
-          carriedMeta: carriedLinkMeta.length,
-          carriedSubjects: carriedLinkSubjects.length,
-          restoredMeta: added.meta,
-          restoredSubjects: added.subjects,
-        });
-      } catch (error) {
-        warnings.push(`Failed to restore link meta: ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to restore link meta', { error });
-      }
-    }
-    let foldedLinkMetaWritten = 0;
-    if (fileFold.meta.length > 0 || fileFold.subjects.length > 0) {
-      try {
-        const added = await globalRepos.docMountLinkMeta.addRows(fileFold.meta, fileFold.subjects);
-        foldedLinkMetaWritten = added.meta;
-        moduleLogger.debug('Wrote link meta for the backup\'s file rows', {
-          plannedMeta: fileFold.meta.length,
-          plannedSubjects: fileFold.subjects.length,
-          written: added,
-        });
-      } catch (error) {
-        warnings.push(`Failed to record link meta for restored files: ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to record link meta for restored files', { error });
-      }
-    }
-
-    // 22e. Document store text documents (database-backed text content).
-    const docMountDocumentsTally = new OutcomeTally();
-    for (const doc of data.docMountDocuments || []) {
-      await restoreRow(docMountDocumentsTally, 'doc-store document', String(doc.id), doc.id, async () => {
-        const { id, createdAt, updatedAt, ...docData } = doc;
-        await globalRepos.docMountDocuments.create(docData, { id: doc.id, ...archivedTimestamps(doc) });
-      });
-    }
-
-    // 22f. Document store binary blobs (metadata rows + bytes from disk).
-    // Bytes were staged in mount-blobs/<blobId> at backup time. We restore
-    // them by writing the metadata row + bytes directly to the mount-index
-    // DB so we preserve the original blob id (a UNIQUE column on fileId).
-    let docMountBlobsRestored = 0;
-    if ((data.docMountBlobs || []).length > 0) {
-      // In new-account mode the metadata id is remapped but the bytes on
-      // disk are still keyed by the *original* id. Pair them by index, the
-      // same trick used for user files higher up.
-      const originalBlobs = parsedData.docMountBlobs || [];
-      const blobsDir = path.join(rootPath, 'mount-blobs');
-      const mountIndexDb = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
-      if (!mountIndexDb) {
-        warnings.push('Doc-store blobs were not restored — mount-index database is unavailable');
-      } else {
-        const insert = mountIndexDb.prepare(
-          `INSERT INTO "doc_mount_blobs" (id, fileId, sha256, sizeBytes, storedMimeType, data, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-        );
-        for (let i = 0; i < (data.docMountBlobs || []).length; i++) {
-          const blob = (data.docMountBlobs || [])[i];
-          const original = originalBlobs[i] ?? blob;
-          try {
-            // The id comes from the archive's own JSON; the read is held
-            // inside mount-blobs/ and must be a regular file.
-            const bytes = await readArchiveFile(blobsDir, original.id);
-            insert.run(
-              blob.id,
-              blob.fileId,
-              blob.sha256,
-              blob.sizeBytes,
-              blob.storedMimeType,
-              bytes,
-              blob.createdAt,
-              blob.updatedAt
-            );
-            docMountBlobsRestored++;
-          } catch (error) {
-            warnings.push(`Failed to restore doc-store blob ${blob.id}: ${publicErrorMessage(error)}`);
-            moduleLogger.warn('Failed to restore doc mount blob', { blobId: blob.id, error });
-          }
-        }
-      }
-    }
-
-    // 22f-bis. Legacy wardrobe items (deferred from step 19). The doc-store
-    // mounts, folders, and file rows now exist (22a–22f), so each character's
-    // Character Vault — and Quilltap General for shared archetypes — resolves.
-    // `wardrobe.create` therefore writes these straight into the vault document
-    // store (its sole home); it no longer falls back to a SQL `wardrobe_items`
-    // row. Post-cutover backups carry their wardrobe as `Wardrobe/*.md`
-    // documents (already restored above) and leave `data.wardrobeItems` empty,
-    // so this loop only fires for older, pre-cutover backups.
-    for (const item of data.wardrobeItems || []) {
-      const { id, createdAt, updatedAt, ...itemData } = item;
-      await restoreRow(wardrobeItemTally, 'wardrobe item', item.title, item.id, () => globalRepos.wardrobe.create(itemData, { id: item.id, ...archivedTimestamps(item) }));
-    }
-
-    // 22f-ter. Wardrobe picture pointers (new-account mode). The vaults and
-    // the picture links are in place; each item's frontmatter
-    // `imageFileId` still names the file's pre-remap id. Repoint it through
-    // the ordinary per-mount wardrobe update, which re-projects the document
-    // (so its content hash follows the new text). The mount-scoped writer is
-    // used for every tier: it addresses the folder by mount, and a character
-    // vault's frontmatter carries no characterId to disturb.
-    // An archived character's vault is a tombstone: it is never written, so
-    // its pictures keep their old pointer (readable history, no current pick).
-    const tombstonedVaults = new Set(
-      data.characters
-        .filter((c) => c.archivedAt && c.characterDocumentMountPointId)
-        .map((c) => c.characterDocumentMountPointId as string)
-    );
-    let wardrobeImagePointersFixed = 0;
-    for (const fix of wardrobeImagePointerFixes) {
-      if (tombstonedVaults.has(fix.mountPointId) || tombstonedVaults.has(fix.sourceMountPointId)) continue;
-      try {
-        if (await updateMountWardrobeItem(fix.mountPointId, fix.itemId, { imageFileId: fix.imageFileId })) {
-          wardrobeImagePointersFixed++;
-        }
-      } catch (error) {
-        warnings.push(`Failed to repoint a wardrobe item's picture (${fix.itemId}): ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to repoint wardrobe item picture after restore', { ...fix, error });
-      }
-    }
-    if (wardrobeImagePointerFixes.length > 0) {
-      moduleLogger.info('Repointed wardrobe item pictures after new-account restore', {
-        planned: wardrobeImagePointerFixes.length,
-        fixed: wardrobeImagePointersFixed,
-      });
-    }
-
-    // 22f-quater. Inventory and Atlas picture pointers (new-account mode) —
-    // the same repair for each item's `imageFileId`, through each kind's
-    // mount-scoped writer, one batch per mount. Tombstoned vaults are skipped.
-    const itemPointerKinds: Array<{
-      noun: string;
-      fixes: ItemImagePointerFix[];
-      write: (mountPointId: string, fixes: ItemImagePointerFix[]) => Promise<unknown[]>;
-    }> = [
-      {
-        noun: 'Inventory',
-        fixes: inventoryImagePointerFixes,
-        write: (mountPointId, fixes) => updateInventoryManyInMount(
-          { mountPointId, scope: 'project', characterId: null },
-          fixes.map((fix) => ({ id: fix.itemId, patch: { imageFileId: fix.imageFileId } })),
-        ),
-      },
-      {
-        noun: 'Atlas',
-        fixes: atlasImagePointerFixes,
-        write: (mountPointId, fixes) => updateAtlasManyInMount(
-          { mountPointId, scope: 'project', characterId: null },
-          fixes.map((fix) => ({ id: fix.itemId, patch: { imageFileId: fix.imageFileId } })),
-        ),
-      },
-    ];
-    for (const kind of itemPointerKinds) {
-      let fixed = 0;
-      const byMount = new Map<string, ItemImagePointerFix[]>();
-      for (const fix of kind.fixes) {
-        if (tombstonedVaults.has(fix.mountPointId) || tombstonedVaults.has(fix.sourceMountPointId)) continue;
-        const list = byMount.get(fix.mountPointId) ?? [];
-        list.push(fix);
-        byMount.set(fix.mountPointId, list);
-      }
-      for (const [mountPointId, fixes] of byMount) {
-        try {
-          fixed += (await kind.write(mountPointId, fixes)).length;
-        } catch (error) {
-          warnings.push(`Failed to repoint ${kind.noun} pictures in a restored store (${mountPointId}): ${publicErrorMessage(error)}`);
-          moduleLogger.warn(`Failed to repoint ${kind.noun} pictures after restore`, { mountPointId, count: fixes.length, error });
-        }
-      }
-      if (kind.fixes.length > 0) {
-        moduleLogger.info(`Repointed ${kind.noun} pictures after new-account restore`, {
-          planned: kind.fixes.length,
-          fixed,
-        });
-      }
-    }
-
-    // 22g. Document store embedded chunks. The repo's create() accepts the
-    // chunk in serialised form; the schema rehydrates embedding as Float32Array.
-    const docMountChunksTally = new OutcomeTally();
-    for (const chunk of data.docMountChunks || []) {
-      await restoreRow(docMountChunksTally, 'doc-store chunk', String(chunk.id), chunk.id, async () => {
-        const { id, createdAt, updatedAt, ...chunkData } = chunk;
-        await globalRepos.docMountChunks.create(chunkData as unknown as Parameters<typeof globalRepos.docMountChunks.create>[0], { id: chunk.id, ...archivedTimestamps(chunk) });
-      });
-    }
-
-    // 22g-bis. What characters may do with the Markdown files a store keeps in
-    // the database. The links went in with the flags the backup held, and one
-    // made before 5.0.4 can call an uploaded file open whose own frontmatter says
-    // `character_read: false`. The migration that closed those has run here
-    // already and does not run again, so the same pass runs now that the text and
-    // the bytes are in place. It only ever closes a flag.
-    try {
-      const mountIndexDb = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
-      if (mountIndexDb) {
-        const closed = closeHeldMarkdownByFrontmatter(mountIndexDb, {
-          stampUpdatedAt: false,
-          onSkipped: (linkId, error) =>
-            moduleLogger.warn('Could not read the frontmatter of a restored Markdown file', { linkId, error: getErrorMessage(error) }),
-        });
-        // The pass takes the vectors of a file that is not to be embedded, below the repositories.
-        if (closed.closed > 0) invalidateAll();
-        moduleLogger.info('Checked restored Markdown files for the access their frontmatter allows', closed);
-        if (closed.skipped > 0) {
-          warnings.push(`${closed.skipped} Markdown file(s) could not be read to see what characters may do with them, so they kept the setting in the backup`);
-        }
-      } else {
-        moduleLogger.debug('No mount index to check restored Markdown files in');
-      }
-    } catch (error) {
-      warnings.push(`Failed to check what characters may do with the restored Markdown files: ${publicErrorMessage(error)}`);
-      moduleLogger.warn('Failed to check restored Markdown files for the access their frontmatter allows', { error });
-    }
-
-    // 22h. Project ↔ document-store links.
-    const projectDocMountLinksTally = new OutcomeTally();
-    for (const link of data.projectDocMountLinks || []) {
-      await restoreRow(projectDocMountLinksTally, 'project↔store link', String(link.id), link.id, async () => {
-        const { id, createdAt, updatedAt, ...linkData } = link;
-        await globalRepos.projectDocMountLinks.create(linkData, { id: link.id, ...archivedTimestamps(link) });
-      });
-    }
-
-    // 22h-bis. Files of projects bound to their archived stores whose bytes
-    // still needed re-ingesting (deferred from 22a-bis). The links just
-    // restored let the bridge find each project's store.
-    for (const i of deferredFileIndices) {
-      const file = legacyFiles[i];
-      try {
-        await replayFile(file, parsedFiles[i]);
-      } catch (error) {
-        warnings.push(`Failed to restore file "${file.originalFilename}": ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to restore deferred project file', { fileId: file.id, projectId: file.projectId, error });
-      }
-    }
-    if (deferredFileIndices.length > 0) {
-      moduleLogger.debug('Replayed deferred project files', { count: deferredFileIndices.length });
-    }
-    if (filesOfAbsentProjects > 0) {
-      warnings.push(`${filesOfAbsentProjects} file(s) the backup filed for a project that is not here were put in Quilltap Uploads, under restored/`);
-    }
-    const fileWarning = filesLeftOutWarning(filesWithoutBytes, fileFold.result.unmatched);
-    if (fileWarning) {
-      warnings.push(fileWarning);
-      moduleLogger.warn('Backup file rows left out', { filesWithoutBytes, unmatched: fileFold.result.unmatched });
-    }
-
-    // 22h-ter. The legacy files/<projectId>/ directories of projects that
-    // named no official store when the backup was made (4.19 on; an older
-    // backup carried them as files.json rows, replayed above). Every restored
-    // project has a store now (13: a fresh one for a project the backup gave
-    // none), so each file goes into its project's store at the same relative
-    // path, where the doc tools read the project's files; a taken name gets
-    // a numbered suffix, never an overwrite (`legacy-project-files.ts`).
-    let legacyProjectFilesRestored = 0;
-    if ((data.legacyProjectFiles?.length ?? 0) > 0) {
-      const legacy = await restoreLegacyProjectFiles(rootPath, data.legacyProjectFiles ?? [], warnings);
-      legacyProjectFilesRestored = legacy.restored;
-    }
-
-    // 22h-i. Group ↔ document-store links (a group's *additional* linked stores;
-    // the official store rides on the group row). Mirror of projectDocMountLinks.
-    const groupDocMountLinksTally = new OutcomeTally();
-    for (const link of data.groupDocMountLinks || []) {
-      await restoreRow(groupDocMountLinksTally, 'group↔store link', String(link.id), link.id, async () => {
-        const { id, createdAt, updatedAt, ...linkData } = link;
-        await globalRepos.groupDocMountLinks.create(linkData, { id: link.id, ...archivedTimestamps(link) });
-      });
-    }
-
-    // 22h-ii. Group ↔ character membership. groupId/characterId both reference
-    // main-DB rows already restored above (groups at 13a, characters at 6).
-    const groupCharacterMembersTally = new OutcomeTally();
-    for (const member of data.groupCharacterMembers || []) {
-      await restoreRow(groupCharacterMembersTally, 'group membership', String(member.id), member.id, async () => {
-        const { id, createdAt, updatedAt, ...memberData } = member;
-        await globalRepos.groupCharacterMembers.create(memberData, { id: member.id, ...archivedTimestamps(member) });
-      });
-    }
-
-    // 22i. Chat documents (Document Mode pane state per chat).
-    const chatDocumentsTally = new OutcomeTally();
-    for (const cd of data.chatDocuments || []) {
-      await restoreRow(chatDocumentsTally, 'chat document', String(cd.id), cd.id, async () => {
-        const { id, createdAt, updatedAt, ...cdData } = cd;
-        await globalRepos.chatDocuments.create(cdData, { id: cd.id, ...archivedTimestamps(cd) });
-      });
-    }
-
-    // 22i-ii. Inform rows. Consumed rows come back too: the row a past turn
-    // consumed is what lets a swipe of that turn re-apply the same passage.
-    // Must follow the chats (13/14) and their replayed transcripts, since the
-    // row points at a seat, at the Host record message and, once consumed, at
-    // the assistant message that carried it.
-    const chatInformsTally = new OutcomeTally();
-    for (const inform of data.chatInforms || []) {
-      await restoreRow(chatInformsTally, 'inform', String(inform.id), inform.id, async () => {
-        const { id, createdAt, updatedAt, ...informData } = inform;
-        await globalRepos.chatInforms.create(informData, { id: inform.id, ...archivedTimestamps(inform) });
-      });
-    }
-    moduleLogger.debug('Restored chat informs', {
-      total: (data.chatInforms || []).length,
-      restored: chatInformsTally.written,
+  // 22c. Document store file content rows (content-addressed by sha256).
+  const docMountFilesTally = new OutcomeTally();
+  for (const file of data.docMountFiles || []) {
+    await restoreRow(docMountFilesTally, 'doc-store file row', String(file.id), file.id, async () => {
+      const { id, createdAt, updatedAt, ...fileData } = file;
+      await globalRepos.docMountFiles.create(fileData, { id: file.id, ...archivedTimestamps(file) });
     });
+  }
 
-    // 22i-iii. Running histories, the scene-close ledger, filings and sweep
-    // cursors. After the projects, groups and chats they point at; the
-    // cursors carry over so a restored instance does not sweep the same
-    // messages again. An owner keeps one history (the unique owner index):
-    // when the instance already has one for the backup history's owner (the
-    // General history, on a new-account restore) the backup's merges onto it,
-    // and its filings and cursors follow through `historyIds`.
-    const historiesTally = new OutcomeTally();
-    const historyIds = new Map<string, string>();
-    for (const history of data.histories || []) {
-      const outcome = await restoreRow(historiesTally, 'history', String(history.id), history.id, async () => {
-        const { id, createdAt, updatedAt, ...row } = history;
-        await globalRepos.histories.create(row, { id: history.id, ...archivedTimestamps(history) });
-      }, () => globalRepos.histories.findByOwner(history.ownerKind, history.ownerId ?? null));
-      if (outcome.id && outcome.id !== history.id) {
-        historyIds.set(history.id, outcome.id);
-        moduleLogger.debug('Backup history merged onto the instance\'s history of the same owner', {
-          backupHistoryId: history.id,
-          historyId: outcome.id,
-          ownerKind: history.ownerKind,
-        });
-      }
-    }
-    const historyIdOf = (id: string) => historyIds.get(id) ?? id;
-    const chatSceneClosesTally = new OutcomeTally();
-    for (const close of data.chatSceneCloses || []) {
-      await restoreRow(chatSceneClosesTally, 'scene close', String(close.id), close.id, async () => {
-        const { id, createdAt, updatedAt, ...row } = close;
-        await globalRepos.chatSceneCloses.create(row, { id: close.id, ...archivedTimestamps(close) });
-      });
-    }
-    const historyFilingsTally = new OutcomeTally();
-    for (const filing of data.historyFilings || []) {
-      await restoreRow(historyFilingsTally, 'history filing', String(filing.id), filing.id, async () => {
-        const { id, createdAt, updatedAt, ...row } = filing;
-        await globalRepos.historyFilings.create({ ...row, historyId: historyIdOf(row.historyId) }, { id: filing.id, ...archivedTimestamps(filing) });
-      });
-    }
-    const historySweepCursorsTally = new OutcomeTally();
-    for (const cursor of data.historySweepCursors || []) {
-      await restoreRow(historySweepCursorsTally, 'history sweep cursor', String(cursor.id), cursor.id, async () => {
-        await globalRepos.historySweepCursors.setCursor(historyIdOf(cursor.historyId), cursor.chatId, cursor.lastMessageId, cursor.lastMessageAt);
-      });
-    }
-    moduleLogger.debug('Restored histories and scene closes', {
-      histories: historiesTally.written,
-      chatSceneCloses: chatSceneClosesTally.written,
-      historyFilings: historyFilingsTally.written,
-      historySweepCursors: historySweepCursorsTally.written,
+  // 22d. Document store file links (hard links to file content). Same
+  // storage-type coercion as 22a — the three policy flags arrive as
+  // INTEGER 0/1 and the schema demands booleans.
+  const docMountFileLinksTally = new OutcomeTally();
+  for (const link of data.docMountFileLinks || []) {
+    await restoreRow(docMountFileLinksTally, 'doc-store file link', String(link.relativePath), link.id, async () => {
+      const { id, createdAt, updatedAt, ...linkData } = coerceDocMountFileLinkRow(link);
+      await globalRepos.docMountFileLinks.create(linkData, { id: link.id, ...archivedTimestamps(link) });
     });
+  }
 
-    // 22k. Conversation chunks (semantic chunks with embeddings).
-    const conversationChunksTally = new OutcomeTally();
-    for (const chunk of data.conversationChunks || []) {
-      await restoreRow(conversationChunksTally, 'conversation chunk', String(chunk.id), chunk.id, async () => {
-        const { id, createdAt, updatedAt, ...chunkData } = chunk;
-        // The repo's create accepts ConversationChunkInput; embeddings come
-        // through as number[] and the Zod transform rehydrates them.
-        await globalRepos.conversationChunks.create(
-          chunkData as unknown as Parameters<typeof globalRepos.conversationChunks.create>[0],
-          { id: chunk.id, ...archivedTimestamps(chunk) }
-        );
+  // 22d-i. Folder references. The rows above went in as the backup held them,
+  // and a backup made before 5.0.2 can hold a link or a folder whose folder
+  // row is gone (#1110). The migration that repairs those has run here
+  // already, or never will (#1118), so the same repair runs now: before any
+  // later step finds a file's folder, and leaving each row's archived date.
+  try {
+    const mountIndexDb = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
+    if (mountIndexDb && hasMissingFolderRefs(mountIndexDb)) {
+      const refiled = repairMissingFolderRefs(mountIndexDb, {
+        stampUpdatedAt: false,
+        onSkipped: (kind, id, error) =>
+          moduleLogger.warn('Could not re-file a restored row whose folder is missing', { kind, id, error: getErrorMessage(error) }),
       });
-    }
-
-    // 22l. TF-IDF vocabularies (one per BUILTIN embedding profile).
-    const tfidfVocabulariesTally = new OutcomeTally();
-    for (const voc of data.tfidfVocabularies || []) {
-      await restoreRow(tfidfVocabulariesTally, 'TF-IDF vocabulary', String(voc.id), voc.id, async () => {
-        const { id, createdAt, updatedAt, ...vocData } = withoutLegacyOwner(voc);
-        await globalRepos.tfidfVocabularies.create(
-          vocData,
-          { id: voc.id, ...archivedTimestamps(voc) }
-        );
-      });
-    }
-
-    // 22m. Embedding status flags.
-    const embeddingStatusTally = new OutcomeTally();
-    for (const es of data.embeddingStatus || []) {
-      await restoreRow(embeddingStatusTally, 'embedding status', String(es.id), es.id, async () => {
-        const { id, createdAt, updatedAt, ...esData } = withoutLegacyOwner(es);
-        await globalRepos.embeddingStatus.create(
-          esData,
-          { id: es.id, ...archivedTimestamps(es) }
-        );
-      });
-    }
-
-    // 22n. Text replacement rules (global; no userId, no FKs). Insert each row
-    // through the repository so its unique-conflict guard applies. Replace mode
-    // truncates the table first (delete-service), so conflicts here only arise
-    // in new-account mode against pre-existing rules — swallow those and keep going,
-    // matching the tolerance of the other restore loops.
-    let textReplacementRulesRestored = 0;
-    for (const rule of data.textReplacementRules || []) {
-      try {
-        const { id, createdAt, updatedAt, ...ruleData } = rule;
-        await globalRepos.textReplacementRules.create(ruleData, { id: rule.id, ...archivedTimestamps(rule) });
-        textReplacementRulesRestored++;
-      } catch (error) {
-        if (error instanceof TextReplacementRuleConflictError) {
-          moduleLogger.debug('Skipping duplicate text replacement rule on restore', {
-            fromText: rule.fromText,
-            caseSensitive: rule.caseSensitive,
-          });
-          continue;
-        }
-        warnings.push(`Failed to restore text replacement rule: ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to restore text replacement rule', { ruleId: rule.id, error });
+      moduleLogger.info('Re-filed document-store rows whose folder was missing', refiled);
+      if (refiled.skipped > 0) {
+        warnings.push(`${refiled.skipped} document-store file(s) or folder(s) name a folder that is missing and could not be re-filed`);
       }
-    }
-    if (textReplacementRulesRestored > 0) {
-      moduleLogger.debug('Restored text replacement rules', { count: textReplacementRulesRestored });
-    }
-
-    // 22n-bis. Wardrobe wear ledger (global; keyed by item id, no FKs). Written
-    // as given through the repository's import/restore path — no increment.
-    // Replace mode truncated the table first (delete-service); a collision on
-    // (item, wearer) in any other mode takes the backup's tally. The backup's
-    // rows are unique on that key already, so no pre-merge is needed.
-    let wardrobeWearRestored = 0;
-    const wardrobeWearRows = data.wardrobeWear || [];
-    if (wardrobeWearRows.length > 0) {
-      try {
-        await globalRepos.wardrobeWear.upsertRows(wardrobeWearRows);
-        wardrobeWearRestored = wardrobeWearRows.length;
-      } catch (error) {
-        warnings.push(`Failed to restore the wardrobe wear ledger: ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to restore wardrobe wear ledger', { rowCount: wardrobeWearRows.length, error });
-      }
-    }
-    moduleLogger.debug('Restored wardrobe wear ledger', {
-      total: wardrobeWearRows.length,
-      restored: wardrobeWearRestored,
-    });
-
-    // 22n-ter. Outfit history. After the chats it cascades from. Rows go in
-    // whole (ids, indices, cursor); `upsertRows` logs and skips any row that
-    // would break a timeline (a hand-edited second current row) rather than
-    // failing the restore.
-    let wardrobeHistoryRestored = 0;
-    const wardrobeHistoryRows = data.wardrobeHistory || [];
-    if (wardrobeHistoryRows.length > 0) {
-      try {
-        wardrobeHistoryRestored = await globalRepos.wardrobeHistory.upsertRows(wardrobeHistoryRows);
-      } catch (error) {
-        warnings.push(`Failed to restore the outfit history: ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to restore outfit history', { rowCount: wardrobeHistoryRows.length, error });
-      }
-    }
-    moduleLogger.debug('Restored outfit history', {
-      total: wardrobeHistoryRows.length,
-      restored: wardrobeHistoryRestored,
-    });
-
-    // 22n-ter-bis. Salon avatar timeline. After the chats it cascades from;
-    // rows go in whole (ids preserved); a failing row is logged and skipped.
-    let avatarTimelineRestored = 0;
-    const avatarTimelineRows = data.avatarTimeline || [];
-    if (avatarTimelineRows.length > 0) {
-      try {
-        avatarTimelineRestored = await globalRepos.avatarTimeline.upsertRows(avatarTimelineRows);
-      } catch (error) {
-        warnings.push(`Failed to restore the avatar timeline: ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to restore avatar timeline', { rowCount: avatarTimelineRows.length, error });
-      }
-    }
-    moduleLogger.debug('Restored avatar timeline', {
-      total: avatarTimelineRows.length,
-      restored: avatarTimelineRestored,
-    });
-
-    // 22n-ter-ter. The disguise ledger. After the chats it cascades from; rows
-    // go in whole (ids preserved); a failing row is logged and skipped.
-    let disguiseTimelineRestored = 0;
-    const disguiseTimelineRows = data.disguiseTimeline || [];
-    if (disguiseTimelineRows.length > 0) {
-      try {
-        disguiseTimelineRestored = await globalRepos.disguiseTimeline.upsertRows(disguiseTimelineRows);
-      } catch (error) {
-        warnings.push(`Failed to restore the disguise ledger: ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to restore disguise ledger', { rowCount: disguiseTimelineRows.length, error });
-      }
-    }
-    moduleLogger.debug('Restored disguise ledger', {
-      total: disguiseTimelineRows.length,
-      restored: disguiseTimelineRestored,
-    });
-
-    // 22n-ter-quater. Held mail. Instance-wide, no foreign keys; rows go in
-    // whole (ids preserved); a failing row is logged and skipped.
-    let heldMailRestored = 0;
-    const heldMailRows = data.heldMail || [];
-    if (heldMailRows.length > 0) {
-      try {
-        heldMailRestored = await globalRepos.heldMail.upsertRows(heldMailRows);
-      } catch (error) {
-        warnings.push(`Failed to restore held mail: ${publicErrorMessage(error)}`);
-        moduleLogger.warn('Failed to restore held mail', { rowCount: heldMailRows.length, error });
-      }
-    }
-    moduleLogger.debug('Restored held mail', {
-      total: heldMailRows.length,
-      restored: heldMailRestored,
-    });
-
-    // 22n-quater. The Log. Lives in the LLM logs database, so it is skipped
-    // with the LLM logs when that database is degraded. Lines are written once
-    // and never edited, so each keeps its id and both timestamps.
-    const logEntryTally = new OutcomeTally();
-    const logEntryRows = data.logEntries || [];
-    if (logEntryRows.length > 0) {
-      if (isLLMLogsDegraded()) {
-        moduleLogger.warn('Skipping Log restore — logs database is in degraded mode', { rowCount: logEntryRows.length });
-        warnings.push('Log entries were not restored because the logs database is in degraded mode');
-      } else {
-        for (const entry of logEntryRows) {
-          const { id, createdAt, updatedAt, ...entryData } = entry;
-          await restoreRow(logEntryTally, 'Log entry', entry.id, entry.id, () => globalRepos.logEntries.create(entryData, { id, createdAt, updatedAt }));
-        }
-      }
-    }
-    moduleLogger.debug('Restored Log entries', {
-      total: logEntryRows.length,
-      restored: logEntryTally.written,
-    });
-
-    // 22o. Instance settings — applied last because the mount-point keys
-    // reference doc_mount_points that we just restored above. The archive's
-    // preferences come as keys, or from a format-1–4 archive's settings row;
-    // under the key classes, a replace restore writes them all (the delete
-    // service cleared the preferences), and a new-account restore keeps the
-    // instance's own preferences, upserts the settings, and of the state
-    // keys writes only the store pointers (stamps and one-time markers stay
-    // the instance's).
-    let instanceSettingsRestored = 0;
-    const instanceSettingRows = instanceSettingRowsOfArchive(data);
-    try {
-      const restored = await restoreInstanceSettingRows(instanceSettingRows, {
-        mode,
-        remapper: remapper ? instanceSettingValueRemapper(remapper) : undefined,
-      });
-      instanceSettingsRestored = restored.written;
-      for (const failure of restored.failed) {
-        warnings.push(`Failed to restore instance setting "${failure.key}": ${failure.error}`);
-      }
-      moduleLogger.debug('Restored instance settings', {
-        rows: instanceSettingRows.length,
-        written: restored.written,
-        keptExisting: restored.kept,
-        skippedState: restored.skippedState,
-        failed: restored.failed.length,
-      });
-    } catch (error) {
-      warnings.push(`Failed to restore the instance settings: ${publicErrorMessage(error)}`);
-      moduleLogger.warn('Failed to restore the instance settings', { rows: instanceSettingRows.length, error });
-    }
-
-    // 22o-bis. The vaults' Commonplace files came from the archive too. One
-    // written before 5.0 may hold them out of date, and this instance's marker
-    // speaks for the files it had before, so the rewrite is due again unless
-    // the archive says its files were already done. It starts at the end (27).
-    let commonplaceMirrorsDue = false;
-    try {
-      commonplaceMirrorsDue = requireCommonplaceMirrorRewrite(instanceSettingRows);
-    } catch (error) {
-      warnings.push(`Failed to mark the characters' Commonplace files for a rewrite: ${publicErrorMessage(error)}`);
-      moduleLogger.warn('Failed to clear the Commonplace mirror marker', { error: getErrorMessage(error) });
-    }
-
-    // 22p. Stored-file references (refactor 4.17 Phases 5 and 10). A backup
-    // made before the 4.17 reference rewrite holds `files.id`s where
-    // references now hold link ids, and no migration will re-address them
-    // here: the file fold's map (each carried row's archived link) and the
-    // replayed rows' new links are recorded as aliases, and every holder
-    // (main database, project backgrounds, item pictures) is rewritten
-    // through them. A newer backup holds link ids already and is unchanged.
-    let refoldLinkMetaWritten = 0;
-    try {
-      const settled = await applyRestoredFileFold(fileFold, replayedFileRows);
-      warnings.push(...settled.warnings);
-      refoldLinkMetaWritten = settled.linkMetaWritten;
-      moduleLogger.debug('Re-addressed restored stored-file references', {
-        files: legacyFiles.length,
-        ...fileFold.result,
-        mapped: settled.mapped,
-        replayed: settled.replayed,
-        notLanded: settled.notLanded,
-        rematched: settled.rematched,
-        aliasesWritten: settled.aliasesWritten,
-        captionsWritten: settled.captionsWritten,
-        projectSubjectsWritten: settled.projectSubjectsWritten,
-        refiledFoldersWritten: settled.refiledFoldersWritten,
-        rowsRewritten: settled.rowsRewritten,
-        linkMetaWritten: foldedLinkMetaWritten + settled.linkMetaWritten,
-        projectsUpdated: settled.projectsUpdated,
-        itemsUpdated: settled.itemsUpdated,
-      });
-    } catch (error) {
-      warnings.push(`Failed to re-address restored file references: ${publicErrorMessage(error)}`);
-      moduleLogger.warn('Failed to re-address restored file references', { error });
-    }
-
-    // 22q. SVG drawings. A backup made before 5.0 holds every `.svg` as a
-    // picture; the ones that are plain text become documents, as the upgrade
-    // makes them, since its migration will not run again for these (#1002).
-    // After 22p, whose fold still finds files through their blob ids, which
-    // the conversion can collect. Only the links this restore wrote are asked
-    // about; a newer backup has none to convert.
-    const svgs = await convertWrittenSvgBlobs([
-      ...(data.docMountFileLinks || []).map((link) => link.id),
-      ...replayedFileRows.map((row) => row.linkId),
-    ]);
-    const svgWarning = svgConversionWarning(svgs.failed);
-    if (svgWarning) warnings.push(svgWarning);
-
-    // 22q-bis. What characters may do with the text files that are not Markdown.
-    // One that was a closed Markdown file is closed only by its flags, and a
-    // backup made before 5.0.6 can hold it open though its own text closes it
-    // (`backupPredatesOtherTextPass`). The start-up pass that read those files has
-    // run here already and does not run again, so it runs now, after the last
-    // step that writes a store file, over the files this restore wrote and no
-    // others: what was here before is open or closed by the rule of today. It
-    // only ever closes a flag.
-    try {
-      const mountIndexDb = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
-      const backupVersion = parsedData.manifest?.appVersion;
-      if (!mountIndexDb) {
-        moduleLogger.debug('No mount index to check restored text files in');
-      } else if (!backupPredatesOtherTextPass(backupVersion)) {
-        moduleLogger.debug('The backup was made after text files were read for their frontmatter; they are left as it held them', { backupVersion });
-      } else if (linksBeforeRestore === null) {
-        warnings.push('The restored text files could not be checked to see what characters may do with them, because the files already here could not be listed; they kept the setting in the backup');
-        moduleLogger.warn('Left restored text files unread for their frontmatter: the links held before the restore could not be listed');
-      } else {
-        const text = await closeHeldTextByFrontmatter(mountIndexDb, {
-          stampUpdatedAt: false,
-          inScope: (linkId) => !linksBeforeRestore.has(linkId),
-          onSkipped: (link, error) =>
-            moduleLogger.warn('Could not read the frontmatter of a restored text file', { ...link, error: getErrorMessage(error) }),
-          onUnread: (link, reason) => moduleLogger.warn('Could not look at a restored text file, and the index holds no text of it', { ...link, reason }),
-          // At `warn`: the person is told to look here, whatever the log level.
-          onClosed: (link) => moduleLogger.warn('Closed a restored text file to characters, as its own frontmatter asks', link),
-        });
-        if (text.closed > 0) {
-          invalidateAll();
-          warnings.push(`${text.closed} text file(s) that begin with "character_read: false" or "character_write: false" were closed to characters; the backup held them open. Each is named in the log`);
-        }
-        moduleLogger.info('Checked restored text files for the access their frontmatter allows', { ...text, backupVersion: backupVersion ?? null });
-        if (text.skipped + text.unread > 0) {
-          warnings.push(`${text.skipped + text.unread} text file(s) could not be read to see what characters may do with them, so they kept the setting in the backup`);
-        }
-      }
-    } catch (error) {
-      warnings.push(`Failed to check what characters may do with the restored text files: ${publicErrorMessage(error)}`);
-      moduleLogger.warn('Failed to check restored text files for the access their frontmatter allows', { error });
-    }
-
-    // 23. NPM plugins. A restore never installs plugin code: the backup's
-    // plugins/npm/ directory is left in the archive, and the operator is told
-    // which plugins it held so they can reinstall them from the Foundry.
-    const npmPluginsInBackup = await listNpmPluginsInExtractedBackup(rootPath);
-    if (npmPluginsInBackup.length > 0) {
-      warnings.push(
-        `Plugins were not reinstalled from the backup; reinstall them from the Foundry if you still want them: ${npmPluginsInBackup.join(', ')}`
-      );
-      moduleLogger.info('Backup carried npm plugins; not installed by restore', {
-        plugins: npmPluginsInBackup,
-      });
     } else {
-      moduleLogger.debug('No npm plugins in backup');
+      moduleLogger.debug('No document-store rows to re-file', { mountIndexAvailable: !!mountIndexDb });
     }
+  } catch (error) {
+    warnings.push(`Failed to re-file document-store rows whose folder is missing: ${publicErrorMessage(error)}`);
+    moduleLogger.warn('Failed to re-file document-store rows whose folder is missing', { error });
+  }
 
-    // 24. User-installed theme bundles (copy from extracted dir to themes directory)
-    let userInstalledThemesRestored = 0;
-    const themesSrcDir = path.join(rootPath, 'themes');
-
+  // 22d-bis. Link aliases: each retired files.id the 4.17 reference rewrite
+  // re-addressed, and its link (refactor 4.17 file identity §5.4). Put back
+  // as they were (`INSERT OR IGNORE`: an alias already here is kept); restore
+  // never translates ids through them. In new-account mode the link follows
+  // its remap and the retired id stays verbatim, since the text that quotes
+  // it is not rewritten.
+  let docMountLinkAliasesRestored = 0;
+  const carriedAliases = data.docMountLinkAliases || [];
+  if (carriedAliases.length > 0) {
     try {
-      const themeEntries = await fs.promises.readdir(themesSrcDir, { withFileTypes: true });
-      const themesDir = getThemesDir();
-
-      // Ensure the themes directory exists
-      await fs.promises.mkdir(themesDir, { recursive: true });
-
-      for (const entry of themeEntries) {
-        if (entry.isDirectory() && entry.name !== '.cache') {
-          try {
-            const srcPath = path.join(themesSrcDir, entry.name);
-            const destPath = path.join(themesDir, entry.name);
-            await fs.promises.cp(srcPath, destPath, { recursive: true, force: true });
-            userInstalledThemesRestored++;
-            moduleLogger.debug('Restored theme bundle', { themeId: entry.name });
-          } catch (error) {
-            warnings.push(`Failed to restore theme bundle "${entry.name}": ${publicErrorMessage(error)}`);
-            moduleLogger.warn('Failed to restore theme bundle', { themeId: entry.name, error });
-          }
-        } else if (entry.isFile() && entry.name === 'themes-index.json') {
-          // Restore the themes index file
-          try {
-            const themesDir2 = getThemesDir();
-            await fs.promises.cp(path.join(themesSrcDir, 'themes-index.json'), path.join(themesDir2, 'themes-index.json'), { force: true });
-          } catch (error) {
-            moduleLogger.warn('Failed to restore themes-index.json', { error });
-          }
-        }
+      const validAliases = carriedAliases.filter(alias => DocMountLinkAliasSchema.safeParse(alias).success);
+      if (validAliases.length < carriedAliases.length) {
+        warnings.push(`${carriedAliases.length - validAliases.length} link alias(es) in the backup were malformed and were skipped`);
       }
-
-      if (userInstalledThemesRestored > 0) {
-        moduleLogger.info('Restored user-installed theme bundles', {
-          count: userInstalledThemesRestored,
-        });
-      }
-    } catch {
-      // No themes directory in the backup — that's fine
-      moduleLogger.debug('No themes directory in backup');
-    }
-
-    moduleLogger.info('All entities restored with preserved IDs - no reconciliation needed');
-
-    // 23a. Store names (bug 186): each live vault named after its character,
-    // every vault no character points at retired, no two stores alike.
-    try {
-      const nameResult = await reconcileStoreNames('restore');
-      moduleLogger.debug('Post-restore store-name reconcile complete', {
-        renamed: nameResult.renamed.length,
-        skippedReason: nameResult.skippedReason,
+      docMountLinkAliasesRestored = await globalRepos.docMountLinkAliases.addAliases(validAliases);
+      moduleLogger.debug('Restored link aliases', {
+        carried: carriedAliases.length,
+        valid: validAliases.length,
+        restored: docMountLinkAliasesRestored,
       });
     } catch (error) {
-      warnings.push(`Failed to tidy document-store names after restore: ${publicErrorMessage(error)}`);
-      moduleLogger.warn('Post-restore store-name reconcile failed', { error });
+      warnings.push(`Failed to restore link aliases: ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to restore link aliases', { error });
     }
+  }
 
-    // 23b. Open-document rows from an older backup name their store by name;
-    // point them at the store's id now that the names are settled, so a later
-    // rename cannot orphan them.
+  // 22d-ter. Link meta and subjects: what a files row knew, beside its link
+  // (refactor 4.17 file identity §5.5, Phase 7). Put back as they were
+  // (`INSERT OR IGNORE`), for links this restore brought back; a row whose
+  // link did not land names nothing and is skipped. In new-account mode
+  // the link, the tags and the subject ids have followed their remaps. A
+  // backup made before 4.18 carries none: the file fold's meta, planned
+  // from its rows for the links it matched, lands right after.
+  let docMountLinkMetaRestored = 0;
+  let docMountLinkSubjectsRestored = 0;
+  const carriedLinkMeta = data.docMountLinkMeta || [];
+  const carriedLinkSubjects = data.docMountLinkSubjects || [];
+  if (carriedLinkMeta.length > 0 || carriedLinkSubjects.length > 0) {
     try {
-      const docResult = await reconcileChatDocumentStores('restore');
-      moduleLogger.debug('Post-restore chat-document store reconcile complete', { ...docResult });
+      const validMeta = carriedLinkMeta.flatMap(row => {
+        const parsed = DocMountLinkMetaSchema.safeParse(row);
+        return parsed.success ? [parsed.data] : [];
+      });
+      const validSubjects = carriedLinkSubjects.flatMap(row => {
+        const parsed = DocMountLinkSubjectSchema.safeParse(row);
+        return parsed.success ? [parsed.data] : [];
+      });
+      const malformed = (carriedLinkMeta.length - validMeta.length) + (carriedLinkSubjects.length - validSubjects.length);
+      if (malformed > 0) {
+        warnings.push(`${malformed} link meta or subject row(s) in the backup were malformed and were skipped`);
+      }
+      const added = await globalRepos.docMountLinkMeta.addRows(validMeta, validSubjects);
+      docMountLinkMetaRestored = added.meta;
+      docMountLinkSubjectsRestored = added.subjects;
+      moduleLogger.debug('Restored link meta and subjects', {
+        carriedMeta: carriedLinkMeta.length,
+        carriedSubjects: carriedLinkSubjects.length,
+        restoredMeta: added.meta,
+        restoredSubjects: added.subjects,
+      });
     } catch (error) {
-      warnings.push(`Failed to point open documents at their stores after restore: ${publicErrorMessage(error)}`);
-      moduleLogger.warn('Post-restore chat-document store reconcile failed', { error });
+      warnings.push(`Failed to restore link meta: ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to restore link meta', { error });
     }
+  }
+  let foldedLinkMetaWritten = 0;
+  if (fileFold.meta.length > 0 || fileFold.subjects.length > 0) {
+    try {
+      const added = await globalRepos.docMountLinkMeta.addRows(fileFold.meta, fileFold.subjects);
+      foldedLinkMetaWritten = added.meta;
+      moduleLogger.debug('Wrote link meta for the backup\'s file rows', {
+        plannedMeta: fileFold.meta.length,
+        plannedSubjects: fileFold.subjects.length,
+        written: added,
+      });
+    } catch (error) {
+      warnings.push(`Failed to record link meta for restored files: ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to record link meta for restored files', { error });
+    }
+  }
 
-    // 24a. Compact archives arrive with no vectors at all: memory embeddings
-    // are NULL and every derived collection (conversation chunks, TF-IDF
-    // vocabularies, doc-mount chunks) was omitted at backup
-    // time. The reconcile below deliberately ignores *absent* chunk rows — it
-    // only repairs non-conforming ones — so without this the instance would
-    // come back with search quietly cold. Enqueued before the reconcile so the
-    // reconcile's own dedup sees this job and doesn't stack a second one.
-    if (parsedData.manifest?.compact) {
-      try {
-        const profile = await getDefaultEmbeddingProfile();
-        if (profile) {
-          await enqueueEmbeddingReindexAll({ profileId: profile.id, scope: 'all' });
-          moduleLogger.debug('Queued full re-index for compact backup restore', {
-            profileId: profile.id,
-          });
-          warnings.push(
-            'This was a compact backup, so search indexes were rebuilt rather than restored — ' +
-              'search will warm back up as re-indexing completes. Conversation and document ' +
-              'chunks are rebuilt as those chats and stores are next touched.'
+  // 22e. Document store text documents (database-backed text content).
+  const docMountDocumentsTally = new OutcomeTally();
+  for (const doc of data.docMountDocuments || []) {
+    await restoreRow(docMountDocumentsTally, 'doc-store document', String(doc.id), doc.id, async () => {
+      const { id, createdAt, updatedAt, ...docData } = doc;
+      await globalRepos.docMountDocuments.create(docData, { id: doc.id, ...archivedTimestamps(doc) });
+    });
+  }
+
+  // 22f. Document store binary blobs (metadata rows + bytes from disk).
+  // Bytes were staged in mount-blobs/<blobId> at backup time. We restore
+  // them by writing the metadata row + bytes directly to the mount-index
+  // DB so we preserve the original blob id (a UNIQUE column on fileId).
+  let docMountBlobsRestored = 0;
+  if ((data.docMountBlobs || []).length > 0) {
+    // In new-account mode the metadata id is remapped but the bytes on
+    // disk are still keyed by the *original* id. Pair them by index, the
+    // same trick used for user files higher up.
+    const originalBlobs = parsedData.docMountBlobs || [];
+    const blobsDir = path.join(rootPath, 'mount-blobs');
+    const mountIndexDb = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
+    if (!mountIndexDb) {
+      warnings.push('Doc-store blobs were not restored — mount-index database is unavailable');
+    } else {
+      const insert = mountIndexDb.prepare(
+        `INSERT INTO "doc_mount_blobs" (id, fileId, sha256, sizeBytes, storedMimeType, data, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (let i = 0; i < (data.docMountBlobs || []).length; i++) {
+        const blob = (data.docMountBlobs || [])[i];
+        const original = originalBlobs[i] ?? blob;
+        try {
+          // The id comes from the archive's own JSON; the read is held
+          // inside mount-blobs/ and must be a regular file.
+          const bytes = await readArchiveFile(blobsDir, original.id);
+          insert.run(
+            blob.id,
+            blob.fileId,
+            blob.sha256,
+            blob.sizeBytes,
+            blob.storedMimeType,
+            bytes,
+            blob.createdAt,
+            blob.updatedAt
           );
-        } else {
-          warnings.push(
-            'This was a compact backup, but no default embedding profile is configured, so ' +
-              'search cannot be rebuilt yet. Configure one and re-index from the Commonplace Book.'
-          );
+          docMountBlobsRestored++;
+        } catch (error) {
+          warnings.push(`Failed to restore doc-store blob ${blob.id}: ${publicErrorMessage(error)}`);
+          moduleLogger.warn('Failed to restore doc mount blob', { blobId: blob.id, error });
         }
+      }
+    }
+  }
+
+  // 22f-bis. Legacy wardrobe items (deferred from step 19). The doc-store
+  // mounts, folders, and file rows now exist (22a–22f), so each character's
+  // Character Vault — and Quilltap General for shared archetypes — resolves.
+  // `wardrobe.create` therefore writes these straight into the vault document
+  // store (its sole home); it no longer falls back to a SQL `wardrobe_items`
+  // row. Post-cutover backups carry their wardrobe as `Wardrobe/*.md`
+  // documents (already restored above) and leave `data.wardrobeItems` empty,
+  // so this loop only fires for older, pre-cutover backups.
+  for (const item of data.wardrobeItems || []) {
+    const { id, createdAt, updatedAt, ...itemData } = item;
+    await restoreRow(wardrobeItemTally, 'wardrobe item', item.title, item.id, () => globalRepos.wardrobe.create(itemData, { id: item.id, ...archivedTimestamps(item) }));
+  }
+
+  // 22f-ter. Wardrobe picture pointers (new-account mode). The vaults and
+  // the picture links are in place; each item's frontmatter
+  // `imageFileId` still names the file's pre-remap id. Repoint it through
+  // the ordinary per-mount wardrobe update, which re-projects the document
+  // (so its content hash follows the new text). The mount-scoped writer is
+  // used for every tier: it addresses the folder by mount, and a character
+  // vault's frontmatter carries no characterId to disturb.
+  // An archived character's vault is a tombstone: it is never written, so
+  // its pictures keep their old pointer (readable history, no current pick).
+  const tombstonedVaults = new Set(
+    data.characters
+      .filter((c) => c.archivedAt && c.characterDocumentMountPointId)
+      .map((c) => c.characterDocumentMountPointId as string)
+  );
+  let wardrobeImagePointersFixed = 0;
+  for (const fix of wardrobeImagePointerFixes) {
+    if (tombstonedVaults.has(fix.mountPointId) || tombstonedVaults.has(fix.sourceMountPointId)) continue;
+    try {
+      if (await updateMountWardrobeItem(fix.mountPointId, fix.itemId, { imageFileId: fix.imageFileId })) {
+        wardrobeImagePointersFixed++;
+      }
+    } catch (error) {
+      warnings.push(`Failed to repoint a wardrobe item's picture (${fix.itemId}): ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to repoint wardrobe item picture after restore', { ...fix, error });
+    }
+  }
+  if (wardrobeImagePointerFixes.length > 0) {
+    moduleLogger.info('Repointed wardrobe item pictures after new-account restore', {
+      planned: wardrobeImagePointerFixes.length,
+      fixed: wardrobeImagePointersFixed,
+    });
+  }
+
+  // 22f-quater. Inventory and Atlas picture pointers (new-account mode) —
+  // the same repair for each item's `imageFileId`, through each kind's
+  // mount-scoped writer, one batch per mount. Tombstoned vaults are skipped.
+  const itemPointerKinds: Array<{
+    noun: string;
+    fixes: ItemImagePointerFix[];
+    write: (mountPointId: string, fixes: ItemImagePointerFix[]) => Promise<unknown[]>;
+  }> = [
+    {
+      noun: 'Inventory',
+      fixes: inventoryImagePointerFixes,
+      write: (mountPointId, fixes) => updateInventoryManyInMount(
+        { mountPointId, scope: 'project', characterId: null },
+        fixes.map((fix) => ({ id: fix.itemId, patch: { imageFileId: fix.imageFileId } })),
+      ),
+    },
+    {
+      noun: 'Atlas',
+      fixes: atlasImagePointerFixes,
+      write: (mountPointId, fixes) => updateAtlasManyInMount(
+        { mountPointId, scope: 'project', characterId: null },
+        fixes.map((fix) => ({ id: fix.itemId, patch: { imageFileId: fix.imageFileId } })),
+      ),
+    },
+  ];
+  for (const kind of itemPointerKinds) {
+    let fixed = 0;
+    const byMount = new Map<string, ItemImagePointerFix[]>();
+    for (const fix of kind.fixes) {
+      if (tombstonedVaults.has(fix.mountPointId) || tombstonedVaults.has(fix.sourceMountPointId)) continue;
+      const list = byMount.get(fix.mountPointId) ?? [];
+      list.push(fix);
+      byMount.set(fix.mountPointId, list);
+    }
+    for (const [mountPointId, fixes] of byMount) {
+      try {
+        fixed += (await kind.write(mountPointId, fixes)).length;
       } catch (error) {
-        warnings.push(
-          `Failed to queue re-indexing after compact restore: ${
-            publicErrorMessage(error)
-          }`
-        );
-        moduleLogger.warn('Failed to enqueue reindex after compact restore', { error });
+        warnings.push(`Failed to repoint ${kind.noun} pictures in a restored store (${mountPointId}): ${publicErrorMessage(error)}`);
+        moduleLogger.warn(`Failed to repoint ${kind.noun} pictures after restore`, { mountPointId, count: fixes.length, error });
+      }
+    }
+    if (kind.fixes.length > 0) {
+      moduleLogger.info(`Repointed ${kind.noun} pictures after new-account restore`, {
+        planned: kind.fixes.length,
+        fixed,
+      });
+    }
+  }
+
+  // 22g. Document store embedded chunks. The repo's create() accepts the
+  // chunk in serialised form; the schema rehydrates embedding as Float32Array.
+  const docMountChunksTally = new OutcomeTally();
+  for (const chunk of data.docMountChunks || []) {
+    await restoreRow(docMountChunksTally, 'doc-store chunk', String(chunk.id), chunk.id, async () => {
+      const { id, createdAt, updatedAt, ...chunkData } = chunk;
+      await globalRepos.docMountChunks.create(chunkData as unknown as Parameters<typeof globalRepos.docMountChunks.create>[0], { id: chunk.id, ...archivedTimestamps(chunk) });
+    });
+  }
+
+  // 22g-bis. What characters may do with the Markdown files a store keeps in
+  // the database. The links went in with the flags the backup held, and one
+  // made before 5.0.4 can call an uploaded file open whose own frontmatter says
+  // `character_read: false`. The migration that closed those has run here
+  // already and does not run again, so the same pass runs now that the text and
+  // the bytes are in place. It only ever closes a flag.
+  try {
+    const mountIndexDb = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
+    if (mountIndexDb) {
+      const closed = closeHeldMarkdownByFrontmatter(mountIndexDb, {
+        stampUpdatedAt: false,
+        onSkipped: (linkId, error) =>
+          moduleLogger.warn('Could not read the frontmatter of a restored Markdown file', { linkId, error: getErrorMessage(error) }),
+      });
+      // The pass takes the vectors of a file that is not to be embedded, below the repositories.
+      if (closed.closed > 0) invalidateAll();
+      moduleLogger.info('Checked restored Markdown files for the access their frontmatter allows', closed);
+      if (closed.skipped > 0) {
+        warnings.push(`${closed.skipped} Markdown file(s) could not be read to see what characters may do with them, so they kept the setting in the backup`);
+      }
+    } else {
+      moduleLogger.debug('No mount index to check restored Markdown files in');
+    }
+  } catch (error) {
+    warnings.push(`Failed to check what characters may do with the restored Markdown files: ${publicErrorMessage(error)}`);
+    moduleLogger.warn('Failed to check restored Markdown files for the access their frontmatter allows', { error });
+  }
+
+  // 22h. Project ↔ document-store links.
+  const projectDocMountLinksTally = new OutcomeTally();
+  for (const link of data.projectDocMountLinks || []) {
+    await restoreRow(projectDocMountLinksTally, 'project↔store link', String(link.id), link.id, async () => {
+      const { id, createdAt, updatedAt, ...linkData } = link;
+      await globalRepos.projectDocMountLinks.create(linkData, { id: link.id, ...archivedTimestamps(link) });
+    });
+  }
+
+  // 22h-bis. Files of projects bound to their archived stores whose bytes
+  // still needed re-ingesting (deferred from 22a-bis). The links just
+  // restored let the bridge find each project's store.
+  for (const i of deferredFileIndices) {
+    const file = legacyFiles[i];
+    try {
+      await replayFile(file, parsedFiles[i]);
+    } catch (error) {
+      warnings.push(`Failed to restore file "${file.originalFilename}": ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to restore deferred project file', { fileId: file.id, projectId: file.projectId, error });
+    }
+  }
+  if (deferredFileIndices.length > 0) {
+    moduleLogger.debug('Replayed deferred project files', { count: deferredFileIndices.length });
+  }
+  if (filesOfAbsentProjects > 0) {
+    warnings.push(`${filesOfAbsentProjects} file(s) the backup filed for a project that is not here were put in Quilltap Uploads, under restored/`);
+  }
+  const fileWarning = filesLeftOutWarning(filesWithoutBytes, fileFold.result.unmatched);
+  if (fileWarning) {
+    warnings.push(fileWarning);
+    moduleLogger.warn('Backup file rows left out', { filesWithoutBytes, unmatched: fileFold.result.unmatched });
+  }
+
+  // 22h-ter. The legacy files/<projectId>/ directories of projects that
+  // named no official store when the backup was made (4.19 on; an older
+  // backup carried them as files.json rows, replayed above). Every restored
+  // project has a store now (13: a fresh one for a project the backup gave
+  // none), so each file goes into its project's store at the same relative
+  // path, where the doc tools read the project's files; a taken name gets
+  // a numbered suffix, never an overwrite (`legacy-project-files.ts`).
+  let legacyProjectFilesRestored = 0;
+  if ((data.legacyProjectFiles?.length ?? 0) > 0) {
+    const legacy = await restoreLegacyProjectFiles(rootPath, data.legacyProjectFiles ?? [], warnings);
+    legacyProjectFilesRestored = legacy.restored;
+  }
+
+  // 22h-i. Group ↔ document-store links (a group's *additional* linked stores;
+  // the official store rides on the group row). Mirror of projectDocMountLinks.
+  const groupDocMountLinksTally = new OutcomeTally();
+  for (const link of data.groupDocMountLinks || []) {
+    await restoreRow(groupDocMountLinksTally, 'group↔store link', String(link.id), link.id, async () => {
+      const { id, createdAt, updatedAt, ...linkData } = link;
+      await globalRepos.groupDocMountLinks.create(linkData, { id: link.id, ...archivedTimestamps(link) });
+    });
+  }
+
+  // 22h-ii. Group ↔ character membership. groupId/characterId both reference
+  // main-DB rows already restored above (groups at 13a, characters at 6).
+  const groupCharacterMembersTally = new OutcomeTally();
+  for (const member of data.groupCharacterMembers || []) {
+    await restoreRow(groupCharacterMembersTally, 'group membership', String(member.id), member.id, async () => {
+      const { id, createdAt, updatedAt, ...memberData } = member;
+      await globalRepos.groupCharacterMembers.create(memberData, { id: member.id, ...archivedTimestamps(member) });
+    });
+  }
+
+  // 22i. Chat documents (Document Mode pane state per chat).
+  const chatDocumentsTally = new OutcomeTally();
+  for (const cd of data.chatDocuments || []) {
+    await restoreRow(chatDocumentsTally, 'chat document', String(cd.id), cd.id, async () => {
+      const { id, createdAt, updatedAt, ...cdData } = cd;
+      await globalRepos.chatDocuments.create(cdData, { id: cd.id, ...archivedTimestamps(cd) });
+    });
+  }
+
+  // 22i-ii. Inform rows. Consumed rows come back too: the row a past turn
+  // consumed is what lets a swipe of that turn re-apply the same passage.
+  // Must follow the chats (13/14) and their replayed transcripts, since the
+  // row points at a seat, at the Host record message and, once consumed, at
+  // the assistant message that carried it.
+  const chatInformsTally = new OutcomeTally();
+  for (const inform of data.chatInforms || []) {
+    await restoreRow(chatInformsTally, 'inform', String(inform.id), inform.id, async () => {
+      const { id, createdAt, updatedAt, ...informData } = inform;
+      await globalRepos.chatInforms.create(informData, { id: inform.id, ...archivedTimestamps(inform) });
+    });
+  }
+  moduleLogger.debug('Restored chat informs', {
+    total: (data.chatInforms || []).length,
+    restored: chatInformsTally.written,
+  });
+
+  // 22i-iii. Running histories, the scene-close ledger, filings and sweep
+  // cursors. After the projects, groups and chats they point at; the
+  // cursors carry over so a restored instance does not sweep the same
+  // messages again. An owner keeps one history (the unique owner index):
+  // when the instance already has one for the backup history's owner (the
+  // General history, on a new-account restore) the backup's merges onto it,
+  // and its filings and cursors follow through `historyIds`.
+  const historiesTally = new OutcomeTally();
+  const historyIds = new Map<string, string>();
+  for (const history of data.histories || []) {
+    const outcome = await restoreRow(historiesTally, 'history', String(history.id), history.id, async () => {
+      const { id, createdAt, updatedAt, ...row } = history;
+      await globalRepos.histories.create(row, { id: history.id, ...archivedTimestamps(history) });
+    }, () => globalRepos.histories.findByOwner(history.ownerKind, history.ownerId ?? null));
+    if (outcome.id && outcome.id !== history.id) {
+      historyIds.set(history.id, outcome.id);
+      moduleLogger.debug('Backup history merged onto the instance\'s history of the same owner', {
+        backupHistoryId: history.id,
+        historyId: outcome.id,
+        ownerKind: history.ownerKind,
+      });
+    }
+  }
+  const historyIdOf = (id: string) => historyIds.get(id) ?? id;
+  const chatSceneClosesTally = new OutcomeTally();
+  for (const close of data.chatSceneCloses || []) {
+    await restoreRow(chatSceneClosesTally, 'scene close', String(close.id), close.id, async () => {
+      const { id, createdAt, updatedAt, ...row } = close;
+      await globalRepos.chatSceneCloses.create(row, { id: close.id, ...archivedTimestamps(close) });
+    });
+  }
+  const historyFilingsTally = new OutcomeTally();
+  for (const filing of data.historyFilings || []) {
+    await restoreRow(historyFilingsTally, 'history filing', String(filing.id), filing.id, async () => {
+      const { id, createdAt, updatedAt, ...row } = filing;
+      await globalRepos.historyFilings.create({ ...row, historyId: historyIdOf(row.historyId) }, { id: filing.id, ...archivedTimestamps(filing) });
+    });
+  }
+  const historySweepCursorsTally = new OutcomeTally();
+  for (const cursor of data.historySweepCursors || []) {
+    await restoreRow(historySweepCursorsTally, 'history sweep cursor', String(cursor.id), cursor.id, async () => {
+      await globalRepos.historySweepCursors.setCursor(historyIdOf(cursor.historyId), cursor.chatId, cursor.lastMessageId, cursor.lastMessageAt);
+    });
+  }
+  moduleLogger.debug('Restored histories and scene closes', {
+    histories: historiesTally.written,
+    chatSceneCloses: chatSceneClosesTally.written,
+    historyFilings: historyFilingsTally.written,
+    historySweepCursors: historySweepCursorsTally.written,
+  });
+
+  // 22k. Conversation chunks (semantic chunks with embeddings).
+  const conversationChunksTally = new OutcomeTally();
+  for (const chunk of data.conversationChunks || []) {
+    await restoreRow(conversationChunksTally, 'conversation chunk', String(chunk.id), chunk.id, async () => {
+      const { id, createdAt, updatedAt, ...chunkData } = chunk;
+      // The repo's create accepts ConversationChunkInput; embeddings come
+      // through as number[] and the Zod transform rehydrates them.
+      await globalRepos.conversationChunks.create(
+        chunkData as unknown as Parameters<typeof globalRepos.conversationChunks.create>[0],
+        { id: chunk.id, ...archivedTimestamps(chunk) }
+      );
+    });
+  }
+
+  // 22l. TF-IDF vocabularies (one per BUILTIN embedding profile).
+  const tfidfVocabulariesTally = new OutcomeTally();
+  for (const voc of data.tfidfVocabularies || []) {
+    await restoreRow(tfidfVocabulariesTally, 'TF-IDF vocabulary', String(voc.id), voc.id, async () => {
+      const { id, createdAt, updatedAt, ...vocData } = withoutLegacyOwner(voc);
+      await globalRepos.tfidfVocabularies.create(
+        vocData,
+        { id: voc.id, ...archivedTimestamps(voc) }
+      );
+    });
+  }
+
+  // 22m. Embedding status flags.
+  const embeddingStatusTally = new OutcomeTally();
+  for (const es of data.embeddingStatus || []) {
+    await restoreRow(embeddingStatusTally, 'embedding status', String(es.id), es.id, async () => {
+      const { id, createdAt, updatedAt, ...esData } = withoutLegacyOwner(es);
+      await globalRepos.embeddingStatus.create(
+        esData,
+        { id: es.id, ...archivedTimestamps(es) }
+      );
+    });
+  }
+
+  // 22n. Text replacement rules (global; no userId, no FKs). Insert each row
+  // through the repository so its unique-conflict guard applies. Replace mode
+  // truncates the table first (delete-service), so conflicts here only arise
+  // in new-account mode against pre-existing rules — swallow those and keep going,
+  // matching the tolerance of the other restore loops.
+  let textReplacementRulesRestored = 0;
+  for (const rule of data.textReplacementRules || []) {
+    try {
+      const { id, createdAt, updatedAt, ...ruleData } = rule;
+      await globalRepos.textReplacementRules.create(ruleData, { id: rule.id, ...archivedTimestamps(rule) });
+      textReplacementRulesRestored++;
+    } catch (error) {
+      if (error instanceof TextReplacementRuleConflictError) {
+        moduleLogger.debug('Skipping duplicate text replacement rule on restore', {
+          fromText: rule.fromText,
+          caseSensitive: rule.caseSensitive,
+        });
+        continue;
+      }
+      warnings.push(`Failed to restore text replacement rule: ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to restore text replacement rule', { ruleId: rule.id, error });
+    }
+  }
+  if (textReplacementRulesRestored > 0) {
+    moduleLogger.debug('Restored text replacement rules', { count: textReplacementRulesRestored });
+  }
+
+  // 22n-bis. Wardrobe wear ledger (global; keyed by item id, no FKs). Written
+  // as given through the repository's import/restore path — no increment.
+  // Replace mode truncated the table first (delete-service); a collision on
+  // (item, wearer) in any other mode takes the backup's tally. The backup's
+  // rows are unique on that key already, so no pre-merge is needed.
+  let wardrobeWearRestored = 0;
+  const wardrobeWearRows = data.wardrobeWear || [];
+  if (wardrobeWearRows.length > 0) {
+    try {
+      await globalRepos.wardrobeWear.upsertRows(wardrobeWearRows);
+      wardrobeWearRestored = wardrobeWearRows.length;
+    } catch (error) {
+      warnings.push(`Failed to restore the wardrobe wear ledger: ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to restore wardrobe wear ledger', { rowCount: wardrobeWearRows.length, error });
+    }
+  }
+  moduleLogger.debug('Restored wardrobe wear ledger', {
+    total: wardrobeWearRows.length,
+    restored: wardrobeWearRestored,
+  });
+
+  // 22n-ter. Outfit history. After the chats it cascades from. Rows go in
+  // whole (ids, indices, cursor); `upsertRows` logs and skips any row that
+  // would break a timeline (a hand-edited second current row) rather than
+  // failing the restore.
+  let wardrobeHistoryRestored = 0;
+  const wardrobeHistoryRows = data.wardrobeHistory || [];
+  if (wardrobeHistoryRows.length > 0) {
+    try {
+      wardrobeHistoryRestored = await globalRepos.wardrobeHistory.upsertRows(wardrobeHistoryRows);
+    } catch (error) {
+      warnings.push(`Failed to restore the outfit history: ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to restore outfit history', { rowCount: wardrobeHistoryRows.length, error });
+    }
+  }
+  moduleLogger.debug('Restored outfit history', {
+    total: wardrobeHistoryRows.length,
+    restored: wardrobeHistoryRestored,
+  });
+
+  // 22n-ter-bis. Salon avatar timeline. After the chats it cascades from;
+  // rows go in whole (ids preserved); a failing row is logged and skipped.
+  let avatarTimelineRestored = 0;
+  const avatarTimelineRows = data.avatarTimeline || [];
+  if (avatarTimelineRows.length > 0) {
+    try {
+      avatarTimelineRestored = await globalRepos.avatarTimeline.upsertRows(avatarTimelineRows);
+    } catch (error) {
+      warnings.push(`Failed to restore the avatar timeline: ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to restore avatar timeline', { rowCount: avatarTimelineRows.length, error });
+    }
+  }
+  moduleLogger.debug('Restored avatar timeline', {
+    total: avatarTimelineRows.length,
+    restored: avatarTimelineRestored,
+  });
+
+  // 22n-ter-ter. The disguise ledger. After the chats it cascades from; rows
+  // go in whole (ids preserved); a failing row is logged and skipped.
+  let disguiseTimelineRestored = 0;
+  const disguiseTimelineRows = data.disguiseTimeline || [];
+  if (disguiseTimelineRows.length > 0) {
+    try {
+      disguiseTimelineRestored = await globalRepos.disguiseTimeline.upsertRows(disguiseTimelineRows);
+    } catch (error) {
+      warnings.push(`Failed to restore the disguise ledger: ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to restore disguise ledger', { rowCount: disguiseTimelineRows.length, error });
+    }
+  }
+  moduleLogger.debug('Restored disguise ledger', {
+    total: disguiseTimelineRows.length,
+    restored: disguiseTimelineRestored,
+  });
+
+  // 22n-ter-quater. Held mail. Instance-wide, no foreign keys; rows go in
+  // whole (ids preserved); a failing row is logged and skipped.
+  let heldMailRestored = 0;
+  const heldMailRows = data.heldMail || [];
+  if (heldMailRows.length > 0) {
+    try {
+      heldMailRestored = await globalRepos.heldMail.upsertRows(heldMailRows);
+    } catch (error) {
+      warnings.push(`Failed to restore held mail: ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to restore held mail', { rowCount: heldMailRows.length, error });
+    }
+  }
+  moduleLogger.debug('Restored held mail', {
+    total: heldMailRows.length,
+    restored: heldMailRestored,
+  });
+
+  // 22n-quater. The Log. Lives in the LLM logs database, so it is skipped
+  // with the LLM logs when that database is degraded. Lines are written once
+  // and never edited, so each keeps its id and both timestamps.
+  const logEntryTally = new OutcomeTally();
+  const logEntryRows = data.logEntries || [];
+  if (logEntryRows.length > 0) {
+    if (isLLMLogsDegraded()) {
+      moduleLogger.warn('Skipping Log restore — logs database is in degraded mode', { rowCount: logEntryRows.length });
+      warnings.push('Log entries were not restored because the logs database is in degraded mode');
+    } else {
+      for (const entry of logEntryRows) {
+        const { id, createdAt, updatedAt, ...entryData } = entry;
+        await restoreRow(logEntryTally, 'Log entry', entry.id, entry.id, () => globalRepos.logEntries.create(entryData, { id, createdAt, updatedAt }));
+      }
+    }
+  }
+  moduleLogger.debug('Restored Log entries', {
+    total: logEntryRows.length,
+    restored: logEntryTally.written,
+  });
+
+  // 22o. Instance settings — applied last because the mount-point keys
+  // reference doc_mount_points that we just restored above. The archive's
+  // preferences come as keys, or from a format-1–4 archive's settings row;
+  // under the key classes, a replace restore writes them all (the delete
+  // service cleared the preferences), and a new-account restore keeps the
+  // instance's own preferences, upserts the settings, and of the state
+  // keys writes only the store pointers (stamps and one-time markers stay
+  // the instance's).
+  let instanceSettingsRestored = 0;
+  const instanceSettingRows = instanceSettingRowsOfArchive(data);
+  try {
+    const restored = await restoreInstanceSettingRows(instanceSettingRows, {
+      mode,
+      remapper: remapper ? instanceSettingValueRemapper(remapper) : undefined,
+    });
+    instanceSettingsRestored = restored.written;
+    for (const failure of restored.failed) {
+      warnings.push(`Failed to restore instance setting "${failure.key}": ${failure.error}`);
+    }
+    moduleLogger.debug('Restored instance settings', {
+      rows: instanceSettingRows.length,
+      written: restored.written,
+      keptExisting: restored.kept,
+      skippedState: restored.skippedState,
+      failed: restored.failed.length,
+    });
+  } catch (error) {
+    warnings.push(`Failed to restore the instance settings: ${publicErrorMessage(error)}`);
+    moduleLogger.warn('Failed to restore the instance settings', { rows: instanceSettingRows.length, error });
+  }
+
+  // 22o-bis. The vaults' Commonplace files came from the archive too. One
+  // written before 5.0 may hold them out of date, and this instance's marker
+  // speaks for the files it had before, so the rewrite is due again unless
+  // the archive says its files were already done. It starts at the end (27).
+  let commonplaceMirrorsDue = false;
+  try {
+    commonplaceMirrorsDue = requireCommonplaceMirrorRewrite(instanceSettingRows);
+  } catch (error) {
+    warnings.push(`Failed to mark the characters' Commonplace files for a rewrite: ${publicErrorMessage(error)}`);
+    moduleLogger.warn('Failed to clear the Commonplace mirror marker', { error: getErrorMessage(error) });
+  }
+
+  // 22p. Stored-file references (refactor 4.17 Phases 5 and 10). A backup
+  // made before the 4.17 reference rewrite holds `files.id`s where
+  // references now hold link ids, and no migration will re-address them
+  // here: the file fold's map (each carried row's archived link) and the
+  // replayed rows' new links are recorded as aliases, and every holder
+  // (main database, project backgrounds, item pictures) is rewritten
+  // through them. A newer backup holds link ids already and is unchanged.
+  let refoldLinkMetaWritten = 0;
+  try {
+    const settled = await applyRestoredFileFold(fileFold, replayedFileRows);
+    warnings.push(...settled.warnings);
+    refoldLinkMetaWritten = settled.linkMetaWritten;
+    moduleLogger.debug('Re-addressed restored stored-file references', {
+      files: legacyFiles.length,
+      ...fileFold.result,
+      mapped: settled.mapped,
+      replayed: settled.replayed,
+      notLanded: settled.notLanded,
+      rematched: settled.rematched,
+      aliasesWritten: settled.aliasesWritten,
+      captionsWritten: settled.captionsWritten,
+      projectSubjectsWritten: settled.projectSubjectsWritten,
+      refiledFoldersWritten: settled.refiledFoldersWritten,
+      rowsRewritten: settled.rowsRewritten,
+      linkMetaWritten: foldedLinkMetaWritten + settled.linkMetaWritten,
+      projectsUpdated: settled.projectsUpdated,
+      itemsUpdated: settled.itemsUpdated,
+    });
+  } catch (error) {
+    warnings.push(`Failed to re-address restored file references: ${publicErrorMessage(error)}`);
+    moduleLogger.warn('Failed to re-address restored file references', { error });
+  }
+
+  // 22q. SVG drawings. A backup made before 5.0 holds every `.svg` as a
+  // picture; the ones that are plain text become documents, as the upgrade
+  // makes them, since its migration will not run again for these (#1002).
+  // After 22p, whose fold still finds files through their blob ids, which
+  // the conversion can collect. Only the links this restore wrote are asked
+  // about; a newer backup has none to convert.
+  const svgs = await convertWrittenSvgBlobs([
+    ...(data.docMountFileLinks || []).map((link) => link.id),
+    ...replayedFileRows.map((row) => row.linkId),
+  ]);
+  const svgWarning = svgConversionWarning(svgs.failed);
+  if (svgWarning) warnings.push(svgWarning);
+
+  // 22q-bis. What characters may do with the text files that are not Markdown.
+  // One that was a closed Markdown file is closed only by its flags, and a
+  // backup made before 5.0.6 can hold it open though its own text closes it
+  // (`backupPredatesOtherTextPass`). The start-up pass that read those files has
+  // run here already and does not run again, so it runs now, after the last
+  // step that writes a store file, over the files this restore wrote and no
+  // others: what was here before is open or closed by the rule of today. It
+  // only ever closes a flag.
+  try {
+    const mountIndexDb = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
+    const backupVersion = parsedData.manifest?.appVersion;
+    if (!mountIndexDb) {
+      moduleLogger.debug('No mount index to check restored text files in');
+    } else if (!backupPredatesOtherTextPass(backupVersion)) {
+      moduleLogger.debug('The backup was made after text files were read for their frontmatter; they are left as it held them', { backupVersion });
+    } else if (linksBeforeRestore === null) {
+      warnings.push('The restored text files could not be checked to see what characters may do with them, because the files already here could not be listed; they kept the setting in the backup');
+      moduleLogger.warn('Left restored text files unread for their frontmatter: the links held before the restore could not be listed');
+    } else {
+      const text = await closeHeldTextByFrontmatter(mountIndexDb, {
+        stampUpdatedAt: false,
+        inScope: (linkId) => !linksBeforeRestore.has(linkId),
+        onSkipped: (link, error) =>
+          moduleLogger.warn('Could not read the frontmatter of a restored text file', { ...link, error: getErrorMessage(error) }),
+        onUnread: (link, reason) => moduleLogger.warn('Could not look at a restored text file, and the index holds no text of it', { ...link, reason }),
+        // At `warn`: the person is told to look here, whatever the log level.
+        onClosed: (link) => moduleLogger.warn('Closed a restored text file to characters, as its own frontmatter asks', link),
+      });
+      if (text.closed > 0) {
+        invalidateAll();
+        warnings.push(`${text.closed} text file(s) that begin with "character_read: false" or "character_write: false" were closed to characters; the backup held them open. Each is named in the log`);
+      }
+      moduleLogger.info('Checked restored text files for the access their frontmatter allows', { ...text, backupVersion: backupVersion ?? null });
+      if (text.skipped + text.unread > 0) {
+        warnings.push(`${text.skipped + text.unread} text file(s) could not be read to see what characters may do with them, so they kept the setting in the backup`);
+      }
+    }
+  } catch (error) {
+    warnings.push(`Failed to check what characters may do with the restored text files: ${publicErrorMessage(error)}`);
+    moduleLogger.warn('Failed to check restored text files for the access their frontmatter allows', { error });
+  }
+
+  // 23. NPM plugins. A restore never installs plugin code: the backup's
+  // plugins/npm/ directory is left in the archive, and the operator is told
+  // which plugins it held so they can reinstall them from the Foundry.
+  const npmPluginsInBackup = await listNpmPluginsInExtractedBackup(rootPath);
+  if (npmPluginsInBackup.length > 0) {
+    warnings.push(
+      `Plugins were not reinstalled from the backup; reinstall them from the Foundry if you still want them: ${npmPluginsInBackup.join(', ')}`
+    );
+    moduleLogger.info('Backup carried npm plugins; not installed by restore', {
+      plugins: npmPluginsInBackup,
+    });
+  } else {
+    moduleLogger.debug('No npm plugins in backup');
+  }
+
+  // 24. User-installed theme bundles (copy from extracted dir to themes directory)
+  let userInstalledThemesRestored = 0;
+  const themesSrcDir = path.join(rootPath, 'themes');
+
+  try {
+    const themeEntries = await fs.promises.readdir(themesSrcDir, { withFileTypes: true });
+    const themesDir = getThemesDir();
+
+    // Ensure the themes directory exists
+    await fs.promises.mkdir(themesDir, { recursive: true });
+
+    for (const entry of themeEntries) {
+      if (entry.isDirectory() && entry.name !== '.cache') {
+        try {
+          const srcPath = path.join(themesSrcDir, entry.name);
+          const destPath = path.join(themesDir, entry.name);
+          await fs.promises.cp(srcPath, destPath, { recursive: true, force: true });
+          userInstalledThemesRestored++;
+          moduleLogger.debug('Restored theme bundle', { themeId: entry.name });
+        } catch (error) {
+          warnings.push(`Failed to restore theme bundle "${entry.name}": ${publicErrorMessage(error)}`);
+          moduleLogger.warn('Failed to restore theme bundle', { themeId: entry.name, error });
+        }
+      } else if (entry.isFile() && entry.name === 'themes-index.json') {
+        // Restore the themes index file
+        try {
+          const themesDir2 = getThemesDir();
+          await fs.promises.cp(path.join(themesSrcDir, 'themes-index.json'), path.join(themesDir2, 'themes-index.json'), { force: true });
+        } catch (error) {
+          moduleLogger.warn('Failed to restore themes-index.json', { error });
+        }
       }
     }
 
-    // 25. Embedding reconcile. Restore is the one moment a corpus can arrive
-    // whose vectors were produced under a different embedding standard than
-    // this instance's default profile — new-account mode, or simply a machine
-    // configured differently from the one the backup came off. Until now the
-    // only repair was the *next boot's* sweep, which is fine for an in-place
-    // restore and wrong for everything else.
-    //
-    // The reconcile takes no arguments, never throws (it catches into a null
-    // result), resolves the default profile itself and dedupes its own
-    // reindex enqueue — so in the ordinary conforming case this is a cheap
-    // no-op.
-    const reconcileResult = await reconcileEmbeddingDimensions();
-    moduleLogger.debug('Post-restore embedding reconcile complete', {
+    if (userInstalledThemesRestored > 0) {
+      moduleLogger.info('Restored user-installed theme bundles', {
+        count: userInstalledThemesRestored,
+      });
+    }
+  } catch {
+    // No themes directory in the backup — that's fine
+    moduleLogger.debug('No themes directory in backup');
+  }
+
+  moduleLogger.info('All entities restored with preserved IDs - no reconciliation needed');
+
+  // 23a. Store names (bug 186): each live vault named after its character,
+  // every vault no character points at retired, no two stores alike.
+  try {
+    const nameResult = await reconcileStoreNames('restore');
+    moduleLogger.debug('Post-restore store-name reconcile complete', {
+      renamed: nameResult.renamed.length,
+      skippedReason: nameResult.skippedReason,
+    });
+  } catch (error) {
+    warnings.push(`Failed to tidy document-store names after restore: ${publicErrorMessage(error)}`);
+    moduleLogger.warn('Post-restore store-name reconcile failed', { error });
+  }
+
+  // 23b. Open-document rows from an older backup name their store by name;
+  // point them at the store's id now that the names are settled, so a later
+  // rename cannot orphan them.
+  try {
+    const docResult = await reconcileChatDocumentStores('restore');
+    moduleLogger.debug('Post-restore chat-document store reconcile complete', { ...docResult });
+  } catch (error) {
+    warnings.push(`Failed to point open documents at their stores after restore: ${publicErrorMessage(error)}`);
+    moduleLogger.warn('Post-restore chat-document store reconcile failed', { error });
+  }
+
+  // 24a. Compact archives arrive with no vectors at all: memory embeddings
+  // are NULL and every derived collection (conversation chunks, TF-IDF
+  // vocabularies, doc-mount chunks) was omitted at backup
+  // time. The reconcile below deliberately ignores *absent* chunk rows — it
+  // only repairs non-conforming ones — so without this the instance would
+  // come back with search quietly cold. Enqueued before the reconcile so the
+  // reconcile's own dedup sees this job and doesn't stack a second one.
+  if (parsedData.manifest?.compact) {
+    try {
+      const profile = await getDefaultEmbeddingProfile();
+      if (profile) {
+        await enqueueEmbeddingReindexAll({ profileId: profile.id, scope: 'all' });
+        moduleLogger.debug('Queued full re-index for compact backup restore', {
+          profileId: profile.id,
+        });
+        warnings.push(
+          'This was a compact backup, so search indexes were rebuilt rather than restored — ' +
+            'search will warm back up as re-indexing completes. Conversation and document ' +
+            'chunks are rebuilt as those chats and stores are next touched.'
+        );
+      } else {
+        warnings.push(
+          'This was a compact backup, but no default embedding profile is configured, so ' +
+            'search cannot be rebuilt yet. Configure one and re-index from the Commonplace Book.'
+        );
+      }
+    } catch (error) {
+      warnings.push(
+        `Failed to queue re-indexing after compact restore: ${
+          publicErrorMessage(error)
+        }`
+      );
+      moduleLogger.warn('Failed to enqueue reindex after compact restore', { error });
+    }
+  }
+
+  // 25. Embedding reconcile. Restore is the one moment a corpus can arrive
+  // whose vectors were produced under a different embedding standard than
+  // this instance's default profile — new-account mode, or simply a machine
+  // configured differently from the one the backup came off. Until now the
+  // only repair was the *next boot's* sweep, which is fine for an in-place
+  // restore and wrong for everything else.
+  //
+  // The reconcile takes no arguments, never throws (it catches into a null
+  // result), resolves the default profile itself and dedupes its own
+  // reindex enqueue — so in the ordinary conforming case this is a cheap
+  // no-op.
+  const reconcileResult = await reconcileEmbeddingDimensions();
+  moduleLogger.debug('Post-restore embedding reconcile complete', {
+    targetDimensions: reconcileResult.targetDimensions,
+    skippedReason: reconcileResult.skippedReason,
+    reindexEnqueued: reconcileResult.reindexEnqueued,
+    mismatched: reconcileResult.mismatched,
+  });
+  if (reconcileResult.skippedReason) {
+    warnings.push(
+      `Embedding reconcile was skipped after restore (${reconcileResult.skippedReason}); ` +
+        'semantic search will be repaired on the next startup.'
+    );
+  } else if (reconcileResult.reindexEnqueued) {
+    // The help pages are this instance's own, never the backup's: when they
+    // alone are out of step, nothing restored was (#990).
+    const { memories, conversationChunks, mountChunks } = reconcileResult.mismatched;
+    warnings.push(
+      memories + conversationChunks + mountChunks > 0
+        ? 'Some restored embeddings did not match this instance\'s embedding profile; ' +
+            're-indexing has been queued and search will warm back up as it completes.'
+        : 'This instance\'s own help pages are being re-indexed to match its embedding profile; ' +
+            'searching the help will warm back up as that completes.'
+    );
+  }
+
+  // 26. Embedding profiles left without the key they need (#648): a backup
+  // leaves keys out, so in another instance a restored profile has none.
+  // Its embedding jobs wait, held, until one is saved; the summary names it.
+  let embeddingProfilesNeedingKey: string[] = [];
+  try {
+    embeddingProfilesNeedingKey = (await findEmbeddingProfilesLackingKey(repos)).map((profile) => profile.name);
+    moduleLogger.debug('Embedding profiles needing an API key after restore', {
+      count: embeddingProfilesNeedingKey.length,
+    });
+  } catch (error) {
+    moduleLogger.warn('Could not list the embedding profiles that need an API key after restore', {
+      error: getErrorMessage(error),
+    });
+  }
+
+  const summary: RestoreSummary = {
+    characters: characterTally.written,
+    chats: chatTally.written,
+    messages: messagesRestored,
+    tags: tagTally.written,
+    // Stored files: links that came back with meta (the backup's, or meta
+    // planned from an older backup's rows) and the rows replayed.
+    files: docMountLinkMetaRestored + foldedLinkMetaWritten + refoldLinkMetaWritten + replayedFileRows.length + legacyProjectFilesRestored,
+    archiveBundles: archiveBundlesRestored,
+    memories: memoryTally.written,
+    profiles: {
+      connection: profileTallies.connection.written,
+      image: profileTallies.image.written,
+      embedding: profileTallies.embedding.written,
+    },
+    templates: {
+      prompt: promptTemplateTally.written,
+      roleplay: roleplayTemplateTally.written,
+    },
+    providerModels: providerModelsTally.written,
+    projects: projectTally.written,
+    groups: groupTally.written,
+    llmLogs: llmLogTally.written,
+    pluginConfigs: pluginConfigsRestored,
+    wardrobeItems: wardrobeItemTally.written,
+    npmPlugins: 0,
+    npmPluginNames: npmPluginsInBackup,
+    characterPluginData: characterPluginDataTally.written,
+    conversationAnnotations: conversationAnnotationsTally.written,
+    userInstalledThemes: userInstalledThemesRestored,
+    chatDocuments: chatDocumentsTally.written,
+    chatInforms: chatInformsTally.written,
+    histories: historiesTally.written,
+    historySweepCursors: historySweepCursorsTally.written,
+    historyFilings: historyFilingsTally.written,
+    chatSceneCloses: chatSceneClosesTally.written,
+    instanceSettings: instanceSettingsRestored,
+    embeddingStatus: embeddingStatusTally.written,
+    conversationChunks: conversationChunksTally.written,
+    tfidfVocabularies: tfidfVocabulariesTally.written,
+    legacyVectorsAdopted,
+    docMountPoints: docMountPointsRestored,
+    docMountFolders: docMountFolderTally.written,
+    docMountFiles: docMountFilesTally.written,
+    docMountFileLinks: docMountFileLinksTally.written,
+    docMountChunks: docMountChunksTally.written,
+    docMountDocuments: docMountDocumentsTally.written,
+    docMountBlobs: docMountBlobsRestored,
+    projectDocMountLinks: projectDocMountLinksTally.written,
+    groupDocMountLinks: groupDocMountLinksTally.written,
+    groupCharacterMembers: groupCharacterMembersTally.written,
+    docMountLinkAliases: docMountLinkAliasesRestored,
+    docMountLinkMeta: docMountLinkMetaRestored,
+    docMountLinkSubjects: docMountLinkSubjectsRestored,
+    textReplacementRules: textReplacementRulesRestored,
+    wardrobeWear: wardrobeWearRestored,
+    wardrobeHistory: wardrobeHistoryRestored,
+    avatarTimeline: avatarTimelineRestored,
+    disguiseTimeline: disguiseTimelineRestored,
+    heldMail: heldMailRestored,
+    logEntries: logEntryTally.written,
+    embeddingReconcile: {
       targetDimensions: reconcileResult.targetDimensions,
       skippedReason: reconcileResult.skippedReason,
       reindexEnqueued: reconcileResult.reindexEnqueued,
-      mismatched: reconcileResult.mismatched,
-    });
-    if (reconcileResult.skippedReason) {
-      warnings.push(
-        `Embedding reconcile was skipped after restore (${reconcileResult.skippedReason}); ` +
-          'semantic search will be repaired on the next startup.'
-      );
-    } else if (reconcileResult.reindexEnqueued) {
-      // The help pages are this instance's own, never the backup's: when they
-      // alone are out of step, nothing restored was (#990).
-      const { memories, conversationChunks, mountChunks } = reconcileResult.mismatched;
-      warnings.push(
-        memories + conversationChunks + mountChunks > 0
-          ? 'Some restored embeddings did not match this instance\'s embedding profile; ' +
-              're-indexing has been queued and search will warm back up as it completes.'
-          : 'This instance\'s own help pages are being re-indexed to match its embedding profile; ' +
-              'searching the help will warm back up as that completes.'
-      );
-    }
+    },
+    embeddingProfilesNeedingKey,
+    warnings,
+  };
 
-    // 26. Embedding profiles left without the key they need (#648): a backup
-    // leaves keys out, so in another instance a restored profile has none.
-    // Its embedding jobs wait, held, until one is saved; the summary names it.
-    let embeddingProfilesNeedingKey: string[] = [];
-    try {
-      embeddingProfilesNeedingKey = (await findEmbeddingProfilesLackingKey(repos)).map((profile) => profile.name);
-      moduleLogger.debug('Embedding profiles needing an API key after restore', {
-        count: embeddingProfilesNeedingKey.length,
-      });
-    } catch (error) {
-      moduleLogger.warn('Could not list the embedding profiles that need an API key after restore', {
-        error: getErrorMessage(error),
-      });
-    }
+  moduleLogger.info('Restore operation completed', {
+    mode,
+    summary,
+    warningCount: warnings.length,
+  });
 
-    const summary: RestoreSummary = {
-      characters: characterTally.written,
-      chats: chatTally.written,
-      messages: messagesRestored,
-      tags: tagTally.written,
-      // Stored files: links that came back with meta (the backup's, or meta
-      // planned from an older backup's rows) and the rows replayed.
-      files: docMountLinkMetaRestored + foldedLinkMetaWritten + refoldLinkMetaWritten + replayedFileRows.length + legacyProjectFilesRestored,
-      archiveBundles: archiveBundlesRestored,
-      memories: memoryTally.written,
-      profiles: {
-        connection: profileTallies.connection.written,
-        image: profileTallies.image.written,
-        embedding: profileTallies.embedding.written,
-      },
-      templates: {
-        prompt: promptTemplateTally.written,
-        roleplay: roleplayTemplateTally.written,
-      },
-      providerModels: providerModelsTally.written,
-      projects: projectTally.written,
-      groups: groupTally.written,
-      llmLogs: llmLogTally.written,
-      pluginConfigs: pluginConfigsRestored,
-      wardrobeItems: wardrobeItemTally.written,
-      npmPlugins: 0,
-      npmPluginNames: npmPluginsInBackup,
-      characterPluginData: characterPluginDataTally.written,
-      conversationAnnotations: conversationAnnotationsTally.written,
-      userInstalledThemes: userInstalledThemesRestored,
-      chatDocuments: chatDocumentsTally.written,
-      chatInforms: chatInformsTally.written,
-      histories: historiesTally.written,
-      historySweepCursors: historySweepCursorsTally.written,
-      historyFilings: historyFilingsTally.written,
-      chatSceneCloses: chatSceneClosesTally.written,
-      instanceSettings: instanceSettingsRestored,
-      embeddingStatus: embeddingStatusTally.written,
-      conversationChunks: conversationChunksTally.written,
-      tfidfVocabularies: tfidfVocabulariesTally.written,
-      legacyVectorsAdopted,
-      docMountPoints: docMountPointsRestored,
-      docMountFolders: docMountFolderTally.written,
-      docMountFiles: docMountFilesTally.written,
-      docMountFileLinks: docMountFileLinksTally.written,
-      docMountChunks: docMountChunksTally.written,
-      docMountDocuments: docMountDocumentsTally.written,
-      docMountBlobs: docMountBlobsRestored,
-      projectDocMountLinks: projectDocMountLinksTally.written,
-      groupDocMountLinks: groupDocMountLinksTally.written,
-      groupCharacterMembers: groupCharacterMembersTally.written,
-      docMountLinkAliases: docMountLinkAliasesRestored,
-      docMountLinkMeta: docMountLinkMetaRestored,
-      docMountLinkSubjects: docMountLinkSubjectsRestored,
-      textReplacementRules: textReplacementRulesRestored,
-      wardrobeWear: wardrobeWearRestored,
-      wardrobeHistory: wardrobeHistoryRestored,
-      avatarTimeline: avatarTimelineRestored,
-      disguiseTimeline: disguiseTimelineRestored,
-      heldMail: heldMailRestored,
-      logEntries: logEntryTally.written,
-      embeddingReconcile: {
-        targetDimensions: reconcileResult.targetDimensions,
-        skippedReason: reconcileResult.skippedReason,
-        reindexEnqueued: reconcileResult.reindexEnqueued,
-      },
-      embeddingProfilesNeedingKey,
-      warnings,
-    };
+  // 27. Everything is written: rewrite the restored vaults' Commonplace files
+  // from the restored digests, behind the answer.
+  if (commonplaceMirrorsDue) rewriteCommonplaceMirrorsAfterRestore();
 
-    moduleLogger.info('Restore operation completed', {
-      mode,
-      summary,
-      warningCount: warnings.length,
-    });
-
-    // 27. Everything is written: rewrite the restored vaults' Commonplace files
-    // from the restored digests, behind the answer.
-    if (commonplaceMirrorsDue) rewriteCommonplaceMirrorsAfterRestore();
-
-    return summary;
-  } finally {
-    // Always clean up the extracted temp directory
-    await cleanupDir(extractDir);
-  }
+  return summary;
 }

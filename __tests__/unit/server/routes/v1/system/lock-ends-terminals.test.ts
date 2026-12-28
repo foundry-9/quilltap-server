@@ -35,7 +35,7 @@ jest.mock('@/lib/paths', () => ({
 }));
 jest.mock('@/lib/background-jobs', () => ({
   ensureProcessorRunning: jest.fn(),
-  suspendProcessor: jest.fn(async () => undefined),
+  suspendProcessor: jest.fn(async () => true),
   resumeProcessor: jest.fn(),
   suspendIntervalSchedulers: jest.fn(async () => undefined),
   resumeIntervalSchedulers: jest.fn(),

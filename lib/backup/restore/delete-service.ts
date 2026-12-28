@@ -22,6 +22,7 @@ import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/b
 import { deleteArchiveBundle, listArchiveBundles } from '@/lib/characters/archive-bundles';
 import { readOwnedCharacters, readOwnedProjects, readOwnedGroups } from '../owned-rows';
 import { deleteInstancePreferences } from '@/lib/instance-settings/restore-rows';
+import { publishRealtime } from '@/lib/realtime/bus';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const moduleLogger = logger.child({ module: 'backup:restore-service' });
@@ -193,6 +194,9 @@ function countStoredFiles(): number {
 /**
  * Deletes all user data before restore (for 'replace' mode)
  * Also used for the "delete all data" feature
+ *
+ * Call it inside `withJobsSuspended` (`lib/background-jobs/suspension.ts`): a
+ * job that ran through the wipe would write its result afterwards.
  */
 export async function deleteUserData(
   options?: DeleteUserDataOptions
@@ -202,6 +206,12 @@ export async function deleteUserData(
 
   const repos = getRepositories();
   const globalRepos = getRepositories();
+
+  // The job queue first, whatever a job's status. Its rows name what is about
+  // to go, and a restore under the same ids would let them run against the
+  // restored data. If this fails, nothing has been deleted.
+  const backgroundJobsDeleted = await repos.backgroundJobs.deleteAll();
+  publishRealtime('jobs');
 
   // Get all entities to delete
   const storedFiles = countStoredFiles();
@@ -300,6 +310,7 @@ export async function deleteUserData(
       projects: projects.length,
       groups: groups.length,
       llmLogs: llmLogsDeleted,
+      backgroundJobs: backgroundJobsDeleted,
       instancePreferences: preferencesDeleted,
     },
   });

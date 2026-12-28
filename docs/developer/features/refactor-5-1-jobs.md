@@ -1,6 +1,6 @@
 # Refactor 5.1: Jobs — where they run and how they commit
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27 has landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27 and S4.P2 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
 
 Line counts were measured on HEAD and will drift. Find each site by file and symbol before editing.
 
@@ -81,7 +81,7 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 |---|---|---|---|---|---|
 | L056 (#1176) | high | In a room, deleting an uploaded file and writing a new one at its path loses the new one | `lib/file-storage/doc-tool-blob-bridge.ts` `writeDocToolBlob` | traced | P27 |
 | L057 (#1177) | high | In a room, moving an uploaded file away and writing another at its old path destroys the original | `lib/tools/handlers/doc-edit/blob-handlers.ts` `blobPathOccupant` | traced | P27 |
-| L058 | high | A job running during a replace restore or Delete All Data writes its results into the new data | `lib/backup/restore/restore.ts` `restore` | traced | P2 |
+| L058 (#1178) | high | A job running during a replace restore or Delete All Data writes its results into the new data | `lib/backup/restore/restore.ts` `restore` | traced | P2 |
 | L059 | high | A passing embedding outage loses every memory formed while it lasts | `lib/memory/admission/admit.ts` `admitRow`; `extraction/run.ts` `admitDraft` | traced | P3 |
 | L060 | medium | In a room, listings and document search miss files the character made or rewrote earlier in the turn | `child-repositories-proxy.ts` `overlayWholeStoreRead` | traced | P17 |
 | L061 | medium | A document written in a room's turn is lost when its store is deconverted meanwhile | `job-dispatcher.ts` `applyDocumentWrite` | traced | P17 |
@@ -632,6 +632,24 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 22. **The two store-backed updates left in the child become host calls; their handlers stay there** (before P18). Each makes one write after a long model call, which is the shape the child is for.
 
 ## 9. Outcome
+
+### S4.P2 — 2026-12-28
+
+L058 was reproduced, for a replace restore and for Delete All Data, and is fixed. Nothing was struck.
+
+Landed as planned: `withJobsSuspended` (`lib/background-jobs/suspension.ts`), named holders of the processor and the interval schedulers, and `background_jobs` emptied (`backgroundJobs.deleteAll`) as the first step of `deleteUserData`. If the queue cannot be emptied, nothing has been deleted.
+
+Departures:
+
+- The restore is wrapped in `restore()` and not in the route. The hold begins after the archive is read and checked, which happens inside `restore()`. Everything after the check moved to `restoreArchive` in the same file, one level less indented; read that diff with `-w`.
+- Each hold has a name of its own (`restore:<id>`), not only its reason. Two wipes that overlap would otherwise share one entry in the set, and the first to end would release the other.
+- When the last holder lets go, the processor starts only if it was running when it was stopped (or a crashed child was due to be respawned), or if a start was asked for meanwhile. It used to start always. So a queue stopped with Stop Queue also stays stopped through a lock, as a scheduler stopped on purpose already did. Stop Queue pressed during a hold cancels the start at the release; a start or an enqueue after it asks again.
+- A wipe is refused when the job child is still there after SIGKILL. `suspendProcessor` answers whether every child has closed, and `withJobsSuspended` throws `JobsStillRunningError` when one has not. Both routes answer 409 `JOBS_STILL_RUNNING`, and nothing is deleted. §5.5 did not say what happens then; decision 3 rests on the child being gone, since a result read late is applied. A lock goes on, as before.
+- `system-delete-data.md` has a line about the queue as well.
+
+Found on the way and closed here: a child that has crashed is gone from the host's state before its last messages have been read. A hold that began in that moment did not wait for them. The hand-back is now tracked from the exit. And a child that outlived its stop kept the queue from starting even after it had gone, until the next enqueue; the processor now starts when it exits, if a start was asked for meanwhile.
+
+What the hold does to other requests: a job queued while it lasts is kept and runs afterwards. A running job gets four seconds. A wipe can wait up to 15 seconds more for a scheduler's run, as a lock does; a run that is still going then is logged, and the wipe goes on beside it. Closing that last gap belongs to the exclusive scope (S11.P22), with the requests that write during a restore.
 
 ### S4.P27 — 2026-12-28
 

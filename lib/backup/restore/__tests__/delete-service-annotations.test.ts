@@ -50,6 +50,7 @@ const globalRepos = {
   roleplayTemplates: { findUserCreated: jest.fn().mockResolvedValue([]), delete: jest.fn() },
   folders: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
   wardrobe: { findAll: jest.fn().mockResolvedValue([]), delete: jest.fn() },
+  backgroundJobs: { deleteAll: jest.fn().mockResolvedValue(0) },
   logEntries: { deleteAll: jest.fn().mockResolvedValue(0) },
   characters: { findAllRaw: jest.fn().mockResolvedValue([]) },
   projects: { findAllRaw: jest.fn().mockResolvedValue([]) },

@@ -74,7 +74,7 @@ it('counts unlock attempts one at a time', async () => {
   const lockReached = new Promise<void>((reached) => {
     jest.mocked(suspendProcessor).mockImplementation(() => {
       reached()
-      return new Promise<void>((resolve) => { finishLock = resolve })
+      return new Promise<boolean>((resolve) => { finishLock = () => resolve(true) })
     })
   })
   const lock = post('lock')

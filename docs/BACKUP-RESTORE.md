@@ -156,6 +156,10 @@ deleted. The upload is kept: send the same `uploadId` again with
 deletes nothing and is never refused. The preview returns the same `unread`
 list. Backups without the field restore as before.
 
+A `replace` restore stops the running background jobs first. If one cannot be
+stopped, it is refused with status 409 and code `JOBS_STILL_RUNNING`, before
+anything is deleted. The upload is kept: send the same request again.
+
 ---
 
 ## Manual Backup Procedures
