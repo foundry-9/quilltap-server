@@ -105,7 +105,6 @@ function buildRepo(rows: FakeMemoryRow[]) {
         findIdsSupersededByAny: jest.fn(async () => []),
         removeConsolidatedMembers: jest.fn(async () => 0),
         updateTierBulk: jest.fn(async () => 0),
-        findByIds: jest.fn(async () => []),
         // The repository's removal delta, simulated over the fake rows: every
         // row, whichever holder, naming a removed id loses it.
         removeRelatedMemoryIdsEverywhere: jest.fn(async (ids: string[]) => {

@@ -19,6 +19,10 @@
  * Each catch-up reads its backlog in slices, advancing its cursor past each
  * and enqueuing its own successor, so the rebuilt fold-grain rows cover the
  * whole history (bug 206).
+ *
+ * Nothing is removed on a doubt. Only a chat with no row at all leaves orphan
+ * memories to wipe; one that is stored and cannot be read, or whose transcript
+ * cannot, fails the job before the first write.
  */
 
 import { BackgroundJob, MessageEvent } from '@/lib/schemas/types';
@@ -27,9 +31,30 @@ import { retireChatMemories } from '@/lib/memory/retire';
 import { listExtractionTurns, loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript';
 import { planEpisodeRebuild } from '@/lib/scene-close/regenerate';
 import { getMemoryExtractionModeSettings } from '@/lib/instance-settings';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { enqueueMemoryExtraction } from '../queue-service';
 import { logger } from '@/lib/logger';
 import type { MemoryRegenerateChatPayload } from '../queue-service';
+
+/**
+ * Throws unless the chat is truly gone. `findById` answers null for a missing
+ * row, a row that does not validate and a failed read alike; only the first
+ * leaves orphan memories.
+ */
+async function assertChatIsGone(jobId: string, chatId: string): Promise<void> {
+  const existing = await getRepositories().chats.findExistingIds([chatId]);
+  if (existing && !existing.has(chatId)) return;
+  logger.error('[MemoryRegenerateChat] The chat could not be read; its memories were left alone', {
+    jobId,
+    chatId,
+    rowPresent: existing ? true : null,
+  });
+  throw new Error(
+    existing
+      ? `Chat ${chatId} is stored but could not be read; none of its memories were removed`
+      : `Whether chat ${chatId} still exists could not be read; none of its memories were removed`,
+  );
+}
 
 export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as MemoryRegenerateChatPayload;
@@ -37,6 +62,7 @@ export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<vo
 
   const chat = await repos.chats.findById(payload.chatId);
   if (!chat) {
+    await assertChatIsGone(job.id, payload.chatId);
     // Orphaned memories: chat is gone, just wipe whatever is left and stop.
     const wipeResult = await retireChatMemories(payload.chatId);
     logger.info('[MemoryRegenerateChat] Chat no longer exists; deleted orphan memories', {
@@ -58,8 +84,23 @@ export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<vo
     );
   }
 
-  const messages = await loadChatMessageEvents(payload.chatId);
-  const episodes = await planEpisodeRebuild(payload.chatId, messages);
+  // What the wipe spares and what is rebuilt both come from these reads, so a
+  // failed one must not pass for "nothing there".
+  const { messages, episodes } = await withStrictRepositoryFailures(async () => {
+    const messages = await loadChatMessageEvents(payload.chatId);
+    return { messages, episodes: await planEpisodeRebuild(payload.chatId, messages) };
+  });
+  if (messages.length === 0 && (chat.messageCount ?? 0) > 0) {
+    // Lines that do not validate are left out of the read one by one.
+    logger.error('[MemoryRegenerateChat] No line of the transcript could be read; the memories were left alone', {
+      jobId: job.id,
+      chatId: payload.chatId,
+      messageCount: chat.messageCount,
+    });
+    throw new Error(
+      `The transcript of chat ${payload.chatId} read as empty, but the chat counts ${chat.messageCount} messages; none of its memories were removed`,
+    );
+  }
   const wipeResult = await retireChatMemories(payload.chatId, { keepIds: episodes.keepIds });
   const clearedCursors = await repos.memoryExtractionCursors.clearForChat(payload.chatId);
   if (episodes.resumeAfterMessageId) {

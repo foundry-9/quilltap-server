@@ -1,6 +1,6 @@
 # Refactor 5.1 — Reads and writes that report failure (S1)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S1.P1 has landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). The other specs are named S2 to S17. A repository or settings read that fails throws; a listing opts out at the call; a damaged row is its own error; a write never hides its own failure. Fixes 32 traced bugs (§4) and removes the default that made them.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S1.P1 and S1.P3 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). The other specs are named S2 to S17. A repository or settings read that fails throws; a listing opts out at the call; a damaged row is its own error; a write never hides its own failure. Fixes 32 traced bugs (§4) and removes the default that made them.
 
 Line numbers drift. Every site is named by file and symbol; find it by name before editing.
 
@@ -91,7 +91,7 @@ All are traced.
 
 | Id | Severity | Title | Site | Phase |
 |---|---|---|---|---|
-| L001 | high | Regenerating memories wipes those of a chat whose row could not be read or no longer validates | `lib/background-jobs/handlers/memory-regenerate-chat.ts` `handleMemoryRegenerateChat`; `memory-regenerate-all.ts` | S1.P3 |
+| L001 (#1171) | high | Regenerating memories wipes those of a chat whose row could not be read or no longer validates | `lib/background-jobs/handlers/memory-regenerate-chat.ts` `handleMemoryRegenerateChat`; `memory-regenerate-all.ts` | S1.P3 |
 | L002 (#1170) | high | The strict read of stored files answers "no such file" when the query fails | `doc-mount-file-links.repository.ts` `queryJoined`, `findByIdsWithContentOrThrow` | S1.P1 |
 | L003 | medium | One failed read leaves a store empty in semantic search until its next write | `lib/mount-index/mount-chunk-cache.ts` `loadMountPoint` | S1.P8 |
 | L004 | medium | A failed read of the disguises shows every disguised character as themselves | `lib/disguises/ledger-loader.ts` `loadDisguiseLedger` | S1.P8 |
@@ -102,7 +102,7 @@ All are traced.
 | L009 | medium | A background job is marked completed although one of its writes failed | `lib/background-jobs/host/job-dispatcher.ts` `applyPartition` | S1.P13 |
 | L010 | medium | A message edit that failed to save is answered "Message not found" | `chats-messages.ops.ts` `updateMessage` | S1.P12 |
 | L011 | medium | Pictures used by a character with an unreadable vault are judged unused | `lib/files/get-file-associations.ts` `getFileAssociations` | S1.P2 |
-| L012 | medium | A memory digest is deleted because its surviving members could not be read | `lib/memory/retire.ts` `digestsWithLivingMember` | S1.P3 |
+| L012 (#1172) | medium | A memory digest is deleted because its surviving members could not be read | `lib/memory/retire.ts` `digestsWithLivingMember` | S1.P3 |
 | L013 | medium | A document delete that failed in a database store is reported and announced as done | `doc-mount-file-links.repository.ts` `deleteWithGC`; `database-store.ts` `deleteDatabaseDocument` | S1.P12 |
 | L014 | medium | A failed read of a file's uses lets the file be deleted as unused | `lib/files/get-file-associations.ts` `getFileAssociations` | S1.P2 |
 | L015 | medium | Edits to a row that cannot be read or no longer validates are lost, and often reported as saved | `base.repository.ts` `_update`; `store-backed.repository.ts` `update`, `_update` | S1.P11 |
@@ -119,7 +119,7 @@ All are traced.
 | L026 | low | A help page that cannot be read during a sync is deleted from the help index | `lib/help/help-doc-sync.ts` `syncHelpDocs`, `findMarkdownFiles` | S1.P6 |
 | L027 | low | A history sweep that cannot read its rubric files entries without it and moves on | `lib/history/store.ts` `readHistoryDocument` | S1.P6 |
 | L028 | low | A failed read of the help index is taken as empty, so the sync finishes without its retry | `lib/help/help-doc-sync.ts` `syncHelpDocs` | S1.P6 |
-| L029 | low | The keystone limit is passed when its count cannot be read | `memories.repository.ts` `countKeystones` | S1.P3 |
+| L029 (#1173) | low | The keystone limit is passed when its count cannot be read | `memories.repository.ts` `countKeystones` | S1.P3 |
 | L030 | low | One failed read of characters renames every character vault to its retired name | `lib/mount-index/reconcile-store-names.ts` `reconcileStoreNames` | S1.P4 |
 | L031 | low | When the General store's id cannot be read, general state and the default aesthetic are shown as empty | `lib/mount-index/general-state.ts`; `server/routes/v1/system/image-aesthetics/route.ts` | S1.P5 |
 | L032 | low | The one-time repair of projects' roleplay template links is marked done though some projects were not looked at | `lib/startup/rekey-project-roleplay-template-pointers.ts` | S1.P4 |
@@ -134,7 +134,8 @@ Seen in the same files, not traced a second time. Each is looked at in the phase
 |---|---|---|
 | `server/routes/v1/api-keys/route.ts`, the import action's `getApiKeys` | a failed read stores every key twice (unverified) | S5.P4, whose import reads with `getApiKeysOrThrow` |
 | `server/routes/v1/projects/[id]/actions/project-crud.ts`, `findByProjectId` before the delete | chats keep the id of a deleted project | L209, S11.P3 |
-| `memory-regenerate-chat.ts`, an empty transcript | memories wiped and no rebuild queued (unverified) | S1.P3 |
+| `memory-regenerate-chat.ts`, an empty transcript | memories wiped and no rebuild queued (reproduced and fixed with L001) | S1.P3 |
+| `memory-regenerate-chat.ts`, a transcript with some invalid lines | the memories of the skipped lines are wiped and not written again (unverified; found by S1.P3) | S1.P25 |
 | `lib/cascade-delete.ts`, `countByCharacterId` | a failed count skips the memories, then the character goes | L213, S11.P4 |
 | `lib/mount-index/folder-paths.ts` `folderHasContents` | a full folder's row is deleted as empty (unverified) | S1.P24 for the failed read; S8.P27 keeps the case on both kinds of store |
 | `chats.repository.ts` `ensureMessagesCollectionInitialized` | a swallowed failure makes a transcript read as empty (unverified) | S1.P25 |
@@ -557,9 +558,10 @@ Each sets `readFailure = 'throw'`, removes the fallbacks in those files, folds `
 **S1.P25 — Chats, messages and what hangs on a chat.** Flags: B !. Closes nothing in the ledger. Size medium, risk high. Needs S1.P20 to S1.P23.
 - `ChatsRepository` and its ops, chat documents, informs, annotations, conversation chunks, storyteller rounds, terminal sessions. `ensureMessagesCollectionInitialized` throws.
 - `getMessages` skips an invalid line and names it in one warning; it throws on a failed read.
-- Test first: the widened strict test for these repositories; a turn test in which a failed transcript read ends the turn and stores no reply; the same for a console and the help chat, whose model must not be sent an empty history.
+- `handleMemoryRegenerateChat` learns from its transcript read which lines were skipped, not only from the log. While there are any, it either fails before the wipe or spares the memories of those lines. S1.P3 closed only the transcript in which no line reads. The change updates `help/memory-regenerate.md`, which tells the user of the loss, and the open case in Rules `memory.md`.
+- Test first: the widened strict test for these repositories; a turn test in which a failed transcript read ends the turn and stores no reply; the same for a console and the help chat, whose model must not be sent an empty history; in `memory-regenerate-unreadable-chat.test.ts`, a chat with one invalid line among valid ones, whose memory from that line is still there after a regenerate.
 - Why high risk: every turn reads through these. A missed optional read ends turns.
-- Docs: Rules `salon-turn.md`.
+- Docs: Rules `salon-turn.md`, `memory.md`; `help/memory-regenerate.md`.
 
 **S1.P26 — Characters, projects, groups and memories.** Flags: B. Closes nothing in the ledger. Size medium, risk medium. Needs S1.P20 to S1.P23.
 - The store-backed base, `characters`, `projects`, `groups`, `groupCharacterMembers`, `memories`, `characterPluginData`, `wardrobeWear`. Hydrating lists still leave out a row whose store cannot be read, with one warning; `readEvery` names it.
@@ -628,6 +630,31 @@ Each is overruled before the phase named.
 18. **A backup that cannot read a chat is made, and names the gap.** Built by S14.P13 on `readEvery`. Before S1.P10.
 
 ## 9. Outcome
+
+### S1.P3 — 2026-12-28
+
+L001, L012 and L029 were reproduced and are fixed. Nothing was struck. The candidate about an empty transcript (§4) was reproduced too, and is fixed with L001.
+
+Landed as planned: `handleMemoryRegenerateAll` takes its orphans from `findDistinctChatIds` less `chats.findExistingIds`, and a null answer fails the job; `handleMemoryRegenerateChat` wipes only for a chat with no row, and an empty transcript for a chat that counts messages fails it before the wipe; `digestsWithLivingMember` reads through `resolveRows`; `findDigestsContainingMembers` and `countKeystones` throw.
+
+Beyond the plan, in the same class:
+
+- `handleMemoryRegenerateAll` reads its list of chats and the ids that memories name in the strict scope, and reads both before its first enqueue. A failed list was a sweep that finished having done nothing.
+- The scene closes and their memories (`planEpisodeRebuild`) are read in the strict scope with the transcript. A failed read there lost the list of episodes the wipe must keep.
+- `chatWipeIds` reads in the strict scope. A failed read was "nothing to wipe": the delete route answered success, and a regenerate would have written every memory again beside the old one.
+- `findIdsSupersededByAny`, whose only caller is the same retirement, loses its fallback as well. Both link reads now come before the first write of `retireMemories`, so a failure leaves the neighbours' links alone.
+- `POST /api/v1/memories` catches a throw from the keystone mark it makes after the memory is saved, and answers its usual warning. Otherwise the count that now throws would report a saved memory as an error.
+
+Departures:
+
+- The digest tests are in `memory-regenerate-unreadable-chat.test.ts` and not in `retire-memories-unlink.test.ts`. The first runs the real repository over a real database, where an invalid row is dropped as it is in use; the second mocks the repository.
+
+What the guards do to an ordinary request: a chat whose stored `messageCount` is above zero while it has no messages at all fails its regenerate each time and keeps its memories. **Delete Memories** still removes them.
+
+Left for later rows:
+
+- A transcript in which only some lines validate is still rebuilt from those lines, and the memories of the others go with the wipe. S1.P25 now carries this case, with its test (§4, §6), and the help page tells the user of it until then.
+- `findByChatId` leaves out a memory whose row does not validate, so a wipe leaves that row in place.
 
 ### S1.P1 — 2026-12-28
 

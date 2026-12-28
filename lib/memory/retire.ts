@@ -32,6 +32,9 @@
  *      child every write above buffers, and the dispatcher's commit hook does
  *      these effects after the batch lands.
  *
+ * Everything it decides by is read before its first write, and a read that
+ * fails throws: "could not read" is never "no living member" or "no link".
+ *
  * Idempotent: ids already gone are scrubbed from links and otherwise ignored.
  *
  * @module memory/retire
@@ -40,6 +43,7 @@
 import { getRepositories } from '@/lib/repositories/factory'
 import type { DanglingMemoryLinks } from '@/lib/database/repositories/memories.repository'
 import { rawQuery } from '@/lib/database/manager'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { chunkArray, SQLITE_VARIABLE_CHUNK_SIZE } from '@/lib/utils/chunk'
 import { logger } from '@/lib/logger'
 import { publishRealtime } from '@/lib/realtime/bus'
@@ -182,6 +186,9 @@ type DigestRef = { id: string; characterId: string; consolidatedFrom: string[] }
  * (`supersededById`). A member promoted back to hot or re-consolidated
  * elsewhere no longer speaks for it. Both `keep: 'manual'` and the
  * last-member cascade ask this. Returns the ids of the living digests.
+ *
+ * The members are read raw ({@link resolveRows}): one whose row does not
+ * validate still speaks for its digest, and a failed read throws.
  */
 async function digestsWithLivingMember(
   digests: readonly DigestRef[],
@@ -192,7 +199,7 @@ async function digestsWithLivingMember(
   const memberIds = [...new Set(digests.flatMap((d) => d.consolidatedFrom))].filter((id) => !doomed.has(id))
   if (memberIds.length === 0) return alive
   const digestIds = new Set(digests.map((d) => d.id))
-  for (const member of await getRepositories().memories.findByIds(memberIds)) {
+  for (const member of await resolveRows(memberIds)) {
     if (member.supersededById && digestIds.has(member.supersededById) && !doomed.has(member.id)) {
       alive.add(member.supersededById)
     }
@@ -295,25 +302,41 @@ async function cascadeEmptiedDigests(
   return { added, containing }
 }
 
+/** The digest bookkeeping that names doomed rows, on either end. */
+interface DigestLinks {
+  digests: DigestRef[]
+  members: Array<{ id: string; characterId: string }>
+}
+
+/**
+ * Read what {@link scrubDigestLinks} will rewrite. Apart from the scrub so that
+ * a failed read stops a retirement before its first write. Scoped to the doomed
+ * rows' holders — a digest and its members share one.
+ */
+async function findDigestLinks(
+  doomed: ReadonlySet<string>,
+  holderIds: Iterable<string>,
+  prefetched: DigestRef[] | null,
+): Promise<DigestLinks> {
+  const repos = getRepositories()
+  const holders = [...new Set(holderIds)]
+  const doomedIds = [...doomed]
+  return {
+    digests: prefetched ?? (await repos.memories.findDigestsContainingMembers(holders, doomedIds)),
+    members: await repos.memories.findIdsSupersededByAny(holders, doomedIds),
+  }
+}
+
 /**
  * Scrub the digest bookkeeping that names doomed rows: drop them from
  * surviving digests' `consolidatedFrom` (a removal delta), and cut
  * `supersededById` on surviving members of a doomed digest through
- * `memoryIndex.setTier` (still cold, no digest). Scoped to the doomed rows'
- * holders — a digest and its members share one. Returns rows rewritten.
+ * `memoryIndex.setTier` (still cold, no digest). Returns rows rewritten.
  */
-async function scrubDigestLinks(
-  doomed: ReadonlySet<string>,
-  holderIds: Iterable<string>,
-  prefetched: DigestRef[] | null = null,
-): Promise<number> {
-  const holders = [...new Set(holderIds)]
-  if (doomed.size === 0 || holders.length === 0) return 0
+async function scrubDigestLinks(doomed: ReadonlySet<string>, { digests, members }: DigestLinks): Promise<number> {
   const repos = getRepositories()
-  const doomedIds = [...doomed]
   let touched = 0
 
-  const digests = prefetched ?? (await repos.memories.findDigestsContainingMembers(holders, doomedIds))
   for (const digest of digests) {
     if (doomed.has(digest.id)) continue
     const removed = (digest.consolidatedFrom ?? []).filter((id) => doomed.has(id))
@@ -323,7 +346,7 @@ async function scrubDigestLinks(
   }
 
   const orphanedByCharacter = new Map<string, string[]>()
-  for (const member of await repos.memories.findIdsSupersededByAny(holders, doomedIds)) {
+  for (const member of members) {
     if (doomed.has(member.id)) continue
     const list = orphanedByCharacter.get(member.characterId) ?? []
     list.push(member.id)
@@ -336,7 +359,6 @@ async function scrubDigestLinks(
 
   log.debug('Scrubbed digest links to retired memories', {
     doomed: doomed.size,
-    holders: holders.length,
     digestsScanned: digests.length,
     touched,
   })
@@ -454,6 +476,18 @@ export async function retireMemories(ids: readonly string[], opts: RetireOptions
 
   const { doomed, prefetchedDigests } = await planRetirement(requestedIds, opts, report)
 
+  const idsByCharacter = new Map<string, string[]>()
+  for (const row of doomed.values()) {
+    const list = idsByCharacter.get(row.characterId) ?? []
+    list.push(row.id)
+    idsByCharacter.set(row.characterId, list)
+  }
+  const doomedIds = new Set(doomed.keys())
+  // The last read; everything below writes.
+  const digestLinks = doomed.size > 0
+    ? await findDigestLinks(doomedIds, idsByCharacter.keys(), prefetchedDigests)
+    : null
+
   // The neighbour scrub is one SQL removal delta across every holder (bug
   // 234). With nothing kept back it takes every requested id, found or
   // already gone, so a stale id leaves its neighbours too; a spared row's id
@@ -465,19 +499,13 @@ export async function retireMemories(ids: readonly string[], opts: RetireOptions
     report.neighboursTouched = (await repos.memories.removeRelatedMemoryIdsEverywhere(scrubIds)) ?? 0
   }
 
-  if (doomed.size === 0) {
+  if (!digestLinks) {
     log.debug('Nothing to retire', { reason: opts.reason, requested: report.requested, spared: report.spared })
     return report
   }
 
-  const idsByCharacter = new Map<string, string[]>()
-  for (const row of doomed.values()) {
-    const list = idsByCharacter.get(row.characterId) ?? []
-    list.push(row.id)
-    idsByCharacter.set(row.characterId, list)
-  }
   report.charactersAffected = idsByCharacter.size
-  report.digestLinksScrubbed = await scrubDigestLinks(new Set(doomed.keys()), idsByCharacter.keys(), prefetchedDigests)
+  report.digestLinksScrubbed = await scrubDigestLinks(doomedIds, digestLinks)
 
   // In the job child the delete buffers and returns nothing; the ids were
   // resolved against the database just above, so their count is what the
@@ -598,10 +626,14 @@ export async function scrubDanglingMemoryLinks(links: DanglingMemoryLinks): Prom
   return report
 }
 
-/** The chat's memories a wipe asks for: all it sourced, less the ones the caller keeps. */
+/**
+ * The chat's memories a wipe asks for: all it sourced, less the ones the caller
+ * keeps. A failed read throws: "nothing to wipe" would be reported as done, and
+ * a regenerate would write every memory again beside the old one.
+ */
 async function chatWipeIds(chatId: string, keepIds: readonly string[]): Promise<string[]> {
   const keep = new Set(keepIds)
-  const memories = await getRepositories().memories.findByChatId(chatId)
+  const memories = await withStrictRepositoryFailures(() => getRepositories().memories.findByChatId(chatId))
   return [...new Set(memories.map((m) => m.id))].filter((id) => !keep.has(id))
 }
 

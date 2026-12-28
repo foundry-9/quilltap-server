@@ -49,6 +49,7 @@ function setup(otherPass: 'turn' | 'fold' | 'hybrid', opts: { chatType?: string;
   ;(getRepositories as jest.Mock).mockReturnValue({
     chats: {
       findById: findChat,
+      findExistingIds: jest.fn(async () => new Set<string>()),
       getMessages: jest.fn(async () => opts.messages ?? SALON_MESSAGES),
     },
     connections: { findById: findProfile },

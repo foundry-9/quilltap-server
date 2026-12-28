@@ -9,10 +9,15 @@
 - A stored file whose database record could not be read is no longer taken for a file that does not exist. Before, if that read failed while you force-deleted a file, the file's uses (its attachments, portraits and links to chats) were removed although the file stayed. A `.qtap` export could finish without its library files, a folder delete could go on as if the folder held no stored files, and the sweeps of unsent console uploads and of old thumbnails could treat live files as gone. Each now stops and reports the error.
 - The `log_grep` tool now reports an error when the logs database cannot be opened. Before, it answered that nothing matched.
 - An import now reports stored files, pictures and file details that it cannot read at the destination, instead of treating them as absent.
+- Regenerating memories no longer deletes the memories of a chat whose saved record is damaged or could not be read. Before, such a chat was taken for a deleted one: its memories were removed and nothing was queued to write them again. **Regenerate Memories** now leaves the chat alone and notes it in the log. The job for a single chat fails before it removes anything, also when none of the chat's messages could be read.
+- Deleting a chat's memories now reports an error when they cannot be read. Before, it reported success with none deleted.
+- A memory digest is no longer deleted because one of the notes behind it is damaged or could not be read.
+- The limit of five keystones about one subject is now kept when the existing keystones cannot be counted: the change is refused with an error. Before, the count was taken as zero.
 
 #### Internal
 
 - `docMountFileLinks.findByIdsWithContentOrThrow` now throws. The helper it shares with the ordinary finders (`queryJoined`) turned every failure into an empty list. `withRawDb` throws for a database that is degraded or not open in its `'rethrow'` mode and inside `withStrictRepositoryFailures`. The reads of `doc-mount-blobs`, `doc-mount-link-meta` and `doc-mount-link-aliases` go through `safeQuery`, so the strict scope reaches them; outside it they answer as before, and log a failure as an error instead of a warning. `llmLogs.hasProfileAttributionColumns` does the same and is now asynchronous. `strict-means-strict-real-sqlite.test.ts` finds every `…OrThrow` repository method by name and fails if one answers on a broken database.
+- `handleMemoryRegenerateAll` finds orphans with `chats.findExistingIds`, and reads everything it decides by before its first enqueue. `handleMemoryRegenerateChat` asks `findExistingIds` when `findById` answers null, and reads the transcript and the scene closes in the strict scope. `retireMemories` reads a digest's members raw and reads every link it will rewrite before its first write. `memories.countKeystones`, `findDigestsContainingMembers` and `findIdsSupersededByAny` have no fallback and throw.
 
 #### Documentation
 

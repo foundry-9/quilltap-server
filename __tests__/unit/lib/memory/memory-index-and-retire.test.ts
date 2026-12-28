@@ -117,8 +117,6 @@ function installRepos() {
     findIdsSupersededByAny: jest.fn((c: string[], d: string[]) => real.findIdsSupersededByAny(c, d)),
     removeConsolidatedMembers: jest.fn((c: string, d: string, m: string[]) => real.removeConsolidatedMembers(c, d, m)),
     removeRelatedMemoryIdsEverywhere: jest.fn((list: string[]) => real.removeRelatedMemoryIdsEverywhere(list)),
-    findByIds: jest.fn(async (list: string[]) =>
-      list.map(read).filter((r): r is Record<string, unknown> => !!r).map(rowAsMemory)),
     findByChatId: jest.fn(async (chatId: string) =>
       (db.prepare('SELECT * FROM memories WHERE chatId = ?').all(chatId) as Record<string, unknown>[]).map(rowAsMemory)),
     updateForCharacter: jest.fn(async (_c: string, id: string, patch: Record<string, unknown>) => {

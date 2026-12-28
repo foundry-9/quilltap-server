@@ -7,9 +7,12 @@
  * the operator never blocks waiting on a 2-minute request.
  *
  * Steps:
- * 1. List every chat the user owns; build a Set of valid chatIds.
- * 2. Run one DISTINCT query against the memories table to find orphan
- *    chatIds (memory rows whose chat has been deleted).
+ * 1. List every chat.
+ * 2. Run one DISTINCT query against the memories table and ask the chats
+ *    table which of those ids have no row: the orphans, whose chat has been
+ *    deleted. A chat that is stored and could not be read is not one; it is
+ *    logged and left alone. If any of these reads fails, the job fails with
+ *    nothing queued.
  * 3. Snapshot the in-flight job set ONCE (rather than per-call inside
  *    enqueueMemoryRegenerateChat) so the per-chat enqueues skip their
  *    own dedup queries.
@@ -28,13 +31,49 @@ import {
 import { logger } from '@/lib/logger';
 import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
 import { getErrorMessage } from '@/lib/error-utils';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+
+/**
+ * The chats that memories name and that are gone. `listedChatIds` leaves out a
+ * chat whose row does not validate, so absence from it proves nothing; the id
+ * column does.
+ */
+async function findOrphanChatIds(jobId: string, listedChatIds: ReadonlySet<string>): Promise<string[]> {
+  const repos = getRepositories();
+  const named = await withStrictRepositoryFailures(() => repos.memories.findDistinctChatIds());
+  const unlisted = named.filter((chatId) => !listedChatIds.has(chatId));
+  const existing = await repos.chats.findExistingIds(unlisted);
+  if (!existing) {
+    throw new Error('Could not read which chats still exist; no memories were queued for regeneration');
+  }
+  const unreadable = unlisted.filter((chatId) => existing.has(chatId));
+  if (unreadable.length > 0) {
+    logger.warn('[MemoryRegenerateAll] Chats that are stored but could not be read; their memories are left alone', {
+      jobId,
+      count: unreadable.length,
+      chatIds: unreadable.slice(0, 20),
+    });
+  }
+  const orphans = unlisted.filter((chatId) => !existing.has(chatId));
+  logger.debug('[MemoryRegenerateAll] Looked for memories whose chat is gone', {
+    jobId,
+    named: named.length,
+    unlisted: unlisted.length,
+    unreadable: unreadable.length,
+    orphans: orphans.length,
+  });
+  return orphans;
+}
 
 export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as MemoryRegenerateAllPayload;
   const repos = getRepositories();
 
-  const userChats = await repos.chats.findAll();
-  const validChatIds = new Set<string>(userChats.map((c: { id: string }) => c.id));
+  // Every read that decides what is wiped comes before the first enqueue.
+  const userChats = await withStrictRepositoryFailures(() => repos.chats.findAll());
+  // One DISTINCT and one id lookup: walking every character's memories was the
+  // dominant cost on a 32k-memory instance.
+  const orphansFound = await findOrphanChatIds(job.id, new Set(userChats.map((c) => c.id)));
 
   // Snapshot in-flight regenerate-chat jobs once so the per-chat enqueues
   // can short-circuit their dedup scans (which previously hit the DB twice
@@ -86,16 +125,7 @@ export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<voi
     }
   }
 
-  // Orphan detection via a single SELECT DISTINCT — the previous
-  // implementation walked every character's memories, which on a 32k-memory
-  // instance was the dominant cost.
-  const distinctChatIds = await repos.memories.findDistinctChatIds();
-  const orphanChatIds: string[] = [];
-  for (const chatId of distinctChatIds) {
-    if (validChatIds.has(chatId)) continue;
-    if (inFlightChatIds.has(chatId)) continue;
-    orphanChatIds.push(chatId);
-  }
+  const orphanChatIds = orphansFound.filter((chatId) => !inFlightChatIds.has(chatId));
 
   let orphansQueued = 0;
   for (const orphanChatId of orphanChatIds) {

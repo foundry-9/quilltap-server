@@ -27,6 +27,8 @@ When you click **Delete and regenerate all memories** and then **Rebuild memorie
 
 Memories left over from chats you already deleted are removed too, because nothing remains to rebuild them from.
 
+If Quilltap cannot read a chat, for example because its saved record is damaged, it leaves that chat's memories as they are. The same goes for a chat whose messages cannot be read at all. If only some of a chat's messages are damaged, the rebuild goes ahead with the rest: memories that came from the damaged messages are deleted and are not written again.
+
 ## What it leaves alone
 
 These are never deleted by a regenerate:
@@ -74,6 +76,8 @@ Do not use it for routine tidying. That is the job of Memory Maintenance.
 **Nothing seems to happen.** Look at the **Mem** chip and the "In flight" line on the card. If both are empty and the character still has no memories, check that you have a connection profile and a working cheap LLM.
 
 **The memory count is lower than before.** Rebuilding takes time, and the new rules may keep fewer notes than the old ones. The hourly rate limit does not apply to a rebuild, but Quilltap still skips near-duplicates and trivial notes.
+
+**One chat's memories were not rebuilt.** Quilltap may not have been able to read that chat. Its old memories are still there. The job for that chat gets one attempt and is not tried again. It adds to the **dead** count on the **Tasks Queue** card but is not listed there, and the reason is in Quilltap's log. If the cause was temporary, such as a busy database, run **Re-extract Memories** for that chat again. A chat whose record was already damaged when you started a full regenerate gets no job at all, and is named in Quilltap's log.
 
 **The button reports "No connection profiles found".** Add a provider and connection profile first (see [Connection Profiles](connection-profiles.md)).
 

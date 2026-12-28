@@ -244,4 +244,15 @@ describe('a failed read is not an empty answer', () => {
     expect(await repo.findHotDigests(CHARACTER, OTHER, 5)).toEqual([]);
     await expect(repo.findHotDigests(CHARACTER, OTHER, 5, { strict: true })).rejects.toThrow('could be read');
   });
+
+  it('countKeystones throws, so a limit is not passed on a count nobody could make', async () => {
+    const repo = new MemoriesRepository();
+    await seed(repo, { keystone: true });
+    expect(await repo.countKeystones(CHARACTER, null)).toBe(1);
+    expect(await repo.countKeystones(THIRD, null)).toBe(0);
+
+    mockDb.exec('DROP TABLE memories');
+
+    await expect(repo.countKeystones(CHARACTER, null)).rejects.toThrow('no such table');
+  });
 });

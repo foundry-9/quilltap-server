@@ -165,6 +165,22 @@ describe('POST /api/v1/memories (manual create, bug 218)', () => {
     expect(res.body.warning).toBe('The memory was saved, but not as a keystone: limit reached')
   })
 
+  it('keeps the saved memory a success when the keystone mark throws', async () => {
+    mockCtx.repos.memories.countKeystones = jest.fn(async () => 0)
+    mockAdmit.mockResolvedValue({ memory: { id: 'new-row', characterId: CHAR_ID, keystone: false }, action: { kind: 'insert' } })
+    mockUpdateMemory.mockRejectedValue(new Error('database is locked'))
+    const res: any = await POST(req({ ...baseBody, keystone: true }))
+    expect(res.status).toBe(201)
+    expect(res.body.memory.id).toBe('new-row')
+    expect(res.body.warning).toBe('The memory was saved, but could not be marked a keystone.')
+  })
+
+  it('saves nothing when the keystones cannot be counted', async () => {
+    mockCtx.repos.memories.countKeystones = jest.fn(async () => { throw new Error('database is locked') })
+    await expect(POST(req({ ...baseBody, keystone: true }))).rejects.toThrow('locked')
+    expect(mockAdmit).not.toHaveBeenCalled()
+  })
+
   it('returns the marked row when the keystone mark takes', async () => {
     mockCtx.repos.memories.countKeystones = jest.fn(async () => 0)
     mockAdmit.mockResolvedValue({ memory: { id: 'new-row', characterId: CHAR_ID, keystone: false }, action: { kind: 'insert' } })

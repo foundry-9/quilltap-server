@@ -146,8 +146,6 @@ function installRepos() {
   const now = '2026-09-01T00:00:00.000Z'
   const memories = {
     findById: jest.fn(async (id: string) => hydrate(read(id))),
-    // The retirement's digest-liveness rule reads members by id.
-    findByIds: jest.fn(async (ids: string[]) => ids.map((id) => hydrate(read(id))).filter((r) => !!r)),
     findDigestsContainingMembers: jest.fn((c: string[], m: string[]) => real.findDigestsContainingMembers(c, m)),
     findIdsSupersededByAny: jest.fn((c: string[], d: string[]) => real.findIdsSupersededByAny(c, d)),
     findDigestSubjectsByIds: jest.fn((ids: string[]) => real.findDigestSubjectsByIds(ids)),
@@ -274,6 +272,21 @@ describe('#2 — digest member removal composes within one child job', () => {
     await replay(writes)
 
     expect(membersOf('digest')).toEqual(['m-2'])
+  })
+
+  it('a digest whose members go one retirement at a time goes with the last', async () => {
+    seedDigest()
+    installRepos()
+
+    const { writes } = await inJob(async () => {
+      await retireMemories(['m-1', 'm-2'], { reason: 'item-delete' })
+      // m-1 and m-2 still stand in the table; only this job knows they are going.
+      const report = await retireMemories(['m-3'], { reason: 'item-delete' })
+      expect(report.digestsRetiredWithLastMember).toBe(1)
+    })
+    await replay(writes)
+
+    expect(read('digest')).toBeUndefined()
   })
 
   it('a later read in the same job sees the buffered removal', async () => {

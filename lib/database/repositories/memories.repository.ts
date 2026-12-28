@@ -1226,7 +1226,8 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   /**
    * How many hot keystones a holder keeps about one subject (`null` or the
    * holder's own id: about themself), leaving `excludeId` out — the row being
-   * edited. The write paths hold this under `KEYSTONES_PER_SUBJECT_MAX`.
+   * edited. The write paths hold this under `KEYSTONES_PER_SUBJECT_MAX`, so a
+   * count that cannot be made throws; 0 would let the limit be passed.
    */
   async countKeystones(characterId: string, aboutCharacterId: string | null, excludeId?: string): Promise<number> {
     return this.safeQuery(
@@ -1249,7 +1250,6 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
       },
       'Error counting keystones',
       { characterId, aboutCharacterId },
-      0,
     );
   }
 
@@ -1388,7 +1388,6 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
       },
       'Error finding digests containing members',
       { characters: characterIds.length, members: memberIds.length },
-      [],
     );
   }
 
@@ -1475,7 +1474,6 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
       },
       'Error finding members superseded by digests',
       { characters: characterIds.length, digests: digestIds.length },
-      [],
     );
   }
 

@@ -93,7 +93,7 @@ beforeEach(() => {
   repo = new MemoriesRepository()
   // The repair and the retirement it may call read and write through the
   // repository's real SQL above; the collection-layer methods (tier write,
-  // row delete, id lookup, count) are answered straight from the table.
+  // row delete, count) are answered straight from the table.
   const overrides: Record<string, unknown> = {
     updateTierBulk: jest.fn(async (characterId: string, ids: string[], tier: string, extra: { supersededById?: null }) => {
       for (const id of ids) {
@@ -106,9 +106,6 @@ beforeEach(() => {
       for (const id of ids) n += db.prepare('DELETE FROM memories WHERE id = ? AND characterId = ?').run(id, characterId).changes
       return n
     }),
-    findByIds: jest.fn(async (ids: string[]) =>
-      ids.map((id) => db.prepare('SELECT id, supersededById FROM memories WHERE id = ?').get(id)).filter(Boolean),
-    ),
     countWithoutEmbedding: jest.fn(async (characterId?: string) =>
       characterId
         ? db.prepare('SELECT count(*) AS n FROM memories WHERE embedding IS NULL AND characterId = ?').get(characterId).n

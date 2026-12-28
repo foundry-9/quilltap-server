@@ -163,7 +163,6 @@ describe('retireChatMemories (bug 201)', () => {
     ]
     const bulkDeleteUnsafe = installRepos(memories, {
       findByChatId: jest.fn(async () => memories),
-      findByIds: jest.fn(async (ids: string[]) => ids.includes('member') ? [member] : []),
     })
 
     const result = await retireChatMemories('chat-1')
@@ -183,7 +182,6 @@ describe('retireChatMemories (bug 201)', () => {
     ]
     const bulkDeleteUnsafe = installRepos([...inChat, moved], {
       findByChatId: jest.fn(async () => inChat),
-      findByIds: jest.fn(async (ids: string[]) => (ids.includes('moved') ? [moved] : [])),
     })
 
     const result = await retireChatMemories('chat-1')
@@ -193,24 +191,22 @@ describe('retireChatMemories (bug 201)', () => {
   })
 
   it('looks up every spared digest\'s members in one query', async () => {
-    const findByIds = jest.fn(async (_ids: string[]) => [])
     const inChat = [
       row('d1', { source: 'CONSOLIDATED', consolidatedFrom: ['a', 'b'] }),
       row('d2', { source: 'CONSOLIDATED', consolidatedFrom: ['b', 'c'] }),
     ]
-    installRepos(inChat, { findByChatId: jest.fn(async () => inChat), findByIds })
+    installRepos(inChat, { findByChatId: jest.fn(async () => inChat) })
 
     await retireChatMemories('chat-1')
 
-    expect(findByIds).toHaveBeenCalledTimes(1)
-    expect(findByIds).toHaveBeenCalledWith(['a', 'b', 'c'])
+    // The digests themselves, then every member of both.
+    expect(mockedRawQuery.mock.calls.map(([, params]) => params)).toEqual([['d1', 'd2'], ['a', 'b', 'c']])
   })
 
   it('wipes a digest whose members are all gone', async () => {
     const inChat = [row('digest', { source: 'CONSOLIDATED', consolidatedFrom: ['gone'] })]
     const bulkDeleteUnsafe = installRepos(inChat, {
       findByChatId: jest.fn(async () => inChat),
-      findByIds: jest.fn(async () => []),
     })
 
     const result = await retireChatMemories('chat-1')
@@ -223,7 +219,6 @@ describe('retireChatMemories (bug 201)', () => {
     const inChat = [row('manual', { source: 'MANUAL' })]
     const bulkDeleteUnsafe = installRepos(inChat, {
       findByChatId: jest.fn(async () => inChat),
-      findByIds: jest.fn(async () => []),
     })
 
     const result = await retireChatMemories('chat-1')

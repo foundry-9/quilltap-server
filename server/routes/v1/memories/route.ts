@@ -553,7 +553,17 @@ async function handleCreateMemory(
   // retry.
   let warning: string | undefined;
   if (validatedData.keystone && !memory.keystone) {
-    const marked = await updateMemory(memory.characterId, memory.id, { keystone: true }, { userId: user.id });
+    // The mark checks the limit again, and a count that cannot be made throws.
+    const created = memory;
+    const marked = await updateMemory(created.characterId, created.id, { keystone: true }, { userId: user.id })
+      .catch((error: unknown) => {
+        logger.error('[Memories API] Keystone mark failed after manual create', {
+          characterId: validatedData.characterId,
+          memoryId: created.id,
+          error: getErrorMessage(error),
+        });
+        return { ok: false as const, reason: 'failed' as const };
+      });
     if (marked.ok) {
       memory = marked.memory;
     } else {
