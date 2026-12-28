@@ -57,8 +57,8 @@ export function runWithJobFolderCache<T>(fn: () => Promise<T>, filled: JobFilled
 }
 
 /**
- * The current job's folder-ensure memo, keyed by the lowercased
- * `${mountPointId}:${path}` (the folder namespace is case-insensitive) →
+ * The current job's folder-ensure memo, keyed by `${mountPointId}:${path}` with
+ * the path folded as the store compares it (`foldStorePath`) →
  * folder id + stored-casing path. Null outside a job scope.
  */
 export function getJobFolderEnsureCache(): Map<string, EnsuredFolderMemo> | null {

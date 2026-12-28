@@ -125,6 +125,33 @@ describe('child proxy — single-path document reads see the job\'s own writes',
   });
 });
 
+describe('child proxy — the job\'s own writes are found by the store\'s path rule (S8.P1)', () => {
+  it('a document the job wrote is not the one whose name differs in an accented letter\'s case', async () => {
+    useRepos({ existing: false });
+    await runWithJobScope('job-twins', async () => {
+      const repos = getChildRepositoriesProxy();
+      await repos.docMountFileLinks.linkDocumentContent(write('small', 'Café/menu.md') as never);
+
+      expect(await repos.docMountDocuments.findByMountPointAndPath('mp-1', 'CAFÉ/menu.md')).toBeNull();
+      expect(await repos.docMountFileLinks.findByMountPointAndPath('mp-1', 'CAFÉ/menu.md')).toBeNull();
+      expect((await repos.docMountDocuments.findByMountPointAndPath('mp-1', 'café/MENU.md'))!.content).toBe('small');
+      expect(await repos.docMountDocuments.findManyByMountPointsInFolder(['mp-1'], 'CAFÉ')).toEqual([]);
+      expect(await repos.docMountDocuments.findManyByMountPointsInFolder(['mp-1'], 'café')).toHaveLength(1);
+    });
+  });
+
+  it('two documents that differ only so keep a text each', async () => {
+    useRepos({ existing: false });
+    await runWithJobScope('job-both-twins', async () => {
+      const repos = getChildRepositoriesProxy();
+      await repos.docMountFileLinks.linkDocumentContent(write('small', 'Café.md') as never);
+      await repos.docMountFileLinks.linkDocumentContent(write('large', 'CAFÉ.md') as never);
+      expect((await repos.docMountDocuments.findByMountPointAndPath('mp-1', 'Café.md'))!.content).toBe('small');
+      expect((await repos.docMountDocuments.findByMountPointAndPath('mp-1', 'CAFÉ.md'))!.content).toBe('large');
+    });
+  });
+});
+
 describe('child proxy — whole-store reads follow the job\'s deletes (#1106)', () => {
   const other = { ...snapshotLink, id: 'link-o', relativePath: 'other.md' };
   const warnings = () => jest.mocked(logger.warn).mock.calls.filter(([message]) => String(message).includes('read-your-writes'));

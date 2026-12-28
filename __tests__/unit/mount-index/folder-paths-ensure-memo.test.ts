@@ -71,6 +71,23 @@ describe('ensureFolderPath job-scoped idempotency', () => {
     expect(bCall?.[0].parentId).toBe('id:A');
   });
 
+  it('keeps CAFÉ apart from the Café the job used before, as a database store does (L169)', async () => {
+    await runWithJobFolderCache(async () => {
+      expect(await ensureFolderPath('mp1', 'Café')).toBe('id:Café');
+      expect(await ensureFolderPath('mp1', 'CAFÉ')).toBe('id:CAFÉ');
+      expect(await ensureFolderPath('mp1', 'CAFÉ/Menus')).toBe('id:CAFÉ/Menus');
+    });
+    expect(create.mock.calls.map((c) => c[0].path)).toEqual(['Café', 'CAFÉ', 'CAFÉ/Menus']);
+  });
+
+  it('still takes a folder in other ASCII letters for the one the job made', async () => {
+    await runWithJobFolderCache(async () => {
+      await ensureFolderPath('mp1', 'Lore');
+      expect(await ensureFolderPath('mp1', 'LORE')).toBe('id:Lore');
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it('does not memoize across separate jobs (each job starts fresh)', async () => {
     await runWithJobFolderCache(async () => {
       await ensureFolderPath('mp1', 'Covenant');

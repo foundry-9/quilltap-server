@@ -16,6 +16,7 @@ import { logger } from '@/lib/logger';
 import { getJobFolderEnsureCache, jobFilledFolder, type EnsuredFolderMemo } from '@/lib/background-jobs/child/job-folder-cache';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
+import { foldStorePath } from './store-path-fold';
 
 /**
  * Idempotently create all missing folder segments along a path.
@@ -75,8 +76,9 @@ export async function ensureFolder(
   // outside a job scope (the parent path), where read-your-writes suffices.
   const folderCache = getJobFolderEnsureCache();
 
-  // The folder namespace is case-insensitive and case-preserving: a segment
-  // that matches an existing folder except for casing reuses that folder, and
+  // The folder namespace is case-insensitive (ASCII letters only, so `CAFÉ` is
+  // not `Café`: the memo's key folds as the lookup does) and case-preserving: a
+  // segment that matches an existing folder except for casing reuses that folder, and
   // the walk continues under the folder's STORED casing (`current` holds
   // the canonical prefix) so newly-created deeper segments get consistent
   // `path` values.
@@ -85,7 +87,7 @@ export async function ensureFolder(
   for (const segment of segments) {
     // Build the path for this segment (canonical prefix + requested leaf)
     const requestedPath: string = current ? `${current.path}/${segment}` : segment;
-    const cacheKey = `${mountPointId}:${requestedPath.toLowerCase()}`;
+    const cacheKey = `${mountPointId}:${foldStorePath(requestedPath)}`;
 
     // Already ensured (found or created) this folder earlier in the same job?
     const memoized = folderCache?.get(cacheKey);

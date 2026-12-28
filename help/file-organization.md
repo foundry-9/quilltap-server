@@ -20,7 +20,7 @@ Quilltap Uploads comes with folders Quilltap fills itself: `chat/`, `images/`, `
 2. Click **New folder**. (The button is hidden while the search box has text in it.)
 3. Type a name and press Enter.
 
-An empty folder stays where you put it. You can move and rename it like any other. Folder names ignore capitals, so `Notes` and `notes` are the same folder.
+An empty folder stays where you put it. You can move and rename it like any other. Folder names ignore capitals, so `Notes` and `notes` are the same folder. There are two exceptions. Accented letters are not ignored in a store kept in the database, so `Café` and `CAFÉ` are two folders there. A store that uses a folder on your computer follows your computer: most Linux disks keep `Notes` and `notes` apart, and then they are two folders. Deleting, moving or copying one never touches the other.
 
 You can also make a folder from inside a **Move to…** or **Copy to…** dialog using **New folder…**, when the folder you want does not exist yet.
 

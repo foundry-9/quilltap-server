@@ -38,6 +38,7 @@ import type { DocMountDocumentWithLink } from '@/lib/database/repositories/doc-m
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { DEFAULT_DOCUMENT_POLICY, isClosedBeyondPath, policyFor, strictestPolicy, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { detectNativeText } from '@/lib/mount-index/path-utils';
+import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import { calculateReinforcedImportance } from '@/lib/memory/scoring/reinforced-importance';
 import { appendCappedFootnotes } from '@/lib/memory/reinforcement-footnotes';
@@ -454,8 +455,9 @@ function policyOfTextClosedBefore(relativePath: string, content: string, before:
   return policyFor(relativePath, 'markdown', content);
 }
 
+/** A document's place, its path folded as the store compares it: `Café.md` and `CAFÉ.md` are two documents. */
 function documentKey(mountPointId: string, relativePath: string): string {
-  return `${mountPointId}\u0000${relativePath.toLowerCase()}`;
+  return `${mountPointId}\u0000${foldStorePath(relativePath)}`;
 }
 
 /** Record a buffered document write or link delete (see {@link JobScope.documents}). */
@@ -626,8 +628,8 @@ function applyDocumentOverlay(scope: JobScope, args: unknown[], rows: unknown): 
   if (!Array.isArray(rows)) return rows;
   const [mountPointIds, folder, extension = '.md', options] = args as [string[], string, string?, { recursive?: boolean }?];
   if (!Array.isArray(mountPointIds) || typeof folder !== 'string') return rows;
-  const prefixLower = `${folder}/`.toLowerCase();
-  const extensionLower = String(extension).toLowerCase();
+  const prefix = foldStorePath(`${folder}/`);
+  const wantedExtension = foldStorePath(String(extension));
   const recursive = options?.recursive === true;
   const byKey = new Map<string, DocMountDocumentWithLink>();
   const removedAt = new Map<string, number>();
@@ -645,10 +647,10 @@ function applyDocumentOverlay(scope: JobScope, args: unknown[], rows: unknown): 
     if (!mountPointIds.includes(doc.mountPointId)) continue;
     // Written before the link at this path was deleted: gone with it.
     if (doc.seq < (removedAt.get(key) ?? 0)) continue;
-    const pathLower = doc.relativePath.toLowerCase();
-    if (!pathLower.startsWith(prefixLower)) continue;
-    const rest = pathLower.slice(prefixLower.length);
-    if (rest.length === 0 || (!recursive && rest.includes('/')) || !rest.endsWith(extensionLower)) continue;
+    const folded = foldStorePath(doc.relativePath);
+    if (!folded.startsWith(prefix)) continue;
+    const rest = folded.slice(prefix.length);
+    if (rest.length === 0 || (!recursive && rest.includes('/')) || !rest.endsWith(wantedExtension)) continue;
     const existing = byKey.get(key);
     const content = {
       content: doc.content,

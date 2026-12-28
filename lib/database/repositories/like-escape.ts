@@ -30,3 +30,14 @@ export function escapeLikeLiteral(value: string): string {
 export function likeContainsPattern(query: string): string {
   return `%${escapeLikeLiteral(query.toLowerCase())}%`;
 }
+
+/**
+ * The LIKE pattern for the paths in a store folder, at any depth, that end in
+ * `extension`. Pair with `col LIKE ? ESCAPE '\'` on the bare column: `LIKE`
+ * folds ASCII letters and nothing else, which is the store's path rule
+ * (`foldStorePath`). A pattern put through `toLowerCase()` folds all of Unicode,
+ * so `Été` found nothing and `CAFÉ` found the files of `Café` (S8.P1).
+ */
+export function likeInFolderPattern(folder: string, extension = ''): string {
+  return `${escapeLikeLiteral(folder)}/%${escapeLikeLiteral(extension)}`;
+}

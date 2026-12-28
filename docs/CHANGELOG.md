@@ -6,6 +6,9 @@
 
 #### Fixes
 
+- Deleting, copying or moving a folder no longer takes the files of another folder whose name differs only in letter case. Before, deleting `Café` in a document store also deleted everything in `CAFÉ`, and on a disk that keeps case, as on Linux, deleting `Lore` also deleted the files in `lore`. In such a folder `café.md` can now be copied to `CAFÉ.md`.
+- A wardrobe or inventory folder whose name has an accented capital letter, such as `Été`, can now be deleted. Before, Quilltap did not find the items in it and refused, saying the files were not items. A rename of such a folder now also keeps the ids of items whose files do not state one.
+- In an autonomous room, a folder or document whose name differs only in the case of an accented letter from one the turn has already used is no longer taken for it. Before, creating the folder `CAFÉ` after writing in `Café` reported success and made nothing, and reading `CAFÉ.md` after writing `Café.md` in the same turn returned the wrong text.
 - An error that OpenRouter sends partway through a reply is now treated as an error. Before, it was ignored: the broken reply was saved as if it were finished, and tool calls that came before the error were run. In the Salon the text that had arrived is kept, with the reason after it. If nothing had arrived, the fallback chain runs. An error in a reply that is not streamed, or in a picture made through OpenRouter, is read the same way.
 - When the connection to Ollama closes before a reply is finished, the tool calls that had arrived, the last few characters of the text and the token counts are no longer lost.
 - Importing a prompt template with **Overwrite existing entities** no longer deletes yours when the one in the file cannot be saved, for example because its text is empty. Before, yours was deleted first. An overwritten prompt template now also keeps its id.

@@ -13,11 +13,13 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { DocMountDocument, DocMountDocumentSchema } from '@/lib/schemas/mount-index.types';
+import { logger } from '@/lib/logger';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { ensureLinkGroupColumn } from './mount-index-case-repair';
 import { pathEquals } from './doc-mount-link-projection';
+import { LIKE_ESCAPE_CHAR, likeInFolderPattern } from './like-escape';
 import { locationFileType } from '@/lib/mount-index/path-utils';
 
 /**
@@ -203,9 +205,6 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
     options: { recursive?: boolean } = {}
   ): Promise<DocMountDocumentWithLink[]> {
     if (mountPointIds.length === 0) return [];
-    const prefix = `${folder}/`;
-    const prefixLower = prefix.toLowerCase();
-    const extensionLower = extension.toLowerCase();
     const recursive = options.recursive === true;
     return this.withRawDb(
       [],
@@ -214,16 +213,12 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
         const rows = db.prepare(
           `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
            WHERE l.mountPointId IN (${placeholders})
-             AND LOWER(l.relativePath) LIKE ?`
-        ).all(...mountPointIds, `${prefixLower}%`) as DocMountDocumentWithLink[];
-        return rows.filter((doc) => {
-          const pathLower = doc.relativePath.toLowerCase();
-          if (!pathLower.startsWith(prefixLower)) return false;
-          const rest = pathLower.slice(prefixLower.length);
-          if (rest.length === 0) return false;
-          if (!recursive && rest.includes('/')) return false;
-          return rest.endsWith(extensionLower);
-        }).map(atLocation);
+             AND l.relativePath LIKE ? ESCAPE '${LIKE_ESCAPE_CHAR}'`
+        ).all(...mountPointIds, likeInFolderPattern(folder, extension)) as DocMountDocumentWithLink[];
+        // The match keeps lengths, so what follows the folder starts after its name and slash.
+        const found = rows.filter((doc) => recursive || !doc.relativePath.includes('/', folder.length + 1));
+        logger.debug('Listed the documents in a folder', { stores: mountPointIds.length, folder, extension, recursive, count: found.length });
+        return found.map(atLocation);
       },
       'Error finding documents by mount point IDs and folder',
       { mountPointIdCount: mountPointIds.length, folder, extension, recursive }
@@ -245,21 +240,17 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
   ): Promise<DocMountDocumentWithLink[]> {
     const wanted = needles.filter((needle) => needle.length > 0);
     if (wanted.length === 0) return [];
-    const prefixLower = `${folder}/`.toLowerCase();
-    const extensionLower = extension.toLowerCase();
     return this.withRawDb(
       [],
       async (db) => {
         const contains = wanted.map(() => 'instr(d.content, ?) > 0').join(' OR ');
         const rows = db.prepare(
           `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
-           WHERE LOWER(l.relativePath) LIKE ?
+           WHERE l.relativePath LIKE ? ESCAPE '${LIKE_ESCAPE_CHAR}'
              AND (${contains})`
-        ).all(`${prefixLower}%`, ...wanted) as DocMountDocumentWithLink[];
-        return rows.filter((doc) => {
-          const pathLower = doc.relativePath.toLowerCase();
-          return pathLower.startsWith(prefixLower) && pathLower.endsWith(extensionLower);
-        }).map(atLocation);
+        ).all(likeInFolderPattern(folder, extension), ...wanted) as DocMountDocumentWithLink[];
+        logger.debug('Listed the documents in a folder that hold a wanted text', { folder, extension, needles: wanted.length, count: rows.length });
+        return rows.map(atLocation);
       },
       'Error finding documents in a folder by content',
       { folder, extension, needleCount: wanted.length }

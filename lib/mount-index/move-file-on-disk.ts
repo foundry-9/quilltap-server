@@ -68,7 +68,7 @@ const sameInode = (a: BigIntStats, b: BigIntStats): boolean => a.dev === b.dev &
  * one directory entry (a disk that ignores the difference). Two names a case-sensitive disk keeps apart are
  * two entries even when they are hard links to one file.
  */
-async function isSameEntryInAnotherCase(from: string, to: string): Promise<boolean> {
+export async function isSameEntryInAnotherCase(from: string, to: string): Promise<boolean> {
   if (from === to || foldDiskPath(from) !== foldDiskPath(to)) return false;
   const source = await fs.lstat(from, { bigint: true });
   const dest = await fs.lstat(to, { bigint: true }).catch(() => null);

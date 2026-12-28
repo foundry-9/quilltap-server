@@ -1,6 +1,6 @@
 # Refactor 5.1 — Document stores: one interface, one path type (S8)
 
-**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P2, S8.P3 and S8.P4 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P1, S8.P2, S8.P3 and S8.P4 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
 
 Line numbers drift. Find each site by file and symbol before editing.
 
@@ -87,7 +87,7 @@ Counts are matching lines from `rg` over the `.ts` files in `lib/` and `server/`
 |---|---|---|---|---|---|
 | L158 (#1181) | high | Moving a file between a folder and a database store deletes an edit saved during the move | `lib/mount-index/file-ops.ts` `moveFileUnpublished`, `moveFilesBetweenStorage`, `deleteAtSource` | traced | S8.P2 |
 | L159 (#1193) | high | Replacing a file by upload deletes the original before the new one is stored | `server/routes/v1/files/shared.ts` `saveFileEntry`; `lib/chat-files.ts` `uploadChatFile` | traced | S8.P4 |
-| L160 | medium | Deleting, copying or moving a folder also takes files from a folder whose name differs only in case | `lib/mount-index/folder-ops.ts` `under`, `readFolderTree`; `folder-store-index.ts` `moveFolderRows` | traced | S8.P1 |
+| L160 (#1236) | medium | Deleting, copying or moving a folder also takes files from a folder whose name differs only in case | `lib/mount-index/folder-ops.ts` `under`, `readFolderTree`; `folder-store-index.ts` `moveFolderRows` | traced | S8.P1 |
 | L161 | medium | In a database store a file and a folder can share one path, and files can lie below a file | `file-ops.ts` `isAtPath`; `database-store.ts` `moveDatabaseFile`, `copyDatabaseFile`, `createDatabaseFolder`, `moveDatabaseFolder`; `folder-paths.ts` `ensureFolder` | traced | S8.P7 |
 | L162 | medium | An ordinary save to a folder store truncates the file before writing it | `lib/doc-edit/path-resolver.ts` `writeFileWithMtimeCheck`; `file-ops.ts` `writeFsFileBytes` | traced | S8.P12 |
 | L163 (#1182) | medium | The check that a file has not changed is ignored when the file is an upload | `lib/mount-index/store-file.ts` `storeMountFile` | traced | S8.P3 |
@@ -96,7 +96,7 @@ Counts are matching lines from `rg` over the `.ts` files in `lib/` and `server/`
 | L166 | medium | A folder move in a database store can stop halfway, leaving files at their old paths | `database-store.ts` `moveDatabaseFolder` | traced | S8.P11 |
 | L167 (#1194) | medium | "Replace" in the chat upload takes the file away from the other chats that used it | `lib/chat-files.ts` `uploadChatFile` | traced | S8.P4 |
 | L168 (#1195) | medium | Replacing a file by upload orphans everything that referred to it | `lib/files/overwrite-utils.ts` `findAndPrepareOverwrite`, `removeReplacedStoredFile` | traced | S8.P4 |
-| L169 | low | In an autonomous room, a folder differing only in accented case is taken for one the job already used | `folder-paths.ts` `ensureFolder` | traced | S8.P1 |
+| L169 (#1237) | low | In an autonomous room, a folder differing only in accented case is taken for one the job already used | `folder-paths.ts` `ensureFolder` | traced | S8.P1 |
 | L170 | low | A broken symbolic link holds its path in a folder store and cannot be deleted | `file-ops.ts` `isAtPath`, `deleteFileUnpublished`; `lib/documents/core/delete.ts` `deleteDocument` | traced | S8.P8 |
 | L171 | low | Three album saves never check whether the store may be written | `lib/photos/save-image-to-album.ts`, `user-gallery-service.ts`, `character-gallery-service.ts` | traced | S8.P9 |
 | L172 | low | A hard link can be reported when only an independent copy was made | `database-store.ts` `copyDatabaseFile`; `file-ops.ts` `linkFileUnpublished` | traced | S8.P10 |
@@ -701,6 +701,34 @@ Each new gate carries planted cases that it must catch, and fails on a stale all
 20. **The unverified candidates are tested in the phase that rewrites their code** (before S8.P25). They are not filed until a test fails.
 
 ## 9. Outcome
+
+### S8.P1 — 2026-12-28
+
+L160 and L169 were reproduced and are fixed. L160: a recursive delete, a copy and a move to another store, in a database store with `Café` and `CAFÉ` and on a case-sensitive disk with `Lore` and `lore`; and a rename within the folder store, whose index rows followed the wrong folder. L169: `ensureFolder` in a job scope. Nothing was struck. The cases on disk were run on a case-sensitive volume before and after the fix; on macOS's usual disk they are skipped.
+
+Landed as planned: `folder-members.ts`, its use in `folder-ops.ts` and `moveFolderRows`, the memo's key, and the question to the disk in a copy.
+
+Departures and additions:
+
+- **The disk is asked about every spelling a disk may fold**, not only about other ASCII letters. On a disk that ignores case, entries still filed under `Café` after the folder became `CAFÉ` outside Quilltap went with it before, and the index's rule alone would have left them. For a move they are looked up first (`otherSpellingsOf`), because afterward the disk cannot tell.
+- **The question is `lstat` and strict**, not `isAnotherFileOnDisk`, which takes any error for "nothing there" and throws when the source is missing. A disk that cannot answer refuses the delete, copy or move. After a move it leaves the entry for the next scan.
+- **`membersOf` answers the predicate at once**, not a promise of it. It asks nothing until a path needs it.
+- **A folder that is not on disk does not stand for its twin.** `Lore` typed where the disk has only `lore` is not found. Before, `lore`'s files were deleted.
+- **The index's one folder row for both names is looked after.** The unique index on folder names cannot hold `Lore` and `lore`. When one folder is deleted, the row takes the other's spelling (`leaveRowToTwin`); when one is moved, the files that stay are filed under a row of their own. That is done after the old rows have moved or gone, because until then `lore` finds the row `Lore`; a rename onto a folder that already had a row left them filed under a deleted one. `Lore` moved into `lore` leaves its row to `lore` too, or the row would be its own parent.
+- **The two reads "which documents are in this folder" follow the store's rule** (`findManyByMountPointsInFolder` and `findManyInFolderContaining`). They set a `toLowerCase()` prefix against SQLite's ASCII-only `LOWER()`, so `Été` found nothing and `CAFÉ` found the files of `Café`. A folder with such a name in a wardrobe or an inventory could not be deleted, and a rename did not first stamp ids into its files. The pattern is `likeInFolderPattern` (`like-escape.ts`), matched with `LIKE` on the bare path, which folds ASCII letters only. So the repository needs no import of `store-path-fold.ts`, and the layer baseline is unchanged.
+- A file beside its indexed twin (`A.md` and `a.md`) counts as not indexed. Before, a recursive delete took the indexed one and then failed on the other.
+- **The job child's record of what a job wrote is keyed the same way** (`documentKey` and the folder read in `child-repositories-proxy.ts`). Reading `CAFÉ.md` after writing `Café.md` in one turn answered the wrong text. S8.P15 expected S4.P19 and S4.P20 to have removed these keys by then; the fault was live, so it is fixed here.
+- The tests of L169 are in `folder-paths-ensure-memo.test.ts`, which already has the job scope, and not in `folder-paths.test.ts`.
+- `folder-members.test.ts` holds a fence against `toLowerCase()` in the folder modules, until S8.P14's gate covers them. It reads the documents repository too.
+
+What the guards do to an ordinary request: a folder typed in another case is still the folder wherever the disk or the index says so, and a rename that changes only the case takes everything along. A copy onto `NOTES.md` from `notes.md` stays refused.
+
+Left as they are:
+
+- A copy or a move to another store is still refused onto `lore` where `Lore` has files, because the index has one entry for `lore/a.md` and `Lore/a.md`. A move within one store does not ask this, as before.
+- An empty subfolder that only the twin has is made at the destination of a copy too, because its row says `Lore/…`.
+- `samePathIgnoringCase` still folds with `toLowerCase()` for a move, where the disk is asked right after. S8.P14 takes it.
+- The `pathPrefix` of a document search (`searchDocumentChunks`) is compared with `toLowerCase()` on both sides, so a search limited to `Café/` also answers from `CAFÉ/`. It reads only, and every caller but the search route passes a fixed ASCII folder. S8.P14 takes it.
 
 ### S8.P4 — 2026-12-28
 

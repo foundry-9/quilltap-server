@@ -42,7 +42,7 @@
  */
 
 import path from 'path';
-import { isAnotherFileOnDisk } from './same-disk-file';
+import { foldDiskPath, isAnotherFileOnDisk } from './same-disk-file';
 import { constants as fsConstants, promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -58,7 +58,7 @@ import {
 import { processMountFile } from './scanner';
 import { publishMountChange } from './realtime';
 import { FileOpError } from './file-op-error';
-import { isAsSeen, isPathHeld, moveFileOnDisk, seeOnDisk, sourceChanged, sourceGone, unlinkUnchanged, type SeenOnDisk } from './move-file-on-disk';
+import { isAsSeen, isPathHeld, isSameEntryInAnotherCase, moveFileOnDisk, seeOnDisk, sourceChanged, sourceGone, unlinkUnchanged, type SeenOnDisk } from './move-file-on-disk';
 import { detectNativeText, normaliseRelativePath } from './path-utils';
 import { sameStorePath } from './store-path-fold';
 import { assertNameSuitsContent, copyDatabaseFile, deleteDatabaseDocument, moveDatabaseFile } from './database-store';
@@ -135,6 +135,22 @@ function isFilesystemMount(mp: DocMountPoint): boolean {
  */
 function samePathIgnoringCase(mp: DocMountPoint, a: string, b: string): boolean {
   return isFilesystemMount(mp) ? a.toLowerCase() === b.toLowerCase() : sameStorePath(a, b);
+}
+
+/**
+ * Whether the destination of a copy within one store is its source. Two names
+ * the index cannot tell apart always are, on any disk: it has one entry for
+ * both. In a folder the disk is asked about the rest, since `café.md` and
+ * `CAFÉ.md` can be two files there. An upload with nothing on disk gives it
+ * nothing to be asked about, and counts as the source.
+ */
+async function isCopyOntoItself(mp: DocMountPoint, sourceRel: string, destRel: string, source: SourceInfo): Promise<boolean> {
+  if (sameStorePath(sourceRel, destRel)) return true;
+  if (!isFilesystemMount(mp) || foldDiskPath(sourceRel) !== foldDiskPath(destRel)) return false;
+  const same = Boolean(source.heldInDatabase)
+    || await isSameEntryInAnotherCase(resolveFsAbsolute(mp, sourceRel), resolveFsAbsolute(mp, destRel));
+  logger.debug('Asked the disk whether a copy would land on its source', { mountPointId: mp.id, sourcePath: sourceRel, destPath: destRel, same });
+  return same;
 }
 
 /**
@@ -438,10 +454,10 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
 
   // Same mount and same path is a no-op; reject so the caller doesn't
   // accidentally garbage-collect both ends in the move flow. Folded as the
-  // store folds (`samePathIgnoringCase`) and BEFORE the force-
+  // store or its disk folds (`isCopyOntoItself`) and BEFORE the force-
   // overwrite branch — force-copying onto a case-variant of the source would
   // otherwise delete the source itself.
-  if (sourceMount.id === destMount.id && samePathIgnoringCase(sourceMount, sourceRel, destRel)) {
+  if (sourceMount.id === destMount.id && await isCopyOntoItself(sourceMount, sourceRel, destRel, sourceInfo)) {
     throw new FileOpError(
       `Source and destination are the same path: ${destRel}`,
       'INVALID_PATH'
