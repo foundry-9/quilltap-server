@@ -138,6 +138,9 @@ function cutOffEvidence(answer: CollectedAnswer, provider: string | undefined): 
     return placeholder ? 'final chunk is a placeholder' : null;
   }
   if (endedWithoutFinishReason(answer.raw, provider)) return 'no finish reason';
+  // The Ollama plugin gives every finished reply a reason, and closes a stream
+  // that was cut with none.
+  if (provider === 'OLLAMA' && !answer.finishReason) return 'no finish reason';
   // Anthropic states a stop reason on every finished message.
   const message = answer.raw as { type?: unknown; stop_reason?: unknown };
   return message.type === 'message' && message.stop_reason === null ? 'message has no stop reason' : null;

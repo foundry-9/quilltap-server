@@ -26,28 +26,10 @@ import {
   ModerationRejectionError,
   toModerationRejection,
 } from '@quilltap/plugin-sdk/runtime';
+import { failureInAnswer, REFUSAL_PATTERNS } from './api-error';
 import { OPENROUTER_API_BASE, listOpenRouterModels, openRouterHeaders } from './openrouter-api';
 
 const logger = createPluginLogger('qtap-plugin-openrouter');
-
-/**
- * Refusal wording OpenRouter passes through from the routed model's own
- * moderation. Mirrors the host's refusal patterns, deliberately narrow: a
- * bare 400 or "try a different prompt" stays an ordinary error.
- */
-const REFUSAL_PATTERNS = [
-  'content moderation',
-  'content_policy',
-  'content policy',
-  'safety system',
-  'rejected by content',
-  'moderation_blocked',
-  'responsible ai',
-  'declined to generate',
-  'blocked by safety',
-  'prompt_blocked',
-  'image_safety',
-];
 
 /** Whether an HTTP error body from OpenRouter states a content refusal. */
 export function isOpenRouterRefusalBody(body: string): boolean {
@@ -253,6 +235,10 @@ export class OpenRouterImageProvider implements ImageProvider {
       }
 
       const data = await response.json();
+      // Before the answer's prose is read: words beside an error are a broken
+      // answer, not the model declining to draw.
+      const failure = failureInAnswer(data, 'OpenRouterImageProvider.generateImage');
+      if (failure) throw failure;
 
       logger.debug('OpenRouter image generation raw response structure', {
         context: 'OpenRouterImageProvider.generateImage',

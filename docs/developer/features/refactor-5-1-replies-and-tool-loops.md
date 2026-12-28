@@ -1,6 +1,6 @@
 # Refactor 5.1: How a reply ended, and one tool loop (S12)
 
-**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S12.P1, S12.P2, S12.P4 and S12.P36 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of the work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). Every model answer says how it ended, and its text cannot be used as a whole answer until that has been judged. Model JSON is read against a schema. The five tool loops become one. Every tool call is parsed and refused in one place, and a tool can say "done, but a later step failed". An autonomous room's limits are counted from usage accounting instead of the optional LLM log.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S12.P1, S12.P2, S12.P4, S12.P5 and S12.P36 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of the work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). Every model answer says how it ended, and its text cannot be used as a whole answer until that has been judged. Model JSON is read against a schema. The five tool loops become one. Every tool call is parsed and refused in one place, and a tool can say "done, but a later step failed". An autonomous room's limits are counted from usage accounting instead of the optional LLM log.
 
 Line numbers drift, so this spec names files and symbols. Find each site by name before editing. Counts were taken on 2026-12-28 with `ggrep` over `lib` and `server`, leaving out `__tests__`; the pattern is given beside each.
 
@@ -93,7 +93,7 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 |---|---|---|---|---|---|
 | L218 (#1185) | high | A document tool call with invalid arguments runs anyway | `lib/tools/handlers/doc-edit-handler.ts` `executeDocEditTool` | traced; the pure functions were run | P1 |
 | L219 | high | Memory extraction treats a cut-off or unreadable answer as a finished pass | `lib/memory/extraction/parse.ts` `parseJsonItems`; `run.ts` `wasLost` | traced | P37 |
-| L220 | high | OpenRouter: an error sent partway through a reply is ignored | `plugins/dist/qtap-plugin-openrouter/provider.ts` `streamViaChatCompletions`, `sendViaChatCompletions` | traced | P5 |
+| L220 (#1223) | high | OpenRouter: an error sent partway through a reply is ignored | `plugins/dist/qtap-plugin-openrouter/provider.ts` `streamViaChatCompletions`, `sendViaChatCompletions` | traced | P5 |
 | L221 (#1212) | high | A room's token, spend and daily limits never apply while the LLM log is off or unreadable | `lib/background-jobs/handlers/autonomous-room-turn.ts` | traced | P36 |
 | L222 (#1216) | high | A help chat fails on Anthropic after a silent tool call, and most providers lose earlier tool results | `lib/services/help-chat/orchestrator.service.ts`, history built from `getMessages` | traced; the provider's refusal not tested | P4 |
 | L223 (#1200) | high | A Simple JSON tool call cut off at the output limit is repaired and run | `lib/services/chat-message/text-tool-loop.service.ts` `runTextToolPass` | traced; `jsonrepair` was run | P2 |
@@ -895,6 +895,23 @@ Departures and choices:
 - A gate was added: a fence in `replayed-history.test.ts` fails on a `role: 'tool'` message built outside `tool-call-threading.ts`.
 
 Left for later rows: an empty assistant message can still be sent inside one turn, by the nudge in `runToolLoopCore`, by the forced final pass in `native-tool-loop.service.ts`, and by `buildAssistantToolCallMessage` when no call has an id and the reply had no prose (text-block tools, the help chat included). P25's `thread` is the place for the rule.
+
+### S12.P5 — 2026-12-28
+
+L220 was reproduced and is fixed, and so is the plugin half of L226. Nothing was struck. The shape of OpenRouter's error is taken from its public documentation, not from a recorded exchange.
+
+Landed as planned: a top-level `error` on a stream event, finish reason `error`, and an `error` in a 200 body throw. The one reader is `failureInAnswer` (`plugins/dist/qtap-plugin-openrouter/api-error.ts`). An Ollama stream that ends with no `done` line sends a closing chunk with a null finish reason, the held text, the tool calls and the usage. A stream with no token counts claims none.
+
+Departures and choices:
+
+- An `error` on the choice itself is read too.
+- Not every error gets a code. A 400, a 402 or a word the plugin does not know is thrown as a plain error with the words an HTTP error has, because a code would keep the host from reading a prompt that was too long or an account that has run out. A 404 is `MODEL_NOT_FOUND`.
+- The message quotes the upstream's own error, up to 300 characters, and never `metadata.flagged_input`, which holds the prompt.
+- OpenRouter's image provider uses the same door. An error beside some prose was taken there for the model declining, and sent to the Concierge.
+- `cutOffEvidence` (`lib/llm/logged-send.ts`) told a cut Ollama answer by its missing final chunk. The chunk now comes, so it asks for Ollama's finish reason instead. P13 replaces it.
+- A whole tool call from an Ollama stream that closed early is now run, as one from OpenRouter or llama.cpp is. Before, it was lost. Such a reply still gets no notice until P14.
+
+Left for P13: finish reason `error` from a provider on the SDK's shared base class is still taken for an ending.
 
 ### S12.P36 — 2026-12-28
 

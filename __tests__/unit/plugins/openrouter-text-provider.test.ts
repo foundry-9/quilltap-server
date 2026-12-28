@@ -14,6 +14,8 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals'
 
 import { OpenRouterProvider, isAnthropicRoutedModel } from '@/plugins/dist/qtap-plugin-openrouter/provider'
+import { classifyFallbackTrigger } from '@/lib/llm/fallback'
+import { isTokenLimitError } from '@/lib/llm/errors'
 import type { LLMParams } from '@quilltap/plugin-sdk'
 
 // 1x1 red PNG.
@@ -567,5 +569,119 @@ describe('OpenRouterProvider prompt caching', () => {
     expect(isAnthropicRoutedModel('~anthropic/claude-sonnet-latest')).toBe(true)
     expect(isAnthropicRoutedModel('openai/gpt-4o')).toBe(false)
     expect(isAnthropicRoutedModel(undefined)).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// An error OpenRouter reports inside an HTTP 200
+// ---------------------------------------------------------------------------
+
+describe('OpenRouterProvider: an error in a 200 answer is an error', () => {
+  const provider = new OpenRouterProvider()
+  const originalFetch = global.fetch
+  const params = { model: 'openai/gpt-4o', messages: [{ role: 'user', content: 'hi' }] } as unknown as LLMParams
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  type Failure = Error & { code?: string }
+
+  /** Streams `events` and gives what came out before the error, and the error. */
+  async function streamed(events: unknown[]): Promise<{ chunks: any[]; error?: Failure }> {
+    global.fetch = jest.fn(async () => sseResponse(events)) as unknown as typeof fetch
+    const chunks: any[] = []
+    try {
+      for await (const chunk of provider.streamMessage(params, 'sk-test')) chunks.push(chunk)
+    } catch (error) {
+      return { chunks, error: error as Failure }
+    }
+    return { chunks }
+  }
+
+  async function sent(body: unknown): Promise<Failure | undefined> {
+    global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => body })) as unknown as typeof fetch
+    return provider.sendMessage(params, 'sk-test').then(() => undefined, (error) => error as Failure)
+  }
+
+  const text = { choices: [{ delta: { content: 'Once upon' } }] }
+
+  it.each<[string, unknown, string | undefined, string | null]>([
+    ['a rate limit', { code: 429, message: 'Rate limit exceeded' }, 'RATE_LIMIT', 'rate-limit'],
+    ['a refused key', { code: 401, message: 'User not found' }, 'AUTH', 'auth'],
+    ['a key without permission', { code: 403, message: 'Key limit reached' }, 'AUTH', 'auth'],
+    ['a provider that is down', { code: 502, message: 'Provider returned error' }, 'NETWORK', 'network'],
+    ['a timeout', { code: 408, message: 'Request timed out' }, 'NETWORK', 'network'],
+    ['a lost provider, by name', { code: 'server_error', message: 'Provider disconnected' }, 'NETWORK', 'network'],
+    ['a rate limit, by name', { code: 'rate_limit_exceeded', message: 'Slow down' }, 'RATE_LIMIT', 'rate-limit'],
+    ['an error with no details', {}, 'NETWORK', 'network'],
+    ['an error that is only text', 'upstream fell over', undefined, 'provider-error'],
+    [
+      'a moderated prompt',
+      { code: 403, message: 'This model requires moderation', metadata: { reasons: ['violence'], flagged_input: 'a private line' } },
+      'MODERATION_REJECTED',
+      'moderation-refusal',
+    ],
+    [
+      "an upstream's refusal, in its own words",
+      { code: 400, message: 'Provider returned error', metadata: { provider_name: 'OpenAI', raw: { error: { code: 'content_policy_violation' } } } },
+      'MODERATION_REJECTED',
+      'moderation-refusal',
+    ],
+    ['a content filter, by name', { code: 'content_filter', message: 'Stopped' }, 'MODERATION_REJECTED', 'moderation-refusal'],
+    ['an empty account', { code: 402, message: 'Insufficient credits' }, undefined, 'rate-limit'],
+    ['a malformed request', { code: 400, message: 'Bad field' }, undefined, null],
+  ])('%s: thrown with its kind, streamed or not', async (_what, error, code, trigger) => {
+    const { chunks, error: thrown } = await streamed([text, { choices: [{ delta: { content: '' }, finish_reason: 'error' }], error }])
+    expect(chunks).toEqual([{ content: 'Once upon', done: false }])
+    const answered = await sent({ error })
+    for (const failure of [thrown, answered]) {
+      expect(failure).toBeInstanceOf(Error)
+      expect(failure?.code).toBe(code)
+      expect(classifyFallbackTrigger(failure)).toBe(trigger)
+      expect(failure?.message).toMatch(/^OpenRouter API error: /)
+      expect(failure?.message).not.toContain('a private line')
+    }
+  })
+
+  it('a prompt that is too long still reaches the too-long recovery', async () => {
+    const error = {
+      code: 400,
+      message: 'Provider returned error',
+      metadata: { raw: "This model's maximum context length is 8192 tokens" },
+    }
+    expect(isTokenLimitError(await sent({ error }))).toBe(true)
+    expect(isTokenLimitError((await streamed([{ error }])).error)).toBe(true)
+  })
+
+  it.each<[string, unknown]>([
+    ['finish reason error and nothing else', { choices: [{ delta: {}, message: { content: 'Once' }, finish_reason: 'error' }] }],
+    ['an error on the choice', { choices: [{ delta: {}, message: { content: 'Once' }, finish_reason: 'stop', error: { code: 503, message: 'No provider' } }] }],
+    ['an error event with no choices', { error: { code: 502, message: 'Gone' } }],
+  ])('%s: thrown', async (_what, body) => {
+    expect((await streamed([text, body])).error?.code).toBe('NETWORK')
+    expect((await sent(body))?.code).toBe('NETWORK')
+  })
+
+  it('never hands over the tool calls gathered before the error', async () => {
+    const call = { index: 0, id: 'call_1', function: { name: 'write_file', arguments: '{"path":"a.md"}' } }
+    const { chunks, error } = await streamed([
+      { choices: [{ delta: { tool_calls: [call] } }] },
+      { choices: [{ delta: {}, finish_reason: 'error' }] },
+    ])
+    expect(error?.code).toBe('NETWORK')
+    expect(chunks).toEqual([])
+  })
+
+  it('keeps the text that came in the same event as the error', async () => {
+    const { chunks } = await streamed([{ choices: [{ delta: { content: 'last words' }, finish_reason: 'error' }], error: { code: 502, message: 'Gone' } }])
+    expect(chunks).toEqual([{ content: 'last words', done: false }])
+  })
+
+  it('takes a null error for no error', async () => {
+    const { chunks, error } = await streamed([{ error: null, choices: [{ delta: { content: 'Whole.' }, finish_reason: 'stop', error: null }] }])
+    expect(error).toBeUndefined()
+    expect(chunks.at(-1).done).toBe(true)
+    expect(await sent({ error: null, choices: [{ message: { content: 'Whole.' }, finish_reason: 'stop' }] })).toBeUndefined()
   })
 })

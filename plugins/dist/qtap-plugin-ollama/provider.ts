@@ -90,7 +90,8 @@ export function toOllamaToolArguments(args: unknown, toolName?: string): Record<
 /** What a streamed reply amounted to, for its closing chunk. */
 interface FinishedReply {
   model: string;
-  finishReason: 'length' | 'tool_calls' | 'stop';
+  /** Null when the stream was closed before Ollama said it was done. */
+  finishReason: 'length' | 'tool_calls' | 'stop' | null;
   /** The visible text of the whole reply. */
   content: string;
   reasoning: string;
@@ -135,8 +136,10 @@ function closingChunk(reply: FinishedReply): StreamChunk {
     });
   }
 
-  // A reply that ended in an error usually came without its token counts.
-  const hasUsage = !cutOffTool || reply.promptTokens > 0 || reply.completionTokens > 0;
+  // A reply that ended in an error, or was closed early, usually came without
+  // its token counts.
+  const finished = !cutOffTool && reply.finishReason !== null;
+  const hasUsage = finished || reply.promptTokens > 0 || reply.completionTokens > 0;
   return {
     content: '',
     done: true,
@@ -488,6 +491,20 @@ export class OllamaProvider implements TextProvider {
       // thrown error — must hang up, or Ollama keeps generating into a socket
       // nobody reads and holds the model while it does.
       let streamEnded = false;
+      // Whether the closing chunk went out. A stream closed early has no
+      // `done` line to send it for.
+      let closed = false;
+      // Release anything the think parser held back (a trailing partial tag,
+      // or an unterminated think block's reasoning); the visible part of it.
+      const releaseHeldText = (): string => {
+        const tail = thinkParser.flush();
+        if (thinkParser.reasoning.length > inlineReasoningSeen) {
+          reasoningSoFar += thinkParser.reasoning.slice(inlineReasoningSeen);
+          inlineReasoningSeen = thinkParser.reasoning.length;
+        }
+        totalContent += tail;
+        return tail;
+      };
 
       try {
         while (true) {
@@ -618,16 +635,10 @@ export class OllamaProvider implements TextProvider {
             if (data.done || cutOffTool) {
               // After an error the rest is not read, so the request is hung up.
               streamEnded = !cutOffTool;
-              // Release anything the think parser held back (a trailing
-              // partial tag, or an unterminated think block's reasoning).
-              const tail = thinkParser.flush();
-              if (thinkParser.reasoning.length > inlineReasoningSeen) {
-                reasoningSoFar += thinkParser.reasoning.slice(inlineReasoningSeen);
-                inlineReasoningSeen = thinkParser.reasoning.length;
-              }
+              closed = true;
+              const tail = releaseHeldText();
               if (tail) {
                 chunkCount++;
-                totalContent += tail;
                 yield { content: tail, done: false };
               }
               if (reasoningSoFar) {
@@ -666,6 +677,32 @@ export class OllamaProvider implements TextProvider {
             streamEnded = true;
             break;
           }
+        }
+
+        if (!closed) {
+          // The body ended with no `done` line: a proxy or the server closed
+          // it partway. Ollama sends each call whole, so the ones that arrived
+          // go to the host with everything else, and the null finish reason
+          // tells it that the reply may not be whole.
+          const tail = releaseHeldText();
+          if (tail) yield { content: tail, done: false };
+          logger.warn('Ollama stream closed before the reply was done', {
+            context: 'OllamaProvider.streamMessage',
+            model: lastModel,
+            contentChars: totalContent.length,
+            reasoningChars: reasoningSoFar.length,
+            toolCallCount: toolCalls.length,
+          });
+          yield closingChunk({
+            model: lastModel,
+            finishReason: null,
+            content: totalContent,
+            reasoning: reasoningSoFar,
+            toolCalls,
+            promptTokens: totalPromptTokens,
+            completionTokens: totalCompletionTokens,
+            attachmentResults,
+          });
         }
       } finally {
         if (!streamEnded) {

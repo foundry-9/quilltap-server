@@ -23,6 +23,9 @@
  * `nameless-tool-call` case is compared with the recorded output less those
  * calls (the finish reasons stay `tool_calls`, since the named call remains),
  * and the last block says exactly that.
+ *
+ * `error-mid-stream` was never sent through the old provider. Its fixture was
+ * written by hand from OpenRouter's public error documentation.
  */
 
 import fs from 'node:fs'

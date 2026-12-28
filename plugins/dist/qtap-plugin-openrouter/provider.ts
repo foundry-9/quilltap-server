@@ -24,6 +24,7 @@ import type {
   TokenUsage,
   CacheUsage,
 } from '@quilltap/plugin-sdk';
+import { failureInAnswer } from './api-error';
 import { applyClaudeCacheBreakpoints } from './cache-breakpoints';
 import { OPENROUTER_API_BASE, listOpenRouterModels, openRouterHeaders } from './openrouter-api';
 import {
@@ -486,6 +487,15 @@ export class OpenRouterProvider implements TextProvider {
     }
 
     const data = await response.json();
+    // A 200 can hold an error, alone or beside part of an answer.
+    const failure = failureInAnswer(data, 'OpenRouterProvider.sendViaChatCompletions');
+    if (failure) {
+      logger.error('OpenRouter answered with an error', {
+        context: 'OpenRouterProvider.sendViaChatCompletions',
+        model: params.model,
+      }, failure);
+      throw failure;
+    }
     const choice = data.choices?.[0];
     if (Array.isArray(choice?.message?.tool_calls)) {
       choice.message.tool_calls = withoutNamelessToolCalls(choice.message.tool_calls, 'sendViaChatCompletions');
@@ -638,6 +648,16 @@ export class OpenRouterProvider implements TextProvider {
               content: choice.delta.content,
               done: false,
             };
+          }
+
+          // The status was sent before the upstream failed, so the failure is
+          // an event of the stream. The reply is broken: what was said stays
+          // said, and the calls gathered so far are not handed over.
+          const failure = failureInAnswer(chunk, 'OpenRouterProvider.streamViaChatCompletions');
+          if (failure) {
+            // Nothing after it is read, so hang up; the turn does not wait.
+            reader.cancel().catch(() => {});
+            throw failure;
           }
 
           if (typeof choice?.delta?.reasoning === 'string' && choice.delta.reasoning) reasoningFieldsSeen.add('reasoning');

@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals'
 import { OllamaProvider } from '@/plugins/dist/qtap-plugin-ollama/provider'
 import { extractFinishReason } from '@/lib/llm/extract-finish-reason'
 import { findIncompleteToolCalls } from '@/lib/llm/incomplete-tool-calls'
+import { sendLoggedLLMMessage } from '@/lib/llm/logged-send'
 
 import { parseOpenAIToolCalls } from '@quilltap/plugin-sdk/runtime'
 import type { LLMParams, StreamChunk } from '@quilltap/plugin-sdk'
@@ -148,6 +149,68 @@ describe('an Ollama tool call cut off partway', () => {
     const fetchMock = mockRefusal(500, JSON.stringify({ error: CUT_OFF.replace('write_file', 'think_aloud') }))
     expect(findIncompleteToolCalls((await read()).finals[0].rawResponse).map((c) => c.name)).toEqual(['think_aloud'])
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('an Ollama stream that ends with no done line', () => {
+  const call = { function: { name: 'roll_dice', arguments: { sides: 20 } } }
+
+  it('closes with the held text, the calls and the counts, and no finish reason', async () => {
+    mockLines(
+      { ...said('Rolling. <th'), prompt_eval_count: 7, eval_count: 3 },
+      { message: { content: '', thinking: 'A d20.', tool_calls: [call] }, done: false }
+    )
+    const { error, text, finals } = await read()
+    expect(error).toBeUndefined()
+    expect(text).toBe('Rolling. <th')
+    expect(finals).toHaveLength(1)
+    const [final] = finals
+    expect(final.usage).toEqual({ promptTokens: 7, completionTokens: 3, totalTokens: 10 })
+    expect(final.reasoningContent).toBe('A d20.')
+    expect(final.attachmentResults).toEqual({ sent: [], failed: [] })
+    expect((final.rawResponse as any).choices).toEqual([{ finish_reason: null }])
+    expect(extractFinishReason(final.rawResponse)).toBeNull()
+    expect(parseOpenAIToolCalls(final.rawResponse)).toEqual([expect.objectContaining({ name: 'roll_dice', arguments: { sides: 20 } })])
+    // The server closed the stream; there is nothing to hang up.
+    expect(cancelled).toBe(false)
+  })
+
+  it('claims no counts when none came', async () => {
+    mockLines(said('Once upon'))
+    const { finals } = await read()
+    expect(finals).toHaveLength(1)
+    expect(finals[0].usage).toBeUndefined()
+  })
+
+  it('keeps thinking that was never closed', async () => {
+    mockLines(said('<think>A story, then'))
+    const { text, finals } = await read()
+    expect(text).toBe('')
+    expect(finals[0].reasoningContent).toBe('A story, then')
+  })
+
+  it('closes a body with nothing in it, or only half a line', async () => {
+    for (const body of ['', '{"message":{"content":"On']) {
+      mockBody(body)
+      const { error, text, finals } = await read()
+      expect(error).toBeUndefined()
+      expect(text).toBe('')
+      expect(finals).toHaveLength(1)
+    }
+  })
+
+  it('adds no second closing chunk to a finished reply', async () => {
+    mockLines(said('Done.'), { message: { content: '' }, done: true, done_reason: 'stop' })
+    const { finals } = await read()
+    expect(finals).toHaveLength(1)
+    expect(extractFinishReason(finals[0].rawResponse)).toBe('stop')
+  })
+
+  it('is still refused as a whole answer by a one-answer call', async () => {
+    mockLines(said('half an ans'))
+    await expect(
+      sendLoggedLLMMessage(provider, params, '', { userId: 'u-1', type: 'AI_IMPORT', provider: 'OLLAMA', messages: [], label: 'test' })
+    ).rejects.toThrow('closed the connection')
   })
 })
 

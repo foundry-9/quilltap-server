@@ -92,8 +92,7 @@ const PROVIDERS_FINISHING_WITH_A_REASON: ReadonlySet<string> = new Set([
 /**
  * Whether a reply's stream was closed before the model had finished, for the
  * decision to run a tool call written in its text. A missing raw response
- * counts: OpenAI's and Grok's placeholder ending has none, and an Ollama
- * stream that is cut has no final chunk at all.
+ * counts: OpenAI's and Grok's placeholder ending has none.
  *
  * This is wider than {@link endedWithoutFinishReason}, which decides whether a
  * reply gets the "may be missing its ending" notice.

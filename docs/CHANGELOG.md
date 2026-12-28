@@ -6,6 +6,8 @@
 
 #### Fixes
 
+- An error that OpenRouter sends partway through a reply is now treated as an error. Before, it was ignored: the broken reply was saved as if it were finished, and tool calls that came before the error were run. In the Salon the text that had arrived is kept, with the reason after it. If nothing had arrived, the fallback chain runs. An error in a reply that is not streamed, or in a picture made through OpenRouter, is read the same way.
+- When the connection to Ollama closes before a reply is finished, the tool calls that had arrived, the last few characters of the text and the token counts are no longer lost.
 - A help chat no longer fails on Anthropic when you ask another question after the help character used a tool without writing anything. Before, the empty message that such a step leaves was sent back, and the provider refuses it. With most providers the character also no longer forgets what its tools found earlier in the chat: old results are now sent as text, as in the Brahma Console, and shortened after the profile's **Keep tool results in full for (turns)**.
 - The help chat now runs tool calls that the model sends together with its final answer. Before, they were dropped without a word, so a character could say that it had added a button for a page and no button appeared.
 - Quilltap keeps answering while a long chat is restored, imported from a `.qtap` file or from SillyTavern, or carried over by Continue Elsewhere. Before, nothing else could run until the chat's last message was in. The chat can now be opened before all of its messages are there. An import that replaces a chat already here still holds the server until that chat is in.

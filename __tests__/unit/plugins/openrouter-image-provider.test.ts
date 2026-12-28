@@ -36,6 +36,20 @@ describe('OpenRouterImageProvider', () => {
     global.fetch = originalFetch
   })
 
+  it.each([
+    ['nothing else', {}],
+    ['some prose, which is not a refusal', { choices: [{ message: { content: 'Here is your' }, finish_reason: 'error' }] }],
+  ])('throws the error a 200 answer carries beside %s', async (_what, rest) => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ error: { code: 502, message: 'Provider returned error' }, ...rest }),
+    })
+    await expect(provider.generateImage({ prompt: 'a brass kettle' }, apiKey)).rejects.toMatchObject({
+      code: 'NETWORK',
+      message: 'OpenRouter API error: 502 - Provider returned error',
+    })
+  })
+
   it('sends image generation requests through chat completions with modalities and image_config', async () => {
     fetchMock.mockResolvedValue({
       ok: true,

@@ -383,6 +383,23 @@ export const OPENROUTER_STREAM_CASES: Readonly<Record<string, OpenRouterStreamCa
     completion: { choices: [] },
   },
 
+  // OpenRouter's documented shape for a provider that fails after the reply
+  // has begun: HTTP 200, a top-level `error`, and finish reason `error`.
+  'error-mid-stream': {
+    params: toolLoopRequest,
+    events: [
+      delta({ role: 'assistant', content: 'Half an ' }),
+      delta({ content: 'answer' }),
+      delta({ tool_calls: [{ index: 0, id: 'call_e1', type: 'function', function: { name: 'get_weather', arguments: '{"town":"Tinmouth"}' } }] }),
+      { ...delta({ content: '' }, 'error'), error: { code: 'server_error', message: 'Provider disconnected unexpectedly' } },
+      DONE,
+    ],
+    completion: {
+      ...completion({ content: 'Half an answer' }, 'error', usage()),
+      error: { code: 502, message: 'Provider returned error', metadata: { provider_name: 'Together', raw: 'upstream closed' } },
+    },
+  },
+
   'request-options': {
     model: 'anthropic/claude-opus-4.5',
     params: {

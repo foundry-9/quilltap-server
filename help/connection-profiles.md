@@ -555,6 +555,12 @@ If the notice keeps coming back, try another model, or check the server or the p
 
 The AI Wizard, Summon from Lore and the Character Optimizer do not use such an answer. They report that the provider closed the connection before the model finished, and you can run that part again. A [custom tool](custom-tools.md) that uses `research` does not use one either: it gives its `errorMessage` instead.
 
+### A reply stops partway and ends with "stream ended abruptly"
+
+The provider reported an error after it had started the reply. Quilltap keeps the text that had arrived and adds the provider's reason in brackets at the end, for example `{{OOC: stream ended abruptly (OpenRouter API error: 502 - Provider returned error)}}`. OOC means "out of character": the line is a note and not part of the story. No fallback is tried, because you have already seen part of the reply. Regenerate the reply to try again (see [Message Actions](chat-message-actions.md)).
+
+With OpenRouter this usually means that the company serving the model failed. If it keeps happening, try another model.
+
 ### A character's reply fails, or comes back as garbage, with a Claude or gateway model
 
 Untick **Announce the speaker in multi-character scenes ([Name] prefill)** on that profile. Garbage looks like `<｜begin▁of▁sentence｜>` followed by unrelated text.

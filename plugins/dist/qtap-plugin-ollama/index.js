@@ -405,7 +405,8 @@ function closingChunk(reply) {
       function: { name: cutOffTool, arguments: "{" }
     });
   }
-  const hasUsage = !cutOffTool || reply.promptTokens > 0 || reply.completionTokens > 0;
+  const finished = !cutOffTool && reply.finishReason !== null;
+  const hasUsage = finished || reply.promptTokens > 0 || reply.completionTokens > 0;
   return {
     content: "",
     done: true,
@@ -667,6 +668,16 @@ var OllamaProvider = class {
       let inlineReasoningSeen = 0;
       let buffer = "";
       let streamEnded = false;
+      let closed = false;
+      const releaseHeldText = () => {
+        const tail = thinkParser.flush();
+        if (thinkParser.reasoning.length > inlineReasoningSeen) {
+          reasoningSoFar += thinkParser.reasoning.slice(inlineReasoningSeen);
+          inlineReasoningSeen = thinkParser.reasoning.length;
+        }
+        totalContent += tail;
+        return tail;
+      };
       try {
         while (true) {
           const { done, value } = await reader.read();
@@ -768,14 +779,10 @@ var OllamaProvider = class {
             }
             if (data.done || cutOffTool) {
               streamEnded = !cutOffTool;
-              const tail = thinkParser.flush();
-              if (thinkParser.reasoning.length > inlineReasoningSeen) {
-                reasoningSoFar += thinkParser.reasoning.slice(inlineReasoningSeen);
-                inlineReasoningSeen = thinkParser.reasoning.length;
-              }
+              closed = true;
+              const tail = releaseHeldText();
               if (tail) {
                 chunkCount++;
-                totalContent += tail;
                 yield { content: tail, done: false };
               }
               if (reasoningSoFar) {
@@ -813,6 +820,27 @@ var OllamaProvider = class {
             streamEnded = true;
             break;
           }
+        }
+        if (!closed) {
+          const tail = releaseHeldText();
+          if (tail) yield { content: tail, done: false };
+          logger2.warn("Ollama stream closed before the reply was done", {
+            context: "OllamaProvider.streamMessage",
+            model: lastModel,
+            contentChars: totalContent.length,
+            reasoningChars: reasoningSoFar.length,
+            toolCallCount: toolCalls.length
+          });
+          yield closingChunk({
+            model: lastModel,
+            finishReason: null,
+            content: totalContent,
+            reasoning: reasoningSoFar,
+            toolCalls,
+            promptTokens: totalPromptTokens,
+            completionTokens: totalCompletionTokens,
+            attachmentResults
+          });
         }
       } finally {
         if (!streamEnded) {

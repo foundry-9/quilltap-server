@@ -24,7 +24,86 @@ __export(qtap_plugin_openrouter_exports, {
   plugin: () => plugin
 });
 module.exports = __toCommonJS(qtap_plugin_openrouter_exports);
-var import_runtime6 = require("@quilltap/plugin-sdk/runtime");
+var import_runtime7 = require("@quilltap/plugin-sdk/runtime");
+
+// plugins/dist/qtap-plugin-openrouter/api-error.ts
+var import_plugin_sdk = require("@quilltap/plugin-sdk");
+var import_runtime = require("@quilltap/plugin-sdk/runtime");
+var logger = (0, import_runtime.createPluginLogger)("qtap-plugin-openrouter");
+var PLUGIN_NAME = "qtap-plugin-openrouter";
+var REFUSAL_PATTERNS = [
+  "content moderation",
+  "content_policy",
+  "content policy",
+  "safety system",
+  "rejected by content",
+  "moderation_blocked",
+  "responsible ai",
+  "declined to generate",
+  "blocked by safety",
+  "prompt_blocked",
+  "image_safety"
+];
+var REFUSAL_CODES = ["content_filter", "content_policy_violation", "moderation_blocked"];
+var RATE_LIMIT_CODES = /* @__PURE__ */ new Set(["rate_limit_exceeded", "rate_limit_error"]);
+var UPSTREAM_FAULT_CODES = /* @__PURE__ */ new Set(["server_error", "internal_server_error", "api_error", "overloaded_error", "timeout"]);
+var RAW_DETAIL_MAX = 300;
+function textOf(value) {
+  if (typeof value === "string") return value.trim();
+  return value && typeof value === "object" ? JSON.stringify(value) : "";
+}
+function describe(error) {
+  const message = textOf(error.message) || "the provider stopped with an error and gave no details";
+  const raw = textOf(error.metadata?.raw).slice(0, RAW_DETAIL_MAX);
+  if (!raw || raw === message) return message;
+  const upstream = textOf(error.metadata?.provider_name);
+  return `${message} (${upstream ? `${upstream}: ` : ""}${raw})`;
+}
+function errorFromWire(wire) {
+  const error = wire && typeof wire === "object" ? wire : { message: wire };
+  const code = typeof error.code === "string" || typeof error.code === "number" ? String(error.code) : "";
+  const status = /^\d{3}$/.test(code) ? Number(code) : void 0;
+  const detail = describe(error);
+  const message = `OpenRouter API error: ${code ? `${code} - ` : ""}${detail}`;
+  const reasons = error.metadata?.reasons;
+  if (Array.isArray(reasons) && reasons.length > 0) {
+    return new import_runtime.ModerationRejectionError(message, status, reasons.map(String).join(", "), PLUGIN_NAME);
+  }
+  const rejection = (0, import_runtime.toModerationRejection)(
+    { message, code: error.code, status },
+    {
+      pluginName: PLUGIN_NAME,
+      providerName: "OpenRouter",
+      codes: REFUSAL_CODES,
+      phrases: REFUSAL_PATTERNS,
+      defaultReason: "content refusal"
+    }
+  );
+  if (rejection instanceof Error) return rejection;
+  if (status !== void 0) {
+    const known = status === 408 || status >= 500 ? import_plugin_sdk.PLUGIN_ERROR_CODES.NETWORK : (0, import_runtime.errorCodeForStatus)(status);
+    return known ? (0, import_runtime.pluginError)(known, message) : new Error(message);
+  }
+  if (RATE_LIMIT_CODES.has(code)) return (0, import_runtime.pluginError)(import_plugin_sdk.PLUGIN_ERROR_CODES.RATE_LIMIT, message);
+  if (UPSTREAM_FAULT_CODES.has(code) || !code && !textOf(error.message)) {
+    return (0, import_runtime.pluginError)(import_plugin_sdk.PLUGIN_ERROR_CODES.NETWORK, message);
+  }
+  return new Error(message);
+}
+function failureInAnswer(answer, context) {
+  if (!answer || typeof answer !== "object") return null;
+  const { error, choices } = answer;
+  const choice = Array.isArray(choices) ? choices[0] : void 0;
+  const wire = error || choice?.error;
+  if (!wire && choice?.finish_reason !== "error") return null;
+  const failure = errorFromWire(wire || {});
+  logger.debug("OpenRouter reported an error inside an HTTP 200 answer", {
+    context,
+    code: failure.code,
+    finishReason: choice?.finish_reason
+  });
+  return failure;
+}
 
 // plugins/dist/qtap-plugin-openrouter/cache-breakpoints.ts
 var MAX_CLAUDE_CACHE_BREAKPOINTS = 4;
@@ -108,8 +187,8 @@ function applyClaudeCacheBreakpoints(messages, hostMarked, ttl) {
 }
 
 // plugins/dist/qtap-plugin-openrouter/openrouter-api.ts
-var import_runtime = require("@quilltap/plugin-sdk/runtime");
-var logger = (0, import_runtime.createPluginLogger)("qtap-plugin-openrouter");
+var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
+var logger2 = (0, import_runtime2.createPluginLogger)("qtap-plugin-openrouter");
 var OPENROUTER_API_BASE = "https://openrouter.ai/api/v1";
 function openRouterHeaders(apiKey) {
   return {
@@ -117,20 +196,20 @@ function openRouterHeaders(apiKey) {
     "Authorization": `Bearer ${apiKey}`,
     "HTTP-Referer": process.env.BASE_URL || "http://localhost:3000",
     "X-Title": "Quilltap",
-    "User-Agent": (0, import_runtime.getQuilltapUserAgent)()
+    "User-Agent": (0, import_runtime2.getQuilltapUserAgent)()
   };
 }
 async function assertOk(response, what) {
   if (response.ok) return;
   const errorText = await response.text().catch(() => "");
-  logger.error("OpenRouter API error", { context: what, status: response.status, error: errorText });
+  logger2.error("OpenRouter API error", { context: what, status: response.status, error: errorText });
   throw new Error(`OpenRouter API error: ${response.status} - ${errorText}`);
 }
 async function getModelList(path, apiKey, call, query = "") {
   const response = await fetch(`${OPENROUTER_API_BASE}${path}${query}`, {
     method: "GET",
     headers: openRouterHeaders(apiKey),
-    signal: (0, import_runtime.callSignal)(call)
+    signal: (0, import_runtime2.callSignal)(call)
   });
   await assertOk(response, `GET ${path}`);
   const payload = await response.json();
@@ -138,7 +217,7 @@ async function getModelList(path, apiKey, call, query = "") {
     throw new Error(`OpenRouter ${path} response had no data array`);
   }
   const models = payload.data.filter((m) => typeof m?.id === "string");
-  logger.debug("Fetched OpenRouter model list", { context: `GET ${path}`, count: models.length });
+  logger2.debug("Fetched OpenRouter model list", { context: `GET ${path}`, count: models.length });
   return models;
 }
 function listOpenRouterModels(apiKey, call = "modelList", options = {}) {
@@ -147,8 +226,8 @@ function listOpenRouterModels(apiKey, call = "modelList", options = {}) {
 }
 
 // plugins/dist/qtap-plugin-openrouter/provider.ts
-var import_runtime2 = require("@quilltap/plugin-sdk/runtime");
-var logger2 = (0, import_runtime2.createPluginLogger)("qtap-plugin-openrouter");
+var import_runtime3 = require("@quilltap/plugin-sdk/runtime");
+var logger3 = (0, import_runtime3.createPluginLogger)("qtap-plugin-openrouter");
 var CHAT_COMPLETIONS_URL = `${OPENROUTER_API_BASE}/chat/completions`;
 function describeChatCompletionsBody(body) {
   return {
@@ -190,7 +269,7 @@ function isAnthropicRoutedModel(model) {
   return typeof model === "string" && /^~?anthropic\//.test(model);
 }
 function readOpenRouterUsage(raw) {
-  return (0, import_runtime2.normalizeCacheUsage)({
+  return (0, import_runtime3.normalizeCacheUsage)({
     prompt: raw?.prompt_tokens,
     completion: raw?.completion_tokens,
     total: raw?.total_tokens,
@@ -201,7 +280,7 @@ function readOpenRouterUsage(raw) {
 function withoutNamelessToolCalls(calls, where) {
   const named = calls.filter((call) => Boolean(call?.function?.name));
   if (named.length < calls.length) {
-    logger2.debug("OpenRouter: dropped tool calls with no function name", {
+    logger3.debug("OpenRouter: dropped tool calls with no function name", {
       context: `OpenRouterProvider.${where}`,
       dropped: calls.length - named.length
     });
@@ -373,7 +452,7 @@ var OpenRouterProvider = class {
         this.hostCacheMarks(params),
         profileParams.cacheTTL
       );
-      logger2.debug("Placed Claude prompt-cache breakpoints", {
+      logger3.debug("Placed Claude prompt-cache breakpoints", {
         context: "OpenRouterProvider.buildChatCompletionsBody",
         model: params.model,
         ttl: profileParams.cacheTTL ?? "5m",
@@ -410,7 +489,7 @@ var OpenRouterProvider = class {
    */
   async sendViaChatCompletions(params, apiKey, attachmentResults) {
     const body = this.buildChatCompletionsBody(params, false);
-    logger2.debug("OpenRouter Chat Completions send", {
+    logger3.debug("OpenRouter Chat Completions send", {
       context: "OpenRouterProvider.sendViaChatCompletions",
       ...describeChatCompletionsBody(body)
     });
@@ -422,17 +501,17 @@ var OpenRouterProvider = class {
         body: JSON.stringify(body),
         // Non-streaming: the whole exchange is one JSON blob, so bounding the
         // entire request (headers + body) is correct.
-        signal: (0, import_runtime2.buildRequestAbortSignal)(params)
+        signal: (0, import_runtime3.buildRequestAbortSignal)(params)
       });
     } catch (error) {
-      logger2.error("Error in sendViaChatCompletions", {
+      logger3.error("Error in sendViaChatCompletions", {
         context: "OpenRouterProvider.sendViaChatCompletions"
       }, error instanceof Error ? error : void 0);
       throw error;
     }
     if (!response.ok) {
       const errorText = await response.text();
-      logger2.error("OpenRouter API error", {
+      logger3.error("OpenRouter API error", {
         context: "OpenRouterProvider.sendViaChatCompletions",
         status: response.status,
         error: errorText
@@ -440,6 +519,14 @@ var OpenRouterProvider = class {
       throw new Error(`OpenRouter API error: ${response.status} - ${errorText}`);
     }
     const data = await response.json();
+    const failure = failureInAnswer(data, "OpenRouterProvider.sendViaChatCompletions");
+    if (failure) {
+      logger3.error("OpenRouter answered with an error", {
+        context: "OpenRouterProvider.sendViaChatCompletions",
+        model: params.model
+      }, failure);
+      throw failure;
+    }
     const choice = data.choices?.[0];
     if (Array.isArray(choice?.message?.tool_calls)) {
       choice.message.tool_calls = withoutNamelessToolCalls(choice.message.tool_calls, "sendViaChatCompletions");
@@ -451,7 +538,7 @@ var OpenRouterProvider = class {
     const finishReason = !hasToolCalls && refusal ? "refusal" : choice?.finish_reason || null;
     const reasoningContent = reasoningDeltaText(choice?.message);
     const { usage, cacheUsage } = readOpenRouterUsage(data.usage);
-    logger2.debug("OpenRouter Chat Completions send finished", {
+    logger3.debug("OpenRouter Chat Completions send finished", {
       context: "OpenRouterProvider.sendViaChatCompletions",
       finishReason,
       refused: !!refusal,
@@ -485,14 +572,14 @@ var OpenRouterProvider = class {
    */
   async *streamViaChatCompletions(params, apiKey, attachmentResults) {
     const body = this.buildChatCompletionsBody(params, true);
-    logger2.debug("OpenRouter Chat Completions stream", {
+    logger3.debug("OpenRouter Chat Completions stream", {
       context: "OpenRouterProvider.streamViaChatCompletions",
       ...describeChatCompletionsBody(body),
       hasImages: attachmentResults.sent.length > 0
     });
     try {
-      const response = await (0, import_runtime2.openWithFirstByteTimeout)(
-        (0, import_runtime2.resolveRequestTimeoutMs)(params),
+      const response = await (0, import_runtime3.openWithFirstByteTimeout)(
+        (0, import_runtime3.resolveRequestTimeoutMs)(params),
         (signal) => fetch(CHAT_COMPLETIONS_URL, {
           method: "POST",
           headers: this.chatCompletionsHeaders(apiKey),
@@ -502,7 +589,7 @@ var OpenRouterProvider = class {
       );
       if (!response.ok) {
         const errorText = await response.text();
-        logger2.error("OpenRouter API error", {
+        logger3.error("OpenRouter API error", {
           context: "OpenRouterProvider.streamViaChatCompletions",
           status: response.status,
           error: errorText
@@ -530,7 +617,7 @@ var OpenRouterProvider = class {
         const lines = buffer.split("\n");
         buffer = done ? "" : lines.pop() || "";
         if (done && lines.length > 0 && lines[lines.length - 1].trim() !== "") {
-          logger2.debug("OpenRouter stream ended on a line with no newline; reading it", {
+          logger3.debug("OpenRouter stream ended on a line with no newline; reading it", {
             context: "OpenRouterProvider.streamViaChatCompletions"
           });
         }
@@ -552,6 +639,12 @@ var OpenRouterProvider = class {
               content: choice.delta.content,
               done: false
             };
+          }
+          const failure = failureInAnswer(chunk, "OpenRouterProvider.streamViaChatCompletions");
+          if (failure) {
+            reader.cancel().catch(() => {
+            });
+            throw failure;
           }
           if (typeof choice?.delta?.reasoning === "string" && choice.delta.reasoning) reasoningFieldsSeen.add("reasoning");
           if (Array.isArray(choice?.delta?.reasoning_details) && choice.delta.reasoning_details.length > 0) {
@@ -590,7 +683,7 @@ var OpenRouterProvider = class {
       }
       const finalToolCalls = withoutNamelessToolCalls(toolCalls.filter(Boolean), "streamViaChatCompletions");
       const finalFinishReason = finalToolCalls.length > 0 ? streamFinishReason && streamFinishReason !== "length" ? "tool_calls" : streamFinishReason : refusalText ? "refusal" : streamFinishReason;
-      logger2.debug("OpenRouter stream finished", {
+      logger3.debug("OpenRouter stream finished", {
         context: "OpenRouterProvider.streamViaChatCompletions",
         finishReason: finalFinishReason,
         toolCallCount: finalToolCalls.length,
@@ -625,7 +718,7 @@ var OpenRouterProvider = class {
         ...fetchReasoning ? { reasoningContent: fetchReasoning } : {}
       };
     } catch (error) {
-      logger2.error("Error in streamViaChatCompletions", {
+      logger3.error("Error in streamViaChatCompletions", {
         context: "OpenRouterProvider.streamViaChatCompletions"
       }, error instanceof Error ? error : void 0);
       throw error;
@@ -636,7 +729,7 @@ var OpenRouterProvider = class {
       await listOpenRouterModels(apiKey, "keyCheck");
       return true;
     } catch (error) {
-      logger2.error(
+      logger3.error(
         "OpenRouter API key validation failed",
         { provider: "openrouter" },
         error instanceof Error ? error : void 0
@@ -649,7 +742,7 @@ var OpenRouterProvider = class {
       const models = await listOpenRouterModels(apiKey);
       return models.map((m) => m.id);
     } catch (error) {
-      logger2.error(
+      logger3.error(
         "Failed to fetch OpenRouter models",
         { provider: "openrouter" },
         error instanceof Error ? error : void 0
@@ -660,8 +753,8 @@ var OpenRouterProvider = class {
 };
 
 // plugins/dist/qtap-plugin-openrouter/model-catalog.ts
-var import_runtime3 = require("@quilltap/plugin-sdk/runtime");
-var logger3 = (0, import_runtime3.createPluginLogger)("qtap-plugin-openrouter");
+var import_runtime4 = require("@quilltap/plugin-sdk/runtime");
+var logger4 = (0, import_runtime4.createPluginLogger)("qtap-plugin-openrouter");
 var OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
 function positiveNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : void 0;
@@ -695,12 +788,12 @@ function mapOpenRouterEntry(entry) {
 }
 async function fetchOpenRouterModelCatalog(apiKey) {
   const headers = {
-    "User-Agent": (0, import_runtime3.getQuilltapUserAgent)(),
-    "X-Title": (0, import_runtime3.getQuilltapUserAgent)(),
+    "User-Agent": (0, import_runtime4.getQuilltapUserAgent)(),
+    "X-Title": (0, import_runtime4.getQuilltapUserAgent)(),
     "HTTP-Referer": process.env.BASE_URL || "http://localhost:3000"
   };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const response = await fetch(OPENROUTER_MODELS_URL, { headers, signal: (0, import_runtime3.callSignal)("modelList") });
+  const response = await fetch(OPENROUTER_MODELS_URL, { headers, signal: (0, import_runtime4.callSignal)("modelList") });
   if (!response.ok) {
     throw new Error(`OpenRouter model catalog request failed: HTTP ${response.status}`);
   }
@@ -711,7 +804,7 @@ async function fetchOpenRouterModelCatalog(apiKey) {
   const entries = payload.data.filter(
     (entry) => typeof entry?.id === "string" && emitsText(entry) !== false
   );
-  logger3.debug("Fetched OpenRouter model catalog", {
+  logger4.debug("Fetched OpenRouter model catalog", {
     context: "fetchOpenRouterModelCatalog",
     total: payload.data.length,
     textModels: entries.length
@@ -720,13 +813,13 @@ async function fetchOpenRouterModelCatalog(apiKey) {
 }
 
 // plugins/dist/qtap-plugin-openrouter/embedding-provider.ts
-var import_runtime4 = require("@quilltap/plugin-sdk/runtime");
+var import_runtime5 = require("@quilltap/plugin-sdk/runtime");
 function attributionHeaders() {
   const { "HTTP-Referer": referer, "X-Title": title } = openRouterHeaders("");
   return { "HTTP-Referer": referer, "X-Title": title };
 }
 function createOpenRouterEmbeddingProvider() {
-  return (0, import_runtime4.createOpenAIStyleEmbeddingProvider)({
+  return (0, import_runtime5.createOpenAIStyleEmbeddingProvider)({
     providerName: "OpenRouter",
     pluginName: "qtap-plugin-openrouter",
     baseUrl: OPENROUTER_API_BASE,
@@ -736,28 +829,15 @@ function createOpenRouterEmbeddingProvider() {
 }
 
 // plugins/dist/qtap-plugin-openrouter/image-provider.ts
-var import_runtime5 = require("@quilltap/plugin-sdk/runtime");
-var logger4 = (0, import_runtime5.createPluginLogger)("qtap-plugin-openrouter");
-var REFUSAL_PATTERNS = [
-  "content moderation",
-  "content_policy",
-  "content policy",
-  "safety system",
-  "rejected by content",
-  "moderation_blocked",
-  "responsible ai",
-  "declined to generate",
-  "blocked by safety",
-  "prompt_blocked",
-  "image_safety"
-];
+var import_runtime6 = require("@quilltap/plugin-sdk/runtime");
+var logger5 = (0, import_runtime6.createPluginLogger)("qtap-plugin-openrouter");
 function isOpenRouterRefusalBody(body) {
   const lowered = body.toLowerCase();
   return REFUSAL_PATTERNS.some((p) => lowered.includes(p));
 }
 function httpError(status, body) {
   const message = `OpenRouter API error: ${status} - ${body}`;
-  const rejection = (0, import_runtime5.toModerationRejection)(
+  const rejection = (0, import_runtime6.toModerationRejection)(
     { message, status },
     {
       pluginName: "qtap-plugin-openrouter",
@@ -797,7 +877,7 @@ var OpenRouterImageProvider = class {
         outputsByModel.set(model.id, outputModalities);
       }
     }
-    logger4.debug("Filtered OpenRouter model list for image output", {
+    logger5.debug("Filtered OpenRouter model list for image output", {
       context: "OpenRouterImageProvider.listImageModels",
       listed: models.length,
       imageModels: imageModels.length,
@@ -810,7 +890,7 @@ var OpenRouterImageProvider = class {
       throw new Error("OpenRouter provider requires an API key");
     }
     const model = params.model ?? FALLBACK_IMAGE_MODELS[0];
-    logger4.debug("Generating image via OpenRouter", {
+    logger5.debug("Generating image via OpenRouter", {
       context: "OpenRouterImageProvider.generateImage",
       model,
       hasAspectRatio: !!params.aspectRatio,
@@ -829,7 +909,7 @@ Use a ${params.style} artistic style.`;
     }
     const known = outputsByModel.get(model);
     const modalities = imageRequestModalities(known);
-    logger4.debug("Chose OpenRouter image request modalities", {
+    logger5.debug("Chose OpenRouter image request modalities", {
       context: "OpenRouterImageProvider.generateImage",
       model,
       modalities,
@@ -856,7 +936,7 @@ Use a ${params.style} artistic style.`;
       method: "POST",
       headers: openRouterHeaders(apiKey),
       body: JSON.stringify(requestBody),
-      signal: (0, import_runtime5.callSignal)("image")
+      signal: (0, import_runtime6.callSignal)("image")
     });
     try {
       let response = await post(body);
@@ -865,7 +945,7 @@ Use a ${params.style} artistic style.`;
         const firstStatus = response.status;
         const mayBeImageOnly = known === void 0 && modalities.length === 2 && response.status >= 400 && response.status < 500 && response.status !== 401 && response.status !== 429 && !isOpenRouterRefusalBody(errorText);
         if (!mayBeImageOnly) {
-          logger4.error("OpenRouter image generation API error", {
+          logger5.error("OpenRouter image generation API error", {
             context: "OpenRouterImageProvider.generateImage",
             status: response.status,
             error: errorText,
@@ -874,7 +954,7 @@ Use a ${params.style} artistic style.`;
           });
           throw httpError(response.status, errorText);
         }
-        logger4.debug("Retrying OpenRouter image generation with image output only", {
+        logger5.debug("Retrying OpenRouter image generation with image output only", {
           context: "OpenRouterImageProvider.generateImage",
           model,
           firstStatus,
@@ -883,7 +963,7 @@ Use a ${params.style} artistic style.`;
         response = await post({ ...body, modalities: ["image"] });
         if (!response.ok) {
           const retryText = await response.text();
-          logger4.error("OpenRouter image generation API error (image output only)", {
+          logger5.error("OpenRouter image generation API error (image output only)", {
             context: "OpenRouterImageProvider.generateImage",
             status: response.status,
             error: retryText,
@@ -892,13 +972,15 @@ Use a ${params.style} artistic style.`;
           throw isOpenRouterRefusalBody(retryText) ? httpError(response.status, retryText) : httpError(firstStatus, errorText);
         }
         outputsByModel.set(model, ["image"]);
-        logger4.debug("Remembered OpenRouter model as image-only", {
+        logger5.debug("Remembered OpenRouter model as image-only", {
           context: "OpenRouterImageProvider.generateImage",
           model
         });
       }
       const data = await response.json();
-      logger4.debug("OpenRouter image generation raw response structure", {
+      const failure = failureInAnswer(data, "OpenRouterImageProvider.generateImage");
+      if (failure) throw failure;
+      logger5.debug("OpenRouter image generation raw response structure", {
         context: "OpenRouterImageProvider.generateImage",
         model,
         choiceCount: data.choices?.length,
@@ -909,7 +991,7 @@ Use a ${params.style} artistic style.`;
       });
       return await this.parseImageResponse(data);
     } catch (error) {
-      logger4.error("Failed to generate image via OpenRouter", {
+      logger5.error("Failed to generate image via OpenRouter", {
         context: "OpenRouterImageProvider.generateImage",
         model
       }, error instanceof Error ? error : void 0);
@@ -965,7 +1047,7 @@ Use a ${params.style} artistic style.`;
       }
     }
     if (images.length === 0) {
-      logger4.error("No images in OpenRouter response", {
+      logger5.error("No images in OpenRouter response", {
         context: "OpenRouterImageProvider.parseImageResponse",
         textContent: textContent.slice(0, 500),
         choiceCount: choices.length,
@@ -973,7 +1055,7 @@ Use a ${params.style} artistic style.`;
       });
       if (textContent) {
         const summary = textContent.length > 200 ? textContent.slice(0, 200) + "..." : textContent;
-        throw new import_runtime5.ModerationRejectionError(
+        throw new import_runtime6.ModerationRejectionError(
           `Model declined to generate an image: ${summary}`,
           void 0,
           summary,
@@ -984,13 +1066,13 @@ Use a ${params.style} artistic style.`;
     }
     for (const image of images) {
       if (!image.data && image.url) {
-        const downloaded = await (0, import_runtime5.downloadImage)(image.url, { label: "OpenRouter" });
+        const downloaded = await (0, import_runtime6.downloadImage)(image.url, { label: "OpenRouter" });
         image.data = downloaded.data;
         image.mimeType = downloaded.mimeType;
         delete image.url;
       }
     }
-    logger4.debug("Successfully parsed image response", {
+    logger5.debug("Successfully parsed image response", {
       context: "OpenRouterImageProvider.parseImageResponse",
       imageCount: images.length
     });
@@ -1018,7 +1100,7 @@ Use a ${params.style} artistic style.`;
       await listOpenRouterModels(apiKey, "keyCheck");
       return true;
     } catch (error) {
-      logger4.error("OpenRouter API key validation failed for image generation", {
+      logger5.error("OpenRouter API key validation failed for image generation", {
         context: "OpenRouterImageProvider.validateApiKey"
       }, error instanceof Error ? error : void 0);
       return false;
@@ -1035,7 +1117,7 @@ Use a ${params.style} artistic style.`;
    */
   async getAvailableModels(apiKey) {
     if (!apiKey) {
-      logger4.debug("No API key provided, returning fallback image models", {
+      logger5.debug("No API key provided, returning fallback image models", {
         context: "OpenRouterImageProvider.getAvailableModels"
       });
       return [...FALLBACK_IMAGE_MODELS];
@@ -1044,7 +1126,7 @@ Use a ${params.style} artistic style.`;
     if (imageModels.length === 0) {
       throw new Error("OpenRouter listed no image-output models for this API key");
     }
-    logger4.info("Discovered image generation models from OpenRouter API", {
+    logger5.info("Discovered image generation models from OpenRouter API", {
       context: "OpenRouterImageProvider.getAvailableModels",
       count: imageModels.length,
       models: imageModels.slice(0, 10)
@@ -1054,7 +1136,7 @@ Use a ${params.style} artistic style.`;
 };
 
 // plugins/dist/qtap-plugin-openrouter/index.ts
-var logger5 = (0, import_runtime6.createPluginLogger)("qtap-plugin-openrouter");
+var logger6 = (0, import_runtime7.createPluginLogger)("qtap-plugin-openrouter");
 var metadata = {
   providerName: "OPENROUTER",
   displayName: "OpenRouter",
@@ -1145,7 +1227,7 @@ var optionsSchema = {
     }
   ]
 };
-var plugin = (0, import_runtime6.defineProvider)({
+var plugin = (0, import_runtime7.defineProvider)({
   pluginName: "qtap-plugin-openrouter",
   metadata,
   config,
@@ -1172,9 +1254,9 @@ var plugin = (0, import_runtime6.defineProvider)({
      * reasoning) as OpenRouter serves it. Throws on failure; the host caches.
      */
     getModelCatalog: async (apiKey, _baseUrl) => {
-      logger5.debug("Fetching OpenRouter model catalog", { context: "plugin.getModelCatalog" });
+      logger6.debug("Fetching OpenRouter model catalog", { context: "plugin.getModelCatalog" });
       const catalog = await fetchOpenRouterModelCatalog(apiKey);
-      logger5.debug("OpenRouter model catalog ready", {
+      logger6.debug("OpenRouter model catalog ready", {
         context: "plugin.getModelCatalog",
         count: catalog.length
       });
