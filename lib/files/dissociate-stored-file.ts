@@ -23,7 +23,10 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import type { CharacterUpdate } from '@/lib/database/repositories/characters.repository';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
+import type { CharacterRow } from '@/lib/schemas/character.types';
 
 const LOG_CONTEXT = 'files.dissociate';
 
@@ -58,6 +61,7 @@ export interface DissociateStoredFileInput {
   charactersDone?: boolean;
 }
 
+/** What was changed: a write that failed is not counted. */
 export interface DissociateStoredFileResult {
   messagesUpdated: number;
   portraitsCleared: number;
@@ -67,9 +71,9 @@ export interface DissociateStoredFileResult {
 
 /**
  * Clear every portrait (`defaultImageId`) and per-chat avatar override that
- * names one of these ids. Two character lookups in all, however many ids: each
+ * names one of these ids. One character lookup in all, however many ids: it
  * scans the whole table. A character that cannot be updated is logged and
- * passed over.
+ * passed over, and so is a lookup that fails: the files have already gone.
  */
 export async function dissociateCharacters(
   ids: readonly string[],
@@ -79,38 +83,59 @@ export async function dissociateCharacters(
   const result = { portraitsCleared: 0, overridesCleared: 0 };
   if (refIds.size === 0) return result;
 
-  const clearing = async (field: string, characterId: string | null, work: () => Promise<void>): Promise<void> => {
-    try {
-      await work();
-    } catch (error) {
-      logger.warn(`Could not clear ${field} while dissociating stored files`, {
-        context: LOG_CONTEXT,
-        characterId,
-        files: refIds.size,
-        firstRefId: ids[0],
-        error: getErrorMessage(error),
-      });
-    }
+  const failed = (field: string, characterId: string | null, error: unknown): void => {
+    logger.warn(`Could not clear ${field} while dissociating stored files`, {
+      context: LOG_CONTEXT,
+      characterId,
+      files: refIds.size,
+      firstRefId: ids[0],
+      error: error ? getErrorMessage(error) : 'The character could not be read or updated',
+    });
   };
 
-  await clearing('the portraits', null, async () => {
-    for (const character of await repos.characters.findByDefaultImageIds([...refIds])) {
-      await clearing('a portrait', character.id, async () => {
-        await repos.characters.update(character.id, { defaultImageId: null });
-        result.portraitsCleared++;
-      });
+  /** Make one change, and say whether the row has it. */
+  const clear = async (field: string, characterId: string, patch: CharacterUpdate, isClear: (row: CharacterRow) => boolean): Promise<boolean> => {
+    let refusal: unknown = null;
+    try {
+      if (await repos.characters.update(characterId, patch)) return true;
+    } catch (error) {
+      refusal = error;
     }
-  });
+    // An update answers with the whole character, so with an unreadable vault
+    // it throws after the column was written. The row says which it was.
+    const row = await repos.characters.findByIdRaw(characterId);
+    if (row && isClear(row)) return true;
+    failed(field, characterId, refusal);
+    return false;
+  };
 
-  await clearing('the avatar overrides', null, async () => {
-    for (const character of await repos.characters.findByAvatarOverrideImageIds([...refIds])) {
-      await clearing('an avatar override', character.id, async () => {
-        const remaining = character.avatarOverrides.filter((override) => !refIds.has(override.imageId));
-        await repos.characters.update(character.id, { avatarOverrides: remaining });
-        result.overridesCleared += character.avatarOverrides.length - remaining.length;
-      });
+  let users: Awaited<ReturnType<typeof repos.characters.findPictureUsers>> = [];
+  try {
+    users = await repos.characters.findPictureUsers([...refIds]);
+  } catch (error) {
+    failed('the portraits and avatar overrides', null, error);
+  }
+  const using = (usage: 'default' | 'override') =>
+    new Set(users.filter((use) => use.usage === usage).map((use) => use.characterId));
+
+  for (const characterId of using('default')) {
+    const cleared = await clear('a portrait', characterId, { defaultImageId: null },
+      (row) => !row.defaultImageId || !refIds.has(row.defaultImageId));
+    if (cleared) result.portraitsCleared++;
+  }
+
+  for (const characterId of using('override')) {
+    // Read now, not with the lookup: the list is written back whole.
+    const row = await repos.characters.findByIdRaw(characterId);
+    if (!row) {
+      failed('an avatar override', characterId, null);
+      continue;
     }
-  });
+    const remaining = row.avatarOverrides.filter((override) => !refIds.has(override.imageId));
+    const cleared = await clear('an avatar override', characterId, { avatarOverrides: remaining },
+      (after) => !after.avatarOverrides.some((override) => refIds.has(override.imageId)));
+    if (cleared) result.overridesCleared += row.avatarOverrides.length - remaining.length;
+  }
 
   logger.debug('Took stored files off the characters using them', {
     context: LOG_CONTEXT,
@@ -130,7 +155,7 @@ export async function dissociateStoredFile(
   const subjects = input.subjects
     ? Array.from(new Set(input.subjects))
     : input.linkId
-      ? (await repos.docMountLinkMeta.findSubjectsByLinkIds([input.linkId])).get(input.linkId) ?? []
+      ? (await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow([input.linkId])).get(input.linkId) ?? []
       : [];
   logger.debug('Dissociating a stored file', {
     context: LOG_CONTEXT,
@@ -155,18 +180,25 @@ export async function dissociateStoredFile(
     for (const chat of chats) {
       try {
         const chatIsSubject = subjectSet.has(chat.id);
-        const messages = await repos.chats.getMessages(chat.id);
+        // Strict: a transcript that cannot be read is logged below, not taken for an empty one.
+        const messages = await withStrictRepositoryFailures(() => repos.chats.getMessages(chat.id));
         for (const message of messages) {
           if (message.type !== 'message') continue;
           if (!chatIsSubject && !subjectSet.has(message.id)) continue;
           const attachments = message.attachments ?? [];
           if (!attachments.some((id) => refIds.includes(id))) continue;
           const note = `\n\n[Attachment "${input.fileName}" deleted ${timestamp}]`;
-          await repos.chats.updateMessage(chat.id, message.id, {
+          const updated = await repos.chats.updateMessage(chat.id, message.id, {
             content: message.content + note,
             attachments: attachments.filter((id) => !refIds.includes(id)),
           });
-          result.messagesUpdated++;
+          if (updated) {
+            result.messagesUpdated++;
+          } else if (updated === null) {
+            logger.warn('A message still names a stored file that was deleted: its update failed, or it has gone', {
+              context: LOG_CONTEXT, chatId: chat.id, messageId: message.id, linkId: input.linkId,
+            });
+          }
         }
       } catch (error) {
         logger.warn('Could not update a chat\'s messages while dissociating a stored file', {

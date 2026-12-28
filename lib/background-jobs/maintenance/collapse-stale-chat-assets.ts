@@ -43,16 +43,22 @@
  *    `avatarOverrides[].imageId`; or
  *  - its link is itself a `photos/` link.
  *
+ * Each of these is read strictly: a picture that cannot be judged, because a
+ * read failed or a character's list of avatars is damaged, is kept and the
+ * sweep goes on. What a character uses is asked of its row
+ * (`characters.findPictureUsers`), so an unreadable vault hides nothing.
+ *
  * And if a chat's keep-set can't be fully resolved (a keep-id resolution
  * throws), the whole chat's collapse is skipped for that run rather than risk
  * deleting a current asset whose protecting sha256 went missing.
  */
 
 import { logger } from '@/lib/logger';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { findStoredFilesBySubject, type StoredFileRecord } from '@/lib/files/stored-file-records';
-import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
+import { readPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { isInAlbum } from '@/lib/photos/album-places';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { resolveStaleChatDays, retentionCutoff } from './retention-constants';
@@ -190,6 +196,7 @@ async function buildKeepSet(
 /**
  * Decide whether a candidate generated image is safe to delete. Returns a
  * reason string when it must be SKIPPED, or null when it is safe to reap.
+ * Throws when it cannot tell.
  */
 async function skipReason(
   record: StoredFileRecord,
@@ -204,7 +211,7 @@ async function skipReason(
   // intentional content the user kept. The bytes are deduped by sha256, so any
   // such save surfaces here regardless of which feature created it.
   if (record.link.sha256) {
-    const summary = await getPhotoLinkSummaryBySha256(record.link.sha256, repos);
+    const summary = await readPhotoLinkSummaryBySha256(record.link.sha256, repos);
     if (summary.linkers.some((l) => l.isPhotoAlbum || l.mountStoreType === 'character')) {
       return 'album-or-vault-link';
     }
@@ -225,11 +232,7 @@ async function isCharacterReferenced(
   linkId: string,
   repos: ReturnType<typeof getRepositories>,
 ): Promise<boolean> {
-  const [asDefault, asOverride] = await Promise.all([
-    repos.characters.findByDefaultImageId(linkId),
-    repos.characters.findByAvatarOverrideImageId(linkId),
-  ]);
-  return asDefault.length > 0 || asOverride.length > 0;
+  return (await repos.characters.findPictureUsers([linkId])).length > 0;
 }
 
 /**
@@ -270,7 +273,7 @@ async function collapseOneChat(
   chat: ChatMetadata,
   repos: ReturnType<typeof getRepositories>,
 ): Promise<{ deleted: number; bytes: number }> {
-  const { keepIds, keepShas } = await buildKeepSet(chat, repos);
+  const { keepIds, keepShas } = await withStrictRepositoryFailures(() => buildKeepSet(chat, repos));
 
   // Generated story-backgrounds AND wardrobe avatars are both filed for the
   // chat, with link meta source/category = GENERATED/IMAGE. By construction
@@ -282,9 +285,18 @@ async function collapseOneChat(
 
   let deleted = 0;
   let bytes = 0;
+  const unjudged: string[] = [];
+  let firstError: unknown;
 
   for (const record of generated) {
-    const skip = await skipReason(record, keepIds, keepShas, repos);
+    let skip: string | null;
+    try {
+      skip = await withStrictRepositoryFailures(() => skipReason(record, keepIds, keepShas, repos));
+    } catch (error) {
+      firstError ??= error;
+      unjudged.push(record.linkId);
+      continue;
+    }
     if (skip) {
       moduleLogger.debug('Kept stale-chat asset', { chatId: chat.id, linkId: record.linkId, reason: skip });
       continue;
@@ -295,6 +307,15 @@ async function collapseOneChat(
       deleted++;
       bytes += record.link.fileSizeBytes ?? 0;
     }
+  }
+
+  if (unjudged.length > 0) {
+    moduleLogger.warn('Kept stale-chat assets whose uses could not be read', {
+      chatId: chat.id,
+      kept: unjudged.length,
+      linkIds: unjudged.slice(0, 20),
+      error: getErrorMessage(firstError),
+    });
   }
 
   if (deleted > 0) {

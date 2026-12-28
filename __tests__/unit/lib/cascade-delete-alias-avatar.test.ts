@@ -25,12 +25,13 @@ import { removeFromCharacterGallery } from '@/lib/photos/character-gallery-servi
 import { executeCascadeDelete, findExclusiveImagesForCharacter } from '@/lib/cascade-delete'
 import { deleteStoredFile } from '@/lib/files/delete-stored-file'
 
-function makeRepos(otherUsers: unknown[] = [], subjects: string[] = ['char-1']) {
+function makeRepos(otherUsers: string[] = [], subjects: string[] = ['char-1']) {
   return {
     characters: {
       findByIdRaw: jest.fn(async () => ({ id: 'char-1', name: 'Ottoline Vane', defaultImageId: 'link-portrait', avatarOverrides: [] })),
-      findByDefaultImageId: jest.fn(async (id: string) => (id === 'link-portrait' ? [{ id: 'char-1' }, ...otherUsers] : [])),
-      findByAvatarOverrideImageId: jest.fn(async () => []),
+      findPictureUsers: jest.fn(async (ids: readonly string[]) => (ids.includes('link-portrait')
+        ? ['char-1', ...otherUsers].map((characterId) => ({ linkId: 'link-portrait', characterId, name: characterId, usage: 'default' }))
+        : [])),
       delete: jest.fn(async () => undefined),
     },
     chats: { findByCharacterId: jest.fn(async () => []), getMessages: jest.fn(async () => []) },
@@ -39,7 +40,7 @@ function makeRepos(otherUsers: unknown[] = [], subjects: string[] = ['char-1']) 
       findByIdWithContent: jest.fn(async (id: string) => (id === 'link-portrait' ? { id, mountPointId: 'mp-vault', relativePath: 'images/portrait.webp' } : null)),
     },
     docMountLinkMeta: {
-      findSubjectsByLinkIds: jest.fn(async (ids: readonly string[]) =>
+      findSubjectsByLinkIdsOrThrow: jest.fn(async (ids: readonly string[]) =>
         new Map(ids.includes('link-portrait') ? [['link-portrait', subjects]] : [])),
     },
     characterPluginData: { deleteByCharacterId: jest.fn(async () => 0) },
@@ -66,7 +67,7 @@ describe('a portrait named by its link', () => {
   })
 
   it('shared with another character: kept', async () => {
-    const repos = makeRepos([{ id: 'char-2' }])
+    const repos = makeRepos(['char-2'])
     jest.mocked(getRepositories).mockReturnValue(repos as never)
 
     expect(await findExclusiveImagesForCharacter('char-1')).toEqual([])
@@ -100,5 +101,23 @@ describe('a portrait named by its link', () => {
 
     expect(result.deletedImages).toBe(0)
     expect(deleteStoredFile).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('what else uses the portrait cannot be read (refactor 5.1, S1.P2)', () => {
+  it.each([
+    ['the characters', (repos: ReturnType<typeof makeRepos>) => { repos.characters.findPictureUsers.mockRejectedValue(new Error('the list of chat avatars is damaged')) }],
+    ['its subjects', (repos: ReturnType<typeof makeRepos>) => { repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow.mockRejectedValue(new Error('disk I/O error')) }],
+  ])('%s: the picture is kept, and the character is still deleted', async (_what, breakRead) => {
+    const repos = makeRepos()
+    breakRead(repos)
+    jest.mocked(getRepositories).mockReturnValue(repos as never)
+
+    await expect(findExclusiveImagesForCharacter('char-1')).rejects.toThrow()
+    const result = await executeCascadeDelete('char-1', { deleteExclusiveChats: false, deleteExclusiveImages: true })
+
+    expect(result).toMatchObject({ success: true, deletedImages: 0 })
+    expect(deleteStoredFile).not.toHaveBeenCalled()
+    expect(repos.characters.delete).toHaveBeenCalledWith('char-1')
   })
 })

@@ -501,11 +501,11 @@ const canLinkSymbolically = process.platform !== 'win32';
     const withPortrait = async (linkId: string, work: (cleared: jest.SpyInstance) => Promise<void>, onAsk?: () => Promise<unknown>) => {
       const { characters } = getRepositories();
       let ask = onAsk;
-      const uses = jest.spyOn(characters, 'findByDefaultImageIds').mockImplementation((async (ids: string[]) => {
+      const uses = jest.spyOn(characters, 'findPictureUsers').mockImplementation((async (ids: string[]) => {
         const once = ask;
         ask = undefined;
         await once?.();
-        return ids.includes(linkId) ? [{ id: 'char-1', name: 'Elspeth Varrow', defaultImageId: linkId, avatarOverrides: [] }] : [];
+        return ids.includes(linkId) ? [{ linkId, characterId: 'char-1', name: 'Elspeth Varrow', usage: 'default' }] : [];
       }) as never);
       const update = jest.spyOn(characters, 'update').mockResolvedValue(null as never);
       try {
@@ -1552,8 +1552,8 @@ const canLinkSymbolically = process.platform !== 'win32';
       await writeFile({ mountPointId: shelf, relativePath: cased, data: Buffer.from('coffee four'), force: true });
       expect(await entries()).toEqual([expect.objectContaining({ id, relativePath: stored })]);
 
-      const uses = jest.spyOn(getRepositories().characters, 'findByDefaultImageIds').mockImplementation((async (ids: string[]) =>
-        (ids.includes(id) ? [{ id: 'char-1', name: 'Elspeth Varrow', defaultImageId: id, avatarOverrides: [] }] : [])) as never);
+      const uses = jest.spyOn(getRepositories().characters, 'findPictureUsers').mockImplementation((async (ids: string[]) =>
+        (ids.includes(id) ? [{ linkId: id, characterId: 'char-1', name: 'Elspeth Varrow', usage: 'default' }] : [])) as never);
       expect(await deleteStoreFileAtPath(shelf, decomposed)).toMatchObject({ status: 'in-use' });
       uses.mockRestore();
       expect(await renameDocument(await at(decomposed), await at('kept/tea.md'))).toEqual({ ok: true });

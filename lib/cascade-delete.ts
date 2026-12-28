@@ -13,7 +13,7 @@ import { memoryIndex } from '@/lib/memory/index-store'
 import { resolveStoredFile, resolveStoredFiles } from '@/lib/files/stored-file-ref'
 import { deleteStoredFile } from '@/lib/files/delete-stored-file'
 import type { ChatMetadata } from '@/lib/schemas/types'
-import { toError } from '@/lib/error-utils'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 
 /**
  * Delete one of a cascade's exclusive files: by its link id through the one
@@ -109,6 +109,8 @@ export async function findExclusiveChatsForCharacter(
  * Find images that are exclusively associated with a character.
  * "Exclusive" means the image is only linked to this character and nothing else.
  * Uses batched queries to avoid N+1 patterns.
+ *
+ * @throws when what else uses the images cannot be read
  */
 export async function findExclusiveImagesForCharacter(
   characterId: string
@@ -145,7 +147,7 @@ export async function findExclusiveImagesForCharacter(
     // What it is filed for is its link's subjects (refactor 4.17 Phase 8; was
     // `files.linkedTo`): only this character, or nothing (an album keep
     // carries no subjects).
-    const subjects = (await repos.docMountLinkMeta.findSubjectsByLinkIds([resolved.linkId])).get(resolved.linkId) ?? []
+    const subjects = (await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow([resolved.linkId])).get(resolved.linkId) ?? []
     const isExclusive = subjects.length === 0 ||
       (subjects.length === 1 && subjects[0] === characterId)
     logger.debug('[CascadeDelete] Character image exclusivity from its subjects', {
@@ -153,12 +155,8 @@ export async function findExclusiveImagesForCharacter(
     })
     if (!isExclusive) continue
 
-    const users = await Promise.all([
-      repos.characters.findByDefaultImageId(resolved.linkId),
-      repos.characters.findByAvatarOverrideImageId(resolved.linkId),
-    ])
-    const usedElsewhere = users.some(list => list.some(c => c.id !== characterId))
-    if (usedElsewhere) continue
+    const users = await repos.characters.findPictureUsers([resolved.linkId])
+    if (users.some(use => use.characterId !== characterId)) continue
 
     seenIds.add(resolved.linkId)
     exclusiveImages.push({ id, linkId: resolved.linkId, characterId })
@@ -178,6 +176,8 @@ export async function findExclusiveImagesForCharacter(
  * An attachment holds a link id (refactor 4.17 Phase 4 rewrote older ones);
  * an id that names no link names nothing. Each stored file is judged once,
  * by its link: what it is filed for is its link's subjects.
+ *
+ * @throws when what else uses the images cannot be read
  */
 export async function findExclusiveImagesForChats(
   chatIds: string[]
@@ -211,10 +211,13 @@ export async function findExclusiveImagesForChats(
   const attachmentIds = Array.from(imageIdsInChats)
   // One candidate per stored file: the links the attachments name.
   const linkIds = Array.from((await resolveStoredFiles(attachmentIds, repos)).values(), (r) => r.linkId)
-  const subjectsByLink = await repos.docMountLinkMeta.findSubjectsByLinkIds(linkIds)
+  const subjectsByLink = await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(linkIds)
   logger.debug('[CascadeDelete] Chat image candidates read', {
     context: { chats: chatIds.length, attachments: attachmentIds.length, linked: subjectsByLink.size, candidates: linkIds.length },
   })
+
+  // Used as a character default or override: asked once for them all.
+  const usedByCharacter = new Set((await repos.characters.findPictureUsers(linkIds)).map(use => use.linkId))
 
   for (const linkId of linkIds) {
     // Linked to an entity that is not being deleted: not exclusive.
@@ -223,17 +226,27 @@ export async function findExclusiveImagesForChats(
       continue
     }
 
-    // Used as a character default or override.
-    const users = await Promise.all([
-      repos.characters.findByDefaultImageId(linkId),
-      repos.characters.findByAvatarOverrideImageId(linkId),
-    ])
-    if (users.some(list => list.length > 0)) continue
+    if (usedByCharacter.has(linkId)) continue
 
     exclusiveImages.push({ id: linkId, linkId })
   }
 
   return exclusiveImages
+}
+
+/**
+ * The images `find` lists, or none when what else uses them cannot be read:
+ * those are kept, and the character can still be deleted.
+ */
+async function exclusiveImagesOrNone<T>(characterId: string, find: () => Promise<T[]>): Promise<T[]> {
+  try {
+    return await find()
+  } catch (error) {
+    logger.warn('[CascadeDelete] Could not tell which images only this character uses; keeping them', {
+      context: { characterId, error: getErrorMessage(error) },
+    })
+    return []
+  }
 }
 
 /**
@@ -253,9 +266,9 @@ export async function getCascadeDeletePreview(
   }
 
   const exclusiveChats = await findExclusiveChatsForCharacter(characterId)
-  const exclusiveCharacterImages = await findExclusiveImagesForCharacter(characterId)
-  const exclusiveChatImages = await findExclusiveImagesForChats(
-    exclusiveChats.map(c => c.chat.id)
+  const exclusiveCharacterImages = await exclusiveImagesOrNone(characterId, () => findExclusiveImagesForCharacter(characterId))
+  const exclusiveChatImages = await exclusiveImagesOrNone(characterId, () =>
+    findExclusiveImagesForChats(exclusiveChats.map(c => c.chat.id))
   )
 
   // Get memory count for this character

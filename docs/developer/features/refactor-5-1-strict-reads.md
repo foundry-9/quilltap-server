@@ -1,6 +1,6 @@
 # Refactor 5.1 — Reads and writes that report failure (S1)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S1.P1 and S1.P3 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). The other specs are named S2 to S17. A repository or settings read that fails throws; a listing opts out at the call; a damaged row is its own error; a write never hides its own failure. Fixes 32 traced bugs (§4) and removes the default that made them.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S1.P1 to S1.P3 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). The other specs are named S2 to S17. A repository or settings read that fails throws; a listing opts out at the call; a damaged row is its own error; a write never hides its own failure. Fixes 32 traced bugs (§4) and removes the default that made them.
 
 Line numbers drift. Every site is named by file and symbol; find it by name before editing.
 
@@ -98,13 +98,13 @@ All are traced.
 | L005 | medium | A failed wardrobe read followed by a create deletes every garment | `lib/wardrobe/vault-writes.ts` `scanMountItems` | S1.P16 |
 | L006 | medium | A failed read during a character or project save resets the other settings to defaults | `lib/mount-index/database-store.ts` `readDatabaseDocument` | S1.P16 |
 | L007 | medium | A scene close whose entry could not be filed still reports success | `lib/scene-close/service.ts` `fileClose` | S1.P7 |
-| L008 | medium | The stale-chat sweep can delete a character's portrait after a failed read | `lib/background-jobs/maintenance/collapse-stale-chat-assets.ts` `isCharacterReferenced` | S1.P2 |
+| L008 (#1203) | medium | The stale-chat sweep can delete a character's portrait after a failed read | `lib/background-jobs/maintenance/collapse-stale-chat-assets.ts` `isCharacterReferenced` | S1.P2 |
 | L009 | medium | A background job is marked completed although one of its writes failed | `lib/background-jobs/host/job-dispatcher.ts` `applyPartition` | S1.P13 |
 | L010 | medium | A message edit that failed to save is answered "Message not found" | `chats-messages.ops.ts` `updateMessage` | S1.P12 |
-| L011 | medium | Pictures used by a character with an unreadable vault are judged unused | `lib/files/get-file-associations.ts` `getFileAssociations` | S1.P2 |
+| L011 (#1204) | medium | Pictures used by a character with an unreadable vault are judged unused | `lib/files/get-file-associations.ts` `getFileAssociations` | S1.P2 |
 | L012 (#1172) | medium | A memory digest is deleted because its surviving members could not be read | `lib/memory/retire.ts` `digestsWithLivingMember` | S1.P3 |
 | L013 | medium | A document delete that failed in a database store is reported and announced as done | `doc-mount-file-links.repository.ts` `deleteWithGC`; `database-store.ts` `deleteDatabaseDocument` | S1.P12 |
-| L014 | medium | A failed read of a file's uses lets the file be deleted as unused | `lib/files/get-file-associations.ts` `getFileAssociations` | S1.P2 |
+| L014 (#1205) | medium | A failed read of a file's uses lets the file be deleted as unused | `lib/files/get-file-associations.ts` `getFileAssociations` | S1.P2 |
 | L015 | medium | Edits to a row that cannot be read or no longer validates are lost, and often reported as saved | `base.repository.ts` `_update`; `store-backed.repository.ts` `update`, `_update` | S1.P11 |
 | L016 | medium | An unreadable store row gives a project or group a second, empty official store | `lib/mount-index/ensure-official-store.ts` `ensureOfficialStore` | S1.P4 |
 | L017 | medium | A failed character read lets an archived character's bundle be deleted without force | `server/routes/v1/files/[id]/actions/delete.ts` | S1.P4 |
@@ -113,7 +113,7 @@ All are traced.
 | L020 | medium | An unreadable stale-chat window falls back to 30 days, and the sweep deletes pictures by it | `lib/background-jobs/maintenance/retention-constants.ts` `resolveStaleChatDays` | S1.P5 |
 | L021 | medium | Wardrobe rollback treats items from a wardrobe it could not read as deleted | `lib/wardrobe/history/rollback.ts` `rollbackWardrobe`, `filterStaleItems` | S1.P17 |
 | L022 | low | A failed read of an aesthetic or depiction guidelines is taken for none | `lib/image-gen/aesthetic.ts` `readStoreFileInternal` | S1.P16 |
-| L023 | low | Deleting a stored file counts a message as cleaned when its update failed | `lib/files/dissociate-stored-file.ts` `dissociateStoredFile` | S1.P2 |
+| L023 (#1206) | low | Deleting a stored file counts a message as cleaned when its update failed | `lib/files/dissociate-stored-file.ts` `dissociateStoredFile` | S1.P2 |
 | L024 | low | A failed read during a scan deletes folder rows that still hold uploads | `lib/mount-index/scanner.ts` `pruneFolderRowsWithoutDirectory` | S1.P4 |
 | L025 | low | Force-deleting an inventory archetype can leave its objects empty or orphaned after a failed read | `lib/inventory/item-mutations.ts` `detachAll` | S1.P16 |
 | L026 | low | A help page that cannot be read during a sync is deleted from the help index | `lib/help/help-doc-sync.ts` `syncHelpDocs`, `findMarkdownFiles` | S1.P6 |
@@ -674,3 +674,33 @@ Left for later rows:
 
 - `resolveLinkSources` (`doc-mount-link-projection.ts`) still catches a failed read of the store kinds, so a strict link read can answer with the content row's `source`. No row is taken for absent by it.
 - `updateDescription` and `updateExtractedText` on the blobs still answer null for a failure, the strict scope's included: S1.P12.
+
+### S1.P2 — 2026-12-28
+
+L008, L011, L014 and L023 were reproduced and are fixed. Nothing was struck.
+
+Landed as planned: `characters.findPictureUsers` is the one lookup of the characters that use a picture, and the four finders by image id are gone; `getFileAssociations` reads everything in the strict scope and has no catch; the sweep judges each picture by strict reads and keeps one it cannot judge; `readPhotoLinkSummaryBySha256` throws, and `getPhotoLinkSummaryBySha256` is the soft one for display; `dissociateStoredFile` counts a message only when `updateMessage` answered a row.
+
+Beyond the plan, in the same class:
+
+- The subjects a forced delete takes along, in `deleteStoredFile` and `deleteStoredFiles`, are read with `findSubjectsByLinkIdsOrThrow`. A failed read passed for "filed for nothing", and the messages kept the id of a deleted file. `chatsCarrying` and the transcripts read in `dissociateStoredFile` are strict too.
+- `deleteStoreFileAtPath` reads the store and the file's index entry strictly. A failed read made the file one "the index does not hold", which is deleted without asking what uses it.
+- An upload over a file of the same name needs no such read: S8.P4 landed first, and `replaceStoredFile` keeps the file's link with its subjects.
+- Both lookups in `lib/cascade-delete.ts` read subjects strictly as well.
+- The sweep resolves the pictures a chat shows (`buildKeepSet`) in the strict scope. Its comment relied on a throw that could not come.
+- `readPhotoLinkSummaryBySha256` also throws for a store that is there and does not validate, because it may be a vault.
+- `dissociateCharacters` counts what the row says. An update of a character with an unreadable vault throws after the column was written, so on a throw or a null the row is read again.
+
+Departures:
+
+- `findPictureUsers` also answers `usage` (`default` or `override`). The list of uses a person sees names it, and the two are cleared differently.
+- An override list that does not parse throws `CharacterPicturesUnreadableError`, in `characters.repository.ts`, until S1.P9 has `InvalidRowError`. An entry without an image id inside a list that does parse is passed over.
+- `getCascadeDeletePreview` lists no pictures when what uses them cannot be read, and logs it. Without that, one damaged list would keep every character with a portrait from being deleted, with the pictures' option off too. S11.P1 makes the preview say so.
+- The sweep's tests are in a new file, `collapse-stale-chat-assets-unreadable.test.ts`, because the old one mocks the modules whose failure is the point. `__tests__/helpers/character-rows.ts` gives a suite the real characters repository over an in-memory database. `characters-image-id-lookups.test.ts` is now `characters-picture-users.test.ts`, and holds the gate against a second lookup.
+
+What the guards do to an ordinary request: while one character's list of chat avatars does not parse, no stored file can be deleted through the door, and the sweep removes nothing. The log names the character. The routes catch the error themselves, so the page shows their general message until S1.P9 and S5 give it a code.
+
+Left for later rows:
+
+- A chat or a message whose row does not validate is still left out of `getFileAssociations`, so a file only it carries counts as unused. S6.P3's lookup reads the column and ends that.
+- `findPhotoLinkerByHashes` (`lib/photos/album-picture.ts`) asks "is it here already?" of the soft summary, so a failed read saves a second copy: S1.P19.

@@ -8,11 +8,15 @@
  * What a file is "for" is its link's subjects (`doc_mount_link_subjects`, what
  * `files.linkedTo` held; refactor 4.17 file identity spec §5.8 step 1), read
  * through `docMountLinkMeta.findSubjectsByLinkIds`.
+ *
+ * The answer decides whether a file is deleted, so a read that fails throws:
+ * "nothing uses it" always means that everything was asked and answered.
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
-import { getErrorMessage } from '@/lib/error-utils';
+import type { CharacterPictureUse } from '@/lib/database/repositories/characters.repository';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import type { RepositoryContainer } from '@/lib/repositories/factory';
 
 export interface FileAssociation {
   characters: { id: string; name: string; usage: 'default' | 'override' }[];
@@ -37,6 +41,8 @@ export interface FileAssociationOptions {
  * @param repos - Repositories for database access
  * @param opts - {@link FileAssociationOptions}
  * @returns FileAssociation object with characters and messages arrays
+ * @throws when what uses the file cannot be read, or a character's list of
+ *   chat avatars is damaged (the error names the character)
  *
  * @example
  * ```typescript
@@ -51,104 +57,55 @@ export async function getFileAssociations(
   opts: FileAssociationOptions = {}
 ): Promise<FileAssociation> {
   const refIds = Array.from(new Set(typeof fileIds === 'string' ? [fileIds] : fileIds)).filter(Boolean);
-  const refIdSet = new Set(refIds);
-  const fileId = refIds.join(',');
-
-  let subjects: string[];
-  if (opts.subjects) {
-    subjects = Array.from(new Set(opts.subjects));
-  } else {
-    const byLink = await repos.docMountLinkMeta.findSubjectsByLinkIds(refIds);
-    subjects = Array.from(new Set(Array.from(byLink.values()).flat()));
-  }
-  const subjectSet = new Set(subjects);
-  logger.debug('Resolving file associations', {
-    context: 'getFileAssociations',
-    fileId,
-    subjectCount: subjects.length,
-    subjectsFrom: opts.subjects ? 'row' : 'link',
-  });
-  const result: FileAssociation = {
-    characters: [],
-    messages: [],
-  };
-
-  // Get base repositories for accessing character queries
-  const baseRepos = getRepositories();
-
-  // One lookup each for all the ids: neither column is indexed, so a lookup
-  // for each file of a large folder would scan every character again.
-  const defaultImageCharacters = await baseRepos.characters.findByDefaultImageIds(refIds);
-  const overrideImageCharacters = await baseRepos.characters.findByAvatarOverrideImageIds(refIds);
-  // Build a map to deduplicate characters by ID
-  const characterMap = new Map<string, { id: string; name: string; usage: 'default' | 'override' }>();
-
-  // Add default image characters
-  for (const char of defaultImageCharacters) {
-    characterMap.set(char.id, {
-      id: char.id,
-      name: char.name,
-      usage: 'default',
+  // Strict: a file is deleted when nothing uses it, so a failed read must throw.
+  return withStrictRepositoryFailures(async () => {
+    const subjects = opts.subjects ?? Array.from((await repos.docMountLinkMeta.findSubjectsByLinkIds(refIds)).values()).flat();
+    const result: FileAssociation = {
+      characters: charactersOf(await repos.characters.findPictureUsers(refIds)),
+      messages: await messagesCarrying(new Set(refIds), new Set(subjects), repos),
+    };
+    logger.debug('Resolved file associations', {
+      context: 'getFileAssociations',
+      fileId: refIds.join(','),
+      subjectCount: subjects.length,
+      subjectsFrom: opts.subjects ? 'row' : 'link',
+      characters: result.characters.length,
+      messages: result.messages.length,
     });
-  }
+    return result;
+  });
+}
 
-  // Add override image characters (a character in both keeps 'default')
-  for (const char of overrideImageCharacters) {
-    if (characterMap.has(char.id)) {
-      const existing = characterMap.get(char.id)!;
-      characterMap.set(char.id, {
-        ...existing,
-        usage: existing.usage === 'default' ? 'default' : 'override',
-      });
-    } else {
-      characterMap.set(char.id, {
-        id: char.id,
-        name: char.name,
-        usage: 'override',
-      });
-    }
-  }
-
-  result.characters = Array.from(characterMap.values());
-
-  // A message counts when its attachments name the file and either its chat
-  // or the message itself is one of the file's subjects.
-  if (subjectSet.size > 0) {
-    const chats = await repos.chats.findAll();
-    for (const chat of chats) {
-      try {
-        const chatIsSubject = subjectSet.has(chat.id);
-        const messages = await repos.chats.getMessages(chat.id);
-        for (const message of messages) {
-          // Only process actual messages (not system events)
-          if (message.type !== 'message') {
-            continue;
-          }
-          if (message.attachments?.some(id => refIdSet.has(id))) {
-            if (chatIsSubject || subjectSet.has(message.id)) {
-              result.messages.push({
-                chatId: chat.id,
-                chatName: chat.title,
-                messageId: message.id,
-              });
-            }
-          }
-        }
-      } catch (error) {
-        logger.warn('Error processing messages for chat', {
-          context: 'getFileAssociations',
-          fileId,
-          chatId: chat.id,
-          error: getErrorMessage(error),
-        });
+/** Each character once: those whose portrait it is first, and as 'default' when it is an override too. */
+function charactersOf(uses: readonly CharacterPictureUse[]): FileAssociation['characters'] {
+  const byId = new Map<string, FileAssociation['characters'][number]>();
+  for (const usage of ['default', 'override'] as const) {
+    for (const use of uses) {
+      if (use.usage === usage && !byId.has(use.characterId)) {
+        byId.set(use.characterId, { id: use.characterId, name: use.name, usage });
       }
     }
   }
-  logger.debug('Resolved file associations', {
-    context: 'getFileAssociations',
-    fileId,
-    characters: result.characters.length,
-    messages: result.messages.length,
-  });
-  return result;
+  return Array.from(byId.values());
+}
+
+/** The messages whose attachments name the file and whose chat, or which themselves, are among its subjects. */
+async function messagesCarrying(
+  refIds: ReadonlySet<string>,
+  subjects: ReadonlySet<string>,
+  repos: RepositoryContainer,
+): Promise<FileAssociation['messages']> {
+  const found: FileAssociation['messages'] = [];
+  if (subjects.size === 0) return found;
+  for (const chat of await repos.chats.findAll()) {
+    const chatIsSubject = subjects.has(chat.id);
+    for (const message of await repos.chats.getMessages(chat.id)) {
+      // Only actual messages (not system events)
+      if (message.type !== 'message' || !message.attachments?.some(id => refIds.has(id))) continue;
+      if (chatIsSubject || subjects.has(message.id)) {
+        found.push({ chatId: chat.id, chatName: chat.title, messageId: message.id });
+      }
+    }
+  }
+  return found;
 }

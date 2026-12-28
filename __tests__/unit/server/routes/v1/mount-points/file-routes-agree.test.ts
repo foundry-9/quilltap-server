@@ -332,12 +332,12 @@ describe('POST ?action=delete-file (#397)', () => {
     beforeEach(() => {
       ottoline = { id: 'char-1', name: 'Ottoline', defaultImageId: 'link-1', avatarOverrides: [] };
       const characters = {
-        findByDefaultImageIds: jest.fn(async (ids: string[]) => (ids.includes(ottoline.defaultImageId ?? '') ? [ottoline] : [])),
-        findByAvatarOverrideImageIds: jest.fn(async () => []),
+        findPictureUsers: jest.fn(async (ids: string[]) => ids.filter((id) => id === ottoline.defaultImageId)
+          .map((linkId) => ({ linkId, characterId: ottoline.id, name: ottoline.name, usage: 'default' }))),
         update: jest.fn(async (_id: string, patch: object) => Object.assign(ottoline, patch)),
       };
       jest.mocked(getRepositories).mockReturnValue({ characters } as never);
-      Object.assign(repos, { characters, docMountLinkMeta: { findSubjectsByLinkIds: jest.fn(async () => new Map()) } });
+      Object.assign(repos, { characters, docMountLinkMeta: { findSubjectsByLinkIds: jest.fn(async () => new Map()), findSubjectsByLinkIdsOrThrow: jest.fn(async () => new Map()) } });
       Object.assign(repos.docMountFileLinks, {
         findByIdWithContent: jest.fn(async () => LINK),
         findByIdsWithContentOrThrow: jest.fn(async () => [LINK]),

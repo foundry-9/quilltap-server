@@ -19,6 +19,7 @@
  * @module photos/photo-link-summary
  */
 
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import { parseKeptImageFrontmatter } from './keep-image-markdown';
 import { albumPathTester } from './album-places';
@@ -31,7 +32,10 @@ export type { PhotoLinker, PhotoLinkSummary } from './photo-link-summary.types';
 const EMPTY_SUMMARY: PhotoLinkSummary = { count: 0, linkers: [] };
 
 /**
- * Resolve every mount-index hard link for an image by its content hash.
+ * Resolve every mount-index hard link for an image by its content hash, for
+ * display: when the links cannot be read, the reason is logged and the summary
+ * is empty. A caller that acts on "no album holds it" asks
+ * {@link readPhotoLinkSummaryBySha256}.
  *
  * Returns `{ count: 0, linkers: [] }` when no `doc_mount_files` row matches
  * the sha256 (the image has never been written to the mount-index).
@@ -40,47 +44,8 @@ export async function getPhotoLinkSummaryBySha256(
   sha256: string,
   repos: ReturnType<typeof getRepositories> = getRepositories()
 ): Promise<PhotoLinkSummary> {
-  if (!sha256) return EMPTY_SUMMARY;
-
   try {
-    const file = await repos.docMountFiles.findBySha256(sha256);
-    if (!file) return EMPTY_SUMMARY;
-
-    const links = await repos.docMountFileLinks.findByFileId(file.id);
-    if (links.length === 0) return EMPTY_SUMMARY;
-
-    const mountPointCache = new Map<string, {
-      name: string; storeType: 'character' | 'documents'; isInAlbum: (relativePath: string) => boolean;
-    }>();
-
-    const linkers: PhotoLinker[] = [];
-    for (const link of links) {
-      let mp = mountPointCache.get(link.mountPointId);
-      if (!mp) {
-        const row = await repos.docMountPoints.findById(link.mountPointId);
-        if (!row) continue;
-        mp = { name: row.name, storeType: row.storeType, isInAlbum: await albumPathTester(row) };
-        mountPointCache.set(link.mountPointId, mp);
-      }
-
-      const frontmatter = parseKeptImageFrontmatter(link.extractedText ?? null);
-
-      linkers.push({
-        linkId: link.id,
-        mountPointId: link.mountPointId,
-        mountPointName: mp.name,
-        mountStoreType: mp.storeType,
-        relativePath: link.relativePath,
-        isPhotoAlbum: mp.isInAlbum(link.relativePath),
-        linkedAt: link.createdAt,
-        linkedBy: frontmatter.linkedBy,
-        linkedById: frontmatter.linkedById,
-        caption: frontmatter.caption,
-        tags: frontmatter.tags,
-      });
-    }
-
-    return { count: linkers.length, linkers };
+    return await resolveLinkSummary(sha256, repos, async () => undefined);
   } catch (error) {
     logger.warn('[photo-link-summary] Failed to resolve link summary', {
       sha256,
@@ -88,4 +53,74 @@ export async function getPhotoLinkSummaryBySha256(
     });
     return EMPTY_SUMMARY;
   }
+}
+
+/**
+ * {@link getPhotoLinkSummaryBySha256} for a caller that decides by it (the
+ * stale-chat sweep, before it deletes): the summary names every link, or this
+ * throws.
+ *
+ * @throws when the links or their stores cannot be read, or a store that holds
+ *   one is there and its row does not validate
+ */
+export async function readPhotoLinkSummaryBySha256(
+  sha256: string,
+  repos: ReturnType<typeof getRepositories> = getRepositories()
+): Promise<PhotoLinkSummary> {
+  return withStrictRepositoryFailures(() => resolveLinkSummary(sha256, repos, async (mountPointId) => {
+    const existing = await repos.docMountPoints.findExistingIds([mountPointId]);
+    if (existing?.has(mountPointId) === false) return;
+    throw new Error(`Store ${mountPointId} holds the picture and could not be read`);
+  }));
+}
+
+/** The links to these bytes. `onNoStore` is told of a link whose store was not found; the link is then left out. */
+async function resolveLinkSummary(
+  sha256: string,
+  repos: ReturnType<typeof getRepositories>,
+  onNoStore: (mountPointId: string) => Promise<void>,
+): Promise<PhotoLinkSummary> {
+  if (!sha256) return EMPTY_SUMMARY;
+
+  const file = await repos.docMountFiles.findBySha256(sha256);
+  if (!file) return EMPTY_SUMMARY;
+
+  const links = await repos.docMountFileLinks.findByFileId(file.id);
+  if (links.length === 0) return EMPTY_SUMMARY;
+
+  const mountPointCache = new Map<string, {
+    name: string; storeType: 'character' | 'documents'; isInAlbum: (relativePath: string) => boolean;
+  }>();
+
+  const linkers: PhotoLinker[] = [];
+  for (const link of links) {
+    let mp = mountPointCache.get(link.mountPointId);
+    if (!mp) {
+      const row = await repos.docMountPoints.findById(link.mountPointId);
+      if (!row) {
+        await onNoStore(link.mountPointId);
+        continue;
+      }
+      mp = { name: row.name, storeType: row.storeType, isInAlbum: await albumPathTester(row) };
+      mountPointCache.set(link.mountPointId, mp);
+    }
+
+    const frontmatter = parseKeptImageFrontmatter(link.extractedText ?? null);
+
+    linkers.push({
+      linkId: link.id,
+      mountPointId: link.mountPointId,
+      mountPointName: mp.name,
+      mountStoreType: mp.storeType,
+      relativePath: link.relativePath,
+      isPhotoAlbum: mp.isInAlbum(link.relativePath),
+      linkedAt: link.createdAt,
+      linkedBy: frontmatter.linkedBy,
+      linkedById: frontmatter.linkedById,
+      caption: frontmatter.caption,
+      tags: frontmatter.tags,
+    });
+  }
+
+  return { count: linkers.length, linkers };
 }

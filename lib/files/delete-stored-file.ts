@@ -9,7 +9,8 @@
  *     uses and no `dissociate`, it deletes nothing and answers `in-use` with
  *     the list, which a route returns as `FILE_HAS_ASSOCIATIONS`; the client
  *     shows the list and asks again with `dissociate`. Deletes stay permanent
- *     (owner decision 16): only the confirmation says more.
+ *     (owner decision 16): only the confirmation says more. When a use cannot
+ *     be read it throws, and nothing is deleted.
  *  2. removes the link through the store's own delete (`file-ops.deleteFile`:
  *     the store-write guard, `deleteDatabaseDocument` or the disk unlink, and
  *     so `removeLinkTx`, which takes the link's chunks, meta, subjects and
@@ -45,6 +46,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { deleteFile } from '@/lib/mount-index/file-ops';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
@@ -184,9 +186,9 @@ async function removeLinkWhereItIs(
   return true;
 }
 
-/** What each of these links is filed for (its messages and chats). */
+/** What each of these links is filed for (its messages and chats). Throws when that cannot be read. */
 const subjectsOf = (linkIds: readonly string[], repos: RepositoryContainer): Promise<Map<string, string[]>> =>
-  repos.docMountLinkMeta.findSubjectsByLinkIds(linkIds);
+  repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(linkIds);
 
 /** Delete one stored file by its link id. See the module note. */
 export async function deleteStoredFile(
@@ -259,7 +261,7 @@ async function chatsCarrying(
   const wanted = new Set(linkIds);
   const carrying = new Map<string, Set<string>>();
   for (const chatId of new Set(associations.messages.map((message) => message.chatId))) {
-    for (const message of await repos.chats.getMessages(chatId)) {
+    for (const message of await withStrictRepositoryFailures(() => repos.chats.getMessages(chatId))) {
       if (message.type !== 'message') continue;
       for (const id of message.attachments ?? []) {
         if (!wanted.has(id)) continue;
@@ -377,8 +379,12 @@ export async function deleteStoreFileAtPath(
   repos: RepositoryContainer = getRepositories(),
 ): Promise<DeleteStoreFileAtPathResult> {
   const relativePath = normaliseRelativePath(path);
-  const store = await repos.docMountPoints.findById(mountPointId);
-  const link = store ? await findFileEntry(store, relativePath, repos) : null;
+  // Strict: a link that could not be read is not a file the index does not
+  // hold, which goes without the association check.
+  const link = await withStrictRepositoryFailures(async () => {
+    const store = await repos.docMountPoints.findById(mountPointId);
+    return store ? findFileEntry(store, relativePath, repos) : null;
+  });
   if (link) {
     logger.debug('Store file delete found its link', { context: LOG_CONTEXT, mountPointId, relativePath, indexedAt: link.relativePath, linkId: link.id });
     return deleteStoredFile(link.id, opts, repos);

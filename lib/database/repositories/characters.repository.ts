@@ -20,6 +20,7 @@ import {
   CharacterScenario,
 } from '@/lib/schemas/types';
 import { CreateOptions } from './base.repository';
+import { rawQuery } from '../manager';
 import { runAtomicallyOnMainDb } from './main-db';
 import { countRowsByTagIds } from './tag-counts';
 import { AbstractStoreBackedRepository, type StoreOverlayBinding } from './store-backed.repository';
@@ -84,6 +85,39 @@ export class CharacterMetadataUnreadableError extends Error {
     super(`Character ${characterId}'s metadata.json is not a JSON object; repair it before patching keys`);
     this.name = 'CharacterMetadataUnreadableError';
   }
+}
+
+/** One use of a stored picture by a character. */
+export interface CharacterPictureUse {
+  /** The picture's link id, as the character's row holds it. */
+  linkId: string;
+  characterId: string;
+  name: string;
+  /** Its portrait (`defaultImageId`), or its avatar in one or more chats (`avatarOverrides`). */
+  usage: 'default' | 'override';
+}
+
+/**
+ * A character's `avatarOverrides` is not a list, so which pictures it uses is
+ * not known. Until it is repaired no picture can be called unused.
+ */
+export class CharacterPicturesUnreadableError extends Error {
+  constructor(readonly characterId: string, characterName: string) {
+    super(`The list of chat avatars of the character "${characterName}" (${characterId}) is damaged, so the pictures in use cannot be told`);
+    this.name = 'CharacterPicturesUnreadableError';
+  }
+}
+
+/**
+ * The pictures a stored `avatarOverrides` names, each once.
+ *
+ * @throws CharacterPicturesUnreadableError when it is not a JSON list
+ */
+function overrideImageIds(row: { id: string; name: string; avatarOverrides: string | null }): Set<string> {
+  const stored = row.avatarOverrides ? parseJsonOr<unknown>(row.avatarOverrides, undefined) : null;
+  if (stored === null) return new Set();
+  if (!Array.isArray(stored)) throw new CharacterPicturesUnreadableError(row.id, row.name);
+  return new Set(stored.map((entry: { imageId?: unknown } | null) => entry?.imageId).filter((id): id is string => typeof id === 'string'));
 }
 
 /** A row's `avatarOverrides` as a list, whether the column arrived parsed or as JSON text. */
@@ -331,39 +365,41 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     );
   }
 
-  /** Characters using an image as their default. */
-  async findByDefaultImageId(imageId: string): Promise<Character[]> {
-    return this.findByDefaultImageIds([imageId]);
-  }
-
-  /** Characters using any of these images as their default: one scan, however many images. */
-  async findByDefaultImageIds(imageIds: readonly string[]): Promise<Character[]> {
-    if (imageIds.length === 0) return [];
+  /**
+   * Which characters use any of these stored pictures, as their portrait or as
+   * their avatar in a chat: one entry for each picture, character and usage.
+   * One scan of the table, however many pictures.
+   *
+   * The one lookup of its kind, and what a delete asks before it takes a
+   * picture. So it reads the columns alone: a character whose vault cannot be
+   * read, or whose row does not validate, uses its pictures like any other.
+   *
+   * @throws when the characters cannot be read, and {@link CharacterPicturesUnreadableError}
+   *   for one whose list of avatars does not parse: any picture may be in it
+   */
+  async findPictureUsers(linkIds: readonly string[]): Promise<CharacterPictureUse[]> {
+    const wanted = new Set(linkIds.filter(Boolean));
+    if (wanted.size === 0) return [];
     return this.safeQuery(
-      async () => this.hydrate(await this.findByFilter({
-        defaultImageId: { $in: [...imageIds] },
-      } as TypedQueryFilter<CharacterRow>)),
-      'Error finding characters by default image ID',
-      { imageCount: imageIds.length, firstImageId: imageIds[0] },
-      []
-    );
-  }
-
-  /** Characters using an image in their avatar overrides. */
-  async findByAvatarOverrideImageId(imageId: string): Promise<Character[]> {
-    return this.findByAvatarOverrideImageIds([imageId]);
-  }
-
-  /** Characters using any of these images in their avatar overrides: one scan, however many images. */
-  async findByAvatarOverrideImageIds(imageIds: readonly string[]): Promise<Character[]> {
-    if (imageIds.length === 0) return [];
-    return this.safeQuery(
-      async () => this.hydrate(await this.findByFilter({
-        'avatarOverrides.imageId': { $in: [...imageIds] },
-      } as TypedQueryFilter<CharacterRow>)),
-      'Error finding characters by avatar override image ID',
-      { imageCount: imageIds.length, firstImageId: imageIds[0] },
-      []
+      async () => {
+        const rows = await rawQuery<Array<{ id: string; name: string; defaultImageId: string | null; avatarOverrides: string | null }>>(
+          `SELECT "id", "name", "defaultImageId", "avatarOverrides" FROM "characters"
+            WHERE "defaultImageId" IS NOT NULL OR COALESCE("avatarOverrides", '') NOT IN ('', '[]')`,
+        );
+        const uses: CharacterPictureUse[] = [];
+        for (const row of rows) {
+          const add = (linkId: string, usage: CharacterPictureUse['usage']) =>
+            uses.push({ linkId, characterId: row.id, name: row.name, usage });
+          if (row.defaultImageId && wanted.has(row.defaultImageId)) add(row.defaultImageId, 'default');
+          for (const imageId of overrideImageIds(row)) if (wanted.has(imageId)) add(imageId, 'override');
+        }
+        logger.debug('Looked up which characters use some pictures', {
+          pictures: wanted.size, characters: rows.length, uses: uses.length,
+        });
+        return uses;
+      },
+      'Error finding the characters that use some pictures',
+      { pictures: wanted.size, firstLinkId: linkIds[0] },
     );
   }
 

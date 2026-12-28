@@ -44,6 +44,9 @@ jest.mock('@/lib/repositories/factory', () => ({
 
 import { deleteStoredFile, deleteStoredFiles, deleteStoreFileAtPath } from '@/lib/files/delete-stored-file'
 import { cleanupThumbnails } from '@/lib/files/thumbnail-utils'
+import { randomUUID } from 'crypto'
+import { characterRows } from '../../../helpers/character-rows'
+import { fakeRepositories } from '../../../helpers/fake-repositories'
 
 interface Link {
   id: string
@@ -84,6 +87,7 @@ function setup(opts: {
   const subjects = new Map(Object.entries(opts.subjects ?? {}))
   const characters = opts.characters ?? []
   const messages = opts.messages ?? []
+  const subjectsNow = (ids: readonly string[]) => new Map(ids.filter((id) => subjects.has(id)).map((id) => [id, subjects.get(id)!]))
 
   mockDeleteFile.mockReset()
   mockDeleteFile.mockImplementation(async ({ mountPointId, relativePath }: { mountPointId: string; relativePath: string }) => {
@@ -110,14 +114,18 @@ function setup(opts: {
       }),
     },
     docMountLinkMeta: {
-      findSubjectsByLinkIds: jest.fn(async (ids: readonly string[]) =>
-        new Map(ids.filter((id) => subjects.has(id)).map((id) => [id, subjects.get(id)!]))),
+      findSubjectsByLinkIds: jest.fn(async (ids: readonly string[]) => subjectsNow(ids)),
+      findSubjectsByLinkIdsOrThrow: jest.fn(async (ids: readonly string[]) => subjectsNow(ids)),
     },
     characters: {
-      findByDefaultImageIds: jest.fn(async (ids: readonly string[]) =>
-        characters.filter((c) => c.defaultImageId !== null && ids.includes(c.defaultImageId))),
-      findByAvatarOverrideImageIds: jest.fn(async (ids: readonly string[]) =>
-        characters.filter((c) => c.avatarOverrides.some((o) => ids.includes(o.imageId)))),
+      findPictureUsers: jest.fn(async (ids: readonly string[]) => characters.flatMap((c) => {
+        const use = (linkId: string, usage: string) => ({ linkId, characterId: c.id, name: c.name, usage })
+        return [
+          ...ids.filter((id) => id === c.defaultImageId).map((id) => use(id, 'default')),
+          ...ids.filter((id) => c.avatarOverrides.some((o) => o.imageId === id)).map((id) => use(id, 'override')),
+        ]
+      })),
+      findByIdRaw: jest.fn(async (id: string) => characters.find((c) => c.id === id) ?? null),
       update: jest.fn(async (id: string, patch: Record<string, unknown>) => {
         const c = characters.find((x) => x.id === id)
         if (c) Object.assign(c, patch)
@@ -129,7 +137,7 @@ function setup(opts: {
       getMessages: jest.fn(async () => messages),
       updateMessage: jest.fn(async (_chatId: string, messageId: string, patch: Record<string, unknown>) => {
         const m = messages.find((x) => x.id === messageId)
-        if (m) Object.assign(m, patch)
+        return m ? Object.assign(m, patch) : null
       }),
     },
   }
@@ -330,7 +338,7 @@ describe('deleteStoredFile', () => {
     const result = await deleteStoredFile('link-1', {}, mockRepos)
 
     expect(result).toMatchObject({ status: 'deleted', linkId: 'link-1' })
-    expect(mockRepos.characters.findByDefaultImageIds).toHaveBeenCalledWith(['link-1'])
+    expect(mockRepos.characters.findPictureUsers).toHaveBeenCalledWith(['link-1'])
   })
 
   it('answers not-found when the link was gone before the store delete reached it', async () => {
@@ -399,8 +407,7 @@ describe('deleteStoredFiles', () => {
           : [],
       })
       expect(await deleteStoredFiles(ids, { dissociate }, mockRepos)).toMatchObject({ status: 'deleted', deleted: count })
-      return mockRepos.characters.findByDefaultImageIds.mock.calls.length
-        + mockRepos.characters.findByAvatarOverrideImageIds.mock.calls.length
+      return mockRepos.characters.findPictureUsers.mock.calls.length
     }
     expect(await lookups(50)).toBe(await lookups(2))
   })
@@ -533,5 +540,108 @@ describe('deleteStoreFileAtPath', () => {
 
     expect(result).toEqual({ status: 'deleted-unindexed', mountPointId: 'mp-disk', relativePath: 'loose.txt' })
     expect(mockDeleteFile).toHaveBeenCalledWith({ mountPointId: 'mp-disk', relativePath: 'loose.txt' })
+  })
+})
+
+/**
+ * What uses a file is asked before it is deleted, so an answer no read gave
+ * must not let it go (refactor 5.1, S1.P2).
+ */
+describe('a file whose uses cannot be read', () => {
+  const PORTRAIT = randomUUID()
+  let rows: ReturnType<typeof characterRows>
+
+  /** A stored portrait, with the characters' own table under it. */
+  function inUse() {
+    const state = setup({
+      links: [link(PORTRAIT, 'portraits/ottoline.webp')],
+      subjects: { [PORTRAIT]: ['chat-1'] },
+      messages: [{ id: 'msg-1', type: 'message', content: 'My likeness.', attachments: [PORTRAIT] }],
+    })
+    mockRepos.characters = rows.stubs
+    mockRepos.docMountDocuments = { findManyByMountPointsAndPath: async () => [], findManyByMountPointsInFolder: async () => [] }
+    return state
+  }
+
+  /** The real read, over a database that does not answer. */
+  function failing(repo: 'chats' | 'docMountLinkMeta' | 'docMountFileLinks', method: string) {
+    const fake = fakeRepositories()
+    fake.failReads(repo, method as never)
+    mockRepos[repo][method] = (...args: unknown[]) => (fake.container[repo] as any)[method](...args)
+  }
+
+  beforeEach(() => { rows = characterRows() })
+  afterEach(() => rows.close())
+
+  const doors = {
+    one: (dissociate: boolean) => deleteStoredFile(PORTRAIT, { dissociate }, mockRepos),
+    several: (dissociate: boolean) => deleteStoredFiles([PORTRAIT], { dissociate }, mockRepos),
+    'by path': (dissociate: boolean) => deleteStoreFileAtPath('mp-uploads', 'portraits/ottoline.webp', { dissociate }, mockRepos),
+  }
+  const DOORS = Object.keys(doors) as Array<keyof typeof doors>
+
+  it.each(DOORS)('L011: the portrait of a character whose vault cannot be read is in use (%s)', async (door) => {
+    const state = inUse()
+    state.subjects.clear()
+    const id = rows.add({ name: 'Ottoline', defaultImageId: PORTRAIT, vaultId: randomUUID() })
+
+    expect(await doors[door](false)).toMatchObject({
+      status: 'in-use', associations: { characters: [{ id, name: 'Ottoline', usage: 'default' }], messages: [] },
+    })
+    expect(mockDeleteFile).not.toHaveBeenCalled()
+  })
+
+  it.each(DOORS)('L014: nothing is deleted when the characters cannot be read (%s)', async (door) => {
+    inUse().subjects.clear()
+    rows.add({ name: 'Ottoline', defaultImageId: PORTRAIT })
+    rows.breakReads()
+    await expect(doors[door](false)).rejects.toThrow('no such table')
+    expect(mockDeleteFile).not.toHaveBeenCalled()
+  })
+
+  it.each(DOORS.flatMap((door) => [
+    [door, 'docMountLinkMeta', 'findSubjectsByLinkIds'],
+    [door, 'chats', 'findAll'],
+    [door, 'chats', 'getMessages'],
+  ] as const))('L014: nothing is deleted when what it is filed for cannot be read (%s, %s.%s)', async (door, repo, method) => {
+    const state = inUse()
+    failing(repo, method)
+    for (const dissociate of [false, true]) {
+      await expect(doors[door](dissociate)).rejects.toThrow('disk I/O error')
+    }
+    expect(mockDeleteFile).not.toHaveBeenCalled()
+    expect(state.messages[0].attachments).toEqual([PORTRAIT])
+  })
+
+  it('L014: the subjects a forced delete takes with it are read strictly, after the uses were', async () => {
+    const state = inUse()
+    // The first read answers; the second one, for the dissociation, fails.
+    const answers = mockRepos.docMountLinkMeta.findSubjectsByLinkIds
+    const fake = fakeRepositories()
+    fake.failReads('docMountLinkMeta', 'findSubjectsByLinkIds', 'findSubjectsByLinkIdsOrThrow')
+    let asked = 0
+    const once = (method: 'findSubjectsByLinkIds' | 'findSubjectsByLinkIdsOrThrow') => async (ids: string[]) =>
+      (asked++ === 0 ? answers(ids) : fake.container.docMountLinkMeta[method](ids))
+    mockRepos.docMountLinkMeta = {
+      findSubjectsByLinkIds: once('findSubjectsByLinkIds'), findSubjectsByLinkIdsOrThrow: once('findSubjectsByLinkIdsOrThrow'),
+    }
+
+    await expect(deleteStoredFile(PORTRAIT, { dissociate: true }, mockRepos)).rejects.toThrow('disk I/O error')
+    expect(state.links.has(PORTRAIT)).toBe(true)
+    expect(state.messages[0].attachments).toEqual([PORTRAIT])
+  })
+
+  it('L014: a file whose index entry cannot be read is not deleted as one the index does not hold', async () => {
+    inUse()
+    failing('docMountFileLinks', 'findByMountPointAndPath')
+    await expect(deleteStoreFileAtPath('mp-uploads', 'portraits/ottoline.webp', {}, mockRepos)).rejects.toThrow('disk I/O error')
+    expect(mockDeleteFile).not.toHaveBeenCalled()
+  })
+
+  it('L014: a list of avatars that does not parse stops the delete and names the character', async () => {
+    inUse()
+    rows.add({ name: 'Barnaby', overrides: '[{"chatId":' })
+    await expect(deleteStoredFile(PORTRAIT, { dissociate: true }, mockRepos)).rejects.toThrow('Barnaby')
+    expect(mockDeleteFile).not.toHaveBeenCalled()
   })
 })

@@ -1,7 +1,9 @@
 import {
   getPhotoLinkSummaryBySha256,
+  readPhotoLinkSummaryBySha256,
 } from '@/lib/photos/photo-link-summary';
 import { buildKeptImageMarkdown } from '@/lib/photos/keep-image-markdown';
+import { fakeRepositories } from '../../../helpers/fake-repositories';
 
 interface FakeRepos {
   files: {
@@ -193,5 +195,40 @@ describe('getPhotoLinkSummaryBySha256', () => {
 
     const summary = await getPhotoLinkSummaryBySha256(SHA, repos as any);
     expect(summary).toEqual({ count: 0, linkers: [] });
+  });
+});
+
+describe('readPhotoLinkSummaryBySha256: the same links, or a throw', () => {
+  const link = { id: 'link-1', mountPointId: 'mp-1', relativePath: 'photos/a.webp', createdAt: '2026-05-14T08:00:00.000Z', extractedText: null };
+  const store = { id: 'mp-1', name: 'Vault', storeType: 'character', mountType: 'database', basePath: '' };
+  const reposWith = (found: unknown, existing: string[]) => fakeRepositories({
+    docMountFiles: { findBySha256: async () => ({ id: 'file-1', sha256: SHA }) as never },
+    docMountFileLinks: { findByFileId: async () => [link] as never },
+    docMountPoints: { findById: async () => found as never, findExistingIds: async () => new Set(existing) },
+  });
+
+  it('answers as the display summary does when everything can be read', async () => {
+    const { container } = reposWith(store, ['mp-1']);
+    const summary = await readPhotoLinkSummaryBySha256(SHA, container);
+    expect(summary).toMatchObject({ count: 1, linkers: [{ linkId: 'link-1', isPhotoAlbum: true, mountStoreType: 'character' }] });
+    expect(await getPhotoLinkSummaryBySha256(SHA, container)).toEqual(summary);
+  });
+
+  it('leaves out a link whose store is gone, and throws for a store that is there and does not validate', async () => {
+    expect(await readPhotoLinkSummaryBySha256(SHA, reposWith(null, []).container)).toEqual({ count: 0, linkers: [] });
+    const damaged = reposWith(null, ['mp-1']).container;
+    await expect(readPhotoLinkSummaryBySha256(SHA, damaged)).rejects.toThrow('mp-1');
+    expect(await getPhotoLinkSummaryBySha256(SHA, damaged)).toEqual({ count: 0, linkers: [] });
+  });
+
+  it.each([
+    ['docMountFiles', 'findBySha256'],
+    ['docMountFileLinks', 'findByFileId'],
+    ['docMountPoints', 'findById'],
+  ] as const)('throws when %s.%s fails, where the display summary is empty', async (repo, method) => {
+    const repos = reposWith(store, ['mp-1']);
+    repos.failReads(repo, method as never);
+    await expect(readPhotoLinkSummaryBySha256(SHA, repos.container)).rejects.toThrow('disk I/O error');
+    expect(await getPhotoLinkSummaryBySha256(SHA, repos.container)).toEqual({ count: 0, linkers: [] });
   });
 });

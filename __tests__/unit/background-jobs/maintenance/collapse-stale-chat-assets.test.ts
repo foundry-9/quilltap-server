@@ -5,7 +5,7 @@ import { collapseStaleChatAssets } from '@/lib/background-jobs/maintenance/colla
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { findStoredFilesBySubject } from '@/lib/files/stored-file-records';
-import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
+import { readPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { deleteFile } from '@/lib/mount-index/file-ops';
 
 jest.mock('@/lib/logger', () => ({
@@ -21,12 +21,12 @@ jest.mock('@/lib/logger', () => ({
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
 jest.mock('@/lib/files/stored-file-ref', () => ({ resolveStoredFileImage: jest.fn() }));
 jest.mock('@/lib/files/stored-file-records', () => ({ findStoredFilesBySubject: jest.fn() }));
-jest.mock('@/lib/photos/photo-link-summary', () => ({ getPhotoLinkSummaryBySha256: jest.fn() }));
+jest.mock('@/lib/photos/photo-link-summary', () => ({ readPhotoLinkSummaryBySha256: jest.fn() }));
 jest.mock('@/lib/mount-index/file-ops', () => ({ deleteFile: jest.fn() }));
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
 const mockResolveAvatar = resolveStoredFileImage as jest.MockedFunction<typeof resolveStoredFileImage>;
-const mockLinkSummary = getPhotoLinkSummaryBySha256 as jest.MockedFunction<typeof getPhotoLinkSummaryBySha256>;
+const mockLinkSummary = readPhotoLinkSummaryBySha256 as jest.MockedFunction<typeof readPhotoLinkSummaryBySha256>;
 const mockFiled = findStoredFilesBySubject as jest.MockedFunction<typeof findStoredFilesBySubject>;
 const mockStoreDelete = deleteFile as jest.MockedFunction<typeof deleteFile>;
 
@@ -67,7 +67,9 @@ function record(p: Picture) {
 
 /** What each chat has filed for it. */
 let filed: Record<string, Picture[]>;
-let characters: { findByDefaultImageId: jest.Mock; findByAvatarOverrideImageId: jest.Mock };
+/** Link id to the character using it. */
+let pictureUsers: Record<string, string>;
+let characters: { findPictureUsers: jest.Mock };
 let chats: { findAll: jest.Mock; getLastPlayedMessageAt: jest.Mock };
 
 /**
@@ -129,9 +131,10 @@ beforeEach(() => {
   mockFiled.mockImplementation(async (chatId: string) => (filed[chatId] ?? []).map(record) as any);
   mockStoreDelete.mockImplementation(async (input) => ({ deleted: true, mountPointId: input.mountPointId, path: input.relativePath }));
 
+  pictureUsers = { 'char-default': 'char-x' };
   characters = {
-    findByDefaultImageId: jest.fn(async (id: string) => (id === 'char-default' ? [{ id: 'char-x' }] : [])),
-    findByAvatarOverrideImageId: jest.fn(async () => []),
+    findPictureUsers: jest.fn(async (ids: readonly string[]) => ids.filter((id) => pictureUsers[id])
+      .map((linkId) => ({ linkId, characterId: pictureUsers[linkId], name: 'Ottoline', usage: 'default' }))),
   };
 
   chats = {
@@ -255,9 +258,7 @@ describe('collapseStaleChatAssets', () => {
   describe('judging the link a delete would take', () => {
     it('keeps an image whose link is a character default', async () => {
       filed = { 'chat-stale': [genFile('link-default', 'sha-vault')] };
-      characters.findByDefaultImageId.mockImplementation(async (id: string) =>
-        id === 'link-default' ? [{ id: 'char-y' }] : [],
-      );
+      pictureUsers = { 'link-default': 'char-y' };
 
       await collapseStaleChatAssets(NOW);
 
@@ -295,7 +296,7 @@ describe('collapseStaleChatAssets', () => {
       expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'images/history/avatar_old_0.webp' });
     });
 
-    it('skips the chat (deletes nothing) when the album lookup fails', async () => {
+    it('keeps the picture when the album lookup fails', async () => {
       filed = { 'chat-stale': [genFile('vault-av', 'sha-vault')] };
       mockLinkSummary.mockRejectedValue(new Error('mount index not initialized'));
 
@@ -316,9 +317,7 @@ describe('collapseStaleChatAssets', () => {
   describe('pictures read from the chat\'s filed links (refactor 4.17 Phase 8)', () => {
     it('a retired row id a character still names does not protect the link (Phase 11)', async () => {
       filed = { 'chat-stale': [genFile('link-old', 'sha-old')] };
-      characters.findByAvatarOverrideImageId.mockImplementation(async (id: string) =>
-        id === 'row-old' ? [{ id: 'char-y' }] : [],
-      );
+      pictureUsers = { 'row-old': 'char-y' };
 
       await collapseStaleChatAssets(NOW);
 

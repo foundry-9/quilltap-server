@@ -437,11 +437,11 @@ describe('a store that is enabled and idle', () => {
     const ottoline = { id: 'char-1', name: 'Ottoline', defaultImageId: portrait as string | null, avatarOverrides: [] };
     jest.mocked(getRepositories).mockReturnValue({
       ...getRepositories(),
-      docMountLinkMeta: { findSubjectsByLinkIds: async () => new Map() },
+      docMountLinkMeta: { findSubjectsByLinkIds: async () => new Map(), findSubjectsByLinkIdsOrThrow: async () => new Map() },
       chats: { findAll: async () => [] },
       characters: {
-        findByDefaultImageIds: async (ids: readonly string[]) => (ids.includes(ottoline.defaultImageId ?? '') ? [ottoline] : []),
-        findByAvatarOverrideImageIds: async () => [],
+        findPictureUsers: async (ids: readonly string[]) => ids.filter((id) => id === ottoline.defaultImageId)
+          .map((linkId) => ({ linkId, characterId: ottoline.id, name: ottoline.name, usage: 'default' })),
         update: async (_id: string, patch: object) => Object.assign(ottoline, patch),
       },
     } as never);
