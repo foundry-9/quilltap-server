@@ -79,6 +79,17 @@ export type CollisionStrategy = 'error-if-exists' | 'overwrite' | 'unique-suffix
  */
 export type AssetStorageMode = 'auto' | 'database';
 
+/**
+ * What an autonomous room's turn has deleted or moved so far, none of which has
+ * landed: the job child holds it back until the turn commits.
+ */
+export interface PendingLinkChanges {
+  /** The links it deleted, and those it moved. Each is still at its old path. */
+  leavingLinkIds: string[];
+  /** Where in this store the files it moved are going. */
+  arrivingPaths: string[];
+}
+
 export interface StoreFileInput {
   mountPointId: string;
   /** Caller-chosen virtual/relative path (e.g. `notes/intro.md`). */
@@ -117,6 +128,11 @@ export interface StoreFileInput {
    * chunks are queued for embedding. It never opens a file.
    */
   closedAs?: DocumentPolicy;
+  /**
+   * For a write on behalf of a turn that has deletes or moves waiting: a blob is
+   * not stored at a path one of them is leaving or going to.
+   */
+  pendingInTurn?: PendingLinkChanges;
 }
 
 export interface StoreFileResult {
@@ -321,6 +337,32 @@ export async function reserveNewUploadPath(mountPointId: string, desired: string
   const mp = await getRepositories().docMountPoints.findById(mountPointId);
   if (!mp || !isFilesystemMount(mp)) return reserveUniquePath(mountPointId, desired);
   return reserveUploadPath(mp, await settleUploadPath(mp, desired, 'unique-suffix'));
+}
+
+/**
+ * Refuse a path the running turn's own delete or move still has to do with. The
+ * link there would take the new bytes under its old id, and the delete or move,
+ * which names that id, would then delete them or carry them off. The path is
+ * the one the store will keep, a picture's `.webp` name included.
+ *
+ * @throws FileOpError `CONFLICT`
+ */
+async function assertNotPendingInTurn(mountPointId: string, relativePath: string, pending: PendingLinkChanges): Promise<void> {
+  const arriving = pending.arrivingPaths.some((p) => sameStorePath(p, relativePath));
+  // The strict read: one that failed must not pass for a path that is free.
+  const leaving = arriving || pending.leavingLinkIds.length === 0
+    ? []
+    : await getRepositories().docMountFileLinks.findByIdsWithContentOrThrow(pending.leavingLinkIds);
+  const link = leaving.find((l) => l.mountPointId === mountPointId && sameStorePath(l.relativePath, relativePath));
+  if (!arriving && !link) return;
+  logger.debug('storeMountFile: refused a path that a delete or a move of the same turn has yet to settle', {
+    mountPointId, relativePath, arriving, linkId: link?.id ?? null,
+  });
+  throw new FileOpError(
+    `The file at ${relativePath} is still being moved or deleted in this turn, so nothing was written there. ` +
+      `Use another path, or write it in a later turn.`,
+    'CONFLICT'
+  );
 }
 
 /**
@@ -555,6 +597,8 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       'DEST_EXISTS'
     );
   }
+
+  if (input.pendingInTurn) await assertNotPendingInTurn(mp.id, finalPath, input.pendingInTurn);
 
   // The link is what makes a reserved path visible to the next resolver; the
   // reservation is released once it exists (or the write failed).

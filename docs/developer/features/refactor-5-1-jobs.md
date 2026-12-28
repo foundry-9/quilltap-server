@@ -1,6 +1,6 @@
 # Refactor 5.1: Jobs — where they run and how they commit
 
-**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27 has landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
 
 Line counts were measured on HEAD and will drift. Find each site by file and symbol before editing.
 
@@ -79,8 +79,8 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 
 | Id | Severity | Title | Site | Evidence | Phase |
 |---|---|---|---|---|---|
-| L056 | high | In a room, deleting an uploaded file and writing a new one at its path loses the new one | `lib/file-storage/doc-tool-blob-bridge.ts` `writeDocToolBlob` | traced | P27 |
-| L057 | high | In a room, moving an uploaded file away and writing another at its old path destroys the original | `lib/tools/handlers/doc-edit/blob-handlers.ts` `blobPathOccupant` | traced | P27 |
+| L056 (#1176) | high | In a room, deleting an uploaded file and writing a new one at its path loses the new one | `lib/file-storage/doc-tool-blob-bridge.ts` `writeDocToolBlob` | traced | P27 |
+| L057 (#1177) | high | In a room, moving an uploaded file away and writing another at its old path destroys the original | `lib/tools/handlers/doc-edit/blob-handlers.ts` `blobPathOccupant` | traced | P27 |
 | L058 | high | A job running during a replace restore or Delete All Data writes its results into the new data | `lib/backup/restore/restore.ts` `restore` | traced | P2 |
 | L059 | high | A passing embedding outage loses every memory formed while it lasts | `lib/memory/admission/admit.ts` `admitRow`; `extraction/run.ts` `admitDraft` | traced | P3 |
 | L060 | medium | In a room, listings and document search miss files the character made or rewrote earlier in the turn | `child-repositories-proxy.ts` `overlayWholeStoreRead` | traced | P17 |
@@ -633,6 +633,24 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 
 ## 9. Outcome
 
-Nothing has landed yet.
+### S4.P27 — 2026-12-28
+
+L056 and L057 were reproduced and are fixed. Nothing was struck.
+
+Landed as planned: a turn's `doc_write_blob` carries the links the turn has deleted or moved, and where the moved ones are going. The parent writes nothing at a path that one of those links still holds or that a moved file is bound for, and the tool asks for another path or a later turn. The path compared is the stored one, checked in `storeMountFile` after the transcode and immediately before the link is written.
+
+Departures:
+
+- The list is made in the tool layer (`linkChangesPendingInTurn`, `lib/tools/handlers/doc-edit/shared.ts`) and not in the child's branch of `writeDocToolBlob`. The bridge is a domain module, and importing the child's proxy there would have added an entry to the layering baseline. `pendingInTurn` is a required field of the bridge's input instead, so a caller that leaves it out does not compile.
+- `pendingLinkMoves` gives each path as it was asked for and no longer in lower case. In lower case, two names that differ in an accented letter's case could not be told apart (the fault of L082, which stays open for the document overlays).
+- The parent reads the leaving links with `findByIdsWithContentOrThrow`. If that read fails, nothing is written.
+
+Found while testing: `doc_delete_blob` buffers its delete in a folder-backed store as well, so L056 held there too, for an upload such a store keeps in the database. The same guard covers it. `doc_delete_file` and `doc_move_file` land at once there, and a write after them goes through.
+
+`doc_write_blob`, `doc_delete_blob` and `doc_move_folder` are executable but no surface offers them to a character today (`tool-picker.ts`). A model has to call `doc_write_blob` without having been offered it for either fault to happen, so both are rarer than their severity suggests.
+
+What the guard does to an ordinary request: a character that deletes or moves a file and means to put another at that path has to use another name or wait for its next turn. That holds until P17.
+
+The other writes a turn sends to the parent were looked at and left. `keep_image` and the picture uploads always take a free name, so they replace nothing.
 
 **High items, and whether each could be split.** L058 and L059 close early as they are (P2, P3). L056 and L057 were split: P27 is the early refusal, and P17 the lasting change.

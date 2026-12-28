@@ -31,6 +31,7 @@ const input = {
   content: Buffer.from('%PDF-bytes'),
   contentType: 'application/pdf',
   originalFileName: 'Deed of Sale.pdf',
+  pendingInTurn: null,
 };
 
 beforeEach(() => {

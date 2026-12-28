@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 3 of 463 rows have landed; the last is S2.P22 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 4 of 463 rows have landed; the last is S4.P27 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -103,7 +103,7 @@ The high-severity faults that need nothing built and stop for nobody, with one r
 | S1.P1 | The strict reads that exist are strict |  | B |  | #1170 (L002) | 2026-12-28 |
 | S1.P3 | Memories are not wiped or passed on a doubt |  | B |  | #1171 (L001), #1172 (L012), #1173 (L029) | 2026-12-28 |
 | S2.P22 | A tool does not write over a sheet or a state it could not read |  | B |  | #1174 (L034), #1175 (L036) | 2026-12-28 |
-| S4.P27 | A tool does not write over a file the turn is still moving or deleting |  | B |  | L056, L057 | |
+| S4.P27 | A tool does not write over a file the turn is still moving or deleting |  | B |  | #1176 (L056), #1177 (L057) | 2026-12-28 |
 | S4.P2 | No job runs through a wipe |  | B | deferrable | L058 | |
 | S4.P3 | An extraction embeds before it admits |  | B |  | L059 | |
 | S3.P1 | A claim or completion cannot land in another job's transaction |  | B | deferrable | L054 | |

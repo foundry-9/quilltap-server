@@ -48,6 +48,7 @@ import {
   characterReadRuleFor,
   docStoreUriFor,
   buildDocStoreUriResolver,
+  linkChangesPendingInTurn,
   resolveActorOrigin,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -405,7 +406,8 @@ export async function handleWriteBlob(
   // extracted and indexed, the store's event fires. In the job child the
   // bridge runs it in the parent over host-RPC, so what comes back is what
   // was stored in either process. An omitted description is passed as
-  // omitted: an overwrite then keeps the caption the file already has.
+  // omitted: an overwrite then keeps the caption the file already has. The
+  // parent refuses a path that a delete or a move of this turn has yet to settle.
   logger.debug('doc_write_blob: handing the bytes to the byte pipeline', {
     mountPointId: mp.id,
     relativePath: target.path,
@@ -423,6 +425,7 @@ export async function handleWriteBlob(
       contentType,
       originalFileName: input.original_filename,
       description: input.description,
+      pendingInTurn: await linkChangesPendingInTurn(mp.id),
     });
   } catch (err) {
     logger.warn('doc_write_blob: the store refused the write', {

@@ -55,6 +55,7 @@ export {
 import { isParticipantPresent } from '@/lib/schemas/chat.types';
 import type { LibrarianActorOrigin } from '@/lib/services/librarian-notifications/writer';
 import type { TieredMountPool } from '@/lib/mount-index/tiered-mount-pool';
+import type { PendingLinkChanges } from '@/lib/mount-index/store-file';
 import { isJobChild } from '@/lib/process/runtime';
 import { createCache } from '@/lib/utils/cache';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -98,6 +99,23 @@ export async function ownMoveBoundFor(resolved: ResolvedPath, source?: ResolvedP
     ? await getRepositories().docMountFileLinks.findByMountPointAndPath(source.mountPointId, source.relativePath)
     : null;
   return !!link && movedFileBoundFor(resolved.mountPointId, resolved.relativePath, link.id);
+}
+
+/**
+ * The files this turn has deleted or moved, in the job child, where neither has
+ * happened yet: both land when the turn commits. For a write that goes to the
+ * parent at once (`doc_write_blob`), which must not put new bytes in a link that
+ * is about to be deleted or carried away. Null in the server process, where a
+ * delete or a move has landed when its call returns.
+ */
+export async function linkChangesPendingInTurn(mountPointId: string): Promise<PendingLinkChanges | null> {
+  if (!isJobChild()) return null;
+  const { pendingLinkDeletes, pendingLinkMoves } = await import('@/lib/background-jobs/child/child-repositories-proxy');
+  const moves = pendingLinkMoves();
+  return {
+    leavingLinkIds: [...pendingLinkDeletes(), ...moves.map((move) => move.linkId)],
+    arrivingPaths: moves.filter((move) => move.mountPointId === mountPointId).map((move) => move.relativePath),
+  };
 }
 
 /**

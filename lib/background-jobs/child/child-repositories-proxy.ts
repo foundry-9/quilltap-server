@@ -125,14 +125,14 @@ interface JobScope {
   removedDocLinkIds: Map<string, number>;
   documentSeq: number;
   /**
-   * Where each link the job moved is going (its {@link documentKey}), by link
-   * id, with the sequence number it was moved at. The move itself stays
-   * invisible to the job's reads: the old path still shows the file and the new
-   * one is free. It answers {@link movedFileBoundFor} (#1101) and
+   * Where each link the job moved is going (its {@link documentKey}, and the
+   * path as it was given), by link id, with the sequence number it was moved at.
+   * The move itself stays invisible to the job's reads: the old path still shows
+   * the file and the new one is free. It answers {@link movedFileBoundFor} (#1101) and
    * {@link filledFolder} (#1110), and tells {@link linkLeftPathAt} that a
    * document written at the old path since is one of its own (#1108).
    */
-  movedDocLinks: Map<string, { to: string; seq: number }>;
+  movedDocLinks: Map<string, { to: string; mountPointId: string; relativePath: string; seq: number }>;
   /**
    * The parent each store folder the job made or moved will have, by folder
    * id. Answers {@link filledFolder} only; no read is patched from it.
@@ -503,7 +503,10 @@ function recordBufferedDocumentWrite(scope: JobScope, fqn: string, args: unknown
   } else if (fqn === 'docMountFileLinks.moveLink' && typeof args[0] === 'string') {
     const dest = args[1] as { mountPointId?: unknown; relativePath?: unknown } | undefined;
     if (typeof dest?.mountPointId !== 'string' || typeof dest.relativePath !== 'string') return;
-    scope.movedDocLinks.set(args[0], { to: documentKey(dest.mountPointId, dest.relativePath), seq: ++scope.documentSeq });
+    const { mountPointId, relativePath } = dest;
+    scope.movedDocLinks.set(args[0], {
+      to: documentKey(mountPointId, relativePath), mountPointId, relativePath, seq: ++scope.documentSeq,
+    });
   }
 }
 
@@ -588,7 +591,8 @@ function filledFolder(scope: JobScope, mountPointId: string, folderId: string, f
  * The ids of the document-store links the running job has deleted, whose
  * deletes the parent applies only when the job commits. For work the job sends
  * to the parent meanwhile, which reads the live rows and still finds those
- * links there (`saveImageToAlbumInParent`, #1100). Empty outside a job scope.
+ * links there (`saveImageToAlbumInParent`, #1100; `writeDocToolBlob`). Empty
+ * outside a job scope.
  */
 export function pendingLinkDeletes(): string[] {
   const scope = jobScopeStore.getStore();
@@ -598,15 +602,14 @@ export function pendingLinkDeletes(): string[] {
 /**
  * The document-store links the running job has moved, and where each is going.
  * The moves land with the deletes of {@link pendingLinkDeletes}, and work sent to
- * the parent meanwhile still finds those links at their old paths. Paths are in
- * lower case. Empty outside a job scope.
+ * the parent meanwhile still finds those links at their old paths. Compare the
+ * paths by the store's rule (`sameStorePath`). Empty outside a job scope.
  */
 export function pendingLinkMoves(): Array<{ linkId: string; mountPointId: string; relativePath: string }> {
   const scope = jobScopeStore.getStore();
-  return Array.from(scope?.movedDocLinks ?? [], ([linkId, { to }]) => {
-    const [mountPointId, relativePath] = to.split('\u0000');
-    return { linkId, mountPointId, relativePath };
-  });
+  return Array.from(scope?.movedDocLinks ?? [], ([linkId, { mountPointId, relativePath }]) => (
+    { linkId, mountPointId, relativePath }
+  ));
 }
 
 function hasDocumentOverlay(scope: JobScope | undefined): scope is JobScope {
