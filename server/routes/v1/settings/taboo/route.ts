@@ -21,11 +21,14 @@ import {
   setTabooSettings,
   TabooSettingsSchema,
 } from '@/lib/instance-settings';
+import { patchSchemaOf } from '@/lib/schemas/patch-schema';
+
+/** What a PUT may send. Checked before the setter tidies the list, so a blank or misshapen phrase is a 400. */
+const TabooSettingsWriteSchema = patchSchemaOf(TabooSettingsSchema);
 
 export const { GET, PUT } = createInstanceSettingHandlers({
   label: 'taboo',
   get: getTabooSettings,
-  set: setTabooSettings,
-  schema: TabooSettingsSchema,
+  patch: async (body) => setTabooSettings(TabooSettingsWriteSchema.parse(body)),
   logSummary: (settings) => ({ phraseCount: settings.phrases.length }),
 });

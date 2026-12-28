@@ -1,7 +1,8 @@
 /**
  * Unit tests for the shared JSON-setting reader/writer behind the typed
  * instance-setting accessors (`readJsonSetting` / `writeJsonSetting` in
- * `lib/instance-settings/index.ts`). The helpers are private, so they are
+ * `lib/instance-settings/index.ts`, the second only inside `patchJsonSetting`,
+ * whose own suite is `patch-json-setting.test.ts`). The helpers are private, so they are
  * exercised through two of the accessors built on them: the contract is the
  * same for every JSON setting, and the setters echo what they stored.
  */
@@ -20,6 +21,10 @@ jest.mock('@/lib/database/manager', () => ({
   rawQuery: jest.fn(),
 }))
 
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__instanceSettingsDb),
+}))
+
 import { rawQuery } from '@/lib/database/manager'
 import { logger } from '@/lib/logger'
 import {
@@ -28,6 +33,7 @@ import {
   setBrahmaConsoleSettings,
   setDataRetentionSettings,
 } from '@/lib/instance-settings'
+import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../helpers/instance-settings-table'
 
 const mockRawQuery = jest.mocked(rawQuery)
 
@@ -57,43 +63,29 @@ describe('JSON instance settings (shared reader/writer)', () => {
     expect(logger.warn).toHaveBeenCalledTimes(1)
   })
 
-  it('setters return the validated value they stored', async () => {
-    mockRawQuery.mockResolvedValue([] as never)
-
-    await expect(setDataRetentionSettings({ staleChatDays: 45 })).resolves.toEqual({
-      staleChatDays: 45,
+  describe('the setters', () => {
+    let table: InstanceSettingsTable
+    beforeEach(() => {
+      table = openInstanceSettingsTable()
     })
-    await expect(setBrahmaConsoleSettings({ maxAgentTurns: 80 })).resolves.toEqual({
-      maxAgentTurns: 80,
-    })
+    afterEach(() => table.close())
 
-    expect(mockRawQuery).toHaveBeenCalledWith(
-      expect.stringContaining('INSERT INTO "instance_settings"'),
-      ['dataRetention', JSON.stringify({ staleChatDays: 45 })],
-    )
-    expect(mockRawQuery).toHaveBeenCalledWith(
-      expect.stringContaining('INSERT INTO "instance_settings"'),
-      ['brahmaConsole', JSON.stringify({ maxAgentTurns: 80 })],
-    )
-  })
+    it('return the validated value they stored', async () => {
+      await expect(setDataRetentionSettings({ staleChatDays: 45 })).resolves.toEqual({ staleChatDays: 45 })
+      await expect(setBrahmaConsoleSettings({ maxAgentTurns: 80 })).resolves.toEqual({ maxAgentTurns: 80 })
 
-  it('setters refuse an invalid value before touching the database', async () => {
-    await expect(setBrahmaConsoleSettings({ maxAgentTurns: 0 })).rejects.toThrow()
-    expect(mockRawQuery).not.toHaveBeenCalled()
-  })
-
-  it('round-trips through the shared writer and reader', async () => {
-    const store = new Map<string, string>()
-    mockRawQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
-      if (sql.startsWith('INSERT')) {
-        store.set(params![0] as string, params![1] as string)
-        return undefined as never
-      }
-      const value = store.get(params![0] as string)
-      return (value === undefined ? [] : [{ value }]) as never
+      expect(table.text('dataRetention')).toBe(JSON.stringify({ staleChatDays: 45 }))
+      expect(table.text('brahmaConsole')).toBe(JSON.stringify({ maxAgentTurns: 80 }))
     })
 
-    await setBrahmaConsoleSettings({ maxAgentTurns: 120 })
-    await expect(getBrahmaConsoleSettings()).resolves.toEqual({ maxAgentTurns: 120 })
+    it('refuse an invalid value without writing', async () => {
+      await expect(setBrahmaConsoleSettings({ maxAgentTurns: 0 })).rejects.toThrow()
+      expect(table.text('brahmaConsole')).toBeUndefined()
+    })
+
+    it('round-trip through the shared writer and reader', async () => {
+      await setBrahmaConsoleSettings({ maxAgentTurns: 120 })
+      await expect(getBrahmaConsoleSettings()).resolves.toEqual({ maxAgentTurns: 120 })
+    })
   })
 })

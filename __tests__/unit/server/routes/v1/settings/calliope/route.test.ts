@@ -2,8 +2,8 @@
  * Tests for the instance-wide Calliope settings route
  * (GET / PUT /api/v1/settings/calliope).
  *
- * Accessors are mocked; the REAL CalliopeSettingsSchema runs, since PUT merges
- * the body over the stored value and validates the result.
+ * The accessors run for real over an in-memory `instance_settings` table: PUT's
+ * contract is what the row holds afterwards.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -24,14 +24,24 @@ jest.mock('@/lib/api/middleware', () => ({
       handler(req, { user: { id: 'user-1' }, repos: {} }),
 }));
 
-jest.mock('@/lib/instance-settings', () => ({
-  getCalliopeSettings: jest.fn(),
-  setCalliopeSettings: jest.fn(),
-  CalliopeSettingsSchema: jest.requireActual('@/lib/schemas/settings.types').CalliopeSettingsSchema,
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__instanceSettingsDb),
 }));
+
+// The real reader and patch door over a real table, watched, so a test can
+// also make one of them throw.
+jest.mock('@/lib/instance-settings', () => {
+  const actual = jest.requireActual('@/lib/instance-settings');
+  return {
+    ...actual,
+    getCalliopeSettings: jest.fn(actual.getCalliopeSettings),
+    setCalliopeSettings: jest.fn(actual.setCalliopeSettings),
+  };
+});
 
 import { GET, PUT } from '@/server/routes/v1/settings/calliope/route';
 import { getCalliopeSettings, setCalliopeSettings } from '@/lib/instance-settings';
+import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../../../../helpers/instance-settings-table';
 
 const getSettings = getCalliopeSettings as jest.MockedFunction<typeof getCalliopeSettings>;
 const setSettings = setCalliopeSettings as jest.MockedFunction<typeof setCalliopeSettings>;
@@ -42,11 +52,20 @@ function req(body?: unknown) {
   return { url: 'http://localhost/api/v1/settings/x', json: async () => body } as never;
 }
 
+const actual = jest.requireActual('@/lib/instance-settings');
+const STORED = { maxAgentTurns: 8 };
+let table: InstanceSettingsTable;
+const stored = () => table.stored('calliope');
+
 beforeEach(() => {
   jest.clearAllMocks();
-  getSettings.mockResolvedValue({ maxAgentTurns: 8 });
-  setSettings.mockImplementation(async (value) => value);
+  getSettings.mockImplementation(actual.getCalliopeSettings);
+  setSettings.mockImplementation(actual.setCalliopeSettings);
+  table = openInstanceSettingsTable();
+  table.store('calliope', STORED);
 });
+
+afterEach(() => table.close());
 
 describe('GET /api/v1/settings/calliope', () => {
   it('returns the stored settings', async () => {
@@ -66,36 +85,36 @@ describe('GET /api/v1/settings/calliope', () => {
 
 describe('PUT /api/v1/settings/calliope', () => {
   it('merges a partial body over the stored value and persists it', async () => {
-    getSettings.mockResolvedValue({ maxAgentTurns: 5 });
+    table.store('calliope', { maxAgentTurns: 5 });
     const res = await PUT(req({ connectionProfileId: PROFILE }));
     expect(res.status).toBe(200);
-    expect(setSettings).toHaveBeenCalledWith({ maxAgentTurns: 5, connectionProfileId: PROFILE });
+    expect(stored()).toEqual({ maxAgentTurns: 5, connectionProfileId: PROFILE });
     await expect(res.json()).resolves.toEqual({ maxAgentTurns: 5, connectionProfileId: PROFILE });
   });
 
   it('an empty body leaves stored values intact', async () => {
-    getSettings.mockResolvedValue({ maxAgentTurns: 3 });
+    table.store('calliope', { maxAgentTurns: 3 });
     const res = await PUT(req({}));
     expect(res.status).toBe(200);
-    expect(setSettings).toHaveBeenCalledWith({ maxAgentTurns: 3 });
+    expect(stored()).toEqual({ maxAgentTurns: 3 });
   });
 
   it('accepts a null profile id (the default profile)', async () => {
     const res = await PUT(req({ connectionProfileId: null }));
     expect(res.status).toBe(200);
-    expect(setSettings).toHaveBeenCalledWith({ maxAgentTurns: 8, connectionProfileId: null });
+    expect(stored()).toEqual({ maxAgentTurns: 8, connectionProfileId: null });
   });
 
   it('400s on a non-UUID profile id without writing', async () => {
     const res = await PUT(req({ connectionProfileId: 'nope' }));
     expect(res.status).toBe(400);
-    expect(setSettings).not.toHaveBeenCalled();
+    expect(stored()).toEqual(STORED);
   });
 
   it('400s on a non-positive turn budget', async () => {
     const res = await PUT(req({ maxAgentTurns: 0 }));
     expect(res.status).toBe(400);
-    expect(setSettings).not.toHaveBeenCalled();
+    expect(stored()).toEqual(STORED);
   });
 
   it('500s when the setter throws', async () => {

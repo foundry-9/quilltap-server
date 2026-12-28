@@ -1,6 +1,6 @@
 # Refactor 5.1 — S2: Writes that change only what they mean to
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD `abc30168f` (5.1.0-dev.0). S2.P22 has landed (§9).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD `abc30168f` (5.1.0-dev.0). S2.P1 and S2.P22 have landed (§9).
 
 One spec of the 5.1 backend refactor. The index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in the [runbook](refactor-5-1-runbook.md). The specs are named here as S1 to S17, and a phase of another spec as `S3.P10`: S1 strict reads, S3 database layer, S4 jobs, S5 API layer, S6 change events, S7 chat doors, S8 store volume, S9 store index, S10 document acts, S11 ownership and deletes, S12 replies and tool loops, S13 reads at scale, S14 transfer, S15 start-up and state, S16 CLI, S17 gates and tests.
 
@@ -113,7 +113,7 @@ What already works and stays:
 | L034 (#1174) | high | A custom tool's fact-sheet effect erases a fact sheet that has a typo in it | `lib/characters/vault/layout.ts`, `METADATA_ENTRY`; `lib/pascal/side-effects.ts`, `applyWriteEffects` | traced | S2.P22 |
 | L035 | high | An autonomous turn's state or fact-sheet write undoes edits made while the turn ran | `lib/tools/handlers/state-handler.ts`, `resolveTier`; `lib/pascal/side-effects.ts`, `applyWriteEffects` | traced | S2.P9 (the state half is mended in S2.P8) |
 | L036 (#1175) | high | The state tool wipes a project, group or general state it could not read | `lib/tools/handlers/state-handler.ts`, `resolveTier` | traced | S2.P22 |
-| L037 | medium | Saving part of a setting after a failed read resets the rest of that setting to defaults | `lib/api/instance-setting-handlers.ts`, `createInstanceSettingHandlers`; `lib/instance-settings/index.ts`, `readJsonSetting` | traced | S2.P1 |
+| L037 (#1231) | medium | Saving part of a setting after a failed read resets the rest of that setting to defaults | `lib/api/instance-setting-handlers.ts`, `createInstanceSettingHandlers`; `lib/instance-settings/index.ts`, `readJsonSetting` | traced | S2.P1 |
 | L038 | medium | A briefly invalid garment file is removed from every outfit for good | `lib/wardrobe/vault-parsers.ts`, `resolveAndCheckComponentItems` | traced | S2.P16 |
 | L039 | medium | World-change facts are lost when the standing proposal is settled while a history sweep is drafting | `lib/history/sweep.ts`, `runHistorySweep`; `lib/history/standing.ts`, `planStandingProposal` | traced | S2.P6 |
 | L040 | medium | A stretch closed or dismissed while a history sweep runs is filed by the sweep as well | `lib/history/sweep.ts`, `runHistorySweep` | traced | S2.P6 |
@@ -738,6 +738,30 @@ By hand on the scratch instance, once after S2.P11 and once after S2.P17: start 
 | The Wardrobe stays outside `createItemFolderStore`. | It would double the riskiest phase for no fix. | S2.P15 |
 
 ## 9. Outcome
+
+### S2.P1 — 2026-12-28
+
+L037 was reproduced and is fixed. Nothing was struck.
+
+Landed as planned: `patchJsonSetting` in `lib/instance-settings/index.ts` is the only writer of a JSON setting. Every setter takes the fields to set, or a function of the current value that answers them, and returns what was stored. `createInstanceSettingHandlers` takes `patch` in place of `set` and answers a `ZodError` from the door with 400. The five memory settings writers and the theme preference no longer read first. `updateInstanceSettings` takes a function of the current settings. `settings-store-chokepoint.test.ts` names which function may call each writing primitive.
+
+Beyond the plan, in the same class:
+
+- A function given to `updateInstanceSettings` sees the good fields of a damaged one-column preference, through `salvageSetting`. The reader answers the default for the whole value, so changing the colour mode would still have dropped the chosen theme.
+- `salvageSetting` also keeps the good entries of a list, and the good fields of a nested object. One bad phrase would otherwise empty the Taboo list, and one bad switch reset the three phases.
+- A field passed as `undefined` counts as not sent. Laid over the value, it took the schema's default.
+
+Departures:
+
+- `salvageSetting` is in a file of its own, `lib/instance-settings/salvage.ts`, and takes the setting's key first, because the log line has to name the setting. S1.P14 imports it from there.
+- A bad map entry is logged under the map's name, without its key. The key is data.
+- The handler factory lost `schema`, since the door validates. Two routes check the body before the door: web search (the provider must be installed) and Taboo (a blank phrase is a 400, while the setter tidies it away). A web search `PUT` that does not name a provider no longer fails because the stored one was removed.
+- The console upload ledger shares the settings write chain, and its own lock is gone.
+- The setters' unit suites and four route suites ran on a mock of `rawQuery` or of the setter, which the door does not use. They now run on a real in-memory table (`__tests__/helpers/instance-settings-table.ts`), with the same assertions on what is stored.
+
+What the guard does to an ordinary request: while a setting cannot be read, no part of it can be saved, and the card shows an error. The next save after a good read goes through. Two saves at once run one after the other, and both stand.
+
+Left for later rows: a card still opens on the defaults after a failed read, because the readers are soft until S1.P14. The per-character caps are sent as one map, built from what the card shows, so a cap added on such a card, or beside a second window, still replaces the stored map. No phase names that second case.
 
 ### S2.P22 — 2026-12-28
 

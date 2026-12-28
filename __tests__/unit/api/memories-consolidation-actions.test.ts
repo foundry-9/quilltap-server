@@ -72,9 +72,9 @@ jest.mock('@/lib/instance-settings', () => ({
   getMemoryRecallSettings: jest.fn(),
   setMemoryRecallSettings: jest.fn(),
   getMemoryConsolidationSettings: jest.fn(async () => storedConsolidation),
-  setMemoryConsolidationSettings: jest.fn(async (patch: any) => { storedConsolidation = { ...storedConsolidation, ...patch } }),
+  setMemoryConsolidationSettings: jest.fn(async (patch: any) => { storedConsolidation = { ...storedConsolidation, ...patch }; return storedConsolidation }),
   getMemoryExtractionModeSettings: jest.fn(async () => storedMode),
-  setMemoryExtractionModeSettings: jest.fn(async (patch: any) => { storedMode = { ...storedMode, ...patch } }),
+  setMemoryExtractionModeSettings: jest.fn(async (patch: any) => { storedMode = { ...storedMode, ...patch }; return storedMode }),
 }))
 
 jest.mock('@/lib/memory/recall/search', () => ({}))

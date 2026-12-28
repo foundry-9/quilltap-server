@@ -2,10 +2,8 @@
  * Tests for the instance-wide Brahma Console settings route
  * (GET / PUT /api/v1/settings/brahma-console).
  *
- * The accessors are mocked so no instance_settings row is touched, but the REAL
- * `BrahmaConsoleSettingsSchema` runs — PUT's contract is that it merges the body
- * over the current settings and validates the result, so the schema is the part
- * worth exercising.
+ * The accessors run for real over an in-memory `instance_settings` table: PUT's
+ * contract is what the row holds afterwards.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -29,15 +27,24 @@ jest.mock('@/lib/api/middleware', () => ({
       handler(req, { user: { id: 'user-1' }, repos: {} }),
 }));
 
-jest.mock('@/lib/instance-settings', () => ({
-  getBrahmaConsoleSettings: jest.fn(),
-  setBrahmaConsoleSettings: jest.fn(),
-  BrahmaConsoleSettingsSchema:
-    jest.requireActual('@/lib/schemas/settings.types').BrahmaConsoleSettingsSchema,
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__instanceSettingsDb),
 }));
+
+// The real reader and patch door over a real table, watched, so a test can
+// also make one of them throw.
+jest.mock('@/lib/instance-settings', () => {
+  const actual = jest.requireActual('@/lib/instance-settings');
+  return {
+    ...actual,
+    getBrahmaConsoleSettings: jest.fn(actual.getBrahmaConsoleSettings),
+    setBrahmaConsoleSettings: jest.fn(actual.setBrahmaConsoleSettings),
+  };
+});
 
 import { GET, PUT } from '@/server/routes/v1/settings/brahma-console/route';
 import { getBrahmaConsoleSettings, setBrahmaConsoleSettings } from '@/lib/instance-settings';
+import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../../../../helpers/instance-settings-table';
 
 const getSettings = getBrahmaConsoleSettings as jest.MockedFunction<typeof getBrahmaConsoleSettings>;
 const setSettings = setBrahmaConsoleSettings as jest.MockedFunction<typeof setBrahmaConsoleSettings>;
@@ -46,11 +53,20 @@ function req(body?: unknown) {
   return { url: 'http://localhost/api/v1/settings/x', json: async () => body } as never;
 }
 
+const actual = jest.requireActual('@/lib/instance-settings');
+const STORED = { maxAgentTurns: 50 };
+let table: InstanceSettingsTable;
+const stored = () => table.stored('brahmaConsole');
+
 beforeEach(() => {
   jest.clearAllMocks();
-  getSettings.mockResolvedValue({ maxAgentTurns: 50 });
-  setSettings.mockResolvedValue(undefined as never);
+  getSettings.mockImplementation(actual.getBrahmaConsoleSettings);
+  setSettings.mockImplementation(actual.setBrahmaConsoleSettings);
+  table = openInstanceSettingsTable();
+  table.store('brahmaConsole', STORED);
 });
+
+afterEach(() => table.close());
 
 describe('GET', () => {
   it('returns the current turn budget', async () => {
@@ -78,38 +94,38 @@ describe('PUT', () => {
 
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ maxAgentTurns: 80 });
-    expect(setSettings).toHaveBeenCalledWith({ maxAgentTurns: 80 });
+    expect(stored()).toEqual({ maxAgentTurns: 80 });
   });
 
   it('merges the body over the current settings rather than replacing them', async () => {
     // An empty body must not wipe the stored value back to the schema default.
-    getSettings.mockResolvedValue({ maxAgentTurns: 120 });
+    table.store('brahmaConsole', { maxAgentTurns: 120 });
 
     const res = await PUT(req({}));
 
     await expect(res.json()).resolves.toEqual({ maxAgentTurns: 120 });
-    expect(setSettings).toHaveBeenCalledWith({ maxAgentTurns: 120 });
+    expect(stored()).toEqual({ maxAgentTurns: 120 });
   });
 
   it('saving the inline profile keeps the turn budget, and vice versa', async () => {
     const PROFILE = '11111111-1111-4111-8111-111111111111';
-    getSettings.mockResolvedValue({ maxAgentTurns: 120 });
+    table.store('brahmaConsole', { maxAgentTurns: 120 });
     await PUT(req({ inlineConnectionProfileId: PROFILE }));
-    expect(setSettings).toHaveBeenLastCalledWith({ maxAgentTurns: 120, inlineConnectionProfileId: PROFILE });
+    expect(stored()).toEqual({ maxAgentTurns: 120, inlineConnectionProfileId: PROFILE });
 
-    getSettings.mockResolvedValue({ maxAgentTurns: 120, inlineConnectionProfileId: PROFILE });
+    table.store('brahmaConsole', { maxAgentTurns: 120, inlineConnectionProfileId: PROFILE });
     await PUT(req({ maxAgentTurns: 90 }));
-    expect(setSettings).toHaveBeenLastCalledWith({ maxAgentTurns: 90, inlineConnectionProfileId: PROFILE });
+    expect(stored()).toEqual({ maxAgentTurns: 90, inlineConnectionProfileId: PROFILE });
 
     await PUT(req({ inlineConnectionProfileId: null }));
-    expect(setSettings).toHaveBeenLastCalledWith({ maxAgentTurns: 120, inlineConnectionProfileId: null });
+    expect(stored()).toEqual({ maxAgentTurns: 90, inlineConnectionProfileId: null });
   });
 
   it('rejects an inline profile id that is not a UUID', async () => {
     const res = await PUT(req({ inlineConnectionProfileId: 'not-a-uuid' }));
 
     expect(res.status).toBe(400);
-    expect(setSettings).not.toHaveBeenCalled();
+    expect(stored()).toEqual(STORED);
   });
 
   it.each([
@@ -122,15 +138,14 @@ describe('PUT', () => {
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(body.error).toBe('Validation error');
-    expect(setSettings).not.toHaveBeenCalled();
+    expect(stored()).toEqual(STORED);
   });
 
   it('accepts the minimum and has no upper bound', async () => {
     await PUT(req({ maxAgentTurns: 1 }));
+    expect(stored()).toEqual({ maxAgentTurns: 1 });
     await PUT(req({ maxAgentTurns: 5000 }));
-
-    expect(setSettings).toHaveBeenNthCalledWith(1, { maxAgentTurns: 1 });
-    expect(setSettings).toHaveBeenNthCalledWith(2, { maxAgentTurns: 5000 });
+    expect(stored()).toEqual({ maxAgentTurns: 5000 });
   });
 
   it('500s when the write throws', async () => {
@@ -149,13 +164,13 @@ describe('PUT', () => {
     // not turned into a 500 here.
     const bad = { url: 'http://localhost/api/v1/settings/x', json: async () => { throw new SyntaxError('bad json'); } };
     await expect(PUT(bad as never)).rejects.toThrow('bad json');
-    expect(setSettings).not.toHaveBeenCalled();
+    expect(stored()).toEqual(STORED);
   });
 
   it('refuses an unknown ?action= without writing', async () => {
     const url = 'http://localhost/api/v1/settings/brahma-console?action=typo';
     const res = await PUT({ url, method: 'PUT', json: async () => ({}) } as never);
     expect(res.status).toBe(400);
-    expect(setSettings).not.toHaveBeenCalled();
+    expect(stored()).toEqual(STORED);
   });
 });

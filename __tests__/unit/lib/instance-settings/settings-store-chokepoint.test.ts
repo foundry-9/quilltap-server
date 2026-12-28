@@ -9,6 +9,12 @@
  * outside `migrations/`. And nothing outside the module spells SQL against
  * `instance_settings`: a raw read or write beside the typed accessors bypasses
  * the registry's schemas and defaults.
+ *
+ * Inside the module, a JSON setting is written only by `patchJsonSetting`, and
+ * the preferences only by `updateInstanceSettings` (refactor 5.1 S2.P1). Both
+ * read what is stored, strictly, inside the write's own transaction; a write
+ * beside them would start from an earlier read, or from the defaults after a
+ * failed one.
  */
 
 import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
@@ -40,6 +46,57 @@ const INSTANCE_SETTINGS_SQL =
 const SQL_ALLOWED: Record<string, string> = {
   'lib/startup/version-guard.ts': 'runs before the backend exists, on its own connection',
   'web/src/app/startup/version-guard-gate.ts': 'a command shown to the operator, not a query the server runs',
+}
+
+/** The functions of the module's index that may call each writing primitive, and why a scalar may skip the patch door. */
+const WRITERS: Record<string, { call: RegExp; allowed: Record<string, string> }> = {
+  writeJsonSetting: {
+    call: /\bwriteJsonSetting\s*(?:<[^(]*>)?\(/,
+    allowed: { patchJsonSetting: 'the patch door' },
+  },
+  patchJsonSetting: {
+    call: /\bpatchJsonSetting\s*(?:<[^(]*>)?\(/,
+    allowed: {
+      changeJsonSetting: 'every plain setter',
+      setTabooSettings: 'normalizes the list',
+      recordConsoleUpload: 'adds one mark',
+      forgetConsoleUploads: 'takes marks off',
+    },
+  },
+  UPSERT_SETTING: {
+    call: /\bUPSERT_SETTING\b/,
+    allowed: {
+      writeSetting: 'one whole value',
+      writeJsonSetting: 'inside the patch door',
+      updateInstanceSettings: 'the preferences',
+    },
+  },
+  writeSetting: {
+    call: /\bwriteSetting\s*\(/,
+    allowed: {
+      setMaxConcurrentJobs: 'a number, replaced whole',
+      setBuiltInStorePointer: 'an id, replaced whole',
+      setLastMaintenanceSweepAt: 'a timestamp, replaced whole',
+      markFileReferenceRetargetDone: 'a marker',
+      markFileReferenceSweepArchiveDone: 'a marker',
+      writeImportedInstanceSetting: 'an import replaces the value',
+    },
+  },
+}
+
+/** Which function of the module's index each use of `call` is in, declarations left out. */
+function callersOf(call: RegExp, source: string): string[] {
+  const callers: string[] = []
+  let current = '(module)'
+  for (const line of source.split('\n')) {
+    const declared = /^(?:export )?(?:async )?function (\w+)/.exec(line)
+    if (declared) current = declared[1]
+    const body = declared ? line.slice(declared[0].length) : line
+    if (/^const UPSERT_SETTING\b/.test(line)) continue
+    if (call.test(body)) callers.push(current)
+    if (line === '}') current = '(module)'
+  }
+  return callers
 }
 
 function offendersOf(pattern: RegExp, allowed: Record<string, string>, { moduleExempt = true } = {}): string[] {
@@ -83,6 +140,22 @@ describe('instance settings store chokepoint', () => {
     // Use a typed accessor in lib/instance-settings, or raw-sync.ts for a
     // synchronous start-up marker.
     expect(offendersOf(INSTANCE_SETTINGS_SQL, SQL_ALLOWED)).toEqual([])
+  })
+
+  it('a JSON setting is written only through patchJsonSetting, the preferences only through updateInstanceSettings', () => {
+    const index = stripComments(readSourceFiles({ roots: ['lib/instance-settings/index.ts'] })[0].text)
+    for (const [primitive, { call, allowed }] of Object.entries(WRITERS)) {
+      // To change part of a setting, go through changeJsonSetting; it reads what is stored inside the write.
+      expect({ primitive, callers: [...new Set(callersOf(call, index))].sort() }).toEqual({
+        primitive,
+        callers: Object.keys(allowed).sort(),
+      })
+    }
+    // The primitives stay private to the index.
+    expect(index).not.toMatch(/export\s+(?:async\s+)?(?:function|const)\s+(?:writeJsonSetting|patchJsonSetting|changeJsonSetting|writeSetting|UPSERT_SETTING)\b/)
+    expect(callersOf(WRITERS.writeJsonSetting.call, 'export async function setHistorySettings(v) {\n  return writeJsonSetting(KEY, S, v)\n}')).toEqual([
+      'setHistorySettings',
+    ])
   })
 
   it('every allowance still names something to allow', () => {

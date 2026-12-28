@@ -20,28 +20,19 @@ jest.mock('@/lib/database/manager', () => ({
   rawQuery: jest.fn(),
 }))
 
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__instanceSettingsDb),
+}))
+
 import { rawQuery } from '@/lib/database/manager'
 import {
   getTabooSettings,
   setTabooSettings,
   normalizeTabooPhrases,
 } from '@/lib/instance-settings'
+import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../helpers/instance-settings-table'
 
 const mockRawQuery = jest.mocked(rawQuery)
-
-/** Back the mocked rawQuery with a tiny in-memory key/value store. */
-function useMemoryStore(): Map<string, string> {
-  const store = new Map<string, string>()
-  mockRawQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
-    if (sql.trim().startsWith('SELECT')) {
-      const value = store.get((params as string[])[0])
-      return (value === undefined ? [] : [{ value }]) as never
-    }
-    store.set((params as string[])[0], (params as string[])[1])
-    return { changes: 1 } as never
-  })
-  return store
-}
 
 describe('taboo instance setting', () => {
   beforeEach(() => {
@@ -115,9 +106,13 @@ describe('taboo instance setting', () => {
   })
 
   describe('setTabooSettings', () => {
-    it('round-trips: what set writes, get reads back', async () => {
-      useMemoryStore()
+    let table: InstanceSettingsTable
+    beforeEach(() => {
+      table = openInstanceSettingsTable()
+    })
+    afterEach(() => table.close())
 
+    it('round-trips: what set writes, get reads back', async () => {
       await setTabooSettings({ phrases: ["that's not nothing", 'weight-bearing'] })
       await expect(getTabooSettings()).resolves.toEqual({
         phrases: ["that's not nothing", 'weight-bearing'],
@@ -125,8 +120,6 @@ describe('taboo instance setting', () => {
     })
 
     it('normalizes on write and returns exactly what was stored', async () => {
-      useMemoryStore()
-
       const saved = await setTabooSettings({
         phrases: ['  weight-bearing ', '', 'WEIGHT-BEARING', "that's not nothing"],
       })
@@ -136,25 +129,22 @@ describe('taboo instance setting', () => {
     })
 
     it('stores an empty list without complaint', async () => {
-      useMemoryStore()
-
       await expect(setTabooSettings({ phrases: [] })).resolves.toEqual({ phrases: [] })
       await expect(getTabooSettings()).resolves.toEqual({ phrases: [] })
     })
 
     it('rejects a phrase longer than 200 characters without writing', async () => {
       await expect(setTabooSettings({ phrases: ['x'.repeat(201)] })).rejects.toThrow()
-      expect(mockRawQuery).not.toHaveBeenCalled()
+      expect(table.text('taboo')).toBeUndefined()
     })
 
     it('rejects more than 500 phrases without writing', async () => {
       const tooMany = Array.from({ length: 501 }, (_, i) => `phrase ${i}`)
       await expect(setTabooSettings({ phrases: tooMany })).rejects.toThrow()
-      expect(mockRawQuery).not.toHaveBeenCalled()
+      expect(table.text('taboo')).toBeUndefined()
     })
 
     it('accepts exactly 500 phrases and a 200-character phrase', async () => {
-      useMemoryStore()
       const maxLength = 'x'.repeat(200)
       const atCap = [maxLength, ...Array.from({ length: 499 }, (_, i) => `phrase ${i}`)]
 

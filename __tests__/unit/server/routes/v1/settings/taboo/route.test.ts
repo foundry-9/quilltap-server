@@ -2,12 +2,9 @@
  * Tests for the instance-wide Taboo settings route
  * (GET / PUT /api/v1/settings/taboo).
  *
- * The accessors are mocked so no instance_settings row is touched, but the REAL
- * `TabooSettingsSchema` runs — PUT's contract is that it merges the body over
- * the current settings and validates the result, so the schema is the part
- * worth exercising. The normalization contract (what the response echoes) is
- * covered in the accessor suite; here the setter is a stub and the route is
- * only asked to hand its return value back.
+ * The accessors run for real over an in-memory `instance_settings` table: PUT's
+ * contract is what the row holds afterwards. The normalization rules themselves
+ * are covered in the accessor suite.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -31,15 +28,24 @@ jest.mock('@/lib/api/middleware', () => ({
       handler(req, { user: { id: 'user-1' }, repos: {} }),
 }));
 
-jest.mock('@/lib/instance-settings', () => ({
-  getTabooSettings: jest.fn(),
-  setTabooSettings: jest.fn(),
-  TabooSettingsSchema:
-    jest.requireActual('@/lib/schemas/settings.types').TabooSettingsSchema,
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__instanceSettingsDb),
 }));
+
+// The real reader and patch door over a real table, watched, so a test can
+// also make one of them throw.
+jest.mock('@/lib/instance-settings', () => {
+  const actual = jest.requireActual('@/lib/instance-settings');
+  return {
+    ...actual,
+    getTabooSettings: jest.fn(actual.getTabooSettings),
+    setTabooSettings: jest.fn(actual.setTabooSettings),
+  };
+});
 
 import { GET, PUT } from '@/server/routes/v1/settings/taboo/route';
 import { getTabooSettings, setTabooSettings } from '@/lib/instance-settings';
+import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../../../../helpers/instance-settings-table';
 
 const getSettings = getTabooSettings as jest.MockedFunction<typeof getTabooSettings>;
 const setSettings = setTabooSettings as jest.MockedFunction<typeof setTabooSettings>;
@@ -48,15 +54,24 @@ function req(body?: unknown) {
   return { url: 'http://localhost/api/v1/settings/x', json: async () => body } as never;
 }
 
+const actual = jest.requireActual('@/lib/instance-settings');
+const STORED = { phrases: ['tapestry'] };
+let table: InstanceSettingsTable;
+const stored = () => table.stored('taboo');
+
 beforeEach(() => {
   jest.clearAllMocks();
-  getSettings.mockResolvedValue({ phrases: [] });
-  // Stand in for the real setter, which stores and returns the normalized list.
-  setSettings.mockImplementation(async (value) => value);
+  getSettings.mockImplementation(actual.getTabooSettings);
+  setSettings.mockImplementation(actual.setTabooSettings);
+  table = openInstanceSettingsTable();
+  table.store('taboo', STORED);
 });
+
+afterEach(() => table.close());
 
 describe('GET', () => {
   it('returns an empty list when nothing is forbidden', async () => {
+    table.store('taboo', { phrases: [] });
     const res = await GET({} as never);
 
     expect(res.status).toBe(200);
@@ -98,12 +113,10 @@ describe('PUT', () => {
 
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ phrases });
-    expect(setSettings).toHaveBeenCalledWith({ phrases });
+    expect(stored()).toEqual({ phrases });
   });
 
   it('echoes the NORMALIZED list the setter stored, not the submitted one', async () => {
-    setSettings.mockResolvedValue({ phrases: ['weight-bearing'] });
-
     const res = await PUT(req({ phrases: ['weight-bearing', 'WEIGHT-BEARING'] }));
 
     await expect(res.json()).resolves.toEqual({ phrases: ['weight-bearing'] });
@@ -111,27 +124,27 @@ describe('PUT', () => {
 
   it('merges the body over the current settings rather than replacing them', async () => {
     // An empty body must not wipe the stored list.
-    getSettings.mockResolvedValue({ phrases: ['weight-bearing'] });
+    table.store('taboo', { phrases: ['weight-bearing'] });
 
     const res = await PUT(req({}));
 
     await expect(res.json()).resolves.toEqual({ phrases: ['weight-bearing'] });
-    expect(setSettings).toHaveBeenCalledWith({ phrases: ['weight-bearing'] });
+    expect(stored()).toEqual({ phrases: ['weight-bearing'] });
   });
 
   it('clears the list when handed an explicit empty array', async () => {
-    getSettings.mockResolvedValue({ phrases: ['weight-bearing'] });
+    table.store('taboo', { phrases: ['weight-bearing'] });
 
     const res = await PUT(req({ phrases: [] }));
 
     await expect(res.json()).resolves.toEqual({ phrases: [] });
-    expect(setSettings).toHaveBeenCalledWith({ phrases: [] });
+    expect(stored()).toEqual({ phrases: [] });
   });
 
   it('trims phrases through the schema before they reach the setter', async () => {
     await PUT(req({ phrases: ['  weight-bearing  '] }));
 
-    expect(setSettings).toHaveBeenCalledWith({ phrases: ['weight-bearing'] });
+    expect(stored()).toEqual({ phrases: ['weight-bearing'] });
   });
 
   it.each([
@@ -146,15 +159,14 @@ describe('PUT', () => {
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(body.error).toBe('Validation error');
-    expect(setSettings).not.toHaveBeenCalled();
+    expect(stored()).toEqual(STORED);
   });
 
   it('accepts the boundary sizes', async () => {
     await PUT(req({ phrases: ['x'.repeat(200)] }));
+    expect(stored()).toEqual({ phrases: ['x'.repeat(200)] });
     await PUT(req({ phrases: Array.from({ length: 500 }, (_, i) => `phrase ${i}`) }));
-
-    expect(setSettings).toHaveBeenNthCalledWith(1, { phrases: ['x'.repeat(200)] });
-    expect(setSettings.mock.calls[1][0].phrases).toHaveLength(500);
+    expect(stored().phrases).toHaveLength(500);
   });
 
   it('500s when the write throws', async () => {
@@ -179,13 +191,13 @@ describe('PUT', () => {
     // not turned into a 500 here.
     const bad = { url: 'http://localhost/api/v1/settings/x', json: async () => { throw new SyntaxError('bad json'); } };
     await expect(PUT(bad as never)).rejects.toThrow('bad json');
-    expect(setSettings).not.toHaveBeenCalled();
+    expect(stored()).toEqual(STORED);
   });
 
   it('refuses an unknown ?action= without writing', async () => {
     const url = 'http://localhost/api/v1/settings/taboo?action=typo';
     const res = await PUT({ url, method: 'PUT', json: async () => ({}) } as never);
     expect(res.status).toBe(400);
-    expect(setSettings).not.toHaveBeenCalled();
+    expect(stored()).toEqual(STORED);
   });
 });

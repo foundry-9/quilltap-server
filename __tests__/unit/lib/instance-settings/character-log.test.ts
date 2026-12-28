@@ -19,39 +19,27 @@ jest.mock('@/lib/database/manager', () => ({
   rawQuery: jest.fn(),
 }))
 
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__instanceSettingsDb),
+}))
+
 import { rawQuery } from '@/lib/database/manager'
 import {
   getCharacterLogSettings,
   setCharacterLogSettings,
   listPortableInstanceSettings,
 } from '@/lib/instance-settings'
+import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../helpers/instance-settings-table'
 
 const mockRawQuery = jest.mocked(rawQuery)
 
-/** Back `rawQuery` with a tiny in-memory key/value table. */
-function useStore(): Map<string, string> {
-  const store = new Map<string, string>()
-  mockRawQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
-    const text = sql.trim()
-    if (text.startsWith('SELECT "key", "value"')) {
-      return [...store.entries()]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([key, value]) => ({ key, value })) as never
-    }
-    if (text.startsWith('SELECT')) {
-      const value = store.get((params as string[])[0])
-      return (value === undefined ? [] : [{ value }]) as never
-    }
-    store.set((params as string[])[0], (params as string[])[1])
-    return { changes: 1 } as never
-  })
-  return store
-}
-
 describe('characterLog instance setting', () => {
+  let table: InstanceSettingsTable
   beforeEach(() => {
     jest.clearAllMocks()
+    table = openInstanceSettingsTable()
   })
+  afterEach(() => table.close())
 
   describe('getCharacterLogSettings', () => {
     it('keeps every line (0) when the setting is unset', async () => {
@@ -82,15 +70,12 @@ describe('characterLog instance setting', () => {
 
   describe('setCharacterLogSettings', () => {
     it('round-trips under the characterLog key and echoes what it stored', async () => {
-      const store = useStore()
-
       await expect(setCharacterLogSettings({ retentionDays: 365 })).resolves.toEqual({ retentionDays: 365 })
-      expect(JSON.parse(store.get('characterLog')!)).toEqual({ retentionDays: 365 })
+      expect(table.stored('characterLog')).toEqual({ retentionDays: 365 })
       await expect(getCharacterLogSettings()).resolves.toEqual({ retentionDays: 365 })
     })
 
     it('accepts both ends of the range', async () => {
-      useStore()
       await expect(setCharacterLogSettings({ retentionDays: 0 })).resolves.toEqual({ retentionDays: 0 })
       await expect(setCharacterLogSettings({ retentionDays: 3650 })).resolves.toEqual({ retentionDays: 3650 })
     })
@@ -99,14 +84,13 @@ describe('characterLog instance setting', () => {
       await expect(setCharacterLogSettings({ retentionDays: -1 })).rejects.toThrow()
       await expect(setCharacterLogSettings({ retentionDays: 3651 })).rejects.toThrow()
       await expect(setCharacterLogSettings({ retentionDays: 1.5 })).rejects.toThrow()
-      expect(mockRawQuery).not.toHaveBeenCalled()
+      expect(table.text('characterLog')).toBeUndefined()
     })
   })
 
   it('travels in the instance-settings export', async () => {
-    const store = useStore()
-    store.set('characterLog', JSON.stringify({ retentionDays: 30 }))
-    store.set('highest_app_version', '"4.17.0"')
+    table.store('characterLog', { retentionDays: 30 })
+    table.storeText('highest_app_version', '"4.17.0"')
 
     const rows = await listPortableInstanceSettings()
 

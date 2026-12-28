@@ -3,8 +3,6 @@
  * over a real SQLite table.
  */
 
-import path from 'path'
-import { rawQuery } from '@/lib/database/manager'
 import {
   InstanceSettingsWriteInChildError,
   forgetConsoleUploads,
@@ -13,13 +11,16 @@ import {
   recordConsoleUpload,
 } from '@/lib/instance-settings'
 import { isJobChild } from '@/lib/process/runtime'
+import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../helpers/instance-settings-table'
+
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__instanceSettingsDb),
+}))
 
 jest.mock('@/lib/process/runtime', () => ({
   ...jest.requireActual('@/lib/process/runtime'),
   isJobChild: jest.fn(() => false),
 }))
-
-const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'))
 
 const entry = (name: string) => ({
   folder: 'Brahma',
@@ -28,20 +29,15 @@ const entry = (name: string) => ({
   uploadedAt: '2026-06-01T00:00:00.000Z',
 })
 
-let db: any
+let table: InstanceSettingsTable
 
 beforeEach(() => {
   jest.clearAllMocks()
   jest.mocked(isJobChild).mockReturnValue(false)
-  db = new Database(':memory:')
-  db.exec('CREATE TABLE "instance_settings" ("key" TEXT PRIMARY KEY, "value" TEXT NOT NULL)')
-  jest.mocked(rawQuery).mockImplementation((async (sql: string, params: unknown[] = []) => {
-    const statement = db.prepare(sql)
-    return statement.reader ? statement.all(...params) : (statement.run(...params), [])
-  }) as never)
+  table = openInstanceSettingsTable()
 })
 
-afterEach(() => db.close())
+afterEach(() => table.close())
 
 describe('the console upload ledger', () => {
   it('is empty before anything is uploaded', async () => {
@@ -64,8 +60,17 @@ describe('the console upload ledger', () => {
     await expect(getConsoleUploads()).resolves.toEqual({ b: entry('b.png') })
   })
 
+  it('writes nothing when there is nothing to forget', async () => {
+    await recordConsoleUpload('a', entry('a.png'))
+    const before = table.text('consoleUploads')
+    await forgetConsoleUploads(['never-there'])
+    expect(table.text('consoleUploads')).toBe(before)
+    await forgetConsoleUploads([])
+    expect(table.text('consoleUploads')).toBe(before)
+  })
+
   it('reads an unreadable ledger as empty, so its files are kept', async () => {
-    db.prepare('INSERT INTO "instance_settings" VALUES (?, ?)').run('consoleUploads', '{not json')
+    table.storeText('consoleUploads', '{not json')
     await expect(getConsoleUploads()).resolves.toEqual({})
   })
 

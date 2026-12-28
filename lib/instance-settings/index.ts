@@ -21,6 +21,7 @@
  */
 
 import { randomUUID } from 'crypto';
+import type { Database as DatabaseType } from 'better-sqlite3';
 import type { z } from 'zod';
 import { rawQuery } from '@/lib/database/manager';
 import { sqlInList } from '@/lib/database/backends/sqlite/in-list';
@@ -34,10 +35,12 @@ import {
   InstanceSettingsSchema,
   PREFERENCE_GROUP_KEYS,
   PREFERENCE_KEYS,
+  PREFERENCE_VALUE_KEYS,
   classOfInstanceSettingKey,
   defaultInstanceSettings,
   type ConsoleUploadEntry,
   type ConsoleUploads,
+  type InstanceSettingKey,
   type InstanceSettings,
   type InstanceSettingsField,
   type InstanceSettingsPatch,
@@ -53,6 +56,7 @@ import {
 } from './preference-rows';
 import { isPortableInstanceSettingKey } from './portable';
 import { publishSettingsChanged } from './realtime';
+import { salvageSetting } from './salvage';
 import {
   BrahmaConsoleSettingsSchema,
   type BrahmaConsoleSettings,
@@ -131,10 +135,15 @@ const DEFAULT_WEB_SEARCH_SETTINGS = DEFAULTS.webSearch.default as WebSearchSetti
 const DEFAULT_CHARACTER_LOG_SETTINGS = DEFAULTS.characterLog.default as CharacterLogSettings;
 const DEFAULT_TABOO_SETTINGS = DEFAULTS.taboo.default as TabooSettings;
 
+const SELECT_SETTING = 'SELECT "value" FROM "instance_settings" WHERE "key" = ?';
+const UPSERT_SETTING =
+  'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ' +
+  'ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"';
+
 async function readSetting(key: string): Promise<string | null> {
   try {
     const rows = (await rawQuery<Array<{ value: string }>>(
-      'SELECT "value" FROM "instance_settings" WHERE "key" = ?',
+      SELECT_SETTING,
       [key],
     )) ?? [];
     return rows[0]?.value ?? null;
@@ -153,7 +162,7 @@ async function readSetting(key: string): Promise<string | null> {
  */
 async function readSettingOrThrow(key: string): Promise<string | null> {
   const rows = (await rawQuery<Array<{ value: string }>>(
-    'SELECT "value" FROM "instance_settings" WHERE "key" = ?',
+    SELECT_SETTING,
     [key],
   )) ?? [];
   return rows[0]?.value ?? null;
@@ -161,11 +170,7 @@ async function readSettingOrThrow(key: string): Promise<string | null> {
 
 /** Write one key, and tell every open window unless it is a `state` key. */
 async function writeSetting(key: string, value: string): Promise<void> {
-  await rawQuery(
-    'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ' +
-      'ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"',
-    [key, value],
-  );
+  await rawQuery(UPSERT_SETTING, [key, value]);
   if (classOfInstanceSettingKey(key) !== 'state') publishSettingsChanged([key]);
 }
 
@@ -220,13 +225,82 @@ async function readJsonSettingOrThrow<T>(
 }
 
 /**
- * Validate `value` against `schema` and persist it as JSON. Returns the
- * validated value — what the row now holds — so setters can echo it back.
+ * Validate `value` against `schema` and write it as JSON on the connection of
+ * the transaction it is part of. Returns the validated value: what the row now
+ * holds. Only {@link patchJsonSetting} calls it.
  */
-async function writeJsonSetting<T>(key: string, schema: z.ZodType<T>, value: T): Promise<T> {
+function writeJsonSetting<T>(db: DatabaseType, key: string, schema: z.ZodType<T>, value: T): T {
   const validated = schema.parse(value);
-  await writeSetting(key, JSON.stringify(validated));
+  db.prepare(UPSERT_SETTING).run(key, JSON.stringify(validated));
   return validated;
+}
+
+/** `current` with the fields of `patch` laid over it. A field that is `undefined` was not sent. */
+function withFields<T extends object>(current: T, patch: Partial<T>): T {
+  const sent = Object.fromEntries(Object.entries(patch ?? {}).filter(([, value]) => value !== undefined));
+  return { ...current, ...sent };
+}
+
+/**
+ * Change a JSON setting: the one door for a write that depends on what is
+ * stored. The strict read, `change`, the validation and the write are one
+ * transaction on the settings write chain, so no other save comes between
+ * them.
+ *
+ * - A read that fails throws, and nothing is written.
+ * - A key that was never written starts from `defaults`.
+ * - A stored value its schema refuses starts from its good fields
+ *   ({@link salvageSetting}).
+ * - A result its schema refuses is a `ZodError`, and nothing is written.
+ * - `change` must be synchronous. Handing back `current` itself means there is
+ *   nothing to change, and nothing is written.
+ *
+ * Returns what the row now holds. Every open window is told, unless the key is
+ * a `state` key. Parent only: in the job child it throws
+ * {@link InstanceSettingsWriteInChildError}.
+ */
+async function patchJsonSetting<T extends object>(
+  key: InstanceSettingKey,
+  schema: z.ZodType<T>,
+  defaults: T,
+  change: (current: T) => T,
+): Promise<T> {
+  if (isJobChild()) {
+    logger.warn('[InstanceSettings] Refused a settings write in the job child', { fields: [key] });
+    throw new InstanceSettingsWriteInChildError([key]);
+  }
+  const { runAtomicallyOnMainDb } = await loadMainDb();
+  const { saved, written } = await settingsWriteChain('instance', async () =>
+    runAtomicallyOnMainDb('Instance settings', (db) => {
+      const row = db.prepare(SELECT_SETTING).get(key) as { value: string } | undefined;
+      const current = row ? salvageSetting(key, schema, defaults, row.value) : structuredClone(defaults);
+      const next = change(current);
+      if (next === current) return { saved: current, written: false };
+      return { saved: writeJsonSetting(db, key, schema, next), written: true };
+    }),
+  );
+  logger.debug('[InstanceSettings] Patched a setting', { key, written });
+  if (written && classOfInstanceSettingKey(key) !== 'state') publishSettingsChanged([key]);
+  return saved;
+}
+
+/**
+ * A change to a setting: the fields to set, or a function of the value as it
+ * stands when the write runs. The function answers the fields to set, so a
+ * whole object made from an earlier read is never what is written.
+ */
+export type SettingChange<T extends object> = Partial<T> | ((current: T) => Partial<T>);
+
+/** Lay a {@link SettingChange} over a setting through {@link patchJsonSetting}. */
+function changeJsonSetting<T extends object>(
+  key: InstanceSettingKey,
+  schema: z.ZodType<T>,
+  defaults: T,
+  change: SettingChange<T>,
+): Promise<T> {
+  return patchJsonSetting(key, schema, defaults, (current) =>
+    withFields(current, typeof change === 'function' ? change(current) : change),
+  );
 }
 
 /**
@@ -265,8 +339,15 @@ export async function getMemoryExtractionLimits(): Promise<MemoryExtractionLimit
   );
 }
 
-export async function setMemoryExtractionLimits(value: MemoryExtractionLimits): Promise<void> {
-  await writeJsonSetting(KEY_MEMORY_EXTRACTION_LIMITS, MemoryExtractionLimitsSchema, value);
+export async function setMemoryExtractionLimits(
+  change: SettingChange<MemoryExtractionLimits>,
+): Promise<MemoryExtractionLimits> {
+  return changeJsonSetting(
+    KEY_MEMORY_EXTRACTION_LIMITS,
+    MemoryExtractionLimitsSchema,
+    DEFAULT_MEMORY_EXTRACTION_LIMITS,
+    change,
+  );
 }
 
 /**
@@ -279,8 +360,10 @@ export async function getMemoryRecallSettings(): Promise<MemoryRecallSettings> {
   return readJsonSetting(KEY_MEMORY_RECALL, MemoryRecallSettingsSchema, DEFAULT_MEMORY_RECALL_SETTINGS);
 }
 
-export async function setMemoryRecallSettings(value: MemoryRecallSettings): Promise<void> {
-  await writeJsonSetting(KEY_MEMORY_RECALL, MemoryRecallSettingsSchema, value);
+export async function setMemoryRecallSettings(
+  change: SettingChange<MemoryRecallSettings>,
+): Promise<MemoryRecallSettings> {
+  return changeJsonSetting(KEY_MEMORY_RECALL, MemoryRecallSettingsSchema, DEFAULT_MEMORY_RECALL_SETTINGS, change);
 }
 
 /**
@@ -296,13 +379,14 @@ export async function getMemoryConsolidationSettings(): Promise<MemoryConsolidat
 }
 
 export async function setMemoryConsolidationSettings(
-  value: Partial<MemoryConsolidationSettings>,
+  change: SettingChange<MemoryConsolidationSettings>,
 ): Promise<MemoryConsolidationSettings> {
-  const current = await getMemoryConsolidationSettings();
-  return writeJsonSetting(KEY_MEMORY_CONSOLIDATION, MemoryConsolidationSettingsSchema, {
-    ...current,
-    ...value,
-  });
+  return changeJsonSetting(
+    KEY_MEMORY_CONSOLIDATION,
+    MemoryConsolidationSettingsSchema,
+    DEFAULT_MEMORY_CONSOLIDATION_SETTINGS,
+    change,
+  );
 }
 
 /**
@@ -318,13 +402,14 @@ export async function getMemoryExtractionModeSettings(): Promise<MemoryExtractio
 }
 
 export async function setMemoryExtractionModeSettings(
-  value: Partial<MemoryExtractionModeSettings>,
+  change: SettingChange<MemoryExtractionModeSettings>,
 ): Promise<MemoryExtractionModeSettings> {
-  const current = await getMemoryExtractionModeSettings();
-  return writeJsonSetting(KEY_MEMORY_EXTRACTION_MODE, MemoryExtractionModeSettingsSchema, {
-    ...current,
-    ...value,
-  });
+  return changeJsonSetting(
+    KEY_MEMORY_EXTRACTION_MODE,
+    MemoryExtractionModeSettingsSchema,
+    DEFAULT_MEMORY_EXTRACTION_MODE_SETTINGS,
+    change,
+  );
 }
 
 /**
@@ -343,13 +428,14 @@ export async function getMemoryMaintenanceSettings(): Promise<MemoryMaintenanceS
 }
 
 export async function setMemoryMaintenanceSettings(
-  value: Partial<MemoryMaintenanceSettings>,
+  change: SettingChange<MemoryMaintenanceSettings>,
 ): Promise<MemoryMaintenanceSettings> {
-  const current = await getMemoryMaintenanceSettings();
-  return writeJsonSetting(KEY_MEMORY_MAINTENANCE, MemoryMaintenanceSettingsSchema, {
-    ...current,
-    ...value,
-  });
+  return changeJsonSetting(
+    KEY_MEMORY_MAINTENANCE,
+    MemoryMaintenanceSettingsSchema,
+    DEFAULT_MEMORY_MAINTENANCE_SETTINGS,
+    change,
+  );
 }
 
 /**
@@ -374,9 +460,9 @@ export async function getDataRetentionSettingsOrThrow(): Promise<DataRetentionSe
 
 /** Persist the data-retention settings; returns exactly what was stored. */
 export async function setDataRetentionSettings(
-  value: DataRetentionSettings,
+  change: SettingChange<DataRetentionSettings>,
 ): Promise<DataRetentionSettings> {
-  return writeJsonSetting(KEY_DATA_RETENTION, DataRetentionSettingsSchema, value);
+  return changeJsonSetting(KEY_DATA_RETENTION, DataRetentionSettingsSchema, DEFAULT_DATA_RETENTION_SETTINGS, change);
 }
 
 /**
@@ -401,9 +487,14 @@ export async function getCharacterLogSettings(): Promise<CharacterLogSettings> {
 
 /** Persist the characters' Log retention; returns exactly what was stored. */
 export async function setCharacterLogSettings(
-  value: CharacterLogSettings,
+  change: SettingChange<CharacterLogSettings>,
 ): Promise<CharacterLogSettings> {
-  const validated = await writeJsonSetting(KEY_CHARACTER_LOG, CharacterLogSettingsSchema, value);
+  const validated = await changeJsonSetting(
+    KEY_CHARACTER_LOG,
+    CharacterLogSettingsSchema,
+    DEFAULT_CHARACTER_LOG_SETTINGS,
+    change,
+  );
   logger.debug('[InstanceSettings] Wrote character log settings', {
     retentionDays: validated.retentionDays,
   });
@@ -427,9 +518,14 @@ export async function getCharacterGenerationSettings(): Promise<CharacterGenerat
 
 /** Persist the character generators' settings; returns exactly what was stored. */
 export async function setCharacterGenerationSettings(
-  value: CharacterGenerationSettings,
+  change: SettingChange<CharacterGenerationSettings>,
 ): Promise<CharacterGenerationSettings> {
-  return writeJsonSetting(KEY_CHARACTER_GENERATION, CharacterGenerationSettingsSchema, value);
+  return changeJsonSetting(
+    KEY_CHARACTER_GENERATION,
+    CharacterGenerationSettingsSchema,
+    DEFAULT_CHARACTER_GENERATION_SETTINGS,
+    change,
+  );
 }
 
 /**
@@ -449,9 +545,14 @@ export async function getChatParallelCallsSettings(): Promise<ChatParallelCallsS
 
 /** Persist the chat parallel-call settings; returns exactly what was stored. */
 export async function setChatParallelCallsSettings(
-  value: ChatParallelCallsSettings,
+  change: SettingChange<ChatParallelCallsSettings>,
 ): Promise<ChatParallelCallsSettings> {
-  return writeJsonSetting(KEY_CHAT_PARALLEL_CALLS, ChatParallelCallsSettingsSchema, value);
+  return changeJsonSetting(
+    KEY_CHAT_PARALLEL_CALLS,
+    ChatParallelCallsSettingsSchema,
+    DEFAULT_CHAT_PARALLEL_CALLS_SETTINGS,
+    change,
+  );
 }
 
 /**
@@ -465,8 +566,8 @@ export async function getWebSearchSettings(): Promise<WebSearchSettings> {
 }
 
 /** Persist the web search settings; returns exactly what was stored. */
-export async function setWebSearchSettings(value: WebSearchSettings): Promise<WebSearchSettings> {
-  return writeJsonSetting(KEY_WEB_SEARCH, WebSearchSettingsSchema, value);
+export async function setWebSearchSettings(change: SettingChange<WebSearchSettings>): Promise<WebSearchSettings> {
+  return changeJsonSetting(KEY_WEB_SEARCH, WebSearchSettingsSchema, DEFAULT_WEB_SEARCH_SETTINGS, change);
 }
 
 /**
@@ -486,8 +587,8 @@ export async function getHistorySettings(): Promise<HistorySettings> {
 }
 
 /** Persist the running history's settings; returns exactly what was stored. */
-export async function setHistorySettings(value: HistorySettings): Promise<HistorySettings> {
-  return writeJsonSetting(KEY_HISTORY, HistorySettingsSchema, value);
+export async function setHistorySettings(change: SettingChange<HistorySettings>): Promise<HistorySettings> {
+  return changeJsonSetting(KEY_HISTORY, HistorySettingsSchema, DEFAULT_HISTORY_SETTINGS, change);
 }
 
 /** Calliope's settings: her default engine and her turn budget (defaults when unwritten). */
@@ -496,15 +597,15 @@ export async function getCalliopeSettings(): Promise<CalliopeSettings> {
 }
 
 /** Persist Calliope's settings; returns exactly what was stored. */
-export async function setCalliopeSettings(value: CalliopeSettings): Promise<CalliopeSettings> {
-  return writeJsonSetting(KEY_CALLIOPE, CalliopeSettingsSchema, value);
+export async function setCalliopeSettings(change: SettingChange<CalliopeSettings>): Promise<CalliopeSettings> {
+  return changeJsonSetting(KEY_CALLIOPE, CalliopeSettingsSchema, DEFAULT_CALLIOPE_SETTINGS, change);
 }
 
 /** Persist the Brahma Console settings; returns exactly what was stored. */
 export async function setBrahmaConsoleSettings(
-  value: BrahmaConsoleSettings,
+  change: SettingChange<BrahmaConsoleSettings>,
 ): Promise<BrahmaConsoleSettings> {
-  return writeJsonSetting(KEY_BRAHMA_CONSOLE, BrahmaConsoleSettingsSchema, value);
+  return changeJsonSetting(KEY_BRAHMA_CONSOLE, BrahmaConsoleSettingsSchema, DEFAULT_BRAHMA_CONSOLE_SETTINGS, change);
 }
 
 /**
@@ -552,12 +653,11 @@ export async function getTabooSettings(): Promise<TabooSettings> {
  * the PUT route, and through it the settings UI — echo the normalized list
  * rather than the raw one they submitted.
  */
-export async function setTabooSettings(value: TabooSettings): Promise<TabooSettings> {
-  const normalized: TabooSettings = {
-    ...value,
-    phrases: normalizeTabooPhrases(value.phrases ?? []),
-  };
-  const validated = await writeJsonSetting(KEY_TABOO, TabooSettingsSchema, normalized);
+export async function setTabooSettings(change: SettingChange<TabooSettings>): Promise<TabooSettings> {
+  const validated = await patchJsonSetting(KEY_TABOO, TabooSettingsSchema, DEFAULT_TABOO_SETTINGS, (current) => {
+    const merged = withFields(current, typeof change === 'function' ? change(current) : change);
+    return { ...merged, phrases: normalizeTabooPhrases(merged.phrases) };
+  });
   logger.debug('[InstanceSettings] Wrote taboo settings', {
     phraseCount: validated.phrases.length,
   });
@@ -740,9 +840,6 @@ export async function getOrCreateWorkspaceScopeId(): Promise<string | null> {
   }
 }
 
-/** One change to the console upload ledger at a time: each is a read and a write. */
-const consoleUploadsLock = createKeyedLock('instance-settings.console-uploads');
-
 /**
  * The files the consoles' composers uploaded that the daily maintenance has
  * not settled yet, by link id (#1055). An unreadable ledger reads as empty:
@@ -753,16 +850,13 @@ export async function getConsoleUploads(): Promise<ConsoleUploads> {
 }
 
 /**
- * Mark a stored file as a console upload. Parent only: in the job child it
+ * Mark a stored file as a console upload. A ledger that cannot be read is left
+ * as it is, and the call throws. Parent only: in the job child it
  * throws {@link InstanceSettingsWriteInChildError}.
  */
 export async function recordConsoleUpload(linkId: string, entry: ConsoleUploadEntry): Promise<void> {
-  if (isJobChild()) throw new InstanceSettingsWriteInChildError([KEY_CONSOLE_UPLOADS]);
-  await consoleUploadsLock('ledger', async () => {
-    const uploads = await getConsoleUploads();
-    await writeJsonSetting(KEY_CONSOLE_UPLOADS, ConsoleUploadsSchema, { ...uploads, [linkId]: entry });
-    logger.debug('[InstanceSettings] Recorded a console upload', { linkId, folder: entry.folder });
-  });
+  await patchJsonSetting(KEY_CONSOLE_UPLOADS, ConsoleUploadsSchema, {}, (uploads) => ({ ...uploads, [linkId]: entry }));
+  logger.debug('[InstanceSettings] Recorded a console upload', { linkId, folder: entry.folder });
 }
 
 /**
@@ -772,17 +866,17 @@ export async function recordConsoleUpload(linkId: string, entry: ConsoleUploadEn
 export async function forgetConsoleUploads(linkIds: readonly string[]): Promise<void> {
   if (isJobChild()) throw new InstanceSettingsWriteInChildError([KEY_CONSOLE_UPLOADS]);
   if (linkIds.length === 0) return;
-  await consoleUploadsLock('ledger', async () => {
-    const settled = new Set(linkIds);
-    const entries = Object.entries(await getConsoleUploads());
-    const left = entries.filter(([linkId]) => !settled.has(linkId));
-    if (left.length === entries.length) return;
-    await writeJsonSetting(KEY_CONSOLE_UPLOADS, ConsoleUploadsSchema, Object.fromEntries(left));
-    logger.debug('[InstanceSettings] Forgot settled console uploads', {
-      forgotten: entries.length - left.length,
-      left: left.length,
-    });
+  const settled = new Set(linkIds);
+  let forgotten = 0;
+  const left = await patchJsonSetting<ConsoleUploads>(KEY_CONSOLE_UPLOADS, ConsoleUploadsSchema, {}, (uploads) => {
+    const entries = Object.entries(uploads);
+    const kept = entries.filter(([linkId]) => !settled.has(linkId));
+    forgotten = entries.length - kept.length;
+    return forgotten === 0 ? uploads : Object.fromEntries(kept);
   });
+  if (forgotten > 0) {
+    logger.debug('[InstanceSettings] Forgot settled console uploads', { forgotten, left: Object.keys(left).length });
+  }
 }
 
 /**
@@ -858,9 +952,10 @@ export async function writeImportedInstanceSetting(key: string, value: unknown):
 // ============================================================================
 
 /**
- * Thrown by {@link updateInstanceSettings} in the forked job child, before it
- * touches the database. The parent is the only database writer, and a job
- * that changed a setting could not read its own write back.
+ * Thrown by {@link updateInstanceSettings}, and by every setter of a JSON
+ * setting, in the forked job child, before it touches the database. The parent
+ * is the only database writer, and a job that changed a setting could not read
+ * its own write back.
  */
 export class InstanceSettingsWriteInChildError extends Error {
   constructor(fields: readonly string[]) {
@@ -878,9 +973,6 @@ const InstanceSettingsPatchSchema = patchSchemaOf(InstanceSettingsSchema);
 const PREFERENCE_KEY_LIST = sqlInList(PREFERENCE_KEYS);
 const SELECT_PREFERENCES =
   `SELECT "key", "value" FROM "instance_settings" WHERE "key" IN ${PREFERENCE_KEY_LIST.sql}`;
-const UPSERT_SETTING =
-  'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ' +
-  'ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"';
 
 /** One settings write at a time for the instance. */
 const settingsWriteChain = createKeyedLock('instance-settings.update');
@@ -949,21 +1041,45 @@ export async function getInstanceSettingsOrThrow(
 }
 
 /**
+ * The settings a change starts from: what the reader answers, but with the
+ * good fields of a damaged one-column value instead of its default. (The
+ * reader already takes a group field by field.)
+ */
+function settingsToChange(stored: ReadonlyMap<string, string>): InstanceSettings {
+  const settings = assembleInstanceSettings([...stored].map(([key, value]) => ({ key, value }))) as Record<string, unknown>;
+  for (const key of PREFERENCE_VALUE_KEYS) {
+    const raw = stored.get(key);
+    if (raw === undefined) continue;
+    const entry = INSTANCE_SETTING_KEYS[key];
+    settings[key] = salvageSetting(key, entry.schema, entry.default, raw);
+  }
+  return settings as InstanceSettings;
+}
+
+/**
  * Write a patch of instance-wide preferences and return the new settings.
  * A one-column field is replaced whole (a nested object included); the
  * fields of a group key are written one by one over what is stored. Each
  * value is validated against its schema first, and every touched key is
  * written in one transaction; writes for the instance are serialized. Every
  * open window is then told to read its settings again. Parent only: in the job child it throws {@link InstanceSettingsWriteInChildError}.
+ *
+ * A patch that depends on what is stored (part of a one-column value) is a
+ * function of the settings as they stand inside the transaction, never an
+ * object made from an earlier read. Such a function is given the good fields
+ * of a damaged value ({@link salvageSetting}), and must be synchronous.
  */
-export async function updateInstanceSettings(patch: InstanceSettingsPatch): Promise<InstanceSettings> {
-  const fields = Object.keys(patch);
+export async function updateInstanceSettings(
+  change: InstanceSettingsPatch | ((current: InstanceSettings) => InstanceSettingsPatch),
+): Promise<InstanceSettings> {
+  let fields = typeof change === 'function' ? [] : Object.keys(change);
   if (isJobChild()) {
     logger.warn('[InstanceSettings] Refused a settings write in the job child', { fields });
     throw new InstanceSettingsWriteInChildError(fields);
   }
-  const validated = InstanceSettingsPatchSchema.parse(patch) as InstanceSettingsPatch;
-  logger.debug('[InstanceSettings] Updating instance settings', { fields });
+  // A ready-made patch is refused before the database is touched.
+  const ready = typeof change === 'function' ? null : (InstanceSettingsPatchSchema.parse(change) as InstanceSettingsPatch);
+  logger.debug('[InstanceSettings] Updating instance settings', { fields, fromCurrent: ready === null });
   const { runAtomicallyOnMainDb } = await loadMainDb();
   const updated = await settingsWriteChain('instance', async () =>
     runAtomicallyOnMainDb('Instance settings', (db) => {
@@ -982,7 +1098,12 @@ export async function updateInstanceSettings(patch: InstanceSettingsPatch): Prom
           logger.warn('[InstanceSettings] A stored preference group is not valid JSON; rewriting it', { key: group });
         }
       }
-      const values = preferenceValuesOfPatch(validated, currentGroups);
+      let validated = ready;
+      if (typeof change === 'function') {
+        validated = InstanceSettingsPatchSchema.parse(change(settingsToChange(stored))) as InstanceSettingsPatch;
+        fields = Object.keys(validated);
+      }
+      const values = preferenceValuesOfPatch(validated ?? {}, currentGroups);
       const upsert = db.prepare(UPSERT_SETTING);
       for (const [key, value] of values) upsert.run(key, encodePreferenceValue(value));
       logger.debug('[InstanceSettings] Wrote instance settings', { keys: [...values.keys()] });

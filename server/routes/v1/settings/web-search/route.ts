@@ -21,23 +21,26 @@ import {
   setWebSearchSettings,
   WebSearchSettingsSchema,
 } from '@/lib/instance-settings';
+import { patchSchemaOf } from '@/lib/schemas/patch-schema';
 import { listWebSearchProviders } from '@/lib/tools/handlers/web-search-handler';
 import { InstalledSearchProviderNameSchema } from '@/lib/tools/web-search-provider-name';
 
 /**
- * The stored shape, with the name checked against the installed providers on
- * write (400 for a name no plugin answers to). `null` (automatic) is always
- * accepted, so a choice whose plugin was since removed can be cleared.
+ * What a PUT may send: the stored shape, with the name checked against the
+ * installed providers (400 for a name no plugin answers to). `null`
+ * (automatic) is always accepted, so a choice whose plugin was since removed
+ * can be cleared. Only the body is checked, never what is stored.
  */
-const WebSearchSettingsWriteSchema = WebSearchSettingsSchema.extend({
-  providerName: InstalledSearchProviderNameSchema.nullable().optional(),
-});
+const WebSearchSettingsWriteSchema = patchSchemaOf(
+  WebSearchSettingsSchema.extend({
+    providerName: InstalledSearchProviderNameSchema.nullable().optional(),
+  }),
+);
 
 export const { GET, PUT } = createInstanceSettingHandlers({
   label: 'web-search',
   get: getWebSearchSettings,
-  set: setWebSearchSettings,
-  schema: WebSearchSettingsWriteSchema,
+  patch: async (body) => setWebSearchSettings(WebSearchSettingsWriteSchema.parse(body)),
   logSummary: (settings) => ({ providerName: settings.providerName ?? null }),
   extras: async () => ({ providers: await listWebSearchProviders() }),
 });

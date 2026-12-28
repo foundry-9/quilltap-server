@@ -834,11 +834,10 @@ async function handleWriteMaintenanceConfig(req: Request) {
 
   // Per-phase toggles merge into the stored ones, so a card can send one.
   const { phases, ...rest } = parsed.data;
-  const current = phases ? await getMemoryMaintenanceSettings() : null;
-  const settings = await setMemoryMaintenanceSettings({
+  const settings = await setMemoryMaintenanceSettings((current) => ({
     ...rest,
-    ...(phases && current ? { phases: { ...current.phases, ...phases } } : {}),
-  });
+    ...(phases ? { phases: { ...current.phases, ...phases } } : {}),
+  }));
 
   logger.info('[Memories API] Memory maintenance settings updated', {
     enabled: settings.enabled,
@@ -868,22 +867,14 @@ async function handleWriteExtractionLimitsConfig(
     return validationError(parsed.error);
   }
 
-  const currentSettings = await getMemoryExtractionLimits();
-  const merged = {
-    enabled: parsed.data.enabled ?? currentSettings.enabled,
-    maxPerHour: parsed.data.maxPerHour ?? currentSettings.maxPerHour,
-    softStartFraction: parsed.data.softStartFraction ?? currentSettings.softStartFraction,
-    softFloor: parsed.data.softFloor ?? currentSettings.softFloor,
-  };
-
-  await setMemoryExtractionLimits(merged);
+  const settings = await setMemoryExtractionLimits(parsed.data);
 
   logger.info('[Memories API] Extraction rate limits updated (instance-wide)', {
-    enabled: merged.enabled,
-    maxPerHour: merged.maxPerHour,
+    enabled: settings.enabled,
+    maxPerHour: settings.maxPerHour,
   });
 
-  return Response.json({ success: true, settings: merged });
+  return Response.json({ success: true, settings });
 }
 
 async function handleReadRecallConfig(
@@ -904,23 +895,15 @@ async function handleWriteRecallConfig(
     return validationError(parsed.error);
   }
 
-  const currentSettings = await getMemoryRecallSettings();
-  const merged = {
-    scopePolicy: parsed.data.scopePolicy ?? currentSettings.scopePolicy,
-    expandRelated: parsed.data.expandRelated ?? currentSettings.expandRelated,
-    perTurnConversationSummaries:
-      parsed.data.perTurnConversationSummaries ?? currentSettings.perTurnConversationSummaries,
-  };
-
-  await setMemoryRecallSettings(merged);
+  const settings = await setMemoryRecallSettings(parsed.data);
 
   logger.info('[Memories API] Recall settings updated (instance-wide)', {
-    scopePolicy: merged.scopePolicy,
-    expandRelated: merged.expandRelated,
-    perTurnConversationSummaries: merged.perTurnConversationSummaries,
+    scopePolicy: settings.scopePolicy,
+    expandRelated: settings.expandRelated,
+    perTurnConversationSummaries: settings.perTurnConversationSummaries,
   });
 
-  return Response.json({ success: true, settings: merged });
+  return Response.json({ success: true, settings });
 }
 
 async function handleReadConsolidationConfig() {
@@ -934,15 +917,10 @@ async function handleWriteConsolidationConfig(req: Request) {
   if (!parsed.success) {
     return validationError(parsed.error);
   }
-  // Drop undefined keys so a partial write never clobbers stored values.
-  const patch = Object.fromEntries(
-    Object.entries(parsed.data).filter(([, v]) => v !== undefined)
-  );
-  await setMemoryConsolidationSettings(patch);
-  const settings = await getMemoryConsolidationSettings();
+  const settings = await setMemoryConsolidationSettings(parsed.data);
   logger.info('[Memories API] Consolidation settings updated (instance-wide)', {
     enabled: settings.enabled,
-    fields: Object.keys(patch),
+    fields: Object.keys(parsed.data),
   });
   return successResponse({ success: true, settings });
 }
@@ -958,14 +936,10 @@ async function handleWriteExtractionModeConfig(req: Request) {
   if (!parsed.success) {
     return validationError(parsed.error);
   }
-  const patch = Object.fromEntries(
-    Object.entries(parsed.data).filter(([, v]) => v !== undefined)
-  );
-  await setMemoryExtractionModeSettings(patch);
-  const settings = await getMemoryExtractionModeSettings();
+  const settings = await setMemoryExtractionModeSettings(parsed.data);
   logger.info('[Memories API] Extraction-mode settings updated (instance-wide)', {
     otherPass: settings.otherPass,
-    fields: Object.keys(patch),
+    fields: Object.keys(parsed.data),
   });
   return successResponse({ success: true, settings });
 }

@@ -14,7 +14,7 @@ import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import { storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { themeRegistry } from '@/lib/themes/theme-registry';
-import { ThemePreferenceSchema, type ThemePreference } from '@/lib/themes/types';
+import type { ThemePreference } from '@/lib/themes/types';
 import { avatarSchema, themePreferenceUpdateSchema, updateProfileSchema } from '@/lib/api/contract/schemas/user';
 import { logger } from '@/lib/logger';
 import { getInstanceSettings, updateInstanceSettings } from '@/lib/instance-settings';
@@ -111,44 +111,19 @@ async function handleUpdateThemePreference(
     }
   }
 
-  // Get current settings to merge with
-  const chatSettings = await getInstanceSettings();
-  const currentPreference = chatSettings.themePreference ?? {
-    activeThemeId: null,
-    colorMode: 'system',
-  };
-
-  // Build updated preference
-  const updatedPreference: ThemePreference = {
-    ...currentPreference,
-    ...(validated.activeThemeId !== undefined && { activeThemeId: validated.activeThemeId }),
-    ...(validated.colorMode !== undefined && { colorMode: validated.colorMode }),
-    ...(validated.customOverrides !== undefined && { customOverrides: validated.customOverrides }),
-  };
-
-  // Validate the complete preference
-  const validationResult = ThemePreferenceSchema.safeParse(updatedPreference);
-  if (!validationResult.success) {
-    logger.warn('[User Profile v1] Theme preference validation failed', {
-      userId: user.id,
-      errors: validationResult.error.issues,
-    });
-    return badRequest('Invalid theme preference data');
-  }
-
-  // Update chat settings with new theme preference (the writer throws if
-  // the write fails, which the middleware answers with a 500)
-  await updateInstanceSettings({
-    themePreference: validationResult.data,
-  });
+  // Laid over the preference as it stands inside the write. The writer throws
+  // on a failed read or write, which the middleware answers with a 500.
+  const { themePreference } = await updateInstanceSettings((current) => ({
+    themePreference: { ...current.themePreference, ...validated },
+  }));
 
   logger.info('[User Profile v1] Theme preference updated', {
     userId: user.id,
-    activeThemeId: validationResult.data.activeThemeId,
-    colorMode: validationResult.data.colorMode,
+    activeThemeId: themePreference.activeThemeId,
+    colorMode: themePreference.colorMode,
   });
 
-  return successResponse({ data: validationResult.data });
+  return successResponse({ data: themePreference });
 }
 
 async function handleUpdateProfile(req: Request, { user, repos }: RequestContext): Promise<ApiResponse> {

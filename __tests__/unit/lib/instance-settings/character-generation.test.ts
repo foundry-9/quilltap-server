@@ -19,12 +19,17 @@ jest.mock('@/lib/database/manager', () => ({
   rawQuery: jest.fn(),
 }))
 
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__instanceSettingsDb),
+}))
+
 import { rawQuery } from '@/lib/database/manager'
 import {
   getCharacterGenerationSettings,
   setCharacterGenerationSettings,
   isPortableInstanceSettingKey,
 } from '@/lib/instance-settings'
+import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../helpers/instance-settings-table'
 
 const mockRawQuery = jest.mocked(rawQuery)
 
@@ -53,18 +58,22 @@ describe('characterGeneration instance setting', () => {
     await expect(getCharacterGenerationSettings()).resolves.toEqual({ maxParallelCalls: 4 })
   })
 
-  it('writes the validated value under the characterGeneration key and echoes it', async () => {
-    mockRawQuery.mockResolvedValue([] as never)
-    await expect(setCharacterGenerationSettings({ maxParallelCalls: 8 })).resolves.toEqual({ maxParallelCalls: 8 })
-    expect(mockRawQuery).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO "instance_settings"'), [
-      'characterGeneration',
-      '{"maxParallelCalls":8}',
-    ])
-  })
+  describe('setCharacterGenerationSettings', () => {
+    let table: InstanceSettingsTable
+    beforeEach(() => {
+      table = openInstanceSettingsTable()
+    })
+    afterEach(() => table.close())
 
-  it('refuses an out-of-range value without writing', async () => {
-    await expect(setCharacterGenerationSettings({ maxParallelCalls: 99 })).rejects.toThrow()
-    expect(mockRawQuery).not.toHaveBeenCalled()
+    it('writes the validated value under the characterGeneration key and echoes it', async () => {
+      await expect(setCharacterGenerationSettings({ maxParallelCalls: 8 })).resolves.toEqual({ maxParallelCalls: 8 })
+      expect(table.text('characterGeneration')).toBe('{"maxParallelCalls":8}')
+    })
+
+    it('refuses an out-of-range value without writing', async () => {
+      await expect(setCharacterGenerationSettings({ maxParallelCalls: 99 })).rejects.toThrow()
+      expect(table.text('characterGeneration')).toBeUndefined()
+    })
   })
 
   it('is portable: it travels with an instance-settings export', () => {

@@ -14,13 +14,11 @@ import { createInstanceSettingHandlers } from '@/lib/api/instance-setting-handle
 import {
   getCharacterLogSettings,
   setCharacterLogSettings,
-  CharacterLogSettingsSchema,
 } from '@/lib/instance-settings';
 
 export const { GET, PUT } = createInstanceSettingHandlers({
   label: 'character-log',
   get: getCharacterLogSettings,
-  set: setCharacterLogSettings,
-  schema: CharacterLogSettingsSchema,
+  patch: setCharacterLogSettings,
   logSummary: (settings) => ({ retentionDays: settings.retentionDays }),
 });

@@ -19,10 +19,15 @@ jest.mock('@/lib/database/manager', () => ({
   rawQuery: jest.fn(),
 }))
 
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__instanceSettingsDb),
+}))
+
 import { rawQuery } from '@/lib/database/manager'
 import { getDataRetentionSettings, setDataRetentionSettings } from '@/lib/instance-settings'
 import { resolveStaleChatDays } from '@/lib/background-jobs/maintenance/retention-constants'
 import { sqliteError } from '../../../helpers/sqlite-fault'
+import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../helpers/instance-settings-table'
 
 const mockRawQuery = jest.mocked(rawQuery)
 
@@ -59,26 +64,22 @@ describe('dataRetention instance setting', () => {
   })
 
   describe('setDataRetentionSettings', () => {
-    it('round-trips: what set writes, get reads back', async () => {
-      // Simulate the key/value row with a tiny in-memory store.
-      const store = new Map<string, string>()
-      mockRawQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
-        if (sql.trim().startsWith('SELECT')) {
-          const value = store.get((params as string[])[0])
-          return (value === undefined ? [] : [{ value }]) as never
-        }
-        store.set((params as string[])[0], (params as string[])[1])
-        return { changes: 1 } as never
-      })
+    let table: InstanceSettingsTable
+    beforeEach(() => {
+      table = openInstanceSettingsTable()
+    })
+    afterEach(() => table.close())
 
+    it('round-trips: what set writes, get reads back', async () => {
       await setDataRetentionSettings({ staleChatDays: 120 })
       await expect(getDataRetentionSettings()).resolves.toEqual({ staleChatDays: 120 })
     })
 
-    it('rejects out-of-range values', async () => {
+    it('rejects out-of-range values without writing', async () => {
+      table.store('dataRetention', { staleChatDays: 40 })
       await expect(setDataRetentionSettings({ staleChatDays: 0 })).rejects.toThrow()
       await expect(setDataRetentionSettings({ staleChatDays: 5000 })).rejects.toThrow()
-      expect(mockRawQuery).not.toHaveBeenCalled()
+      expect(table.stored('dataRetention')).toEqual({ staleChatDays: 40 })
     })
   })
 

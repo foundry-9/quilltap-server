@@ -16,14 +16,12 @@ import { createInstanceSettingHandlers } from '@/lib/api/instance-setting-handle
 import {
   getBrahmaConsoleSettings,
   setBrahmaConsoleSettings,
-  BrahmaConsoleSettingsSchema,
 } from '@/lib/instance-settings';
 
 export const { GET, PUT } = createInstanceSettingHandlers({
   label: 'brahma-console',
   get: getBrahmaConsoleSettings,
-  set: setBrahmaConsoleSettings,
-  schema: BrahmaConsoleSettingsSchema,
+  patch: setBrahmaConsoleSettings,
   logSummary: (settings) => ({
     maxAgentTurns: settings.maxAgentTurns,
     inlineConnectionProfileId: settings.inlineConnectionProfileId ?? null,

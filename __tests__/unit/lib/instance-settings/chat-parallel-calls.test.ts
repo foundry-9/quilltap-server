@@ -19,6 +19,10 @@ jest.mock('@/lib/database/manager', () => ({
   rawQuery: jest.fn(),
 }))
 
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__instanceSettingsDb),
+}))
+
 import { rawQuery } from '@/lib/database/manager'
 import {
   getChatParallelCallsSettings,
@@ -26,6 +30,7 @@ import {
   getCharacterGenerationSettings,
   isPortableInstanceSettingKey,
 } from '@/lib/instance-settings'
+import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../helpers/instance-settings-table'
 
 const mockRawQuery = jest.mocked(rawQuery)
 
@@ -54,18 +59,22 @@ describe('chatParallelCalls instance setting', () => {
     await expect(getChatParallelCallsSettings()).resolves.toEqual({ maxParallelCalls: 4 })
   })
 
-  it('writes the validated value under the chatParallelCalls key and echoes it', async () => {
-    mockRawQuery.mockResolvedValue([] as never)
-    await expect(setChatParallelCallsSettings({ maxParallelCalls: 8 })).resolves.toEqual({ maxParallelCalls: 8 })
-    expect(mockRawQuery).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO "instance_settings"'), [
-      'chatParallelCalls',
-      '{"maxParallelCalls":8}',
-    ])
-  })
+  describe('setChatParallelCallsSettings', () => {
+    let table: InstanceSettingsTable
+    beforeEach(() => {
+      table = openInstanceSettingsTable()
+    })
+    afterEach(() => table.close())
 
-  it('refuses an out-of-range value without writing', async () => {
-    await expect(setChatParallelCallsSettings({ maxParallelCalls: 99 })).rejects.toThrow()
-    expect(mockRawQuery).not.toHaveBeenCalled()
+    it('writes the validated value under the chatParallelCalls key and echoes it', async () => {
+      await expect(setChatParallelCallsSettings({ maxParallelCalls: 8 })).resolves.toEqual({ maxParallelCalls: 8 })
+      expect(table.text('chatParallelCalls')).toBe('{"maxParallelCalls":8}')
+    })
+
+    it('refuses an out-of-range value without writing', async () => {
+      await expect(setChatParallelCallsSettings({ maxParallelCalls: 99 })).rejects.toThrow()
+      expect(table.text('chatParallelCalls')).toBeUndefined()
+    })
   })
 
   it('is its own dial: it reads its own key, never the character generators\'', async () => {

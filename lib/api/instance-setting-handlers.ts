@@ -5,18 +5,21 @@
  * (`/api/v1/settings/brahma-console`, `data-retention`, `taboo`, …):
  *
  *   GET → read the setting → 200 with the value
- *   PUT → merge the body over the stored value → validate → store → 200 with
+ *   PUT → hand the body to the setting's patch door, which lays it over the
+ *         stored value, validates and stores in one transaction → 200 with
  *         what was stored
  *
  * PUT merges rather than replaces, so a partial body (`{}` in particular)
- * never wipes a field back to its schema default. Validation failures and a
- * body that is not JSON answer 400 without writing; anything thrown answers 500 with a per-setting
- * message. Response shapes and log/error strings are derived from `label` so
+ * never wipes a field back to its schema default. The merge is the door's and
+ * never this module's: a value read here could be stale, or the defaults after
+ * a failed read. Validation failures (a `ZodError` from the door) and a body
+ * that is not JSON answer 400 without writing; anything else thrown, a failed
+ * read included, answers 500 with a per-setting message. Response shapes and log/error strings are derived from `label` so
  * the three routes stay byte-for-byte what they were when each was
  * hand-written.
  */
 
-import type { z } from 'zod';
+import { z } from 'zod';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { successResponse, serverError, validationError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
@@ -32,19 +35,18 @@ export interface InstanceSettingHandlerConfig<T extends object> {
   /** Typed reader from `@/lib/instance-settings`. */
   get: () => Promise<T>;
   /**
-   * Typed writer. When it resolves to the stored value (the way
-   * `setTabooSettings` does after normalising) that value is echoed back;
-   * otherwise the validated payload is.
+   * The setting's patch door from `@/lib/instance-settings`
+   * (`setHistorySettings` and its siblings): lay the body over what is stored,
+   * validate the result, store it and answer it. A value the schema refuses is
+   * a `ZodError`, with nothing written.
    */
-  set: (value: T) => Promise<T | void>;
-  /** The setting's Zod schema — the PUT contract is `schema.safeParse({...current, ...body})`. */
-  schema: z.ZodType<T>;
+  patch: (body: Partial<T>) => Promise<T>;
   /** Fields worth logging alongside a read or a successful update. */
   logSummary: (settings: T) => Record<string, unknown>;
   /**
    * Read-only facts to send beside the setting on GET and PUT (the
    * parallel-calls card's "is the background model local?"). Never stored:
-   * the PUT body is validated against `schema`, which drops them. A failure
+   * the patch door drops a field its schema does not name. A failure
    * here must not fail the request, so the hook answers `{}` rather than throw.
    */
   extras?: (context: RequestContext) => Promise<Record<string, unknown>>;
@@ -65,7 +67,7 @@ function capitalise(label: string): string {
 export function createInstanceSettingHandlers<T extends object>(
   config: InstanceSettingHandlerConfig<T>,
 ) {
-  const { label, get, set, schema, logSummary, extras } = config;
+  const { label, get, patch, logSummary, extras } = config;
   const withExtras = async (settings: T, context: RequestContext): Promise<T | (T & Record<string, unknown>)> =>
     extras ? { ...(await extras(context)), ...settings } : settings;
   const Label = capitalise(label);
@@ -90,16 +92,15 @@ export function createInstanceSettingHandlers<T extends object>(
     // Read outside the try: a body that is not JSON is the middleware's 400.
     const body = await req.json();
     try {
-      const current = await get();
-      const parsed = schema.safeParse({ ...current, ...body });
-      if (!parsed.success) {
-        return validationError(parsed.error);
-      }
-
-      const saved = (await set(parsed.data)) ?? parsed.data;
+      // `patch` spreads what it is given, so a body that is not an object names no field.
+      const saved = await patch(body as Partial<T>);
       logger.info(`[Settings v1] ${Label} settings updated (instance-wide)`, logSummary(saved));
       return successResponse(await withExtras(saved, context));
     } catch (error) {
+      if (error instanceof z.ZodError) {
+        logger.debug(`[Settings v1] Refused a ${label} settings update`, { issues: error.issues.length });
+        return validationError(error);
+      }
       logger.error(
         `[Settings v1] Error updating ${label} settings`,
         {},

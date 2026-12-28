@@ -2,10 +2,8 @@
  * Tests for the instance-wide data-retention settings route
  * (GET / PUT /api/v1/settings/data-retention).
  *
- * The accessors are mocked so no instance_settings row is touched, but the REAL
- * `DataRetentionSettingsSchema` runs — PUT's contract is that it merges the body
- * over the current settings and validates the result, so the schema is the part
- * worth exercising.
+ * The accessors run for real over an in-memory `instance_settings` table: PUT's
+ * contract is what the row holds afterwards.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -29,15 +27,24 @@ jest.mock('@/lib/api/middleware', () => ({
       handler(req, { user: { id: 'user-1' }, repos: {} }),
 }));
 
-jest.mock('@/lib/instance-settings', () => ({
-  getDataRetentionSettings: jest.fn(),
-  setDataRetentionSettings: jest.fn(),
-  DataRetentionSettingsSchema:
-    jest.requireActual('@/lib/schemas/settings.types').DataRetentionSettingsSchema,
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__instanceSettingsDb),
 }));
+
+// The real reader and patch door over a real table, watched, so a test can
+// also make one of them throw.
+jest.mock('@/lib/instance-settings', () => {
+  const actual = jest.requireActual('@/lib/instance-settings');
+  return {
+    ...actual,
+    getDataRetentionSettings: jest.fn(actual.getDataRetentionSettings),
+    setDataRetentionSettings: jest.fn(actual.setDataRetentionSettings),
+  };
+});
 
 import { GET, PUT } from '@/server/routes/v1/settings/data-retention/route';
 import { getDataRetentionSettings, setDataRetentionSettings } from '@/lib/instance-settings';
+import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../../../../helpers/instance-settings-table';
 
 const getSettings = getDataRetentionSettings as jest.MockedFunction<typeof getDataRetentionSettings>;
 const setSettings = setDataRetentionSettings as jest.MockedFunction<typeof setDataRetentionSettings>;
@@ -46,11 +53,20 @@ function req(body?: unknown) {
   return { url: 'http://localhost/api/v1/settings/x', json: async () => body } as never;
 }
 
+const actual = jest.requireActual('@/lib/instance-settings');
+const STORED = { staleChatDays: 30 };
+let table: InstanceSettingsTable;
+const stored = () => table.stored('dataRetention');
+
 beforeEach(() => {
   jest.clearAllMocks();
-  getSettings.mockResolvedValue({ staleChatDays: 30 });
-  setSettings.mockResolvedValue(undefined as never);
+  getSettings.mockImplementation(actual.getDataRetentionSettings);
+  setSettings.mockImplementation(actual.setDataRetentionSettings);
+  table = openInstanceSettingsTable();
+  table.store('dataRetention', STORED);
 });
+
+afterEach(() => table.close());
 
 describe('GET', () => {
   it('returns the current retention window', async () => {
@@ -86,17 +102,17 @@ describe('PUT', () => {
 
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ staleChatDays: 90 });
-    expect(setSettings).toHaveBeenCalledWith({ staleChatDays: 90 });
+    expect(stored()).toEqual({ staleChatDays: 90 });
   });
 
   it('merges the body over the current settings rather than replacing them', async () => {
     // An empty body must not wipe the stored value back to the schema default.
-    getSettings.mockResolvedValue({ staleChatDays: 120 });
+    table.store('dataRetention', { staleChatDays: 120 });
 
     const res = await PUT(req({}));
 
     await expect(res.json()).resolves.toEqual({ staleChatDays: 120 });
-    expect(setSettings).toHaveBeenCalledWith({ staleChatDays: 120 });
+    expect(stored()).toEqual({ staleChatDays: 120 });
   });
 
   it.each([
@@ -110,15 +126,14 @@ describe('PUT', () => {
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(body.error).toBe('Validation error');
-    expect(setSettings).not.toHaveBeenCalled();
+    expect(stored()).toEqual(STORED);
   });
 
   it('accepts the boundary values', async () => {
     await PUT(req({ staleChatDays: 1 }));
+    expect(stored()).toEqual({ staleChatDays: 1 });
     await PUT(req({ staleChatDays: 3650 }));
-
-    expect(setSettings).toHaveBeenNthCalledWith(1, { staleChatDays: 1 });
-    expect(setSettings).toHaveBeenNthCalledWith(2, { staleChatDays: 3650 });
+    expect(stored()).toEqual({ staleChatDays: 3650 });
   });
 
   it('500s when the write throws', async () => {
@@ -145,13 +160,13 @@ describe('PUT', () => {
     // not turned into a 500 here.
     const bad = { url: 'http://localhost/api/v1/settings/x', json: async () => { throw new SyntaxError('bad json'); } };
     await expect(PUT(bad as never)).rejects.toThrow('bad json');
-    expect(setSettings).not.toHaveBeenCalled();
+    expect(stored()).toEqual(STORED);
   });
 
   it('refuses an unknown ?action= without writing', async () => {
     const url = 'http://localhost/api/v1/settings/data-retention?action=typo';
     const res = await PUT({ url, method: 'PUT', json: async () => ({}) } as never);
     expect(res.status).toBe(400);
-    expect(setSettings).not.toHaveBeenCalled();
+    expect(stored()).toEqual(STORED);
   });
 });

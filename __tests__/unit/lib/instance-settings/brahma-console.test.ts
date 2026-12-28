@@ -19,8 +19,13 @@ jest.mock('@/lib/database/manager', () => ({
   rawQuery: jest.fn(),
 }))
 
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__instanceSettingsDb),
+}))
+
 import { rawQuery } from '@/lib/database/manager'
 import { getBrahmaConsoleSettings, setBrahmaConsoleSettings } from '@/lib/instance-settings'
+import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../helpers/instance-settings-table'
 
 const mockRawQuery = jest.mocked(rawQuery)
 
@@ -62,25 +67,22 @@ describe('brahmaConsole instance setting', () => {
   })
 
   describe('setBrahmaConsoleSettings', () => {
-    it('round-trips: what set writes, get reads back', async () => {
-      const store = new Map<string, string>()
-      mockRawQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
-        if (sql.trim().startsWith('SELECT')) {
-          const value = store.get((params as string[])[0])
-          return (value === undefined ? [] : [{ value }]) as never
-        }
-        store.set((params as string[])[0], (params as string[])[1])
-        return { changes: 1 } as never
-      })
+    let table: InstanceSettingsTable
+    beforeEach(() => {
+      table = openInstanceSettingsTable()
+    })
+    afterEach(() => table.close())
 
+    it('round-trips: what set writes, get reads back', async () => {
       await setBrahmaConsoleSettings({ maxAgentTurns: 75 })
       await expect(getBrahmaConsoleSettings()).resolves.toEqual({ maxAgentTurns: 75 })
     })
 
-    it('rejects out-of-range values', async () => {
+    it('rejects out-of-range values without writing', async () => {
+      table.store('brahmaConsole', { maxAgentTurns: 40 })
       await expect(setBrahmaConsoleSettings({ maxAgentTurns: 0 })).rejects.toThrow()
       await expect(setBrahmaConsoleSettings({ maxAgentTurns: -3 })).rejects.toThrow()
-      expect(mockRawQuery).not.toHaveBeenCalled()
+      expect(table.stored('brahmaConsole')).toEqual({ maxAgentTurns: 40 })
     })
   })
 })

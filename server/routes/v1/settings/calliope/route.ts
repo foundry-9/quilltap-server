@@ -12,13 +12,12 @@
  */
 
 import { createInstanceSettingHandlers } from '@/lib/api/instance-setting-handlers';
-import { getCalliopeSettings, setCalliopeSettings, CalliopeSettingsSchema } from '@/lib/instance-settings';
+import { getCalliopeSettings, setCalliopeSettings } from '@/lib/instance-settings';
 
 export const { GET, PUT } = createInstanceSettingHandlers({
   label: 'calliope',
   get: getCalliopeSettings,
-  set: setCalliopeSettings,
-  schema: CalliopeSettingsSchema,
+  patch: setCalliopeSettings,
   logSummary: (settings) => ({
     maxAgentTurns: settings.maxAgentTurns,
     connectionProfileId: settings.connectionProfileId ?? null,
