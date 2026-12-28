@@ -153,6 +153,10 @@ beforeEach(async () => {
     docMountChunks: chunks,
     docMountBlobs: blobs,
     docMountPoints,
+    // The store is nobody's.
+    characters: { findByStorePointerRawOrThrow: async () => null },
+    projects: { findByStorePointerRawOrThrow: async () => null },
+    groups: { findByStorePointerRawOrThrow: async () => null },
   } as never);
 });
 

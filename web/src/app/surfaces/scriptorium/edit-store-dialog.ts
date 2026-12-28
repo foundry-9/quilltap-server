@@ -85,7 +85,12 @@ function formOf(store: DocumentStore): DocumentStoreForm & { enabled: boolean } 
           @if (inDatabase()) {
             <p class="qt-text-xs qt-text-secondary">
               Database-backed. This store keeps its documents within Quilltap&apos;s own ledgers, and so has no
-              path and no patterns. To set them down in a folder instead, close this dialog and use Deconvert.
+              path and no patterns.
+              @if (store().mayDeconvert) {
+                To set them down in a folder instead, close this dialog and use Deconvert.
+              } @else if (store().mayDeconvert === false) {
+                There they must stay, for those who depend upon this store look for it nowhere else.
+              }
             </p>
           } @else {
             <div class="flex flex-col gap-2">

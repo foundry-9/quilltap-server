@@ -113,12 +113,13 @@ describe('toasts', () => {
   })
 
   it('tells where a store was written out to', () => {
-    const base = { mountPointId: 's', bytesWritten: 1, errors: [] }
+    const base = { mountPointId: 's', foldersWritten: 0, bytesWritten: 1, errors: [] }
     expect(deconvertCompleteMessage({ ...base, filesWritten: 1, blobsWritten: 0 }, '/out')).toBe(
       'Deconverted to filesystem: 1 document written to /out',
     )
     expect(deconvertCompleteMessage({ ...base, filesWritten: 2, blobsWritten: 1 }, '/out')).toContain('2 documents, 1 blob written')
     expect(deconvertCompleteMessage({ ...base, filesWritten: 2, blobsWritten: 3 }, '/out')).toContain('3 blobs written')
+    expect(deconvertCompleteMessage({ ...base, filesWritten: 2, foldersWritten: 1, blobsWritten: 0 }, '/out')).toContain('2 documents, 1 folder written')
   })
 })
 

@@ -106,7 +106,7 @@ export function injectScriptoriumStores(): ScriptoriumStores {
     updateStore: (id, data) =>
       attempt('update', id, 'Failed to update document store', async () => {
         const result = await updateDocumentStore(id, data);
-        setStores((previous) => previous.map((store) => (store.id === id ? result.mountPoint : store)));
+        setStores((previous) => previous.map((store) => (store.id === id ? { ...store, ...result.mountPoint } : store)));
         await refresh(id);
         toasts.success('Document store updated successfully!');
       }),

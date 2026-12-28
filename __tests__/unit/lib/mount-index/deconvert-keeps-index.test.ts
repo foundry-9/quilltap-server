@@ -83,6 +83,7 @@ let links: DocMountFileLinksRepository;
 let files: DocMountFilesRepository;
 let documents: DocMountDocumentsRepository;
 let blobs: DocMountBlobsRepository;
+let folders: DocMountFoldersRepository;
 let chunks: DocMountChunksRepository;
 let workDir: string;
 let target: string;
@@ -171,7 +172,8 @@ beforeEach(async () => {
   chunks = new DocMountChunksRepository();
   // First access mints each table.
   await files.findBySha256('seed');
-  await new DocMountFoldersRepository().findByMountPointId('seed');
+  folders = new DocMountFoldersRepository();
+  await folders.findByMountPointId('seed');
   await documents.findByFileId('seed');
   await chunks.findByLinkId('seed');
   await blobs.findByFileId('seed');
@@ -183,6 +185,7 @@ beforeEach(async () => {
     docMountDocuments: documents,
     docMountBlobs: blobs,
     docMountChunks: chunks,
+    docMountFolders: folders,
   } as never);
 
   workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'qt-deconvert-'));
@@ -278,6 +281,69 @@ describe('writeStoreToDirectory', () => {
   });
 });
 
+describe('folders in a store moved out to a folder (L182)', () => {
+  async function addFolder(folderPath: string, parentId: string | null = null) {
+    return folders.create({ mountPointId: MP, parentId, name: path.posix.basename(folderPath), path: folderPath });
+  }
+  const isDirectory = (folderPath: string) =>
+    fs.stat(path.join(target, folderPath)).then(stat => stat.isDirectory(), () => false);
+
+  it('makes the empty ones on disk too, counts them, and their rows outlive the scan', async () => {
+    await writeDoc('b.md', '# B');
+    const drafts = await addFolder('Drafts');
+    const old = await addFolder('Drafts/Old', drafts.id);
+
+    const result = await writeStoreToDirectory(store(), target);
+    const onDisk = store({ mountType: 'filesystem', basePath: target });
+    jest.mocked(getRepositories).mockReturnValue({
+      ...getRepositories(),
+      docMountPoints: {
+        findById: jest.fn(async () => onDisk),
+        updateScanStatus: jest.fn(async () => undefined),
+        updateLastScanned: jest.fn(async () => undefined),
+      },
+    } as never);
+    await adoptDiskAsSource(onDisk);
+    await scanMountPoint(onDisk);
+
+    expect((await folders.findByMountPointId(MP)).map(row => row.id).sort()).toEqual([drafts.id, old.id].sort());
+    expect(await isDirectory('Drafts/Old')).toBe(true);
+    expect(result).toMatchObject({ filesWritten: 1, foldersWritten: 2, errors: [] });
+  });
+
+  it('writes a store that holds nothing but folders', async () => {
+    await addFolder('Drafts');
+
+    expect(await writeStoreToDirectory(store(), target)).toMatchObject({ filesWritten: 0, foldersWritten: 1, errors: [] });
+    expect(await isDirectory('Drafts')).toBe(true);
+  });
+
+  it('refuses when the folders could not be read, rather than leave them out', async () => {
+    await writeDoc('b.md', '# B');
+    await addFolder('Drafts');
+    // The ordinary finder answers empty when it fails.
+    jest.spyOn(folders, 'findByMountPointId').mockResolvedValue([]);
+
+    const failure = await writeStoreToDirectory(store(), target).catch(e => e);
+
+    expect(failure).toBeInstanceOf(DeconvertIncompleteError);
+    expect(String(failure.message)).toContain('1 folders but only 0');
+  });
+
+  it('refuses a folder that would land outside the target, or that a file stands in the way of', async () => {
+    await writeDoc('clash', 'a file of that name');
+    await addFolder('clash');
+    await addFolder('../outside');
+
+    const failure = await writeStoreToDirectory(store(), target).catch(e => e);
+
+    expect(failure).toBeInstanceOf(DeconvertIncompleteError);
+    expect((failure as DeconvertIncompleteError).result.errors.map(e => e.relativePath).sort()).toEqual(['../outside', 'clash']);
+    await expect(fs.access(path.join(workDir, 'outside'))).rejects.toThrow();
+    expect(count('doc_mount_documents')).toBe(1);
+  });
+});
+
 describe('adoptDiskAsSource', () => {
   it('keeps each link row and its chunks, and collects the database payload it leaves', async () => {
     const doc = await writeDoc('notes/a.md', '# A');
@@ -360,7 +426,6 @@ describe('a picture in a store moved out to a folder (#1032)', () => {
     onDisk = store({ mountType: 'filesystem', basePath: target });
     jest.mocked(getRepositories).mockReturnValue({
       ...getRepositories(),
-      docMountFolders: new DocMountFoldersRepository(),
       docMountPoints: {
         findById: jest.fn(async () => onDisk),
         updateScanStatus: jest.fn(async () => undefined),

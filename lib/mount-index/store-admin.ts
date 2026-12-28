@@ -33,6 +33,7 @@ import {
   type ConvertResult,
   type DeconvertResult,
 } from './conversion';
+import { databaseOnlyReason } from './deconvert-rule';
 import { deleteStoreCascade, StoreBusyError, type StoreCascadeDeleteCounts } from './delete-store-cascade';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { scanMountPoint, type ScanResult } from './scanner';
@@ -270,6 +271,8 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
       from: existing.mountType,
       to: patch.mountType,
     });
+    // Deconvert is no way out for a store it would refuse.
+    if (isDatabaseBacked(existing.mountType)) await assertMayLeaveDatabase(id);
     throw new StoreAdminError(
       isDatabaseBacked(existing.mountType)
         ? 'This store keeps its documents in the database. Use Deconvert to write them out to a folder; changing the type here would not move them.'
@@ -507,6 +510,18 @@ function assertMayConvert(mountPoint: DocMountPoint): void {
 }
 
 /**
+ * Refuse, with `CONFLICT`, to take a store out of the database that is read
+ * only there (`deconvert-rule.ts`). An owner that could not be read is a
+ * fault, and stops the caller too.
+ */
+async function assertMayLeaveDatabase(id: string): Promise<void> {
+  const reason = await databaseOnlyReason(id);
+  if (reason === null) return;
+  logger.warn('Refused to take a store out of the database: it is read only there', { mountPointId: id, reason });
+  throw new StoreAdminError(`${reason}; it has to stay in the database and cannot be moved out to a folder.`, 'CONFLICT');
+}
+
+/**
  * Take the store for a conversion, or refuse with `CONFLICT`.
  *
  * {@link assertMayConvert} reads a snapshot and gives the operator the reason;
@@ -681,6 +696,11 @@ async function refileLinkedAlbum(mountPointId: string, linkedAlbum: string): Pro
  * Write a database-backed store's documents out to `targetPath` and make that
  * folder the store.
  *
+ * Refused for a store that is read only in the database (a character's vault,
+ * a project's or group's own store: `deconvert-rule.ts`), before the target is
+ * looked at, and again before the switch: writing the files can take long
+ * enough for the store to have been given an owner.
+ *
  * Order matters. Every file is written first, and a single failure stops
  * there with the database untouched ({@link DeconvertIncompleteError}). Only
  * then does the store become folder-backed; its links are re-pointed at the
@@ -701,6 +721,7 @@ export async function deconvertStoreToFilesystem(
       'INVALID',
     );
   }
+  await assertMayLeaveDatabase(id);
   assertMayConvert(seen);
 
   // The target is checked before the store is claimed, so a bad target has
@@ -716,6 +737,7 @@ export async function deconvertStoreToFilesystem(
 
   try {
     const deconvertResult = await writeStoreToDirectory(mountPoint, targetPath);
+    await assertMayLeaveDatabase(id);
 
     const updated = await repos.docMountPoints.update(id, { mountType: 'filesystem', basePath: targetPath });
     if (!updated) throw new Error(`Mount point ${id} could not be updated after its files were written`);
@@ -734,6 +756,7 @@ export async function deconvertStoreToFilesystem(
       name: mountPoint.name,
       targetPath,
       filesWritten: deconvertResult.filesWritten,
+      foldersWritten: deconvertResult.foldersWritten,
       blobsWritten: deconvertResult.blobsWritten,
       bytesWritten: deconvertResult.bytesWritten,
       linksAdopted: adopted.linksAdopted,

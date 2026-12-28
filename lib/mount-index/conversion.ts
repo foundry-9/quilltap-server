@@ -30,7 +30,7 @@ import { detectBlobFileType, textDocumentTypeOf } from './path-utils';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import { foldStorePath } from './store-path-fold';
 import { admittedByPatterns } from './scanner';
-import { countStoreLinks } from './store-row-counts';
+import { countStoreFolders, countStoreLinks } from './store-row-counts';
 import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { checkBasePathAvailability } from './base-path-availability';
 import { getErrorMessage, toError } from '@/lib/error-utils';
@@ -53,6 +53,8 @@ export interface ConvertResult {
 export interface DeconvertResult {
   mountPointId: string;
   filesWritten: number;
+  /** Folders of the store that are now directories, empty ones included. */
+  foldersWritten: number;
   blobsWritten: number;
   bytesWritten: number;
   errors: Array<{ relativePath: string; error: string }>;
@@ -80,9 +82,9 @@ export class ConvertIncompleteError extends Error {
 }
 
 /**
- * A deconversion that could not write every file. Thrown before anything in
+ * A deconversion that could not write every file and folder. Thrown before anything in
  * the database is touched: the store is still database-backed and whole, and
- * `result.errors` names the files that did not reach the disk. The target
+ * `result.errors` names those that did not reach the disk. The target
  * directory holds a partial copy.
  */
 export class DeconvertIncompleteError extends Error {
@@ -93,7 +95,7 @@ export class DeconvertIncompleteError extends Error {
     const count = result.errors.length;
     const first = result.errors[0];
     super(
-      `${count} ${count === 1 ? 'file' : 'files'} could not be written to ${targetPath} ` +
+      `${count} ${count === 1 ? 'file or folder' : 'files or folders'} could not be written to ${targetPath} ` +
       `(first: ${first.relativePath ? `${first.relativePath}: ` : ''}${first.error}). Nothing in the store was changed. ` +
       `The directory holds a partial copy; empty it or choose another before trying again.`,
     );
@@ -413,9 +415,11 @@ export async function validateDeconvertTarget(targetPath: string): Promise<void>
 
 /**
  * Write every document and blob in a database-backed store out to disk under
- * `targetPath`. Reads only: nothing in the database changes here.
+ * `targetPath`, and make a directory for each of its folders: the scan that
+ * follows a conversion drops the row of a folder that has none, so an empty
+ * folder would be gone. Reads only: nothing in the database changes here.
  *
- * Throws {@link DeconvertIncompleteError} when any file could not be written,
+ * Throws {@link DeconvertIncompleteError} when any of them could not be written,
  * so a caller can never go on to release the database copy of a file that is
  * not on disk.
  */
@@ -435,6 +439,7 @@ export async function writeStoreToDirectory(
   const result: DeconvertResult = {
     mountPointId: mountPoint.id,
     filesWritten: 0,
+    foldersWritten: 0,
     blobsWritten: 0,
     bytesWritten: 0,
     errors: [],
@@ -501,6 +506,31 @@ export async function writeStoreToDirectory(
     }
   }
 
+  // After the files, so that a folder whose path a file has taken is what is named.
+  const folders = await repos.docMountFolders.findByMountPointId(mountPoint.id);
+  for (const folder of folders) {
+    if (!folder.path) continue; // the root is the target directory itself
+    try {
+      await fs.mkdir(containedPath(targetPath, folder.path), { recursive: true });
+      result.foldersWritten += 1;
+    } catch (err) {
+      logger.error('Failed to make a store folder on disk', {
+        mountPointId: mountPoint.id,
+        relativePath: folder.path,
+        error: getErrorMessage(err),
+      }, toError(err));
+      result.errors.push({ relativePath: folder.path, error: publicErrorMessage(err) });
+    }
+  }
+  // As for the files below: the list answers empty when it could not be read.
+  const listedFolders = countStoreFolders(mountPoint.id);
+  if (folders.length < listedFolders) {
+    result.errors.push({
+      relativePath: '',
+      error: `the store lists ${listedFolders} folders but only ${folders.length} could be read`,
+    });
+  }
+
   // Every file the store lists must have been written. The two reads above
   // answer an empty list when they fail, and an empty list written out is an
   // empty folder that the store would then be pointed at. So the count comes
@@ -549,6 +579,7 @@ export async function writeStoreToDirectory(
       mountPointId: mountPoint.id,
       targetPath,
       filesWritten: result.filesWritten,
+      foldersWritten: result.foldersWritten,
       blobsWritten: result.blobsWritten,
       errors: result.errors.length,
     });
@@ -559,6 +590,7 @@ export async function writeStoreToDirectory(
     mountPointId: mountPoint.id,
     targetPath,
     filesWritten: result.filesWritten,
+    foldersWritten: result.foldersWritten,
     blobsWritten: result.blobsWritten,
     bytesWritten: result.bytesWritten,
   });

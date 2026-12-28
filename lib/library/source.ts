@@ -34,6 +34,8 @@ export interface DocumentStoreRecord extends BrowserStore {
   chunkCount: number
   totalSizeBytes: number
   embeddedChunkCount: number
+  /** As `DocumentStore.mayDeconvert`. */
+  mayDeconvert?: boolean
   createdAt: string
   updatedAt: string
 }

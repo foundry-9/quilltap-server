@@ -84,6 +84,15 @@ describe('qt-edit-store-dialog', () => {
     expect(sent).toEqual([{ name: 'Travel Notes' }]);
   });
 
+  it('points to Deconvert only for a store that may leave the database', async () => {
+    await show({ mountType: 'database', basePath: '' });
+    expect(text(dialog())).toContain('use Deconvert');
+    clearBody();
+    await show({ mountType: 'database', basePath: '', mayDeconvert: false });
+    expect(text(dialog())).not.toContain('Deconvert');
+    expect(text(dialog())).toContain('There they must stay');
+  });
+
   it('sends a cleared pattern field as an empty list', async () => {
     const { sent } = await show();
     type(field('Exclude Patterns'), '');

@@ -34,7 +34,7 @@ export const mountPoints = defineResource({
   routes: {
     '/api/v1/mount-points': {
       GET: {
-        default: read('List every document store with its embedded chunk count, marking the Uploads store'),
+        default: read('List every document store with its embedded chunk count, marking the Uploads store and the stores that may be deconverted (`mayDeconvert`)'),
         actions: {
           'stray-files': read('Count the files lying loose in the files directory, in no store, as copies of stored bytes (duplicates) or bytes held nowhere else (unique); thumbnails, archive bundles, migration archives and the directory of a project that names no store are not counted; all zeros with `waitingForStartupFiling: true` until the start-up filing has finished'),
           'search-files': read('Find documents by file name or path (the composer\'s # menu)', { query: searchFilesQuery }),
@@ -49,7 +49,7 @@ export const mountPoints = defineResource({
       },
     },
     '/api/v1/mount-points/[id]': {
-      GET: { default: read('Get one store with its embedded chunk count and capability flags') },
+      GET: { default: read('Get one store with its embedded chunk count, its capability flags and `mayDeconvert`') },
       POST: {
         actions: {
           scan: write('Scan the store for new and changed files and queue their embedding'),

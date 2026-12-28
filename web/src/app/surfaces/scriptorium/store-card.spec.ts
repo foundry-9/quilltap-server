@@ -40,6 +40,16 @@ describe('qt-store-card', () => {
     expect(button('Deconvert')).toBeTruthy();
   });
 
+  it('offers Deconvert only where the server says the store may leave the database', async () => {
+    for (const mayDeconvert of [false, undefined]) {
+      const { element } = await show({ mountType: 'database', basePath: '', mayDeconvert });
+      expect([...element.querySelectorAll('button')].map((one) => text(one) || one.getAttribute('aria-label'))).toEqual([
+        'Scan', 'Edit document store', 'Delete document store',
+      ]);
+      clearBody();
+    }
+  });
+
   it('says when every chunk is embedded, and what went wrong', async () => {
     const { element, badges } = await show({
       mountType: 'obsidian',

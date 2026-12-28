@@ -44,6 +44,13 @@ export interface DocumentStore {
   chunkCount: number
   totalSizeBytes: number
   embeddedChunkCount: number
+  /**
+   * Whether the store may be written out to a folder: false for one that is
+   * read only in the database (a character's vault, a project's own store) or
+   * is a folder already. Absent when the server could not tell, and from the
+   * answer to a create or an edit.
+   */
+  mayDeconvert?: boolean
   createdAt: string
   updatedAt: string
 }
@@ -61,6 +68,8 @@ export interface ConvertResult {
 export interface DeconvertResult {
   mountPointId: string
   filesWritten: number
+  /** Folders made on disk, empty ones included. */
+  foldersWritten: number
   blobsWritten: number
   bytesWritten: number
   errors: Array<{ relativePath: string; error: string }>
@@ -191,6 +200,7 @@ export function convertCompleteMessage({ convertResult: cr, previousBasePath }: 
  */
 export function deconvertCompleteMessage(dr: DeconvertResult, targetPath: string): string {
   const parts = [`${dr.filesWritten} document${dr.filesWritten === 1 ? '' : 's'}`]
+  if (dr.foldersWritten > 0) parts.push(`${dr.foldersWritten} folder${dr.foldersWritten === 1 ? '' : 's'}`)
   if (dr.blobsWritten > 0) parts.push(`${dr.blobsWritten} blob${dr.blobsWritten === 1 ? '' : 's'}`)
   return `Deconverted to filesystem: ${parts.join(', ')} written to ${targetPath}`
 }

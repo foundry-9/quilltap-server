@@ -194,7 +194,7 @@ describe('qt-scriptorium-view', () => {
     const { until, toasts } = await show({
       routes: server(rows, {
         'POST /api/v1/mount-points/s1?action=convert': () => {
-          rows[0] = { ...rows[0]!, mountType: 'database', basePath: '' };
+          rows[0] = { ...rows[0]!, mountType: 'database', basePath: '', mayDeconvert: true };
           return { convertResult: { filesMigrated: 1, blobsWritten: 2, filesSkipped: 0, errors: [] }, previousBasePath: '/papers/field-notes' };
         },
       }),

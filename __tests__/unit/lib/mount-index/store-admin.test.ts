@@ -35,6 +35,10 @@ jest.mock('@/lib/logging/create-logger', () => {
   return { createServiceLogger: jest.fn(quiet), createLogger: jest.fn(quiet) };
 });
 
+jest.mock('@/lib/instance-settings', () => ({
+  getGeneralMountPointId: jest.fn(async () => 'mp-general'),
+  getGeneralMountPointIdOrThrow: jest.fn(async () => 'mp-general'),
+}));
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }));
 jest.mock('@/lib/characters/vault/scaffold', () => ({ scaffoldCharacterMount: jest.fn(async () => undefined) }));
 jest.mock('@/lib/database/repositories/doc-mount-points.repository', () => {
@@ -101,6 +105,16 @@ function makeStore(overrides: Partial<DocMountPoint> = {}): DocMountPoint {
 
 const okScan = { mountPointId: 'mp-1', filesScanned: 2, filesNew: 0, filesModified: 0, filesDeleted: 0, filesInCloud: 0, chunksCreated: 0, errors: [] };
 
+type OwnerRow = { id: string; name: string; archivedAt?: string | null };
+
+/** The two reads of "whose store is this"; nobody's until a test says so. */
+function ownerReads() {
+  return {
+    findByStorePointerRaw: jest.fn(async (): Promise<OwnerRow | null> => null),
+    findByStorePointerRawOrThrow: jest.fn(async (): Promise<OwnerRow | null> => null),
+  };
+}
+
 /** A repository set over one store row, recording the order of what is done to it. */
 function makeRepos(store: DocMountPoint | null, calls: string[] = []) {
   let row = store;
@@ -154,7 +168,9 @@ function makeRepos(store: DocMountPoint | null, calls: string[] = []) {
         return 3;
       }),
     },
-    characters: { findByStorePointerRaw: jest.fn(async () => null as { id: string; name: string } | null) },
+    characters: ownerReads(),
+    projects: ownerReads(),
+    groups: ownerReads(),
   };
   jest.mocked(getRepositories).mockReturnValue(repos as never);
   return repos;
@@ -182,6 +198,17 @@ describe('updateStore', () => {
     expect(error.code).toBe('CONFLICT');
     expect(error.message).toContain('Deconvert');
     expect(repos.docMountPoints.updateSettingsUnlessConverting).not.toHaveBeenCalled();
+  });
+
+  it('does not send the owner of a project\'s store to Deconvert, which would refuse it', async () => {
+    const repos = makeRepos(makeStore());
+    repos.projects.findByStorePointerRawOrThrow.mockResolvedValue({ id: 'p1', name: 'The Lighthouse' });
+
+    const error = await refusal(() => updateStore('mp-1', { mountType: 'filesystem', basePath: '/srv/lore' }));
+
+    expect(error.code).toBe('CONFLICT');
+    expect(error.message).toContain('The Lighthouse');
+    expect(error.message).not.toContain('Deconvert');
   });
 
   it('refuses to relabel a folder-backed store as database-backed', async () => {
@@ -478,6 +505,73 @@ describe('a conversion goes by the store as it is under its claim', () => {
 });
 
 describe('deconvertStoreToFilesystem', () => {
+  /** A deconversion that would go through. */
+  function writable() {
+    jest.mocked(writeStoreToDirectory).mockResolvedValue({
+      mountPointId: 'mp-1', filesWritten: 1, foldersWritten: 0, blobsWritten: 0, bytesWritten: 1, errors: [],
+    });
+    jest.mocked(adoptDiskAsSource).mockResolvedValue({ linksAdopted: 1, linksLeft: 0, linksKeptInDatabase: 0 });
+  }
+
+  it.each([
+    ['a character\'s vault', 'characters', { id: 'c1', name: 'Ada' }],
+    ['an archived character\'s vault', 'characters', { id: 'c1', name: 'Ada', archivedAt: '2026-01-02T00:00:00.000Z' }],
+    ['a project\'s own store', 'projects', { id: 'p1', name: 'Ada' }],
+    ['a group\'s own store', 'groups', { id: 'g1', name: 'Ada' }],
+  ] as const)('refuses %s before it looks at the target, and names the owner (L175)', async (_what, kind, owner) => {
+    const calls: string[] = [];
+    const repos = makeRepos(makeStore(), calls);
+    writable();
+    repos[kind].findByStorePointerRaw.mockResolvedValue(owner);
+    repos[kind].findByStorePointerRawOrThrow.mockResolvedValue(owner);
+
+    const error = await refusal(() => deconvertStoreToFilesystem('mp-1', '/out'));
+
+    expect(error.code).toBe('CONFLICT');
+    expect(error.message).toContain('Ada');
+    expect(validateDeconvertTarget).not.toHaveBeenCalled();
+    expect(writeStoreToDirectory).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+
+  it('does not take an owner it could not read for no owner', async () => {
+    const calls: string[] = [];
+    const repos = makeRepos(makeStore(), calls);
+    writable();
+    // As the repository fails: the ordinary read answers null, the strict one throws.
+    repos.projects.findByStorePointerRawOrThrow.mockRejectedValue(new Error('disk I/O error'));
+
+    await expect(deconvertStoreToFilesystem('mp-1', '/out')).rejects.toThrow('disk I/O error');
+
+    expect(writeStoreToDirectory).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+
+  it('lets Quilltap General go to a folder', async () => {
+    makeRepos(makeStore({ id: 'mp-general' }));
+    writable();
+
+    const result = await deconvertStoreToFilesystem('mp-general', '/out');
+
+    expect(result.mountPoint).toMatchObject({ mountType: 'filesystem', basePath: '/out' });
+  });
+
+  it('leaves the store in the database when it came to belong to someone while its files were written', async () => {
+    const calls: string[] = [];
+    const repos = makeRepos(makeStore(), calls);
+    writable();
+    jest.mocked(writeStoreToDirectory).mockImplementation(async () => {
+      repos.characters.findByStorePointerRawOrThrow.mockResolvedValue({ id: 'c1', name: 'Ada' });
+      return { mountPointId: 'mp-1', filesWritten: 1, foldersWritten: 0, blobsWritten: 0, bytesWritten: 1, errors: [] };
+    });
+
+    expect((await refusal(() => deconvertStoreToFilesystem('mp-1', '/out'))).code).toBe('CONFLICT');
+
+    expect(repos.docMountPoints.update).not.toHaveBeenCalled();
+    expect(adoptDiskAsSource).not.toHaveBeenCalled();
+    expect(calls).toEqual(['status:deconverting', 'status:error']);
+  });
+
   it('changes nothing when a file could not be written', async () => {
     const calls: string[] = [];
     const repos = makeRepos(makeStore(), calls);
@@ -501,7 +595,7 @@ describe('deconvertStoreToFilesystem', () => {
     makeRepos(makeStore(), calls);
     jest.mocked(writeStoreToDirectory).mockImplementation(async () => {
       calls.push('write');
-      return { mountPointId: 'mp-1', filesWritten: 2, blobsWritten: 0, bytesWritten: 9, errors: [] };
+      return { mountPointId: 'mp-1', filesWritten: 2, foldersWritten: 0, blobsWritten: 0, bytesWritten: 9, errors: [] };
     });
     jest.mocked(adoptDiskAsSource).mockImplementation(async (mp) => {
       calls.push(`adopt:${mp.mountType}:${mp.basePath}`);
@@ -566,7 +660,7 @@ describe('deconvertStoreToFilesystem', () => {
     jest.mocked(writeStoreToDirectory).mockImplementation(async () => {
       calls.push('write');
       await new Promise((resolve) => setImmediate(resolve));
-      return { mountPointId: 'mp-1', filesWritten: 1, blobsWritten: 0, bytesWritten: 1, errors: [] };
+      return { mountPointId: 'mp-1', filesWritten: 1, foldersWritten: 0, blobsWritten: 0, bytesWritten: 1, errors: [] };
     });
     jest.mocked(adoptDiskAsSource).mockResolvedValue({ linksAdopted: 1, linksLeft: 0, linksKeptInDatabase: 0 });
 
@@ -588,7 +682,7 @@ describe('deconvertStoreToFilesystem', () => {
 
   it('may be tried again after an earlier attempt ended in error', async () => {
     makeRepos(makeStore({ conversionStatus: 'error' }));
-    jest.mocked(writeStoreToDirectory).mockResolvedValue({ mountPointId: 'mp-1', filesWritten: 0, blobsWritten: 0, bytesWritten: 0, errors: [] });
+    jest.mocked(writeStoreToDirectory).mockResolvedValue({ mountPointId: 'mp-1', filesWritten: 0, foldersWritten: 0, blobsWritten: 0, bytesWritten: 0, errors: [] });
     jest.mocked(adoptDiskAsSource).mockResolvedValue({ linksAdopted: 0, linksLeft: 0, linksKeptInDatabase: 0 });
 
     await expect(deconvertStoreToFilesystem('mp-1', '/out')).resolves.toBeDefined();

@@ -80,14 +80,14 @@ Private findings: see `.claude/plans/`.
 |---|---|---|---|---|---|
 | L173 (#1197) | high | Changing a store's settings during Convert leaves a folder watcher that later drops documents from the database | `lib/mount-index/store-admin.ts` `updateStore`, `convertStoreToDatabase` | traced | S9.P1 |
 | L174 | high | A scan can delete an upload that was made while the scan was running | `lib/mount-index/scanner.ts` `scanMountPoint` (stale sweep), `removeMountFile` | traced | S9.P2 |
-| L175 | high | Deconvert accepts a live character vault or a project's or group's own store, whose readers read only the database | `lib/mount-index/store-admin.ts` `deconvertStoreToFilesystem` | traced | S9.P3 |
+| L175 (#1213) | high | Deconvert accepts a live character vault or a project's or group's own store, whose readers read only the database | `lib/mount-index/store-admin.ts` `deconvertStoreToFilesystem` | traced | S9.P3 |
 | L176 | medium | A document chunk left without a vector is not embedded again until its store is written to | `lib/mount-index/scan-runner.ts` `scanAllMountPoints`; `lib/startup/reconcile-embedding-dimensions.ts` | traced | S9.P6 |
 | L177 (#1198) | medium | Two quick changes to a folder store leave a second watcher that nothing can stop | `lib/mount-index/watcher.ts` `refreshMountPoint`, `startWatcherFor` | traced | S9.P1 |
 | L178 | medium | A forced reindex that overlaps Convert undoes the conversion file by file | `lib/mount-index/reindex.ts` `reindexLinks`, `isReadFromDatabase` | traced | S9.P7 |
 | L179 | medium | A readable file another program puts at an upload's path destroys the upload's only bytes | `lib/mount-index/scanner.ts` `indexFileOnDisk`; `linkFilesystemFile` in the links repository | traced | S9.P2 |
 | L180 (#1199) | medium | An outside edit during a scan releases the scan's claim on the store | `doc-mount-points.repository.ts` `updateLastScanned`, reached from `watcher.ts` through `updateMountPointTotals` | traced | S9.P1 |
 | L181 | medium | A caption edited in the Library does not reach the albums or the characters | `lib/mount-index/link-caption.ts` `writeCaption` | traced | S9.P5, final form in S9.P16 |
-| L182 | low | Deconvert drops empty folders without saying so | `lib/mount-index/conversion.ts` `writeStoreToDirectory` | traced | S9.P3 |
+| L182 (#1214) | low | Deconvert drops empty folders without saying so | `lib/mount-index/conversion.ts` `writeStoreToDirectory` | traced | S9.P3 |
 | L183 | low | Moving a file into another hard-link group can leave its former group with a single member | `doc-mount-file-links.repository.ts` `bindLinkGroup` | traced | S9.P4 |
 | L184 | low | Editing one name of a hard-linked text upload leaves the old extracted text on the others | `doc-mount-file-links.repository.ts` `fanOutGroupFileId` | traced | S9.P4 |
 | L185 | low | A slow text extraction can put an older version's text on a newer upload | `lib/mount-index/store-file.ts` `extractBlobText`; `updateExtractedText` in `doc-mount-blobs.repository.ts` | traced | S9.P4, final form in S9.P15 |
@@ -716,3 +716,17 @@ Departures, all additions:
 - **Every column of the store row is patch-only.** The generic `_update` wrote back the whole row it had read, so a change of store type could undo a claim made between its read and its write. S2's column-scoped `update` replaces this.
 - **A scan that cannot count its files at the end still releases its claim.**
 - **A deconversion that fails settles the watcher**, since it can fail after the store has become a folder.
+
+### S9.P3, 2026-12-28
+
+Landed: a character's vault (an archived character's too), a project's own store and a group's own store are refused a deconversion with `CONFLICT`, before the target is looked at; General still goes. The store routes answer `mayDeconvert`, and the store card leaves the button out unless it is true. A directory is made for every folder row, and `foldersWritten` counts them in the result and in the message after a deconversion. The rule is `lib/mount-index/deconvert-rule.ts`. L175 and L182 each had a failing test first; neither is struck.
+
+Departures, all additions:
+
+- **The owner is asked for again just before the store switches.** Writing the files can take minutes, and a store can be given an owner in that time. The store then stays in the database, and the copy written is left in the target.
+- **`updateStore` no longer sends the owner of a project's or group's store to Deconvert**, which would refuse it, and the Edit dialog no longer suggests it there.
+- **The list reads the owners' pointers in one query for each kind** (`findStorePointersOrThrow`), not once per store. When they cannot be read the list still answers, without `mayDeconvert`, and nothing is offered. `GET /api/v1/mount-points/[id]` answers the field too, for the Edit dialog on a store's own page.
+- **A folder that cannot be made fails the deconversion**, as a file does, and so does a folder list shorter than the strict count. S9.P23 may name it as not carried instead.
+- **An edit in the Scriptorium merges the server's answer into the cached row.** It replaced the row, and the computed fields were gone until the list had been read again.
+
+Left: Quilltap Uploads and Lantern Backgrounds can still be deconverted, and new files then have nowhere to go (`resolveInstanceStore` takes only a database store). An existing test holds an Uploads store in a folder as a case that works, so this wants a decision. An empty folder on disk still does not come into the database on Convert (S9.P23).

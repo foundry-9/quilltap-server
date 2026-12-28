@@ -127,17 +127,19 @@ const MOUNT_BADGES: Record<DocumentStore['mountType'], { look: string; label: st
           {{ scanningNow() ? 'Scanning...' : 'Scan' }}
         </button>
         @if (store().mountType === 'database') {
-          <button
-            type="button"
-            class="qt-button-secondary inline-flex items-center justify-center gap-1.5"
-            [class]="busy() ? 'opacity-50 cursor-not-allowed' : ''"
-            title="Export everything out to a filesystem directory and switch to filesystem-backed"
-            [disabled]="busy()"
-            (click)="deconvertAsked.emit()"
-          >
-            <qt-icon name="download" [class]="store().conversionStatus === 'deconverting' ? 'w-4 h-4 animate-pulse' : 'w-4 h-4'" />
-            {{ store().conversionStatus === 'deconverting' ? 'Deconverting...' : 'Deconvert' }}
-          </button>
+          @if (store().mayDeconvert) {
+            <button
+              type="button"
+              class="qt-button-secondary inline-flex items-center justify-center gap-1.5"
+              [class]="busy() ? 'opacity-50 cursor-not-allowed' : ''"
+              title="Export everything out to a filesystem directory and switch to filesystem-backed"
+              [disabled]="busy()"
+              (click)="deconvertAsked.emit()"
+            >
+              <qt-icon name="download" [class]="store().conversionStatus === 'deconverting' ? 'w-4 h-4 animate-pulse' : 'w-4 h-4'" />
+              {{ store().conversionStatus === 'deconverting' ? 'Deconverting...' : 'Deconvert' }}
+            </button>
+          }
         } @else {
           <button
             type="button"

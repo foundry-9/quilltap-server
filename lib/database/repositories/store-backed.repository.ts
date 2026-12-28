@@ -32,6 +32,7 @@ import { BaseEntity, TypedQueryFilter, UpdateSpec } from '../interfaces';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { rawQuery } from '../manager';
 
 /** The minimal row shape a store-backed repository operates on. */
 export type StoreBackedEntity = BaseEntity & { name: string };
@@ -169,6 +170,21 @@ export abstract class AbstractStoreBackedRepository<
    */
   async findByStorePointerRawOrThrow(mountPointId: string): Promise<TRow | null> {
     return this.findOneByFilterOrThrow({ [this.pointerField]: mountPointId } as unknown as TypedQueryFilter<TRow>);
+  }
+
+  /**
+   * The id of every official store there is, read from the pointer column
+   * alone: for a caller that has a list of stores and asks which are owned.
+   *
+   * @throws whatever the underlying query threw
+   */
+  async findStorePointersOrThrow(): Promise<string[]> {
+    await this.getCollection();
+    const rows = await rawQuery<Array<{ mountPointId: string }>>(
+      `SELECT "${this.pointerField}" AS mountPointId FROM "${this.collectionName}" WHERE "${this.pointerField}" IS NOT NULL`,
+    );
+    logger.debug('Read the official store pointers', { table: this.collectionName, stores: rows.length });
+    return rows.map((row) => row.mountPointId);
   }
 
   /** Find by IDs, each hydrated from its document store. */

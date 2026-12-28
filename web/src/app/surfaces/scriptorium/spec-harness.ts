@@ -39,6 +39,7 @@ export function store(fields: Partial<DocumentStore> = {}): DocumentStore {
     chunkCount: 0,
     totalSizeBytes: 2048,
     embeddedChunkCount: 0,
+    mayDeconvert: fields.mountType === 'database',
     createdAt: '2026-01-02T00:00:00.000Z',
     updatedAt: '2026-01-02T00:00:00.000Z',
     ...fields,
