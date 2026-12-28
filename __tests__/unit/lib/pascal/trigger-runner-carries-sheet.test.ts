@@ -44,6 +44,8 @@ async function fireBoth(first: ReturnType<typeof tool>, second: ReturnType<typeo
   jest.requireMock('@/lib/repositories/factory').getRepositories.mockReturnValue({
     characters: {
       findById: async () => ({ id: 'char-1', name: 'Ada', metadata: sheet, characterDocumentMountPointId: 'vault-1' }),
+      // No vault, so the applier's check of `metadata.json` finds no file.
+      findByIdRaw: async () => ({ id: 'char-1' }),
       update,
     },
     chats: { findById: async () => ({ id: 'chat-1' }), update: jest.fn() },

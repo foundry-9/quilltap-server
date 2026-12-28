@@ -44,7 +44,8 @@ function repos() {
     chats: { update: jest.fn() },
     projects: { update: jest.fn() },
     groups: { update: jest.fn() },
-    characters: { update: jest.fn() },
+    // No vault: the applier's check of `metadata.json` finds no file, and the snapshot is the base.
+    characters: { findByIdRaw: jest.fn(async (id: string) => ({ id })), update: jest.fn() },
   }
 }
 

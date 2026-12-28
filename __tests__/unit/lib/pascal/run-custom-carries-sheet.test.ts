@@ -78,18 +78,26 @@ function expectBothChanges(last: typeof STORED | undefined) {
   expect(Date.parse(last!.progressions.lantern.startTime)).toBe(Date.parse('2026-06-01T12:00:00.000Z'));
 }
 
+/** The sheet as the vault holds it. */
+let stored: Record<string, unknown>;
+
 beforeEach(() => {
+  stored = STORED;
   process.env.QUILLTAP_JOB_CHILD = '1';
   __resetProxyCacheForTesting();
   jest.requireMock('@/lib/repositories/factory').getRepositories.mockImplementation(() => getChildRepositoriesProxy());
   jest.mocked(realRepositories).mockReturnValue({
     characters: {
       findById: async (id: string) => ({
-        id, name: 'Ottoline', metadata: structuredClone(STORED), characterDocumentMountPointId: 'vault-1',
+        id, name: 'Ottoline', metadata: structuredClone(stored), characterDocumentMountPointId: 'vault-1',
       }),
+      findByIdRaw: async (id: string) => ({ id, name: 'Ottoline', characterDocumentMountPointId: 'vault-1' }),
       update: jest.fn(),
     },
     chats: { findById: async (id: string) => ({ id, state: {} }), update: jest.fn() },
+    docMountDocuments: {
+      findByMountPointAndPath: async () => ({ content: JSON.stringify(stored), lastModified: '2026-06-01T10:00:00.000Z' }),
+    },
     groupCharacterMembers: { findByCharacterId: async () => [] },
   } as never);
 });
@@ -115,6 +123,16 @@ it('the second call is dealt, and worked out, from the sheet the first one left'
     await runCustom('spend');
     expect(jest.mocked(resolveCustomToolRoster).mock.calls.at(-1)![0].metadata).toMatchObject({ lockpicks: 2 });
     expect(sheetsWritten().map((sheet) => sheet.lockpicks)).toEqual([2, 1]);
+  });
+});
+
+it('a sheet the first call left empty is still the base of the second', async () => {
+  stored = { progressions: STORED.progressions };
+  deal({ name: 'snuff', effects: [{ target: 'progress.lantern.remove', value: true }] }, PICK_LOCK);
+  await runWithJobScope('job-1', async () => {
+    await runCustom('snuff');
+    await runCustom('pick_lock');
+    expect(sheetsWritten()).toEqual([{}, { lockpicks: 2 }]);
   });
 });
 

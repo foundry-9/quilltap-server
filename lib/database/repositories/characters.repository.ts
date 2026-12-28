@@ -37,8 +37,7 @@ import {
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { parseJsonOr } from '@/lib/utils/safe-json';
-import { readVaultFileStrict } from '@/lib/characters/vault/readers';
-import { parseVaultMetadata } from '@/lib/characters/vault/parsers';
+import { readCharacterVaultMetadataForWrite } from '@/lib/characters/vault/readers';
 
 // The archive guard lives with the character domain so non-repository code
 // (the shared item-folder ops) can raise it without importing a repository.
@@ -526,12 +525,9 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
       const mountPointId = row.characterDocumentMountPointId;
       let current: Record<string, unknown> = {};
       if (mountPointId) {
-        const raw = await readVaultFileStrict(mountPointId, CHARACTER_VAULT_LAYOUT.metadata.path, characterId);
-        if (raw !== null) {
-          const parsed = parseVaultMetadata(raw, characterId, mountPointId);
-          if (!parsed) throw new CharacterMetadataUnreadableError(characterId);
-          current = parsed;
-        }
+        const sheet = await readCharacterVaultMetadataForWrite(mountPointId, characterId);
+        if (!sheet) throw new CharacterMetadataUnreadableError(characterId);
+        current = sheet;
       }
       const next: Record<string, unknown> = { ...current, ...patch.set };
       for (const key of patch.unset) delete next[key];

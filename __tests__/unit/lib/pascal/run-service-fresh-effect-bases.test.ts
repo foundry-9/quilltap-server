@@ -116,7 +116,11 @@ beforeEach(() => {
       findById: projectFindById,
       update: async (_id: string, patch: { state: Sheet }) => { stores.project = patch.state; },
     },
-    characters: { findById: characterFindById, update: async (_id: string, patch: { metadata: Sheet }) => { stores.sheet = patch.metadata; } },
+    characters: {
+      findById: characterFindById,
+      findByIdRaw: async (id: string) => ({ id }),
+      update: async (_id: string, patch: { metadata: Sheet }) => { stores.sheet = patch.metadata; },
+    },
     groups: { findById: groupFindById, update: groupUpdate },
     groupCharacterMembers: { findByCharacterId: async () => memberships },
   });

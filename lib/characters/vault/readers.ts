@@ -8,13 +8,16 @@
  */
 
 import { logger } from '@/lib/logger';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { readDatabaseDocumentIfExists } from '@/lib/mount-index/database-store';
 import {
+  CHARACTER_METADATA_JSON_PATH,
   CHARACTER_PROPERTIES_JSON_PATH,
   CharacterVaultUnavailableError,
   parsePropertiesStrict,
 } from './layout';
-import type { CharacterVaultProperties } from './file-schemas';
+import type { CharacterVaultMetadata, CharacterVaultProperties } from './file-schemas';
+import { parseVaultMetadata } from './parsers';
 import { getErrorMessage } from '@/lib/error-utils';
 
 /**
@@ -69,4 +72,21 @@ export async function readCharacterVaultPropertiesForWrite(
 ): Promise<CharacterVaultProperties | null> {
   const raw = await readVaultFileStrict(mountPointId, CHARACTER_PROPERTIES_JSON_PATH, characterId);
   return raw === null ? null : parsePropertiesStrict(raw, { characterId, mountPointId });
+}
+
+/**
+ * The fact sheet, for a caller about to write it whole: `{}` when there is no
+ * `metadata.json`, null when there is one that is not a JSON object. Hydration
+ * answers `{}` for that file too, and writing one key over `{}` erases what the
+ * person typed. A read that fails throws {@link CharacterVaultUnavailableError}.
+ */
+export async function readCharacterVaultMetadataForWrite(
+  mountPointId: string,
+  characterId: string,
+): Promise<CharacterVaultMetadata | null> {
+  const raw = await withStrictRepositoryFailures(() =>
+    readVaultFileStrict(mountPointId, CHARACTER_METADATA_JSON_PATH, characterId));
+  const sheet = raw === null ? {} : parseVaultMetadata(raw, characterId, mountPointId);
+  logger.debug('Fact sheet read before a write', { mountPointId, characterId, present: raw !== null, usable: sheet !== null });
+  return sheet;
 }

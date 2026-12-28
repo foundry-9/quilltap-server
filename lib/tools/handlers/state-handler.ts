@@ -24,16 +24,21 @@ import {
   setAtPath as setAtPathPure,
   deleteAtPath,
 } from '@/lib/state/state-paths';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { readGroupStoreUnreadableState } from '@/lib/groups/group-store/overlay';
+import { readProjectStoreUnreadableState } from '@/lib/projects/project-store/overlay';
 import {
+  isStateUnreadable,
+  loadGroupCandidates,
   resolveStateCascade,
-  resolveGroupCandidates,
   resolveGroupForContext,
   StateGroupResolutionError,
   type GroupScope,
+  type StoredStateTier,
 } from '@/lib/state/state-cascade';
-import { readGeneralState, writeGeneralState } from '@/lib/mount-index/general-state';
+import { readGeneralStateTier, readGeneralStateUnreadable, writeGeneralState } from '@/lib/mount-index/general-state';
 import type { Group } from '@/lib/schemas/group.types';
-import { toError } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
 // Re-export the pure path helpers so existing imports (lib/tools/index.ts,
@@ -61,7 +66,9 @@ export interface StateToolContext {
 /**
  * One tier of the cascade, resolved for a single operation: its current
  * state and the write that replaces it. `groupId` is set only for the group
- * tier, for logging. An `ok: false` result carries the typed tool error.
+ * tier, for logging. An `ok: false` result carries the typed tool error: the
+ * tier does not apply here, or it could not be read. The write replaces the
+ * whole tier, so a tier that only looks empty must never come back as `{}`.
  */
 type TierResolution =
   | {
@@ -103,6 +110,21 @@ export function setAtPath(
       'VALIDATION_ERROR'
     );
   }
+}
+
+/** What the model is told about a tier whose state could not be used. */
+function unreadableTierError(tier: StoredStateTier, why: 'malformed' | 'read-failed'): string {
+  return why === 'malformed'
+    ? `The ${tier} state cannot be used: its state.json is not a valid JSON object. ` +
+        `That file must be mended before ${tier} state can be read or changed.`
+    : `The ${tier} state could not be read, so nothing in it was changed. Try again later.`;
+}
+
+/** What the model is told when a group is missing from the candidates because it could not be read. */
+function groupsUnreadError(readable: Group[]): string {
+  const named = readable.map((g) => `"${g.name}" (${g.id})`).join(', ');
+  return 'The group state could not be read for every group this character belongs to, so nothing in it was changed. ' +
+    (named ? `To use a group that could be read, name it: ${named}.` : 'Try again later.');
 }
 
 /**
@@ -163,17 +185,8 @@ export async function executeStateTool(
       };
     }
 
-    // Get project if available
     const projectId = context.projectId || chat.projectId;
-    let project = null;
-    if (projectId) {
-      // Projects are global to the instance now — no per-user ownership.
-      project = await repos.projects.findById(projectId);
-    }
-
-    // Get current states
     const chatState = (chat.state || {}) as Record<string, unknown>;
-    const projectState = project ? (project.state || {}) as Record<string, unknown> : {};
 
     // The group tier follows the responding character's own memberships
     // (Knowledge's rule). Absent characterId → no group tier at all.
@@ -182,16 +195,21 @@ export async function executeStateTool(
       : { kind: 'none' };
 
     // Resolve one group for an explicit group-context op, returning a typed
-    // tool error (never throwing) when it can't be pinned down.
+    // tool error (never throwing) when it can't be pinned down. A group that
+    // could not be read may be the one that is meant, so the one group left is
+    // then not taken for the only one: it has to be named.
     const resolveGroupOrError = async (): Promise<
       { ok: true; group: Group } | { ok: false; error: string }
     > => {
-      const candidates = await resolveGroupCandidates(chat, groupScope);
+      const { groups: candidates, incomplete } = await loadGroupCandidates(chat, groupScope);
+      if (incomplete && (candidates.length === 0 || !groupRef?.trim())) {
+        return { ok: false, error: groupsUnreadError(candidates) };
+      }
       try {
         return { ok: true, group: resolveGroupForContext({ groupRef, candidates }) };
       } catch (error) {
         if (error instanceof StateGroupResolutionError) {
-          return { ok: false, error: error.message };
+          return { ok: false, error: incomplete ? groupsUnreadError(candidates) : error.message };
         }
         throw error;
       }
@@ -217,26 +235,64 @@ export async function executeStateTool(
       return null;
     };
 
+    const refuseUnreadable = (tier: StoredStateTier, why: 'malformed' | 'read-failed', error?: unknown): TierResolution => {
+      logger.warn('State tool: tier could not be read; refused', {
+        context: 'state-handler',
+        userId: context.userId,
+        chatId: context.chatId,
+        characterId: context.characterId,
+        operation,
+        tier,
+        why,
+        ...(error ? { error: getErrorMessage(error) } : {}),
+      });
+      return { ok: false, error: unreadableTierError(tier, why) };
+    };
+
     // Resolve one tier of the cascade to its current state and the write
     // that persists a replacement. The project/group/general/chat ladder
     // lives here once; fetch, set and delete all climb it.
     const resolveTier = async (tier: StateContext): Promise<TierResolution> => {
+      if (tier === 'chat') {
+        return {
+          ok: true,
+          state: chatState,
+          persist: next => repos.chats.update(chat.id, { state: next }),
+        };
+      }
+      try {
+        return await withStrictRepositoryFailures(() => resolveStoredTier(tier));
+      } catch (error) {
+        return refuseUnreadable(tier, 'read-failed', error);
+      }
+    };
+
+    // The tiers kept as a `state.json` in a store. Runs in the strict scope: a
+    // read that fails throws, and does not answer "no project" or `{}`.
+    const resolveStoredTier = async (tier: StoredStateTier): Promise<TierResolution> => {
       switch (tier) {
         case 'project': {
+          // Projects are global to the instance now — no per-user ownership.
+          const project = projectId ? await repos.projects.findById(projectId) : null;
           if (!project) {
             return { ok: false, error: 'Chat is not part of a project' };
           }
-          const projectId = project.id;
+          if (await isStateUnreadable(project, readProjectStoreUnreadableState)) {
+            return refuseUnreadable(tier, 'malformed');
+          }
           return {
             ok: true,
-            state: projectState,
-            persist: next => repos.projects.update(projectId, { state: next }),
+            state: (project.state || {}) as Record<string, unknown>,
+            persist: next => repos.projects.update(project.id, { state: next }),
           };
         }
         case 'group': {
           const resolved = await resolveGroupOrError();
           if (!resolved.ok) {
             return { ok: false, error: resolved.error };
+          }
+          if (await isStateUnreadable(resolved.group, readGroupStoreUnreadableState)) {
+            return refuseUnreadable(tier, 'malformed');
           }
           const groupId = resolved.group.id;
           return {
@@ -247,19 +303,17 @@ export async function executeStateTool(
           };
         }
         case 'general': {
-          const generalState = await readGeneralState();
+          const general = await readGeneralStateTier();
+          if (!general.readable) {
+            // The tier does not say which it was; the file itself does.
+            return refuseUnreadable(tier, (await readGeneralStateUnreadable()) ? 'malformed' : 'read-failed');
+          }
           return {
             ok: true,
-            state: generalState,
+            state: general.state,
             persist: next => writeGeneralState(next),
           };
         }
-        default:
-          return {
-            ok: true,
-            state: chatState,
-            persist: next => repos.chats.update(chat.id, { state: next }),
-          };
       }
     };
 

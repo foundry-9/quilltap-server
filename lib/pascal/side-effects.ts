@@ -46,15 +46,23 @@
  * effect shadows it at the chat tier — consistent with what a read of the
  * merged cascade would have shown.
  *
+ * ## A fact sheet that cannot be read is left alone
+ *
+ * A `metadata.json` with a typing error in it hydrates as `{}`, and the whole
+ * sheet is written, so setting one key on that snapshot would erase what the
+ * person typed. Before any metadata or progress effect is folded the file is
+ * read strictly (`factSheetBase`). When it is not a JSON object, or the read
+ * fails, those effects are dropped with a warning and the others go on.
+ *
  * ## Job-child safety
  *
- * Every write goes through the buffered `getRepositories()` proxy, and nothing
- * here re-reads a store: the cascade and the metadata snapshot are the bases
- * the caller hands over. State tiers and character metadata are whole-object
- * replaces, so a stale base puts old values back. The run service therefore
- * reads the bases again just before calling here in the parent
- * (`freshEffectBases`, #929). In the job child it does not: there every run
- * reads its own bases through the child proxy, whose whole-object overlay
+ * Every write goes through the buffered `getRepositories()` proxy, and apart
+ * from that check nothing here re-reads a store: the cascade and the metadata
+ * snapshot are the bases the caller hands over. State tiers and character
+ * metadata are whole-object replaces, so a stale base puts old values back. The
+ * run service therefore reads the bases again just before calling here in the
+ * parent (`freshEffectBases`, #929). In the job child it does not: there every
+ * run reads its own bases through the child proxy, whose whole-object overlay
  * answers with the state (#967) and the fact sheet (#1045) an earlier run in
  * the job buffered. The triggered tools of one reply share one reading of the
  * character, so there `onMetadataWritten` carries the sheet forward.
@@ -92,6 +100,8 @@
 import { turnContainersOf, type WardrobeTurnContainers } from '@/lib/wardrobe/turn-containers';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { readCharacterVaultMetadataForWrite } from '@/lib/characters/vault/readers';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { writeGeneralState } from '@/lib/mount-index/general-state';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publishRealtime } from '@/lib/realtime/bus';
@@ -322,7 +332,7 @@ async function applyWriteEffects(
   params: ApplyCustomToolEffectsParams,
   applicable: Array<Extract<ResolvedEffect, { target: unknown }>>
 ): Promise<Array<{ index: number; applied: AppliedEffect }>> {
-  const { chatId, toolName, cascade, characterId, metadataSnapshot } = params;
+  const { chatId, toolName, cascade, characterId } = params;
   const nowMs = params.nowMs ?? Date.now();
   if (applicable.length === 0) return [];
 
@@ -337,6 +347,11 @@ async function applyWriteEffects(
         general: { ...cascade.generalState },
       }
     : null;
+  const sheetEffects = applicable.filter(({ target }) => target.kind !== 'state');
+  const sheet =
+    characterId && sheetEffects.length > 0
+      ? await factSheetBase(params, characterId, sheetEffects.map(({ target }) => target.raw))
+      : null;
   let metadataNext: Record<string, unknown> | null = null;
   /** Progression ids this run touched, and what each held before it did. */
   const progressionsTouched = new Map<string, unknown>();
@@ -357,7 +372,8 @@ async function applyWriteEffects(
         skip('no rolling character, metadata effect skipped', { target: target.raw });
         continue;
       }
-      metadataNext ??= { ...metadataSnapshot };
+      if (!sheet) continue; // factSheetBase has logged why
+      metadataNext ??= { ...sheet };
       const previous = metadataNext[target.key];
       metadataNext[target.key] = value;
       pending.push({
@@ -375,7 +391,8 @@ async function applyWriteEffects(
         skip('no rolling character, progress effect skipped', { target: target.raw });
         continue;
       }
-      metadataNext ??= { ...metadataSnapshot };
+      if (!sheet) continue; // factSheetBase has logged why
+      metadataNext ??= { ...sheet };
       const applied = applyProgressWrite(metadataNext, target.id, target.field, value, nowMs, progressionsTouched);
       if (!applied.ok) {
         skip(applied.reason, { target: target.raw });
@@ -524,6 +541,55 @@ async function applyWriteEffects(
   }
 
   return applied.map((p) => ({ index: p.index, applied: p.entry }));
+}
+
+/**
+ * The sheet this run's metadata and progress effects are set on, or null, with
+ * a warning, when `metadata.json` cannot be used: writing would erase it.
+ *
+ * The caller's snapshot is the base. When it is empty and the file is not, the
+ * snapshot's own reading failed (or the file was mended since), so the
+ * character is read again. That goes through the repository and not the file:
+ * in the job child it also answers with a sheet an earlier run left empty.
+ */
+async function factSheetBase(
+  params: ApplyCustomToolEffectsParams,
+  characterId: string,
+  targets: string[]
+): Promise<Record<string, unknown> | null> {
+  const { chatId, toolName, metadataSnapshot } = params;
+  let reason: string;
+  try {
+    const base = await withStrictRepositoryFailures(async () => {
+      const { characters } = getRepositories();
+      const row = await characters.findByIdRaw(characterId);
+      if (!row) return 'the character no longer exists';
+      const vaultId = row.characterDocumentMountPointId;
+      const held = vaultId ? await readCharacterVaultMetadataForWrite(vaultId, characterId) : {};
+      if (!held) return 'metadata.json is not a JSON object';
+      if (Object.keys(metadataSnapshot).length > 0 || Object.keys(held).length === 0) return metadataSnapshot;
+      logger.debug('Custom tool fact sheet read again: the snapshot was empty and the file is not', {
+        context: CONTEXT,
+        chatId,
+        tool: toolName,
+        characterId,
+      });
+      return (await characters.findById(characterId))?.metadata ?? {};
+    });
+    if (typeof base !== 'string') return base;
+    reason = base;
+  } catch (error) {
+    reason = getErrorMessage(error);
+  }
+  logger.warn('Custom tool fact-sheet effects skipped — the sheet could not be read, and writing would erase it', {
+    context: CONTEXT,
+    chatId,
+    tool: toolName,
+    characterId,
+    targets,
+    error: reason,
+  });
+  return null;
 }
 
 /** The default span a created-on-write progression gets: an hour from now. */

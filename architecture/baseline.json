@@ -26,7 +26,6 @@
     {"from":"lib/database/repositories/characters.repository.ts","to":"lib/characters/vault/binding.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/database/repositories/characters.repository.ts","to":"lib/characters/vault/items.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/database/repositories/characters.repository.ts","to":"lib/characters/vault/layout.ts","fromLayer":"data","toLayer":"domain"},
-    {"from":"lib/database/repositories/characters.repository.ts","to":"lib/characters/vault/parsers.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/database/repositories/characters.repository.ts","to":"lib/characters/vault/readers.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/database/repositories/characters.repository.ts","to":"lib/mount-index/character-vault.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/database/repositories/characters.repository.ts","to":"lib/mount-index/reconcile-store-names.ts","fromLayer":"data","toLayer":"domain"},

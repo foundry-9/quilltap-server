@@ -134,7 +134,7 @@ function formatCandidates(candidates: GroupCandidate[]): string {
  * overlay's own #700 check) only when no keys came through, which spares the
  * usual case a second read.
  */
-async function isStateUnreadable<T extends { state?: unknown }>(
+export async function isStateUnreadable<T extends { state?: unknown }>(
   entity: T,
   readUnreadable: (entity: T) => Promise<unknown>,
 ): Promise<boolean> {
@@ -197,9 +197,10 @@ export async function resolveGroupCandidates(
 /**
  * {@link resolveGroupCandidates}, and whether a group (or a membership list)
  * is missing from the answer because it could not be read. A membership whose
- * group no longer exists is not a failure.
+ * group no longer exists is not a failure. A caller about to write asks this
+ * one: the only group left in the list need not be the character's only group.
  */
-async function loadGroupCandidates(
+export async function loadGroupCandidates(
   chat: ChatMetadata,
   scope: GroupScope,
 ): Promise<{ groups: Group[]; incomplete: boolean }> {

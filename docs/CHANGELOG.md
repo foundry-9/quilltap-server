@@ -13,11 +13,16 @@
 - Deleting a chat's memories now reports an error when they cannot be read. Before, it reported success with none deleted.
 - A memory digest is no longer deleted because one of the notes behind it is damaged or could not be read.
 - The limit of five keystones about one subject is now kept when the existing keystones cannot be counted: the change is refused with an error. Before, the count was taken as zero.
+- A custom tool no longer erases a character's fact sheet that has a typing error in it. Before, an effect on one key (`metadata.…` or `progress.…`) replaced a `metadata.json` that was not valid JSON with a new one holding only that key. The file is now left alone, the effect is skipped and not listed on the roll, and the tool's other effects still happen.
+- The `state` tool no longer erases a project's, a group's or the general state when its `state.json` is not a valid JSON object or cannot be read. Before, setting one key replaced the file. The tool now refuses to fetch, set or delete in that tier and says which tier is affected.
+- When one of a character's groups cannot be read, the `state` tool no longer takes the group that is left for the character's only one. The group has to be named.
+- A project whose store cannot be read no longer stops the `state` tool from using the chat's own state.
 
 #### Internal
 
 - `docMountFileLinks.findByIdsWithContentOrThrow` now throws. The helper it shares with the ordinary finders (`queryJoined`) turned every failure into an empty list. `withRawDb` throws for a database that is degraded or not open in its `'rethrow'` mode and inside `withStrictRepositoryFailures`. The reads of `doc-mount-blobs`, `doc-mount-link-meta` and `doc-mount-link-aliases` go through `safeQuery`, so the strict scope reaches them; outside it they answer as before, and log a failure as an error instead of a warning. `llmLogs.hasProfileAttributionColumns` does the same and is now asynchronous. `strict-means-strict-real-sqlite.test.ts` finds every `…OrThrow` repository method by name and fails if one answers on a broken database.
 - `handleMemoryRegenerateAll` finds orphans with `chats.findExistingIds`, and reads everything it decides by before its first enqueue. `handleMemoryRegenerateChat` asks `findExistingIds` when `findById` answers null, and reads the transcript and the scene closes in the strict scope. `retireMemories` reads a digest's members raw and reads every link it will rewrite before its first write. `memories.countKeystones`, `findDigestsContainingMembers` and `findIdsSupersededByAny` have no fallback and throw.
+- `factSheetBase` (`lib/pascal/side-effects.ts`) reads `metadata.json` in the strict scope before a run's `metadata` and `progress` effects are folded, and reads the character again when the run's snapshot was empty and the file is not. It shares `readCharacterVaultMetadataForWrite` (`lib/characters/vault/readers.ts`) with `characters.patchMetadata`, which now fails when the file cannot be read instead of starting from an empty sheet. The `state` tool reads each stored tier in the strict scope, and loads the project only when its tier is asked for.
 
 #### Documentation
 

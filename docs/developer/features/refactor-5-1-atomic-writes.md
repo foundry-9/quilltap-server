@@ -1,6 +1,6 @@
 # Refactor 5.1 — S2: Writes that change only what they mean to
 
-**Status:** Proposed 2026-12-28, written against HEAD `abc30168f` (5.1.0-dev.0). Nothing has landed.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD `abc30168f` (5.1.0-dev.0). S2.P22 has landed (§9).
 
 One spec of the 5.1 backend refactor. The index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in the [runbook](refactor-5-1-runbook.md). The specs are named here as S1 to S17, and a phase of another spec as `S3.P10`: S1 strict reads, S3 database layer, S4 jobs, S5 API layer, S6 change events, S7 chat doors, S8 store volume, S9 store index, S10 document acts, S11 ownership and deletes, S12 replies and tool loops, S13 reads at scale, S14 transfer, S15 start-up and state, S16 CLI, S17 gates and tests.
 
@@ -110,9 +110,9 @@ What already works and stays:
 | Id | Severity | Title | Site | State | Phase |
 |---|---|---|---|---|---|
 | L033 | high | An autonomous turn that creates or edits one item undoes the person's edits to the others | `lib/mount-index/vault-projection.ts`, `projectArrayIntoVaultFolder` | traced | S2.P15 |
-| L034 | high | A custom tool's fact-sheet effect erases a fact sheet that has a typo in it | `lib/characters/vault/layout.ts`, `METADATA_ENTRY`; `lib/pascal/side-effects.ts`, `applyWriteEffects` | traced | S2.P22 |
+| L034 (#1174) | high | A custom tool's fact-sheet effect erases a fact sheet that has a typo in it | `lib/characters/vault/layout.ts`, `METADATA_ENTRY`; `lib/pascal/side-effects.ts`, `applyWriteEffects` | traced | S2.P22 |
 | L035 | high | An autonomous turn's state or fact-sheet write undoes edits made while the turn ran | `lib/tools/handlers/state-handler.ts`, `resolveTier`; `lib/pascal/side-effects.ts`, `applyWriteEffects` | traced | S2.P9 (the state half is mended in S2.P8) |
-| L036 | high | The state tool wipes a project, group or general state it could not read | `lib/tools/handlers/state-handler.ts`, `resolveTier` | traced | S2.P22 |
+| L036 (#1175) | high | The state tool wipes a project, group or general state it could not read | `lib/tools/handlers/state-handler.ts`, `resolveTier` | traced | S2.P22 |
 | L037 | medium | Saving part of a setting after a failed read resets the rest of that setting to defaults | `lib/api/instance-setting-handlers.ts`, `createInstanceSettingHandlers`; `lib/instance-settings/index.ts`, `readJsonSetting` | traced | S2.P1 |
 | L038 | medium | A briefly invalid garment file is removed from every outfit for good | `lib/wardrobe/vault-parsers.ts`, `resolveAndCheckComponentItems` | traced | S2.P16 |
 | L039 | medium | World-change facts are lost when the standing proposal is settled while a history sweep is drafting | `lib/history/sweep.ts`, `runHistorySweep`; `lib/history/standing.ts`, `planStandingProposal` | traced | S2.P6 |
@@ -556,7 +556,7 @@ Flags: **B** a bug fix a user could notice; **W** a change under `web/`; **n** n
 - **Changes:** §5.5, fact sheets. `patchMetadata(id, ops)`; the malformed rule in `METADATA_ENTRY`; effects and progressions as ops; `run-custom-handler.ts` stops the run when the character cannot be read; `replaceMetadata` for the character PUT, which refuses a malformed file with the 409 that `patch-metadata` gives. The guard of S2.P22 becomes the engine's rule.
 - **Needs:** S2.P8, S2.P22, S4.P18 with its measurement recorded, S4.P20.
 - **Closes:** L035.
-- **Failing tests:** `__tests__/integration/lib/repositories/metadata-during-turn.integration.test.ts`: as in S2.P8, plus two progressions changed by two writers and one that no longer validates after the merge. `characters.update({ metadata })` on a sheet that does not parse throws and leaves the text alone. `side-effects-metadata-unreadable.test.ts` from S2.P22 passes unedited.
+- **Failing tests:** `__tests__/integration/lib/repositories/metadata-during-turn.integration.test.ts`: as in S2.P8, plus two progressions changed by two writers and one that no longer validates after the merge. `characters.update({ metadata })` on a sheet that does not parse throws and leaves the text alone. `side-effects-metadata-unreadable.integration.test.ts` from S2.P22 passes unedited.
 - **Gate:** the malformed rule is tested through the layout table, so a new JSON file in a vault is covered. A grep-test refuses `metadata:` in `characters.update(`.
 - **Docs:** `rules/characters.md`, `rules/tools-and-consoles.md`; `SYSTEM_FLOWCHARTS.md` (the metadata chart); `help/custom-tools.md` only where it describes the old result.
 - **Flags:** B. **Size** medium, **risk** medium.
@@ -668,7 +668,7 @@ Flags: **B** a bug fix a user could notice; **W** a change under `web/`; **n** n
 - **Changes:** a guard only, on the readers that exist. In `applyWriteEffects`, before the fact sheet is written, `metadata.json` is read strictly; when it does not parse, is not an object, or the read fails, the sheet's effects are dropped with a warning and reported as not applied, and the state effects go on. In the `state` tool, `resolveTier` asks `readProjectStoreUnreadableState`, its group twin and `readGeneralStateTier`. On an unreadable tier `set` and `delete` answer an error that names the tier and says that its `state.json` must be mended, and `fetch` of that tier says the same. An absent file is still an empty one. It holds in the server and in the job child, because it only reads.
 - **Needs:** nothing. It runs early, before the job model moves. S2.P8 and S2.P9 later put the rule in the door every writer shares; a character PUT and a state route keep today's behaviour until then.
 - **Closes:** L034, L036.
-- **Failing tests:** `__tests__/unit/lib/pascal/side-effects-metadata-unreadable.test.ts`: a sheet with a typo, and an effect on one key; the text must be unchanged and the effect reported as not applied. The same for a progression, for a read that fails, and for a run that also writes state, whose state effect lands. `__tests__/unit/lib/tools/handlers/state-handler.test.ts`: General, project and group `state.json` with a trailing comma, and holding a list; `set` and `delete` must refuse and leave the text alone. A tier with no file still takes a `set`.
+- **Failing tests:** `__tests__/integration/lib/pascal/side-effects-metadata-unreadable.integration.test.ts`: a sheet with a typo, and an effect on one key; the text must be unchanged and the effect reported as not applied. The same for a progression, for a read that fails, and for a run that also writes state, whose state effect lands. `__tests__/integration/lib/tools/state-tool-unreadable-tier.integration.test.ts`: General, project and group `state.json` with a trailing comma, and holding a list; `set` and `delete` must refuse and leave the text alone. A tier with no file still takes a `set`.
 - **Gate:** none of its own. The tests above run unedited through S2.P8 and S2.P9, whose gates take over.
 - **Docs:** `rules/tools-and-consoles.md`; `help/chat-state.md` (the state tool refuses an unreadable tier); `help/custom-tools.md` (an effect is skipped when the sheet cannot be read).
 - **Flags:** B. **Size** small, **risk** low.
@@ -693,7 +693,7 @@ Flags: **B** a bug fix a user could notice; **W** a change under `web/`; **n** n
 | `settings-store-chokepoint.test.ts` (extended) | P1 | a setting is written outside the patch door |
 | `named-column-updates.integration.test.ts` | P4 | an update writes a column the patch did not name, in any repository |
 | `row-primitives-real-sqlite.test.ts` | P5 | a primitive reads softly, or misreports a miss |
-| the unreadable cases of `side-effects-metadata-unreadable.test.ts` and `state-handler.test.ts` | P22, P8, P9 | a tool writes over a sheet or state it could not read |
+| `side-effects-metadata-unreadable.integration.test.ts` and `state-tool-unreadable-tier.integration.test.ts` | P22, P8, P9 | a tool writes over a sheet or state it could not read |
 | `state-tier-chokepoint.test.ts` | P8 | state is written outside the tier store |
 | the vault layout codec test | P9, P10 | a write starts from a malformed file |
 | `equip-chokepoint-fence.test.ts` (tightened) | P11 | an equipped column is written elsewhere |
@@ -739,6 +739,33 @@ By hand on the scratch instance, once after S2.P11 and once after S2.P17: start 
 
 ## 9. Outcome
 
-Nothing has landed yet.
+### S2.P22 — 2026-12-28
+
+L034 and L036 were reproduced and are fixed. Nothing was struck.
+
+Landed as planned: `factSheetBase` in `side-effects.ts` reads `metadata.json` strictly before the fact-sheet effects are folded, and drops them with a warning when the file cannot be used. The `state` tool refuses `fetch`, `set` and `delete` on a tier whose `state.json` cannot be used, with an error that names the tier. A tier with no file still takes a `set`.
+
+Beyond the plan, in the same class:
+
+- The reading a run began with can fail softly while the later one succeeds, and an empty snapshot over a full sheet erased it just the same. When the snapshot is empty and the file is not, the character is read again through its repository, so a sheet that an earlier run in the same job left empty is still the base.
+- `characters.patchMetadata` had its own copy of the check, and took a failed query for "no file". It now shares `readCharacterVaultMetadataForWrite` with the effects.
+- The `state` tool hydrates the project and the groups in the strict scope. A failed query for `state.json` alone was an empty tier, and a `set` then erased it.
+- A group that could not be loaded was left out of the candidates, so a `set` with no group named went to the one that was left. The group must now be named.
+- The project is loaded only when its tier is asked for. A project with a broken store had stopped every use of the tool, the chat's own tier included.
+
+Departures:
+
+- Both tests are integration suites on a real instance, and not the two unit files first named here. The unit files mock the very readers and `update` calls that S2.P8 and S2.P9 replace, so they could not pass unedited through those phases. The unit suites of the effects gained a `findByIdRaw` in their repository mocks.
+- A tier whose read failed is told apart from one whose file is malformed. Only the second error says that `state.json` must be mended, because after a failed read the file may be sound.
+
+What the guards do to an ordinary request: a sheet or tier whose file is malformed refuses every write by a tool until a person mends it. A character in two groups, one of them broken, has to name the other each time.
+
+Left for later rows:
+
+- In the job child the write lands when the job ends. A file that becomes malformed, or is mended, between the check and that moment is still replaced: L035, S2.P9 (state in S2.P8).
+- A sheet mended while a roll is held keeps its other keys, but the roll's value was worked out from the empty sheet. No phase names this case; S2.P9 changes the same code.
+- The merged `fetch`, with no tier named, still answers "not set" for a key that may live in an unreadable tier. No phase names this case; S2.P8 changes the same code.
+- When General's store id cannot be read, its tier still reads as empty: L031, S1.P5.
+
 
 The high items L034 and L036 are split off as S2.P22, a guard that needs nothing built. L033 and L035 cannot be split the same way: a refusal would have to know that the value changed, and that is the keyed or conditional write itself.
