@@ -24,6 +24,7 @@ import { rawQuery } from '../manager';
 import { runAtomicallyOnMainDb } from './main-db';
 import { countRowsByTagIds } from './tag-counts';
 import { AbstractStoreBackedRepository, type StoreOverlayBinding } from './store-backed.repository';
+import { withStrictRepositoryFailures } from './strict-failures';
 import { logger } from '@/lib/logger';
 import { TypedQueryFilter, UpdateSpec } from '../interfaces';
 import { characterVaultBinding } from '@/lib/characters/vault/binding';
@@ -787,6 +788,27 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
       'Error deleting system prompt',
       { characterId, promptId }
     );
+  }
+
+  /**
+   * Whether the prompt is one of the character's: what
+   * {@link setDefaultSystemPrompt} asks, for a caller that must know before it
+   * saves anything else. A failed read throws; an archived character is refused
+   * as it is for the write.
+   */
+  async hasSystemPrompt(characterId: string, promptId: string): Promise<boolean> {
+    return withStrictRepositoryFailures(() => this.safeQuery(
+      async () => {
+        const target = await this.subCollectionContext(characterId);
+        if (!target) return false;
+        const located = await listFolderItems(CHARACTER_VAULT_LAYOUT.prompts, target.ctx);
+        const found = located.some((l) => l.item.id === promptId);
+        logger.debug('Looked for a system prompt', { characterId, promptId, found });
+        return found;
+      },
+      'Error looking for a system prompt',
+      { characterId, promptId }
+    ));
   }
 
   /**

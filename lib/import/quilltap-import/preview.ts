@@ -12,6 +12,7 @@ import type { Character } from '@/lib/schemas/types';
 import type { QuilltapExport, ExportedCharacter } from '@/lib/export/types';
 import { getExportData, type ImportPreview, type ImportPreviewEntity } from './types';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { assertExportManifest } from './manifest';
 import { isHostPathStore } from './import-document-stores';
 import { planInstanceSettingImport, type MissingInstanceSettingReference } from './instance-setting-plan';
 import { createInstanceSettingNameIndex } from '@/lib/export/instance-setting-names';
@@ -48,10 +49,13 @@ function describeMissingReferences(missing: MissingInstanceSettingReference[]): 
  * surface as a failure rather than as "no conflict" — a preview that
  * under-reports collisions is what talks the user into the strategy that
  * duplicates their data (Bug 79).
+ *
+ * @throws ExportManifestError when the document is not an export this build reads
  */
 export async function previewImport(
   exportData: QuilltapExport
 ): Promise<ImportPreview> {
+  assertExportManifest(exportData);
   return withStrictRepositoryFailures(() => previewImportStrict(exportData));
 }
 

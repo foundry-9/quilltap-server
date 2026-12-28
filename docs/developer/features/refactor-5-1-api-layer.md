@@ -1,6 +1,6 @@
 # Refactor 5.1 — The API layer: thin routes over shared operations
 
-**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S5 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)). The request wrapper parses the body from the contract, one place turns errors into answers, a save says what it was made from, a create can be repeated safely, and a route handler holds parse, call and answer and nothing else.
+**Status:** In progress. S5.P2 has landed (§9). Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S5 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)). The request wrapper parses the body from the contract, one place turns errors into answers, a save says what it was made from, a create can be repeated safely, and a route handler holds parse, call and answer and nothing else.
 
 Line numbers drift. Every site below is named by file and symbol. `R/` stands for `server/routes/v1/`.
 
@@ -102,17 +102,17 @@ A fact that limits several items: SQLite calls are synchronous here. Two request
 |---|---|---|---|---|---|
 | L083 | medium | A misspelled or unreadable memory maintenance or repair request runs for every character, for real | `R/memories/route.ts` `handleMaintain`, `handleRepair`, `maintainSchema`; `repairSchema` | traced | S5.P1 |
 | L084 | medium | The Library and qtap links can show and download a file's old version for up to an hour | `R/mount-points/[id]/files/[...path]/route.ts`, `R/mount-points/[id]/blobs/[...path]/route.ts`, `R/chats/[id]/qtap-target/route.ts` (GET); `serveStoredBytes` | traced | S5.P6 |
-| L085 | medium | Regenerate all memories clears the extraction queue before it can refuse | `R/memories/route.ts` `handleRegenerateAll` | traced | S5.P2 |
+| L085 (#1220) | medium | Regenerate all memories clears the extraction queue before it can refuse | `R/memories/route.ts` `handleRegenerateAll` | traced | S5.P2 |
 | L086 | medium | API key import stores duplicates when existing keys cannot be read, and matches providers by exact text | `R/api-keys/route.ts` `handleImport`, `handleImportPreview` | traced | S5.P4 |
 | L087 | low | A malformed request is a server error in the import, text replacement and scenario routes | `R/characters/handlers/post.ts` `handleImport`; `R/chats/route.ts`; `R/settings/text-replacements/route.ts` and `[id]/route.ts`; `scenarioErrorResponse` in `lib/mount-index/scenario-item-route-factory.ts` | traced | S5.P1 |
 | L088 | low | An unreadable delete request deletes the chat's earliest-opened document, not the one named | `R/chats/[id]/actions/documents.ts` `handleDeleteDocument`, `resolveTargetDocument` | traced | S5.P1 |
-| L089 | low | A refused update has already saved part of itself | `R/characters/[id]/handlers/put.ts` `handleUpdateCharacter`; `R/chats/[id]/helpers.ts` `processChatUpdates` | traced | S5.P2 |
+| L089 (#1221) | low | A refused update has already saved part of itself | `R/characters/[id]/handlers/put.ts` `handleUpdateCharacter`; `R/chats/[id]/helpers.ts` `processChatUpdates` | traced | S5.P2 |
 | L090 | low | A damaged stored row is reported as the person's invalid input | `lib/api/middleware/context.ts` `handleRouteError` | traced | S5.P8 |
 | L091 | low | A provider failure in document semantic search is a general server error, not an embedding failure | `lib/embedding/embedding-service.ts` `generateEmbedding` | traced | S5.P3 |
 | L092 | low | Favorite, control and Carina switches on an archived character give a server error | `R/characters/[id]/handlers/post.ts` `favorite`, `toggle-controlled-by`, `toggle-carina` | traced | S5.P3 |
 | L093 | low | The Console can open without the reply that finished while its page loaded | `R/brahma-console/[id]/route.ts` `handleGet`; `R/brahma-console/[id]/messages/route.ts` `handleGetMessages` | traced; only while the realtime socket cannot connect | S5.P7 |
 | L094 | low | One empty picture in a batch reports the whole paid batch as failed | `R/images/route.ts` `handleGenerateImage`; `lib/tools/handlers/image-generation-handler.ts` | traced | S5.P5 |
-| L095 | low | Running an import skips the format check that its preview makes | `lib/system-tools/import.ts` `handleImportExecute` | traced | S5.P2 |
+| L095 (#1222) | low | Running an import skips the format check that its preview makes | `lib/system-tools/import.ts` `handleImportExecute` | traced | S5.P2 |
 
 ### Further candidates, unverified
 
@@ -699,4 +699,22 @@ By hand on the scratch instance: S5.P6 (replace a picture in the Library and loo
 
 ## 9. Outcome
 
-Nothing has landed yet.
+### S5.P2 — 2026-12-28
+
+L085, L089 and L095 were reproduced and are fixed. Nothing was struck.
+
+Landed as planned: `startRegenerateAll` (`lib/background-jobs/regenerate-all-sweep.ts`) chooses its profiles with strict reads before it deletes a job; `handleUpdateCharacter` asks `characters.hasSystemPrompt` before it writes; `processChatUpdates` makes every check in `refuseChatUpdate` and then one `chats.update`; `previewImport` and `executeImport` call `assertExportManifest`.
+
+Departures:
+
+- `DomainError` does not exist until S5.P8. The two refusals are plain classes, `NoProfileToRegenerateWithError` and `ExportManifestError`, with no `status` field, and their routes answer the 400. S5.P8 or the sweeps put them under `DomainError` and remove those two catches.
+- `startRegenerateAll` reads the settings strictly as well as the profiles. A failed read of the settings chose a profile the person had not picked. Until S5.P8 a failed read here is the general 500. The choice of profile itself is unchanged (S7.P10).
+
+Beyond the plan, in the same class:
+
+- `chat.imageProfileId` was the one reference on the chat PUT that nothing checked. It is checked as its shortcut is.
+- The removal of a participant is checked with the rest. The rule is `seatRemovalRefusal` (`lib/schemas/participant-seats.ts`), which `removeParticipant` now uses too.
+- A default prompt deleted between the check and the write is a 409 that says the other fields were saved. The recompile and the realtime hint still run; before, the refusal skipped both.
+- A chat PUT that sends no field of the row no longer writes the row.
+
+Left: the removal on the chat PUT is still a second write after the fields, so a seat that leaves in between can refuse it after they are saved. The repository checks again. S7 moves the removal to its own operation.

@@ -268,6 +268,16 @@ describe('the default prompt column moves with the flag', () => {
     expect(fm('Prompts/A.md').isDefault).toBeUndefined();
   });
 
+  it('hasSystemPrompt answers for exactly the prompts setDefaultSystemPrompt takes, and writes nothing', async () => {
+    const { a, b } = await twoPrompts();
+    const before = new Map(vault);
+    expect(await repo.hasSystemPrompt(CHAR_ID, a.id)).toBe(true);
+    expect(await repo.hasSystemPrompt(CHAR_ID, b.id)).toBe(true);
+    expect(await repo.hasSystemPrompt(CHAR_ID, '99999999-9999-4999-8999-999999999999')).toBe(false);
+    expect(vault).toEqual(before);
+    expect(row.defaultSystemPromptId).toBe(a.id);
+  });
+
   it('refuses a prompt the character does not have, writing nothing', async () => {
     const { a } = await twoPrompts();
     const before = new Map(vault);

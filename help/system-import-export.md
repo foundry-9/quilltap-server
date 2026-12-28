@@ -171,6 +171,7 @@ Check that you selected at least one item and that the disk has room. Exports ar
 
 **Import failed or was refused.**
 - Check that it is a valid `.qtap` file and has not been cut short. Messages such as "NDJSON export truncated" or "it ends before its __footer__ record" mean the file is incomplete. Get a fresh copy.
+- "Invalid export file format. Expected quilltap-export v1.0 format." means the file is not a Quilltap export, or was made in a format this version cannot read. Nothing was imported. Check that you chose the right file, or update Quilltap.
 - An error that mentions "doc_mount_blob_chunk received without preceding doc_mount_blob" means an older build wrote or read a large attachment badly. The file is fine. Import it again on a current build.
 - A file edited by hand or written by other tools may hold a record in the wrong shape. That record is named in the warnings and skipped, and the rest imports. The same goes for a document, stored file or folder whose path is missing or points outside its document store. If a whole import fails because of one such item, update Quilltap.
 - If an import declines to start with a message about identifiers already in use, nothing was written. Nothing needs to be undone.

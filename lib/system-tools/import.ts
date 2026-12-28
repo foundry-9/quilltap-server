@@ -16,6 +16,7 @@ import {
   type QuilltapExport,
   type ConflictStrategy,
 } from '@/lib/import/quilltap-import-service';
+import { ExportManifestError } from '@/lib/import/quilltap-import/manifest';
 import { peekFormat, readNdjsonLines, collectLegacyJson } from '@/lib/import/ndjson-reader';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { getErrorMessage, toError } from '@/lib/error-utils';
@@ -27,8 +28,9 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 // ============================================================================
 
 /**
- * An inline export document. Its manifest is checked by `validateExportFile`
- * (the same check an uploaded file gets), so this only demands an object.
+ * An inline export document. The import service checks its manifest
+ * (`assertExportManifest`), as it does an uploaded file's, so this only demands
+ * an object.
  */
 const inlineExportDataSchema = z.custom<QuilltapExport>(
   (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
@@ -99,24 +101,6 @@ async function loadQtapFromUpload(
   return parsed as QuilltapExport;
 }
 
-function validateExportFile(data: unknown): boolean {
-  if (!data || typeof data !== 'object') {
-    return false;
-  }
-
-  const exported = data as Record<string, unknown>;
-  if (!exported.manifest || typeof exported.manifest !== 'object') {
-    return false;
-  }
-
-  const manifest = exported.manifest as Record<string, unknown>;
-  if (manifest.format !== 'quilltap-export' || manifest.version !== '1.0') {
-    return false;
-  }
-
-  return true;
-}
-
 // ============================================================================
 // Handlers
 // ============================================================================
@@ -157,20 +141,11 @@ export async function handleImportPreview(req: Request, context: RequestContext)
       exportData = importPreviewBodySchema.parse(await req.json()).exportData;
     }
 
-    if (!validateExportFile(exportData)) {
-      logger.warn('[System Tools v1] Invalid export file format', { userId: user.id });
-      return badRequest('Invalid export file format. Expected quilltap-export v1.0 format.');
-    }
-
-    logger.info('[System Tools v1] Export file validated', {
-      userId: user.id,
-      exportType: exportData.manifest.exportType,
-    });
-
     const preview = await previewImport(exportData);
     return successResponse(preview);
   } catch (error) {
     if (error instanceof z.ZodError) throw error;
+    if (error instanceof ExportManifestError) return badRequest(error.message);
     logger.error(
       '[System Tools v1] Import preview failed',
       { userId: user.id },
@@ -236,7 +211,6 @@ export async function handleImportExecute(req: Request, context: RequestContext)
 
     logger.info('[System Tools v1] Starting import execution', {
       userId: user.id,
-      exportType: exportData.manifest.exportType,
       conflictStrategy: mappedConflictStrategy,
       importMemories: importMemories || false,
     });
@@ -261,6 +235,7 @@ export async function handleImportExecute(req: Request, context: RequestContext)
     return successResponse(result);
   } catch (error) {
     if (error instanceof z.ZodError) throw error;
+    if (error instanceof ExportManifestError) return badRequest(error.message);
     logger.error(
       '[System Tools v1] Import execution failed',
       { userId: user.id },

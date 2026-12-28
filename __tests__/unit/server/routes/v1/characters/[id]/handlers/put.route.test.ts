@@ -53,6 +53,7 @@ function buildCtx(updateImpl?: jest.Mock) {
     id,
     defaultSystemPromptId: promptId,
   }))
+  const hasSystemPrompt = jest.fn().mockResolvedValue(true)
   return {
     ctx: {
       user: { id: OWNER_ID },
@@ -62,10 +63,12 @@ function buildCtx(updateImpl?: jest.Mock) {
           findById: jest.fn().mockResolvedValue({ id: CHAR_ID, userId: OWNER_ID }),
           update,
           setDefaultSystemPrompt,
+          hasSystemPrompt,
         },
       },
     } as any,
     update,
+    hasSystemPrompt,
     setDefaultSystemPrompt,
   }
 }
@@ -143,16 +146,42 @@ it('leaves the chokepoint alone when the PUT does not mention the default prompt
   expect(setDefaultSystemPrompt).not.toHaveBeenCalled()
 })
 
-it('answers 400 when the named prompt is not on the character', async () => {
-  const { ctx, setDefaultSystemPrompt } = buildCtx()
-  setDefaultSystemPrompt.mockResolvedValueOnce(null)
-  const res: any = await handlePut(
-    reqWith({ defaultSystemPromptId: '11111111-2222-4333-8444-555555555555' }),
-    ctx,
-    CHAR_ID
-  )
+describe('an unknown default prompt', () => {
+  const promptId = '11111111-2222-4333-8444-555555555555'
 
-  expect(res.status).toBe(400)
+  it('is a 400, and the fields sent with it are not saved', async () => {
+    const { ctx, update, setDefaultSystemPrompt, hasSystemPrompt } = buildCtx()
+    hasSystemPrompt.mockResolvedValueOnce(false)
+    setDefaultSystemPrompt.mockResolvedValueOnce(null)
+    const res: any = await handlePut(reqWith({ title: 'The Cartographer', defaultSystemPromptId: promptId }), ctx, CHAR_ID)
+
+    expect(res.status).toBe(400)
+    expect(update).not.toHaveBeenCalled()
+    expect(setDefaultSystemPrompt).not.toHaveBeenCalled()
+  })
+
+  it('saves nothing when the prompts cannot be read', async () => {
+    const { ctx, update, hasSystemPrompt } = buildCtx()
+    hasSystemPrompt.mockRejectedValueOnce(new Error('disk I/O error'))
+    await expect(handlePut(reqWith({ title: 'The Cartographer', defaultSystemPromptId: promptId }), ctx, CHAR_ID)).rejects.toThrow('disk I/O error')
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('clearing the default asks for no prompt', async () => {
+    const { ctx, hasSystemPrompt } = buildCtx()
+    await handlePut(reqWith({ defaultSystemPromptId: null }), ctx, CHAR_ID)
+    expect(hasSystemPrompt).not.toHaveBeenCalled()
+  })
+
+  it('deleted while the other fields were being saved: a 409 that says so, and the other windows still hear of the save', async () => {
+    const { ctx, update, setDefaultSystemPrompt } = buildCtx()
+    setDefaultSystemPrompt.mockResolvedValueOnce(null)
+    const res: any = await handlePut(reqWith({ title: 'The Cartographer', defaultSystemPromptId: promptId }), ctx, CHAR_ID)
+
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(res.status).toBe(409)
+    expect(publishRealtimeMock).toHaveBeenCalledWith('characters', CHAR_ID)
+  })
 })
 
 /**

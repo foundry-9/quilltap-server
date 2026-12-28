@@ -10,6 +10,7 @@ import { enrichWithDefaultImage, enrichWithApiKey } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { diagramStyleOrDefault } from '@/lib/markdown/diagrams';
 import type { ChatMetadata, ChatParticipantBase, ParticipantStatus } from '@/lib/schemas/types';
+import { seatRemovalRefusal } from '@/lib/schemas/participant-seats';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import {
   updateParticipantSchema,
@@ -470,6 +471,9 @@ export async function handleAddParticipant(
   return { chat: result };
 }
 
+const PARTICIPANT_NOT_FOUND = { error: 'Participant not found', status: 404 };
+const LAST_PARTICIPANT = { error: 'Cannot remove the last participant from a chat', status: 400 };
+
 /**
  * Handle removing a participant from a chat
  */
@@ -481,19 +485,52 @@ export async function handleRemoveParticipant(
   try {
     const result = await repos.chats.removeParticipant(chatId, participantId);
     if (!result) {
-      return { error: 'Participant not found', status: 404 };
+      return PARTICIPANT_NOT_FOUND;
     }
     return { chat: result };
   } catch (error) {
     if (error instanceof Error && error.message.includes('last participant')) {
-      return { error: 'Cannot remove the last participant from a chat', status: 400 };
+      return LAST_PARTICIPANT;
     }
     throw error;
   }
 }
 
+/** Everything a chat update can be refused for, or null. Reads only. */
+async function refuseChatUpdate(
+  chat: ChatMetadata,
+  data: z.infer<typeof chatUpdateRequestSchema>,
+  repos: Repos
+): Promise<{ error: string; status: number } | null> {
+  // The two shortcuts name the same columns as the fields under `chat`, so
+  // each value sent is checked, whichever way it came.
+  for (const templateId of new Set([data.roleplayTemplateId, data.chat?.roleplayTemplateId])) {
+    if (templateId != null && !(await repos.roleplayTemplates.findById(templateId))) {
+      return { error: 'Roleplay template not found', status: 404 };
+    }
+  }
+  for (const imageProfileId of new Set([data.imageProfileId, data.chat?.imageProfileId])) {
+    if (imageProfileId != null && !(await repos.imageProfiles.findById(imageProfileId))) {
+      return { error: 'Image profile not found', status: 404 };
+    }
+  }
+  // Moving a chat into a project never edits the roster — it is a
+  // hand-curated access list (lib/projects/roster-access.ts).
+  if (data.chat?.projectId != null && !(await repos.projects.findById(data.chat.projectId))) {
+    return { error: 'Project not found', status: 404 };
+  }
+  if (data.removeParticipantId) {
+    const refusal = seatRemovalRefusal(chat.participants, data.removeParticipantId);
+    if (refusal === 'not-found') return PARTICIPANT_NOT_FOUND;
+    if (refusal === 'last-present') return LAST_PARTICIPANT;
+  }
+  return null;
+}
+
 /**
- * Process all chat updates from a request
+ * Process all chat updates from a request. Every check comes before the first
+ * write, so a refused update has saved nothing; the row's own fields are then
+ * one write.
  */
 export async function processChatUpdates(
   chatId: string,
@@ -503,64 +540,26 @@ export async function processChatUpdates(
 ): Promise<{ chat: ChatMetadata } | { error: string; status: number }> {
   let updatedChat = existingChat;
 
-  if (typeof validatedData.roleplayTemplateId !== 'undefined') {
-    if (validatedData.roleplayTemplateId !== null) {
-      const template = await repos.roleplayTemplates.findById(validatedData.roleplayTemplateId);
-      if (!template) {
-        return { error: 'Roleplay template not found', status: 404 };
-      }
-    }
-
-    const result = await repos.chats.update(chatId, {
-      roleplayTemplateId: validatedData.roleplayTemplateId,
-    });
-    if (result) updatedChat = result;
+  const refusal = await refuseChatUpdate(existingChat, validatedData, repos);
+  if (refusal) {
+    logger.debug('[Chats v1] Update refused before any write', { chatId, ...refusal });
+    return refusal;
   }
 
-  // Handle imageProfileId shortcut (same as chat.imageProfileId)
-  if (typeof validatedData.imageProfileId !== 'undefined') {
-    if (validatedData.imageProfileId !== null) {
-      const profile = await repos.imageProfiles.findById(validatedData.imageProfileId);
-      if (!profile) {
-        return { error: 'Image profile not found', status: 404 };
-      }
-    }
-
-    const result = await repos.chats.update(chatId, {
-      imageProfileId: validatedData.imageProfileId,
-    });
+  // `chat.scenarioText` feeds the {{scenario}} template variable in the
+  // identity stack, so a change to it requires recompiling all stacks.
+  // `updateChatSchema` deliberately does not expose the field — scenario
+  // changes go through `?action=scenario` (`actions/scenario.ts`), which
+  // recompiles and announces the revision. Keep it that way: a bare field
+  // update here would skip both.
+  const patch: Partial<ChatMetadata> = {
+    ...(validatedData.roleplayTemplateId !== undefined && { roleplayTemplateId: validatedData.roleplayTemplateId }),
+    ...(validatedData.imageProfileId !== undefined && { imageProfileId: validatedData.imageProfileId }),
+    ...(validatedData.chat && withManualRenameFlag(validatedData.chat)),
+  };
+  if (Object.keys(patch).length > 0) {
+    const result = await repos.chats.update(chatId, patch);
     if (result) updatedChat = result;
-  }
-
-  if (validatedData.chat) {
-    if (validatedData.chat.roleplayTemplateId !== undefined && validatedData.chat.roleplayTemplateId !== null) {
-      const template = await repos.roleplayTemplates.findById(validatedData.chat.roleplayTemplateId);
-      if (!template) {
-        return { error: 'Roleplay template not found', status: 404 };
-      }
-    }
-
-    if (validatedData.chat.projectId !== undefined) {
-      if (validatedData.chat.projectId !== null) {
-        const project = await repos.projects.findById(validatedData.chat.projectId);
-        if (!project) {
-          return { error: 'Project not found', status: 404 };
-        }
-
-        // Moving a chat into a project never edits the roster — it is a
-        // hand-curated access list (lib/projects/roster-access.ts).
-      }
-    }
-
-    const result = await repos.chats.update(chatId, withManualRenameFlag(validatedData.chat));
-    if (result) updatedChat = result;
-
-    // Phase H note: `chat.scenarioText` feeds the {{scenario}} template
-    // variable in the identity stack, so a change to it requires recompiling
-    // all stacks. `updateChatSchema` deliberately does not expose the field —
-    // scenario changes go through `?action=scenario`
-    // (`actions/scenario.ts`), which recompiles and announces the revision.
-    // Keep it that way: a bare field update here would skip both.
   }
 
   // Seats are added and edited only through `?action=add-participant` /

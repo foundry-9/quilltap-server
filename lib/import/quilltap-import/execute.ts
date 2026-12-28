@@ -55,6 +55,7 @@ import {
   importPluginConfigs,
   importInstanceSettings,
 } from './import-configuration';
+import { assertExportManifest } from './manifest';
 import { reconcileRelationships } from './reconcile';
 import { queueImportedChatRenders } from '../queue-chat-renders';
 import { applyImportSelection } from './selection';
@@ -444,12 +445,16 @@ async function enqueueImportedMemoryEmbeddings(
  * absent. Inside the scope a failing repository call throws instead of
  * returning its fallback, and the per-item catch arms turn it into a named
  * warning rather than a silently wrong branch (Bug 79).
+ *
+ * @throws ExportManifestError, with nothing written, when the document is not
+ *   an export this build reads
  */
 export async function executeImport(
   userId: string,
   exportData: QuilltapExport,
   options: ImportOptions
 ): Promise<ImportResult> {
+  assertExportManifest(exportData);
   return withStrictRepositoryFailures(() => executeImportStrict(userId, exportData, options));
 }
 

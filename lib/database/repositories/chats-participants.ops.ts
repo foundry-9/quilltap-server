@@ -13,6 +13,7 @@ import {
   ParticipantStatus,
   isParticipantPresent,
 } from '@/lib/schemas/types';
+import { seatRemovalRefusal } from '@/lib/schemas/participant-seats';
 import { logger } from '@/lib/logger';
 import { ChatOpsContext } from './chats-ops-context';
 import { safeQuery } from './safe-query';
@@ -122,12 +123,18 @@ export class ChatParticipantsOps {
         return null;
       }
 
-      const participantIndex = chat.participants.findIndex(p => p.id === participantId);
-      if (participantIndex === -1) {
+      const refusal = seatRemovalRefusal(chat.participants, participantId);
+      if (refusal === 'not-found') {
         logger.warn('Participant not found for removal', { chatId, participantId });
         return null;
       }
+      if (refusal === 'last-present') {
+        const error = new Error('Cannot remove the last participant from a chat');
+        logger.error('Cannot remove last participant', { chatId, participantId });
+        throw error;
+      }
 
+      const participantIndex = chat.participants.findIndex(p => p.id === participantId);
       const now = this.ctx.getCurrentTimestamp();
       const participants = [...chat.participants];
       participants[participantIndex] = {
@@ -137,14 +144,6 @@ export class ChatParticipantsOps {
         removedAt: now,
         updatedAt: now,
       };
-
-      // Don't allow removing the last active participant
-      const activeCount = participants.filter(p => isParticipantPresent(p.status)).length;
-      if (activeCount === 0) {
-        const error = new Error('Cannot remove the last participant from a chat');
-        logger.error('Cannot remove last participant', { chatId, participantId });
-        throw error;
-      }
 
       return await this.ctx.update(chatId, { participants });
     }, 'Failed to remove participant from chat', { chatId, participantId });

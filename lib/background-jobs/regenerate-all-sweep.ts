@@ -1,0 +1,78 @@
+/**
+ * "Delete and regenerate all memories": the press that starts the sweep.
+ *
+ * Pressing again means "stop the last sweep and start over", so the queued and
+ * running jobs of an earlier one are deleted before the new fan-out is
+ * enqueued. Those jobs include the ordinary per-turn extractions, which nothing
+ * else would queue again: deleting them is right only because the sweep that
+ * follows covers their turns. So everything the sweep can be refused for is
+ * settled first, with reads that throw when they fail.
+ *
+ * @module background-jobs/regenerate-all-sweep
+ */
+
+import { getRepositories } from '@/lib/repositories/factory';
+import { getInstanceSettingsOrThrow } from '@/lib/instance-settings';
+import { readConciergeSettings } from '@/lib/concierge/resolver';
+import { logger } from '@/lib/logger';
+import { enqueueMemoryRegenerateAll, type MemoryRegenerateAllPayload } from './queue-service';
+
+/** There is no connection profile to regenerate with. Nothing was cleared. */
+export class NoProfileToRegenerateWithError extends Error {
+  constructor() {
+    super('No connection profiles found. Add at least one provider connection before regenerating memories.');
+    this.name = 'NoProfileToRegenerateWithError';
+  }
+}
+
+/** The profiles the sweep's calls go to. Throws when there are none, or when they cannot be read. */
+async function chooseProfiles(): Promise<MemoryRegenerateAllPayload> {
+  const settings = await getInstanceSettingsOrThrow();
+  const profiles = await getRepositories().connections.findAllOrThrow();
+
+  const cheapDefaultId = settings.cheapLLMSettings?.defaultCheapProfileId ?? null;
+  const cheapDefault = cheapDefaultId ? profiles.find((p) => p.id === cheapDefaultId) : undefined;
+  const standardProfileId = cheapDefault?.id ?? profiles[0]?.id;
+  if (!standardProfileId) throw new NoProfileToRegenerateWithError();
+
+  const uncensoredTextProfileId = readConciergeSettings(settings).uncensoredTextProfileId ?? null;
+  const uncensoredCheap = uncensoredTextProfileId
+    ? profiles.find((p) => p.id === uncensoredTextProfileId && p.isCheap === true)
+    : undefined;
+  const anyDangerousCheap = profiles.find((p) => p.isCheap === true && p.isDangerousCompatible === true);
+  return {
+    standardProfileId,
+    dangerousProfileId: uncensoredCheap?.id ?? anyDangerousCheap?.id ?? standardProfileId,
+  };
+}
+
+/**
+ * Stop any sweep in flight and enqueue a fresh one. The chat enumeration, the
+ * orphan walk and the per-chat enqueues happen in the job, so this returns in
+ * milliseconds however many memories there are.
+ *
+ * @throws NoProfileToRegenerateWithError with nothing cleared
+ * @throws whatever a failed read of the settings or the profiles threw, with nothing cleared
+ */
+export async function startRegenerateAll(): Promise<{ jobId: string; isNew: boolean; cleared: number }> {
+  const payload = await chooseProfiles();
+  logger.debug('[MemoryRegenerateAll] Profiles chosen; clearing the earlier sweep', { ...payload });
+
+  // A handler still running finishes its call and marks a row that is gone,
+  // which changes nothing. What it wrote meanwhile is wiped by the fresh
+  // sweep's per-chat jobs.
+  const cleared = await getRepositories().backgroundJobs.deleteByTypesAndStatuses(
+    ['MEMORY_REGENERATE_ALL', 'MEMORY_REGENERATE_CHAT', 'MEMORY_EXTRACTION'],
+    ['PENDING', 'PROCESSING'],
+    // The memories of a scene the operator closed are not a sweep's to rebuild.
+    { exceptPass: 'scene-close' },
+  );
+  if (cleared > 0) {
+    logger.info('[MemoryRegenerateAll] Cleared in-flight jobs before the fresh sweep', { cleared });
+  }
+
+  // Deduped, so a double-click does not produce two fan-outs.
+  const { jobId, isNew } = await enqueueMemoryRegenerateAll(payload);
+  logger.info('[MemoryRegenerateAll] Fan-out enqueued', { jobId, isNew, ...payload });
+  return { jobId, isNew, cleared };
+}

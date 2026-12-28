@@ -52,7 +52,8 @@ import { TOOL_MIN_IMPORTANCE } from '@/lib/memory/scoring';
 import { MemoryCandidateSchema, MEMORY_ENTITY_CAP } from '@/lib/memory/candidate';
 import { MemoryConsolidationSettingsSchema, MemoryMaintenanceCapSchema } from '@/lib/schemas/settings.types';
 import { scheduleRefit } from '@/lib/embedding/embedding-job-scheduler';
-import { enqueueMemoryMaintenance, enqueueMemoryMaintenanceForUser, enqueueMemoryRegenerateAll } from '@/lib/background-jobs/queue-service';
+import { enqueueMemoryMaintenance, enqueueMemoryMaintenanceForUser } from '@/lib/background-jobs/queue-service';
+import { NoProfileToRegenerateWithError, startRegenerateAll } from '@/lib/background-jobs/regenerate-all-sweep';
 import {
   getMemoryMaintenanceSettings,
   setMemoryMaintenanceSettings,
@@ -64,7 +65,6 @@ import {
   setMemoryConsolidationSettings,
   getMemoryExtractionModeSettings,
   setMemoryExtractionModeSettings,
-  getInstanceSettings,
 } from '@/lib/instance-settings';
 import { patchSchemaOf } from '@/lib/schemas/patch-schema';
 import { KEYSTONES_PER_SUBJECT_MAX, MemoryKindEnum } from '@/lib/schemas/memory.types';
@@ -73,7 +73,6 @@ import { logger } from '@/lib/logger';
 import { MemoryListSortSchema, MemoryListSortOrderSchema } from '@/lib/memory/list-sort';
 import { notFound, badRequest, conflict, serverError, validationError, successResponse, errorResponse, type ApiResponse } from '@/lib/api/responses';
 import type { ChatEvent, MessageEvent, ChatMetadata } from '@/lib/schemas/types';
-import { readConciergeSettings } from '@/lib/concierge/resolver';
 import { API } from '@/lib/api/contract';
 import type {
   ChatMemoryCountResponse,
@@ -223,7 +222,7 @@ export const POST = createContextHandler(async (req, { user, repos }) =>
       'consolidation-config': () => handleWriteConsolidationConfig(req),
       'extraction-mode-config': () => handleWriteExtractionModeConfig(req),
       'backfill-embeddings': () => handleBackfillStart(req, { user, repos }),
-      'regenerate-all': () => handleRegenerateAll(req, { user, repos }),
+      'regenerate-all': () => handleRegenerateAll(),
       'anchor-gate-probe': () => handleAnchorGateProbe(req, { user, repos }),
     },
     () => handleCreateMemory(req, { user, repos })
@@ -1214,82 +1213,15 @@ async function handleDeleteByChatId(
   });
 }
 
-async function handleRegenerateAll(
-  _req: Request,
-  { repos }: { user: { id: string }; repos: any },
-) {
-  // Pressing the button again is an explicit "kill the previous sweep and
-  // start over" gesture — wipe every PENDING/PROCESSING job from the
-  // previous run before enqueueing the new fan-out. Currently-executing
-  // handlers will finish their LLM call and try to mark themselves
-  // complete; those updates become no-ops because the row is gone, and
-  // any memories they wrote post-cancel get cleaned up by the next round
-  // of MEMORY_REGENERATE_CHAT wipes the fresh sweep enqueues.
-  const cleared = await repos.backgroundJobs.deleteByTypesAndStatuses(
-    [
-      'MEMORY_REGENERATE_ALL',
-      'MEMORY_REGENERATE_CHAT',
-      'MEMORY_EXTRACTION',
-    ],
-    ['PENDING', 'PROCESSING'],
-    // The memories of a scene the operator closed are not a sweep's to rebuild.
-    { exceptPass: 'scene-close' },
-  );
-  if (cleared > 0) {
-    logger.info('[Memories API] Cleared in-flight regenerate jobs before fresh sweep', {
-      cleared,
-    });
+async function handleRegenerateAll(): Promise<ApiResponse> {
+  let started: Awaited<ReturnType<typeof startRegenerateAll>>;
+  try {
+    started = await startRegenerateAll();
+  } catch (error) {
+    if (error instanceof NoProfileToRegenerateWithError) return badRequest(error.message);
+    throw error;
   }
-
-  // Resolve the standard + dangerous-compatible cheap profiles up front and
-  // hand them to the fan-out job. Resolution is cheap (a single connection
-  // lookup) but it has to happen before we enqueue, so the job's payload is
-  // self-contained.
-  const settings = await getInstanceSettings();
-  const profiles = await repos.connections.findAll();
-
-  const cheapDefaultId = settings?.cheapLLMSettings?.defaultCheapProfileId ?? null;
-  const cheapDefault = cheapDefaultId
-    ? profiles.find((p: { id: string }) => p.id === cheapDefaultId)
-    : null;
-  const standardProfileId = cheapDefault?.id ?? profiles[0]?.id ?? null;
-  if (!standardProfileId) {
-    return badRequest(
-      'No connection profiles found. Add at least one provider connection before regenerating memories.',
-    );
-  }
-
-  const uncensoredTextProfileId =
-    readConciergeSettings(settings).uncensoredTextProfileId ?? null;
-  const uncensoredCheap = uncensoredTextProfileId
-    ? profiles.find(
-        (p: { id: string; isCheap?: boolean }) =>
-          p.id === uncensoredTextProfileId && p.isCheap === true,
-      )
-    : null;
-  const anyDangerousCheap = profiles.find(
-    (p: { isCheap?: boolean; isDangerousCompatible?: boolean }) =>
-      p.isCheap === true && p.isDangerousCompatible === true,
-  );
-  const dangerousProfileId =
-    uncensoredCheap?.id ?? anyDangerousCheap?.id ?? standardProfileId;
-
-  // Single fan-out job — the actual chat enumeration, orphan walk, and
-  // per-chat enqueues happen in the background processor so this endpoint
-  // returns in milliseconds even on instances with tens of thousands of
-  // memories. Dedupes on userId so a double-click doesn't produce two
-  // fan-outs.
-  const { jobId, isNew } = await enqueueMemoryRegenerateAll({
-    standardProfileId,
-    dangerousProfileId,
-  });
-
-  logger.info('[Memories API] Regenerate-all fan-out enqueued', {
-    jobId,
-    isNew,
-    standardProfileId,
-    dangerousProfileId,
-  });
+  const { jobId, isNew, cleared } = started;
 
   const clearedSuffix = cleared > 0
     ? ` Cleared ${cleared} in-flight job${cleared === 1 ? '' : 's'} from the previous sweep.`

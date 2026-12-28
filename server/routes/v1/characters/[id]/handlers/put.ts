@@ -101,6 +101,8 @@ export async function handlePut(
   );
 }
 
+const PROMPT_NOT_FOUND = 'System prompt not found on this character';
+
 async function handleUpdateCharacter(
   req: Request,
   ctx: RequestContext,
@@ -116,6 +118,15 @@ async function handleUpdateCharacter(
   // below instead of being written raw.
   const { defaultSystemPromptId, physicalDescription, ...rest } = validated;
   const updatePayload: CharacterUpdate = { ...rest };
+
+  // Before anything is written: a refused update has saved nothing.
+  if (defaultSystemPromptId && !(await repos.characters.hasSystemPrompt(id, defaultSystemPromptId))) {
+    logger.debug('[Characters v1] Update refused before any write: unknown default prompt', {
+      characterId: id,
+      defaultSystemPromptId,
+    });
+    return badRequest(PROMPT_NOT_FOUND);
+  }
 
   if (physicalDescription !== undefined) {
     if (physicalDescription === null) {
@@ -147,17 +158,24 @@ async function handleUpdateCharacter(
   // A PUT carrying nothing but the default prompt leaves an empty payload, and
   // an empty patch is not a write anyone asked for — the archive guard reads one
   // as an unsanctioned edit.
+  const savesFields = Object.keys(updatePayload).length > 0;
   let character =
-    Object.keys(updatePayload).length > 0
+    savesFields
       ? await repos.characters.update(id, updatePayload)
       : await repos.characters.findById(id);
 
+  let promptGone = false;
   if (defaultSystemPromptId !== undefined) {
     const updated = await repos.characters.setDefaultSystemPrompt(id, defaultSystemPromptId);
-    if (!updated) {
-      return badRequest('System prompt not found on this character');
+    if (updated) {
+      character = updated;
+    } else if (savesFields) {
+      // Deleted since the check above. The other fields are saved, so the rest
+      // of this request still runs before the answer says what was not.
+      promptGone = true;
+    } else {
+      return badRequest(PROMPT_NOT_FOUND);
     }
-    character = updated;
   }
 
   if (previousHumanoid !== undefined && previousHumanoid !== incomingHumanoid) {
@@ -173,6 +191,14 @@ async function handleUpdateCharacter(
   // character's own queries, and every character list (the topic map carries
   // a row hint to the lists, since a list shows the name, title and picture).
   publishRealtime('characters', id);
+
+  if (promptGone) {
+    logger.warn('[Characters v1] The default prompt was deleted while the character was being saved', {
+      characterId: id,
+      defaultSystemPromptId,
+    });
+    return conflict('The system prompt chosen as the default was deleted in the meantime. The other changes were saved.');
+  }
 
   logger.info('[Characters v1] Character updated', { characterId: id, fields: Object.keys(validated) });
 

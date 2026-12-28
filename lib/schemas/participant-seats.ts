@@ -17,6 +17,22 @@ export function isParticipantPresent(status: ParticipantStatus): boolean {
 }
 
 /**
+ * Why a seat cannot be removed from a chat, or null when it can: it is not in
+ * the chat, or nobody would be left present. The one statement of the rule, for
+ * the removal (`removeParticipant`) and for a request that must know before it
+ * saves anything else.
+ */
+export function seatRemovalRefusal(
+  participants: readonly Pick<ChatParticipantBase, 'id' | 'status'>[],
+  participantId: string,
+): 'not-found' | 'last-present' | null {
+  if (!participants.some((p) => p.id === participantId)) return 'not-found';
+  return participants.some((p) => p.id !== participantId && isParticipantPresent(p.status))
+    ? null
+    : 'last-present';
+}
+
+/**
  * True when the human is driving this seat right now — either because they own
  * it (`controlledBy === 'user'`) or because they are impersonating it this
  * session (its id is in `impersonatingParticipantIds`).

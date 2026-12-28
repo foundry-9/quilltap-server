@@ -10,6 +10,7 @@
  * this module path.
  *
  *   - types.ts                  — shared types + public preview/options/result interfaces
+ *   - manifest.ts               — the check that a document is an export this build reads
  *   - legacy-presets.ts         — fold pre-rework outfit presets into composites
  *   - import-profiles.ts        — connection/image/embedding profile importers
  *   - import-characters.ts      — character + wardrobe + plugin-data importers
