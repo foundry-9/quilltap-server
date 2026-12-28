@@ -22,17 +22,12 @@ export class PluginConfigRepository extends AbstractBaseRepository<PluginConfig>
   /**
    * Find a plugin's config by plugin name
    * @param pluginName The plugin name
-   * @returns Promise<PluginConfig | null> The config if found, null otherwise
+   * @returns Promise<PluginConfig | null> The config, or null only when none is
+   *   saved: the Configure form opens on this answer and saves every field
+   * @throws when the read fails or the stored row does not validate
    */
   async findByPlugin(pluginName: string): Promise<PluginConfig | null> {
-    return this.safeQuery(
-      () => this.findOneByFilter({
-        pluginName,
-      }),
-      'Error finding plugin config by plugin',
-      { pluginName },
-      null
-    );
+    return this.findOneByFilterOrThrow({ pluginName });
   }
 
   /**

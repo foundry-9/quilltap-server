@@ -26,6 +26,7 @@
  */
 
 import { readSourceFiles } from '../../helpers/source-tree';
+import { handleLLMLogCleanup } from '@/lib/background-jobs/handlers/llm-log-cleanup';
 import { runScheduledCleanup } from '@/lib/background-jobs/scheduled-cleanup';
 import {
   scheduleAutonomousRooms,
@@ -100,6 +101,13 @@ const summaryClassifierOn = {
 
 let chats: { findAll: jest.Mock };
 let connections: { findAll: jest.Mock };
+let llmLogs: { cleanupOldLogs: jest.Mock };
+
+/** Run the one cleanup job that was queued: it reads the retention itself. */
+async function runQueuedCleanup(): Promise<void> {
+  expect(jest.mocked(enqueueLLMLogCleanup).mock.calls).toEqual([[{}]]);
+  await handleLLMLogCleanup({ id: 'job-cleanup', type: 'LLM_LOG_CLEANUP', payload: {} } as never);
+}
 
 /**
  * Fold these rows into preference keys as the migration did, and answer the
@@ -112,7 +120,7 @@ function useRows(rows: Row[]): void {
     : [];
   jest.mocked(rawQuery).mockImplementation((async (sql: string) =>
     /"instance_settings" WHERE "key" IN/.test(sql) ? stored : []) as never);
-  jest.mocked(getRepositories).mockReturnValue({ chats, connections } as never);
+  jest.mocked(getRepositories).mockReturnValue({ chats, connections, llmLogs } as never);
 }
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -121,6 +129,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   chats = { findAll: jest.fn().mockResolvedValue([]) };
   connections = { findAll: jest.fn().mockResolvedValue([{ id: 'profile-1' }]) };
+  llmLogs = { cleanupOldLogs: jest.fn().mockResolvedValue(0) };
   jest.mocked(enqueueLLMLogCleanup).mockResolvedValue('job-cleanup');
   jest.mocked(enqueueAutonomousRoomScheduleTick).mockResolvedValue('job-tick' as never);
   jest.mocked(enqueueChatDangerClassification).mockResolvedValue({ jobId: 'job-danger', isNew: true } as never);
@@ -148,10 +157,8 @@ describe('LLM log cleanup scheduler', () => {
 
     const result = await runScheduledCleanup();
 
-    expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1);
-    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({
-      llmRetentionDays: 90,
-    });
+    await runQueuedCleanup();
+    expect(llmLogs.cleanupOldLogs.mock.calls).toEqual([[90]]);
     expect(result).toEqual({ usersProcessed: 1, jobsEnqueued: 1 });
   });
 
@@ -166,10 +173,8 @@ describe('LLM log cleanup scheduler', () => {
 
     await runScheduledCleanup();
 
-    expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1);
-    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({
-      llmRetentionDays: 90,
-    });
+    await runQueuedCleanup();
+    expect(llmLogs.cleanupOldLogs.mock.calls).toEqual([[90]]);
   });
 
   it('enqueues nothing when logging is switched off', async () => {
@@ -186,10 +191,8 @@ describe('LLM log cleanup scheduler', () => {
     const result = await runScheduledCleanup();
 
     // The default retention (30 days), not the legacy row's 5, for the instance user.
-    expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1);
-    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({
-      llmRetentionDays: 30,
-    });
+    await runQueuedCleanup();
+    expect(llmLogs.cleanupOldLogs.mock.calls).toEqual([[30]]);
     expect(result).toEqual({ usersProcessed: 1, jobsEnqueued: 1 });
   });
 });

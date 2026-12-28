@@ -86,6 +86,9 @@ That is the cleared caches being rebuilt. Later turns are fast again.
 **Will this delete my old chats?**
 No. It only clears rebuildable working data.
 
+**The setting looks right, but old chats are not tidied.**
+Quilltap tidies nothing when it cannot read this setting or the saved value is damaged. It tries again the next day, and the server log says so. If it goes on, change the number of days, which saves the setting afresh. A damaged setting shows as 30. If 30 is the number you want, enter another number first and then 30.
+
 **Can I turn it off?**
 Set a very long window, up to 3650 days (about ten years).
 

@@ -13,23 +13,21 @@
  * they are never cold-tiered, regardless of this window.
  */
 
-import { getDataRetentionSettings } from '@/lib/instance-settings';
-import { STALE_CHAT_RETENTION_DAYS } from './retention-windows';
+import { getDataRetentionSettingsOrThrow } from '@/lib/instance-settings';
 
 export * from './retention-windows';
 
 /**
  * Resolve the effective stale-chat window in days: the user-configured
- * `dataRetention.staleChatDays` instance setting, falling back to
- * {@link STALE_CHAT_RETENTION_DAYS} when unset or unreadable. Every
- * stale-gated sweep (image collapse, cache collapse) computes its cutoff
- * from this one value so they always agree on "stale".
+ * `dataRetention.staleChatDays` instance setting, or its default (30) when
+ * nothing was ever saved. Every stale-gated sweep (image collapse, cache
+ * collapse) computes its cutoff from this one value so they always agree on
+ * "stale".
+ *
+ * @throws when the setting cannot be read or its stored value is damaged. A
+ * sweep deletes by this window, so it does nothing without it and runs again
+ * the next day.
  */
 export async function resolveStaleChatDays(): Promise<number> {
-  try {
-    const settings = await getDataRetentionSettings();
-    return settings.staleChatDays ?? STALE_CHAT_RETENTION_DAYS;
-  } catch {
-    return STALE_CHAT_RETENTION_DAYS;
-  }
+  return (await getDataRetentionSettingsOrThrow()).staleChatDays;
 }

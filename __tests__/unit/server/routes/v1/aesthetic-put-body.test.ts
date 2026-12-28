@@ -22,7 +22,7 @@ jest.mock('@/lib/startup/startup-state', () => ({
 }));
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
-  getGeneralMountPointId: jest.fn(async () => 'mount-1'),
+  getGeneralMountPointIdOrThrow: jest.fn(async () => 'mount-1'),
 }));
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }));
 jest.mock('@/lib/image-gen/aesthetic', () => ({

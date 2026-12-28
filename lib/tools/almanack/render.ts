@@ -748,10 +748,13 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
   renderFeatureConfig(push, data);
 
   push('### Instance Settings', '');
-  push(`- **Stale-chat retention**: ${data.instanceSettings.staleChatDays} days`);
+  const { staleChatDays, chatsEligibleForNextSweep } = data.instanceSettings;
   push(
-    `- **Chats eligible for the next sweep**: ${data.instanceSettings.chatsEligibleForNextSweep}`,
+    `- **Stale-chat retention**: ${
+      staleChatDays === null ? 'could not be read, so idle chats are not tidied' : `${staleChatDays} days`
+    }`,
   );
+  push(`- **Chats eligible for the next sweep**: ${chatsEligibleForNextSweep ?? 'could not be counted'}`);
   push(`- **Max concurrent background jobs**: ${data.instanceSettings.maxConcurrentJobs}`);
   push(
     `- **Memory recall**: scope policy \`${data.instanceSettings.memoryRecall.scopePolicy}\`, ` +

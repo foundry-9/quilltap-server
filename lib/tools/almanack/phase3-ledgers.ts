@@ -1237,7 +1237,12 @@ export async function collectInstanceSettings(userId: string): Promise<InstanceS
     characterLog,
   ] = await Promise.all([
       getDataRetentionSettings(),
-      resolveStaleChatDays(),
+      // The sweeps do nothing without their window, so the report says that it
+      // could not be read, and still gives the settings beside it.
+      resolveStaleChatDays().catch((error) => {
+        moduleLogger.warn('The stale-chat window could not be read', { error: getErrorMessage(error) });
+        return null;
+      }),
       getMaxConcurrentJobs(),
       getMemoryRecallSettings(),
       getMemoryExtractionLimits(),
@@ -1256,18 +1261,22 @@ export async function collectInstanceSettings(userId: string): Promise<InstanceS
     ]);
   void retention; // resolveStaleChatDays already folds it in
 
-  let eligible = 0;
+  let eligible: number | null = null;
   try {
-    const cutoffMs = retentionCutoff(staleChatDays).getTime();
-    const repos = getRepositories();
-    const candidates = await mainRows<{ id: string; updatedAt: string }>(
-      `SELECT "id", "updatedAt" FROM "chats"
-       WHERE "userId" = ? AND "updatedAt" < ?`,
-      [userId, new Date(cutoffMs).toISOString()],
-      'ledgers.staleChatCandidates',
-    );
-    for (const candidate of candidates) {
-      if (await isStale(candidate, cutoffMs, repos)) eligible++;
+    if (staleChatDays !== null) {
+      const cutoffMs = retentionCutoff(staleChatDays).getTime();
+      const repos = getRepositories();
+      const candidates = await mainRows<{ id: string; updatedAt: string }>(
+        `SELECT "id", "updatedAt" FROM "chats"
+         WHERE "userId" = ? AND "updatedAt" < ?`,
+        [userId, new Date(cutoffMs).toISOString()],
+        'ledgers.staleChatCandidates',
+      );
+      let stale = 0;
+      for (const candidate of candidates) {
+        if (await isStale(candidate, cutoffMs, repos)) stale++;
+      }
+      eligible = stale;
     }
   } catch (error) {
     moduleLogger.debug('Failed to compute stale-chat eligibility', {

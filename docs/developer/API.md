@@ -738,7 +738,7 @@ On `DELETE /api/v1/files/[id]`, `force=true` also means `dissociate=true`, and f
 #### Group state
 
 - Groups are instance-global (existence check only). `GET /api/v1/groups/[id]?action=get-state` returns the group's own state with no parent tier; the cascade merge happens on the chat.
-- The group, project and General (`GET /api/v1/settings/general-state`) state reads also return `unreadable`: `null`, or `{ raw, error }` when the store's `state.json` exists but every reader treats it as `{}` (not valid JSON, or valid JSON that is not an object). `state` is then `{}`; the State dialog shows `raw` and refuses to save until it is edited (#700).
+- The group, project and General (`GET /api/v1/settings/general-state`) state reads also return `unreadable`: `null`, or `{ raw, error }` when the store's `state.json` exists but every reader treats it as `{}` (not valid JSON, or valid JSON that is not an object). `state` is then `{}`; the State dialog shows `raw` and refuses to save until it is edited (#700). A state that cannot be read at all is a `500` (a `503` for a project whose store is unavailable), never an empty `state`.
 - In the chat's `GET /api/v1/chats/[id]?action=get-state`, the cascade is chat → project → group → general, narrower tiers winning. The group tier is the union of groups across the chat's active character participants and merges only when exactly one applies: `groupTier.status` is `none`, `single` (merged, `appliedGroupId` set) or `ambiguous` (skipped from the merged view; edit per group). `projectState`, `groupState` and `generalState` are omitted when empty. `PUT ?action=set-state` on the chat replaces only the chat tier.
 
 #### Listing and membership
@@ -1064,7 +1064,7 @@ With a `version`, exactly that version is installed, an older one included. With
 
 #### Configuration and stored secrets
 
-`GET /api/v1/plugins/[name]?action=get-config` answers `{ pluginName, pluginTitle, configSchema, config, hasUserConfig }`. `config` is the configuration a tool call gets (the manifest's defaults, the tool plugin's own defaults, then the saved settings), with one difference: a stored secret is never in it. A field the manifest types as `password` or marks `secret: true`, and any stored key the manifest does not declare, is answered as the placeholder `__stored_secret__` when it holds a value. A blank value, and a value equal to the plugin's default, are answered as they are.
+`GET /api/v1/plugins/[name]?action=get-config` answers `{ pluginName, pluginTitle, configSchema, config, hasUserConfig }`, or a 500 when the saved settings cannot be read. `config` is the configuration a tool call gets (the manifest's defaults, the tool plugin's own defaults, then the saved settings), with one difference: a stored secret is never in it. A field the manifest types as `password` or marks `secret: true`, and any stored key the manifest does not declare, is answered as the placeholder `__stored_secret__` when it holds a value. A blank value, and a value equal to the plugin's default, are answered as they are.
 
 `POST ?action=set-config` validates `config` against the schema and merges it over what is stored. A secret field sent as the placeholder is left as it is stored (the placeholder itself is never stored, and no default is applied); any other value replaces the stored one, and an empty string clears it. Its answer's `config` is the same masked configuration `get-config` answers. There is no action that returns a stored secret.
 
@@ -1224,7 +1224,7 @@ Global, literal-string, word-boundary replacements that the Lexical composer plu
 
 #### General state
 
-- `/api/v1/settings/general-state` is the bottom tier of the state cascade. It has no entity row: it is a `state.json` document at the root of the singleton Quilltap General mount (`instance_settings.generalMountPointId`), seeded idempotently at startup. `GET` answers `{}` when the mount is not yet provisioned. `PUT` is validated by `stateBodySchema`; `DELETE` answers `{ previousState }`.
+- `/api/v1/settings/general-state` is the bottom tier of the state cascade. It has no entity row: it is a `state.json` document at the root of the singleton Quilltap General mount (`instance_settings.generalMountPointId`), seeded idempotently at startup. `GET` answers `{}` when the mount is not yet provisioned; when the store's id or the file cannot be read, `GET` and `DELETE` are a 500 and nothing is written. `PUT` is validated by `stateBodySchema`; `DELETE` answers `{ previousState }`.
 
 ### Notes: system
 
@@ -1320,7 +1320,7 @@ All pool, eligibility, layout and composition logic is in `lib/dynamic-backgroun
 
 #### Image aesthetics
 
-`/api/v1/system/image-aesthetics` reads and writes Quilltap General's default aesthetic files: `kind=lantern` is `lantern-aesthetics.md` (general scene look), `kind=aurora` is `aurora-aesthetics.md` (how people and outfits are depicted). The file is the source of truth; there is no fallback tier. `GET` answers `{ content }`, `''` when the file is absent; a read that fails is an error (500), never empty content. `PUT` takes `{ content }`: blank content deletes the file, and a body that is unreadable or has no string `content` is a 400 that leaves the file alone. `GET` and `PUT /api/v1/projects/[id]?action=aesthetic` follow the same rules for the project's own files.
+`/api/v1/system/image-aesthetics` reads and writes Quilltap General's default aesthetic files: `kind=lantern` is `lantern-aesthetics.md` (general scene look), `kind=aurora` is `aurora-aesthetics.md` (how people and outfits are depicted). The file is the source of truth; there is no fallback tier. `GET` answers `{ content }`, `''` when the file is absent; a read that fails, of the store's id too, is an error (500), never empty content. `PUT` takes `{ content }`: blank content deletes the file, and a body that is unreadable or has no string `content` is a 400 that leaves the file alone. `GET` and `PUT /api/v1/projects/[id]?action=aesthetic` follow the same rules for the project's own files.
 
 #### Plugin start-up routes
 

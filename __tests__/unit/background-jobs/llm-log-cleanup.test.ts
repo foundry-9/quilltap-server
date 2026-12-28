@@ -5,7 +5,7 @@
 import { handleLLMLogCleanup } from '@/lib/background-jobs/handlers/llm-log-cleanup';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
-import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings';
+import { getInstanceSettingsOrThrow, defaultInstanceSettings } from '@/lib/instance-settings';
 import { BackgroundJob } from '@/lib/schemas/types';
 
 // Mock dependencies
@@ -13,11 +13,11 @@ jest.mock('@/lib/repositories/factory');
 jest.mock('@/lib/logger');
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
-  getInstanceSettings: jest.fn(),
+  getInstanceSettingsOrThrow: jest.fn(),
 }));
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
-const mockGetInstanceSettings = jest.mocked(getInstanceSettings);
+const mockGetSettings = jest.mocked(getInstanceSettingsOrThrow);
 const mockLogger = logger as jest.Mocked<typeof logger>;
 
 describe('LLM Log Cleanup Job Handler', () => {
@@ -32,7 +32,7 @@ describe('LLM Log Cleanup Job Handler', () => {
 
   describe('handleLLMLogCleanup', () => {
     it('should skip cleanup if retention is 0 (keep forever)', async () => {
-      mockGetInstanceSettings.mockResolvedValue({
+      mockGetSettings.mockResolvedValue({
           llmLoggingSettings: {
             enabled: true,
             retentionDays: 0,
@@ -72,7 +72,7 @@ describe('LLM Log Cleanup Job Handler', () => {
     });
 
     it('should skip LLM log cleanup if logging is disabled, and keep Log lines by default', async () => {
-      mockGetInstanceSettings.mockResolvedValue({
+      mockGetSettings.mockResolvedValue({
           llmLoggingSettings: {
             enabled: false,
             retentionDays: 30,
@@ -113,7 +113,7 @@ describe('LLM Log Cleanup Job Handler', () => {
     });
 
     it('should cleanup old logs with specified retention days', async () => {
-      mockGetInstanceSettings.mockResolvedValue({
+      mockGetSettings.mockResolvedValue({
           llmLoggingSettings: {
             enabled: true,
             retentionDays: 30,
@@ -152,8 +152,8 @@ describe('LLM Log Cleanup Job Handler', () => {
       expect(mockLogEntriesRepo.cleanupOldEntries).not.toHaveBeenCalled();
     });
 
-    it('reads a pre-4.17 payload retentionDays as the LLM logs\' retention only', async () => {
-      mockGetInstanceSettings.mockResolvedValue({
+    it('ignores the number a job queued by an older build carries', async () => {
+      mockGetSettings.mockResolvedValue({
           llmLoggingSettings: {
             enabled: true,
             retentionDays: 30,
@@ -174,7 +174,7 @@ describe('LLM Log Cleanup Job Handler', () => {
         type: 'LLM_LOG_CLEANUP',
         status: 'PROCESSING',
         payload: {
-          retentionDays: 7, // Override to 7 days
+          retentionDays: 7,
         },
         priority: 0,
         attempts: 0,
@@ -189,12 +189,12 @@ describe('LLM Log Cleanup Job Handler', () => {
 
       await handleLLMLogCleanup(job);
 
-      expect(mockLLMLogsRepo.cleanupOldLogs).toHaveBeenCalledWith(7);
+      expect(mockLLMLogsRepo.cleanupOldLogs).toHaveBeenCalledWith(30);
       expect(mockLogEntriesRepo.cleanupOldEntries).not.toHaveBeenCalled();
     });
 
     it('uses the default retentions when no settings have been saved', async () => {
-      mockGetInstanceSettings.mockResolvedValue(defaultInstanceSettings());
+      mockGetSettings.mockResolvedValue(defaultInstanceSettings());
 
       const mockLLMLogsRepo = {
         cleanupOldLogs: jest.fn().mockResolvedValue(0),
@@ -225,7 +225,7 @@ describe('LLM Log Cleanup Job Handler', () => {
       // No row reads as the defaults, as a freshly created row does: LLM
       // logging on with 30 days, and the Log kept whole.
       await handleLLMLogCleanup(job);
-      expect(mockGetInstanceSettings).toHaveBeenCalled();
+      expect(mockGetSettings).toHaveBeenCalled();
       expect(mockLLMLogsRepo.cleanupOldLogs).toHaveBeenCalledWith(30);
       expect(mockLogEntriesRepo.cleanupOldEntries).not.toHaveBeenCalled();
     });

@@ -267,29 +267,12 @@ export interface TitleUpdatePayload {
 }
 
 /**
- * Payload for the LLM log cleanup job, which prunes two tables in the LLM-logs
- * database, each on its own retention:
- *
- *  - `llmRetentionDays`: the LLM logs (`llm_logs`), pruned only while LLM
- *    logging is on;
- *  - `logRetentionDays`: the characters' Log (`log_entries`), pruned whether
- *    or not LLM logging is on.
- *
- * An absent field means "do not prune that table". A payload that names
- * neither (nor the legacy field) asks the job to read both from settings.
+ * Payload for the LLM log cleanup job: empty. The job prunes the LLM logs and
+ * the characters' Log by the settings as they are when it runs. A job queued
+ * by a build before 5.1 can carry `llmRetentionDays`, `logRetentionDays` or
+ * `retentionDays`; the handler ignores them.
  */
-export interface LLMLogCleanupPayload {
-  /** Days to keep LLM logs; absent or 0 = keep them. */
-  llmRetentionDays?: number;
-  /** Days to keep Log lines; absent or 0 = keep them. */
-  logRetentionDays?: number;
-  /**
-   * @deprecated Written by builds before 4.17 (one number for both tables).
-   * Read as `llmRetentionDays` so a job queued before the upgrade still runs;
-   * the Log is no longer pruned on it.
-   */
-  retentionDays?: number;
-}
+export type LLMLogCleanupPayload = Record<string, never>;
 
 /**
  * Payload for embedding generate job

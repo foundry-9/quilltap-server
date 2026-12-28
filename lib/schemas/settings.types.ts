@@ -369,8 +369,9 @@ export type DataRetentionSettings = z.infer<typeof DataRetentionSettingsSchema>;
  *
  * Stored instance-wide in `instance_settings['characterLog']`. Accessors:
  * `getCharacterLogSettings` / `setCharacterLogSettings` in
- * `lib/instance-settings`. Read by the daily cleanup scheduler
- * (`runScheduledCleanup`), which passes it to `LLM_LOG_CLEANUP`.
+ * `lib/instance-settings`. The daily cleanup scheduler
+ * (`runScheduledCleanup`) reads it to decide whether a job is needed, and the
+ * `LLM_LOG_CLEANUP` job reads it again when it runs.
  */
 export const CharacterLogSettingsSchema = z.object({
   /** Days a Log line is kept; 0 = keep every line. */

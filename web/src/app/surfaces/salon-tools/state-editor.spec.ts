@@ -27,7 +27,7 @@ class Host {
   closed = 0;
 }
 
-async function open(type: 'project' | 'chat', routes: Record<string, RouteAnswer>) {
+async function open(type: 'project' | 'chat', routes: Record<string, RouteAnswer>, shown = 'textarea') {
   TYPE.type = type;
   const { fetchImpl, requests } = routedFetch(routes);
   vi.stubGlobal('fetch', fetchImpl);
@@ -43,7 +43,7 @@ async function open(type: 'project' | 'chat', routes: Record<string, RouteAnswer
       await settle(fixture);
       check();
     });
-  await until(() => expect(document.querySelector('textarea')).not.toBeNull());
+  await until(() => expect(document.querySelector(shown)).not.toBeNull());
   const sent = () => requests.filter((request) => request.method !== 'GET');
   return { host: fixture.componentInstance, toasts, confirm, until, sent };
 }
@@ -111,6 +111,23 @@ describe('the state editor', () => {
     await until(() => expect(button(dialog(), 'Save').disabled).toBe(false));
     press('Save', dialog());
     await until(() => expect(sent()).toMatchObject([{ body: { state: { lanternOil: 12 } } }]));
+  });
+
+  it.each(['project', 'chat'] as const)('says why when a %s’s state cannot be loaded, and offers nothing to edit until it can', async (type) => {
+    const url = type === 'chat' ? CHAT : PROJECT;
+    let answer: () => object | Response = () => jsonResponse({ error: 'Failed to get state' }, 500);
+    const { until, sent } = await open(type, { [`GET ${url}get-state`]: () => answer() }, '.qt-alert-error, textarea');
+    expect(document.querySelector('textarea')).toBeNull();
+    expect(words(dialog())).toContain('Failed to get state');
+    expect(words(dialog())).not.toContain('No state data');
+    expect([...dialog().querySelectorAll('button')].map((each) => words(each))).not.toEqual(expect.arrayContaining(['Edit']));
+    expect(words(dialog())).not.toContain('Reset State');
+
+    answer = () => ({ state: { lamp: 'lit' } });
+    press('Retry', dialog());
+    await until(() => expect(text().value).toBe('{\n  "lamp": "lit"\n}'));
+    expect(button(dialog(), 'Edit').disabled).toBe(false);
+    expect(sent()).toEqual([]);
   });
 
   it('does not write over a file that has since become unreadable', async () => {

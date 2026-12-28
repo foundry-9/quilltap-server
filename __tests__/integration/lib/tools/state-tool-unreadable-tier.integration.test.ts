@@ -2,8 +2,8 @@
  * The `state` tool never writes over a tier it could not read, and never says
  * that nothing is there (refactor 5.1, S2.P22). State is written whole, and a
  * `state.json` with a typing error in it reads as `{}`, so a `set` of one key
- * erased the rest. The handler, the repositories and the stores are real, on a
- * throwaway instance.
+ * erased the rest. The routes behind the State dialog keep the same rule. The
+ * handlers, the repositories and the stores are real, on a throwaway instance.
  */
 
 jest.unmock('@/lib/embedding/vector-store');
@@ -12,10 +12,15 @@ jest.unmock('@/lib/file-storage/character-vault-bridge');
 import '../../../helpers/real-instance-mocks';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
+import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
+import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { strictRepositoryFailuresActive } from '@/lib/database/repositories/strict-failures';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { deleteDatabaseDocument, readDatabaseDocumentIfExists, writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { executeStateTool } from '@/lib/tools/handlers/state-handler';
+import * as groupState from '@/server/routes/v1/groups/[id]/actions/state';
+import * as projectState from '@/server/routes/v1/projects/[id]/actions/state';
+import { sqliteError } from '../../../helpers/sqlite-fault';
 
 const PATH = 'state.json';
 const TYPO = '{\n  "era": "gilded",\n  "toll": 3,\n}';
@@ -29,6 +34,7 @@ let characterId: string;
 let chatId: string;
 let projectId: string;
 let otherGroupStore: string;
+let groupId: string;
 let otherGroupId: string;
 const stores = {} as Record<Tier, string>;
 const repos = () => getRepositories();
@@ -42,6 +48,7 @@ beforeAll(async () => {
   projectId = project.id;
   const group = await repos().groups.create({ name: 'Lamplighters' } as never);
   const other = await repos().groups.create({ name: 'Tollkeepers' } as never);
+  groupId = group.id;
   otherGroupId = other.id;
   await repos().groupCharacterMembers.addMember(group.id, characterId);
   stores.project = (await repos().projects.findByIdRaw(project.id))!.officialMountPointId!;
@@ -114,6 +121,89 @@ describe.each(TIERS)('the %s tier', (tier) => {
     await writeDatabaseDocument(stores[tier], PATH, '{}');
     expect(await use({ operation: 'set', path: 'weather', value: 'fog', context: tier })).toMatchObject({ success: true });
     expect(await use({ operation: 'fetch', path: 'weather', context: tier })).toMatchObject({ success: true, value: 'fog' });
+  });
+});
+
+describe("the General store's id", () => {
+  it.each([
+    { operation: 'set', path: 'weather', value: 'rain' },
+    { operation: 'delete', path: 'era' },
+    { operation: 'fetch', path: 'era' },
+  ])('that cannot be read once stops a $operation, though the next read of it is good', async (input) => {
+    const db = getRawDatabase()!;
+    const prepare = db.prepare.bind(db);
+    let failed = false;
+    jest.spyOn(db, 'prepare').mockImplementation(((sql: string) => {
+      const statement = prepare(sql);
+      if (failed || !/FROM "instance_settings" WHERE "key" = \?/.test(sql)) return statement;
+      const all = statement.all.bind(statement);
+      statement.all = ((...params: unknown[]) => {
+        if (failed || !params.flat().includes('generalMountPointId')) return all(...(params as never[]));
+        failed = true;
+        throw sqliteError('SQLITE_IOERR_READ');
+      }) as never;
+      return statement;
+    }) as never);
+    const out = await use({ ...input, context: 'general' });
+    jest.restoreAllMocks();
+    expect(failed).toBe(true);
+    expect(await text('general')).toBe(GOOD);
+    expect(out.success).toBe(false);
+    expect(out.error).toContain('general state could not be read');
+    expect(out.error).not.toContain('mended');
+  });
+});
+
+describe("the State dialog's routes for a project and a group", () => {
+  const ROUTES = { project: projectState, group: groupState };
+  const id = (tier: 'project' | 'group') => (tier === 'project' ? projectId : groupId);
+  const ctx = () => ({ user: { id: 'user-1' }, repos: repos() }) as never;
+
+  /** Makes the first query for this tier's file fail, in the database itself. */
+  function failFirstRead(tier: Tier): () => boolean {
+    const db = getRawMountIndexDatabase()!;
+    const prepare = db.prepare.bind(db);
+    let failed = false;
+    jest.spyOn(db, 'prepare').mockImplementation(((sql: string) => {
+      const statement = prepare(sql);
+      for (const method of ['all', 'get'] as const) {
+        const run = statement[method].bind(statement) as (...params: unknown[]) => unknown;
+        statement[method] = ((...params: unknown[]) => {
+          const asked = params.flat();
+          if (failed || !asked.includes(PATH) || !asked.includes(stores[tier])) return run(...params);
+          failed = true;
+          throw sqliteError('SQLITE_IOERR_READ');
+        }) as never;
+      }
+      return statement;
+    }) as never);
+    return () => failed;
+  }
+
+  it.each(['project', 'group'] as const)('answer an error, not an empty %s state, when the first read of the file fails', async (tier) => {
+    const failed = failFirstRead(tier);
+    const res = await ROUTES[tier].handleGetState(id(tier), ctx());
+    jest.restoreAllMocks();
+    expect(failed()).toBe(true);
+    expect(await res.json()).toEqual({ error: 'Failed to get state' });
+    expect(res.status).toBe(500);
+  });
+
+  it.each(['project', 'group'] as const)('reset no %s state that they could not read', async (tier) => {
+    const failed = failFirstRead(tier);
+    const res = await ROUTES[tier].handleResetState(id(tier), ctx());
+    jest.restoreAllMocks();
+    expect(failed()).toBe(true);
+    expect(await text(tier)).toBe(GOOD);
+    expect(res.status).toBe(500);
+  });
+
+  it.each(['project', 'group'] as const)('show and reset a %s state that can be read, and one with a typing error', async (tier) => {
+    expect(await (await ROUTES[tier].handleGetState(id(tier), ctx())).json()).toMatchObject({ state: { era: 'gilded', toll: 3 }, unreadable: null });
+    await writeDatabaseDocument(stores[tier], PATH, TYPO);
+    expect(await (await ROUTES[tier].handleGetState(id(tier), ctx())).json()).toMatchObject({ state: {}, unreadable: { raw: TYPO } });
+    expect((await ROUTES[tier].handleResetState(id(tier), ctx())).status).toBe(200);
+    expect(await text(tier)).toBe('{}');
   });
 });
 

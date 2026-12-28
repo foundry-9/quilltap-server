@@ -193,6 +193,33 @@ async function readJsonSetting<T>(
 }
 
 /**
+ * {@link readJsonSetting} for a caller that decides something on the answer:
+ * `defaults` only when the key was never written. A failed read throws, and so
+ * does a stored value that does not parse or validate.
+ */
+async function readJsonSettingOrThrow<T>(
+  key: string,
+  schema: z.ZodType<T>,
+  defaults: T,
+): Promise<T> {
+  let raw: string | null;
+  try {
+    raw = await readSettingOrThrow(key);
+  } catch (error) {
+    logger.error('[InstanceSettings] Failed to read a setting', { key, error: getErrorMessage(error) });
+    throw error;
+  }
+  logger.debug('[InstanceSettings] Read a setting strictly', { key, stored: raw !== null });
+  if (raw === null) return defaults;
+  try {
+    return schema.parse(JSON.parse(raw));
+  } catch (error) {
+    logger.error('[InstanceSettings] A required setting is damaged', { key, error: getErrorMessage(error) });
+    throw new Error(`The saved setting "${key}" is damaged and cannot be read`);
+  }
+}
+
+/**
  * Validate `value` against `schema` and persist it as JSON. Returns the
  * validated value — what the row now holds — so setters can echo it back.
  */
@@ -329,10 +356,20 @@ export async function setMemoryMaintenanceSettings(
  * Read the per-instance data-retention settings (the stale-chat window that
  * governs the daily maintenance sweep's cache collapse and image collapse).
  * Returns the documented default (30 days) when the setting hasn't been
- * written yet.
+ * written yet, and when it cannot be read: a sweep reads it with
+ * {@link getDataRetentionSettingsOrThrow}.
  */
 export async function getDataRetentionSettings(): Promise<DataRetentionSettings> {
   return readJsonSetting(KEY_DATA_RETENTION, DataRetentionSettingsSchema, DEFAULT_DATA_RETENTION_SETTINGS);
+}
+
+/**
+ * {@link getDataRetentionSettings} for a caller that deletes by the window: a
+ * failed read and a damaged stored value throw. The default is the answer only
+ * when nothing was ever saved.
+ */
+export async function getDataRetentionSettingsOrThrow(): Promise<DataRetentionSettings> {
+  return readJsonSettingOrThrow(KEY_DATA_RETENTION, DataRetentionSettingsSchema, DEFAULT_DATA_RETENTION_SETTINGS);
 }
 
 /** Persist the data-retention settings; returns exactly what was stored. */
@@ -347,7 +384,8 @@ export async function setDataRetentionSettings(
  * how many days a Log line is kept, 0 = every line. Returns the default
  * (keep every line) when the setting hasn't been written yet. Read by the
  * daily cleanup scheduler (`runScheduledCleanup`), and by the cleanup job
- * (`LLM_LOG_CLEANUP`) when its payload names no retention.
+ * (`LLM_LOG_CLEANUP`). A failed read or a damaged value also answers the
+ * default, which deletes nothing.
  */
 export async function getCharacterLogSettings(): Promise<CharacterLogSettings> {
   const settings = await readJsonSetting(

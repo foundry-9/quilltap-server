@@ -56,6 +56,7 @@ import {
   collectCharacterBreakdown,
   collectEmbeddingPipeline,
   collectHistoryRecords,
+  collectInstanceSettings,
   emptyHistoryRecords,
 } from '@/lib/tools/almanack/phase3-ledgers';
 
@@ -291,5 +292,28 @@ describe('collectHistoryRecords', () => {
   it('reads as empty when the tables exist and nothing has been filed', async () => {
     createHistoryTables();
     await expect(collectHistoryRecords()).resolves.toEqual(emptyHistoryRecords());
+  });
+});
+
+// --- The stale-chat window (refactor 5.1, S1.P5) -----------------------------
+
+describe('collectInstanceSettings', () => {
+  beforeEach(() => {
+    db.exec(`CREATE TABLE "instance_settings" ("key" TEXT PRIMARY KEY, "value" TEXT);
+             CREATE TABLE "chats" ("id" TEXT PRIMARY KEY, "userId" TEXT, "updatedAt" TEXT)`);
+    db.prepare('INSERT INTO "instance_settings" VALUES (?, ?)').run('maxConcurrentJobs', '7');
+  });
+
+  it('gives the default window when nothing was saved', async () => {
+    expect(await collectInstanceSettings(USER)).toMatchObject({
+      staleChatDays: 30, chatsEligibleForNextSweep: 0, maxConcurrentJobs: 7,
+    });
+  });
+
+  it('says that a damaged window could not be read, and still gives the settings beside it', async () => {
+    db.prepare('INSERT INTO "instance_settings" VALUES (?, ?)').run('dataRetention', '{"staleChatDays":0}');
+    expect(await collectInstanceSettings(USER)).toMatchObject({
+      staleChatDays: null, chatsEligibleForNextSweep: null, maxConcurrentJobs: 7,
+    });
   });
 });

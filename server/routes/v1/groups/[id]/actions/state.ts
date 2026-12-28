@@ -16,6 +16,7 @@ import { logger } from '@/lib/logger';
 import { serverError, notFound, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { createResetStateHandler, createSetStateHandler } from '@/lib/api/state-handlers';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { toError } from '@/lib/error-utils';
 import { readGroupStoreUnreadableState } from '@/lib/groups/group-store/overlay';
 
@@ -26,26 +27,31 @@ const STATE_CFG = {
 } as const;
 
 /**
- * Get a single group's own state (no parent tier at this endpoint).
+ * Get a single group's own state (no parent tier at this endpoint). A failed
+ * read of the store is an error and never an empty state, which the State dialog
+ * would save over what is stored.
  */
 export async function handleGetState(
   groupId: string,
   { repos }: RequestContext
 ): Promise<ApiResponse> {
   try {
-    const group = await repos.groups.findById(groupId);
-    if (!group) {
-      return notFound('Group');
-    }
+    return await withStrictRepositoryFailures(async () => {
+      const group = await repos.groups.findById(groupId);
+      if (!group) {
+        return notFound('Group');
+      }
 
-    // The store's state.json may exist but read as `{}`: say so, with its
-    // raw text, so the State dialog never offers `{}` to save over it (#700).
-    const unreadable = await readGroupStoreUnreadableState(group);
+      // The store's state.json may exist but read as `{}`: say so, with its
+      // raw text, so the State dialog never offers `{}` to save over it (#700).
+      const unreadable = await readGroupStoreUnreadableState(group);
+      logger.debug('[Groups v1] State read for its editor', { groupId, unreadable: unreadable !== null });
 
-    return Response.json({
-      success: true,
-      state: (group.state ?? {}) as Record<string, unknown>,
-      unreadable,
+      return Response.json({
+        success: true,
+        state: (group.state ?? {}) as Record<string, unknown>,
+        unreadable,
+      });
     });
   } catch (error) {
     logger.error('[Groups v1] Error getting state', { groupId }, toError(error));

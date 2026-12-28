@@ -8,6 +8,7 @@ import { endpointConfig, type StateEntityType, type StateResponse } from '@/lib/
 
 import { draftOf } from '../../data/draft';
 import { DialogService } from '../../ui/dialog.service';
+import { ErrorAlert } from '../../ui/error-alert';
 import { Modal, ModalFooter } from '../../ui/modal';
 import { Spinner } from '../../ui/spinner';
 import { ToastService } from '../../ui/toast.service';
@@ -47,7 +48,7 @@ export function applyStateEdit(own: State, shown: State, edited: State): Record<
 @Component({
   selector: 'qt-state-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Modal, ModalFooter, Spinner],
+  imports: [ErrorAlert, Modal, ModalFooter, Spinner],
   host: { class: 'contents' },
   template: `
     <qt-modal [title]="title()" maxWidth="2xl" [dirty]="editing() && draft.dirty()" (closed)="closed.emit()">
@@ -56,6 +57,8 @@ export function applyStateEdit(own: State, shown: State, edited: State): Record<
           <qt-spinner svgClass="h-6 w-6" />
           <span class="ml-2">Loading state...</span>
         </div>
+      } @else if (loadError(); as reason) {
+        <qt-error-alert [message]="reason" retryable (retried)="query.refetch()" />
       } @else {
         <div class="space-y-4">
           @if (inherited().length > 0 || groupsApplying() > 0) {
@@ -134,7 +137,9 @@ export function applyStateEdit(own: State, shown: State, edited: State): Record<
               </button>
             } @else {
               <button type="button" class="qt-button qt-button-secondary" [disabled]="busy()" (click)="closed.emit()">Close</button>
-              <button type="button" class="qt-button qt-button-primary" [disabled]="busy()" (click)="editing.set(true)">Edit</button>
+              @if (!loadError()) {
+                <button type="button" class="qt-button qt-button-primary" [disabled]="busy()" (click)="editing.set(true)">Edit</button>
+              }
             }
           </div>
         </div>
@@ -161,6 +166,10 @@ export class StateEditor {
     queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch<StateResponse>(this.tier().getUrl, { signal }),
   }));
   private readonly answer = computed(() => this.query.data() as StateResponse | undefined);
+  /** Why there is no state to show. An empty editor in its place would be saved over what is stored. */
+  protected readonly loadError = computed(() =>
+    this.query.isError() && !this.answer() ? apiErrorMessage(this.query.error(), 'Failed to load state') : null,
+  );
   private readonly isChat = computed(() => this.entityType() === 'chat');
   private readonly state = computed<State>(() => this.answer()?.state ?? EMPTY);
   /** The file is there and is not a JSON object: its own text is shown, never `{}`, so it can be mended (#700). */

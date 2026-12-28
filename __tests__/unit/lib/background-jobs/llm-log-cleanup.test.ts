@@ -12,8 +12,8 @@
  *  - `llmLoggingSettings.retentionDays` decides how long the LLM logs are kept,
  *    and only while LLM logging is on.
  *
- * The scheduler reads both and enqueues one job carrying each retention; the
- * handler prunes each table on its own number.
+ * The scheduler reads both and enqueues one job when either is set; the
+ * handler reads both again and prunes each table on its own number.
  */
 
 import { runScheduledCleanup } from '@/lib/background-jobs/scheduled-cleanup'
@@ -22,7 +22,7 @@ import { enqueueLLMLogCleanup } from '@/lib/background-jobs/queue-service'
 import { getRepositories } from '@/lib/repositories/factory'
 import { rawQuery } from '@/lib/database/manager'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user'
-import { getInstanceSettings } from '@/lib/instance-settings'
+import { getInstanceSettingsOrThrow } from '@/lib/instance-settings'
 import type { BackgroundJob } from '@/lib/schemas/types'
 
 jest.mock('@/lib/logger', () => ({
@@ -34,7 +34,7 @@ jest.mock('@/lib/logger', () => ({
 
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
-  getInstanceSettings: jest.fn(),
+  getInstanceSettingsOrThrow: jest.fn(),
 }))
 
 jest.mock('@/lib/background-jobs/queue-service', () => ({
@@ -49,7 +49,7 @@ let llmLogs: { cleanupOldLogs: jest.Mock }
 
 function wireRepositories(): void {
   const row = () => ({ userId: SINGLE_USER_ID, llmLoggingSettings: { ...llmLogging } })
-  jest.mocked(getInstanceSettings).mockImplementation((async () => row()) as never)
+  jest.mocked(getInstanceSettingsOrThrow).mockImplementation((async () => row()) as never)
   jest.mocked(getRepositories).mockReturnValue({
     logEntries,
     llmLogs,
@@ -133,9 +133,7 @@ describe('the Log keeps its own retention', () => {
     const result = await runScheduledCleanup()
 
     expect(enqueueLLMLogCleanup).toHaveBeenCalledTimes(1)
-    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({
-      logRetentionDays: 7,
-    })
+    expect(enqueueLLMLogCleanup).toHaveBeenCalledWith({})
     expect(result).toEqual({ usersProcessed: 1, jobsEnqueued: 1 })
   })
 })

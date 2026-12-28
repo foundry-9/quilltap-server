@@ -17,13 +17,13 @@ import { createContextHandler } from '@/lib/api/middleware';
 import { successResponse, serverError, validationError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { stateBodySchema } from '@/lib/api/state-handlers';
-import { readGeneralState, readGeneralStateUnreadable, writeGeneralState } from '@/lib/mount-index/general-state';
+import { readGeneralStateForEditor, writeGeneralState } from '@/lib/mount-index/general-state';
 import { FixedPathOccupiedError } from '@/lib/mount-index/fixed-path-occupied-error';
 import { toError } from '@/lib/error-utils';
 
 export const GET = createContextHandler(async () => {
   try {
-    const [state, unreadable] = await Promise.all([readGeneralState(), readGeneralStateUnreadable()]);
+    const { state, unreadable } = await readGeneralStateForEditor();
     // `unreadable`: the file exists but reads as `{}` — its raw text, so the
     // State dialog can show it instead of an empty object (#700).
     return successResponse({ success: true, state, unreadable });
@@ -57,7 +57,7 @@ export const PUT = createContextHandler(async (req: Request) => {
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextHandler(async () => {
   try {
-    const previousState = await readGeneralState();
+    const { state: previousState } = await readGeneralStateForEditor();
     await writeGeneralState({});
     logger.info('[Settings v1] General state reset (instance-wide)');
     return successResponse({ success: true, previousState });

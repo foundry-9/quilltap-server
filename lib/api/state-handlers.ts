@@ -14,6 +14,7 @@ import { logger } from '@/lib/logger';
 import { exists } from '@/lib/api/middleware';
 import { notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { FixedPathOccupiedError } from '@/lib/mount-index/fixed-path-occupied-error';
 import { toError } from '@/lib/error-utils';
 
@@ -87,7 +88,9 @@ export function createResetStateHandler(cfg: StateHandlerConfig) {
   ): Promise<ApiResponse> {
     try {
       const repo = cfg.selectRepo(repos);
-      const entity = await repo.findById(entityId);
+      // Strict: nothing is reset, and no empty `previousState` reported, when
+      // what is there could not be read.
+      const entity = await withStrictRepositoryFailures(() => repo.findById(entityId));
       const denied = requireEntity(entity, cfg.entityName);
       if (denied) return denied;
 

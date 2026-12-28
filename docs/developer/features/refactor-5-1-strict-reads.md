@@ -1,6 +1,6 @@
 # Refactor 5.1 — Reads and writes that report failure (S1)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S1.P1 to S1.P3 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). The other specs are named S2 to S17. A repository or settings read that fails throws; a listing opts out at the call; a damaged row is its own error; a write never hides its own failure. Fixes 32 traced bugs (§4) and removes the default that made them.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S1.P1 to S1.P3 and S1.P5 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). The other specs are named S2 to S17. A repository or settings read that fails throws; a listing opts out at the call; a damaged row is its own error; a write never hides its own failure. Fixes 32 traced bugs (§4) and removes the default that made them.
 
 Line numbers drift. Every site is named by file and symbol; find it by name before editing.
 
@@ -108,9 +108,9 @@ All are traced.
 | L015 | medium | Edits to a row that cannot be read or no longer validates are lost, and often reported as saved | `base.repository.ts` `_update`; `store-backed.repository.ts` `update`, `_update` | S1.P11 |
 | L016 | medium | An unreadable store row gives a project or group a second, empty official store | `lib/mount-index/ensure-official-store.ts` `ensureOfficialStore` | S1.P4 |
 | L017 | medium | A failed character read lets an archived character's bundle be deleted without force | `server/routes/v1/files/[id]/actions/delete.ts` | S1.P4 |
-| L018 | medium | A failed settings read makes the log cleanup delete LLM logs older than 30 days | `lib/instance-settings/index.ts` `getInstanceSettings`; `lib/background-jobs/scheduled-cleanup.ts` | S1.P5 |
-| L019 | medium | The plugin settings form opens on defaults when the saved settings cannot be read | `server/routes/v1/plugins/[name]/route.ts` `handleGetConfig` | S1.P5 |
-| L020 | medium | An unreadable stale-chat window falls back to 30 days, and the sweep deletes pictures by it | `lib/background-jobs/maintenance/retention-constants.ts` `resolveStaleChatDays` | S1.P5 |
+| L018 (#1224) | medium | A failed settings read makes the log cleanup delete LLM logs older than 30 days | `lib/instance-settings/index.ts` `getInstanceSettings`; `lib/background-jobs/scheduled-cleanup.ts` | S1.P5 |
+| L019 (#1225) | medium | The plugin settings form opens on defaults when the saved settings cannot be read | `server/routes/v1/plugins/[name]/route.ts` `handleGetConfig` | S1.P5 |
+| L020 (#1226) | medium | An unreadable stale-chat window falls back to 30 days, and the sweep deletes pictures by it | `lib/background-jobs/maintenance/retention-constants.ts` `resolveStaleChatDays` | S1.P5 |
 | L021 | medium | Wardrobe rollback treats items from a wardrobe it could not read as deleted | `lib/wardrobe/history/rollback.ts` `rollbackWardrobe`, `filterStaleItems` | S1.P17 |
 | L022 | low | A failed read of an aesthetic or depiction guidelines is taken for none | `lib/image-gen/aesthetic.ts` `readStoreFileInternal` | S1.P16 |
 | L023 (#1206) | low | Deleting a stored file counts a message as cleaned when its update failed | `lib/files/dissociate-stored-file.ts` `dissociateStoredFile` | S1.P2 |
@@ -121,7 +121,7 @@ All are traced.
 | L028 | low | A failed read of the help index is taken as empty, so the sync finishes without its retry | `lib/help/help-doc-sync.ts` `syncHelpDocs` | S1.P6 |
 | L029 (#1173) | low | The keystone limit is passed when its count cannot be read | `memories.repository.ts` `countKeystones` | S1.P3 |
 | L030 | low | One failed read of characters renames every character vault to its retired name | `lib/mount-index/reconcile-store-names.ts` `reconcileStoreNames` | S1.P4 |
-| L031 | low | When the General store's id cannot be read, general state and the default aesthetic are shown as empty | `lib/mount-index/general-state.ts`; `server/routes/v1/system/image-aesthetics/route.ts` | S1.P5 |
+| L031 (#1227) | low | When the General store's id cannot be read, general state and the default aesthetic are shown as empty | `lib/mount-index/general-state.ts`; `server/routes/v1/system/image-aesthetics/route.ts` | S1.P5 |
 | L032 | low | The one-time repair of projects' roleplay template links is marked done though some projects were not looked at | `lib/startup/rekey-project-roleplay-template-pointers.ts` | S1.P4 |
 
 L001 and L012 need no fault: an invalid row is enough. L011 needs only a vault that cannot be read. Most of the others need one read to fail between reads that succeed. That is rare in the server process and less rare in the job child, which reads beside the server's writes and can meet a lock.
@@ -704,3 +704,35 @@ Left for later rows:
 
 - A chat or a message whose row does not validate is still left out of `getFileAssociations`, so a file only it carries counts as unused. S6.P3's lookup reads the column and ends that.
 - `findPhotoLinkerByHashes` (`lib/photos/album-picture.ts`) asks "is it here already?" of the soft summary, so a failed read saves a second copy: S1.P19.
+
+### S1.P5 — 2026-12-28
+
+L018, L019, L020 and L031 were reproduced and are fixed. Nothing was struck.
+
+Landed as planned: `runScheduledCleanup` and `handleLLMLogCleanup` read with `getInstanceSettingsOrThrow({ require: ['llmLoggingSettings'] })`; `resolveStaleChatDays` reads with the new `getDataRetentionSettingsOrThrow` and has no catch; the readers of General's state and both verbs of the image-aesthetics route ask `getGeneralMountPointIdOrThrow`; `pluginConfigs.findByPlugin` throws. Its five callers were read and none needed a change: the import's preview and run were in the strict scope already.
+
+`getInstanceSettingsOrThrow` was there: S12.P36 built it in the form this phase plans.
+
+Beyond the plan, in the same class:
+
+- A `set` or `delete` of general state through the `state` tool (left by S2.P22). When only the first read of the store's id failed, the tier read as empty and the whole `state.json` was replaced by the one key. `readGeneralStateTier` now answers `readable: false`, and the tool refuses. The integration test makes exactly that sequence.
+- The General State route read the store's id and the file twice, side by side, and dropped `readable`. When only one of the two reads failed it answered an empty state and nothing wrong. It now makes one strict read, `readGeneralStateForEditor`. The file's own read was soft there too, so a failed one showed as an empty state. A reset reads the same way, and is refused when the state cannot be read. A file with a typing error can still be reset.
+- `writeGeneralState` asks the strict pointer, so a failed read is no longer reported as "not provisioned".
+- The project's and the group's `get-state`, and the read before every `reset-state` (`createResetStateHandler`, which the chat shares), run in the strict scope. The store overlay took a failed query for `state.json` as no file, so the route answered an empty state and nothing wrong, and a reset emptied a state it had reported as empty. Both were reproduced on a real instance.
+- The State dialog (`state-editor.ts`, for all four tiers) drew a failed load as an empty editor with Edit on. It now shows the error with Retry, and offers neither Edit nor Reset until there is an answer.
+
+Departures:
+
+- The cleanup job's payload is empty. The plan was only to stop trusting its numbers; nothing would then have read them. A number in a job that an older build queued is ignored. `triggerUserCleanup`, which had no caller and existed to pass such a number, is gone.
+- The characters' Log retention is still read with the soft reader. Its default is 0, which deletes nothing. S1.P14 makes that getter throw.
+- The Almanack asks `resolveStaleChatDays` as well, so its Instance Settings section would have fallen back to defaults as a whole. It now says that the window could not be read, and gives the other settings.
+- `findByPlugin` also throws for a row that does not validate. The Configure form shows an error for it; a save over such a row failed before as well.
+
+What the guards do to an ordinary request: while the stored logging settings are damaged, neither the LLM logs nor the Log are pruned. While the stale-chat window is damaged, both idle-chat sweeps do nothing, and the rest of the maintenance pass runs. A save from the settings card replaces the damaged value.
+
+Left for later rows:
+
+- The other callers of `getGeneralMountPointId` still read a failed lookup as "no General store": S1.P14.
+- `quilltap maintenance status` reads the raw row itself and prints 30 days for a damaged window, where the server now does nothing.
+- A chat's `get-state` leaves out an inherited tier that could not be read and does not say so. A save there writes only the chat's own state, so nothing is lost. The cascade already names such tiers (`unreadableTiers`); the route does not pass them on.
+- The path picker for the `state` tool in the Run Tool form says "Nothing is stored there yet" when General's or a project's state cannot be read. It is a hint and writes nothing.

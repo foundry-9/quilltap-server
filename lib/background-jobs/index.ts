@@ -58,7 +58,6 @@ export {
   stopCleanupScheduler,
   isCleanupSchedulerRunning,
   runScheduledCleanup,
-  triggerUserCleanup,
 } from './scheduled-cleanup';
 
 // Scheduled danger scan

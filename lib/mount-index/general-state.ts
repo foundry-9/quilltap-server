@@ -18,10 +18,11 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getGeneralMountPointId } from '@/lib/instance-settings';
+import { getGeneralMountPointId, getGeneralMountPointIdOrThrow } from '@/lib/instance-settings';
 // The store modules below reach the repositories through the locator, which
 // needs the factory loaded wherever this module is.
 import '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import {
   readDatabaseDocumentIfExists,
   writeDatabaseDocument,
@@ -78,11 +79,20 @@ export async function readGeneralState(): Promise<Record<string, unknown>> {
 
 /**
  * {@link readGeneralState} for a caller that must tell an empty tier from one
- * it could not read: a failed read, an unparseable body and a body that is not
- * an object are `readable: false`; a missing file or mount is just empty.
+ * it could not read: a failed read (of the store's id too), an unparseable body
+ * and a body that is not an object are `readable: false`; a missing file or
+ * mount is just empty.
  */
 export async function readGeneralStateTier(): Promise<GeneralStateTier> {
-  const mountPointId = await getGeneralMountPointId();
+  let mountPointId: string | null;
+  try {
+    mountPointId = await getGeneralMountPointIdOrThrow();
+  } catch (error) {
+    logger.warn("[GeneralState] The General store's id could not be read; defaulting to {}", {
+      error: getErrorMessage(error),
+    });
+    return { state: {}, readable: false };
+  }
   if (!mountPointId) {
     return { state: {}, readable: true };
   }
@@ -121,11 +131,12 @@ export async function readGeneralStateTier(): Promise<GeneralStateTier> {
 /**
  * General `state.json` when it exists but {@link readGeneralState} reads it as
  * `{}` (unparseable, or not an object), with its raw text; `null` when it is
- * absent, fine, or the mount is not provisioned (#700). Throws when the file
- * cannot be read at all, so the caller never mistakes that for "fine".
+ * absent, fine, or the mount is not provisioned (#700). Throws when the file or
+ * the store's id cannot be read at all, so the caller never mistakes that for
+ * "fine".
  */
 export async function readGeneralStateUnreadable(): Promise<UnreadableStateJson | null> {
-  const mountPointId = await getGeneralMountPointId();
+  const mountPointId = await getGeneralMountPointIdOrThrow();
   if (!mountPointId) return null;
   const content = await readDatabaseDocumentIfExists(mountPointId, GENERAL_STATE_JSON_PATH);
   const unreadable = findUnreadableStateJson(content);
@@ -138,14 +149,42 @@ export async function readGeneralStateUnreadable(): Promise<UnreadableStateJson 
 }
 
 /**
- * Overwrite general state wholesale. Throws when the mount has not yet been
- * provisioned, since this only fires from authenticated write paths where the
- * mount should already exist (matching `setGeneralScenarioDefault`), and with
+ * General state for the State dialog, from one read of the file: the state, and
+ * the raw text when the file is there but reads as `{}` (#700). A missing file
+ * or mount is an empty state.
+ *
+ * @throws when the store's id or the file cannot be read. A dialog opened empty
+ * would save over what is stored.
+ */
+export async function readGeneralStateForEditor(): Promise<{
+  state: Record<string, unknown>;
+  unreadable: UnreadableStateJson | null;
+}> {
+  return withStrictRepositoryFailures(async () => {
+    const mountPointId = await getGeneralMountPointIdOrThrow();
+    const content = mountPointId
+      ? await readDatabaseDocumentIfExists(mountPointId, GENERAL_STATE_JSON_PATH)
+      : null;
+    const reading = content === null ? null : readStateJsonBody(content);
+    const unreadable = findUnreadableStateJson(content);
+    logger.debug('[GeneralState] General state read for its editor', {
+      mountPointId,
+      present: content !== null,
+      unreadable: unreadable !== null,
+    });
+    return { state: reading?.kind === 'ok' ? reading.state : {}, unreadable };
+  });
+}
+
+/**
+ * Overwrite general state wholesale. Throws when the store's id cannot be read,
+ * when the mount has not yet been provisioned, since this only fires from
+ * authenticated write paths where the mount should already exist (matching `setGeneralScenarioDefault`), and with
  * `FixedPathOccupiedError` when an upload that is not a document holds the
  * path (#1033).
  */
 export async function writeGeneralState(state: Record<string, unknown>): Promise<void> {
-  const mountPointId = await getGeneralMountPointId();
+  const mountPointId = await getGeneralMountPointIdOrThrow();
   if (!mountPointId) {
     throw new Error('Quilltap General mount has not been provisioned yet');
   }

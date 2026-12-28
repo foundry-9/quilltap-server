@@ -25,20 +25,17 @@ jest.mock('@/lib/startup/startup-state', () => ({
     getStartupStop: () => null,
   },
 }));
-jest.mock('@/lib/instance-settings', () => ({
-  ...jest.requireActual('@/lib/instance-settings'),
-  getGeneralMountPointId: jest.fn(async () => 'mount-1'),
-}));
 jest.mock('@/lib/database/backends/sqlite/mount-index-guard', () => ({
   ...jest.requireActual('@/lib/database/backends/sqlite/mount-index-guard'),
   requireMountIndexDb: jest.fn(),
 }));
 
-import { GET as getDefault } from '@/server/routes/v1/system/image-aesthetics/route';
+import { GET as getDefault, PUT as putDefault } from '@/server/routes/v1/system/image-aesthetics/route';
 import { GET as getProject } from '@/server/routes/v1/projects/[id]/route';
 import { GET as getCharacter } from '@/server/routes/v1/characters/[id]/route';
 import { getServerSession } from '@/lib/auth/session';
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory';
+import { rawQuery } from '@/lib/database/manager';
 import { requireMountIndexDb } from '@/lib/database/backends/sqlite/mount-index-guard';
 import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mount-documents.repository';
 import { generateDDL } from '@/lib/database/schema-translator';
@@ -50,6 +47,7 @@ import {
   resolveAesthetic,
   resolveDepictionGuidelines,
 } from '@/lib/image-gen/aesthetic';
+import { sqliteError } from '../../../../helpers/sqlite-fault';
 
 // The bare name is mapped to a no-op mock; the absolute path is the real driver.
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
@@ -84,6 +82,8 @@ const routes = [
 ];
 
 let db: DatabaseType;
+/** What reading the General store's id does: `instance_settings.generalMountPointId`. */
+let readGeneralId: () => Array<{ value: string }>;
 
 /** Insert a row, filling only the columns the read needs. */
 function insert(table: string, row: Record<string, unknown>): void {
@@ -130,6 +130,9 @@ const failures = [
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  readGeneralId = () => [{ value: 'mount-1' }];
+  jest.mocked(rawQuery).mockImplementation((async (_sql: string, params: unknown[] = []) =>
+    params[0] === 'generalMountPointId' ? readGeneralId() : []) as never);
   db = new Database(':memory:');
   jest.mocked(requireMountIndexDb).mockImplementation(() => db);
   for (const sql of [
@@ -181,6 +184,35 @@ describe.each(routes)('GET $name', ({ send, file }) => {
     expect(res.status).toBe(500);
     expect(await res.json()).not.toHaveProperty('content');
   });
+});
+
+describe("the default aesthetic when the General store's id cannot be read", () => {
+  beforeEach(() => {
+    storeDocument(LANTERN_AESTHETICS_FILENAME, STORED);
+    readGeneralId = () => { throw sqliteError('SQLITE_BUSY'); };
+  });
+
+  it('GET answers an error, not an empty editor', async () => {
+    const res = await getDefault(new Request(`${BASE}/system/image-aesthetics?kind=lantern`));
+    expect(await res.json()).not.toHaveProperty('content');
+    expect(res.status).toBe(500);
+  });
+
+  it('PUT answers an error and does not say that there is no store', async () => {
+    const res = await putDefault(new Request(`${BASE}/system/image-aesthetics?kind=lantern`, {
+      method: 'PUT', body: JSON.stringify({ content: '' }),
+    }));
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).not.toContain('not available');
+    expect(db.prepare('SELECT content FROM doc_mount_documents').all()).toEqual([{ content: STORED }]);
+  });
+});
+
+it('GET the default aesthetic answers empty content while there is no General store', async () => {
+  readGeneralId = () => [];
+  const res = await getDefault(new Request(`${BASE}/system/image-aesthetics?kind=lantern`));
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ content: '' });
 });
 
 describe.each(failures)('image generation when $failure', ({ breakRead }) => {

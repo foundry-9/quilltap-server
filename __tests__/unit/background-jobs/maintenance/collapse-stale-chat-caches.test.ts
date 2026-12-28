@@ -2,7 +2,7 @@ import { collapseStaleChatCaches } from '@/lib/background-jobs/maintenance/colla
 import { getRepositories } from '@/lib/repositories/factory';
 import { rawQuery } from '@/lib/database/manager';
 import { dropInMemoryCompressionCache } from '@/lib/services/chat-message/compression-cache.service';
-import { getDataRetentionSettings } from '@/lib/instance-settings';
+import { getDataRetentionSettingsOrThrow } from '@/lib/instance-settings';
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -19,7 +19,7 @@ jest.mock('@/lib/database/manager', () => ({ rawQuery: jest.fn() }));
 jest.mock('@/lib/services/chat-message/compression-cache.service', () => ({
   dropInMemoryCompressionCache: jest.fn(),
 }));
-jest.mock('@/lib/instance-settings', () => ({ getDataRetentionSettings: jest.fn() }));
+jest.mock('@/lib/instance-settings', () => ({ getDataRetentionSettingsOrThrow: jest.fn() }));
 // Transitive imports of the shared isStale gate (collapse-stale-chat-assets);
 // mocked so this unit test never touches photo/link/cascade machinery.
 jest.mock('@/lib/files/stored-file-ref', () => ({ resolveStoredFileImage: jest.fn() }));
@@ -29,7 +29,7 @@ jest.mock('@/lib/cascade-delete', () => ({ deleteFileCompletely: jest.fn() }));
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
 const mockRawQuery = rawQuery as jest.MockedFunction<typeof rawQuery>;
 const mockDropInMemory = dropInMemoryCompressionCache as jest.MockedFunction<typeof dropInMemoryCompressionCache>;
-const mockGetRetention = getDataRetentionSettings as jest.MockedFunction<typeof getDataRetentionSettings>;
+const mockGetRetention = getDataRetentionSettingsOrThrow as jest.MockedFunction<typeof getDataRetentionSettingsOrThrow>;
 
 const NOW = new Date('2024-06-01T00:00:00.000Z').getTime();
 const DAY = 24 * 60 * 60 * 1000;
@@ -143,11 +143,11 @@ describe('collapseStaleChatCaches', () => {
     expect(mockRawQuery).not.toHaveBeenCalled();
   });
 
-  it('falls back to the 30-day default when the setting is unreadable', async () => {
-    mockGetRetention.mockRejectedValue(new Error('db unavailable'));
-
-    const summary = await collapseStaleChatCaches(NOW);
-    expect(summary.staleChats).toBe(1); // 40 days quiet > 30-day fallback
+  it('does nothing when its window cannot be read', async () => {
+    mockGetRetention.mockRejectedValue(new Error('database is locked'));
+    await expect(collapseStaleChatCaches(NOW)).rejects.toThrow('database is locked');
+    expect(chats.findAll).not.toHaveBeenCalled();
+    expect(mockRawQuery).not.toHaveBeenCalled();
   });
 
   it('continues past a chat whose collapse throws', async () => {

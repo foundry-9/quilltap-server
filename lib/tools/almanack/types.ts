@@ -460,8 +460,10 @@ export interface FeatureConfigInfo {
 }
 
 export interface InstanceSettingsInfo {
-  staleChatDays: number;
-  chatsEligibleForNextSweep: number;
+  /** Null when the setting could not be read; the sweeps then do nothing. */
+  staleChatDays: number | null;
+  /** Null when `staleChatDays` is, or when the count failed. */
+  chatsEligibleForNextSweep: number | null;
   maxConcurrentJobs: number;
   memoryRecall: {
     scopePolicy: string;

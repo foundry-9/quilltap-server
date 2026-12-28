@@ -21,6 +21,8 @@ jest.mock('@/lib/database/manager', () => ({
 
 import { rawQuery } from '@/lib/database/manager'
 import { getDataRetentionSettings, setDataRetentionSettings } from '@/lib/instance-settings'
+import { resolveStaleChatDays } from '@/lib/background-jobs/maintenance/retention-constants'
+import { sqliteError } from '../../../helpers/sqlite-fault'
 
 const mockRawQuery = jest.mocked(rawQuery)
 
@@ -77,6 +79,31 @@ describe('dataRetention instance setting', () => {
       await expect(setDataRetentionSettings({ staleChatDays: 0 })).rejects.toThrow()
       await expect(setDataRetentionSettings({ staleChatDays: 5000 })).rejects.toThrow()
       expect(mockRawQuery).not.toHaveBeenCalled()
+    })
+  })
+
+  // The sweeps delete by this window (5.1, S1.P5): a default would delete
+  // pictures that the person's own window keeps.
+  describe('resolveStaleChatDays', () => {
+    it('answers the default when nothing was saved, and the saved window', async () => {
+      mockRawQuery.mockResolvedValue([] as never)
+      await expect(resolveStaleChatDays()).resolves.toBe(30)
+      mockRawQuery.mockResolvedValue([{ value: JSON.stringify({ staleChatDays: 365 }) }] as never)
+      await expect(resolveStaleChatDays()).resolves.toBe(365)
+    })
+
+    it('rejects when the setting cannot be read', async () => {
+      mockRawQuery.mockRejectedValue(sqliteError('SQLITE_BUSY'))
+      await expect(resolveStaleChatDays()).rejects.toThrow('database is locked')
+    })
+
+    it.each([
+      ['not JSON', '{"staleChatDays":36'],
+      ['out of range', JSON.stringify({ staleChatDays: 0 })],
+      ['null', 'null'],
+    ])('rejects when the stored value is damaged: %s', async (_what, value) => {
+      mockRawQuery.mockResolvedValue([{ value }] as never)
+      await expect(resolveStaleChatDays()).rejects.toThrow('dataRetention')
     })
   })
 })

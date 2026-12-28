@@ -15,9 +15,21 @@ jest.mock('@/lib/logger', () => {
   return { logger: makeLogger() };
 });
 
-jest.mock('@/lib/instance-settings', () => ({
-  getGeneralMountPointId: jest.fn(),
-}));
+// The two readers of the store's id as they are: one read, whose failure the
+// strict one throws and the plain one answers as null.
+jest.mock('@/lib/instance-settings', () => {
+  const getGeneralMountPointIdOrThrow = jest.fn();
+  return {
+    getGeneralMountPointIdOrThrow,
+    getGeneralMountPointId: async () => {
+      try {
+        return await getGeneralMountPointIdOrThrow();
+      } catch {
+        return null;
+      }
+    },
+  };
+});
 
 jest.mock('@/lib/repositories/factory');
 
@@ -48,13 +60,14 @@ import {
   readGeneralStateUnreadable,
   writeGeneralState,
 } from '@/lib/mount-index/general-state';
-import { getGeneralMountPointId } from '@/lib/instance-settings';
+import { getGeneralMountPointIdOrThrow } from '@/lib/instance-settings';
 import {
   readDatabaseDocumentIfExists,
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
+import { sqliteError } from '../../../helpers/sqlite-fault';
 
-const getGeneralMountPointIdMock = getGeneralMountPointId as jest.MockedFunction<typeof getGeneralMountPointId>;
+const getGeneralMountPointIdMock = jest.mocked(getGeneralMountPointIdOrThrow);
 const readDatabaseDocumentMock =
   readDatabaseDocumentIfExists as jest.MockedFunction<typeof readDatabaseDocumentIfExists>;
 const writeDatabaseDocumentMock = writeDatabaseDocument as jest.MockedFunction<typeof writeDatabaseDocument>;
@@ -170,6 +183,11 @@ describe('readGeneralStateTier (#1046)', () => {
     readDatabaseDocumentMock.mockResolvedValueOnce('[1,2,3]');
     expect(await readGeneralStateTier()).toEqual({ state: {}, readable: false });
   });
+
+  it("is unreadable when the store's id cannot be read", async () => {
+    getGeneralMountPointIdMock.mockRejectedValue(sqliteError('SQLITE_BUSY'));
+    expect(await readGeneralStateTier()).toEqual({ state: {}, readable: false });
+  });
 });
 
 describe('readGeneralStateUnreadable (#700)', () => {
@@ -210,12 +228,23 @@ describe('readGeneralStateUnreadable (#700)', () => {
     readDatabaseDocumentMock.mockRejectedValue(new Error('index locked'));
     await expect(readGeneralStateUnreadable()).rejects.toThrow('index locked');
   });
+
+  it("throws when the store's id cannot be read", async () => {
+    getGeneralMountPointIdMock.mockRejectedValue(sqliteError('SQLITE_BUSY'));
+    await expect(readGeneralStateUnreadable()).rejects.toThrow('database is locked');
+  });
 });
 
 describe('writeGeneralState', () => {
   it('throws when unprovisioned', async () => {
     getGeneralMountPointIdMock.mockResolvedValue(null);
     await expect(writeGeneralState({ a: 1 })).rejects.toThrow('not been provisioned');
+  });
+
+  it("says that the store's id could not be read, not that there is no store", async () => {
+    getGeneralMountPointIdMock.mockRejectedValue(sqliteError('SQLITE_BUSY'));
+    await expect(writeGeneralState({ a: 1 })).rejects.toThrow('database is locked');
+    expect(writeDatabaseDocumentMock).not.toHaveBeenCalled();
   });
 
   it('writes pretty-printed JSON when provisioned', async () => {

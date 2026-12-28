@@ -51,6 +51,16 @@ describe('renderAlmanackMarkdown', () => {
     expect(ALMANACK_PHASES).toHaveLength(7)
   })
 
+  it('says that the stale-chat window could not be read, and prints no default for it', () => {
+    const fixture = makeAlmanackFixture()
+    const md = renderAlmanackMarkdown({
+      ...fixture,
+      instanceSettings: { ...fixture.instanceSettings, staleChatDays: null, chatsEligibleForNextSweep: null },
+    })
+    expect(md).toContain('- **Stale-chat retention**: could not be read')
+    expect(md).toContain('- **Chats eligible for the next sweep**: could not be counted')
+  })
+
   it('says plainly when the content-problems check found nothing', () => {
     const md = renderAlmanackMarkdown(
       makeAlmanackFixture({ contentProblems: { checked: true, problems: [], failedChecks: [] } }),

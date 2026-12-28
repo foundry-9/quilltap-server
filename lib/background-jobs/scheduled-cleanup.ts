@@ -7,9 +7,9 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getCharacterLogSettings, getInstanceSettings } from '@/lib/instance-settings';
+import { getCharacterLogSettings, getInstanceSettingsOrThrow } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user';
-import { enqueueLLMLogCleanup, type LLMLogCleanupPayload } from './queue-service';
+import { enqueueLLMLogCleanup } from './queue-service';
 import { createIntervalScheduler } from './interval-scheduler';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -52,7 +52,8 @@ export function isCleanupSchedulerRunning(): boolean {
  * characters' Log for a limited time. Called automatically on the schedule,
  * or manually.
  *
- * Two retentions, read separately and carried separately in the job:
+ * Two retentions, read separately. They decide here only whether a job is
+ * needed; the job reads both again and deletes by what it reads:
  *  - the LLM logs' (`llmLoggingSettings.retentionDays`), only while LLM
  *    logging is on;
  *  - the Log's (`characterLog.retentionDays`, default 0 = keep every line),
@@ -60,16 +61,19 @@ export function isCleanupSchedulerRunning(): boolean {
  * One job is enqueued when either is set.
  *
  * Reads the instance's settings through the one reader
- * (`getInstanceSettings`), never the whole table: the cleanup job deletes by
+ * (`lib/instance-settings`), never the whole table: the cleanup job deletes by
  * age with no user filter, so a stale row for a retired user id would
  * otherwise shorten the retention the operator chose. The job is enqueued for
  * the single user.
+ *
+ * @throws when the settings cannot be read or the stored logging settings are
+ * damaged. Nothing is queued then; the defaults would delete at 30 days.
  */
 export async function runScheduledCleanup(): Promise<{ usersProcessed: number; jobsEnqueued: number }> {
   moduleLogger.info('Starting scheduled LLM log cleanup');
 
   try {
-    const settings = await getInstanceSettings();
+    const settings = await getInstanceSettingsOrThrow({ require: ['llmLoggingSettings'] });
     const characterLog = await getCharacterLogSettings();
 
     let usersProcessed = 0;
@@ -88,11 +92,8 @@ export async function runScheduledCleanup(): Promise<{ usersProcessed: number; j
 
     if (llmRetentionDays !== undefined || logRetentionDays !== undefined) {
       const userId = SINGLE_USER_ID;
-      const payload: LLMLogCleanupPayload = {};
-      if (llmRetentionDays !== undefined) payload.llmRetentionDays = llmRetentionDays;
-      if (logRetentionDays !== undefined) payload.logRetentionDays = logRetentionDays;
       try {
-        await enqueueLLMLogCleanup(payload);
+        await enqueueLLMLogCleanup({});
         jobsEnqueued++;
         usersProcessed++;
       } catch (error) {
@@ -118,20 +119,4 @@ export async function runScheduledCleanup(): Promise<{ usersProcessed: number; j
     });
     throw error;
   }
-}
-
-/**
- * Manually trigger cleanup for a specific user. With an override, both the
- * LLM logs and the Log are pruned on it (the LLM logs only while logging is
- * on); without one, the job reads both retentions from settings.
- */
-export async function triggerUserCleanup(userId: string, retentionDayOverride?: number): Promise<string> {
-  moduleLogger.info('Triggering manual cleanup for user', { userId, retentionDayOverride });
-
-  const payload: LLMLogCleanupPayload = {};
-  if (retentionDayOverride !== undefined) {
-    payload.llmRetentionDays = retentionDayOverride;
-    payload.logRetentionDays = retentionDayOverride;
-  }
-  return enqueueLLMLogCleanup(payload);
 }
