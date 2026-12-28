@@ -19,7 +19,7 @@ This command releases nothing, publishes nothing and pushes nothing.
 
 1. **Where am I?** `git branch --show-current`, and whether this is a worktree or a cloud session (see "Commits and branches" in CLAUDE.md). That decides who commits — see [Commits](#commits).
 2. **A clean tree.** `git status --short`. A row never starts on top of uncommitted work. If the tree holds a finished row waiting for its commit, finish its checks and commit it. If it holds anything else, stop and ask.
-3. **Read the runbook in full**, and the Decisions section of [the index](../../docs/developer/features/refactor-5-1.md). The fifteen decisions there bind every row.
+3. **Read the runbook in full**, and the Decisions section of [the index](../../docs/developer/features/refactor-5-1.md). The eighteen decisions there bind every row.
 4. **Find the next row** by the runbook's order rule. A row's commit is the one whose subject ends with its id (`git log --grep='(S6\.P3)$' --format=%h -1`).
 5. Show the plan as a task list: the open rows of the current stage.
 
@@ -63,7 +63,7 @@ A subagent knows only what you tell it, and you see only what it sends back. Eve
 
 Use a cheaper model than your own: `opus` for a row that needs judgment, `sonnet` for a sweep that follows a list or a script. Never fan work out on the coordinator's own model. Keep your own model for the checking, the reports and the decisions.
 
-One subagent writes at a time. Subagents that only read (a search, a second review, a verification pass) may run together. No worktrees and no `git stash`.
+In one checkout, one subagent writes at a time. Rows are built side by side only in [lanes](#lanes), each of which is a checkout of its own. Subagents that only read (a search, a second review, a verification pass) may run together. No git worktrees and no `git stash`.
 
 ## Checking the work
 
@@ -125,18 +125,43 @@ A row that reaches a stop (a decision, a bug outside the row, a spec that is wro
 
 **The audit.** Before the next stage starts, you: list the stretch's commits (`git log --oneline`) against the queue, one commit per row and nothing else; read every diff of a row flagged `B` and a sample of each sweep; check that nothing from an instance or a private finding is in a tracked file or an issue; rerun the whole gate yourself; and check the records (the spec's §9, the runbook's cells, the CHANGELOG). A defect found in the audit is a follow-up row placed next in the queue, not an amended commit. Say what the audit found in the stage report.
 
+## Lanes
+
+On 2026-12-28, with nine rows landed at about nineteen minutes a row, the owner asked for the run to be made parallel wherever it could be. Rows are now built side by side in **lanes**, and land on `main` one at a time.
+
+**What a lane is.** A plain clone of the repository in its own folder outside this checkout (`~/source/qt51-lanes/lane-<n>`), on its own branch (`refactor-5-1/lane-<n>`), with a copy-on-write copy of `node_modules`. It is not a git worktree and nothing is stashed: the rule against worktrees and `git stash` with agents stands. A lane has no pre-commit hook and never bumps the version. The lanes are scratch: a lane is reset to `main` before each row.
+
+**How a row runs.** Steps 1 to 3 of [an unattended stretch](#an-unattended-stretch) happen inside the lane, with these differences:
+
+- The implementer first resets the lane to the newest `main`. It edits only its own spec file, adds one line to the CHANGELOG and changes no other line of it, and never edits the runbook.
+- The committer runs the whole gate in the lane, files the row's bugs, and makes one commit on the lane branch: no version bump, no runbook edit. A red gate goes back to an implementer once, with the gate's output.
+- **Landing.** One step at a time on `main`: the lane's commit is cherry-picked. If it does not apply, nothing on `main` changes; the lane rebases the row onto `main`, resolves the conflict so that both changes stand, runs the whole gate again and offers the row again (twice at most).
+- **The gate on `main`.** After every six rows, and at the end of a run, the whole gate runs on `main`. On green, one `docs:` commit writes those rows' runbook cells, the Status line and any deferred live passes, and bumps the version. On red, one fix-forward attempt is allowed (a `fix:` commit naming the rows); if that does not settle it, nothing more lands and the coordinator takes over.
+
+**What runs together.** A row starts when every row it needs is on `main`. Only one row of a spec is in flight at a time, since rows of one spec share its file and most of their code. Among the rows that are ready, the urgent stages (1, then 2, then 3) go first, then the row with the longest chain of rows waiting on it.
+
+**A row that stops** (a decision, a spec that is wrong about the code, a security finding, checks failed twice) does not stop the others. Its unfinished work is kept under `refactor-5-1/blocked/<row>`, the rows that need it wait, and the coordinator settles it.
+
+**Flagged rows** (`M` and `!`) follow [Stops for the human](#stops-for-the-human). A flagged row gets a second, separate reader whose only question is what the change can break.
+
+**The audit.** It no longer waits for a stage to end. As rows land, the coordinator checks `git log` against the queue (one commit per row, plus the records commits), reads the diffs of rows flagged `!` or `M` and a sample of the others, has an independent reader go through every other diff, and reruns the gate. A defect found in the audit is a follow-up row.
+
+**Tools** (private scratch, under `.claude/plans/refactor-5-1/tools/`): `lanes-plan.js` reads the queue and simulates a schedule; `lanes-bake.js` writes the runnable workflow with the queue as it stands; `lanes.workflow.js` is the workflow.
+
+**Live passes** run from a lane of their own, so a commit on `main` does not stop the server under test.
+
 ## Stops for the human
 
 These are the only places the job waits. Everywhere else, carry on.
 
-- Before an **`M`** row starts: say what the migration does to existing data and wait for the go-ahead. It runs on the human's own instance the next time their dev server starts.
-- Before a row flagged **`!`** lands.
+- An **`M`** row no longer waits for a go-ahead (decision 18, 2026-12-28). It is built and checked like a high-risk row, then held under `refactor-5-1/hold/<row>` while the coordinator runs its migration on the scratch instance and on a copy of a large instance, with row counts before and after. Then it lands. The table of every migration's results goes to the human before they next start one of their own instances on this code: that start is what runs the migrations there.
+- A row flagged **`!`** no longer waits either (decision 17, 2026-12-28). It gets two separate readers, one of whom asks only what the change can break, and the full gate; then it lands. The human reviews afterwards from a list the coordinator keeps: each row's plain summary, and what the risk reader said to look at. Nothing is pushed, so a row can be reverted before it leaves the machine.
 - A step **only the human can take**: a push, an `npm publish`, a desktop-shell run, a dev server in the way of a live pass that cannot be deferred.
 - Anything **outward-facing** other than filing a bug as above: pushing, opening a pull request, closing or commenting on an issue. After the human pushes, list the issues the pushed rows closed and ask once whether to add each closing comment.
-- A **decision**: the spec's choice cannot be built as written; the row needs a choice the spec did not make and it is more than a detail; or the work would touch one of the fifteen decisions.
+- A **decision**: the spec's choice cannot be built as written; the row needs a choice the spec did not make and it is more than a detail; or the work would touch one of the eighteen decisions.
 - A **security finding**. Write it under `.claude/plans/`, tell the human, and put nothing about it in a tracked file, an issue or a commit message.
 - A row that has **failed its checks twice** after rework.
-- **The human is using the app.** The dev server serves a saved change under `lib/` and `server/` on the next request, and a save under `web/src` reaches the open page at once. If the human says they are working in the app, hold source edits until they say otherwise; docs can go on. Ask before a `W` row's first save in a session.
+- **The human is using the app.** The dev server serves a saved change under `lib/` and `server/` on the next request, and a save under `web/src` reaches the open page at once. If the human says they are working in the app, hold source edits until they say otherwise; docs can go on. Ask before a `W` row's first save in a session. On 2026-12-28 the human said that no dev server of theirs runs during this job, so this stop is lifted until they say otherwise.
 
 Do not stop for what the spec settles; for a name, a file's place or a test's shape inside the row; for line numbers that drifted; for a site the spec missed that plainly belongs to the same sweep (list it in the report); for an item struck because its test passed; or for a small failure the gate turns up that was there before (fix it and say so).
 

@@ -32,6 +32,8 @@ A session can end at any point. The next `/refactor-5-1` resumes from this ledge
 
 **The order rule.** The next row is the first row, reading down the queue, that is not done and whose Needs are all done. A row that is waiting is passed over and picked up when its wait ends.
 
+**Lanes.** Since 2026-12-28 (D16) rows are built side by side in lanes and land on `main` one at a time; [the command](../../../.claude/commands/refactor-5-1.md#lanes) says how. A row starts when its Needs have landed, and only one row of a spec is in flight at a time. Among the rows that are ready, stages 1, 2 and 3 go first; they no longer hold back a ready row of a later stage.
+
 **Needs** lists the rows that must have landed first. A need on a row that was struck counts as met.
 
 **Flags.**
@@ -39,12 +41,12 @@ A session can end at any point. The next `/refactor-5-1` resumes from this ledge
 | Flag | Meaning |
 |---|---|
 | `B` | Fixes a bug or changes something a user, an API caller or a CLI caller could notice. It needs its CHANGELOG entry, and help pages where a user will see it. |
-| `M` | A migration or schema change. It runs on the next start of every instance on the build, the one behind the owner's dev server included. The owner gives the go-ahead before the row starts. |
+| `M` | A migration or schema change. It runs on the next start of every instance on the build, the one behind the owner's dev server included. Before it lands it is run on the scratch instance and on a copy of a large instance, with row counts before and after (D18). |
 | `P` | Changes plugins or the SDK. The bundles are rebuilt and committed with it, and an SDK change has its version bumped. |
 | `C` | Changes the CLI package or a file generated for it. |
 | `W` | Changes the Angular app. The web build and its specs join the row's gate. |
 | `n` | A neutral refactor. It edits no existing test, unless its entry says so. |
-| `!` | A high-risk diff. It gets a second review, and the owner looks at it before it lands. |
+| `!` | A high-risk diff. It gets a second, separate reader who asks only what it can break; it lands, and the owner reviews it afterwards from a list (D17). |
 
 A row with no flag changes the inside of the code: its tests may change, and nobody using the app should notice.
 
@@ -762,11 +764,11 @@ The layering baseline goes to nothing, and each rules section names what holds i
 
 ## 5. Stops for the owner
 
-The rows below stop. No other row does, unless it meets one of the cases the command lists: a decision the spec did not make, a security finding, or checks failed twice. A row flagged `M` or `!` never runs in an unattended stretch (D15).
+Until 2026-12-28 the rows below stopped for the owner. By D17 and D18 they no longer wait, and what the owner gets instead is said under each heading. A row still stops when it meets one of the cases the command lists: a decision the spec did not make, a security finding, or checks failed twice.
 
 ### Migrations
 
-Before each of these starts, the coordinator says what it does to existing data and waits for the go-ahead. The owner may give the go-ahead for several at once.
+Each of these is built and checked, then held while the coordinator runs the migration on the scratch instance and on a copy of a large instance, with row counts before and after; then it lands (D18). The owner gets the table of results before next starting one of their own instances on this code, which is when the migrations run there.
 
 | Row | Stage | Migration | What it does |
 |---|---|---|---|
@@ -787,7 +789,7 @@ Before each of these starts, the coordinator says what it does to existing data 
 
 ### High-risk rows
 
-The work is done and checked, a second reviewer reads it, and then the owner looks at the diff before it lands.
+The work is done and checked, a second reader and a separate risk reader pass it, and it lands (D17). The owner reviews these rows afterwards from the coordinator's list; nothing is pushed, so any of them can be reverted first.
 
 | Row | Stage | Phase | Why it is high risk |
 |---|---|---|---|
@@ -938,6 +940,10 @@ A deferred live pass goes here, with its row, what to check and what is ready fo
 
 Decisions made or changed during the run, rows struck or added, and stage reports. Newest first.
 
+- 2026-12-28 — The owner's fourth card: D17 (a high-risk row lands after two readers and is reviewed afterwards) and D18 (a migration is proven on the scratch instance and on a copy of a large instance, then lands). The 46 flagged rows had stood in front of 251 of the 454 rows then left.
+- 2026-12-28 — Lanes (D16). Nine rows had landed at about nineteen minutes each, and the owner asked that whatever can run in parallel does. Rows are now built in eight lanes (plain clones outside the checkout, not worktrees) and land on `main` one at a time, with the gate on `main` after every six. Stages 1 to 3 no longer hold back a ready row of a later stage; the Needs column still binds. The audit no longer waits for a stage to end. The command's Lanes section has the rules.
+- 2026-12-28 — The first stretch, one row at a time, landed eight more rows of stage 1 (S1.P3, S2.P22, S4.P27, S4.P2, S4.P3, S3.P1, S8.P2, S8.P3), closing thirteen issues, and stopped at S9.P2 when its second reader found the same fault still open on one path after the rework. That row's work was carried into a lane and goes on there. Half of L054 was struck: its completion case passed before the fix.
+- 2026-12-28 — The owner's word on test instances: no dev server of theirs runs during the job, so `W` rows and live passes need no check-in, and the scratch server may be started as needed. A copy of a larger instance, made somewhere else, may be used for tests at scale, with provider calls kept to inexpensive models and the copy's folder-backed stores switched off so that nothing reaches real folders. Nothing read from a copy is recorded beyond counts and timings.
 - 2026-12-28 — A known gap: a file call that hangs on a folder store's drive cannot be cancelled in Node, and no row covers it (S10 §3). It is filed as an issue when stage 20 starts.
 - 2026-12-28 — S5.P35 added for D13 and placed in stage 6a. The queue now has 463 rows.
 - 2026-12-28 — The owner's third card: D13 (which addresses a loopback-bound server answers to), D14 (front matter that does not parse) and D15 (who commits in an unattended stretch). That makes fifteen decisions.

@@ -9,7 +9,7 @@ The brief: a second, deeper refactor of the API and repository layers, and of th
 1. **33 read-only audit lanes** on 2026-12-28, each over one area of the backend: repositories, jobs, the API, chats, document stores, tools, transfer, start-up, the CLI, tests and more.
 2. **A second reader for every lane**, told to refute its bug candidates. Of 433 candidates returned, 406 were confirmed, 16 were refuted and 11 could not be proven.
 3. **One ledger.** Reports of the same defect were merged. The ledger holds 304 distinct bugs: 36 high, 155 medium and 113 low.
-4. **Fifteen decisions from the owner**, listed [below](#decisions). Every other choice is in the spec that makes it, in its §8, with the phase it must be overruled before.
+4. **Eighteen decisions from the owner**, listed [below](#decisions). Every other choice is in the spec that makes it, in its §8, with the phase it must be overruled before.
 5. **A cross-check of the seventeen specs** against each other. Overlaps, missing needs and contradictions were settled, and the specs were edited to match.
 
 **All of the bugs were found by reading.** So each one gets a failing test before its fix. If that test passes on `HEAD`, the item is struck and the spec says so. When the test proves the bug, an issue is filed, and the row that fixes it closes it. An item marked private is never filed. Until then a bug is known by its ledger id, `L001` to `L304`.
@@ -88,6 +88,9 @@ Asked of the owner on 2026-12-28. They bind every spec.
 | D13 | 2026-12-28 | Which addresses does a server bound to loopback answer to? | Loopback, and what `BASE_URL` or `QUILLTAP_ALLOWED_HOSTS` names. Any other IP address in `Host` gets a 403, with a sentence that names `QUILLTAP_ALLOWED_HOSTS`. A proxy reached by name, or one that rewrites `Host` to loopback, is unaffected. | S5 |
 | D14 | 2026-12-28 | What does front matter that does not parse mean? | The file is closed when a line in the block reads as a closing policy key, with a visible warning. A block that is opened and never ended is closed. Tools refuse to rewrite a block they cannot parse. | S2, S9, S10, S14 |
 | D15 | 2026-12-28 | Who commits the rows of an unattended stretch? | A committer agent, after a second reader and a green gate, one row at a time. The coordinator audits each stage and runs the gate again. A row flagged `M` or `!` never runs that way: it comes through the coordinator and stops for the owner. | all |
+| D16 | 2026-12-28 | May rows be built in parallel? | Yes, wherever they can be. Rows are built side by side in lanes (separate clones of the repository, not worktrees) and land on `main` one at a time, with the whole gate on `main` for every batch of six. | all |
+| D17 | 2026-12-28 | How is a high-risk row (`!`) cleared? | It lands after two separate readers, one of whom asks only what the change can break, and the full gate. The owner reviews afterwards from a list; nothing is pushed, so any row can be reverted first. This replaces the wait in D15. | all |
+| D18 | 2026-12-28 | When does a migration (`M`) need the owner? | Not before it is built or landed. Each is run first on the scratch instance and on a copy of a large instance, with row counts before and after, and then lands. The owner gets the table of results before next starting one of their own instances on this code. This replaces the waits in D2 and D15. | all |
 
 ### Choices the specs made that the owner is most likely to want a say in
 
