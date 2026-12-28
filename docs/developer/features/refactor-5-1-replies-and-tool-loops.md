@@ -1,0 +1,840 @@
+# Refactor 5.1: How a reply ended, and one tool loop (S12)
+
+**Status:** Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of the work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). Every model answer says how it ended, and its text cannot be used as a whole answer until that has been judged. Model JSON is read against a schema. The five tool loops become one. Every tool call is parsed and refused in one place, and a tool can say "done, but a later step failed". An autonomous room's limits are counted from usage accounting instead of the optional LLM log.
+
+Line numbers drift, so this spec names files and symbols. Find each site by name before editing. Counts were taken on 2026-12-28 with `ggrep` over `lib` and `server`, leaving out `__tests__`; the pattern is given beside each.
+
+## 1. The problem
+
+**A reply's ending is not part of the answer.** A provider call can end whole, cut off at the output limit, refused, failed, or with its connection closed partway. The plugin contract states none of these.
+
+- `StreamChunk` (`packages/plugin-sdk/src/contract/providers/text.ts`) has `done: boolean` and an untyped `rawResponse`. It has no finish reason.
+- `LLMResponse.finishReason` is a string in the provider's own words.
+- The host works the ending out again from `rawResponse` in `extractFinishReason` (`lib/llm/extract-finish-reason.ts`). Each caller then asks its own choice of three questions: `isTruncatedFinishReason`, `endedWithoutFinishReason`, `isModerationFinishReason`.
+- A caller that forgets to ask holds a string that looks whole. Nothing in the types objects.
+
+There are 11 loops of the form `for await (… of streamMessage(`, in 9 files (`ggrep 'for await .*streamMessage\('`). Each copies the fields it wants off the chunks by hand. No Salon path asks whether a reply with text was cut off at the output limit.
+
+A stream that is closed early has four different signs, depending on the plugin: a `null` finish reason, a placeholder final chunk (OpenAI, Grok), a `null` `stop_reason` (Anthropic), and no final chunk at all (Ollama). `cutOffEvidence` (`lib/llm/logged-send.ts`) knows most of them, and `endedWithoutFinishReason` knows two providers.
+
+**Background tasks hand their parser a bare string.** `executeCheapLLMTask` (`lib/memory/cheap-llm-tasks/core-execution.ts`) has 28 call sites. `parseResponse` is given `content` alone. The finish reason is read only when the body is empty, and `ended` from `collectLLMStream` is dropped. A running summary cut off at the limit is stored as whole and replaces the earlier one.
+
+**Model JSON is cast, not checked.** `parseLLMJson<T>` is a type cast. It has 36 call lines in 21 files outside its own module (`ggrep 'parseLLMJson\w*(<…>)?\('`). It also closes the brackets of a half answer (stage `closed`) without telling the caller: `{"maxContext": 200` cut out of `200000` reads as 200. Of the callers that read a model's answer, only the gatekeeper looks at the stage.
+
+**There are five tool loops, each with part of the rules.** `processToolCalls` is called on 7 lines in 5 files.
+
+| Rule | Salon native | Salon text | Core (consoles, one-shot) | Help chat | Carina |
+|---|---|---|---|---|---|
+| Calls of a cut-off reply are not run | yes | **no** | native yes, text **no** | native yes, text **no** | yes |
+| Stop read between rounds | yes | yes | only if a caller passes `signal` | yes | **no** |
+| Stop read between the calls of one batch | **no** | **no** | **no** | **no** | **no** |
+| A profile set to text tools is honoured | n/a | yes | yes | yes | **no** |
+| Calls beside `submit_final_response` run | yes | n/a | yes | **no** | n/a |
+| A final answer that is an object is handled | **no** | n/a | yes | **no** | n/a |
+| At the turn limit, "still asking for tools" is told from "answered" | yes (#928) | log line | **no** | **no** | only when the prose is empty |
+
+Each bold cell is a rule that a sibling has. The files are `native-tool-loop.service.ts` and `text-tool-loop.service.ts` under `lib/services/chat-message/`, `lib/services/agent-loop/tool-loop-core.ts`, `lib/services/help-chat/orchestrator.service.ts` and `lib/services/carina/carina.service.ts`.
+
+**A tool has no contract.** `lib/chat/tool-executor.ts` is 1,419 lines with 27 `if (toolCall.name === …)` branches beside five handler tables. The facts about a tool are kept in separate lists: `BUILT_IN_TOOLS`, `BUILT_IN_TOOL_EFFECTS` (91 entries), `PARALLEL_SAFE_BUILT_IN_TOOLS`, `ALWAYS_PRIVATE_TOOLS`, `VAULT_READ_TOOLS`, `DELEGATED_DISPLAY_TOOLS`. `executeDocEditTool` runs a call that its own schema refused: `tool.validate(input) ?? input`. That covers 26 tools. A handler can answer only success or failure, so an effect that landed before a later step failed is reported as a failure, and the model does it again.
+
+**Limits are counted from an optional log.** `handleAutonomousRoomTurn` reads tokens, spend and the daily total from `llm_logs` (`getTotalTokenUsageForRun`, `getUsageByModelForRun`, `getAutonomousTokenUsageSince`). With LLM logging off, `writeLogRow` returns before the insert, the sums are 0, and those three limits never apply. A log that cannot be read has the same result. The turn and wall-clock limits still work.
+
+**No model call can be cancelled.** `AbortSignal` appears nowhere in `packages/plugin-sdk/src/contract/providers/`. Stop, a stall and every deadline mean "stop waiting".
+
+**Issues this explains.** Each fixed one cell or one provider: #453, #548, #654, #916, #928, #949, #977, #1065, #1066, #1082, #1083, #1084, #1091, #1107, #1112. #942 and #1072 are effects that landed and were reported as failures. All are closed; the items in §4 are the cells that were left.
+
+## 2. Goal
+
+- Every model answer carries a `ReplyEnding`, worked out once in the host. The text of an answer is named `text` only when the answer is complete, and `partial` otherwise, so a caller that does not judge the ending does not compile.
+- A background task whose answer was cut off, closed early, refused or empty has failed, unless the task declares a partial answer usable (D8).
+- A character's reply that was cut off is kept, and the Salon, the consoles, the help chat and Carina say so (D8).
+- Model JSON goes through `parseModelJson(schema, answer)`. Half an answer is refused.
+- One tool-loop core serves the Salon, the consoles, one-shot runs, the help chat and Carina. Stop is read inside it.
+- One `defineTool` contract. The executor parses every call once, for every family, and never runs a call it could not parse.
+- One door makes a connection profile ready to call.
+- A classification that failed is `unknown`. It is never stored or cached as safe.
+- A model call and a plugin tool can be cancelled.
+- An autonomous room's token, spend and daily limits hold whatever the LLM log does.
+
+## 3. Non-goals
+
+- Where autonomous-room turns run, job retries, and which writes travel when a job fails: S4 (S4.P7, S4.P14, S4.P17). This spec works in both processes until S4.P17 lands.
+- Repository reads that throw: S1. State, fact-sheet and outfit writes made from an old read: S2. The save of an Auto-Configure result onto the live row, and the edit made while it runs: S2.P6. This spec says which fields that save may write.
+- The transaction the usage counter joins: S3. No transaction code is written here.
+- Route shapes, and one conversation route family for help and the consoles: S5.P20. This spec moves the help chat's loop, not its routes.
+- Filing a reply, the turn's close, and the Staff post door, including who may hear a private row: S7.
+- Storing what can be stored of a batch of pictures: S5.P5 owns `storeEachPicture`. This spec only turns its result into a tool outcome.
+- What a document tool does once its call is accepted, the Markdown editing bugs, and tool names in a document tool's error text: S10. This spec gives handlers the turn's offer on their context; S10.P9 writes the advice from it.
+- Clearing a profile's `apiKeyId` when a key is deleted: S11.P13 (the answer) and S11.P16 (the delete). This spec makes a missing key, and a key that is switched off, an error at the call.
+- Limits on other waits, such as web search and the npm search: S13.P10.
+- A per-tool declaration of which process a tool may run in. With D5 no model-driven tool runs in the job child, so the declaration would have one value.
+- Storing the cut-off notice on the message. It is a live notice, as today's "may be missing its ending" notice is (§8).
+- Model calls for embeddings, images and moderation providers. They have their own time limits and no reply to end.
+- Splitting `lib/services` so that domains stop importing it. Moves in this spec remove baseline entries where they can and add none.
+
+## 4. Known state
+
+**Read in the code on 2026-12-28.** Every file and symbol this section names exists. The mechanisms below were traced from a real entry point. Pure functions were run for some of them: Zod refuses `{}` for `doc_write_file` and refuses a `null` for an optional field, and `jsonrepair` turns a cut-off tool call into a whole one.
+
+**Settled by reading, and narrower than it may sound:**
+
+- A summary cut off at the limit is rebuilt from turn 1 every 50 turns, so the loss is bounded; the rebuild has the same hole.
+- A cut-off correction in answer confirmation keeps the original in `confirmationOriginalContent`.
+- An OpenRouter error with no text before it does reach the empty-reply recovery; only an error after some text is filed as finished.
+- A catalog's figures outrank Auto-Configure's estimate, so context and output limits are wrong only when no catalog states them.
+- A Text-block profile whose model does take native tools works in Carina today; the setting is ignored. It fails when the server refuses native tools.
+- Whether Anthropic refuses an empty message that is not the last was read from comments and the rules file, not tested with a live call. That most providers drop a tool row with no call id is certain from the plugins.
+
+### Items
+
+Severity is after the second reading. "Traced" means read end to end, not run in the app. A traced item gets a failing test before its fix; if the test passes on `HEAD` the item is struck here.
+
+| Id | Sev. | Title | Site | State | Phase |
+|---|---|---|---|---|---|
+| L218 | high | A document tool call with invalid arguments runs anyway | `lib/tools/handlers/doc-edit-handler.ts` `executeDocEditTool` | traced; the pure functions were run | P1 |
+| L219 | high | Memory extraction treats a cut-off or unreadable answer as a finished pass | `lib/memory/extraction/parse.ts` `parseJsonItems`; `run.ts` `wasLost` | traced | P37 |
+| L220 | high | OpenRouter: an error sent partway through a reply is ignored | `plugins/dist/qtap-plugin-openrouter/provider.ts` `streamViaChatCompletions`, `sendViaChatCompletions` | traced | P5 |
+| L221 | high | A room's token, spend and daily limits never apply while the LLM log is off or unreadable | `lib/background-jobs/handlers/autonomous-room-turn.ts` | traced | P36 |
+| L222 | high | A help chat fails on Anthropic after a silent tool call, and most providers lose earlier tool results | `lib/services/help-chat/orchestrator.service.ts`, history built from `getMessages` | traced; the provider's refusal not tested | P4 |
+| L223 | high | A Simple JSON tool call cut off at the output limit is repaired and run | `lib/services/chat-message/text-tool-loop.service.ts` `runTextToolPass` | traced; `jsonrepair` was run | P2 |
+| L224 | medium | A plugin tool that never answers holds the turn with no limit | `lib/plugins/tool-registry.ts` `executeTool` | traced | P9 |
+| L225 | medium | A reply cut off at the output limit is filed with no notice | `lib/services/chat-message/message-finalizer.service.ts` | traced | P15 |
+| L226 | medium | Ollama, Google, Anthropic, OpenAI and Grok replies closed partway get no notice | `lib/llm/extract-finish-reason.ts` `endedWithoutFinishReason` | traced | P14 (plugin half in P5) |
+| L227 | medium | Answer confirmation can replace a whole reply with a cut-off correction | `lib/services/chat-message/answer-confirmation.service.ts` `parseReaffirmationVerdict` | traced | P17 |
+| L228 | medium | A history sweep moves past a stretch whose draft was cut off or misshapen | `lib/history/draft.ts` `parseHistoryDraft`; `sweep.ts` | traced | P19 |
+| L229 | medium | Anthropic: a stream closed partway runs a half-written tool call with empty arguments | `lib/llm/incomplete-tool-calls.ts` `findIncompleteToolCalls` | traced | P2 |
+| L230 | medium | Auto-Configure clears a saved profile's Uncensored mark when no model could judge it | `lib/services/auto-configure.service.ts` `profileUpdateFromAutoConfigure` | traced | P10 |
+| L231 | medium | Summon From Lore and the AI Wizard cut long sources, and Summon skips unreadable files, without saying so | `lib/services/file-content-extractor.ts` `truncated`; `ai-import.service.ts` `buildSourceContext` | traced | P11 |
+| L232 | medium | Auto-Configure saves invented settings from an empty, cut-off or misshapen answer | `lib/services/auto-configure.service.ts` `validateResult`, `analyzeWithProfile` | traced | P21 |
+| L233 | medium | A failed danger classification is stored as the chat having been judged safe | `lib/background-jobs/handlers/chat-danger-classification.ts` | traced | P7 |
+| L234 | medium | A generated standalone prompt cut off at the output limit is returned as finished | `lib/services/external-prompt-generator.service.ts` | traced | P21 |
+| L235 | medium | Summon From Lore cannot assemble a character when the model wraps its system prompts in an object | `lib/services/ai-import.service.ts`, step `system_prompts` | traced | P22 |
+| L236 | medium | The Character Optimizer loses the whole run when its analysis has no pattern list | `lib/services/character-optimizer.service.ts` `analysis.behavioralPatterns` | traced | P22 |
+| L237 | medium | Stop does not halt the remaining tool calls of a batch | `lib/services/chat-message/tool-execution.service.ts` `processToolCalls` | traced | P3 |
+| L238 | medium | A researched consult cut at the output limit is accepted as finished | `lib/services/agent-loop/one-shot-loop.ts`; `lib/pascal/llm-research.ts` | traced | P25 |
+| L239 | medium | Stopping an inline Brahma query posts its raw tool results in the chat | `lib/services/brahma-console/one-shot.service.ts` `runBrahmaQuery` | traced | P3 |
+| L240 | medium | Carina sends native tool definitions to profiles that cannot use them | `lib/services/carina/carina.service.ts`, `built.tools` | traced | P27 |
+| L241 | medium | At the turn limit, the prose beside an unrun tool call is returned as the answer | `lib/services/agent-loop/tool-loop-core.ts` `runToolLoopCore` | traced | P25 |
+| L242 | medium | The help chat drops tool calls sent beside its final answer | `lib/services/help-chat/orchestrator.service.ts` | traced | P4 |
+| L243 | medium | Recovery from a too-long request files an empty reply and reports success | `lib/services/chat-message/recovery.service.ts` `attemptRequestLimitRecovery` | traced | P6 |
+| L244 | medium | A running summary or history compression cut off at the output limit is stored as whole | `lib/memory/cheap-llm-tasks/core-execution.ts` `runCheapLLMTask` | traced | P17 |
+| L245 | low | Answer confirmation gives up, but its model calls go on and are billed | `lib/services/chat-message/answer-confirmation.service.ts` `runAnswerConfirmation` | traced | P24 |
+| L246 | low | Six services call the provider with no key when a profile's key has been deleted | `carina`, `ai-import`, `character-wizard`, `character-optimizer`, `external-prompt-generator`, `auto-configure` services | traced | P12 |
+| L247 | low | The danger classification cache ignores the threshold and custom instructions, and keeps failures | `lib/services/dangerous-content/gatekeeper.service.ts` `classificationCache` | traced | P7 |
+| L248 | low | A final answer sent as an object instead of text breaks the Salon and help replies | `lib/services/chat-message/native-tool-loop.service.ts` `runNativeToolLoop` | traced | P2 |
+| L249 | low | A custom tool whose announcement fails is reported failed after its effects landed | `lib/tools/handlers/run-custom-handler.ts` `executeRunCustomTool` | traced | P31 |
+
+An API key that is switched off (`isActive: false`) is still sent for any profile that names it. S5 left the ruling to this spec: the call is refused (P12). It is not in the ledger; P12 writes the failing test and files the issue.
+
+### Further candidates, unverified
+
+Seen by one reader and not checked by a second. Each gets a test in the phase that touches it. If the test proves it, an issue is filed and the item joins the table above.
+
+| Candidate | Site | State | Phase that would settle it |
+|---|---|---|---|
+| Anthropic's `model_context_window_exceeded` is not known as a cut-off, so a call cut off that way is run | `isTruncatedFinishReason` | unverified | P2 |
+| An unclosed text-block call leaves raw `[[TOOL …]]` text in the saved reply | `stripTextBlockMarkersFromResponse` | unverified | P2 |
+| The picture describer keeps a description cut off at the limit | `lib/chat/file-attachment-fallback.ts` | unverified | P21 |
+| A storyteller bid is read without asking how it ended | `lib/storyteller/bid-call.ts` `callForBid` | unverified | P14 |
+| Creating a garment or object with `equip` reports "Failed to create" when only the equip was refused | `inventory-create-handler.ts`, `wardrobe-create-handler.ts` | unverified | P33 |
+| A model's refusal of native tools is remembered only by the Salon's first call | `recordNativeToolRefusal`, called in `primary-stream.service.ts` | unverified | P25 |
+| Carina's forced last call offers no tools while its messages still hold tool calls | `carina.service.ts`, `runStream(currentMessages, [], false)` | unverified | P27 |
+| A console and the help chat send a model an empty history when the transcript read fails | `engine.ts`, `orchestrator.service.ts` `getMessages` | unverified | S1.P25 |
+| The stuck-loop nudge can push an assistant message with no content | `runToolLoopCore` | unverified | P25 |
+| Usage for system events leaves out cache reads (display only) | `CheapLLMTaskResult.usage` | unverified | P17 |
+| The connection test's model call is not counted | `lib/plugins/provider-door.ts` | unverified | P21 |
+
+## 5. Design
+
+### 5.1 How a reply ended
+
+`lib/llm/reply-ending.ts` (new, domain):
+
+```ts
+export type ReplyEnding =
+  | { kind: 'complete'; stated: boolean }            // stated: false when this provider may leave the reason out
+  | { kind: 'cut-off'; cause: 'output-limit' | 'context-window' }
+  | { kind: 'closed-early'; evidence: string }       // the stream stopped before the model did
+  | { kind: 'refused'; reason: string; sentence: string | null }
+  | { kind: 'stopped'; by: 'operator' | 'lock' | 'caller' }
+
+export function endingOf(input: {
+  provider: string
+  sawFinalChunk: boolean
+  raw: unknown
+  totalTokens: number | undefined
+  declared?: PluginReplyEnding    // §5.6: what a plugin on SDK 1.3 states itself
+}): ReplyEnding | ReplyFailure
+```
+
+- **One table says what silence means.** `PROVIDER_ENDINGS` is a total record over the bundled text providers: `always-states` for OpenRouter, llama.cpp, Anthropic, Google, Ollama, OpenAI and Grok; `may-omit` for the generic OpenAI-compatible provider, DeepSeek, NanoGPT and Z.AI. A plugin that is not in the table counts as `may-omit`. A missing reason is `closed-early` for the first group and `complete` with `stated: false` for the second. No final chunk is `closed-early` for everyone, because the contract requires one. The OpenAI and Grok placeholder chunk (no `rawResponse`, no usage) is `closed-early`.
+- **A failure is thrown.** A finish reason of `error` becomes a `ReplyFailedError` carrying a plugin error code when there is one. `classifyFallbackTrigger` reads it as `network`, so the fallback chain runs as for any failed call. So no consumer has a "failed" case to forget.
+- `extractFinishReason`, `extractRefusalText` and `isModerationFinishReason` stay, as the parts `endingOf` is made of. The other two questions go (§5.9).
+- An unknown reason string is `complete` and is logged at debug with the provider and the string.
+
+**Where it is applied.** `lib/llm/provider-endings.ts` (new, domain) exports `withReplyEndings(name, provider)`. `ProviderRegistry.createLLMProvider` (`lib/plugins/provider-registry.ts`) wraps every text provider with it, beside `withOutputCeiling`. It guarantees one final chunk, always, with `ending` on it, and puts `ending` on the answer of `sendMessage`. A plugin written before this change needs no edit.
+
+**What a caller holds:**
+
+```ts
+export type ModelReply =
+  | { kind: 'complete'; text: string; stated: boolean; meta: ReplyMeta }
+  | { kind: 'empty'; meta: ReplyMeta }               // complete, no text and no tool call
+  | { kind: 'cut-off'; cause: 'output-limit' | 'context-window'; partial: string; meta: ReplyMeta }
+  | { kind: 'closed-early'; partial: string; meta: ReplyMeta }
+  | { kind: 'refused'; reason: string; sentence: string | null; partial: string; meta: ReplyMeta }
+  | { kind: 'stopped'; by: 'operator' | 'lock' | 'caller'; partial: string; meta: ReplyMeta }
+```
+
+`ReplyMeta` holds usage, cache usage, attachment results, the raw response, and the request-local reasoning, thought signature and thinking blocks. `reply.text` does not compile until the caller has narrowed to `complete`. Callers switch on `kind` with a `never` default.
+
+Two readers produce it, and nothing else reads chunks:
+
+- `collectLLMStream` (`lib/llm/collect-stream.ts`), for one-answer calls. It answers `ModelReply` instead of `CollectedAnswer`.
+- `readReply(stream, handlers)` in `lib/services/chat-message/read-reply.ts` (new, orchestration), for `streamMessage`. `handlers` receives text, reasoning and usage as they arrive, for display only.
+
+**Gate:** `__tests__/unit/lib/llm/reply-ending-chokepoint.test.ts`. It walks `lib` and `server` with comments stripped and fails on a `for await` over `streamMessage(` outside `read-reply.ts`, and on `extractFinishReason(` or a comparison with a finish-reason string outside `lib/llm`. The first has a baseline of the 11 loops in the test, which may only lose entries and is empty after P29.
+
+### 5.2 Background tasks
+
+`executeCheapLLMTask` keeps its place and its arguments, and changes its answer:
+
+```ts
+export type ReplyLoss =
+  | 'timed-out' | 'cut-off' | 'closed-early' | 'refused' | 'empty' | 'misshapen' | 'no-route' | 'failed'
+
+export type CheapLLMTaskResult<T> =
+  | { success: true; result: T; partial?: true; usage?: TaskUsage }
+  | { success: false; loss: ReplyLoss; error: string; usage?: TaskUsage }
+```
+
+- `parseResponse` is called only with a `complete` answer. A task whose partial answer is usable passes `options.partial`, and then a cut-off or closed-early answer may be parsed by the function it holds, and the result says `partial: true`.
+- **Tasks that declare it** are listed in one table, `PARTIAL_ANSWER_TASKS` in `core-execution.ts`, each with its condition. Every other task refuses a partial answer.
+
+| Task | Condition | What is kept |
+|---|---|---|
+| `title-chat`, `title-from-summary` | `any-text` | the text there is |
+| `memory-recap-summarization` | `any-text` | the text there is |
+| `memory-extraction-self`, `memory-extraction-other`, `fold-episode-extraction` | `whole-items-last-attempt` | the items of the list that were finished before the cut, and only when nothing will read the stretch again |
+
+```ts
+export type PartialAnswer<T> =
+  | { accept: 'any-text'; parse: (text: string) => T }
+  | { accept: 'whole-items-last-attempt'; lastAttempt: boolean; parse: (text: string) => T }
+```
+
+  "Last attempt" means that no later reading of the stretch follows: the last attempt of a turn's job, the smallest slice of a fold after halving, or a dry run. With `lastAttempt: false` the executor answers the loss and never calls `parse`. The gate (§7) checks both halves: a task passes `partial` only if the table names it, and only with the condition the table gives.
+- **More room, once.** A background task cut off at the output limit is sent once more on the same route with twice the output budget, held to the profile's own ceiling. When the ceiling leaves no more room, that step is skipped. A task gets either this retry or the existing retry after silence, never both. An interactive task gets neither.
+- **Then the stand-ins.** `cut-off`, `closed-early` and `empty` go on to the fallback chain. `misshapen` and `refused` do not; a refusal keeps its existing uncensored route.
+- **Then the job.** `throwIfLostToTimeout` becomes `throwIfLost(result, task)`. It fails the job for a retry on `timed-out`, `cut-off`, `closed-early`, `empty` and `misshapen`. `refused`, `no-route` and `failed` are recorded and not retried, as today. `timedOut` is deleted from the result type and from its readers.
+
+What each important task does when its answer is lost:
+
+| Task | On a loss |
+|---|---|
+| Running summary fold | the earlier summary stays, the anchors do not move, and the job retries; the next fold covers both stretches |
+| History compression | the earlier entry stays; a turn waiting on it sends its history uncompressed and lets the request-fitting door shorten it |
+| Memory extraction, turn | the pass admits nothing and the job retries; the last attempt keeps the whole items of a cut-off list, under the declared condition |
+| Memory extraction, fold | the cursor stays; a slice still cut off with more room is read again in halves, down to one turn; one turn that still does not fit is a last attempt: it keeps its whole items, is marked read and is logged |
+| History sweep, scene close | the slice is halved, as for an empty answer today; at the smallest slice the chat stops there for this run and its cursor stays |
+| Answer confirmation | the reply stands and is marked unverified, as for any failed check |
+
+The halving and the last-attempt rule exist so that a stretch the model can never finish does not hold back everything after it. For memory extraction both rules land early, in P37, on today's result type; P17 and P18 move them onto `loss` and the table above.
+
+### 5.3 Model JSON
+
+`lib/llm/model-json.ts` (new, domain):
+
+```ts
+export function parseModelJson<S extends z.ZodType>(
+  schema: S,
+  answer: Extract<ModelReply, { kind: 'complete' }> | string,
+  options?: {
+    context?: string
+    unwrap?: string           // accept { [unwrap]: value } where value was asked for
+    inProse?: boolean         // dig the object out of prose first, as parseLLMJsonObject does
+    wholeItems?: true         // for a list: keep the items that were finished before the cut
+  },
+): z.output<S>                // throws ModelAnswerError, whose loss is 'misshapen' or 'cut-off'
+```
+
+- Fences, raw control characters and `jsonrepair` for loose syntax stay. Closing brackets for a cut-off text does not: `parseLLMJsonDetailed` answers `truncated: boolean` (added by P37), true whenever the outermost value never closed, whichever stage read it. `jsonrepair` closes brackets too, so the stage alone does not tell. `parseModelJson` refuses a truncated value unless `wholeItems` is set.
+- The executor turns a thrown `ModelAnswerError` into the matching `loss`.
+- Schemas live beside the task that owns them. They say what is required and are lenient about the rest: a wrong optional field is dropped, a missing required one is `misshapen`.
+- `lib/llm/llm-json.ts` stays as the text stages. The browser reads pasted scenarios with it (`lib/ui/character/ai-wizard.ts`), and `lib/tools/simple-json-parser.ts` reads tool calls with it.
+
+**Gate:** `__tests__/unit/lib/llm/model-json-chokepoint.test.ts` fails on `parseLLMJson`, `parseLLMJsonObject` or `parseLLMJsonDetailed` called outside `model-json.ts`, `llm-json.ts`, `ai-wizard.ts` and `simple-json-parser.ts`. Its baseline starts at the 33 other lines and is empty after P22.
+
+### 5.4 One door for a profile that is ready to call
+
+`lib/llm/model-route.ts` (new, domain):
+
+```ts
+export type ModelRoute = {
+  profile: ConnectionProfile
+  provider: TextProvider
+  apiKey: string
+  params: Record<string, unknown>   // profileParams(profile)
+}
+export type NoModelRoute = {
+  ok: false
+  reason: 'profile-missing' | 'courier' | 'no-key' | 'key-missing' | 'key-off' | 'plugin-missing'
+  message: string                   // one sentence per reason, for the person
+}
+export async function openModelRoute(
+  repos: ProfileKeyRepos & ProfileRepos,
+  profile: string | ConnectionProfile,
+): Promise<{ ok: true; route: ModelRoute } | NoModelRoute>
+```
+
+It resolves the key through `resolveProfileApiKey` with the connection kind's rule, refuses a Courier profile, and creates the provider through `createLLMProvider`, which already waits for the plugins. The copies of the plugin start-up check in the wizard, the optimizer and Summon go.
+
+**A key that is switched off is refused.** `key-off` is a reason of `resolveProfileApiKey` itself (`lib/profiles/resolve-api-key.ts`), so the image, avatar, item-picture and embedding paths and background tasks, which ask it already, keep the same rule. The sentence names the key: `The API key "Work account" is switched off. Switch it on under API Keys, or choose another key for this profile.` Two model calls outside `lib/services` read the key row themselves, `lib/llm/vision-request.ts` and `lib/embedding/embedding-service.ts`; they move onto the resolver. The four look-ups in `lib/llm` that ask a provider about itself (`cheap-model-resolver.ts`, `local-reachability.ts`, `local-server-window.ts`, `pricing-fetcher.ts`) treat it as no key.
+
+Two things follow from the refusal. A route whose key is off counts as a route with no key, so the fallback chain goes on to the next one. And the way back must exist: the app has no control for this switch today, so the key's card shows that it is off, with a button that switches it on. Switching a key on releases the embedding jobs waiting for one, as saving a new value does.
+
+**Gate:** `profile-kernel-chokepoints.test.ts` gains a case: under `lib/services`, `lib/llm` and `lib/embedding`, `findApiKeyById(` and `createLLMProvider(` may be called only by the door, `streaming.service.ts`, `chat-enrichment.service.ts` (display of the key's name), the gatekeeper (its moderation key, which it refuses when off, and its own provider until P21), `native-web-search.ts` and `vision-request.ts` (the provider only), and the four look-ups above. The allowlist states each reason.
+
+### 5.5 One-answer calls
+
+`sendLoggedLLMMessage` (`lib/llm/logged-send.ts`) keeps its name and its log. It takes a `ModelRoute` and answers `ModelReply`. `cutOffEvidence` is deleted, because the wrapper has already judged. The four services that call `sendMessage` by hand move onto it: the gatekeeper, Auto-Configure (two calls), the external prompt generator and `sendVisionRequest`. They gain the silence limit and the finish reason on the log row.
+
+These calls are not background tasks. A generated standalone prompt is shown to the person who asked for it, so a cut-off one is handed over and marked as cut off (P21). Auto-Configure's answer is used by code, so a cut-off one is refused.
+
+`.sendMessage(` then has three callers: the wrappers in `lib/llm`, the connection test in `lib/plugins/provider-door.ts`, and the interactive branch of the cheap executor. **Gate:** a case in `reply-ending-chokepoint.test.ts`, with the generated plugin templates (`lib/cli-core/plugins/templates/sources.ts`) exempt by name.
+
+### 5.6 Cancelling a call
+
+SDK 1.3.0 (additions only, contract 1):
+
+- `LLMParams.signal?: AbortSignal`. A provider passes it to its request and stops reading when it fires.
+- `StreamChunk.ending?` and `LLMResponse.ending?`, a `PluginReplyEnding`: `complete`, `cut-off` with its cause, `refused`, or `closed-early`. The host uses it when present and works it out otherwise.
+- `ToolExecutionContext.signal?: AbortSignal` for tool plugins.
+- `/runtime`: `buildSdkRequestOptions`, `buildSdkClientOptions`, `buildRequestAbortSignal` and `openWithFirstByteTimeout` accept the signal and join it to their own limit through `anySignal`, which exists in `call-budget.ts` and becomes exported.
+
+In the host, `streamMessage` and `collectLLMStream` make one `AbortController` per call and pass its signal in the params. `withStallWatchdog` aborts it when it gives up: on a stall, on Stop, on a ceiling, or when the reader leaves early. `executeCheapLLMTask` takes `options.signal`. When it fires, the running call is cancelled and no retry or stand-in starts. The loss is then `timed-out`; a stopped turn ends the task as stopped. An outer deadline becomes `AbortSignal.timeout(…)` handed to the task, in place of `withTimeout` around it.
+
+A plugin that ignores the signal behaves as today: Quilltap stops waiting, and the provider may bill the rest.
+
+### 5.7 One tool loop
+
+`runToolLoopCore` (`lib/services/agent-loop/tool-loop-core.ts`) is the loop. It gains four things.
+
+**A protocol port** in `lib/services/agent-loop/tool-protocol.ts` (new, orchestration):
+
+```ts
+export interface ToolProtocol {
+  name: 'native' | 'text-block' | 'simple-json' | 'provider-markers'
+  /** What the first call and each continuation offer. */
+  offer(step: 'first' | 'continuation'): { tools: unknown[]; useNativeWebSearch: boolean; stop?: string[] }
+  /** The calls a reply asks for, its prose without the markers, and why the calls cannot be trusted. */
+  read(reply: ModelReply): { calls: LoopToolCall[]; prose: string; cutOff: ToolCallCutOff | null }
+  /** The assistant turn and its results, as this protocol shows them to the model. */
+  thread(step: { calls: LoopToolCall[]; prose: string; raw: string; reply: ModelReply; results: ToolMessage[] }): ThreadedMessage[]
+}
+```
+
+`cutOff` is worked out once for all four, by `toolCallCutOff(reply, halfWritten)`: any `cut-off` or `closed-early` ending condemns the calls, and so does a half-written call in an answer whose provider may omit its reason. `findIncompleteToolCalls` learns Anthropic's shape (a `tool_use` block in a message with no `stop_reason`). For a text protocol, an opened marker that never closed is half-written; Simple JSON's closing tag is its stop sequence, so there only the ending can tell.
+
+**One verdict** in place of a string and three flags:
+
+```ts
+export type LoopVerdict =
+  | { kind: 'answered'; answer: string; via: 'prose' | 'submit' }
+  | { kind: 'cut-off' | 'closed-early' | 'refused'; partial: string; cause?: string }
+  | { kind: 'still-asking'; partial: string; pending: string[] }   // out of turns, calls not run
+  | { kind: 'empty'; lastToolResultText: string }
+  | { kind: 'stopped'; by: 'operator' | 'lock' | 'caller'; partial: string }
+```
+
+It comes with the turn count, the calls run and the usage. What each caller does with it:
+
+| | answered | cut-off, closed-early | still-asking | empty | stopped |
+|---|---|---|---|---|---|
+| Salon | filed | kept, notice | kept | the empty-reply path | what streamed is kept |
+| Consoles | filed | kept, notice | the salvage notice, with the prose above it | the salvage notice | what streamed is kept |
+| Help chat | filed | kept, notice | kept, notice | error frame, as now | what streamed is kept |
+| Carina | posted | posted, notice to the asker | one last call without running tools, then as empty | Prospero reports it | nothing posted, nothing reported |
+| Inline Brahma | posted | posted, notice to the asker | Prospero reports it | Prospero reports it | nothing posted, nothing reported |
+| Researched custom tool | used | refused | refused | refused | refused |
+| Dialog drafts (Scenario Builder, Atlas lore, wardrobe designer) | shown | shown with the existing draft warning | the existing failure | the existing failure | closed |
+
+**Stop, read inside.** The core joins `currentTurnStopSignal()`, `currentRunStopSignal()` and the caller's own `signal`. `processToolCalls` reads the same signals before each call. A call not started because of a Stop gets a result row saying that it was not run, because providers need every call answered. A call already running is not undone.
+
+**Policies for what truly differs**, as options: `finalAnswer: 'submit' | 'prose'`; `atLimit: 'forced-last-turn' | 'extra-pass' | 'stop'`; `openingReply` (the Salon's first reply is read before the loop starts); `acceptSubmit(info)` (the Salon's rule against re-wrapping an earlier turn, and its rule that prose is kept when no tool ran); and `onNativeToolsRefused()`, which rebuilds the prompt and the slate for text tools and records the refusal for the route.
+
+The Salon's own needs (prose anchors, turn sequence numbers, reasoning segments, saving a partial reply on an error, the stand-in's own call shape) are hooks in `native-tool-loop.service.ts` and `text-tool-loop.service.ts`, which shrink to adapters. They keep their names, so the turn's code does not move.
+
+**Gate:** `__tests__/unit/lib/services/agent-loop/tool-loop-chokepoint.test.ts` fails when `processToolCalls(` is called outside `tool-loop-core.ts`, or when `readRequestedToolCalls(`, `parseSimpleJsonFromResponse(` or `parseTextBlocksFromResponse(` is called outside `tool-protocol.ts` and the module that defines it. Its baseline starts at the four other loops and is empty after P30. `no-silent-loop-chokepoint.test.ts` and `tool-permit-chokepoint.test.ts` keep their lists in step.
+
+### 5.8 One tool contract
+
+`lib/tools/define-tool.ts` (new, orchestration). It splits a tool in two, because the browser imports tool definitions and must not pull in a handler:
+
+```ts
+export interface ToolSpec<S extends z.ZodType = z.ZodType> {
+  name: string
+  description: string
+  input: S
+  effect: ToolEffectSpec
+  /** May run beside other calls of the same reply. */
+  parallel: boolean
+  /** Who may read the result in a room. */
+  audience: 'room' | 'caller' | 'vault-read'
+  /** Another message shows the outcome, so the row itself is not drawn. */
+  delegatedDisplay?: true
+  /** What the context must hold before the tool can run. */
+  needs: readonly ('character' | 'project' | 'image-profile' | 'operator-surface')[]
+}
+
+export type ToolOutcome<R = unknown> =
+  | { kind: 'ok'; result: R; text?: string }
+  | { kind: 'refused'; reason: string }                               // nothing happened
+  | { kind: 'failed'; reason: string; effect: 'none' | 'unknown' }
+  | { kind: 'done-but'; result: R; problem: string; text?: string }   // it happened; a later step did not
+
+export function defineTool<S extends z.ZodType>(spec: ToolSpec<S>): ToolSpec<S>
+export function bindTool<S extends z.ZodType, R>(
+  spec: ToolSpec<S>,
+  run: (input: z.output<S>, ctx: ToolExecutionContext) => Promise<ToolOutcome<R>>,
+): BoundTool
+```
+
+- A `*-tool.ts` file exports its `ToolSpec`. `lib/tools/tool-specs.ts` (new) lists every spec. It and `define-tool.ts` import no handler and only types from the server, so the browser may read them.
+- `lib/tools/tool-table.ts` (new, server only) is the one table of bound tools; a test holds that it and the spec list have the same names. An entry may load its handler on first use, as `ask_carina` does today to avoid an import cycle.
+- The definition sent to a provider is made from the spec. `tool-definitions-snapshot.test.ts` must pass unedited through every conversion.
+- **The parse step** is `parseToolInput(spec, raw)` in `lib/tools/parse-tool-input.ts` (new). It removes a `null` given for an optional field, applies the schema, and answers either the parsed value or a `refused` outcome that names each field: `Invalid arguments for doc_update_heading: "content" is required. Nothing was run.` There is no fallback to the raw value.
+- **The executor** (`executeToolCallWithContext`) asks the permit, looks the tool up, checks `needs`, parses, runs, and shapes the outcome. A plugin tool keeps its own `validateInput` and gets the time limit and the signal.
+- **How an outcome reaches the model:** `refused` and `failed` as an error, as now. `failed` with `effect: 'unknown'` adds "It may still have done its work. Check before you ask for it again." `done-but` is a success whose text starts with what was done, then the problem, then "Do not run it again."
+- `BUILT_IN_TOOLS`, `PARALLEL_SAFE_BUILT_IN_TOOLS`, `ALWAYS_PRIVATE_TOOLS`, `VAULT_READ_TOOLS`, `DELEGATED_DISPLAY_TOOLS` and `BUILT_IN_TOOL_EFFECTS` are derived from the spec list. `TOOL_BUDGET_ORDER` stays a list, because it is an order; a test holds that it names only tools in the spec list.
+- `ToolExecutionContext` already carries the turn's offer (`toolOffer`), so S10.P9 can write advice from it.
+
+**Gate:** `__tests__/unit/lib/tools/define-tool-chokepoint.test.ts` fails on `toolCall.name ===` in the executor, on a `validate*Input(` call under `lib/tools/handlers`, on `as never` in a tool dispatcher, and on a tool name in more than one hand-kept set. The baseline starts at the 27 branches and is empty after P35.
+
+### 5.9 Room limits
+
+A new table in the main database, written only by `accountLLMCall`:
+
+```sql
+CREATE TABLE "autonomous_run_usage" (
+  "chatId" TEXT NOT NULL,                -- no foreign key: a deleted room's tokens still count today
+  "runId" TEXT NOT NULL,
+  "provider" TEXT NOT NULL,
+  "modelName" TEXT NOT NULL,
+  "localDay" TEXT NOT NULL,              -- YYYY-MM-DD on the instance's clock
+  "calls" INTEGER NOT NULL DEFAULT 0,
+  "promptTokens" INTEGER NOT NULL DEFAULT 0,       -- uncached input
+  "completionTokens" INTEGER NOT NULL DEFAULT 0,
+  "cacheReadTokens" INTEGER NOT NULL DEFAULT 0,
+  "cacheWriteTokens" INTEGER NOT NULL DEFAULT 0,
+  "estimatedCostUSD" REAL DEFAULT NULL,  -- NULL: nothing has priced these calls
+  "createdAt" TEXT NOT NULL,
+  "updatedAt" TEXT NOT NULL,
+  PRIMARY KEY ("chatId", "runId", "provider", "modelName", "localDay")
+);
+CREATE INDEX "idx_autonomous_run_usage_day" ON "autonomous_run_usage" ("localDay");
+```
+
+- The key begins with the chat because a run id is an opaque token that a restore beside the original does not change: two rooms can hold one run id, and each keeps its own count.
+- `AutonomousRunUsageRepository` (`lib/database/repositories/autonomous-run-usage.repository.ts`, data) has `add(key, tally)`, one additive upsert in one statement; `addCost(key, usd)`; `totalsForRun({ chatId, runId }, { includeCacheReads })`; `tokensOnDay(localDay)`; and `removeBefore(localDay)`.
+- `accountLLMCall` calls `add` when `getAutonomousRunId()` answers an id, whether or not the call has a chat total to update. It already runs before the logging check.
+- The totals keep today's meaning: input, output and cache writes, with cache reads added only for a room that counts every token (`budgetExcludeCacheHits = 0`).
+- **The handler waits for its own counting.** `runWithAutonomousRunId` keeps the promises of the calls accounted inside it. `settleRunAccounting(runId)` waits for them, at most 10 seconds, before the check at the end of the turn. In the server process (after S4.P17) the check then sees this turn's tokens. In the job child it stays one turn behind, as today, because the writes are buffered. The runbook runs P8 after S4.P17. If P8 is ever run first, `add` and `addCost` join `SPECIAL_WRITES` (S4.P7), so that a failed turn's tokens still count.
+- **A count that cannot be read or written is not zero.** P36 brings this rule on today's log. A read that fails before the turn throws, so the job fails and is retried before a model is called. A read that fails after the turn, or a write that failed, pauses the run with the reason `usage_unreadable`, and the Host says that the room was paused because its use could not be counted. The turn that was just written stays. `lib/ui/salon/room-run-state.ts` has a sentence for the reason.
+- The spend estimate is the sum of `estimatedCostUSD`, priced per call. A row with tokens and a NULL cost is reported in the log as unpriced, as now; a free local model has a cost of 0.
+- Rows older than 35 days are removed by scheduled maintenance, except those of a run that is still current.
+- P36's pause of a room while LLM logging is off goes, because the count no longer needs the log.
+- `Math.max` with the old counter goes. `chats.runTokensConsumed` and `runSpendUSD` stay as the displayed copy, written after each turn from the totals.
+
+**The migration** (`migrations/scripts/add-autonomous-run-usage-v1.ts`) creates the table and seeds one row for each chat whose run is running or paused, with `provider` and `modelName` set to `'(before 5.1)'`, `localDay` from the day the run started, `promptTokens` from `runTokensConsumed` and `estimatedCostUSD` from `runSpendUSD`, so that a run under way at the upgrade keeps its count. It changes no existing row.
+
+**What a new table owes.**
+
+| Question | Answer | Where |
+|---|---|---|
+| Registry | an entry in `lib/database/tables/`, with the schema of the row; the table comes from the migration and the bootstrap snapshot and is never made at first use | P8, in the form of S3.P7 and S3.P9 |
+| Wipe | `clear`, for Delete All Data and for a replace restore | P8 adds the line to S11.P12's plan |
+| Realtime | `realtime: null`, with the reason "counted with every model call; a page shows the totals on the chat row" | S6.P8 adds the line, as it lands later |
+| Backup, restore, import | in the backup; restored as it was, with `chatId` mapped when a restore is made beside the original; not in a `.qtap` export, because an imported room has no run | P8 adds the restore step and the `chatId` and `runId` lines of `lib/backup/id-fields.ts`; S14.P20 adds the table to its arrival registry and S14.P22 converts it with the other rows of a chat |
+| Delete of the chat | the rows stay, so a deleted room still counts toward the day; maintenance removes them after 35 days | S11.P13 records the answer |
+| Documents | `DDL.md` and the bootstrap snapshot | P8 |
+
+A backup made before 5.1 has no such rows, and its rooms may be in the middle of a run. The seed is therefore also a `RowRepair` in the sense of S14.P15: it runs over the chats a restore wrote and adds the seed row where a run is running or paused and has none. The migration declares it as `carriedRows`.
+
+`getTotalTokenUsageForRun`, `getUsageByModelForRun`, `getAutonomousTokenUsageSince` and `estimateRunSpendUSD` are deleted.
+
+### 5.10 An unknown classification
+
+`classifyContent` (`gatekeeper.service.ts`) answers:
+
+```ts
+export type DangerVerdict =
+  | { verdict: 'clear' | 'flagged'; score: number; categories: DangerCategory[]; source: 'moderation' | 'llm'; providerName?: string; usage?: TaskUsage }
+  | { verdict: 'unknown'; why: 'no-route' | 'failed' | 'cut-off' | 'refused' | 'misshapen'; usage?: TaskUsage }
+```
+
+It has 8 call sites in 7 modules. What `unknown` means at each:
+
+| Caller | Unknown means |
+|---|---|
+| The turn's pre-screen (`danger-orchestrator.service.ts`) | the turn goes on as unflagged, with a warning in the log |
+| Scene state, avatar, appearance, `generate_image` (two calls), the images route | not flagged, with a warning in the log |
+| The chat classification job | nothing is stored; the job fails and is retried; when its attempts are spent the chat stays unclassified and the next scan takes it again |
+
+The cache stores the scores, not the verdict. Its key covers the text, the custom instructions and which classifier answered; the threshold is applied when an entry is read. An unknown is never cached. A cached answer carries no `usage`, so a use is not counted twice.
+
+### 5.11 What is deleted
+
+| Deleted | Replaced by | Phase |
+|---|---|---|
+| `CheapLLMTaskResult.timedOut`, `throwIfLostToTimeout` | `loss`, `throwIfLost` | P17 |
+| `cutOffEvidence`, `PLACEHOLDER_ENDING_PROVIDERS`, `CollectedAnswer` | `endingOf`, `ModelReply` | P14, P21 |
+| `isTruncatedFinishReason`, `endedWithoutFinishReason`, `PROVIDERS_STATING_A_FINISH_REASON` | `ReplyEnding` | P30 |
+| `endedWithoutReason` on frames, results and callbacks | `replyEnding` | P15 |
+| The loops in Carina and the help chat, and the bodies of the two Salon loops | the core | P26 to P30 |
+| `cleanupWithCheapLLM` in Auto-Configure | the next candidate profile | P21 |
+| `executeDocEditTool`'s table and the `validate*Input` functions | `tool-table.ts`, `parseToolInput` | P32 to P35 |
+| The run-usage sums over `llm_logs` | `autonomous_run_usage` | P8 |
+
+### 5.12 The five questions
+
+1. **What can change while this runs?** A Stop: read before each call and each round, and passed to the provider. An operator's edit during a fold or sweep: the existing generation and digest checks stand. A price lookup that finishes late: tokens are written first, cost after, and the check waits for both.
+2. **What if a step fails?** That is the subject. An ending that is not `complete` is not an answer; a count that cannot be read is not zero; a call that does not parse does not run; an effect that landed is not reported as a failure.
+3. **Who else writes or reads this?** Every provider passes one wrapper, every loop one core, every tool one executor. Imports and restores make no model calls. Run usage has one writer.
+4. **Where else does it run?** In the job child until S4.P17: `add` is one additive statement, safe to replay. Under older plugins: the host works the ending out. On old rows: a stored `isDangerousChat: false` from a failed check looks like a real one and cannot be told apart; the chat is checked again when it gets a message.
+5. **Zero, two, many, huge, slow?** No text and no calls is `empty`. Two final chunks become one. A list of a thousand items cut at the end keeps whole items only where a task says so. A provider or plugin that never answers is cancelled.
+
+## 6. Phases
+
+Each phase is one commit that leaves the tree green: `npm run lint`, `npx tsc`, `npm run typecheck:tests`, the unit and integration suites. For a traced item the named test is written first and must fail on `HEAD`. Every `B` phase has a CHANGELOG entry and names its help page.
+
+Sizes: small is under a day of review, medium a few files with judgment, large many files. Flags: B a fix someone could notice, M migration, P plugin or SDK, C under `packages/quilltap`, W under `web/`, n neutral, ! high risk.
+
+| Phase | Title | Needs | Flags | Closes | Size | Risk |
+|---|---|---|---|---|---|---|
+| P1 | A refused document tool call does not run | | B | L218 | small | low |
+| P2 | No tool call from a cut-off reply runs | | B | L223, L229, L248 | medium | medium |
+| P3 | Stop halts the rest of a batch | | B | L237, L239 | small | medium |
+| P4 | Help chat history, and calls beside its answer | | B | L222, L242 | small | low |
+| P5 | OpenRouter errors, Ollama's closing chunk | | B P | L220 | small | low |
+| P6 | Recovery files only a reply | | B | L243 | small | low |
+| P7 | A failed classification is unknown | | B | L233, L247 | small | low |
+| P8 | Room limits from usage accounting | P36, S3.P7, S3.P9, S11.P12, S14.P15 | B M C | | medium | medium |
+| P9 | A limit on plugin tools | | B | L224 | small | low |
+| P10 | Auto-Configure and saved choices | | B W | L230 | small | low |
+| P11 | Source notes in Summon and the Wizard | | B W | L231 | small | low |
+| P12 | A profile that is ready to call | | B W | L246 | medium | low |
+| P13 | `ReplyEnding` and the two readers | P2, P5 | n | | medium | medium |
+| P14 | The host judges by the ending | P13 | B | L226 | medium | medium |
+| P15 | A reply that was cut off says so | P14 | B W | L225 | medium | low |
+| P16 | `parseModelJson` | P13, P37 | n | | small | low |
+| P17 | A lost background answer is a loss | P13, P16 | B | L227, L244 | large | medium |
+| P18 | Extraction on schemas and losses | P17, P37 | B | | small | low |
+| P19 | History sweep and scene close | P17 | B | L228 | small | low |
+| P20 | The other background parsers | P17 | B | | medium | low |
+| P21 | The one-answer services | P7, P10, P12, P13, P16, S2.P6 | B W | L232, L234 | medium | low |
+| P22 | Summon, the optimizer and the wizard | P16, P21 | B | L235, L236 | medium | low |
+| P23 | SDK 1.3.0 | P13 | P C | | large | medium |
+| P24 | The host cancels its calls | P17, P23 | B | L245 | medium | medium |
+| P25 | The core's port, verdict and Stop | P3, P14 | B | L238, L241 | large | medium |
+| P26 | Help chat on the core | P4, P25 | | | medium | medium |
+| P27 | Carina on the core | P12, P25 | B | L240 | medium | medium |
+| P28 | Salon text passes on the core | P25 | | | medium | medium |
+| P29 | Salon native loop on the core | P24, P28 | ! | | large | high |
+| P30 | The leftovers go | P22, P26, P27, P29 | n | | small | low |
+| P31 | `defineTool`, and `run_custom` | P1 | B | L249 | medium | low |
+| P32 | Document and picture tools | P31 | n | | medium | low |
+| P33 | Wardrobe, Inventory, memory, mail, logs | P31 | B | | medium | low |
+| P34 | The rest | P31, S5.P5 | B | | large | low |
+| P35 | The lists come from the specs | P32, P33, P34 | n | | medium | low |
+| P36 | A room whose use cannot be counted is paused | | B | L221 | small | low |
+| P37 | Extraction does not mark a half-read stretch as read | | B | L219 | medium | medium |
+
+P36 and P37 are numbered last because they were split off later. They run early (see Order).
+
+A phase of another spec is written with its number, such as S3.P9. Phase entries below say more about each Need. The passes on the scratch instance named in §7 may each be deferred: a deferred pass goes under "Waiting on the owner" in the runbook, and the queue carries on.
+
+### Fixes that need nothing built
+
+**S12.P1 A refused document tool call does not run.** Flags B. Needs: none. Closes L218.
+- `executeDocEditTool`: a failed parse answers a refusal that names the fields; `?? input` and `as never` go. New `lib/tools/parse-tool-input.ts` with `parseToolInput(schema, name, raw)`, which drops a `null` for an optional field first. The 26 table entries hold the schema instead of `validate*`.
+- Read the 26 schemas against their handlers first. Where a handler accepts a form on purpose that its schema refuses, widen the schema in the same change and list it in the commit.
+- Test first: `__tests__/unit/lib/tools/handlers/doc-edit-handler-refused-arguments.test.ts`. With real schemas: `doc_update_heading` without `content`, `doc_update_frontmatter` with `updates` as a string, and `doc_write_file` to a `.json` path without `content` each write nothing and name the field; `doc_read_file` with `offset: "10"`, `limit: "20"`, `mount_point: null` returns lines 10 to 29.
+- `doc-edit-handler-str-replace-arguments.test.ts` keeps its intent; where it asserts the old wording of a missing field, the wording changes.
+- Docs: `tools-and-consoles.md`; `help/document-editing-tools.md` only if it states the old behavior.
+
+**S12.P2 No tool call from a cut-off reply runs, in any protocol.** Flags B. Needs: none. Closes L223, L229, L248.
+- `requested-tool-calls.ts` exports `textToolCallCutOff(rawResponse, provider, response)`. `runTextToolPass` asks it before it executes a batch. A cut-off batch is answered with `cutOffToolResults`, framed by the strategy, and the model is asked again within the round limit. The core and the help chat ask it on their text-block branch.
+- An unclosed text-block marker is stripped from the reply that is saved.
+- `findIncompleteToolCalls` reads Anthropic's `content` blocks when `stop_reason` is null. `isTruncatedFinishReason` learns `model_context_window_exceeded`.
+- `submitFinalResponseText` moves to `lib/services/agent-loop/submit-final-response.ts` and is used at both places in `runNativeToolLoop` and in the help chat.
+- Test first: `text-tool-loop.service.test.ts` (a `whisper` cut off with finish reason `length` is not executed, and the continuation carries the rejection); `requested-tool-calls.test.ts` (an Anthropic message with a `tool_use` block, `input: {}` and a null `stop_reason` answers `no-finish-reason`); `native-tool-loop.service.test.ts` (`response` as an object after real tool work gives JSON text and does not throw).
+- Docs: the cut-off section of `tools-and-consoles.md`.
+
+**S12.P3 Stop halts the rest of a batch, and a stopped inline Brahma posts nothing.** Flags B. Needs: none. Closes L237, L239.
+- `processToolCalls` checks `isCurrentTurnStopped()`, `isCurrentRunStopped()` and an optional `signal` before each call and each parallel step. A call not started gets the result `Not run: the operator stopped the turn.`
+- `runBrahmaQuery` passes `currentTurnStopSignal()` to the loop. `BrahmaQueryResult` gains `stopped`. `answerAsBrahma` posts nothing for it, and the markup runner reports nothing. A salvaged answer is `{ ok: false }` with a sentence about running out of turns, which Prospero reports. The raw tool results never reach the room.
+- `one-shot.service.test.ts` asserts the salvage as an answer; that assertion is the faulty result and changes.
+- Test first: `tool-execution.service.test.ts` (five calls, Stop during the first: one executed, five results, four "not run"); `one-shot.service.test.ts` (Stop after a tool result: no answer; budget spent: `ok: false`, and the tool result is not in the detail).
+- Docs: `tools-and-consoles.md`; `help/carina.md`, `help/brahma-console.md`.
+
+**S12.P4 The help chat replays its history as the consoles do, and runs calls beside its answer.** Flags B. Needs: none. Closes L222, L242.
+- The history comes from `buildConversationMessages` with the profile's `toolResultVerbatimTurns`, and assistant rows with no text are left out, as in `lib/services/console-engine/engine.ts`. The shared part moves to `lib/services/console-engine/replayed-history.ts`, and both use it.
+- Calls beside `submit_final_response` run first, are saved, and the answer follows.
+- Test first: `__tests__/unit/lib/services/help-chat/orchestrator.test.ts` (a second question over a stored silent tool call sends no empty message, and the earlier result is in the request; `[help_navigate, submit_final_response]` executes `help_navigate`).
+- Docs: `tools-and-consoles.md`; `help/help-chat.md` if it describes navigation.
+
+**S12.P5 OpenRouter errors are errors, and Ollama always closes its stream.** Flags B P. Needs: none. Closes L220, and the plugin half of L226.
+- OpenRouter: a top-level `error` on a stream event, a choice with `finish_reason: "error"`, and an `error` in a 200 body each throw through `pluginError` with the matching code (`RATE_LIMIT`, `AUTH`, `NETWORK`, `MODERATION_REJECTED`). `error` is no longer turned into `tool_calls`.
+- Ollama: when the reader ends without a `done` line, the held text, the tool calls gathered and the usage go out in a closing chunk with a null finish reason.
+- Test first: a case in `openrouter-stream-parity.test.ts` with a new fixture, `error-mid-stream.json`, made from OpenRouter's public error documentation (the stream throws after the text already sent); `openrouter-text-provider.test.ts` (a 200 body holding only `error` throws); `ollama-stream-error.test.ts` (a stream that ends early sends one closing chunk with its tool calls).
+- Bundles rebuilt. No SDK change. Docs: `salon-turn.md`.
+
+**S12.P6 Request-limit recovery files only a reply.** Flags B. Needs: none. Closes L243.
+- After the stream: a Stop files nothing and hands back `stopped`, which `runPrimaryStream` treats as a stopped turn and not as a failure to fail over from. No text falls through to the static message, or to `{ success: false }` in an autonomous room. The budget becomes `withReasoningHeadroom(1000)`.
+- Test first: `recovery.service.test.ts` (an empty stream adds no empty message and uses the static text; the same with `staticFallback: false` answers `success: false`; Stop before the first word adds nothing).
+- Docs: `salon-turn.md`.
+
+**S12.P7 A classification that failed is unknown.** Flags B. Needs: none. Closes L233, L247.
+- §5.10 in full, on the present `sendMessage` call. P21 moves the call itself.
+- Test first: `chat-danger-classification.test.ts` (the provider throws: `setDangerClassification` is not called and the job rejects); `gatekeeper.test.ts` (one text with thresholds 0.5 and 0.9 and a score of 0.7 gives two answers; other custom instructions ask again; an unreadable reply is asked again; a cached answer has no usage). `gatekeeper-parsing.test.ts` changes where it expects "safe" for an unreadable reply.
+- Docs: `concierge-and-images.md`; `help/the-concierge.md` if it says what happens when the check fails.
+
+**S12.P8 A room's limits are counted by usage accounting.** Flags B M C. Needs: S12.P36; S3.P7 and S3.P9 (the table is registered and is never made at first use); S11.P12 (the wipe plan); S14.P15 (`carriedRows`). Runs after S4.P17, which removes the one-turn lag, though it does not need it. Closes nothing: P36 closed L221 by pausing the room, and this phase lets the room run again with the log off.
+- §5.9 in full: the table and what it owes, the repository, `accountLLMCall`, `settleRunAccounting`, the handler, the maintenance removal and the deletions.
+- The removal of old rows is one more step of `runScheduledMaintenance`, written as a function that can report without deleting. S16.P9 makes it an entry of its registry, and S16.P10 covers its plan.
+- Migration `add-autonomous-run-usage-v1`: creates one table and one index, seeds one row per run under way, changes no existing row. It needs a pretty label in `lib/startup/prettify.ts`. `DDL.md`, the bootstrap snapshot (`npm run build:schema-bootstrap`) and the CLI's migration bundle (`npm run build:cli-migrations`) follow. **The run stops for the owner before this phase.**
+- `lib/backup/restore/restore.ts`: the usage rows go in directly after the chats, in the same stretch as the other rows of a chat. The repair for an older backup runs with S14.P15's other repairs, after all rows are in. The wipe of a replace restore clears the table before anything is written.
+- Test first: `__tests__/integration/lib/background-jobs/autonomous-run-usage.integration.test.ts`, on real SQLite: LLM logging off, a token cap of 1,000, two accounted calls of 600: the run ends. The same for the spend cap and the daily budget. Then: a failing read rejects and does not run the turn; a room that counts cache reads includes them; the migration seeds a paused run; a backup with usage rows restores them, in place and beside the original, and two rooms with one run id keep two counts; a backup without the table seeds its paused run.
+- Docs: `DDL.md`, `data-and-jobs.md`, `help/autonomous-rooms.md` (limits do not depend on LLM logging; P36's sentence goes).
+- Proof on V4test: a room with LLM logging off reaches its token cap. May be deferred.
+
+**S12.P9 A plugin tool has five minutes, and Stop ends the wait.** Flags B. Needs: none. S13.P10 limits the web search and the npm search; the two share no code. Closes L224.
+- `ToolRegistry.executeTool` races `executeByName` against `PLUGIN_TOOL_TIMEOUT_MS` (300,000) and the turn's and the run's stop signals. Its result says that the tool did not answer and may still have done its work. A late answer is logged and dropped. The lookups made through `getToolDefinitions` get 30 seconds.
+- Test first: `tool-registry.test.ts` with fake timers (a plugin that never settles: a failure after five minutes; the same with Stop: at once; a late rejection is not unhandled).
+- Docs: `tools-and-consoles.md`; `help/plugins.md`.
+
+**S12.P10 Auto-Configure leaves a saved profile's own choices alone.** Flags B W. Needs: none. Closes L230.
+- Auto-Configure's save is changed three times, in this order. This phase says which fields may be written, in `profileUpdateFromAutoConfigure`. S2.P6 then adds `applyAutoConfigure`, which reads the live row and calls this function with it, so the rule is judged on the row as it is and not as it was. P21 then gives the model's answer its schema.
+- `profileUpdateFromAutoConfigure` takes the profile row and the result, and stays the only place that decides. It writes `temperature` and `top_p` only when the profile has no value and the source is not a default. It never writes `isDangerousCompatible`. The estimate still fills the form when the button is used in the editor, where the person sees it before saving.
+- The card's message says which settings were left as they were.
+- Test first: `auto-configure.test.ts` (no model answers, limits known: the update holds neither the mark nor the sampling; a saved temperature of 0.4 is kept).
+- Docs: `help/connection-profiles.md`, Auto-Configure section.
+
+**S12.P11 Summon and the Wizard say what they left out.** Flags B W. Needs: none. Closes L231.
+- `buildSourceContext` returns its text and a list of notes: `{ filename, kind: 'cut' | 'skipped', detail }`. A new progress event `source_note` carries each. The wizard sends the same event for its document. The 50,000-character limit stays.
+- Summon goes on with the files it could read, and shows the notes above the steps and again on the review step.
+- Test first: `ai-import-source-files.test.ts` (one long file and one unreadable file: two notes, and the run goes on); a wizard case for a long document; `summon-wizard.spec.ts` (the notes are drawn).
+- Docs: `help/ai-character-import.md`; the wizard's page if it names a source size.
+
+**S12.P12 One door for a profile that is ready to call.** Flags B W. Needs: none. Closes L246.
+- `openModelRoute` (§5.4) and the gate case. `resolveProfileApiKey` gains `key-off`; `vision-request.ts` and `embedding-service.ts` move onto it. `PUT /api/v1/api-keys/[id]` with `isActive: true` calls `releaseEmbeddingJobsAwaitingKey`. `api-key-card.ts` and `provider-key-card.ts` show a key that is off, with a button that switches it on. Callers moved: `carina.service.ts`, `ai-import.service.ts`, `character-wizard.service.ts` (two), `character-optimizer.service.ts`, `external-prompt-generator.service.ts`, `auto-configure.service.ts` (both calls) and `participant-resolver.service.ts`.
+- Test first: `__tests__/unit/lib/llm/model-route.test.ts` (a named key whose row is gone answers `key-missing`; a Courier profile answers `courier`; a keyless local provider answers `''`; a key with `isActive: false` answers `key-off` with a sentence that names it), one case each for an embedding, a background task and a picture with a key that is off, the route test for the release, a spec for the card, and one case in each service's test: with the key row gone, the provider is not called and the message says that the key was not found.
+- The switched-off key has no ledger id. Its test must fail on `HEAD` first; then its issue is filed.
+- Docs: `salon-turn.md`, `platform.md`, `help/api-keys-settings.md`.
+
+### The ending
+
+**S12.P13 `ReplyEnding`, the provider wrapper and the two readers.** Flags n. Needs: S12.P2, S12.P5.
+- `reply-ending.ts`, `provider-endings.ts`, `read-reply.ts`; `ending` on the final chunk. `collectLLMStream` answers a `ModelReply` beside its old fields until P21. The gate lands with its baseline of 11 loops.
+- Tests: `__tests__/unit/lib/llm/reply-ending.test.ts`, a table of every provider by every ending, over the recorded streams in `__tests__/fixtures/plugins`; `provider-endings.test.ts` (no final chunk gives one; two give one; `error` throws; a chunk with no `rawResponse` from an unknown plugin is `complete`).
+- Until P14 nothing reads `ending`, except that a finish reason of `error` now throws. After P5 no bundled plugin sends that on a stream. The commit says so.
+
+**S12.P14 The host judges by the ending.** Flags B. Needs: S12.P13. Closes L226.
+- `streamMessage`'s log warning, `cutOffCause`, `cutOffEvidence`, `regenerate-swipe-stream.ts`, the finalizer, the core, the help chat and Carina ask `ending` where they asked `endedWithoutFinishReason`. The flag on the frame keeps its name for this phase.
+- Four loops move to `readReply`: recovery, regenerate, the storyteller bid and the core. A bid that is not complete is a failed bid, which the round already handles.
+- Test first: `message-finalizer.service.test.ts` and `regenerate-swipe.service.test.ts` (an Anthropic reply with a null `stop_reason`, an OpenAI placeholder ending and an Ollama stream closed early each set the flag; a DeepSeek reply with no reason does not).
+- Docs: `salon-turn.md`, where it says who decides what a missing reason means.
+
+**S12.P15 A reply that was cut off says so.** Flags B W. Needs: S12.P14. Closes L225.
+- The `done`, `swipeDone`, `carinaAnswer` and `agentResult` frames carry `replyEnding?: 'output-limit' | 'context-window' | 'closed-early' | 'refused'` in place of `endedWithoutReason`. A turn the operator stopped carries nothing.
+- `lib/ui/salon/stream-helpers.ts` gives one sentence per ending, for a reply that can be regenerated, one that must be asked again, and a draft. The readers in `lib/ui/salon`, `web/src/app/data`, and the help, wardrobe, scenario and Atlas surfaces use it.
+- `ask_carina`'s note to the asking model covers all four. An empty Salon reply that spent its whole output allowance says so, in place of advice to send it again.
+- An autonomous room logs it; nobody is watching.
+- Test first: `message-finalizer.service.test.ts` (finish reason `length` with text: the frame says `output-limit`); the same for a console, the help chat, Carina and a regenerate; `help-stream.spec.ts` and `console-stream.spec.ts` for the notice.
+- Docs: `salon-turn.md`, `tools-and-consoles.md`, `help/chats.md`, `help/chat-message-actions.md`, `help/brahma-console.md`, `help/help-chat.md`.
+
+### Answers that are used by code
+
+**S12.P16 `parseModelJson`.** Flags n. Needs: S12.P13, S12.P37 (`truncated` on `parseLLMJsonDetailed`).
+- `model-json.ts` and the gate with its baseline of 33 lines. No caller moves.
+- Tests: `__tests__/unit/lib/llm/model-json.test.ts` (a cut number, a cut string, a cut list with and without `wholeItems`, an unwrapped key, a fence, prose around an object, loose quotes on a whole value, a refusal in prose).
+
+**S12.P17 A lost background answer is a loss.** Flags B. Needs: S12.P13, S12.P16. Where S4.P14's typed handler outcomes have landed, `throwIfLost` answers one of them; otherwise it throws and S4.P14 replaces the throw. Closes L227, L244.
+- §5.2: the result union, `PARTIAL_ANSWER_TASKS` with its conditions, `options.partial`, the retry with more room, the stand-ins and `throwIfLost`. Every reader of `timedOut` moves: `consolidation.ts`, `extraction/run.ts`, `fold.ts` and `turn.ts`, `context-summary.ts` and its handler, `scene-state-tracking.ts`, `title-update.ts`, `memory-extraction.ts`, `scene-picture/prepare.ts`.
+- The two answer-confirmation parsers use schemas.
+- Test first: `__tests__/unit/lib/memory/cheap-llm-tasks/cheap-llm-endings.test.ts` (each ending; the retry has twice the room; no retry at the ceiling; a title keeps a partial answer; an extraction that is not on its last attempt never has its partial answer parsed; an interactive task does not retry); `summary-fold.test.ts` (a cut-off fold stores nothing, and the earlier summary and anchors stand); a compression case; `answer-confirmation.service.test.ts` (`{"revise": true, "reply": "half` leaves the reply as it was).
+- Docs: `memory.md`, `salon-turn.md`, `BACKGROUND_JOBS_CHILD.md` where it describes the timeout rule.
+
+**S12.P18 Extraction uses the schemas and the losses.** Flags B. Needs: S12.P17, S12.P37. S4.P23 and S4.P24 change where the cursor is written, not this rule. Closes nothing: P37 closed L219.
+- `parseSelfDrafts`, `parseOtherDraftsBySubject` and `parseEpisodeDrafts` use list schemas and throw on a bad shape; an empty list stays a finished pass. P37's `whole` flag and `PassResult.timedOut` become `lost`, counting every retryable loss. A cut-off answer is asked again with more room before a slice is halved. The three tasks pass `partial` with the declared condition.
+- Tests: `lib/memory/extraction/__tests__/lost-answers.test.ts` from P37 passes with its outcomes unchanged, and gains: a finish reason of `length` over a list that happens to be closed is a loss; the retry with more room comes before the halving.
+- Docs: `memory.md`.
+
+**S12.P19 A sweep and a scene close do not move past a lost draft.** Flags B. Needs: S12.P17. Closes L228.
+- `parseHistoryDraft` and `parseCloseDraft` use schemas: a list, or an object with `items`. Both halve on `cut-off` as well as `empty`. `EMPTY_DRAFT_ANSWER` and `isEmptyDraftAnswer` give way to `loss`.
+- Test first: a sweep case in the history tests (an object with no `items`, and a cut-off list: the cursor stays); one for the scene close.
+- Docs: `data-and-jobs.md`, where it holds the history rules.
+
+**S12.P20 The other background parsers.** Flags B. Needs: S12.P17.
+- `lib/memory/recall/query.ts`, `title-verdict.ts`, `image-scene-tasks.ts` (three), `outfit-selection.ts`, `inventory-selection.ts`, `consolidation-tasks.ts`, `extraction/staleness.ts`, `lib/wardrobe/prompt-optimizer.ts`, `lib/wardrobe/proposal/parse.ts`, `lib/characters/generated-properties.ts`.
+- A misshapen outfit choice is a loss, and the character wears their defaults, instead of an empty outfit read as a choice.
+- Tests: one misshapen and one cut-off case for each. The baseline shrinks by 12.
+
+**S12.P21 The one-answer services.** Flags B W. Needs: S12.P7, S12.P10, S12.P12, S12.P13, S12.P16, S2.P6 (the save this answer goes through). Closes L232, L234.
+- `sendLoggedLLMMessage` takes a route and answers `ModelReply`. The gatekeeper, Auto-Configure, the external prompt generator and `sendVisionRequest` use it. The `.sendMessage(` gate lands. The connection test's call is counted.
+- Auto-Configure: `withReasoningHeadroom(1000)`; a schema in which `maxContext` and `maxTokens` are numbers or absent, `temperature` may be 0, and `isDangerousCompatible` must be a boolean; an answer that is not complete, or does not fit, goes to the next candidate profile. The clean-up call is deleted. The save itself does not change here: S2.P6's `applyAutoConfigure` with P10's field rule.
+- External prompt: reasoning headroom is added to the size the person asked for; a cut-off prompt is returned with `cutOff: true` and the dialog says so.
+- The picture describer refuses a cut-off description.
+- Test first: `auto-configure.test.ts` (an empty answer, `{"maxContext": 200` and `{"max_context": 8192}`: nothing is labelled as estimated, and the error is thrown when no catalog knows the limits); `external-prompt-generator.test.ts` (finish reason `length`: marked cut off, and the finish reason is on the log row). The test that expects 4,096 for a value that is not a number changes.
+- Docs: `salon-turn.md`, `concierge-and-images.md`, `help/connection-profiles.md`.
+
+**S12.P22 Summon, the optimizer and the wizard.** Flags B. Needs: S12.P16, S12.P21. Closes L235, L236.
+- The 13 parses in the three services use schemas. System prompts accept `{ "systemPrompts": […] }` through `unwrap`. A missing `behavioralPatterns` is an empty list and a missing summary is empty text. `normalizeGeneratedMemories`, `normalizeGeneratedChat` and `coerceSuggestionArray` become part of their schemas.
+- The three hand-placed cut-off checks go. The parse baseline is empty.
+- Test first: `ai-import-system-prompts.test.ts` (a wrapped list assembles a character); `character-optimizer-run.test.ts` (an analysis with no pattern list still sends `done` with its suggestions, in both output modes).
+- Docs: `characters.md` if it describes these passes.
+
+### Cancelling
+
+**S12.P23 SDK 1.3.0: a signal and a stated ending.** Flags P C. Needs: S12.P13.
+- §5.6 for the SDK, its `/openai-compatible` loop, its `/testing` kit and all 11 bundled text providers. Tool plugins receive `context.signal`; curl and MCP pass it on.
+- Tests: `local-provider-call-budgets.test.ts` and one abort case for each provider (the signal reaches the request; the stream ends; the abort is not reported as a network failure); `define-provider.test.ts`; the SDK's entry and version gates. Bundles and the lent copy are rebuilt.
+- The plugin template in `lib/cli-core/plugins/templates/sources.ts` shows the signal, and the CLI bundle built from it follows.
+- Docs: `platform.md`, `workflow.md`, the plugin developer guide.
+
+**S12.P24 The host cancels what it stops waiting for.** Flags B. Needs: S12.P17, S12.P23. Closes L245.
+- The watchdog, the two readers, `executeCheapLLMTask`'s `options.signal`, the plugin tool limit of P9 and the vision deadline pass a signal. Answer confirmation gives its two tasks `AbortSignal.timeout(…)` joined with the turn's stop.
+- Test first: `answer-confirmation.service.test.ts` (a check that never answers: after 25 seconds the provider's signal has fired, and no retry or stand-in is sent); `stream-watchdog.test.ts` (a stall, a Stop and an early leave each abort).
+- Docs: `salon-turn.md`; the header of `stream-watchdog.ts`, which says the request is not cancelled.
+
+### One loop
+
+**S12.P25 The core gets the protocol port, the verdict and Stop.** Flags B. Needs: S12.P3, S12.P14. Closes L238, L241.
+- §5.7 for `tool-loop-core.ts` and `one-shot-loop.ts`, with the native and text-block protocols and their callers: the console engine, inline Brahma, custom-tool research, the Scenario Builder, Atlas lore and the wardrobe designer. `runOneShotToolLoop` answers the verdict, and `salvaged` goes. `onNativeToolsRefused` is offered to consoles and one-shot runs.
+- Test first: `tool-loop-core.test.ts` (prose beside a tool call on the last turn is `still-asking`); `llm-research.test.ts` (finish reason `length` with text: refused; `still-asking`: refused); a native-refusal case that goes on with text tools; no assistant message without content is sent.
+- Docs: `tools-and-consoles.md`. The loop gate lands with a baseline of four.
+
+**S12.P26 The help chat runs on the core.** Flags none. Needs: S12.P4, S12.P25. S5.P20 changes the routes above it; either may land first.
+- The loop in `orchestrator.service.ts` goes; saving each step and the error sentences are hooks and verdict cases. It gains the normalized repeat guard.
+- Tests: the orchestrator's suite passes; a case at the turn limit with prose beside a call is added.
+
+**S12.P27 Carina runs on the core.** Flags B. Needs: S12.P12, S12.P25. Closes L240.
+- The loop goes. The slate and the instructions follow the profile's tool mode, as `buildOneShotToolInstructions` does for the consoles. The forced last pass keeps its tools offered and runs none. Stop ends the query and posts nothing.
+- `carina.service.test.ts` asserts `partial` as an answer after the limit; that is the faulty result and changes.
+- Test first: a Text-block profile whose model has no native tools sends no native tools, gets the text instructions, and its text call is executed; Stop between rounds posts nothing.
+- Docs: `tools-and-consoles.md`, `help/carina.md`.
+
+**S12.P28 The Salon's text passes run on the core.** Flags none. Needs: S12.P25.
+- The `simple-json` and `provider-markers` protocols; `openingReply`; `runTextToolPass` becomes an adapter that keeps the un-stripped assistant turn, the stop sequences and the prose offsets.
+- Tests: `text-tool-loop.service.test.ts` and `primary-stream-text-tool-retry.test.ts` pass with their assertions unchanged.
+
+**S12.P29 The Salon's native loop runs on the core.** Flags !. Needs: S12.P24, S12.P28. S7.P22 (`fileReply`) and S7.P25 (a turn closes on a fresh read) may land before or after; the hook that saves a partial reply calls whichever filing function is there.
+- `runNativeToolLoop` becomes an adapter: anchors, sequence numbers, reasoning segments, the re-wrap rule, agent-mode status frames, the stand-in's call shape and saving a partial reply are hooks. `runPrimaryStream` and `restreamInto` read through `readReply`. The reader baseline is empty.
+- Before the change, record the frame sequences of ten turns into `__tests__/fixtures/salon-stream`: no tools; two rounds; a parallel batch; a cut-off call; the re-wrap case; a submit beside a call; agent mode at its limit; a stand-in taking over; Stop in a batch; a stream error with a partial reply. Both the old and the new loop must produce them.
+- High risk, because a mistake breaks every turn that uses tools. A second reviewer and the owner look before it lands. A live pass on V4test follows with one native profile, one Text-block and one Simple JSON. The pass may be deferred; the review may not.
+- Docs: `salon-turn.md`, `tools-and-consoles.md`.
+
+**S12.P30 The leftovers go.** Flags n. Needs: S12.P22, S12.P26, S12.P27, S12.P29.
+- Delete `isTruncatedFinishReason`, `endedWithoutFinishReason`, the duplicate `MAX_DUPLICATE_TOOL_CALLS` constants and the last flags. The loop gate's baseline is empty. The rules files state the one rule in place of the per-loop list.
+
+### One tool contract
+
+**S12.P31 `defineTool`, and `run_custom` as its first tool.** Flags B. Needs: S12.P1. Closes L249.
+- §5.8: `define-tool.ts`, `tool-specs.ts`, `tool-table.ts`, the outcome shaping, and the executor's path for a bound tool ahead of the old branches. The gate lands with its baseline of 27.
+- `run_custom` answers `done-but` when its effects landed and the post did not, with the outcome and the list of applied effects (`appliedEffects`). When nothing was applied it is still a failure with `effect: 'none'`.
+- Test first: `__tests__/unit/lib/tools/handlers/run-custom-handler-post-failed.test.ts` (the post fails after a state change: the result is a success that says not to run it again, and Prospero posts no failure).
+- Docs: `tools-and-consoles.md` (how to add a tool); `help/custom-tools.md` if it states the old result.
+
+**S12.P32 The document and picture tools.** Flags n. Needs: S12.P31. The document acts (S10.P15 to S10.P20) return outcomes that map onto `ToolOutcome`; whichever lands second does the mapping. The `offer` that S10.P9 put on `DocEditToolContext` comes from the shared context.
+- 26 specs and bindings; `executeDocEditTool`, `DOC_EDIT_TOOLS` and their `validate*Input` functions go; the refusals it classifies become `refused`.
+
+**S12.P33 Wardrobe, Inventory, memory, mail and logs.** Flags B. Needs: S12.P31. S2.P11 (clothes and carried objects as changes) may change the handlers' bodies first.
+- The 9 wardrobe and 8 inventory tools, `read_memory`, `edit_memory`, the three mail tools, the three log tools and `whisper`.
+- Creating with `equip` answers `done-but` when the item was made and the equip was refused. This is a candidate: the test comes first, and an issue is filed if it fails on `HEAD`.
+
+**S12.P34 The rest.** Flags B. Needs: S12.P31, S5.P5.
+- The research kit, Brahma lookups, `run_sql`, theme tools, help tools, `search`, `search_web`, conversations and annotations, `project_info`, `state`, `rng`, `self_inventory`, terminals, `ask_carina`, `edit_custom_tool`, `request_full_context`, `submit_final_response`, `generate_image`.
+- `generate_image` answers `done-but` when `storeEachPicture` stored some pictures and not others, with how many were lost, and `failed` when it stored none. S5.P5 owns storing what can be stored and closes that fault. This phase only maps its result. If S5.P28's `generatePictures` is there, the mapping sits on its answer.
+- Split by family into parts when the diff is large.
+
+**S12.P35 The lists come from the specs.** Flags n. Needs: S12.P32, S12.P33, S12.P34.
+- The six hand-kept sets are derived. The executor's branches and the `*ToolContext` interfaces that only copied fields are deleted. The gate's baseline is empty.
+- Tests: `tool-definitions-snapshot.test.ts` and `parallel-calls.test.ts` pass unedited; one new test compares each derived set with the set as it stands on the commit before.
+- Docs: `tools-and-consoles.md`.
+
+### Guards split off from later phases
+
+**S12.P36 A room whose use cannot be counted is paused.** Flags B. Needs: none. Runs with P1, P2 and P4, before P8. Closes L221.
+- It applies to a room with a token limit or a spending limit, and to every room while a daily token budget is set. A room limited only by turns or time is not touched.
+- Before the turn, `handleAutonomousRoomTurn` asks whether LLM logging is on. If it is off, the run is paused with `budget:usage_unreadable` before any model is called, and the Host says that the room's limits cannot be counted while LLM logging is off, and that switching logging on or removing the limits lets it go on. Resuming checks again.
+- `getTotalTokenUsageForRun`, `getUsageByModelForRun` and `getAutonomousTokenUsageSince` throw when they cannot read, in place of a sum of 0. The handler is their only caller. It reads the logging setting strictly too, because `isLoggingEnabled` answers "on" after a failed read, which is right for writing a log row and wrong here. S1.P27 later makes throwing the default for this repository. Before the turn, the throw fails the job, which is retried with no model called. After the turn, the handler catches it and pauses the run, so the reply just written is kept.
+- `lib/ui/salon/room-run-state.ts` has a sentence for the reason.
+- What it does not cover: turns made while logging was off, before this fix, stay uncounted, and a single log row that failed to be written is not noticed. P8 ends both.
+- Test first: `autonomous-room-turn.test.ts`: logging off with a token limit, with a spending limit, and with a daily budget: each pauses, and `handleSendMessage` is not called. With turns and time only: the turn runs. A failing sum before the turn rejects without a model call; a failing sum after it pauses and keeps the line. `llm-logs.repository.test.ts`: a failed query throws.
+- Docs: `data-and-jobs.md`, `help/autonomous-rooms.md`.
+- Size small, risk low.
+
+**S12.P37 Extraction does not mark a half-read stretch as read.** Flags B. Needs: none. Runs with P1, P2 and P4, before P16 and P18. Closes L219.
+- `parseLLMJsonDetailed` answers `truncated`, as §5.3 describes. No other caller reads it yet.
+- The three extraction parsers answer their drafts and `whole: boolean`. `whole` is false for an answer that did not close, that is not a list or an item, or that is empty. The executor tells the parser when an empty body was a stated refusal, which it already knows; that is a finished pass, as today. `[]` is whole. The item that was being written when the answer broke off is dropped.
+- `wasLost` in `run.ts` counts an answer that is not whole. For a turn, today's rules then apply: the pass admits nothing and the job retries, and the last attempt (`keepPartial`) keeps the whole items.
+- For a fold, which has no last attempt, a slice with such an answer is read again in halves, down to one turn. That turn keeps its whole items, is marked read and is logged. A call that timed out still stops the run, as today. Without the halving, one stretch the model cannot finish would hold back every later fold of the chat.
+- Test first: `lib/memory/extraction/__tests__/lost-answers.test.ts`: a cut-off answer, prose, and an empty body each leave the cursor and fail the job; a stated refusal and `[]` move it; the last attempt keeps two whole items of three; a fold slice that is always cut off is halved, ends, and does not loop.
+- Docs: `memory.md`.
+- Size medium, risk medium: a model that never answers in the right shape now costs up to the job's attempts for each turn, where it cost one call.
+
+### Order
+
+P36, P37, P1, P2 and P4 go first: they close high-severity items and need nothing built. P1 to P7, P9 to P12, P36 and P37 are independent of each other, except that P12 is easier before P21 and P27. P8 waits for the table registry, the wipe plan and the repair door, and runs after S4.P17. The rest follows its Needs. S2.P6 runs between P10 and P21. D8's notice needs P2, P5, P13, P14 and P15. D8's retry needs P16 and P17 on top of P13.
+
+## 7. Tests and gates
+
+| Gate | File | Fails on | Lands | Empty after |
+|---|---|---|---|---|
+| Replies are read in one place | `__tests__/unit/lib/llm/reply-ending-chokepoint.test.ts` | a `for await` over `streamMessage(` outside `read-reply.ts`; a finish reason read outside `lib/llm`; `.sendMessage(` outside its three callers | P13, P21 | P29 |
+| Model JSON has a schema | `__tests__/unit/lib/llm/model-json-chokepoint.test.ts` | `parseLLMJson*` outside its allowlist | P16 | P22 |
+| A ready profile comes from the door | `__tests__/unit/lib/profiles/profile-kernel-chokepoints.test.ts` | `findApiKeyById(` or `createLLMProvider(` under `lib/services`, `lib/llm` or `lib/embedding`, off the allowlist | P12 | P12 |
+| One tool loop | `__tests__/unit/lib/services/agent-loop/tool-loop-chokepoint.test.ts` | `processToolCalls(` or a call reader outside the core and its protocols | P25 | P30 |
+| One tool contract | `__tests__/unit/lib/tools/define-tool-chokepoint.test.ts` | a name branch in the executor, a handler that validates for itself, a second hand-kept list | P31 | P35 |
+| Partial answers are declared | `__tests__/unit/lib/memory/cheap-llm-tasks/cheap-llm-endings.test.ts` | a task passing `partial` that is not in `PARTIAL_ANSWER_TASKS`, or with another condition than the table gives; a table entry no task uses | P17 | P18 |
+
+- Each gate strips comments through `__tests__/helpers/source-tree.ts`, holds its baseline in the test, and fails on a baseline entry that no longer occurs. Each has a planted case. Where S17.P5's `defineFence` has landed, the gate is written on it; S17.P5 converts those that landed before. Each gets a row in the gates table of `workflow.md`.
+- Existing gates that must keep passing: `tool-permit-chokepoint`, `no-silent-loop-chokepoint`, `thinking-blocks-chokepoint`, `stream-frames-chokepoint`, `response-streams-stoppable`, the plugin stream-parity suites and the layering test. No phase adds an entry to `architecture/baseline.json`.
+- A mocked provider in these tests ends the way the real one does: it yields a final chunk with a raw response in that provider's shape, or none. A mock that throws where the provider would end quietly tests a path that does not happen.
+- Live checks on V4test, each of which may be deferred: P8 (a room with LLM logging off reaches its token cap), P15 (a profile with a very small output limit shows the notice in the Salon, a console, the help chat and Carina), P24 (Stop during a long reply ends the provider's connection), P29 (as in its entry).
+
+## 8. Decisions
+
+**The owner's, 2026-12-28.** D1 (commits, and the stops for P8 and P29), D2 (scope: the SDK, the plugins and `web/` callers are in), D3 (an issue per item), D4 (change the defaults), D5 (rooms run in the server process, which is why a tool declares no process), D6 (a failed read throws, which P8 and P36 rely on), D8 (the rule this spec builds), D12 (order).
+
+**Settled in this spec.** Each can be overruled before the phase named.
+
+| Choice | Reason | Overrule before |
+|---|---|---|
+| The cut-off notice is live, as the present one is, and is not stored on the message | A stored one needs a column on messages, and the reply itself shows where it breaks off | P15 |
+| A reply refused partway, with some text, is kept and gets a notice that the provider stopped it | The text is the character's; dropping it loses more than it saves | P15 |
+| Titles and the memory recap accept a partial answer. Memory extraction accepts the whole items of one, on the last attempt only. No other background task does | A short title or a shorter recap still does its job, and finished memories are whole in themselves; anything else that is stored or acted on is not | P17 |
+| A cut-off background answer is tried once more with twice the room, then on the stand-ins, then by the job | The same request at the same limit would be cut off again | P17 |
+| A stretch that can never be read whole is halved, and at the smallest size its whole items are kept and it is marked read | Otherwise one long turn stops a chat's memories for good | P37 |
+| An unknown classification stores nothing and does not hold up a turn or a picture | A failed check is not evidence; the pre-screen is an opt-in extra and the provider still judges | P7 |
+| Auto-Configure never writes the Uncensored mark to a saved profile, and fills sampling only where it is empty | The mark decides where refused content is sent. In the editor the person sees the suggestion before saving | P10 |
+| Inline Brahma that is stopped posts nothing. One that runs out of turns is reported by Prospero, without the tool results | Raw query rows are for an operator, never for a scene; custom-tool research already has this rule | P3 |
+| A cut-off Carina or inline Brahma answer is posted, with a notice to whoever asked | It is a character's reply under D8 | P15 |
+| A researched custom tool refuses a cut-off answer | Nobody reads it before it is posted, picks an outcome or is filed | P25 |
+| The Salon's loops join the one core, last, behind recorded turns | Every rule so far had to be fixed once per loop; leaving out the most used one keeps that going | P28 |
+| Run usage has its own table in the main database, kept 35 days and included in backups | The log is optional and lives in another database; a deleted room must still count toward the day | P8 |
+| A room whose use cannot be counted is paused. Until P8 that includes every room with a token, spending or daily limit while LLM logging is off | A limit that cannot be checked is not a limit | P36 |
+| An API key that is switched off is not used by anything, and a call that needs it says so by name | The switch would otherwise do nothing; the person turned the key off | P12 |
+| A plugin tool has five minutes, the same for all | Bundled tools limit themselves well below that; a per-plugin setting can follow if someone needs it | P9 |
+| Summon goes on without a file it cannot read, and says so | The person may have given ten; the note lets them stop and fix it | P11 |
+| A missing finish reason from DeepSeek, NanoGPT, Z.AI or a generic server means nothing | Some of those servers never state one, and a false notice on every reply would teach people to ignore it | P14 |
+| Auto-Configure's clean-up call is deleted | It asked a second model to find settings in an answer that held none; the next candidate is a better second try | P21 |
+| SDK 1.3.0 is additive, contract 1 | An older plugin works unchanged, because the host works the ending out | P23 |
+| `ReplyEnding` has no "failed" kind: a failure is thrown | Every caller already handles a throw, and the fallback chain starts from one | P13 |
+
+## 9. Outcome
+
+Nothing has landed yet.
+
+**High-severity items and early guards.** L218, L222 and L223 (P1, P4, P2) and L220 (P5) need nothing built. L219 and L221 were behind larger phases and were split: P37 and P36 are the guards, and P18 and P8 keep the rest. No high item of this spec waits for a foundation.

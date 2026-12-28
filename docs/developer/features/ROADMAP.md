@@ -13,6 +13,7 @@ New planned work is filed as a GitHub issue with the Enhancement form. A design 
 ## Now
 
 - **Quilltap 5.0: a Vite-built Node server and an Angular front end.** The API, start-up and WebSockets have moved from Next.js to a plain Node server built by Vite, and an Angular app with the same screens, wording and theme hooks has replaced the React one, which is deleted. Nothing a user sees is meant to change. What is left is the final package, the documents and the release. Designed in six files, starting at [v5-0.md](v5-0.md).
+- **The 5.1 backend refactor.** A second, deeper pass over the API and repository layers and the rest of the backend, to change what the bugs found since 5.0.0 have in common: reads that hide a failure, saves that write more than they changed, work with no transaction, and rules kept by callers. Designed in nineteen files, starting at [refactor-5-1.md](refactor-5-1.md); 463 phases in one [runbook](refactor-5-1-runbook.md), none started.
 
 ## Next
 

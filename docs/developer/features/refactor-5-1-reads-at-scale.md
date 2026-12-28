@@ -1,0 +1,601 @@
+# Refactor 5.1 — Reads at scale on one thread
+
+**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S13 of the 5.1 backend refactor. Lets a read name the columns it needs, gives the transcript and the chat list narrow readers, makes a loop over many rows give the event loop a turn, reports it when something holds the loop, and puts a limit on the last waits that have none.
+
+Line numbers drift, so sites are named by file and symbol. The other specs are S1 to S17; §3 says what each owns. The set is listed in the [index](refactor-5-1.md), and the order of work in the [runbook](refactor-5-1-runbook.md).
+
+## 1. The problem
+
+**A database read blocks the server.** The server is one thread, and `better-sqlite3` is synchronous. The repositories are `async`, but awaiting one only runs microtasks: no request, stream, Stop or health check is served in between. A loop of awaited repository calls looks cooperative and holds the whole server until it ends. `Promise.all(rows.map(async …))` is the same loop with a better disguise.
+
+**A repository offers one shape of row: all of it.** `SQLiteCollection.find` reads every column and decodes it (JSON, brotli text, vectors). The base finders then run the full Zod schema on each row. So a count, a name or a flag costs whole rows. `QueryOptions.projection` is declared in `lib/database/interfaces.ts`, and nothing reads it. Each past fix wrote its own SQL: `findNamesByIds`, `findWhisperTargets`, `findUnembeddedByMountPointId`, `listForBrowser`.
+
+**The transcript has one reader.** `chats.getMessages` reads, decompresses and validates a whole chat. There is no "this message", no tail, no count of visible lines and no read without the text.
+
+**`chats.findAll()` stands in for a query.** Callers load every chat with its state, scene and compiled prompts, then filter in JavaScript, although `chatType` and `projectId` are indexed.
+
+**The cheap read often exists and is passed by.** `findChatIdForMessage`, `findNamedAttachmentIds`, `countMessagesByChatIds` and `countWithoutEmbedding` are each bypassed by a caller that needs exactly that.
+
+### 1.1 Measures
+
+Non-test files under `lib/` and `server/`. "Calls" are matching lines from `rg`, tests left out.
+
+| Finding | Count | How counted |
+|---|---|---|
+| `.findAll…(` calls | 356, of which 61 are `connections.findAll()`, a small table | `rg` |
+| `chats.findAll()` | 38, and one `findAllOrThrow()` | `rg` |
+| …of those, filtered on the chat's type | 14 | `chatType` or a chat-type constant within 12 lines after the call |
+| `chats.getMessages(` | 98 | `rg` |
+| …of those, that need less than the whole transcript | about 42: 11 want one message, 6 a count, 1 a count and three lines, 5 the attachment ids, 6 the ids, 9 no text, 4 the last few lines | each call read with the lines after it; an estimate |
+| …of those, inside a loop | 19 | syntax tree |
+| `chats.findByCharacterId(` | 21 | `rg` |
+| `docMountFileLinks.findByMountPointId(` | 37, in 24 files. Its columns include `extractedText`. Four of those files read the text from these rows. | `rg`, then `rg extractedText` |
+| `memories.findByCharacterId(` / `memories.searchByContent(` | 20 / 6. Both decode every vector, and neither takes a limit. | `rg` |
+| Repository calls inside a loop or a `map`, `flatMap` or `forEach` callback | 623, of which 382 are reads by name and 13 sit in a loop that yields | syntax tree over 2,750 files; the receiver is `repos`, `*Repos` or `getRepositories()`. Many are small loops. Calls through a helper are not seen. |
+| Private copies of `yieldToEventLoop`, besides the one in `lib/utils/sleep.ts` | 3, and 11 inline `setImmediate` yields in loops (10 in `lib/startup`, 1 in `lib/memory/maintenance`) | `rg` |
+| Anything that measures the event loop's delay | none | `rg` for `monitorEventLoopDelay` and `eventLoopUtilization` |
+| Bare `fetch(` on the server with no limit | 2 | `rg`, read by hand |
+
+Three measurements, from scratch scripts on an in-memory database. Real disks and rows will differ.
+
+| Work | Today | As designed here |
+|---|---|---|
+| Find the digests that name 30,000 doomed memories | about 21 s (600 statements of 36 ms) | 18 ms, one statement |
+| The same for 10,000 | about 2 s | 5 ms |
+| Count the chats of 200 characters over 1,000 chats | 328 ms, before any row is decoded | 5 ms, one statement |
+
+Everything else in this spec was read and not timed.
+
+### 1.2 The filed issues this explains
+
+- Class Blocking: #965, #966, #976, #1031, #1077. Each was one loop or one read, fixed by hand.
+- Earlier per-write or quadratic scans named in comments: #442, #698, #703, #989.
+
+## 2. Goal
+
+- A read can name its columns. Heavy columns are declared once, and a listing does not read them.
+- A transcript is read by what is wanted from it. `getMessages` is for a caller that needs every line, and the list of those callers only shrinks.
+- The chat row's counters are counted in SQL. A failed count never stores a zero.
+- Chats are listed through one door that filters, sorts and pages in SQL.
+- A loop over rows whose number the user controls yields by elapsed time, through one helper.
+- When something holds the event loop, the log names what was running.
+- A store is asked about its paths without reading its files' text.
+- On the large tables there is no `findAll`.
+- No server request to the outside waits without a limit.
+- Each rule has a gate that fails on the next bypass.
+
+## 3. Non-goals
+
+| Not here | Owner |
+|---|---|
+| What a read does when it fails, and the error for a damaged row | S1 (S1.P9). New reads in this spec throw. |
+| Which characters use a picture (`characters.findPictureUsers`) | S1.P2. S13.P4 adds no lookup of its own. |
+| The synchronous table layer and its own `select` with columns; the table registry | S3 (S3.P10, S3.P5). §5.2 says how the two meet. |
+| Which jobs run in the server, and the limits on them there | S4 (S4.P15 to S4.P18). It reads the monitor of S13.P13. |
+| Request bodies, error codes, one route family for the three consoles | S5 (the family is S5.P20) |
+| Which messages use a file: `chats.findAttachmentUses` and the rule for what is a use | S6.P3 |
+| The stored identity stack and its column | S6.P5, S6.P23 |
+| Replaying a transcript on import, restore and Continue Elsewhere, and its quadratic cost | S7 (S7.P32, S7.P11, S7.P12) |
+| Which pictures a character delete may take (`findPicturesOnlyIn`); the shape of that delete | S11.P1, S11.P19 |
+| A time limit and Stop for a plugin's tool | S12.P9 |
+| Backup and export as streams that never hold everything in memory | S14.P26. The walker in §5.5 and the batches in §5.2 are there for it. |
+| Moving the CLI's own SQL | S16.P13 |
+
+Also left out, with the reason:
+
+- **Worker threads.** Reads on another thread would need a second connection and a way round every cache. The work here is waste, and removing it is cheaper.
+- **A limit on how many characters' vectors stay in memory** (`VectorStoreManager`). Evicting a store means decoding it again at the next turn, which is itself a block. It wants a measurement first.
+- **Vaults in the character list.** `GET /characters` answers descriptions, prompts and scenarios, which live in vault files. Leaving them out changes what the client gets.
+- **A cached count.** Counts stay queries. No new counter columns.
+- **A limit on a folder store's drive that does not answer.** A file call that hangs cannot be cancelled in Node. S13.P10 covers requests to the outside only.
+
+## 4. Known state
+
+**Measured:** the three rows of the second table in §1.1. **Everything else is traced**: read in the code, with the call followed from a route or a turn.
+
+**Already right.** `searchMessagesGlobal` decodes text only for the rows it returns. `findByCharacterIdInBatches` pages by id. `safeFetch`, the provider budgets and the stall watchdog cover the main outbound paths. The page of a character's chats is cut before transcripts are read.
+
+### Items
+
+| Id | Severity | Title | Site | Evidence | Phase |
+|---|---|---|---|---|---|
+| L250 | high | The character list scans and loads chats once per character to show a count | `server/routes/v1/characters/handlers/get.ts` `handleGet` | traced; the query measured | S13.P1 |
+| L260 | medium | The chats export picker compares every memory with every chat | `lib/system-tools/export.ts` `handleExportEntities` | traced | S13.P1 |
+| L258 | medium | Deleting or archiving a character with tens of thousands of memories stops the server for many seconds | `lib/database/repositories/memories.repository.ts` `findDigestsContainingMembers` | run (scratch benchmark) | S13.P2 |
+| L259 | medium | Each posted line re-reads the whole chat, and a failed re-read stores a message count of zero | `lib/database/repositories/chats-messages.ops.ts` `addMessage`, `deleteMessagesByIds` | traced | S13.P3 |
+| L252 | high | Deleting one filed picture decodes every message of every chat | `lib/files/get-file-associations.ts` `getFileAssociations`; `lib/files/dissociate-stored-file.ts` | traced | S13.P4 |
+| L254 | medium | Opening the character delete dialog reads every one of its chats in full | `lib/cascade-delete.ts` `findExclusiveImagesForChats` | traced | S13.P4 |
+| L256 | medium | Console and help chat lists read every transcript to show counts | `handleList` in `server/routes/v1/brahma-console/route.ts`, `help-chats/route.ts`, `calliope/route.ts` | traced | S13.P5 |
+| L251 | high | Global search loads every matching memory of every character, vectors included | `server/routes/v1/ui/search/route.ts` `GET` | traced | S13.P6 |
+| L257 | medium | Recall loads every memory that mentions an anchor name, on each turn | `lib/memory/recall/gather.ts` `gather`, `gatherText` | traced | S13.P7 |
+| L255 | medium | A conversation search decompresses the text of every chunk to return about ten | `lib/scriptorium/conversation-search.ts` `searchConversationChunks` | traced | S13.P8 |
+| L253 | medium | Searching a character's conversations decompresses all their messages in one statement | `lib/database/repositories/chats-search.ops.ts` `findChatIdsWithMessageText` | traced | S13.P9 |
+| L261 | low | Two outbound requests have no time limit | `lib/tools/handlers/web-search-handler.ts` `executeSerperFallback`; `server/routes/v1/plugins/route.ts` `searchNpm` | traced | S13.P10 |
+| L262 | low | Listing a message's memories reads every chat until it finds the message | `server/routes/v1/memories/route.ts` `getMemoriesByMessage` | traced; no caller in `web/` or the CLI | S13.P11 |
+| L263 | low | A chat's LLM log list reports 500 as the total and has no second page | `server/routes/v1/llm-logs/route.ts` `GET` | traced | S13.P12 |
+
+### Further candidates, not verified
+
+| Candidate | Site | Status | Where it is dealt with |
+|---|---|---|---|
+| `POST /memories?action=embeddings` calls a provider once per memory inside the request; its two siblings load every vector to count | `lib/memory/index-store/backfill.ts` `generateMissingEmbeddings`; `memories/route.ts` | unverified | S5.P12 retires all three. S13.P23 converts what still calls the function. |
+| The recent-documents list, a lookup by path and one by folder read the whole table | `lib/database/repositories/chat-documents.repository.ts` | unverified | S13.P15 |
+| A new character's chats are loaded to count them, and there are none | `server/routes/v1/characters/handlers/post.ts` | unverified | S13.P1 |
+| The Commonplace list with a search term reads every row, vectors included | `memories.repository.ts` `findByCharacterIdPaginated` | unverified | S13.P23 |
+| Reindex and refit load every memory with its vector to read an id or a text | `embedding-reindex.ts`, `embedding-refit.ts` | unverified | S13.P23 |
+| A failed npm search reads as "no plugins found" | `searchNpm` | unverified | S13.P10 |
+| Moving a folder in a database store holds the server for every file in it | `lib/mount-index/database-store.ts` `moveDatabaseFolder` | unverified | S13.P25 |
+| Un-embedded chunks are measured in one statement that decodes each | `lib/startup/reconcile-conversation-rendering.ts` | unverified | S13.P24 |
+
+## 5. Design
+
+### 5.1 Where things live
+
+| File | Layer | What |
+|---|---|---|
+| `lib/utils/for-each-row.ts` (new) | core | the yielding walker (§5.5) |
+| `lib/process/event-loop-delay.ts` (new) | core | the monitor (§5.6) |
+| `lib/database/heavy-columns.ts` (new) | data | `HEAVY_COLUMNS` and `lightColumns`, read from the table registry (§5.2) |
+| `lib/database/repositories/chats-transcript.ops.ts` (new) | data | the transcript reads (§5.3) |
+| `lib/database/repositories/chats-list.ops.ts` (new) | data | the chat list door (§5.4) |
+| `lib/chat/chat-activity.ts` | orchestration (as today) | `VISIBLE_MESSAGE_FILTER` beside its twin |
+
+No entry of `architecture/layers.json` changes. Every new repository method begins with `find`, `list`, `count` or `read`, so `classifyRepositoryMethod` already calls it a read, and the job child and the dry scope need nothing. This spec adds no table, and one index if S13.P27 is needed. No phase here edits `lib/backup/restore/restore.ts` or adds a step to the restore.
+
+### 5.2 Reads that name their columns
+
+On `AbstractBaseRepository`, protected, so that a route cannot write a filter:
+
+```ts
+/** Rows holding only `columns`, decoded and validated for those columns alone. Throws on a failed read. */
+protected selectColumns<K extends keyof T & string>(
+  columns: readonly K[], filter: TypedQueryFilter<T>, options?: QueryOptions,
+): Promise<Pick<T, K>[]>
+
+/** The same, a page at a time, in id order. Throws on a failed read. */
+protected readInBatches<K extends keyof T & string>(
+  columns: readonly K[], filter: TypedQueryFilter<T>,
+  options?: { batchSize?: number; onSkipped?: (row: SkippedRow) => void },
+): AsyncGenerator<Pick<T, K>[], void, unknown>
+```
+
+- Both are thin calls of S3.P10's `Table.select` with `columns`, so a column that was not named is neither read nor decoded. A name that is not a column throws.
+- Validation uses `schema.pick(columns)`, built once per set and kept. The large tables' schemas are all plain objects, so `pick` works. A row that fails to decode or to validate is treated as S1 says for a listing: left out, with one warning per read. A caller that must account for every row passes `onSkipped` (S1.P10's `SkippedRow`), which is how a backup's pages name their gaps.
+- `readInBatches` is `memories.findByCharacterIdInBatches` made general. It pages by `id > last`. It decides that it is done by the number of raw rows, before anything is left out. A row added or removed meanwhile cannot shift a page.
+- `QueryOptions.projection` is deleted.
+
+**Heavy columns** are named once, as a `heavy` list on the table's definition in S3.P5's registry. `HEAVY_COLUMNS` reads them from there:
+
+| Table | Columns |
+|---|---|
+| `chats` | `compiledIdentityStacks`, `sceneState`, `state` |
+| `chat_messages` | `content`, `opaqueContent`, `rawResponse`, `reasoningContent`, `reasoningSegments`, `debugMemoryLogs`, `pendingExternalPrompt`, `pendingExternalPromptFull` |
+| `memories` | `embedding` |
+| `conversation_chunks`, `doc_mount_chunks` | `content`, `embedding` |
+| `doc_mount_file_links` | `extractedText` |
+| `llm_logs` | `request`, `response` |
+
+`compiledIdentityStacks` leaves the list with its column, in S6.P23.
+
+`lightColumns(table)` gives the rest. A list method selects light columns, and adds a heavy one by naming it.
+
+**Before that.** S13.P1 to S13.P9 land before the table layer. The narrow reads they add are SQL in their repository, as `findNamesByIds` is today. S13.P15 puts them on `selectColumns`. When S3.P20 to S3.P22 convert a repository, these methods do not change.
+
+### 5.3 The transcript reads
+
+On `ChatsRepository`, from `chats-transcript.ops.ts`. All throw on a failed read. `findMessage` answers null only for a line that is not there; one that does not validate throws S1.P9's `InvalidRowError`.
+
+```ts
+findMessage(chatId, messageId): Promise<ChatEvent | null>
+findSwipeGroup(chatId, swipeGroupId): Promise<MessageEvent[]>
+findTail(chatId, { limit, before?, where? }): Promise<ChatEvent[]>     // oldest first
+findMessageHeaders(chatId): Promise<MessageHeader[]>                   // every event, no text
+findMessageIds(chatId): Promise<string[]>                              // in transcript order
+countVisibleMessages(chatId): Promise<number>
+countVisibleByChatIds(chatIds): Promise<Map<string, number>>
+countAttachmentsByChatIds(chatIds): Promise<Map<string, number>>
+findAttachmentIdsInChats(chatIds): Promise<string[]>
+```
+
+- `MessageHeader` is a `Pick` of the message without its heavy columns, and `isParked`, worked out in SQL from whether `pendingExternalPrompt` is set. The turn state of S7.P24 needs that to pass over a seat with a parked Courier turn. A caller that turns out to need text does not compile.
+- `findTail`'s `where` is a closed set: `'any'`, `'visible'`, `'spoken'`, or a staff sender with a kind. `before` is a place (`createdAt`, `id`), so a caller can go further back.
+- A caller that wants "the last 20 lines the room heard" cannot say that in SQL, because `extractRoomConversation` decides it. It uses `readTailUntil(chatId, enough)` in `lib/chat/transcript-tail.ts`. That reads tails of 60 and goes back until `enough(events)` says so, or the chat ends.
+- `findAttachmentIdsInChats` gives every id the lines of these chats name, in one query with `json_each`. A list that will not parse throws and names the row, because a picture it holds would otherwise be missed. It says nothing about use: which messages use a file is S6.P3's `findAttachmentUses`, and this spec adds no second answer.
+- `getMessages` keeps its name and its meaning: every event, in order.
+
+**Two readers keep the whole transcript on purpose:** the seat view in `conversation-search.ts` and the one in `read-conversation-handler.ts`. `heardBySeat` tells an old running summary by its first words. A header without text would let a character read a summary it must not see.
+
+**The gate** is `__tests__/unit/architecture/whole-transcript-reads.test.ts` with `architecture/whole-transcript-reads.json`: a count per file of `chats.getMessages(` calls. A count above the entry fails. So does one below it, so the entry is lowered in the change that earns it. Each entry that remains after P19 carries a reason.
+
+### 5.4 The chat list door
+
+On `ChatsRepository`, from `chats-list.ops.ts`:
+
+```ts
+interface ChatListQuery {
+  ids?: readonly string[]
+  types?: readonly ChatType[]              // 'salon' also matches a row with no type
+  exceptTypes?: readonly ChatType[]
+  projectId?: string
+  characterId?: string                     // any seat, as findByCharacterId
+  runStates?: readonly AutonomousRunState[]
+  hasSchedule?: boolean
+  tagId?: string
+  exceptTagIds?: readonly string[]         // on the chat, or on a character seated in it
+  order?: 'activity' | 'created'           // newest first; id breaks ties
+  limit?: number
+  offset?: number
+}
+type ChatListRow = Omit<ChatMetadata, HeavyColumn<'chats'>>
+
+listRows(query: ChatListQuery): Promise<ChatListRow[]>
+countRows(query: Omit<ChatListQuery, 'order' | 'limit' | 'offset'>): Promise<number>
+countByCharacterIds(characterIds: readonly string[]): Promise<Map<string, number>>
+countByTagIds(tagIds: readonly string[]): Promise<Map<string, number>>
+listTitles(query: ChatListQuery): Promise<Array<{ id: string; title: string }>>
+```
+
+- `HeavyColumn<'chats'>` is the type of §5.2's list, so `ChatListRow` names no column itself. The stored identity stack has gone by then, with S6.P23.
+- One builder makes the filter for `listRows`, `countRows` and `listTitles`, so a page and its total cannot disagree. `llm-logs.repository.ts` already works this way (`scopeFilter`).
+- `activity` is `COALESCE("lastMessageAt", "createdAt") DESC`, the SQL twin of `byChatActivityDesc`. A test sorts the same rows both ways.
+- **Title search stays in JavaScript**, over `listTitles`. SQLite folds only the letters A to Z, and today's search folds accented letters too. Titles are small.
+- `exceptTagIds` moves `filterChatsByExcludedTags` into SQL, so a page is cut after the filter and holds as many chats as was asked for.
+- `countByCharacterIds` is one pass over `participants` with `json_each`. It counts a chat once for a character, as `findByCharacterId` does.
+
+**Whole-table reads.** On `chats`, `memories`, `conversation_chunks`, `doc_mount_chunks`, `doc_mount_file_links`, `llm_logs`, `background_jobs` and `embedding_status` there is no `findAll`. A caller that needs every row uses S1.P10's `readEvery()`, which says what it had to skip. The strict twin of `findAll` has gone by then, with S1.P28. The eight repositories declare:
+
+```ts
+/** Not on this table: it may hold a hundred thousand rows. See listRows, or readEvery. */
+override findAll(this: never): Promise<T[]> { throw new Error('…') }
+```
+
+A call then fails to compile ("the 'this' context … is not assignable to … 'never'"). This was tried with the project's TypeScript. `whole-table-reads.test.ts` holds the callers of `readEvery()` on those tables to a list with reasons: backup, export of everything, delete-all, Search & Replace, and the full reindex.
+
+### 5.5 Walking many rows
+
+```ts
+/** Runs `fn` for each row, one after another, giving the event loop a turn whenever about `budgetMs` has passed. */
+export async function forEachRow<R>(
+  source: Iterable<R> | AsyncIterable<R> | AsyncIterable<readonly R[]>,
+  fn: (row: R, index: number) => void | Promise<void>,
+  options?: { budgetMs?: number; signal?: AbortSignal },     // 10 ms
+): Promise<number>
+export async function mapRows<R, O>(source, fn, options?): Promise<O[]>
+```
+
+- It yields by time and not by count. Fifty rows may be nothing or half a second.
+- It stops at the next row when `signal` fires, and throws what the signal carries.
+- An error from `fn` ends the walk. A caller that wants to go on catches inside `fn`.
+- **A yield lets others write.** Whatever `fn` writes, it reads again first, with no yield between. The rules file says so, and points at `replaceInMessages`, which already does it.
+- One statement cannot yield. A read that may be large is split into batches, by `readInBatches` or by owner.
+- `yieldToEventLoop` stays for the few places that are not loops over rows. The three private copies and the eleven inline yields go.
+
+**The gate** is `__tests__/unit/architecture/row-loops.test.ts` with `architecture/row-loops.json`. It walks the syntax tree as the count in §1.1 did and finds repository calls inside a plain loop or a `map` callback. The file holds, for each source file, how many there are and, where they stay, why they are small ("seats of one chat"). A new one fails until it goes through `forEachRow` or the entry says why not. So the choice is seen in the diff. `chats.addMessage(` in `lib/import` or `lib/backup` is refused by S7.P12's gate.
+
+### 5.6 Seeing a held event loop
+
+```ts
+export interface LoopDelay { p50Ms: number; p99Ms: number; maxMs: number }
+/** Measures from now until `stop()`. Several may run at once. */
+export function watchEventLoopDelay(): { read(): LoopDelay; stop(): LoopDelay }
+/** Marks work as open under `label` until it settles, so that a held loop can be put down to it. */
+export function runOperation<T>(label: string, work: () => Promise<T>): Promise<T>
+export function startHeldLoopReports(options?: { warnMs?: number; everyMs?: number }): () => void
+```
+
+- `watchEventLoopDelay` wraps Node's `monitorEventLoopDelay`. S4.P15 uses it for each job that runs in the server, and S4.P18's measurement reads it.
+- `startHeldLoopReports` runs a timer every 100 ms, unref'd. When it fires late by `warnMs` (250) or more, it logs a warning: how long, and the operations that were open. At 100 ms or more it logs at debug. The same set of labels is reported at most once in ten seconds, with the number left out.
+- The timer cannot know which open operation held the thread, so the line says "open while the loop was held" and lists them, longest open first. When one is open, that is the one.
+- `route()` in `server/app.ts` runs each API request under its method and route pattern, never the query string. A job that runs in the server runs under its type (S4.P15). A maintenance pass and a start-up phase run under their names. The registry holds what is open and nothing else, in a `processSingleton`.
+- The server starts the reports with its background services, and stops them at shutdown. The job child starts them at debug only: a block there holds a job and not the server.
+- The Almanack gets one line: the longest hold since start, and what was open.
+
+250 ms is also the limit at which S3.P10's unit of work warns, so the two lines agree.
+
+### 5.7 A store's paths
+
+`docMountFileLinks.findByMountPointId` becomes three methods:
+
+```ts
+listLinks(mountPointId, { under?, limit?, afterPath? }): Promise<LinkListing[]>   // no extractedText
+listPaths(mountPointId, { under? }): Promise<StorePathRow[]>
+listLinksWithText(mountPointId, { under? }): Promise<DocMountFileLinkWithContent[]>
+```
+
+- `LinkListing` is `Omit<DocMountFileLinkWithContent, 'extractedText'>`, selected with `LINK_FILE_COLUMNS_WITHOUT_TEXT`, which exists.
+- `StorePathRow` is `id`, `relativePath`, `folderId`, `fileType`, `source`, `lastModified` and the three `allow` flags. It joins the content row for `fileType` and `source` only.
+- `under` is a folder. It becomes a range on the unique `(mountPointId, relativePath COLLATE NOCASE)` index and is checked again with `isInsideStoreFolder`, so `Notes` never holds `Notes-archive/`.
+- The four that read text (`photo-handlers.ts`, `operator-form/resolve.ts`, `user-gallery-service.ts`, `character-gallery-service.ts`) use `listLinksWithText` with the album folder as `under`. S9.P16 gives album records a table and removes this method, which then has no reader.
+- `findByMountPointId` is deleted from this repository. The `list` of S8.P27's store interface is built on `listLinks`, and S10.P13's enumerator on that `list`.
+
+### 5.8 Waits
+
+- `searchNpm` and the Serper fallback go through `safeFetch` with 15 seconds and a size limit.
+- **The gate** is `__tests__/unit/architecture/bare-fetch.test.ts`. In `server/` and in `lib/` outside the ui layer it fails on a `fetch(` call that has no `signal`, except on a list with reasons. The list holds client code that sits in a lower layer (`fetch-helpers.ts`, `query/fetcher.ts` and the like) and the plugin templates in `lib/cli-core`.
+- **`callHost` gets no limit.** Some calls are long by nature (`reapplyEmbeddingProfile`). The child ends when its channel does, so a call cannot outlive the server. It logs a warning at 60 seconds with the method, and again when the answer comes.
+
+### 5.9 What the fixes do
+
+**Digests (L258).** One statement for all ids:
+
+```sql
+SELECT id, characterId, consolidatedFrom FROM memories m
+ WHERE m.characterId IN (…) AND m.consolidatedFrom IS NOT NULL AND m.consolidatedFrom <> '[]'
+   AND json_valid(m.consolidatedFrom)
+   AND EXISTS (SELECT 1 FROM json_each(m.consolidatedFrom) WHERE value IN (SELECT value FROM json_each(?)))
+```
+
+This is the form `removeRelatedMemoryIdsEverywhere` and `findIdsLinkingTo` use. It runs once per holder, with a yield between holders.
+
+**Counters (L259).** `VISIBLE_MESSAGE_FILTER` sits beside `countsAsVisibleMessage`, in `lib/chat/chat-activity.ts`, and a test holds the two equal over every type and role. `addMessage` and `deleteMessagesByIds` count with it, and S7.P11's replay door uses the same constant. If the count cannot be read, `messageCount` is left out of the update and the failure is logged as an error; the line is already saved. S3.P16 later puts the line and its counters in one unit of work, and from then on a failed count undoes both. The delete also reads `lastMessageAt` strictly and leaves it alone on a failure. `conversation-render.ts` removes a chat's chunks only when a strict count of its rows says there are none. It no longer trusts the stored number.
+
+A row that does not validate is now counted. It was not before. It is still a line of the chat.
+
+**Global search (L251).** `memories.searchSummaries({ query, limit, offset })` answers one page over every holder: `id`, `characterId`, `summary`, `importance`, `source` and the two dates. Rows whose summary holds the words come first, then those where only the content does, each newest first: the order `rankMatch` and `compareResults` give now. `countSummaryMatches(query)` gives the total. Both leave out a memory whose character is gone. The other types read light rows: names by `findNamesByIds`, chats by `listRows({ exceptTypes: ['calliope'] })`. Characters are hydrated only when they are searched, because a description lives in the vault.
+
+**Recall anchors (L257).** `memories.countByContent(characterId, phrase, { hotOnly })` chooses the anchors. `findIdsByContent` then gives the ids of the chosen ones, and `memoryIndex.search` with `includeIds` scores them. No row is read for this. The relevance floor is applied before the hits join the pool, since `score` would drop them later anyway; a search with a date window keeps them, because the window may relax the floor. At most the best 500 join. Rows are then hydrated without their vectors.
+
+Without a vector, `gatherText` reads at most 500 rows per phrase or word, most important first. `unindexedNeighbourHits` in `lib/memory/admission/neighbours.ts` works out its overlap on ids and loads the few it picks.
+
+**Conversation search (L255).** `conversationChunks.readVectorsForChats(chatIds)` gives `id`, `chatId` and `embedding`, in batches. Scoring runs through `forEachRow`. Full chunks are loaded in groups of `limit`, as `selectHeardHits` walks down the ranking. The boost for an exact phrase needs text. The phrase is looked up in the message index, the chunks that hold those messages are loaded, and `containsLiteralPhrase` decides, as today. A phrase the index cannot serve is looked for by walking the text in batches with yields.
+
+**The Conversations tab (L253).** `chats.findChatIdsMatching(text, chatIds)` asks the message index (`buildFtsMatchExpression`), as the search bar does. The scan by substring stays for Search & Replace, which must find part of a word. It takes chats in groups of 20 with a yield between groups.
+
+**LLM logs (L263).** `LLMLogListScope` gains `{ kind: 'chatWithMessages'; chatId; messageIds }`, so the page and the count come from one filter in SQL. The ids come from `findMessageIds`. `findAllForChat` goes.
+
+### 5.10 The five questions
+
+1. **What can change while this runs?** Every yield is a new gap. A walk decides on a fresh read before each write (§5.5). A page by id is not moved by an insert or a delete.
+2. **What if a step fails?** New reads throw. A counter that cannot be read is left as it was. A file whose uses cannot be read is not deleted.
+3. **Who else reads or writes this?** Which messages and which characters use a picture have one method each, owned by S6.P3 and S1.P2, and S13.P4 calls them. The visible-line rule has one function and one SQL twin, held equal by a test. List filters and their totals share a builder.
+4. **Where else does this run?** The narrow reads work in the job child, whose reads pass through. The monitor there only logs at debug. A row from an old version may have no `chatType`; `'salon'` matches it.
+5. **Zero, two, many, huge, slow?** An empty id list answers empty without a query. A very long one goes through `sqlInList`. A single row can still be large, and one statement cannot yield; the monitor finds those.
+
+## 6. Phases
+
+Every phase leaves `npm run lint`, `npx tsc`, `npm run typecheck:tests` and the unit and integration suites green. A phase with flag B adds a CHANGELOG line under Fixes. Tests that count statements wrap the connection's `prepare` in a real in-memory database; they never assert a time.
+
+### Fixes that need nothing built
+
+**S13.P1 — Counts come from one query.** Flags B. Closes L250, L260. Size small, risk low.
+- What: `chats.countByCharacterIds` and `memories.countByCharacterIds`. The character list, the character's default answer and its stats, and the create route use the first. Both picker cases in `handleExportEntities` use grouped counts (`memories.countByChatIds` exists); the chats case no longer loads characters. `help-docs?action=chat-count` counts in SQL.
+- Needs: nothing.
+- Test first: `__tests__/unit/server/routes/v1/characters/character-list-counts.test.ts`, on real in-memory SQLite: 30 characters over 40 chats give the counts of today with one statement on `chats`; a character in two seats of one chat counts once (L250). `__tests__/unit/lib/system-tools/export-entities-counts.test.ts`: the picker's numbers are right, no statement selects `embedding`, and the number of statements does not grow with the chats (L260).
+- Gate: none yet; P15 adds one for `.length` on a list read only to be counted.
+- Before it: the first by-hand pass of §7, for the numbers to compare with. It may be deferred.
+- Docs: `data-and-jobs.md` (Repositories). CHANGELOG.
+
+**S13.P2 — A digest is found by one scan.** Flags B. Closes L258. Size small, risk medium.
+- What: `findDigestsContainingMembers` as in §5.9.
+- Needs: nothing. S1.P3 takes this method's fallback away; the two touch different lines, and whichever is second keeps the other's.
+- Test first: a new case in `memories-repository-reads-real-sqlite.test.ts`: with 1,000 members the method runs one statement per holder (20 on HEAD). It finds the digests the old form found, over a table with an empty list, a list that does not parse, a member named twice and two holders.
+- Also: `retire-memories-unlink.test.ts` passes unchanged.
+- Docs: `memory.md`. CHANGELOG.
+
+**S13.P3 — Posting a line counts in SQL.** Flags B. Closes L259. Size small, risk medium.
+- What: `VISIBLE_MESSAGE_FILTER` in `lib/chat/chat-activity.ts`, beside `CHARACTER_AUTHORED_MESSAGE_FILTER`. This phase owns it. `addMessage`, `deleteMessagesByIds` and `conversation-render.ts` as in §5.9.
+- Needs: nothing. S7.P32, S7.P11 and S3.P16 need this phase and use the filter and the count. S3.P16 changes the test of a failed count, because the line then goes with it.
+- Test first: `__tests__/unit/lib/database/repositories/chats-messages-count-real-sqlite.test.ts`. Adding a line to a chat of 200 selects no `content`. A count that fails leaves `messageCount` and `lastMessageAt` as they were, for an add and for a delete, and the line is saved. (S3.P16 later puts the line and its count in one transaction and changes this case: a count that fails then refuses the line.) The filter equals `countsAsVisibleMessage` for every type and role. `__tests__/unit/lib/background-jobs/conversation-render-unreadable.test.ts`: a chat whose transcript cannot be read and whose stored count is 0 keeps its chunks.
+- Also: `chats-messages-last-activity`, `-turn-queue`, `-transcript-version` and the delete-count integration suite pass unchanged.
+- Docs: `salon-turn.md`; the comment in `conversation-render.ts`. CHANGELOG.
+
+**S13.P4 — A chat's pictures are listed in one query and deleted in batches.** Flags B. Closes L252, L254. Size small, risk medium.
+- What: `findAttachmentIdsInChats` (§5.3). `findPicturesOnlyIn` (S11.P1) takes from it the pictures that the deleted chats' lines name, and `deleteConsoleAttachmentsForChat` takes its ids from it. `executeCascadeDelete` deletes its pictures through `deleteStoredFiles`, a batch at a time, so the messages are read once for a batch and not once for a picture. S11.P1's rule stands: the delete asks again just before each batch.
+- Not here: `findAttachmentUses` and the rule for what is a use (S6.P3), `findPictureUsers` (S1.P2) and `findPicturesOnlyIn` (S11.P1). This phase calls them and changes no answer they give. S6.P3 takes most of the cost out of L252, because its lookup reads no transcript; the item closes here, when the last reader of whole transcripts on this path has gone.
+- Needs: S1.P2, S6.P3, S11.P1.
+- Test first: new cases in `cascade-delete.test.ts`, on real in-memory SQLite: with 20 chats the preview does not call `getMessages` (L254); with 40 pictures the number of statements on `chat_messages` follows the batches and not the pictures (L252). A new case in `lib/brahma-console/__tests__/attachments-store.test.ts`: deleting a console chat does not call `getMessages`. A list that does not parse stops the character delete's pictures. In a console chat's own delete, which its files never hold up, every file is kept and the failure is logged. S6.P3's `file-uses-from-messages.test.ts` holds the lookup itself to no transcript, and S11.P1's integration suite passes unedited.
+- Gate: `__tests__/unit/lib/files/file-uses-read.test.ts` fails on `getMessages(` under `lib/files/`, in `lib/cascade-delete.ts` and in `lib/console-engine/attachments.ts`. When S11.P19 moves the cascade to `lib/ownership/`, the gate's list follows it.
+- Docs: `document-stores.md`, `concierge-and-images.md`. CHANGELOG.
+
+**S13.P5 — The console and help lists count in SQL.** Flags B. Closes L256. Size small, risk low.
+- What: `chats.findByTypes(types)` on the indexed column (P16 folds it into `listRows`), `countAttachmentsByChatIds`, and one `listConversations(chats, repos)` in `lib/console-engine/conversation-list.ts` that the three lists share. The three item reads use `getMessageCount`.
+- Needs: nothing. S5.P20's route family needs this phase and calls the shared function.
+- Test first: `__tests__/unit/server/routes/v1/console-lists-read-no-transcript.test.ts`: for each of the three, 10 conversations give today's counts, `getMessages` is not called and no Salon chat's row is read.
+- Docs: `tools-and-consoles.md`. CHANGELOG.
+
+**S13.P6 — Global search reads one page of memories.** Flags B. Closes L251. Size medium, risk low.
+- What: §5.9, Global search. `usageByTag` uses `countByTagIds` for chats.
+- Needs: nothing.
+- Test first: new cases in `__tests__/unit/server/routes/v1/ui/search/route.test.ts`, on real in-memory SQLite: with 300 matching memories over 6 characters, `perType=5` answers the same five, the same total and the same `hasMore` as HEAD, at most two statements run on `memories`, and none selects `embedding`; `offset` gives the next page; `%` and `_` match themselves.
+- Docs: `memory.md`; `help/search.md` if its wording on memories needs it. CHANGELOG.
+
+**S13.P7 — Recall counts and scores by id.** Flags B. Closes L257. Size medium, risk medium.
+- What: §5.9, Recall anchors: `countByContent`, `findIdsByContent`, `gather`, `gatherText`, `unindexedNeighbourHits`.
+- Needs: nothing.
+- Test first: `__tests__/unit/lib/memory/recall/gather-anchors-real-sqlite.test.ts`. A name found in 400 memories: `gather` reads no memory row to choose its anchors, the pool above the floor is the one HEAD gives, and the literal phrase of the tool path boosts the same rows. The text strategy reads at most the cap per word.
+- Measured: `quilltap recall-replay` on the scratch instance over the same turns, before and after. The delivered memories are the same, or each difference is explained in §9. It may be deferred; the phase then lands on its test, and the comparison is run from the commit before it.
+- Docs: `memory.md`. CHANGELOG.
+
+**S13.P8 — A conversation search scores before it reads.** Flags B. Closes L255. Size medium, risk medium.
+- What: §5.9, Conversation search. It yields with `yieldToEventLoop` until P14.
+- Needs: nothing.
+- Test first: new cases in `__tests__/unit/lib/chat/conversation-search.test.ts`, on real in-memory SQLite: 200 chunks and a limit of 5 read the text of at most 20; a phrase said once, in a chunk that scores low, is still found. `conversation-search-whisper-visibility.test.ts` passes unchanged.
+- Docs: `document-stores.md` or `memory.md`, wherever the search is described. CHANGELOG.
+
+**S13.P9 — The Conversations tab asks the index.** Flags B. Closes L253. Size small, risk low.
+- What: §5.9, The Conversations tab; the batches in `findChatIdsWithMessageText`.
+- Needs: nothing.
+- Test first: `chats-search-chat-ids.test.ts`: the tab's search runs no `LIKE` over `qt_text` for a word of two letters or more; `arb` finds "arbour"; a one-letter search still works. The scan for Search & Replace over 50 chats runs in more than one statement, finds part of a word, and a failure in the second group rejects.
+- Docs: `help/character-editing.md`: it finds whole words, the last one by its beginning, in what was said; it no longer searches posts by Quilltap's staff. CHANGELOG.
+
+**S13.P10 — No request without a limit.** Flags B. Closes L261. Size small, risk low.
+- What: §5.8. `searchNpm` throws on a failure, and the route answers 502 with a sentence when both searches failed. One that failed alone is logged.
+- Needs: nothing. The card shows an API error already. S12.P9 owns the limit on a plugin's own tool.
+- Test first: `__tests__/unit/server/routes/v1/plugins/search-action.test.ts`: a registry that never answers ends in the limit, and says so. `web-search-handler.test.ts`: the same for the fallback, as a failed tool result.
+- Gate: `bare-fetch.test.ts`.
+- Docs: `api-and-security.md`; API.md through its generator; `help/plugins.md`, one sentence. CHANGELOG.
+
+**S13.P11 — `memories?messageId=` is retired.** Flags B. Closes L262. Size small, risk low.
+- What: the parameter, `getMemoriesByMessage` and its contract type go. The finders by source message stay: the message routes use them. A request with it alone is a 400 that names the parameters that remain.
+- Needs: nothing. S5.P12 needs this phase, and retires the embeddings actions beside it.
+- Test first: the route test for `memories`: an unknown `messageId` reads no transcript.
+- Docs: API.md through its generator and its note on listing. CHANGELOG.
+
+**S13.P12 — The LLM log list has pages.** Flags B W. Closes L263. Size small, risk low.
+- What: §5.9, LLM logs. The Inspector (`llm-logs.ts`, `llm-inspector.ts`) says "Showing the newest 500 of 1,800" when there are more, and a **Show older calls** button loads the next page.
+- Needs: nothing.
+- Test first: `llm-logs-api.test.ts`: with 1,200 logs the total is 1,200 and `offset=500` answers 500 rows. `llm-inspector.spec.ts`: the line and the button.
+- Docs: `help/system-llm-logs.md`; API.md's note on paging. CHANGELOG.
+
+### The foundation
+
+**S13.P13 — The log says when the event loop was held.** Flags n. Size small, risk low.
+- What: §5.6. This phase owns `lib/process/event-loop-delay.ts`. `route()` in `server/app.ts`, the maintenance passes and the start-up phases run under `runOperation`. The Almanack line.
+- Needs: nothing. S4.P15 needs it. It lands early, so that every later phase is seen by it.
+- Tests: `__tests__/unit/lib/process/event-loop-delay.test.ts`: a block of 300 ms is reported with the operation's name; two blocks in ten seconds give one line and a count; a label is gone when its work fails; the timer does not keep the process alive.
+- Gate: `module-state.test.ts` covers the state.
+- Docs: `platform.md`; the help page of the Almanack if it lists what the report holds.
+
+**S13.P14 — One walker.** Flags n. Size small, risk low.
+- What: §5.5: `forEachRow`, `mapRows`; the three private yields and the eleven inline ones are replaced; the loops in `lib/search-replace`, `character-rename.service.ts` and P8 use the walker.
+- Needs: S13.P8.
+- Tests: `__tests__/unit/lib/utils/for-each-row.test.ts`: a timer fires during a long walk; rows, batches and an async source; a signal; an error; an empty source.
+- Gate: `row-loops.test.ts` with its baseline; no second `setImmediate` yield.
+- Docs: `data-and-jobs.md`, a new section "Many rows"; `fault-classes.md` question 5 names the walker.
+
+**S13.P15 — Reads name their columns.** Flags n. Size medium, risk medium.
+- What: §5.2, with the `heavy` list in the registry. `QueryOptions.projection` goes. `findNamesByIds`, `findWhisperTargets` and the reads of P5 to P8 stand on it. `findByCharacterIdInBatches` becomes a call of `readInBatches`. The three whole-table reads in `chat-documents.repository.ts` filter and limit in SQL.
+- Needs: S1.P9 (the error for a damaged row), S1.P10 (`SkippedRow`), S3.P5 (the registry), S3.P10 (the select), S13.P5, S13.P6, S13.P7, S13.P8. S6.P23 needs this phase, and takes `compiledIdentityStacks` off the list.
+- Tests: `__tests__/unit/lib/database/repositories/select-columns-real-sqlite.test.ts`: every codec kind; a heavy column that was not asked for is not decoded (a corrupt one does no harm); an unknown column throws; a bad row is left out with one warning. A type case with `@ts-expect-error` for reading a column that was not selected. `heavy-columns.test.ts`: each name is a real column, and a new BLOB or compressed column must be on the list.
+- Gate: `heavy-columns.test.ts`; `count-by-length.test.ts` fails on `.length` taken straight from a list finder.
+- Docs: `data-and-jobs.md`; `DATABASE_ABSTRACTION.md`.
+
+**S13.P16 — The transcript reads and the chat list door.** Flags n. Size medium, risk low.
+- What: §5.3 and §5.4 without converting anyone but S13.P5's lists. `findAttachmentIdsInChats` is there from S13.P4. `findByTypes` folds into `listRows`.
+- Needs: S13.P3, S13.P4, S13.P5, S13.P15.
+- Tests: `chats-transcript-reads-real-sqlite.test.ts`: each read against `getMessages` over one transcript with system events, swipes, whispers, staff lines, a parked Courier turn and two rows with one time. `chats-list-real-sqlite.test.ts`: each field of the query against today's JavaScript filter over the same rows; a page and its total; a chat with no type.
+- Gate: `whole-transcript-reads.test.ts` with its baseline of 98 less what has been converted. `whole-table-reads.test.ts` starts as a ratchet on `chats.findAll`.
+- Docs: `salon-turn.md`, `data-and-jobs.md`.
+
+### Converting callers
+
+**S13.P17 — Transcript reads in the routes.** Flags n. Size medium, risk low.
+- What: the reads that want one message or a few in `server/routes/v1`: `chats/[id]/messages/[messageId]`, `retry-image-uncensored.ts`, `brahma-console/[id]`, `calliope/[id]`, `turn.ts`, and the character's chats page (a count and three lines per chat).
+- Needs: S13.P16, S7.P14 (edit, delete and re-attribute have left these routes for `lib/chat/lines/`, and are converted there). The sweeps of S5 come later and move what this phase leaves.
+- Gate: the baseline loses these entries.
+
+**S13.P18 — Transcript reads in the turn and the jobs.** Flags n. Size medium, risk medium.
+- What: turn state from headers in `participant-resolver.service.ts`, `turn-orchestrator.service.ts`, `message-finalizer.service.ts`, `lib/storyteller/round.service.ts` and `autonomous-room-turn.ts`. `calculateTurnStateFromHistory` takes `MessageHeader`. The reader in `queue-service.ts` that finds where a finished pass read to, and `prospero-notifications/writer.ts`, follow.
+- Needs: S13.P16, S7.P24 (the turn state with its parked seats), S7.P25 (a turn's close reads fresh).
+- Tests: the turn-manager suites pass unchanged. A new case runs one Salon turn on real SQLite and records how many times the transcript is read whole, so that a later change that adds one is seen.
+- Gate: the baseline shrinks.
+- Docs: `salon-turn.md`.
+
+**S13.P19 — The other transcript reads.** Flags n. Size medium, risk low.
+- What: ids only (`lib/memory/extraction/cursors.ts`, the check in `queue-service.ts`, three in `lib/import/quilltap-import`); one message (`established-fact-memories.ts`); tails through `readTailUntil` (`title-update.ts`, `scene-picture/prepare.ts`, `image-generation-handler.ts`, `scene-state-tracking.ts` on its first pass); headers (`scene-close/resolve.ts`, `chunk-embedding-text.ts`).
+- Needs: S13.P16, S7.P12. The replay door has replaced the import loops by then; what still wants only the ids is converted.
+- Tests: `transcript-tail.test.ts`: the last 20 room lines equal `extractRoomConversation(all).slice(-20)` over transcripts full of whispers and staff lines.
+- Gate: every entry left in the baseline has a reason, and the test fails on one without.
+
+**S13.P20 — Chat lists in the routes.** Flags B. Size medium, risk medium.
+- What: `listRows` and the counts in `chats/route.ts`, `ui/search`, `tags`, `tags/[id]`, `system/autonomous-rooms`, `projects/[id]/actions/chats.ts` and the character's chats, and `home-data.service.ts`. The page is cut before enrichment, so `enrichChatsForList` sees only what will be shown.
+- Needs: S13.P16.
+- Tests: `chats-list-pages.test.ts`: with excluded tags on a chat and on a seated character, a page of 12 holds 12; the home page's chats are the same as before.
+- Gate: the ratchet on `chats.findAll` shrinks.
+- Docs: API.md's note on `limit`. CHANGELOG: the lists open faster.
+
+**S13.P21 — Chat lists in the services and jobs.** Flags n. Size medium, risk medium.
+- What: the danger scan, the two schedule ticks (on the partial indexes), `reconcileAutonomousRunsAtStartup`, `scheduled-maintenance.ts`, `lib/history/sweep.ts`, `catchup.ts`, `collapse-stale-chat-assets.ts`, `lib/research`, `brahma-lookup-handler.ts`, `chat-window.ts`, and the callers of `findByCharacterId` that need no heavy column.
+- Needs: S13.P16, S4.P16 (the history sweep runs in the server). The schedule tick stays in the job child; S4 does not move it.
+- Tests: the suites of each, and a case that the tick reads no Salon chat.
+- Gate: the ratchet on `chats.findAll` holds only the readers §5.4 allows.
+
+**S13.P22 — A store is asked for its paths.** Flags n. Size large, risk medium.
+- What: §5.7, in `lib/mount-index` (14 files) first, as one commit, then the tools, photos, archive and the character's stats as another. `findByMountPointId` is deleted.
+- Needs: S13.P15. S8.P27, S9.P16 and S10.P13 need this phase. It converts the present code, and they rewrite some of these files afterwards.
+- Tests: `doc-mount-link-listing-real-sqlite.test.ts`: `under` with a folder whose name begins another's, with other letter case, and at the root; `listLinks` equals the old rows without the text. The document search and scheduler suites pass unchanged.
+- Gate: `store-listing.test.ts` fails on the old name, and on `listLinksWithText` outside the four files. S9.P16 removes that method and its four entries.
+- Docs: `document-stores.md`.
+
+**S13.P23 — Memories without their vectors.** Flags B. Size medium, risk medium.
+- What: `findByCharacterId` goes. Deleting, archiving and wiping read ids; the rename and the exports read light columns in batches; reindex reads ids and vector lengths; refit reads text in batches; the Commonplace search reads ids and matched columns and loads one page.
+- Needs: S13.P14, S13.P15, S11.P12 (the wipe), S14.P14 (the export). Those two own the work around these reads. The export keeps S1.P10's rule: a row it had to skip is named, through `onSkipped`.
+- Tests: `memories-reads-leave-vectors.test.ts`: each path selects no `embedding`. An export still carries what it carried: `ndjson` golden files are unchanged.
+- Gate: `count-by-length.test.ts` and `heavy-columns.test.ts` cover the new readers.
+- Docs: `memory.md`.
+
+**S13.P24 — Long loops in memory, jobs and start-up.** Flags n. Size medium, risk medium.
+- What: the unbounded loops left in `lib/memory`, `lib/background-jobs`, `lib/startup`, `lib/scene-close` and `lib/history` use `forEachRow`. Each converted loop that writes is checked against §5.5's rule, and the commit says so. The chunk measure in `reconcile-conversation-rendering.ts` runs in batches.
+- Needs: S13.P14, S4.P25 (memory writes have left the job child, so each loop is judged where it now runs).
+- Tests: for each loop that writes, a case in which another writer changes a row during a yield, and its change is kept.
+- Gate: the baseline in `row-loops.json` shrinks; what stays has a reason.
+
+**S13.P25 — Long loops everywhere else.** Flags n. Size large, risk medium.
+- What: the same for `lib/mount-index` (the folder move among them), `lib/files`, `lib/photos`, `lib/services`, `lib/tools`, `server/routes`; then, as a second commit, the reading loops of `lib/export` and of what S14.P26 left in `lib/backup`. The restore is not touched.
+- Needs: S13.P14, S13.P22, S8.P27 (the folder move in the volumes), S14.P26 (the backup's page readers).
+- After it: the second by-hand pass of §7. It may be deferred.
+- Tests: as P24. A folder move of 500 files lets a timer fire, and a file added during the move is not lost.
+- Gate: `row-loops.json` has a reason on every line.
+
+**S13.P26 — `doc_list_files` has an end.** Flags B. Size small, risk low.
+- What: the tool prints at most 1,000 entries, in path order. `doc_grep` reads the same enumerator and has no such limit. It says how many more there are and how to narrow the listing.
+- Needs: S10.P13 (the one enumerator, which stands on S13.P22).
+- Test first: a store of 1,200 files lists 1,000 and names 200 more; a store of 1,000 says nothing about more.
+- Docs: `help/document-editing-tools.md`. CHANGELOG.
+
+**S13.P27 — An index on a memory's source message, if it is needed.** Flags M C. Size small, risk low.
+- What: this phase runs only if S7.P14's measurement on the scratch instance takes more than 100 ms. The migration `add-memories-source-message-index-v1` creates `idx_memories_sourceMessageId` on `memories("sourceMessageId")` where the column is not null. It changes no row. It needs an entry in `PRETTY_LABELS` in the house voice, and the bootstrap snapshot, DDL.md and the CLI's migration list (`npm run build:cli-migrations`) follow. **The run stops for the owner.**
+- Needs: S7.P14, with its measurement recorded. At 100 ms or under, this phase is struck and §9 says so. If the measurement is deferred, only this phase waits for it.
+- Tests: the migration on an old database and twice in a row; `schema-snapshot.test.ts`.
+
+**S13.P28 — No `findAll` on a large table.** Flags n. Size small, risk low.
+- What: §5.4, Whole-table reads. The remaining callers use `readEvery()`. `searchByContent`, `findWithEmbeddingsForChats` and any finder without a caller go.
+- Needs: S13.P20, S13.P21, S13.P22, S13.P23, S1.P10 (`readEvery()`), S1.P28 (the strict twin has gone).
+- Tests: a type case with `@ts-expect-error` on `chats.findAll()`.
+- Gate: `whole-table-reads.test.ts` becomes the list with reasons.
+- Docs: `data-and-jobs.md`, `DATABASE_ABSTRACTION.md`, `TESTING_GUIDE.md` (its examples mock `findAll`).
+
+## 7. Tests and gates
+
+| Gate | Phase | Fails on |
+|---|---|---|
+| `__tests__/unit/lib/files/file-uses-read.test.ts` | P4 | a transcript read to find a file's uses or a chat's files |
+| `__tests__/unit/architecture/bare-fetch.test.ts` | P10 | a server `fetch` with no signal, off its list |
+| `__tests__/unit/architecture/row-loops.test.ts` | P14; tightened P24, P25 | a repository call in a plain loop above the baseline, a stale entry, and at the end an entry with no reason |
+| `__tests__/unit/lib/database/heavy-columns.test.ts` | P15 | a BLOB or compressed column that is not declared heavy; a name that is no column |
+| `__tests__/unit/architecture/count-by-length.test.ts` | P15 | a list read only to take its length |
+| `__tests__/unit/architecture/whole-transcript-reads.test.ts` | P16; tightened P17 to P19 | `chats.getMessages(` above the baseline |
+| `__tests__/unit/architecture/whole-table-reads.test.ts` | P16; tightened P20, P21, P28 | a whole-table read of a large table off its list |
+| `__tests__/unit/lib/mount-index/store-listing.test.ts` | P22 | the old name; text read by anyone but the four, and by anyone after S9.P16 |
+
+Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `stripComments` (S17.P1), and is tested with a planted violation and with a comment that only names the pattern. Baselines may only shrink.
+
+**Speed is not asserted.** The tests count statements and look at what they select. CI machines differ too much for a time.
+
+**By hand, on the scratch instance**, before P1 and after P25: open the character list, the home page, the Console and the delete dialog, search from the top bar, post a line in the longest chat, and delete a character with many memories. The held-loop lines from P13 are the measure from then on. Both sets of numbers go in §9. Either pass may be deferred: it then goes under "Waiting on the owner" in the runbook, and the queue goes on. The first can still be taken later, from the commit before P1. The other pass on the scratch instance is P7's replay, which may be deferred as well. The measurement that decides P27 is S7.P14's.
+
+## 8. Decisions
+
+**The owner's, by number.** D1 (commit each phase; stop for a migration) applies to P27. D2 (scope) admits the client change in P12. D3 (an issue for each bug) covers the fourteen items. D4 (change the defaults) is why `findAll` leaves the large tables, and why a loop must say that it is small. D5 (rooms run in the server; the loop's delay is measured first) is what P13 serves, and why recall and admission are fixed early. D6 (failed reads throw) holds for every new read, and for the counters in P3.
+
+**Settled in this spec.**
+
+| Choice | Reason | Overrule before |
+|---|---|---|
+| A count that cannot be read leaves the stored count alone, until S3.P16 makes the line and its count one act. | The line is saved. A zero is wrong, and an error would make the caller post it twice. | P3 |
+| A damaged line counts as a visible message. | It is a line of the chat. SQL cannot validate a row. | P3 |
+| A chat line whose list of attachments cannot be read stops the delete of that chat's pictures. | The picture may be in it. S1.P2 and S6.P3 judge a doubt the same way: the picture stays. | P4 |
+| Global search leaves out memories whose character is gone. | Today it asks character by character, so it does too. | P6 |
+| At most 500 anchor hits join the recall pool, and at most 500 rows per word without vectors. | A name in 8,000 memories does not narrow anything. The replay shows whether it matters. | P7 |
+| The Conversations tab matches whole words, the last one by its beginning, and no longer searches posts by Quilltap's staff. | It is what the search bar does. Matching inside words means decompressing every message. | P9 |
+| The exact-phrase boost in a conversation search finds its candidates through the message index. | Otherwise every search decodes every chunk. The boost itself is unchanged. | P8 |
+| The Serper fallback is given a limit and not deleted. | Someone may still use the old variable. | P10 |
+| A failed plugin search is an error. | "No plugins found" is not true. | P10 |
+| `memories?messageId=` is retired and not repaired. | Nothing in the app or the CLI calls it. | P11 |
+| The Inspector loads older calls on request, 500 at a time. | Each log holds a whole request and reply. | P12 |
+| The held-loop warning is on in production, at 250 ms. | The bug reports come from there. It is the limit S3.P10 uses. | P13 |
+| The report lists what was open and does not claim to know the culprit. | A timer cannot know. | P13 |
+| The walker yields by time, 10 ms, and not by count. | Rows differ in size a thousandfold. | P14 |
+| A small loop stays a plain loop, with a reason in the baseline. | Making a loop over three seats yield adds gaps and gains nothing. | P14 |
+| `selectColumns` is protected. | Filters stay in the repositories, behind named methods. | P15 |
+| Title search stays in JavaScript over ids and titles. | SQLite would lose accented letters. | P16 |
+| The two readers that decide what a seat heard keep the whole transcript. | Old summaries are known only by their text, and a mistake shows a character what it must not see. | P16 |
+| `findAll` is removed from the large tables in favour of S1.P10's `readEvery()`, instead of being renamed. | Two names for "every row" would drift. This one also says what it skipped. | P28 |
+| Characters keep `findAll`. | The list needs text from their vaults, and there are hundreds and not tens of thousands. | P28 |
+| `doc_list_files` stops at 1,000 entries. | A model cannot use more, and the rest is one narrower call away. | P26 |
+| The parent-call door of the job child warns at 60 seconds and has no limit. | Some calls are long by nature, and the child dies with the server. | P10 |
+| No limit on vectors kept in memory. | Eviction adds the block this spec removes. | not built |
+
+## 9. Outcome
+
+Nothing has landed yet.

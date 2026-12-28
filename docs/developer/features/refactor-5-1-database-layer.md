@@ -1,0 +1,601 @@
+# Refactor 5.1 — The database layer: one transaction door
+
+**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S3 of the [5.1 backend refactor](refactor-5-1.md); its phases are queued in the [runbook](refactor-5-1-runbook.md). It gives the repositories a synchronous typed table layer and one unit of work, moves both async transactions onto it, replaces the two definitions of each table with one registry, and makes the filter language refuse what it cannot answer before shrinking it.
+
+Line numbers drift, so sites are named by file and symbol. The other specs are named S1 to S17; what each owns is in §3.
+
+## 1. The problem
+
+**A transaction is open to other writers.** `better-sqlite3` is synchronous, but the repositories are `async`, and `db.transaction` needs a synchronous body. So a group of ordinary repository writes that must land together has two choices today: raw SQL, or a transaction opened by hand around `await`s on the one shared connection. Two places do the second:
+
+- `applyPartition` (`lib/background-jobs/host/job-dispatcher.ts`) commits a job's writes. It runs `BEGIN IMMEDIATE`, awaits each replayed repository call, then `COMMIT`.
+- `withTransaction` (`lib/database/manager.ts`, through `SQLiteTransaction` in `lib/database/backends/sqlite/backend.ts`) has two callers: the overwriting chat import (`importChats`, `lib/import/quilltap-import/import-entities.ts`) and `UsersRepository.migrateUserId`.
+
+Any other promise chain that is runnable in the same microtask drain can write between two of those `await`s. Its writes join the open transaction and are undone if it rolls back. This has been reproduced. When two job results arrive together, `applyWritesAtomically` releases the apply chain, job B's transaction opens, and job A's `pumpClaim` claims job C inside it. If B's batch then fails, C's claim is rolled back while the job child is already running C. C is claimed again with the same attempt number, passes the stale-attempt check, and its writes are applied twice.
+
+The only guard is `watchForEventLoopYield` in the dispatcher. It is off in production, it runs after the fact, and it cannot see a microtask. The import has a comment instead.
+
+**Ordinary work goes without a transaction.** Because joining one is hard, multi-statement work mostly has none: `ChatsRepository.delete` (row, messages, annotations), `addMessage` (message, then the chat row), `ChatDocumentsRepository.update` (delete the twin, then update), `HelpDocChunksRepository.replaceForDoc`, `ConnectionProfilesRepository.delete`, `ChatInformsRepository.createBatch` and `markConsumed`, `WardrobeWearRepository.commitEquippedOutfit`. A failure between two statements leaves half the change.
+
+**Each table is defined twice.** The migrations and the bootstrap snapshot make the real tables. `generateDDL` (`lib/database/schema-translator.ts`) makes another version from the Zod schema the first time a repository is used, hidden by `IF NOT EXISTS`. A dropped table has come back this way once: `drop-resurrected-wardrobe-items-table-v1` exists to remove it. Column codecs (JSON, boolean, array) hang on the same first-use call, and BLOB and compressed columns are a third, hand-kept list in `initializeDatabase`. A collection fetched before its table was "ensured" returns JSON as text and may decode an unexpected buffer as an embedding.
+
+**The filter language is a second query dialect that can answer wrongly without failing.** `{ field: undefined }` means `IS NULL`, on deletes as well. `{ $or: [] }` and `{ tags: [] }` match every row. `updateOne` updates every match and reports one. `insertMany` binds by position using the first row's keys. `findOneAndUpdate({ upsert: true })` logs a warning and does nothing. `projection` is accepted and ignored.
+
+### Measures
+
+Non-test files. Line counts are `rg -n`; the rest name their method.
+
+| Finding | Measure | How counted |
+|---|---|---|
+| `.transaction(` in `lib/` and `server/` | 44 lines in 21 files, some of them comments | `rg` |
+| Calls of the synchronous main-database door | 16 of `runAtomicallyOnMainDb`, plus 2 of the private copy in `wardrobe-wear.repository.ts` | `rg`, read by hand |
+| Async transactions driven by hand | 2 | `rg` for `BEGIN` and `COMMIT` |
+| Repositories with a generated schema | 44: 33 on main, 9 on the mount index, 2 on the LLM logs | scratch script over the repository container |
+| Generated `CREATE TABLE`s that differ from the snapshot | 36 of 44 | scratch script: `generateDDL` in an in-memory database, `pragma_table_info` compared by column |
+| Schema fields with no column | none, except the store-resident fields of `projects` (21) and `groups` (6), which are stripped before a write | same script |
+| Tables in the snapshot | main 42, mount index 13, LLM logs 2 | same script |
+| Main tables outside those 33 repositories | 9: `chat_messages` and `api_keys` (a schema, reached through another repository) and 7 written with raw SQL, 4 of which have a row schema | same script |
+| Unique indexes and foreign-key tables on main | 12 and 14; generated DDL emits neither | same script |
+| `idx_<table>_createdAt` indexes on main | 35, of which 27 are named in no migration: they exist only because a repository was used | snapshot against `rg` |
+| Collection filters written as object literals | 223 calls; none has a value whose type can be `undefined`; 4 use a spread | TypeScript checker over `lib/` and `server/` |
+| Casts that switch filter checking off | 152 `as TypedQueryFilter`, 59 `as never`, `as QueryFilter` or `as UpdateSpec` | `rg` in the repositories |
+| Raw SQL beside the filters | 196 `.prepare(` and 76 `rawQuery` lines in the repositories | `rg` |
+| Operators with no caller | `$push`, `$pull`, `$addToSet`, `$unset`, `$ieq`, `$startsWith`, `$not`, `$regex`, `$and` | `rg` outside the backend |
+
+Issues this explains: #404 (first-use DDL in the job child), #414 (find-then-create with no unique index), #767 (indexes only a used instance has), #1020 and #1099 (an overwriting import that stopped partway).
+
+## 2. Goal
+
+- One way to open a transaction on any of the three databases: `unitOfWork(target, who, work)`. Its body is synchronous by type and at run time, and it nests as savepoints.
+- Ordinary repository writes can join it.
+- No `BEGIN` is driven by hand in server code. Nothing can write inside somebody else's transaction, because nothing else can run while one is open.
+- One registry says what tables exist, where, with what columns and codecs. A test compares it with the snapshot.
+- No statement creates or alters a table on the main database at run time, outside a named list of start-up steps.
+- A filter that names an unknown field, holds `undefined` or is empty where that is dangerous throws. The operators left are the ones in use, and they are checked by the compiler.
+
+## 3. Non-goals
+
+| Not here | Owner |
+|---|---|
+| Whether a failed read throws or falls back, what `safeQuery` may swallow, and the error for a damaged row | S1 |
+| Patch-only `update`, `mutate`, `updateIf`, JSON and list deltas, keyed doors | S2. S2.P5 builds its primitives on S3.P10's unit of work and table. |
+| Which jobs run in the child, the document overlays and replay rules, completion inside the apply transaction, typed outcomes, enqueue dedupe | S4 |
+| Status codes and route bodies | S5 |
+| Change events. This spec supplies `afterCommit` only. | S6 |
+| The line door, the transcript replay door, the Staff post door | S7 |
+| Writing to a store's files from a unit of work | S8 |
+| Mount-index schema, and making its tables when the database is opened | S9 |
+| Work that spans two databases | S11. SQLite gives no transaction across them here, and this spec does not pretend to. The job applier keeps the order it has today: the siblings commit inside the open main transaction (S4 §5.4). |
+| Which reads leave out heavy columns, yielding loops, transcript counters in SQL | S13. The table layer supplies the column select, and S13.P15 the list of heavy columns. |
+| The CLI's own transactions in `packages/quilltap` | S16 |
+| Typed fake repositories, and inverting older gates | S17 |
+
+Also left out on purpose:
+
+- **Raw SQL stays where it is the clearer tool**: joins, aggregates, full-text search, `qt_text()`. It gains the unit of work, not a query builder.
+- **The LLM-logs tables keep their first-use DDL.** A failed open of that file must not stop the server, and the file can be recreated while the main ledger says every migration has run.
+- **Store-backed writes cannot join a unit of work.** Projects, groups and characters keep fields in vault files, and a file write is not a row write.
+
+## 4. Known state
+
+**Verified by reading or by a script on 2026-12-28:** every count in §1. The driver is built so that an unknown quoted name is an error (`SQLITE_ERROR: no such column`), so the comment on `translateSort` that says SQLite reads it as a string is wrong for this driver. `better-sqlite3` nests `.immediate()` inside an open transaction as a savepoint, and throws when a transaction function returns a promise. The promise's own code has started by then, so the compile-time refusal matters too.
+
+**Run:** the double claim in L054, against the real dispatcher and queue on a throwaway instance: the third job was sent to the child twice in every run where the second job's batch failed, and once in every control run. The loss of a *completion* was not seen in those runs; it follows from the same mechanism and is fixed with it.
+
+**Traced only:** L055.
+
+**Why this is not worse today.** A web request normally starts in its own event-loop turn, and an apply body has no real wait in it, so the two do not interleave. That is luck, not a rule: one real wait added to any replayed method removes it.
+
+### Items
+
+| Id | Severity | Title | Site | Evidence | Phase |
+|---|---|---|---|---|---|
+| L054 | high | A job whose writes fail can undo another job's completion or claim, so that job runs twice | `lib/background-jobs/host/job-dispatcher.ts`: `applyPartition`, `applyWritesAtomically`, `handleChildJobResult`, `pumpClaim` | run (the claim); traced (the completion) | S3.P1; made impossible by S3.P18 |
+| L055 | low | An Inform that was not stored leaves its record in the transcript | `server/routes/v1/chats/[id]/actions/inform.ts`: `handleInform`; `lib/database/repositories/chat-informs.repository.ts`: `createBatch` | traced | S3.P2 |
+
+### Further candidates, not verified
+
+| Candidate | Site | Status | Where it is dealt with |
+|---|---|---|---|
+| A failed set-up of the messages collection is swallowed; every message then fails validation and the transcript reads as empty | `ChatsRepository.ensureMessagesCollectionInitialized` | unverified | S3.P7 deletes the method |
+| `insertMany` puts a value in the wrong column when two rows have different optional keys | `SQLiteCollection.insertMany` | unverified as a live bug: its one caller builds uniform rows | S3.P3 |
+| A corrupt compressed value is answered as the raw bytes, and a later whole-row update stores that | `blobToText`, `lib/database/text-compression.ts` | unverified | S3.P10 gives the table layer a strict decode; S3.P20 and S3.P22 move the repositories that hold compressed columns onto it. S1.P9 owns the error callers see |
+| A vector embedded again during a wait is overwritten by the old one, shortened | `reapplyTable`, `lib/embedding/reapply-profile.ts` | unverified | S3.P4, which owns it for S1 and S2 as well; an issue is filed only if its test fails first |
+| A job of a type this build does not know is claimed, then fails validation, and is retried until dead | `BackgroundJobsRepository.claimNextJob` | unverified | S4.P9: a payload that does not parse is given up at the claim |
+| Editing a message answers 404 when the database write failed | the message edit route | unverified | S1.P12 |
+
+## 5. Design
+
+Everything new in `lib/` is under `lib/database/`, which `architecture/layers.json` puts in the data layer. No layer entry changes.
+
+### 5.1 The unit of work
+
+`lib/database/unit-of-work.ts`:
+
+```ts
+/** Refuses a body that is, or may be, a promise. */
+type NotAPromise<R> = [Extract<R, PromiseLike<unknown>>] extends [never] ? unknown : never
+
+export interface UnitOfWork {
+  readonly target: RepositoryDbTarget            // 'main' | 'mountIndex' | 'llmLogs'
+  /** The raw connection, for SQL the table layer does not write. */
+  readonly db: DatabaseType
+  /** The typed table; a table of another database does not compile. */
+  table<D extends TableDefinition>(definition: D): Table<RowOf<D>>
+  /** Runs once the outermost transaction has committed; dropped if this level rolls back. */
+  afterCommit(fn: () => void): void
+}
+
+export function unitOfWork<R>(
+  target: RepositoryDbTarget,
+  who: string,
+  work: (tx: UnitOfWork) => R & NotAPromise<R>,
+): R
+```
+
+Rules:
+
+- **It is synchronous.** An `async` body, or one that may return a promise, does not compile. If a cast gets one through, the driver throws and the transaction rolls back.
+- **It nests.** The outermost call runs `BEGIN IMMEDIATE`. A call inside another on the same database is a savepoint, so a caught failure inside undoes only the inner part.
+- **A handle dies with its level.** Using `tx` after its call has returned throws `UnitOfWorkClosedError`. This catches a handle kept by a callback.
+- **It throws on failure**, always, whatever fallback scope it is in. There is no fallback argument.
+- **`afterCommit`** callbacks run in order, after the outer `COMMIT` and before `unitOfWork` returns. A callback that throws is logged at error and the rest still run: the data is already saved. This is where hints and cache drops go. S6.P13 builds its change events on it.
+- **Units on two databases may nest, and stay separate.** Each has its own `COMMIT` and its own `afterCommit` list. An inner unit on another database that throws takes the outer one down with it; one that has committed stays committed if the outer one then fails. Only work that can be repeated may be written this way. The job applier is the one caller (§5.6).
+- **It refuses where it cannot be right.** In the job child (`isJobChild()`, whose connections are read-only) and in a dry scope (`isInDryScope()`, except for the LLM logs) it throws before `BEGIN`, naming `who`.
+- **It says how long it held the thread.** A debug line with `who`, target, depth and duration; a warning over 250 ms.
+
+Real I/O is refused by refusing `await`, and there is no exception. A synchronous disk call would still compile, so the rule is written in the rules file too: files are read before a unit opens and written after it commits. The one caller that broke it, the staged-file rename in the job applier, has no writer left and is deleted by S4.P8.
+
+The open level is kept per connection in a `processSingleton` (`database.unitOfWork`), as the platform rules ask.
+
+`runAtomicallyOnMainDb`, `WardrobeWearRepository.runAtomically`, and the three helpers in `backends/sqlite/client.ts` that nobody calls (`withTransaction`, `withImmediateTransaction`, `withExclusiveTransaction`) are deleted. `requireMainDb` stays for reads.
+
+### 5.2 The table layer
+
+`lib/database/table.ts`. A `Table<Row>` is made from a registry entry and an open connection. All methods are synchronous and all throw.
+
+```ts
+export interface Table<Row> {
+  get(id: string): Row | null
+  getStored(id: string): { row: Partial<Row>; unreadable: readonly UnreadableColumnError[] } | null
+  select(where: Where<Row> | AllRows): Row[]
+  select<K extends keyof Row>(where: Where<Row> | AllRows, o: SelectOptions<Row> & { columns: readonly K[] }): Pick<Row, K>[]
+  select(where: Where<Row> | AllRows, o: SelectOptions<Row>): Row[]
+  count(where: Where<Row> | AllRows): number
+  insert(row: Row): void
+  insertAll(rows: readonly Row[]): number
+  updateById(id: string, set: Partial<Row>): boolean
+  updateWhere(where: Where<Row> | AllRows, set: Partial<Row>): number
+  increment(id: string, by: NumericPatch<Row>, set?: Partial<Row>): boolean
+  deleteById(id: string): boolean
+  deleteWhere(where: Where<Row> | AllRows): number
+}
+export const ALL_ROWS: unique symbol
+```
+
+- `SelectOptions` has `orderBy`, `limit`, `offset`, `columns` and `onUnreadable`. A column that `columns` does not name is neither read nor decoded. Which columns are heavy is S13.P15's list; it becomes a `heavy` list on the table's definition.
+- `Where<Row>` keeps the object-literal form the repositories use today, so converting a caller is mostly deleting a cast. Per field: a value, `null`, or `$in`, `$nin`, `$ne`, `$lt`, `$lte`, `$gt`, `$gte`, `$exists`, `$contains`. Across fields: `$or`. A `$eq` is written as the plain value.
+- Two operators replace meanings that depend on the column kind today: `$hasAny` for a JSON list (`tags`, `keywords`), and `$hasMatch` for a list of objects (`participants` by `characterId`).
+- `$expr`, dotted paths (`payload.chatId`), and `$like` are not carried over. Their callers use `whereSql(text, params)`, a fragment that can be placed in a `Where`. Only `background-jobs`, `chats` and `characters` need it.
+- The empty object is refused by `updateWhere` and `deleteWhere`. A caller that means every row says `ALL_ROWS`.
+- `undefined` in a `where` throws. `undefined` in a `set` means "leave this column alone", and `null` clears it. At the repository, S2.P4's rule is that a field *named* with `undefined` is cleared, as it is today; the base turns that into `null` before it reaches the table, so the two rules do not meet.
+- `insertAll` prepares one statement per distinct set of keys, never one for all.
+- Decoding is strict: JSON or compressed bytes that cannot be read throw `UnreadableColumnError` (table, column, row id; never the value). It extends S1.P9's `UnreadableError`, and S2.P5's `mutateJson` throws the same class. Rows are not validated here: the repository validates.
+- One bad row must not empty a list (S1's rule). `onUnreadable(error)` leaves the row out and tells the caller, and the base list finders pass it, so an undecodable row is treated as an invalid one: left out, with one warning. Without the option, `select` throws. `get` always throws.
+- `getStored(id)` answers the row with the columns that would not decode left out and named beside it. Only S1.P11's `readForUpdate` uses it, so a patch that replaces a damaged column can still land.
+- The legacy `userId` column is still filled at the insert (`withLegacyOwner`).
+
+SQL is built in one file, `lib/database/table-sql.ts`, from the parts of `query-translator.ts` that remain. Codecs live in `lib/database/table-codec.ts`, taken from `hydrateRow` and `documentToRow`.
+
+### 5.3 The registry
+
+`lib/database/tables/` has one file per area (`chats.ts`, `characters.ts`, `memory.ts`, `jobs.ts`, `settings.ts`, `help.ts`, `mount-index.ts`, `llm-logs.ts`) and `index.ts`, which exports `ALL_TABLES`.
+
+```ts
+export const chatMessages = defineTable({
+  name: 'chat_messages',
+  database: 'main',
+  schema: ChatMessageRowSchema,
+  compressed: ['content', 'opaqueContent', 'description'],
+  booleans: ['isSilentMessage', 'isEstablishedFact'],
+  extraColumns: ['context'],
+})
+```
+
+- `blob`, `compressed` and `booleans` are typed as keys of the schema.
+- `booleans` names a boolean column whose schema type hides it. Two columns need it, both on `chat_messages`: they are a union of a boolean and a number, so today only the name guess below decodes them.
+- `extraColumns` names a column the schema leaves out: the legacy `userId`, and the six columns of `chats` that were kept out of the schema so that a whole-row update could not rewind them. S2.P4 removes that danger, but they stay outside, because what is outside the schema does not travel in an export or a backup. S6.P16's four columns on `chats` join the list for the same reason.
+- A definition describes the stored row. So `projects` and `groups` are registered with `ProjectRowSchema` and `GroupRowSchema`, which already match their columns, while their repositories go on validating the whole entity.
+- `held_mail`, `chat_wardrobe_history`, `chat_avatar_timeline` and `chat_disguise_timeline` already have row schemas that match, and are registered with them.
+- A table with no schema is `defineRawTable({ name, database, columns })`: `instance_settings`, `chat_messages_fts`, `chat_messages_fts_map`, and on the mount index `doc_mount_blobs`, `doc_mount_link_aliases`, `doc_mount_link_meta` and `doc_mount_link_subjects`.
+- `ChatMessageRowSchema` moves out of `chats-messages.ops.ts` to `lib/schemas/`, so that the registry imports no repository.
+- Codecs are worked out by `defineTable` at import, with today's `classifySchemaColumns`. There is no registration step, so there is no moment at which a table is known but its codecs are not.
+- **A new table is an entry here first.** Its migration creates it, and its definition goes into the file for its area; the check of S3.P6 fails until both are there. Its other answers are given elsewhere: its wipe rule (S11.P12), its realtime declaration (S6.P8), its arrival in an import and a restore (S14.P20), and `DDL.md` with the bootstrap snapshot. The phase that adds the table lists all five. If it lands before S3.P5, S3.P5 adds the definition with the rest.
+
+Repositories pass their definition to `super(...)` in place of a table name, and keep their own schema for validation where it is wider than the row.
+
+**Deleted:** `registerBlobColumns` and `registerCompressedColumns` on the backend and the manager, the hand-kept list in `initializeDatabase`, the `registerBlobColumns` calls in four repositories, `ensureMessagesCollectionInitialized`, decoding a boolean by its name (`key.startsWith('is')`), and the "unexpected buffer is an embedding" branch.
+
+### 5.4 No table is made on the main database at run time
+
+- `ensureCollection` and its callers are deleted. `generateDDL` stays for the dedicated databases. S9.P17 makes the mount-index tables when the database is opened, and then only the LLM logs use it. `compareSchemas`, `generateAlterStatements` and `SchemaDiff`, which only a test uses, go.
+- **A migration must come first.** `add-created-at-indexes-v1` creates the 35 `idx_<table>_createdAt` indexes, from a frozen list, wherever the table exists and the index does not. Until now an upgraded instance got them by being used. It changes no row.
+- The start-up check `verifyStructuralTables` covers every registered main table, not one. A missing table or column is logged once and reported by `/api/health`, as it is for the mount index. It does not stop the start.
+
+What is lost: a main table deleted by hand used to come back empty. Now its reads fail and the health check says which table. That is the safer answer, since the table that came back had none of its unique indexes or foreign keys.
+
+### 5.5 How a repository write joins
+
+Every repository write gets a synchronous core that takes the open unit of work. The async method becomes a thin wrapper:
+
+```ts
+createSync(tx: UnitOfWork, data: NewRow<T>, options?: CreateOptions): T
+updateSync(tx: UnitOfWork, id: string, patch: Partial<T>): T | null
+deleteSync(tx: UnitOfWork, id: string): boolean
+
+async create(data, options) {
+  return this.safeWrite(() => unitOfWork(this.dbTarget, this.who, (tx) => this.createSync(tx, data, options)), …)
+}
+```
+
+`safeWrite` is S1.P9's wrapper: it logs and rethrows, and takes no fallback.
+
+A caller that needs several writes to land together:
+
+```ts
+unitOfWork('main', 'Inform', (tx) => {
+  repos.chatInforms.createBatchSync(tx, batch)
+  repos.chats.addMessageSync(tx, chatId, record)
+})
+```
+
+- **An override must not be skipped.** 17 classes override `create`, 15 `update` and 13 `delete`, mostly to add a guard. Moving the body into the `Sync` form is what converts a class. Until then, calling the base core on a class that overrides only the async form throws `NotJoinableError`. The unconverted classes are a list in the gate that can only shrink.
+- `AbstractStoreBackedRepository` cannot join a create or an update, because those also write vault files: its `createSync`, `updateSync` and `deleteSync` always throw. It has one door for the row alone, `deleteRowSync(tx, id)`, which its own `delete` uses before the clean-up in the other databases. S11.P17 and S11.P19 call it from their commit. `CharactersRepository.replaceWith` keeps its own unit around its rows.
+- The name rule: a method ending in `Sync` takes a `UnitOfWork` first and is parent-only. `classifyRepositoryMethod` gains the kind `parentOnly`. The job child's proxy and the dry scope throw on it, where the `create` prefix would otherwise have had it buffered.
+- Hints published after a write move into `tx.afterCommit`, so a rolled-back write is never announced.
+- The cores make no decision about a chat's lines, seats or turns. S7 shapes its line door on them (S7.P13) and opens no transaction of its own.
+- `upsertByKey` becomes a find and an insert in one unit of work, so its keyed lock and its re-read after a lost race go. The three repositories that still do it by hand use it: `embedding-status` (`upsertStatus`), `conversation-chunks` (`upsert`) and `owner-doc-mount-links` (`link`). S1.P27 converts the fourth, `tags`. The table's unique index stays as the backstop.
+
+### 5.6 The two async transactions
+
+They cannot become synchronous on the first day, because everything they call is async. They change in three steps.
+
+**Step 1: a turn on the connection (P1).** `lib/database/connection-turn.ts`:
+
+```ts
+export function withConnectionTurn<R>(target: RepositoryDbTarget, who: string, work: () => Promise<R>): Promise<R>
+```
+
+One keyed lock per database (`createKeyedLock('database.connection-turn')`), held from `BEGIN` to `COMMIT`. An `AsyncLocalStorage` marks the holder, so a nested call by the same chain runs at once instead of waiting for itself. The mark is dead once the turn ends, so work the holder started and left behind waits like anybody else. The dispatcher's own row writes take a turn too: the claim, completion, failure, and the orphan and stuck resets. A claim can then no longer land in another job's transaction.
+
+This turn is the only queue for the purpose. S4.P10 takes it for the changes it adds (a hand-back, a deferral) and builds no second one; what S4.P10 adds is completion as the first statement of the transaction.
+
+S4.P10 also makes the main transaction the outermost, with the mount index and the LLM logs inside it. So turns nest in one order, main, then mount index, then LLM logs. Asking for an earlier one while holding a later one throws, since two chains doing it both ways round would wait for each other for ever.
+
+The work that follows a commit (`trackPostCommit`) and calls from the child (`dispatchHostRpc`) do real I/O, so they must not hold a turn. They start in their own event-loop turn (`setImmediate`) instead, and so cannot begin in the same drain as an apply body.
+
+A turn delays a claim; it never drops one. Work that holds a turn for ten seconds is logged as a warning with its name.
+
+**Step 2: one door for both (P4).** `lib/database/async-transaction.ts` exports `withAsyncTransaction(target, who, work)`: a turn, `BEGIN IMMEDIATE`, the body, `COMMIT`, or a rollback that copes with SQLite having ended the transaction itself. `applyPartition` and the import use it. It nests across databases in the order above. It carries the event-loop watch, now on in production too, and it logs at error when a collection writes on the connection from outside the holding chain. That line reports; it does not wait. Waiting there could deadlock: the holder may be waiting for a keyed lock that the waiter owns. `afterCommit` callbacks from a unit of work inside it are held until it commits.
+
+**Step 3: synchronous bodies (P17, P18).** The import and the applier become `unitOfWork` bodies, and `withAsyncTransaction`, `withConnectionTurn`, `withTransaction`, `SQLiteTransaction` and the watch are deleted.
+
+The applier is one unit of work on the main database. Its first statement is S4.P10's completion of the row. The mount-index writes and the LLM-log writes are each a unit of their own inside it, and then come the main writes and the jobs asked for (S4.P13). A failure in any of them rolls the main unit back.
+
+Each write the child may still send, the ones S4.P7 sends at once included, has an entry in `lib/background-jobs/host/replayable-writes.ts`:
+
+```ts
+export const REPLAYABLE_WRITES = {
+  'backgroundJobs.requestJob': (tx, args) => …,
+  // one entry per method the child may send
+} satisfies Record<string, (tx: UnitOfWork, args: readonly unknown[]) => unknown>
+```
+
+A method without an entry is refused in the child, when it is buffered, not in the parent after the job has done its work. This is possible only after S4 has taken documents, folders and open documents (S4.P18 to S4.P20) and memories (S4.P25) out of the child. There is no entry for a store-backed write: S4.P18 turns the two that were left, `characters.update` in the head-and-shoulders backfill and `projects.update` for a project's background, into host calls, or moves their handlers to the server.
+
+### 5.7 Hardening, then shrinking, the filter layer
+
+Hardening (P3) changes the existing translator, so every caller is covered before anything is converted:
+
+| Shape | Today | After |
+|---|---|---|
+| `undefined` as a filter value, at any depth | `IS NULL` | `QueryTranslationError` naming table and field |
+| `{ $or: [] }` | every row | no row |
+| `{ field: [] }` | every row | `QueryTranslationError` |
+| a field that is not a column, in a filter or a `$set` | an SQLite error a fallback can hide | `QueryTranslationError`, which `safeQuery` always rethrows; same live-column check as `sort` |
+| `null` against a field of an object list | no row in one spelling, a match in the other | `QueryTranslationError` |
+| `updateOne` matching two rows | both updated, one reported | throws before writing |
+| `insertMany` with differing keys | values in the wrong column, or a bind error | one statement per key set |
+| `upsert: true` | a warning and `null` | option removed |
+
+`updateOne`, `deleteOne` and `findOneAndUpdate` also stop awaiting between their own statements. `updateOne`'s first read becomes `SELECT "id" … LIMIT 2`, where today it reads and decompresses the whole row.
+
+Shrinking (P4 on) removes the operators nobody uses, then converts callers to `Table` by group (P19 to P22), then deletes `DatabaseCollection`, `SQLiteCollection`, `QueryFilter`, `TypedQueryFilter`, `UpdateSpec` and `query-translator.ts` (P23).
+
+`isUniqueConstraintError` (`lib/database/sqlite-errors.ts`) also answers true for a NOT NULL, CHECK or foreign-key failure. P3 narrows it to `SQLITE_CONSTRAINT_UNIQUE` and `SQLITE_CONSTRAINT_PRIMARYKEY`. The overwriting import asks a different question of it ("is this row at fault?"), so it gets `isConstraintError`. Both belong to S3.P3, which lands before S1.P9; S1.P9 adds `classifyDatabaseError` beside them and does not narrow anything again.
+
+### 5.8 Gates
+
+| Gate | Fails on | Phase |
+|---|---|---|
+| `__tests__/unit/architecture/transaction-door.test.ts` | `BEGIN`, `COMMIT` or `ROLLBACK` run as a statement, or `.transaction(` called, outside `unit-of-work.ts` and a baseline that may only shrink; a stale baseline line | P4; tightened P12, P13, P17, P18; empty once S9.P12 has converted `lib/mount-index` |
+| `__tests__/unit/lib/database/table-registry.test.ts` | a snapshot table not in the registry, or the reverse; a schema field with no column; a column in neither the schema nor `extraColumns`; a stale `extraColumns` entry | P6 |
+| `__tests__/unit/architecture/no-runtime-ddl.test.ts` | `CREATE`, `ALTER` or `DROP` in `lib/` or `server/` outside an allowlist with reasons: `version-guard.ts` and `pepper-vault.ts` (both run before the migrations), `chat-message-fts.ts` (the start-up index repair), the DDL modules migrations import, and the dedicated-database files | P9 |
+| `__tests__/unit/architecture/sync-writers.test.ts` | a `Sync` repository method whose first parameter is not a `UnitOfWork`; an unconverted override not in the baseline; a stale baseline line | P14 |
+| `__tests__/unit/architecture/table-filters.test.ts` | a `collection.*` call or a filter cast in a repository not in the baseline | P19; empty at P23 |
+
+Each gate is tested with a planted violation and with a comment that only names the forbidden word.
+
+### 5.9 The five questions
+
+1. **What can change while this runs?** Inside a unit of work, nothing: it cannot await. A value read before one opens may be stale, so a write that depends on a read does that read inside.
+2. **What if a step fails?** The whole unit rolls back and throws. Nothing is announced, because `afterCommit` has not run. An undecodable column is an error, not a default.
+3. **Who else writes this?** The main process is the only writer. Every writer ends at `unitOfWork`, and the gate finds a second door. The CLI's direct writes are S16's.
+4. **Where else does this run?** In the job child and in a dry scope it refuses. A migration has its own connection and does not use it. A row an older version wrote is decoded by the same codecs, which still read plain text in compressed and BLOB columns.
+5. **Zero, two, many, huge, slow?** Empty and ambiguous filters are §5.7. A long unit holds the server's one thread, as an apply does today; the warning at 250 ms finds it, and S13 bounds the work.
+
+## 6. Phases
+
+Every phase leaves `npm run lint`, `npx tsc`, `npm run typecheck:tests`, and the unit and integration suites green. Every phase that changes behaviour or a rule adds a CHANGELOG line; neutral phases add one only if a developer would look for it.
+
+A live proof is a pass on the scratch instance V4test. Every one named here may be deferred: it then goes under "Waiting on the owner" in the runbook and the queue carries on. No phase here edits `lib/backup/restore/restore.ts`; the repository methods it calls keep their names, and its steps keep their places.
+
+### S3.P1 — A claim or completion cannot land in another job's transaction
+
+- **What:** `lib/database/connection-turn.ts` (§5.6 step 1). In `job-dispatcher.ts`: `applyPartition` takes a turn from `BEGIN` to `COMMIT`; `claimNextJob` in `pumpClaim`, every `markCompleted` and `markFailed` (`dispatchJob`, `handleChildJobResult`, `abandonInFlightJobs`), the orphan reset and the stuck sweep take one too; `markCompleted` runs before the apply chain is released; turns nest in the order main, mount index, LLM logs, and the other way round throws; `trackPostCommit` work started after an apply begins on its own event-loop turn. In `processor-host.ts`, `dispatchHostRpc` begins on its own turn, inside `trackParentWork` so that shutdown still waits for it.
+- **Needs:** nothing. This phase owns the turn: S4.P10 uses it, and S3.P18 deletes it.
+- **Closes:** L054.
+- **Failing test first:** `__tests__/integration/lib/background-jobs/apply-does-not-undo-other-jobs.integration.test.ts`, on a real throwaway instance: jobs A and B finish together, C waits, B's batch fails on its last write. C is sent to the child once, its row is `PROCESSING` with one attempt, A is `COMPLETED`, and none of B's writes remain. Cases with 1, 6 and 25 writes before the failure, and a control with none failing. A second case checks that no claim or completion starts while `db.inTransaction` is true. If the completion half passes on HEAD, only that half is struck and this spec says so.
+- **Also:** `__tests__/unit/lib/database/connection-turn.test.ts`: order, re-entry, work left behind by a finished holder waits its turn, a failed holder does not jam the next, the two databases do not wait for each other, a turn asked for in the wrong order throws.
+- **Docs:** `BACKGROUND_JOBS_CHILD.md` (the apply section), `rules/data-and-jobs.md` (Background jobs).
+- **Flags:** B. **Size** medium, **risk** medium. **Live proof:** deferrable: several jobs at once, one made to fail.
+
+### S3.P2 — An Inform is stored before its record is posted
+
+- **What:** `ChatInformsRepository.createBatch` validates every row and writes them with one `insertMany`, which is one transaction. `handleInform` makes the record's message id first, stores the batch carrying it, and only then posts the record; `postInformRecord` takes an optional `messageId`. If the record cannot be posted, the informs still deliver, as now, and a new `clearRecordMessage(batchId)` empties the id so that no row names a message that does not exist.
+- **Needs:** nothing.
+- **Closes:** L055.
+- **Failing test first:** `__tests__/integration/server/inform-not-stored.integration.test.ts`: a trigger makes the second `chat_informs` insert fail. The transcript has no new message and no inform row is left. After the trigger is dropped, the same request leaves one record and one full batch. A third case makes the record fail and checks that the batch stands with an empty `recordMessageId`.
+- **Docs:** CHANGELOG. `help/` describes what an Inform does, not how it fails, so no page changes.
+- **Flags:** B. **Size** small, **risk** low. **Live proof:** none.
+
+### S3.P3 — The filter layer refuses what it would answer wrongly
+
+- **What:** the table in §5.7, in `query-translator.ts`, `backend.ts` and `interfaces.ts`; the narrower `isUniqueConstraintError` and the new `isConstraintError` in `sqlite-errors.ts`, with the import's two callers moved to the second. The wrong comment on `translateSort` is corrected.
+- **Needs:** nothing. It lands before S1.P9, which adds `classifyDatabaseError` beside the narrowed function.
+- **Closes:** no ledger item.
+- **Tests:** `isUniqueConstraintError` is false and `isConstraintError` true for a NOT NULL, a CHECK and a foreign-key failure, and an overwriting import still reports a row with such a failure and goes on. One case per row of the table in `queue-and-translator-real-sqlite.test.ts`, each seen to fail first. The 4 filters with a spread and the filters passed as variables are read by hand, since the checker cannot clear them.
+- **Docs:** `DATABASE_ABSTRACTION.md`, `rules/data-and-jobs.md` (Repositories).
+- **Flags:** none. **Size** medium, **risk** medium. **Live proof:** none.
+
+### S3.P4 — One door for the two async transactions; the unused operators go
+
+- **What:** `lib/database/async-transaction.ts` (§5.6 step 2). `applyPartition` and `withTransaction` use it, with the watch on in production. `UsersRepository.migrateUserId` moves to `runAtomicallyOnMainDb`, since all it does is synchronous. `runWhenIdle` in `lib/embedding/reapply-profile.ts` takes a turn instead of polling `inTransaction` for up to 60 seconds. `reapplyTable` takes one turn for each page, and in it reads, shortens and writes the page in one synchronous transaction, so a vector embedded meanwhile is not overwritten. This phase owns that change; S2.P6 leaves the file alone. Deleted: the nine operators with no caller, `projection`, and the three helpers in `client.ts`.
+- **Needs:** S3.P1, S3.P3.
+- **Closes:** no ledger item.
+- **Tests:** two async transactions on one database run one after the other; a body that waits on a timer is logged at error in production mode; a write from outside the holder is logged; a vector changed between a page's read and its write survives a re-apply (written first: this is an unverified candidate, and an issue is filed only if the test fails on HEAD). Translator tests for deleted operators are removed.
+- **Gate:** `transaction-door.test.ts`, with today's sites as its baseline.
+- **Docs:** `rules/data-and-jobs.md` (a new "Transactions" section, listed in the rules index).
+- **Flags:** B. **Size** medium, **risk** medium. **Live proof:** none.
+
+### S3.P5 — The table registry
+
+- **What:** `lib/database/tables/`, `defineTable`, `defineRawTable`, `ALL_TABLES`: the 57 tables of §1, and any that a phase before this one has added. `ChatMessageRowSchema` moves to `lib/schemas/`. Nothing reads it yet.
+- **Needs:** nothing.
+- **Closes:** none.
+- **Tests:** codecs from `defineTable` equal today's for every table, the hand-kept BLOB and compressed lists included, and so do the booleans that today's name guess finds.
+- **Flags:** n. **Size** medium, **risk** low. **Live proof:** none.
+
+### S3.P6 — The registry is checked against the snapshot
+
+- **What:** the gate in §5.8. It loads `migrations/bootstrap/current-schema.generated.json` into three in-memory databases and compares both ways. The drift test already ties that snapshot to the migrations.
+- **Needs:** S3.P5.
+- **Closes:** none.
+- **Gate:** `table-registry.test.ts`.
+- **Docs:** `rules/data-and-jobs.md` (Data and schema changes): a new column goes in the migration, the snapshot and the schema, and this test fails if one is missed; a new table gives the five answers of §5.3. S6.P16's columns and S12.P8's table are the first to meet it.
+- **Flags:** n. **Size** small, **risk** low. **Live proof:** none.
+
+### S3.P7 — Codecs come from the registry
+
+- **What:** repositories pass their definition to `super`; `SQLiteBackend.getCollection` and `AbstractDedicatedDbRepository.getCollection` read codecs from it; asking for an unregistered table throws. The registration calls and the guessing branches in §5.3 are deleted. `ensureCollection` still runs its DDL in this phase.
+- **Needs:** S3.P5, S3.P6.
+- **Closes:** none.
+- **Tests:** on real SQLite, a table read through a new backend with nothing "ensured" hydrates JSON, booleans, BLOBs and compressed text; the same after `suspendDatabase` and `resumeDatabase`. Tests that call the registration functions are edited.
+- **Docs:** `DATABASE_ABSTRACTION.md`, including its wrong statements that backups are non-blocking and that clients register keys by hand.
+- **Flags:** none. **Size** medium, **risk** medium. **Live proof:** none.
+
+### S3.P8 — The migration for the indexes only use created
+
+- **What:** `migrations/scripts/add-created-at-indexes-v1.ts` creates the 35 indexes of §5.4 from a frozen list, `IF NOT EXISTS`, for tables that exist. No row changes. `shouldRun` answers true when a listed table lacks its index, and never throws. It reports progress and needs a pretty label in house voice in `lib/startup/prettify.ts`. Then `npm run build:schema-bootstrap` and `npm run build:cli-migrations`.
+- **Needs:** nothing.
+- **Closes:** none.
+- **Tests:** a database with 8 of the 35 gains the other 27; a second run changes nothing; a missing table is passed over. In `bootstrap-matches-chain.integration.test.ts`, the case that allowed the chain to lack `createdAt` indexes becomes "lacks nothing". That is seen to fail first.
+- **Docs:** `DDL.md`.
+- **Flags:** M. The run stops for the owner. An index build on a large `chat_messages` or `memories` table takes a moment once, and only where the index is missing. **Size** small, **risk** low. **Live proof:** deferrable: a start from the previous release's database, taken with P9's.
+
+### S3.P9 — No table is made on the main database at run time
+
+- **What:** §5.4. `ensureCollection` is deleted from the backend, the manager, the base repository, `ChatsRepository` and `ConnectionProfilesRepository`; `verifyStructuralTables` checks every registered main table; the unused schema-comparison functions go. S1.P9's `classifyDatabaseError` goes on calling "no such table" an environment error, and its comment changes: on the main database it now means a damaged file, and on the LLM logs it can still mean a table not yet made. Either way the read throws.
+- **Needs:** S3.P7, S3.P8.
+- **Closes:** none.
+- **Tests:** a table dropped from a running instance is not re-made, and is named by the start-up check and `/api/health`; every repository's first read and first write leave `sqlite_master` unchanged on a new instance and on an upgraded one.
+- **Gate:** `no-runtime-ddl.test.ts`.
+- **Docs:** `rules/data-and-jobs.md`, `DDL.md`, `DATABASE_ABSTRACTION.md`; the comment in `real-instance.ts` that explains touching every repository.
+- **Flags:** none. **Size** medium, **risk** medium. **Live proof:** deferrable: a start from the previous release's database, with `/api/health` clean.
+
+### S3.P10 — The table layer and the unit of work
+
+- **What:** `table.ts`, `table-sql.ts`, `table-codec.ts`, `unit-of-work.ts` (§5.1, §5.2). No callers yet. This phase owns the synchronous table and the transaction. S2.P5 follows it and builds `mutate`, `mutateJson` and `updateIf` on it, and writes no transaction helper of its own.
+- **Needs:** S3.P5; S1.P9 (`UnreadableError`).
+- **Closes:** none.
+- **Tests:** `__tests__/unit/lib/database/unit-of-work-real-sqlite.test.ts`: commit, rollback, nested savepoint, caught inner failure, `afterCommit` order and its dropping on rollback, a dead handle, refusal in the job child and in a dry scope, inside an async transaction. `table-real-sqlite.test.ts`: every method and operator against a row of every codec kind, `ALL_ROWS`, a corrupt JSON and a corrupt compressed value (`get` throws, a list with `onUnreadable` leaves the row out and names it, `getStored` names the column). A failed inner unit on another database rolls the outer one back. Type cases with `@ts-expect-error` for an async body, a body that may return a promise, a table of another database and an unknown column.
+- **Docs:** `rules/data-and-jobs.md` (Transactions), `DATABASE_ABSTRACTION.md`.
+- **Flags:** n. **Size** large, **risk** low. **Live proof:** none.
+
+### S3.P11 — The old collection stands on the new SQL and codecs
+
+- **What:** `SQLiteCollection` keeps its interface but builds SQL and rows through `table-sql.ts` and `table-codec.ts`, so there is one implementation while callers convert. `insertMany` runs in a unit of work. It keeps its lenient decode. A repository gets the strict one when it converts to `Table` (P19 to P22).
+- **Needs:** S3.P7, S3.P10.
+- **Closes:** none.
+- **Tests:** the existing real-SQLite suites pass unedited.
+- **Flags:** n. **Size** medium, **risk** medium. **Live proof:** none.
+
+### S3.P12 — Raw transactions on the main database use the unit of work
+
+- **What:** the 16 calls of `runAtomicallyOnMainDb`, the 2 in `wardrobe-wear.repository.ts`, and the main-database `.transaction(` calls in `lib/startup/`, `lib/files/retarget-references.ts`, `lib/embedding/reapply-profile.ts` and `chat-message-fts.ts`. `runAtomicallyOnMainDb` is deleted. The numbers are HEAD's: calls that earlier phases have added by then (S7.P11's replay, S11's deletes) move with them, and the gate names any that is missed. The chat delete's body, S11.P2's, moves unchanged.
+- **Needs:** S3.P10.
+- **Closes:** none.
+- **Tests:** existing suites; `main-db.test.ts` keeps the `requireMainDb` cases, and its transaction cases move to the unit-of-work suite.
+- **Gate:** `transaction-door.test.ts` loses those lines.
+- **Flags:** none. **Size** medium, **risk** low. **Live proof:** none.
+
+### S3.P13 — The same for the mount-index and LLM-logs repositories
+
+- **What:** the `.transaction(` calls in the `doc-mount-*`, `owner-doc-mount-links` and `group-character-members` repositories, in `lib/files/link-meta-backfill.ts`, and the LLM-logs half of `migrateUserId`. `owner-doc-mount-links` `link` uses `upsertByKey`. The calls in `lib/mount-index/` stay in the baseline for S9.P10 to S9.P12, which rewrite those writers.
+- **Needs:** S3.P10. S9.P10's index writer is built on it.
+- **Closes:** none.
+- **Tests:** existing suites, unedited.
+- **Gate:** `transaction-door.test.ts` shrinks.
+- **Flags:** n. **Size** medium, **risk** medium. **Live proof:** none.
+
+### S3.P14 — Base repository writes can join
+
+- **What:** `createSync`, `updateSync` and `deleteSync` on `AbstractBaseRepository`, with the async methods as wrappers; `deleteRowSync` on the store-backed base; `upsertByKey` in one unit; `NotJoinableError`; the `parentOnly` kind in `method-classification.ts`, the child proxy and the dry scope (§5.5). Classes that override nothing are converted by this phase.
+- **Needs:** S3.P7, S3.P10; S1.P11 (`readForUpdate`, and an update that says why it could not be made); S1.P13 (no write has a fallback); S2.P4 (the base update writes only the named columns). `updateSync` keeps S1.P11's rule that a patch which repairs a damaged row lands.
+- **Closes:** none.
+- **Tests:** two repositories' writes in one unit roll back together; an unconverted class throws rather than skip its guard; a `Sync` call in the child and in a dry scope throws; two upserts of one key make one row; a patch that replaces a column that would not decode lands, and one that does not is refused. `method-classification-guard.test.ts` gains the new kind.
+- **Gate:** `sync-writers.test.ts`.
+- **Docs:** `rules/data-and-jobs.md`, `BACKGROUND_JOBS_CHILD.md`.
+- **Flags:** none. **Size** large, **risk** medium. **Live proof:** none.
+
+### S3.P15 — Small multi-statement writes land whole, and their classes join
+
+- **What:** `ChatInformsRepository.createBatch`, `markConsumed` and both pending deletes; `ChatDocumentsRepository.update` with its twin; `ConnectionProfilesRepository.delete` with the fallback references; `HelpDocChunksRepository.replaceForDoc`; the overrides in `tags`, `text-replacement-rules`, `tfidf-vocabulary`, `embedding-status` (its `upsertStatus` on `upsertByKey`), `prompt-templates`, `roleplay-templates`, `terminal-sessions` and `users`. `DefaultableProfileRepository` announces through `afterCommit` and gains `makeDefaultSync`, so that S5.P27 can save a profile and its default flag together. The `ConnectionProfilesRepository` clearing stands until S11.P16 replaces it.
+- **For the jobs:** three classes that S4.P23 needs in one unit. `MemoriesRepository`: `createSync`, and `Sync` forms of `updateForCharacter`, the reinforcement and link writers, and `bulkDeleteUnsafe`; `deleteSync` goes on refusing, as `delete` does. `MemoryExtractionCursorsRepository`: `createSync`, `setCursorSync`. `BackgroundJobsRepository`: `createSync`, `createBatchSync`. For S4.P16's sweep: `HistorySweepCursorsRepository` (`createSync`, `setCursorSync`) and `HistoriesRepository.markSweptSync`.
+- **Needs:** S3.P14.
+- **Closes:** none.
+- **Tests:** for each multi-statement write, a trigger fails the last statement and the table is as it was; each seen to fail first. A memory, its cursor and a job written in one unit roll back together. The test that allows only `retireMemories` to call `bulkDeleteUnsafe` covers the `Sync` name too.
+- **Gate:** `sync-writers.test.ts` shrinks. What is left after P16 is the `doc-mount-*` classes: S9.P10 to S9.P12 convert the methods their writer needs, and S3.P22 the rest.
+- **Flags:** B. **Size** large, **risk** medium. **Live proof:** none.
+
+### S3.P16 — Chat rows, messages and outfits join
+
+- **What:** `ChatsRepository.createSync`, `updateSync` and `deleteSync`, which is the body S11.P2 wrote, taken in unchanged (row, messages, annotations, open-document rows and waiting jobs in one unit; shells, attachments and the vault summaries follow it); `addMessageSync`, `updateMessageSync` and `deleteMessagesByIdsSync` with the counters (S13.P3's SQL), the cycle bookkeeping and the version bump in the same unit; `conversation-chunks` `upsert` on `upsertByKey`; `commitEquippedOutfitSync`, which reads the prior slots inside, so a credit cannot disagree with the slots it was worked out from. `handleInform` posts its batch and record in one unit, and P2's `clearRecordMessage` is deleted.
+- **Needs:** S3.P15; S11.P2 (the chat delete's body); S13.P3 (the counts in SQL). This phase owns the synchronous cores. S7.P13 shapes `commitLineChange`, `annotateLine` and `withdrawStaffLines` on them, and adds the refusal of a line for a chat that is gone. S2.P11 then replaces `nextSlots` in `commitEquippedOutfit` with its `OutfitChange`.
+- **Closes:** none.
+- **Tests:** a failure on the count or the chat-row write after a message insert leaves no message (S13.P3's test, which until then saves the line and keeps the old counts, is changed here, and the commit says so); a failed annotation delete leaves the whole chat, and S11.P2's suite passes unedited; two equips of one character credit what the final slots say. The Inform test from P2 now expects neither record nor batch when either fails.
+- **Docs:** `rules/salon-turn.md` where it describes `addMessage`.
+- **Flags:** B. **Size** large, **risk** medium. **Live proof:** none.
+
+### S3.P17 — The overwriting import is one unit of work
+
+- **What:** S11.P6 has made `remove` and `atomically` one member of `insertUnderPolicy`'s `overwrite` option, both async. This phase changes that type: `remove` takes the unit of work and is synchronous, and so is the body `atomically` runs. `chats.insertTranscript` gains `insertTranscriptSync(tx, …)`, S7.P11's insert without its batches. The chat import prepares everything that needs waiting first (id remapping, validation, attached rows), then removes, creates and replays inside one `unitOfWork`. `withTransaction`, `beginTransaction`, `DatabaseTransaction` and `SQLiteTransaction` are deleted.
+- **Needs:** S3.P16; S7.P11 (the transcript replay door: rows checked first, counts in SQL, dates kept); S11.P6 (the `overwrite` member).
+- **Closes:** none.
+- **Tests:** `chat-overwrite-refused.integration.test.ts` unedited; a failure injected at each stage (remove, create, replay, attached rows) leaves the old chat byte for byte, its annotations, informs, open documents and timelines included; the job queue's writes during a large import are kept when the import fails.
+- **Gate:** `transaction-door.test.ts` shrinks.
+- **Docs:** `rules/data-and-jobs.md` (Import and restore).
+- **Flags:** !. A mistake loses a transcript. **Size** medium, **risk** high. **Live proof:** deferrable: an overwriting import of a long chat.
+
+### S3.P18 — The job applier is one unit of work
+
+- **What:** §5.6 step 3: `replayable-writes.ts`; the apply as one `unitOfWork` on the main database, with S4.P10's completion as its first statement and the mount-index and LLM-log writes as units inside it; and the refusal in the child of a method with no entry. No file is touched inside it (S4.P8 deleted the staged rename), and no store-backed write has an entry (S4.P18). Deleted: `connection-turn.ts`, `async-transaction.ts`, `watchForEventLoopYield`, `runWhenIdle`, and the async-transaction branch of S6.P13's `on-commit.ts`. The claim, completion and failure writes no longer take a turn, and `reapplyTable` writes each page in a unit of work: with no transaction open across a wait, nothing is left to wait for. `applyChain` stays, because a batch still spans databases and its follow-up work must run in order.
+- **Needs:** S3.P13, S3.P16, S3.P17; S4.P8 (no staged files), S4.P10 (completion first, main outermost), S4.P13 (jobs decided at commit), S4.P18 (no document or store-backed write from the child), S4.P20 (the overlays gone), S4.P25 (no memory write from the child); S2.P10, S2.P11 and S7.P17, which settle the plain-data changes a job may still send.
+- **Closes:** none. It removes the cause of L054.
+- **Tests:** P1's integration test unedited; a test that every method the proxy can buffer has an entry, and the reverse; a failure at each position of a batch, the inner units included, leaves no main write and the job not completed.
+- **Gate:** `transaction-door.test.ts`: the baseline holds only what S9.P10 to S9.P12 own.
+- **Docs:** `BACKGROUND_JOBS_CHILD.md`, `rules/data-and-jobs.md`.
+- **Flags:** !. Every job's writes go through it. **Size** large, **risk** high. **Live proof:** deferrable: P1's pass again.
+
+### S3.P19 — Small main repositories use tables
+
+- **What:** filters become `Table` calls in `tags`, `users`, `histories`, `history-filings`, `history-sweep-cursors`, `chat-informs`, `chat-scene-closes`, `storyteller-rounds`, `terminal-sessions`, `text-replacement-rules`, `conversation-annotations`, `character-plugin-data`, `plugin-config`, `provider-models`, `help-docs`, `help-doc-chunks`, `prompt-templates`, `roleplay-templates`, `tfidf-vocabulary` and `memory-extraction-cursors`. The base finders take a `Where`. This is the first of the five phases (S3.P19 to S3.P23) that change where a repository gets its connection, so it also changes the one function in `__tests__/helpers/fake-repositories.ts` that hands `failReads` its failing connection (S17 §5.5). The other four check that it still serves them.
+- **Needs:** S3.P14.
+- **Closes:** none.
+- **Tests:** existing suites, and a list with one row whose JSON does not parse: the row is left out with one warning, as an invalid row is before the change.
+- **Gate:** `table-filters.test.ts`, with the files not yet converted as its baseline.
+- **Flags:** n. **Size** large, **risk** low. **Live proof:** none.
+
+### S3.P20 — Chats, characters and memories use tables
+
+- **What:** the `chats*` files, `chat-documents`, `conversation-chunks`, `memories`, `characters`, and `store-backed` with `projects` and `groups`. The `$like` searches of the outfit and inventory columns become `whereSql`. A message, chunk or memory whose compressed or JSON column cannot be decoded is now an unreadable row and not a row with raw bytes for its text, so no later save can store those bytes.
+- **Needs:** S3.P16, S3.P19.
+- **Closes:** none.
+- **Test first:** a corrupt compressed `content` in one message: the transcript leaves that line out with a warning, reading that line alone throws, and an edit of another field is refused and leaves its bytes as they were. This is the unverified candidate of §4; an issue is filed only if the test fails on the code before this phase.
+- **Tests:** existing suites, and a case each for `$hasAny` and `$hasMatch` against the shapes these files used.
+- **Gate:** `table-filters.test.ts` shrinks.
+- **Flags:** B. **Size** large, **risk** medium. **Live proof:** none.
+
+### S3.P21 — Jobs, embedding status and profiles use tables
+
+- **What:** `background-jobs` (each `findOneAndUpdate` becomes a select and a guarded update in one unit; `$expr` and `payload.*` become `whereSql`), `embedding-status`, `defaultable-profile`, `connection-profiles`, `embedding-profiles`, `image-profiles`.
+- **Needs:** S3.P19; S4.P13 (enqueue dedupe decided at commit), so that it is not converted twice.
+- **Closes:** none.
+- **Tests:** the real-SQLite job suites unedited.
+- **Gate:** `table-filters.test.ts` shrinks.
+- **Flags:** n. **Size** medium, **risk** medium. **Live proof:** none.
+
+### S3.P22 — The dedicated-database repositories use tables
+
+- **What:** the `doc-mount-*` files, `owner-doc-mount-links` and its two subclasses, `group-character-members`, `llm-logs`, `log-entries`. The `doc-mount-*` classes that still override a write only in its async form get the `Sync` form, so the baseline of `sync-writers.test.ts` is empty. A log whose compressed request or response cannot be decoded is an unreadable row, as in P20.
+- **Needs:** S3.P13, S3.P19; S9.P13, S9.P15 and S9.P19, the last phases that change these tables' columns, so that they are not converted twice.
+- **Closes:** none.
+- **Tests:** existing suites, and P20's corrupt-column case for a log.
+- **Gate:** `table-filters.test.ts`: its baseline is empty.
+- **Flags:** B. **Size** medium, **risk** medium. **Live proof:** none.
+
+### S3.P23 — The old filter layer is deleted
+
+- **What:** `DatabaseCollection`, `SQLiteCollection`, the filter and update types, `query-translator.ts`, `getCollection` on the manager and backend, and the capability types with one implementation. `lib/database/index.ts` exports what is left. The global mocks in `jest.setup.ts` lose the same names.
+- **Needs:** S3.P17, S3.P18, S3.P20, S3.P21, S3.P22.
+- **Closes:** none.
+- **Tests:** `query-translator.test.ts` goes; its cases that still apply were written against `Table` in P10.
+- **Gate:** `table-filters.test.ts` becomes a plain ban with no baseline.
+- **Docs:** `DATABASE_ABSTRACTION.md` rewritten around the registry, tables and the unit of work.
+- **Flags:** none. **Size** medium, **risk** low. **Live proof:** none.
+
+## 7. Tests and gates
+
+- A test that reads, decides and writes uses real SQLite: `startRealInstance` for anything that crosses repositories, an in-memory database built from the snapshot for the table layer.
+- A failure partway is made with a trigger that raises, not a mocked method, so the real rollback is what is tested.
+- A traced item's test is run on HEAD first. If it passes there, the item is struck and §9 says so.
+- The gates are in §5.8. A baseline is a list in the test file; a line in it that no longer applies fails.
+- By hand on the scratch instance V4test: after P1 and P18, several jobs at once with one made to fail; after P8 and P9, a start from the previous release's database, with `/api/health` clean; after P17, an overwriting import of a long chat. Each may be deferred (§6).
+
+## 8. Decisions
+
+**Owner decisions that bind this spec (2026-12-28):**
+
+- D1: each finished phase is committed on `main`; the run stops at P8 (migration) and at P17 and P18 (high risk).
+- D2: schema and migrations are in scope. P8 is the only one here.
+- D3: L054 and L055 each get an issue once their test proves them, closed with `Fixes #N`.
+- D4: change the defaults. So the filter layer refuses by default, and the transaction door has no soft form.
+- D5: autonomous-room turns leave the job child (S4.P17). That is what makes P18 possible.
+- D6: failed reads throw, and writes never swallow their own failure. `unitOfWork` and `Table` always throw.
+- D12: the runbook runs in order, without waiting between stages.
+
+**Settled in this spec:**
+
+1. **The filter layer is replaced behind the repositories, and hardened first** (overrule before P3). Extending it would grow a second dialect that most of the code already avoids.
+2. **Run-time DDL on the main database is removed** (overrule before P8). The generated tables differ from the real ones in 36 of 44 cases, and lack every unique index and foreign key.
+3. **A missing main table is reported at start-up, not re-made and not fatal** (overrule before P9). A re-made table hides the loss and accepts rows the real one refuses. Stopping the start would keep the person from restoring a backup.
+4. **The 35 `createdAt` indexes are kept by a migration, not dropped** (overrule before P8). Every used instance has them, so creating the missing ones is the change nobody can notice. Dropping unused ones is a separate question.
+5. **L054 is fixed first with a turn on the connection, and later by synchronous bodies** (overrule before P1). The lasting fix needs S4.P25. A double run should not wait for it. There is one such turn: S4.P10 uses it and adds no queue of its own.
+6. **A foreign write into an open async transaction is reported, not made to wait** (overrule before P4). Waiting at the collection could deadlock with a keyed lock.
+7. **A `Sync` method takes the unit of work as its first argument** (overrule before P14). An implicit "current transaction" would be shorter, but nothing at the call would show whether a write is joined.
+8. **An unconverted override throws `NotJoinableError`** (overrule before P14). Falling back to the base core would skip the guard the override exists for.
+9. **`undefined` in a filter throws for reads as well as writes** (overrule before P3). The type check found no site that passes one, so the cost is low, and a delete by a missing id is the worst case.
+10. **The object-literal filter form is kept, with fewer operators** (overrule before P10). A new syntax would rewrite 223 call sites for no gain in safety.
+11. **An Inform's rows are stored before its record** (overrule before P2). The rows are what the characters receive. A record without them says something that did not happen.
+12. **Real I/O is refused by refusing `await`, with no exception** (overrule before P10). Synchronous disk calls cannot be detected cheaply, so the rule against them is written down. The one that existed, the staged-file rename, has no writer and goes with S4.P8.
+13. **The LLM-logs tables keep first-use DDL** (overrule before P9). That file may be absent or remade while the main ledger is complete.
+14. **The registry lists tables without a schema too** (overrule before P5). Only a complete list can be compared with the snapshot in both directions.
+15. **The job applier nests the other databases' units inside the main one** (overrule before P18). A job's completion must be the first thing written and the last thing committed. The price is today's: a sibling's writes can stand after the main ones fail, and the retry makes them again.
+16. **A row with a column that cannot be decoded is an unreadable row** (overrule before P19). A list leaves it out with a warning and a read of that row alone throws, as S1 rules for a row that does not validate.
+17. **A project's, group's or character's row can be deleted in a unit of work, but not created or changed in one** (overrule before P14). A delete of the row writes no vault file; the other two do.
+
+The audit's other recommendations are placed elsewhere: patch-only update in S2.P4, strict reads and strict writes in S1, merging concurrent state edits by key in S2.P8.
+
+## 9. Outcome
+
+Nothing has landed yet.

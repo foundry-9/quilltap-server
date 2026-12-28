@@ -1,0 +1,582 @@
+# Refactor 5.1 — Gates and tests for the new foundation (S17)
+
+**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S17 of the 5.1 backend refactor: the [index](refactor-5-1.md) lists the set, called S1 to S17 here, and the [runbook](refactor-5-1-runbook.md) gives the order. It makes the gates see what they claim to see, gives tests one honest stand-in for the repositories, clears the layering baseline, and ties each kept rule to a gate.
+
+Line numbers drift. Sites are named by file and symbol.
+
+## 1. The problem
+
+The gates that name a thing hold: a file, a function, a table. The rules that name a behavior are mostly sentences: read strictly, write only your field, do not read back in the job child. Those are the rules the filed bugs broke. There are four causes.
+
+**Some gates cannot see the code they check.** Four of them remove comments with their own regular expression. It takes a `/*` inside a string (`'Tools/*.tool.json'`) or inside a `//` comment for the start of a block, and blanks real code up to the next `*/`. The shared `stripComments` in `__tests__/helpers/source-tree.ts` does not.
+
+**Many gates list the files that behave.** A new file that misbehaves is not on the list, so nothing looks at it.
+
+**A repository mock may fail in ways the real one cannot.** Nothing ties a mock to the class it stands for. A suite can stub a method that no longer exists, or reject a read that really answers empty, and pass.
+
+**Upward imports push code away from its door.** `lib/memory` may not import the right helper from `lib/services`, so it keeps a copy or a debt.
+
+### Measures
+
+Counted on HEAD on 2026-12-28. "Script" means a throwaway script outside the repository that uses the TypeScript parser or the tree's own test helpers.
+
+| Finding | Count | How counted |
+|---|---|---|
+| Test files that read source through the shared walkers | 133 | search for imports of `source-tree`, `import-graph`, `web-gate`, `web-source-gates`, `layer-map`, `module-state` |
+| Fences that run `git grep` instead, on unstripped text | 4 | `atlas/chokepoints`, `disguises/chokepoints`, `chat/name-roster-chokepoint`, `utils/client-uuid` |
+| Test files with a private comment stripper | 16 | search for the block-comment expression |
+| Lines of `lib/` that stripper blanks | 990 non-blank, 988 of them in 11 files | script: the private stripper against `stripComments`, line by line |
+| Source-reading gates with an allowlist and no sign of a stale-entry check | 23 | pattern triage |
+| Source-reading gates with no sign of a planted case | 60 of 132 | pattern triage |
+| Modules the job child can load | 1,415 of 2,750 in `lib` and `server` | import graph from `child-entry.ts`, static and lazy, type-only imports left out |
+| Branches on a repository write's return in those modules | 27, none in the two folders the gate scans | the gate's own detector, run over the 1,415 |
+| Writes returned out of a callback, which the detector cannot follow | 13, two of them deciding a branch | script |
+| Test files that replace the repository factory by hand | 489 of 2,597 | script (`jest.mock` or `jest.doMock` of the factory) |
+| Calls that hand over a mock container through a cast | 618 in 257 files | script (`as` on the argument of a `getRepositories` mock) |
+| Stubs of a method the repository does not have | 28 in 23 files, 15 names | script: object literals against the live container |
+| Mocked reads made to reject | 45 in 28 files | script, reads as `classifyRepositoryMethod` names them |
+| Layering debts | 216 upward imports to 120 targets, 4 static cycles, 16 lazy dodges | `architecture/baseline.json` |
+| Imports from `migrations/` into `lib/`, outside the map | 191, of which 66 reach the domain or orchestration layer | import graph |
+| Sections of the ten backend rules files that name a test, a lint rule or a `--check` | 61 of 112 | search by `##` section |
+
+### Filed issues this explains
+
+- #416: a tool branched on what a buffered write returned. The gate made for it covers two folders.
+- #424: every listed writer had accepted a write the interface had greyed out. The gate made for it is a list, and three writers were later found off it (S8.P9 fixes those).
+- #1151, #1152 and #1155: a delete that closes no open document, a move the documents did not follow, and a second delete hidden behind the first. The gate still counts instead of pairing.
+- #921 and #1059: a failed read answered as empty. Tests existed, with a mock that threw where the real repository does not.
+
+## 2. Goal
+
+- One way to strip comments, and one helper that builds a fence. A planted case and a stale check come with it and cannot be forgotten.
+- A test over the gates themselves.
+- Fences that search the tree and list the exceptions, each with a reason.
+- One typed `fakeRepositories`. A stub that does not exist does not compile, an unstubbed call throws, and a failed read fails as the real one does.
+- A real database that is cheap to start, for code that reads, decides and writes.
+- A fence for the job child drawn from what the child can load.
+- `migrations/` and all of `server/` in the layer map.
+- `architecture/baseline.json` empty, and the ratchet turned into a ban.
+- Every section of the backend rules files says what holds it, or says that it is guidance.
+
+## 3. Non-goals
+
+- The gates of the new doors. Each spec writes its own. This spec gives them the helper and checks the result.
+- Making reads throw, `readOr`, and the ratchet on fallbacks: S1.
+- The transaction door, the table layer and run-time DDL: S3.
+- Job definitions, status sets and what the child refuses to import or write: S4. The `job-status-sets.test.ts` of S4.P5 is the gate on hand-written status lists. This spec adds nothing beside it.
+- Thin routes and the error map: S5.
+- The guard on store writes. S8.P9 adds the three album writers and a search for callers of `linkBlobContent`. S9.P7 to S9.P9 replace the list with the store lease.
+- Yielding loops over many rows: S13. Gates that read the CLI's own code: S16.
+- `web/` specs, the end-to-end tests, and the theme and CSS checks.
+- The move of the path fold, the path cleaner and `FileOpError`: S8.P13, to `lib/paths/`.
+- The makers in `sqlite-fault.ts` for S1's own error classes: S1.P9. P11 here writes the file.
+- Converting every suite that mocks a repository. §5.5 says which are converted. The rest stay under a ratchet.
+- An order among domain directories. The cycle lists hold those.
+- Editing what a shipped migration does. P22 changes import paths only.
+
+## 4. Known state
+
+**Checked on HEAD:**
+
+- No live violation is hidden behind the four blinded gates today. The first audit reader checked this; it was not repeated.
+- Three production files import `getRepositories` from `@/lib/database/repositories`: `lib/startup/seed-initial-data.ts` and the two routes under `server/routes/v1/settings/text-replacements/`. That container has no dry scope and no job-child proxy. All three run in the server process, so nothing is wrong today.
+- `restore.ts` imports only an error class from the same index. `child-repositories-proxy.ts` wraps the raw container, as it must. `doc-mount-points.repository.ts` loads the index lazily.
+- Pairing each delete with its own closing, call by call, finds no unpaired delete in `lib/` or `server/` beyond the test's exemptions (script). So P2 needs no production change.
+- `utility-chokepoints.test.ts` already has the right shape: a table of doors with homes, allowed files, a baseline, lines it must catch and lines it must pass.
+- `createRepositories()` runs under Jest's mocks. `method-classification-guard.test.ts` already walks the live objects.
+- `jest.setup.ts` makes `rawQuery` answer `[]` for every suite. A suite that forgets a read sees "nothing there" and passes.
+- Moving files out of the way, with no redesign, takes the baseline from 216 to 74. This was simulated on the import graph by giving 100 files a lower layer. The steps are in §5.7.
+- Putting `migrations/` in the domain layer and the ten unassigned `server/*.ts` files in the api layer adds five upward edges, no static cycle and no lazy dodge (script).
+
+### Items
+
+All four are traced, not run.
+
+| Id | Severity | Title | Site | Phase |
+|---|---|---|---|---|
+| L301 | medium | Four of the tests that guard shared rules cannot see about 1,000 lines of the code they check | `delete-path-chokepoint.test.ts`, `containment-chokepoint.test.ts`, `store-ref-chokepoint.test.ts`: `code`; `deletes-close-open-documents.test.ts`: `codeOf` | S17.P1 |
+| L302 | low | The test that deletes close open documents compares counts, not pairs | `deletes-close-open-documents.test.ts`: `closesEach`, `watchesEach`, `followsEach` | S17.P2 |
+| L303 | low | The test on using a job write's return value misses wrapped writes and all code outside two folders | `job-write-return-chokepoint.test.ts`: `ROOTS`, `writeCallName` | S17.P3 |
+| L304 | low | Nothing refuses direct use of the raw repository container outside the factory | `repository-locator.test.ts` | S17.P4 |
+
+### Further candidates, unverified
+
+| Candidate | Site | Where it is settled |
+|---|---|---|
+| Two periodic tasks keep their own timer instead of `createIntervalScheduler` | `lib/background-jobs/host/job-dispatcher.ts`, `lib/backup/temporary-storage.ts` | P9 judges each |
+| About 35 tests assert a recovery from a throw the repository swallows. Six were read | `help-doc-sync`, `chat-informs-roundtrip`, `provider-routing`, `understudy` and others | S1.P24 to S1.P27, then P13 to P19 |
+| Five of the 27 branches on a write's return were never read | see §5.4 | P3 reads all 27 |
+| About 18 tool and handler tests make an update or delete answer a value the child never gets | suites under `lib/tools`, `lib/background-jobs/handlers` | P13, P18 |
+| A shipped migration that imports live domain code changes meaning when that code changes | 30 files in `migrations/scripts/` | P22 fences it |
+
+## 5. Design
+
+### 5.1 One stripper, one fence
+
+`__tests__/helpers/source-tree.ts` gains `stripCssComments(text)`, for the three style tests that read CSS. It respects quoted strings and keeps line breaks. Every other private stripper becomes `stripComments`.
+
+`__tests__/helpers/fence.ts` (new) takes over the block type and runner of `utility-chokepoints.test.ts`:
+
+```ts
+export interface FenceFile { rel: string; text: string; code: string; ast(): ts.SourceFile }  // `code` has no comments
+export interface Hit { line: number; text: string; within?: string }                            // the enclosing function
+
+export interface Fence {
+  name: string
+  /** What to write instead, for the failure message. */
+  door: string
+  roots: readonly string[]
+  exclude?: readonly (string | RegExp)[]
+  /** Files that must be in the scan, so that a wrong root cannot pass. */
+  sees: readonly string[]
+  find: RegExp | readonly RegExp[] | ((file: FenceFile) => Hit[])
+  /** `file` or `file#function` to the reason it may match. Each must still match. */
+  allowed?: Readonly<Record<string, string>>
+  /** Known debts per file. Only shrinks. */
+  baseline?: Readonly<Record<string, number>>
+  /** Source the fence must catch, and source it must let through. */
+  catches: readonly [string, ...string[]]
+  passes: readonly [string, ...string[]]
+}
+export function defineFence(fence: Fence): void
+```
+
+- `defineFence` registers the Jest cases: the scan sees its files, nothing is added or grown, no baseline line or allowed entry is stale, every reason has at least three words, each `catches` is caught and each `passes` passes.
+- `catches` and `passes` are not optional and not empty. A fence with no planted case does not compile.
+- Each `catches` sample is also run with a line holding `'Tools/*.tool.json'` before it and the same sample inside a comment. The first must be caught and the second must not.
+- A baseline read by one test stays in the test. One that a second reader needs goes in `architecture/`. A graph test (`layering`, `repository-locator`) keeps its own form.
+
+### 5.2 The gate over the gates
+
+`__tests__/unit/architecture/gate-hygiene.test.ts` reads every `*.test.ts` and `*.test.js` outside `web/` and fails on:
+
+1. a comment stripper of its own (P1);
+2. a source-reading test that is not a `defineFence`, unless it is on one of two lists: `OTHER_FORM`, each with its reason (graph tests, tests over live objects, registry tests), or `architecture/gate-hygiene.json`, the debts, which only shrink (P5);
+3. `git grep` in a test (P5);
+4. a stale entry on either list.
+
+"Source-reading" means it imports one of the shared walkers, or reads a file whose path starts with `lib/`, `server/`, `migrations/` or `packages/`. The file is itself tested with planted test sources.
+
+A gate from another spec that lands before P5 is converted by P5. One that lands later uses the helper.
+
+A live violation that a sharper gate finds is a bug, with an issue of its own (D3). One that touches security gets no issue and no detail in a tracked file: private findings: see `.claude/plans/`.
+
+### 5.3 Fences turned around
+
+| Fence | Today | After |
+|---|---|---|
+| Path containment | ten listed files must not hand-roll the check | the four patterns, and `startsWith('..')`, over `lib`, `server`, `scripts` and `migrations`. Ten files match today, some of them for reasons that have nothing to do with containment. Each gets a reason, or is moved onto `resolveInside`. The list of importers goes |
+| Stored bytes | seven listed routes must use the helper | a hand-written `Content-Type` or `Content-Disposition` header in the route layer. 13 files under `server/routes` match today. Streams, zips and JSON exports built by the server are allowed by function, with a reason. The thumbnail route is already gone from the matches (S5.P6) |
+| Store references | ten listed files must use the matcher | the search for hand-rolled matchers stays, over the whole tree and with `scripts` added. The positive list goes. A fence on `docMountPoints.findByName*` outside `lib/mount-index/` joins it. It has no call to catch on HEAD, so it waits for nothing |
+| Deletes and moves | per file, counts | per call (P2) |
+| Atlas, disguises, name roster, client ids | `git grep` | `defineFence` with the same patterns, comments removed |
+
+A positive list may stay where it states something else: that a named function does a named thing. That is a behavior test, and it goes in the suite of that function.
+
+**Pairing, for deletes and moves (P2).** The test reads the syntax tree. For each call that deletes a stored file, one of these must be true: the call's own arguments carry `watchRemoval`; the call is inside a callback of `deleteClosingDocuments(`; or `beforeDocumentDelete(` or a call of `watchRemoval` in the same function comes before it and is not already taken by another delete. For each move there is a sweep after it in the same function, and one sweep serves one move. Exemptions are by `file#function`. When the acts become the only callers (S10.P15, S10.P16), and the sweeps go by link id (S9.P21), those phases take their names into this test and the lists shrink.
+
+### 5.4 The job child
+
+`__tests__/helpers/child-modules.ts` exports `childModules(): Set<string>`: every file that `child-entry.ts` reaches, static and lazy, as emitted. S4.P18's `job-child-imports.test.ts` uses the same function.
+
+**The write-return fence** (`job-write-return-chokepoint.test.ts`) scans that set. Two changes to its detector:
+
+- A write that is the value of a callback passed to a call makes that call the write. So `const wrote = await withChatInventoryLock(chatId, () => repos.chats.removeEquippedInventoryId(…))` is followed to `if (wrote)`.
+- The same through a `return` in that callback, and through one more wrapper around it.
+
+It does not follow a named function in another file. The rules file says so.
+
+The 27 branches found today, and the two in `lib/inventory/equip.ts`, are read one by one. A branch that runs only in the server process goes on the allowed list as `file#function` with the proof: a throw on `isJobChild()`, a host call, or a caller that the child does not load. A branch that can run in the child is changed to decide from a read. `dropCarriedEverywhere` and `dropCarriedByEveryone` count from the read they already make.
+
+After S4.P16 to S4.P26 the child loads about 1,000 modules (997 when its three moved handlers are left out of today's graph; 25 of the 27 branches are still in them). P33 then goes over the list again and adds a second rule: the proxy's read-after-write warning fails a test instead of logging. S4.P20 and S4.P25 remove the overlays behind the known false alarms, so from then on a warning is a fault.
+
+### 5.5 One fake for the repositories
+
+`__tests__/helpers/fake-repositories.ts`:
+
+```ts
+type PublicMethods<R> = { [K in keyof R as R[K] extends (...args: never[]) => unknown ? K : never]: R[K] }
+
+export type Stubs = { [K in keyof RepositoryContainer]?: Partial<PublicMethods<RepositoryContainer[K]>> }
+
+export interface FakeRepositories {
+  /** What `getRepositories()` answers. Typed as the real container. */
+  readonly container: RepositoryContainer
+  /** The mocks, typed: `repos.mocks.chats.findById.mockResolvedValue(chat)`. */
+  readonly mocks: { [K in keyof RepositoryContainer]: jest.MockedObject<PublicMethods<RepositoryContainer[K]>> }
+  /** Make reads fail as the real ones do when the database fails. No method: every read of that repository. */
+  failReads<K extends keyof RepositoryContainer>(key: K, ...methods: (keyof PublicMethods<RepositoryContainer[K]>)[]): void
+  /** Make one write fail with the driver's error. */
+  failWrite<K extends keyof RepositoryContainer>(key: K, method: keyof PublicMethods<RepositoryContainer[K]>, code?: SqliteErrorCode): void
+  /** Run `work` with this container behind the real job-child proxy. Answers the buffered writes. */
+  inJobChild<T>(work: () => Promise<T>): Promise<{ result: T; writes: ChildWritePayload[] }>
+}
+
+export function fakeRepositories(stubs?: Stubs): FakeRepositories
+/** Also makes the mocked factory answer it, for `getRepositories` and `getRepositoriesSafe`. */
+export function useFakeRepositories(stubs?: Stubs): FakeRepositories
+```
+
+- **Typed.** A misspelled or retired method does not compile. The one cast is inside the helper.
+- **Loud.** Calling a method that has no stub throws `NotStubbedError('chats.findById')`. It never answers empty.
+- **Built from the live container.** Method names come from `createRepositories()`, so a new repository needs no edit here.
+- **`failReads` runs the real method.** It takes the real repository object, gives it a connection on which every statement fails with a driver error from `sqlite-fault.ts`, and puts the real collection over that connection. What comes out is whatever the real code gives: `RepositoryReadError` once S1.P24 to S1.P27 have converted that repository, the old fallback before. So the fake needs no second copy of the contract and follows S1 by itself. The failure sits at the connection because S3.P19 to S3.P22 move the repositories from collections onto tables, and S3.P23 deletes the collections. The connection is handed over in one function of the helper. The phase that changes where a repository gets its connection changes that function, and the test that walks every read shows whether it did. It refuses a method that `classifyRepositoryMethod` does not call a read.
+- **`sqlite-fault.ts` is written by P11**, as S1 §7 describes it: `sqliteError(code, message?)` and the type `SqliteErrorCode`. S1.P9 then adds makers for its own error classes. `failWrite` uses the same maker.
+- **`inJobChild`** needs one small change in `child-repositories-proxy.ts`: the wrapping moves into an exported `wrapForJobChild(real)`, and `getChildRepositoriesProxy()` calls it. Production behavior does not change.
+
+**What must use it.** `architecture/repository-mocks.json` holds four counts per test file, and `__tests__/unit/architecture/repository-mocks.test.ts` fails on a rise, on a fall not recorded, and on a new file with any:
+
+| Key | Counts | Start |
+|---|---|---|
+| `byHand` | a mock factory for the repository factory, or for `@/lib/database/repositories` | 489 files for the first, 31 for the second |
+| `cast` | a container handed over through `as any`, `as never` or `as unknown as` | 618 in 257 files |
+| `ghost` | a stub of a method the container does not have | 28, zero at P12 |
+| `rejectedRead` | `mockRejectedValue` on a repository read, outside the helper | 45 in 28 files |
+
+Seven phases convert 400 of the 489 files by directory. An eighth converts whatever still uses the two old helpers. The other files stay on the ratchet and are converted when somebody edits them.
+
+### 5.6 Real SQLite, cheap enough to be the default
+
+Code that reads, decides and writes is tested on a real database. A mock cannot show a lost update, a unique index or a rollback.
+
+- **`startRealInstance(prefix, { template: true })`.** The first call in a Jest worker builds one instance at the current schema (`migrations/bootstrap`) and closes it. Every later call copies its files into a new temporary folder and connects. The rows a new instance has are there. `synchronous` is off for these files.
+- **Files, not `:memory:`.** The server opens a second, read-only connection to the same database, and so does the job child. Two connections cannot share a plain `:memory:` database, and `readonly-query-client.ts` refuses one. A test of the table layer alone (S3.P10) may stay in memory, since it opens one handle.
+- **`__tests__/helpers/real-instance-mocks.ts`.** The block that 56 suites now copy: the real driver, the real manager and factory, the stubbed timers and lock. A suite imports it first. `jest.setup.ts` shows that a mock set from another module holds for the whole test file. If that turns out not to hold for a module already loaded, the import order is checked by the helper, which throws and says so.
+- **`breakTable(name)` and `closeDatabase(name)`** on the instance make a read fail in the real way.
+- **`job-replay.ts`** is written by S2.P2 on this template. If it is there before P10, P10 moves it. This spec owns it afterwards. It runs a handler in a job scope, lets the test act as the person, and applies the batch with the real applier.
+
+**Which one to use** goes in the testing guide:
+
+| The code | Test it with |
+|---|---|
+| reads, decides, writes; or deletes; or replaces; or opens a unit of work | a real instance |
+| runs in the job child and writes | `job-replay.ts`, or `inJobChild` for one call |
+| calls a model or a provider and reads one or two rows | `fakeRepositories` |
+| pure | neither |
+
+### 5.7 Clearing the baseline
+
+**A file that leaves its directory alone gets a path rule. Files that belong together move to a directory of their own.** `layers.json` already has path rules for single files. A rule costs no import edit, which matters for a file like `lib/tools/effect-types.ts` with 99 importers. Two checks in `layering.test.ts` keep this honest: a path rule for one file carries a reason, and it fails when that file imports anything above the layer it names.
+
+`lib/store-rules/` does not take `store-path-fold`, `relative-path` or `file-op-error`: S8.P13 moves those three to `lib/paths/`.
+
+The counts below are from the simulation on HEAD. Specs that land first will have removed some edges. Each phase starts by measuring again. The table is in the order of the simulation, not of the phases.
+
+| Step | What | Edges after |
+|---|---|---|
+| Start | | 216 |
+| Store rules (S8.P13, P23) | S8.P13's three files in `lib/paths/`, which take two of these edges. Then `lib/store-rules/` (data): `item-folders`, `sanitize-file-name`, `store-names`, `unique-mount-point-name`, `path-utils`, `text-file-types`, `stored-blob-path`, the two store-naming modules, `mount-chunk-cache`, `orphan-store-reaper`, `reconcile-store-names`, the `folders.ts` of disguises, atlas, inventory and wardrobe, `markdown/diagrams`, `doc-edit/document-policy` and `doc-edit/markdown-parser` | 197 |
+| Constants and codecs (P23) | data, by path rule or beside the schemas: `float32-conversion`, `physical-description-limits`, `birthday`, `kind`, `pronoun-presets`, `archive-guard`, `effect-types`, `reinforcement-footnotes`, `reinforced-importance`, `outfit-hash`, `wardrobe-container`, `sampling-params`, `built-in-ids`, `text-matcher`, `message-plan`, `profile-usage`, `profiles/pick`; and from `lib/chat`: `annotations`, `delimiter-affixes`, `roleplay-rendering`, `novel-template`, `chat-activity`; and `job-lanes`, `activity-kinds` | 161 |
+| Transcript (P24) | `lib/transcript/` (domain): `speaker-names`, `speaker-name-book`, `established-fact`, `absent-mentions`, `name-mentions`, `name-roster`, `chat-avatar`, `message-attribution`, `core-whisper-trigger`, `turn-transcript`, and the turn-manager's `utils` and `types`. `turn-control.ts` gets a path rule. The green room's `narrator`, `inventory` and `model` go to `lib/inventory/` and `lib/wardrobe/`, which are their only domain readers | 118 |
+| Child plumbing (P25) | `host-rpc-client` and `ipc-types` to `lib/process/` (core); `activity-registry`, `interval-scheduler` and the agent-run types to the domain layer | 98 |
+| Service leaves (P27) | `scenario-kinds`, `off-scene-kinds`, `refusal`, `api-key.service`, `character-resolver`, `character-field-semantics`, `provider-routing`, `understudy`, the Ariel, Suparṇā and Pascal writers, `llm-logging`, `usage-accounting`, `cost-estimation`, and the two run contexts the last three read | 81 |
+| Pascal, transfer readers, key file (P28) | the pure half of `lib/pascal` that the Inventory reads; `ndjson-reader`, the import stream, `dbkey` and its three neighbors | 75 |
+| Start-up state (P22), API helpers (P29) | `startup-state`, `startup-stops.types`, `progress`, `prettify` and `instance-lock-conflict` by path rule; `request-origin`, `enrichWithDefaultImage` | about 69 |
+
+The rest needs a small design each.
+
+**The queue (P26).** Eleven domain files import the queue service to ask for a job. `lib/database/job-queue-port.ts` (data):
+
+```ts
+export type AskForJob = <T extends BackgroundJobType>(type: T, payload: JobPayloads[T], options?: AskForJobOptions) => Promise<string | null>
+export function provideJobQueue(ask: AskForJob): void
+export const askForJob: AskForJob   // throws JobQueueNotComposedError before a queue is provided
+```
+
+S4's `enqueue` is what is provided, when `queue-service.ts` loads. `AskForJobOptions` is declared in the port. The port has a name of its own because S4.P13 uses `requestJob` for the intent that the child buffers. The start-up phases and `child-entry.ts` load it. S4.P9 writes the payload schemas and the `JobPayloads` type in `lib/schemas/job-payloads.ts`, which is data, and its definitions import them. So the port, which sits below orchestration, can name them. A domain's own `enqueueX` moves to the domain and calls `askForJob`.
+
+**The store hydrators (P30).** Characters, projects, groups and wardrobe items keep part of themselves in store files, so their repositories import `lib/characters`, `lib/projects`, `lib/groups` and `lib/wardrobe`. The cure is the one the locator already uses.
+
+- `lib/database/store-hydrators.ts` (data) declares one interface per kind (`CharacterStore`, `OwnerStore<Project>`, `OwnerStore<Group>`, `WardrobeStore`), each with only the calls its repository makes, and `provideStoreHydrators(all)`.
+- `lib/repositories/factory.ts` imports the implementations and provides them where it registers the container's builder today. It becomes a domain file by path rule.
+- `lib/auth/single-user.ts` is the one data file that imports the factory as a value. It becomes a domain file in the same way. `reconcile-store-names` uses the locator, and `dry-scope` takes its type from the container's own module.
+- Two small rules the repositories ask for go through the same object: whether a provider takes a key, and the built-in prompts.
+- `repository-locator.test.ts` already proves that every entry point loads the factory. It covers the hydrators with no change.
+- Before they are provided, a call throws `RepositoriesNotComposedError`, as for the container.
+
+**Effects (P31).** Some domain functions post a Staff line or recompile a prompt: the disguise writers, the mail writer, `item-family-images`. The recompiles go with S6.P23, which deletes the stored prompt they refresh. For a Staff line, the function returns what happened, and the caller that already sits in orchestration posts it through S7.P29's and S7.P30's door. Refreshes hang on S6.P13's change events. So most of these edges are gone before P31 starts.
+
+**The ends (P32).** Four static cycles and what is left of the 16 lazy dodges. The model catalog, the pricing fetcher, the output ceiling and the provider registry share one leaf with the catalog's data. `plugin-tool-builder` takes the tool list as an argument. When the baseline is empty the file, `readBaseline` and the ESLint `ignores` go.
+
+**Migrations (P22).** `migrations/**` joins the map in the domain layer, and `server/*.ts` in the api layer. The five orchestration imports go: `legacy-concierge-settings.ts` and `impersonation-voice-legacy.ts` move to `migrations/lib/`, beside S14.P15's `row-repairs/`, since only a migration and the restore read them (a file that S14.P15 or S14.P16 has already moved there stays where it is); `annotations.ts`, `progress.ts` and `instance-lock-conflict.ts` become data by path rule in this phase, with what they stand on: `delimiter-affixes.ts`, `startup-state.ts`, `startup-stops.types.ts` and `prettify.ts`. The two types that `startup-state.ts` takes from the plugin checker and `dbkey.ts` move into `startup-stops.types.ts`. A second gate, `__tests__/unit/architecture/migration-imports.test.ts`, holds a sorted list of today's imports from `migrations/scripts/` into the domain layer (52 imports in 30 files on HEAD, three of which go in this phase; the list is taken again when the phase starts, since other specs add migrations before it). A new migration may import core, data and `migrations/lib/`. It keeps its own copy of any domain rule it needs, because a shipped migration must not change when that rule does.
+
+### 5.8 Doors that have no fence
+
+Two rules in `data-and-jobs.md` have nothing behind them. P9 adds a `defineFence` for each, in `__tests__/unit/architecture/door-fences.test.ts`:
+
+| Rule | Fails on | Start |
+|---|---|---|
+| A periodic task in the server is a `createIntervalScheduler` | `setInterval(` in `lib` and `server`, `lib/ui` left out | 11 files. Each is allowed with a reason (a heartbeat inside one request, a lock's own beat) or converted |
+| Only `process-lifecycle.ts` listens for a stop signal | `process.on` or `once` of `SIGTERM`, `SIGINT` or `SIGHUP` in `lib` and `server` | `dev-supervisor.ts` is allowed: it is another process |
+
+A third fence belongs with them: a find followed by a create in one repository method, where `upsertByKey` should be. On HEAD four methods do it by hand: `conversation-chunks` `upsert`, `embedding-status` `upsertStatus`, `owner-doc-mount-links` `link` and `tags` `findOrCreateByName`. The fence starts with those four. S1.P27 takes `tags` off, S3.P13 `owner-doc-mount-links`, S3.P15 `embedding-status`, and S3.P16 `conversation-chunks`, and then it is a ban.
+
+### 5.9 Rules that say what holds them
+
+Each `##` section of the ten backend rules files (`api-and-security`, `characters`, `concierge-and-images`, `data-and-jobs`, `document-stores`, `item-families`, `memory`, `platform`, `salon-turn`, `tools-and-consoles`) ends with one or both of these lines:
+
+```md
+**Held by:** `__tests__/unit/lib/mount-index/index-writer-chokepoint.test.ts`; the type of `RowPatch`.
+**Guidance:** say in the log which path was refused. Nothing checks this.
+```
+
+`__tests__/unit/architecture/rules-held.test.ts` fails on a section with neither, on a named test file that does not exist, on a named lint rule that `eslint.config.mjs` does not have, and on a `Guidance` line with no text. It starts with a baseline of the sections not yet done, which only shrinks. It cannot tell whether the gate really holds the rule. The reviewer of the phase does that.
+
+### 5.10 What is deleted
+
+- The 16 private strippers.
+- `plain-repository-mocks.ts`, which translates a per-user container that was retired in 4.17.
+- `__tests__/unit/lib/fixtures/mock-repositories.ts`, which still offers `chatSettings`, `syncInstances` and `deleteByUserId`. Its test data builders are already in `test-factories.ts`.
+- The mock blocks copied into suites that use a real instance.
+- The lists of compliant files of §5.3.
+- `architecture/baseline.json` and its readers.
+
+### 5.11 The five questions
+
+1. **What can change while this runs?** Gates read a still tree. `readSourceFiles` already skips a file that goes between the listing and the read. The ports are set once, at load.
+2. **What if a step fails?** A fence that scans nothing fails, through `sees`. A port that was not provided throws and names the fix. `failReads` runs the real code, so a failure in a test is the failure in the server.
+3. **Who else writes or reads this?** Every spec adds gates. The helper and the hygiene test are the door they share. ESLint reads the layer map and baseline too, so P32 changes both.
+4. **Where else does this run?** The child's fence covers code that also runs in the server. That is why a reason is asked for each function, not each file. The CLI bundles some moved modules. `npm run lint` fails until its generated core is rebuilt.
+5. **Zero, two, many, huge, slow?** An empty baseline is a ban and not an empty test. About 137 gates read the tree: `defineFence` keeps one listing per test file, as now. The template keeps a real instance from costing a migration run per suite.
+
+## 6. Phases
+
+A phase that moves files edits tests only in their import and `jest.mock` paths, and in the path lists of gates. Flag `n` here allows that and nothing more. P1 to P12 need nothing from other specs, except that P6 needs S5.P6. P5, P10 and P11 land before S1.P9 and S2.P5, because those specs write many tests. P13 to P19 run once the code they test has stopped moving.
+
+Each phase names its size and risk beside its flags. A Need names the exact phase. Where a phase says "if it has landed", that is not a Need.
+
+### Fixes that need nothing built
+
+**S17.P1 — One comment stripper.** Flags: C (one test file under `packages/quilltap`; nothing published changes). Closes L301. Size small, risk low.
+- What: `stripCssComments` in `source-tree.ts`. The 13 private strippers that read code use `stripComments`, and the three that read CSS use the new one. `gate-hygiene.test.ts` with rule 1.
+- Needs: nothing.
+- Test first: `gate-hygiene.test.ts` fails on HEAD with 16 files. In `delete-path-chokepoint.test.ts`, a sample with `'Tools/*.tool.json'`, then `DELETE FROM doc_mount_chunks`, then a later block comment: the gate misses it on HEAD.
+- If a gate then finds a live violation, it is a bug of its own: file it, fix it here if it is small. The rule of §5.2 on private findings applies.
+- Docs: `TESTING_GUIDE.md` "Grep-tests"; the gates table in `rules/workflow.md`; CHANGELOG.
+
+**S17.P2 — Each delete closes its own document.** Flags: none. Closes L302. Size small, risk low.
+- What: the pairing of §5.3, in `deletes-close-open-documents.test.ts`. Exemptions become `file#function`.
+- Needs: P1. S9.P21, S10.P15 and S10.P16 come later and edit the lists.
+- Test first, as cases in that file: one delete closed by two calls beside a delete closed by none, in the bare form, through `watchRemoval`, and for a move. All three pass the gate on HEAD.
+- Gate: tightened. Docs: `rules/document-stores.md`, CHANGELOG.
+
+**S17.P3 — The write-return gate covers what the child loads.** Flags: none. Closes L303. Size medium, risk low.
+- What: `child-modules.ts`, the two detector changes, the allowed list, and the branches that turn out to run in the child. `dropCarriedEverywhere` and `dropCarriedByEveryone` in `lib/inventory/equip.ts` count from their read.
+- Needs: nothing. S4.P16 and S4.P17 come later and shorten the list; P33 goes over it again.
+- Test first: a planted write returned through a lock's arrow function, and one through a `return` inside it. The detector finds neither on HEAD. The scan over the child's modules lists 27 branches on HEAD.
+- For `equip.ts`: a test through the job scope shows `changed: 0` for a chat that is changed. Nothing uses the number today, so this is a check of the gate and not a user-visible fix.
+- Docs: `BACKGROUND_JOBS_CHILD.md`, `rules/data-and-jobs.md`, CHANGELOG.
+
+**S17.P4 — One way to the container.** Flags: none. Closes L304. Size small, risk low.
+- What: the two text-replacement routes and `seed-initial-data.ts` import the factory. `restore.ts` imports the error class from its own file: an import line only, and no step of the restore moves. The suites that mock the index for those three mock the factory.
+- Needs: nothing.
+- Test first: a case in `repository-locator.test.ts`: the only value imports of `lib/database/repositories/index.ts` are the factory, the child proxy, and the lazy one in `doc-mount-points.repository.ts`. On HEAD it names four files.
+- Gate: that case, with a stale check. Docs: `rules/data-and-jobs.md` "Repositories", CHANGELOG.
+
+### The gates
+
+**S17.P5 — One helper for a fence, and the gate over the gates.** Flags: none. Closes nothing. Size medium, risk low.
+- What: `fence.ts`; `utility-chokepoints.test.ts` runs on it with its table unchanged; the four `git grep` fences move onto it; `gate-hygiene.test.ts` rules 2 to 4 and `architecture/gate-hygiene.json`. Gates that other 5.1 rows have landed by then are converted.
+- Needs: P1.
+- Tests: `__tests__/unit/helpers/fence.test.ts`: a fence with a wrong root, a stale allowance, a grown count, a comment-only match and a sample it cannot catch each fail with a clear message.
+- Docs: `TESTING_GUIDE.md` "Grep-tests" is rewritten around the helper; `rules/workflow.md`.
+
+**S17.P6 — Lists of compliant files become searches.** Flags: none. Closes nothing. Size medium, risk low.
+- What: §5.3: containment, stored bytes, store references. A site found that way that breaks the rule is fixed, or filed, by the rule of §5.2.
+- Needs: P5, S5.P6 (the thumbnail route goes through `serveStoredBytes`).
+- Gate: the three, inverted. Docs: `rules/api-and-security.md`, `rules/document-stores.md`.
+
+**S17.P7 — Stale allowances, first half.** Flags: none. Closes nothing. Size medium, risk low.
+- What: gates with an allowlist and no stale check, moved onto `defineFence`: those under `__tests__/unit/lib/` in `api`, `atlas`, `characters`, `chat`, `disguises`, `history` and `wardrobe`. Entries that no longer match are deleted.
+- Needs: P5. Gate: `gate-hygiene.json` shrinks by these.
+
+**S17.P8 — Stale allowances, second half.** Flags: C (test files). Closes nothing. Size medium, risk low.
+- What: the same for `database`, `mount-index`, `plugins`, `process`, `server/`, `web-gates/` and `packages/quilltap/lib/__tests__/cli-chokepoints.test.js`.
+- Needs: P5. S16.P5 gives the CLI its own gates and lands earlier; they are converted here if they are not on the helper. Gate: as P7.
+
+**S17.P9 — Fences for the doors that have none.** Flags: none. Closes nothing. Size small, risk low.
+- What: §5.8. The timers in `job-dispatcher.ts` and `temporary-storage.ts` are judged: converted, or allowed with the reason.
+- Needs: P5. The third fence starts with a baseline of four (§5.8 says who takes each off).
+- Test: if a timer is converted, its stop at shutdown is tested. Docs: `rules/data-and-jobs.md`.
+
+### Fakes and real databases
+
+**S17.P10 — A real instance from a template.** Flags: none. Closes nothing. Size medium, risk low.
+- What: §5.6: the `template` option, `real-instance-mocks.ts`, `breakTable`, `closeDatabase`. The suites that copy the mock block import it, except those that need a different set.
+- Needs: nothing. S2.P2 then writes `job-replay.ts` on it.
+- Tests: a copy has the same schema as a fresh instance, table by table; two instances in one worker do not see each other's rows; a broken table fails a read through the repository.
+- Docs: `TESTING_GUIDE.md`.
+
+**S17.P11 — `fakeRepositories`.** Flags: none. Closes nothing. Size medium, risk low.
+- What: §5.5: `__tests__/helpers/sqlite-fault.ts` as S1 §7 describes it, the helper, `useFakeRepositories`, and `wrapForJobChild` in `child-repositories-proxy.ts`. This phase owns `sqlite-fault.ts`; S1.P9 needs this phase and extends the file.
+- Needs: nothing.
+- Tests: `__tests__/unit/helpers/fake-repositories.test.ts`: over every read of every repository, `failReads` gives what the same method gives on a real instance with that table broken; an unstubbed call throws its name; an update in `inJobChild` answers `undefined` and is in the buffer; a stub of a missing method is a type error (`@ts-expect-error`, allowed in this one file).
+- Docs: `TESTING_GUIDE.md`: the table of §5.6, and the old helpers marked as retired.
+
+**S17.P12 — The ratchet on repository mocks.** Flags: none. Closes nothing. Size medium, risk low.
+- What: `repository-mocks.test.ts`, `architecture/repository-mocks.json`, and the 23 files with stubs of missing methods. A test that passed only because of such a stub is rewritten or deleted, with the reason in the commit.
+- Needs: P11.
+- Gate: new. Docs: `rules/workflow.md`, `TESTING_GUIDE.md`.
+
+**S17.P13 to S17.P19 — The suites move, by directory.** Flags: none. They close nothing. Size large, risk low, each.
+- What, in each: a suite of the first three rows of §5.6's table goes to a real instance or the job scope when its subject reads, decides and writes. The others go to `fakeRepositories`. A mocked read that rejects becomes `failReads`. A test that then fails shows either a test of something that cannot happen, which is deleted, or a fault, which is filed. The commit lists both.
+- Needs: P10, P11, P12, S1.P28 (every read throws, and the strict names are gone).
+- Gate: `repository-mocks.json` loses the directory.
+
+| Phase | Suites of | Files |
+|---|---|---|
+| S17.P13 | tools, document editing, research | 59 |
+| S17.P14 | memory, embedding, history | 61 |
+| S17.P15 | services, chat, disguises, storyteller | 72 |
+| S17.P16 | document stores and files | 40 |
+| S17.P17 | import, export, backup | 58 |
+| S17.P18 | background jobs | 46 |
+| S17.P19 | Pascal, inventory, wardrobe, atlas, characters, projects, image generation | 64 |
+
+Files are those that mock the factory by hand on HEAD. P15 may be split in two if the diff is too long to review.
+
+**S17.P20 — The old helpers go, and silence is no longer the default.** Flags: none. Closes nothing. Size medium, risk low.
+- What: the last users of `plain-repository-mocks.ts` and `mock-repositories.ts` convert, and both are deleted. In `jest.setup.ts`, `rawQuery` throws "not stubbed" instead of answering `[]`, and `getRepositories` answers a container that throws by name.
+- Needs: P13, P14, P15, P16, P17, P18, P19, S3.P23 (it takes the retired names out of the same global mocks).
+- Tests: a suite that breaks relied on an empty answer. Each is given the answer it meant.
+- Gate: `gate-hygiene.test.ts` refuses the two file names. Docs: `TESTING_GUIDE.md` loses the old sections.
+
+### The layers
+
+**S17.P21 — A path rule must be earned.** Flags: none. Closes nothing. Size small, risk low.
+- What: the check on single-file path rules in `layering.test.ts` (§5.7). It lands before the moves that use such rules.
+- Needs: nothing. Tests: a planted map whose rule names a file that imports upward fails. Docs: `rules/platform.md`.
+
+**S17.P22 — Migrations and the whole server in the map.** Flags: n. Closes nothing. (No migration changes what it does, and there is no schema change.) Size medium, risk medium.
+- What: §5.7 "Migrations". `MAPPED_ROOTS` gains `migrations`. The five imports are resolved. In `restore.ts` only import lines change, and no step moves. `server/dev.mts` is read too.
+- Needs: P21.
+- Tests: the restore's tests for archived settings, and the migrations' own tests, unchanged but for paths. `npm run build:cli-migrations` leaves the generated list as it was.
+- Gate: `layering.test.ts` over four roots with no new baseline line, and about five fewer (the start-up state's); `migration-imports.test.ts`. Docs: `rules/platform.md` "Layers", `rules/data-and-jobs.md` "Writing migrations".
+
+**S17.P23 — The rules the data layer reads.** Flags: n W. Closes nothing. Size large, risk medium.
+- What: the first two moves of §5.7: `lib/store-rules/`, without the three files that S8.P13 owns, then the constants. Two commits if the first is long.
+- Needs: P21, P22, S8.P13 (`lib/paths/`, which some of these files import), S9.P12 (the index writer, which takes over part of the list), S9.P13 (it rewrites `document-policy`), S10.P22 (it finishes the front matter reader in `markdown-parser`).
+- Gate: about 53 baseline lines go; the two for `store-path-fold` went with S8.P13. `web/` follows where it imports a moved file. The CLI core is rebuilt if a moved module is in it. Docs: `rules/platform.md`, and every rules file that names a moved path.
+
+**S17.P24 — The transcript is a domain.** Flags: n W. Closes nothing. Size large, risk medium.
+- What: `lib/transcript/`, the path rule for `turn-control.ts`, the green room files.
+- Needs: P21, S7.P31 (the line door, the seats module and the turn columns, which change these files, are finished).
+- Gate: about 43 lines go. `web/` follows where it imports a moved file. Docs: `rules/salon-turn.md`, `rules/memory.md`.
+
+**S17.P25 — The child's plumbing.** Flags: n. Closes nothing. Size small, risk medium.
+- What: `host-rpc-client.ts` and the IPC types to `lib/process/`; the activity registry and the interval scheduler. What the client needs from the agent-run types moves with it, so that it can be core.
+- Needs: P21, S4.P20 (the overlays, six host calls and `parent-call.ts` are deleted), S4.P25 (the last host calls are added).
+- Gate: up to 20 lines go. Docs: `BACKGROUND_JOBS_CHILD.md`; the bullet on `callParent` in `rules/platform.md`.
+
+**S17.P26 — Asking for a job from below.** Flags: none. Closes nothing. Size medium, risk medium.
+- What: `job-queue-port.ts`, and the domain's own `enqueueX` functions.
+- Needs: P25, S4.P9 (the definitions, with the payload schemas and `JobPayloads` in `lib/schemas/job-payloads.ts`), S4.P13 (`enqueue` decides duplicates at commit), S4.P26 (the last change to `queue-service.ts`).
+- Tests: `job-queue-port.test.ts`: it throws before a queue is provided; the server's start-up and the child's entry both provide one, checked on the import graph as the locator is.
+- Gate: 11 lines go; S4.P13's `job-enqueue-chokepoint.test.ts` allows the port. Docs: `rules/data-and-jobs.md`.
+
+**S17.P27 — Leaves of `lib/services` that domains use.** Flags: n. Closes nothing. Size medium, risk low.
+- What: the "Service leaves" row of §5.7. `refusal`, `provider-routing` and `understudy` join `lib/concierge/`. The logging and accounting modules go to `lib/llm/`.
+- Needs: P21, S12.P8 (a room's use counted by usage accounting), S12.P14 (the host judges by the ending), S12.P30 (the last of the reply and loop work), S7.P30 (the Staff post door has every writer).
+- Gate: about 17 lines go. Docs: `rules/concierge-and-images.md`, `rules/platform.md`.
+
+**S17.P28 — Pascal, the key file and the transfer readers.** Flags: n. Closes nothing. Size small, risk low.
+- What: the pure half of Pascal; `dbkey` and its neighbors; the archive readers that the character archive uses.
+- Needs: P21, S15.P12 (the state for an unreadable key file), S14.P14 (exports that are whole or fail), S14.P25 (the arrival descriptors are finished).
+- Gate: about 6 lines go. Docs: `rules/platform.md`.
+
+**S17.P29 — What domains took from the API layer.** Flags: none. Closes nothing. Size medium, risk low.
+- What: 12 of the 13 edges. S10.P24 owns the thirteenth: it empties `operator-doc-http.ts` of its answers. `request-origin` gets a path rule. `enrichWithDefaultImage` moves to `lib/files/`. Three files that use the type `RequestContext` for its `repos` take a `RepositoryContainer`. The four that build a `Response` (`save-image-response`, the theme drafts' errors and `serve`, the wardrobe instructions handlers) return data or a domain error, or move into `lib/api/`. `item-family-images.ts` stops importing the item pictures' route.
+- Needs: S5.P8 (`lib/domain-error.ts` and the one mapping), S5.P29 (the sweeps over these routes are finished), S10.P24 (`operator-doc-http.ts`). An edge the sweeps have already removed is not looked for.
+- Tests: the routes' own tests answer the same status and body.
+- Gate: no domain, data or orchestration line points to api. Docs: `rules/api-and-security.md`.
+
+**S17.P30 — The store hydrators.** Flags: n !. Closes nothing. Size large, risk high.
+- What: `store-hydrators.ts`, the four implementations, and the factory as the place that provides them.
+- Needs: P23, S1.P26 (these repositories throw on a failed read), S2.P18 (the last change to how vaults and owner stores are written), S3.P20 (they stand on tables).
+- Tests: `store-hydrators.test.ts` (a call before they are provided throws). The repositories' own suites and the locator suite, unchanged. On V4test, from a production build: open a character, edit one field, edit a project and a wardrobe item, run a background job, restart. The pass may be deferred; the tests are what lets the phase land.
+- Risk: every read of a character passes through this. A second reviewer and the owner look first.
+- Gate: about 20 lines go. Docs: `rules/data-and-jobs.md` "Repositories", `rules/characters.md`.
+
+**S17.P31 — Effects go back to the caller.** Flags: none. Closes nothing. Size medium, risk medium.
+- What: §5.7 "Effects", and the other domain edges into orchestration: the image failover, the gatekeeper's one domain caller, the research readers (all but `documents.ts`, whose edge S10.P10 removes), `tool-gate-keys`, `replay.ts`, `auto-describe-attachment.ts`, `archive-service.ts`.
+- Needs: P24, P25, P26, P27, P28, P29, P30, S6.P13 (the change channel), S6.P23 (the stored prompt is gone), S7.P30 (the Staff post door), S10.P24 (the document acts), S12.P35 (the tool contract, for `tool-gate-keys`).
+- Tests: each moved post still happens once, for each caller: the route, the tool and the room.
+- Gate: no `layer` line is left. Docs: `rules/item-families.md` "Disguises", `rules/platform.md`.
+
+**S17.P32 — No cycles, no baseline.** Flags: none. Closes nothing. Size medium, risk medium.
+- What: §5.7 "The ends". `baseline.json`, `readBaseline`, `formatBaseline` and the generated `ignores` are deleted.
+- Needs: P23, P24, P25, P26, P27, P28, P29, P30, P31, S4.P20 (the dispatcher and the proxy have lost what they lose; what is left of the dispatcher's cycle is broken here), S11.P18 (it takes the three lazy imports out of `chats.repository.ts`), S12.P35 (the tool lists, which `plugin-tool-builder` reads).
+- Tests: `layering.test.ts` with a planted upward edge, cycle and lazy dodge, each refused.
+- Gate: the ratchet is a ban. `lazyByDesign` stays, with its reasons and its stale check. Docs: `rules/platform.md`, `rules/workflow.md`.
+
+### Closing
+
+**S17.P33 — The child's fence, after the child has shrunk.** Flags: none. Closes nothing. Size small, risk low.
+- What: the allowed list of P3 against the smaller graph; the read-after-write warning fails a test; S4.P18's import gate and this one share `childModules()`.
+- Needs: P3, P11, S4.P20 and S4.P25 (the overlays are gone), S4.P26 (S4's last phase).
+- Tests: a planted read after a write in a job scope fails. Docs: `BACKGROUND_JOBS_CHILD.md`.
+
+**S17.P34 — What holds each rule: data, stores, platform.** Flags: none. Closes nothing. Size medium, risk low.
+- What: `rules-held.test.ts`; the lines of §5.9 in `data-and-jobs`, `document-stores`, `platform` and `api-and-security` (44 sections, 31 of which already name a gate).
+- Needs: P5, and the last phase of each spec that rewrites these four files, so that the lines describe the finished rules: S1.P28, S2.P21, S3.P23, S4.P26, S5.P34, S6.P25, S8.P32, S9.P23, S10.P24, S11.P20, S13.P28, S14.P25, S15.P17, S16.P20.
+- Gate: new, with a baseline of the other six files. Docs: those four files; `rules/README.md` says how to write the lines.
+
+**S17.P35 — What holds each rule: the rest.** Flags: none. Closes nothing. Size medium, risk low.
+- What: the same for `characters`, `concierge-and-images`, `item-families`, `memory`, `salon-turn` and `tools-and-consoles` (68 sections, 30 naming a gate). A rule that turns out to have no gate and matters gets a fence here or an issue. The sentence in `fault-classes.md` on mocked failures names the helper.
+- Needs: P34, S7.P31, S12.P35.
+- Gate: the baseline of `rules-held.test.ts` is empty and removed.
+
+## 7. Tests and gates
+
+| File | Phase | Fails on |
+|---|---|---|
+| `__tests__/unit/architecture/gate-hygiene.test.ts`, with `architecture/gate-hygiene.json` | P1, P5 | a private comment stripper; a source-reading gate without the helper; `git grep`; a stale entry |
+| `__tests__/unit/helpers/fence.test.ts` | P5 | the helper letting a bad fence pass |
+| `deletes-close-open-documents.test.ts` | P2 | a delete with no closing of its own; a move with no sweep |
+| `job-write-return-chokepoint.test.ts` | P3, P33 | a branch on a buffered write's return anywhere the child can load |
+| `repository-locator.test.ts` | P4 | the raw container imported outside the factory and the proxy |
+| `containment-chokepoint.test.ts`, `store-ref-chokepoint.test.ts` | P6 | a hand-rolled check anywhere in the tree |
+| `__tests__/unit/architecture/door-fences.test.ts` | P9 | a timer, a stop-signal listener or a find-then-create outside its door |
+| `__tests__/unit/helpers/fake-repositories.test.ts` | P11 | a fake failure that differs from the real one |
+| `__tests__/unit/architecture/repository-mocks.test.ts`, with `architecture/repository-mocks.json` | P12 | a new hand-made container, cast, missing method or rejected read |
+| `layering.test.ts` | P21, P22, P32 | an unearned path rule; an upward import; from P32, any debt |
+| `__tests__/unit/architecture/migration-imports.test.ts` | P22 | a migration importing live domain code that is not on the list |
+| `job-queue-port.test.ts`, `store-hydrators.test.ts` | P26, P30 | a port used before it is provided; an entry point that does not provide it |
+| `__tests__/unit/architecture/rules-held.test.ts` | P34, P35 | a rules section that does not say what holds it |
+
+Each new gate gets its row in the gates table of `rules/workflow.md` in its own phase.
+
+The time of `npm run test:unit` and `npm run test:integration` is written down before P10 and after P20. If the two together have grown by more than a quarter, the slowest suites are looked at before the next row.
+
+By hand on V4test: P30's list, which may be deferred. No other phase needs it.
+
+## 8. Decisions
+
+### Owner decisions that bind this spec
+
+D1 (commits; the run stops before P30), D2 (scope; the CLI and SDK tests included), D3 (an issue for each of the four items once its test has failed; findings of the new gates too, except private ones), D4 (change the defaults: a mock that throws by default), D5 (the child loads less, P33), D6 (what `failReads` gives), D12 (order and reports), D15 (P30 is flagged `!`, so it never runs in an unattended stretch).
+
+### Settled in this spec
+
+Each may be overruled before the phase named.
+
+1. **The fence helper asks for a planted case in its type.** A written rule did not get one into 60 gates. Before P5.
+2. **Old gates are not all rewritten.** Those with an allowlist and no stale check are, and those this refactor leans on. The rest are listed and may only become fewer. Before P5.
+3. **The child's fence allows by function, with a proof, and not by file.** The same file often holds both halves. Before P3.
+4. **A buffered write is not given the type `Promise<void>`.** The same functions run in the server, where the answer is real. The fence does this work. Before P3.
+5. **`failReads` runs the real method over a failing handle.** A list of what each method does on failure would be a second copy of S1's contract. Before P11.
+6. **An unstubbed method throws.** Empty is the fault class itself. Before P11.
+7. **Real databases in tests are files in a temporary folder, copied from a template.** Two connections cannot share a plain `:memory:` database, and the child reads through a second one. Before P10.
+8. **400 of the 489 hand-made mocks are converted, by directory, and the other 89 only if they use an old helper.** The first are the suites of code that decides and writes. Before P13.
+9. **A single file gets a path rule; files that belong together move.** Moving a file with 99 importers for the sake of its folder is churn. Before P21.
+10. **Migrations are in the domain layer, and today's imports of live code stay on a list.** Rewriting shipped migrations to hold copies risks more than it saves. New ones may not add to the list. Before P22.
+11. **`lib/transcript/` is a new domain directory.** 18 debts point at `speaker-names.ts` alone. Memory, research, atlas and inventory all read a chat's text. Before P24.
+12. **The store hydrators are provided by the factory, which becomes a domain file.** The locator already splits the container this way, and its test proves that every entry point loads the factory. Before P30.
+13. **Domain code asks for a job through a port, and the queue service stays where it is.** The payload types are data (`lib/schemas/job-payloads.ts`, S4.P9), so the port can name them. Before P26.
+14. **The baseline is cleared to nothing and removed.** A short list would grow a habit of exceptions. A lazy import that is lazy on purpose keeps its own list with reasons. Before P32.
+15. **A rules section names what holds it, by section and not by sentence.** The rules files hold over a thousand sentences with "never", "always" or "only", and a mark on each would not be kept up. Before P34.
+16. **The layer moves come late, after the specs that rewrite the same files.** Moving first would make every later diff harder to read. Before P23.
+
+## 9. Outcome
+
+Nothing has landed yet.

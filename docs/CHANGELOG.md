@@ -4,7 +4,9 @@
 
 ### 5.1-dev
 
-(empty — new development starts here)
+#### Documentation
+
+- Added the specs for the 5.1 backend refactor: an index (`docs/developer/features/refactor-5-1.md`), seventeen specs beside it, and a runbook that puts their 463 phases in one queue. They come from a read-only audit of the whole backend on 2026-12-28. It found 304 distinct bugs by reading the code. Each gets a failing test before its fix and is struck if that test passes. The `/refactor-5-1` command runs the queue.
 
 ### 5.0.6
 

@@ -1,0 +1,947 @@
+# Refactor 5.1: the runbook
+
+**Status:** Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0). No row has landed.
+
+This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
+
+## 1. Starting the job
+
+In a session opened on this repository, run `/refactor-5-1`. It reads this file, finds the first open row and begins. `/refactor-5-1 status` reports where the queue stands and changes nothing.
+
+The job is one coordinator working one row at a time. Only one row changes the tree at any moment. Each row is handed to a subagent, its work is checked against the spec, and it is committed when its gate is green.
+
+The owner asked for the whole runbook with no waiting (D12). So a stage begins with a short report and no pause: the stage's purpose, its open rows, the stops inside it, the choices that come due, and what the stage before it landed. The job waits only at the stops in [§5](#5-stops-for-the-owner) and in the cases the command lists. If a stop holds one row, the job goes on with the next row whose Needs are met.
+
+A session can end at any point. The next `/refactor-5-1` resumes from this ledger.
+
+## 2. Reading the queue
+
+**A row is one phase of one spec.** `S3.P4` is spec 3, phase 4. The spec's §6 entry for that phase is the row's brief.
+
+| | Spec | | Spec |
+|---|---|---|---|
+| S1 | [Reads and writes that report failure](refactor-5-1-strict-reads.md) | S10 | [Document acts shared by tools and routes](refactor-5-1-document-acts.md) |
+| S2 | [Writes that change only what they mean to](refactor-5-1-atomic-writes.md) | S11 | [Ownership, cascades and replaces](refactor-5-1-ownership-and-deletes.md) |
+| S3 | [The database layer: one transaction door](refactor-5-1-database-layer.md) | S12 | [How a reply ended, and one tool loop](refactor-5-1-replies-and-tool-loops.md) |
+| S4 | [Jobs: where they run and how they commit](refactor-5-1-jobs.md) | S13 | [Reads at scale on one thread](refactor-5-1-reads-at-scale.md) |
+| S5 | [The API layer: thin routes over shared operations](refactor-5-1-api-layer.md) | S14 | [Data that travels: backup, restore, import, export](refactor-5-1-transfer.md) |
+| S6 | [Derived copies follow every writer](refactor-5-1-change-events.md) | S15 | [Start-up, instance state and plugins](refactor-5-1-startup-and-state.md) |
+| S7 | [Chat doors: lines, seats, turns and the chat row](refactor-5-1-chat-doors.md) | S16 | [The CLI asks the server](refactor-5-1-cli.md) |
+| S8 | [Document stores: one interface, one path type](refactor-5-1-store-volume.md) | S17 | [Gates and tests for the new foundation](refactor-5-1-gates-and-tests.md) |
+| S9 | [Document stores: the index and its schema](refactor-5-1-store-index.md) |  |  |
+
+**The order rule.** The next row is the first row, reading down the queue, that is not done and whose Needs are all done. A row that is waiting is passed over and picked up when its wait ends.
+
+**Needs** lists the rows that must have landed first. A need on a row that was struck counts as met.
+
+**Flags.**
+
+| Flag | Meaning |
+|---|---|
+| `B` | Fixes a bug or changes something a user, an API caller or a CLI caller could notice. It needs its CHANGELOG entry, and help pages where a user will see it. |
+| `M` | A migration or schema change. It runs on the next start of every instance on the build, the one behind the owner's dev server included. The owner gives the go-ahead before the row starts. |
+| `P` | Changes plugins or the SDK. The bundles are rebuilt and committed with it, and an SDK change has its version bumped. |
+| `C` | Changes the CLI package or a file generated for it. |
+| `W` | Changes the Angular app. The web build and its specs join the row's gate. |
+| `n` | A neutral refactor. It edits no existing test, unless its entry says so. |
+| `!` | A high-risk diff. It gets a second review, and the owner looks at it before it lands. |
+
+A row with no flag changes the inside of the code: its tests may change, and nobody using the app should notice.
+
+**Live** says whether the row ends with a pass on the scratch instance. `deferrable`: if the scratch server cannot start, the pass goes under [Waiting on the owner](#7-waiting-on-the-owner) and the queue carries on. `required`: the row does not finish without it. Blank: no pass.
+
+**Closes** lists ledger ids for now. When a row's failing test has proved a bug and the issue is filed, the issue number is added beside the id.
+
+**Done** is blank, or the date the row landed. A row that lands as several changes is marked *(parts)*. A row that turns out not to be needed is marked `struck`, with the reason in [the log](#8-log).
+
+**Changing the order.** Stages 1 to 3 come first, in that order. After them the Needs column is what binds. Stages 4a to 6b can be taken in any order that keeps the Needs. From stage 7 on, each stage builds on the ones before it; a stage taken early will find rows it cannot start.
+
+## 3. The stages
+
+| # | Stage | Rows | Bugs closed | Stops inside |
+|---|---|---|---|---|
+| 1 | Urgent fixes | 25 | 40 | none |
+| 2 | Gates and test foundations | 13 | 4 | none |
+| 3 | High-severity fixes that carry a flag, and the rows they lean on | 15 | 21 | 1 migration (S14.P17); 3 high-risk rows (S11.P1, S11.P12, S7.P11) |
+| 4a | Fixes in place: document stores and their index | 16 | 18 | 2 high-risk rows (S11.P8, S8.P12) |
+| 4b | Fixes in place: document tools and the CLI | 16 | 27 | none |
+| 5a | Fixes in place: lines, seats, rooms and the Courier | 16 | 37 | none |
+| 5b | Fixes in place: replies, the copies a turn reads, and recall | 18 | 22 | none |
+| 6a | Fixes in place: settings, the API, jobs and deletes | 23 | 33 | 1 high-risk row (S11.P11) |
+| 6b | Fixes in place: transfer, reads and start-up | 22 | 18 | 1 high-risk row (S15.P12) |
+| 7 | The repository base: failure and the plain update | 13 | 13 | 3 high-risk rows (S1.P11, S2.P4, S1.P13) |
+| 8 | The database layer | 19 | 1 | 2 migrations (S3.P8, S11.P25); 2 high-risk rows (S11.P25, S3.P17) |
+| 9 | Reads throw everywhere | 11 | 0 | 1 high-risk row (S1.P25) |
+| 10 | The job model | 19 | 16 | 1 migration (S12.P8); 3 high-risk rows (S4.P10, S4.P17, S4.P23); a live pass that cannot be deferred (S4.P18) |
+| 11 | How an answer ended, and model JSON | 11 | 13 | none |
+| 12 | Keyed doors and one record per file | 17 | 9 | 1 high-risk row (S2.P15) |
+| 13 | Change events and derived copies | 18 | 9 | 2 migrations (S6.P16, S6.P23); 1 high-risk row (S6.P18) |
+| 14 | Chat doors | 21 | 14 | 1 migration (S13.P27); 2 high-risk rows (S7.P24, S3.P18) |
+| 15 | One tool loop and one tool contract | 13 | 5 | 1 high-risk row (S12.P29) |
+| 16 | Reads at scale | 13 | 0 | none |
+| 17 | The API parses from the contract | 19 | 0 | none |
+| 18 | Document stores: one interface | 21 | 0 | 4 high-risk rows (S8.P20, S8.P24, S8.P26, S5.P23) |
+| 19 | The store index and its schema | 19 | 1 | 6 migrations (S9.P13, S9.P15, S9.P16, S9.P17, S9.P19, S9.P20); 3 high-risk rows (S9.P13, S9.P14, S9.P17); a live pass that cannot be deferred (S9.P14) |
+| 20 | Document acts | 17 | 1 | 2 high-risk rows (S10.P11, S10.P17) |
+| 21 | Start-up, repairs and ownership | 16 | 0 | 1 migration (S11.P15); 3 high-risk rows (S11.P18, S11.P19, S11.P23) |
+| 22 | Transfer | 12 | 0 | 1 high-risk row (S14.P22) |
+| 23 | The CLI asks the server | 12 | 2 | none |
+| 24 | The end of the API sweeps | 6 | 0 | none |
+| 25 | Tests on the honest helpers | 9 | 0 | none |
+| 26 | Layers and rules | 13 | 0 | 1 high-risk row (S17.P30) |
+
+All 304 ledger bugs have a row that closes them. 26 of the 36 high ones close in stage 1, six in stage 3, two in stage 7 and two in stage 12.
+
+## 4. The queue
+
+### Stage 1: urgent fixes
+
+The high-severity faults that need nothing built and stop for nobody, with one row they lean on (S8.P3). Lost data comes first, then wrong or refused work, then the two reads that hold the whole server. S2.P22, S4.P27, S12.P36 and S12.P37 are small guards split off from later work so that their faults close here.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S1.P1 | The strict reads that exist are strict |  | B |  | L002 | |
+| S1.P3 | Memories are not wiped or passed on a doubt |  | B |  | L001, L012, L029 | |
+| S2.P22 | A tool does not write over a sheet or a state it could not read |  | B |  | L034, L036 | |
+| S4.P27 | A tool does not write over a file the turn is still moving or deleting |  | B |  | L056, L057 | |
+| S4.P2 | No job runs through a wipe |  | B | deferrable | L058 | |
+| S4.P3 | An extraction embeds before it admits |  | B |  | L059 | |
+| S3.P1 | A claim or completion cannot land in another job's transaction |  | B | deferrable | L054 | |
+| S8.P2 | A move between kinds checks its source |  | B |  | L158 | |
+| S8.P3 | Uploads honor both preconditions |  | B |  | L163, L164 | |
+| S8.P4 | Replace by upload keeps the file | S8.P3 | B W | deferrable | L159, L167, L168 | |
+| S9.P2 | The database's only copy is not dropped from the disk side |  | B |  | L174, L179 | |
+| S9.P1 | Watchers and claims that hold |  | B |  | L173, L177, L180 | |
+| S9.P3 | What may be deconverted, and empty folders |  | B W |  | L175, L182 | |
+| S10.P2 | An updater that refuses a block it cannot read |  | B |  | L187 | |
+| S10.P1 | A section edit keeps its lines |  | B |  | L186 | |
+| S12.P1 | A refused document tool call does not run |  | B |  | L218 | |
+| S12.P2 | No tool call from a cut-off reply runs, in any protocol |  | B |  | L223, L229, L248 | |
+| S12.P37 | Extraction does not mark a half-read stretch as read |  | B |  | L219 | |
+| S12.P36 | A room whose use cannot be counted is paused |  | B |  | L221 | |
+| S12.P4 | The help chat replays its history as the consoles do, and runs calls beside its answer |  | B |  | L222, L242 | |
+| S14.P1 | A woken character's memories keep their chat, project and dates |  | B |  | L266 | |
+| S14.P2 | Characters can read an imported SillyTavern conversation |  | B |  | L267 | |
+| S15.P1 | The built-in stores are made again |  | B |  | L283 | |
+| S13.P1 | Counts come from one query |  | B | deferrable | L250, L260 | |
+| S13.P6 | Global search reads one page of memories |  | B |  | L251 | |
+
+### Stage 2: gates and test foundations
+
+One comment stripper, one helper for a fence and the gate over the gates; a cheap real instance, the typed stand-in for the repositories and the ratchet on mocks; the CLI inside the gates; and the log line that says when the event loop was held. Every later row is safer for them. S17.P1 has a `C` for one test file only.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S17.P1 | One comment stripper |  | C |  | L301 | |
+| S17.P2 | Each delete closes its own document | S17.P1 |  |  | L302 | |
+| S17.P3 | The write-return gate covers what the child loads |  |  |  | L303 | |
+| S17.P4 | One way to the container |  |  |  | L304 | |
+| S17.P5 | One helper for a fence, and the gate over the gates | S17.P1 |  |  |  | |
+| S17.P7 | Stale allowances, first half | S17.P5 |  |  |  | |
+| S17.P9 | Fences for the doors that have none | S17.P5 |  |  |  | |
+| S17.P10 | A real instance from a template |  |  |  |  | |
+| S17.P11 | fakeRepositories |  |  |  |  | |
+| S17.P12 | The ratchet on repository mocks | S17.P11 |  |  |  | |
+| S17.P21 | A path rule must be earned |  |  |  |  | |
+| S16.P5 | The gates see the CLI | S17.P1, S17.P5 |  |  |  | |
+| S13.P13 | The log says when the event loop was held |  | n |  |  | |
+
+### Stage 3: high-severity fixes that carry a flag, and the rows they lean on
+
+The other high faults that can be fixed now, held out of stage 1 because they carry a flag or need a row that does: the pictures a character delete takes, OpenRouter errors, the theme source list, the chat delete and the wipe, the replay door, and the repair of SillyTavern chats that are already here.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S1.P2 | Who uses a picture is asked of the row | S1.P1 | B |  | L008, L011, L014, L023 | |
+| S6.P3 | Which messages use a file is read from the messages | S1.P2 | B |  | L110 | |
+| S11.P1 | A character delete takes only its own pictures | S1.P2, S6.P3 | B W ! |  | L198, L199, L207 | |
+| S13.P4 | A chat's pictures are listed in one query and deleted in batches | S1.P2, S6.P3, S11.P1 | B |  | L252, L254 | |
+| S12.P5 | OpenRouter errors are errors, and Ollama always closes its stream |  | B P |  | L220 | |
+| S15.P2 | One source list for the server and the CLI |  | B C |  | L282 | |
+| S11.P2 | A chat delete is one transaction |  | B |  | L200, L211 | |
+| S11.P12 | The wipe is a table | S4.P2 | B ! |  | L201 | |
+| S13.P3 | Posting a line counts in SQL |  | B |  | L259 | |
+| S7.P32 | The replay loops let the server breathe | S13.P3 | B |  |  | |
+| S14.P3 | An imported chat keeps its dates and can be searched |  | B |  | L268, L280 | |
+| S7.P11 | The replay door, for restore and .qtap import | S7.P32, S13.P3, S14.P3 | B ! | deferrable | L116 | |
+| S7.P12 | The replay door, for SillyTavern and Continue Elsewhere | S7.P11, S14.P3 | B |  | L114 | |
+| S14.P15 | A repair says whether a restore must run it |  | B |  | L281 | |
+| S14.P17 | SillyTavern chats that are already here | S14.P2, S14.P3, S14.P15 | B M C | deferrable |  | |
+
+### Stage 4a: fixes in place: document stores and their index
+
+Medium and low faults in document stores and their index. S11.P6 comes first, so there is one gate for "build before you remove". The stage ends with the high-risk disk save.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S11.P6 | Remove and atomically are one option |  | B |  | L203 | |
+| S8.P5 | The portrait and the summary | S8.P4, S11.P6 | B |  |  | |
+| S8.P1 | Which files are in a folder |  | B |  | L160, L169 | |
+| S8.P6 | Sync names twins in the store |  | B |  | L165 | |
+| S8.P7 | One path is a file or a folder | S8.P1 | B |  | L161 | |
+| S8.P8 | A broken link can be deleted |  | B |  | L170 | |
+| S8.P9 | Album saves ask the guard |  | B |  | L171 | |
+| S8.P10 | A hard link is one or it fails |  | B |  | L172 | |
+| S8.P11 | A folder move is one transaction | S8.P1 | B |  | L166 | |
+| S10.P8 | An archived vault takes nothing new | S8.P9 | B |  | L196 | |
+| S14.P9 | An overwrite never empties a store for nothing |  | B |  | L275 | |
+| S11.P8 | A store overwrite swaps at the end | S11.P6, S14.P9 | B ! |  | L205 | |
+| S9.P4 | Three small rules of the links repository |  | B C |  | L183, L184, L185 | |
+| S9.P5 | A caption reaches the album |  | B |  | L181 | |
+| S9.P6 | Chunks without a vector are tried again | S4.P3 | B |  | L176 | |
+| S8.P12 | A save keeps the old text until the new is whole |  | B ! | deferrable | L162 | |
+
+### Stage 4b: fixes in place: document tools and the CLI
+
+Medium and low faults in the document tools, in what they read, and in the CLI.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S10.P3 | A new document is made in one step |  | B |  | L197 | |
+| S10.P4 | One document, one open row |  | B |  | L188 | |
+| S10.P5 | Listing and searching match paths by the store's rules |  | B |  | L189, L190 | |
+| S10.P6 | Listing and searching say what they could not read |  | B |  | L191, L192 | |
+| S10.P7 | A file that is not UTF-8 says so |  | B W C | deferrable | L195 | |
+| S10.P9 | An error names only tools the model has |  | B |  | L194 | |
+| S1.P4 | Stores, names and owners | S1.P1 | B |  | L016, L017, L024, L030, L032 | |
+| S1.P6 | Help pages and history files |  | B |  | L026, L027, L028 | |
+| S11.P9 | Items: the file first, then what names it |  | B |  | L214, L215 | |
+| S11.P10 | A private fix |  | B C |  | L210 | |
+| S14.P11 | A restored disguise keeps its portrait |  | B |  | L279 | |
+| S16.P1 | Store lookups use the server's path rules |  | B C |  | L292, L298, L300 | |
+| S16.P2 | maintenance run leaves the server's sweep time alone, and says when a sweep failed |  | B C |  | L293, L297 | |
+| S16.P3 | db sql says what else would change |  | B C |  | L295 | |
+| S16.P4 | A backup beside a running server is made by the server |  | B C | deferrable | L294 | |
+| S16.P6 | One door for writes, with the version checked | S16.P4 | B C |  |  | |
+
+### Stage 5a: fixes in place: lines, seats, rooms and the Courier
+
+Faults in lines, seats, the Courier, disguises, room pauses and the consoles, wherever the fix needs nothing built. S5.P2 comes first because S7.P10 needs it.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S5.P2 | Check first, then act |  | B |  | L085, L089, L095 | |
+| S1.P8 | A failed read is not kept, and does not undress a disguise |  | B |  | L003, L004 | |
+| S1.P7 | A scene close says which histories it could not file |  | B W |  | L007 | |
+| S7.P1 | Deleting a message |  | B W |  | L122, L130, L136, L139 | |
+| S7.P2 | The Courier's paste |  | B W |  | L115, L129, L148, L157 | |
+| S7.P3 | The Courier's delta |  | B |  | L134 | |
+| S7.P4 | Pausing a room |  | B |  | L121, L142, L149, L153 | |
+| S7.P5 | A room's turn that is still working counts |  | B |  | L119 | |
+| S7.P6 | Seats, small fixes |  | B |  | L127, L133, L146, L147 | |
+| S7.P7 | Who a Staff line is for |  | B W |  | L117, L131, L132 | |
+| S7.P8 | Two people with one name, two projects |  | B |  | L141, L145 | |
+| S7.P9 | After a round, after a reply |  | B |  | L118, L154 | |
+| S7.P10 | The model a by-hand job uses | S5.P2 | B |  | L125, L126, L150 | |
+| S3.P2 | An Inform is stored before its record is posted |  | B |  | L055 | |
+| S5.P5 | One empty picture does not lose the batch |  | B W |  | L094 | |
+| S5.P7 | The Console asks about the run before it reads the messages |  | B W |  | L093 | |
+
+### Stage 5b: fixes in place: replies, the copies a turn reads, and recall
+
+Faults in tool loops and one-answer services, in the copies a turn reads, and in the searches a turn or a page makes.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S12.P3 | Stop halts the rest of a batch, and a stopped inline Brahma posts nothing |  | B |  | L237, L239 | |
+| S12.P6 | Request-limit recovery files only a reply |  | B |  | L243 | |
+| S12.P7 | A classification that failed is unknown |  | B |  | L233, L247 | |
+| S12.P9 | A plugin tool has five minutes, and Stop ends the wait |  | B |  | L224 | |
+| S12.P10 | Auto-Configure leaves a saved profile's own choices alone |  | B W |  | L230 | |
+| S12.P11 | Summon and the Wizard say what they left out |  | B W |  | L231 | |
+| S12.P12 | One door for a profile that is ready to call |  | B W |  | L246 | |
+| S6.P1 | A memory vector says which text it was made from |  | B |  | L100 | |
+| S6.P2 | One way to queue a full re-embed |  | B |  | L102 | |
+| S6.P4 | The stored compression is checked against the lines it covers |  | B |  | L097 | |
+| S6.P5 | The turn builds the identity stack |  | B | deferrable | L098, L101 | |
+| S6.P6 | The job child drops its frozen archive |  | B |  | L099 | |
+| S6.P7 | Whole-instance writes and theme changes are announced |  | B W |  | L103, L113 | |
+| S13.P5 | The console and help lists count in SQL |  | B |  | L256 | |
+| S13.P7 | Recall counts and scores by id |  | B | deferrable | L257 | |
+| S13.P8 | A conversation search scores before it reads |  | B |  | L255 | |
+| S13.P9 | The Conversations tab asks the index |  | B |  | L253 | |
+| S13.P10 | No request without a limit |  | B |  | L261 | |
+
+### Stage 6a: fixes in place: settings, the API, jobs and deletes
+
+The remaining faults in settings, request bodies, jobs and deletes, with the small helpers their rows bring. S14.P8 comes before S11.P5, so that the reset can say which memories it replaces.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S1.P5 | Settings that decide something |  | B |  | L018, L019, L020, L031 | |
+| S2.P1 | A settings patch door |  | B |  | L037 | |
+| S2.P2 | A door for changing one store file; the mailbox and the shared wardrobe move | S10.P2 | B |  | L047, L052 | |
+| S2.P3 | Scenario updates change what they name | S2.P2 | B W |  | L045, L051 | |
+| S5.P1 | An unreadable body is a 400 |  | B |  | L083, L087, L088 | |
+| S5.P3 | A failure says what failed |  | B |  | L091, L092 | |
+| S5.P4 | Key import goes through the key store |  | B |  | L086 | |
+| S5.P6 | Stored bytes are always checked for freshness |  | B | deferrable | L084 | |
+| S5.P35 | A loopback-bound server answers only to the addresses it was told about |  | B |  |  | |
+| S4.P1 | A merged request keeps what it asked for |  | B |  | L068, L071 | |
+| S4.P4 | Confirmed text is tried again | S4.P3 | B |  | L065 | |
+| S4.P5 | Status sets with names | S5.P2 | B |  | L076 | |
+| S4.P6 | A verdict whose switch failed is applied later |  | B |  | L077 | |
+| S4.P7 | What was paid for is recorded, and the buffer is sealed | S4.P3 | B |  | L062, L072 | |
+| S4.P8 | The staged-file path goes |  |  |  |  | |
+| S17.P6 | Lists of compliant files become searches | S17.P5, S5.P6 |  |  |  | |
+| S17.P8 | Stale allowances, second half | S17.P5 | C |  |  | |
+| S11.P3 | A project or group is deleted whole |  | B |  | L202, L209, L216, L217 | |
+| S11.P4 | A deleted character leaves its groups and rosters | S11.P1 | B |  | L206, L213 | |
+| S11.P7 | An archived character keeps its bundle |  | B |  | L204 | |
+| S14.P8 | Importing a file twice adds no memory twice | S14.P1 | B |  | L274 | |
+| S11.P5 | Reset Built-in Characters replaces in place | S11.P4, S14.P8 | B |  | L208 | |
+| S11.P11 | Superseded portraits of quiet chats | S1.P2 | B ! |  | L212 | |
+
+### Stage 6b: fixes in place: transfer, reads and start-up
+
+The remaining faults in import, in heavy reads and in start-up, and two CLI rows that wait for S4.P5. S15.P12 stops for the owner.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S14.P4 | A SillyTavern import that fails leaves nothing | S14.P2, S7.P12, S11.P2 | B |  | L270 | |
+| S14.P5 | An imported room waits to be started |  | B W |  | L271 | |
+| S14.P6 | Skip leaves a group and its links alone |  | B |  | L277 | |
+| S14.P7 | Tags are matched by name |  | B |  | L273 | |
+| S14.P10 | A copied inform can be withdrawn |  | B |  | L278 | |
+| S14.P12 | Logs are read to the end, and a chat's memories once |  | B |  | L272, L276 | |
+| S13.P2 | A digest is found by one scan |  | B |  | L258 | |
+| S13.P11 | memories?messageId= is retired |  | B |  | L262 | |
+| S13.P12 | The LLM log list has pages |  | B W |  | L263 | |
+| S15.P3 | State keys say whose fact they are | S15.P1, S11.P12 | B W |  | L288 | |
+| S15.P4 | Watchers follow a restore and a wipe | S9.P1 | B |  | L286 | |
+| S15.P5 | Restored themes are there at once |  | B |  | L289 | |
+| S15.P6 | A plugin folder that cannot be read keeps its plugins |  | B |  | L287 | |
+| S15.P7 | A failed load is not the answer | S15.P6 | B |  | L291 | |
+| S15.P8 | Refresh fetches, and there is one cache | S15.P2 | B C W |  | L285, L290 | |
+| S15.P9 | The staged swap is a shared helper |  | n |  |  | |
+| S15.P10 | A failed theme install leaves the old theme | S15.P2, S15.P5, S15.P9 | B C |  | L284 | |
+| S15.P11 | Every JSON state file goes through the store | S15.P2, S15.P9 | B |  |  | |
+| S15.P18 | The CLI's theme commands ask a running server | S15.P8, S15.P10 | B C |  |  | |
+| S15.P12 | A key file that cannot be used is its own state |  | B W ! | deferrable |  | |
+| S16.P7 | Rules held by a comment are imported | S16.P5, S4.P5 | C n |  |  | |
+| S16.P8 | restore-key judges a database file as the server does | S16.P7 | B C |  |  | |
+
+### Stage 7: the repository base: failure and the plain update
+
+One vocabulary for failure, writes that say so, an update that writes the named columns, and enumerators that report what they skipped. The two high transfer faults, a backup and an export that hide gaps, close as soon as the enumerators exist.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S3.P3 | The filter layer refuses what it would answer wrongly |  |  |  |  | |
+| S1.P9 | One vocabulary for failure | S1.P1, S3.P3, S17.P11 | B |  |  | |
+| S1.P10 | Every row, and what was skipped | S1.P9 |  |  |  | |
+| S14.P13 | A backup names every gap | S14.P12, S1.P10 | B | deferrable | L265 | |
+| S14.P14 | An export is whole or it fails | S14.P12, S1.P1, S1.P9, S1.P10 | B | deferrable | L264, L269 | |
+| S1.P11 | An update that cannot be made says so | S1.P9 | B ! |  | L015 | |
+| S2.P4 | The base update writes the named columns | S1.P11 | B ! |  | L041 | |
+| S1.P12 | Message and store-file writes throw | S1.P9 | B |  | L010, L013 | |
+| S1.P13 | No write hides its failure, and a job sees it | S1.P11, S1.P12, S4.P7 | B ! | deferrable | L009 | |
+| S1.P14 | Settings keys and store pointers throw | S1.P5, S1.P9, S2.P1 | B |  |  | |
+| S1.P15 | Preferences throw | S1.P14 | B |  |  | |
+| S1.P16 | Vault documents and blobs throw | S1.P9 | B |  | L005, L006, L022, L025 | |
+| S1.P17 | Reach says what it could not read | S1.P14, S1.P16 | B | deferrable | L021 | |
+
+### Stage 8: the database layer
+
+The table registry, the table layer and one unit of work; the primitives S2 builds on them; repository writes that can join; the overwriting import as one unit; reads that name their columns; one mapping for errors. The two migrations of the main database run side by side.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S3.P4 | One door for the two async transactions; the unused operators go | S3.P1, S3.P3 | B |  |  | |
+| S3.P5 | The table registry |  | n |  |  | |
+| S3.P6 | The registry is checked against the snapshot | S3.P5 | n |  |  | |
+| S3.P7 | Codecs come from the registry | S3.P5, S3.P6 |  |  |  | |
+| S3.P8 | The migration for the indexes only use created |  | M | deferrable |  | |
+| S11.P25 | No line without its chat | S11.P2 | B M ! | deferrable |  | |
+| S3.P9 | No table is made on the main database at run time | S3.P7, S3.P8 |  | deferrable |  | |
+| S3.P10 | The table layer and the unit of work | S3.P5, S1.P9 | n |  |  | |
+| S3.P11 | The old collection stands on the new SQL and codecs | S3.P7, S3.P10 | n |  |  | |
+| S3.P12 | Raw transactions on the main database use the unit of work | S3.P10 |  |  |  | |
+| S3.P13 | The same for the mount-index and LLM-logs repositories | S3.P10 | n |  |  | |
+| S2.P5 | The primitives | S2.P4, S3.P7, S3.P10, S1.P11 |  |  |  | |
+| S3.P14 | Base repository writes can join | S3.P7, S3.P10, S1.P11, S1.P13, S2.P4 |  |  |  | |
+| S3.P15 | Small multi-statement writes land whole, and their classes join | S3.P14 | B |  |  | |
+| S3.P16 | Chat rows, messages and outfits join | S3.P15, S11.P2, S13.P3 | B |  |  | |
+| S3.P17 | The overwriting import is one unit of work | S3.P16, S7.P11, S11.P6 | ! | deferrable |  | |
+| S13.P14 | One walker | S13.P8 | n |  |  | |
+| S13.P15 | Reads name their columns | S1.P9, S1.P10, S3.P5, S3.P10, S13.P5, S13.P6, S13.P7, S13.P8 | n |  |  | |
+| S5.P8 | Domain errors and one mapping | S1.P9, S1.P11 | B |  | L090 | |
+
+### Stage 9: reads throw everywhere
+
+The sweeps by directory, then the switch by repository group, then the fallbacks are deleted (D6).
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S1.P18 | Sweep: server/routes and lib/api | S1.P9 | n |  |  | |
+| S1.P19 | Sweep: mount index, documents, files and photos | S1.P9, S1.P17 | n |  |  | |
+| S1.P20 | Sweep: chat, services, characters and the turn | S1.P9 | n |  |  | |
+| S1.P21 | Sweep: tools, consoles, research and search | S1.P9 | n |  |  | |
+| S1.P22 | Sweep: background jobs, memory, embedding, history and start-up | S1.P9 | n |  |  | |
+| S1.P23 | Sweep: import, export, backup, item families, profiles and the rest | S1.P9 | n |  |  | |
+| S1.P24 | Mount-index repositories | S1.P17, S1.P18, S1.P19, S1.P20, S1.P21, S1.P22, S1.P23 | B |  |  | |
+| S1.P25 | Chats, messages and what hangs on a chat | S1.P20, S1.P21, S1.P22, S1.P23 | B ! | deferrable |  | |
+| S1.P26 | Characters, projects, groups and memories | S1.P20, S1.P21, S1.P22, S1.P23 | B |  |  | |
+| S1.P27 | Everything else | S1.P18, S1.P19, S1.P20, S1.P21, S1.P22, S1.P23 | B |  |  | |
+| S1.P28 | The default is the only way | S1.P24, S1.P25, S1.P26, S1.P27, S14.P14 |  |  |  | |
+
+### Stage 10: the job model
+
+One definition for each type, a commit under the claim, one job of a subject at a time. Room turns move to the server and their limits are counted there. The event-loop delay is measured, and only then do the child's document writes, replay rules and overlays go. Then memory writes leave the child (D5).
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S4.P9 | One definition per type | S4.P1, S4.P5 | n |  |  | |
+| S4.P10 | No claim, no writes | S4.P8, S3.P1 | B ! |  | L073 | |
+| S4.P11 | One job of a subject at a time | S4.P9, S4.P10 | B |  | L063, L067, L075 | |
+| S4.P12 | A host call names its job, and a rebuild replaces the last one | S4.P5, S4.P10 | B |  | L064, L078 | |
+| S4.P13 | Duplicates are decided at commit | S4.P9, S4.P10, S4.P11, S3.P15 | B |  | L074 | |
+| S4.P14 | A handler says how it ended | S4.P9, S4.P10, S1.P24, S1.P25, S1.P26, S1.P27 | B |  |  | |
+| S4.P15 | The server runner | S4.P9, S4.P10, S4.P11, S13.P13 | n |  |  | |
+| S4.P16 | Item pictures and history sweeps move | S4.P15, S3.P14, S3.P15 | B | deferrable |  | |
+| S4.P17 | Room turns move | S4.P11, S4.P15, S4.P16 | B ! | deferrable | L060, L061, L069, L082 | |
+| S12.P8 | A room's limits are counted by usage accounting | S12.P36, S3.P7, S3.P9, S11.P12, S14.P15 | B M C | deferrable |  | |
+| S4.P18 | Measure, then the child refuses documents and store-backed rows | S4.P12, S4.P17 | B | required | L070 | |
+| S4.P19 | The parent's document replay goes | S4.P18 |  |  |  | |
+| S4.P20 | The child's document overlays go | S4.P19 |  |  |  | |
+| S4.P21 | Demotion and retention by rule | S4.P12 | B |  | L079, L080 | |
+| S4.P22 | The parent writes the vectors | S4.P12, S4.P21 | B |  | L081 | |
+| S4.P23 | A turn's memories and its mark commit together | S4.P3, S4.P12, S4.P13, S3.P10, S3.P14, S3.P15 | B ! | deferrable | L066 | |
+| S4.P24 | Folds, closes and facts use the window too | S4.P4, S4.P23 | B |  |  | |
+| S4.P25 | The child writes no memory | S4.P20, S4.P22, S4.P24 | B |  |  | |
+| S4.P26 | Extraction waits by serial key | S4.P11, S4.P23, S4.P25 | B |  |  | |
+
+### Stage 11: how an answer ended, and model JSON
+
+The type that says how an answer ended, the cut-off notice and the loss rule for background tasks (D8). Then every model answer is read against a schema. S2.P6 sits here because S12.P21 needs it.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S12.P13 | ReplyEnding, the provider wrapper and the two readers | S12.P2, S12.P5 | n |  |  | |
+| S12.P14 | The host judges by the ending | S12.P13 | B |  | L226 | |
+| S12.P15 | A reply that was cut off says so | S12.P14 | B W | deferrable | L225 | |
+| S12.P16 | parseModelJson | S12.P13, S12.P37 | n |  |  | |
+| S12.P17 | A lost background answer is a loss | S12.P13, S12.P16 | B |  | L227, L244 | |
+| S12.P18 | Extraction uses the schemas and the losses | S12.P17, S12.P37 | B |  |  | |
+| S12.P19 | A sweep and a scene close do not move past a lost draft | S12.P17 | B |  | L228 | |
+| S12.P20 | The other background parsers | S12.P17 | B |  |  | |
+| S2.P6 | Decisions made before a slow call | S2.P5, S4.P16, S12.P10 | B |  | L039, L040, L044, L050 | |
+| S12.P21 | The one-answer services | S12.P7, S12.P10, S12.P12, S12.P13, S12.P16, S2.P6 | B W |  | L232, L234 | |
+| S12.P22 | Summon, the optimizer and the wizard | S12.P16, S12.P21 | B |  | L235, L236 | |
+
+### Stage 12: keyed doors and one record per file
+
+State, fact sheets, clothes and rosters change by key. An item save writes one file. Structured columns leave the update type. It follows the job model, so the job-child code that S2 would have needed is never written.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S11.P13 | Every id field answers for a delete |  | n |  |  | |
+| S11.P14 | clearReferencesTo, first used by tags | S11.P13, S3.P7, S3.P10 | B |  | L046 | |
+| S2.P7 | Adding tags, and the avatar maps | S2.P5, S11.P14 | B |  |  | |
+| S2.P8 | One door for state | S2.P2, S2.P5, S2.P22, S4.P18, S4.P20 | B |  |  | |
+| S2.P9 | One door for the fact sheet | S2.P8, S2.P22, S4.P18, S4.P20 | B |  | L035 | |
+| S2.P10 | One door for the physical description | S2.P5, S2.P9 | B |  | L043 | |
+| S2.P11 | Clothes and carried objects as changes | S2.P5, S3.P16, S4.P18, S4.P20 | B | deferrable | L042, L048 | |
+| S2.P12 | A rollback counts the change just made | S2.P11 | B |  | L053 | |
+| S2.P13 | The project roster, and conditional saves of store fields | S2.P2, S2.P5, S2.P10 | B |  | L049 | |
+| S2.P14 | A write to a store file says what it assumes | S2.P2, S2.P3, S2.P8, S4.P20 |  |  |  | |
+| S2.P15 | One item save writes one file | S2.P14, S4.P20 | B ! |  | L033 | |
+| S2.P23 | One title, one item, in the Atlas and the Disguises | S2.P15 | B |  |  | |
+| S2.P16 | Item files keep what Quilltap does not own | S2.P15, S10.P2 | B |  | L038 | |
+| S2.P17 | Prompts, scenarios and subprompts keep it too | S2.P16 | B | deferrable |  | |
+| S2.P18 | The last unreviewed store writes: vaults and owner stores | S2.P10, S2.P13, S2.P14 |  |  |  | |
+| S2.P19 | The last unreviewed store writes: everything else | S2.P14, S2.P17 |  |  |  | |
+| S2.P20 | Structured columns leave the update type: characters, projects, groups, profiles | S2.P7, S2.P8, S2.P9, S2.P10, S2.P13 |  |  |  | |
+
+### Stage 13: change events and derived copies
+
+Every repository names its topic, events go out after the commit, and stored copies carry stamps. It comes before the chat doors and the store rewrites, so that those raise events and never write the direct refreshes. S2.P21 sits here because it needs S6.P11's table of chat columns.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S6.P8 | The declaration and the base publish | S2.P5, S3.P14, S11.P14 |  |  |  | |
+| S6.P9 | Topics for the records that had none | S6.P8 | B |  | L107 | |
+| S6.P10 | A character announces itself | S6.P8, S6.P9, S2.P7 | B |  | L112 | |
+| S6.P11 | The chat row announces by audience | S6.P8 | B W | deferrable | L105 | |
+| S2.P21 | Structured columns leave the update type: chats and history filings | S2.P6, S2.P7, S2.P8, S2.P11, S2.P20, S4.P18, S4.P20, S6.P11 |  |  |  | |
+| S6.P12 | Direct column writers | S6.P9, S6.P10, S6.P11 |  |  |  | |
+| S6.P13 | The channel and the refresher table | S6.P8, S3.P4, S3.P10 | n |  |  | |
+| S6.P14 | A store file is an event with a path | S6.P10, S6.P13, S4.P19 | B | deferrable | L096, L108 | |
+| S6.P15 | One cache-invalidation door | S6.P6, S6.P13 | n |  |  | |
+| S6.P16 | The lines counter and the stamp columns | S3.P6, S3.P16, S7.P11, S7.P12, S14.P15 | M C |  |  | |
+| S6.P17 | The danger verdict knows which lines it covers | S6.P16 | B |  | L109, L111 | |
+| S6.P18 | A change to a line refreshes its copies | S6.P13, S6.P16, S7.P11, S7.P12 | B ! | deferrable |  | |
+| S6.P19 | A reconcile that finds stale copies | S6.P16, S6.P18 | B |  |  | |
+| S6.P20 | A renamed character reaches the search chunks | S6.P14, S6.P19 | B | deferrable | L106 | |
+| S6.P21 | A new title reaches the vault summaries | S6.P13 | B |  | L104 | |
+| S6.P22 | A Search & Replace says which summaries it left | S6.P18 | B W |  |  | |
+| S6.P23 | The stored identity stack goes | S6.P5, S6.P11, S6.P14, S3.P6, S13.P15 | B M W C |  |  | |
+| S6.P25 | What the replaced paths leave behind | S6.P15, S4.P19, S4.P25 | n |  |  | |
+
+### Stage 14: chat doors
+
+Lines, replies, seats, turns by name, room changes, conversation deletes and the Staff post door. Then the job applier as one unit, which needs the keyed chat maps. S13.P27 runs only if S7.P14 measures more than 100 ms; otherwise it is struck.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S7.P13 | Row writers under the line door | S3.P16, S2.P6, S1.P12, S13.P3, S6.P13, S6.P16, S6.P18, S11.P2 | B |  |  | |
+| S7.P14 | Edit, delete and re-attribute through the door | S7.P1, S7.P13, S6.P18 | B | deferrable | L124, L152 | |
+| S7.P15 | Replaced words through the door | S7.P13, S6.P18 | B |  | L137 | |
+| S7.P16 | Turn columns | S7.P13, S2.P5, S6.P11, S3.P16, S4.P17 | B |  | L143 | |
+| S13.P27 | An index on a memory's source message, if it is needed | S7.P14 | M C |  |  | |
+| S7.P17 | Keyed maps and the summary | S7.P16, S6.P5 | B |  | L151 | |
+| S7.P18 | Name, project and pause | S7.P16, S5.P2, S6.P21 | B |  | L144 | |
+| S7.P19 | The run block | S7.P4, S7.P16, S4.P17 | B |  | L123 | |
+| S7.P20 | The seats module | S7.P6, S7.P16, S5.P8 | B |  | L140, L156 | |
+| S7.P21 | Arrive, then speak | S7.P20 | B | deferrable | L128 | |
+| S7.P22 | fileReply for the turn's own replies | S7.P13 | n |  |  | |
+| S7.P23 | Regenerated versions and the Courier through fileReply | S7.P2, S7.P14, S7.P22 | B |  | L135 | |
+| S7.P24 | Turns recorded by name | S7.P16, S7.P23 | B ! | deferrable | L155 | |
+| S7.P25 | A turn closes on a fresh read | S7.P9, S7.P22 | B |  |  | |
+| S7.P26 | changeRoom | S7.P5, S7.P20, S4.P17 | B W |  |  | |
+| S7.P27 | Stopping a conversation before it is deleted | S7.P13, S7.P26, S11.P2 | B | deferrable | L138 | |
+| S7.P28 | Taking a character stops the room's turn | S7.P19, S7.P26, S4.P17 | B |  | L120 | |
+| S7.P29 | The Staff post door: the notification writers | S7.P7, S7.P13 | B |  |  | |
+| S7.P30 | The Staff post door: the rest | S7.P29 | n |  |  | |
+| S7.P31 | Close the row | S7.P12, S7.P14, S7.P15, S7.P17, S7.P18, S7.P19, S7.P21, S7.P23, S7.P24, S7.P25, S7.P27, S7.P28, S7.P30 | n |  |  | |
+| S3.P18 | The job applier is one unit of work | S3.P13, S3.P16, S3.P17, S4.P8, S4.P10, S4.P13, S4.P18, S4.P20, S4.P25, S2.P10, S2.P11, S7.P17 | ! | deferrable |  | |
+
+### Stage 15: one tool loop and one tool contract
+
+Cancelling through the SDK, one loop for all five callers, and one definition for each tool.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S12.P23 | SDK 1.3.0: a signal and a stated ending | S12.P13 | P C |  |  | |
+| S12.P24 | The host cancels what it stops waiting for | S12.P17, S12.P23 | B | deferrable | L245 | |
+| S12.P25 | The core gets the protocol port, the verdict and Stop | S12.P3, S12.P14 | B |  | L238, L241 | |
+| S12.P26 | The help chat runs on the core | S12.P4, S12.P25 |  |  |  | |
+| S12.P27 | Carina runs on the core | S12.P12, S12.P25 | B |  | L240 | |
+| S12.P28 | The Salon's text passes run on the core | S12.P25 |  |  |  | |
+| S12.P29 | The Salon's native loop runs on the core | S12.P24, S12.P28 | ! | deferrable |  | |
+| S12.P30 | The leftovers go | S12.P22, S12.P26, S12.P27, S12.P29 | n |  |  | |
+| S12.P31 | defineTool, and run_custom as its first tool | S12.P1 | B |  | L249 | |
+| S12.P32 | The document and picture tools | S12.P31 | n |  |  | |
+| S12.P33 | Wardrobe, Inventory, memory, mail and logs | S12.P31 | B |  |  | |
+| S12.P34 | The rest of the tools | S12.P31, S5.P5 | B |  |  | |
+| S12.P35 | The lists come from the specs | S12.P32, S12.P33, S12.P34 | n |  |  | |
+
+### Stage 16: reads at scale
+
+Narrow transcript reads and the chat list door, on the code the chat doors left; the store listing that the volumes and the document enumerator stand on; the main repositories moved to tables.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S13.P16 | The transcript reads and the chat list door | S13.P3, S13.P4, S13.P5, S13.P15 | n |  |  | |
+| S13.P17 | Transcript reads in the routes | S13.P16, S7.P14 | n |  |  | |
+| S13.P18 | Transcript reads in the turn and the jobs | S13.P16, S7.P24, S7.P25 | n |  |  | |
+| S13.P19 | The other transcript reads | S13.P16, S7.P12 | n |  |  | |
+| S13.P20 | Chat lists in the routes | S13.P16 | B |  |  | |
+| S13.P21 | Chat lists in the services and jobs | S13.P16, S4.P16 | n |  |  | |
+| S13.P22 | A store is asked for its paths | S13.P15 | n |  |  | |
+| S13.P23 | Memories without their vectors | S13.P14, S13.P15, S11.P12, S14.P14 | B |  |  | |
+| S13.P24 | Long loops in memory, jobs and start-up | S13.P14, S4.P25 | n |  |  | |
+| S13.P28 | No findAll on a large table | S13.P20, S13.P21, S13.P22, S13.P23, S1.P10, S1.P28 | n |  |  | |
+| S3.P19 | Small main repositories use tables | S3.P14 | n |  |  | |
+| S3.P20 | Chats, characters and memories use tables | S3.P16, S3.P19 | B |  |  | |
+| S3.P21 | Jobs, embedding status and profiles use tables | S3.P19, S4.P13 | n |  |  | |
+
+### Stage 17: the API parses from the contract
+
+Strict bodies parsed from the contract, family by family; one route family for the consoles; expected values on projects, groups, templates, state, messages, items, standing facts and a chat's scene (D7).
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S5.P9 | The contract parses, on three small families | S5.P8 | B |  |  | |
+| S5.P10 | Sweep: settings and system | S5.P9, S2.P1 | B |  |  | |
+| S5.P11 | Sweep: profiles, keys, plugins | S5.P9 | B |  |  | |
+| S5.P12 | Sweep: memories | S5.P9, S5.P2, S3.P21, S13.P11 | B |  |  | |
+| S5.P14 | Sweep: characters | S5.P9 | B W |  |  | |
+| S5.P15 | Sweep: projects, groups, tags, templates, scenarios | S5.P9 | B |  |  | |
+| S5.P16 | Sweep: item families | S5.P9 | B |  |  | |
+| S5.P17 | Sweep: chat actions | S5.P9, S7.P14, S7.P18, S7.P20, S7.P26 | B W |  |  | |
+| S5.P18 | Sweep: the rest of chats | S5.P9, S7.P14, S7.P18, S7.P20, S7.P27 | B |  |  | |
+| S5.P19 | Sweep: themes and tools | S5.P9, S15.P12 | B | deferrable |  | |
+| S5.P20 | One conversation route family | S5.P7, S5.P9, S7.P27, S13.P5 | B W |  |  | |
+| S5.P21 | A request over everything says so | S5.P11, S5.P12, S5.P16, S5.P17 | B C W |  |  | |
+| S5.P22 | Expected values, on projects, groups and templates | S5.P8, S5.P9, S5.P15, S2.P5, S2.P13 | B W |  |  | |
+| S5.P24 | State, aesthetics, whole lists and option maps | S5.P10, S5.P11, S5.P14, S5.P15, S5.P18, S5.P22, S2.P1, S2.P8, S2.P19 | B W |  |  | |
+| S5.P25 | Message edits and memories | S5.P12, S5.P18, S5.P22, S7.P14 | B W |  |  | |
+| S5.P30 | Expected values, on Wardrobe and Inventory items | S5.P16, S5.P22, S2.P2, S2.P15, S2.P16 | B W | deferrable |  | |
+| S5.P31 | Expected values, on Atlas entries and disguises | S5.P16, S5.P30 | B W |  |  | |
+| S5.P32 | Accepting standing facts over a changed file | S5.P15, S5.P17, S5.P22, S2.P6 | B W | deferrable |  | |
+| S5.P33 | Expected values, on a chat's scene | S5.P17, S5.P22, S2.P5, S7.P26 | B W |  |  | |
+
+### Stage 18: document stores: one interface
+
+Path types, one question about a path, one writer for content, the two volumes, and the end of the store-kind question. Symbolic links and held uploads are handled only here (D9, D10). Expected values on characters follow, on the required preconditions.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S8.P13 | The path types |  | n W C |  |  | |
+| S8.P14 | Store code takes StorePath | S8.P13 | n |  |  | |
+| S8.P15 | The rest of the tree uses StoreKey | S8.P14 | B |  |  | |
+| S8.P16 | The contract suite | S8.P1, S8.P2, S8.P3, S8.P4, S8.P5, S8.P6, S8.P7, S8.P8, S8.P9, S8.P10, S8.P11, S8.P12 | n |  |  | |
+| S8.P17 | lookAt and Place | S8.P14, S8.P16, S1.P16, S1.P24 | n |  |  | |
+| S8.P18 | The document core and the tools ask lookAt | S8.P17 | B |  |  | |
+| S8.P19 | Everyone else asks lookAt, and the old questions go | S8.P18 | n |  |  | |
+| S8.P20 | placeContent for text and uploads | S8.P11, S8.P16, S8.P17, S2.P14, S3.P13, S4.P20 | n ! |  |  | |
+| S8.P21 | placeContent for files on disk, second links and moves | S8.P20, S9.P2, S11.P8 | B |  |  | |
+| S8.P22 | Preconditions are required in the repository | S8.P21, S1.P12, S2.P19, S4.P20 | B |  |  | |
+| S8.P23 | The database volume | S8.P17, S8.P22 | n |  |  | |
+| S8.P24 | One lock and one writer for a folder's disk | S8.P12, S4.P18 | B ! | deferrable |  | |
+| S8.P25 | The folder volume | S8.P22, S8.P24 | n |  |  | |
+| S8.P26 | One copy, one move, one hard link | S8.P23, S8.P25 | n ! | deferrable |  | |
+| S8.P27 | Folders in the volumes | S8.P26, S13.P22, S1.P24 | B |  |  | |
+| S8.P28 | Uploads and replaces go through put and replace | S8.P23, S8.P25 | B W |  |  | |
+| S8.P29 | The document core stands on the volume | S8.P26 | n |  |  | |
+| S8.P30 | The kind question leaves the domain and tool code | S8.P28, S8.P29 | n |  |  | |
+| S8.P31 | The kind question leaves the routes, jobs and transfer code | S8.P30 | n |  |  | |
+| S8.P32 | Remove what was replaced | S8.P31 | n |  |  | |
+| S5.P23 | Expected values, on characters | S5.P14, S5.P15, S5.P22, S2.P13, S2.P17, S8.P22 | B W ! | deferrable |  | |
+
+### Stage 19: the store index and its schema
+
+The lease, the index writer, why a file is closed (D11), keys, status, and open documents by link id. Six migrations, each a stop. Then the old filter layer goes.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S9.P7 | The lease, for long work | S9.P1, S1.P24, S8.P24, S15.P4 | B | deferrable | L178 | |
+| S9.P8 | The lease, for writers in the store code and the document core | S9.P7, S8.P27, S8.P28, S8.P29, S10.P8 | n |  |  | |
+| S9.P9 | The lease, for everyone else, and the claims go | S9.P8, S4.P18, S10.P8, S11.P8 |  |  |  | |
+| S9.P10 | The index writer, for the scanner, the watcher and the reindex | S9.P2, S9.P7, S2.P5, S3.P13, S6.P14, S8.P22 | n |  |  | |
+| S9.P11 | The index writer, for disk changes, conversions and groups | S9.P10, S6.P14, S8.P21 | n |  |  | |
+| S9.P12 | The index writer, for the rest, and named setters | S9.P11, S6.P14, S11.P8 | n |  |  | |
+| S9.P13 | Why a file is closed is recorded, and any text file can close itself | S9.P12, S10.P2, S14.P15 | B M ! | deferrable |  | |
+| S9.P14 | The memory of closed files goes | S9.P13 | B ! | required |  | |
+| S9.P15 | Derived text names its source | S9.P12, S9.P13, S14.P15 | B M | deferrable |  | |
+| S9.P16 | Album records get a table, and a caption one home | S9.P5, S9.P15, S13.P22, S14.P15 | B M C | deferrable |  | |
+| S9.P17 | Keys, groups and tables at open | S9.P12, S9.P16, S14.P15, S3.P6, S4.P19 | M ! | deferrable |  | |
+| S9.P18 | What the keys replaced goes | S9.P17 |  |  |  | |
+| S9.P19 | Settings, results and counts apart | S9.P9, S9.P17 | M C W | deferrable |  | |
+| S9.P20 | An open document knows its file | S9.P12, S4.P18, S6.P14, S8.P17, S10.P4, S11.P13, S14.P15 | B M | deferrable |  | |
+| S9.P21 | The document core stops sweeping by path | S9.P20 | B |  |  | |
+| S9.P22 | The other sweepers | S9.P21 | n |  |  | |
+| S9.P23 | One inventory for both conversions | S9.P13, S9.P16, S9.P20, S1.P24, S3.P6 | B W |  |  | |
+| S3.P22 | The dedicated-database repositories use tables | S3.P13, S3.P19, S9.P13, S9.P15, S9.P19 | B |  |  | |
+| S3.P23 | The old filter layer is deleted | S3.P17, S3.P18, S3.P20, S3.P21, S3.P22 |  |  |  | |
+
+### Stage 20: document acts
+
+One order of gates, one enumerator and one act for each verb, on the finished store interface and index.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S10.P10 | The gates move below the tools | S10.P9 | n |  |  | |
+| S10.P11 | One question for what a character may see | S10.P10, S9.P14, S1.P17 | ! |  |  | |
+| S10.P12 | "Missing" is established | S10.P6, S1.P6, S5.P8, S8.P29 | B |  |  | |
+| S10.P13 | One enumerator | S10.P5, S10.P6, S10.P11, S10.P12, S1.P17, S8.P27, S13.P22 | B | deferrable |  | |
+| S10.P14 | The other listings use it | S10.P13 | B |  |  | |
+| S10.P15 | The acts, starting with delete | S10.P8, S10.P10, S10.P12, S1.P2, S4.P18, S5.P8, S6.P3, S8.P29, S9.P21, S12.P1, S13.P4 | B W | deferrable | L193 | |
+| S10.P16 | Move, rename and copy | S10.P15, S8.P29, S9.P21 | B |  |  | |
+| S10.P17 | Write and edit | S10.P2, S10.P3, S10.P16, S5.P22, S8.P29 | B ! | deferrable |  | |
+| S10.P18 | Open and close | S10.P4, S10.P17 | B |  |  | |
+| S10.P19 | Folders | S10.P13, S10.P16, S8.P27 | B |  |  | |
+| S10.P25 | Files moved into and out of a project | S5.P8, S8.P31 | n |  |  | |
+| S10.P20 | The blob tools | S10.P14, S10.P17, S8.P18 | n |  |  | |
+| S10.P21 | Front matter: stores, mail and history | S10.P2, S9.P13 | B |  |  | |
+| S10.P22 | Front matter: characters, items and the rest | S10.P21, S2.P16, S2.P17 | B |  |  | |
+| S10.P23 | Names go out through the outward door | S10.P15, S1.P8, S7.P29, S7.P30 | B |  |  | |
+| S10.P24 | What the acts replaced goes | S10.P15, S10.P16, S10.P17, S10.P18, S10.P19, S10.P20, S10.P22, S4.P20 | n |  |  | |
+| S13.P26 | doc_list_files has an end | S10.P13 | B |  |  | |
+
+### Stage 21: start-up, repairs and ownership
+
+Start-up phases that report, one table of repairs, deletes through one door with a record of intent, the exclusive scope and the safety copy. S11.P15 runs before S15.P16, which lists its start-up phase.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S15.P13 | A phase returns an outcome | S15.P1, S15.P12 |  |  |  | |
+| S15.P14 | No phase drops what it knows | S15.P7, S15.P13, S1.P10 | B |  |  | |
+| S15.P15 | What start-up could not do is shown | S15.P14 | B W | deferrable |  | |
+| S11.P15 | The record of intent | S11.P12, S11.P13, S3.P9, S3.P10, S6.P8, S15.P13 | M | deferrable |  | |
+| S15.P16 | One table of repairs, used by start-up | S15.P1, S15.P4, S15.P5, S15.P14, S9.P6, S9.P17, S11.P15 | B |  |  | |
+| S15.P17 | A restore and a wipe run the table | S15.P3, S15.P16, S4.P2, S14.P3 | B | deferrable |  | |
+| S11.P16 | deleteEntity, and the small kinds | S11.P14, S11.P15, S1.P28, S3.P14, S6.P8 | B |  |  | |
+| S11.P17 | Projects, groups and histories on deleteEntity | S11.P3, S11.P16 | n |  |  | |
+| S11.P18 | Chats on deleteEntity | S11.P2, S11.P16, S3.P16, S6.P11, S7.P27 | ! |  |  | |
+| S11.P19 | Characters on deleteEntity | S11.P1, S11.P4, S11.P18, S2.P13, S4.P25, S13.P4 | B ! | deferrable |  | |
+| S6.P24 | Message subjects go | S6.P3, S11.P1, S11.P19 |  |  |  | |
+| S11.P20 | What the door replaced is deleted | S11.P17, S11.P18, S11.P19 | n |  |  | |
+| S11.P21 | A held letter is delivered once | S11.P15 | B |  |  | |
+| S11.P22 | The exclusive scope | S11.P12, S4.P2, S4.P15, S15.P17 | B W | deferrable |  | |
+| S11.P23 | A failed restore puts the old data back | S11.P22, S15.P13, S15.P17, S16.P4 | B W ! | deferrable |  | |
+| S11.P24 | Offer to delete a project's or group's store | S11.P17 | B W |  |  | |
+
+### Stage 22: transfer
+
+An import that ends with a restore's repairs, the older repairs judged, ids that say what they name, arrival descriptors for every kind, and a backup written as it is read.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S14.P27 | An import ends with the same repairs as a restore | S15.P17, S6.P7 | B | deferrable |  | |
+| S14.P16 | Every older repair is judged | S14.P15 | B |  |  | |
+| S14.P18 | Ids say what they name |  | n |  |  | |
+| S14.P19 | The id table is derived | S14.P10, S14.P18, S11.P13 | B |  |  | |
+| S14.P20 | Arrival descriptors: tags, templates, projects, groups and their links | S14.P6, S14.P7, S14.P19, S11.P6, S3.P6 | B |  |  | |
+| S14.P21 | Arrival: characters and memories | S14.P8, S14.P20, S11.P5 | B |  |  | |
+| S14.P22 | Arrival: chats and what hangs on them | S14.P3, S14.P4, S14.P5, S14.P10, S14.P21, S7.P12, S3.P17, S6.P18, S12.P8, S9.P20, S11.P25 | ! | deferrable |  | |
+| S14.P23 | Arrival: profiles, settings and the other small kinds | S14.P20, S15.P3 |  |  |  | |
+| S14.P24 | Arrival: document stores and stored files | S14.P9, S14.P11, S14.P20, S14.P27, S8.P31, S9.P19, S11.P8 | B | deferrable |  | |
+| S14.P25 | What the descriptors replaced goes | S14.P21, S14.P22, S14.P23, S14.P24 |  |  |  | |
+| S14.P26 | A backup is written as it is read | S14.P13, S13.P14, S13.P15 |  | deferrable |  | |
+| S13.P25 | Long loops everywhere else | S13.P14, S13.P22, S8.P27, S14.P26 | n | deferrable |  | |
+
+### Stage 23: the CLI asks the server
+
+The maintenance registry run by the server, and store previews that are the first half of the act.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S16.P9 | The pass is a registry | S1.P13, S1.P28, S9.P6, S11.P15, S12.P8 | B |  |  | |
+| S16.P10 | The database sweeps can be planned | S16.P9, S9.P18 | B |  |  | |
+| S16.P11 | The file and chat sweeps can be planned | S16.P10, S13.P14, S13.P24 | n |  |  | |
+| S16.P12 | The maintenance route | S16.P11, S5.P9 |  |  |  | |
+| S16.P13 | The CLI's maintenance commands ask the server, and the SQL engine goes | S16.P5, S16.P12 | B C | deferrable | L296 | |
+| S16.P14 | Writes and copies start with a plan | S8.P26, S8.P28, S9.P8 | n |  |  | |
+| S16.P15 | Deletes start with a plan | S16.P14, S8.P27, S1.P2 | n |  |  | |
+| S16.P16 | The four plan actions | S16.P15, S5.P9 |  |  |  | |
+| S16.P17 | stores write and stores copy ask for their preview | S16.P16 | B C |  | L299 | |
+| S16.P18 | stores delete and stores rmdir ask for their preview | S16.P17 | B C | deferrable |  | |
+| S16.P19 | The act keeps to what the preview showed | S16.P18, S8.P28, S5.P22 | B C |  |  | |
+| S16.P20 | The rules files and the last leftovers | S16.P13, S16.P18 | C n |  |  | |
+
+### Stage 24: the end of the API sweeps
+
+The library routes, once the store and document code under them has settled; the last allowlist entry; then repeats, operations below the route, and the last of the old wrappers.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S5.P13 | Sweep: library | S5.P9, S8.P31, S10.P19, S10.P25 | B |  |  | |
+| S5.P34 | Captions, and the end of the allowlist | S5.P13, S5.P22, S5.P23, S5.P24, S5.P25, S5.P30, S5.P31, S5.P32, S5.P33, S9.P16 | B W |  |  | |
+| S5.P26 | A create can be repeated | S5.P9, S5.P10, S5.P11, S5.P12, S5.P13, S5.P14, S5.P15, S5.P16, S5.P17, S5.P18, S5.P19, S5.P20 | B W | deferrable |  | |
+| S5.P27 | Operations: settings, profiles, plugins, memory, the lock | S5.P10, S5.P11, S5.P12, S5.P19, S3.P21, S6.P2, S15.P12 | n |  |  | |
+| S5.P28 | Operations: pictures, templates, rosters, imports, chat files | S5.P5, S5.P13, S5.P14, S5.P15, S5.P18, S2.P13, S14.P20 | B |  |  | |
+| S5.P29 | The old way goes | S5.P10, S5.P11, S5.P12, S5.P13, S5.P14, S5.P15, S5.P16, S5.P17, S5.P18, S5.P19, S5.P20, S5.P27, S5.P28, S7.P14, S7.P18, S7.P20, S7.P27, S8.P28, S10.P18, S10.P19, S10.P25, S11.P20 | B |  |  | |
+
+### Stage 25: tests on the honest helpers
+
+The suites move to the stand-in and the real instance once the code they test has stopped moving. Then silence stops being the default in tests.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S17.P13 | Suites move: tools, document editing, research | S17.P10, S17.P11, S17.P12, S1.P28 |  |  |  | |
+| S17.P14 | Suites move: memory, embedding, history | S17.P10, S17.P11, S17.P12, S1.P28 |  |  |  | |
+| S17.P15 | Suites move: services, chat, disguises, storyteller | S17.P10, S17.P11, S17.P12, S1.P28 |  |  |  | |
+| S17.P16 | Suites move: document stores and files | S17.P10, S17.P11, S17.P12, S1.P28 |  |  |  | |
+| S17.P17 | Suites move: import, export, backup | S17.P10, S17.P11, S17.P12, S1.P28 |  |  |  | |
+| S17.P18 | Suites move: background jobs | S17.P10, S17.P11, S17.P12, S1.P28 |  |  |  | |
+| S17.P19 | Suites move: Pascal, inventory, wardrobe, atlas, characters, projects, image generation | S17.P10, S17.P11, S17.P12, S1.P28 |  |  |  | |
+| S17.P20 | The old helpers go, and silence is no longer the default | S17.P13, S17.P14, S17.P15, S17.P16, S17.P17, S17.P18, S17.P19, S3.P23 |  |  |  | |
+| S17.P33 | The child's fence, after the child has shrunk | S17.P3, S17.P11, S4.P20, S4.P25, S4.P26 |  |  |  | |
+
+### Stage 26: layers and rules
+
+The layering baseline goes to nothing, and each rules section names what holds it.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S17.P22 | Migrations and the whole server in the map | S17.P21 | n |  |  | |
+| S17.P23 | The rules the data layer reads | S17.P21, S17.P22, S8.P13, S9.P12, S9.P13, S10.P22 | n W |  |  | |
+| S17.P24 | The transcript is a domain | S17.P21, S7.P31 | n W |  |  | |
+| S17.P25 | The child's plumbing | S17.P21, S4.P20, S4.P25 | n |  |  | |
+| S17.P26 | Asking for a job from below | S17.P25, S4.P9, S4.P13, S4.P26 |  |  |  | |
+| S17.P27 | Leaves of lib/services that domains use | S17.P21, S12.P8, S12.P14, S12.P30, S7.P30 | n |  |  | |
+| S17.P28 | Pascal, the key file and the transfer readers | S17.P21, S15.P12, S14.P14, S14.P25 | n |  |  | |
+| S17.P29 | What domains took from the API layer | S5.P8, S5.P29, S10.P24 |  |  |  | |
+| S17.P30 | The store hydrators | S17.P23, S1.P26, S2.P18, S3.P20 | n ! | deferrable |  | |
+| S17.P31 | Effects go back to the caller | S17.P24, S17.P25, S17.P26, S17.P27, S17.P28, S17.P29, S17.P30, S6.P13, S6.P23, S7.P30, S10.P24, S12.P35 |  |  |  | |
+| S17.P32 | No cycles, no baseline | S17.P23, S17.P24, S17.P25, S17.P26, S17.P27, S17.P28, S17.P29, S17.P30, S17.P31, S4.P20, S11.P18, S12.P35 |  |  |  | |
+| S17.P34 | What holds each rule: data, stores, platform | S17.P5, S1.P28, S2.P21, S3.P23, S4.P26, S5.P34, S6.P25, S8.P32, S9.P23, S10.P24, S11.P20, S13.P28, S14.P25, S15.P17, S16.P20 |  |  |  | |
+| S17.P35 | What holds each rule: the rest | S17.P34, S7.P31, S12.P35 |  |  |  | |
+
+## 5. Stops for the owner
+
+The rows below stop. No other row does, unless it meets one of the cases the command lists: a decision the spec did not make, a security finding, or checks failed twice. A row flagged `M` or `!` never runs in an unattended stretch (D15).
+
+### Migrations
+
+Before each of these starts, the coordinator says what it does to existing data and waits for the go-ahead. The owner may give the go-ahead for several at once.
+
+| Row | Stage | Migration | What it does |
+|---|---|---|---|
+| S14.P17 | 3 | `date-imported-chat-seats-v1` | Main database. In imported SillyTavern chats, dates the first seats from the first line and corrects the date of the last message. |
+| S3.P8 | 8 | `add-created-at-indexes-v1` | Main database. Adds the `createdAt` indexes an instance lacks (up to 35; 27 were only ever made by use). No row changes. |
+| S11.P25 | 8 | `chat-rows-belong-to-a-chat-v1` | Main database. Deletes the rows of `chat_messages` and `chat_documents` whose chat is gone, then copies both tables to add the foreign key to `chats`. It needs room on the disk for the copy. Also high risk. |
+| S12.P8 | 10 | `add-autonomous-run-usage-v1` | Main database. Creates one table and adds a starting row for each run under way. |
+| S6.P16 | 13 | `add-chat-lines-version-columns-v1` | Main database. Adds four columns to `chats` and marks the copies that exist as up to date, so nothing is rendered or classified again. |
+| S6.P23 | 13 | `drop-compiled-identity-stacks-v1` | Main database. Drops one column of `chats` that nothing reads any more. |
+| S13.P27 | 14 | `add-memories-source-message-index-v1` | Main database. Adds one index. No row changes. Runs only if S7.P14 measures more than 100 ms. |
+| S9.P13 | 19 | `record-link-policy-facts-v1` | Mount index. Adds two columns and records for every link why it is closed. It may close files that were open; it opens none. It says how many it closed. Also high risk. |
+| S9.P15 | 19 | `add-link-derived-source-v1` | Mount index. Adds one column that names the source of a link's extracted text, and clears old extracted text that a document no longer uses. |
+| S9.P16 | 19 | `move-album-records-v1` | Mount index. New table. Moves album records and captions out of `extractedText`. Nothing is dropped. |
+| S9.P17 | 19 | `mount-index-foreign-keys-v1` | Mount index. Two new tables. Rebuilds the index tables with foreign keys, deletes what hangs on links that are gone, and moves links whose file or store is gone to a holding table. Also high risk. |
+| S9.P19 | 19 | `split-store-status-v1` | Mount index. New table. Moves eight status columns off the store row and rebuilds that table without them. |
+| S9.P20 | 19 | `add-chat-document-link-id-v1` | Main database. Adds the link id to open documents and fills it. Two rows of one chat that are one file become one. |
+| S11.P15 | 21 | `add-pending-operations-table-v1` | Main database. Creates one empty table. |
+
+### High-risk rows
+
+The work is done and checked, a second reviewer reads it, and then the owner looks at the diff before it lands.
+
+| Row | Stage | Phase | Why it is high risk |
+|---|---|---|---|
+| S11.P1 | 3 | A character delete takes only its own pictures | The option starts to delete pictures that it never deleted before. |
+| S11.P12 | 3 | The wipe is a table | It is the wipe behind Delete All Data and a replace restore. |
+| S7.P11 | 3 | The replay door, for restore and .qtap import | Every restore and import goes through it. |
+| S11.P8 | 4a | A store overwrite swaps at the end | It swaps the whole content of a store. |
+| S8.P12 | 4a | A save keeps the old text until the new is whole | It changes how every save to a folder store reaches the disk. |
+| S11.P11 | 6a | Superseded portraits of quiet chats | A daily delete with nobody watching. |
+| S15.P12 | 6b | A key file that cannot be used is its own state | A mistake locks an instance out at start-up, or writes over a key. |
+| S1.P11 | 7 | An update that cannot be made says so | Every edit goes through it. |
+| S2.P4 | 7 | The base update writes the named columns | Every save goes through it. |
+| S1.P13 | 7 | No write hides its failure, and a job sees it | A turn that used to finish with one write missing now fails. |
+| S11.P25 | 8 | No line without its chat | It copies the table that holds every transcript. |
+| S3.P17 | 8 | The overwriting import is one unit of work | A mistake loses a transcript. |
+| S1.P25 | 9 | Chats, messages and what hangs on a chat | Every turn reads through these. A missed optional read ends turns. |
+| S4.P10 | 10 | No claim, no writes | Every job commits through it. |
+| S4.P17 | 10 | Room turns move | Every room turn, and the server's one thread. |
+| S4.P23 | 10 | A turn's memories and its mark commit together | Every memory a chat forms goes through it. |
+| S2.P15 | 12 | One item save writes one file | It decides which files on a shelf are written and which are deleted. |
+| S6.P18 | 13 | A change to a line refreshes its copies | Folds, edits and the withdrawal share one lock. A mistake stops every long chat from folding. |
+| S7.P24 | 14 | Turns recorded by name | A mistake breaks the order of every group chat. |
+| S3.P18 | 14 | The job applier is one unit of work | Every job's writes go through it. |
+| S12.P29 | 15 | The Salon's native loop runs on the core | A mistake breaks every turn that uses tools. |
+| S8.P20 | 18 | placeContent for text and uploads | All text and uploads in stores are written through it. |
+| S8.P24 | 18 | One lock and one writer for a folder's disk | One lock and one writer for everything on a folder store's disk. |
+| S8.P26 | 18 | One copy, one move, one hard link | Every copy, move and hard link between stores. |
+| S5.P23 | 18 | Expected values, on characters | A false refusal interrupts writing in the most used editor. |
+| S9.P13 | 19 | Why a file is closed is recorded, and any text file can close itself | A mistake shows a closed file to characters. |
+| S9.P14 | 19 | The memory of closed files goes | It removes the code that now remembers which files were closed. |
+| S9.P17 | 19 | Keys, groups and tables at open | It copies every table that holds a store's index. |
+| S10.P11 | 20 | One question for what a character may see | It decides what a character may see. |
+| S10.P17 | 20 | Write and edit | A mistake loses a person's text. |
+| S11.P18 | 21 | Chats on deleteEntity | Every chat delete goes through it. |
+| S11.P19 | 21 | Characters on deleteEntity | Every character delete goes through it. |
+| S11.P23 | 21 | A failed restore puts the old data back | It puts whole databases back over the live ones. |
+| S14.P22 | 22 | Arrival: chats and what hangs on them | A mistake loses a transcript. |
+| S17.P30 | 26 | The store hydrators | Every read of a character passes through it. |
+
+### The two live passes that cannot be deferred
+
+- **S4.P18** (stage 10). Two rooms at once with large vaults and long transcripts, and a history sweep, beside a Salon chat, on the scratch instance. The row goes on if no single block is longer than 250 ms beyond the longest one a Salon turn makes on the same data. If one is, the job stops and takes it to the owner with a remedy. If the scratch server cannot start, S4.P18 waits, and so does every row that needs it. 121 rows stand on it, directly or through another row.
+- **S9.P14** (stage 19). Closed files of every kind of name, read through a character's document tools, before and after a restart. It needs S9.P13's migration to have run on the scratch instance. If S9.P13's own pass was deferred, S9.P14 waits, and with it S10.P11 and the 16 rows that stand on that one. The rest of the queue goes on.
+
+The other 71 live passes may be deferred.
+
+### Steps only the owner can take
+
+| When | What |
+|---|---|
+| After commits | Pushing `main`. An issue closes when its `Fixes #N` commit reaches GitHub. After a push the coordinator asks once whether to add the closing comments. |
+| Every `M` row | The restart that runs the migration on the owner's own instance. |
+| A live pass | If the owner's dev server holds what the scratch server needs, the owner stops it for the pass or says to defer. For the two passes above, only the first will do. |
+| A `W` row | Saying so if the app is in use. A save under `web/src` reaches the open page at once. |
+| S15.P12, before it is released | Checking in the desktop shell how the new "key unavailable" stop is shown. The shell already reads the same 409 for two other stops. |
+| Releases | Cutting them. The job never tags, never pushes a protected branch and never starts a release. SDK 1.3.0 (S12.P23) is published by the release, never by hand. |
+
+## 6. Rules that span specs
+
+### A new table owes five answers
+
+A row that adds a table gives these in the same change:
+
+1. **Registry:** its entry in the table registry (S3.P5).
+2. **Wipe:** its rule in the wipe plan (S11.P12).
+3. **Realtime:** its topic, or `null` with a reason (S6.P8).
+4. **Arrival:** what a restore and an import do with its rows (S14.P20's registry).
+5. **`DDL.md`**, with the bootstrap snapshot rebuilt (`npm run build:schema-bootstrap`).
+
+Where the registry, plan or table named does not exist yet, the row's entry says which later row adds the line.
+
+| New table | Row | Wipe | Realtime | Arrival |
+|---|---|---|---|---|
+| `autonomous_run_usage` | S12.P8 | clear | `null`; the line is added by S6.P8 | in a backup, not in an export; S14.P20 lists it, S14.P22 converts it |
+| `doc_mount_album_records` | S9.P16 | clear | `null`: written with its link | in a backup, and inside the store in an export; S14.P24 |
+| `doc_mount_link_groups` | S9.P17 | clear | `null`: changes only with a link | does not travel; made again from the links that arrive; S14.P24 |
+| `doc_mount_quarantine` | S9.P17 | clear | none: no repository writes it | does not travel; S14.P24 |
+| `doc_mount_store_status` | S9.P19 | clear | `mountPoints`, by store id | does not travel; counted again; S14.P24 |
+| `pending_operations` | S11.P15 | clear | `null`: no screen lists it | does not travel; stated in S14.P20's registry, which lands after it |
+
+### The order of steps in a restore
+
+Many rows edit `lib/backup/restore/restore.ts`. Each puts its step in this order. The step numbers are the ones in the code's comments on `HEAD`.
+
+1. **The archive is read and checked.** A backup from a newer Quilltap is refused (S15.P3), beside the check for unread parts. The repairs of older rows run in memory (S14.P15, S14.P17). For Import as New Data, tags that are already here give their ids to the remapper, and then every row is remapped (S14.P7, S14.P19). Nothing has been written yet.
+2. **The instance is held still**, for a replace. Jobs are suspended (S4.P2), and later the exclusive scope opens here (S11.P22). Inside it, the folder watchers stop (S15.P4), and the fold of change events opens (S6.P18).
+3. **The safety copy** is taken and its marker written (S11.P23).
+4. **The wipe.** The job queue goes first (S4.P2), then the tables by the wipe plan (S11.P12). It runs only for a replace.
+5. **The rows.**
+   - Tags first (step 1, S14.P7).
+   - Chats (step 7). An arriving room is settled before its chat is created (S14.P5). The transcript goes in by the replay door (S7.P11), which stamps the danger verdict (S6.P16). A room's usage rows follow its chat (S12.P8).
+   - Stores, without the old status columns (S9.P19); folders from the top down; content; hard-link groups; links; then what hangs on a link (S9.P17), album records included (S9.P16). The repair of missing folders comes straight after the links (step 22d-i, S14.P15).
+   - Open documents, after the links. Their repair follows them (S9.P20).
+   - Conversation chunks (step 22k), then their stamp (S6.P16).
+   - Settings (step 22o), through the rule for whose fact each one is (S15.P3). Straight after them, the built-in stores are made if they are missing (S15.P1).
+6. **The store files.** The item pictures are pointed at their files in one loop, once the blobs are in (steps 22f-ter and 22f-quater, S14.P11).
+7. **The repairs that need every row and file**, after the last step that writes a store file (step 22q-bis, S14.P15). They run in the order of their migrations: the older closed-file repairs, then S9.P13's, S9.P15's and S9.P16's. The starting rows for room usage (S12.P8) belong here too.
+8. **Themes.** The folders go in by the staged swap (step 24, S15.P10), and the registry is loaded again (S15.P5).
+9. **The end.** The full re-embed of a compact backup (step 24a, S6.P2). The renders of restored chats (S14.P3), until S15.P17 takes them over. The store counts (S9.P19). After step 26, `afterDataReplaced` (S15.P17), and then the summary. The watchers are brought into line (S15.P4), in a `finally`.
+10. **Closing.** The safety copy's marker is closed (S11.P23), the fold closes (S6.P18), and the hint that everything changed is sent (S6.P7). The scope ends last, and `startBehind()` follows it (S15.P17, S11.P22).
+
+If anything from the wipe on throws, the safety copy is put back (S11.P23). S14.P20 to S14.P25 change what each step calls and not where it stands.
+
+### One table of special writes
+
+`SPECIAL_WRITES` in `lib/repositories/method-classification.ts` is the only list of its kind. It holds two facts for each method: that the write travels to the parent at once, outside the job's batch, and that it may fail quietly. S4.P7 makes the table with the first fact. S1.P13 adds the second. No spec keeps a list beside it.
+
+### The order of locks
+
+The store lease, then the disk lock (the store, then its files), then the path lock on the index, then the database transaction. Code that holds one never asks for one further out. S9 §5.1 has the single exception, for a job's store-backed update, and says why it is safe.
+
+### Private security rows
+
+Private security rows run between public rows of the stage that touches the same files. They are recorded only as "private findings: see `.claude/plans/`". Nothing else about them goes into this file, a spec, an issue, the CHANGELOG or a commit message.
+
+A ledger item marked private is not filed. L210 is the one such item: S11.P10 closes it, its place in the spec holds only the phrase above, and it never gets an issue.
+
+### A traced item whose test passes is struck
+
+Every ledger item was found by reading. Its failing test is written and run before the fix. If the test passes on `HEAD`, the item is struck: the spec's §4 and §9 say so, the row's Closes cell marks it, and no issue is filed. The rest of the row goes on.
+
+### Where two specs touch the same thing
+
+The second row to arrive finds the work partly done. Each brief names the ones that apply.
+
+- **A stored column that cannot be decoded** has one error class, `UnreadableColumnError`. S3.P10 defines it, on S1.P9's `UnreadableError`, and S2.P5 imports it. S1 uses the same name.
+- **The version of a store's index entry.** S8.P17 writes the function that makes a `StoreVersion` from a row, and calls it `versionOfRow`. S9 uses it under that name, and S8.P22's repository checks and S9.P10's index writer both compare what it makes.
+- **Why a store write may overwrite.** S2.P14 makes the `OverwriteReason` type and its gate. S8 moves the type to `lib/database/repositories/doc-mount-expect.ts`, S8.P22 adds the reason `delete-by-request`, and S8.P22 and S8.P32 extend the gate.
+- **Carried objects.** S2.P11 replaces `setEquippedInventory` and `removeEquippedInventoryId` with `changeEquippedInventory`. It lands after S4.P18, whose list of refused writes it updates, and before S6.P11, which finds the new name.
+- **A job's old reads.** L033, L035 and L042 were traced in the job child. S4.P17 moves room turns to the server first, so their tests are written for the server, where the same fault is a shorter gap.
+- **A count that fails while a line is saved.** From S13.P3 the line is saved and the stored count is left alone. S3.P16 puts both in one transaction, so a failed count then refuses the line, and S3.P16 changes that test.
+- **An old vector put back when an embedding profile is applied again** belongs to S3.P4.
+- **The stored identity stack.** S6.P5 stops reading it, so the candidate about it in S2 and S7 falls away, and S7.P17 has nothing to do for it.
+- **The child's memory index is read-only** from S4.P22. S6.P25 does not do it again.
+- **A drive that does not answer.** S13.P10 limits requests to the outside only. A file call that hangs cannot be cancelled in Node, so S10.P13 must not count on a limit there. S10 §3 leaves it unhandled, and an issue is filed for it when stage 20 starts.
+- **The stand-in for the repositories.** S3.P19 to S3.P23 change where a repository gets its connection. S3.P19, the first to land, also changes the one function in `__tests__/helpers/fake-repositories.ts` that gives `failReads` its failing connection; the others check it.
+- **A key that is switched off** has no ledger id. S12.P12 writes the test, files the issue if it fails, and gives it the next free id.
+- **Start-up phases of S11.** S11.P15 and S11.P23 each add a phase. Both go on the excused list of S15.P16's table: S15.P16 lists the first, and S11.P23 adds its own.
+
+## 7. Waiting on the owner
+
+Nothing yet. A deferred live pass goes here, with its row, what to check and what is ready for it.
+
+## 8. Log
+
+Decisions made or changed during the run, rows struck or added, and stage reports. Newest first.
+
+- 2026-12-28 — A known gap: a file call that hangs on a folder store's drive cannot be cancelled in Node, and no row covers it (S10 §3). It is filed as an issue when stage 20 starts.
+- 2026-12-28 — S5.P35 added for D13 and placed in stage 6a. The queue now has 463 rows.
+- 2026-12-28 — The owner's third card: D13 (which addresses a loopback-bound server answers to), D14 (front matter that does not parse) and D15 (who commits in an unattended stretch). That makes fifteen decisions.
+- 2026-12-28 — The index and this runbook written. The queue was checked by script: each phase once (462 then), and no row before one it needs.
+- 2026-12-28 — The specs reconciled. Fourteen phases were added: S2.P22, S2.P23, S4.P27, S5.P30 to S5.P34, S7.P32, S10.P25, S11.P25, S12.P36, S12.P37 and S14.P27. None was withdrawn. Six high items gained an early guard and close in stage 1: L034 and L036 (S2.P22), L056 and L057 (S4.P27), L221 (S12.P36) and L219 (S12.P37). L114 could not be split and closes with the replay door (S7.P12). L252 stays with S13.P4, though S6.P3 removes most of its cost just before.
+- 2026-12-28 — The order changed from the cross-check's proposal. S5.P2 moved ahead of S7.P10. S2.P6 moved next to S12.P21, which needs it. S2.P21 moved after S6.P11. S11.P15 moved between S15.P13 and S15.P16. S11.P25 was placed beside S3.P8, so that the two migrations of the main database come together. S1.P2 and S6.P3 moved to stage 3, where the rows that need them are. S5.P30 to S5.P33 joined stage 17, S5.P34 stage 24 and S10.P25 stage 20; S14.P27 opens stage 22. The three long stages of fixes in place were split: 4a and 4b, 5a and 5b, 6a and 6b.
+- 2026-12-28 — The specs cross-checked against each other: 40 overlaps, 32 missing needs, 17 contradictions and 18 gaps, each with a ruling.
+- 2026-12-28 — The seventeen specs written, with 448 phases, over a ledger of 304 distinct bugs (36 high, 155 medium, 113 low).
+- 2026-12-28 — The first twelve of the fifteen decisions taken by the owner, D1 to D12 (see [the index](refactor-5-1.md#decisions)).
+- 2026-12-28 — The audit: 33 read-only lanes over the backend, each with a second reader. 433 bug candidates returned, 406 confirmed, 16 refuted, 11 unproven.

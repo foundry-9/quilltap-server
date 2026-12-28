@@ -1,0 +1,638 @@
+# Refactor 5.1: Jobs — where they run and how they commit
+
+**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
+
+Line counts were measured on HEAD and will drift. Find each site by file and symbol before editing.
+
+## 1. The problem
+
+A job runs in a forked child that can only read the databases. Its repository writes are buffered and sent to the server process (the parent) when the handler returns. That suits a job that reads, thinks and then writes. It does not suit three other shapes that have grown up on it.
+
+**A turn is not that shape.** An autonomous room's turn reads, decides, writes and reads again, in tool code written for the server, where a write has landed when the call returns. Each pair of tools (delete then write, move then create, open then close) needs one simulation in the child so the job sees its own writes, and a second set of rules in the parent to work out what a list of repository calls meant.
+
+| Measure | 5.0.0 | HEAD | How counted |
+|---|---|---|---|
+| `lib/background-jobs/host/job-dispatcher.ts` | 1,284 lines | 2,669 | `git show 5.0.0:<file> \| wc -l`, `wc -l` |
+| `lib/background-jobs/child/child-repositories-proxy.ts` | 1,643 | 2,068 | same |
+| Commits touching either since 5.0.0 | | 20 | `git log --oneline --no-merges 5.0.0..HEAD -- <both>` |
+| Parent rules that replay document calls | | about 1,370 lines | by symbol: `DOCUMENT_CONTENT_WRITE` to `reportRefusedDocumentWrites`, and `applySecondaryBestEffort` to `applyFolderCreateIdempotent` |
+| Child overlays only a turn or a sweep needs | | about 990 lines | by symbol: `equippedOutfitKey` to `applyWholeObjectOverlay`, and `ChatDocumentOpenData` to `overlaidChatDocumentsByPath` |
+| Host-RPC methods (calls the child makes to the parent at once) | | 23 | the cases of `runMethod` in `host-rpc-dispatcher.ts` |
+| Lines that ask `isJobChild()` or `isJobChildWithParent()` | | 107 in 63 files | grep over `lib` and `server`, tests left out |
+
+Issues with this one cause: #869 #967 #1005 #1007 #1045 #1072 #1090 #1100 #1101 #1106 #1108 #1110 #1111 #1114 #1115 #1116 #1117 #1119 #1120 #1121 #1123 #1136 #1159 #1163. The fixes that held stopped buffering: admission, the fold cursors, the album save and the index of folder-backed stores all moved to the parent. What still buffers still breaks. Two of the bugs in §4 lose a file, and neither has been filed.
+
+**The commit does not ask whether the job still owns its row.** `handleChildJobResult` applies the writes first and marks the row complete afterwards, ignoring the answer. A result for a row that was deleted, handed back or restored over is applied all the same. Nothing stops jobs around a replace restore or Delete All Data, though `suspendProcessor` exists for the lock.
+
+**Three effects are mixed up on failure.** Buffered writes are dropped, host calls and disk writes are kept. So a failed attempt loses the record of the model calls it paid for, and a mark written just before `throw` never lands.
+
+**The queue's rules are spread out and decided in the wrong process.**
+
+- A job type is described in about ten places: `BackgroundJobTypeEnum`, `handlers/index.ts`, `JOB_TYPE_LANE`, `JOB_TYPE_ACTIVITY`, `typeNames` in `tasks-queue.ts`, `MAIN_PRIMARY_JOB_TYPES`, `JOBS_INVALIDATING_FROZEN_ARCHIVE`, `topicsForCompletedJob`, `HOLD_REASON_BY_TYPE`, and its enqueue function.
+- A duplicate is looked for in the child against a snapshot and created in the parent later. #647, #901, #1009 and #1010 are repairs of that.
+- Nothing keeps two jobs of one subject apart, so the last to finish wins, not the last to be asked. Three handlers built their own guard: `turnExtractionWaitUntil`, `findOtherRunningMaintenance`, and the elder-sibling check in `autonomous-room-turn.ts`.
+- Job status lists are written by hand in 27 array literals and one raw SQL string (grep over `lib` and `server`, tests and the embedding status enum left out). FAILED means "waiting for its retry", and about half the lists forget it.
+
+**Memories commit at once; the note of what was read commits later.** A model call sits between the two (`reviewStaleness`), so a stop in that gap reads a turn twice. #956, #1113, #1119, #1122, #1123, #1125, #1127 and #1130 each moved one mark. "Could not embed" is an ordinary answer, so an embedding outage loses every memory formed while it lasts.
+
+## 2. Goal
+
+- `AUTONOMOUS_ROOM_TURN`, `HISTORY_SWEEP` and `WARDROBE_ITEM_IMAGE_GENERATION` run in the server process. The queue row still schedules them. A total record says where each type runs.
+- The child writes no document, folder, open document, outfit, inventory or memory. A call that tries throws.
+- One `JobDefinition` per type. A new type or a new payload field that is not described does not compile.
+- Completion is the first statement of the apply transaction. No claim, no writes.
+- Whether a request is a duplicate is decided in the parent, at commit, against live rows.
+- Two jobs of one subject never run side by side.
+- A model call that was made is logged and counted whatever became of the job.
+- A window of chat is read, remembered and marked as read in one commit.
+- A replace restore and Delete All Data run with no job running.
+
+## 3. Non-goals
+
+- The synchronous transaction door and moving `applyPartition` onto it (S3.P10, S3.P18), and the turn on the connection that keeps a claim out of another job's transaction (S3.P1). This spec changes what happens inside the partition and in which order.
+- Strict reads: S1. This spec uses strict reads where a decision needs one.
+- `updateIf`, deltas for JSON columns and the modes of a store write: S2. S2.P8, P9, P11 and P21 change the methods whose overlays S4.P20 deletes, and run after it. Run-state writes conditional on the run id, the daily-cap pause and a Pause overwritten at the end of a turn: S7, which also owns what happens to a room that is changed while a turn runs, and stopping a run before its chat is deleted.
+- Fault-by-fault document rules, one act per document verb: S10. Store leases: S9.
+- The exclusive maintenance scope and the safety copy around a restore: S11. It builds on §5.5 (S11.P22).
+- Counting a room's limits from the accounting door, not the LLM log (S12.P8), and the abort signal inside provider SDKs: S12.
+- Yielding row walkers, narrow reads and the digest scan: S13. The event-loop monitor is S13.P13's, and lands before the server runner uses it.
+- Which chunks without a vector are queued again at start-up: S9.P6. It asks this spec's `embeddingFailureKind`.
+- The CLI's copies of job rules: S16. The general fence on what the child may load: S17; this spec adds the narrow one of §5.9.
+- Removing the child. Memory maintenance, extraction, embedding, refit, reindex, rendering, titles, scene state, danger checks, summaries, log clean-up, backdrops and avatars stay in it.
+- An outbox for post-commit effects. After this spec those left are in-memory caches, realtime hints, the Commonplace mirror and the Concierge's switch; P6 gives the last one a second chance.
+- A schema change. This spec has no migration and adds no table (§8, settled 4).
+
+## 4. Known state
+
+**Checked in the code on HEAD:**
+
+- With the three handlers left out, the child's import graph reaches no file under `lib/tools/handlers/` and not the message orchestrator. It still reaches nine files of `lib/documents/core/` through `lib/image-gen/aesthetic.ts`, which imports the barrel to read a file. (Import graph from `child-entry.ts`, static and lazy edges, with `__tests__/helpers/import-graph.ts`: 1,416 modules today, 998 without the three.)
+- `__finalizeFile` has a reader in `job-dispatcher.ts` and `write-partition.ts` and no writer anywhere.
+- `suspendProcessor` has one caller, the lock. It lets jobs finish for four seconds, kills the child, hands back what is left and waits for the applies.
+- `openTurnStream` runs every Salon turn under `runWithTurnControl`, so the lock, `stopActiveTurns` and `isRunOpen` will see a room's turn as soon as it runs in the server.
+- An enqueue wakes the claim loop inside the caller's own async context (`enqueueJob` → `ensureProcessorRunning` → `dispatcherWake` → `pumpClaim`). A job started there would inherit that caller's stop signal, run id and dry scope. The child hid this; the server runner must not.
+- `embedding_status` FAILED means "can never be embedded" to `listFailedEntityIds`, which keeps such rows out of the dimension repair. Making a passing failure land as FAILED without changing that reader would stop its repair.
+
+### Items
+
+All are traced by reading unless the last column says otherwise. The Bug issue for each is filed when its test fails.
+
+| Id | Severity | Title | Site | Evidence | Phase |
+|---|---|---|---|---|---|
+| L056 | high | In a room, deleting an uploaded file and writing a new one at its path loses the new one | `lib/file-storage/doc-tool-blob-bridge.ts` `writeDocToolBlob` | traced | P27 |
+| L057 | high | In a room, moving an uploaded file away and writing another at its old path destroys the original | `lib/tools/handlers/doc-edit/blob-handlers.ts` `blobPathOccupant` | traced | P27 |
+| L058 | high | A job running during a replace restore or Delete All Data writes its results into the new data | `lib/backup/restore/restore.ts` `restore` | traced | P2 |
+| L059 | high | A passing embedding outage loses every memory formed while it lasts | `lib/memory/admission/admit.ts` `admitRow`; `extraction/run.ts` `admitDraft` | traced | P3 |
+| L060 | medium | In a room, listings and document search miss files the character made or rewrote earlier in the turn | `child-repositories-proxy.ts` `overlayWholeStoreRead` | traced | P17 |
+| L061 | medium | A document written in a room's turn is lost when its store is deconverted meanwhile | `job-dispatcher.ts` `applyDocumentWrite` | traced | P17 |
+| L062 | medium | Model calls made by a failed attempt never reach the LLM log or the usage totals | `child-entry.ts` `runJob` | traced | P7 |
+| L063 | medium | An older portrait or backdrop job that finishes late replaces the newer picture | `handlers/character-avatar.ts` `bindAvatarToChat`; `handlers/story-background.ts` | traced | P11 |
+| L064 | medium | Re-extracting a chat's memories twice extracts every turn twice | `handlers/memory-regenerate-chat.ts` | traced | P12 |
+| L065 | medium | A scene close's memory or an established fact is never retried after an embedding failure | `handlers/established-fact-memories.ts`; `lib/scene-close/pass.ts` `runSceneClosePass` | traced | P4 |
+| L066 | medium | A turn is read and counted twice when the app stops during the staleness review | `lib/memory/extraction/run.ts` `admitPass` | traced | P23 |
+| L067 | medium | Stop then Start during a turn leaves the new run with no turn queued | `handlers/autonomous-room-turn.ts`, the elder-sibling guard | traced | P11 |
+| L068 | medium | A maintenance request merged into a waiting job is lost, or resets the job, if that job was just started | `queue-service.ts` `enqueueMaintenanceAgainst` | run on a scratch instance: the old payload ran in 7 of 7 tries, and in one the job ran twice | P1 |
+| L069 | low | In a room, a fact-sheet edit made with a document tool is not seen by a custom tool run after it | `lib/pascal/side-effects.ts` | traced | P17 |
+| L070 | low | A failed read while writes are applied makes a file look deleted, and its move is dropped | `job-dispatcher.ts` `applyPartition`, `refuseLostMove` | traced | P18 |
+| L071 | low | A character's archive refresh becomes a plain render when one is already waiting | `queue-service.ts` `enqueueConversationRender` | traced | P1 |
+| L072 | low | A passing embedding failure is never recorded as failed | `handlers/embedding-generate.ts`, four `markAsFailed` then `throw` | traced | P7 |
+| L073 | low | A late result of a job already handed back is still applied | `job-dispatcher.ts` `handleChildJobResult` | traced; the missing check is certain, the timing unproven | P10 |
+| L074 | low | Work requested by a job can be lost when the waiting job it was merged into runs first | `queue-service.ts` `enqueueDeduped` | traced | P13 |
+| L075 | low | An older scene-state job that finishes late puts the scene back | `handlers/scene-state-tracking.ts` | traced | P11 |
+| L076 | low | Regenerate all memories leaves jobs that wait for a retry | `server/routes/v1/memories/route.ts` `handleRegenerateAll` | traced | P5 |
+| L077 | low | A chat judged dangerous whose switch to Unmoderated fails is never switched | `job-dispatcher.ts` `runClassifierSwitchChecks`; `classifier-switch.ts` | traced | P6 |
+| L078 | low | An extraction running when Regenerate all is pressed can leave memories beside the rebuilt ones | `server/routes/v1/memories/route.ts`; `host-rpc-dispatcher.ts` | traced | P12 |
+| L079 | low | Maintenance can send a new keystone or a freshly reinforced memory cold | `lib/memory/maintenance/run.ts`, the demote phase | traced | P21 |
+| L080 | low | Retention can delete a memory promoted back to hot during the run | `lib/memory/maintenance/run.ts`, the retire phase | traced | P21 |
+| L081 | low | A failed job leaves the child's memory index holding changes that were never saved | `lib/memory/index-store/memory-index.ts` | traced | P22 |
+| L082 | low | In one job, a document can be read back as another whose name differs only in an accented letter's case | `child-repositories-proxy.ts` `documentKey` | traced | P17 |
+
+### Further candidates, unverified
+
+| Title | Site | Handled by |
+|---|---|---|
+| A finishing extraction writes its whole payload over the note that its turn joined another | `queue-service.ts` `recordTurnReadThrough`, `recordTurnPutOff` | P23, which writes one key |
+| A job of a type or shape this build does not know is claimed, then cannot be read, so the queue answers as empty and the job is tried until it is dead (handed over by S1 and S3) | `background-jobs.repository.ts` `claimNextJob` | P11 |
+| The claim loop does not look again at whether it was stopped after its first wait; with no child it can spend an attempt of every waiting job | `job-dispatcher.ts` `pumpClaim`, `dispatchJob` | P10 |
+| Pressing Queue memories twice queues every turn twice | `queue-service.ts` `enqueueMemoryExtractionBatch` | P13 |
+| A backdrop request with another image profile or cast is absorbed and dropped | `queue-service.ts` `enqueueStoryBackgroundGeneration` | P1 |
+| A memory whose vector was refused is still marked embedded | `handlers/embedding-generate.ts` | P22 |
+| A fold whose re-embed fails keeps the old vector under new text and queues nothing | `lib/memory/admission/apply.ts` `reembedRow` | P23 |
+
+One confirmed fault is close by and belongs to S3 (L054): while an async transaction is open on the shared main connection, another writer can join it and be rolled back with it. S3.P1 takes the dispatcher's own claims and status changes out of its reach with a turn on the connection. S3.P18 ends the cause.
+
+## 5. Design
+
+Layers are those of `architecture/layers.json`. `lib/background-jobs` is orchestration, `lib/memory` is domain, `lib/schemas` and `lib/database` are data.
+
+### 5.1 One definition per type
+
+`lib/background-jobs/definitions/` (orchestration): `types.ts`, one file per family (`chat.ts`, `images.ts`, `memory.ts`, `embedding.ts`, `rooms.ts`, `housekeeping.ts`) and `index.ts`. The payload schemas and the `JobPayloads` type are data, so they go to `lib/schemas/job-payloads.ts`, and the definitions import them. S17.P26's port, which sits below orchestration, can then name them.
+
+```ts
+export interface JobDefinition<P extends object> {
+  /** Which process runs the handler. */
+  runsIn: 'server' | 'child'
+  payload: z.ZodType<P>
+  lane: LaneRule
+  maxAttempts: number
+  /** What a waiting job does with a second request; 'never-merged' names why. */
+  merge: MergeRule<P> | { neverMerged: string }
+  /** Jobs with the same key never run at once. Null: any number may. */
+  serialKey: ((payload: P) => string | null) | null
+  /** How a merge treats each payload field. Total over the payload's keys. */
+  fields: Record<keyof Required<P>, 'key' | 'replaced' | 'looked-up-when-run' | 'note'>
+  hooks?: { afterCommit?: readonly JobHookName[]; onTerminalFailure?: readonly JobHookName[] }
+}
+
+export interface MergeRule<P> {
+  key(payload: P): string
+  scope?: 'chatId' | 'entityId'
+  /** Which jobs may take the request in: one still waiting, or a running one too. */
+  absorbs: 'waiting' | 'waiting-or-running' | 'held'
+  /** What the waiting job is to run instead of its own payload; null leaves it as it is. */
+  combine?(incoming: P, waiting: P): P | null
+  /** A waiting job of the key covers a failed one, which is then not retried. */
+  coversFailed?: boolean
+}
+
+export const JOB_DEFINITIONS: { readonly [T in BackgroundJobType]: JobDefinition<JobPayloads[T]> }
+```
+
+- `JobPayloads` is inferred from the schemas. The payload interfaces in `queue-service.ts` go, as the operator jobs' did.
+- `lane` is read from `JOB_TYPE_LANE`, which stays in `job-lanes.ts` because that file is client-safe and a browser bundle imports it. So does `JOB_TYPE_ACTIVITY`. Both are already total records.
+- `fields` is what would have caught #901 and L071: a field the handler reads from the payload and no rule replaces is visible in the table. `coversFailed` and `combine` replace the `replaces` / `replacement` pair.
+- The hooks are names, not functions, looked up in `lib/background-jobs/host/job-hooks.ts`, so the table does not import the services they call. `MAIN_PRIMARY_JOB_TYPES`, `JOBS_INVALIDATING_FROZEN_ARCHIVE` and the type test in `reconcileFailedAutonomousTurnIfNeeded` become entries.
+- `enqueue(type, payload, options)` in `queue-service.ts` is the one way in. The named `enqueueX` functions stay as thin callers, so no call site changes.
+- A payload that does not parse when the job is claimed, or a row of a type this build does not know, is given up with the reason. It is not retried, and the claim goes on to the next row (P11).
+
+**Gate:** the mapped types (a missing type or field does not compile), and `__tests__/unit/background-jobs/job-definitions.test.ts`: `fields` says `key` for exactly the fields that change `merge.key`; every `replaced` field changes `combine`'s answer; every handler is registered for the process its definition names.
+
+### 5.2 Status sets with names
+
+`lib/schemas/job-status-sets.ts` (data, imports types only):
+
+| Name | Statuses | Meaning |
+|---|---|---|
+| `CLAIMABLE` | PENDING, FAILED | the claimer may take it when it is due |
+| `WAITING` | PENDING, FAILED | has not read its inputs, or will read them again |
+| `RUNNING` | PROCESSING | |
+| `QUEUED_OR_RUNNING` | PENDING, FAILED, PROCESSING | |
+| `UNFINISHED` | those three, PAUSED, HELD | |
+| `FINISHED` | COMPLETED, DEAD | |
+
+FAILED always has attempts left: `markFailed` and `resetStuckJobs` write DEAD at the last one. So FAILED counts as waiting everywhere.
+
+**Gate:** `__tests__/unit/architecture/job-status-sets.test.ts` fails on an array literal or SQL list holding a job status in `lib/` or `server/` outside this file and the enum. The baseline is the sites P5 leaves for later phases, and it only shrinks.
+
+### 5.3 Claiming, and one subject at a time
+
+`backgroundJobs.claimNextJob(filter: ClaimFilter)`, where `ClaimFilter` is `{ types: readonly BackgroundJobType[]; busyKeys: ReadonlySet<string>; serialKeyOf(job): string | null }`. The dispatcher passes the types whose process has a free slot and the serial keys of the jobs in flight. The repository walks the due rows in claim order, a page at a time, takes the first whose key is free, and claims it with one conditional UPDATE. All of it is synchronous.
+
+| Type | Serial key |
+|---|---|
+| `AUTONOMOUS_ROOM_TURN` | the chat |
+| `CHARACTER_AVATAR_GENERATION` | the chat and the character |
+| `STORY_BACKGROUND_GENERATION`, `SCENE_STATE_TRACKING`, `CHAT_DANGER_CLASSIFICATION`, `CONVERSATION_RENDER`, `TITLE_UPDATE`, `CONTEXT_SUMMARY` | the type and the chat |
+| `MEMORY_MAINTENANCE` | the character |
+| `HISTORY_SWEEP` | the history |
+| `MEMORY_EXTRACTION`, a live turn or a reread | the chat and the turn's current opener (P26) |
+| the rest | none |
+
+With one job of a subject at a time, the last to be asked is the last to finish. One gap is left: an older job that failed and is retried after a newer one has run. `coversFailed` closes it. When an attempt fails and a newer waiting job has the same merge key, the failed one goes to DEAD with "a newer request took its place". When a request finds a FAILED job of its key, it merges into it, and the job is due at once with its attempts reset.
+
+The price is that a new portrait waits for the one being drawn. The older one shows for a moment, then the newer.
+
+### 5.4 The commit
+
+```
+apply(result):                          one at a time, on the apply queue
+  main: take the connection turn (S3.P1), BEGIN IMMEDIATE
+    complete the row: id, PROCESSING, this attempt    ← first statement
+      no row changed: ROLLBACK, log, apply nothing
+    mount index: BEGIN, writes, COMMIT
+    LLM logs:    BEGIN, writes, COMMIT
+    main writes, then the jobs asked for (§5.7)
+  main: COMMIT
+```
+
+The main transaction is the outermost, so a failed mount-index write still stops the main commit, as today. If the main writes fail after a sibling has committed, the retry does the sibling's writes again; that is also as today, and every such job can be repeated.
+
+`ClaimLostError` ends an apply with no failure recorded: the row belongs to somebody else. An untracked result needs no special case, because its row cannot be completed.
+
+Every change the dispatcher makes to the queue (claim, fail, hand back, defer) takes S3.P1's turn on the main connection, so a claim cannot fall inside another job's transaction. This spec adds no second queue for that. The claim loop asks `state.running` again after each wait, and does not claim for a process that is not there.
+
+No file is renamed or written in an apply: the staged-file path has no writer and P8 deletes it. The document writes that did real I/O in a replay go with P18 to P20, and the store-backed updates with P18.
+
+The bodies stay async, in S3.P4's door, until S3.P18 makes them synchronous. It keeps this shape: the main unit is outermost, and the mount-index and LLM-logs units run inside it.
+
+**A unit of work begun outside an apply** (by a host call, or by a job in the server) could still nest inside an apply that is waiting on another chain, and be rolled back with it. Until S3.P18 lands, the ones this spec adds (`commitWindow`, the tier writes, `rebuildChatMemories`, the sweep's filing) take the connection turn first. It is the last thing they wait for, after any cursor or admission lock, and no replayed write asks for those locks, so the two cannot wait for each other.
+
+### 5.5 Jobs stopped around a wipe
+
+`lib/background-jobs/suspension.ts`:
+
+```ts
+export function withJobsSuspended<T>(reason: 'restore' | 'delete-data', fn: () => Promise<T>): Promise<T>
+```
+
+It suspends the processor and the interval schedulers, runs `fn` and resumes both in a `finally`. `suspendProcessor` and `resumeProcessor` take the reason and keep a set of holders, so a lock and a restore cannot release each other. S11.P22's quiesce step is one more holder of the same set, not a second mechanism. A replace restore and Delete All Data run inside it. A restore that adds a second copy (`new-account`) does not need it.
+
+`deleteUserData` also deletes every `background_jobs` row before it deletes anything else. When S11.P12 makes the wipe a table, `background_jobs` is `clear` in it from the start. Waiting jobs name rows that are about to go, and a restore under the same ids would let them run against the restored data. What the restore itself queues afterwards (the reindex) is kept and runs on resume.
+
+### 5.6 What always travels, and the sealed buffer
+
+**Writes that always travel.** One table, `SPECIAL_WRITES` in `lib/repositories/method-classification.ts`, holds two facts for each method in it: `travelsAtOnce` and `mayFailQuietly`. P7 creates the table with the first fact; S1.P13 adds the second, which it needs for the writes that are still in a batch.
+
+| Method | Travels at once (P7) | May fail quietly (S1.P13) |
+|---|---|---|
+| `llmLogs.create` | yes | no |
+| `connections.incrementUsage`, `connections.recordApiKeyUsage` | yes | yes |
+| `chats.addCallUsage`, `chats.addEstimatedCost`, `chats.incrementModerationRefusalCount` | yes | yes |
+| `embeddingStatus.markAsFailed` | yes | no |
+| `memories.updateAccessTimeBulk`, `wardrobeHistory.settle`, `avatarTimeline.record` | no | yes |
+
+The proxy does not buffer a write that travels at once. It sends each to the parent as it is made (`{ type: 'always-write', jobId, write }`), and the parent applies it on the apply queue, under the connection turn. It is outside every batch, so one that fails is logged as an error and undoes nothing. So they survive a throw, a rolled-back batch and a killed child, and they no longer depend on whether the call was awaited. The refusal ledger's check (`maybeAutoSwitchAfterRefusal`) runs where the increment lands, and `runRefusalLedgerChecks` goes.
+
+`embeddingStatus.markAsFailed` is then made in two cases: a failure that will never pass, and the last attempt of one that might. `listFailedEntityIds` becomes `listUnembeddableEntityIds` and answers only rows whose stored `error` is permanent by `embeddingFailureKind` (§5.10). The Settings figure counts both.
+
+**Gate:** `__tests__/unit/background-jobs/always-writes.test.ts` runs a handler that logs, counts, marks and throws, and expects all of it applied. It also fails if a repository method named `mark…Failed` that a handler calls is missing from the table's first column.
+
+**The seal.** `flushPendingWrites` closes the scope. A later `appendWrite` logs an error naming the method and job, and throws when `NODE_ENV` is `test`. Today it is dropped without a word.
+
+### 5.7 Asking for a job
+
+In the parent, `enqueue` decides at once. In the child it buffers one intent, `backgroundJobs.requestJob({ id, type, payload, options })`, and the parent decides as the batch commits: read the live rows, apply the definition's merge rule, then insert, combine or leave. The whole step is one unit of work inside the job's own transaction, on the synchronous forms that S3.P15 gives `backgroundJobs`, so nothing can be claimed or created between the look and the write. The child gets back the id the row will have if one is made. No caller in a handler needs more than that; they log it.
+
+This removes `recordBufferedJobCreate` and `applyCreatedJobsOverlay`, the rule "a buffered compare-and-set counts as done", and `skipDedupCheck`. The five callers that pass it want something the definition can say: a rebuild is `neverMerged` within its own batch, and a reread that follows another is a combine.
+
+**Gate:** `__tests__/unit/architecture/job-enqueue-chokepoint.test.ts`: `backgroundJobs.create`, `createBatch` and `requestJob` are called only from `queue-service.ts`, and `findAbsorbers` only from it and the readers listed.
+
+### 5.8 Running a job in the server
+
+`lib/background-jobs/host/server-runner.ts`:
+
+```ts
+export function startServerJob(job: BackgroundJob): void
+export function drainServerJobs(purpose: 'shutdown' | 'stop' | 'suspend'): Promise<void>
+```
+
+- **The same queue.** `dispatchJob` branches on `runsIn`. The in-flight map holds `{ job, runsIn }`. A child crash (`abandonInFlightJobs`), a code restart (`getInFlightJobIds`) and the child's drain look only at child jobs. The stuck sweep skips both kinds.
+- **Its own caps.** `SERVER_JOB_CAPS = { room: 2, other: 1 }`, beside the child's `maxConcurrentJobs`. Room turns have two places to themselves (D5). History sweeps and item pictures share one place. A pool that is full leaves its types out of `ClaimFilter.types`, so neither pool holds up the other, and a server job never takes a child slot.
+- **A clean context.** `startServerJob` runs the handler through an `AsyncLocalStorage.snapshot()` taken when the dispatcher starts, so it never inherits the stop signal, run id, dry scope or held hints of whoever happened to enqueue it.
+- **Stoppable.** The handler runs under `runStoppable('job:<type>')`. A lock aborts it. A drain waits `CHILD_DRAIN_TIMEOUT_MS`, aborts, waits briefly and hands back what is left through the ordinary failure path, as for the child. A room is left Paused and can be resumed.
+- **Effects stand.** There is no batch. What a handler wrote before it failed is written, as in the Salon and as already in a folder-backed store. Completion is a compare-and-set of its own.
+- **Measured.** Each server run logs the event-loop delay while it ran (p50, p99, longest) at debug, with `watchEventLoopDelay` from S13.P13's `lib/process/event-loop-delay.ts` (core). The handler runs under `runOperation` with its type as the label, so a held loop names it.
+
+The handler registry splits: `handlers/child-handlers.ts` and `handlers/server-handlers.ts`, each typed as a total record over the types its process runs, so a handler in the wrong one does not compile. `child-entry.ts` imports only the first.
+
+**What changes for a room.**
+
+- The turn reads what it wrote. `chat`'s local copy of the counters, the pinned clock and the comments that explain them go. Token and spend counts include the turn just run, so a run ends on the turn that crosses its limit and not on the one after. S12.P8 then changes where the counts come from.
+- A document that somebody changed since the tool read it is an ordinary conflict the character sees and can answer in the same turn. The Librarian's two notes about changes refused or lost after a turn go.
+- **Stop** ends the turn at once through `stopActiveTurns` and keeps what was said, as the Salon's Stop does. **Pause**, and taking a character in the room, still let the turn finish, as the help page says.
+- `isRunOpen` is true for a room in mid-turn, so the page shows a reply being written and refuses what it refuses in the Salon.
+
+**A sweep in the server.** `runHistorySweep` creates its entry documents, then writes the filing rows, the cursors and `markSwept` in one unit of work on the main database. If that throws, it deletes the documents it made, so a retry does not file the day twice. The standing-facts proposal, which calls a model, stays after it.
+
+### 5.9 What the child refuses
+
+`CHILD_REFUSED_WRITES` in the proxy: every write of `docMountFileLinks`, `docMountDocuments`, `docMountBlobs`, `docMountFolders`, `chatDocuments`, `wardrobeWear` and `wardrobeHistory`, plus `chats.setEquippedInventory` and `chats.removeEquippedInventoryId`; from P25, every write of `memories` and `memoryExtractionCursors`. The call throws `ChildWriteRefusedError`, which names the method and says to give the type `runsIn: 'server'` or to use a host call. `docMountChunks.updateEmbedding` stays allowed: an embedding job writes one vector, conditional on the text.
+
+**Store-backed rows are refused too:** `create`, `update` and `delete` of `characters`, `projects` and `groups`. Such an update writes files, so it can never join a unit of work, and S3.P18 has no entry for one. `characters.setChatAvatarOverride` writes only a column and stays allowed. Two handlers in the child make such an update today. Each becomes a host call:
+
+| Handler | Host call |
+|---|---|
+| `character-headshoulders-backfill.ts` | `saveHeadAndShouldersPrompt`: makes the update the handler makes now, in the parent. S2.P10, which closes L043, makes it a conditional patch |
+| `story-background.ts`, the project's background | `setProjectBackground`: reads the project again and sets the picture only if it still shows the latest chat's |
+
+Both name their job (§5.12), so a job that was cancelled is refused. If the job's own commit fails after the call, its retry makes the call again.
+
+**Gate:** `__tests__/unit/architecture/job-child-imports.test.ts`: the graph from `child-entry.ts`, static and lazy, reaches nothing under `lib/tools/handlers/`, not the message orchestrator, and of `lib/documents/core/` only the read side. The readers that import the barrel (`lib/image-gen/aesthetic.ts` first) import the read module by path.
+
+### 5.10 Memory: one commit for a window
+
+`lib/memory/admission/commit-window.ts` (domain), run in the parent, reached from the child as the host call `commitWindow`:
+
+```ts
+export interface WindowCommit {
+  chatId: string
+  /** The job whose row must still be claimed; null for a fold that runs in the server. */
+  claim: { jobId: string; attempts: number } | null
+  /** Names the window on the job's own row, so a retry finds it done. */
+  windowKey: string
+  /** Already embedded, in admission order. */
+  candidates: PreparedCandidate[]
+  mark: ReadMark | null
+  retire?: RetireRule[]
+}
+export type WindowAnswer =
+  | { kind: 'committed'; outcomes: AdmissionOutcome[]; cursorStandsAt: string | null }
+  | { kind: 'already-committed' }
+  | { kind: 'claim-lost' }
+```
+
+Under the chat's cursor lock and each holder's admission lock, in one unit of work on the main database (S3.P10), under the connection turn (§5.4): check the claim; admit each candidate as `admitPrepared` does; retire what the rule names; move the cursor; and add `windowKey` and the messages read to the job's own payload with `json_set`. The rate limit is asked there, per candidate, by the same pure `rateLimitDecision`. An episode's fragment links are written with it. The staleness review runs after it and is lost harmlessly.
+
+- **Everything slow is done first.** `prepareCandidate` embeds. A fold that changes a row's text no longer calls the provider inside the lock: it queues an `EMBEDDING_GENERATE` job in the same transaction, which writes the vector only if the text is still the one it embedded.
+- **The index cache** is patched after the commit. On a rollback the holders' caches are dropped.
+- **No new table.** The job row is in the same database, so it can carry the durable note. This replaces the in-memory `admissionLedger`, `nextAdmissionKey`, `recordTurnReadThrough`, `advanceFoldCursor` and the placement rules for `advance`.
+
+**Embedding failures have a kind.** `embeddingFailureKind(error): 'permanent' | 'not-set-up' | 'passing'` in `lib/embedding/failure-kind.ts` (domain) takes over `isPermanentEmbeddingError` and is the only judge of it. It takes an error or the message stored in `embedding_status.error`, and counts empty and oversize input as permanent. The jobs here and S9.P6's requeue both ask it. A permanent failure drops the one candidate with a warning, as now. With nothing set up (no profile, no key, a built-in vocabulary not yet fitted), extraction does as it does now. A passing one withholds the whole window, as a lost model call does.
+
+**Demote and retire take a rule, not a verdict.** `demoteUnderCap({ characterId, ids, plannedAt })` and `retireExpired({ characterId, ids, retentionDays, plannedAt })` in `lib/memory/maintenance/apply-tiers.ts` run in the parent under the admission lock, read the rows again and skip any that is no longer demotable or expired, or was reinforced after `plannedAt`. The SQL repeats the condition (`source = 'AUTO' AND keystone = 0 AND tier = 'hot'`).
+
+**Everything else that wrote memories from the child:**
+
+| Writer | Becomes |
+|---|---|
+| embedding jobs, `memoryIndex.upsert` | host call `storeMemoryVector`; the status row is marked embedded only when the vector landed |
+| a reread's `retireTurnMemoriesBeforeReread` | host call; the job retires and reads on, with no follow-up job |
+| the scene close's episodes | `retire` in its window |
+| `handleMemoryRegenerateChat` | one host call, `rebuildChatMemories`: earlier jobs, wipe, cursors and new jobs in one transaction |
+
+`memoryIndex`'s writers then throw in the child, as its own header promises, and the cache there is read-only.
+
+### 5.11 How a handler ends
+
+```ts
+export type JobOutcome =
+  | { kind: 'done'; result?: unknown }
+  | { kind: 'try-later'; reason: string; notBefore: Date; spendsAttempt: boolean }
+  | { kind: 'give-up'; reason: string; keepWrites: boolean }
+  | { kind: 'subject-gone'; what: string }
+```
+
+- A handler returns an outcome. A throw is a failed attempt, as now.
+- `try-later` puts the row back to PENDING, due at `notBefore`; without `spendsAttempt` the claim's attempt is taken back.
+- `subject-gone` completes the job with a line in the log. Title, summary, backdrop and avatar jobs of a deleted chat end this way and stop filling the Tasks Queue with failures. The subject is read with the plain finders, which throw since S1.P24 to S1.P27, so a failed read is a failed attempt and never "gone".
+- **An embedding outage** is `try-later` without spending an attempt: 5 minutes, doubling to an hour, until the job is 24 hours old. A retry asks the embedding provider first and calls no chat model until it answers.
+- **Terminal failure** is one function, `endClaim`, called on all five ways a claim can end badly: a failed attempt, a failed apply, no child, a hand-back, the stuck sweep. It runs `onTerminalFailure`. Today the room's reconcile runs on three of the five.
+
+### 5.12 A host call names its job
+
+`callHost` sends `{ jobId, attempts }` with each request. `dispatchHostRpc` asks for that row, still PROCESSING on that attempt, and answers `JobNoLongerClaimedError` when it is not there. Deleting a running job's row is then a real cancel: nothing it does afterwards lands, by host call or by batch.
+
+### 5.13 What is deleted
+
+- `job-dispatcher.ts`: the document replay rules, best-effort secondaries, the staged-file path, `watchForEventLoopYield` (by S3.P18), the deleted-digest, watermark and memory-owner hooks.
+- `child-repositories-proxy.ts`: the outfit, inventory, whole-object, document, folder, open-document, job and memory overlays, with their `JobScope` fields and `wrapRepo` branches. The read-after-write warning stays, and from then on it has no known false alarm.
+- `child/job-folder-cache.ts`, `album-save-bridge.ts`, `buffered-link-id.ts`, `lib/process/parent-call.ts`.
+- Host calls: `writeDocToolBlob` (with P27's guard), `saveImageToAlbum`, `editMemory`, `releaseHeldMail`, `changeFolderStoreIndex`, `isClosedFileRenamed`, `writeWardrobeItemImage`, `admitMemory`, `advanceFoldCursor`, `linkFragments`.
+- In the document-link repository and the documents core, what only a replay read: the line merge of `mergeBase`, `neverReplace`, `announced`, `MovedFileOrigin`, `RemovedFileOrigin`, `renames`, `followMove`. One rule carried by `mergeBase` is not a replay rule and stays: a write made from a text that was read is refused when the file has gone (`pathGone`), and a deleted document is not made again. S2's mode `{ ifMtime, base }` states it, and it becomes the `'gone'` answer of S8's store interface. After S4.P20, S2.P14 leaves `neverReplace` and `announced` out of its mode type.
+- Nine test files, 4,895 lines (`wc -l`), that test only the simulation: `buffered-document-edit-conflict`, `folder-store-changes-in-a-job`, `album-save-after-buffered-delete`, `folder-delete-after-buffered-move`, and `child-proxy-` `chat-documents`, `doc-mount-links`, `document-overlay`, `equipped-inventory` and `state-overlay`. Before each goes, any case that states a rule of the documents core and not of the replay is moved to that core's tests.
+
+### 5.14 The five questions
+
+1. **What changes meanwhile?** The claim is checked in the transaction that writes. A window's marks and memories land together. Demotion and retention re-read. A merge is decided on live rows.
+2. **What if a step fails?** Nothing is applied without the claim. A call that was paid for is recorded. An outage withholds, and does not skip. A sweep takes back what it filed.
+3. **Who else writes?** The queue has one way in and one way out. Restore and delete stop the writers first. Documents and memories have one writing process.
+4. **Where else does it run?** `runsIn` answers it per type. A server job starts in a clean context. Rows queued by an older build still parse: every schema accepts today's payloads, and `putOff`, `readThroughMessageId` and `joinedTurn` are still read.
+5. **Zero, many, slow?** The claim walks due rows a page at a time. Two rooms and one other server job at once at most. Loop delay is measured before anything is deleted.
+
+## 6. Phases
+
+Each phase is one commit that leaves lint, `npx tsc`, `npm run typecheck:tests` and the unit and integration suites green. Every phase that fixes a bug adds a CHANGELOG line. "Test first" is written and run on HEAD before the fix; if it passes, the item is struck here and in §4. A live pass on the scratch instance may be deferred unless the entry says it may not; a deferred one goes under "Waiting on the owner" in the runbook, and the queue carries on.
+
+### Fixes that need nothing built
+
+**S4.P1 — A merged request keeps what it asked for.** Flags B. Closes L068, L071. Size medium, risk low.
+- What: `enqueueMemoryMaintenance` and `enqueueMemoryMaintenanceMany` go through `enqueueDeduped`, with `widenPayload` as the replacement; each character's waiting job is read just before it is widened, and a job claimed meanwhile gets a fresh one. `enqueueConversationRender` replaces a plain render's payload with a full one, and never the reverse. The same rule for its siblings: a backdrop's image profile, cast and scene, and a scene tracker's cast.
+- Needs: nothing.
+- Test first: `__tests__/unit/background-jobs/maintenance-merge-real-sqlite.test.ts` (on `startRealInstance`): with a free slot and other characters ahead, the child is sent the widened payload or a second job, and never the same job twice. `queue-service.test.ts`: a full refresh beside a waiting plain render leaves `fullReembed: true` on one row; the reverse keeps the full one.
+- Gate: none new; P9's `fields` holds it.
+- Docs: `rules/data-and-jobs.md`, BACKGROUND_JOBS_CHILD.md.
+
+**S4.P27 — A tool does not write over a file the turn is still moving or deleting.** Flags B. Closes L056, L057. Size small, risk low.
+- What: the child's branch of `writeDocToolBlob` sends the ids of the links this job has deleted, or moved to another path, as `saveImageToAlbumInParent` does (`pendingLinkDeletes`, `pendingLinkMoves`). If the link at the path the bytes would take is one of them, or a move of this job is bound for that path, the parent writes nothing. The tool answers that the file at that path is still being moved or deleted in this turn, and asks for another path or a later turn. The path compared is the stored one, `.webp` included. The delete or the move then lands as it was asked for. Nothing else is refused: a path the job has not touched is written as today, and so is every write in the Salon. The ledger items are the two lost files, and they are closed here. That both steps work in one turn comes with P17, and P20 deletes the guard with the host call.
+- Needs: nothing. It runs early, beside P2 and P3, long before P17.
+- Test first: `__tests__/integration/lib/background-jobs/blob-write-over-pending-change.integration.test.ts`, through the child scope and the applier: delete an upload then write one at its path (refused, and the answer names the path; the old file is gone after the commit and no write was reported as done); move an upload then write at its old path (refused, and the original is at its new path with its bytes); the same with a PNG whose stored name ends in `.webp`; a file moved to a path and bytes written there after it (refused, and the moved file arrives); another path is written.
+- Docs: `rules/document-stores.md`, BACKGROUND_JOBS_CHILD.md.
+
+**S4.P2 — No job runs through a wipe.** Flags B. Closes L058. Size medium, risk medium.
+- What: §5.5. `suspension.ts`; holders in `processor-host.ts`; the restore route and `lib/system-tools/delete-data.ts` wrap their work; `deleteUserData` clears `background_jobs`.
+- Needs: nothing. S11.P12 keeps `background_jobs` as `clear` in its wipe plan. S11.P22 holds the processor through the same set of holders.
+- Place in the restore: `withJobsSuspended` goes round the whole of a replace restore. It begins after the archive has been read and checked and before the wipe, and ends after the last step. Clearing `background_jobs` is the first step of the wipe. Jobs the restore queues itself wait until it ends.
+- Live: a replace restore on V4test with jobs waiting. May be deferred.
+- Test first: `__tests__/integration/lib/backup/restore-with-a-job-running.integration.test.ts`: with a job in flight whose result adds a message, a replace restore ends with no such message and no job row from before; Delete All Data the same. A second case: a lock's hold is not released by a restore's end.
+- Docs: `rules/data-and-jobs.md` (Import and restore), `help/system-backup-restore.md` (background tasks stop during a replace, and waiting ones are dropped).
+
+**S4.P3 — An extraction embeds before it admits.** Flags B. Closes L059. Size medium, risk medium.
+- What: `failure-kind.ts` (§5.10), the one owner of the question; S9.P6 uses it and makes no file of its own. `admitRow` splits into `prepareCandidate` and `admitPrepared`; `admitPass` prepares every kept draft first. A passing failure withholds the pass (`withholdPass`), the cursor stays, and the job fails for a retry. The last attempt of a turn keeps what was embedded, and fails if nothing was.
+- Needs: nothing.
+- Test first: `__tests__/unit/lib/memory/extraction/embedding-outage.test.ts`: an embedder that times out leaves the turn cursor and the fold cursor where they were, admits nothing and fails the job; an oversize candidate costs itself only; with no profile the job completes as today.
+- Docs: `rules/memory.md`.
+
+**S4.P4 — Confirmed text is tried again.** Flags B. Closes L065. Size small, risk low.
+- What: `handleEstablishedFactMemories` and `runSceneClosePass` finish the other holders, then throw when any holder missed out for a passing reason. The close throws before it retires episodes or moves the cursor.
+- Needs: S4.P3 (`embeddingFailureKind`).
+- Test first: `established-fact-memories-handler.test.ts` gains a case: one seat's embedding times out, the others are admitted, the job fails; the retry admits the one and counts nobody twice. `scene-close-cursor.integration.test.ts` gains the same for a close, with the automatic episodes still there after the first attempt.
+- Docs: `rules/memory.md`.
+
+**S4.P5 — Status sets with names.** Flags B. Closes L076. Size medium, risk low.
+- What: §5.2. The Regenerate all purge clears `UNFINISHED`, in S5.P2's `startRegenerateAll` and not in the route. S7.P10 changes which profile the same function uses. Every other literal is replaced by the set that means the same today; the ones that leave out FAILED on purpose or by accident are listed in the gate's baseline with the phase that decides them (P13).
+- Needs: S5.P2 (`startRegenerateAll`, which refuses before it clears).
+- Test first: `__tests__/unit/server/memories-regenerate-all-clears-retries.test.ts`: a FAILED and a PAUSED extraction are gone after the press; a scene close's job is not.
+- Gate: `job-status-sets.test.ts`.
+- Docs: `rules/data-and-jobs.md`.
+
+**S4.P6 — A verdict whose switch failed is applied later.** Flags B. Closes L077. Size small, risk low.
+- What: `awaitsClassifierSwitch(chat)` in `lib/concierge/chat-override.ts`: judged dangerous, still Moderated, and not Moderated by the operator. The scheduled danger scan calls `maybeSwitchAfterClassification` for such a chat, with the verdict rebuilt from the stored score and categories. An operator who sets a chat back to Moderated clears the verdict already (`applyConciergeFlip`), so nothing is undone.
+- Needs: nothing.
+- Test first: `scheduled-danger-scan.test.ts`: a dangerous, still Moderated chat is switched on the next scan and not classified again; one the operator set to Moderated or Locked is left.
+- Docs: `rules/concierge-and-images.md`.
+
+**S4.P7 — What was paid for is recorded, and the buffer is sealed.** Flags B. Closes L062, L072. Size medium, risk medium.
+- What: §5.6. `SPECIAL_WRITES` with its first fact, the `always-write` message, its apply, the seal, the last-attempt mark in the four handlers, `listUnembeddableEntityIds`.
+- Needs: S4.P3 (`embeddingFailureKind`). S1.P13 runs later and adds the second fact to the same table.
+- Test first: `always-writes.test.ts` as in §5.6. `embedding-generate-extended.test.ts`: the last failed attempt of a timeout leaves a FAILED row that the dimension repair still picks up. A case for the seal: a write after the flush throws under test.
+- Docs: BACKGROUND_JOBS_CHILD.md, `rules/data-and-jobs.md`.
+
+**S4.P8 — The staged-file path goes.** Flags none. Closes nothing. Size small, risk low.
+- What: `__finalizeFile`, `cleanupStagingDirs`, `findStagingRoot`, the rename and its undo, and the "Deferred-file-write pattern" section. `job-dispatcher-apply.test.ts` and `write-partition.test.ts` lose their cases for it, so this is not marked n. S3.P18 then has no staged file to keep an undo for.
+- Needs: nothing.
+
+### The queue
+
+**S4.P9 — One definition per type.** Flags n. Closes nothing. Size large, risk low.
+- What: §5.1, with `lib/schemas/job-payloads.ts`. Every type is `runsIn: 'child'`. The enqueue functions read their rule from the table. Handlers and hooks are unchanged. The refusal of a payload that does not parse waits for P11.
+- Needs: S4.P1, S4.P5.
+- Gate: the mapped types and `job-definitions.test.ts`.
+- Docs: `rules/data-and-jobs.md` ("Adding a job type" becomes one step), BACKGROUND_JOBS_CHILD.md.
+
+**S4.P10 — No claim, no writes.** Flags B !. Closes L073. Size medium, risk high.
+- What: §5.4. Completion becomes the first statement of the apply transaction, and `ClaimLostError` ends an apply with no claim. `pumpClaim` looks again after each wait. The turn that keeps claims and status changes out of an open transaction is S3.P1's, and is used as it stands.
+- Needs: S4.P8, S3.P1. It changes the async body that S3.P4 has put behind its door; S3.P18 makes that body synchronous and keeps this phase's tests.
+- Test first: `__tests__/integration/lib/background-jobs/commit-needs-the-claim.integration.test.ts` on real SQLite: after `abandonInFlightJobs`, a late result applies nothing; a result whose row was deleted applies nothing; a failing mount-index write leaves the row FAILED and the main writes undone; a stop during the claim loop's wait claims nothing. S3.P1's `apply-does-not-undo-other-jobs.integration.test.ts` passes unedited.
+- Docs: BACKGROUND_JOBS_CHILD.md (partitioned apply).
+- Risk: every job commits through this.
+
+**S4.P11 — One job of a subject at a time.** Flags B. Closes L063, L067, L075. Size medium, risk medium.
+- What: §5.3, with `coversFailed`. A row whose type or payload this build cannot read is given up with the reason, and the claim goes on. The elder-sibling guard and `findOtherRunningMaintenance` go. Extraction keeps its own wait until P26.
+- Needs: S4.P9, S4.P10.
+- Test first: `__tests__/unit/background-jobs/serial-keys-real-sqlite.test.ts`: with outfit A's portrait in flight, outfit B's is not claimed until it ends, and B is bound last; the same for two backdrops and two scene trackers; a failed older job with a newer one waiting is not retried; Stop then Start in mid-turn leaves the new run's job waiting, and it runs when the old one ends; a different chat's job is claimed past a blocked one; a row of an unknown type, and one with a payload that does not parse, end DEAD with a reason after one look, and the job behind them runs.
+- Docs: `rules/data-and-jobs.md`.
+
+**S4.P12 — A host call names its job, and a rebuild replaces the last one.** Flags B. Closes L064, L078. Size medium, risk medium.
+- What: §5.12. `handleMemoryRegenerateChat` first buffers `backgroundJobs.deleteChatExtractions(chatId, { exceptPass: 'scene-close' })`, which removes every unfinished extraction of the chat in the same transaction that queues the new ones, its own job left out.
+- Needs: S4.P5, S4.P10.
+- Test first: `memory-regenerate-chat.integration.test.ts` (new, beside the memory integration tests): two presses leave one job per turn; a running extraction whose row was removed is refused its next admission and its cursor is not applied; a line said after the second press still gets its own job.
+- Docs: `rules/memory.md`, `help/memory-regenerate.md` (pressing it again starts over).
+
+**S4.P13 — Duplicates are decided at commit.** Flags B. Closes L074. Size large, risk medium.
+- What: §5.7. FAILED counts as waiting in every merge. `enqueueMemoryExtractionBatch` and the reindex's `createBatch` go through it.
+- Needs: S4.P9, S4.P10, S4.P11, S3.P15 (the synchronous forms of `backgroundJobs`).
+- Test first: `__tests__/unit/background-jobs/request-decided-at-commit.test.ts`: a job asks for a render while one is waiting; that one is claimed before the job commits; after the commit a second render waits. Pressing Queue memories twice leaves one job per turn.
+- Gate: `job-enqueue-chokepoint.test.ts`; P5's baseline is empty. S17.P26 adds its port to the callers allowed.
+- Docs: BACKGROUND_JOBS_CHILD.md, `rules/data-and-jobs.md`.
+
+**S4.P14 — A handler says how it ended.** Flags B. Closes nothing in the ledger; it finishes L059 for a long outage. Size large, risk medium.
+- What: §5.11. Handlers convert in this phase: there are 25 types and most return `done`.
+- Needs: S4.P9, S4.P10, S1.P24, S1.P25, S1.P26, S1.P27 (the finders of every subject throw on a failed read). It adds no use of `withStrictRepositoryFailures`, which S1.P28 deletes.
+- Test first: `job-outcomes.test.ts`: an outage puts the job back with its attempt and calls no chat model until the probe answers; at 24 hours it is DEAD; a deleted chat's title job completes; a failed read of the chat does not; the room's reconcile runs on each of the five ways a claim ends badly.
+- Docs: BACKGROUND_JOBS_CHILD.md, `rules/data-and-jobs.md`, `help/system-tasks-queue.md` (a task can wait for the embedding provider).
+
+### Jobs in the server
+
+**S4.P15 — The server runner.** Flags n. Closes nothing. Size medium, risk medium.
+- What: §5.8 without moving a type: `server-runner.ts`, the split registry, the two caps, the drains, the clean context, the loop-delay line. Test-only definitions, one in each pool, prove it.
+- Needs: S4.P9, S4.P10, S4.P11, S13.P13 (the event-loop monitor).
+- Tests: `server-runner.test.ts`: started from inside a stopped Salon stream, a dry scope and a run id, the job sees none of them; a child crash hands back child jobs only; a lock aborts it; shutdown hands it back; two rooms run and a third waits; one other job runs and a second waits; with either pool full the other still starts its jobs, and child jobs are not held up.
+- Gate: `job-definitions.test.ts` covers the split. The module-state allowlist is unchanged (the state sits in the dispatcher's).
+- Docs: `rules/platform.md`, `rules/data-and-jobs.md`.
+
+**S4.P16 — Item pictures and history sweeps move.** Flags B. Closes nothing. Size medium, risk medium.
+- What: two entries become `server`; the sweep's one transaction and its take-back; `writeWardrobeItemImage`'s host call goes.
+- Needs: S4.P15, S3.P14 (repository writes that can join), S3.P15 (the synchronous forms the sweep needs: `create` of the sweep cursors, and `markSwept`).
+- Tests: `history-sweep-in-the-server.integration.test.ts`: a throw after the entry is made leaves no document and no moved cursor, and the retry files once; two entries for one day get two names; `wardrobe-item-image.test.ts` runs unchanged but for its environment.
+- Live: a sweep and an item picture on V4test. May be deferred.
+- Docs: BACKGROUND_JOBS_CHILD.md.
+
+**S4.P17 — Room turns move.** Flags B !. Closes L060, L061, L069, L082. Size large, risk high.
+- What: §5.8, "What changes for a room". `runsIn: 'server'`; the handler's snapshot bookkeeping goes; `stopAutonomousRoom` calls `stopActiveTurns`. Overlays and replay rules stay, unused by a room, so one word moves the turn back. S2.P8, S2.P9, S2.P11 and S2.P21 would break that, so they wait for P18's measurement and run after P20.
+- Needs: S4.P11, S4.P15, S4.P16. S7.P4 and S7.P5 may land before; S7.P19, S7.P26 and S7.P28 build on this phase, and S7.P26 deletes S7.P5's question to the queue.
+- It does not close L033, L035 or L042 of S2. A turn in the server still holds an old read across a model call. S2's tests for them, which buffer a job and apply it, are restated as a turn in the server with an edit made during the model call.
+- Test first: `__tests__/integration/lib/background-jobs/room-turn-tools.integration.test.ts`, a scripted turn on a database-backed store, with these pairs: delete an upload then write one at its path (the new one is there); move an upload then write at its old path (both are there); write a file then list, grep and list pictures (it is found, with its new text); edit `metadata.json` with a document tool then run a custom tool (it sees the edit and does not undo it); write `CAFÉ.md` then read `Café.md` (each is itself); deconvert the store between two writes (the text is in the folder or the tool says why not). Each fails before this phase through the child scope; the first two fail because P27 refuses the second step.
+- Also: `autonomous-room-turn.test.ts` changes where it states the buffered reads; the run ends on the turn that crosses its token limit; Stop keeps the partial line and marks no error; Pause lets the turn finish; shutdown leaves the room Paused.
+- Live on V4test: a room that writes, moves and deletes files; Stop, Pause, take a character and lock in mid-turn; the room's page while a turn runs. May be deferred, but not past P18.
+- Docs: `help/autonomous-rooms.md` (Stop ends the turn being written; the token count no longer trails), `rules/tools-and-consoles.md`, `rules/salon-turn.md` (one run at a time now covers rooms), `rules/fault-classes.md` question 4, CLAUDE.md's line on job handlers.
+- Risk: every room turn, and the server's one thread.
+
+**S4.P18 — Measure, then the child refuses documents and store-backed rows.** Flags B. Closes L070. Size medium, risk medium.
+- What: first the measurement (D5): on V4test, two rooms at once with large vaults and long transcripts, and a history sweep, which is the most the caps allow, beside a Salon chat. **The measurement may not be deferred.** If the scratch server cannot start, the job model stops here and the owner is asked. Record p99 and longest delay for the rooms alone, the Salon turn alone, and both, in §9. Go on if no single block is longer than 250 ms beyond the longest one a Salon turn makes on the same data. If one is, name the step, stop, and take it to the owner with a remedy (a yielding walker from S13.P14, or the S13 phase that owns the step). Then §5.9 for documents and for the rows of characters, projects and groups, with the host calls `saveHeadAndShouldersPrompt` and `setProjectBackground`.
+- Needs: S4.P12, S4.P17. A remedy, if one is needed, runs before the rest of this phase.
+- Test first: `child-refuses-document-writes.test.ts`: each listed write throws in a job scope and names the method. For L070, `job-dispatcher-apply.test.ts` shows on HEAD that a link read which fails drops the move; afterwards no move can reach the apply. `character-headshoulders-backfill.test.ts` and `story-background.test.ts`: each handler writes through its host call, and a project that no longer shows the latest chat's picture keeps its own.
+- Gate: `job-child-imports.test.ts`.
+- Followed by: S3.P18, S2.P8, S2.P9, S2.P11 and S2.P21, which need the measurement recorded and run after P20.
+- Docs: BACKGROUND_JOBS_CHILD.md, `rules/document-stores.md`.
+
+**S4.P19 — The parent's document replay goes.** Flags none. Closes nothing. Size large, risk medium.
+- What: §5.13, the dispatcher's part, with `write-partition.ts`'s folder remap and `MAIN_PRIMARY_JOB_TYPES`, and the Librarian's two notes. The notes already in old chats still render.
+- Needs: S4.P18, with its measurement recorded in §9.
+- Gate: P18's. `architecture/baseline.json` loses the dispatcher's edges that go.
+- Docs: `rules/document-stores.md`, BACKGROUND_JOBS_CHILD.md.
+
+**S4.P20 — The child's document overlays go.** Flags none. Closes nothing. Size large, risk medium.
+- What: §5.13, the proxy's document, folder, open-document, outfit, inventory and whole-object overlays; six host calls; `job-folder-cache.ts`, `album-save-bridge.ts`, `buffered-link-id.ts`, `parent-call.ts`; the `isJobChild()` branches in `lib/documents/core`, `lib/tools`, `lib/pascal`, `lib/chat-documents`, `lib/photos`, `lib/post-office`, and those of `lib/mount-index` that only chose a route. The throws that keep an index writer out of the child stay. The replay-only options go from the repository, and the refusal of a write to a file that has gone stays (§5.13). The nine test files go as §5.13 says.
+- Owns the deletion of every overlay, S2's included. S2.P8, P9, P11 and P21 run after it, so they add no `PATCH_DOORS`, `jsonOps` or `PatchRefusedError` and edit no overlay.
+- Needs: S4.P19. Split by directory if the diff passes about 3,000 lines: `child/` first, then `lib/mount-index` with the core, then the rest.
+- Gate: `job-child-branches.test.ts`: `isJobChild()` in `lib/` outside a listed set of files fails; the list only shrinks.
+- Docs: BACKGROUND_JOBS_CHILD.md is rewritten around what is left.
+
+### Memory writes leave the child
+
+**S4.P21 — Demotion and retention by rule.** Flags B. Closes L079, L080. Size medium, risk medium.
+- What: §5.10, `apply-tiers.ts`, host calls `demoteUnderCap` and `retireExpired`.
+- Needs: S4.P12.
+- Test first: `run-maintenance.test.ts` gains: a row made a keystone after the corpus was read stays hot; one reinforced since stays hot; a cold row promoted since is not deleted, and one that is still expired is.
+- Docs: `rules/memory.md`.
+
+**S4.P22 — The parent writes the vectors.** Flags B. Closes L081. Size medium, risk medium.
+- What: host call `storeMemoryVector`; `markAsEmbedded` only for a vector that landed; `memoryIndex`'s writers throw in the child, and S6.P25 finds that done.
+- Needs: S4.P12, S4.P21.
+- Test first: `memory-index-and-retire.test.ts`: in the child's environment, a maintenance job that fails leaves the cache as the rows are; a refused vector leaves the status row unmarked.
+- Docs: `rules/memory.md`.
+
+**S4.P23 — A turn's memories and its mark commit together.** Flags B !. Closes L066. Size large, risk high.
+- What: `commitWindow` for the `turn` pass, live, backfill, reread and Carina answers. A fold's re-embed becomes a job. The payload notes are written key by key.
+- Needs: S4.P3, S4.P12, S4.P13, S3.P10 (the unit of work), S3.P14, S3.P15 (the synchronous forms of `memories`, `memoryExtractionCursors` and `backgroundJobs`).
+- Test first: `__tests__/integration/lib/memory/turn-window-commits-once.integration.test.ts`: the process ends during the staleness review; the job runs again with other words from the model; each memory has one count and there is no twin. Then: a throw at the third of five candidates leaves no memory, no cursor and no cached vector; a `joinedTurn` note written meanwhile is still on the row; an edit made while a fold's embedding waits keeps the edit's own vector.
+- Also: a window that commits while another job's apply is open is not undone when that apply rolls back.
+- Live: stop the server on V4test during a staleness review, start it and look at the counts. May be deferred.
+- Docs: `rules/memory.md`; DDL.md's text on the notes in `background_jobs.payload`.
+- Risk: every memory a chat forms goes through it.
+
+**S4.P24 — Folds, closes and facts use the window too.** Flags B. Closes nothing. Size large, risk medium.
+- What: the two fold passes, the ranged episode job, the scene close with its `retire` rule, and established facts. `admissionLedger`, `nextAdmissionKey`, `advanceFoldCursor`, `linkFragments` and the `admitMemory` host call go. A person's own memory and `edit_memory` still use `admitCandidate` and `updateMemory`.
+- Needs: S4.P4, S4.P23.
+- Tests: `fold-cursor-commits`, `scene-close-cursor` and `cursor-follows-its-message` keep passing. New: a failed cursor write leaves no memory of the slice.
+- Gate: `memory-window-chokepoint.test.ts`: `setCursor` is called only from `commit-window.ts`, the regenerate, import and restore.
+- Docs: `rules/memory.md`.
+
+**S4.P25 — The child writes no memory.** Flags B. Closes nothing. Size medium, risk medium.
+- What: the reread's retirement and `rebuildChatMemories` as host calls; `requeueRereadAfterRetiring` goes; `memories` and `memoryExtractionCursors` join the refused writes; the memory overlay, `vector-store-invalidation.ts`, `lookupMemoryOwners`, the digest hooks and `maybeEnqueueMaintenanceAfterCommit` go.
+- Needs: S4.P20, S4.P22, S4.P24.
+- Test first: a reread job retires and reads in one run; a rebuild that fails halfway leaves the old memories and jobs as they were.
+- Gate: P18's refused list; `retireMemories` throws in the child.
+- Docs: `rules/memory.md`, BACKGROUND_JOBS_CHILD.md.
+
+**S4.P26 — Extraction waits by serial key.** Flags B. Closes nothing. Size medium, risk medium.
+- What: `turnExtractionWaitUntil`, `runOneAtATime`, `recordTurnPutOff` and the put-off follow-up go; the serial key of §5.3 takes their place, read from the stored payload so that a joined turn is seen. `turnReadThrough` and `joinedTurnOf` move from `queue-service.ts` to `lib/memory/extraction/`, and go on reading `putOff` and the older notes.
+- Needs: S4.P11, S4.P23, S4.P25.
+- Tests: `memory-extraction-handler.test.ts`'s cases for #956, #1009 and #1130, restated against the claim: two jobs of one turn never run together, two speakers of a room neither, and a backfill's turns still run side by side.
+- Docs: `rules/memory.md`, `rules/data-and-jobs.md`.
+
+## 7. Tests and gates
+
+| Gate | Phase | Fails on |
+|---|---|---|
+| the mapped types and `job-definitions.test.ts` | P9 | a type or payload field with no rule; a handler in the wrong process |
+| `blob-write-over-pending-change.integration.test.ts` | P27, until P20 | a tool's bytes written over a file that is still to be moved or deleted |
+| `job-status-sets.test.ts` | P5, empty by P13 | a status list written by hand |
+| `always-writes.test.ts` | P7 | a failure mark or usage write that a throw loses |
+| the sealed buffer | P7 | a write made after the flush, under test |
+| `commit-needs-the-claim.integration.test.ts` | P10 | any write applied for a row that is not claimed |
+| `job-enqueue-chokepoint.test.ts` | P13 | a second way into the queue |
+| `job-child-imports.test.ts` | P18 | the child loading tool handlers, the orchestrator or the core's write side |
+| `child-refuses-document-writes.test.ts` | P18, P25 | a document, store-backed or memory write from the child |
+| `job-child-branches.test.ts` | P20 | a new `isJobChild()` in domain code |
+| `memory-window-chokepoint.test.ts` | P24 | a cursor moved outside its window |
+
+Queue and commit tests use real SQLite (`startRealInstance` in `__tests__/helpers/real-instance.ts`), because what they check is what the database holds after a failure. Mocked repositories stay for the handlers' own decisions.
+
+Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P23 (stop the server during a staleness review) may be deferred. P18's measurement may not.
+
+## 8. Decisions
+
+**The owner's, 2026-12-28:** D1 (commits on main; P10, P17 and P23 stop for a second reader and the owner), D2, D3 (an issue per item once its test fails), D4, D5 (rooms in the server, a cap of 2 to themselves, loop delay measured before any overlay is deleted), D6 (a failed read is never "gone"), D8 (a cut-off background answer fails and is retried), D12.
+
+**Settled in this spec:**
+
+1. **Three types move and no more** (overrule before P16). They are the ones that write documents through tools. The rest read, think and write once.
+2. **Rooms have a cap of 2 to themselves, and the other server-run types share a cap of 1** (before P15). Two sweeps can then not stop every room, nor two rooms every sweep. Neither is a setting yet.
+3. **Suspend the processor around a wipe; no data epoch** (before P2). With the child gone and its messages read, there is nothing left to stamp.
+4. **No migration.** No `dedupeKey` or `serialKey` column and no unique index (before P11). The parent is one thread and decides in one synchronous transaction, so nothing can slip in. A unique index would also refuse a legal state: a job being retried beside a newer one waiting.
+5. **A replace restore and Delete All Data drop every waiting job** (before P2). They were asked for by the data being removed.
+6. **Always-writes go at once, one message each**, not in a second buffer sent with the result (before P7). A buffer would still be lost when the child is killed. The stamp of an API key's use is one of them, like the usage counts.
+7. **The main transaction is the outermost; the siblings commit inside it** (before P10). Completion must come first, and a sibling's failure must still stop the main commit.
+8. **FAILED counts as waiting** (before P13).
+9. **A new request waits for the running one of its subject** (before P11). The alternative, letting both run and refusing the older result, pays for a picture nobody sees and needs a stamp on every binding.
+10. **An embedding outage withholds the window and the job waits up to 24 hours without spending attempts** (before P3; the 24 hours before P14). Keeping the text in a waiting table was the alternative. It is a second home for memories that every reader would have to know of.
+11. **With no embedding set up, extraction does as it does today** (before P3). Withholding for ever would call the model again and again.
+12. **A passing failure is marked on the last attempt only, and the repair goes by the kind of error** (before P7).
+13. **Stop ends a room's turn at once and keeps what was said; Pause and taking a character let it finish** (before P17). Stop then means the same everywhere, and the help page promises only the other two.
+14. **A turn that fails keeps the tools' effects** (before P17). It follows from D5, and is already so in the Salon and in folder-backed stores.
+15. **The two file-loss bugs are closed early by a refusal, and the tools work together only once the turn has moved** (before P27). Until P17 a character is told to use another path or wait for its next turn. If a 5.0.x release is wanted first, P27 can go on `bugfix` as it stands.
+16. **250 ms is the line for the measurement** (before P18).
+17. **The child's document and store-backed writes throw; they are not logged and dropped** (before P18).
+18. **The window's durable note is on the job row, not in a new table** (before P23). It is in the same database and lives as long as a retry can come.
+19. **All memory writes leave the child now**, whatever becomes of S7 and S12 (before P21).
+20. **A fold's new vector comes from a job** (before P23). Until it runs, the row keeps the vector of its older text.
+21. **Hooks are names in the table** (before P9), so the table can be imported from both processes without their services.
+22. **The two store-backed updates left in the child become host calls; their handlers stay there** (before P18). Each makes one write after a long model call, which is the shape the child is for.
+
+## 9. Outcome
+
+Nothing has landed yet.
+
+**High items, and whether each could be split.** L058 and L059 close early as they are (P2, P3). L056 and L057 were split: P27 is the early refusal, and P17 the lasting change.

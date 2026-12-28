@@ -1,0 +1,727 @@
+# Refactor 5.1 — Data that travels: backup, restore, import, export (S14)
+
+**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Nothing has landed. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
+
+Counts are from the tree on 2026-12-28. Line numbers drift, so sites are named by file and symbol. Other specs are named S1 to S17.
+
+"Import" is a `.qtap` file or a SillyTavern chat. "Restore" is a backup, in one of two modes: **Replace** (the instance is emptied first) and **Import as New Data** (`new-account` in the code: the rows arrive beside what is here, under new ids).
+
+## 1. The problem
+
+**On the way out, "could not read" is written down as "nothing there".** The door for recording a gap exists (`BackupGaps`, `lib/backup/unread-parts.ts`), and a Replace restore refuses a backup that names one. Most of the reads never tell it.
+
+| Measure | Count | How counted |
+|---|---|---|
+| Repository calls in `collectUserData` (`lib/backup/backup-service.ts`), down to the instance settings | 29, of which 4 are strict | script over the function's text |
+| of the other 25, calls whose dropped rows reach `gaps` | 2 (disguise ledger, held mail) | read |
+| Uses of `withStrictRepositoryFailures` under `lib/backup/` or `lib/export/` | 0 | `ggrep` |
+| Catches in `lib/export/ndjson-writer.ts` that go on without what they could not read | 20 of 24 | `ggrep` for `catch`, then read; one of the others rethrows and three belong to the stream |
+
+Chats, transcripts, memories, profiles, templates and tags are all in the unreported part. A row that no longer validates is dropped by every list read, and that needs no database fault at all.
+
+**On the way in, the rules of arrival are spelled at each caller.** `insertUnderPolicy` (`lib/backup/insert-policy.ts`) decides *whether* a row goes in. It says nothing about the row's name, its dates, its references, what it must not bring, or which copies must be made afresh. Nine call sites write that out by hand. About 68 lines under `lib/import/` and `lib/backup/` create rows (`ggrep` for `.create(`, `.createMany(`, `.createBoundToStore(` and `.upsertRows(`, leaving out `insert-policy.ts` and `types.ts`). The two sides disagree:
+
+| Rule | `.qtap` import | Restore |
+|---|---|---|
+| A tag whose name is taken | refused by the unique index, unless the id matches | refused by the unique index |
+| `createdAt`, `updatedAt` | dropped for tags, templates, projects, groups, characters, chats and memories | kept (`archivedTimestamps`) |
+| `lastMessageAt` after the transcript is replayed | the time of the import | worked out from the transcript |
+| Search index of a chat | nothing is queued | carried; nothing is queued for a compact backup |
+| A room's schedule and run | carried as they were | carried as they were |
+| An inform's batch id | carried as it was | issued again |
+| A disguise's portrait | follows its file | left behind |
+
+**The id table is kept beside the schema, not taken from it.** `lib/backup/id-fields.ts` has 157 written entries and 17 generated from the settings registry. A guard test walks the schemas for `z.uuid()` fields and fails for one that is missing. It cannot see an id stored as a plain string (`message.pascalMeta.definitionMountId`), a group key (`chatInform.batchId`), or an id inside a stored file. And 44 entries carry a `bespoke` note, which is a sentence, not code. For a memory's `chatId` the table says `keep`; the code clears it.
+
+**A repair of stored rows is recorded as done, and an older backup brings the fault back.** Restore runs no migrations. The rule says a repair must also run on restore (`rules/data-and-jobs.md`) and nothing checks it. 85 of the migration scripts contain an `UPDATE` (script over `migrations/scripts/*.ts`). Restore calls repairs from three files in `migrations/lib/`.
+
+**"Skip" leaves the row alone and then writes around it.** Group members, group stores and project links are added to rows the person asked to keep.
+
+**A transcript is replayed through the live message door.** Five loops call `chats.addMessage` for old rows and then undo parts of its effect, each a different part. S7.P11 builds the replay door. This spec fixes what the person sees first.
+
+**Filed issues this explains.** Gaps not told: #202, #204, #445, #1001. Arrival rules on one side only: #188, #190, #193, #195, #200, #454, #512, #989, #1017, #1019, #1020, #1023, #1099. Repairs that a restore undoes: #455, #1002, #1118. Each was fixed at its own site.
+
+## 2. Goal
+
+1. A backup names every part it could not read and every row it left out. A Replace restore refuses it until the person accepts the loss.
+2. An export that could not read something fails. A row too damaged to export is counted in the file, and the import says so.
+3. Each kind of row has one arrival descriptor. Import, restore, waking an archived character, seeding and SillyTavern all use it. A kind with no descriptor does not compile.
+4. A schema field that names a row says which kind. The id table is derived from that.
+5. A migration that repairs rows says whether a restore must run the repair.
+6. Rows that belong to a parent can only be written through a parent this run wrote.
+7. An imported chat keeps its dates, can be read by its characters, is found by search, and starts nothing by itself.
+
+## 3. Non-goals
+
+- **Making the reads strict, and the enumerators that report skipped rows:** S1 (S1.P1, S1.P10). This spec moves backup and export onto them (P13, P14).
+- **The wipe, the exclusive scope, the safety copy, and putting old data back after a failed restore:** S11. The wipe becomes a table that reads no rows, so it needs no reader from here.
+- **Building before removing; `remove` and `atomically` as one option; a prompt template overwrite that keeps its id; a store overwrite that swaps at the end:** S11.P6 and S11.P8. *When* a store's contents may be replaced is P9's.
+- **Holding jobs still during a restore, and clearing the queue:** S4.P2.
+- **The transcript replay door** (batches, counts in SQL, one announcement): S7.P11 and S7.P12. They move P3's dates and render into the door as they are. **The unit of work under an overwrite:** S3.P17.
+- **Which start-up markers and `state` settings a restore may write, and the self-heals afterwards:** S15.P3 and S15.P17. This spec decides that a `.qtap` import runs those self-heals too (P27).
+- **What a delete does to a reference:** S11.P13 adds `onDelete` to the id table, and P19 keeps it.
+- **The walker for long lists, and reads that leave vectors out:** S13.P14 and S13.P15. This spec uses them so that a backup does not hold everything in memory (P26). A restore still parses its archive as it does now.
+- **The SillyTavern route's body and its errors matched by text:** S5 (S5.P18).
+- **New mount-index columns and tables:** S9.P16, S9.P17 and S9.P19 make them, with the backup, restore and import lines each needs. S9.P17 also makes the insert order that the foreign keys ask for. P24 follows S9.P19 and turns those lines, in that order, into descriptors.
+- **What travels is not changed.** API keys, jobs, terminal sessions, help pages, storyteller rounds and the full-text index still stay behind.
+- **Carrying a damaged row through a backup.** The restore would have to refuse it.
+- **Compile-time separation of every id in the application.** §5.5 says how far the types go.
+
+## 4. Known state
+
+- `insertUnderPolicy`, `OutcomeTally` and `assertCreatable` are sound and stay.
+- `lib/profiles/transfer.ts` already has one loop for each way in over a descriptor (`ProfileKindBase`). It is the model for §5.4.
+- `importChats` replaces a chat and its attached rows in one transaction (#1020, #1099), and rows attached to a skipped chat are not written (#193). Both stay.
+- `withStrictRepositoryFailures` wraps `.qtap` import and preview only. It does not reach reads that catch by hand; S1.P1 mends those.
+- `findByCharacterIdInBatches` (`memories.repository.ts`) pages by raw id, so a bad row does not end the read (#204).
+- `lateJoinCutFor` (`lib/chat/context/message-attribution.ts`) knows that the seats of an imported chat are dated late. A turn uses `historyCutFor`, which does not.
+- `help/system-import-export.md` says that Skip keeps your item as it is, that importing the same file twice does not add a chat's rows twice, and that an export stops when files cannot be read. It says nothing of memories.
+- Code comments say "bug 228" and the like for the old in-repo catalogue. Those are not GitHub numbers.
+
+### Items
+
+All were traced in the code and confirmed by a second reading. None was run.
+
+| Id | Severity | Item | Site | Evidence | Phase |
+|---|---|---|---|---|---|
+| L264 | high | A store export finishes with documents, uploads or folders missing after a failed read | `lib/export/ndjson-writer.ts` `streamOneStore` | traced | P14 |
+| L265 | high | A backup that could not read some chats, transcripts or memories says it is whole, and a Replace restore then loses them | `lib/backup/backup-service.ts` `collectUserData` | traced | P13 |
+| L266 | high | Waking an archived character strips its memories' chat, project and dates | `lib/import/quilltap-import/import-entities.ts` `importMemories`, called by the wake in `lib/characters/archive-service.ts` with `preserveIds` | traced | P1 |
+| L267 | high | Characters in an imported SillyTavern chat cannot read the imported conversation | `lib/import/sillytavern-import-service.ts` `importMultiCharacterChat`, `importLegacyChat` | traced | P2. P17 mends the chats already here |
+| L268 | medium | Imported chats are all dated to the moment of the import | `import-entities.ts` `importChats`; both SillyTavern paths | traced | P3 |
+| L269 | medium | An export can contain a chat with no messages and no warning | `ndjson-writer.ts` `streamChats` | traced | P14 |
+| L270 | medium | A SillyTavern import that fails leaves new characters and half a chat, and a retry makes them again | `sillytavern-import-service.ts` `importMultiCharacterChat` | traced | P4 |
+| L271 | medium | An imported or duplicated autonomous room starts running on its own | `importChats`; `restore` in new-account mode; read by `handleAutonomousRoomScheduleTick` and `healWedgedRuns` | traced | P5 |
+| L272 | medium | A chats export reads every character's whole memory table once per chat | `ndjson-writer.ts` `streamChats` | traced | P12 |
+| L273 | medium | Import as New Data drops every tag whose name is already here | `lib/backup/restore/restore.ts` step 1; the same in `importTags` | traced | P7 |
+| L274 | medium | Importing the same file again adds every memory again | `importMemories` | traced | P8 |
+| L275 | medium | Overwriting a converted store from an older bundle deletes all its documents | `lib/import/quilltap-import/import-document-stores.ts` `importDocumentStores` | traced | P9 |
+| L276 | medium | One invalid log row cuts all older LLM logs from a backup | `lib/backup/owned-rows.ts` `readAllLlmLogs` | traced | P12 |
+| L277 | medium | An import with Skip still adds members and stores to a group already here | `lib/import/quilltap-import/execute.ts` step 7d | traced | P6 |
+| L278 | medium | After a Duplicate import, a pending inform cannot be withdrawn in either chat | `lib/import/quilltap-import/reconcile.ts` `remapChatInform`; `handleCancelInform` | traced | P10 |
+| L279 | medium | Import as New Data leaves every disguise without its portrait | `restore.ts` steps 22f-ter and 22f-quater | traced | P11 |
+| L280 | low | Imported chats, and chats of a compact restore, are missing from conversation search until a turn, a restart or the daily sweep | `lib/import/`; `restore.ts` step 24a. The help states the limit for a compact restore, not for an import | traced | P3 |
+| L281 | low | Restoring an older backup brings back the retired multi-character prefill | `lib/llm/connection-profile-legacy-fields.ts` `seedLegacyConnectionProfileFields` | traced | P15 |
+
+### Further candidates, not verified
+
+Each gets a failing test in the phase named. One that passes on HEAD is struck here.
+
+| Candidate | Site | Status | Phase |
+|---|---|---|---|
+| Skip re-makes the project links of a store when both ends were skipped | `importDocumentStores`, the `projectLinks` loop | unverified | P6 |
+| A backup made while the LLM-logs database is degraded has no logs and does not say so | `collectUserData` | unverified | P13 |
+| A theme bundle or plugin folder that could not be copied into a backup is only logged | `backup-service.ts` | unverified | P13 |
+| `_tagNames` is written in exports and read nowhere, so tags are lost between instances | `ndjson-writer.ts`; no reader found in `lib`, `server` or `web/src` | unverified | P7 |
+| A SillyTavern chat's message count includes every swipe | `importMultiCharacterChat` | unverified | P3 |
+| A SillyTavern line whose date cannot be read is dated now, out of order | `parseSendDate`, in both `sillytavern-import-service.ts` and `lib/sillytavern/chat.ts` | unverified | P2 |
+| The example chat of Summon From Lore dates its seat after its lines, so the first character loses them when a second is seated | `lib/services/ai-import.service.ts` | unverified | P2 |
+| Memory dates, one-way memory links and prefill return with an older backup | the five repairs named in §5.6 | unverified, but for L281 | P15 |
+| A Replace restore writes every archived `state` key, the highest version seen among them | `lib/instance-settings/restore-rows.ts` | unverified | S15.P3 (L288) |
+| A failed export read plus an overwrite import replaces a good transcript with an empty one | `transcriptRefusal`, `import-entities.ts` | unverified; the export half goes with L269 | P14 |
+
+## 5. Design
+
+### 5.1 What a backup reads
+
+One reader, `lib/backup/backup-reader.ts` (orchestration):
+
+```ts
+export class BackupReader {
+  constructor(readonly gaps: BackupGaps) {}
+  /** Rows of one part of the instance. A failed read is a gap and answers []; skipped rows are a gap with their count. */
+  rows<T>(part: BackupPart, read: () => Promise<EveryRow<T>>): Promise<T[]>;
+}
+export interface BackupPart { name: string; one: string; many: string; of?: { label: string; id: string } }
+```
+
+- `EveryRow` is S1.P10's shape: `{ rows, skipped }`.
+- A failed read becomes one `unreadPart` naming the part ("the messages of the chat “Harbour Lights”"). The backup goes on. A programming error is not a gap; it stops the backup.
+- Skipped rows become one `unreadPart` of kind `rows` with a count, as the disguise ledger's do now.
+- A chat whose own row does not validate is still named, and so are its messages, because the reader asks for transcripts by the raw list of chat ids.
+- `collectUserData` calls no repository but through the reader. The raw mount-index dumps keep `noteUnreadTable`.
+- A degraded LLM-logs database is a gap of kind `llm-logs`. A theme or plugin folder that could not be copied is a gap too.
+- `readOwnedCharacters`, `readOwnedProjects` and `readOwnedGroups` keep their overlay of whole rows on bare ones, on strict reads.
+- Derived parts (chunks, vocabularies, embedding status) are read the same way but reported with `gaps.note`: they can be rebuilt, so they must not stop a Replace.
+
+**Gate:** `__tests__/unit/lib/backup/backup-reader-chokepoint.test.ts` fails on a repository call in `backup-service.ts` or `owned-rows.ts` outside a `reader.rows(...)` callback, and on a `kind` the reader does not know.
+
+### 5.2 What an export reads
+
+An export has nobody to warn while it streams. So:
+
+- **A read that fails, fails the export.** 18 of the 20 catches go. `streamExportRecords` wraps its generator in `inStrictScope`, which runs every `next()` inside `withStrictRepositoryFailures`. A plain wrap would not work, because a generator's body runs in the scope of whoever asks for the next record. S1.P28 removes the scope, and the wrapper with it.
+- **A row that no longer validates is left out and counted.** The footer gains `omitted?: Array<{ kind: string; count: number; of?: string }>`. The assembler puts it on the manifest, and the import shows one warning for each entry. A file without the field reads as before.
+- **An archive of a character refuses a bundle with anything omitted** (`verifyArchiveBundle`), because the prune that follows would delete what the bundle lacks.
+- **Export All** leaves out an owner whose store cannot be read and counts it as omitted. **A selected item** whose store cannot be read fails the export: the person asked for that one.
+- A blob whose row has gone since the list was read is skipped. One whose bytes cannot be read fails the export.
+- Two things may still be left off when they cannot be read, each on the `readOr` allowlist of S1.P9 with its reason: the label of an API key, and the file count on a project's record. Neither is the person's data. Names of seats come from the raw character row, which needs no vault.
+- A chat's memories come from `memories.findByChatId`, once.
+
+**Gate:** `__tests__/unit/lib/export/export-reads-chokepoint.test.ts` fails on a `catch` in `ndjson-writer.ts` or `library-files.ts` that does not throw, except the stream's own three and the two above.
+
+### 5.3 What the first phases settle
+
+**Memories (P1, P8).** `importMemories` keeps `createdAt` and `updatedAt`. A chat or project id resolves to the row this import wrote, else to a row here with that id, else, when ids are preserved, stays as it is. Otherwise it is cleared. The lookup is a raw, strict read, cached for the run.
+
+A memory is already here when the same character holds a memory with its id, or one with the same text, summary, source message (after mapping) and event date. The rule is `findHeldMemory` in `lib/import/quilltap-import/held-memory.ts`. It reads the character's memories once, without vectors. A new memory takes its source id when that id is free, so the next import of the file finds it. Under Skip and Overwrite a memory already here is counted as skipped, and one that was edited here stays edited. Under Duplicate the memories go to the copy, all of them, under new ids. Two equal memories in one file both arrive the first time: the check is against what was here before the import began.
+
+A caller may name memories it is about to retire (`retiring`, a set of ids). `findHeldMemory` does not count those as already here, by id or by content. Reset Built-in Characters needs this (S11.P5): it imports the seed while the old memories still stand and retires them last. Without it, a seed memory would be skipped for the sake of one that is then retired, and the character would have none. An id that a retiring memory still holds is not free, so the arriving one takes a new id.
+
+**Dates (P1, P3).** `ImportOptions` gains `dates: 'kept' | 'now'`. The import tool and the wake of an archived character pass `'kept'`. The first-start seed and Reset Built-in Characters pass `'now'`, because a sample character's memories should not be as old as the release that packed them.
+
+**Seats of an imported chat (P2).** All rows are built first. The chat's `createdAt` is the file's `create_date` when it is valid and not after the first line, else the first line's date. Every seat takes the same date. Then `historyCutFor` hides nothing, and a character added later still joins late. A line whose date cannot be read takes the date of the line before it, or of the next readable one when it is the first. `parseSendDate` keeps one home, `lib/sillytavern/chat.ts`, and answers null when it cannot tell.
+
+**A room (P5).** One function, `settleArrivedRoom(chat, way)` in `lib/backup/arrival/room.ts`:
+
+| Way in | Schedule | Run |
+|---|---|---|
+| Import (all strategies), Import as New Data | kept, with `runState: 'stopped'`, which the tick already passes over; `scheduleNextRunAt` null | `currentRunId` null, counters and run dates cleared |
+| Replace restore | kept as it was | a `running` room becomes `idle`; counters cleared |
+
+`runStateMessage` is `arrival:stopped`, which `describeRunStateMessage` (`lib/ui/salon/room-run-state.ts`) puts into words. A warning names each room. Starting it by hand starts the schedule again, as after any Stop. Budgets are kept.
+
+**Search (P3).** The import queues one `CONVERSATION_RENDER` in the backfill lane for each chat it wrote. A restore calls `reconcileConversationRendering()` once at the end, which queues only chats that lack chunks. This spec owns the rule and its tests. The code moves twice: S7.P11 takes the import's queueing into the replay door, and S15.P17 removes the restore's call, because the same step is in its table of repairs.
+
+**Tags (P7).** `arriveTag` finds a tag by id, then by `nameLower`. A tag of the same name is the same tag: it is mapped, counted as skipped, and never renamed or doubled, under every strategy. Overwrite still updates its colours and glyph. Restore resolves tags before `remapBackupData`, so every reference gets the id that is here. For characters, chats and roleplay templates from an export, `_tagNames` is paired with nothing (the writer drops names it could not read), so the export writes `_tags: Array<{ id, name }>` beside it; the import maps an id it does not know by that name and creates the tag when there is none (`tags` repository's find-or-create). A file with `_tagNames` alone is used when the two lists have the same length.
+
+**A group or project that was skipped (P6).** Members, linked stores and project links are written only when this import wrote the group, or wrote at least one end of the link.
+
+**A store overwrite (P9).** The contents are replaced only when both the bundle's store and the one here are kept in the database. A folder-backed bundle never carried its documents. In every other pairing the settings are updated, the contents are left alone, and a warning says so and suggests Duplicate. Uploads that the bundle does carry are written over the same paths. This is the rule on *when* contents are replaced. S11.P8 changes *how*, and keeps the rule.
+
+**Informs (P10).** An imported chat that got new message ids gets new batch ids, one map for each chat. `findByBatchId` and `deletePendingByBatch` take the chat id, so pairs made by earlier imports can be withdrawn too.
+
+**Item pictures (P11).** One table, `ITEM_PICTURE_KINDS` in `lib/backup/item-picture-kinds.ts`, holds wardrobe, Inventory, Atlas and Disguises: which paths are items, how to read the id and picture, and how to write a batch. `planItemImagePointerFixes` and the restore's repointing loop run over it. The three planning wrappers and the hand-written wardrobe loop go. A test holds the table equal to the families that `rewriteStoreHeldReferences` rewrites.
+
+**The end of an import (P27).** `executeImport` closes with S15's table of repairs, `afterDataReplaced('merge')`, as a restore does.
+
+**A SillyTavern import (P4).** Everything that can refuse is asked first: every mapped character and profile is read, the seat rule is checked, and every line is validated. Then characters are created, then the chat, then its transcript through the replay door (S7.P12), 500 rows to a transaction with a yield between. The whole import is not one transaction, because a long chat would hold the server until it ended. So when a step fails, the chat with the lines that landed is deleted first, through the chat's own delete, and then the characters this import made, through the character delete door. The error says what could not be removed. A server that stops in the middle leaves what had landed, as it does for a `.qtap` file.
+
+### 5.4 Arrival descriptors
+
+In `lib/backup/arrival/` (orchestration, beside the insert policy; `lib/import` already imports from there):
+
+```ts
+/** How a row comes in. */
+export type ArrivalWay = 'import' | 'wake' | 'seed' | 'restore-replace' | 'restore-beside';
+
+export interface Arrival<K extends ArrivalKind, Row extends { id: string }> {
+  kind: K;
+  noun: string;
+  /** What makes an incoming row the same as one here, beyond its id. */
+  key:
+    | { by: 'id' }
+    | { by: 'name'; find: (ctx: ArrivalContext, row: Row) => Promise<Row | null>;
+        clash: 'use-the-one-here' | 'rename' | 'same-row' }
+    | { by: 'content'; find: (ctx: ArrivalContext, row: Row) => Promise<Row | null> };
+  /** Columns this instance sets for itself: a key, a store pointer, a default flag. */
+  staysBehind: ReadonlyArray<keyof Row & string>;
+  /** Fill in what an older file could not carry. */
+  seed?: (row: Row, origin: ArchiveOrigin) => Row;
+  /** What the row becomes for this way in (a room, a default flag). */
+  settle?: (row: Row, way: ArrivalWay) => Row;
+  dates: 'kept' | { restamped: string };
+  parent?: { kind: ArrivalKind; must: 'be-written' | 'be-here' };
+  /** Copies made afresh once the row is in. */
+  copies: readonly ArrivalCopy[] | { none: string };
+  write: ArrivalWriter<Row>;           // create, and the `overwrite` member of S11.P6, synchronous since S3.P17
+}
+
+export type ArrivalCopy = 'conversation-render' | 'memory-embedding';
+export interface ArchiveOrigin { appVersion: string | null; rowRepairs: readonly string[] | null }
+```
+
+`arriveRow(arrival, row, ctx)` in `arrive.ts` is the one caller of `insertUnderPolicy`. In order: seed, settle, strip, map references through the id table, find, insert, note what was written, collect copies. `flushArrivalCopies(ctx)` queues each copy once, after everything is in, under ordinary fallbacks as the memory embeddings are now. A chat's render is by then the business of the replay door's `replayed` event (S6.P18), so its descriptor names that and queues nothing itself. The text of an arriving store is indexed by a step of the repairs that end an import (P27).
+
+`registry.ts` holds the total record:
+
+```ts
+export const ARRIVALS: { [K in ArrivalKind]: Arrival<K, RowOf<K>> | ArrivesInside } = { … };
+export interface ArrivesInside { inside: ArrivalKind; by: string }   // a message arrives with its chat
+```
+
+`ArrivalKind` is the id table's entity union (46 kinds today). A new kind does not compile until it has an answer.
+
+**A table answers too.** The type cannot see a table that has no entry in the id table. So `registry.ts` also holds `DOES_NOT_ARRIVE`, a record of table name to reason, and `arrival-registry.test.ts` fails for a table of S3.P5's registry that belongs to no kind and is not in that record. This is the fourth of the five answers that a new table owes. The tables this refactor adds all land before P20, each with its own backup, restore and import lines, and P20 to P24 give them these answers:
+
+| Table | Made by | Answer | Entered by |
+|---|---|---|---|
+| `autonomous_run_usage` | S12.P8 | arrives with its chat, in a restore only. An imported room has no run | P20 marks it pending, P22 converts it |
+| `pending_operations` | S11.P15 | does not arrive: it speaks of deletes in this database | P20 |
+| `doc_mount_album_records` | S9.P16 | arrives inside its store, with its link; in an export as `albumRecord` | P20 marks it pending, P24 converts it |
+| `doc_mount_link_groups` | S9.P17 | does not travel: its rows are made from the groups that the arriving links name, two members or more | P24 |
+| `doc_mount_quarantine` | S9.P17 | does not arrive: its rows name things that are gone | P24 |
+| `doc_mount_store_status` | S9.P19 | does not arrive: it is counted again | P24 |
+
+| Kind | Same as one here when | Stays behind | Dates | Parent |
+|---|---|---|---|---|
+| tag | same name | owner | kept | |
+| connection, image, embedding profile | same id; a taken name is numbered | key; default flag, except in a Replace | kept | |
+| roleplay template | same id | built-in flag | kept | |
+| prompt template | same name among the person's own | built-in flag | kept | |
+| project, group | same id | store pointer, except when the store travels | kept | |
+| group member, group store link, project store link | same pair | | restamped: the link is made now | group or project, written |
+| character | same id, then same name (import only) | store pointer, except when the vault travels | kept | |
+| chat | same id | recall history, scene cache | kept; activity from the transcript | |
+| rows attached to a chat | by the chat | | kept | chat, written |
+| memory | same id or content, for one character | vector, on import | kept | character, here |
+| store | same id; a taken name is numbered | path and enabled flag of a folder store | kept | |
+| store rows (folders, links, documents, blobs) | path in the store | | kept on restore | store, written |
+| settings, provider model, plugin configuration, text replacement rule | key, or provider and model, or plugin, or trigger | secrets | restamped where they are today | |
+| LLM log, Log entry, histories, wear ledger, held mail | same id | | kept | history rows: their history |
+
+An overwrite in place keeps the existing row's `createdAt` and takes a new `updatedAt`. A row that is created keeps both dates from the file.
+
+**The parent rule in the types.**
+
+```ts
+export type Arrived<K> =
+  | { status: 'created' | 'updated'; id: string; parent: WrittenParent<K> }
+  | { status: 'skipped'; id: string }
+  | { status: 'failed'; warning: string };
+```
+
+`WrittenParent` is a class whose constructor `arrive.ts` does not export. A kind whose parent must be written takes one as an argument, so a skipped group gives nothing to add a member to. A memory's parent need only be here: the ruling is that missing memories are added to a character that was kept.
+
+**The ratchet:** `__tests__/unit/lib/backup/arrival-chokepoint.test.ts` lists every file under `lib/import/` and `lib/backup/` that creates a row or calls `insertUnderPolicy` outside `lib/backup/arrival/`, with its count. The list may only shrink, and a stale entry fails. `arrival-registry.test.ts` runs one case table over every descriptor: each way in, the three strategies, a clash, a skipped parent, and the dates.
+
+### 5.5 Ids that say what they name
+
+`lib/schemas/ids.ts` (data):
+
+```ts
+export type IdTarget = …;                                  // moves here from id-fields.ts
+export type IdOf<T extends IdTarget> = string & { readonly __names?: T };
+export function idOf<T extends IdTarget>(target: T): z.ZodType<IdOf<T>, string>;
+/** An id that is not a UUID, or not a row: a group key, a slug, an id kept in a file. */
+export function idLike(what: { target: IdTarget } | { groupKey: string } | { notARow: string }, schema: z.ZodType<string>): z.ZodType<string>;
+export const idFacts: z.core.$ZodRegistry<IdFact>;          // Zod's own registry
+```
+
+- The fact lives in a Zod registry of our own, not in `.meta()`, so generated JSON schemas do not change.
+- `__names` is optional. A plain string still fits, so no caller has to change. But a chat id is refused where a character id is asked for, once both sides are typed.
+- `lib/schemas/id-walk.ts` (data) finds every fact under a schema, with the path grammar the guard test uses now. Array elements and map keys are walked, so `chat_informs.batchId`, `pascalMeta.definitionMountId` and the character-keyed chat columns are found.
+- `lib/backup/id-fields.ts` then derives entity, path, target and encoding. What cannot be derived stays there as a rule for each path: `onMissing`, the `onDelete` of S11.P13, and `by`.
+- `bespoke` sentences become `by: { import?: IdRewriter; restore?: IdRewriter }`, a reference to the function that rewrites the field. Memories lose theirs, because `arriveRow` maps them like any row. A field with `by` is skipped by `remapEntity`, as now.
+- A group key is issued again, once for each run and chat, by `remapEntity` on both sides.
+- Ids inside stored files are listed once, in `ITEM_PICTURE_KINDS` and a second table for a vault summary's `conversationId`. S11.P13's `onDelete` answers move onto the rules as they are.
+
+**Gate:** `id-fields-guard.test.ts` fails for a bare `z.uuid()` in a schema that travels (other than `id`), for a derived path with no rule, for a rule with no path, and for a string field whose name ends in `Id`, `Ids` or `Key` with neither a fact nor an exemption.
+
+### 5.6 Repairs that a restore must run
+
+`Migration` (`migrations/types.ts`) gains:
+
+```ts
+/** For a migration that changes rows a backup carries: the repair a restore runs, or why none is needed. */
+carriedRows?: { repair: RowRepair } | { noRepair: string };
+```
+
+`migrations/lib/row-repairs/` holds one file for each repair and an index. As now, a repair logs nothing and takes its database handle from the caller.
+
+```ts
+export interface RowRepair {
+  id: string;                                   // the migration's id
+  since: string;                                // the version that first ran it
+  /** On rows as the file holds them, before anything is written. Runs for `.qtap` too. */
+  onFile?: (rows: FileRows) => RepairReport;
+  /** On the rows a restore wrote, and no others. Keeps each row's updatedAt. */
+  onDatabase?: {
+    at: 'links-in' | 'all-in';                  // see below
+    run: (db: RepairDatabases, written: WrittenRows) => RepairReport;
+  };
+}
+export interface RepairReport { changed: number; skipped: number; note?: string }
+```
+
+- A backup and an export write `rowRepairs: string[]` in the manifest: the ids of the declared repairs this instance has recorded.
+- `lib/backup/row-repairs.ts` runs what the file lacks. With no list, a repair runs when the file's `appVersion` is older than `since`, or cannot be read. A development build counts as older than its release, which is the rule `backupPredatesOtherTextPass` has now.
+- An `onDatabase` repair runs at one of two places in the restore. `links-in` is straight after the file links are written, and only the missing folders use it. `all-in` is after the last step that writes a store file, when every row is in. Repairs of one place run in the order of the index, which is the order of their migrations.
+- Later phases add entries and replace none: S9.P13, S9.P15, S9.P16, S9.P20, S6.P16 and S12.P8 each declare `carriedRows`. The older passes that close files stay their own entries and run before S9.P13's, which records the reason for what they closed.
+- Every repair must be safe to run twice.
+- A failure is a warning. It does not stop the restore.
+
+The first members are the calls restore makes today (annotation seats, missing folders, Markdown and other text files closed by their front matter) and five that it does not: `repair-memory-occurred-at-from-source-v1`, `rezone-legacy-memory-occurred-at-v1`, `symmetrize-memory-links-v1`, `reset-default-multi-character-prefill-v1` and `rekey-built-in-roleplay-templates-v1`. The last one repairs only what the file can say; the help already states its limit.
+
+**Gate:** `__tests__/unit/migrations/carried-rows-declared.test.ts` fails for a migration that has an `UPDATE` of a table a backup carries and no `carriedRows`. It starts with a list of those not yet judged, which only shrinks. A migration written after P15 cannot join the list: it declares its answer.
+
+### 5.7 The five questions
+
+1. **What can change while this runs?** A person can work during an import. The import looks a row up and writes it in the same step, or in a transaction for a replaced chat. Memories already here are listed once per character; one added meanwhile can only cause a double, never a loss. A backup is not a snapshot: rows added during it may be missing, as now, and are not reported as gaps.
+2. **What if a step fails?** That is §5.1 and §5.2. A failed find makes the row a named failure, never "not here". The SillyTavern import undoes what it made. An import that failed partway still runs the closing repairs over what had landed (P27).
+3. **Who else writes this?** The import tool, the archive's wake, the seed, Reset Built-in Characters, Summon From Lore and both restore modes all reach the same descriptors. The CLI's `relink-from-backup` reads a manifest and writes no rows of these kinds; it ignores the new fields.
+4. **Where else does this run, and on what data?** All of it is in the server process. Older files lack `rowRepairs`, `omitted`, `_tags`: each absence has a stated meaning. A newer file read by an older build carries fields that build ignores.
+5. **Zero, two, many, huge, slow?** An empty file is a file with nothing in it. Two tags in one file with one name become one. Ten thousand imported chats queue ten thousand small backfill jobs, which yield to live work. An imported chat that is months old falls under the stale-chat sweep at once, as a restored one does; the sweep removes only what can be made again. A long SillyTavern transcript goes in batches and yields between them.
+
+### 5.8 What is deleted
+
+- The 18 export catches; `StoreLinkMetaReadError`, once every failed read ends an export.
+- `planWardrobeImagePointerFixes`, `planInventoryImagePointerFixes`, `planAtlasImagePointerFixes`, `WardrobeImagePointerFix`, and restore's steps 22f-ter and 22f-quater as separate loops.
+- `unreadableRowsWarning` and the `onSkipped` callers, once the reader has them.
+- `backupPredatesOtherTextPass` and its file (P15): `since` says the same. The pass itself stays, as a repair.
+- `importProfilesOfKind` and `restoreProfilesOfKind`; `associateKeysOfKind` stays.
+- `restoreRow` and `archivedTimestamps` in `restore.ts`; `getPreserveIdsCreateOptions`; `noteWritten`.
+- The second `parseSendDate`.
+- The `bespoke` sentences and the hand-written targets of the id table.
+- The import's own calls of `reconcileStoreNames` and `reconcileChatDocumentStores` (P27).
+
+### 5.9 Where these phases sit in a restore
+
+`lib/backup/restore/restore.ts` is edited by several specs. This is the place of each step of this one. The numbers in the code's comments are those of HEAD.
+
+| Place | Phase | Step |
+|---|---|---|
+| After the archive is read and checked, before the wipe | P15, P17 | the `onFile` repairs. They change rows in memory only |
+| The same place, Import as New Data (which has no wipe) | P7, P19 | a tag that is here gives its id to the remapper, then every row is remapped, group keys included |
+| Rows, first (step 1) | P7 | tags |
+| Rows, the chats (step 7) | P5 | `settleArrivedRoom`, before each chat is created. The dates are kept there as now, and S7.P11 moves them |
+| Rows, straight after the file links (22d-i) | P15 | the `links-in` repair |
+| Store files, after the blobs are in (22f-ter, 22f-quater) | P11 | the item pictures, in one loop |
+| After the last step that writes a store file (22q-bis) | P15 | the `all-in` repairs. The pass over Markdown files (22g-bis) moves here |
+| At the end, after the vectors of a compact backup are queued and the embedding check (24a, 25) | P3 | the renders, until S15.P17 takes them into `afterDataReplaced` |
+
+P20 to P24 change what each step calls and not its place. They keep the insert order of S9.P17: stores, folders from the top down, content, groups, links, the rest. P25 turns the numbered steps into a list of kinds in that order. No phase here takes a step before the wipe that writes anything.
+
+## 6. Phases
+
+P1 to P12 fix what a person sees. They can run in any order, but P8 needs P1, and P4 waits for the replay door. P13 and P14 wait only for S1 and should run as soon as it allows: they close two of the four high items. P27 was added last and runs before P24. A Need written `P<n>` is in this spec. "None" under Gate means the phase's tests hold it.
+
+Flags: **B** a fix a person could notice, **M** a migration, **C** the CLI package, **W** a change under `web/`, **n** neutral, **!** high risk. Seven phases have a proof on the scratch instance: P13, P14, P17, P22, P24, P26 and P27. Each may be deferred: it then goes under "Waiting on the owner" in the runbook and the queue carries on. The other phases have none.
+
+### S14.P1 — A woken character's memories keep their chat, project and dates
+
+- **Changes:** `importMemories`, `ImportOptions.dates` and its four callers (§5.3). The id table's `bespoke` note for the two fields says what the code now does.
+- **Needs:** nothing.
+- **Closes:** L266.
+- **Tests first:** `__tests__/integration/lib/characters/wake-keeps-memories.integration.test.ts`, a real instance: archive and wake a character with memories from a chat in a project; every memory has its old chat, project, `createdAt` and `updatedAt`. A second case: a characters file imported into another instance clears the two ids that name nothing there. A third: a seeded character's memories are dated now.
+- **Gate:** none.
+- **Docs:** `rules/data-and-jobs.md`, `rules/memory.md`, CHANGELOG. `help/system-import-export.md` (memories keep their dates).
+- **Flags:** B. Small, medium risk.
+
+### S14.P2 — Characters can read an imported SillyTavern conversation
+
+- **Changes:** §5.3, seats. Both paths in `sillytavern-import-service.ts`; the seat of the example chat in `ai-import.service.ts`; one `parseSendDate`.
+- **Needs:** nothing.
+- **Closes:** L267. P17 mends the chats already here.
+- **Tests first:** `__tests__/integration/lib/import/sillytavern-history.integration.test.ts`: import a chat with a persona and one character; `historyCutFor` on each seat hides no line, and the context built for the character (`buildContext`, `lib/chat/context-manager.ts`) holds the whole history. A character added later still starts at its joining. A one-seat import keeps its history after a second seat is added. In `sillytavern-chat-import-attribution.test.ts`, a line with an unreadable date stays between its neighbours.
+- **Gate:** none.
+- **Docs:** `rules/salon-turn.md` (imported seats are no longer dated late), `help/chats.md`, CHANGELOG.
+- **Flags:** B. Small, low risk.
+
+### S14.P3 — An imported chat keeps its dates and can be searched
+
+- **Changes:** `importChats` passes the file's dates to `create` and writes `lastMessageAt` (by `getLastPlayedMessageAt`) and `updatedAt` with the rotation. Both SillyTavern paths do the same, and stop writing their own message count. Renders are queued, and a restore calls `reconcileConversationRendering` (§5.3).
+- **Needs:** nothing. This phase owns the behaviour and its tests. S7.P11 and S7.P12 follow it and only move the code into `replayTranscript`; S15.P17 later removes the restore's call of `reconcileConversationRendering` and keeps its test.
+- **Restore:** the call goes at the end, after the embedding check (§5.9).
+- **Closes:** L268, L280.
+- **Tests first:** `__tests__/integration/lib/import/imported-chat-dates.integration.test.ts`: a `.qtap` chat whose last line is a year old comes in with that `createdAt`, `updatedAt` and `lastMessageAt`, under each strategy, and sorts below a chat of today; a SillyTavern chat likewise, with swipes counted once; one render job in the backfill lane for each chat written and none for a skipped one. In `compact-backup.test.ts`, a compact restore queues a render for each chat with lines.
+- **Gate:** none.
+- **Docs:** `rules/data-and-jobs.md`, `help/system-import-export.md`, `help/system-backup-restore.md` (search data of chats is rebuilt after a compact restore, not when a chat is opened), CHANGELOG.
+- **Flags:** B. Small, low risk.
+
+### S14.P4 — A SillyTavern import that fails leaves nothing
+
+- **Changes:** §5.3, "A SillyTavern import": what can refuse is asked first, and what landed is removed. The clean-up calls `chats.delete` and then `executeCascadeDelete`; S11.P18 and S11.P19 move those calls to `deleteEntity`. The replay itself is S7.P12's.
+- **Needs:** P2; S7.P12 (the replay door for SillyTavern, in batches); S11.P2 (a chat delete that leaves nothing).
+- **Closes:** L270.
+- **Tests first:** `__tests__/integration/lib/import/sillytavern-import-failed.integration.test.ts`: with a second mapping whose character is gone, no character is made; with a failing write in the third batch of a transcript of 1,500 lines, no chat, no message and no new character is left, and a retry makes one of each; a character that was there before and was only mapped is kept; a new character that cannot be removed is named in the error.
+- **Gate:** none.
+- **Docs:** `help/chats.md`, CHANGELOG.
+- **Flags:** B. Medium, medium risk.
+
+### S14.P5 — An imported room waits to be started
+
+- **Changes:** `settleArrivedRoom`, called by `importChats` and by restore's chat step in both modes; the wording in `room-run-state.ts`; one warning for each room.
+- **Needs:** nothing.
+- **Restore:** inside the step that writes the chats, before each is created.
+- **Closes:** L271.
+- **Tests first:** `__tests__/integration/lib/import/arrived-room.integration.test.ts`: a room exported with a due schedule, and one exported while running, are imported; `handleAutonomousRoomScheduleTick` and `healWedgedRuns` queue nothing for either. The same for Import as New Data. After a Replace, the schedule is as it was and no run goes on. Starting an imported room by hand arms its schedule.
+- **Gate:** none.
+- **Docs:** `rules/data-and-jobs.md`, `help/system-import-export.md`, `help/system-backup-restore.md`, the help page on autonomous rooms, CHANGELOG.
+- **Flags:** B W. Small, low risk.
+
+### S14.P6 — Skip leaves a group and its links alone
+
+- **Changes:** step 7d of `execute.ts` asks `idMaps.writtenRows`; the project-link loop asks for one written end (§5.3).
+- **Needs:** nothing.
+- **Closes:** L277.
+- **Tests first:** in `import-order-group-stores.test.ts`, a Skip case: a member and a store taken out here stay out. In a new `project-links-skip.test.ts`, a link removed here stays removed when both ends are skipped, and is made when the store is new.
+- **Gate:** none until P20.
+- **Docs:** `help/system-import-export.md`, CHANGELOG.
+- **Flags:** B. Small, low risk.
+
+### S14.P7 — Tags are matched by name
+
+- **Changes:** §5.3, tags: `arriveTag`, `importTags`, restore's step 1 and `issueBackupRowIds` (a tag that is here gives its id to the remapper before anything is remapped), `_tags` in the writer, the types and `qtap-export.schema.json`, and its reading in the character, chat and template importers.
+- **Needs:** nothing.
+- **Restore:** tags are matched before the rows are remapped, and stay the first rows written.
+- **Closes:** L273.
+- **Tests first:** `__tests__/integration/lib/backup/tags-by-name.integration.test.ts`: Import as New Data into the instance the backup came from keeps every character, chat, profile and memory tagged, with one tag of each name and no warning. A tags file from another instance maps to the tags here. A characters file from another instance brings its tags by name. An older file with `_tagNames` of a different length adds none and says nothing false.
+- **Gate:** `id-fields-guard.test.ts` keeps `tags[]` entries unchanged.
+- **Docs:** `rules/data-and-jobs.md`, `help/system-import-export.md`, `help/system-backup-restore.md`, CHANGELOG.
+- **Flags:** B. Medium, medium risk.
+
+### S14.P8 — Importing a file twice adds no memory twice
+
+- **Changes:** §5.3, `findHeldMemory`, with the option `retiring` that S11.P5 passes. No caller passes it yet: today's reset deletes the characters before it imports.
+- **Needs:** P1. S11.P5 follows this phase.
+- **Closes:** L274.
+- **Tests first:** `__tests__/integration/lib/import/memories-twice.integration.test.ts`: the same characters file imported twice, under Skip and under Overwrite, leaves the count as it was after the first; an edited memory stays edited; a file with one new memory adds that one; memories brought in by an older version under other ids are recognised by their text; under Duplicate the copy gets all of them; two equal memories in one file both arrive once; with every held memory named as `retiring`, all of the file's memories arrive, none under an id still held. S11.P5's `reset-builtins.integration.test.ts` holds the other end: the count after a reset is the seed's.
+- **Gate:** none.
+- **Docs:** `rules/memory.md`, `help/system-import-export.md`, `help/character-import-export.md`, CHANGELOG.
+- **Flags:** B. Small, medium risk.
+
+### S14.P9 — An overwrite never empties a store for nothing
+
+- **Changes:** §5.3, "A store overwrite".
+- **Needs:** nothing. S11.P8 follows it, changes how contents are swapped, and passes this suite unedited.
+- **Closes:** L275.
+- **Tests first:** `__tests__/integration/lib/import/store-overwrite-kinds.integration.test.ts`: a file made while the store was a folder, imported with Overwrite after the store was converted, leaves every document, link id and caption, updates the name and patterns, and warns. Both folder-backed: links keep their ids. Both in the database: replaced as now.
+- **Gate:** none.
+- **Docs:** `rules/document-stores.md`, `help/system-import-export.md`, CHANGELOG.
+- **Flags:** B. Small, medium risk.
+
+### S14.P10 — A copied inform can be withdrawn
+
+- **Changes:** §5.3, informs: `remapChatInform`, the two repository methods, `handleCancelInform`.
+- **Needs:** nothing.
+- **Closes:** L278.
+- **Tests first:** in `chat-informs-import.test.ts`, a duplicate's rows share one new batch id, different from the original's, and an overwrite keeps its own. In the route's `inform.test.ts`, with two chats holding one batch id, each withdraws its own rows and leaves the other's.
+- **Gate:** none until P19.
+- **Docs:** `rules/data-and-jobs.md`, CHANGELOG.
+- **Flags:** B. Small, low risk.
+
+### S14.P11 — A restored disguise keeps its portrait
+
+- **Changes:** §5.3, item pictures.
+- **Needs:** nothing.
+- **Restore:** in the place of steps 22f-ter and 22f-quater, after the stores' blobs.
+- **Closes:** L279.
+- **Tests first:** `__tests__/integration/lib/backup/item-pictures-beside.integration.test.ts`: one item with a picture in each of the four families, restored as new data; each names the new link, whose bytes are the picture. An archived character's vault is not written.
+- **Gate:** `item-picture-kinds.test.ts` holds the table equal to the families that `rewriteStoreHeldReferences` covers.
+- **Docs:** `rules/item-families.md`, `rules/data-and-jobs.md`, CHANGELOG.
+- **Flags:** B. Small, low risk.
+
+### S14.P12 — Logs are read to the end, and a chat's memories once
+
+- **Changes:** `llmLogs.readEveryInBatches(size)`, newest first, paged on `(createdAt, id)` of the raw row, which throws on a failed page and counts skipped rows; `readAllLlmLogs` uses it. `streamChats` reads `memories.findByChatId`.
+- **Needs:** nothing.
+- **Closes:** L272, L276.
+- **Tests first:** in `owned-rows.test.ts` on real SQLite: 2,500 logs with one bad row on the first page give 2,499 and one skipped; a failed second page rejects. In `ndjson-writer.test.ts`: three chats and fifty characters make three memory reads; a chat's memories travel when one character's vault cannot be read.
+- **Gate:** none.
+- **Docs:** CHANGELOG.
+- **Flags:** B. Small, low risk.
+
+### S14.P13 — A backup names every gap
+
+- **Changes:** §5.1: `backup-reader.ts`, `collectUserData`, `owned-rows.ts`, the `llm-logs` and `files-on-disk` kinds in `BackupUnreadKind`.
+- **Needs:** P12; S1.P10 (`readEvery` and its kin, which report skipped rows).
+- **Closes:** L265.
+- **Tests first:** `__tests__/integration/lib/backup/unread-rows-backup.integration.test.ts`: with one damaged chat, one damaged message, one damaged memory and one damaged profile, the manifest names each with a count, and a Replace is refused with nothing deleted. With a failing read of `chat_messages`, the backup is made and names the chat. With the logs database degraded it says so. A damaged search chunk is a warning and does not stop a Replace. A programming error (a filter on a missing column) stops the backup.
+- **Gate:** `backup-reader-chokepoint.test.ts`.
+- **Docs:** `rules/data-and-jobs.md`, `help/system-backup-restore.md` (what the list means, and that you can accept the loss), CHANGELOG.
+- **Flags:** B. Medium, medium risk. Scratch pass: a full backup and a Replace. May be deferred.
+
+### S14.P14 — An export is whole or it fails
+
+- **Changes:** §5.2.
+- **Needs:** P12; S1.P1 (the hand-written catches of the store repositories reach the strict scope); S1.P9 (`readOr` and its allowlist); S1.P10 (the enumerators). `inStrictScope` is one more use of the scope, and S1.P28 waits for this phase and removes it.
+- **Closes:** L264, L269.
+- **Tests first:** `__tests__/integration/lib/export/export-unreadable.integration.test.ts`, with real failures made by a dropped table or a trigger, not by a mocked rejection: a failed read of documents, folders, blobs, blob bytes, messages, memories or informs rejects the stream. A damaged message is left out, counted in the footer, and named by the import. Export All with one unreadable vault finishes and counts it; the same character selected fails. In `archive-service.test.ts`, a bundle with anything omitted is refused and nothing is pruned.
+- **Gate:** `export-reads-chokepoint.test.ts`.
+- **Docs:** `rules/data-and-jobs.md` (export exclusions), `public/schemas/qtap-export.schema.json`, `help/system-import-export.md`, CHANGELOG.
+- **Flags:** B. Medium, medium risk. Scratch pass: an export of each type. May be deferred.
+
+### S14.P15 — A repair says whether a restore must run it
+
+- **Changes:** §5.6: `carriedRows`, `migrations/lib/row-repairs/`, `lib/backup/row-repairs.ts`, `rowRepairs` in both manifests, the calls restore makes today, and the five that are missing.
+- **Needs:** nothing. It runs early, because later migrations meet its gate and declare `carriedRows`: S6.P16, S9.P13, S9.P15, S9.P16, S9.P17, S9.P20 and S12.P8. S9.P13's repair is an entry beside the closed-file repairs moved here and replaces none of them.
+- **Restore:** the three places of §5.9: `onFile` before the wipe, `links-in` after the file links, `all-in` after the last store file.
+- **Closes:** L281.
+- **Tests first:** `__tests__/integration/lib/backup/row-repairs-restore.integration.test.ts`: a backup marked 4.15 with `multiCharacterPrefill: true` restores as never chosen, and one marked 4.16 keeps it; the same for a `.qtap` profile. One case for each of the other four, each failing on HEAD or struck. A backup that lists a repair does not get it again. A repair run twice changes nothing. Archived `updatedAt` stays.
+- **Gate:** `carried-rows-declared.test.ts`, with the migrations not yet judged as its list. The existing tests of the four moved repairs pass unedited, but for `other-text-pass.test.ts`, which moves.
+- **Docs:** `rules/data-and-jobs.md` (the rule now has a door, and a new migration that updates a carried table must answer), `migrations/README.md`, `help/system-backup-restore.md`, `qtap-export.schema.json`, CHANGELOG.
+- **Flags:** B. Large, medium risk. No migration is added or changed in what it does, so not M.
+
+### S14.P16 — Every older repair is judged
+
+- **Changes:** each migration on P15's list gets a repair or a `noRepair` reason. It is read, not guessed: does its table still exist, does a backup carry the value, and would a restored row show the fault? One that needs a repair gets it with a failing test. Two commits if the reading is long: 4.9 and later (38 scripts), then the 47 before.
+- **Needs:** P15.
+- **Closes:** none.
+- **Tests first:** one for each repair added.
+- **Gate:** the list in `carried-rows-declared.test.ts` is empty and goes.
+- **Docs:** `help/system-backup-restore.md` where an old backup now comes back better, CHANGELOG.
+- **Flags:** B. Medium, low risk.
+
+### S14.P17 — SillyTavern chats that are already here
+
+- **Changes:** migration `date-imported-chat-seats-v1`, main database. In a chat where no seat was there at the first line, and which is not a continuation, the earliest seats take the date of the first line. That is the rule `lateJoinCutFor` already uses to recognise an import. In the same pass, `lastMessageAt` is put to the last character's line where it is more than an hour later, as `recompute-chat-last-message-at` did in 4.9. `updatedAt` is not touched. The repair is a `RowRepair` with `onFile`, so restores and `.qtap` files get it, and the migration runs the same rule over the table.
+- **Restore:** with the other `onFile` repairs, before the wipe.
+- **Needs:** P2, P3, P15.
+- **Closes:** none. P2 closes L267 and P3 closes L268 for what is imported from then on; this phase mends the rows already here.
+- **Tests first:** `__tests__/unit/migrations/date-imported-chat-seats.test.ts` on real SQLite: an imported chat is mended; an ordinary chat, a late joiner, a removed seat that came back and a continuation are untouched; a second run changes nothing.
+- **Gate:** none.
+- **Docs:** `DDL.md` (the ledger only; no table changes), `rules/salon-turn.md`, CHANGELOG.
+- **Flags:** B M C. Small, medium risk. The run stops for the owner. It needs a pretty label for the loading screen. No table changes, so the bootstrap snapshot is rebuilt only for the new id, and so is the CLI's migration list (`npm run build:cli-migrations`), which is why it carries C. Scratch pass: with a backup first, the number of chats changed before and after. May be deferred.
+
+### S14.P18 — Ids say what they name
+
+- **Changes:** `lib/schemas/ids.ts`, `id-walk.ts`, and `idOf` / `idLike` on every id field of the 46 kinds and the settings registry. The table is not derived yet; a test holds the facts equal to it.
+- **Needs:** nothing.
+- **Closes:** none.
+- **Tests first:** `__tests__/unit/lib/schemas/id-walk.test.ts`; a type test that a chat id is refused as a character id and a string is accepted; generated API and export schemas are byte for byte the same.
+- **Gate:** `id-facts-match-table.test.ts`, for this phase only.
+- **Docs:** `rules/data-and-jobs.md`.
+- **Flags:** n. Medium, low risk.
+
+### S14.P19 — The id table is derived
+
+- **Changes:** §5.5: `ID_FIELDS` from the walk and the rules; group keys; `by` in place of `bespoke`; the string ids the old walk missed.
+- **Needs:** P10, P18; S11.P13 (the `onDelete` answers, which move onto the rules as they are).
+- **Restore:** group keys are issued with the other ids, when the rows are remapped.
+- **Closes:** none.
+- **Tests first:** the derived table equals the old one, entry for entry, apart from a written list of additions; each addition has a round-trip case in `restore-id-field-remap.test.ts` (a custom-tool line names its store's new id after a restore beside).
+- **Gate:** `id-fields-guard.test.ts` as §5.5 says. `id-facts-match-table.test.ts` goes. S11.P13's `ownership-columns.test.ts` reads the derived table from here on.
+- **Docs:** `rules/data-and-jobs.md`.
+- **Flags:** B. Medium, medium risk.
+
+### S14.P20 — Arrival descriptors: tags, templates, projects, groups and their links
+
+- **Changes:** §5.4: types, `arriveRow`, the total registry, with a kind not yet converted marked `{ pending: 'S14.P21' }` and so on. The kinds named are converted on both sides, `WrittenParent` included. `DOES_NOT_ARRIVE` answers for the tables that do not travel, and the tables that other specs have added get the answers of §5.4: `autonomous_run_usage` (S12.P8) is registered here as pending, and S14.P22 converts it with the chat's other rows. Two rules of these kinds come later, as S5.P28 moves them out of the routes: the archived member of a group, and the pattern derivation of a roleplay template. Each is then called from the descriptor made here.
+- **Needs:** P6, P7, P19; S11.P6 (`remove` and `atomically` as one option, and prompt templates on the policy); S3.P6 (the table registry, checked against the snapshot). A table added after this phase enters its answer itself; the test fails until it does.
+- **Closes:** none. Dates of these kinds are now kept by an import.
+- **Tests first:** `arrival-registry.test.ts` for these kinds, and for every table of the registry; an import keeps `createdAt` of a project and a template.
+- **Gate:** `arrival-chokepoint.test.ts` with today's counts.
+- **Docs:** `rules/data-and-jobs.md`, `rules/fault-classes.md` (question 3, the door for arrival), CHANGELOG.
+- **Flags:** B. Large, medium risk.
+
+### S14.P21 — Arrival: characters and memories
+
+- **Changes:** characters (`createBoundToStore`, `replaceWith` and the wake among them) and memories.
+- **Needs:** P8, P20; S11.P5 (the reset's `replace-listed` mode and `retiring`, which the descriptors take over).
+- **Closes:** none.
+- **Tests:** the suites of P1 and P8, `character-overwrite-failed`, `character-create-refused`, `unreadable-vault-memories` and `archive-service.test.ts` unedited. New: an imported character keeps its dates.
+- **Gate:** the ratchet shrinks.
+- **Docs:** `rules/characters.md`, `rules/data-and-jobs.md`, CHANGELOG.
+- **Flags:** B. Medium, medium risk.
+
+### S14.P22 — Arrival: chats and what hangs on them
+
+- **Changes:** chats, transcripts by the replay door, the attached rows (`CHAT_SIDECAR_KINDS`), for import, restore and SillyTavern. `settleArrivedRoom` becomes the chat's `settle`. The usage rows of a room (`autonomous_run_usage`) join the attached rows, in a restore only. An open document's `linkId` is mapped like any id, and one that names nothing becomes null. The chat's entry keeps both calls of `stampArrivedCopies`: the replay door's for the danger verdict, and the restore's after the chunks are in. A chat is always written before its lines, which the key on `chat_messages` (S11.P25) requires.
+- **Needs:** P3, P4, P5, P10, P21; S7.P12 (the replay door, on all its callers); S3.P17 (the overwriting import as one unit of work); S6.P18 (the arrival stamp and the `replayed` event); S12.P8 (the usage table); S9.P20 (an open document's link); S11.P25 (the key on messages).
+- **Closes:** none.
+- **Tests:** `chat-overwrite-refused`, `system-events-round-trip`, `annotation-seats-round-trip`, `turn-rotation-and-mirror-marker` and the suites of P2 to P5 unedited. New: a file with one chat of every kind (Salon, autonomous, consoles) goes out and comes in under each way, and every column is equal or named in the descriptor.
+- **Gate:** the ratchet shrinks.
+- **Docs:** `rules/data-and-jobs.md`.
+- **Flags:** !. Large, high risk: a mistake loses a transcript. The run stops for the owner to see the diff. Scratch pass: an import over an open chat, and a restore with a long chat. May be deferred.
+
+### S14.P23 — Arrival: profiles, settings and the other small kinds
+
+- **Changes:** the three profile kinds (their facts stay in `kind-descriptors.ts`), provider models, plugin configurations, instance settings, text replacement rules, plugin data, held mail, the wear ledger, histories, scene closes, logs and embedding rows.
+- **Needs:** P20; S15.P3 (`applyStateFacts` decides which state keys a restore writes; the settings' descriptor calls it and decides nothing itself).
+- **Closes:** none.
+- **Tests:** `profile-import-default`, `profile-import-names`, `restore-folded-settings`, `restore-general-history-merge`, `plugin-config-import` unedited.
+- **Gate:** the ratchet shrinks; `profile-kernel-chokepoints.test.ts` names the new home.
+- **Docs:** `rules/data-and-jobs.md`.
+- **Flags:** none. Large, medium risk.
+
+### S14.P24 — Arrival: document stores and stored files
+
+- **Changes:** stores, folders, links, documents, blobs, aliases, meta, subjects and stored files. An import still writes through the store's own doors; a restore still writes rows as they were. The descriptor states which. The order in which S9.P17 has restore and import insert is carried over as it is. The lines that S9.P16, S9.P17 and S9.P19 put in for their tables become the answers of §5.4. A store overwrite keeps P9's rule and calls the swap of S11.P8, which S9.P12 has moved into the index writer.
+- **Needs:** P9, P11, P20, P27; S8.P31 (the import and the export on the store interface); S9.P19 (the last of the new mount-index tables; it needs S9.P17, whose insert order this keeps); S11.P8 (the store swap).
+- **Closes:** none.
+- **Tests:** `import-files`, `library-files-import`, `stored-files-import`, `restore-store-binding`, `restore-field-fidelity` unedited. New: a store with a hard-linked pair, an album record and nested folders goes out and comes in under each way, and a restore of an archive with orphan rows reports them and goes on (S9.P17's `mount-index-keys.integration.test.ts` unedited). P27's test that an imported store is searchable without a restart passes unedited.
+- **Gate:** the ratchet shrinks.
+- **Docs:** `rules/document-stores.md`, `rules/data-and-jobs.md`, `help/system-import-export.md`, CHANGELOG.
+- **Flags:** B. Large, medium risk. Scratch pass: a store with uploads, both kinds. May be deferred.
+
+### S14.P25 — What the descriptors replaced goes
+
+- **Changes:** everything left in §5.8; the `pending` arm of the registry; the numbered steps of `restore.ts` become a list of kinds in order.
+- **Needs:** P21, P22, P23, P24.
+- **Closes:** none.
+- **Tests:** no existing test is edited, except to drop imports of deleted helpers.
+- **Gate:** `arrival-chokepoint.test.ts` has no list left and fails on any create outside `lib/backup/arrival/`.
+- **Docs:** `rules/data-and-jobs.md` (Import and restore, rewritten around the registry), `fault-classes.md`.
+- **Flags:** none. Medium, medium risk.
+
+### S14.P26 — A backup is written as it is read
+
+- **Changes:** `collectUserData` holds every transcript, memory, log and chunk before the first file is written. Those four parts become page readers: `BackupReader.pages(part, read)` yields pages, and `writeJsonArrayFile` takes an async source and answers the count for the manifest. The files keep their names and format. The small parts stay as they are. What compact mode strips from a memory is stripped page by page.
+- **Needs:** P13; S13.P14 (the yielding walker); S13.P15 (reads in batches by named column). S13.P25 leaves the loops this phase rewrites alone.
+- **Closes:** none.
+- **Tests:** a backup made before and after the change holds equal files for one instance, full and compact; a page that fails is a gap and the pages already written stay; no more than one page of messages is held at a time, counted through a stubbed reader; the event loop gets a turn between pages.
+- **Gate:** `backup-reader-chokepoint.test.ts` also fails on a whole-table read of the four parts.
+- **Docs:** `rules/data-and-jobs.md`, CHANGELOG.
+- **Flags:** none. Medium, medium risk. It can run any time after its needs. Scratch pass: the time and the peak memory of a full backup, before and after. May be deferred.
+
+### S14.P27 — An import ends with the same repairs as a restore
+
+- **Runs:** after S15.P17 and before P24.
+- **Changes:** `executeImport` calls `afterDataReplaced('merge')` (S15.P17) as its last step but one, after every row is in and the memory embeddings are queued. The steps' problems become warnings of the import. `startBehind()` follows, and then the topic `all` (S6.P7), which stays last. The call is outside the strict scope, so the steps behave as they do at start-up.
+  - It runs whenever the import wrote something, also when it then failed. An import refused before anything was written runs nothing.
+  - Every caller of `executeImport` gets it: the import tool, Reset Built-in Characters, the waking of an archived character and Summon From Lore. The one exception is the seeding at first start, because the start-up phases after it run the same table. It passes `closingRepairs: { skip: reason }`; the option has no other value.
+  - The import's own calls of `reconcileStoreNames` and `reconcileChatDocumentStores` go, since both are steps of the table.
+  - An imported document store is therefore scanned and indexed at once, where today it waits for the next start. The renders of imported chats that are already queued are not queued twice, because the queue keeps one for each chat.
+  - It starts no paid work of its own. The one-time passes keep their markers after a `.qtap` import, the head-and-shoulders pass among them (S15.P3, S15.P17).
+  - A SillyTavern import does not need it: it writes through the doors that the application uses for new characters and chats.
+- **Needs:** S15.P17, S6.P7.
+- **Closes:** none.
+- **Tests first:** `__tests__/integration/lib/import/import-ends-with-repairs.integration.test.ts`: a project that arrives with no scenario folder has one, with no restart; a store that arrives is searchable once its jobs are done; a step that fails is a warning and the rest run; a failed import that wrote a store runs the table, and a refused one does not; the seed does not; the event `all` comes last; one imported chat has one render job.
+- **Gate:** `self-heals.test.ts` (S15.P17) also covers `lib/import/`: a step of the table is called there only through `afterDataReplaced`.
+- **Docs:** `rules/data-and-jobs.md`, `rules/platform.md`, `help/system-import-export.md`, CHANGELOG.
+- **Flags:** B. Small, medium risk. Scratch pass: the time of a one-character import before and after, and the longest pause of the server. May be deferred.
+
+## 7. Tests and gates
+
+| Gate | Fails on | From |
+|---|---|---|
+| `__tests__/unit/lib/backup/backup-reader-chokepoint.test.ts` | a repository call in the backup outside the reader | P13 |
+| `__tests__/unit/lib/export/export-reads-chokepoint.test.ts` | a catch in the export that goes on | P14 |
+| `__tests__/unit/migrations/carried-rows-declared.test.ts` | a migration that changes carried rows and does not say what a restore does | P15, tightened P16 |
+| `__tests__/unit/lib/backup/id-fields-guard.test.ts` | an id field that does not say what it names, or has no rule | tightened P19 |
+| `__tests__/unit/lib/backup/arrival-chokepoint.test.ts` | a row created by import or restore outside a descriptor | P20, tightened to P25 |
+| `__tests__/unit/lib/backup/arrival-registry.test.ts` | a descriptor that does not behave as it declares, or a table with no answer | P20 |
+| `__tests__/unit/lib/backup/item-picture-kinds.test.ts` | an item family missing from the picture table | P11 |
+| `__tests__/unit/lib/startup/self-heals.test.ts` (S15's) | a repair of S15's table called by an import other than through its door | P27 |
+
+Tests of failure use a real database and a real failure. The writer's older suites mocked rejections that the repositories never make; those cases are moved to the integration suites as their phases land.
+
+The full round trip is one suite, `__tests__/integration/lib/backup/round-trip-every-kind.integration.test.ts`, started in P20 and finished in P24. It fills one row of every kind, then compares backup and Replace, backup and Import as New Data, and export and import, column by column. A difference must be named by the kind's descriptor.
+
+By hand on the scratch instance: P13 (a full backup and a Replace), P14 (an export of each type), P17 (with a backup first, and the number of chats changed before and after), P22 (import over an open chat; restore with a long chat), P24 (a store with uploads, both kinds), P26 (the time and memory of a full backup), P27 (the time of a small import). Every one may be deferred.
+
+## 8. Decisions
+
+**Owner decisions that bind this spec:** D1 (the run stops at P17, a migration, and P22, a high-risk diff), D2, D3 (an issue for each item once its test fails), D4 (the defaults change), D5 (a room's schedule still decides when it runs, so an arriving one must be switched off), D6 (reads throw; §5.1 and §5.2 say what then), D7 (it binds no save here; an import is an explicit overwrite), D10 (a folder store's uploads still travel as blobs), D11 and D14 (closed files keep their recorded reason; the repairs of P15 that close files run before S9.P13's, which records it), D12, D15 (P17 and P22 are committed only through the coordinator).
+
+**Settled in this spec:**
+
+1. **A backup that cannot read something is made, and names it. An export that cannot read something fails.** A backup of a damaged instance is better than none, and its restore can refuse. An export has nobody to ask. Overrule before P13.
+2. **One damaged row is enough to make a Replace ask.** The person can accept the loss, and accepting is one tick. Damage to search data does not ask. Overrule before P13.
+3. **An export leaves a damaged row out and counts it**, where failing would mean a chat with one bad line could never leave. Archiving a character does refuse, because it deletes afterwards. Overrule before P14.
+4. **Export All leaves out an owner whose store cannot be read, and says so in the file; a selected one fails the export.** Overrule before P14.
+5. **Importing memories adds only those not already here, on every strategy but Duplicate.** The audit recommended it, and the help says Skip keeps what you have. An edited memory is kept as edited. Memories that a reset is about to retire do not count as here. Overrule before P8.
+6. **A memory's chat and project are kept when they are here, or when a character is woken, and cleared otherwise.** An id that names nothing here would only change what recall takes for the same project. Overrule before P1.
+7. **A tag of the same name is the same tag.** Names are unique in the database. Numbering them, as profiles are, would make two tags where the person sees one. Overrule before P7.
+8. **An imported chat keeps the file's dates**, for `.qtap` and SillyTavern alike, as a restore does. It will not be at the top of the list. Overrule before P3.
+9. **Seed files are dated now.** Their dates are ours, not the person's. Overrule before P1.
+10. **Imported chats are indexed at once in the backfill lane.** It costs embedding calls that the daily sweep would make anyway. Overrule before P3.
+11. **An imported room arrives with its schedule switched off. A Replace keeps the schedule and ends the run.** A copy must not spend money by itself. Overrule before P5.
+12. **A store overwrite replaces contents only between two database stores.** Overrule before P9.
+13. **SillyTavern chats already here are mended by a migration.** The other way is to let a turn use `lateJoinCutFor`. That would leave two rules for one question in the busiest path. Overrule before P17.
+14. **The first line's date is the seats' date.** Giving the seats access to the history would work too, but would also give it to them for ever, through a removal and a return. Overrule before P2.
+15. **A failed SillyTavern import deletes the characters it made.** Nothing else can have used them yet. The chat goes first, with the lines that had landed: the transcript is written in batches, not in one transaction, so that a long one does not stop the server. Overrule before P4.
+16. **Id types accept a plain string.** A strict brand would touch most files in the application for little more safety. Overrule before P18.
+17. **What an id names is in the schema; what becomes of it is in the table.** Schemas are read by the web app and must not know about restore. Overrule before P18.
+18. **A manifest lists the repairs an instance has had, not its whole migration ledger.** The list is short and means one thing. Overrule before P15.
+19. **All 85 older migrations that rewrite rows are judged.** Stopping at a version would leave the gate with a hole and a guess. Overrule before P16.
+20. **Descriptors live in `lib/backup/arrival/`, not beside each repository.** They need the insert policy and the job queue, which are above the repositories. Overrule before P20.
+21. **An import does not stop background jobs.** The audit recommended that it should. S11.P22 opens the exclusive scope for a Replace and a full wipe only: an import adds rows and can be long. What an import must not have running, an arriving room, is switched off instead. Overrule before P5.
+22. **Going back after a failed restore is S11.P23's**, by a copy taken first, which is what the audit recommended. Overrule before S11.P23.
+23. **An import ends with the repairs that a restore ends with.** It costs a pass over the instance after each import, and no model call. Without it, what an import brings is put right only at the next start. Overrule before P27.
+24. **A table with no arrival says why.** A list that names only the tables that travel cannot tell a decision from an oversight. Overrule before P20.
+
+## 9. Outcome
+
+Nothing has landed yet.

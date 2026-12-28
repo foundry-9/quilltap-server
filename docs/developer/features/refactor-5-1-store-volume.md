@@ -1,0 +1,705 @@
+# Refactor 5.1 — Document stores: one interface, one path type (S8)
+
+**Status:** Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
+
+Line numbers drift. Find each site by file and symbol before editing.
+
+## 1. The problem
+
+A document store is one of two kinds. A **database store** keeps its files in the mount-index database. A **folder store** (`filesystem` or `obsidian`) keeps them on disk, with an index entry for each, and can also keep uploads in the database. This document calls such an upload a **held upload**. Four things are missing.
+
+Counts are matching lines from `rg` over the `.ts` files in `lib/` and `server/`, taken 2026-12-28. Tests and lines that begin with a comment mark are left out. "Store code" means `lib/mount-index`, `lib/documents`, `lib/doc-edit`, `lib/file-storage` and `lib/files`.
+
+**A path has no type.** A path as typed, cleaned, absolute, with links followed, and as spelled by the index are all `string`.
+
+| Finding | Count |
+|---|---|
+| Parameters or fields declared `relativePath`, `sourcePath`, `destPath`, `filePath`, `folderPath`, `fromPath` or `toPath: string` | 625 in 203 files |
+| Calls of `normaliseRelativePath` | 50 lines in 15 files (the pattern also matches its declarations) |
+| Rules for "these two paths are one" | 3: `foldStorePath` (ASCII letters, the index's rule), `foldDiskPath` (Unicode form and all letters, a disk's rule at its widest), bare `toLowerCase()` |
+| `relativePath.toLowerCase()` | 41 lines in 25 files (some are harmless tests of an extension) |
+
+[document-stores.md](../rules/document-stores.md) forbids the third rule. No gate holds it.
+
+**"What is here" is asked fourteen ways.** `statDocument` (15 call lines), `uploadedFileAt` (9), `pathTaken` (8), `destExists` (7), `findHeldUpload` (7), `findFileEntry` (6), `isPathHeld` (5), `findUploadHoldingPath` (5), `documentExists` (4), `findIndexedEntry` (4), `findUploadApartFromDisk` (4), `uploadHoldingPath` (3), `isAtPath` (3), `heldAgainstCreate` (1). Each was right for its first caller. Under them, store code calls some repository's `findByMountPointAndPath` directly on 87 lines in 24 files.
+
+**The kind of store is an `if` in every operation.** `mountType` is compared on 118 lines in 60 files. Store code tests for the kind (that comparison, `isFilesystemMount(`, `isDatabaseBacked(`, `sourceIsFs`, `destIsFs`, `storeWriterOwnsChunking(`) on 146 lines in 32 files; `file-ops.ts` alone has 31. `isFilesystemMount` is defined four times and `isDatabaseBacked` twice. A move has four arms, so a rule added to one arm is missing from the others.
+
+**The check and the change are separate, and the answer of the change is dropped.** What each writer can be told to expect:
+
+| Writer | "Only if free" | "Only if unchanged" |
+|---|---|---|
+| `linkDocumentContent` | yes | yes |
+| `linkBlobContent` | no | only in the private `writeBlobLink` |
+| `linkFilesystemFile` | no | no |
+| `deleteWithGC`, `moveLink`, `addLinkAt` | the unique index, for the last two | no |
+| `writeFsFileBytes` | yes | no |
+| `writeFileWithMtimeCheck` | yes | yes, behind a lock no other writer takes |
+
+"Taken" is spelled five ways: `'destination-taken'` (23 lines), `'DEST_EXISTS'` (18), `'PATH_TAKEN'` (9), `pathTaken: true` (5) and `created: false`. `DatabaseStoreError('CONFLICT')` means both "taken" and "changed". `isWriteConflict` in `lib/documents/core/write.ts` recognizes a conflict by its message.
+
+**The filed issues this explains.**
+
+- Two kinds of store and of content: #1131, #1140, #1144, #1145, #1146, #1147, #1148, #1154, #1157, #1158, #1161, #1164.
+- One path with several spellings: #147, #224, #1034, #1126, #1134, #1135, #1137, #1138, #1141, #1150, #1151, #1156.
+- A write with no precondition, or a delete that comes first: #443, #942, #1090, #1101, #1109, #1139; and, for imports, #968, #1019, #1020, #1099.
+
+## 2. Goal
+
+- `StorePath` and `StoreKey`, branded types made in one module.
+- `lookAt(store, path)`: one strict answer about a place. Symbolic links are resolved there once, into an entry and a target.
+- `StoreVolume`, with `DatabaseVolume` and `FolderVolume`. Held uploads are private to the second.
+- `put`, `remove`, `move` and `replace` take a required precondition and answer one union.
+- One `placeContent` under the four link writers.
+- A replace that stores the new file before it lets the old one go.
+- One lock for every change to a folder store's disk.
+- A contract suite that runs each case on both kinds.
+
+## 3. Non-goals
+
+- **S1:** reads that throw on failure (S1.P16, S1.P24), and writes that no longer answer a fallback for their own failure (`withRawDb`, `queryJoined`, `deleteWithGC`: S1.P12). The volume reads through what S1 provides.
+- **S2, S3:** `updateIf`, patch-only updates, and the transaction door that `placeContent` runs in (S3.P13). S2's `DocumentWriteMode` (S2.P14) says what a document write assumes until `Expect` replaces it here (§5.4).
+- **S4:** the job child's refusal of store writes (S4.P18), and the deletion of its replay rules and overlays (S4.P19, S4.P20). There is no job-child implementation of the volume.
+- **S9:** the store lease, index writing (chunks, extracted text, scans), why a file is closed, conversions, and every schema change, including a case-insensitive index on folder paths. This spec has no migration and no new table.
+- **S10:** document verbs, their gates, announcements and tool text. **S5:** the 409 answer that carries the current text (S5.P22), and the expected values of the item, prompt and scenario editors, which reach the store through `Expect` (S5.P23 and after).
+- **S11:** what else goes when a thing is deleted, and the swap of a whole store on an overwriting import (`swapStoreContents`, S11.P8), which S9.P12 moves behind the index writer. **S14:** import and restore. No phase here edits `lib/backup/restore/restore.ts`. **S16:** the CLI's previews, which are made from a `Place` (S16.P14, after S8.P28).
+- **A project's legacy directory**, which is in no store, keeps its code in `path-resolver.ts`.
+- **Directory sync** keeps its own planner and its own writer of the disk (`sync/apply-disk.ts`). It is fixed in §5.1 and is not rebuilt on the volume.
+- **Writers outside Quilltap.** Another program can still save a file between a check and the next system call. Node has no call that closes that gap.
+- Private findings: see `.claude/plans/`.
+
+## 4. Known state
+
+**Read in the code at `HEAD`:**
+
+- `linkDocumentContent` checks "only if free" and the modification time inside its own transaction. `writeBlobLink` already checks a modification time there, but the public `linkBlobContent` does not pass one.
+- `storeMountFile`'s `collisionStrategy: 'overwrite'` keeps the link id. Two uploads and two bridges delete first instead.
+- `writeFileAtomic` writes a checked temporary file and renames it. A forced replace uses it; an ordinary save does not.
+- `moveFileOnDisk` refuses to remove a source that changed during the move. Moves between a folder and a database do not go through it.
+- `doc_mount_file_links` has a unique index on store and path, ASCII case folded. No index covers a file and a folder with one path.
+- `doc_mount_points` and the link and folder tables are in one database, so one transaction can ask about all three.
+
+**Not established.** No item was reproduced. Each gets a failing test first; an item whose test passes on `HEAD` is struck.
+
+### Items
+
+| Id | Severity | Fault | Site | Evidence | Phase |
+|---|---|---|---|---|---|
+| L158 | high | Moving a file between a folder and a database store deletes an edit saved during the move | `lib/mount-index/file-ops.ts` `moveFileUnpublished`, `moveFilesBetweenStorage`, `deleteAtSource` | traced | S8.P2 |
+| L159 | high | Replacing a file by upload deletes the original before the new one is stored | `server/routes/v1/files/shared.ts` `saveFileEntry`; `lib/chat-files.ts` `uploadChatFile` | traced | S8.P4 |
+| L160 | medium | Deleting, copying or moving a folder also takes files from a folder whose name differs only in case | `lib/mount-index/folder-ops.ts` `under`, `readFolderTree`; `folder-store-index.ts` `moveFolderRows` | traced | S8.P1 |
+| L161 | medium | In a database store a file and a folder can share one path, and files can lie below a file | `file-ops.ts` `isAtPath`; `database-store.ts` `moveDatabaseFile`, `copyDatabaseFile`, `createDatabaseFolder`, `moveDatabaseFolder`; `folder-paths.ts` `ensureFolder` | traced | S8.P7 |
+| L162 | medium | An ordinary save to a folder store truncates the file before writing it | `lib/doc-edit/path-resolver.ts` `writeFileWithMtimeCheck`; `file-ops.ts` `writeFsFileBytes` | traced | S8.P12 |
+| L163 | medium | The check that a file has not changed is ignored when the file is an upload | `lib/mount-index/store-file.ts` `storeMountFile` | traced | S8.P3 |
+| L164 | medium | Creating a file without overwrite can replace one that arrived meanwhile in a database store | `store-file.ts` `storeMountFile`; `file-ops.ts` `writeDestBytes` | traced | S8.P3 |
+| L165 | medium | Directory sync silently leaves out one of two store files whose names differ only in the case of an accented letter | `lib/mount-index/sync/walk-store.ts` `walkStore` | traced | S8.P6 |
+| L166 | medium | A folder move in a database store can stop halfway, leaving files at their old paths | `database-store.ts` `moveDatabaseFolder` | traced | S8.P11 |
+| L167 | medium | "Replace" in the chat upload takes the file away from the other chats that used it | `lib/chat-files.ts` `uploadChatFile` | traced | S8.P4 |
+| L168 | medium | Replacing a file by upload orphans everything that referred to it | `lib/files/overwrite-utils.ts` `findAndPrepareOverwrite`, `removeReplacedStoredFile` | traced | S8.P4 |
+| L169 | low | In an autonomous room, a folder differing only in accented case is taken for one the job already used | `folder-paths.ts` `ensureFolder` | traced | S8.P1 |
+| L170 | low | A broken symbolic link holds its path in a folder store and cannot be deleted | `file-ops.ts` `isAtPath`, `deleteFileUnpublished`; `lib/documents/core/delete.ts` `deleteDocument` | traced | S8.P8 |
+| L171 | low | Three album saves never check whether the store may be written | `lib/photos/save-image-to-album.ts`, `user-gallery-service.ts`, `character-gallery-service.ts` | traced | S8.P9 |
+| L172 | low | A hard link can be reported when only an independent copy was made | `database-store.ts` `copyDatabaseFile`; `file-ops.ts` `linkFileUnpublished` | traced | S8.P10 |
+
+### Further candidates, unverified
+
+The phase named tests each one first. If the test passes, nothing is done.
+
+| Candidate | Site | Where it is tested |
+|---|---|---|
+| A disk move whose index step then fails is reported as a plain failure, though the file has moved | `file-ops.ts` `updateLinkLocation`; `core/move.ts` `renameDocument` | S8.P26 |
+| A recursive delete, or a move to another store, is refused for a `.DS_Store` | `folder-ops.ts` `unindexedFilesUnder` | S8.P27 |
+| A read pairs old text with a new modification time when a save lands between the two calls | `path-resolver.ts` `readFileWithMtime`; `read-file.ts` | S8.P25 |
+| A failed listing reads as an empty folder, so its row is deleted | `folder-paths.ts` `folderHasContents` | S1.P24, which owns it. S8.P27 keeps the case in the contract suite |
+| A moved or copied link keeps the folder's spelling as typed, not as stored | links repository `moveLink`, `addLinkAt` | S8.P21 |
+
+## 5. Design
+
+All new files are under `lib/`. Their layers follow from `architecture/layers.json`: `lib/paths` is core, `lib/database` is data, `lib/mount-index`, `lib/files` and `lib/photos` are domain. No new top-level entry is needed.
+
+### 5.1 The fixes that come first (S8.P1 to S8.P12)
+
+**Which files are in a folder (L160, L169).** New `lib/mount-index/folder-members.ts`:
+
+```ts
+/** Answers whether a path of the index lies in this folder. */
+export async function membersOf(store: DocMountPoint, folder: string): Promise<(path: string) => Promise<boolean>>
+```
+
+A path is inside by the index's own rule (`isInsideStoreFolder`). For a database store that is the whole answer. In a folder store, a path whose folder part is spelled in other ASCII letters needs one more question, since `Lore` and `lore` can be two directories. The disk is asked whether they are one (`isAnotherFileOnDisk`), once per spelling. Where neither is on disk, the index's rule decides.
+
+- `under`, the `known` sets and `intoItself` in `folder-ops.ts` use it.
+- `moveFolderRows` runs after the directory has moved. There, a folder that still stands on disk under the other spelling, and is not the destination, is another folder, and its rows stay. S9.P11 leaves this function's comparison alone: it is fixed here.
+- `ensureFolder`'s memo in the job child is keyed by `foldStorePath`.
+- `samePathIgnoringCase` in a forced or plain copy asks the disk too. This lets `café.md` be copied to `CAFÉ.md` where they are two files. A copy that differs only in ASCII case stays refused: the index has one row for both names.
+
+**A move checks its source before removing it (L158).** `readSourceBytes` answers what it read with the bytes: device, inode, size and nanosecond time on disk, or link id, content id and caption time in the database. On disk it takes the `stat` before and after the read, and reads once more if they differ.
+
+`deleteAtSource` then removes only that:
+
+- On disk, through `unlinkUnchanged(abs, seen)`, exported from `move-file-on-disk.ts` and shared with `removeSource`.
+- In the database, through `deleteWithGC(linkId, origin, { onlyIf: { fileId, descriptionUpdatedAt } })`. The check is inside the transaction and the answer gains `changed: true`. The content id names the bytes, so a save made meanwhile always changes it.
+
+A changed source throws `FileOpError('CONFLICT')`. The existing code then takes the copy back, and the newer text stays at the source. In a folder move, files that have already moved stay moved and the error names them, as today. Until S4.P18, a move in the job child sends the expectation as an argument of the buffered delete, and a refusal there keeps both files.
+
+**Uploads take both preconditions (L163, L164).** `linkBlobContent` gains the overloads `linkDocumentContent` has: `createOnly` answers `{ pathTaken: true }`, and `expectedMtime` answers `{ mtimeConflict: true, currentMtime }`. `storeMountFile` then:
+
+- passes `createOnly` for `error-if-exists` without `force`, for text and for uploads alike, and answers `DEST_EXISTS` when the path was taken;
+- passes `createOnly` for `unique-suffix` too, and picks the next free name if the path was taken;
+- passes `expectedMtime` for uploads, and in a folder store asks `findHeldUpload` when no file is on disk;
+- answers the link's stored `lastModified` as `mtime`, not `Date.now()`. Without this, a client's second save would be refused.
+
+**Replace by upload (L159, L167, L168).** New `lib/files/replace-stored-file.ts`:
+
+```ts
+export async function replaceStoredFile(linkId: string, input: {
+  content: Buffer; contentType: string; filename: string;
+  category: FileCategory; addSubjects: readonly string[]; addTags: readonly string[];
+}): Promise<StoredBlob>
+```
+
+It writes the new bytes onto the link that is there, in the store where that link is. The id stays, so every message, chat, character and project that used the file shows the new one. If the write fails, nothing has changed.
+
+- `linkBlobContent` and `storeMountFile` gain `onto: linkId`: write to this link and, when the stored name has to change (`map.webp` replaced by `map.pdf`), move the link to a free name in the same transaction.
+- What is kept: the id, subjects, tags, hard-link group and folder. What the upload adds: its own subjects, tags and category.
+- What goes: the caption, dimensions and generation record, because they describe the old picture. A new picture is described again, as any upload is.
+- A file on disk is replaced where it stands. It cannot change its name this way, so such a request is refused and the dialog offers **Keep Both**. When the bytes are the same, only the subjects and tags are added.
+- Old thumbnails are removed after the write.
+- A store that refuses writes refuses the upload with its usual `409`. Today a chat upload could go on into another store.
+
+`findAndPrepareOverwrite` becomes `findOverwritten`, which only looks. `removeReplacedStoredFile` is deleted.
+
+**The two other delete-first writers.** `writeCharacterAvatarToVault` (`kind: 'main'`) wants a new id for a new portrait. `linkBlobContent` gains `mintNewLink: true`, which adds the new link and removes the old one in one transaction. `writeConversationSummaryToVaults` writes the new summary first, then deletes the earlier ones at other paths. An earlier summary already at the wanted path is written over and does not count as another conversation's.
+
+**Sync names what it leaves out (L165).** `walkStore` answers `collisions`, as `walkDisk` does. The first entry for a key stays and the second is named. The run reports it and holds that path on both sides (`HeldPaths`). The fold used by the planner and the manifest does not change, because saved manifests are keyed by it.
+
+**One path is a file or a folder, not both (L161).** `assertRoomInStore(mountPointId, path, as: 'file' | 'folder')` in `folder-paths.ts` serves database stores. For a file, no folder may have the path; for either, no file may be at a folder above it; for a folder, no file may have the path. The answer is `DatabaseStoreError('PATH_TAKEN')`, mapped to 409. `moveDatabaseFile`, `copyDatabaseFile`, `writeDatabaseDocument`, the database branch of `storeMountFile`, `createDatabaseFolder`, `moveDatabaseFolder` and `ensureFolder` ask it.
+
+- It is asked only when a new link or folder is made. A file already in such a pair can still be saved, moved away or deleted.
+- An imported file that is refused is filed under the next free name, with a warning. A restore writes rows as they were and does not ask, so a pair in a backup comes back as a pair.
+- The Almanack's Scriptorium section lists the pairs a store already has. None is renamed.
+
+S8.P22 moves the check inside the transaction.
+
+**A broken link can be deleted (L170).** `deleteFileUnpublished` asks `lstat` through `isPathHeld`. `deleteDocument` treats a path with an `entryPath` and nothing behind it as a link, and deletes the link. A link whose text leads out of the store is still refused.
+
+**Album saves ask the guard (L171).** `runAlbumSave` in `lib/photos/album-picture.ts` takes `{ door, allowDisabled }` and asks `guardStoreWriteById` before the work and again inside its lock. S8.P9 owns this call; S10.P8 later adds the question about an archived owner to the guard itself. The user's gallery and a character's own album pass `allowDisabled: true`, as the other writers of those two stores do. `saveImageToAlbum`, whose store comes from the request, does not, so a disabled store refuses it. Its two routes answer the refusal with `storeRefusalResponse`; `album-save-bridge.ts` and the photo tool pass the message on.
+
+**A hard link is one or it fails (L172).** `addLinkAt` gains `bindGroup`, and binds in the transaction that adds the link. For files on disk, a link that could not be bound is removed again with its entry, and the call fails with `VERIFY_FAILED`. A hard link that leads to the source's own entry still needs no group. `bindLinkGroup` stays for `hard-link-names.ts` and the importer; the importer warns when it answers null.
+
+**A folder move is one transaction (L166).** `docMountFileLinks.moveFolderTree(mountPointId, from, to)` reads the folder's rows and links inside the transaction, so a failed read throws. It updates them, re-derives each file's policy, and answers the list of moves. Events are sent after the commit. It is parent-only: the job child keeps today's loop, whose writes are already applied as one batch, until S4.P18 refuses it there.
+
+**An ordinary save cannot lose the old text (L162).** New `lib/mount-index/disk-write.ts` with `writeOverFile(abs, bytes)`, used by `writeFileWithMtimeCheck` and by the plain arm of `writeFsFileBytes`:
+
+| The file | How it is written |
+|---|---|
+| Not there | An exclusive create for `createOnly`; otherwise a temporary file and a rename |
+| One name | `writeFileAtomic` at the file's real path, with the old file's permission bits and owner. A symbolic link stays a link |
+| Several names (hard links) | In place, so that the other names keep the same bytes. A safety copy is made beside it first, and put back if the write fails |
+| Its folder takes no new files (`EACCES`, `EPERM`, `EROFS`) | In place, with the old bytes held in memory and put back if the write fails |
+
+- If the safety copy cannot be made because the disk is full, nothing has been touched and the save fails.
+- If putting it back fails, the copy stays and the error names it.
+- After a crash the copy stays too, as a dot-file ending `.qtkeep`. The next scan logs it. Nothing deletes it.
+- A replaced file is a new file to the operating system. It loses extended attributes, such as Finder tags. Its creation date is set back where the system allows, with the same two steps as `sync/apply-disk.ts`.
+
+### 5.2 The path types
+
+`lib/paths/store-path.ts` (core, no Node imports beyond `path/posix`, usable in the browser):
+
+```ts
+export type StorePath = string & { readonly [storePath]: true }  // clean, relative, no '..'; '' is the root
+export type StoreKey  = string & { readonly [storeKey]: true }   // for ===, Map and Set
+export function parseStorePath(raw: string, opts?: { allowRoot?: boolean }): StorePath
+export function storePathOfRow(row: { relativePath: string } | { path: string }): StorePath
+export function storeKey(path: StorePath): StoreKey              // the index's rule: ASCII letters folded
+export function sameStorePath(a: StorePath, b: StorePath): boolean
+export function isInsideStoreFolder(p: StorePath, folder: StorePath): boolean
+export function parentOf(p: StorePath): StorePath
+export function nameOf(p: StorePath): string
+export function joinStorePath(folder: StorePath, name: string): StorePath
+export function rebaseStorePath(p: StorePath, from: StorePath, to: StorePath): StorePath
+```
+
+- `normaliseRelativePath` becomes `parseStorePath`, with the same behavior. `canonicaliseDocEditPath` keeps its stricter refusals and answers a `StorePath`.
+- `StoreKey` is the same for both kinds, because both use one index. Whether two spellings are one file on a disk is a question for `lookAt`, never for a key.
+- `foldDiskPath` stays in `same-disk-file.ts`, for code that is about to ask the disk.
+- `store-path-fold.ts` and `relative-path.ts` go. `FileOpError` moves to `lib/paths/file-op-error.ts`, because the parser throws it. The two baseline entries from repositories to `store-path-fold.ts` go too.
+- `lib/cli-core/index.ts` exports `parseStorePath`, `storeKey` and `isInsideStoreFolder`. The CLI's `cleanStorePath`, which S16.P1 keeps, then calls `parseStorePath`.
+- These three moves are this spec's. S17.P23 leaves the path fold, the path cleaner and `FileOpError` out of `lib/store-rules/`.
+
+A `StorePath` can be passed where a `string` is wanted, but not the reverse. So conversion can go from the bottom up, one directory at a time.
+
+**Gate:** `__tests__/unit/lib/paths/store-path-chokepoint.test.ts` fails on a cast to `StorePath` or `StoreKey` outside the module, on a second function that cleans a store path, and on `toLowerCase()` applied to a store path. The last has an allowlist with a reason for each file (a test of an extension, a search filter). A listed file with nothing to excuse fails too.
+
+### 5.3 What is at a place
+
+`lib/mount-index/volume/look.ts`:
+
+```ts
+export async function lookAt(store: DocMountPoint, path: StorePath): Promise<Place>
+
+export interface Place {
+  readonly storeId: string
+  readonly asked: StorePath
+  readonly entry: StorePath          // linked folders followed, a link at the end not
+  readonly target: StorePath | null  // every link followed; null when it leads nowhere or out of the store
+  readonly occupant: Occupant        // what a move or a delete acts on
+  readonly source: ReadSource        // what a read or a write in place reaches
+  readonly row: DocMountFileLinkWithContent | null
+  readonly version: StoreVersion | null
+  readonly below: StorePath | null   // a file or upload above the path, so no folder can be made
+  readonly twin: StorePath | null    // an upload whose name differs only in accents or accented case
+}
+
+export type Occupant =
+  | { kind: 'none' }
+  | { kind: 'document' | 'upload' | 'file' }
+  | { kind: 'folder'; onlyRows: boolean }
+  | { kind: 'link'; leadsTo: 'file' | 'folder' | 'nowhere' | 'outside' }
+
+export type ReadSource = { kind: 'none' } | { kind: 'row'; linkId: string } | { kind: 'disk' }
+```
+
+`occupant` and `source` differ in the cases that caused the link issues. At a symbolic link the occupant is the link and the source is the file it leads to. At an upload whose folder has since become a link, the occupant is the upload and the source is the file on disk.
+
+- **It is strict.** A read that fails throws. When nothing is found in a folder store whose own folder is away, it throws the `CONFLICT` of `assertStoreFolderReachable`. "Nothing there" always means that.
+- **Links are resolved here and nowhere else.** `look.ts` uses `resolve-inside.ts` and today's code from `indexed-place.ts`. Every kind of link that works today goes on working.
+- **It never answers a policy.** Which paths a character may see stays with `lib/doc-edit` and S10. Those rules get `asked`, `entry` and `target`, the three paths they ask about now.
+
+Pure functions in `volume/place.ts` replace the fourteen questions:
+
+| Function | Replaces |
+|---|---|
+| `isFree(place)` for a new file: no occupant, `below` or `twin` | `destExists`, `pathTaken`, `uploadHoldingPath`, `findUploadHoldingPath`, `isPathHeld` |
+| `isFreeForNewText(place)`: as above, but a row whose file is gone from disk does not hold the path (#1090) | `heldAgainstCreate`, `documentExists` |
+| `entryOf(place)`: the row a move, copy or delete acts on | `findIndexedEntry`, `findFileEntry`, `findUploadApartFromDisk` |
+| `uploadAt(place)` | `uploadedFileAt`, `findHeldUpload` |
+| `occupant.kind` | `statDocument`, `isAtPath` |
+
+`moveFileOnDisk` and `moveFolderOnDisk` keep their own last check, which must stand next to the system call.
+
+S16.P14 makes the CLI's plans from a `Place`. It does not move the old questions to a file of their own, because S8.P19 deletes them.
+
+A folder's listing is read once per operation: `lookAll(store, paths)` shares it, so an operation on a folder of thousands of files does not list the store for each.
+
+### 5.4 The interface
+
+`Expect`, `Refused`, `StoreVersion` and `OverwriteReason` are in `lib/database/repositories/doc-mount-expect.ts` (data), because `placeContent` takes them. `lib/mount-index/volume/types.ts` re-exports them and holds the rest:
+
+```ts
+export type Expect =
+  | 'absent'                       // nothing may be there
+  | { any: OverwriteReason }       // whatever is there, and why that is right
+  | { version: StoreVersion }      // the file I read
+  | { mtime: number }              // the same, from a client that holds only a time
+
+export type Refused =
+  | { ok: false; why: 'taken'; by: StorePath }
+  | { ok: false; why: 'changed'; current: StoreVersion }
+  | { ok: false; why: 'gone' }
+
+export type Outcome<T> = ({ ok: true } & T) | Refused
+
+export interface StoreVolume {
+  readonly store: DocMountPoint
+  look(path: StorePath): Promise<Place>
+  read(place: Place): Promise<{ bytes: Buffer; version: StoreVersion }>
+  put(path: StorePath, content: NewContent, expect: Expect): Promise<Outcome<Stored>>
+  replace(place: Place, content: NewContent, expect: Expect, opts: { identity: 'keep' | 'new' }): Promise<Outcome<Stored>>
+  remove(place: Place, expect: Exclude<Expect, 'absent'>): Promise<Outcome<{ removed: Occupant }>>
+  move(place: Place, to: StorePath, expect: Exclude<Expect, 'absent'>): Promise<Outcome<Stored>>
+  link(place: Place, to: StorePath, opts: { bindGroup: boolean }): Promise<Outcome<Stored>>
+  makeFolder(path: StorePath): Promise<Outcome<{ made: StorePath[] }>>
+  removeFolder(place: Place): Promise<Outcome<{ removed: Occupant }> | { ok: false; why: 'not-empty' }>
+  moveFolder(place: Place, to: StorePath): Promise<Outcome<{ moves: MovedFile[] }>>
+  list(folder: StorePath): Promise<VolumeEntry[]>   // strict; includes held uploads and folders that are only rows
+}
+
+export function openVolume(store: DocMountPoint): StoreVolume
+```
+
+- **The precondition is required.** A caller that means "whatever is there" says so with a reason, and a reviewer can see it. The reasons are S2's (`derived-copy`, `whole-by-request`, `seed`), and one is added for a removal: `delete-by-request`, when a person or the delete of a whole thing takes what is there. S2.P19 has already removed `unreviewed`. A caller that looked at the place first holds its version and sends that.
+- **This is the one shape for a store precondition.** S9's index writer takes `Expect` and answers `Refused` (S9.P10). S2's `DocumentWriteMode` becomes a wrapper that maps onto it, and goes in S8.P32: `createOnly` is `'absent'`, `ifMtime` is `{ mtime }`, `overwrite` is `{ any }`. S2's rule that a changed file which was deleted is not made again stays, and is the answer `gone`.
+- **A refusal is an answer; everything else throws.** `taken`, `changed` and `gone` are the only refusals that depend on timing. A bad path, an unsuitable name, an unreachable or closed store and a disk error are a `FileOpError`.
+- **`StoreVersion`** is opaque to callers, and is plain JSON, so that a plan can carry it to a client and back (S16.P19). It has two parts. The entry part is the link id, content id and dates, or nothing when there is no entry. The disk part, in a folder store, is device, inode, size and time. The repository checks the entry part inside its transaction. The volume checks the disk part under its lock. `versionOfRow(row)` makes one from an entry alone, for the index writer.
+- **`Stored`** carries the path really used, the link id, hash, size, type, `converted` and the new version.
+- **`NewContent`** carries bytes, the type and name given, an optional caption, and `closedAs`. It also carries how to treat the bytes: `as: 'auto' | 'upload'`, `normalizeImages`, `extractText`.
+
+What stays above the volume: the guard for a closed store (its callers ask, as now), the Inventory title lint, announcements, open documents and realtime publishing. What stays beside it: indexing, which `put` and `move` hand to today's functions until S9.P10 to S9.P12 replace them with the index writer. The volume does not take a lease itself until S9.P8, when `openVolume` takes the leased store.
+
+**Slow work comes before the check.** `put` converts a picture before it takes the lock or opens the transaction. The precondition is checked with the write, never before the conversion.
+
+### 5.5 The database volume and `placeContent`
+
+`lib/database/repositories/doc-mount-place-content.ts` (data) holds one synchronous function. It runs inside the caller's transaction: S3's transaction door on the mount index (S3.P13).
+
+```ts
+export function placeContent(db: SyncDb, input: {
+  at: { mountPointId: string; relativePath: StorePath }
+  content:
+    | { kind: 'text'; text: string; sha256: string; fileType: TextFileType }
+    | { kind: 'bytes'; data: Buffer; sha256: string; storedMimeType: string; fileType: BlobFileType }
+    | { kind: 'on-disk'; sha256: string; size: number; fileType: FileType }
+    | { kind: 'same-as'; linkId: string; bindGroup: boolean }
+  expect: Expect
+  onto?: string                    // write to this link, wherever it is
+  facts?: LinkFacts                // caption, given name and type, closedAs, dates
+}): PlaceResult
+```
+
+It does these steps, in this order, for every writer:
+
+1. Find the folder and make missing ones, in their stored spelling.
+2. Check `expect`, and in a database store check that no folder or file is in the way.
+3. Find or make the content row.
+4. Insert or update the link.
+5. Work out the policy flags.
+6. Retire text and chunks that came from other bytes.
+7. Carry the write to the names of a hard-link group.
+8. Collect a content row nothing holds any more.
+
+`linkBlobContent`, `linkDocumentContent`, `linkFilesystemFile` and `addLinkAt` keep their names and shape the arguments. Where the four differ today, the difference is stated at one place inside the function:
+
+| Rule | Text, bytes | On disk | Same as another link |
+|---|---|---|---|
+| The path's spelling | the row's own | the disk's | the folder's stored one |
+| Flags when nothing is said | from the text | open | the source's, then the new path's |
+| Group members | written too | left to the indexer | not in one, unless asked |
+
+`moveLink` uses steps 1, 2 and 5. The policy step runs inside the copy's transaction. Text written over a kept picture with an album record still changes the picture's bytes and leaves the record (`findPictureRecordLink`).
+
+A row that closes a file keeps closing it. The order and the strictest-wins rule of `strictestPolicy`, `memberPolicy` and `flagsToClose` are carried over as they are. S9.P13 replaces the flags with reasons.
+
+The rule for bytes that only the database holds stays in the repository. `HeldUploadError` and `replacesUpload` (S9.P2) are carried into `placeContent` as they are, and `Expect` does not take their place.
+
+**Gate:** `__tests__/unit/lib/mount-index/place-content-chokepoint.test.ts` fails on SQL outside this file and the links repository that inserts into `doc_mount_file_links`, or sets `fileId`, `relativePath` or `mountPointId` on it. At the end of S8.P21 there is one `INSERT` into that table and one into `doc_mount_files`; today there are four and three. `swapStoreContents` (S11.P8) sets `mountPointId` for a whole store in one transaction. It is on the allowlist with that reason until S9.P12 moves it behind the index writer.
+
+`DatabaseVolume` (`volume/database-volume.ts`) is then thin. It takes over the bodies of `database-store.ts`'s write, delete, move, copy and folder functions, which stay as named wrappers for the 19 files that call `writeDatabaseDocument`.
+
+### 5.6 The folder volume
+
+`volume/folder-volume.ts`, with two private modules.
+
+**`volume/disk-file.ts` is the only code that changes a file or folder of a folder store.** It holds the calls now in `file-ops.ts`, `folder-ops.ts`, `scanner.ts` (`createFilesystemFolder`) and the store arm of `path-resolver.ts`. It uses `disk-write.ts` and `move-file-on-disk.ts`.
+
+**`volume/held-uploads.ts`** holds the uploads a folder store keeps in the database. No data moves and no upload is written to the folder. Nothing outside `volume/` may ask whether a file is a held upload. Code that reads or deletes one goes through `read` and `remove`. An explicit upload to the database (`assetStorage: 'database'`) is `NewContent.as: 'upload'`, which the folder volume files there and the database volume keeps as bytes.
+
+**One lock.** `lib/utils/shared-lock.ts` (core) adds a lock with two modes per key, on the same `processSingleton` rules as `createKeyedLock`:
+
+```ts
+export function createSharedLock(name: string): {
+  shared<T>(key: string, fn: () => Promise<T>): Promise<T>
+  exclusive<T>(key: string, fn: () => Promise<T>): Promise<T>
+}
+```
+
+`volume/disk-lock.ts` builds the disk lock from it:
+
+- A change to files holds the store in shared mode and each file by the `foldDiskPath` of its real path. Two files are locked in sorted order, so two moves cannot wait for each other.
+- A change to a folder holds the store in exclusive mode. A waiting exclusive holder goes before later shared ones, so saves cannot starve it.
+- The order is fixed: S9's lease, then this lock (the store, then files), then `withIndexPathLock`, then the database transaction. Nothing inside a lock takes one further out.
+- No conversion of a picture, model call or request to another process runs inside it. The wait is logged after 5 seconds.
+
+S9's lease (S9.P7) stands beside this lock and does not replace its store level. They answer different questions. The lease says who may work on a store, and refuses. The disk lock puts changes in order, and waits: a folder move has to wait for the saves under way in it. The lease uses `createSharedLock` to wait for writes to end.
+
+**The lock is only as wide as the process.** That is why S8.P24 needs S4.P18: once the job child refuses store writes, the server is the only process of Quilltap that writes these folders.
+
+**Gate:** `__tests__/unit/lib/mount-index/disk-door.test.ts` fails on a call that changes the disk (`writeFile`, `unlink`, `rename`, `rmdir`, `rm`, `link`, `symlink`, `copyFile`, `mkdir`, `writeFileAtomic`) in store code outside `disk-file.ts`, `disk-write.ts`, `move-file-on-disk.ts`, `conversion.ts`, `sync/apply-disk.ts` and `sync/manifest.ts`. Each exception has a reason. Today there are 40 such lines in 7 files, not counting `writeFileAtomic`.
+
+### 5.7 Copy, move and hard link between volumes
+
+`volume/transfer.ts` has `copyBetween`, `moveBetween` and `linkBetween`. `moveBetween`:
+
+1. Look at both places. Refuse a name that does not suit the content.
+2. In one volume, or between two of one kind, call `source.move`. Database rows move as rows, files on disk go through `moveFileOnDisk`, and held uploads move as rows.
+3. Otherwise `read` the source, `put` it with `'absent'`, then `remove` the source with the version that was read.
+4. If the source is `changed` or `gone`, remove the copy with the version `put` answered, and answer `changed`.
+
+Step 3 runs for one file or for many. A folder is read and stored whole before the first source goes. A captioned upload is still refused when the destination cannot keep a caption.
+
+`file-ops.ts` keeps its exports (`copyFile`, `moveFile`, `linkFile`, `writeFile`, `deleteFile`), which hold the guard, open documents and publishing. Its four arms and `writeDestBytes`, `deleteAtSource`, `deleteAtDest`, `computeDestSha256`, `hardLinkDbToDb` and `moveHeldUpload` go.
+
+### 5.8 Replace
+
+`volume.replace` is the general form of §5.1's upload replace and of the forced overwrite:
+
+- `identity: 'keep'` writes onto the link at the place. In a database store that is one transaction. On disk it is a checked rename over the file, then the index.
+- `identity: 'new'` adds the new link and removes the old one in one transaction. It exists for the portrait. A folder store refuses it for a file on disk.
+
+**Gate:** `__tests__/unit/architecture/replace-order.test.ts`, which S11.P6 owns. It fails when a function deletes from a repository or a store and then writes to the same one. S8.P5 takes this spec's sites off its list, and S8.P28 teaches it the volume's names (`remove`, `put`, `replace`). There is no second test for this rule.
+
+### 5.9 The kind of store is asked in one place
+
+`architecture/store-kind-baseline.json` lists each file and how many lines ask for the kind of store or for where a file's bytes are. `__tests__/unit/architecture/store-kind-ratchet.test.ts` fails when a count rises, when it falls and the file is not updated, and when a new file appears. It starts at S8.P16's measured values.
+
+Files that keep the question, each with a reason: `volume/`, `capabilities.ts`, `store-admin.ts`, `conversion.ts`, `scanner.ts`, `watcher.ts`, `sync/`, and code that only shows the kind to a person (`lib/folder-browser`, `lib/library`, the Almanack) or validates it. `isFilesystemMount` and `isDatabaseBacked` end with one definition, `isFolderStore`, in `capabilities.ts`.
+
+### 5.10 The five questions
+
+1. **What can change while this runs?** Every change carries what it expects, checked with the change. Conversion of a picture happens before the check.
+2. **What if a step fails?** `lookAt` and `list` throw. The new file is stored before the old one goes. A replaced file that cannot be written is untouched.
+3. **Who else writes, reads or keeps a copy?** Routes, tools, bridges, imports and vault writers all meet in `placeContent` or `disk-file.ts`. Thumbnails, chunks and open documents follow as they do now. S6 and S9 make them follow by rule.
+4. **Where else does this run?** S8.P1 to P12 work with today's job child. S8.P22 waits for S4.P20, and S8.P24 for S4.P18. Older rows, such as an upload filed under a link or a file and folder at one path, are cases of the contract suite.
+5. **Zero, two, many, huge, slow?** The root path, two spellings, two moves in opposite directions, a folder of 5,000 files with one listing, and a disk that does not answer (the wait is logged).
+
+### 5.11 What is deleted
+
+- The fourteen questions of §1, `indexed-place.ts`'s exports outside `volume/`, and `database-store.ts`'s private copy of the path cleaner.
+- `store-path-fold.ts`, `relative-path.ts` and `findAndPrepareOverwrite`'s delete.
+- `ResolvedPath`'s `absolutePath`, `diskRelativePath`, `entryPath`, `entryRelativePath` and `entryOutsideBase` for a path in a store, replaced by `place`. The legacy directory gets its own type, `LegacyPath`, which keeps `absolutePath`.
+- `writeFileWithMtimeCheck`, `moveResolvedFile`, `deleteResolvedFile` and `runFileWriteSerialized` for stores.
+- `MtimeConflictRollback`, `PathTakenRollback` and `PathGoneRollback`, the message test in `isWriteConflict`, and `DatabaseStoreError`. Its codes become `Refused` or `FileOpError`. S2's `DocumentWriteMode`, once nothing takes it.
+- About two thirds of "Paths inside a store" and "Writing bytes into a store" in the rules file, which tell a caller which question to ask.
+
+## 6. Phases
+
+Each phase is one change and leaves the tree releasable: `npm run lint`, `npx tsc`, `npm run typecheck:tests`, the unit and integration suites. Failing tests come first. Every phase with a **B** flag gets a CHANGELOG entry, and the rules file means `docs/developer/rules/document-stores.md`.
+
+**S8.P1 Which files are in a folder.** Closes L160, L169. `moveFolderRows` is fixed here and not in S9.P11.
+- What: `lib/mount-index/folder-members.ts`; `folder-ops.ts` (`under`, `readFolderTree`, `unindexedFilesUnder`, `intoItself`, `uploadsHeldUnder`, `folderIsOnlyRows`); `folder-store-index.ts` `moveFolderRows`; `folder-paths.ts` `ensureFolder`; `file-ops.ts` `samePathIgnoringCase`.
+- Needs: nothing.
+- Tests first: `__tests__/integration/lib/mount-index/folder-twins.integration.test.ts`. In a database store with `Café/a.md` and `CAFÉ/b.md`, a recursive delete, a copy and a move to another store of `Café` leave `CAFÉ/b.md` alone. The same for `Lore` and `lore` on disk; that case is skipped where the temporary folder ignores case, so CI on Linux runs it. `folder-paths.test.ts`: in a job scope, `ensureFolder('CAFÉ')` after `Café` asks for a new folder.
+- Docs: rules file. Flags: B. Size medium, risk medium.
+
+**S8.P2 A move between kinds checks its source.** Closes L158.
+- What: `file-ops.ts` (`readSourceBytes`, `deleteAtSource`, `moveFileUnpublished`, `moveFilesBetweenStorage`); `move-file-on-disk.ts` `unlinkUnchanged`; `deleteWithGC` and `deleteDatabaseDocument` with `onlyIf`.
+- Needs: nothing.
+- Tests first: `__tests__/integration/lib/mount-index/move-between-kinds.integration.test.ts`. Save the source while the destination is being stored, in both directions and for a folder's second file. The move answers `CONFLICT`, the newer text is at the source, and the copy is gone. A caption changed meanwhile is kept too.
+- Docs: rules file, `docs/developer/API.md` (`move-file`, `move-folder`). Flags: B. Size medium, risk medium.
+
+**S8.P3 Uploads honor both preconditions.** Closes L163, L164.
+- What: `linkBlobContent` overloads; `storeMountFile`; the `PUT` files route is unchanged.
+- Needs: nothing.
+- Tests first: `store-file.test.ts` and `__tests__/integration/lib/mount-index/upload-preconditions.integration.test.ts`. A `PUT` with `force` and an old `expected_mtime` over a picture answers 409, in a database store and over a held upload. Two creates of one path without `force`, started together, leave the first and answer the second `DEST_EXISTS`, for text and for bytes. The `mtime` answered can be sent back at once.
+- Docs: rules file, `API.md`. Flags: B. Size medium, risk medium.
+
+**S8.P4 Replace by upload keeps the file.** Closes L159, L167, L168.
+- What: `lib/files/replace-stored-file.ts`; `onto` in `linkBlobContent` and `storeMountFile`; `overwrite-utils.ts`; `shared.ts` `saveFileEntry`; `chat-files.ts`; the sentence in `web/src/app/surfaces/document/file-conflict-dialog.ts`.
+- Needs: S8.P3. It runs before S11.P6, so its two sites never enter that gate's list. If S11.P6 is there, this phase takes them off.
+- Tests first: `__tests__/integration/lib/files/replace-by-upload.integration.test.ts`. A store whose write throws leaves the old file, its bytes and its id. After a replace the id is the same, a message in another chat still finds the file, and its subjects hold both chats. A changed type changes the name and not the id. A caption of the old picture is gone.
+- Edited tests: `chat-files-conflict-alias.test.ts` ("replace removes that file"), `overwrite-utils.test.ts`, `shared-link-meta.test.ts`, and the entry for `overwrite-utils.ts` in `deletes-close-open-documents.test.ts`. They state the old behavior.
+- Live: replace a picture that two chats show (§7). May be deferred.
+- Docs: `help/file-uploads.md`, `help/project-files.md`, rules file, `API.md`. Flags: B W. Size medium, risk medium.
+
+**S8.P5 The portrait and the summary.** Closes no further item; it finishes L159's class.
+- What: `mintNewLink`; `character-vault-bridge.ts`; `conversation-summary-vault-bridge.ts`. Both leave the list of `replace-order.test.ts`. This phase adds no gate of its own.
+- Needs: S8.P4, S11.P6 (it owns the gate and lands first).
+- Tests first: a failed write leaves the earlier portrait and the earlier summary. A summary whose title is unchanged keeps its plain name.
+- Docs: rules file. Flags: B. Size small, risk low.
+
+**S8.P6 Sync names twins in the store.** Closes L165.
+- What: `walk-store.ts` `collisions`; `sync/index.ts`.
+- Needs: nothing.
+- Tests first: `walk-store.test.ts` with `Café.md` and `CAFÉ.md`: one entry, one collision named. `orchestrator.test.ts`: the run reports it, and neither side of that path is changed or deleted.
+- Docs: `help/cli-sync.md`, rules file. Flags: B. Size small, risk low.
+
+**S8.P7 One path is a file or a folder.** Closes L161.
+- What: `assertRoomInStore` and its callers in §5.1; the importer's next free name; a list of existing pairs in `lib/tools/almanack/phase4-scriptorium.ts`.
+- Needs: S8.P1.
+- Tests first: `__tests__/integration/lib/mount-index/file-or-folder.integration.test.ts`. Moving `map.pdf` to `Lore` where a folder `Lore` is, making a folder at a file's path, and writing `Lore.md/a.md` below a file are refused, and nothing is left behind. A file already in such a pair can be saved, moved and deleted. An import of a pair files the second under a free name and warns.
+- Docs: rules file, `help/scriptorium.md`, `API.md`. Flags: B. Size medium, risk medium.
+
+**S8.P8 A broken link can be deleted.** Closes L170.
+- What: `deleteFileUnpublished`; `core/delete.ts` `deleteDocument`; `delete-stored-file.ts` `deleteStoreFileAtPath`.
+- Needs: nothing.
+- Tests first: `symbolic-links.integration.test.ts`: the browser's delete and `deleteDocument` remove a broken link, and a file can then be made there.
+- Docs: rules file. Flags: B. Size small, risk low.
+
+**S8.P9 Album saves ask the guard.** Closes L171.
+- What: this phase owns the guard call in the three album writers; S10.P8 builds on it and adds only the archived owner. `runAlbumSave` and its three callers; the two save routes; `store-write-guard-chokepoint.test.ts`, which gains a tree-wide search for callers of `linkBlobContent`, with an allowlist.
+- Needs: nothing.
+- Tests first: `album-saves-real-store.test.ts`: a save into a disabled or converting store is refused and nothing is stored. The user's gallery and a character's album still take a picture when disabled, and not during a conversion.
+- Docs: rules file. Flags: B. Size small, risk low.
+
+**S8.P10 A hard link is one or it fails.** Closes L172.
+- What: `addLinkAt` with `bindGroup`; `copyDatabaseFile`; `linkFileUnpublished`; the importer's warning.
+- Needs: nothing.
+- Tests first: `file-ops-store-rules.test.ts`, against a real database with the source removed before the bind: the call fails and no second file is left. The same on disk with a bind that throws.
+- Docs: rules file. Flags: B. Size small, risk low.
+
+**S8.P11 A folder move is one transaction.** Closes L166.
+- What: `moveFolderTree` in the links repository, listed as parent-only in `method-classification-guard.test.ts`; `moveDatabaseFolder`.
+- Needs: S8.P1. It runs before S1.P24 and S3.P13, so it reads with its own statement inside `db.transaction`; S3.P13 later moves that call to the transaction door.
+- Tests first: `database-store-folders.test.ts`, on real SQLite. A failure on the third file leaves the folder and every file at the old path. A listing that cannot be read throws, and nothing moves. A folder of 5,000 files moves with one listing.
+- Docs: rules file. Flags: B. Size medium, risk medium.
+
+**S8.P12 A save keeps the old text until the new is whole.** Closes L162.
+- What: `disk-write.ts`; `writeFileWithMtimeCheck`; `writeFsFileBytes`; the scan's log line for `.qtkeep`.
+- Needs: nothing.
+- Tests first: `__tests__/unit/lib/mount-index/disk-write.test.ts` on a real folder with a write that fails partway: the old text is there for a file with one name, with two names, through a link, and in a folder that takes no new files. Both hard-linked names hold the new text after a good save. The permission bits stay. A read during a save gets the old or the new text for a file with one name.
+- Live: save a file that is open in another editor (§7). May be deferred.
+- Docs: rules file, `help/scriptorium.md` (Finder tags). Flags: B !. Size medium, risk high.
+
+**S8.P13 The path types.**
+- What: `lib/paths/store-path.ts`, `lib/paths/file-op-error.ts`; the importers of the old modules, one of them in `web/` (`library-source.ts`); `lib/cli-core/index.ts` and its bundle; the CLI's `cleanStorePath` calls `parseStorePath`; two baseline entries go. This phase owns the move of the path fold, the path cleaner and `FileOpError`; S17.P23 leaves them out.
+- Needs: nothing.
+- Tests: the cases of `store-path-fold.test.ts` and the path cases of `path-utils.test.ts` move with the code.
+- Docs: rules file. Flags: n W C. Size medium, risk low.
+
+**S8.P14 Store code takes `StorePath`.**
+- What: `lib/mount-index`, `lib/documents`, `lib/doc-edit` and the mount-index repositories take and answer the type; the chokepoint test, with the rest of the tree in its allowlist.
+- Needs: S8.P13. Flags: n. Size large, risk low.
+
+**S8.P15 The rest of the tree uses `StoreKey`.**
+- What: the paths compared with `toLowerCase()` in `lib/characters/archive-service.ts`, `lib/atlas/prompt-section.ts`, `lib/services/aurora-notifications/core-whisper.ts`, `lib/photos`, `lib/research/pictures.ts`, `lib/tools` and `lib/subprompts`. The dispatcher's and the job child's own keys went with S4.P19 and S4.P20. Any that is still there gets `storeKey` here.
+- Needs: S8.P14.
+- Tests first: for the archive's "is this file in the bundle" and the Atlas's key, two files that differ only in an accented letter's case are two.
+- Docs: rules file. Flags: B. Size medium, risk low.
+
+**S8.P16 The contract suite.**
+- What: `__tests__/helpers/store-contract.ts` and `__tests__/integration/lib/mount-index/volume-contract.integration.test.ts` (§7), run against today's functions through a small adapter. A case that differs from the design is an expected failure that names its phase. The kind ratchet and its baseline.
+- Needs: S8.P1, S8.P2, S8.P3, S8.P4, S8.P5, S8.P6, S8.P7, S8.P8, S8.P9, S8.P10, S8.P11, S8.P12. Flags: n. Size large, risk low.
+
+**S8.P17 `lookAt` and `Place`.**
+- What: `volume/{types,look,place}.ts`; `doc-mount-expect.ts` with `StoreVersion` and `versionOfRow`; the fourteen questions become one-line calls over them.
+- Needs: S8.P14, S8.P16, S1.P16 (documents and blobs throw), S1.P24 (links, folders and stores throw).
+- Tests: the look table of the contract suite. Flags: n. Size large, risk medium.
+
+**S8.P18 The document core and the tools ask `lookAt`.**
+- What: `lib/documents`, `lib/doc-edit` and `lib/tools/handlers/doc-edit` stop calling the old questions. A broken link can be renamed and moved.
+- Needs: S8.P17.
+- Tests first: `symbolic-links.integration.test.ts`: renaming a broken link renames the link.
+- Docs: rules file. Flags: B. Size medium, risk medium.
+
+**S8.P19 Everyone else asks `lookAt`, and the old questions go.**
+- What: `lib/mount-index`, `lib/files`, `lib/photos`, `lib/console-engine`, `server/routes`. The fourteen names are deleted, and the store-path test forbids them. S16.P14 comes later and makes its plans from a `Place`.
+- Needs: S8.P18.
+- Tests that import a deleted function are moved to `lookAt`, with the same cases. Docs: rules file. Flags: n, with those edits. Size medium, risk medium.
+
+**S8.P20 `placeContent` for text and uploads.**
+- What: `doc-mount-place-content.ts`; `linkDocumentContent` and `writeBlobLink` call it. `Expect`, `Refused` and `OverwriteReason` in `doc-mount-expect.ts`, which `database-store.ts` re-exports for S2's mode. `mergeBase` and the replay origins are gone by now (S4.P20), so they are not carried over.
+- Needs: S8.P11, S8.P16, S8.P17, S2.P14 (the write mode), S3.P13 (the transaction door on the mount index), S4.P20 (the replay-only options are gone).
+- Tests: a golden comparison. For each case of the contract suite, the rows written before and after the change are equal, apart from ids and times. Flags: n !. Size large, risk high.
+
+**S8.P21 `placeContent` for files on disk, second links and moves.**
+- What: `linkFilesystemFile`, `addLinkAt`, `moveLink`, `moveFolderTree`; the refusal to write over a held upload, carried in as it is; the chokepoint test of §5.5, with `swapStoreContents` on its allowlist until S9.P12.
+- Needs: S8.P20, S9.P2 (`HeldUploadError`), S11.P8 (`swapStoreContents`, so that the gate sees it).
+- Tests first: a copy and its policy are stored together, as one act. A link moved to `lore/a.md` where the folder is `Lore` is stored as `Lore/a.md`.
+- Docs: rules file, `DDL.md` (who writes the table). Flags: B. Size medium, risk medium.
+
+**S8.P22 Preconditions are required in the repository.**
+- What: `Expect` and `Refused` on the four writers, `deleteWithGC` and `moveLink`; the room check of S8.P7 moves inside; every caller handles the union, held by the type checker and by an ESLint rule against an unused answer. `DocumentWriteMode` becomes a wrapper that maps onto `Expect` (§5.4), and the reason `delete-by-request` is added. S9.P10 takes this shape for the index writer, and S5.P23 its precondition for prompts, scenarios and subprompts.
+- Needs: S8.P21, S1.P12 (these writes throw on failure), S2.P19 (every document write states its mode, and `unreviewed` is gone), S4.P20 (a buffered write has no answer to give, and the line merge is gone).
+- Tests first: a file that arrives between the check and the write is refused inside the transaction, for each writer. A file that was read and then deleted answers `gone` and is not made again.
+- Gate: `document-write-mode-chokepoint.test.ts` (S2.P14) also lists the files that may use `{ any }`, by reason.
+- Docs: rules file. Flags: B. Size medium, risk medium.
+
+**S8.P23 The database volume.**
+- What: `volume/database-volume.ts`, `volume/open.ts`; `database-store.ts` becomes wrappers.
+- Needs: S8.P17, S8.P22.
+- Tests: the contract suite runs on the class. Flags: n. Size medium, risk medium.
+
+**S8.P24 One lock and one writer for a folder's disk.**
+- What: `shared-lock.ts`, `volume/disk-lock.ts`, `volume/disk-file.ts`; the disk calls of `file-ops.ts`, `folder-ops.ts`, `scanner.ts` and `path-resolver.ts` move there; `disk-door.test.ts`.
+- Needs: S8.P12, S4.P18 (the job child refuses store writes). S9.P7 comes later and sets its lease outside this lock (§5.6).
+- Tests first: a save and a delete of one file, a save and a folder move, and two moves in opposite directions, started together, each end as if one had run after the other, and none hangs. An exclusive holder is served while saves keep arriving. `shared-lock.test.ts`.
+- Live: move a file and a folder between the two kinds of store, and rename a linked folder (§7). May be deferred.
+- Docs: rules file. Flags: B !. Size large, risk high.
+
+**S8.P25 The folder volume.**
+- What: `volume/folder-volume.ts`, `volume/held-uploads.ts`.
+- Needs: S8.P22, S8.P24.
+- Tests: the contract suite runs on the class. A read whose `stat` changes during it reads again. Flags: n. Size large, risk medium.
+
+**S8.P26 One copy, one move, one hard link.**
+- What: `volume/transfer.ts`; `file-ops.ts` loses its arms and helpers (§5.7).
+- Needs: S8.P23, S8.P25.
+- Tests: the contract suite's pairs (each kind to each kind); `file-ops-copy-move.test.ts` and `file-ops-store-rules.test.ts` keep passing. The unverified index-step candidate is tested here. If its test fails, its fix is a commit of its own with flag B.
+- Live: as S8.P24, again. May be deferred.
+- Docs: rules file. Flags: n !. Size large, risk high.
+
+**S8.P27 Folders in the volumes.**
+- What: `makeFolder`, `removeFolder`, `moveFolder`, `list`; `folder-ops.ts` keeps the guard, uses, open documents and publishing. `list` stands on `listLinks`, which leaves the extracted text out. S10.P13's enumerator is built on `list`.
+- Needs: S8.P26, S13.P22 (`listLinks`), S1.P24 (a failed listing throws).
+- Tests: the folder cases on both kinds, with a listing that fails: the folder's row stays. The unverified `.DS_Store` candidate is tested here; if `.DS_Store` stops a folder's removal, files that `isOsCruftName` names go with their folder. Docs: rules file. Flags: B. Size medium, risk medium.
+
+**S8.P28 Uploads and replaces go through `put` and `replace`.**
+- What: `storeMountFile` shapes a `put`; `replaceStoredFile`, the bridges and the album saves call the volume. `storeMountFile`, `writeFile`, `copyFile` and `deleteStoreFileAtPath` take an optional `expect` from their caller, which S16.P19 passes on from a plan. An `expected_mtime` sent for a file that is no longer there answers 409, as an edit of a document does.
+- Editors: the custom tools editor sends `expected_mtime` and keeps what was typed after a 409. When the file is gone it now says so and offers to save it again. The Library opens text through Document Mode, which has its own answer (S10.P17). A spec covers each: a stale save writes nothing and the typed text stays.
+- Needs: S8.P23, S8.P25.
+- Tests first: that `PUT`, on both kinds, makes no file.
+- Gate: `replace-order.test.ts` learns the volume's names.
+- Docs: rules file, `API.md`, `help/custom-tools.md`. Flags: B W. Size medium, risk medium.
+
+**S8.P29 The document core stands on the volume.**
+- What: `core/{read,write,move,delete}.ts` call the volume. `ResolvedPath` carries a `Place`; the four path fields and the store arm of `path-resolver.ts` go; `LegacyPath`.
+- Needs: S8.P26. S10.P15 to S10.P17, which rebuild the document verbs, come after it.
+- Tests: `core.test.ts`, `write-document-create-only.test.ts` and the integration suites under `documents/` pass. Tests that build a `ResolvedPath` by hand use a helper. Flags: n, with those edits. Size large, risk medium.
+
+**S8.P30 The kind question leaves the domain and tool code.**
+- What: the baseline entries under `lib/tools`, `lib/characters`, `lib/photos`, `lib/files`, `lib/file-storage`, `lib/themes`, `lib/console-engine`, `lib/pascal` and `lib/research`.
+- Needs: S8.P28, S8.P29. Flags: n. Size medium, risk low.
+
+**S8.P31 The kind question leaves the routes, jobs and transfer code.**
+- What: the baseline entries under `server/routes`, `lib/background-jobs`, `lib/startup`, `lib/import`, `lib/export`, `lib/search-replace` and `lib/api`. What is left is the reviewed list of §5.9.
+- Needs: S8.P30. Flags: n. Size medium, risk low.
+
+**S8.P32 Remove what was replaced.**
+- What: what remains of §5.11: `DatabaseStoreError`, S2's `DocumentWriteMode` (its callers send an `Expect`, and its gate counts the reasons there), the wrappers with no caller, `isWriteConflict`'s message test, the last allowlist entries. The rules file's sections on writing bytes and on paths are rewritten to the interface.
+- Needs: S8.P31.
+- Tests that name a deleted error use its replacement. Flags: n, with those edits. Size medium, risk low.
+
+## 7. Tests and gates
+
+**The contract suite** (S8.P16) builds a real instance with one database store and one folder store. It runs the same table on both. Rows:
+
+| Group | Cases |
+|---|---|
+| Occupant | nothing, text, upload, folder, empty folder that is only a row, a file above the path, a name differing in ASCII case, a name differing in an accented letter's case or form |
+| Folder store only | a held upload, a file with no entry, an entry with no file, a link to a file, to a folder, to nothing and out of the store, a file behind a linked folder, an upload whose folder became a link, a hard-linked file, the store's folder away |
+| Operation | look, read, put, replace, remove, move, copy, link, make, move and remove a folder, list |
+| Precondition | absent, any with a reason, the right version, an old version, a file that arrives or goes between the look and the change |
+| Failure | a read that throws, a write that throws partway, a full disk (a write stub that fails after some bytes) |
+
+Each case states the outcome, what is at every path afterwards, the link ids, and that no temporary file is left. A case that has no meaning for a kind says so with a reason, so a gap is visible.
+
+| Gate | Phase | Fails on |
+|---|---|---|
+| `replace-order.test.ts` (S11.P6 owns it) | P5, P28 | a delete before a write in one function; P5 empties this spec's part of its list |
+| `store-write-guard-chokepoint.test.ts` (tightened) | P9 | a caller of the raw link writers that is not listed |
+| `store-path-chokepoint.test.ts` | P14 | a cast, a second cleaner, `toLowerCase()` on a store path; from P19 the old questions |
+| `store-kind-ratchet.test.ts` | P16 | a new question about the kind of store |
+| `place-content-chokepoint.test.ts` | P21 | a second writer of a link's place or content |
+| `document-write-mode-chokepoint.test.ts` (S2.P14 owns it) | P22, P32 | an `{ any }` in a file that is not listed for its reason |
+| `disk-door.test.ts` | P24 | a disk change outside the listed files |
+| `layering.test.ts` (existing) | P13 | its baseline loses two entries |
+
+Each new gate carries planted cases that it must catch, and fails on a stale allowlist line.
+
+**By hand, on the scratch instance (V4test).** Each of these may be deferred. A deferred pass goes under "Waiting on the owner" in the [runbook](refactor-5-1-runbook.md), and the queue carries on.
+
+- After P4: replace a picture in a project chat that another chat also shows, and see it in both.
+- After P12: save a file in a folder store that is open in another editor.
+- After P24 and P26: in the file browser, move a file and a folder between the two kinds of store, and rename a linked folder.
+
+## 8. Decisions
+
+**Owner decisions, 2026-12-28, that bind this spec:** D1 (commits; the run stops for S8.P12, P20, P24 and P26), D2 (scope), D3 (an issue for each item), D4 (change the defaults: the precondition is required), D5 (rooms run in the server, so there is no job-child volume), D6 (failed reads throw), D7 (a stale save gets a 409; `changed` and `gone` are what the route turns into it), D9 (symbolic links stay allowed and are resolved once), D10 (held uploads stay where they are, private to the folder volume), D11 (a closed file stays closed through copy, move and replace), D12 (order).
+
+**Settled in this spec:**
+
+1. **Replacing a file by upload keeps its id** (overrule before S8.P4). Every earlier use then shows the new file. The other choice leaves those uses empty, which nobody asks for.
+2. **The caption, size and generation record of the old file do not pass to the new one** (before S8.P4). They describe another picture. Subjects and tags are kept, because they say what the file is for.
+3. **A move whose source changed is refused and the source stays** (before S8.P2). A move on disk does the same.
+4. **A save replaces the file atomically, except a file with several names** (before S8.P12). The cost is that extended attributes, such as Finder tags, are lost. Writing in place with a safety copy for every file would keep them, but a reader could still see half a file.
+5. **The safety copy of a crashed save is never deleted by Quilltap** (before S8.P12). It can be the only copy of the text.
+6. **A file and a folder at one path are refused from now on; existing pairs are listed and not renamed** (before S8.P7). A rename would break references to a file that works today.
+7. **An imported file that meets that refusal takes the next free name** (before S8.P7). Losing it would be worse.
+8. **`Lore` and `lore` on a disk that tells them apart are two folders** (before S8.P1). The disk is asked, because the index cannot say.
+9. **Sync reports twins and leaves both alone** (before S8.P6). Guessing which one the disk's file is could overwrite the other.
+10. **A disabled store refuses "save to album"; the user's gallery and a character's own album still take pictures** (before S8.P9). It is the rule every other writer whose store comes from the request follows. S10.P8 says the same.
+11. **A hard link that cannot be recorded is undone** (before S8.P10). A file that looks linked and is not would drift apart on the next edit.
+12. **One key for both kinds of store** (before S8.P13). Both use one index, so a key per volume would be two rules again.
+13. **A precondition is a required argument, writing over anything needs a reason, and only timing refusals are answers** (before S8.P22). S2 and S9 use the same shape. Other failures are the same for every caller, and a thrown error cannot be overlooked.
+14. **An `expected_mtime` for a file that is gone answers 409** (before S8.P28). Today it makes the file again, which brings back what someone deleted. The only caller in the app is the custom tools editor.
+15. **The disk lock works within one process and waits for S4.P18** (before S8.P24). A lock across processes would be built for a writer that is about to go.
+16. **The disk lock keeps its store level beside S9's lease** (before S8.P24). A lease refuses, and a folder move has to wait for saves. The lock helper is built here and the lease uses it.
+17. **`placeContent` is SQL in the data layer; indexing stays with S9** (before S8.P20). Placing a file has to be one short transaction, and extracting text is slow.
+18. **Sync and the conversions keep their own writers of the disk** (before S8.P24). Both must keep bytes exactly and run while the store is closed to others.
+19. **The fixes come before the foundation, though later phases rewrite some of the same code** (before S8.P1). They stop the loss of files now, and their tests are the contract the rewrite is held to.
+20. **The unverified candidates are tested in the phase that rewrites their code** (before S8.P25). They are not filed until a test fails.
+
+## 9. Outcome
+
+Nothing has landed yet.

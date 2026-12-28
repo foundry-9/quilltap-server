@@ -1,0 +1,632 @@
+# Refactor 5.1 — Reads and writes that report failure (S1)
+
+**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Nothing has landed. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). The other specs are named S2 to S17. A repository or settings read that fails throws; a listing opts out at the call; a damaged row is its own error; a write never hides its own failure. Fixes 32 traced bugs (§4) and removes the default that made them.
+
+Line numbers drift. Every site is named by file and symbol; find it by name before editing.
+
+## 1. The problem
+
+**A failed read answers "nothing there".** `safeQuery` (`lib/database/repositories/safe-query.ts`) takes a fallback. The base finders all pass one: `_findById`, `_findAll`, `findByFilter`, `findOneByFilter`, `count` and `exists` in `base.repository.ts`. The type `T | null` says nothing about failure, so no caller, compiler or lint rule can tell a missing row from a locked database. The callers then delete, reset, re-create or report success on that answer.
+
+Counted on HEAD:
+
+| Measure | Count | How |
+|---|---|---|
+| Public repository methods / reads | 596 / 317 | TypeScript type checker over `lib/`, `server/`, `migrations/` (3,087 files, tests left out) |
+| Reads that answer empty, null, 0 or false when the read fails | about 248 | a method is soft when it, or a repository method it calls, has a fallback or a catch that does not throw |
+| Calls to repository methods from outside the layer | 3,173 | same program |
+| of those, calls to a soft read | 2,176 | same program; by directory in §6.3 |
+| soft reads tested for absence, or followed by a repository write in the same function | about 896 | heuristic: a write after a read is not always fed by it |
+| `update()` calls from outside / that drop the result | 193 / 137 | same program |
+| Fallbacks passed to `safeQuery` or left on in `withRawDb`, in the repository files | 243: 177 in reads, 57 in writes, 9 in methods the name rule does not classify | syntax tree, with the real `classifyRepositoryMethod` |
+| Catch clauses in the repository files that do not throw | 62 of 91 | syntax tree; some are JSON parsers or boot checks and are right |
+| Names ending in `OrThrow` in the repository files | 21, 3 of them protected | syntax tree |
+| `.catch(() => <literal>)` written straight on a repository call | 30 lines | `ggrep` over `lib/` and `server/` |
+| Instance-settings getters / lines calling `getInstanceSettings()` | 24 / 84 | `ggrep` |
+
+**The strict versions are a second name, and some are not strict.**
+
+- `docMountFileLinks.findByIdsWithContentOrThrow` never throws. It calls `queryJoined`, which calls `withRawDb([], …)` in its default fallback mode. All six callers rely on the throw. Their tests mock a rejection that the real method cannot make.
+- `withRawDb` in `'rethrow'` mode still answers the fallback when the database cannot be opened. `dedicated-db-repository.test.ts` pins this.
+- `doc-mount-blobs`, `doc-mount-link-meta` and `doc-mount-link-aliases` catch by hand. `withStrictRepositoryFailures`, which the `.qtap` import runs under, does not reach them.
+- `readSetting` (`lib/instance-settings/index.ts`) catches everything, below the strict scope. Three catches elsewhere were written for a throw that cannot happen: in `resolveStaleChatDays`, `resolveTieredMountPool` and `resolveCastPool`.
+- `docMountDocuments.findByMountPointAndPathOrThrow` works, but the job child's overlay does not know its name. A tool in a job must choose between a read that sees its own writes and one that reports failure.
+
+**A row that no longer validates is taken for a deleted one.** `_findById` validates inside the fallback, so an invalid row is null. The list finders drop it with a log line, and so do the strict ones. This needs no fault at all: it happens every time for that row. A schema that tightened, an old row, a restore or a damaged JSON column is enough.
+
+**A row whose store cannot be read is dropped from lists.** `applyDocumentStoreOverlay` (characters) and `createDocumentStoreOverlay`'s list half (projects, groups) leave it out. A question about a plain column, such as "which characters use this picture", inherits that.
+
+**A write answers for its own failure.** `updateMessage` answers null, `deleteMessagesByIds` 0, `deleteWithGC` "no such link". The caller reports success, or 404. In the job applier (`applyPartition`, `lib/background-jobs/host/job-dispatcher.ts`) the rest of the batch commits and the job is marked completed.
+
+**`safeQuery` cannot tell a bug from a busy disk.** Only `QueryTranslationError` escapes the fallback. A filter on a column that does not exist is "no rows".
+
+This is the class "Failure read as empty" in [BUG_ORIGINS_5_0.md](../BUG_ORIGINS_5_0.md): 28 issues, among them #413, #646, #896, #908, #921, #969, #1001, #1029, #1046, #1059, #1066 and #1080. Most were fixed by adding one more strict sibling or by wrapping one call.
+
+## 2. Goal
+
+- A finder throws when the read fails. Null, `[]` and 0 mean that the read was made and found nothing.
+- A single-row read of a row that is there and does not validate throws an error that names it. A list skips such a row, and a caller that must account for every row can ask which were skipped.
+- A caller that prefers an empty answer says so at the call, through one helper, `readOr`, with a reason. A gate counts those calls and says where they may be.
+- A write throws when it fails. The few writes that may fail quietly are on one list.
+- A programming error is never turned into an answer.
+- One name for each read. `…OrThrow`, `withStrictRepositoryFailures` and `withRepositoryFallbacks` are gone.
+- A walk over the reach of a character says which tiers it could not read.
+
+## 3. Non-goals
+
+- Writing only the changed columns (S2.P4), compare-and-set and `mutate` (S2.P5), and the settings patch door with its repair of a damaged value (S2.P1): S2.
+- One transaction door, one table registry, no DDL at run time, the filter language, and the narrower `isUniqueConstraintError` (S3.P3): S3.
+- Which process a job runs in, the overlays, completion inside the apply transaction, and the writes that travel at once (S4.P7). `claimNextJob` taking a row before it validates it: S4.
+- The full error map, strict bodies, and route handlers that stop catching: S5. This spec adds two arms to the existing map, and S5.P8 folds them in.
+- The order of steps in a message edit, delete or re-attribution: S7.
+- One answer to "what is at this path": S8. Why a file is closed, and the scan lease: S9. A listing that names what it could not read in a document tool's text: S10.
+- Which messages use a file (`chats.findAttachmentUses`): S6.P3. Which pictures a character delete may take (`findPicturesOnlyIn`): S11.P1. This spec owns the one lookup of the characters that use a picture, and both that delete and S13.P4 call it.
+- Budgets of an autonomous room when the log database cannot be read, or logging is off: S12.P8.
+- Heavy reads, `findAll` on large tables, counters in SQL: S13. A read made strict here is as heavy as before.
+- Backup, wipe and `.qtap` export: S14. This spec builds the enumerators; S14.P13 (backup) and S14.P14 (export) move onto them, and the wipe is S11.P12's table.
+- What start-up does with a phase that failed: S15.
+- The typed `fakeRepositories` and the first version of `sqlite-fault.ts`: S17.P11. The phases here edit the mocks they touch and no more.
+- Rewriting every `try` block that surrounds a repository read. A gate can see `.catch(() => [])` on the call; it cannot judge a `try` around forty lines. The sweeps (§6.3) read them, and the rule stays guidance.
+
+Private findings: see .claude/plans/.
+
+## 4. Known state
+
+**Verified by reading, and by the counts in §1.** No failure was injected and no test was run, so every item below is "traced". Each gets a failing test before its fix. If that test passes on HEAD, the item is struck and this table says so.
+
+Facts the design rests on:
+
+- `upsertByKey` is already right: its read is strict and an invalid row throws.
+- The histories, history cursors, history filings, scene closes, extraction cursors and disguise repositories already throw under plain names. They show that the ordinary name can be the strict one.
+- `convertMountPointToDatabase` checks its list against a count that throws. `pruneEmbeddingStatus` treats null as unknown. Both survive this change.
+- `updateInstanceSettings` reads and writes in one transaction and is right.
+- `handleRouteError` (`lib/api/middleware/context.ts`) turns a `ZodError` into a 400. A stored row that fails validation must therefore not leave the repository as a `ZodError`.
+- In the job child a buffered write returns `undefined` or a made-up row. A caller must not read that as a failure.
+- When SQLite reports a full disk or an I/O error it can roll the whole transaction back by itself. Code that swallows such an error inside a transaction goes on in autocommit.
+- Some tables are still made on first use, so "no such table" can be an ordinary state. S3.P9 ends that for the main database and S9.P17 for the mount index. The LLM-logs tables keep it, by S3's decision.
+
+### Items
+
+All are traced.
+
+| Id | Severity | Title | Site | Phase |
+|---|---|---|---|---|
+| L001 | high | Regenerating memories wipes those of a chat whose row could not be read or no longer validates | `lib/background-jobs/handlers/memory-regenerate-chat.ts` `handleMemoryRegenerateChat`; `memory-regenerate-all.ts` | S1.P3 |
+| L002 | high | The strict read of stored files answers "no such file" when the query fails | `doc-mount-file-links.repository.ts` `queryJoined`, `findByIdsWithContentOrThrow` | S1.P1 |
+| L003 | medium | One failed read leaves a store empty in semantic search until its next write | `lib/mount-index/mount-chunk-cache.ts` `loadMountPoint` | S1.P8 |
+| L004 | medium | A failed read of the disguises shows every disguised character as themselves | `lib/disguises/ledger-loader.ts` `loadDisguiseLedger` | S1.P8 |
+| L005 | medium | A failed wardrobe read followed by a create deletes every garment | `lib/wardrobe/vault-writes.ts` `scanMountItems` | S1.P16 |
+| L006 | medium | A failed read during a character or project save resets the other settings to defaults | `lib/mount-index/database-store.ts` `readDatabaseDocument` | S1.P16 |
+| L007 | medium | A scene close whose entry could not be filed still reports success | `lib/scene-close/service.ts` `fileClose` | S1.P7 |
+| L008 | medium | The stale-chat sweep can delete a character's portrait after a failed read | `lib/background-jobs/maintenance/collapse-stale-chat-assets.ts` `isCharacterReferenced` | S1.P2 |
+| L009 | medium | A background job is marked completed although one of its writes failed | `lib/background-jobs/host/job-dispatcher.ts` `applyPartition` | S1.P13 |
+| L010 | medium | A message edit that failed to save is answered "Message not found" | `chats-messages.ops.ts` `updateMessage` | S1.P12 |
+| L011 | medium | Pictures used by a character with an unreadable vault are judged unused | `lib/files/get-file-associations.ts` `getFileAssociations` | S1.P2 |
+| L012 | medium | A memory digest is deleted because its surviving members could not be read | `lib/memory/retire.ts` `digestsWithLivingMember` | S1.P3 |
+| L013 | medium | A document delete that failed in a database store is reported and announced as done | `doc-mount-file-links.repository.ts` `deleteWithGC`; `database-store.ts` `deleteDatabaseDocument` | S1.P12 |
+| L014 | medium | A failed read of a file's uses lets the file be deleted as unused | `lib/files/get-file-associations.ts` `getFileAssociations` | S1.P2 |
+| L015 | medium | Edits to a row that cannot be read or no longer validates are lost, and often reported as saved | `base.repository.ts` `_update`; `store-backed.repository.ts` `update`, `_update` | S1.P11 |
+| L016 | medium | An unreadable store row gives a project or group a second, empty official store | `lib/mount-index/ensure-official-store.ts` `ensureOfficialStore` | S1.P4 |
+| L017 | medium | A failed character read lets an archived character's bundle be deleted without force | `server/routes/v1/files/[id]/actions/delete.ts` | S1.P4 |
+| L018 | medium | A failed settings read makes the log cleanup delete LLM logs older than 30 days | `lib/instance-settings/index.ts` `getInstanceSettings`; `lib/background-jobs/scheduled-cleanup.ts` | S1.P5 |
+| L019 | medium | The plugin settings form opens on defaults when the saved settings cannot be read | `server/routes/v1/plugins/[name]/route.ts` `handleGetConfig` | S1.P5 |
+| L020 | medium | An unreadable stale-chat window falls back to 30 days, and the sweep deletes pictures by it | `lib/background-jobs/maintenance/retention-constants.ts` `resolveStaleChatDays` | S1.P5 |
+| L021 | medium | Wardrobe rollback treats items from a wardrobe it could not read as deleted | `lib/wardrobe/history/rollback.ts` `rollbackWardrobe`, `filterStaleItems` | S1.P17 |
+| L022 | low | A failed read of an aesthetic or depiction guidelines is taken for none | `lib/image-gen/aesthetic.ts` `readStoreFileInternal` | S1.P16 |
+| L023 | low | Deleting a stored file counts a message as cleaned when its update failed | `lib/files/dissociate-stored-file.ts` `dissociateStoredFile` | S1.P2 |
+| L024 | low | A failed read during a scan deletes folder rows that still hold uploads | `lib/mount-index/scanner.ts` `pruneFolderRowsWithoutDirectory` | S1.P4 |
+| L025 | low | Force-deleting an inventory archetype can leave its objects empty or orphaned after a failed read | `lib/inventory/item-mutations.ts` `detachAll` | S1.P16 |
+| L026 | low | A help page that cannot be read during a sync is deleted from the help index | `lib/help/help-doc-sync.ts` `syncHelpDocs`, `findMarkdownFiles` | S1.P6 |
+| L027 | low | A history sweep that cannot read its rubric files entries without it and moves on | `lib/history/store.ts` `readHistoryDocument` | S1.P6 |
+| L028 | low | A failed read of the help index is taken as empty, so the sync finishes without its retry | `lib/help/help-doc-sync.ts` `syncHelpDocs` | S1.P6 |
+| L029 | low | The keystone limit is passed when its count cannot be read | `memories.repository.ts` `countKeystones` | S1.P3 |
+| L030 | low | One failed read of characters renames every character vault to its retired name | `lib/mount-index/reconcile-store-names.ts` `reconcileStoreNames` | S1.P4 |
+| L031 | low | When the General store's id cannot be read, general state and the default aesthetic are shown as empty | `lib/mount-index/general-state.ts`; `server/routes/v1/system/image-aesthetics/route.ts` | S1.P5 |
+| L032 | low | The one-time repair of projects' roleplay template links is marked done though some projects were not looked at | `lib/startup/rekey-project-roleplay-template-pointers.ts` | S1.P4 |
+
+L001 and L012 need no fault: an invalid row is enough. L011 needs only a vault that cannot be read. Most of the others need one read to fail between reads that succeed. That is rare in the server process and less rare in the job child, which reads beside the server's writes and can meet a lock.
+
+### Further candidates, unverified
+
+Seen in the same files, not traced a second time. Each is looked at in the phase named, and gets an issue if its test fails.
+
+| Site | What may happen | Where |
+|---|---|---|
+| `server/routes/v1/api-keys/route.ts`, the import action's `getApiKeys` | a failed read stores every key twice (unverified) | S5.P4, whose import reads with `getApiKeysOrThrow` |
+| `server/routes/v1/projects/[id]/actions/project-crud.ts`, `findByProjectId` before the delete | chats keep the id of a deleted project | L209, S11.P3 |
+| `memory-regenerate-chat.ts`, an empty transcript | memories wiped and no rebuild queued (unverified) | S1.P3 |
+| `lib/cascade-delete.ts`, `countByCharacterId` | a failed count skips the memories, then the character goes | L213, S11.P4 |
+| `lib/mount-index/folder-paths.ts` `folderHasContents` | a full folder's row is deleted as empty (unverified) | S1.P24 for the failed read; S8.P27 keeps the case on both kinds of store |
+| `chats.repository.ts` `ensureMessagesCollectionInitialized` | a swallowed failure makes a transcript read as empty (unverified) | S1.P25 |
+| `lib/database/text-compression.ts` `blobToText` | a corrupt payload is answered as text, and a later save stores it (unverified) | S3.P10 (its strict decode); §5.3 says what the caller sees |
+| `background-jobs.repository.ts` `claimNextJob` | a job this build cannot parse is claimed, and the queue reads as empty (unverified) | S4.P11 |
+| `tags.repository.ts` `findOrCreateByName` | a lost race is an error, not the winning row (unverified) | S1.P27 |
+| `help-doc-chunks.repository.ts` `replaceForDoc` | deletes before it inserts, in no transaction (unverified) | S3.P15 |
+| `chats.repository.ts` `setTurnMode` | moves `updatedAt` against its own rule (unverified) | S7.P18 |
+| `chats.update(id, {})` in the message routes and `regenerate-swipe.service.ts` | meant to move `updatedAt`, does not (unverified) | S7.P16, where an empty patch is refused |
+| `lib/embedding/reapply-profile.ts` | a vector made meanwhile is overwritten (unverified) | S3.P4 |
+| `store-file.ts` `storeMountFile`, a blob's `mtime` | answers the present time, not the link's (unverified) | S8.P3 |
+| `moveLink`, `addLinkAt` | the folder is stored in the casing typed (unverified) | S8.P21 |
+| `lib/console-engine/engine.ts` and the help chat's `orchestrator.service.ts`, `getMessages` | a failed transcript read sends the model an empty history (unverified; found by S12) | S1.P25 |
+
+## 5. Design
+
+### 5.1 The errors
+
+New file `lib/database/repository-errors.ts` (data layer, no imports, so the web and the domain error classes can use it):
+
+```ts
+/** Something is there, or may be there, and could not be read. Never "absent". */
+export abstract class UnreadableError extends Error {
+  readonly unreadable = true as const;
+  abstract readonly code: string;
+}
+
+/** The read itself failed: locked, damaged or unopened database. */
+export class RepositoryReadError extends UnreadableError {
+  readonly code = 'READ_FAILED';
+  constructor(readonly collection: string, readonly operation: string, options: { cause: unknown });
+}
+
+/** The row is there and does not fit its schema. */
+export class InvalidRowError extends UnreadableError {
+  readonly code = 'INVALID_ROW';
+  constructor(readonly collection: string, readonly id: string | null, readonly issues: string[]);
+}
+
+/** A dedicated database that is degraded or was never opened. */
+export class DatabaseUnavailableError extends Error { readonly code = 'DATABASE_UNAVAILABLE'; }
+
+/** True for any of the above, whichever copy of the module made it. */
+export function isUnreadableError(error: unknown): error is UnreadableError;
+```
+
+- `isUnreadableError` tests the `unreadable` property and not the class. The development server can evaluate a module twice.
+- `issues` holds field paths and messages, never stored values, because it is logged.
+- `CharacterVaultUnavailableError`, `ProjectStoreUnavailableError` and `GroupStoreUnavailableError` extend `UnreadableError` and keep their names, fields and 503 answers.
+- `InvalidSettingError` (`lib/instance-settings/errors.ts`, data) extends it with the settings key.
+- The error for a stored column that does not decode is one class, `UnreadableColumnError`. S3.P10 defines it, it extends `UnreadableError` with the code `INVALID_ROW`, and S2.P5 imports it.
+- `requireMountIndexDb` and `requireLLMLogsDb` throw `DatabaseUnavailableError` with today's messages.
+
+### 5.2 What `safeQuery` does with an error
+
+`classifyDatabaseError(error)` joins `isUniqueConstraintError` in `lib/database/sqlite-errors.ts`:
+
+| Class | What it holds | `safeQuery` |
+|---|---|---|
+| `environment` | `SQLITE_BUSY`, `LOCKED`, `IOERR`, `CORRUPT`, `NOTADB`, `CANTOPEN`, `FULL`, `PROTOCOL`, `NOMEM`, `INTERRUPT`, `SCHEMA` and their extended codes; `DatabaseUnavailableError`; "no such table" | a read throws `RepositoryReadError` with the cause |
+| `constraint` | `SQLITE_CONSTRAINT_*` | always rethrown as it is |
+| `programming` | other `SQLITE_ERROR`, `SQLITE_MISUSE`, `SQLITE_RANGE`, `SQLITE_READONLY`, bind errors, `QueryTranslationError`, a plain `TypeError` | always rethrown as it is, logged with `programmingError: true` |
+| `null` | anything else, such as a domain refusal | always rethrown as it is |
+
+- Only an `environment` error may ever become a fallback, and only while fallbacks still exist.
+- An error that is already an `UnreadableError` passes through untouched and is not logged again. Today 185 `safeQuery` calls wrap a base helper that is already guarded (syntax-tree count), and a failure there is logged twice.
+- Writes are never wrapped. `isUniqueConstraintError` and every `instanceof` on a write's refusal go on working.
+- S3.P3 owns `isUniqueConstraintError` and lands first. It narrows it to `SQLITE_CONSTRAINT_UNIQUE` and `SQLITE_CONSTRAINT_PRIMARYKEY`, adds `isConstraintError`, and moves the overwriting import's two callers to that. `classifyDatabaseError` uses `isConstraintError` for its `constraint` class and changes neither function.
+- "No such table" stays an environment error for good. The LLM-logs tables are still made on first use, and a table missing from the main database after S3.P9 means a damaged database, not a wrong query.
+
+### 5.3 Reads
+
+After the last phase the base has one set of finders:
+
+| Method | Absent | Read failed | Row does not validate |
+|---|---|---|---|
+| `findById`, `findOneByFilter` | null | throws `RepositoryReadError` | throws `InvalidRowError` |
+| `findAll`, `findByFilter`, `findByIds` | `[]` | throws | left out; one warning per read with the count and up to 20 ids |
+| `count`, `exists` | 0, false | throws | counted: these read beneath validation |
+| `findExistingIds` | not in the set | throws (today null) | in the set |
+| `readEvery…` (§5.5) | empty | throws | reported in `skipped` |
+
+`validate` stays for payloads and keeps throwing a `ZodError`. Stored rows go through a new `validateStored(row)`, which throws `InvalidRowError`.
+
+The old collection keeps its lenient decode of a JSON or compressed column. A repository gets the strict decode when it moves onto its table (S3.P19 to S3.P22). From then on an `UnreadableColumnError` counts as a row that does not validate: a single-row read throws it, and a list leaves the row out and names it.
+
+While the flip is under way, a protected `readFailure: 'throw' | 'fallback'` on `AbstractBaseRepository` says which side a repository is on. It starts as `'fallback'`. S1.P28 deletes it.
+
+### 5.4 The one way to opt out: `readOr`
+
+`lib/database/repositories/read-or.ts` (data layer):
+
+```ts
+/**
+ * A read whose failure this caller may show as `fallback`. For a listing or a
+ * decoration only: never where the answer feeds a write, a delete or a decision.
+ */
+export async function readOr<T>(fallback: T, read: () => Promise<T>, why: string): Promise<T>;
+```
+
+- It catches only what `isUnreadableError` accepts. A programming error and a domain refusal pass.
+- It logs one warning with `why`.
+- It does not reach across calls. There is no ambient scope, so the choice is visible where it is made.
+
+The gate, `__tests__/unit/lib/database/read-or-chokepoint.test.ts`, parses the source and fails on:
+
+- a `readOr` whose `why` is not a string literal of at least three words;
+- a `readOr` whose callback calls a repository method that `classifyRepositoryMethod` calls a write;
+- a `readOr` under `lib/background-jobs/`, `lib/memory/`, `lib/backup/`, `lib/export/`, `lib/import/`, `lib/startup/`, `lib/instance-settings/` or `migrations/`, unless the file is on the test's allowlist with a reason. S14.P14 adds two entries: the label of an API key, and the file count on a project's record;
+- a file whose count is above its entry in `architecture/read-or.json`. A new call edits that file, so it shows in the diff. A stale entry fails too.
+
+Which calls may opt out: a count or name beside a list row, one card of a page that has others, a debug or report line, and an optional section of a prompt whose absence cannot mislead a character about who is present or what is private.
+
+### 5.5 Every row, and what was skipped
+
+`lib/database/repositories/every-row.ts` (data layer) holds the types. The methods sit on the repositories.
+
+```ts
+export interface SkippedRow {
+  id: string | null;
+  reason: 'invalid' | 'store-unreadable';
+  issues: string[];
+}
+export interface EveryRow<T> { rows: T[]; skipped: SkippedRow[] }
+```
+
+| Method | Where | Note |
+|---|---|---|
+| `readEvery()` | `AbstractBaseRepository` | the table; throws on a failed read |
+| `readEveryRaw()` | `AbstractStoreBackedRepository` | slim rows, no store read |
+| `readEvery()` | `AbstractStoreBackedRepository` | hydrated; a row whose store cannot be read is in `skipped` |
+| `readEveryEvent(chatId)` | `ChatsRepository` | a transcript, messages and system events |
+| `readEveryOfCharacter(characterId)` | `MemoriesRepository` | |
+| `readEveryApiKey()` | `ConnectionProfilesRepository` | |
+
+The prefix `read` is already classified as a read, so the child proxy and the dry scope need nothing. The ledger repositories' `findAll({ onSkipped })` (disguises, held mail) answers the same shape, and `onSkipped` goes. S14.P13 uses these for the backup and S14.P14 for the export. S13.P28 makes `readEvery()` the only way to read every row of a large table. S13.P14's row walker may go beneath them; the shape stays.
+
+### 5.6 Writes
+
+- `safeWrite(operation, message, context)` in `safe-query.ts` logs and rethrows. It has no fallback parameter. Write methods use it.
+- `withRawDb` loses its fallback and its mode at the end. It becomes `withRawDb(fn, message, context)`: the connection and the result, or a throw.
+- A delete answers true, or the count, for what went, and false or 0 for "it was not there". Failure throws.
+- Work after a commit is not part of the write's answer. `deleteMessagesByIds` answers the number removed once its transaction has committed. If the counters after it fail, that is logged as an error and the transcript change is still announced. S13.P3 counts in SQL, and S7.P13 makes the two one act.
+- `_update` reads the stored row without validating it (`readForUpdate(id)`, protected; the roleplay repository overrides it to decode its delimiters). It merges the patch and validates the result.
+  - No row: null, as today.
+  - The read failed: `RepositoryReadError`.
+  - The merged row is valid: written, even if the stored row was not. A patch that repairs the bad field now lands.
+  - Still invalid because of a field the patch did not name: `InvalidRowError`, and nothing is written.
+  - Invalid because of the patch: the `ZodError` of today.
+- The rule in one sentence: the stored row is read unvalidated, and the merged row must be valid. S2 keeps it. S2.P4 changes only which columns `_update` writes, and S2.P5's `mutate` reads through `readForUpdate` and throws only when the merged row is not valid.
+
+**The writes that may fail quietly** are a column of one table, not a list of their own. S4.P7 creates the table in `lib/repositories/method-classification.ts` with the fact "travels at once": the job child sends the write to the parent as it is made, outside the batch. S1.P13 adds the fact "may fail quietly".
+
+The table is `SPECIAL_WRITES` in `lib/repositories/method-classification.ts`. S4.P7 creates it with the first fact, and S1.P13 adds the second.
+
+| Method | Travels at once (S4.P7) | May fail quietly (S1.P13) |
+|---|---|---|
+| `chats.addCallUsage` | yes | yes |
+| `chats.addEstimatedCost` | yes | yes |
+| `chats.incrementModerationRefusalCount` | yes | yes |
+| `connections.incrementUsage` | yes | yes |
+| `connections.recordApiKeyUsage` | yes | yes |
+| `memories.updateAccessTimeBulk` | no | yes |
+| `wardrobeHistory.settle` | no | yes |
+| `avatarTimeline.record` | no | yes |
+| `llmLogs.create` | yes | no: a restore counts each row it could not write, and the logging service has its own catch |
+| `embeddingStatus.markAsFailed` | yes | no |
+
+All of them throw like any other write. The caller of a write that may fail quietly says so through `bestEffortWrite(write, why)` in `lib/database/repositories/best-effort-write.ts`. The applier reads the same table when it replays a batch:
+
+- a write that travels at once is not in the batch. If the parent cannot apply it, that is logged as an error, and the job is not failed for it;
+- a write in the batch that may fail quietly and fails is logged and the batch goes on, but only after `db.inTransaction` says that the transaction is still open. If SQLite has rolled it back, the applier throws;
+- any other write that fails rolls the partition back and fails the job, as a throw does today.
+
+`disguiseTimeline.record` may not fail quietly. A lost row there shows a character's real name.
+
+### 5.7 Instance settings
+
+In `lib/instance-settings/index.ts`:
+
+- `readSetting` throws `RepositoryReadError`. `readSettingOrThrow` and `getGeneralMountPointIdOrThrow` fold into the plain names.
+- `readJsonSetting` answers the defaults only when the key was never written. A stored value that does not parse or validate throws `InvalidSettingError`.
+- `getInstanceSettings(options?: { require?: readonly InstanceSettingsField[] })` throws on a failed read. A preference whose stored value is damaged reads as its default, with a warning, unless it is named in `require`; then it throws. One damaged preference must not stop every turn, and a sweep that deletes by a preference must not run on its default.
+- `readSettingForEdit(key)` serves the settings cards. It throws on a failed read. For a damaged value it calls the repair function of S2.P1's patch door, which keeps the fields that validate and takes defaults for the rest. So a card shows what a save would keep, and there is one repair. Without it a damaged setting could not be opened to be mended.
+- A reader that may go on with defaults uses `readOr(DEFAULTS, getX, 'why')`. There are no `…OrDefault` names.
+
+### 5.8 Reach and tiers
+
+In `lib/mount-index/tiered-mount-pool.ts` and `reach.ts` (domain):
+
+```ts
+export interface UnreadTier {
+  tier: 'character' | 'participant' | 'group' | 'project' | 'general';
+  /** The character, group or project whose stores could not be listed. */
+  ownerId: string | null;
+  error: string;
+}
+export interface TierMounts { mountPointIds: string[]; unread: UnreadTier[] }
+```
+
+- `resolveProjectMountPointIds`, `resolveGroupMountPointIdsForCharacter` and `resolveMountPointIdsForGroup` answer `TierMounts`. `resolveGroupMountsForCharacter` answers its groups with `unread`.
+- `TieredMountPool` and the cast pool carry `unread`.
+- `requireWholeReach(pool, act)` throws `ReachUnreadableError` (an `UnreadableError`) when anything is unread. A writer that picks a tier, a reader that shadows one tier with another, and a rewrite of a whole set call it, or hold what they could not judge.
+- `readTiers` (`item-tiers.ts`) takes the unread tiers of its spec and joins them with the mounts it could not read. `heldForUnreadTiers` and the title lint then work in the case they were written for.
+- A search or listing goes on with what it has and passes `unread` on. What a document tool says to the reader is S10.P13's.
+
+The gate extends `reach-chokepoint.test.ts`: each of the 27 files outside `lib/mount-index/` that calls a resolver must use `unread` or `requireWholeReach`, or be on a list with a reason.
+
+### 5.9 The API
+
+`handleRouteError` gets two arms, above the last one:
+
+| Error | Answer | Code |
+|---|---|---|
+| `RepositoryReadError`, `ReachUnreadableError`, `DatabaseUnavailableError` | 503, "could not be read; try again", in the house voice | `READ_FAILED` |
+| `InvalidRowError`, `InvalidSettingError` | 500, "is stored but damaged", in the house voice, with the table and id in `details` | `INVALID_ROW` |
+
+Neither answer carries the driver's message. S5.P8 folds both into its one map, and S5's sweeps remove the route-level catches that hide them; until then a route with its own catch answers its own 500. The document acts follow the same rule (S10.P15): 503 `READ_FAILED` when a read failed, and a 500 with a code only for content that is damaged. The web app needs no change: a failed query already draws an error.
+
+### 5.10 The ratchet
+
+`architecture/repository-failures.json` and `__tests__/unit/architecture/repository-failures.test.ts`. The test reads the syntax tree and counts, per file:
+
+- fallback arguments of `safeQuery` and `withRawDb`, reads and writes apart;
+- catch clauses in `lib/database/repositories/` that do not throw;
+- names ending in `OrThrow`, and calls to them;
+- uses of `withStrictRepositoryFailures` and `withRepositoryFallbacks`;
+- outside the layer, `.catch(() => <literal>)` on a repository call.
+
+A count above the baseline fails, and so does one below it, so the baseline is lowered in the change that earns it. The test has planted cases for each rule, and one with the pattern inside a comment. A directory listed under `swept` must have none of the last kind.
+
+### 5.11 What is deleted
+
+`strict-failures.ts` with both its functions and its `AsyncLocalStorage`; the 21 `…OrThrow` names in the repository files, `getGeneralMountPointIdOrThrow` and `classifyMountOrThrow`; `readFailure`; the fallback overload of `safeQuery` in both places; the fallback and mode of `withRawDb`; `findByDefaultImageId(s)` and `findByAvatarOverrideImageId(s)`; `onSkipped`; `readOrNull` in the Almanack's `phase6-wire-records.ts`, which becomes `readOr(null, …)`.
+
+### 5.12 The five questions
+
+1. **What can change while this runs?** A strict read is as stale as a soft one. S2's conditional writes (S2.P5) answer that. The per-chat regenerate job asks for the row's id and the row itself; a chat deleted between the two is absent in both senses, and its memories are orphans either way.
+2. **What if a step fails?** That is the subject. The other side: a failure that used to be hidden now stops something. A turn or job that fails can be run again. Jobs with one attempt go to DEAD and show in the queue. An autonomous turn's failure is a pause that can be resumed.
+3. **Who else writes or reads this?** The rule sits in the base class, so the UI, tools, jobs, imports and restores all get it. The child's overlays match on method names, and the plain name is the one they know.
+4. **Where else does this run?** In the child, a buffered write returns nothing. `deleteDatabaseDocument` treats only an explicit null file id as "it was not there". On old data an invalid row now shows itself; the list stays up and the row is named.
+5. **Zero, two, many, huge, slow?** An empty table is still `[]`. The warning for skipped rows is one line per read with at most 20 ids. `readEvery` holds a whole table in memory, as `findAll` does.
+
+## 6. Phases
+
+Every phase leaves the tree green: `npm run lint`, `npx tsc`, `npm run typecheck:tests`, the unit and integration suites. Every phase adds to `docs/CHANGELOG.md`. The failing test comes first. "Rules" means a file under `docs/developer/rules/`. Flags: **B** a fix a person could notice; **W** a change under `web/`; **n** neutral, edits no existing test; **!** a high-risk diff, for which the run stops. No phase has a migration, adds a table, touches a plugin or changes the CLI. None adds a step to `lib/backup/restore/restore.ts`; S1.P23 may change a read there where it stands, and the order of the restore stays as it is. S1.P13, S1.P17 and S1.P25 end with a pass on the scratch instance (§7). That pass may be deferred: it goes under "Waiting on the owner" in the runbook and the queue carries on.
+
+### 6.1 Fixes that need nothing built
+
+**S1.P1 — The strict reads that exist are strict.** Flags: B. Closes L002. Size medium, risk medium. Needs nothing.
+- `queryJoined` throws; the soft finders around it keep their own fallback, so only the strict one changes.
+- `withRawDb` rethrows an unopened database in `'rethrow'` mode and inside the strict scope.
+- The hand-written read catches in `doc-mount-blobs`, `doc-mount-link-meta` and `doc-mount-link-aliases` become `safeQuery` with the same fallback, so the strict scope reaches them. `llmLogs.hasProfileAttributionColumns` likewise.
+- Private findings: see .claude/plans/.
+- Test first: `__tests__/unit/lib/database/repositories/strict-means-strict-real-sqlite.test.ts`. On a real in-memory database it calls every public `…OrThrow` with the table dropped and again with the database unopened, and asserts that each rejects. It repeats this for the three repositories' reads inside `withStrictRepositoryFailures`.
+- S14.P14 relies on the third point, since an export runs in the strict scope.
+- Edited test: the case in `dedicated-db-repository.test.ts` that pins the fallback in `'rethrow'` mode.
+- Gate: the new test finds the methods by name, so a new `…OrThrow` is covered.
+- Docs: Rules `data-and-jobs.md` (Repositories).
+
+**S1.P2 — Who uses a picture is asked of the row.** Flags: B. Closes L008, L011, L014, L023. Size medium, risk medium. Needs S1.P1.
+- New `characters.findPictureUsers(linkIds)`, the one method that answers which characters use a picture. It takes many ids and answers `{ linkId, characterId, name }` for each use, from one raw query over `id`, `name`, `defaultImageId` and `avatarOverrides`. No vault, no row validation, throws on failure. An override list that does not parse throws and names the character, because the picture may be in it: the picture stays and the damaged row is known. From S1.P9 that is an `InvalidRowError`.
+- `getFileAssociations`, `isCharacterReferenced`, `dissociateCharacters` and both lookups in `lib/cascade-delete.ts` use it. The four finders by image id go. S11.P1, which replaces those two lookups with `findPicturesOnlyIn`, and S13.P4 call this method and add none of their own.
+- `getFileAssociations` drops its per-chat catch and reads subjects, chats and transcripts strictly, using the strict scope until S1.P28. S6.P3 then replaces the part about messages with `chats.findAttachmentUses` and owns what counts as a use. It keeps this phase's character lookup and its tests of a failed read.
+- `skipReason` in the sweep asks for the album summary through a new `readPhotoLinkSummaryBySha256` that throws. `getPhotoLinkSummaryBySha256` stays as a soft wrapper around it for the display callers, until S1.P19 turns those into `readOr`. A picture that cannot be judged is kept and the sweep goes on.
+- `dissociateStoredFile` counts a message only when `updateMessage` answered a row.
+- Test first: `get-file-associations.test.ts` (a character with an unreadable vault is a user; a failed character, subject or transcript read rejects; an override list that does not parse rejects and names the character); `delete-stored-file.test.ts` (that character's portrait answers `in-use`; a failed read deletes nothing); `collapse-stale-chat-assets.test.ts` (both cases keep the picture); `dissociate-stored-file.test.ts` (a null from `updateMessage` is not counted).
+- Docs: Rules `concierge-and-images.md`, `document-stores.md`.
+
+**S1.P3 — Memories are not wiped or passed on a doubt.** Flags: B. Closes L001, L012, L029. Size small, risk medium. Needs nothing.
+- `handleMemoryRegenerateAll` takes its orphans from `findDistinctChatIds` less `chats.findExistingIds`. A null answer fails the job. A chat that exists and does not validate is logged and left alone.
+- `handleMemoryRegenerateChat` asks `findExistingIds` when `findById` is null. Not there: wipe, as today. There, or unknown: throw before anything is removed. The transcript is read in the strict scope, and an empty one for a chat whose `messageCount` is above zero throws too.
+- `digestsWithLivingMember` reads its members through `resolveRows`, which is raw and throws. `findDigestsContainingMembers` loses its fallback.
+- `countKeystones` loses its fallback. Both callers let it throw.
+- S4.P12 later makes a second press replace the first one's jobs. It keeps the check here, which comes before anything is removed.
+- Test first: new `__tests__/unit/lib/background-jobs/memory-regenerate-unreadable-chat.test.ts` (invalid row, failed read and truly absent chat; only the last retires); `retire-memories-unlink.test.ts` (a digest with one invalid living member stays); `memories-repository-reads-real-sqlite.test.ts` (`countKeystones` rejects on a broken table).
+- Docs: Rules `memory.md`.
+
+**S1.P4 — Stores, names and owners.** Flags: B. Closes L016, L017, L024, L030, L032. Size medium, risk medium. Needs S1.P1.
+- `ensureOfficialStore` asks `docMountPoints.findExistingIds` about the pointer. Present, valid or not: keep it. Unknown: throw. Its adoption lookups read the owner's links strictly, and an invalid store among them stops the adoption.
+- New `characters.findArchiveHolder(archiveFileId)`: raw, id and name, throws. The bundle delete route uses it.
+- `reconcileStoreNames` reads stores with `findAllOrThrow` and owners with a raw projection of the columns `VaultOwnerRow` names. A failed read skips the pass and logs why. An owner that does not validate still owns its vault.
+- `pruneFolderRowsWithoutDirectory` reads links and folders strictly. A failed read prunes nothing and does not fail the scan.
+- `rekeyProjectRoleplayTemplatePointers` lists projects with `findAllRawOrThrow` and hydrates each by id. Any project it could not read counts as an error, so the map is kept for the next start.
+- Test first: `ensure-store-raw-fk.test.ts` (failed pointer read and invalid store row: no store made or adopted); `__tests__/unit/server/routes/v1/files/[id]/actions/delete.test.ts` (failed read and invalid holder: refused); `reconcile-store-names.test.ts` (failed read: no rename; invalid owner row: its vault keeps its name); `scanner-safety.test.ts` (failed link read: no folder row deleted); new `__tests__/unit/lib/startup/rekey-project-roleplay-template-pointers.test.ts` (an unreadable project keeps the map).
+- Docs: Rules `document-stores.md`, `characters.md`.
+
+**S1.P5 — Settings that decide something.** Flags: B. Closes L018, L019, L020, L031. Size small, risk low. Needs nothing.
+- Strict twins for this phase only, folded in by S1.P14 and S1.P15: `getInstanceSettingsOrThrow({ require })` and `getDataRetentionSettingsOrThrow()`. Both throw on a failed read and on a damaged value.
+- `runScheduledCleanup` and `handleLLMLogCleanup` use the first with `require: ['llmLoggingSettings']`. The handler no longer trusts a number in a scheduled job's payload over the setting it reads. `resolveStaleChatDays` uses the second and loses its catch. A sweep that cannot read its window does nothing and logs an error.
+- `readGeneralStateTier`, `readGeneralStateUnreadable` and both verbs of the image-aesthetics route use `getGeneralMountPointIdOrThrow`. The tier answers `readable: false`; the route answers an error.
+- `pluginConfigs.findByPlugin` throws. Its five callers are read: the plugin route and the two in `lib/import/` let it throw, `web-capabilities.ts` and the Almanack keep their local catch.
+- Test first: new `__tests__/unit/background-jobs/scheduled-cleanup-unreadable-settings.test.ts` (failed read and damaged value: no job, nothing deleted); `data-retention.test.ts` (`resolveStaleChatDays` rejects); `general-state.test.ts` (failed pointer read: `readable: false`, and `readGeneralStateUnreadable` rejects); `aesthetic-get-read-failure.test.ts` (failed pointer read is an error); new `__tests__/unit/server/routes/v1/plugins/config-read-failure.test.ts`.
+- Docs: Rules `data-and-jobs.md`.
+
+**S1.P6 — Help pages and history files.** Flags: B. Closes L026, L027, L028. Size small, risk low. Needs nothing.
+- `syncHelpDocs` puts a page whose read fails into `pathsOnDisk`, so it is not pruned. A blank page still is, as today. `findMarkdownFiles` handles each entry by itself and reports directories it could not list; with any, nothing is pruned.
+- `HelpDocsRepository.findAll` throws. `reconcileHelpDocs` then rejects and `reconcilePromise` is cleared, as its test already claims.
+- `readHistoryDocument` answers null only for "not there" and throws otherwise. A sweep that cannot read its rubric or its standing facts fails before it drafts, and its cursors stay. A proposal is not drafted from a file that could not be read. `resolveStandingFacts` keeps its own rule and leaves the section out for that history, with a warning. This phase owns the difference between a failed read and an absent file; S10.P12 only moves `readHistoryDocument` onto `lookAtDocument`.
+- Test first: `help-doc-sync.test.ts` (unreadable page: row kept; one bad `stat`: siblings kept; a repository whose real query fails: the next call retries); `history-sweep-run.test.ts` (unreadable rubric: rejects, no entry, cursors unmoved).
+- Docs: none beyond the changelog.
+
+**S1.P7 — A scene close says which histories it could not file.** Flags: B W. Closes L007. Size medium, risk low. Needs nothing.
+- `FileCloseResult` gains `failed: Array<{ scope, name, reason }>`. The close is kept, as today.
+- The filing loop becomes `fileCloseEntries(close, scopes)` in `lib/scene-close/service.ts`. A new action, `POST /api/v1/chats/[id]?action=scene-close-refile` with `{ sceneCloseId }`, files the scopes of the stored `record` that have no `historyFilings` row for that close. Asking twice files once.
+- The dialog names the histories that failed and offers **Try again**. The Librarian's announcement names only what was filed, which it already does.
+- Test first: new `__tests__/unit/lib/scene-close/scene-close-failed-entry.test.ts` (one store refuses: `failed` names it; refile writes only that one; a second refile writes nothing). Web: `scene-close.spec.ts` (the failure is shown and retried).
+- Docs: `help/scene-closing.md`; `API.md` through `npm run generate:api-reference`.
+
+**S1.P8 — A failed read is not kept, and does not undress a disguise.** Flags: B. Closes L003, L004. Size small, risk medium. Needs nothing.
+- `docMountChunks.findAllWithEmbeddingsByMountPointIds` throws. `getChunksForMountPoints` caches nothing on a throw. Semantic search over the other stores goes on and logs the one it lost.
+- `loadDisguiseLedger` throws. This phase owns that; S10.P23 builds the branded name on it. `loadOutwardCast` throws when the ledger or the cast cannot be read. The three functions in `vault-privacy.ts` lose the catches that answered "no disguise". The 16 calls in 10 files are read; none may answer an empty ledger.
+- What a person sees: the turn fails and can be sent again; an extraction job is retried.
+- Test first: `mount-chunk-cache.test.ts` (a failed load rejects, and the next one reads again); new `__tests__/unit/lib/disguises/ledger-unreadable.test.ts` (the loader, the cast and speaker names reject, and no real name is returned).
+- Gate: `__tests__/unit/lib/disguises/chokepoints.test.ts` refuses `EMPTY_DISGUISE_LEDGER` inside a catch.
+- Docs: Rules `item-families.md` (disguises), `salon-turn.md`.
+
+### 6.2 The foundation
+
+**S1.P9 — One vocabulary for failure.** Flags: B. Closes nothing in the ledger. Size medium, risk medium. Needs S1.P1, S3.P3, S17.P11.
+- `repository-errors.ts`, `classifyDatabaseError` beside S3.P3's two predicates, `readOr`, `safeWrite`, `validateStored`, `readFailure` (all on `'fallback'`), and the two arms of `handleRouteError`.
+- A programming error is rethrown from now on, fallback or not. Any call this uncovers is fixed here.
+- `__tests__/helpers/sqlite-fault.ts`, which S17.P11 writes as §7 describes, gains makers for the error classes of §5.1. Suites that mock a bare `new Error('database is locked')` use it.
+- Test first: new `safe-query-classification.test.ts` (a filter on a missing column rejects through a fallback; `SQLITE_BUSY` becomes `RepositoryReadError`; a constraint error keeps its code; a NOT NULL and a foreign-key failure are rethrown as they are; a nested error is logged once); a middleware test for the two arms.
+- Gate: the ratchet (§5.10) with today's counts, and `read-or-chokepoint.test.ts`.
+- Docs: Rules `data-and-jobs.md`, `api-and-security.md`, `fault-classes.md` (question 2), `docs/developer/DATABASE_ABSTRACTION.md`, `docs/developer/TESTING_GUIDE.md`.
+
+**S1.P10 — Every row, and what was skipped.** Flags: none. Closes nothing. Size small, risk low. Needs S1.P9.
+- §5.5. Callers moved here: `handleMemoryRegenerateAll`, `embedding-refit.ts` (a corpus that could not be read whole is not fitted), `embedding-reindex.ts`, `reconcileStoreNames`, `pruneEmbeddingStatus`, `settle-legacy-file-references.ts`, and the two ledger repositories with their backup caller.
+- S14.P13 and S14.P14 need this phase for the backup and the export, S11.P16 for the plan step of a delete, and S13.P28 to take `findAll` off the large tables.
+- Test first: `every-row-real-sqlite.test.ts` (a valid row, an invalid row and a row with an unreadable store; a failed read rejects).
+- Docs: Rules `data-and-jobs.md`.
+
+**S1.P11 — An update that cannot be made says so.** Flags: B !. Closes L015. Size medium, risk high. Needs S1.P9.
+- §5.6, `_update` in the base and `update` / `_update` in the store-backed base, with `addTag`, `removeTag` and the overrides that call them.
+- The 56 outside calls that keep an update's result are read. A null there now means only that the row is gone.
+- This phase lands before S2.P4, which changes only the columns written and keeps the rule that a repairing patch may land. S2.P5's `mutate` reads through `readForUpdate`.
+- Test first: `base-repository-update-unreadable-real-sqlite.test.ts` (failed read rejects; a repairing patch lands; a patch to another field rejects with `InvalidRowError` and leaves the row's bytes alone; an absent row is null), run for a plain, a store-backed and a roleplay repository.
+- Why high risk: every edit in the application goes through it.
+- Docs: Rules `data-and-jobs.md`.
+
+**S1.P12 — Message and store-file writes throw.** Flags: B. Closes L010, L013. Size medium, risk medium. Needs S1.P9.
+- `updateMessage`, `deleteMessagesByIds`, `deleteWithGC`, `bindLinkGroup`, `clearLinkGroup`, `setLinkTimestamps`, `updateDescription`, `updateExtractedText`, `docMountChunks.delete` and `clearEmbeddingsByLinkId`, and the two sweeps of orphaned store rows.
+- `deleteDatabaseDocument` emits and answers true only when a link went. An explicit null file id is "it was not there"; `undefined`, the child's answer, is a buffered delete.
+- The 14 callers of `deleteWithGC` and the 20 calls of the two message writes outside the layer are read. The re-list in `archive-service.ts` stays as a check and its comment is corrected.
+- The message routes answer 500 or 503 for a failed save and 404 only for a missing line. Re-attribution still retires memories before its write; S7.P14 changes the order.
+- Test first: `chats-messages` on real SQLite (a trigger that aborts the update: `updateMessage` rejects); `server/routes/v1/messages/[id]` test (that failure is not a 404); `database-store` test (a failed delete rejects, no event, `deleteDocument` does not answer "deleted").
+- Docs: Rules `document-stores.md`, `salon-turn.md`.
+
+**S1.P13 — No write hides its failure, and a job sees it.** Flags: B !. Closes L009. Size medium, risk high. Needs S1.P11, S1.P12, S4.P7.
+- The remaining write fallbacks go: background jobs, chat documents, chat informs, scene closes, usage and the chat row's column writers, connection usage, group members and links, help docs and chunks, histories and their children, log entries, memories, extraction cursors, terminal sessions, text rules, provider models, and `disguiseTimeline.record`.
+- The "may fail quietly" fact on S4.P7's table, the row for `connections.recordApiKeyUsage` if S4.P7 did not make it, `bestEffortWrite`, and the applier's use of the table (§5.6). Every caller of a method that may fail quietly goes through the helper.
+- `setEquippedOutfit` throws when its update answers null.
+- S3.P18 later makes the applier one unit of work and keeps this rule.
+- Test first: `job-dispatcher-apply.test.ts`, on a real database with a trigger that aborts one statement (`updateTierBulk` in a batch: the partition is rolled back and the job fails; `memories.updateAccessTimeBulk` in a batch: the rest commits; `addCallUsage`, which travels at once: its failure is logged and the job completes; an error that ends the transaction: nothing commits).
+- Gate: the ratchet's write column is zero, and a test over `classifyRepositoryMethod` refuses a fallback in a method classified as a write.
+- Why high risk: a turn that used to complete with one write missing now fails. The table must be right.
+- Docs: Rules `data-and-jobs.md`, `docs/developer/BACKGROUND_JOBS_CHILD.md`.
+
+**S1.P14 — Settings keys and store pointers throw.** Flags: B. Closes nothing further. Size medium, risk medium. Needs S1.P5, S1.P9, S2.P1.
+- `readSetting`, `readJsonSetting`, `InvalidSettingError` and `readSettingForEdit` (§5.7). The JSON-setting getters, the three store pointers, the state markers and the readers of the console-upload ledger.
+- S2.P1 owns the write side: the patch door, the PUT of the nine routes built by `createInstanceSettingHandlers`, the memory settings writers, and the function that repairs a damaged value. This phase owns the readers. The GET of those routes and of the memory settings uses `readSettingForEdit`, which calls that function.
+- The catches written for a throw that never came now run; each is read. Readers inside a turn that may use a default use `readOr`.
+- Test first: a failed read of a JSON setting makes the settings route's GET an error and not the defaults; a damaged value opens with its good fields, the same ones a save keeps; a plain getter rejects on both.
+- Docs: Rules `data-and-jobs.md`, `api-and-security.md`.
+
+**S1.P15 — Preferences throw.** Flags: B. Closes nothing further. Size medium, risk medium. Needs S1.P14.
+- `getInstanceSettings` throws on a failed read and takes `require`. Its 84 lines of callers are read. Moderation, retention, memory and budget readers name what they require. Display readers may use `readOr`.
+- `getInstanceSettingsOrThrow` and `getDataRetentionSettingsOrThrow` go.
+- Test first: a failed read of the preferences rejects and is not the defaults; a damaged `require`d field rejects; a damaged other field does not.
+- Gate: `read-or-chokepoint.test.ts` refuses `readOr` around a call of `getInstanceSettings` that passes `require`, and the repository-failure ratchet counts catches in `lib/instance-settings/` that do not throw.
+- Docs: Rules `data-and-jobs.md`.
+
+**S1.P16 — Vault documents and blobs throw.** Flags: B. Closes L005, L006, L022, L025. Size large, risk medium. Needs S1.P9.
+- `docMountDocuments` and `docMountBlobs` flip: every finder throws under its plain name, and `findByMountPointAndPathOrThrow` goes. About 110 outside calls are read. The plain names are the ones the child's overlay knows, so a job now gets a read that is both strict and sees its own writes.
+- `readDatabaseDocument`, `readVaultFileStrict`, the store overlay's `readProperties` and `patchMetadata` become what their comments say.
+- `scanMountItems` rejects on a failed folder read, so no projection runs. As a second guard, `projectVaultWardrobe` refuses to delete garment files when the scan it was given is empty and the folder is not.
+- `detachAll` takes the archetype `deleteInventoryItem` already holds. A failed lookup of dependents refuses the delete.
+- `readStoreFileInternal` throws on a failed read. A project aesthetic that cannot be read no longer falls through to the general one. The picture fails with a sentence; a job is retried.
+- Private findings: see .claude/plans/.
+- Test first: `wardrobe-folder-writes.test.ts` (failed folder read, then a create: rejects, every garment there); `store-backed` and character save tests (failed read of `properties.json`: the save rejects and the file is unchanged); `lib/image-gen/__tests__/aesthetic.test.ts` (failed project read rejects; the cases that pin "absent" are changed); `__tests__/unit/lib/inventory/item-mutations.test.ts` (failed archetype or dependents read: nothing baked, nothing deleted).
+- Docs: Rules `characters.md`, `item-families.md`, `concierge-and-images.md`; `docs/developer/IMAGE_GENERATION.md` (it says every read fails soft); `help/image-aesthetics.md`.
+
+**S1.P17 — Reach says what it could not read.** Flags: B. Closes L021. Size medium, risk medium. Needs S1.P14, S1.P16.
+- §5.8. The four item pools pass `unread` through, and `createSharedTierLoader`'s catch goes.
+- `rollbackWardrobe` keeps an item it cannot find while any tier is unread, as the Inventory does, and says so in its result.
+- S10.P11 takes `unread` for what a character may see, and S10.P13 for what a tool says.
+- Test first: `lib/wardrobe/__tests__/rollback.test.ts` (one unread tier: its garments stay on and are not called missing); `tiered-mount-pool.test.ts` (a failed membership, link or pointer read is in `unread`); a pool test for each item family.
+- Gate: the extended `reach-chokepoint.test.ts`.
+- Docs: Rules `document-stores.md`, `item-families.md`.
+
+### 6.3 The sweeps
+
+Six phases, one per area. Each reads every soft call in its directories, by the method in §1, and does one of three things: leaves it (a throw is right), wraps it in `readOr`, or rewrites a local catch that would now hide a decision. While the finders are still soft, `readOr` changes nothing, so these phases are neutral and edit no existing test. A decision site that turns out to be a bug gets its own issue and test.
+
+All six are flags n, close nothing, and need S1.P9. S1.P17 comes before S1.P19, because it changes some of the same calls. The directory joins the ratchet's `swept` list at the end of its phase.
+
+| Phase | Directories | Soft calls | Size | Risk | Take care with |
+|---|---|---|---|---|---|
+| **S1.P18** | `server/routes`, `lib/api` | 436 | large | low | almost none need a wrap: the middleware answers |
+| **S1.P19** | `lib/mount-index`, `doc-edit`, `documents`, `file-storage`, `files`, `photos`, `scriptorium`, `chat-documents`, `image-gen`, `scenarios`, `state`, `groups`, `projects` | 412, less those S1.P16 did | large | medium | "is this path free", "is this folder empty" |
+| **S1.P20** | `lib/chat`, `services`, `chat-files.ts`, `disguises`, `characters`, `post-office`, `storyteller`, `scene-close`, `dynamic-backgrounds` | 358 | large | medium | optional prompt sections; the turn must not end for a missing name |
+| **S1.P21** | `lib/tools`, `research`, `pascal`, `console-engine`, `brahma-console`, `search-replace`, `system-tools`, `help-search.ts` | 304 | medium | low | a tool answers an error sentence, not "none found" |
+| **S1.P22** | `lib/background-jobs`, `memory`, `embedding`, `history`, `startup`, `help`, `terminal`, `auth`, `migrations` | 307 | large | medium | jobs with one attempt; the applier's own reads; a start-up phase that now throws |
+| **S1.P23** | `lib/import`, `export`, `backup`, `wardrobe`, `inventory`, `atlas`, `profiles`, `cascade-delete.ts`, `llm`, `themes`, `api-keys`, `settings`, `subprompts`, `plugins`, `database` | 359 | large | medium | the backup (S14.P13), the export (S14.P14) and the wipe (S11.P12) have their own phases; here they only lose catches those left |
+
+Docs for each: none beyond the changelog.
+
+### 6.4 The flips
+
+Each sets `readFailure = 'throw'`, removes the fallbacks in those files, folds `…OrThrow` into the plain name, renames the mocks that used the old name, and lowers the ratchet.
+
+**S1.P24 — Mount-index repositories.** Flags: B. Closes nothing in the ledger. Size medium, risk medium. Needs S1.P17 to S1.P23.
+- File links, files, folders, chunks, points, link meta, aliases, and the project and group links. `classifyMountOrThrow` folds into `classifyMount`.
+- With the mount index away, a page of stores answers an error. Lists elsewhere that only decorate with a store's name go on.
+- Private findings: see .claude/plans/.
+- Test first: `strict-means-strict-real-sqlite.test.ts` is widened from the `…OrThrow` names to every read of these repositories; it fails before the flip. Also `folderHasContents` on a failed read; S8.P27 keeps that case when folders move into the volumes.
+- Docs: Rules `document-stores.md`.
+
+**S1.P25 — Chats, messages and what hangs on a chat.** Flags: B !. Closes nothing in the ledger. Size medium, risk high. Needs S1.P20 to S1.P23.
+- `ChatsRepository` and its ops, chat documents, informs, annotations, conversation chunks, storyteller rounds, terminal sessions. `ensureMessagesCollectionInitialized` throws.
+- `getMessages` skips an invalid line and names it in one warning; it throws on a failed read.
+- Test first: the widened strict test for these repositories; a turn test in which a failed transcript read ends the turn and stores no reply; the same for a console and the help chat, whose model must not be sent an empty history.
+- Why high risk: every turn reads through these. A missed optional read ends turns.
+- Docs: Rules `salon-turn.md`.
+
+**S1.P26 — Characters, projects, groups and memories.** Flags: B. Closes nothing in the ledger. Size medium, risk medium. Needs S1.P20 to S1.P23.
+- The store-backed base, `characters`, `projects`, `groups`, `groupCharacterMembers`, `memories`, `characterPluginData`, `wardrobeWear`. Hydrating lists still leave out a row whose store cannot be read, with one warning; `readEvery` names it.
+- Test first: the widened strict test.
+- Docs: Rules `characters.md`, `memory.md`.
+
+**S1.P27 — Everything else.** Flags: B. Closes nothing in the ledger. Size medium, risk low. Needs S1.P18 to S1.P23.
+- Connection, image and embedding profiles, prompt and roleplay templates, tags, users, background jobs, embedding status, vocabulary, LLM logs, log entries, help docs and chunks, provider models, plugin configs, text rules.
+- The LLM-log sums throw. S12.P8 counts a room's budget elsewhere; until it lands, the turn job fails and the room pauses, which is safe.
+- `findOrCreateByName` in tags becomes `upsertByKey`.
+- Test first: the widened strict test.
+- Docs: Rules `data-and-jobs.md`.
+
+**S1.P28 — The default is the only way.** Flags: none. Closes nothing. Size small, risk low. Needs S1.P24 to S1.P27, S14.P14.
+- Everything in §5.11 goes. The users of the strict scope call plain finders. On HEAD they are the import, its preview, the state cascade, the console-upload sweep and the Almanack. S1.P2, S7.P1, S11.P1 and S14.P14 (`inStrictScope`, which goes) add more. The phase starts with a search for every use of `withStrictRepositoryFailures`, `withRepositoryFallbacks` and `…OrThrow` in `lib/`, `server/`, `migrations/` and `__tests__/`, and that search is the list. A phase that lands later and was written for the scope (S4.P14, S7.P13, S16.P9) uses the plain finders. In the import, the optional reads that `withRepositoryFallbacks` protected use `readOr`, on the gate's allowlist.
+- Gate: the ratchet becomes a ban. `safeQuery` has no fallback parameter to pass, a catch that does not throw in `lib/database/repositories/` must be on a list with a reason, and no name may end in `OrThrow` there. `architecture/repository-failures.json` goes; `architecture/read-or.json` stays.
+- Docs: Rules `data-and-jobs.md` (the paragraph on strict names becomes two sentences), `fault-classes.md`, `CLAUDE.md` if its question 2 names an old function.
+
+## 7. Tests and gates
+
+| File | Fails on | Phase |
+|---|---|---|
+| `__tests__/unit/lib/database/repositories/strict-means-strict-real-sqlite.test.ts` | a strict read that answers, with a broken table or an unopened database; from S1.P24, any read | P1, widened P24 to P27 |
+| `__tests__/unit/lib/database/repositories/safe-query-classification.test.ts` | a programming or constraint error turned into a value | P9 |
+| `__tests__/unit/architecture/repository-failures.test.ts` with `architecture/repository-failures.json` | a new fallback, silent catch, `…OrThrow`, strict scope or `.catch(() => literal)`; a stale entry | P9, a ban from P28 |
+| `__tests__/unit/lib/database/read-or-chokepoint.test.ts` with `architecture/read-or.json` | an opt-out with no reason, around a write, in a directory that decides, or above its count | P9 |
+| the write rule, in `repository-failures.test.ts` | a method classified as a write that has a fallback; a `bestEffortWrite` of a method that the table does not let fail quietly, or a call of one that does without the helper | P13 |
+| `__tests__/unit/lib/mount-index/reach-chokepoint.test.ts` | a caller of a resolver that ignores `unread` | P17 |
+| `__tests__/unit/lib/disguises/chokepoints.test.ts` | an empty ledger answered from a catch | P8 |
+
+Rules for the tests of this spec:
+
+- A failure is made the way the real one happens: a dropped table, an aborting trigger, a closed handle, or an error from `sqlite-fault.ts`. A mock may reject only where the real method now rejects. S17.P11's `failReads` takes over that contract.
+- `sqlite-fault.ts` has one maker, `sqliteError(code: SqliteErrorCode, message?: string): Error`. It answers an error with the driver's class name (`SqliteError`), its `code` and its usual message for that code. `SqliteErrorCode` lists the codes of §5.2's first three classes. It does not load the driver, because the unit suites replace it. S17.P11 writes it; S1.P9 adds makers for `RepositoryReadError`, `InvalidRowError` and `DatabaseUnavailableError`.
+- Each fix is tested with its neighbors: the failed read, the invalid row, the row that is truly absent, and the good read.
+- Mocks that resolve `null` or `[]` mean "absent" and stay.
+- A live pass on the V4test instance follows P13, P17 and P25: a chat turn, an autonomous turn, a document edit and delete, a settings save, and a start with the mount index moved aside. It may be deferred; the tests are what lets the phase land.
+
+## 8. Decisions
+
+### Owner decisions that bind this spec
+
+D1 (commits; the run stops before P11, P13 and P25), D2 (scope), D3 (an issue for each bug, once its test has failed), D4 (change the defaults), D5 (the autonomous turn's home; nothing here depends on the order), D6 (this spec), D7 (S2 and S5 use the errors here), D12 (the order).
+
+### Settled in this spec
+
+Each is overruled before the phase named.
+
+1. **Lists skip an invalid row and log it; single-row reads throw.** One bad row must not empty a screen. Before S1.P9.
+2. **`readOr` takes a fallback and a reason, and there are no `…OrNull` or `…OrDefault` finder names.** A second name is how this began. Before S1.P9.
+3. **"No such table" counts as an environment error.** The LLM-logs tables are still made on first use, and anywhere else it means a damaged database. Before S1.P9.
+4. **A failed read answers 503, a damaged row 500, each with a code.** The first can be tried again; the second cannot. The document acts (S10) follow the same rule. Before S1.P9.
+5. **A turn fails when the disguises cannot be read.** A real name cannot be taken back; a turn can be sent again. This reverses a choice written in `ledger-loader.ts`. Before S1.P8.
+6. **A picture fails when its aesthetic or a character's depiction guidelines cannot be read.** The guidelines are mandatory, and the wrong tier's look is wrong. This reverses "image generation never breaks on an unreadable guidance file". Before S1.P16.
+7. **A picture whose user is a character with an unreadable vault is in use.** The link is a column and needs no vault. A character whose list of pictures does not parse stops the delete, which names the character. Some pictures stay until the character is repaired. Before S1.P2.
+8. **A scene close is kept when a history could not take its entry, and offers to file it again.** Refusing would undo what did succeed. Before S1.P7.
+9. **The writes that may fail quietly are the eight in §5.6.** Counters, access times and two timelines. Everything else fails the job, although that repeats its model calls. Before S1.P13.
+10. **One damaged preference reads as its default, unless the caller requires it.** Throwing for all would stop every turn for one bad field. Deleting by a default is what `require` prevents. Before S1.P5.
+11. **A damaged setting opens in its card with its good fields.** Otherwise it could not be repaired. The repair itself is S2.P1's. Before S1.P14.
+12. **A repairing patch may update an invalid row.** The stored row is read unvalidated and the merged row must be valid; S2 says the same. Without it the row could never be mended from the interface. Before S1.P11.
+13. **With the mount index away, pages about stores show an error and other pages go on without store names.** Before S1.P24.
+14. **Rollback keeps on an item it cannot judge.** The Inventory does the same. Before S1.P17.
+15. **Repositories flip one group at a time, after the callers were read by directory.** Flipping the ambient scope at once would hide the choice from the call and would flip the writes with it. Before S1.P18.
+16. **A sweep that cannot read its window does nothing.** It runs again the next day. Before S1.P5.
+17. **A budgeted room pauses when its spending cannot be read.** The strict sums give that by failing the turn; how it is told is S12.P8's. Before S1.P27.
+18. **A backup that cannot read a chat is made, and names the gap.** Built by S14.P13 on `readEvery`. Before S1.P10.
+
+## 9. Outcome
+
+Nothing has landed yet.

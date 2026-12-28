@@ -1,0 +1,721 @@
+# Refactor 5.1 — Chat doors: lines, seats, turns and the chat row
+
+**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). Nothing has landed. It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
+
+Names, not line numbers, say where things are. Find each site by name before editing.
+
+## 1. The problem
+
+**The chat has two write primitives and neither knows what the write means.** `chats.update` patches any column and `chats.updateMessage` patches any field of a line. So every rule about a change is kept by the callers: which copies go stale, whether the value is still current, whose turn it was, whether this text is a reply at all. Each caller knows part of the rule.
+
+Counted on HEAD over `lib/` and `server/`, tests left out, by walking the TypeScript syntax tree for calls on a `chats` repository:
+
+| What | Count |
+|---|---|
+| `chats.update` | 100 calls in 60 files, plus 8 `ctx.update` calls inside the repository's own ops files |
+| `chats.addMessage` | 53 calls in 34 files |
+| `chats.updateMessage` | 14 calls in 10 files |
+| `chats.deleteMessagesByIds` | 6 calls in 6 files |
+| `chats.update(id, {})`, commented "Update chat's updatedAt timestamp" | 5 calls. `ChatsRepository.update` keeps the old `updatedAt` unless the patch names it, so each one rewrites the row and changes nothing |
+| Participant writers (`addParticipant` 2, `updateParticipant` 6, `removeParticipant` 1, `setParticipantStatus` 3) | 12 calls in 5 files |
+| Fields in `ChatMetadataBaseSchema` | 111 (counted by script over the schema block) |
+| Message literals that set a Staff `systemSender` | 22 in 14 modules under `lib/`, and 2 in route actions |
+
+Six faults follow from this.
+
+1. **A line can change without its copies being told.** Four things are made from a line: the memories, the running summary, the search chunks and the stored pre-compression. `triggerConversationRender` has 7 callers outside its own file and `invalidateContextSummaryIfMessageCovered` has 5. Search and Replace and Rename do not touch the summary. "The memories of this line" has three definitions: the whole turn (edit, regenerate), the exact id without those that outlive the line (re-attribute), and the exact id with everything (delete).
+2. **A seat has four ways in and three ways out.** The rules (last seat, take-over overlay, pending informs, the arrival) are in one route action, `handleRemoveParticipantAction`, and in `seatArrival`. The siblings hold parts of them.
+3. **Turn-taking is a side effect of inserting a row.** `addMessage` works out from the row's shape whose turn it was. So an empty Courier placeholder takes a turn, a cancel never gives it back, and an import has to repair what its own replay did (`archivedRotationOf`).
+4. **Replaying a transcript goes through the "somebody just spoke" primitive.** Each message row makes `addMessage` read, decode and validate the whole chat to count it. A chat of N rows costs N²/2 decodes on the server's one thread, and nothing in the loop yields.
+5. **A turn ends on the chat as it was before the model spoke.** `finalizeMessageResponse`, `calculateNextSpeaker` and the recovery return hold the chat read at the start. Fields have been re-read one at a time as bugs were found. `isPaused` and `participants` have not.
+6. **A change to the room does not ask whether a turn is running.** `runRoomChange` was built for this and has one caller, `lib/disguises/wear.ts`.
+
+A seventh is the same fault in the Staff's rows. A private row is `string[] | null`, and an empty or missing list is stored as "everyone" (`host`, `librarian`, `prospero`, `aurora`, `pascal`, `commonplace`, `suparna` and `carina` writers).
+
+**Filed issues this explains.** Copies not told: #918, #954, #1015, #1018, #1078, #1093. Seats: #246, #671, #687, #688, #689, #1024. The replay: #454, #989. A room changed under a turn: #452. A true name shown: #930. Each fixed one caller.
+
+## 2. Goal
+
+- One function for each change to a stored line. The copies made from the line follow by event (S6), and its memories by one rule.
+- One module for seats. The repository itself refuses a second seat for one character and an empty room.
+- One function that files a character's reply, whatever its source.
+- Turns are recorded by name. Inserting a row records nothing unless told to.
+- The columns of the chat row that code computes from the row are written only by named mutations that read and write in one step. `chats.update` refuses them.
+- Everyone who changes a room says what happens if a turn is running.
+- A turn closes on the chat as it is then.
+- One door for a Staff row, whose audience cannot be left out.
+- One resolver for the model that a by-hand chat job uses.
+- A transcript of any length is replayed in linear time, in batches, with its dates.
+
+## 3. Non-goals
+
+- Making repository reads and writes throw by default: S1. The early phases here use `withStrictRepositoryFailures` at the one call.
+- The base primitives `mutate`, `updateIf` and deltas (S2.P5); `decideProposal` (S2.P6); equipped outfit and inventory, avatar maps, tags, `state`, and the settings patch: S2. This spec uses the primitives for the columns in §5.4.
+- The transaction door and typed table layer: S3. S3.P16 owns the synchronous cores that put a line and the chat's counters in one transaction; the line door is shaped on them and opens no transaction of its own. The replay door comes before S3's unit of work and uses `runAtomicallyOnMainDb` until S3.P12 replaces that function.
+- Moving autonomous-room turns into the server process: S4.P17 (D5).
+- The body parser, the error mapping, and saves that carry the value they were made from: S5 (D7). `editLine` takes the expected text, which S5.P25 passes; S5.P33 gives `changeScenario` the same. Checking every id of a chat `PUT` before anything is saved: S5.P2.
+- Change events, the per-chat lines version, the source stamp on a stored copy, the search render and the withdrawal of the running summary after a changed line, and the stale pre-compression after an edit: S6. S6.P18 lands before the line door. §5.2 says how the two meet.
+- The compiled identity stack: S6 stops reading it (S6.P5) and drops its column (S6.P23). It gets no door here.
+- The rows a chat delete takes, in one transaction: S11.P2, and later `deleteEntity('chat')`, S11.P18. Sweeping message rows already stored without a chat, and the foreign key on `chat_messages.chatId`: S11.P25. What a character delete takes with it: S11.
+- Whether an answer was cut off, refused or empty, and the notice for it: S12. `fileReply` takes a judged reply once S12.P13 and S12.P14 are there.
+- Counting a chat's lines in SQL (S13.P3), transcript reads that load less, and an index on `memories.sourceMessageId` (S13.P27, only if S7.P14's measurement asks for it): S13.
+- The dates and the search render of an imported chat (S14.P3), what a failed SillyTavern import leaves (S14.P4), what travels in a bundle, tags by name, and the arrival descriptor for each kind of row: S14.
+- A sub-order among the files of `lib/chat`.
+- No migration. No schema change. No plugin, SDK or CLI change.
+
+## 4. Known state
+
+Every item below was found by reading the code twice, by two readers. None was reproduced. Each gets a failing test before its fix. If that test passes on HEAD the item is struck here and not fixed.
+
+Facts the design rests on, checked on HEAD:
+
+- `better-sqlite3` is synchronous. A handler that awaits only database calls does not let another request in. The real gaps are a body read, a model call, file I/O and a person's own time.
+- In the job child a write is buffered and the parent replays it. `updateMessage` and the like answer nothing useful there.
+- `safeQuery` with a fallback rethrows inside `withStrictRepositoryFailures`. Without the scope, `updateMessage` answers `null` and `deleteMessagesByIds` answers `0` for a failed write.
+- `chat_messages.chatId` has no foreign key.
+- `transcriptVersion` is not in the chat schema and moves only by an increment. A chat created again under its old id starts from 0.
+- `memories.sourceMessageId` has no index (DDL.md).
+- `lib/chat` and `lib/services` are orchestration. `lib/disguises`, `lib/files`, `lib/characters`, `lib/inventory`, `lib/llm` and `lib/themes` are domain and may not import them, beyond entries already in `architecture/baseline.json`.
+
+### Items
+
+| Id | Severity | Title | Site | Basis | Phase |
+|---|---|---|---|---|---|
+| L114 | high | Restoring or importing a long chat takes quadratic time and freezes the server | `lib/database/repositories/chats-messages.ops.ts` `addMessage` | traced | S7.P12 |
+| L115 | medium | A pasted Courier reply can be lost and still be reported as filed | `server/routes/v1/chats/[id]/messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
+| L116 | medium | An overwrite import of a chat open in a tab leaves the tab on the old transcript | `lib/import/quilltap-import/import-entities.ts` `importChats` | traced | S7.P11 |
+| L117 | medium | Character-voiced announcements name disguised characters by their real names | `lib/services/announcer/audience.ts` `resolveAnnouncementAudience`; `character-voiced.ts` `buildRoster` | traced | S7.P7 |
+| L118 | medium | A storyteller round whose last speaker passed or failed gets no memories, summary or scene tracking | `lib/services/chat-message/orchestrator.service.ts` (round run); `lib/storyteller/round.service.ts` `runStorytellerRound` | traced | S7.P9 |
+| L119 | medium | Pausing a room mid-turn lets a disguise change land under a turn still being written | `lib/disguises/wear.ts` `loadRoom` | traced | S7.P5 |
+| L120 | medium | Taking a character in a running room leaves the old turn to post into the new ordinary chat | `lib/services/chat-message/autonomous-room.service.ts` `convertAutonomousRoomForOperator` | traced | S7.P28 |
+| L121 | medium | A daily-cap pause after a turn is counted against the room's time budget | `lib/background-jobs/handlers/autonomous-room-turn.ts` (end-of-run check) | traced | S7.P4 |
+| L122 | medium | Deleting a message reports success when the delete failed, after its memories were removed | `server/routes/v1/messages/[id]/route.ts` `DELETE` | traced | S7.P1 |
+| L123 | medium | A restarted autonomous run can inherit the old run's counters | `lib/background-jobs/handlers/autonomous-room-turn.ts` (bookkeeping) | traced | S7.P19 |
+| L124 | medium | Bulk Replace blocks the server on a long chat | `server/routes/v1/chats/[id]/actions/bulk.ts` `handleBulkReattribute` | traced | S7.P14 |
+| L125 | medium | Automatic naming by hand ignores the uncensored route | `server/routes/v1/chats/[id]/actions/title.ts` `handleRegenerateTitle` | traced | S7.P10 |
+| L126 | medium | Re-extract Memories answers "queued" when the character's profile no longer exists | `server/routes/v1/chats/[id]/actions/memories.ts` `prepareExtraction`; `lib/memory/extraction/context.ts` `pickExtractionConnectionProfileId` | traced | S7.P10 |
+| L127 | medium | Turning on character avatars draws and pays for characters who have left | `server/routes/v1/chats/[id]/actions/toggle-avatar-generation.ts` `handleToggleAvatarGeneration` | traced | S7.P6 |
+| L128 | medium | A newcomer can take a turn before being dressed, prepared and welcomed | `server/routes/v1/chats/[id]/actions/participants.ts` `handleAddParticipantAction` | traced | S7.P21 |
+| L129 | medium | A pasted Courier reply keeps its name tag and lines written for other characters | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
+| L130 | medium | Deleting an earlier line of a turn never mentions the memories it fed | `messages/[id]/route.ts` `DELETE` | traced | S7.P1 |
+| L131 | medium | Recalled conversations are posted to the whole room when one model character is present | `lib/services/commonplace-notifications/relevant-conversations-refresh.ts` `refreshRelevantConversationsOnFold` | traced | S7.P7 |
+| L132 | medium | A whispered Carina question is answered in public when the asker has no seat | `lib/services/carina/writer.ts` `postCarinaResponse`; `prospero-notifications/writer.ts` `postProsperoCarinaError` | traced | S7.P7 |
+| L133 | medium | The notice that a room became an ordinary chat gives a disguised character's real name | `actions/participants.ts` `announceRoomConverted` | traced | S7.P6 |
+| L134 | medium | Courier delta mode never shows lines added while a turn was parked | `lib/services/chat-message/courier-transport.service.ts` `buildCourierDeltaEvents` | traced | S7.P3 |
+| L135 | medium | Regenerating brings back a line deleted meanwhile, or restores its old speaker | `lib/services/chat-message/regenerate-swipe.service.ts` `regenerateMessageAsSwipe` | traced | S7.P23 |
+| L136 | medium | Deleting a message with its memories also deletes keystones, scene memories and whole-stretch episodes stamped with it | `messages/[id]/route.ts` `DELETE` | traced; the wanted behavior is settled in §8 | S7.P1 |
+| L137 | medium | Replacing text in a chat, or renaming a character, leaves the running summary with the old words | `lib/search-replace/replace-chat-messages.ts` `replaceInChatMessages` | traced | S7.P15 |
+| L138 | medium | Deleting a conversation while a reply is being written leaves the reply stored with no chat | `server/routes/v1/chats/[id]/handlers/delete.ts` `handleDeleteChat` and three siblings | traced | S7.P27 |
+| L139 | medium | "Delete and regenerate" on a message deletes the memories and regenerates none | `messages/[id]/route.ts` `DELETE` | traced | S7.P1 |
+| L140 | low | The same character can be seated twice, by adding or by merging | `lib/database/repositories/chats-participants.ops.ts` `addParticipant`; `lib/chat/apply-chat-merge.ts` | traced | S7.P20 |
+| L141 | low | Giving an object to a name two characters share silently picks the first | `lib/inventory/give.ts` (receiver resolution); the same loop in `lib/tools/handlers/wardrobe-create-handler.ts` | traced | S7.P8 |
+| L142 | low | A pause pressed during the turn that spends the budget is overwritten | `autonomous-room-turn.ts` (end-of-run check) | traced | S7.P4 |
+| L143 | low | Skipping a turn writes back the turn order read at the start of the request | `actions/turn.ts` `handleTurnAction` | traced | S7.P16 |
+| L144 | low | A chat renamed by hand during a room's summary fold gets the automatic title back | `lib/chat/auto-title.ts` `applyAutoTitle` | traced | S7.P18 |
+| L145 | low | Removing a chat from project A also takes it out of project B | `server/routes/v1/projects/[id]/actions/chats.ts` `handleRemoveChat` | traced | S7.P8 |
+| L146 | low | Merging a conversation seats an archived character as active | `lib/chat/apply-chat-merge.ts` `applyChatMerge` | traced | S7.P6 |
+| L147 | low | A returning character's connection profile is not checked | `actions/participants.ts` `handleAddParticipantAction` | traced | S7.P6 |
+| L148 | low | A Courier turn that fails after the reply is saved stays paused, and the retry is refused | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
+| L149 | low | A pause that arrives as a run ends reopens the finished run | `autonomous-room.service.ts` `pauseAutonomousRoom` | traced | S7.P4 |
+| L150 | low | Regenerate all memories uses the first connection profile it reads, not the default one | `server/routes/v1/memories/route.ts` `handleRegenerateAll` | traced | S7.P10 |
+| L151 | low | Characters answering at once in a storyteller round overwrite each other's recall record and scene cache | `lib/memory/recall/deliver.ts` `deliverRecall`; `lib/chat/context/turn-scene-state.ts` | traced | S7.P17 |
+| L152 | low | Re-attribution retires a line's memories even when the line was not moved | `actions/bulk.ts`; `messages/[id]/route.ts` `handleReattributeAction` | traced | S7.P14 |
+| L153 | low | Pausing a paused room charges the earlier pause to its time budget | `autonomous-room.service.ts` `pauseAutonomousRoom` | traced | S7.P4 |
+| L154 | low | Resume pressed during a reply in a paused room is ignored | `message-finalizer.service.ts` `finalizeMessageResponse` | traced | S7.P9 |
+| L155 | low | Cancelling a parked Courier turn leaves the character's turn spent | `messages/[messageId]/route.ts` `handleCancelExternalTurn` | traced | S7.P24 |
+| L156 | low | Two other ways of removing a character skip the rules and clean-up of removal, and one way back skips the arrival | `server/routes/v1/chats/[id]/helpers.ts` `handleParticipantUpdate`, `processChatUpdates` | traced | S7.P20 |
+| L157 | low | A pasted Courier reply forms no memories when the seat's profile has been deleted | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
+
+### Further candidates, not verified
+
+These came up in the same reading. No second reader checked them. The phase named looks at each: it is proved by a test and fixed, or struck.
+
+| Candidate | Site | Looked at in | Basis |
+|---|---|---|---|
+| A failed transcript read inside `addMessage` stores `messageCount: 0` | `chats-messages.ops.ts` `addMessage`, `deleteMessagesByIds` | S13.P3 (it closes L259) | unverified |
+| The one-turn flags `requestFullContextOnNextMessage` and `forceToolsOnNextMessage` are cleared before the model call, so a failed turn uses them up | `turn-preparation.service.ts`, `turn-tools.service.ts` | S7.P25 | unverified |
+| The avatar switch flips the stored value, so a repeated request undoes it | `toggle-avatar-generation.ts` | S7.P6 (the wanted value is taken); S5.P17 (it is required and the page sends it) | unverified |
+| "Use automatic naming" overrules a rename typed while the model was answering | `title.ts` | S7.P18 | unverified |
+| Handing a seat back with a new profile posts no notice of the change of model | `actions/participants.ts` `handleStopImpersonate` | S7.P20 | unverified |
+| The chat `PUT` saves the template and the image profile before it finds that the project is missing | `helpers.ts` `processChatUpdates` | S5.P2 (it closes L089) | unverified |
+| Cancel Inform decides that nobody has read it before it deletes | `actions/inform.ts` `handleCancelInform` | S7.P13 | unverified |
+| Deleting a stored file writes a note into messages and queues no render | `lib/files/dissociate-stored-file.ts` | S7.P13 (writer); S6.P18 (refresh) | unverified |
+| `setTurnMode` moves `updatedAt`, against the repository's own rule | `chats.repository.ts` `setTurnMode` | S7.P18 | unverified |
+| A compiled identity stack made while every chat is being recompiled is lost, because the map is written whole | `lib/services/system-prompt-compiler/` | nowhere: it falls away when S6.P5 stops reading the map | unverified |
+| A public Carina answer from a seated character counts as that seat's turn | `turn-manager/state.ts` `turnTakenBy` | S7.P24 | unverified |
+
+## 5. Design
+
+### 5.1 The files
+
+| File | Layer | Holds |
+|---|---|---|
+| `lib/chat/lines/*.ts` (new) | orchestration | the line door (§5.2), `fileReply` (§5.3), `replayTranscript` (§5.5) |
+| `lib/chat/seats/*.ts` (new) | orchestration | the seats module (§5.6) |
+| `lib/chat/turn-control.ts` | orchestration | `changeRoom` in place of `runRoomChange` (§5.7) |
+| `lib/chat/chat-now.ts` (new) | orchestration | `ChatNow` (§5.8) |
+| `lib/chat/delete-conversation.ts` (new) | orchestration | `withRunStopped`, and `deleteConversation` until S11.P18 (§5.9) |
+| `lib/calliope/delete-theme-draft.ts` (new) | orchestration | deleting a theme draft with its conversations (§5.9) |
+| `lib/schemas/turn-cycle.ts` (new) | data | the pure turn arithmetic, moved out of `lib/chat/turn-manager/state.ts` |
+| `lib/database/repositories/chats-row.ops.ts` (new) | data | the named mutations (§5.4) |
+| `lib/database/repositories/chat-columns.ts` (begun by S6.P11) | data | gains the owning group of each column (§5.4) |
+| `lib/database/repositories/chats-messages.ops.ts` | data | the row writers under the line door |
+| `lib/services/staff-post/post-staff-row.ts` (new) | orchestration | the Staff post door (§5.10) |
+| `lib/characters/outward/` | domain | the branded `OutwardName` (§5.10) |
+| `lib/llm/chat-background-model.ts` (new) | domain | `resolveChatBackgroundModel` (§5.11) |
+
+No new top-level entry under `lib/`, so `architecture/layers.json` does not change. Moving the turn arithmetic to `lib/schemas` removes the baseline edge `chats-messages.ops.ts` → `lib/chat/turn-manager.ts`; the turn manager re-exports the functions, so its importers do not change.
+
+### 5.2 One line door
+
+One file per act under `lib/chat/lines/`, one index:
+
+```ts
+editLine(chatId, messageId, { content, expected? }): Promise<LineResult>
+deleteLines(chatId, messageIds, { memories: MemoryChoice }): Promise<LineResult>
+reattributeLines(chatId, messageIds, toParticipantId): Promise<LineResult>
+rewriteLines(chatId, matcher, classes, { summary: boolean }): Promise<RewriteResult>
+fileVariant(chatId, targetId, reply): Promise<LineResult>          // a regenerated version
+settleCourierTurn(chatId, messageId, text): Promise<LineResult>
+cancelCourierTurn(chatId, messageId): Promise<LineResult>
+
+type LineResult =
+  | { outcome: 'done'; changedIds: string[]; memories: MemoryReport }
+  | { outcome: 'gone' }                                   // the chat or the line is not there
+  | { outcome: 'changed'; current: MessageEvent }          // `expected` no longer holds
+  | { outcome: 'refused'; code: LineRefusalCode; message: string }
+```
+
+A failed write throws. No outcome means "it did not work".
+
+**Order inside each act.** Plan with strict reads (which lines, which memories). Commit the rows and the chat's counters in one synchronous transaction, made of S3.P16's cores, that checks its assumptions again: the line exists, its speaker is still the one planned for. Then the memories, whose steps are independent and each reported.
+
+**What happens to the memories** is one function, `afterLineChange(chatId, ids, kind)`, over a total record, so a new kind does not compile without an answer:
+
+```ts
+const LINE_MEMORIES: Record<LineChangeKind, 'ask' | 'retire-own' | 'reread-turn' | 'extract' | 'none'> = {
+  edited: 'ask',
+  deleted: 'ask',
+  reattributed: 'retire-own',
+  rewritten: 'none',
+  variant: 'reread-turn',
+  settled: 'extract',
+  cancelled: 'none',
+}
+```
+
+This stays here, because it depends on what the person chose.
+
+**The other copies are S6's.** `commitLineChange` raises the `chat.lines` event with the ids it changed, and S6.P18's refreshers render the archive and withdraw a covering summary. S6.P13, S6.P16 and S6.P18 land before the line door, so nothing in `lib/chat/lines/` queues a render, withdraws a summary or calls `invalidateCompressionCache`. A rewrite is raised with `by: 'search-replace'`, which leaves the summary in place; `rewriteLines` then rewrites its words itself, when asked, inside `writeAsCopy('runningSummary', …)`. The phases that land before S6.P18 (S7.P1, S7.P2) keep the direct calls they find, and S6.P18 removes them.
+
+**One answer to "the memories of these lines".** `lib/chat/lines/memories-of-lines.ts`: `memoriesOfLines(chat, messages, ids)` returns the turn-level set that `locateMemorySource` finds today, without the rows `outlivesItsLine` names, plus rows stamped with exactly these ids. It reads memories in one query for all ids (`memories.findBySourceMessageIds`, new, strict). It serves the edit notice, the delete question, the delete, both re-attributions and the regenerate. `reattribute` keeps its narrower rule: the line's own rows, not the turn's.
+
+**Writers that are not a change of a line's words.** These become narrow repository methods, so that domain code can call them without reaching up a layer:
+
+- `chats.annotateLine(chatId, id, patch: LineAnnotation)`, where `LineAnnotation` is a closed `Pick`: `dangerFlags`, `debugMemoryLogs`, `storytellerBid`, `pendingExternalDelivery`, `pendingExternalAttachments`, `attachments`. No copy is made from any of them: each is an `aside` in S6.P16's `MESSAGE_FIELD_ROLE`, and a test holds the two lists to that.
+- `chats.withdrawStaffLines(chatId, ids)`, which refuses the whole call if any row has no `systemSender`. Callers: the whisper sweep, the summary sweep, the disguise take-back, the inform record.
+- `chats.decideProposal(chatId, id, decision)` for Calliope, which S2.P6 builds.
+- `chats.appendAttachmentNote(chatId, id, note, attachments)` for `dissociate-stored-file.ts`.
+
+`updateMessage`, `deleteMessagesByIds` and `replaceInMessages` leave the public repository. What is left is `chats.commitLineChange(chatId, plan)`, called only from `lib/chat/lines/`. It and the narrow methods call `addMessageSync`, `updateMessageSync` and `deleteMessagesByIdsSync` (S3.P16) inside one unit of work. The counter, the turn bookkeeping and the version bump are in those cores already.
+
+**Inserting a line for a chat that is gone.** The check goes into S3.P16's `addMessageSync`: it looks for the chat row in the insert's own transaction and throws `ChatGoneError`. The turn pipeline treats that error as the end of the turn: one info line, no recovery text, no stand-in.
+
+### 5.3 One function that files a reply
+
+`lib/chat/lines/file-reply.ts`:
+
+```ts
+type ReplySource = 'streamed' | 'partial' | 'recovery' | 'scripted' | 'courier' | 'variant'
+
+fileReply(input: {
+  chatId: string; seatId: string; source: ReplySource
+  text: string; meta: ReplyMeta        // usage, provider, reasoning, route trail, attachments
+}): Promise<FiledReply>
+```
+
+It cleans the text as the seat (`cleanReplyAsSeat`), refuses an empty one, inserts the row and records the turn in one transaction, and links pictures. A total record `REPLY_STEPS: Record<ReplySource, {...}>` says for each source whether the text is cleaned, whether it takes the seat's turn, and which after-turn work it asks for. A scripted opener is not cleaned. A variant takes no turn. For a paste, a cut at another character's name is returned as `cutAt` and shown to the person, because a person may have edited the text.
+
+It is the only code that builds an ASSISTANT row with a `participantId` and no `systemSender`.
+
+### 5.4 The chat row: named mutations
+
+`lib/database/repositories/chats-row.ops.ts`. Each reads the row and writes only its own columns in one synchronous step, through `mutate` and `updateIf` (S2.P5). Each announces by the audience S6.P11's table gives its columns, and `renameChat` raises `chat.title` (S6.P21), as `update` does for the same columns.
+
+| Group | Columns | Mutations |
+|---|---|---|
+| Turns | `turnQueue`, `spokenThisCycleParticipantIds`, `cycleOrderParticipantIds`, `lastTurnParticipantId` | `recordTurnTaken(chatId, seatId, how)`, `changeQueue(chatId, fn)`, `storeDrawnCycle(chatId, order, drawnFrom)`, `noteNextSpeaker(chatId, seatId)`, `setRotation(chatId, rotation)` (replay and Continue Elsewhere only) |
+| Pause | `isPaused` | `setPaused(chatId, on, why)` |
+| Seats | `participants`, `impersonatingParticipantIds`, `activeTypingParticipantId` | `changeSeats(chatId, fn)`, called by the participant and take-over ops |
+| Run | `runState`, `currentRunId`, `runStateMessage`, `runStartedAt`, `runEndedAt`, `runPausedAt`, `runPausedAccumMs`, `runTurnsConsumed`, `runTokensConsumed`, `runSpendUSD`, `runMilestonesAnnounced`, `scheduleNextRunAt`, `scheduleLastRunAt` | `transitionRun(chatId, { runId, from }, patch)`, `beginRun(chatId, patch)` |
+| Keyed maps | `commonplaceSceneCache`, `commonplaceRecallHistory`, `courierCheckpoints`, `compressionCache` | `patchChatMap(chatId, column, key, fn)` |
+| Summary | `contextSummary`, `compactionGeneration`, `lastSummaryTurn`, `summaryAnchorMessageIds`, `lastFullRebuildTurn` | `setRunningSummary(chatId, patch)`, called only by `lib/chat/context-summary.ts` under its lock (these are patch-only today) |
+| Name and place | `title`, `isManuallyRenamed`, `lastRenameCheckInterchange`, `projectId` | `renameChat(chatId, title, { by, unlessRenamedByHand })`, `noteTitleCheck(chatId, interchange)`, `moveChat(chatId, to, { onlyFrom? })` |
+| Counters | `messageCount`, `lastMessageAt`, `updatedAt` | written by the line writers in the line's own transaction; by `insertTranscript` for a replay |
+
+- `recordTurnTaken` answers `{ closedCycle, isPaused }`, judged on the row before the write. It replaces `spendTurnInCycle`'s own read and write, `readTurnClosesCycle`, and the three `compute…AfterMessage` functions.
+- `transitionRun` lands only when the row's `currentRunId` is `runId` and its `runState` is in `from`. It answers the row that was there when it does not.
+- `renameChat({ by: 'model', unlessRenamedByHand: true })` is evaluated where the write happens, so a title made in a job cannot overrule a rename made meanwhile.
+- `storeDrawnCycle` writes only if the stored rotation is still the one the draw started from. A lost race costs nothing: the next selection draws again.
+
+**Closing `chats.update`.** There is one table over the chat's columns, `CHAT_COLUMNS`, begun by S6.P11 in the data layer: for each column its audience, its owning group (or none) and whether `update` may write it. S7.P16 to S7.P19 and S7.P31 fill in the group and the last answer, one group at a time, and S2.P21's gate reads the same table. `OwnedChatColumn` is derived from it. `ChatPatch = Omit<Partial<ChatMetadata>, OwnedChatColumn>` is the type `update` takes, and `update` throws `OwnedChatColumnError` when a patch names one, because several callers cast. An empty patch throws too. A group's columns are marked as owned in the phase that converts its last caller, so the owned set only grows and nothing breaks half-way. `compiledIdentityStacks` is never marked: S6.P23 drops the column.
+
+What stays on `update`, because each has a value computed whole by one writer or picked by the operator: settings the operator picks (template, image profile, tools, agent mode, scenario fields, console and help fields, document layout), the danger classifier's telemetry, `sceneState`, `storyBackgroundImageId` and the budget caps.
+
+### 5.5 The replay door
+
+In the repository, `chats.insertTranscript(chatId, rows, options)`; above it, `replayTranscript` in `lib/chat/lines/replay-transcript.ts`, which also queues one render in the backfill lane, unless the caller reconciles all chats at its end, as a restore does. Which dates a chat arrives with and when it is rendered are S14.P3's rules and S14.P3's tests; this door takes over the code. S6.P16 has the door call `stampArrivedCopies`, and S6.P18 has it raise one `chat.lines` event with `replayed`.
+
+```ts
+interface ReplayOptions {
+  dates: { kind: 'archive'; updatedAt?: string | null } | { kind: 'now' }
+  rotation: Rotation | null                 // as archived; null leaves the columns empty
+  versionFloor?: number                     // the replaced chat's transcriptVersion
+}
+interface ReplayReport { landed: string[]; refused: Array<{ id: string; reason: 'invalid' | 'duplicate-id'; detail: string }> }
+```
+
+- All rows are validated and encoded first, outside any transaction, with a yield every `MESSAGES_PER_TURN` rows. Then they are inserted, 500 to a transaction, with a yield between batches. Inside a caller's own transaction (an overwrite) it inserts in one go and never yields.
+- A row with an id already in use is refused alone and the rest land. Any other write failure throws, with the report of what had landed.
+- **Outside a caller's transaction, batches that landed stay.** The whole replay is not one transaction, because the server could then do nothing else until it ended. The caller settles it: a SillyTavern import removes the chat and the characters it made through the delete door (S14.P4), a restore and a `.qtap` import name the chat in a warning, and Continue Elsewhere answers how many lines it carried, as today. An overwrite's caller holds a transaction, and it rolls back.
+- `messageCount` is one `COUNT` with `VISIBLE_MESSAGE_FILTER`, the SQL twin of `countsAsVisibleMessage`, which S13.P3 puts in `lib/chat/chat-activity.ts` with the test that holds the two equal.
+- `lastMessageAt` is the newest character-authored row's own date for an archive, and now for Continue Elsewhere.
+- No turn arithmetic runs. The archived rotation is written as given, with ids that name no seat dropped (`archivedRotationOf` keeps that part). It goes in with the first batch, so a turn taken while a long replay is still going is not undone at its end.
+- `transcriptVersion` is set to `versionFloor + 1`, or 1, and the change is announced once, after the commit.
+
+`addMessage` counts with the same SQL from S13.P3 on, so an ordinary turn no longer reads the whole transcript for each row. S7.P32 then lets the present replay loops yield, which ends the freeze before this door is built. What is left for the door is the count, the chat row and the announcement repeated for every row.
+
+S3.P17 gives the insert a synchronous form, `insertTranscriptSync(tx, …)`, without batches, for the overwriting import's one unit of work.
+
+### 5.6 Seats
+
+`lib/chat/seats/`:
+
+```ts
+seatCharacter(chatId, request): Promise<SeatResult>     // new, or a return when a removed seat exists
+returnSeat(chatId, seatId, request): Promise<SeatResult>
+removeSeat(chatId, seatId): Promise<SeatResult>
+setSeatStatus(chatId, seatId, 'active' | 'silent' | 'absent'): Promise<SeatResult>
+handSeatTo(chatId, seatId, 'user' | 'llm', { connectionProfileId? }): Promise<SeatResult>
+
+type SeatRefusal = 'ALREADY_SEATED' | 'LAST_SEAT' | 'NOT_SEATED' | 'CHARACTER_NOT_FOUND'
+  | 'CHARACTER_ARCHIVED' | 'PROFILE_NOT_FOUND' | 'NO_PROFILE' | 'SEAT_IS_SPEAKING'
+  | 'AUTONOMOUS_ROOM_CONVERSION_REQUIRED'
+```
+
+**In the repository**, inside `changeSeats`, so that no caller can miss them: one seat per character whatever its status; at least one present seat after a removal; a removed or handed-back seat leaves `impersonatingParticipantIds`, and `activeTypingParticipantId` moves on; `isActive` and `removedAt` follow `status`.
+
+**In the module**: the archived check; the profile check with the fallback every new seat already gets, also for a returning one; `imageProfileId` and `displayOrder` by one rule; the summary copies a returning seat may not read; dropping pending informs; the Host's line by the name in force; the conversion gate for a room.
+
+**`status` leaves the seat's settings.** `updateParticipant`'s data type loses `status`, `isActive`, `removedAt` and `controlledBy`. It keeps the profile, prompts, subprompts, talkativeness, history access, join note and order.
+
+**The API.** `update-participant` routes `status` to `setSeatStatus` and `controlledBy` to `handSeatTo`. It no longer accepts `status: 'removed'`; `remove-participant` does that. Setting a status on a removed seat is a 409 that names `add-participant`. `removeParticipantId` leaves the `PUT` body, which is strict, so it answers 400. No client sends either (searched `web/src`, `packages/`, `lib/ui`).
+
+**A newcomer is `absent` until it has arrived.** `seatCharacter` and `returnSeat` write the seat as `absent`, run `seatArrival` with the status it will have, and then set it `active` if it is still `absent`. Every reader of presence already passes over an absent seat, so the newcomer cannot be drawn early, and nothing waits. The last step runs in a `finally`, because a failed outfit has never kept a character out. If the server stops in between, the seat stays absent and the operator can set it present.
+
+**Who may call the repository's seat writers**: `lib/chat/seats/`, casting (which creates the row whole), and `lib/characters/archive-service.ts`, which parks and unparks seats in many chats and announces nothing on purpose.
+
+### 5.7 Changing a room while a turn runs
+
+`changeRoom` replaces `runRoomChange` in `lib/chat/turn-control.ts`. The policy has no default:
+
+```ts
+changeRoom(chatId, { label, whileTurnRuns: 'wait' | 'stop' | 'refuse' | 'refuse-if-speaking' | 'beside', seatId?, reason? }, fn)
+```
+
+| Change | Policy | Why |
+|---|---|---|
+| A disguise put on, taken off, changed | wait | today's rule (#452) |
+| Turning a room into an ordinary chat | stop | the operator speaks next |
+| Deleting a conversation, or replacing it by an import | stop | nothing may be written to it afterwards |
+| Rebuilding a summary in a running room | refuse | today's rule |
+| Removing a seat, handing a seat over | refuse-if-speaking | the client already refuses it, for its own window only |
+| Adding, returning, merging | beside | the seat is absent until it has arrived |
+| Status, take-over, scenario, outfit, inventory | beside, with a reason in the call | the next turn reads it, and a close reads fresh (§5.8) |
+
+`wait` keeps the registration order that makes `runRoomChange` free of deadlock. `stop` is `stopActiveTurns` and then the change; a turn that does not end within the time limit makes the change refuse, except a delete, which goes on. An overwriting import is refused too: the replaced chat keeps its id, so nothing would keep the late reply out of it. The registry gains the seat now speaking, set by `processMessage`, for `refuse-if-speaking`.
+
+Until S4.P17 lands, a room's turn runs in the job child and is not in the registry. S7.P5 asks the job queue instead and refuses. After S4.P17 the turn registers here like any stream, and the queue question is deleted.
+
+### 5.8 A turn closes on a fresh read
+
+`lib/chat/chat-now.ts` exports `loadChatNow(chatId): Promise<ChatNow | null>`. `ChatNow` is a branded chat. `finalizeMessageResponse`, `closePersistedReply`, `calculateNextSpeaker`, `settleTurn` and the recovery and silent returns stop accepting the turn's own chat for anything decided at the end: pause, seats, take-overs, queue, rotation and turn mode. They load `ChatNow` after the reply is saved. The chat read at the start keeps its place for what the prompt was built from.
+
+### 5.9 Deleting a conversation
+
+Two owners. S7 owns stopping what runs in the conversation. S11 owns the rows: S11.P2 makes `chats.delete` one transaction that also takes the chat's waiting jobs and held avatar refreshes, and S11.P18 makes `deleteEntity('chat')` the function that routes call.
+
+- **`withRunStopped(chatId, work)`** is S7's stop: `changeRoom(…, 'stop')`, and the end of an autonomous run with its queued turns, then `work` while no new turn can start. S11.P18 deletes the rows inside it. An import's overwrite runs its transaction inside it, so the stop comes first and is not part of the transaction. The caller says what a turn that will not end means: a delete goes on, an overwrite is refused with a warning that names the chat, and the old chat stays as it was.
+- **`deleteConversation(chatId)`** is `withRunStopped` around `chats.delete`. S7.P27 gives it to the Salon, help, Brahma and Calliope routes, the character cascade and a theme draft's conversations. S11.P18 replaces it at those callers with `deleteEntity`, and it goes.
+- **`lib/calliope/delete-theme-draft.ts`** holds the draft's part. `lib/themes/drafts/service.ts` may not import `lib/chat`, so the deletion of a draft with its conversations moves out of it and the route calls the new module. S11.P18 changes only what the module calls.
+
+Nothing here cancels held avatar refreshes; S11.P2 does. If a reply still comes after a delete, `ChatGoneError` keeps it out.
+
+### 5.10 One Staff post door
+
+```ts
+type StaffAudience =
+  | { to: 'room' }
+  | { to: 'seats'; ids: readonly [string, ...string[]] }
+  | { to: 'operator' }
+
+postStaffRow(row: {
+  chatId: string; from: StaffSender; kind: string; audience: StaffAudience
+  voices: { persona: string; plain: string | null }
+  namesVaults: boolean                  // run the disguised-vault narrowing
+  extra?: StaffRowExtra                 // attachments, hostEvent, carinaMeta, summaryAnchor
+}): Promise<{ outcome: 'posted'; message: MessageEvent } | { outcome: 'no-chat' } | { outcome: 'failed'; error: unknown }>
+```
+
+- `seatsOrOperator(ids)` turns a list that may be empty into `seats` or `operator`, never into `room`. `operator` is stored as the operator's user id, the convention `run-tool.ts` and `trigger-runner.ts` use: no seat matches it, so no character reads it.
+- `isOperatorPartyToWhisper` (`lib/ui/salon/whisper-visibility.ts`) counts a row addressed to that id as the operator's own, so it shows without All Whispers.
+- A name that goes into a public row is an `OutwardName`, a branded string made only by the outward door (`lib/characters/outward/`). A raw `character.name` does not type-check. S7.P30 makes the type, and S10.P23 extends its use to tool results and adds the gate. There is no second type for this.
+- The writers keep their text and lose their literals, their `try` blocks and their audience arithmetic.
+
+### 5.11 One resolver for a by-hand job's model
+
+`lib/llm/chat-background-model.ts`:
+
+```ts
+resolveChatBackgroundModel(chat, purpose: ChatJobPurpose): Promise<
+  | { ok: true; anchor: ConnectionProfile; selection: CheapLLMSelection; uncensored: boolean }
+  | { ok: false; code: 'NO_PROFILE' | 'NO_CHEAP_MODEL'; message: string }>
+```
+
+The anchor is the first present model seat, in seat order, whose profile exists; then the default profile; then the first. The cheap choice is `buildCheapLLMConfig`'s. The uncensored route follows a total record by purpose: titles, summaries, extraction and recall replay take it in an Unmoderated chat, the danger classifier never does. `presentCharacterSeats(chat)` replaces the hand-written `participants.find(type === 'CHARACTER')`. `pickExtractionConnectionProfileId` keeps its signature and learns to skip a removed seat; its callers that need a live profile move to the resolver.
+
+### 5.12 What is deleted
+
+- `updateMessage`, `deleteMessagesByIds`, `replaceInMessages` and `announceTranscriptChange` as public methods of `ChatsRepository`.
+- The five `chats.update(id, {})` calls.
+- `computeSpokenThisCycleAfterMessage`, `computeCycleOrderAfterMessage`, `computeTurnQueueAfterMessage`, `turnTakenBy`, `spendTurnInCycle`, `readTurnClosesCycle`.
+- `handleParticipantUpdate`, `handleAddParticipant` and `handleRemoveParticipant` in `helpers.ts`, `removeParticipantId` in the `PUT`, and `status: 'removed'` in `update-participant`.
+- `runRoomChange`, and the queue question of S7.P5.
+- The replay repairs in `restore.ts`, `import-entities.ts` and `sillytavern-import-service.ts`.
+- `deleteConversation`, by S11.P18.
+- The line-change sequences in `messages/[id]/route.ts`, `messages/[messageId]/route.ts` and `bulk.ts`.
+
+### 5.13 The five questions
+
+1. **What can change while this runs?** Each door commits in one synchronous step that checks what it planned on. §5.7 answers it for a whole turn, §5.8 for its end. A long replay yields between batches, so it writes the rotation first and takes the counters from the rows.
+2. **What if a step fails?** Plan strictly, commit once, then independent after-steps that are reported. Memories go only after the line has gone.
+3. **Who else writes this?** Every way in is listed in §4 and §5.6. The rules that protect data sit in the repository's own step; the gates in §7 refuse the next bypass.
+4. **Where else does this run?** The run, title and recall mutations are evaluated in the parent when a job buffers them. The seat, line and delete doors are for the server process; the child has no caller.
+5. **Zero, two, many, huge?** An empty audience is the operator, not the room. Two seats and two namesakes are refused. A long chat is replayed in batches and re-attributed in one statement.
+
+## 6. Phases
+
+Each phase is one reviewable change that leaves lint, `npx tsc`, `npm run typecheck:tests` and the unit and integration suites green. Every phase adds a CHANGELOG entry and debug logs on what it touches. A test named below is written first and must fail on HEAD for a traced item. Flags: **B** a fix a user could notice, **W** a change under `web/`, **n** neutral (no existing test edited), **!** high risk: the run stops for the owner with its diff (D1).
+
+Under Needs, a phase of another spec is named by its id and must have landed. "May land before or after" is not a need. Size, risk and the live pass on the scratch instance:
+
+| Phase | Size | Risk | Live pass |
+|---|---|---|---|
+| P1, P2, P3 | medium | medium | – |
+| P4, P5, P8, P9 | small | low | – |
+| P6 | medium | low | – |
+| P7, P10 | medium | medium | – |
+| P32 | small | low | – |
+| P11 | medium | high | a restore and an overwrite; may be deferred |
+| P12 | medium | medium | – |
+| P13 | large | medium | – |
+| P14 | medium | medium | one measurement; may be deferred |
+| P15 | small | medium | – |
+| P16 | large | medium | – |
+| P17, P18, P19 | medium | medium | – |
+| P20 | large | medium | – |
+| P21 | small | medium | a newcomer in a running room; may be deferred |
+| P22, P23, P25 | medium | medium | – |
+| P24 | large | high | a round with a parked Courier turn; may be deferred |
+| P26 | large | medium | – |
+| P27 | medium | medium | a delete during a reply; may be deferred |
+| P28 | small | medium | – |
+| P29, P30 | medium | low | – |
+| P31 | medium | medium | – |
+
+A deferred pass goes under "Waiting on the owner" in the runbook and the queue carries on.
+
+### Fixes that need nothing built
+
+**S7.P1. Deleting a message.** Flags: B W. Closes L122, L130, L136, L139.
+- What: `DELETE` in `server/routes/v1/messages/[id]/route.ts`; `memoriesOfLines` as an export of `lib/services/chat-message/message-edit-impact.ts` (it moves in S7.P14); `memories.findBySourceMessageIds`. The question counts the memories of the whole turn, as the edit notice does, without those that outlive the line. The rows are deleted first, inside `withStrictRepositoryFailures`; nothing removed answers 404; the memories go after. `DELETE_MEMORIES` retires them. `REGENERATE_MEMORIES` retires them and reads the turn again from a line that is left. With no line left there is nothing to read; with no profile the old memories stay and the answer says so (`memoryRegenerateFailed`). The dialog's text says the count is the turn's.
+- Needs: nothing. S1.P28 takes the strict scope away once a failed write throws by itself, and must have this use on its list.
+- Tests first, in `__tests__/unit/server/routes/v1/messages/[id]/route.test.ts`: a delete whose write throws answers an error and retires nothing (L122); the first line of a two-character turn asks about the turn's memories (L130); a keystone, a scene memory and an episode stamped with the line are kept and not counted (L136); `REGENERATE_MEMORIES` enqueues one reread of the turn (L139).
+- Docs: `help/chat-message-actions.md`, `help/chat-settings-ai-services.md`, `rules/memory.md`; API.md through `npm run generate:api-reference`.
+
+**S7.P2. The Courier's paste.** Flags: B W. Closes L115, L129, L148, L157.
+- What: `handleResolveExternalTurn`. The text goes through `cleanReplyAsSeat` with the seat's name terms (`loadSeatNameTerms`). The order becomes: unpause (strict), the reply (strict), then checkpoint, delivery, render and after-turn work, each failing alone. Before the reply is saved, a failure is an error and the bubble keeps the text; after it, the answer is success. The profile for the after-turn work is the seat's, else the character's default, else the default profile. The bubble (`courier-bubble.ts`) says so when the reply was cut at another character's name.
+- Needs: nothing.
+- Tests first, in `external-turn-delivery.test.ts`: a write that throws leaves the informs unspent and answers an error (L115); a reply opening with the seat's tag and going on with another's line is stored as the seat's words (L129); a checkpoint write that throws leaves the chat unpaused and the answer a success (L148); a seat whose profile is gone still queues extraction (L157).
+- Docs: `help/the-courier.md`, `rules/salon-turn.md`.
+
+**S7.P3. The Courier's delta.** Flags: B. Closes L134.
+- What: `dispatchCourierTransport` and `buildCourierDeltaEvents`. The placeholder's `pendingExternalDelivery` records which rows were still parked when the bundle was made. The checkpoint becomes `{ lastResolvedMessageId, renderedAt, stillParked: string[] }`: `renderedAt` is the placeholder's own date. The next delta takes every row dated after `renderedAt`, and every row in `stillParked` that has its text now. A checkpoint with only `resolvedAt` reads as before. `message-id-remap.ts` and `uuid-remap.ts` remap the new ids. A line regenerated or edited after a bundle keeps its old words in the outside app; the help page says to use the full context then.
+- Needs: nothing.
+- Tests first, in `courier-delta-delivery.test.ts`: a post made while a turn is parked is in that seat's next delta; two seats parked together and pasted out of order each see the other's line once.
+- Docs: `help/the-courier.md`; DDL.md (the shape of the JSON).
+
+**S7.P4. Pausing a room.** Flags: B. Closes L121, L142, L149, L153.
+- What: `pauseAutonomousRoom` acts on a running room only. A paused room answers success and keeps its stamp. Any other state is refused with a message (400 until S5.P8 gives refusals their codes). The post-turn end stamps `runPausedAt` when it ends in `paused`; one helper builds that patch for both ends. The end-of-run check leaves a paused or stopped room alone, as the failure branch does.
+- Needs: nothing. The short gap between the check and the commit in a job is closed by S7.P19.
+- Tests first: in `autonomous-room.service.test.ts`, pausing a finished room changes nothing (L149) and pausing twice keeps the first stamp (L153); in `autonomous-room-turn.test.ts`, a daily cap reached after a turn stamps `runPausedAt` (L121) and a room paused during its last turn stays paused with no end notice (L142).
+- Docs: `help/autonomous-rooms.md`, API.md.
+
+**S7.P5. A room's turn that is still working counts.** Flags: B. Closes L119.
+- What: `backgroundJobs.findWorkingForChat(chatId, type)`, strict. `loadRoom` in `lib/disguises/wear.ts` and `handleRebuildSummary` refuse while a room's turn is `PROCESSING`, whatever the run state: "The room is still finishing a turn. Try again in a moment." (409).
+- Needs: nothing. S7.P26 replaces it.
+- Tests first: in the wear service's test, a paused room with a working turn refuses a change of face; the same in `rebuild-summary.test.ts`.
+- Docs: `rules/salon-turn.md`, `help/autonomous-rooms.md`.
+
+**S7.P6. Seats, small fixes.** Flags: B. Closes L127, L133, L146, L147.
+- What: `handleToggleAvatarGeneration` draws present seats only, and takes an optional explicit `enabled` value, which S5.P17 later requires and the page then sends. The room-converted notice is posted after the arrival and uses `resolveSeatNameInForce`, in all four callers. `applyChatMerge` leaves out archived characters and reports them (`skippedArchivedCharacterIds`); `handleAddParticipant` refuses one. A returning seat's profile goes through the fallback a new seat gets.
+- Needs: nothing.
+- Tests first: a new `actions/toggle-avatar-generation.test.ts`, no job for a removed or absent seat (L127); `participants-impersonation.test.ts`, a disguised character is named by the disguise, also when the disguise comes with the arrival (L133); `apply-chat-merge.test.ts`, an archived character is not seated (L146); `participants-arrival.test.ts`, a return with a deleted profile gets the default one (L147).
+- Docs: `help/chat-participants.md`, `help/chats.md`, API.md.
+
+**S7.P7. Who a Staff line is for.** Flags: B W. Closes L117, L131, L132.
+- What: `resolveAnnouncementAudience` and `buildRoster` name seats through `loadOutwardCast`, seen by the announcing character's seat, or by the room when it has none. `refreshRelevantConversationsOnFold` addresses the seat by the rule the turn uses (`resolveCast`: more than one seat in the chat), and its sweep also takes an earlier untargeted row of the kind. A private Carina answer and its error row go to the asker's seat, or to the operator's user id. `isOperatorPartyToWhisper` counts that id.
+- Needs: nothing. This is the owner of the announcer's names: S10.P23 finds it done.
+- Tests first: `announcer-audience.test.ts`, a disguised seat is named by the disguise (L117); a new `relevant-conversations-refresh.test.ts`, one model seat beside the operator's gets a targeted row (L131); a new `carina/writer.test.ts`, a private answer with no asking seat is never stored without targets (L132); `whisper-visibility`'s test, the operator sees it.
+- Docs: `help/carina.md`, `rules/characters.md`, `rules/salon-turn.md`.
+
+**S7.P8. Two people with one name, two projects.** Flags: B. Closes L141, L145.
+- What: `lib/inventory/give.ts` collects every seat that goes by the name, leaves out the giver when another matches, and refuses when more than one is left, listing nothing the giver should not know. `wardrobe-create-handler.ts` does the same through one shared `matchSeatsByOutwardName` in `lib/characters/outward/`. `handleRemoveChat` answers 409 when the chat is not in this project.
+- Needs: nothing.
+- Tests first: `give.test.ts`, two seats with one name refuse, and a giver who shares the name can give to the other; `wardrobe-handlers.test.ts`, the same; a new `projects/[id]/remove-chat.test.ts`, a chat in another project keeps it.
+- Docs: `help/inventory.md`, `help/project-chats.md`, API.md.
+
+**S7.P9. After a round, after a reply.** Flags: B. Closes L118, L154.
+- What: `runStorytellerRound` answers `housekeeping`, the context of the last turn that saved a line, by the rule `recordTurn` has for a chain. The orchestrator uses it in place of `lastOutcome`. The finalizer, the recovery return and `silentResult` read the pause state again before they answer.
+- Needs: nothing.
+- Tests first: `lib/storyteller/__tests__/run-round-failure.test.ts`, a round whose last seat fails still answers the earlier seat's context, also with seats answering at once (L118); `turn-orchestrator.test.ts`, a chat unpaused during the reply goes on to the next speaker (L154).
+- Docs: `rules/salon-turn.md`.
+
+**S7.P10. The model a by-hand job uses.** Flags: B. Closes L125, L126, L150.
+- What: `lib/llm/chat-background-model.ts` (§5.11). Converted: `title.ts`, `rebuild-summary.ts`, `recall-replay.ts`, `danger-classification.ts` (which picks before it clears), `memories.ts` through `resolveChatExtractionProfileId`, `startRegenerateAll` (the function S5.P2 makes of `handleRegenerateAll`, in `lib/background-jobs/regenerate-all-sweep.ts`; this phase changes its choice of profile and not the route), `title-update.ts` and `scheduled-danger-scan.ts`.
+- Needs: S5.P2. S4.P5 changes the same function, before or after.
+- Tests first: `title.test.ts`, an Unmoderated chat is titled on the uncensored desk (L125); `reextract-memories.test.ts`, a dead profile on the first seat falls to the next, and with none the answer is 400 (L126); the test of `startRegenerateAll`, the default profile is used and not the first (L150).
+- Gate: `__tests__/unit/lib/llm/chat-background-model-chokepoint.test.ts` fails on `getCheapLLMProvider(` under `server/routes/` outside its allowlist, and on a new `participants.find(` by type in a chat action.
+- Docs: `rules/concierge-and-images.md`, `help/the-concierge.md`.
+
+### The replay
+
+**S7.P32. The replay loops let the server breathe.** Flags: B. Closes nothing; it takes the freeze out of L114, which S7.P12 closes. Runs after S13.P3 and before S7.P11.
+- What: the loops that replay a transcript through `addMessage` yield to the event loop every `MESSAGES_PER_TURN` rows: `restore.ts`, `addImportedMessages`, the three in `sillytavern-import-service.ts` and the one in `apply-chat-continuation.ts`. `addImportedMessages` does not yield when it replaces a chat, because it is then inside a transaction. With S13.P3 no row reads the transcript any more, so what is left of L114 is a slow import and not a frozen server. A yield opens a gap: a chat can now be opened before all its lines are in. A line posted meanwhile stands, and the counters stay right, because each is taken from the rows.
+- Needs: S13.P3.
+- Restore: this changes the existing loop in the step that writes the chats and adds no step.
+- Test first: `__tests__/integration/lib/import/replay-yields.integration.test.ts`: while 500 rows are replayed through each of the four callers, a timer set beforehand fires before the replay ends, and no statement selects message `content`; an overwrite does not yield.
+- Docs: `rules/data-and-jobs.md`.
+
+**S7.P11. The replay door, for restore and `.qtap` import.** Flags: B !. Closes L116.
+- What: `chats.insertTranscript` and `replayTranscript` (§5.5). `restore.ts` and `addImportedMessages` use it. An overwrite reads the old chat's `transcriptVersion` strictly before it removes it and passes it as the floor. The dates, `lastMessageAt` and the queued render that S14.P3 put into the two callers move into the door unchanged.
+- Needs: S7.P32, S13.P3 (the filter and the count), S14.P3 (the dates, the render and their tests). S3.P17 later adds the synchronous form for its unit of work.
+- Restore: the step stays where the chats are written, after the wipe and the characters and before the memories. The chat row is created first, then its transcript with its rotation and its counters, in that one step. No render is queued there, because the restore's end reconciles them all (S14.P3).
+- Tests first: `__tests__/integration/lib/import/chat-overwrite-version.integration.test.ts`, after an overwrite the version is above the old one and the transcript route does not answer "unchanged" (L116). With it, `__tests__/integration/lib/backup/transcript-replay.integration.test.ts`: the same archive restored through the old and the new code gives equal rows, counters, dates and rotation; one bad row is reported and the rest land; a batch that fails leaves the earlier ones and the warning names the chat. S14.P3's `imported-chat-dates.integration.test.ts` passes unedited.
+- Risk: every restore and import goes through it. The comparison test runs on chats with system events, swipes, whispers, Staff rows and an emptied queue.
+- Docs: `rules/data-and-jobs.md`, `help/character-import-export.md`, `help/system-import-export.md`.
+
+**S7.P12. The replay door, for SillyTavern and Continue Elsewhere.** Flags: B. Closes L114.
+- What: the three loops in `sillytavern-import-service.ts` and the one in `apply-chat-continuation.ts` use `replayTranscript`, with the dates S14.P3 gives a SillyTavern chat. A continuation passes rows it has dated itself, so its sleep goes. The rows go in batches of 500 with a yield between them, not in one transaction. S14.P4 runs after this phase and removes the chat and the new characters when a batch fails.
+- Needs: S7.P11, S14.P3.
+- Tests first: `transcript-replay.integration.test.ts` gains a count of statements: replaying 2,000 rows through each of the four callers (`.qtap`, restore, SillyTavern, Continue Elsewhere) counts the lines, writes the chat row and announces the change a fixed number of times, and the event loop gets a turn at least every 500 rows, except in an overwrite, whose transaction may not yield (L114). Counting statements is the assertion; time is only logged.
+- Gate: `__tests__/unit/lib/chat/lines/replay-door-chokepoint.test.ts` fails on `chats.addMessage(` anywhere in `lib/import`, `lib/backup` or `apply-chat-continuation.ts`.
+- Docs: `rules/salon-turn.md` (Continue Elsewhere).
+
+### Lines
+
+**S7.P13. Row writers under the line door.** Flags: B. Closes nothing.
+- What: `commitLineChange`, `annotateLine`, `withdrawStaffLines` and `appendAttachmentNote` (§5.2), each one unit of work over S3.P16's `addMessageSync`, `updateMessageSync` and `deleteMessagesByIdsSync`. This phase writes no transaction of its own. `ChatGoneError` goes into `addMessageSync`. Nine `updateMessage` calls move: `memory-extraction.ts`, `operator-post.service.ts`, the finalizer's two, the danger override, `proposals.ts` (which S2.P6 has moved to `decideProposal`; checked here), `dissociate-stored-file.ts` and `reconcile.ts`'s two. So do the four deletes of Staff rows: `whisper-sweep.ts`, `context-summary.ts`, `wear.ts` and `inform.ts`. The five empty updates are deleted; nothing takes their place, because a changed line does not move a chat in the list. `commitLineChange` raises `chat.lines`, as the raw writers do since S6.P18.
+- Needs: S3.P16, S2.P6, S1.P12, S13.P3, S6.P13, S6.P16, S6.P18, S11.P2.
+- Tests: a row inserted for a missing chat is refused and nothing is stored; a failed counter update rolls the line back; `withdrawStaffLines` refuses a character's line; every field of `LineAnnotation` is an `aside`; a line change raises one event with its ids, and an annotation raises none.
+- Gate: `__tests__/unit/lib/chat/lines/line-door-chokepoint.test.ts`, a tree-wide search for the four raw writers with an allowlist that only shrinks.
+- Docs: `rules/salon-turn.md`, `rules/data-and-jobs.md`.
+
+**S7.P14. Edit, delete and re-attribute through the door.** Flags: B. Closes L124, L152.
+- What: `lib/chat/lines/{edit,delete,reattribute,memories-of-lines,aftermath}.ts`. The two routes and `bulk.ts` parse, call and answer. The aftermath is the memories alone: the render and the summary withdrawal come from the event (S6.P18), and an answer that says whether the summary was cleared compares it before and after, as S6.P18 made it. Re-attribution moves the rows in one statement, then retires the memories of the rows that moved, found in one query.
+- Needs: S7.P1, S7.P13, S6.P18.
+- Tests first: `bulk-reattribute.test.ts`, 1,000 lines make one memory query and one row write (L124), and a line that did not move keeps its memories (L152); the same for the single action.
+- Measured: the memory query on the scratch instance's largest character. Over 100 ms, S13.P27 adds the index; at or under it, S13.P27 is struck. The result goes in §9. The measurement may be deferred, and then only S13.P27 waits for it.
+- Docs: `rules/salon-turn.md`, `rules/memory.md`.
+
+**S7.P15. Replaced words through the door.** Flags: B. Closes L137.
+- What: `rewriteLines` takes over `replaceInChatMessages`. The scoped Search and Replace and Rename rewrite the running summary with the same matcher through `rewriteContextSummary`, inside `writeAsCopy('runningSummary', …)`, and the Librarian's summary whisper with it. The rewritten rows raise `chat.lines` with `by: 'search-replace'`, so S6.P18 renders and leaves the summary in place. The global tool passes `summary: false`, because it has its own tick box for summaries, and S6.P22 tells the person which ones it left.
+- Needs: S7.P13, S6.P18.
+- Tests first: a new `__tests__/unit/lib/search-replace/replace-chat-summary.test.ts`: a renamed character is gone from the summary, its whisper and the vault copies, and the fold generation has not moved; the global tool with the box unticked leaves it.
+- Docs: `help/search-and-replace.md`, `help/character-editing.md`.
+
+### The chat row
+
+**S7.P16. Turn columns.** Flags: B. Closes L143.
+- What: `lib/schemas/turn-cycle.ts`, `chats-row.ops.ts` with the turn group, and the closed type. S6.P11's column table gains the owning group of each column and whether `update` may write it; no second table is made. Converted: `handleTurnAction`, `spendTurnInCycle`, `resolveCycleOrder`'s store, `shouldChainNext`, `turn-holds.service.ts`, `patch.ts`, `replicateTurnState`. `addMessage` calls `recordTurnTaken` itself until S7.P24.
+- Needs: S7.P13 (the five empty updates are gone, so an empty patch can be refused), S2.P5 (`mutate`, `updateIf`), S6.P11 (the column table), S3.P16 (the core that calls `recordTurnTaken`), S4.P17 (room turns in the server process, because `recordTurnTaken` answers).
+- Test first: `actions-turn-queue.test.ts`, a reply saved while a Skip is being worked out stays in the rotation it left (L143).
+- Gate: `__tests__/unit/lib/database/repositories/chat-row-columns.test.ts`: every column the table marks as owned is refused by `update`, and the table is total over the schema, so a new column needs an answer. S2.P21's gate reads the same table.
+- Docs: `rules/salon-turn.md`, `rules/data-and-jobs.md`.
+
+**S7.P17. Keyed maps and the summary.** Flags: B. Closes L151.
+- What: `patchChatMap` for the four columns (scene cache, recall history, Courier checkpoints, compression), and `setRunningSummary` for `context-summary.ts`'s three writes. `deliverRecall`, `turn-scene-state.ts`, the Courier checkpoint and `compression-cache.service.ts` pass a key and a function of the stored entry. `compiledIdentityStacks` is left out: nothing reads it since S6.P5, and S6.P23 drops it.
+- Needs: S7.P16, S6.P5.
+- Test first: `__tests__/integration/lib/repositories/chat-map-patches.integration.test.ts`, two seats that read the chat together and write one after the other both keep their entry, for each column (L151).
+- Gate: the four maps and the five summary columns are marked as owned.
+- Docs: `rules/data-and-jobs.md`.
+
+**S7.P18. Name, project and pause.** Flags: B. Closes L144.
+- What: `renameChat`, `noteTitleCheck`, `moveChat`, `setPaused`. Converted: `auto-title.ts`, `title-update.ts` (which stops moving `updatedAt`), the four rename routes, `chat-rows.ts`, `character-rename.service.ts`, the project actions, and the writers of `isPaused`. `setTurnMode` stops moving `updatedAt` if that candidate is proved. `processChatUpdates` already checks every id before it writes (S5.P2).
+- Needs: S7.P16, S5.P2, S6.P21 (so that `renameChat` raises `chat.title`).
+- Test first: `auto-title.test.ts`, a rename made after the title was read and before the write lands is kept, with the write replayed by the parent (L144).
+- Gate: the name, project and pause columns are marked as owned.
+- Docs: `rules/salon-turn.md` (the title rule names `renameChat`).
+
+**S7.P19. The run block.** Flags: B. Closes L123.
+- What: `transitionRun` and `beginRun`. Converted: the turn handler's four writes, `autonomous-run-start.ts`, `autonomous-room-schedule-tick.ts`, `autonomous-room.service.ts`. Counters are written as soon as the turn is over and before the summary fold, and only for the run that earned them.
+- Needs: S7.P4, S7.P16, S4.P17.
+- Test first: `autonomous-room-turn.test.ts`, a room stopped and started again while the old turn folds keeps the new run's zeros and its milestones (L123); and a pause that lands between the check and the write stands.
+- Gate: the run block is marked as owned.
+- Docs: `BACKGROUND_JOBS_CHILD.md`, `rules/data-and-jobs.md`.
+
+### Seats
+
+**S7.P20. The seats module.** Flags: B. Closes L140, L156.
+- What: §5.6 without the absent-until-arrived step. `lib/chat/seats/*`; `changeSeats` with the rules in the repository; the participant actions, `handleImpersonate`, `handleStopImpersonate`, `handleSetActiveSpeaker`, the merge and `processChatUpdates` call it; the three helpers go. A refused seat has a code.
+- Needs: S7.P6, S7.P16, S5.P8 (a refusal is a `DomainError` with its code).
+- Tests first: `__tests__/integration/lib/repositories/chat-seats.integration.test.ts`, a second seat for a character is refused at the write, also when both requests read the chat first (L140); `helpers.participant-update.test.ts`, moved to the module: `status: 'removed'` is a 400, a status on a removed seat is a 409, a removal by any path clears the take-over and drops pending informs (L156). `chat-update-schema-strict.test.ts` gains `removeParticipantId`.
+- Gate: `__tests__/unit/lib/chat/seats/seat-door-chokepoint.test.ts`.
+- Docs: `rules/salon-turn.md`, API.md, `help/chat-participants.md`.
+
+**S7.P21. Arrive, then speak.** Flags: B. Closes L128.
+- What: the absent-until-arrived step. `seatArrivals` takes the status the seat will have, so the welcome and the Host's row say what they say today. The answer to an un-narrated add is read after the arrival.
+- Needs: S7.P20.
+- Test first: `participants-arrival.test.ts`, while the arrival is held, `shouldChainNext` does not draw the newcomer; after it, it does; an arrival that throws still leaves the seat present; a seat removed during the arrival stays removed (L128).
+- Docs: `rules/salon-turn.md`, `help/chat-participants.md`.
+
+### Replies and turns
+
+**S7.P22. `fileReply` for the turn's own replies.** Flags: n. Closes nothing.
+- What: §5.3 for `streamed`, `partial`, `recovery` and `scripted`. `saveAssistantMessage`'s callers in the finalizer and `primary-stream.service.ts`, `recovery.service.ts`'s two inserts and `finalizeScriptedOpener` use it.
+- Needs: S7.P13. S12.P14 (the judged reply) may land before or after; whichever is second passes the ending through `fileReply`. The emptiness of a recovery text is S12.P6's.
+- Gate: `__tests__/unit/lib/chat/lines/file-reply-chokepoint.test.ts` fails on an ASSISTANT row with a `participantId` built elsewhere, with the Courier and the regenerate allowed until S7.P23.
+- Docs: `rules/salon-turn.md`.
+
+**S7.P23. Regenerated versions and the Courier through `fileReply`.** Flags: B. Closes L135.
+- What: `fileVariant`, `settleCourierTurn`, `cancelCourierTurn`. A regenerate reads its target again in the step that files it. A target that is gone, or that belongs to another seat now, files nothing: "The line was deleted (or given to another character) while the new version was being written." The Courier route's five writes become one transaction and the shared after-turn work.
+- Needs: S7.P2, S7.P14, S7.P22.
+- Test first: `regenerate-swipe.service.test.ts`, a target deleted during the stream files nothing, and a target moved to another seat files nothing (L135).
+- Gate: the allowlist of S7.P22 empties.
+- Docs: `help/chat-message-actions.md`, `rules/salon-turn.md`.
+
+**S7.P24. Turns recorded by name.** Flags: B !. Closes L155.
+- What: `addMessage` takes a required `takesTurnOf: string | null`, and works nothing out from the row. The parameter is on S3.P16's `addMessageSync` too. `fileReply` and `recordOperatorPost` pass the seat; the whisper tool, Staff rows and consoles pass null; a pass or a turn of tools calls `recordTurnTaken`. A parked Courier row passes null; settling it records the turn. `calculateTurnStateFromHistory` puts `parkedSeatIds` on the state and the selection passes over them, so a parked seat is not drawn a second time. The three `…AfterMessage` functions and `turnTakenBy` go; `selection.ts`'s projection uses the shared arithmetic.
+- Needs: S7.P16, S7.P23.
+- Test first: `external-turn-delivery.test.ts`, after a cancel the seat is still owed its turn and is drawn in this round, also when it was the round's last (L155).
+- Proof that nothing else moved: `__tests__/unit/lib/chat/turn-manager/turn-taking-table.test.ts` lists every writer of a USER or ASSISTANT row and the seat whose turn it takes. It is written on HEAD first and must read the same afterwards, but for the Courier's line. It also settles the Carina candidate of §4.
+- Risk: a mistake here breaks the order of every group chat.
+- Docs: `rules/salon-turn.md` (the turn queue), `help/the-courier.md`, `help/chat-turn-manager.md`.
+
+**S7.P25. A turn closes on a fresh read.** Flags: B. Closes nothing.
+- What: §5.8. The close functions lose their `chat` parameter for what is decided at the end. The one-turn flags are cleared when a reply is saved, if the candidate in §4 is proved.
+- Needs: S7.P9, S7.P22.
+- Test: a seat removed, a seat added and a take-over made during a reply are each in the answer to "who is next".
+- Gate: `__tests__/unit/lib/chat/chat-now-chokepoint.test.ts` fails when a close function takes a plain chat or reads `isPaused`, `participants` or the turn columns from one.
+- Docs: `rules/salon-turn.md`.
+
+### Rooms and deletes
+
+**S7.P26. `changeRoom`.** Flags: B W. Closes nothing.
+- What: §5.7. `runRoomChange` goes, and so does S7.P5's queue question. Every seat function, `changeScenario`, the merge, the disguises and the summary rebuild name their policy. The client's own check for a speaking character stays, and the server's 409 has its message.
+- Needs: S7.P5, S7.P20, S4.P17 (a room's turn runs through `runWithTurnControl` in the server process).
+- Tests: `turn-control.test.ts`, each policy with an open stream, with an opening, and with a change already waiting; removing the seat that is speaking is a 409 from another window; another seat is removed at once.
+- Gate: the policy is a required field; `__tests__/unit/lib/chat/room-change-policy.test.ts` lists the callers and fails on `beside` with no reason.
+- Docs: `rules/salon-turn.md`, `help/chat-participants.md`.
+
+**S7.P27. Stopping a conversation before it is deleted.** Flags: B. Closes L138.
+- What: §5.9: `withRunStopped`, `deleteConversation` over S11.P2's `chats.delete`, and `lib/calliope/delete-theme-draft.ts`. Callers: the four delete routes, `cascade-delete.ts`, the theme draft's route, and the overwriting import, which takes `withRunStopped` alone, around its transaction. The rows, the waiting jobs and the held avatar refreshes are S11.P2's.
+- Needs: S7.P13, S7.P26, S11.P2. S11.P18 comes after this phase: it owns the rows, becomes the function routes call, and calls `withRunStopped`.
+- Tests first: `handlers/delete.test.ts`, a chat deleted during a reply stops the run and leaves no message row; the same through the help, Brahma and Calliope routes and the character cascade; a run that will not end does not hold the delete, and its late reply is refused (L138); a run that will not end does stop an overwriting import, and the old chat is untouched.
+- Gate: `__tests__/unit/lib/chat/delete-conversation-chokepoint.test.ts` fails on `chats.delete(` outside the door, the wipe and the import. When S11.P18 lands, the door it names is `deleteEntity`, and the test also holds that the chat entry calls `withRunStopped`.
+- Docs: `rules/salon-turn.md`, `help/chats.md`.
+
+**S7.P28. Taking a character stops the room's turn.** Flags: B. Closes L120.
+- What: `convertAutonomousRoomForOperator` runs under `changeRoom(…, 'stop')`. The turn keeps what had streamed, as any stopped turn does, and that line is in the chat before the operator takes the seat. A turn that will not end leaves the room as it was, with a 409.
+- Needs: S7.P19, S7.P26, S4.P17.
+- Test first: `autonomous-room-convert.test.ts`, a turn under way when the room is converted posts nothing after the conversion has answered (L120).
+- Docs: `help/autonomous-rooms.md`.
+
+### Staff rows
+
+**S7.P29. The Staff post door: the notification writers.** Flags: B. Closes nothing.
+- What: `postStaffRow` (§5.10); the writers under `lib/services/*-notifications/`. The disguised-vault narrowing runs for every sender that names a vault, not for the Librarian alone.
+- Needs: S7.P7, S7.P13.
+- Tests: an empty list of seats never makes a public row, for each writer; a Prospero row that names a disguised character's vault goes to those who know.
+- Gate: `__tests__/unit/lib/services/staff-post-chokepoint.test.ts`, a tree-wide search for a `systemSender:` in a message literal, with the rest allowed until S7.P30.
+- Docs: `rules/characters.md`, `rules/salon-turn.md`.
+
+**S7.P30. The Staff post door: the rest.** Flags: n. Closes nothing.
+- What: `lib/services/announcer`, `pascal`, `carina`, `autonomous-room-announce.ts`, and the `run-tool.ts` and `tools.ts` actions. This phase makes the branded `OutwardName` in `lib/characters/outward/`, and every name in a public Staff row takes it, in S7.P29's writers as well. S10.P23 follows: it extends the type to tool results and owns the gate on `character.name`.
+- Needs: S7.P29.
+- Gate: the allowlist keeps the door, the replay and Continue Elsewhere.
+
+### Closing
+
+**S7.P31. Close the row.** Flags: n. Closes nothing.
+- What: `participants` and the take-over columns are marked as owned (Continue Elsewhere's `carryHistoryCuts` moves to `changeSeats`), and `messageCount`, `lastMessageAt` and `updatedAt` with them. What is left of §5.12 is deleted. Allowlists that are empty are removed from their tests.
+- Needs: S7.P12, S7.P14, S7.P15, S7.P17, S7.P18, S7.P19, S7.P21, S7.P23, S7.P24, S7.P25, S7.P27, S7.P28, S7.P30, and through them every phase above.
+- Docs: `rules/salon-turn.md` gains one section for each door (lines, replies, seats, turns, room changes) in place of the sentences they replace; `rules/data-and-jobs.md` gets the column table; the rules index and [SYSTEM_FLOWCHARTS.md](../SYSTEM_FLOWCHARTS.md) §8 follow.
+
+## 7. Tests and gates
+
+| Gate (test file) | Phase | Fails on |
+|---|---|---|
+| `lib/llm/chat-background-model-chokepoint.test.ts` | P10 | a route that picks a cheap model or a seat's profile by hand |
+| `lib/chat/lines/replay-door-chokepoint.test.ts` | P12 | `chats.addMessage(` in an import, a restore or Continue Elsewhere |
+| `lib/chat/lines/line-door-chokepoint.test.ts` | P13 | a raw line writer outside `lib/chat/lines/` |
+| `lib/database/repositories/chat-row-columns.test.ts` | P16 | a chat column with no answer in the one column table; an owned column that `update` accepts |
+| `lib/chat/seats/seat-door-chokepoint.test.ts` | P20 | a seat writer called outside the module, casting and the archive service |
+| `lib/chat/lines/file-reply-chokepoint.test.ts` | P22 | a character's reply built anywhere else |
+| `lib/chat/turn-manager/turn-taking-table.test.ts` | P24 | a writer whose effect on the rotation changed |
+| `lib/chat/chat-now-chokepoint.test.ts` | P25 | a close that reads the chat from before the turn |
+| `lib/chat/room-change-policy.test.ts` | P26 | a room change with no policy, or `beside` with no reason |
+| `lib/chat/delete-conversation-chokepoint.test.ts` | P27 | a conversation deleted without stopping its run (the door it names becomes `deleteEntity` with S11.P18) |
+| `lib/services/staff-post-chokepoint.test.ts` | P29 | a Staff row built outside the door |
+
+All are under `__tests__/unit/`. Each searches the whole tree with an allowlist, strips comments, carries one planted violation it must catch, and fails on an allowlist entry that is no longer needed. They use the shared walker in `__tests__/helpers/source-tree.ts`. S17.P5's test over the gates covers them once it has landed.
+
+Code that reads, decides and writes is tested on a real in-memory SQLite database: the replay, the row mutations and the seat rules. A mocked failure fails as the real one does.
+
+Live checks on the scratch instance: P11 (restore a backup with a long chat while another tab chats; import over a chat that is open), P21 (add a character to a running room), P24 (a full round with a parked Courier turn, cancelled and pasted), P27 (delete each kind of conversation during a reply). Each may be deferred, and so may P14's measurement; none holds up a later phase of this spec.
+
+## 8. Decisions
+
+**Owner decisions that bind this spec:** D1 (the run stops for the owner at S7.P11 and S7.P24), D2, D3, D4, D5 (room turns in the server process, S4.P17: S7.P16, P19, P26 and P28 rely on it), D6 (a failed write throws), D7 (`editLine` takes the expected text, for S5.P25; S5.P33 adds it to `changeScenario`), D8 (a reply is kept; `fileReply` carries S12.P14's ending), D12.
+
+**Settled in this spec:**
+
+1. **"Delete memories too" takes the memories of the whole turn, and nothing reads the turn again. "Delete and regenerate" takes the same ones and reads what is left of the turn.** Memories are stamped with the turn's last line, so deleting that line already takes the whole turn's. The question counts them. Overrule before S7.P1.
+2. **Keystones, scene memories, episodes and fold memories stay when a message is deleted**, as they do for an edit. Nothing would write them again, and with "Always delete" saved, no question is asked. Overrule before S7.P1.
+3. **With no profile to read with, "Delete and regenerate" keeps the old memories and says so**, as an edit does. Overrule before S7.P1.
+4. **A pasted reply is cleaned like any other, and a cut is shown**, because the paste may hold a person's own edits. Overrule before S7.P2.
+5. **The Courier's checkpoint is the time the bundle was made plus the rows still parked then**, not a list of every row it carried, which would grow with the chat. Overrule before S7.P3.
+6. **Pause acts only on a running room.** Pausing a stopped, idle or finished room is refused. Overrule before S7.P4.
+7. **An archived character is left out of a merge and refused by Add Character**, and the answer says so. Overrule before S7.P6.
+8. **A private Staff row with no seat to receive it goes to the operator alone.** It is neither public nor dropped. Overrule before S7.P7.
+9. **Two seats with one name: refuse, and say that more than one goes by it.** Guessing gives the object to the wrong one. Overrule before S7.P8.
+10. **A by-hand job anchors on a present seat with a live profile, then the default profile, then the first.** Overrule before S7.P10.
+11. **Imported chats keep the archive's activity date and are queued for search at once, in the backfill lane.** A restore already keeps its dates. S14.P3 builds this and S7.P11 only moves it. Overrule before S14.P3.
+12. **No index on `memories.sourceMessageId`.** One query for all the lines replaces one per line. S13.P27 adds it if the measurement in S7.P14 asks for it. Overrule before S7.P14.
+13. **Rename and the scoped Search and Replace rewrite the running summary.** They do not withdraw it: the summary still covers the same turns, and withdrawing costs a new fold. Overrule before S7.P15.
+14. **`chats.update` is closed one column group at a time, with the gate first, on the one column table S6.P11 begins.** Overrule before S7.P16.
+15. **The unused ways of removing a seat go from the API.** Overrule before S7.P20.
+16. **A newcomer is `absent` until it has arrived**, not marked with a new field: every reader already respects `absent`, and a crash leaves a state the operator can mend. Overrule before S7.P21.
+17. **A regenerate whose line was deleted or moved files nothing.** The text was written as the old speaker. Overrule before S7.P23.
+18. **A cancelled Courier turn gives the turn back; deleting an ordinary line does not.** A delete changes the record, not the order of play. Overrule before S7.P24.
+19. **The policies in §5.7's table.** Removing the character who is speaking is refused; any other may be removed at once. Overrule before S7.P26.
+20. **Deleting a conversation stops its run and then deletes.** It is not refused, and a run that will not stop does not hold it. The stop is this spec's; the rows are S11's. Overrule before S7.P27.
+21. **Taking a character in a running room keeps what the interrupted turn had said.** That is what Stop does everywhere else. Overrule before S7.P28.
+22. **The line and seat doors are in `lib/chat`, and their data rules are in the repository.** Domain code that writes a line gets a narrow repository method, not a new upward import. Overrule before S7.P13.
+23. **Only the memories of a changed line are handled here. The search render and the withdrawal of the summary are S6's events, which land first.** Overrule before S7.P13.
+24. **A long transcript goes in by batches, outside one transaction, also for SillyTavern.** One transaction would hold the server until it ended. A failure is cleaned up by the caller. Overrule before S7.P11.
+25. **The freeze of L114 is taken out early (S7.P32), and the item closes with the door (S7.P12).** The early part is a yield in the loops that exist. Overrule before S7.P32.
+
+## 9. Outcome
+
+Nothing has landed yet.
