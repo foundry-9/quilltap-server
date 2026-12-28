@@ -140,9 +140,9 @@ A Quilltap older than 4.17 imports the settings it knows, but it does not match 
 
 ## Relationships
 
-Quilltap keeps connections between imported items intact. A character keeps its default connection profile, image profile, roleplay template, default partner and tags. A chat keeps its participants, each participant's profiles and template, its project and its tags. A memory keeps its character, chat, project and tags. Profiles and templates keep their tags.
+Quilltap keeps connections between imported items intact. A character keeps its default connection profile, image profile, roleplay template, default partner and tags. A chat keeps its participants, each participant's profiles and template, its project and its tags. A memory keeps its character, chat, project, tags and dates. Profiles and templates keep their tags.
 
-An export of chats alone carries memories but not the cast. On import, each memory attaches to the character with the same identity already in your Quilltap. A memory whose character cannot be found, or is archived, is set aside, and the import summary says so. A groups export carries the groups but not their members or stores. Members and stores already here are reattached, and missing ones are named in the warnings.
+An export of chats alone carries memories but not the cast. On import, each memory attaches to the character with the same identity already in your Quilltap. A memory whose character cannot be found, or is archived, is set aside, and the import summary says so. A characters export carries memories but not the chats or projects they came from. On import, each memory is linked to its chat and project again if they are already in your Quilltap. If they are not, the memory arrives without that link. A groups export carries the groups but not their members or stores. Members and stores already here are reattached, and missing ones are named in the warnings.
 
 ## Exporting a single chat
 

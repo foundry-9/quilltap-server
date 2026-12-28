@@ -148,6 +148,7 @@ const IMPORT_VAULT = 'reconcile.ts: the bundle vault replaces the scaffold (reme
 const SCENARIO_SOURCE = 'remapScenarioSource: a source whose store is gone is dropped whole';
 const CONSOLE_CONTEXT = 'remapConsoleContext: polymorphic by kind (chat / project / store); an entry whose target is missing is dropped';
 const IMPORT_MEMORY = 'importMemories: pre-minted memory ids and local-character fallback (bug 240)';
+const IMPORT_MEMORY_PLACE = 'importMemories: the row the import wrote or matched, else kept under preserveIds (a wake), else a row already here with that id, else cleared';
 const IMPORT_INFORM = 'remapChatInform: verified against the seats and messages that landed';
 const IMPORT_DELIVERY_INFORMS = 'reconcileCourierDeliveries: through the ids the informs were created under; an inform that did not land is dropped';
 const WARDROBE_ITEMS = 'wardrobe item ids live in vault frontmatter (buildWardrobeItemIdRemap / buildImportedWardrobeItemIdMap)';
@@ -268,9 +269,9 @@ export const ID_FIELDS: readonly IdField[] = [
 
   // ── memory ────────────────────────────────────────────────────────────
   { entity: 'memory', path: 'characterId', target: 'character', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY } },
-  { entity: 'memory', path: 'aboutCharacterId', target: 'character', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY } },
-  { entity: 'memory', path: 'chatId', target: 'chat', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY } },
-  { entity: 'memory', path: 'projectId', target: 'project', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY } },
+  { entity: 'memory', path: 'aboutCharacterId', target: 'character', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY_PLACE } },
+  { entity: 'memory', path: 'chatId', target: 'chat', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY_PLACE } },
+  { entity: 'memory', path: 'projectId', target: 'project', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY_PLACE } },
   { entity: 'memory', path: 'tags[]', target: 'tag', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY } },
   { entity: 'memory', path: 'sourceMessageId', target: 'message', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY } },
   { entity: 'memory', path: 'sceneCloseId', target: 'sceneClose', onMissing: 'keep', bespoke: { import: IMPORT_MEMORY } },

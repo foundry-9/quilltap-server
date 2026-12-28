@@ -32,6 +32,7 @@ const BUNDLED_NEW = '55555555-5555-4555-8555-555555555555'
 
 let memoriesCreate: jest.Mock
 let findByIdRaw: jest.Mock
+let findExistingIds: jest.Mock
 
 function memory(id: string, characterId: string, aboutCharacterId: string | null = null) {
   return {
@@ -68,7 +69,7 @@ async function run(memories: ReturnType<typeof memory>[]) {
     memories as never,
     { conflictStrategy: 'duplicate', includeMemories: true, includeRelatedEntities: true },
     idMaps() as never,
-    { memories: { create: memoriesCreate } } as never,
+    { memories: { create: memoriesCreate }, characters: { findExistingIds } } as never,
     warnings,
   )
   return { result, warnings }
@@ -82,6 +83,7 @@ beforeEach(() => {
     if (id === ARCHIVED) return { id: ARCHIVED, archivedAt: '2026-10-01T00:00:00.000Z' }
     return null
   })
+  findExistingIds = jest.fn(async (ids: string[]) => new Set(ids.filter((id) => id === LOCAL || id === ARCHIVED)))
   ;(getRepositories as jest.Mock).mockReturnValue({ characters: { findByIdRaw } })
 })
 
@@ -112,6 +114,25 @@ describe('importMemories — characters the bundle does not carry (bug 240)', ()
     expect(result.imported).toBe(1)
     expect(result.skipped).toBe(1)
     expect(memoriesCreate.mock.calls[0][0]).toMatchObject({ characterId: LOCAL, aboutCharacterId: null })
+  })
+
+  it('keeps who a memory is about when that character is archived here', async () => {
+    const { result, warnings } = await run([memory('m1', LOCAL, ARCHIVED)])
+    expect(result.imported).toBe(1)
+    expect(warnings).toEqual([])
+    expect(memoriesCreate.mock.calls[0][0]).toMatchObject({ characterId: LOCAL, aboutCharacterId: ARCHIVED })
+  })
+
+  it('skips a memory with a warning when who it is about could not be looked up', async () => {
+    findExistingIds.mockResolvedValue(null)
+    const { result, warnings } = await run([memory('m1', LOCAL, ARCHIVED), memory('m2', LOCAL)])
+    expect(result).toMatchObject({ imported: 1, skipped: 1 })
+    expect(warnings).toEqual([expect.stringMatching(/could not check whether its subject is here/)])
+  })
+
+  it('looks every subject up in one read', async () => {
+    await run([memory('m1', LOCAL, ARCHIVED), memory('m2', LOCAL, MISSING), memory('m3', LOCAL, ARCHIVED)])
+    expect(findExistingIds.mock.calls).toEqual([[[ARCHIVED, MISSING]]])
   })
 
   it('reads each local character once per import', async () => {

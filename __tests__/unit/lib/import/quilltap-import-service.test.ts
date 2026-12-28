@@ -2008,8 +2008,9 @@ describe('quilltap-import-service', () => {
         expect.objectContaining({
           projectId: newProjectId,
         }),
-        // memories are created under a pre-minted id so consolidation links can be remapped
-        { id: expect.any(String) }
+        // memories are created under a pre-minted id so consolidation links can be remapped,
+        // and keep the file's dates
+        expect.objectContaining({ id: expect.any(String), createdAt: expect.any(String), updatedAt: expect.any(String) })
       );
     });
 
@@ -2052,8 +2053,9 @@ describe('quilltap-import-service', () => {
         expect.objectContaining({
           tags: [newTagId],
         }),
-        // memories are created under a pre-minted id so consolidation links can be remapped
-        { id: expect.any(String) }
+        // memories are created under a pre-minted id so consolidation links can be remapped,
+        // and keep the file's dates
+        expect.objectContaining({ id: expect.any(String), createdAt: expect.any(String), updatedAt: expect.any(String) })
       );
     });
   });

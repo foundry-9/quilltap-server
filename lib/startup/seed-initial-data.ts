@@ -250,6 +250,7 @@ async function seedFromImports(context: string): Promise<void> {
           conflictStrategy: 'skip',
           includeMemories: true,
           includeRelatedEntities: false,
+          dates: 'now',
         });
 
         logger.info('Seed import complete', {

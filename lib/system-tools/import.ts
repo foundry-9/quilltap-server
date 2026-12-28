@@ -246,6 +246,7 @@ export async function handleImportExecute(req: Request, context: RequestContext)
       includeMemories: importMemories || false,
       includeRelatedEntities: false,
       selectedIds: selectedIds ?? undefined,
+      dates: 'kept',
     }), { mustFinish: 'an import is running' });
 
     logger.info('[System Tools v1] Import completed', {

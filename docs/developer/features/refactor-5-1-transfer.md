@@ -1,6 +1,6 @@
 # Refactor 5.1 — Data that travels: backup, restore, import, export (S14)
 
-**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Nothing has landed. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Landed: P1. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
 
 Counts are from the tree on 2026-12-28. Line numbers drift, so sites are named by file and symbol. Other specs are named S1 to S17.
 
@@ -86,7 +86,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 |---|---|---|---|---|---|
 | L264 | high | A store export finishes with documents, uploads or folders missing after a failed read | `lib/export/ndjson-writer.ts` `streamOneStore` | traced | P14 |
 | L265 | high | A backup that could not read some chats, transcripts or memories says it is whole, and a Replace restore then loses them | `lib/backup/backup-service.ts` `collectUserData` | traced | P13 |
-| L266 | high | Waking an archived character strips its memories' chat, project and dates | `lib/import/quilltap-import/import-entities.ts` `importMemories`, called by the wake in `lib/characters/archive-service.ts` with `preserveIds` | traced | P1 |
+| L266 (#1187) | high | Waking an archived character strips its memories' chat, project and dates | `lib/import/quilltap-import/import-entities.ts` `importMemories`, called by the wake in `lib/characters/archive-service.ts` with `preserveIds` | traced | P1 |
 | L267 | high | Characters in an imported SillyTavern chat cannot read the imported conversation | `lib/import/sillytavern-import-service.ts` `importMultiCharacterChat`, `importLegacyChat` | traced | P2. P17 mends the chats already here |
 | L268 | medium | Imported chats are all dated to the moment of the import | `import-entities.ts` `importChats`; both SillyTavern paths | traced | P3 |
 | L269 | medium | An export can contain a chat with no messages and no warning | `ndjson-writer.ts` `streamChats` | traced | P14 |
@@ -724,4 +724,19 @@ By hand on the scratch instance: P13 (a full backup and a Replace), P14 (an expo
 
 ## 9. Outcome
 
-Nothing has landed yet.
+### S14.P1 — 2026-12-28
+
+Closes L266. Its test failed before the fix, for the wake and for a characters file imported beside its chat and project. Nothing was struck.
+
+**What landed.** `importMemories` keeps a memory's dates, and its chat and project, by the rule of §5.3. `ImportOptions.dates` is read through `arrivalDates` and passed by the four callers. The tests are in `__tests__/integration/lib/characters/wake-keeps-memories.integration.test.ts`: a wake, a file on the same instance, a file on another instance through the import tool, a first start, a damaged project or subject row, a lookup that fails (chats, projects, characters), a file with bad dates, and an edit saved while a vector is being written.
+
+**Departures.**
+
+- `dates` is optional, and `kept` when left out. Required, it broke the types of 95 import calls in 18 existing test files, which other rows are editing. A caller that forgets it keeps the dates, which loses nothing.
+- When ids are preserved nothing is looked up: every answer is the id itself, and a read that is not made cannot fail.
+- The lookup is `findExistingIds`, one read of the id column for all the memories of the file. It sees a damaged row, which a raw row read would refuse.
+- `aboutCharacterId` follows the same rule, through the same lookup. A wake cleared it when the memory was about another archived or deleted character. Who holds a memory is still read as a raw row, because an archived holder is given none.
+- `memories.updateForCharacter` writes only the embedding column for a patch that is only an embedding, so `updatedAt` stays. Without it, the job that indexes a woken memory a moment later dated it to the wake again.
+- A date the file lacks, or that the schema refuses, becomes now. The memory is not refused for it.
+
+**Left.** Memories stripped by an earlier wake are not repaired. Their bundle still holds the right values if it was kept, but nothing reads it for this.

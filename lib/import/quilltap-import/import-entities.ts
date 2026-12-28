@@ -25,7 +25,7 @@ import { withTransaction } from '@/lib/database/manager';
 import { isUniqueConstraintError } from '@/lib/database/sqlite-errors';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
 import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
-import { type ImportOptions, type IdMappingState, type ImportCounts, countsFrom, noteWritten } from './types';
+import { type ImportOptions, type IdMappingState, type ImportCounts, arrivalDates, countsFrom, noteWritten } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { archivedRotationOf } from '@/lib/backup/chat-rotation';
 import { countChatMessages, isMessageRow } from '@/lib/backup/chat-rows';
@@ -571,6 +571,30 @@ export async function importChats(
 }
 
 /**
+ * Which of the chats (or projects, or subjects) that `memories` name, and that this import
+ * has no row for, are rows of this instance: one read of the id column for the
+ * whole file, beneath validation and any store, so a damaged row still counts
+ * as here. `null` when the table could not be read. Asks nothing under
+ * `preserveIds`, where the ids are kept whatever is here.
+ */
+async function rowsHere(
+  memories: readonly Memory[],
+  idOf: (memory: Memory) => string | null | undefined,
+  idMap: ReadonlyMap<string, string>,
+  options: ImportOptions,
+  findExistingIds: (ids: readonly string[]) => Promise<Set<string> | null>
+): Promise<Set<string> | null> {
+  const asked = new Set<string>();
+  if (!options.preserveIds) {
+    for (const memory of memories) {
+      const id = idOf(memory);
+      if (id && !idMap.has(id)) asked.add(id);
+    }
+  }
+  return asked.size === 0 ? new Set() : findExistingIds([...asked]);
+}
+
+/**
  * Insert imported memories, remapping every FK through the id maps.
  *
  * Deliberately uses the raw repository rather than admission (`admitCandidate`):
@@ -604,22 +628,46 @@ export async function importMemories(
   }
   const remapMemoryRef = (ref: string): string => memoryIdMap.get(ref) ?? ref;
 
-  // Characters the bundle does not carry resolve to the instance's own row of
+  // A holder the bundle does not carry resolves to the instance's own row of
   // that id when one exists and is not an archived tombstone (bug 240).
-  const localCharacters = new Map<string, string | null>();
-  const resolveMemoryCharacter = async (id: string): Promise<string | null> => {
+  const localHolders = new Map<string, string | null>();
+  const resolveMemoryHolder = async (id: string): Promise<string | null> => {
     const mapped = idMaps.characters.get(id);
     if (mapped) return mapped;
-    if (!localCharacters.has(id)) {
+    if (!localHolders.has(id)) {
       // Raw read: a character whose vault is unreadable still owns its memories.
       const local = await getRepositories().characters.findByIdRaw(id);
       const usable = local && !local.archivedAt ? local.id : null;
       if (local && !usable) {
         moduleLogger.debug('Memory names an archived local character; not reviving it', { characterId: id });
       }
-      localCharacters.set(id, usable);
+      localHolders.set(id, usable);
     }
-    return localCharacters.get(id) ?? null;
+    return localHolders.get(id) ?? null;
+  };
+
+  // Who a memory is about, and the chat and project it came from, resolve by
+  // one rule: the row this import wrote (or matched), else, when ids are
+  // preserved, the id as it stands, else a row here with that id (an archived
+  // character included), else nothing. The file seldom carries the rows
+  // themselves: a characters file has no chats, and a woken character's are
+  // still here.
+  const subjectsHere = await rowsHere(memories, (m) => m.aboutCharacterId, idMaps.characters, options, (ids) => repos.characters.findExistingIds(ids));
+  const chatsHere = await rowsHere(memories, (m) => m.chatId, idMaps.chats, options, (ids) => repos.chats.findExistingIds(ids));
+  const projectsHere = await rowsHere(memories, (m) => m.projectId, idMaps.projects, options, (ids) => repos.projects.findExistingIds(ids));
+  const resolveReference = (
+    kind: 'subject' | 'chat' | 'project',
+    id: string,
+    idMap: ReadonlyMap<string, string>,
+    here: ReadonlySet<string> | null
+  ): string | null => {
+    const mapped = idMap.get(id);
+    if (mapped) return mapped;
+    if (options.preserveIds) return id;
+    // "Could not look" is not "not here": the memory is reported instead of
+    // arriving with the reference gone for good.
+    if (!here) throw new Error(`could not check whether its ${kind} is here`);
+    return here.has(id) ? id : null;
   };
 
   for (const memory of memories) {
@@ -634,7 +682,7 @@ export async function importMemories(
       // Remap character ID: a character in the bundle, else one this instance
       // already holds (a chats-only export carries its memories but not its
       // cast — bug 240).
-      const newCharacterId = await resolveMemoryCharacter(memory.characterId);
+      const newCharacterId = await resolveMemoryHolder(memory.characterId);
       if (!newCharacterId) {
         warnings.push(
           `Memory references non-existent character ${memory.characterId}`
@@ -646,20 +694,19 @@ export async function importMemories(
       // Remap aboutCharacterId if present (Characters Not Personas: who the memory is about)
       let newAboutCharacterId = memory.aboutCharacterId;
       if (memory.aboutCharacterId) {
-        // Try to map as a character first
-        newAboutCharacterId = (await resolveMemoryCharacter(memory.aboutCharacterId)) || null;
+        newAboutCharacterId = resolveReference('subject', memory.aboutCharacterId, idMaps.characters, subjectsHere);
       }
 
       // Remap chat ID if present
       let newChatId = memory.chatId;
       if (memory.chatId) {
-        newChatId = idMaps.chats.get(memory.chatId) || null;
+        newChatId = resolveReference('chat', memory.chatId, idMaps.chats, chatsHere);
       }
 
       // Remap project ID if present
       let newProjectId = memory.projectId;
       if (memory.projectId) {
-        newProjectId = idMaps.projects.get(memory.projectId) || null;
+        newProjectId = resolveReference('project', memory.projectId, idMaps.projects, projectsHere);
       }
 
       // Remap tags if present
@@ -677,11 +724,11 @@ export async function importMemories(
       // would *preserve* a bad vector by converting it to a valid blob rather
       // than discarding it. Import time is the only correct place to drop it.
       // The orchestrator enqueues an EMBEDDING_GENERATE per created row.
-      const { id: _, createdAt, updatedAt, embedding: _embedding, ...memoryData } = memory;
+      const { id: _, createdAt: _createdAt, updatedAt: _updatedAt, embedding: _embedding, ...memoryData } = memory;
       const newMemoryId = memoryIdMap.get(memory.id) ?? memory.id;
       const createData = options.preserveIds ? { ...memoryData, id: memory.id } : memoryData;
       // Always create under the pre-minted id so consolidation references line up.
-      const createOptions = { id: newMemoryId };
+      const createOptions = { id: newMemoryId, ...arrivalDates(memory, options) };
       // Consolidation fields: bundles from before tiers lack them and read as
       // hot / null / []; a CONSOLIDATED digest and its cold members keep their
       // links, remapped through the same id map.
@@ -712,7 +759,15 @@ export async function importMemories(
       };
       const created = await repos.memories.create(payload, createOptions);
       createdIds.push({ id: created.id, characterId: newCharacterId });
-      moduleLogger.debug('Imported memory', { memoryId: created.id, tier: payload.tier, source: memory.source });
+      moduleLogger.debug('Imported memory', {
+        memoryId: created.id,
+        tier: payload.tier,
+        source: memory.source,
+        datesKept: Boolean(createOptions.createdAt),
+        referenceCleared: Boolean(
+          (memory.aboutCharacterId && !newAboutCharacterId) || (memory.chatId && !newChatId) || (memory.projectId && !newProjectId)
+        ),
+      });
       imported++;
     } catch (error) {
       warnings.push(

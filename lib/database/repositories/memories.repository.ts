@@ -715,6 +715,18 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
           return null;
         }
 
+        // A vector alone is made from the text, not a change to it: a reindex,
+        // or the embedding of a woken or restored memory, leaves its date. Only
+        // its own column is written, so an edit saved since the read above keeps
+        // its text and its date.
+        if (Object.keys(data).length === 1 && 'embedding' in data) {
+          const updated = this.validate({ ...memory, ...data });
+          const collection = await this.getCollection();
+          const { matchedCount } = await collection.updateOne({ id: memoryId }, { $set: { embedding: updated.embedding } });
+          logger.debug('Wrote a vector alone; updatedAt is kept', { characterId, memoryId, matchedCount });
+          return matchedCount > 0 ? updated : null;
+        }
+
         return await this.update(memoryId, data);
       },
       'Error updating memory for character',

@@ -8,6 +8,7 @@
  */
 
 import type { Tag, Memory } from '@/lib/schemas/types';
+import { TimestampSchema } from '@/lib/schemas/common.types';
 import type {
   QuilltapExportManifest,
   QuilltapExport,
@@ -185,6 +186,33 @@ export interface ImportOptions extends ExportImportOptions {
    * Ignored when `preserveIds` is not set.
    */
   preserveIdsMode?: PreserveIdsMode;
+  /**
+   * Whose dates the arriving rows bear: `kept`, the file's, for what a person
+   * exported or archived; `now`, this import's, for sample material we ship,
+   * which should not be as old as the release that packed it. Left out it is
+   * `kept`, so a caller that forgets loses nothing. Read through
+   * {@link arrivalDates}.
+   */
+  dates?: 'kept' | 'now';
+}
+
+/**
+ * The `createdAt` / `updatedAt` an arriving row is created with, for the
+ * repository's `CreateOptions`. A date the file lacks, or holds in a form the
+ * schema would refuse, is left out and the repository stamps the row now: a
+ * bad date never costs the row.
+ */
+export function arrivalDates(
+  row: { createdAt?: unknown; updatedAt?: unknown },
+  options: Pick<ImportOptions, 'dates'>
+): { createdAt?: string; updatedAt?: string } {
+  if (options.dates === 'now') return {};
+  const createdAt = TimestampSchema.safeParse(row.createdAt);
+  const updatedAt = TimestampSchema.safeParse(row.updatedAt);
+  return {
+    ...(createdAt.success ? { createdAt: createdAt.data } : {}),
+    ...(updatedAt.success ? { updatedAt: updatedAt.data } : {}),
+  };
 }
 
 /**

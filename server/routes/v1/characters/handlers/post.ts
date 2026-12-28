@@ -125,6 +125,7 @@ async function handleResetBuiltins(_req: Request, context: RequestContext) {
       includeMemories: true,
       includeRelatedEntities: false,
       preserveIds: true,
+      dates: 'now',
     });
 
     if (!importResult.success) {

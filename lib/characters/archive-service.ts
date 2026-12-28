@@ -383,6 +383,7 @@ async function restoreArchiveBundle(
       targetCharacterId: characterId,
       targetVaultMountPointId: character.characterDocumentMountPointId ?? null,
     },
+    dates: 'kept',
   });
 
   if (!result.success) {

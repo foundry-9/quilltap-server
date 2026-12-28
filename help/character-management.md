@@ -106,7 +106,7 @@ The bundle is saved as a file named `character-archive.qtap` inside the `files/`
 1. Open the archived character's page.
 2. Click **Rehydrate**.
 
-Quilltap unpacks the bundle and puts back every memory, letter and photo in its original place, with the same identifiers. Nothing is duplicated. The character's seats in their chats return as they were before the archive (active, silent or absent), and their memories are indexed again in the background, which can take a little while. A dialog then asks whether to keep the bundle as a spare copy (**Keep It**) or throw it away (**Discard the Bundle**). Keeping it costs only disk space. You can discard it later from the Files page, except while the character is still archived, because then it is the only copy.
+Quilltap unpacks the bundle and puts back every memory, letter and photo in its original place, with the same identifiers. Each memory keeps its dates and its link to the chat and project it came from. Nothing is duplicated. The character's seats in their chats return as they were before the archive (active, silent or absent), and their memories are indexed again in the background, which can take a little while. A dialog then asks whether to keep the bundle as a spare copy (**Keep It**) or throw it away (**Discard the Bundle**). Keeping it costs only disk space. You can discard it later from the Files page, except while the character is still archived, because then it is the only copy.
 
 If rehydration is interrupted, the character simply stays archived with the bundle intact. Click **Rehydrate** again and it picks up where it left off.
 
