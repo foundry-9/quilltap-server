@@ -1,6 +1,6 @@
 # Refactor 5.1: How a reply ended, and one tool loop (S12)
 
-**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S12.P1, S12.P2 and S12.P36 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of the work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). Every model answer says how it ended, and its text cannot be used as a whole answer until that has been judged. Model JSON is read against a schema. The five tool loops become one. Every tool call is parsed and refused in one place, and a tool can say "done, but a later step failed". An autonomous room's limits are counted from usage accounting instead of the optional LLM log.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S12.P1, S12.P2, S12.P4 and S12.P36 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of the work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). Every model answer says how it ended, and its text cannot be used as a whole answer until that has been judged. Model JSON is read against a schema. The five tool loops become one. Every tool call is parsed and refused in one place, and a tool can say "done, but a later step failed". An autonomous room's limits are counted from usage accounting instead of the optional LLM log.
 
 Line numbers drift, so this spec names files and symbols. Find each site by name before editing. Counts were taken on 2026-12-28 with `ggrep` over `lib` and `server`, leaving out `__tests__`; the pattern is given beside each.
 
@@ -95,7 +95,7 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 | L219 | high | Memory extraction treats a cut-off or unreadable answer as a finished pass | `lib/memory/extraction/parse.ts` `parseJsonItems`; `run.ts` `wasLost` | traced | P37 |
 | L220 | high | OpenRouter: an error sent partway through a reply is ignored | `plugins/dist/qtap-plugin-openrouter/provider.ts` `streamViaChatCompletions`, `sendViaChatCompletions` | traced | P5 |
 | L221 (#1212) | high | A room's token, spend and daily limits never apply while the LLM log is off or unreadable | `lib/background-jobs/handlers/autonomous-room-turn.ts` | traced | P36 |
-| L222 | high | A help chat fails on Anthropic after a silent tool call, and most providers lose earlier tool results | `lib/services/help-chat/orchestrator.service.ts`, history built from `getMessages` | traced; the provider's refusal not tested | P4 |
+| L222 (#1216) | high | A help chat fails on Anthropic after a silent tool call, and most providers lose earlier tool results | `lib/services/help-chat/orchestrator.service.ts`, history built from `getMessages` | traced; the provider's refusal not tested | P4 |
 | L223 (#1200) | high | A Simple JSON tool call cut off at the output limit is repaired and run | `lib/services/chat-message/text-tool-loop.service.ts` `runTextToolPass` | traced; `jsonrepair` was run | P2 |
 | L224 | medium | A plugin tool that never answers holds the turn with no limit | `lib/plugins/tool-registry.ts` `executeTool` | traced | P9 |
 | L225 | medium | A reply cut off at the output limit is filed with no notice | `lib/services/chat-message/message-finalizer.service.ts` | traced | P15 |
@@ -115,7 +115,7 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 | L239 | medium | Stopping an inline Brahma query posts its raw tool results in the chat | `lib/services/brahma-console/one-shot.service.ts` `runBrahmaQuery` | traced | P3 |
 | L240 | medium | Carina sends native tool definitions to profiles that cannot use them | `lib/services/carina/carina.service.ts`, `built.tools` | traced | P27 |
 | L241 | medium | At the turn limit, the prose beside an unrun tool call is returned as the answer | `lib/services/agent-loop/tool-loop-core.ts` `runToolLoopCore` | traced | P25 |
-| L242 | medium | The help chat drops tool calls sent beside its final answer | `lib/services/help-chat/orchestrator.service.ts` | traced | P4 |
+| L242 (#1217) | medium | The help chat drops tool calls sent beside its final answer | `lib/services/help-chat/orchestrator.service.ts` | traced | P4 |
 | L243 | medium | Recovery from a too-long request files an empty reply and reports success | `lib/services/chat-message/recovery.service.ts` `attemptRequestLimitRecovery` | traced | P6 |
 | L244 | medium | A running summary or history compression cut off at the output limit is stored as whole | `lib/memory/cheap-llm-tasks/core-execution.ts` `runCheapLLMTask` | traced | P17 |
 | L245 | low | Answer confirmation gives up, but its model calls go on and are billed | `lib/services/chat-message/answer-confirmation.service.ts` `runAnswerConfirmation` | traced | P24 |
@@ -879,6 +879,22 @@ Left for later rows:
 - A Simple JSON call cut off by a server that may omit its reason still runs when the server gave none. Only the ending can tell (§5.7), and P13 does not change that.
 - A Simple JSON call in a reply that a provider's filter ended partway (`content_filter`) is still repaired and run. That is the `refused` ending; P13 and P25 decide what a refused reply's calls do.
 - `makePreservePartialOnError` saves the partial reply of a failed first stream with its tool markers in it, in every text format.
+
+### S12.P4 — 2026-12-28
+
+L222 and L242 were reproduced and are fixed. Nothing was struck. That a provider refuses an empty message was not tested against a live one; the test shows that none is sent.
+
+Landed as planned: `replayStoredHistory` in `lib/services/console-engine/replayed-history.ts`, used by the console engine and the help chat. The help chat runs the calls sent beside `submit_final_response`, saves their rows, and then shows and saves the answer.
+
+Departures and choices:
+
+- The help chat's nudge to a model that repeats a call also sent an empty assistant message when the repeat was silent. It no longer does.
+- A run or a save of those calls that throws is logged, and the answer is kept. `runToolLoopCore` loses the answer there; P26 must keep the help chat's rule.
+- `runToolLoopCore` shows the answer before it runs the calls beside it. The help chat shows it after, as planned. P26 has to keep one of the two orders.
+- `done.toolsExecuted` is true when only calls beside the answer ran.
+- A gate was added: a fence in `replayed-history.test.ts` fails on a `role: 'tool'` message built outside `tool-call-threading.ts`.
+
+Left for later rows: an empty assistant message can still be sent inside one turn, by the nudge in `runToolLoopCore`, by the forced final pass in `native-tool-loop.service.ts`, and by `buildAssistantToolCallMessage` when no call has an id and the reply had no prose (text-block tools, the help chat included). P25's `thread` is the place for the rule.
 
 ### S12.P36 — 2026-12-28
 

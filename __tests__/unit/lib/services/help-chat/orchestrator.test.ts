@@ -13,10 +13,11 @@ if (!globalThis.TextDecoder) {
 }
 
 import { handleHelpChatMessage } from '@/lib/services/help-chat/orchestrator.service'
-import { buildTools, encodeDoneEvent, streamMessage } from '@/lib/services/chat-message/streaming.service'
+import { buildTools, encodeContentChunk, encodeDoneEvent, streamMessage } from '@/lib/services/chat-message/streaming.service'
 import {
   detectToolCallsInResponse,
   processToolCalls,
+  saveToolMessages,
 } from '@/lib/services/chat-message/tool-execution.service'
 import { checkShouldUseTextBlockTools } from '@/lib/services/chat-message/pseudo-tool.service'
 import { resolveAllHelpContentForUrl } from '@/lib/help-chat/context-resolver'
@@ -648,6 +649,145 @@ describe('handleHelpChatMessage', () => {
       const { output } = await run({ ...ANSWERED_THEN_NAVIGATED, text: ' ' }, { raw: { choices: [{ finish_reason: 'stop' }] } })
       expect(output).toContain('said nothing whatever')
       expect(output).not.toContain('[DONE]')
+    })
+  })
+
+  // ─── 11: A later question over stored tool rows ─────────────────────────────
+
+  describe('a second question over stored tool calls', () => {
+    /** A TOOL row as `saveToolMessages` stores it. */
+    const toolRow = (result: string) => ({
+      type: 'message', id: crypto.randomUUID(), role: 'TOOL', attachments: [], createdAt: '2026-01-01T00:00:02.000Z',
+      content: JSON.stringify({ toolName: 'help_search', success: true, result, arguments: { query: 'theme' }, callId: 'call-1' }),
+    })
+    const row = (role: string, content: string) => ({
+      type: 'message', id: crypto.randomUUID(), role, content, attachments: [], createdAt: '2026-01-01T00:00:01.000Z',
+    })
+    const STORED = [
+      row('USER', 'Where do I change the theme?'),
+      row('ASSISTANT', ''),
+      toolRow('Calliope keeps the themes.'),
+      row('ASSISTANT', 'Under Appearance.'),
+      row('USER', 'And who keeps them?'),
+    ]
+
+    async function requestOver(stored: unknown[]) {
+      repos.chats.getMessages.mockResolvedValue(stored)
+      const stream = await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', { content: 'And who keeps them?' })
+      await drainStream(stream)
+      return (mockStreamMessage.mock.calls[0][0] as { messages: Array<Record<string, unknown>> }).messages
+    }
+
+    it('sends no empty message and no tool row without its call id, and keeps the earlier result', async () => {
+      const messages = await requestOver(STORED)
+      expect(messages.filter((m) => !String(m.content ?? '').trim())).toEqual([])
+      expect(messages.filter((m) => m.role === 'tool' && !m.toolCallId)).toEqual([])
+      expect(messages.map((m) => [m.role, m.content])).toEqual([
+        ['system', 'You are a help assistant.'],
+        ['user', 'Where do I change the theme?'],
+        ['user', '[Tool Result: help_search]\nCalliope keeps the themes.'],
+        ['assistant', 'Under Appearance.'],
+        ['user', 'And who keeps them?'],
+      ])
+    })
+
+    it("shortens an old result after the profile's own number of turns", async () => {
+      repos.connections.findById.mockResolvedValue({ ...baseConnectionProfile, toolResultVerbatimTurns: 1 })
+      const [, , result] = await requestOver(STORED)
+      expect(result.content).toContain('[Tool Result: help_search] (args: {"query":"theme"})')
+      expect(result.content).not.toContain('Calliope keeps the themes.')
+    })
+
+    it('sends no empty message when it tells a model that silently repeats a call to stop', async () => {
+      mockBuildTools.mockResolvedValueOnce({ tools: [{ name: 'help_search' }], modelSupportsNativeTools: true } as never)
+      for (let call = 1; call <= 3; call++) {
+        mockStreamMessage.mockImplementationOnce((async function* () {
+          yield { content: '', rawResponse: { choices: [{ finish_reason: 'tool_calls' }] } }
+        }) as never)
+        mockDetectToolCalls.mockReturnValueOnce([{ name: 'help_search', arguments: { query: 'theme' }, callId: `call-${call}` }] as never)
+      }
+      await drainStream(await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', { content: 'Where is the theme?' }))
+      expect(mockStreamMessage).toHaveBeenCalledTimes(4)
+      const { messages } = mockStreamMessage.mock.calls[3][0] as { messages: Array<Record<string, unknown>> }
+      expect(messages.at(-1)!.content).toContain('You have already called the same tool')
+      expect(messages.filter((sent) => !String(sent.content ?? '').trim() && !sent.toolCalls)).toEqual([])
+    })
+  })
+
+  // ─── 12: Calls sent beside submit_final_response ────────────────────────────
+
+  describe('tool calls sent beside submit_final_response', () => {
+    const NAVIGATE = { name: 'help_navigate', arguments: { url: '/settings?tab=appearance' }, callId: 'call-nav' }
+    const SUBMIT = { name: 'submit_final_response', arguments: { response: 'I have opened Appearance for you.' }, callId: 'call-submit' }
+    const NAVIGATED = {
+      toolMessages: [{ toolName: 'help_navigate', success: true, content: '{"url":"/settings?tab=appearance"}', callId: 'call-nav' }],
+      generatedImagePaths: [],
+    }
+
+    /** One reply asking for `calls`; `events` is the order things were run, shown and saved in. */
+    async function run(calls: unknown[], finish_reason = 'tool_calls') {
+      const events: string[] = []
+      mockBuildTools.mockResolvedValueOnce({ tools: [{ name: 'help_navigate' }], modelSupportsNativeTools: true } as never)
+      mockStreamMessage.mockImplementationOnce((async function* () {
+        yield { content: '', rawResponse: { choices: [{ finish_reason }] } }
+      }) as never)
+      mockDetectToolCalls.mockReturnValueOnce(calls as never)
+      ;(saveToolMessages as jest.Mock).mockImplementationOnce(async () => { events.push('tool rows saved') })
+      ;(encodeContentChunk as jest.Mock).mockImplementation((_encoder: unknown, text: string) => {
+        events.push(`shown: ${text}`)
+        return new TextEncoder().encode(text)
+      })
+      repos.chats.addMessage.mockImplementation(async (_id: string, message: { role: string; content: string }) => {
+        events.push(`${message.role}: ${message.content}`)
+      })
+      const output = await drainStream(await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', { content: 'Where is the theme?' }))
+      return { events, output }
+    }
+
+    it('runs and saves them first, and then gives the answer', async () => {
+      mockProcessToolCalls.mockResolvedValueOnce(NAVIGATED as never)
+      const { events, output } = await run([NAVIGATE, SUBMIT])
+      expect(mockProcessToolCalls).toHaveBeenCalledTimes(1)
+      expect(mockProcessToolCalls.mock.calls[0][0]).toEqual([NAVIGATE])
+      expect((saveToolMessages as jest.Mock).mock.calls[0][2]).toEqual(NAVIGATED.toolMessages)
+      expect(events).toEqual([
+        'USER: Where is the theme?',
+        'tool rows saved',
+        'shown: I have opened Appearance for you.',
+        'ASSISTANT: I have opened Appearance for you.',
+      ])
+      expect(output).toContain('[DONE]')
+      expect(mockStreamMessage).toHaveBeenCalledTimes(1)
+      const [, done] = (encodeDoneEvent as jest.Mock).mock.calls.at(-1)!
+      expect(done.toolsExecuted).toBe(true)
+    })
+
+    it('runs nothing when the answer comes alone', async () => {
+      const { events } = await run([SUBMIT])
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(events.at(-1)).toBe('ASSISTANT: I have opened Appearance for you.')
+    })
+
+    it('keeps the answer when a call beside it cannot be run', async () => {
+      mockProcessToolCalls.mockRejectedValueOnce(new Error('the disk is full'))
+      const { events, output } = await run([NAVIGATE, SUBMIT])
+      expect(mockProcessToolCalls).toHaveBeenCalledTimes(1)
+      expect(events.at(-1)).toBe('ASSISTANT: I have opened Appearance for you.')
+      expect(output).toContain('[DONE]')
+    })
+
+    it('runs none of them from a cut-off reply on the last turn', async () => {
+      const cutOffReply = () => (async function* () {
+        yield { content: '', rawResponse: { choices: [{ finish_reason: 'length' }] } }
+      })() as never
+      mockBuildTools.mockResolvedValueOnce({ tools: [{ name: 'help_navigate' }], modelSupportsNativeTools: true } as never)
+      for (let turn = 0; turn < 10; turn++) {
+        mockStreamMessage.mockImplementationOnce(cutOffReply)
+        mockDetectToolCalls.mockReturnValueOnce([NAVIGATE, SUBMIT] as never)
+      }
+      await drainStream(await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', { content: 'Where is the theme?' }))
+      expect(mockStreamMessage).toHaveBeenCalledTimes(10)
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
     })
   })
 

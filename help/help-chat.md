@@ -76,7 +76,7 @@ A help character has three tools:
 - **`help_settings`** reads your instance's settings, such as connection profiles, themes and templates. It never shows API keys or other secrets, and it cannot change anything.
 - **`help_navigate`** gives you a clickable button that opens a particular screen, including a particular settings card.
 
-A help character may use several tools in one reply, for example searching twice and then checking your settings. It then answers in its own voice. Because it is an AI model, it can be wrong. If the answer matters, compare it with the Guide page it points to.
+A help character may use several tools in one reply, for example searching twice and then checking your settings. It then answers in its own voice. When you ask a follow-up question, it can still use what its tools found earlier in the chat. Older results are shortened after a few replies, and it can look them up again; see "Keep tool results in full for (turns)" in [Connection Profiles](connection-profiles.md). Because it is an AI model, it can be wrong. If the answer matters, compare it with the Guide page it points to.
 
 ### Page-Aware Answers
 
@@ -84,7 +84,7 @@ The help character knows which screen you are on. It does not need you to explai
 
 ### Navigation Buttons
 
-When a character tells you to visit a screen, it adds a button. Click it and Quilltap opens that screen as a tab in the workspace, or brings that tab to the front if it is already open. Other tabs keep running, so a reply still being written in another chat is not interrupted. If the destination needs a particular item, such as one character or one project, a small **Select a character** (or project or chat) list appears first. Pick the item and Quilltap opens it.
+When a character tells you to visit a screen, it can add a button, before its answer or together with it. Click it and Quilltap opens that screen as a tab in the workspace, or brings that tab to the front if it is already open. Other tabs keep running, so a reply still being written in another chat is not interrupted. If the destination needs a particular item, such as one character or one project, a small **Select a character** (or project or chat) list appears first. Pick the item and Quilltap opens it.
 
 ## Cost and Privacy
 

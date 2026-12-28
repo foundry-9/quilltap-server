@@ -42,7 +42,6 @@ import {
 } from '@/lib/services/chat-message/streaming.service'
 import { saveToolMessages } from '@/lib/services/chat-message/tool-execution.service'
 import type { ThreadedMessage } from '@/lib/services/chat-message/tool-call-threading'
-import { buildConversationMessages } from '@/lib/services/chat-message/context-builder.service'
 import {
   appendAgentModeInstructions,
   buildLoopToolModeInstructions,
@@ -52,7 +51,6 @@ import {
 import { stripTextBlockMarkersFromResponse } from '@/lib/services/chat-message/pseudo-tool.service'
 import { stripUnfinishedTextBlock } from '@/lib/tools/legacy/text-block-parser'
 import { triggerContextSummaryCheck } from '@/lib/services/chat-message/memory-trigger.service'
-import { resolveToolResultVerbatimTurns } from '@/lib/llm/connection-profile-utils'
 import { applyImageTransportBudget } from '@/lib/chat/image-transport-budget'
 import { fitHistoryToWindow } from '@/lib/services/chat-message/turn-fit'
 import { learnContextWindow } from '@/lib/llm/model-context-data'
@@ -60,6 +58,7 @@ import { countToolSchemaTokens } from '@/lib/tokens/token-counter'
 import type { FallbackResult, ImageDescriptionOptions } from '@/lib/chat/file-attachment-fallback'
 import { loadConsoleTurnAttachments, composeAttachmentContent } from './turn-attachments'
 import { researchGuardFor } from './loop-guard'
+import { replayStoredHistory } from './replayed-history'
 import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from './persona'
 import { profileAllowsTools } from './tool-profile'
 import { getInstanceSettings } from '@/lib/instance-settings'
@@ -317,19 +316,11 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
     plan,
   })
 
-  // Load conversation history (full transcript, no compression) and thread it
-  // through the SAME builder the Salon uses, so a prior turn's tool activity is
-  // replayed in a form the model can actually follow: each stored TOOL message
-  // becomes a `[Tool Result: …]` user message (elided after the profile's
-  // toolResultVerbatimTurns), rather
-  // than a bare `tool`-role message bound to no call. Without this the model
-  // can't tell it already ran a query and re-runs it — the console's loop bug.
+  // Load conversation history (full transcript, no compression), replayed in a
+  // form the model can follow. Without this the model can't tell it already ran
+  // a query and re-runs it — the console's loop bug.
   const messages = await repos.chats.getMessages(chatId)
-  const { conversationMessages: history } = buildConversationMessages(
-    messages,
-    false,
-    resolveToolResultVerbatimTurns(connectionProfile),
-  )
+  const history = replayStoredHistory(messages, connectionProfile)
 
   // Attachments on the operator's messages, through the Salon's own loaders:
   // this turn's images as uploads, earlier turns' as re-hydrated.
@@ -344,21 +335,15 @@ async function processConsoleResponse<Plan extends ConsoleTurnPlanBase>(
 
   let conversationMessages: Array<ThreadedMessage & { attachments?: unknown[] }> = [
     { role: 'system', content: systemPrompt },
-    // Drop the empty assistant turns the console persists for each tool
-    // iteration (kept for the tool-card UI) — they carry no text and the tool
-    // result already follows as user-readable context. Lowercase the builder's
-    // USER/ASSISTANT roles to the provider wire form.
-    ...history
-      .filter((m) => !(m.role === 'ASSISTANT' && !m.content?.trim()))
-      .map((m) => {
-        const payload = m.role === 'USER' && m.id ? attachmentPayloads.get(m.id) : undefined
-        if (!payload) return { role: m.role.toLowerCase(), content: m.content }
-        return {
-          role: 'user',
-          content: composeAttachmentContent(m.content, payload),
-          ...(payload.attachments.length > 0 ? { attachments: payload.attachments } : {}),
-        }
-      }),
+    ...history.map((m) => {
+      const payload = m.role === 'user' && m.id ? attachmentPayloads.get(m.id) : undefined
+      if (!payload) return { role: m.role, content: m.content }
+      return {
+        role: 'user',
+        content: composeAttachmentContent(m.content, payload),
+        ...(payload.attachments.length > 0 ? { attachments: payload.attachments } : {}),
+      }
+    }),
   ]
 
   // One transport budget for every image on the request — capability, the

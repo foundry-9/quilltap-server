@@ -67,6 +67,7 @@ import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
 import { currentTurnStopSignal, isCurrentTurnStopped, runWithTurnControl } from '@/lib/chat/turn-control'
 import { isCurrentRunStopped, runDetached, RunStoppedError } from '@/lib/process/stoppable-runs'
+import { replayStoredHistory } from '@/lib/services/console-engine/replayed-history'
 import { NO_HELP_PROFILE_MESSAGE, resolveHelpParticipantProfile } from './help-profile'
 
 const logger = createServiceLogger('HelpChatOrchestrator')
@@ -328,35 +329,14 @@ async function processHelpResponse(
     toolInstructions,
   })
 
-  // Get messages for context — simplified history, no compression
+  // The whole transcript, uncompressed, replayed as the consoles replay theirs:
+  // an earlier turn's tool results as text, and no message without words.
   const messages = await repos.chats.getMessages(chatId)
 
   let conversationMessages: ThreadedMessage[] = [
     { role: 'system', content: systemPrompt },
+    ...replayStoredHistory(messages, connectionProfile).map(({ role, content }) => ({ role, content })),
   ]
-
-  // Add message history
-  for (const msg of messages) {
-    if (msg.type === 'message') {
-      const msgEvent = msg as MessageEvent
-      if (msgEvent.role === 'USER') {
-        conversationMessages.push({
-          role: 'user',
-          content: msgEvent.content,
-        })
-      } else if (msgEvent.role === 'ASSISTANT') {
-        conversationMessages.push({
-          role: 'assistant',
-          content: msgEvent.content,
-        })
-      } else if (msgEvent.role === 'TOOL') {
-        conversationMessages.push({
-          role: 'tool',
-          content: msgEvent.content,
-        })
-      }
-    }
-  }
 
   // Effective tools: native tools only when supported and not in text-block mode
   const effectiveTools = (!useTextBlockTools && modelSupportsNativeTools) ? tools : []
@@ -415,6 +395,30 @@ async function processHelpResponse(
   // Set when a stop cuts the reply short: what streamed is the reply, as with
   // a stopped Salon turn, and no tool it had begun to ask for runs.
   let stopped = false
+
+  // Whether calls sent beside the final answer were run.
+  let ranCallsBesideAnswer = false
+
+  const runTools = (toolCalls: RequestedTextToolCall[]) => {
+    const toolContext = createToolContext(
+      chatId,
+      userId,
+      character.id,
+      participant.id,
+      null, // imageProfileId
+      undefined, // embeddingProfileId
+      null, // projectId
+    )
+    toolContext.toolOffer = toolOffer
+    // Per-tool status updates are emitted inside processToolCalls
+    return processToolCalls(
+      toolCalls,
+      toolContext,
+      controller,
+      encoder,
+      { characterName: character.name, characterId: character.id },
+    )
+  }
 
   while (agentTurnCount <= maxAgentTurns) {
     if (isCurrentTurnStopped()) break
@@ -537,6 +541,34 @@ async function processHelpResponse(
         tc.name === 'submit_final_response'
       )
       const finalContent = submitFinalResponseText(submitCall?.arguments?.response, currentResponse)
+
+      // The calls sent beside it run first, and are saved, because the answer
+      // may say what they did ("I have opened the page"). No reply follows, so
+      // their results are not threaded back. None runs from a cut-off reply.
+      const callsBeside = toolCallsToProcess.filter((tc) => tc.name !== 'submit_final_response')
+      if (callsBeside.length > 0 && !requested?.cutOff) {
+        logger.debug('Help chat running tool calls sent beside the final answer', {
+          chatId,
+          characterName: character.name,
+          turn: agentTurnCount,
+          toolNames: callsBeside.map((tc) => tc.name),
+        })
+        try {
+          const beside = await runTools(callsBeside)
+          ranCallsBesideAnswer = true
+          await saveToolMessages(repos, chatId, beside.toolMessages, beside.generatedImagePaths, character.id)
+        } catch (error) {
+          // A tool that fails comes back as a result; this is the run or the
+          // save itself. The answer is whole and is not lost with it.
+          logger.error('Help chat could not run or save the tool calls sent beside the final answer', {
+            chatId,
+            participantId: participant.id,
+            toolNames: callsBeside.map((tc) => tc.name),
+            error: getErrorMessage(error),
+          })
+        }
+      }
+
       if (finalContent && finalContent !== currentResponse) {
         // The LLM put the response in the tool call, send it as content
         safeEnqueue(controller, encodeContentChunk(encoder, finalContent))
@@ -582,7 +614,9 @@ async function processHelpResponse(
           : ''
 
         // Nudge the model: inject a message telling it to use the data it already has
-        conversationMessages.push({ role: 'assistant', content: currentResponse })
+        // (a repeat made without a word has no text to send, and a provider
+        // refuses an empty message)
+        if (currentResponse.trim()) conversationMessages.push({ role: 'assistant', content: currentResponse })
         conversationMessages.push({
           role: 'user',
           content: `You have already called the same tool with the same arguments ${duplicateCount + 1} times and received the same result each time. You already have all the data you need — do NOT call any more tools. Please call the submit_final_response tool NOW with your answer based on the data you already received. Read the tool results carefully and include the actual data in your response.${toolDataReminder}`,
@@ -630,29 +664,10 @@ async function processHelpResponse(
         }),
       )
 
-      // Per-tool status updates are now emitted inside processToolCalls
-
       // Execute tools
-      const toolContext = createToolContext(
-        chatId,
-        userId,
-        character.id,
-        participant.id,
-        null, // imageProfileId
-        undefined, // embeddingProfileId
-        null, // projectId
-      )
-      toolContext.toolOffer = toolOffer
-
       const toolResult = retryCutOffCalls
         ? cutOffToolResults(toolCallsToProcess, retryCutOffCalls)
-        : await processToolCalls(
-            toolCallsToProcess,
-            toolContext,
-            controller,
-            encoder,
-            { characterName: character.name, characterId: character.id },
-          )
+        : await runTools(toolCallsToProcess)
 
       // Save tool messages
       if (toolResult.toolMessages.length > 0) {
@@ -718,7 +733,7 @@ async function processHelpResponse(
     usage: totalUsage,
     cacheUsage: null,
     attachmentResults: null,
-    toolsExecuted: agentTurnCount > 1,
+    toolsExecuted: agentTurnCount > 1 || ranCallsBesideAnswer,
     endedWithoutReason: endedWithoutReason || undefined,
   }))
 
