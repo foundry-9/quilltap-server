@@ -79,6 +79,13 @@ describe('image-provider plugins advertise orientation support', () => {
     assertSupport(name, constraints.orientationSupport)
   })
 
+  it('nanogpt gives a ratio beside each size, so a profile keeps its resolution tier', () => {
+    const support = loadPlugin('qtap-plugin-nanogpt').getImageProviderConstraints!().orientationSupport
+    expect(support?.portrait.aspectRatio).toBe('2:3')
+    expect(support?.landscape.aspectRatio).toBe('3:2')
+    expect(support?.square?.aspectRatio).toBe('1:1')
+  })
+
   it('openai gpt-image and dall-e-3 map portrait to their own distinct sizes', () => {
     const plugin = loadPlugin('qtap-plugin-openai')
     const models = plugin.getImageGenerationModels!()

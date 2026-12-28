@@ -843,14 +843,18 @@ function tierLongEdge(value) {
   const match = /^\s*(\d+(?:\.\d+)?)\s*k\s*$/i.exec(value);
   return match ? Number(match[1]) * 1024 : null;
 }
+function isTier(size) {
+  return typeof size === "string" && tierLongEdge(size) !== null;
+}
 function ratioDistance(a, b) {
   return Math.abs(Math.log(a) - Math.log(b));
 }
 function fitImageShape(catalog, size, aspectRatio) {
-  const asked = { size, aspectRatio: void 0, adjusted: false };
+  const tierShape = isTier(size) ? aspectRatio : void 0;
+  const asked = { size, aspectRatio: tierShape, adjusted: false };
   const resolutions = catalog?.resolutions ?? [];
   if (resolutions.length === 0) return asked;
-  if (size && resolutions.includes(size)) return asked;
+  if (size && resolutions.includes(size) && !tierShape) return asked;
   const dims = size ? parseDims(size) : null;
   const targetRatio = dims ? dims.width / dims.height : aspectRatio ? parseRatio(aspectRatio) : null;
   if (targetRatio === null) return asked;
@@ -867,7 +871,7 @@ function fitImageShape(catalog, size, aspectRatio) {
     });
     return { size: best.value, aspectRatio: void 0, adjusted: best.value !== size };
   }
-  const targetLongEdge = dims ? Math.max(dims.width, dims.height) : 1024;
+  const targetLongEdge = dims ? Math.max(dims.width, dims.height) : (size ? tierLongEdge(size) : null) ?? 1024;
   const tiers = resolutions.map((value) => ({ value, edge: tierLongEdge(value) })).filter((entry) => entry.edge !== null);
   if (tiers.length === 0) return asked;
   const tier = tiers.reduce(
@@ -877,7 +881,7 @@ function fitImageShape(catalog, size, aspectRatio) {
   const ratio = ratios.length ? ratios.reduce(
     (winner, candidate) => ratioDistance(candidate.ratio, targetRatio) < ratioDistance(winner.ratio, targetRatio) ? candidate : winner
   ).value : void 0;
-  return { size: tier.value, aspectRatio: ratio, adjusted: true };
+  return { size: tier.value, aspectRatio: ratio, adjusted: tier.value !== size || ratio !== aspectRatio };
 }
 
 // plugins/dist/qtap-plugin-nanogpt/image-provider.ts
@@ -1034,7 +1038,7 @@ var NanoGPTImageProvider = class {
       try {
         response = await client.images.generate(requestParams);
       } catch (error) {
-        const square = isNonSquare(requestParams.size, extraBody.aspect_ratio) && isShapeFailure(error) ? fitImageShape(sizeCatalog, "1024x1024", void 0) : null;
+        const square = isNonSquare(requestParams.size, extraBody.aspect_ratio) && isShapeFailure(error) ? isTier(requestParams.size) && sizeCatalog?.resolutions?.length ? fitImageShape(sizeCatalog, requestParams.size ?? void 0, "1:1") : fitImageShape(sizeCatalog, "1024x1024", void 0) : null;
         if (!square) throw error;
         logger4.warn("NanoGPT turned down a non-square image; retrying once as a square", {
           context: "NanoGPTImageProvider.generateImage",
@@ -1399,9 +1403,9 @@ var NANOGPT_IMAGE_CONSTRAINTS = {
   ],
   orientationSupport: {
     strategy: "size",
-    portrait: { size: "832x1248", nominalWidth: 832, nominalHeight: 1248 },
-    landscape: { size: "1248x832", nominalWidth: 1248, nominalHeight: 832 },
-    square: { size: "1024x1024", nominalWidth: 1024, nominalHeight: 1024 }
+    portrait: { size: "832x1248", aspectRatio: "2:3", nominalWidth: 832, nominalHeight: 1248 },
+    landscape: { size: "1248x832", aspectRatio: "3:2", nominalWidth: 1248, nominalHeight: 832 },
+    square: { size: "1024x1024", aspectRatio: "1:1", nominalWidth: 1024, nominalHeight: 1024 }
   }
 };
 var metadata = {

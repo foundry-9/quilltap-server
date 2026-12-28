@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- A NanoGPT image profile set to `2k` (or another resolution tier) now keeps it for story backgrounds, avatars and other pictures that ask for a shape. Before, the request for a shape replaced the profile's size, and a model that lists tiers was sent `1k`. An aspect ratio chosen together with a tier is now sent as well, and the retry as a square keeps the tier. On some models a `2k` picture costs more than a `1k` one.
 - A new text file that is not Markdown (`.txt` and the like) is no longer closed to characters and left out of embedding because it holds the same text as a closed file that Quilltap deleted, or moved to another store, in the last hour. Before, the new file was closed when it was saved in the same store within a minute, or when the disk gave it the deleted file's inode number. A closed file that another program deleted is still remembered for an hour, so a new file with its text can still be closed this way (#1169).
 
 #### Internal
