@@ -2,8 +2,9 @@
  * Theme Registry Client
  *
  * Manages remote theme registries that users can add to discover and install themes.
- * Registry sources are stored in `<base>/themes/sources.json` and registry indexes
- * are cached in `<base>/themes/.cache/<name>.json` with a 1-hour TTL.
+ * Registry sources are stored in `<base>/themes/sources.json`, which only
+ * `theme-files.ts` reads and writes (for the CLI too), and registry indexes are
+ * cached in `<base>/themes/.cache/<name>.json` with a 1-hour TTL.
  *
  * @module themes/registry-client
  */
@@ -23,13 +24,20 @@ import { CURRENT_THEME_FORMAT_VERSION, type RefusedTheme } from '@/lib/themes/re
 import { OFFICIAL_REGISTRY_PUBLIC_KEY, OFFICIAL_REGISTRY_URL } from '@/lib/themes/crypto';
 import { assessRegistryIndex, checkBundleSignature, RegistryVerificationError } from '@/lib/themes/registry-trust';
 import {
+  addThemeSource,
+  markThemeSourcesFetched,
+  removeThemeSource,
+  themeSourcesStore,
+  unusableSourceName,
+  type ThemeSources,
+  type ThemeSourcesStore,
+} from '@/lib/themes/theme-files';
+import {
   type RegistrySource,
-  type RegistrySources,
   type RegistryIndex,
   type RegistryTheme,
   type ThemeUpdate,
   type ThemeBundleIndexEntry,
-  RegistrySourcesSchema,
   RegistryIndexSchema,
 } from '@/lib/themes/types';
 
@@ -39,7 +47,6 @@ const registryLogger = logger.child({ module: 'theme-registry-client' });
 // CONSTANTS
 // ============================================================================
 
-const SOURCES_FILENAME = 'sources.json';
 const CACHE_DIR_NAME = '.cache';
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 const MAX_INDEX_BYTES = 10 * 1024 * 1024; // registry index
@@ -48,10 +55,6 @@ const MAX_BUNDLE_DOWNLOAD_BYTES = 50 * 1024 * 1024; // matches the bundle loader
 // ============================================================================
 // PATH HELPERS
 // ============================================================================
-
-function getSourcesPath(): string {
-  return path.join(getThemesDir(), SOURCES_FILENAME);
-}
 
 function getCacheDir(): string {
   return path.join(getThemesDir(), CACHE_DIR_NAME);
@@ -102,62 +105,45 @@ export function isOfferableRegistryTheme(theme: RegistryTheme): boolean {
 // SOURCE MANAGEMENT
 // ============================================================================
 
-/**
- * Load registry sources from sources.json.
- * Bootstraps the official registry if no sources file exists
- * and an official public key is configured.
- */
-export async function loadSources(): Promise<RegistrySources> {
-  const sourcesPath = getSourcesPath();
+/** The official registry's row, or null when no official public key is configured. */
+function officialSource(): RegistrySource | null {
+  if (!OFFICIAL_REGISTRY_PUBLIC_KEY) return null;
+  return {
+    name: 'Quilltap Official',
+    url: OFFICIAL_REGISTRY_URL,
+    enabled: true,
+    publicKey: OFFICIAL_REGISTRY_PUBLIC_KEY,
+    trusted: true,
+    addedAt: new Date().toISOString(),
+    lastFetched: null,
+  };
+}
 
-  try {
-    const data = await fs.readFile(sourcesPath, 'utf-8');
-    const parsed = JSON.parse(data);
-    const result = RegistrySourcesSchema.safeParse(parsed);
-    if (result.success) {
-      registryLogger.debug('Loaded registry sources', { count: result.data.sources.length });
-      return result.data;
-    }
-    registryLogger.warn('Invalid sources.json, returning default', {
-      errors: result.error.issues.map(e => e.message),
-    });
-  } catch {
-    // File doesn't exist or isn't readable — bootstrap if possible
-    registryLogger.debug('No sources.json found, checking for bootstrap');
-  }
-
-  // Bootstrap with official registry if public key is available
-  const sources: RegistrySources = { version: 1, sources: [] };
-  if (OFFICIAL_REGISTRY_PUBLIC_KEY) {
-    const officialSource: RegistrySource = {
-      name: 'Quilltap Official',
-      url: OFFICIAL_REGISTRY_URL,
-      enabled: true,
-      publicKey: OFFICIAL_REGISTRY_PUBLIC_KEY,
-      trusted: true,
-      addedAt: new Date().toISOString(),
-      lastFetched: null,
-    };
-    sources.sources.push(officialSource);
-    registryLogger.info('Bootstrapped official registry source', { url: OFFICIAL_REGISTRY_URL });
-
-    // Persist the bootstrapped sources
-    await saveSources(sources);
-  } else {
-    registryLogger.debug('Skipping official registry bootstrap: no official public key configured');
-  }
-
-  return sources;
+/** This instance's list of registries. While there is no file, it holds `official`. */
+function sourcesStore(official: RegistrySource | null = officialSource()): ThemeSourcesStore {
+  return themeSourcesStore(getThemesDir(), official ? [official] : []);
 }
 
 /**
- * Save registry sources to sources.json.
+ * Read the list of registries. A list that cannot be read is an error and not
+ * an empty one. With no file yet, the official registry is written into a new
+ * one, so the CLI finds it too.
  */
-export async function saveSources(sources: RegistrySources): Promise<void> {
-  const sourcesPath = getSourcesPath();
-  await fs.mkdir(path.dirname(sourcesPath), { recursive: true });
-  await writeFileAtomic(sourcesPath, JSON.stringify(sources, null, 2));
-  registryLogger.debug('Saved registry sources', { count: sources.sources.length });
+async function readSources(): Promise<ThemeSources> {
+  const official = officialSource();
+  const store = sourcesStore(official);
+  let list = await store.read();
+  if (official && list.sources.includes(official)) {
+    list = await store.update((now) => ({ next: now.sources.includes(official) ? now : null, result: now }));
+    registryLogger.info('Bootstrapped official registry source', { url: OFFICIAL_REGISTRY_URL });
+  }
+  if (list.unusable.length > 0) {
+    registryLogger.warn('Theme registries that cannot be used are left out', {
+      names: list.unusable.map((row) => unusableSourceName(row) ?? '(no name)'),
+    });
+  }
+  registryLogger.debug('Loaded registry sources', { count: list.sources.length });
+  return list;
 }
 
 /**
@@ -165,28 +151,8 @@ export async function saveSources(sources: RegistrySources): Promise<void> {
  * @returns The created RegistrySource entry
  */
 export async function addSource(source: { name: string; url: string; publicKey?: string }): Promise<RegistrySource> {
-  const sources = await loadSources();
-
-  // Check for duplicate name
-  const existing = sources.sources.find(s => s.name === source.name);
-  if (existing) {
-    throw new Error(`A registry source named "${source.name}" already exists`);
-  }
-
-  const newSource: RegistrySource = {
-    name: source.name,
-    url: source.url,
-    enabled: true,
-    publicKey: source.publicKey,
-    trusted: false,
-    addedAt: new Date().toISOString(),
-    lastFetched: null,
-  };
-
-  sources.sources.push(newSource);
-  await saveSources(sources);
-
-  registryLogger.info('Added registry source', { name: source.name, url: source.url });
+  const newSource = await addThemeSource(sourcesStore(), source);
+  registryLogger.info('Added registry source', { name: newSource.name, url: newSource.url });
   return newSource;
 }
 
@@ -195,16 +161,10 @@ export async function addSource(source: { name: string; url: string; publicKey?:
  * @returns true if the source was found and removed
  */
 export async function removeSource(name: string): Promise<boolean> {
-  const sources = await loadSources();
-  const initialCount = sources.sources.length;
-  sources.sources = sources.sources.filter(s => s.name !== name);
-
-  if (sources.sources.length === initialCount) {
+  if (!(await removeThemeSource(sourcesStore(), name))) {
     registryLogger.debug('Registry source not found for removal', { name });
     return false;
   }
-
-  await saveSources(sources);
 
   // Remove cached index for this source
   const cachePath = getCachePath(name);
@@ -223,7 +183,7 @@ export async function removeSource(name: string): Promise<boolean> {
  * Get all registry sources.
  */
 export async function getSources(): Promise<RegistrySource[]> {
-  const sources = await loadSources();
+  const sources = await readSources();
   return sources.sources;
 }
 
@@ -303,12 +263,11 @@ export async function fetchRegistryIndex(
   await writeFileAtomic(cachePath, JSON.stringify(cacheData, null, 2));
   registryLogger.debug('Cached registry index', { source: source.name, themeCount: index.themes.length });
 
-  // Update lastFetched on the source
-  const sources = await loadSources();
-  const sourceEntry = sources.sources.find(s => s.name === source.name);
-  if (sourceEntry) {
-    sourceEntry.lastFetched = new Date().toISOString();
-    await saveSources(sources);
+  // The index is fetched and cached; a date that cannot be recorded does not undo that.
+  try {
+    await markThemeSourcesFetched(sourcesStore(), [{ name: source.name, url: source.url, at: new Date().toISOString() }]);
+  } catch (err) {
+    registryLogger.warn('Could not record when a registry was fetched', { source: source.name, error: getErrorMessage(err) });
   }
 
   return { index, verified };
@@ -318,7 +277,7 @@ export async function fetchRegistryIndex(
  * Refresh all enabled registries and return a combined list of themes.
  */
 export async function refreshAllRegistries(): Promise<RegistryTheme[]> {
-  const sources = await loadSources();
+  const sources = await readSources();
   const enabledSources = sources.sources.filter(s => s.enabled);
   const allThemes: RegistryTheme[] = [];
 
@@ -352,7 +311,7 @@ export async function refreshAllRegistries(): Promise<RegistryTheme[]> {
 export async function searchThemes(
   query: string
 ): Promise<Array<RegistryTheme & { registryName: string; registryUrl: string; verified: boolean }>> {
-  const sources = await loadSources();
+  const sources = await readSources();
   const enabledSources = sources.sources.filter(s => s.enabled);
   const results: Array<RegistryTheme & { registryName: string; registryUrl: string; verified: boolean }> = [];
   const lowerQuery = query.toLowerCase();
@@ -421,7 +380,7 @@ export async function installFromRegistry(
   registryLogger.info('Installing theme from registry', { themeId, registryUrl });
 
   // Find the registry source
-  const sources = await loadSources();
+  const sources = await readSources();
   const source = sources.sources.find(s => s.url === registryUrl);
   if (!source) {
     registryLogger.warn('Registry source not found', { registryUrl });
@@ -580,7 +539,7 @@ export async function checkForUpdates(): Promise<ThemeUpdate[]> {
   }
 
   // Build a map of all themes from enabled registries
-  const sources = await loadSources();
+  const sources = await readSources();
   const enabledSources = sources.sources.filter(s => s.enabled);
   const registryThemeMap = new Map<string, { theme: RegistryTheme; sourceName: string; sourceUrl: string }>();
 

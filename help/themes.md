@@ -205,6 +205,8 @@ npx quilltap themes search "dark modern"
 npx quilltap themes update                       # check all; add a name for one theme
 ```
 
+The command line and the app use the same list of registries, so a registry you add in one appears in the other. If the app already has its list open, reload the page to see the change.
+
 People who host a registry can sign it:
 
 ```bash
@@ -223,6 +225,8 @@ A registry index is a JSON file listing themes with download addresses, SHA-256 
 **My theme went back to Default.** The theme can no longer be loaded: it was uninstalled, or it is in the old format. Quilltap tells you once and keeps using Default until you choose another.
 
 **Installing failed.** The message gives the reason. The usual ones are a file over the size limits, a bundle in the old format, or a bundle with a bad manifest. Run `npx quilltap themes validate` on it for the exact line.
+
+**A message says the list of theme registries cannot be used.** Quilltap keeps your registries in `sources.json`, in the instance's `themes/` folder. If that file is damaged, Quilltap leaves it alone and shows this message. Repair the file in a text editor, or move it somewhere else and add your registries again. If only one registry in the file has a mistake, the others keep working. `npx quilltap themes registry list` names the one with the mistake; remove it with `registry remove` and add it again.
 
 **The colors look wrong.** Check the color mode: in **System** mode the result depends on your computer's setting. Then check that the theme you meant is the **Active** one.
 

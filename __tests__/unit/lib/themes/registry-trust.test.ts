@@ -35,7 +35,7 @@ jest.mock('@/lib/themes/bundle-loader', () => ({
 import { generateKeyPair, signData } from '@/lib/themes/crypto'
 import { sha256OfBuffer } from '@/lib/utils/sha256'
 import { checkBundleSignature, RegistryVerificationError } from '@/lib/themes/registry-trust'
-import { fetchRegistryIndex, installFromRegistry, saveSources } from '@/lib/themes/registry-client'
+import { fetchRegistryIndex, installFromRegistry } from '@/lib/themes/registry-client'
 import type { RegistrySource } from '@/lib/themes/types'
 
 const REGISTRY_URL = 'https://registry.example.com/index.json'
@@ -71,6 +71,10 @@ function source(publicKey?: string): RegistrySource {
     addedAt: '2026-01-01T00:00:00.000Z',
     lastFetched: null,
   }
+}
+
+function writeSources(...sources: RegistrySource[]): void {
+  fs.writeFileSync(path.join(themesDir, 'sources.json'), JSON.stringify({ version: 1, sources }))
 }
 
 function jsonResponse(body: unknown) {
@@ -226,7 +230,7 @@ describe('installFromRegistry', () => {
       ...files,
       'signature.json': JSON.stringify({ version: 1, algorithm: 'ed25519', signature: signData(hashData, other.privateKey), files: hashes }),
     })
-    await saveSources({ version: 1, sources: [source(publicKey)] })
+    writeSources(source(publicKey))
     mockSafeFetch.mockImplementation(async (url: string) =>
       url === REGISTRY_URL
         ? jsonResponse(makeIndex([themeEntry(sha256OfBuffer(zip))], privateKey))
@@ -242,7 +246,7 @@ describe('installFromRegistry', () => {
 
   it('refuses to install from a source whose index fails verification', async () => {
     const { publicKey } = generateKeyPair()
-    await saveSources({ version: 1, sources: [source(publicKey)] })
+    writeSources(source(publicKey))
     mockSafeFetch.mockResolvedValue(jsonResponse(makeIndex([themeEntry()])))
 
     const result = await installFromRegistry('test-theme', REGISTRY_URL)

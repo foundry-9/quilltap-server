@@ -22,6 +22,7 @@
 import { logger } from '@/lib/logger';
 import {
   AtomicWriteChecksumError,
+  type AtomicWriteAwaited,
   type AtomicWriteOptions,
   writeFileAtomicCore,
   writeFileAtomicSyncCore,
@@ -34,7 +35,7 @@ export type { AtomicWriteOptions };
 export async function writeFileAtomic(
   target: string,
   data: string | Uint8Array,
-  options: AtomicWriteOptions = {},
+  options: AtomicWriteOptions & AtomicWriteAwaited = {},
 ): Promise<void> {
   await writeFileAtomicCore(target, data, { ...options, log: logger });
 }

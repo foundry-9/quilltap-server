@@ -27,6 +27,10 @@
  *   rename, so the new name itself survives a power loss. Best effort: a
  *   platform that cannot open or flush a folder (Windows) is logged at debug
  *   and never fails the write, because by then the rename has happened.
+ * - With `beforeRename` (the awaiting write only), the function runs when the
+ *   temporary file is ready, as the last thing before the rename; if it
+ *   throws, nothing is renamed. It is for a last look at the target
+ *   (`lib/files/json-store.ts`).
  * - `mode` is the new file's permission bits (before the umask), as for
  *   `fs.open`. A replaced file takes the new file's bits, not the old one's.
  *   With `exactMode` (off by default) the temporary file is set to exactly
@@ -75,6 +79,12 @@ export interface AtomicWriteOptions {
 /** {@link AtomicWriteOptions}, and where to log. */
 export interface AtomicWriteCoreOptions extends AtomicWriteOptions {
   log?: AtomicWriteLog;
+}
+
+/** What only the awaiting write takes. */
+export interface AtomicWriteAwaited {
+  /** Runs just before the rename; a throw leaves the target untouched. */
+  beforeRename?: () => Promise<void>;
 }
 
 /** The temporary file did not hold the bytes asked for; the target is untouched. */
@@ -172,7 +182,7 @@ function syncFolderSync(folder: string, log: AtomicWriteLog | undefined): void {
 export async function writeFileAtomicCore(
   target: string,
   data: string | Uint8Array,
-  options: AtomicWriteCoreOptions = {},
+  options: AtomicWriteCoreOptions & AtomicWriteAwaited = {},
 ): Promise<void> {
   const {
     fsync = true,
@@ -182,6 +192,7 @@ export async function writeFileAtomicCore(
     syncDirectory = false,
     exactMode = false,
     owner,
+    beforeRename,
     log,
   } = options;
   const temp = tempPathFor(target, tempSuffix);
@@ -205,6 +216,7 @@ export async function writeFileAtomicCore(
       const found = sha256OfBuffer(await fs.promises.readFile(temp));
       if (found !== expectSha256) throw new AtomicWriteChecksumError(target, expectSha256, found);
     }
+    if (beforeRename) await beforeRename();
     await fs.promises.rename(temp, target);
   } catch (err) {
     if (handle) await handle.close().catch(() => undefined);

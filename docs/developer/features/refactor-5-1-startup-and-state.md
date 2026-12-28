@@ -1,6 +1,6 @@
 # Refactor 5.1 — Start-up, instance state and plugins (S15)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S15.P1 has landed (§9). Part of the 5.1 backend refactor. It makes start-up remember and show what did not work, says whose fact each piece of instance state is, runs the same repairs after a restore and a wipe that start-up runs, stops the plugin loader from treating a failure as an answer, and gives the theme files one reader and one writer.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S15.P1 and S15.P2 have landed (§9). Part of the 5.1 backend refactor. It makes start-up remember and show what did not work, says whose fact each piece of instance state is, runs the same repairs after a restore and a wipe that start-up runs, stops the plugin loader from treating a failure as an answer, and gives the theme files one reader and one writer.
 
 The index of the refactor is [refactor-5-1.md](refactor-5-1.md) and the order of work is in the [runbook](refactor-5-1-runbook.md). The other specs are named S1 to S17, and one of their phases as `S9.P1`; `P1` alone is a phase of this spec.
 
@@ -75,7 +75,7 @@ None was run. "Traced" means read in the code and confirmed by a second reading.
 
 | Id | Severity | Item | Site | Evidence | Phase |
 |---|---|---|---|---|---|
-| L282 | high | A theme registry added with the CLI makes the server ignore every registry, and the next in-app add erases them | `loadSources`, `addSource`, `lib/themes/registry-client.ts`; `registryAdd`, `packages/quilltap/lib/theme-commands.js` writes `publicKey: null` and no `addedAt` | traced | S15.P2 |
+| L282 (#1207) | high | A theme registry added with the CLI makes the server ignore every registry, and the next in-app add erases them | `loadSources`, `addSource`, `lib/themes/registry-client.ts`; `registryAdd`, `packages/quilltap/lib/theme-commands.js` writes `publicKey: null` and no `addedAt` | traced | S15.P2 |
 | L283 (#1188) | high | Delete All Data removes Quilltap General, Quilltap Uploads and Lantern Backgrounds for good | `clearFormat3Entities`, `lib/backup/restore/delete-service.ts`; `MigrationRunner.runMigrations`, `migrations/index.ts` skips recorded ids | traced | S15.P1 |
 | L284 | medium | A theme install or update that fails deletes the theme already installed | `installThemeBundle`, `lib/themes/bundle-loader.ts`; `installBundleFile`, `theme-commands.js` | traced | S15.P10 |
 | L285 | medium | Refresh in the theme browser fetches nothing for an hour | `refreshAllRegistries`, `fetchRegistryIndex`, `lib/themes/registry-client.ts` | traced | S15.P8 |
@@ -646,3 +646,24 @@ Departures:
 - `restore` puts an old backup's loose files (`files.json` rows whose bytes are in no store) into Quilltap Uploads after the built-in stores are sure (step 22o-ii), not at 22a-bis. At 22a-bis the pointer still named the store from before the restore, so on an instance with another Uploads store every such file failed. That was so already for a backup from another instance. With new stores after a wipe it would have been so for an instance's own backup too. Files that go into a project's store stay where they were.
 - `restore` does the same for the shared wardrobe items an old backup carries as rows (`wardrobe-items.json`, from before 4.7). They go into Quilltap General at step 22o-iii, not at 22f-bis. At 22f-bis General's pointer named the store from before the restore, and `resolveVaultFolderMount` does not ask whether that store is there, so the item was written under the id of a store that was gone, with no warning. A restore beside existing data (new-account mode) put it in the instance's former General. A character's own items stay at 22f-bis. When General could not be made, each shared item is named in the summary and none is written.
 - `general-scenarios-folder` and `general-state-file` name the new phase in their `needs`.
+
+### S15.P2 — 2026-12-28
+
+L282 was reproduced and is fixed. Nothing was struck.
+
+Landed as planned: `defineJsonStore` (`lib/files/json-store.ts`), the list of registries in `lib/themes/theme-files.ts`, exported to the CLI by `lib/themes/cli/index.ts`, and `registry-client.ts` and the CLI's registry commands on it. `loadSources`, `saveSources`, `readSources` and `writeSources` are gone.
+
+The class was wider than the report. The app could make an unreadable list by itself: a registry name over 100 characters went in unchecked, and the whole file then failed its schema. The CLI could too, with an address that is not a URL. An add is now checked against the row's schema in the shared module, so both sides refuse. The CLI's refresh wrote back the list it had read before its requests, so an add in the app meanwhile was lost; it now records only the dates.
+
+Departures:
+
+- `defineJsonStore` has one option more, `serialize`. `unusable` is not a field of the file, so the list's value and its stored form differ.
+- `writeFileAtomic` has a new option, `beforeRename`, for the last look at the file. Without it the gap would have been a whole write and flush, not one read and one rename. Only the awaiting write takes it.
+- `setAside` copies the bad file and then replaces it, where §5.6 renames it first. If the new file could not be written after a rename, the next read would find nothing and start empty. The copy is removed when the replacement fails. No file uses `setAside` or `discard` yet; P8, P10 and P11 do.
+- The store reads back what it is about to write, and refuses a value its schema would not accept.
+- A field of a row that this version does not know is kept. The CLI and the server are often of different versions.
+- An unusable row keeps its name taken, and can be removed by name from either side.
+- The theme routes answer a list that cannot be read with the store's own sentence (`themeFailure`, `server/routes/v1/themes/route.ts`). S5.P19 may move that when it takes the routes over.
+- A date that cannot be recorded after a fetch is logged; the fetched index is still used.
+
+For P8: the theme browser does not name unusable rows yet (§8, 12), and it says "No sources configured" when the list cannot be read, beside the error above it. The server knows both.

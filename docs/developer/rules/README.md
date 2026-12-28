@@ -199,7 +199,7 @@ Read before adding a dependency or native module, or changing the server, the bu
 - Runtime role: `lib/process/runtime.ts` (`isJobChild`, `hasParentChannel`, `jobChildEnvironment`)
 - Process-wide state: `processSingleton`, `architecture/module-state-allowlist.json` and its gate
 - Start-up phases: `SERVER_STARTUP_PHASES` (`lib/startup/phases/`), `runStartupPhases`, `runServerStartup`
-- Shared helpers (`lib/utils/`): `createKeyedLock`, `createSingleFlight`, `createCache`, `writeFileAtomic` (`lib/files/`), `getErrorMessage` and `toError` (`lib/error-utils.ts`), `sleepSync`
+- Shared helpers (`lib/utils/`): `createKeyedLock`, `createSingleFlight`, `createCache`, `writeFileAtomic` and `defineJsonStore` (`lib/files/`), `getErrorMessage` and `toError` (`lib/error-utils.ts`), `sleepSync`
 - The CLI's generated bundles
 - The server: `server/main.ts`, `handleRequest` (`server/app.ts`), `server/http/pages.ts` (`PagesSource`); `npm run dev`'s Angular dev server: `server/dev-supervisor.ts`, `server/dev-angular.ts`
 - The server's build and the shipped tree

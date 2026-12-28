@@ -42,6 +42,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/file-storage/backends/local/index.ts',
   'lib/file-storage/scanner.ts',
   'lib/files/atomic-write-core.ts', // the atomic-write door's body (atomic-write.ts binds the logger)
+  'lib/files/json-store.ts', // the door for a JSON state file (theme-files.ts, on top of it, touches no disk itself)
   'lib/files/recursive-watcher.ts',
   'lib/files/walk.ts',
 

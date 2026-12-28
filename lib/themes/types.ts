@@ -65,29 +65,23 @@ export type ThemeBundleIndex = z.infer<typeof ThemeBundleIndexSchema>;
 // ============================================================================
 
 /**
- * Registry source configuration (stored in sources.json)
+ * Registry source configuration: one row of sources.json, which only
+ * `lib/themes/theme-files.ts` reads and writes
  */
 export const RegistrySourceSchema = z.object({
   name: z.string().min(1).max(100).describe('Display name for the registry'),
   url: z.string().url().describe('URL of the registry index JSON'),
   enabled: z.boolean().default(true).describe('Whether this source is active'),
-  publicKey: z.string().optional().describe('Ed25519 public key for signature verification'),
+  // The CLI wrote `null` for "no key" before 5.1.
+  publicKey: z.string().nullish().transform((key) => key ?? undefined).optional()
+    .describe('Ed25519 public key for signature verification'),
   trusted: z.boolean().default(false).describe('Whether this source is trusted (official)'),
-  addedAt: z.string().describe('ISO timestamp when source was added'),
+  addedAt: z.string().optional()
+    .describe('ISO timestamp when source was added; a row the CLI wrote before 5.1 has none until the list is next written'),
   lastFetched: z.string().nullable().default(null).describe('ISO timestamp of last fetch'),
 });
 
 export type RegistrySource = z.infer<typeof RegistrySourceSchema>;
-
-/**
- * Registry sources file schema (sources.json)
- */
-export const RegistrySourcesSchema = z.object({
-  version: z.literal(1),
-  sources: z.array(RegistrySourceSchema),
-});
-
-export type RegistrySources = z.infer<typeof RegistrySourcesSchema>;
 
 /**
  * Preview colors for registry theme entries

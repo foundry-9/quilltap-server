@@ -13,7 +13,8 @@
 import { readSourceFiles, stripComments } from '../../helpers/source-tree'
 
 interface Twin {
-  phase: number
+  /** A phase of the instance-core spec, or a row of the 5.1 refactor. */
+  phase: number | string
   what: string
   pattern: RegExp
   /** A line the pattern must match: a guard on the guard. */
@@ -88,6 +89,9 @@ const TWINS: Twin[] = [
   { phase: 9, what: "a hand cipher (the core's wrapPepper)", pattern: /\bcreateCipheriv\s*\(/, sample: 'const cipher = crypto.createCipheriv(ALGORITHM, key, iv);' },
   { phase: 9, what: "a hand decipher (the core's unwrapPepper / decryptArchive)", pattern: /\bcreateDecipheriv\s*\(/, sample: 'const decipher = crypto.createDecipheriv(header.algorithm, key, iv);' },
   { phase: 9, what: "a hand copy of the no-passphrase sentinel (the core's INTERNAL_PASSPHRASE)", pattern: /__quilltap_no_passphrase__/, sample: "const INTERNAL_PASSPHRASE = '__quilltap_no_passphrase__';" },
+  // S15.P2: the list of theme registries is read and written by the server's
+  // lib/themes/theme-files.ts, through the theme engine bundle.
+  { phase: 'S15.P2', what: "the theme registry list named by hand (the theme engine's themeSourcesStore)", pattern: /\bsources\.json\b/, sample: "return path.join(getThemesDir(dataDir), 'sources.json');" },
 ]
 
 const files = readSourceFiles({

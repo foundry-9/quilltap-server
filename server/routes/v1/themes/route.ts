@@ -27,6 +27,7 @@ import {
 } from '@/lib/api/contract/schemas/themes';
 import { createContextFreeHandler, whenServerReady } from '@/lib/api/middleware';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { JsonStoreError } from '@/lib/files/json-store';
 import { publicErrorMessage } from '@/lib/public-error-text';
 // Loaded on first use, so importing this route does not load the plugin and
 // theme systems.
@@ -58,6 +59,14 @@ async function readBody<T>(request: Request, schema: z.ZodType<T>): Promise<T | 
     return badRequest(message);
   }
   return parsed.data;
+}
+
+/**
+ * The 500 for a failed action. A list of registries that cannot be read says
+ * so in its own words, which tell the person which file to repair.
+ */
+function themeFailure(sentence: string, error: unknown) {
+  return serverError(error instanceof JsonStoreError ? publicErrorMessage(error) : sentence);
 }
 
 async function ensureInitialized() {
@@ -97,7 +106,7 @@ export const GET = createContextFreeHandler(async (request: Request) => {
       { context: 'GET /api/v1/themes' },
       toError(error)
     );
-    return serverError('Failed to retrieve themes');
+    return themeFailure('Failed to retrieve themes', error);
   }
 });
 
@@ -194,7 +203,7 @@ export const POST = createContextFreeHandler(async (request: Request) => {
       { context: 'POST /api/v1/themes' },
       toError(error)
     );
-    return serverError('Failed to process theme action');
+    return themeFailure('Failed to process theme action', error);
   }
 });
 
@@ -311,6 +320,7 @@ async function handleAddSource(request: Request) {
       source,
     });
   } catch (error) {
+    if (error instanceof JsonStoreError) throw error;
     return badRequest(publicErrorMessage(error, 'Failed to add source'));
   }
 }

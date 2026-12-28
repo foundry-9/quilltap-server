@@ -420,6 +420,13 @@ the hook catalogue) with esbuild (through `scripts/lib/cli-bundle.mjs`) into `pa
 `QUILLTAP_THEME_DEBUG` is set. Validation, extraction (one routine, realpath-aware, refusing links)
 and packing (`zip` run with an argument list) are therefore the app's own, byte for byte.
 
+The bundle also carries `lib/themes/theme-files.ts`, the one reader and writer of the list of theme
+registries (`themes/sources.json`). `registry list`, `add`, `remove` and `refresh` use it on the
+instance's themes folder, and the server uses it through `registry-client.ts`. A list that cannot be
+read fails the command (exit 1) with a message that names the file, and the file is not changed. An
+entry that does not fit is left where it is; `registry list` names it in an `UNUSABLE_REGISTRY` warning.
+`registry add` refuses what the list could not read back (`BAD_VALUE`, exit 2).
+
 Never edit the generated file. After any change to what it bundles, run
 `npm run build:cli-theme-engine`; `npm run lint` runs the build with `--check` and fails while the
 file is stale. CLI tests: `packages/quilltap/lib/__tests__/theme-commands.test.js`.

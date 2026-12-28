@@ -47,6 +47,7 @@ import os from 'os'
 import path from 'path'
 import { POST } from '@/server/routes/v1/themes/route'
 import { installThemeBundle, installThemeBundleFromUrl } from '@/lib/themes/bundle-loader'
+import { JsonStoreError } from '@/lib/files/json-store'
 import { addSource, installFromRegistry, removeSource } from '@/lib/themes/registry-client'
 
 const installMock = installThemeBundle as jest.Mock
@@ -118,6 +119,19 @@ describe('POST /api/v1/themes — JSON bodies', () => {
     expect(await errorOf(await post('add-source', { name: 'x' }))).toBe('Missing or invalid "url" field')
     expect(await errorOf(await post('add-source', { url: '::' }))).toBe('Invalid URL format')
     expect(addSourceMock).not.toHaveBeenCalled()
+  })
+
+  it('says which file is damaged when the list of registries cannot be used, as a failure and not a bad request', async () => {
+    const damaged = new JsonStoreError('INVALID', '/srv/q/themes/sources.json', 'The list of theme registries (sources.json) is not valid JSON.')
+    addSourceMock.mockRejectedValue(damaged)
+    removeSourceMock.mockRejectedValue(damaged)
+    for (const res of [
+      await post('add-source', { url: 'https://example.com/index.json' }),
+      await post('remove-source', { name: 'mine' }),
+    ]) {
+      expect(res.status).toBe(500)
+      expect(await errorOf(res)).toBe('The list of theme registries (sources.json) is not valid JSON.')
+    }
   })
 
   it('remove-source needs a name', async () => {

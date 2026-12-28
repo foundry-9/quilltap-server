@@ -13,8 +13,10 @@
  *
  * Bundles are validated, extracted and packed by the app's own theme engine,
  * bundled into ./theme-engine.generated.js (scripts/build-cli-theme-engine.mjs
- * in the server repository). Only version 2 bundles are accepted; one made
- * for an earlier Quilltap is refused by every command that takes a bundle.
+ * in the server repository), and the list of theme registries is read and
+ * written by it (lib/themes/theme-files.ts there). Only version 2 bundles are
+ * accepted; one made for an earlier Quilltap is refused by every command that
+ * takes a bundle.
  *
  * Output goes through the CLI's sink (lib/cli/output.js): each command prints
  * its text report and returns its data, which `--json` wraps in the envelope.
@@ -405,38 +407,38 @@ async function exportTheme(themeId, outputPath, dataDir) {
 // SOURCES / REGISTRY HELPERS
 // ============================================================================
 
-function getSourcesPath(dataDir) {
-  return path.join(getThemesDir(dataDir), 'sources.json');
-}
-
 function getCacheDir(dataDir) {
   return path.join(getThemesDir(dataDir), '.cache');
 }
 
-async function readSources(dataDir) {
-  const sourcesPath = getSourcesPath(dataDir);
+/**
+ * Run `work` on the instance's list of registries (`sources.json`), which the
+ * engine reads and writes for the CLI as it does for the server. A list that
+ * cannot be read or saved is an error that names the file; it is never taken
+ * for an empty one.
+ */
+async function withSources(dataDir, work) {
   try {
-    const data = await fsp.readFile(sourcesPath, 'utf-8');
-    return JSON.parse(data);
-  } catch {
-    return { version: 1, sources: [] };
+    return await work(engine.themeSourcesStore(getThemesDir(dataDir)));
+  } catch (err) {
+    if (!(err instanceof engine.JsonStoreError)) throw err;
+    throw new CliError(err.code === 'CONTENDED' ? 'CONFLICT' : 'ERROR', err.message, { hint: `The file is ${err.path}` });
   }
 }
 
-async function writeSources(sources, dataDir) {
-  const sourcesPath = getSourcesPath(dataDir);
-  await fsp.mkdir(path.dirname(sourcesPath), { recursive: true });
-  await fsp.writeFile(sourcesPath, JSON.stringify(sources, null, 2), 'utf-8');
-}
+const textOrNull = (value) => (typeof value === 'string' && value !== '' ? value : null);
 
-/** A registry source as `data`: `{ name, url, enabled, publicKey, lastFetched }`. */
+/**
+ * A registry source as `data`: `{ name, url, enabled, publicKey, lastFetched }`.
+ * A row removed because it could not be used may lack any of them but the name.
+ */
 function sourceData(source) {
   return {
     name: source.name,
-    url: source.url,
+    url: textOrNull(source.url) || '',
     enabled: source.enabled !== false,
-    publicKey: source.publicKey || null,
-    lastFetched: source.lastFetched || null,
+    publicKey: textOrNull(source.publicKey),
+    lastFetched: textOrNull(source.lastFetched),
   };
 }
 
@@ -474,7 +476,14 @@ async function readCachedThemes(cacheDir, cacheFiles) {
  */
 async function registryList(dataDir) {
   const o = out();
-  const sources = await readSources(dataDir);
+  const sources = await withSources(dataDir, store => store.read());
+
+  for (const row of sources.unusable) {
+    const name = engine.unusableSourceName(row);
+    o.warn('UNUSABLE_REGISTRY', name
+      ? `The registry "${name}" has a mistake in its entry and is not used. Remove it with "quilltap themes registry remove" and add it again.`
+      : 'An entry in the list of registries has a mistake in it and no name, and is not used.');
+  }
 
   o.line(`\n${c.bold}Configured Theme Registries${c.reset}\n`);
 
@@ -515,8 +524,6 @@ async function registryAdd(url, options, dataDir) {
       'registry add requires a URL\nUsage: quilltap themes registry add <url> [--key <pubkey>] [--name <name>]');
   }
 
-  const sources = await readSources(dataDir);
-
   // Derive name from URL hostname if not provided
   let name = options.name;
   if (!name) {
@@ -528,23 +535,16 @@ async function registryAdd(url, options, dataDir) {
     }
   }
 
-  // Check for duplicate name
-  if (sources.sources.find(s => s.name === name)) {
+  let newSource;
+  try {
+    newSource = await withSources(dataDir, store => engine.addThemeSource(store, { name, url, publicKey: options.key }));
+  } catch (err) {
+    if (!(err instanceof engine.ThemeSourceError)) throw err;
+    if (err.code !== 'NAME_TAKEN') throw new CliUsageError('BAD_VALUE', err.message);
     throw new CliError('CONFLICT', `A registry named "${name}" already exists.`, {
       hint: `Use "quilltap themes registry remove ${name}" first, or choose a different --name.`,
     });
   }
-
-  const newSource = {
-    name,
-    url,
-    enabled: true,
-    publicKey: options.key || null,
-    lastFetched: null,
-  };
-
-  sources.sources.push(newSource);
-  await writeSources(sources, dataDir);
 
   o.line(`\n  ${c.green}Registry added successfully${c.reset}`);
   o.line(`  Name: ${name}`);
@@ -568,15 +568,10 @@ async function registryRemove(name, dataDir) {
       'registry remove requires a registry name\nUsage: quilltap themes registry remove <name>');
   }
 
-  const sources = await readSources(dataDir);
-  const removed = sources.sources.find(s => s.name === name);
-  sources.sources = sources.sources.filter(s => s.name !== name);
-
+  const removed = await withSources(dataDir, store => engine.removeThemeSource(store, name));
   if (!removed) {
     throw new CliError('NOT_FOUND', `No registry named "${name}" found.`);
   }
-
-  await writeSources(sources, dataDir);
 
   // Also remove cached index if present
   const cacheFile = path.join(getCacheDir(dataDir), `${name}.json`);
@@ -599,12 +594,13 @@ async function registryRemove(name, dataDir) {
  */
 async function registryRefresh(dataDir) {
   const o = out();
-  const sources = await readSources(dataDir);
+  const sources = await withSources(dataDir, store => store.read());
   const cacheDir = getCacheDir(dataDir);
   await fsp.mkdir(cacheDir, { recursive: true });
 
   const enabledSources = sources.sources.filter(s => s.enabled !== false);
   const results = [];
+  const fetched = [];
 
   if (enabledSources.length === 0) {
     o.line(`\n  ${c.dim}No enabled registries to refresh.${c.reset}\n`);
@@ -646,8 +642,7 @@ async function registryRefresh(dataDir) {
       const cacheFile = path.join(cacheDir, `${source.name}.json`);
       await fsp.writeFile(cacheFile, JSON.stringify(data, null, 2), 'utf-8');
 
-      // Update lastFetched
-      source.lastFetched = new Date().toISOString();
+      fetched.push({ name: source.name, url: source.url, at: new Date().toISOString() });
 
       entry.ok = true;
       entry.themeCount = data.themes.length;
@@ -658,7 +653,7 @@ async function registryRefresh(dataDir) {
     }
   }
 
-  await writeSources(sources, dataDir);
+  await withSources(dataDir, store => engine.markThemeSourcesFetched(store, fetched));
   o.line('');
 
   const failed = results.filter(r => !r.ok).length;

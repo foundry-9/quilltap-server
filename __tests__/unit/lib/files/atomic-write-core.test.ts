@@ -111,6 +111,30 @@ describe('writeFileAtomicCore', () => {
   })
 })
 
+describe('beforeRename', () => {
+  it('runs once the temporary file is written, while the target still holds the old text', async () => {
+    const target = path.join(dir, 'a.json')
+    fs.writeFileSync(target, 'old')
+    let seen: string[] = []
+    await writeFileAtomicCore(target, 'new', {
+      beforeRename: async () => {
+        seen = entries().map((name) => fs.readFileSync(path.join(dir, name), 'utf-8'))
+      },
+    })
+    expect(seen.sort()).toEqual(['new', 'old'])
+    expect(fs.readFileSync(target, 'utf-8')).toBe('new')
+  })
+
+  it('stops the write when it throws: the target is untouched and nothing is left beside it', async () => {
+    const target = path.join(dir, 'a.json')
+    fs.writeFileSync(target, 'old')
+    const stop = new Error('changed')
+    await expect(writeFileAtomicCore(target, 'new', { beforeRename: async () => { throw stop } })).rejects.toBe(stop)
+    expect(fs.readFileSync(target, 'utf-8')).toBe('old')
+    expect(entries()).toEqual(['a.json'])
+  })
+})
+
 describe('exactMode, owner and the in-place write (S3.P11 rework)', () => {
   const withUmask = (mask: number, fn: () => void): void => {
     const before = process.umask(mask)
