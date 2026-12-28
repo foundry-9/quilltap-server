@@ -81,7 +81,7 @@ Do not use it for routine tidying. That is the job of Memory Maintenance.
 
 **The button reports "No connection profiles found".** Add a provider and connection profile first (see [Connection Profiles](connection-profiles.md)).
 
-**Memories are missing from search after a rebuild.** Embeddings are generated as part of extraction. If your embedding provider was down, run the **Repair Missing Embeddings** card in the same **Context & Memory** group (see [Memory Maintenance](memory-maintenance.md)).
+**Memories are missing from search after a rebuild.** Embeddings are generated as part of extraction, and a note is saved only once it is embedded. If your embedding provider was down, the memory tasks are tried again after a delay. If a task used all its attempts before the provider came back, some or all of the memories from its part of the chat are missing. Run the rebuild for that chat again once the provider works.
 
 ## In-Chat Navigation
 

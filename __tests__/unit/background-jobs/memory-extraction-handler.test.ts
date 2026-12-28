@@ -51,6 +51,8 @@ jest.mock('@/lib/memory/extraction', () => {
     buildExtractionContext: jest.fn(),
     runTurnExtraction: jest.fn(),
     runFoldCatchup: jest.fn(),
+    lostWork: jest.requireActual('@/lib/memory/extraction/run').lostWork,
+    withoutLoss: jest.requireActual('@/lib/memory/extraction/run').withoutLoss,
   };
 });
 

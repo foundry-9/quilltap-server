@@ -26,6 +26,12 @@
  * again nothing is admitted and the window stays unread. A dry run writes
  * nothing that could be formed twice, so it keeps what the others answered.
  *
+ * A memory is admitted only with its vector, so an embedding outage loses work
+ * just as a lost call does. Every candidate of the window is therefore embedded
+ * before the first is admitted ({@link admitOrWithhold}), and when one fails for
+ * a passing reason (`embeddingFailureKind`) nothing is admitted and the window
+ * stays unread. A failure that would come again costs its candidate alone.
+ *
  * @module memory/extraction/run
  */
 
@@ -33,7 +39,14 @@ import type { LLMMessage } from '@/lib/llm/base'
 import { logger } from '@/lib/logger'
 import { executeCheapLLMTask } from '../cheap-llm-tasks/core-execution'
 import type { CheapLLMTaskResult, MemoryDraft } from '../cheap-llm-tasks/types'
-import { admitCandidate, admissionInserted, describeAdmission, type AdmissionOutcome } from '../admission'
+import {
+  admissionInserted,
+  admitPreparedCandidate,
+  describeAdmission,
+  prepareCandidate,
+  type AdmissionOutcome,
+  type CandidatePreparation,
+} from '../admission'
 import { anchorTimeMsFrom, candidateFromDraft, type CandidatePass, type MemoryCandidate } from '../candidate'
 import { resolveEpisodicAnchors } from '../time/anchors'
 import { applyImportanceFloor, type RateLimitDecision } from './rate-limit'
@@ -112,6 +125,15 @@ export interface PassResult {
   timedOut: number
   /** Calls that failed otherwise (a refusal, an unparseable answer). */
   failed: number
+  /** Candidates that met an embedding outage: not formed, and not refused either. */
+  embeddingsLost: number
+  /** What the embedder last said when `embeddingsLost` is not 0. */
+  embeddingError: string | null
+  /**
+   * Nothing was admitted, because a call was lost or a candidate met an
+   * embedding outage. The window is unread: no cursor may pass it.
+   */
+  withheld: boolean
   admitted: AdmittedCandidate[]
   createdIds: string[]
   reinforcedIds: string[]
@@ -173,6 +195,23 @@ export interface CalledPass extends PlannedPass {
   sent: Array<Promise<CallOutcome> | null>
 }
 
+/** One draft that passed the floors, and what admission can do with it. */
+interface PreparedDraft {
+  candidate: MemoryCandidate
+  occurredAt: string | null
+  narrativeTime: string | null
+  preparation: CandidatePreparation | { kind: 'threw'; error: unknown }
+}
+
+/** A settled pass whose drafts are embedded, and nothing yet admitted. */
+interface PreparedPass extends SettledPass {
+  /** By batch, then {@link draftKey}. Null for a draft with no usable text. */
+  drafts: Map<DraftBatch, Map<string, PreparedDraft | null>>
+  embedded: number
+  embeddingsLost: number
+  embeddingError: string | null
+}
+
 /** A pass whose every call has come to something, and nothing yet admitted. */
 export interface SettledPass extends PlannedPass {
   /** `outcomes[i]`: what became of call `i`; null when it was not made, or was lost and no holder could have used it. */
@@ -185,6 +224,9 @@ export function emptyPassResult(pass: ExtractionPassName): PassResult {
     calls: 0,
     timedOut: 0,
     failed: 0,
+    embeddingsLost: 0,
+    embeddingError: null,
+    withheld: false,
     admitted: [],
     createdIds: [],
     reinforcedIds: [],
@@ -199,6 +241,9 @@ export function mergePassResult(into: PassResult, next: PassResult): PassResult 
   into.calls += next.calls
   into.timedOut += next.timedOut
   into.failed += next.failed
+  into.embeddingsLost += next.embeddingsLost
+  into.embeddingError = next.embeddingError ?? into.embeddingError
+  into.withheld = into.withheld || next.withheld
   into.admitted.push(...next.admitted)
   into.createdIds.push(...next.createdIds)
   into.reinforcedIds.push(...next.reinforcedIds)
@@ -208,6 +253,20 @@ export function mergePassResult(into: PassResult, next: PassResult): PassResult 
   into.debugLogs.push(...next.debugLogs)
   into.rateDeferred = into.rateDeferred || next.rateDeferred
   return into
+}
+
+/**
+ * Whether part of what a result covers was lost to a model timeout or an
+ * embedding outage. After a fold slice that lost anything the cursor stays put
+ * and the run stops; a dry run's does too, though it keeps what it has.
+ */
+export function lostWork(result: Pick<PassResult, 'timedOut' | 'embeddingsLost'>): boolean {
+  return result.timedOut > 0 || result.embeddingsLost > 0
+}
+
+/** A result whose loss is a successor job's to make good: what this one read stands. */
+export function withoutLoss<T extends PassResult>(result: T): T {
+  return { ...result, timedOut: 0, embeddingsLost: 0, embeddingError: null, withheld: false }
 }
 
 function describeLimit(member: CastMember, rl: RateLimitDecision): string | null {
@@ -346,9 +405,9 @@ function wasLost(outcome: CallOutcome): boolean {
  * that fails every time must not hold back the rest without a second chance.
  * When none answered the provider is down, and the next run is that chance.
  *
- * `whole` is false when a call was still lost: the caller then admits none of
- * the passes and hands each to {@link withholdPass}, unless nothing will read
- * the window again.
+ * `whole` is false when a call was still lost. {@link admitOrWithhold} takes it
+ * from there: it admits none of the passes, unless nothing will read the window
+ * again.
  */
 export async function settlePasses(
   called: readonly CalledPass[],
@@ -418,8 +477,10 @@ function noteFailedCall(
 /**
  * The result of a pass that admits nothing because its window was not read
  * whole: what was spent and what was lost. Throws what a call threw.
+ * `prepared`, when it was the embedder that failed: the pass as far as it was
+ * embedded, or null when an earlier pass of the window had met the outage.
  */
-export function withholdPass(settled: SettledPass, ctx: ExtractionContext): PassResult {
+function withholdPass(settled: SettledPass, ctx: ExtractionContext, prepared?: PreparedPass | null): PassResult {
   const result = emptyPassResult(settled.pass.name)
   settled.outcomes.forEach((outcome, i) => {
     if (!outcome) return
@@ -428,34 +489,155 @@ export function withholdPass(settled: SettledPass, ctx: ExtractionContext): Pass
     addUsage(result, outcome.answer)
     if (!outcome.answer.success) noteFailedCall(result, ctx, settled.calls[i], outcome.answer)
   })
-  result.debugLogs.push('[Memory] A call was lost, so nothing from this window is saved; it will be read again')
-  logger.info('[Memory] Pass admitted nothing: a call over its window was lost', {
+  result.withheld = true
+  if (prepared) noteEmbeddingLoss(result, prepared)
+  result.debugLogs.push(
+    prepared !== undefined
+      ? '[Memory] The embedding provider did not answer, so nothing from this window is saved; it will be read again'
+      : '[Memory] A call was lost, so nothing from this window is saved; it will be read again',
+  )
+  logger.info('[Memory] Pass admitted nothing: its window was not read whole', {
     chatId: ctx.chat.id,
     pass: settled.pass.name,
     calls: result.calls,
     timedOut: result.timedOut,
+    embeddingsLost: result.embeddingsLost,
+    embeddingError: result.embeddingError,
   })
   return result
 }
 
+function noteEmbeddingLoss(result: PassResult, prepared: PreparedPass): void {
+  result.embeddingsLost = prepared.embeddingsLost
+  result.embeddingError = prepared.embeddingError
+}
+
 /**
- * Phase two: decide and write, one call at a time in the pass's order — the
- * rate limit (read afresh for each call, so it counts every insert that landed
- * before it), the floors, admission and `afterBatch`.
+ * Phase two for passes whose memories stand or fall together: embed what every
+ * one of them found, then admit pass by pass, or admit nothing from any
+ * (`withheld`) and leave the window unread.
+ *
+ * `whole` is {@link settlePasses}'s answer. `keepPartial`: nothing will read
+ * the window again (a turn's last attempt), so what was answered and embedded
+ * is kept; if nothing could be embedded the window is withheld all the same,
+ * and its job says that it failed. A dry run writes nothing and never withholds.
  */
-export async function admitPass(settled: SettledPass, ctx: ExtractionContext): Promise<PassResult> {
-  const { pass, window, calls, outcomes } = settled
+export async function admitOrWithhold(
+  settled: readonly SettledPass[],
+  ctx: ExtractionContext,
+  opts: { whole: boolean; keepPartial?: boolean },
+): Promise<PassResult[]> {
+  const keepPartial = opts.keepPartial === true || ctx.dryRun
+  if (!opts.whole && !keepPartial) return settled.map(pass => withholdPass(pass, ctx))
+
+  const prepared: PreparedPass[] = []
+  for (const pass of settled) {
+    const ready = await preparePass(pass, ctx, { stopAtLoss: !keepPartial })
+    prepared.push(ready)
+    if (ready.embeddingsLost > 0 && !keepPartial) break
+  }
+  const lost = prepared.reduce((n, p) => n + p.embeddingsLost, 0)
+  const embedded = prepared.reduce((n, p) => n + p.embedded, 0)
+  if (lost > 0) {
+    logger.warn('[Memory] The embedding provider failed over a window', {
+      chatId: ctx.chat.id,
+      passes: settled.map(p => p.pass.name),
+      embedded,
+      lost,
+      keepPartial,
+      dryRun: ctx.dryRun,
+    })
+    if (!ctx.dryRun && (!keepPartial || embedded === 0)) {
+      return settled.map((pass, i) => withholdPass(pass, ctx, prepared[i] ?? null))
+    }
+  }
+
+  const results: PassResult[] = []
+  for (const pass of prepared) results.push(await admitPass(pass, ctx))
+  return results
+}
+
+/** What each holder of a call may admit now. */
+async function limitsFor(call: PassCall, ctx: ExtractionContext): Promise<Map<string, RateLimitDecision>> {
+  const limits = new Map<string, RateLimitDecision>()
+  for (const holder of call.holders) limits.set(holder.characterId, await ctx.rateLimit.decide(holder.characterId))
+  return limits
+}
+
+/** The drafts of a batch above the pass's own floor. */
+function aboveBatchFloor(batch: DraftBatch): MemoryDraft[] {
+  return batch.floor ? applyImportanceFloor(batch.drafts, batch.floor.value) : batch.drafts
+}
+
+/** Of those, the ones a holder may still admit. */
+function keptFor(drafts: MemoryDraft[], limit: RateLimitDecision): MemoryDraft[] {
+  if (limit.mode === 'skip') return []
+  return limit.mode === 'throttle' ? applyImportanceFloor(drafts, limit.floor) : drafts
+}
+
+function draftKey(batch: DraftBatch, holder: CastMember, draft: MemoryDraft): string {
+  return `${holder.characterId}:${batch.drafts.indexOf(draft)}`
+}
+
+/**
+ * Embed every draft of a pass that may be admitted. The rate limit is read as
+ * it stands before any of them lands. It only tightens from there, so
+ * {@link admitPass}, which reads it again for each call, admits a part of these
+ * and never one that is missing. With `stopAtLoss` the first outage ends it.
+ */
+async function preparePass(
+  settled: SettledPass,
+  ctx: ExtractionContext,
+  opts: { stopAtLoss: boolean },
+): Promise<PreparedPass> {
+  const prepared: PreparedPass = { ...settled, drafts: new Map(), embedded: 0, embeddingsLost: 0, embeddingError: null }
+  for (let i = 0; i < settled.calls.length; i++) {
+    const outcome = settled.outcomes[i]
+    if (outcome?.kind !== 'answered' || !outcome.answer.success) continue
+    const limits = await limitsFor(settled.calls[i], ctx)
+    for (const batch of outcome.answer.result ?? []) {
+      const ofBatch = new Map<string, PreparedDraft | null>()
+      prepared.drafts.set(batch, ofBatch)
+      const drafts = aboveBatchFloor(batch)
+      for (const holder of batch.holders) {
+        for (const draft of keptFor(drafts, limits.get(holder.characterId) ?? { mode: 'allow' })) {
+          const ready = await prepareDraft(settled.pass, ctx, batch, holder, draft)
+          ofBatch.set(draftKey(batch, holder, draft), ready)
+          if (ready?.preparation.kind === 'prepared') prepared.embedded++
+          if (ready?.preparation.kind !== 'rejected' || ready.preparation.embeddingFailure !== 'passing') continue
+          prepared.embeddingsLost++
+          prepared.embeddingError = ready.preparation.outcome.trace.notes.at(-1) ?? null
+          if (opts.stopAtLoss) return prepared
+        }
+      }
+    }
+  }
+  logger.debug('[Memory] Every candidate of the pass is prepared', {
+    chatId: ctx.chat.id,
+    pass: settled.pass.name,
+    embedded: prepared.embedded,
+    embeddingsLost: prepared.embeddingsLost,
+  })
+  return prepared
+}
+
+/**
+ * Decide and write, one call at a time in the pass's order — the rate limit
+ * (read afresh for each call, so it counts every insert that landed before
+ * it), the floors, admission and `afterBatch`.
+ */
+async function admitPass(prepared: PreparedPass, ctx: ExtractionContext): Promise<PassResult> {
+  const { pass, window, calls, outcomes } = prepared
   const result = emptyPassResult(pass.name)
+  noteEmbeddingLoss(result, prepared)
 
   for (let i = 0; i < calls.length; i++) {
     const call = calls[i]
 
     // The rate limit gates each holder; a call none of its holders may use is not used.
-    const limits = new Map<string, RateLimitDecision>()
+    const limits = await limitsFor(call, ctx)
     for (const holder of call.holders) {
-      const rl = await ctx.rateLimit.decide(holder.characterId)
-      limits.set(holder.characterId, rl)
-      const line = describeLimit(holder, rl)
+      const line = describeLimit(holder, limits.get(holder.characterId)!)
       if (line) result.debugLogs.push(line)
     }
     const everyHolderCapped = call.holders.length > 0 && call.holders.every(h => limits.get(h.characterId)?.mode === 'skip')
@@ -488,7 +670,7 @@ export async function admitPass(settled: SettledPass, ctx: ExtractionContext): P
     }
 
     for (const batch of answer.result ?? []) {
-      const admitted = await admitBatch(pass, ctx, batch, limits, call.label, result)
+      const admitted = await admitBatch(prepared, ctx, batch, limits, call.label, result)
       if (pass.afterBatch && admitted.length > 0) await pass.afterBatch(ctx, window, admitted)
     }
   }
@@ -520,9 +702,10 @@ function addUsage(result: PassResult, answer: CheapLLMTaskResult<DraftBatch[]>):
 /**
  * Run one pass over one window: extract → cap → floor → admit (or decide only,
  * in a dry run). Never throws for a model failure. A call lost to a timeout is
- * counted in `timedOut`, and then the pass admitted nothing: the window is
- * unread, and the caller must leave its cursor before it or fail its job. A dry
- * run counts it too, but reports the candidates of the calls that were answered.
+ * counted in `timedOut` and a candidate that met an embedding outage in
+ * `embeddingsLost`; either way the pass admitted nothing ({@link lostWork}): the
+ * window is unread, and the caller must leave its cursor before it or fail its
+ * job. A dry run counts them too, but reports the candidates it could decide on.
  */
 export async function runPass(
   pass: ExtractionPass,
@@ -553,42 +736,39 @@ export async function runPass(
   }
 
   const { passes: [settled], whole } = await settlePasses([called], ctx)
-  if (whole) return admitPass(settled, ctx)
-  if (!ctx.dryRun) return withholdPass(settled, ctx)
-  logger.debug('[Memory] A call over the window was lost in a dry run; keeping what was answered', {
-    chatId: ctx.chat.id,
-    pass: pass.name,
-    calls: settled.calls.length,
-  })
-  return admitPass(settled, ctx)
+  if (!whole && ctx.dryRun) {
+    logger.debug('[Memory] A call over the window was lost in a dry run; keeping what was answered', {
+      chatId: ctx.chat.id,
+      pass: pass.name,
+      calls: settled.calls.length,
+    })
+  }
+  const [result] = await admitOrWithhold([settled], ctx, { whole })
+  return result
 }
 
 async function admitBatch(
-  pass: ExtractionPass,
+  prepared: PreparedPass,
   ctx: ExtractionContext,
   batch: DraftBatch,
   limits: ReadonlyMap<string, RateLimitDecision>,
   callLabel: string,
   result: PassResult,
 ): Promise<AdmittedCandidate[]> {
-  let drafts = batch.drafts
   const aboutName = batch.about?.name
-  if (batch.floor) {
-    const floored = applyImportanceFloor(drafts, batch.floor.value)
-    if (floored.length < drafts.length) {
-      result.debugLogs.push(
-        `[Memory] ${batch.floor.reason} dropped ${drafts.length - floored.length} candidate(s) ` +
-        `(${callLabel}${aboutName ? ` about ${aboutName}` : ''}) below importance ${batch.floor.value}`,
-      )
-    }
-    drafts = floored
+  const drafts = aboveBatchFloor(batch)
+  if (batch.floor && drafts.length < batch.drafts.length) {
+    result.debugLogs.push(
+      `[Memory] ${batch.floor.reason} dropped ${batch.drafts.length - drafts.length} candidate(s) ` +
+      `(${callLabel}${aboutName ? ` about ${aboutName}` : ''}) below importance ${batch.floor.value}`,
+    )
   }
 
   const admitted: AdmittedCandidate[] = []
   for (const holder of batch.holders) {
     const rl = limits.get(holder.characterId) ?? { mode: 'allow' as const }
     if (rl.mode === 'skip') continue
-    const kept = rl.mode === 'throttle' ? applyImportanceFloor(drafts, rl.floor) : drafts
+    const kept = keptFor(drafts, rl)
     if (rl.mode === 'throttle' && kept.length < drafts.length) {
       result.debugLogs.push(
         `[Memory] Throttle dropped ${drafts.length - kept.length} candidate(s) for ${holder.name}` +
@@ -601,22 +781,22 @@ async function admitBatch(
     result.debugLogs.push(`[Memory] ${label}: ${kept.length} candidate(s)`)
 
     for (const draft of kept) {
-      const one = await admitDraft(pass, ctx, batch, holder, draft, label, result)
+      const ready = prepared.drafts.get(batch)?.get(draftKey(batch, holder, draft)) ?? null
+      const one = await admitDraft(prepared.pass, ctx, batch, holder, ready, label, result)
       if (one) admitted.push(one)
     }
   }
   return admitted
 }
 
-async function admitDraft(
+/** Turn one draft into its candidate and embed it. Writes nothing. Null when it has no usable text. */
+async function prepareDraft(
   pass: ExtractionPass,
   ctx: ExtractionContext,
   batch: DraftBatch,
   holder: CastMember,
   draft: MemoryDraft,
-  label: string,
-  result: PassResult,
-): Promise<AdmittedCandidate | null> {
+): Promise<PreparedDraft | null> {
   const anchorTimeMs = anchorTimeMsFrom([batch.anchors.referenceIso, batch.anchors.fallbackIso])
   const anchorIso = firstValidIso(batch.anchors.referenceIso, batch.anchors.fallbackIso) ?? new Date(anchorTimeMs).toISOString()
   const fallbackIso = firstValidIso(batch.anchors.fallbackIso) ?? anchorIso
@@ -642,26 +822,48 @@ async function admitDraft(
       pass: pass.candidatePass,
     },
   )
-  if (!candidate) {
+  if (!candidate) return null
+  const sourceMessageTimestamp = firstValidIso(batch.source.createdAt) ?? undefined
+  try {
+    const preparation = await prepareCandidate(
+      candidate,
+      { occurredAt, narrativeTime, sourceMessageTimestamp },
+      { userId: ctx.userId },
+    )
+    return { candidate, occurredAt, narrativeTime, preparation }
+  } catch (error) {
+    return { candidate, occurredAt, narrativeTime, preparation: { kind: 'threw', error } }
+  }
+}
+
+async function admitDraft(
+  pass: ExtractionPass,
+  ctx: ExtractionContext,
+  batch: DraftBatch,
+  holder: CastMember,
+  ready: PreparedDraft | null,
+  label: string,
+  result: PassResult,
+): Promise<AdmittedCandidate | null> {
+  if (!ready) {
     result.debugLogs.push(`[Memory] ${label} — skipped a draft with no usable text`)
     return null
   }
 
-  const createdAt = firstValidIso(batch.source.createdAt) ?? undefined
+  const { candidate, occurredAt, narrativeTime, preparation } = ready
   // One candidate's failed admission costs that candidate alone, never the
   // holder's other candidates, the batch's other holders or the rest of the pass.
   let outcome: AdmissionOutcome
   try {
-    outcome = await admitCandidate(
-      candidate,
-      { occurredAt, narrativeTime, sourceMessageTimestamp: createdAt },
-      {
-        userId: ctx.userId,
-        ...(ctx.dryRun ? { dryRun: true } : {}),
-        ...(ctx.backfill ? { backfill: true } : {}),
-        ...(ctx.dryRun && ctx.dryRunBook ? { dryRunBook: ctx.dryRunBook } : {}),
-      },
-    )
+    if (preparation.kind === 'threw') throw preparation.error
+    outcome = preparation.kind === 'rejected'
+      ? preparation.outcome
+      : await admitPreparedCandidate(preparation.prepared, {
+          userId: ctx.userId,
+          ...(ctx.dryRun ? { dryRun: true } : {}),
+          ...(ctx.backfill ? { backfill: true } : {}),
+          ...(ctx.dryRun && ctx.dryRunBook ? { dryRunBook: ctx.dryRunBook } : {}),
+        })
   } catch (error) {
     const message = getErrorMessage(error)
     logger.warn('[Memory] Admission failed for one candidate; continuing', {

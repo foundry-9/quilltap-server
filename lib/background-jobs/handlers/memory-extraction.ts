@@ -15,7 +15,7 @@
  *    (#1130).
  *  - `'other-fold'` / `'episode-fold'` — a fold pass's catch-up over the
  *    chat's backlog past that pass's cursor. A job that leaves slices unread
- *    (the slice cap, or a slice lost to a timeout after others were read)
+ *    (the slice cap, or a slice that lost work after others were read)
  *    enqueues its successor, keyed on the cursor it advanced to.
  *  - `'episode-fold'` with `episodeRange` — the automatic episodes written
  *    again for one removed scene close's stretch, the chat's cursor untouched
@@ -24,13 +24,15 @@
  *
  * A pass lost to a cheap-LLM timeout is work that never happened, and nothing
  * else re-queues it, so the job fails for a retry rather than reporting a
- * clean finish over the hole (bug 107). Admission commits in the parent at
+ * clean finish over the hole (bug 107). So is a window whose memories met an
+ * embedding outage. Admission commits in the parent at
  * once while the job's own writes are dropped when it fails (the `turn` cursor
  * among them; a fold pass's cursor commits with its memories, #1119), so a job
- * fails only when it admitted nothing (#1113): a window that lost a call is
+ * fails only when it admitted nothing (#1113): a window that lost anything is
  * not admitted, and a fold job that read a slice before the lost one completes
  * and leaves the rest to its successor. The exception is a turn job's last
- * attempt, which keeps what was answered because no retry follows.
+ * attempt, which keeps what was answered because no retry follows. One that
+ * kept what the embedder managed then completes.
  */
 
 import { runRemovedStretchEpisodes, runSceneClosePass } from '@/lib/scene-close/pass';
@@ -39,12 +41,15 @@ import { getRepositories } from '@/lib/repositories/factory';
 import {
   buildExtractionContext,
   ExtractionContextError,
+  lostWork,
   runFoldCatchup,
   runTurnExtraction,
+  withoutLoss,
   type ExtractionContext,
   type PassResult,
 } from '@/lib/memory/extraction';
 import { CheapLLMTaskLostError } from '@/lib/memory/cheap-llm-tasks';
+import { EmbeddingError } from '@/lib/embedding/embedding-service';
 import { createMemoryExtractionEvent } from '@/lib/services/system-events.service';
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service';
 import { logger } from '@/lib/logger';
@@ -67,8 +72,8 @@ import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * What every extraction job does after its passes: fail for a retry when a
- * pass was lost to a timeout, keep the debug lines on the message they
- * describe, and book the cheap-LLM tokens.
+ * pass was lost to a timeout or its memories to an embedding outage, keep the
+ * debug lines on the message they describe, and book the cheap-LLM tokens.
  */
 export async function finishExtractionJob(
   job: BackgroundJob,
@@ -85,6 +90,26 @@ export async function finishExtractionJob(
       passesLostToTimeout: result.timedOut,
     });
     throw new CheapLLMTaskLostError(opts.taskLabel, `${result.timedOut} pass(es) timed out`);
+  }
+  if (result.withheld) {
+    logger.error('[MemoryExtraction] New memories could not be embedded; failing the job for retry', {
+      jobId: job.id,
+      chatId,
+      task: opts.taskLabel,
+      error: result.embeddingError,
+    });
+    throw new EmbeddingError(
+      `New memories (${opts.taskLabel}) could not be embedded, so none were saved: ${result.embeddingError ?? 'no reason given'}`,
+    );
+  }
+  if (result.embeddingsLost > 0) {
+    logger.warn('[MemoryExtraction] Some memories could not be embedded on the last attempt; the rest were kept', {
+      jobId: job.id,
+      chatId,
+      task: opts.taskLabel,
+      embeddingsLost: result.embeddingsLost,
+      error: result.embeddingError,
+    });
   }
 
   if (opts.debugMessageId && result.debugLogs.length > 0) {
@@ -205,17 +230,18 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
       cursorAdvancedTo: result.cursorAdvancedTo,
       slicesDeferred: result.slicesDeferred,
       timedOut: result.timedOut,
+      embeddingsLost: result.embeddingsLost,
     });
     // The slices read stand, memories and cursor alike (#1119), so once a
-    // slice was read the job has done its work: one lost to a timeout is the
+    // slice was read the job has done its work: one that lost anything is the
     // successor's, not a reason to fail (#1113).
     const readThrough = result.cursorAdvancedTo;
-    await finishExtractionJob(job, ctx, readThrough ? { ...result, timedOut: 0 } : result, { taskLabel: `${pass}-catchup` });
+    await finishExtractionJob(job, ctx, readThrough ? withoutLoss(result) : result, { taskLabel: `${pass}-catchup` });
     // The rest of a long backlog is the next job's, keyed on the cursor this
     // one advanced to so successive steps never dedupe into each other.
     // A slice deferred by the rate limit waits for the next fold or sweep, not
     // a successor that would meet the same cap at once.
-    if ((result.slicesDeferred > 0 || result.timedOut > 0) && readThrough && result.skippedReason !== 'rate-limited') {
+    if ((result.slicesDeferred > 0 || lostWork(result)) && readThrough && result.skippedReason !== 'rate-limited') {
       await enqueueMemoryExtraction({
         chatId: payload.chatId,
         turnOpenerMessageId: null,
@@ -351,10 +377,10 @@ async function requeueRereadAfterRetiring(job: BackgroundJob, payload: MemoryExt
 /**
  * A ranged `episode-fold` job: a removed close's stretch given its automatic
  * episodes again (`runRemovedStretchEpisodes`). Part of the range left unread
- * (the slice cap, or a slice lost to a timeout after earlier ones were read)
+ * (the slice cap, or a slice that lost work after earlier ones were read)
  * goes to a successor that starts where this one stopped, so the read slices
- * are never written twice; a job that read nothing and lost a slice to a
- * timeout fails for a retry as any extraction does.
+ * are never written twice; a job that read nothing and lost its first
+ * slice fails for a retry as any extraction does.
  */
 async function handleRemovedStretchEpisodes(
   job: BackgroundJob,
@@ -374,9 +400,10 @@ async function handleRemovedStretchEpisodes(
     readThrough: result.cursorAdvancedTo,
     slicesDeferred: result.slicesDeferred,
     timedOut: result.timedOut,
+    embeddingsLost: result.embeddingsLost,
   });
   const readThrough = result.cursorAdvancedTo;
-  const unfinished = (result.slicesDeferred > 0 || result.timedOut > 0)
+  const unfinished = (result.slicesDeferred > 0 || lostWork(result))
     && !!readThrough && readThrough !== range.throughMessageId;
   if (!unfinished) {
     await finishExtractionJob(job, ctx, result, { taskLabel: 'episode-fold-range' });
@@ -399,6 +426,6 @@ async function handleRemovedStretchEpisodes(
     slicesDeferred: result.slicesDeferred,
     timedOut: result.timedOut,
   });
-  // The successor reads what timed out; this job's reads stand, so it does not fail.
-  await finishExtractionJob(job, ctx, { ...result, timedOut: 0 }, { taskLabel: 'episode-fold-range' });
+  // The successor reads what was lost; this job's reads stand, so it does not fail.
+  await finishExtractionJob(job, ctx, withoutLoss(result), { taskLabel: 'episode-fold-range' });
 }

@@ -130,7 +130,7 @@ A few of these jobs run while you wait for a reply, such as the memory recap. Th
 
 A model that answers with a refusal, an unreadable reply, or an authentication error is not treated this way. Those would fail the same way on every retry, so the task finishes quietly instead of retrying.
 
-Memory extraction handles a turn as a single unit. If one character's pass times out, the whole turn is run again, so you do not get duplicate memories.
+Memory extraction handles a turn as a single unit. If one character's pass times out, the whole turn is run again, so you do not get duplicate memories. The same happens when your embedding provider is down or does not answer: nothing from the turn is saved, and the task is marked **Failed** with an error that says the new memories could not be embedded. It is retried after a delay. On its last attempt it saves the memories that could be embedded, if there are any.
 
 Several failed tasks of this kind in a row mean your cheap LLM provider is not keeping up. Check the connection profile you use for it; see [Connection Profiles](connection-profiles.md).
 

@@ -19,15 +19,30 @@ import { ADMISSION_THRESHOLDS } from '@/lib/memory/settings-defaults'
 
 export const mockAdmitRow = jest.fn()
 
+/**
+ * The two halves of admission as extraction calls them, over a mocked
+ * `admitCandidate`: preparing always succeeds and embeds nothing, and admitting
+ * asks `admitCandidate` as a caller of the whole door would.
+ */
+export function admissionHalves(admitCandidate: (candidate: unknown, resolved: unknown, opts: unknown) => unknown) {
+  return {
+    prepareCandidate: jest.fn(async (candidate: unknown, resolved: unknown) => ({ kind: 'prepared', prepared: { candidate, resolved } })),
+    admitPreparedCandidate: jest.fn(async (prepared: { candidate: unknown; resolved: unknown }, opts: unknown) =>
+      admitCandidate(prepared.candidate, prepared.resolved, opts)),
+  }
+}
+
 export function admissionModuleMock() {
   const { toAdmissionRow } = jest.requireActual('@/lib/memory/candidate')
   const outcome = jest.requireActual('@/lib/memory/admission/outcome')
   const { describeAdmission } = jest.requireActual('@/lib/memory/admission/describe')
   const { linkBothWays } = jest.requireActual('@/lib/memory/admission/links')
+  const admitCandidate = jest.fn((candidate: unknown, resolved: unknown, opts: unknown) =>
+    mockAdmitRow(toAdmissionRow(candidate, resolved), opts),
+  )
   return {
-    admitCandidate: jest.fn((candidate: unknown, resolved: unknown, opts: unknown) =>
-      mockAdmitRow(toAdmissionRow(candidate, resolved), opts),
-    ),
+    admitCandidate,
+    ...admissionHalves(admitCandidate),
     admissionInserted: outcome.admissionInserted,
     admissionReinforced: outcome.admissionReinforced,
     describeAdmission,

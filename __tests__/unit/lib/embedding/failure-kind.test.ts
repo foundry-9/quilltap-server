@@ -1,0 +1,81 @@
+/**
+ * What an embedding failure means for its text (S4.P3). The messages are the
+ * ones the providers, the embedding service and the embedding jobs really give;
+ * the "not set up" ones are taken from the service itself, so a reworded one
+ * fails here rather than turning into an outage.
+ */
+
+jest.unmock('@/lib/embedding/embedding-service')
+jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/plugins/provider-registry', () => ({
+  providerRegistry: { createEmbeddingProvider: jest.fn(() => ({})), getProvider: jest.fn(() => ({ config: { requiresApiKey: true } })) },
+}))
+
+import { embeddingFailureKind } from '@/lib/embedding/failure-kind'
+import { EmbeddingError, generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
+import { getRepositories } from '@/lib/repositories/factory'
+import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
+
+it.each([
+  "This model's maximum context length is 8192 tokens, however you requested 9001 tokens",
+  'Ollama embedding failed: the input length exceeds the context length',
+  'llama.cpp API error: 500 input is too large to process. increase the physical batch size',
+  'Cannot embed empty input',
+  'json: unsupported value: NaN',
+  'Ollama returned a non-finite (NaN/Inf) embedding',
+  'Embedding dimension mismatch: 768 vs 1024',
+  // As the embedding job stores its own two refusals.
+  'Empty input — nothing to embed',
+  'Oversize: 200000 chars exceeds 131072-char cap',
+])('permanent: %s', (message) => {
+  expect(embeddingFailureKind(message)).toBe('permanent')
+  expect(embeddingFailureKind(new EmbeddingError(message))).toBe('permanent')
+})
+
+it.each([
+  'Request timed out.',
+  'fetch failed',
+  'connect ECONNREFUSED 127.0.0.1:11434',
+  '429 Too many requests',
+  'NanoGPT API error: 503 down for maintenance',
+  '401 Incorrect API key provided',
+  'database is locked',
+  '',
+])('passing: %s', (message) => {
+  expect(embeddingFailureKind(new Error(message))).toBe('passing')
+})
+
+it('passing: a failure with nothing to say', () => {
+  expect(embeddingFailureKind(undefined)).toBe('passing')
+})
+
+describe('not set up, in the words of the embedding service', () => {
+  const kindWith = async (profile: object | null, profileId?: string) => {
+    jest.mocked(getRepositories).mockReturnValue({
+      embeddingProfiles: { findDefault: async () => profile, findById: async () => null },
+      tfidfVocabularies: { findByProfileId: async () => null },
+      connections: { findApiKeyById: async () => null },
+    } as never)
+    const error = await generateEmbeddingForUser('text', profileId, profileId ? { strictProfile: true } : {}).then(() => null, (e: unknown) => e)
+    expect(error).toBeInstanceOf(EmbeddingError)
+    return embeddingFailureKind(error)
+  }
+
+  it.each([
+    ['no profile', null, undefined],
+    ['no key', { id: 'p', provider: 'OPENAI', apiKeyId: null }, undefined],
+    ['a key that is gone', { id: 'p', provider: 'OPENAI', apiKeyId: 'k' }, undefined],
+    ['an unfitted vocabulary', { id: 'p', provider: 'BUILTIN' }, undefined],
+    ['a named profile that is gone', null, 'p-gone'],
+  ])('%s', async (_what, profile, profileId) => {
+    expect(await kindWith(profile, profileId)).toBe('not-set-up')
+  })
+})
+
+it('is the only code that reads an embedding failure\'s message for its kind', () => {
+  // The SQL of reconcile-conversation-rendering asks something else: which chunks were too long.
+  const judges = readSourceFiles({ roots: ['lib', 'server'], extensions: ['.ts'] })
+    .filter(({ text }) => /cannot embed empty input|empty input\\b|isPermanentEmbeddingError|non-finite\/|not yet fitted\//i.test(stripComments(text)))
+    .map(({ rel }) => rel)
+  expect(judges).toEqual(['lib/embedding/failure-kind.ts'])
+})

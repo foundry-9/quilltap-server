@@ -6,9 +6,12 @@
  *
  *  1. **Wherever it is called** (the job child for an extraction, the parent
  *     for the Memories API): the candidate becomes its row, passes the safety
- *     nets (`prepare.ts`), and is embedded — the expensive part, one retry.
- *     A candidate that cannot be embedded is rejected; nothing is written
- *     (invariant 4).
+ *     nets (`prepare.ts`), and is embedded — the expensive part, one retry
+ *     ({@link prepareCandidate}). A candidate that cannot be embedded is
+ *     rejected; nothing is written (invariant 4). The preparation says whether
+ *     the failure was a passing one (`embeddingFailureKind`): extraction
+ *     prepares every candidate of a window before it admits the first, and
+ *     admits none when an outage took one of them (`extraction/run.ts`).
  *  2. **In the parent** ({@link admitPrepared}): top-K search over both tiers,
  *     hydrate, {@link decideAdmission}, write, update the index, publish
  *     `memories`. From the child this is one host-RPC call (`admitMemory`), so
@@ -45,6 +48,8 @@ import type { Memory } from '@/lib/schemas/types'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { generateEmbeddingForUser, EmbeddingError } from '@/lib/embedding/embedding-service'
+import { embeddingFailureKind, type EmbeddingFailureKind } from '@/lib/embedding/failure-kind'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import { publishRealtime } from '@/lib/realtime/bus'
 import { embeddingTextFor, lexicalEmbeddingTextFor, memoryIndex } from '../index-store'
@@ -124,6 +129,24 @@ export interface AdmitPreparedRequest {
   searchPast?: string[]
 }
 
+/**
+ * A candidate that is ready to be admitted: its row as it will be stored, and
+ * the vector made of it. Nothing has been searched, decided or written.
+ */
+export type PreparedCandidate = Pick<
+  AdmitPreparedRequest,
+  'row' | 'embedding' | 'embeddingProvider' | 'embeddingAttempts' | 'notes'
+>
+
+/** What {@link prepareCandidate} made of a candidate. */
+export type CandidatePreparation =
+  | { kind: 'prepared'; prepared: PreparedCandidate }
+  /**
+   * It cannot be admitted, and `outcome` is the reject to report.
+   * `embeddingFailure` is null when it had no text to embed.
+   */
+  | { kind: 'rejected'; outcome: AdmissionOutcome; embeddingFailure: EmbeddingFailureKind | null }
+
 /** The candidate's text, for neighbours the index cannot compare (bug 237). */
 function neighbourProbe(row: AdmissionRow, userId: string): NeighbourProbe {
   return { text: `${row.summary}\n${row.content}`, userId }
@@ -146,33 +169,39 @@ function rejected(reason: 'embedding-failed' | 'empty' | 'holder-archived', note
   }
 }
 
-/** Embed the row as it will be stored (anchor line included), one retry. */
-async function embedRow(
-  row: AdmissionRow,
-  timeZone: string,
-  opts: AdmitOptions,
-  notes: string[],
-): Promise<{ embedding: Float32Array | null; provider: string | null; attempts: number }> {
+type EmbeddedRow =
+  | { embedding: Float32Array; provider: string | null; attempts: number }
+  | { embedding: null; failure: EmbeddingFailureKind; attempts: number }
+
+/**
+ * Embed the row as it will be stored (anchor line included), one retry. The
+ * profile, its key and the vocabulary are read strictly: a read that failed is
+ * a passing failure, and must not be taken for embedding not being set up.
+ */
+async function embedRow(row: AdmissionRow, timeZone: string, userId: string, notes: string[]): Promise<EmbeddedRow> {
   const text = embeddingTextFor(row, timeZone)
   const call = { priority: 'background' as const, lexicalText: lexicalEmbeddingTextFor(row) }
+  const embed = () => withStrictRepositoryFailures(() => generateEmbeddingForUser(text, undefined, call))
   const describe = (e: unknown) => (e instanceof EmbeddingError ? e.message : String(e))
   try {
-    const { embedding, provider } = await generateEmbeddingForUser(text, undefined, call)
+    const { embedding, provider } = await embed()
     return { embedding, provider: provider ?? null, attempts: 1 }
   } catch (first) {
     notes.push(`embedding attempt 1 failed (${describe(first)})`)
     try {
       await new Promise((resolve) => setTimeout(resolve, EMBEDDING_RETRY_DELAY_MS))
-      const { embedding, provider } = await generateEmbeddingForUser(text, undefined, call)
+      const { embedding, provider } = await embed()
       return { embedding, provider: provider ?? null, attempts: 2 }
     } catch (second) {
+      const failure = embeddingFailureKind(second)
       notes.push(`embedding failed after retry (${describe(second)})`)
       log.warn('Memory not admitted: embedding failed after retry', {
         characterId: row.characterId,
-        userId: opts.userId,
+        userId,
+        failure,
         error: describe(second),
       })
-      return { embedding: null, provider: null, attempts: 2 }
+      return { embedding: null, failure, attempts: 2 }
     }
   }
 }
@@ -224,45 +253,74 @@ export async function admitRow(row: AdmissionRow, opts: AdmitOptions): Promise<A
   // Memories formed outside a job (a tool call, the API) have no job row to
   // count them, so admission registers itself. Re-entrant by kind.
   return trackActivity('memory', async () => {
-    const notes: string[] = []
-    if (!row.content?.trim() || !row.summary?.trim()) {
-      log.debug('Memory not admitted: empty text', { characterId: row.characterId })
-      return rejected('empty', notes, 0)
+    const preparation = await prepareRow(row, opts.userId)
+    return preparation.kind === 'prepared' ? admitPreparedCandidate(preparation.prepared, opts) : preparation.outcome
+  })
+}
+
+/**
+ * The first half of {@link admitCandidate}, and all of it that is slow: the
+ * safety nets and the embedding. Writes nothing. A caller whose candidates
+ * stand or fall together prepares them all, then hands each to
+ * {@link admitPreparedCandidate}.
+ */
+export async function prepareCandidate(
+  candidate: MemoryCandidate,
+  resolved: ResolvedCandidateTime,
+  opts: Pick<AdmitOptions, 'userId'>,
+): Promise<CandidatePreparation> {
+  return trackActivity('memory', () => prepareRow(toAdmissionRow(candidate, resolved), opts.userId))
+}
+
+async function prepareRow(row: AdmissionRow, userId: string): Promise<CandidatePreparation> {
+  const notes: string[] = []
+  if (!row.content?.trim() || !row.summary?.trim()) {
+    log.debug('Memory not admitted: empty text', { characterId: row.characterId })
+    return { kind: 'rejected', outcome: rejected('empty', notes, 0), embeddingFailure: null }
+  }
+
+  const timeZone = await refreshMemoryTimeZone()
+  let ready = await applyNamePresenceCheck(row, notes)
+  ready = applyEpisodicFallbackAnchors(ready, timeZone)
+
+  const embedded = await embedRow(ready, timeZone, userId, notes)
+  if (!embedded.embedding) {
+    return {
+      kind: 'rejected',
+      outcome: rejected('embedding-failed', notes, embedded.attempts),
+      embeddingFailure: embedded.failure,
     }
-
-    const timeZone = await refreshMemoryTimeZone()
-    let prepared = await applyNamePresenceCheck(row, notes)
-    prepared = applyEpisodicFallbackAnchors(prepared, timeZone)
-
-    const { embedding, provider, attempts } = await embedRow(prepared, timeZone, opts, notes)
-    if (!embedding) return rejected('embedding-failed', notes, attempts)
-
-    const request: AdmitPreparedRequest = {
-      row: prepared,
-      embedding,
-      embeddingProvider: provider,
-      userId: opts.userId,
-      embeddingAttempts: attempts,
+  }
+  log.debug('Memory candidate prepared', { characterId: row.characterId, embeddingAttempts: embedded.attempts })
+  return {
+    kind: 'prepared',
+    prepared: {
+      row: ready,
+      embedding: embedded.embedding,
+      embeddingProvider: embedded.provider,
+      embeddingAttempts: embedded.attempts,
       notes,
+    },
+  }
+}
+
+/** The second half of {@link admitCandidate}: search, decide and write, in the parent wherever it is called. */
+export async function admitPreparedCandidate(prepared: PreparedCandidate, opts: AdmitOptions): Promise<AdmissionOutcome> {
+  return trackActivity('memory', async () => {
+    const request: AdmitPreparedRequest = {
+      ...prepared,
+      userId: opts.userId,
       ...(opts.dryRun ? { dryRun: true } : {}),
       ...(opts.backfill ? { backfill: true } : {}),
       ...(opts.searchPast && opts.searchPast.length > 0 ? { searchPast: [...opts.searchPast] } : {}),
     }
-    let outcome: AdmissionOutcome
-    if (opts.dryRun && !isJobChild()) {
-      outcome = await decideOnly(request, opts.dryRunBook)
-    } else if (isJobChild()) {
-      // A dry run writes nothing, so it carries no idempotency key.
-      if (!opts.dryRun) {
-        const { nextAdmissionKey } = await import('@/lib/background-jobs/child/child-repositories-proxy')
-        request.idempotencyKey = nextAdmissionKey(admissionContentKey(prepared))
-      }
-      outcome = await askMemoryHost<AdmissionOutcome>('admitMemory', request)
-    } else {
-      outcome = await admitPrepared(request)
+    if (!isJobChild()) return opts.dryRun ? decideOnly(request, opts.dryRunBook) : admitPrepared(request)
+    // A dry run writes nothing, so it carries no idempotency key.
+    if (!opts.dryRun) {
+      const { nextAdmissionKey } = await import('@/lib/background-jobs/child/child-repositories-proxy')
+      request.idempotencyKey = nextAdmissionKey(admissionContentKey(prepared.row))
     }
-
-    return outcome
+    return askMemoryHost<AdmissionOutcome>('admitMemory', request)
   })
 }
 
@@ -344,7 +402,7 @@ async function patchChildIndex(characterId: string, entries: IndexEntry[]): Prom
 
 /**
  * The parent half: search, decide, write. Never call it from the job child —
- * `admitRow` reaches it over host-RPC.
+ * {@link admitPreparedCandidate} reaches it over host-RPC.
  */
 export async function admitPrepared(request: AdmitPreparedRequest): Promise<AdmissionOutcome> {
   if (isJobChild()) {

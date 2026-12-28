@@ -47,7 +47,9 @@ export async function handleCarinaMemoryExtraction(job: BackgroundJob): Promise<
     return;
   }
 
-  const result = await runCarinaExtraction(ctx, carinaMessage, payload.answererId);
+  const result = await runCarinaExtraction(ctx, carinaMessage, payload.answererId, {
+    lastAttempt: job.attempts >= job.maxAttempts,
+  });
   if (!result) {
     logger.info('[CarinaMemoryExtraction] Carina message has no answer text; skipping', {
       jobId: job.id,

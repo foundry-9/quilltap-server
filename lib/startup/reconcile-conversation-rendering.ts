@@ -79,9 +79,9 @@ const logger = createServiceLogger('Startup:ConversationRenderReconcile');
  * The length guard alone is not enough: a chunk can sit under the 131,072-char
  * transport cap yet exceed the embedding model's token context (e.g. >8,192
  * tokens ≈ ~31k chars for text-embedding-3-large). Those fail deterministically
- * — `isPermanentEmbeddingError` marks them FAILED without retry — so any chunk
- * with a FAILED embedding_status for the profile the re-embed would actually
- * use is excluded from arm (B), or its chat would re-render and re-fail on
+ * (`embeddingFailureKind` answers `permanent`, and the job marks them FAILED
+ * without retry), so any chunk with a FAILED embedding_status for the profile
+ * the re-embed would actually use is excluded from arm (B), or its chat would re-render and re-fail on
  * every boot.
  *
  * Arm (C) is the exception that DOES pull oversize chunks back in, now that

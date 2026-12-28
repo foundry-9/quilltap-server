@@ -13,7 +13,8 @@
  *     messages the window covered (bugs 206, 207). A slice that lost a call to
  *     a timeout stops the run there, admits nothing (`runPass` reads a window
  *     whole or not at all, #1113) and leaves the cursor before it, so the next
- *     run asks all of its calls again without forming any memory twice. A dry
+ *     run asks all of its calls again without forming any memory twice. So does
+ *     one whose memories could not be embedded for a passing reason. A dry
  *     run stops there too, but keeps the candidates of the answered calls.
  *     The chat's real cursor moves in the parent at once, with the slice's
  *     memories, even from the job child (`cursors.ts`, #1119).
@@ -27,7 +28,7 @@ import type { MessageEvent } from '@/lib/schemas/types'
 import type { FoldCursorPass } from '@/lib/schemas/memory-extraction-cursor.types'
 import { logger } from '@/lib/logger'
 import type { ExtractionContext } from './context'
-import { emptyPassResult, mergePassResult, runPass, type ExtractionPass, type PassResult } from './run'
+import { emptyPassResult, lostWork, mergePassResult, runPass, type ExtractionPass, type PassResult } from './run'
 import { foldPassRange, isFoldEligibleMessage, sliceFoldWindow, stretchWindow } from './window'
 import { otherFoldPass } from './passes/other-fold'
 import { episodeFoldPass } from './passes/episode-fold'
@@ -211,12 +212,14 @@ export async function runFoldPass(
       result.slices++
       unread--
       if (sliceResult.calls === 0 && sliceResult.timedOut === 0) slicesWithNoCalls++
-      if (sliceResult.timedOut > 0) {
-        logger.warn('[Memory] Fold slice lost to a timeout; cursor not advanced past it', {
+      if (lostWork(sliceResult)) {
+        logger.warn('[Memory] Fold slice lost to a timeout or an embedding outage; cursor not advanced past it', {
           chatId,
           pass: passName,
           slice: i + 1,
           slices: slices.length,
+          timedOut: sliceResult.timedOut,
+          embeddingsLost: sliceResult.embeddingsLost,
         })
         break
       }

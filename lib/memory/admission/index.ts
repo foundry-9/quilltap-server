@@ -4,6 +4,8 @@
  *
  *  - `admitCandidate` — the one way a candidate becomes (or reinforces) a row;
  *    decides in the parent, over host-RPC from the job child.
+ *    `prepareCandidate` and `admitPreparedCandidate` are its two halves, for a
+ *    caller whose candidates stand or fall together.
  *  - `decideAdmission` — the pure decision.
  *  - `foldInto` / `applyFold` — the one combine, and its writes; `mayTakeIn`
  *    says whether one memory may take in another at all.
@@ -16,11 +18,15 @@ export {
   admitCandidate,
   admitRow,
   admitPrepared,
+  prepareCandidate,
+  admitPreparedCandidate,
   admissionContentKey,
   askMemoryHost,
   withAdmissionLock,
   type AdmitOptions,
   type AdmitPreparedRequest,
+  type CandidatePreparation,
+  type PreparedCandidate,
 } from './admit'
 export { admissionInserted, admissionReinforced, isNearDuplicateDecision } from './outcome'
 export { decideAdmission, occasionsAreDistinct, type AdmissionCandidateView } from './decide'

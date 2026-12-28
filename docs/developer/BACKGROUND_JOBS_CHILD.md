@@ -232,14 +232,17 @@ Three consequences worth knowing before adding a seventh:
   the retry would form the same memories again. So `runPass` and
   `runTurnPasses` wait for every call over a window (`settlePasses`), make a
   timed-out call once more if another call answered, and admit nothing from the
-  window if one is still lost (`withholdPass`). A turn's SELF and OTHER passes
-  settle together. A fold pass's cursor is not buffered: it commits in the
+  window if one is still lost (`admitOrWithhold`). A turn's SELF and OTHER passes
+  settle together. They then embed every candidate before admitting the first,
+  and a passing embedding failure (`embeddingFailureKind`) withholds the window
+  in the same way. A fold pass's cursor is not buffered: it commits in the
   parent with each slice (`advanceFoldCursor`, #1119), so a second fold in the
   job, or a retry, starts after what was read. A fold catch-up job that read a
   slice before the lost one does not fail, because that work stands: it
   completes and queues a successor from there. The exception is a turn job's
   last attempt (`TurnLocator.lastAttempt`), which admits what was answered,
-  because no retry follows, and still fails.
+  because no retry follows, and still fails. If only the embedder failed it
+  admits what was embedded and completes, or fails if nothing was.
 - **Anything the handler wanted to persist about the failure is lost with it.**
   The extraction debug logs describing the timeout never reach the message,
   because they are child writes. What survives is the server log and the job's

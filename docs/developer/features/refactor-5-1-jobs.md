@@ -1,6 +1,6 @@
 # Refactor 5.1: Jobs — where they run and how they commit
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27 and S4.P2 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27, S4.P2 and S4.P3 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
 
 Line counts were measured on HEAD and will drift. Find each site by file and symbol before editing.
 
@@ -82,7 +82,7 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 | L056 (#1176) | high | In a room, deleting an uploaded file and writing a new one at its path loses the new one | `lib/file-storage/doc-tool-blob-bridge.ts` `writeDocToolBlob` | traced | P27 |
 | L057 (#1177) | high | In a room, moving an uploaded file away and writing another at its old path destroys the original | `lib/tools/handlers/doc-edit/blob-handlers.ts` `blobPathOccupant` | traced | P27 |
 | L058 (#1178) | high | A job running during a replace restore or Delete All Data writes its results into the new data | `lib/backup/restore/restore.ts` `restore` | traced | P2 |
-| L059 | high | A passing embedding outage loses every memory formed while it lasts | `lib/memory/admission/admit.ts` `admitRow`; `extraction/run.ts` `admitDraft` | traced | P3 |
+| L059 (#1179) | high | A passing embedding outage loses every memory formed while it lasts | `lib/memory/admission/admit.ts` `admitRow`; `extraction/run.ts` `admitDraft` | traced | P3 |
 | L060 | medium | In a room, listings and document search miss files the character made or rewrote earlier in the turn | `child-repositories-proxy.ts` `overlayWholeStoreRead` | traced | P17 |
 | L061 | medium | A document written in a room's turn is lost when its store is deconverted meanwhile | `job-dispatcher.ts` `applyDocumentWrite` | traced | P17 |
 | L062 | medium | Model calls made by a failed attempt never reach the LLM log or the usage totals | `child-entry.ts` `runJob` | traced | P7 |
@@ -632,6 +632,27 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 22. **The two store-backed updates left in the child become host calls; their handlers stay there** (before P18). Each makes one write after a long model call, which is the shape the child is for.
 
 ## 9. Outcome
+
+### S4.P3 — 2026-12-28
+
+L059 was reproduced, for a turn, both fold passes and a Carina answer, and is fixed. Nothing was struck.
+
+Landed as planned: `embeddingFailureKind` (`lib/embedding/failure-kind.ts`) replaces the embedding job's own check. Every kept draft of a window is embedded before the first is admitted. A passing failure withholds the window, the cursor stays and the job fails for a retry. A turn's last attempt keeps what was embedded and completes, or fails if nothing was.
+
+Departures:
+
+- The preparation is not inside `admitPass`. `admitOrWithhold` (`lib/memory/extraction/run.ts`) prepares every pass that stands or falls together and then admits them. A turn has two passes: had SELF been admitted before OTHER was embedded, an outage in OTHER would have made the retry form SELF's memories twice (#1113).
+- `admitPrepared` was already the name of the parent's half. The second half that a caller asks for is `admitPreparedCandidate`, which goes to `admitPrepared` directly or over the host call.
+- The profile, its key and the vocabulary are read in the strict scope while a candidate is embedded. Those reads answer null when they fail, and "no profile" would then have been believed: the job would have finished and the memories been lost, which is the same bug. S1.P28 removes the scope once the reads throw by themselves.
+- A Carina answer's job is told that it is on its last attempt as well, so it keeps what was embedded like a turn's.
+- Preparation stops at the first passing failure when the window will be withheld anyway. A dead provider is then waited for once per attempt and not once per candidate.
+- `embeddingFailureKind` also counts llama-server's "too large to process" and "exceeds the context size" as permanent. Taken as passing, such a text would now hold back its whole window.
+
+What the guard does to an ordinary request: while the provider is down, every attempt asks the cheap model for the window again and pays for it. A key that is refused counts as passing, so it does the same until the key is fixed. P14 ends that by asking the embedder first. A turn whose job used up its attempts is not read again by itself until then. A fold is, by the next fold or catch-up.
+
+The time between a memory's embedding and its admission grew from one call to the whole window. A vocabulary refit or a change of profile in that time leaves a vector of the old kind, as it already could.
+
+Left as they are: a scene close and an established fact (L065, P4), and the memory a character forms when a disguise is seen through (`admitRevealMemories`), which runs in the server with no job to retry it and is in no phase.
 
 ### S4.P2 — 2026-12-28
 

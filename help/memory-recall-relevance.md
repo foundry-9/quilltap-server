@@ -16,7 +16,7 @@ An AI model does not remember anything between requests. It only sees the text Q
 - **When.** After each turn finishes, in the background. When a long chat is folded into its running summary, Quilltap also writes dated accounts of what happened (see [Memories With Dates and Places](episodic-memory.md)). Tidying runs about once a day, if you turn it on.
 - **Which model.** The **cheap LLM**, a small inexpensive model you choose on the **Cheap LLM Settings** card in the **Connections** group of Settings, reads the exchange and writes the notes. Your **default embedding profile** (see [Embedding Profiles](embedding-profiles.md)) turns each note into a list of numbers so Quilltap can find notes by meaning. A chat set to **Unmoderated** uses the uncensored profile for this work (see [The Concierge](the-concierge.md)).
 - **What it costs.** Memory is not free. Every turn can cost one or more cheap-LLM calls for each character that forms notes, one embedding call for each candidate note, and one embedding call to look up the memories for the next reply. If those profiles are paid, you pay. A local model through Ollama or the free **Built-in (TF-IDF)** embedding option costs nothing. The optional steps cost more: **Consolidate** and **Regenerate Memories** make a model call for every cluster or every turn.
-- **What you must set up.** A note that cannot be embedded is thrown away, so a default embedding profile is required. Without one, Quilltap saves no new memories at all. The **Mem** chip in the toolbar shows how many memory jobs are waiting.
+- **What you must set up.** Quilltap saves a note only once it is embedded, so a default embedding profile is required. Without one, Quilltap saves no new memories at all. If the provider is only down for a moment, the task is tried again (see "No new memories are being saved at all" below). The **Mem** chip in the toolbar shows how many memory jobs are waiting.
 
 ## Where to find it
 
@@ -182,7 +182,7 @@ If you use the hourly limit on the **Extraction Grain** card, note that its impo
 
 **Memories from a chat I just had do not appear.** Memories from a chat form in the background after a turn ends. Watch the **Mem** chip in the toolbar.
 
-**No new memories are being saved at all.** Check that a default embedding profile exists (a note that cannot be embedded is discarded), that the cheap LLM is set up on the **Cheap LLM Settings** card, and that you have not switched on the hourly limit on the **Extraction Grain** card. The log shows "Memory not admitted: embedding failed" when the embedding step is the problem.
+**No new memories are being saved at all.** Check that a default embedding profile exists (without one, new notes are discarded), that the cheap LLM is set up on the **Cheap LLM Settings** card, and that you have not switched on the hourly limit on the **Extraction Grain** card. The log shows "Memory not admitted: embedding failed" when the embedding step is the problem. If your embedding provider is down or does not answer, Quilltap saves none of that turn's notes yet, and the memory task is tried again after a delay. A task that uses all its attempts stops. To form those memories later, run **Re-extract Memories** for that chat once the provider works. It deletes the memories extracted from the chat and forms them all again (see [Regenerate the Commonplace Book](memory-regenerate.md)).
 
 ## In-Chat Navigation
 

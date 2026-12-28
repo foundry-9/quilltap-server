@@ -14,7 +14,9 @@
 jest.mock('@/lib/memory/cheap-llm-tasks/core-execution', () => ({ executeCheapLLMTask: jest.fn() }))
 jest.mock('@/lib/memory/admission', () => {
   const actual = jest.requireActual('@/lib/memory/admission')
-  return { ...actual, admitCandidate: jest.fn(), linkBothWays: jest.fn(async () => []) }
+  const admitCandidate = jest.fn()
+  const { admissionHalves } = require('../../../../helpers/admission-mock')
+  return { ...actual, admitCandidate, ...admissionHalves(admitCandidate), linkBothWays: jest.fn(async () => []) }
 })
 
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'

@@ -16,7 +16,7 @@ import type { Character, MessageEvent } from '@/lib/schemas/types'
 import { buildTurnTranscript, opensTurn, type TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
 import { logger } from '@/lib/logger'
 import type { ExtractionContext } from './context'
-import { admitPass, emptyPassResult, mergePassResult, planPass, sendPass, settlePasses, withholdPass, type PassResult } from './run'
+import { admitOrWithhold, emptyPassResult, mergePassResult, planPass, sendPass, settlePasses, type PassResult } from './run'
 import { selfTurnPass } from './passes/self-turn'
 import { otherTurnPass } from './passes/other-turn'
 import { turnWindow } from './window'
@@ -46,7 +46,8 @@ export interface TurnLocator {
   reread?: boolean
   /**
    * This is the turn's last reading (its job has no attempt left): should a
-   * call be lost, what the others answered is saved all the same (#1113).
+   * call be lost, what the others answered is saved all the same (#1113),
+   * and should the embedder fail, what it did embed.
    */
   lastAttempt?: boolean
 }
@@ -92,7 +93,8 @@ export async function turnTranscriptFor(ctx: ExtractionContext, locator: TurnLoc
  *
  * The turn is read whole or not at all: a lost call fails the job, whose retry
  * asks every call of the turn again, so nothing of either pass is admitted
- * (#1113). With `keepPartial`, or in a dry run, no reading follows, and what
+ * (#1113). So too when a candidate of either pass meets an embedding outage.
+ * With `keepPartial`, or in a dry run, no reading follows, and what
  * was answered is kept.
  */
 export async function runTurnPasses(
@@ -140,9 +142,7 @@ export async function runTurnPasses(
       dryRun: ctx.dryRun,
     })
   }
-  for (const settled of passes) {
-    mergePassResult(result, whole || keepPartial ? await admitPass(settled, ctx) : withholdPass(settled, ctx))
-  }
+  for (const admitted of await admitOrWithhold(passes, ctx, { whole, keepPartial })) mergePassResult(result, admitted)
   if (otherPlanFailure) throw otherPlanFailure.error
   if (!runOther) {
     result.debugLogs.push('[Memory] OTHER pass runs at fold grain only (otherPass=fold); skipping per-turn OTHER')
@@ -155,6 +155,8 @@ export async function runTurnPasses(
     created: result.createdIds.length,
     reinforced: result.reinforcedIds.length,
     timedOut: result.timedOut,
+    embeddingsLost: result.embeddingsLost,
+    withheld: result.withheld,
   })
   return result
 }
@@ -284,7 +286,8 @@ async function advanceTurnCursor(
 /**
  * One closed turn, located in the chat. Lines an earlier extraction covered
  * (bug 245) ride along as context; the cursor moves past this turn's lines
- * once its passes have run.
+ * once its passes have run, and stays when they admitted nothing because work
+ * was lost.
  */
 export async function runTurnExtraction(ctx: ExtractionContext, locator: TurnLocator): Promise<TurnExtractionResult> {
   const bound = locator.extractAfterMessageId ?? null
@@ -301,7 +304,7 @@ export async function runTurnExtraction(ctx: ExtractionContext, locator: TurnLoc
   }
   const result = await runTurnPasses(ctx, transcript, { keepPartial: locator.lastAttempt === true })
   const readMessageIds = await messagesRead(ctx, transcript)
-  await advanceTurnCursor(ctx, transcript, readMessageIds, locator.reread ? bound : null)
+  if (!result.withheld) await advanceTurnCursor(ctx, transcript, readMessageIds, locator.reread ? bound : null)
   return {
     ...result,
     readMessageIds: locator.extractionAnchorMessageId ? await readByThisJob(ctx, readMessageIds, after) : readMessageIds,
@@ -346,9 +349,13 @@ export async function runCarinaExtraction(
   ctx: ExtractionContext,
   message: MessageEvent,
   answererId: string,
+  opts: Pick<TurnLocator, 'lastAttempt'> = {},
 ): Promise<TurnExtractionResult | null> {
   const transcript = carinaTranscript(ctx, message, answererId)
   if (!transcript) return null
   // With the answerer the only speaker and no user character, the OTHER pass has no subject.
-  return runTurnPasses({ ...ctx, userCharacter: null }, transcript, { candidatePass: 'carina' })
+  return runTurnPasses({ ...ctx, userCharacter: null }, transcript, {
+    candidatePass: 'carina',
+    keepPartial: opts.lastAttempt === true,
+  })
 }

@@ -28,10 +28,11 @@ jest.mock('@/lib/memory/cheap-llm-tasks/core-execution', () => ({
   executeCheapLLMTask: jest.fn(),
 }))
 
-jest.mock('@/lib/memory/admission', () => ({
-  ...jest.requireActual('@/lib/memory/admission'),
-  admitCandidate: jest.fn(),
-}))
+jest.mock('@/lib/memory/admission', () => {
+  const admitCandidate = jest.fn()
+  const { admissionHalves } = require('../../../../helpers/admission-mock')
+  return { ...jest.requireActual('@/lib/memory/admission'), admitCandidate, ...admissionHalves(admitCandidate) }
+})
 
 jest.mock('@/lib/memory/settings', () => ({
   resolveMemorySettings: jest.fn(),

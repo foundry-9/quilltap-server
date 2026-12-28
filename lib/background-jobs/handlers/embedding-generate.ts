@@ -19,33 +19,20 @@ import { memoryIndex, embeddingTextFor, lexicalEmbeddingTextFor } from '@/lib/me
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh';
 import { enqueueEmbeddingGenerate, type EmbeddingGeneratePayload } from '../queue-service';
 import { laneOfJob } from '../job-lanes';
+import { embeddingFailureKind } from '@/lib/embedding/failure-kind';
 import { embeddingProfileLacksKey } from '@/lib/embedding/profile-key';
 import { getErrorMessage } from '@/lib/error-utils';
 
 type EmbeddingEntityType = 'MEMORY' | 'CONVERSATION_CHUNK' | 'HELP_DOC' | 'MOUNT_CHUNK';
 
 /**
- * Whether an embedding failure is deterministic — i.e. retrying the exact same
- * input will fail again. Such jobs should be marked failed and dropped, not
- * retried to DEAD. (Tens of thousands of DEAD EMBEDDING_GENERATE rows had
- * accumulated from exactly this: the same over-context / NaN / dimension-
- * mismatch inputs retried three times each, forever.) Transient errors
- * ("fetch failed", timeouts, connection resets) deliberately do NOT match, so
- * they still retry.
+ * Whether retrying the exact same input will fail again (`embeddingFailureKind`).
+ * Such jobs are marked failed and dropped, not retried to DEAD: tens of
+ * thousands of DEAD EMBEDDING_GENERATE rows had accumulated from the same
+ * over-context, NaN and dimension-mismatch inputs retried three times each.
  */
-function isPermanentEmbeddingError(message: string): boolean {
-  const m = message.toLowerCase();
-  return (
-    // The word, for a model that answered with NaN vectors ("json: unsupported
-    // value: NaN"). Not the letters: a provider's name can hold them
-    // (NanoGPT), and so can "maintenance", and those failures are passing ones.
-    /\bnan\b/.test(m) ||
-    m.includes('non-finite') ||
-    m.includes('exceeds the context length') ||
-    m.includes('maximum context length') ||
-    m.includes('cannot embed empty input') ||
-    m.includes('dimension mismatch')
-  );
+function wouldFailAgain(message: string): boolean {
+  return embeddingFailureKind(message) === 'permanent';
 }
 
 /**
@@ -249,7 +236,7 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
     // Mark status as failed
     await repos.embeddingStatus.markAsFailed('MEMORY', payload.entityId, payload.profileId, errorMessage);
 
-    if (isPermanentEmbeddingError(errorMessage)) {
+    if (wouldFailAgain(errorMessage)) {
       logger.warn('[EmbeddingGenerate] Permanent embedding error — marked failed, skipping retry', {
         context: 'handleEmbeddingGenerate',
         jobId: job.id,
@@ -348,7 +335,7 @@ async function handleConversationChunkEmbedding(
 
     await repos.embeddingStatus.markAsFailed('CONVERSATION_CHUNK', payload.entityId, payload.profileId, errorMessage);
 
-    if (isPermanentEmbeddingError(errorMessage)) {
+    if (wouldFailAgain(errorMessage)) {
       logger.warn('[EmbeddingGenerate] Permanent embedding error — marked failed, skipping retry', {
         context: 'handleEmbeddingGenerate',
         jobId: job.id,
@@ -477,7 +464,7 @@ async function embedHelpDocSections(
       lastError = error;
       section.embedding = null;
       const message = getErrorMessage(error);
-      const permanent = isPermanentEmbeddingError(message);
+      const permanent = wouldFailAgain(message);
       if (!permanent) {
         transientFailed++;
         lastTransientError = error;
@@ -622,7 +609,7 @@ async function handleHelpDocEmbedding(
 
     await repos.embeddingStatus.markAsFailed('HELP_DOC', payload.entityId, payload.profileId, errorMessage);
 
-    if (isPermanentEmbeddingError(errorMessage)) {
+    if (wouldFailAgain(errorMessage)) {
       logger.warn('[EmbeddingGenerate] Permanent embedding error — marked failed, skipping retry', {
         context: 'handleEmbeddingGenerate',
         jobId: job.id,
@@ -706,7 +693,7 @@ async function handleMountChunkEmbedding(
 
     await repos.embeddingStatus.markAsFailed('MOUNT_CHUNK', payload.entityId, payload.profileId, errorMessage);
 
-    if (isPermanentEmbeddingError(errorMessage)) {
+    if (wouldFailAgain(errorMessage)) {
       logger.warn('[EmbeddingGenerate] Permanent embedding error — marked failed, skipping retry', {
         context: 'handleEmbeddingGenerate',
         jobId: job.id,

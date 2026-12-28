@@ -88,7 +88,7 @@ Memories do not record an agreement unless the agreeing person's own words of as
 
 ## If something goes wrong
 
-**A character says it does not remember something recent.** Memories form after a turn finishes, in the background. Wait a moment, and check that the **Mem** chip in the toolbar is quiet. Also check that a cheap LLM and a default embedding profile are configured, because a note that cannot be embedded is not saved, and without an embedding Quilltap cannot match memories to the question (see [Embedding Profiles](embedding-profiles.md)).
+**A character says it does not remember something recent.** Memories form after a turn finishes, in the background. Wait a moment, and check that the **Mem** chip in the toolbar is quiet. Also check that a cheap LLM and a default embedding profile are configured, because a note is saved only once it is embedded (if the embedding provider is briefly down, the task is tried again), and without an embedding Quilltap cannot match memories to the question (see [Embedding Profiles](embedding-profiles.md)).
 
 **"Last night" or "yesterday" finds the wrong day.** Check the time zone, as described above. A server in UTC draws day boundaries at UTC midnight unless you set `QUILLTAP_TIMEZONE`.
 

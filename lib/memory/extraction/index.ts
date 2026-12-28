@@ -27,6 +27,8 @@ export {
   runPass,
   emptyPassResult,
   mergePassResult,
+  lostWork,
+  withoutLoss,
   type AdmittedCandidate,
   type DraftBatch,
   type ExtractionPass,

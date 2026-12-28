@@ -22,6 +22,8 @@ jest.mock('@/lib/memory/extraction', () => ({
   ExtractionContextError: jest.requireActual('@/lib/memory/extraction/context').ExtractionContextError,
   runFoldCatchup: jest.fn(),
   runTurnExtraction: jest.fn(),
+  lostWork: jest.requireActual('@/lib/memory/extraction/run').lostWork,
+  withoutLoss: jest.requireActual('@/lib/memory/extraction/run').withoutLoss,
 }))
 jest.mock('@/lib/background-jobs/queue-service', () => ({
   enqueueMemoryExtraction: jest.fn(async () => 'job-next'),

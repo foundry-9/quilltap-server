@@ -15,6 +15,8 @@ jest.mock('@/lib/memory/extraction', () => ({
   ExtractionContextError: jest.requireActual('@/lib/memory/extraction/context').ExtractionContextError,
   runFoldCatchup: jest.fn(),
   runTurnExtraction: jest.fn(),
+  lostWork: jest.requireActual('@/lib/memory/extraction/run').lostWork,
+  withoutLoss: jest.requireActual('@/lib/memory/extraction/run').withoutLoss,
 }))
 jest.mock('@/lib/scene-close/pass', () => ({
   runSceneClosePass: jest.fn(),
@@ -85,5 +87,17 @@ it('hands a timed-out slice to a successor, without failing, once earlier slices
 it('fails for a retry when it read nothing and a slice timed out', async () => {
   jest.mocked(runRemovedStretchEpisodes).mockResolvedValue(result({ timedOut: 1, slices: 0, cursorAdvancedTo: null }) as never)
   await expect(handleMemoryExtraction(job())).rejects.toBeInstanceOf(CheapLLMTaskLostError)
+  expect(enqueueMemoryExtraction).not.toHaveBeenCalled()
+})
+
+it('hands a slice that met an embedding outage to a successor, or fails when it was the first', async () => {
+  const lost = { embeddingsLost: 1, embeddingError: 'Request timed out.', withheld: true }
+  jest.mocked(runRemovedStretchEpisodes).mockResolvedValue(result({ ...lost, cursorAdvancedTo: 'm120' }) as never)
+  await expect(handleMemoryExtraction(job())).resolves.toBeUndefined()
+  expect(jest.mocked(enqueueMemoryExtraction).mock.calls[0][0]).toMatchObject({ episodeRange: { afterMessageId: 'm120' } })
+
+  jest.mocked(enqueueMemoryExtraction).mockClear()
+  jest.mocked(runRemovedStretchEpisodes).mockResolvedValue(result({ ...lost, slices: 0, cursorAdvancedTo: null }) as never)
+  await expect(handleMemoryExtraction(job())).rejects.toThrow('Request timed out.')
   expect(enqueueMemoryExtraction).not.toHaveBeenCalled()
 })
