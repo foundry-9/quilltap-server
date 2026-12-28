@@ -39,6 +39,7 @@ jest.mock('@/lib/database/schema-translator', () => {
 import { logger } from '@/lib/logger';
 import { classifySchemaColumns } from '@/lib/database/schema-translator';
 import { AbstractDedicatedDbRepository } from '@/lib/database/repositories/dedicated-db.repository';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { CreateOptions } from '@/lib/database/repositories/base.repository';
 
 // Root package.json aliases better-sqlite3-multiple-ciphers as better-sqlite3,
@@ -265,12 +266,27 @@ describe('AbstractDedicatedDbRepository', () => {
       expect(logger.error).not.toHaveBeenCalled();
     });
 
-    it('answers with the fallback even in rethrow mode while the database is unavailable', async () => {
+    it('logs and throws in rethrow mode while the database is unavailable', async () => {
       const repo = new WidgetsRepository(() => {
         throw new Error('Mount index database not initialized');
       });
 
-      await expect(repo.countRaw(-1, 'rethrow')).resolves.toBe(-1);
+      await expect(repo.countRaw(-1, 'rethrow')).rejects.toThrow('not initialized');
+      expect(logger.error).toHaveBeenCalledWith(
+        'Error counting widgets',
+        expect.objectContaining({ collection: 'widgets', databaseUnavailable: true }),
+      );
+    });
+
+    it('throws inside the strict scope, whichever step failed', async () => {
+      const unavailable = new WidgetsRepository(() => {
+        throw new Error('Mount index database not initialized');
+      });
+      await expect(withStrictRepositoryFailures(() => unavailable.countRaw(-1))).rejects.toThrow('not initialized');
+
+      const open = new WidgetsRepository(() => db);
+      await expect(withStrictRepositoryFailures(() => open.failRaw('fell back'))).rejects.toThrow('query exploded');
+      await expect(withStrictRepositoryFailures(() => open.countRaw(-1))).resolves.toBe(0);
     });
 
     it('ensures the table and runs the query on the happy path', async () => {

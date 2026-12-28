@@ -142,8 +142,7 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
   /**
    * {@link findByMountPointAndPath} without the fallback: null only when the
    * store holds no document at the path. A query that fails throws, and so does
-   * a mount-index database that cannot be opened (`withRawDb`'s `'rethrow'`
-   * mode still answers the fallback for that one). For an editor, which would
+   * a mount-index database that cannot be opened. For an editor, which would
    * otherwise open empty and save over the stored text (#1059).
    *
    * Not for a job handler: the job child's read-your-writes overlay covers

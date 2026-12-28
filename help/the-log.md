@@ -23,7 +23,7 @@ There is no screen in Quilltap for browsing the Log. Characters use it through t
 Three tools are offered to characters in the Salon (Quilltap's chat screen). They are on by default, and they appear in the tool lists as **Write Log Entry**, **Search Log** and **Read Log**.
 
 - **`log_create_entry`** (Write Log Entry) takes a `message` and records it.
-- **`log_grep`** (Search Log) searches every line with a regular expression (a text-matching pattern, written in JavaScript syntax), newest first. It takes a `pattern` (up to 500 characters), an optional `ignore_case`, and a `limit` (50 unless told otherwise, 200 at most).
+- **`log_grep`** (Search Log) searches every line with a regular expression (a text-matching pattern, written in JavaScript syntax), newest first. It takes a `pattern` (up to 500 characters), an optional `ignore_case`, and a `limit` (50 unless told otherwise, 200 at most). If the log's database cannot be opened, it reports an error rather than an empty result.
 - **`log_read`** (Read Log) reads lines by any mix of these filters:
   - `conversationId`: a chat's id, or `"current"` for this chat.
   - `character`: a character's name (any case) or id.

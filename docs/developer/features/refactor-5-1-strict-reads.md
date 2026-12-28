@@ -1,6 +1,6 @@
 # Refactor 5.1 — Reads and writes that report failure (S1)
 
-**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Nothing has landed. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). The other specs are named S2 to S17. A repository or settings read that fails throws; a listing opts out at the call; a damaged row is its own error; a write never hides its own failure. Fixes 32 traced bugs (§4) and removes the default that made them.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S1.P1 has landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). The other specs are named S2 to S17. A repository or settings read that fails throws; a listing opts out at the call; a damaged row is its own error; a write never hides its own failure. Fixes 32 traced bugs (§4) and removes the default that made them.
 
 Line numbers drift. Every site is named by file and symbol; find it by name before editing.
 
@@ -92,7 +92,7 @@ All are traced.
 | Id | Severity | Title | Site | Phase |
 |---|---|---|---|---|
 | L001 | high | Regenerating memories wipes those of a chat whose row could not be read or no longer validates | `lib/background-jobs/handlers/memory-regenerate-chat.ts` `handleMemoryRegenerateChat`; `memory-regenerate-all.ts` | S1.P3 |
-| L002 | high | The strict read of stored files answers "no such file" when the query fails | `doc-mount-file-links.repository.ts` `queryJoined`, `findByIdsWithContentOrThrow` | S1.P1 |
+| L002 (#1170) | high | The strict read of stored files answers "no such file" when the query fails | `doc-mount-file-links.repository.ts` `queryJoined`, `findByIdsWithContentOrThrow` | S1.P1 |
 | L003 | medium | One failed read leaves a store empty in semantic search until its next write | `lib/mount-index/mount-chunk-cache.ts` `loadMountPoint` | S1.P8 |
 | L004 | medium | A failed read of the disguises shows every disguised character as themselves | `lib/disguises/ledger-loader.ts` `loadDisguiseLedger` | S1.P8 |
 | L005 | medium | A failed wardrobe read followed by a create deletes every garment | `lib/wardrobe/vault-writes.ts` `scanMountItems` | S1.P16 |
@@ -629,4 +629,21 @@ Each is overruled before the phase named.
 
 ## 9. Outcome
 
-Nothing has landed yet.
+### S1.P1 — 2026-12-28
+
+L002 was reproduced and is fixed. Nothing was struck.
+
+Landed as planned: `queryJoined` throws and each finder around it keeps its own fallback; `withRawDb` throws for an unopened or degraded database in `'rethrow'` mode and in the strict scope; the reads of `doc-mount-blobs`, `doc-mount-link-meta` and `doc-mount-link-aliases` are `safeQuery`. The gate is `strict-means-strict-real-sqlite.test.ts`. On HEAD, `findByIdsWithContentOrThrow` was the only `…OrThrow` that answered on a missing table, an unopened database and a degraded one.
+
+Departures:
+
+- `queryJoined` uses `ensureRawDb` and not `withRawDb`, so a failure is logged once, by the finder that decides what it means. The cost is that a soft link finder now logs an error, and not a debug line, while the mount index is degraded, as the finders that go through `getCollection` already do.
+- `llmLogs.hasProfileAttributionColumns` was synchronous and threw only for a failed query in the strict scope. It now goes through `withRawDb`, so it is asynchronous. Its one caller already awaited it. With the logs database away, the Almanack takes the check as failed (null) and not as "no such columns".
+- A failed read of the three repositories is logged as an error, by `safeQuery`, where it was a warning. One assertion in `doc-mount-link-meta.repository.test.ts` changed for that.
+- `findLinkIdsByLegacyFileIds` reads in slices. When a later slice fails it now answers an empty map, as its comment says, and not the part it had.
+- The new test drops the tables and also makes the connection refuse writes, because `connections.getApiKeysOrThrow` runs its DDL before every read and would answer from the empty table it had just made. S3.P9 ends that.
+
+Left for later rows:
+
+- `resolveLinkSources` (`doc-mount-link-projection.ts`) still catches a failed read of the store kinds, so a strict link read can answer with the content row's `source`. No row is taken for absent by it.
+- `updateDescription` and `updateExtractedText` on the blobs still answer null for a failure, the strict scope's included: S1.P12.

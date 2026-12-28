@@ -4,6 +4,16 @@
 
 ### 5.1-dev
 
+#### Fixes
+
+- A stored file whose database record could not be read is no longer taken for a file that does not exist. Before, if that read failed while you force-deleted a file, the file's uses (its attachments, portraits and links to chats) were removed although the file stayed. A `.qtap` export could finish without its library files, a folder delete could go on as if the folder held no stored files, and the sweeps of unsent console uploads and of old thumbnails could treat live files as gone. Each now stops and reports the error.
+- The `log_grep` tool now reports an error when the logs database cannot be opened. Before, it answered that nothing matched.
+- An import now reports stored files, pictures and file details that it cannot read at the destination, instead of treating them as absent.
+
+#### Internal
+
+- `docMountFileLinks.findByIdsWithContentOrThrow` now throws. The helper it shares with the ordinary finders (`queryJoined`) turned every failure into an empty list. `withRawDb` throws for a database that is degraded or not open in its `'rethrow'` mode and inside `withStrictRepositoryFailures`. The reads of `doc-mount-blobs`, `doc-mount-link-meta` and `doc-mount-link-aliases` go through `safeQuery`, so the strict scope reaches them; outside it they answer as before, and log a failure as an error instead of a warning. `llmLogs.hasProfileAttributionColumns` does the same and is now asynchronous. `strict-means-strict-real-sqlite.test.ts` finds every `…OrThrow` repository method by name and fails if one answers on a broken database.
+
 #### Documentation
 
 - Added the specs for the 5.1 backend refactor: an index (`docs/developer/features/refactor-5-1.md`), seventeen specs beside it, and a runbook that puts their 463 phases in one queue. They come from a read-only audit of the whole backend on 2026-12-28. It found 304 distinct bugs by reading the code. Each gets a failing test before its fix and is struck if that test passes. The `/refactor-5-1` command runs the queue.

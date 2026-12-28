@@ -1431,9 +1431,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   /**
    * {@link findByIdsWithContent}, or a throw when the links cannot be read:
    * for a caller that must not mistake "could not be read" for "none" (an
-   * export).
+   * export, a delete, a sweep).
    *
-   * @throws whatever the read threw
+   * @throws whatever opening the database or the query threw
    */
   async findByIdsWithContentOrThrow(ids: string[]): Promise<DocMountFileLinkWithContent[]> {
     if (ids.length === 0) return [];
@@ -1441,7 +1441,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     return this.safeQuery(
       async () => {
         const list = sqlInList(unique);
-        return this.queryJoined(`WHERE l.id IN ${list.sql}`, list.params);
+        const links = await this.queryJoined(`WHERE l.id IN ${list.sql}`, list.params);
+        logger.debug('Read file links by ids (strict)', { requested: unique.length, found: links.length });
+        return links;
       },
       'Error finding file links by ids (strict)',
       { count: unique.length },
@@ -2829,18 +2831,18 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * Run a SELECT against the joined link+file view. Caller supplies the
    * WHERE clause (relative to aliases `l` for links and `f` for files) and
    * the bound parameters.
+   *
+   * Throws when the database cannot be opened or the query fails, and logs
+   * nothing: every caller runs it inside its own `safeQuery`, which logs the
+   * failure once and decides between a fallback and a throw. A fallback here
+   * would reach the strict caller as "no such file".
    */
   private async queryJoined(whereClause: string, params: unknown[]): Promise<DocMountFileLinkWithContent[]> {
-    return this.withRawDb(
-      [],
-      (db) => {
-        const sql = `SELECT ${LINK_FILE_COLUMNS} ${LINK_FILE_FROM} ${whereClause}`;
-        const rows = db.prepare(sql).all(...params) as Array<Record<string, unknown>>;
-        return resolveLinkSources(db, rows.map(mapLinkFileRow));
-      },
-      'Error querying joined file links',
-      { whereClause },
-    );
+    const db = await this.ensureRawDb();
+    const rows = db
+      .prepare(`SELECT ${LINK_FILE_COLUMNS} ${LINK_FILE_FROM} ${whereClause}`)
+      .all(...params) as Array<Record<string, unknown>>;
+    return resolveLinkSources(db, rows.map(mapLinkFileRow));
   }
 
 }

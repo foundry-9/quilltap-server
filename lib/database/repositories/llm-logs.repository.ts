@@ -14,12 +14,9 @@
 import { logger } from '@/lib/logger';
 import { LLMLog, LLMLogSchema, LLMLogType } from '@/lib/schemas/types';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
-import { strictRepositoryFailuresActive } from './strict-failures';
 import { TypedQueryFilter, QueryOptions } from '../interfaces';
-import { getRawLLMLogsDatabase, isLLMLogsDegraded } from '../backends/sqlite/llm-logs-client';
 import { requireLLMLogsDb } from '../backends/sqlite/llm-logs-guard';
 import { sqlInList } from '../backends/sqlite/in-list';
-import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Columns stored brotli-compressed (`lib/database/text-compression.ts`).
@@ -457,7 +454,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   // hopeless for a table with hundreds of thousands. Everything below (and
   // `sumTokenUsage` above) runs in SQLite and returns only the rolled-up rows.
   //
-  // They target the dedicated logs DB directly (`getRawLLMLogsDatabase()`),
+  // They target the dedicated logs DB directly (`withRawDb`),
   // NOT `manager.rawQuery`, which addresses the main database.
 
   /**
@@ -465,7 +462,8 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * {@link withRawDb}: `fallback` when the DB is degraded, uninitialized or
    * the query throws. A caller that must tell a failed query from an empty
    * answer (the Almanack) reads inside `withStrictRepositoryFailures`, where
-   * a query that throws keeps throwing.
+   * a query that throws keeps throwing, and so does a database that cannot be
+   * opened.
    */
   private aggregate<R>(
     sql: string,
@@ -484,26 +482,21 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   /**
    * Does the table carry the 4.9 profile-attribution columns yet?
    *
-   * Synchronous, so it reads the raw connection itself rather than through
-   * {@link aggregate}: its caller (the Almanack) branches on the answer
-   * without awaiting. False while the logs database is unavailable, and when
-   * the check fails — except inside `withStrictRepositoryFailures`, where a
-   * failed check throws, so it is not taken for a database without them.
+   * False while the logs database is unavailable, and when the check fails —
+   * except inside `withStrictRepositoryFailures`, where either throws, so it
+   * is not taken for a database without them.
    */
-  hasProfileAttributionColumns(): boolean {
-    if (isLLMLogsDegraded()) return false;
-    const db = getRawLLMLogsDatabase();
-    if (!db) return false;
-    try {
-      const rows = db.prepare(`PRAGMA table_info("llm_logs")`).all() as Array<{ name: string }>;
-      return rows.some(r => r.name === 'connectionProfileId');
-    } catch (error) {
-      logger.warn('LLM logs column check failed', {
-        error: getErrorMessage(error),
-      });
-      if (strictRepositoryFailuresActive()) throw error;
-      return false;
-    }
+  async hasProfileAttributionColumns(): Promise<boolean> {
+    return this.withRawDb<boolean>(
+      false,
+      (db) => {
+        const rows = db.prepare(`PRAGMA table_info("llm_logs")`).all() as Array<{ name: string }>;
+        const present = rows.some(r => r.name === 'connectionProfileId');
+        logger.debug('[LLMLogs] Checked for the profile-attribution columns', { present });
+        return present;
+      },
+      'LLM logs column check failed',
+    );
   }
 
   /**

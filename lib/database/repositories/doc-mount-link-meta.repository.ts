@@ -24,6 +24,10 @@
  * - The backfill migration `copy-file-metadata-beside-links-v1` and restore
  *   write with `INSERT OR IGNORE`.
  *
+ * A read that fails is logged and answers its fallback (`safeQuery`), except
+ * under an `…OrThrow` name and inside `withStrictRepositoryFailures`, where it
+ * throws.
+ *
  * Nothing here deletes. A link's meta and subjects leave with the link,
  * inside `removeLinkTx` / `removeLinksTx` (`doc-mount-file-links.repository.ts`);
  * `addLinkAt` copies the descriptive meta (not `generationKey`, not subjects)
@@ -46,6 +50,7 @@
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { parseJsonOr } from '@/lib/utils/safe-json';
+import { safeQuery } from './safe-query';
 import {
   DocMountLinkMetaSchema,
   DocMountLinkSubjectSchema,
@@ -153,7 +158,9 @@ export class DocMountLinkMetaRepository {
    * reason is logged).
    */
   async findByLinkIds(linkIds: readonly string[]): Promise<Map<string, DocMountLinkMeta>> {
-    return this.readByLinkIds(linkIds, false);
+    const unique = Array.from(new Set(linkIds.filter(Boolean)));
+    if (unique.length === 0) return new Map();
+    return safeQuery(() => this.selectByLinkIds(unique), 'Link meta lookup failed', { context: LOG_CONTEXT, requested: unique.length }, new Map());
   }
 
   /**
@@ -163,32 +170,24 @@ export class DocMountLinkMetaRepository {
    * @throws whatever the read threw
    */
   async findByLinkIdsOrThrow(linkIds: readonly string[]): Promise<Map<string, DocMountLinkMeta>> {
-    return this.readByLinkIds(linkIds, true);
+    const unique = Array.from(new Set(linkIds.filter(Boolean)));
+    if (unique.length === 0) return new Map();
+    return safeQuery(() => this.selectByLinkIds(unique), 'Link meta lookup failed (strict)', { context: LOG_CONTEXT, requested: unique.length });
   }
 
-  private async readByLinkIds(linkIds: readonly string[], strict: boolean): Promise<Map<string, DocMountLinkMeta>> {
+  /** The query behind both; whatever it throws is theirs to answer for. */
+  private async selectByLinkIds(unique: readonly string[]): Promise<Map<string, DocMountLinkMeta>> {
     const out = new Map<string, DocMountLinkMeta>();
-    const unique = Array.from(new Set(linkIds.filter(Boolean)));
-    if (unique.length === 0) return out;
-    try {
-      const db = this.db();
-      const list = sqlInList(unique);
-      const rows = db
-        .prepare(`SELECT * FROM "${META}" WHERE "linkId" IN ${list.sql}`)
-        .all(...list.params) as RawMetaRow[];
-      for (const raw of rows) {
-        const meta = parseMetaRow(raw);
-        if (meta) out.set(meta.linkId, meta);
-      }
-      logger.debug('Read link meta by link ids', { context: LOG_CONTEXT, requested: unique.length, found: out.size });
-    } catch (error) {
-      if (strict) throw error;
-      logger.warn('Link meta lookup failed; answering none', {
-        context: LOG_CONTEXT,
-        requested: unique.length,
-        error: getErrorMessage(error),
-      });
+    const db = this.db();
+    const list = sqlInList(unique);
+    const rows = db
+      .prepare(`SELECT * FROM "${META}" WHERE "linkId" IN ${list.sql}`)
+      .all(...list.params) as RawMetaRow[];
+    for (const raw of rows) {
+      const meta = parseMetaRow(raw);
+      if (meta) out.set(meta.linkId, meta);
     }
+    logger.debug('Read link meta by link ids', { context: LOG_CONTEXT, requested: unique.length, found: out.size });
     return out;
   }
 
@@ -199,24 +198,23 @@ export class DocMountLinkMetaRepository {
    */
   async findByGenerationKey(generationKey: string): Promise<DocMountLinkMeta[]> {
     if (!generationKey) return [];
-    try {
-      const rows = this.db()
-        .prepare(
-          `SELECT m.* FROM "${META}" m JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
-            WHERE m."generationKey" = ?
-            ORDER BY m."createdAt" DESC, m."linkId"`,
-        )
-        .all(generationKey) as RawMetaRow[];
-      const found = rows.map(parseMetaRow).filter((m): m is DocMountLinkMeta => m !== null);
-      logger.debug('Read link meta by generation key', { context: LOG_CONTEXT, found: found.length });
-      return found;
-    } catch (error) {
-      logger.warn('Link meta lookup by generation key failed; answering none', {
-        context: LOG_CONTEXT,
-        error: getErrorMessage(error),
-      });
-      return [];
-    }
+    return safeQuery(
+      async () => {
+        const rows = this.db()
+          .prepare(
+            `SELECT m.* FROM "${META}" m JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
+              WHERE m."generationKey" = ?
+              ORDER BY m."createdAt" DESC, m."linkId"`,
+          )
+          .all(generationKey) as RawMetaRow[];
+        const found = rows.map(parseMetaRow).filter((m): m is DocMountLinkMeta => m !== null);
+        logger.debug('Read link meta by generation key', { context: LOG_CONTEXT, found: found.length });
+        return found;
+      },
+      'Link meta lookup by generation key failed',
+      { context: LOG_CONTEXT },
+      [],
+    );
   }
 
   /** The links filed for one subject (a chat, a message, a character, an item), oldest first. */
@@ -230,31 +228,30 @@ export class DocMountLinkMetaRepository {
    * unreadable table answers an empty map (the reason is logged).
    */
   async findLinksBySubjects(subjectIds: readonly string[]): Promise<Map<string, string[]>> {
-    const out = new Map<string, string[]>();
     const unique = Array.from(new Set(subjectIds.filter(Boolean)));
-    if (unique.length === 0) return out;
-    try {
-      const list = sqlInList(unique);
-      const rows = this.db()
-        .prepare(
-          `SELECT "subjectId", "linkId" FROM "${SUBJECTS}" WHERE "subjectId" IN ${list.sql}
-            ORDER BY "createdAt", "linkId"`,
-        )
-        .all(...list.params) as Array<{ subjectId: string; linkId: string }>;
-      for (const row of rows) {
-        const links = out.get(row.subjectId);
-        if (links) links.push(row.linkId);
-        else out.set(row.subjectId, [row.linkId]);
-      }
-      logger.debug('Read links by subject', { context: LOG_CONTEXT, requested: unique.length, found: out.size });
-    } catch (error) {
-      logger.warn('Link subject lookup failed; answering none', {
-        context: LOG_CONTEXT,
-        requested: unique.length,
-        error: getErrorMessage(error),
-      });
-    }
-    return out;
+    if (unique.length === 0) return new Map();
+    return safeQuery(
+      async () => {
+        const out = new Map<string, string[]>();
+        const list = sqlInList(unique);
+        const rows = this.db()
+          .prepare(
+            `SELECT "subjectId", "linkId" FROM "${SUBJECTS}" WHERE "subjectId" IN ${list.sql}
+              ORDER BY "createdAt", "linkId"`,
+          )
+          .all(...list.params) as Array<{ subjectId: string; linkId: string }>;
+        for (const row of rows) {
+          const links = out.get(row.subjectId);
+          if (links) links.push(row.linkId);
+          else out.set(row.subjectId, [row.linkId]);
+        }
+        logger.debug('Read links by subject', { context: LOG_CONTEXT, requested: unique.length, found: out.size });
+        return out;
+      },
+      'Link subject lookup failed',
+      { context: LOG_CONTEXT, requested: unique.length },
+      new Map(),
+    );
   }
 
   /**
@@ -264,7 +261,9 @@ export class DocMountLinkMetaRepository {
    * An unreadable table answers an empty map (the reason is logged).
    */
   async findSubjectsByLinkIds(linkIds: readonly string[]): Promise<Map<string, string[]>> {
-    return this.readSubjectsByLinkIds(linkIds, false);
+    const unique = Array.from(new Set(linkIds.filter(Boolean)));
+    if (unique.length === 0) return new Map();
+    return safeQuery(() => this.selectSubjectsByLinkIds(unique), 'Subject lookup by link failed', { context: LOG_CONTEXT, requested: unique.length }, new Map());
   }
 
   /**
@@ -274,35 +273,27 @@ export class DocMountLinkMetaRepository {
    * @throws whatever the read threw
    */
   async findSubjectsByLinkIdsOrThrow(linkIds: readonly string[]): Promise<Map<string, string[]>> {
-    return this.readSubjectsByLinkIds(linkIds, true);
+    const unique = Array.from(new Set(linkIds.filter(Boolean)));
+    if (unique.length === 0) return new Map();
+    return safeQuery(() => this.selectSubjectsByLinkIds(unique), 'Subject lookup by link failed (strict)', { context: LOG_CONTEXT, requested: unique.length });
   }
 
-  private async readSubjectsByLinkIds(linkIds: readonly string[], strict: boolean): Promise<Map<string, string[]>> {
+  /** The query behind both; whatever it throws is theirs to answer for. */
+  private async selectSubjectsByLinkIds(unique: readonly string[]): Promise<Map<string, string[]>> {
     const out = new Map<string, string[]>();
-    const unique = Array.from(new Set(linkIds.filter(Boolean)));
-    if (unique.length === 0) return out;
-    try {
-      const list = sqlInList(unique);
-      const rows = this.db()
-        .prepare(
-          `SELECT "linkId", "subjectId" FROM "${SUBJECTS}" WHERE "linkId" IN ${list.sql}
-            ORDER BY "createdAt", "subjectId"`,
-        )
-        .all(...list.params) as Array<{ linkId: string; subjectId: string }>;
-      for (const row of rows) {
-        const subjects = out.get(row.linkId);
-        if (subjects) subjects.push(row.subjectId);
-        else out.set(row.linkId, [row.subjectId]);
-      }
-      logger.debug('Read subjects by link', { context: LOG_CONTEXT, requested: unique.length, found: out.size });
-    } catch (error) {
-      if (strict) throw error;
-      logger.warn('Subject lookup by link failed; answering none', {
-        context: LOG_CONTEXT,
-        requested: unique.length,
-        error: getErrorMessage(error),
-      });
+    const list = sqlInList(unique);
+    const rows = this.db()
+      .prepare(
+        `SELECT "linkId", "subjectId" FROM "${SUBJECTS}" WHERE "linkId" IN ${list.sql}
+          ORDER BY "createdAt", "subjectId"`,
+      )
+      .all(...list.params) as Array<{ linkId: string; subjectId: string }>;
+    for (const row of rows) {
+      const subjects = out.get(row.linkId);
+      if (subjects) subjects.push(row.subjectId);
+      else out.set(row.linkId, [row.subjectId]);
     }
+    logger.debug('Read subjects by link', { context: LOG_CONTEXT, requested: unique.length, found: out.size });
     return out;
   }
 
@@ -314,25 +305,23 @@ export class DocMountLinkMetaRepository {
    */
   async findByTag(tagId: string): Promise<DocMountLinkMeta[]> {
     if (!tagId) return [];
-    try {
-      const rows = this.db()
-        .prepare(
-          `SELECT m.* FROM "${META}" m JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
-            WHERE EXISTS (SELECT 1 FROM json_each(m."tags") t WHERE t.value = ?)
-            ORDER BY m."createdAt" DESC, m."linkId"`,
-        )
-        .all(tagId) as RawMetaRow[];
-      const found = rows.map(parseMetaRow).filter((m): m is DocMountLinkMeta => m !== null);
-      logger.debug('Read link meta by tag', { context: LOG_CONTEXT, tagId, found: found.length });
-      return found;
-    } catch (error) {
-      logger.warn('Link meta lookup by tag failed; answering none', {
-        context: LOG_CONTEXT,
-        tagId,
-        error: getErrorMessage(error),
-      });
-      return [];
-    }
+    return safeQuery(
+      async () => {
+        const rows = this.db()
+          .prepare(
+            `SELECT m.* FROM "${META}" m JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
+              WHERE EXISTS (SELECT 1 FROM json_each(m."tags") t WHERE t.value = ?)
+              ORDER BY m."createdAt" DESC, m."linkId"`,
+          )
+          .all(tagId) as RawMetaRow[];
+        const found = rows.map(parseMetaRow).filter((m): m is DocMountLinkMeta => m !== null);
+        logger.debug('Read link meta by tag', { context: LOG_CONTEXT, tagId, found: found.length });
+        return found;
+      },
+      'Link meta lookup by tag failed',
+      { context: LOG_CONTEXT, tagId },
+      [],
+    );
   }
 
   /**
@@ -341,28 +330,28 @@ export class DocMountLinkMetaRepository {
    * Empty when the tables cannot be read (the reason is logged).
    */
   async findTagUsageCounts(): Promise<Map<string, number>> {
-    const out = new Map<string, number>();
-    try {
-      const rows = this.db()
-        .prepare(
-          `SELECT t.value AS "tagId", COUNT(DISTINCT m."linkId") AS "n"
-             FROM "${META}" m
-             JOIN "doc_mount_file_links" l ON l."id" = m."linkId",
-                  json_each(m."tags") t
-            GROUP BY t.value`,
-        )
-        .all() as Array<{ tagId: unknown; n: number }>;
-      for (const row of rows) {
-        if (typeof row.tagId === 'string' && row.tagId) out.set(row.tagId, Number(row.n) || 0);
-      }
-      logger.debug('Read tag usage across link meta', { context: LOG_CONTEXT, tags: out.size });
-    } catch (error) {
-      logger.warn('Tag usage lookup over link meta failed; answering none', {
-        context: LOG_CONTEXT,
-        error: getErrorMessage(error),
-      });
-    }
-    return out;
+    return safeQuery(
+      async () => {
+        const out = new Map<string, number>();
+        const rows = this.db()
+          .prepare(
+            `SELECT t.value AS "tagId", COUNT(DISTINCT m."linkId") AS "n"
+               FROM "${META}" m
+               JOIN "doc_mount_file_links" l ON l."id" = m."linkId",
+                    json_each(m."tags") t
+              GROUP BY t.value`,
+          )
+          .all() as Array<{ tagId: unknown; n: number }>;
+        for (const row of rows) {
+          if (typeof row.tagId === 'string' && row.tagId) out.set(row.tagId, Number(row.n) || 0);
+        }
+        logger.debug('Read tag usage across link meta', { context: LOG_CONTEXT, tags: out.size });
+        return out;
+      },
+      'Tag usage lookup over link meta failed',
+      { context: LOG_CONTEXT },
+      new Map(),
+    );
   }
 
   /**
@@ -372,24 +361,23 @@ export class DocMountLinkMetaRepository {
    * Empty when none, or when the tables cannot be read (the reason is logged).
    */
   async findGeneratedImages(): Promise<DocMountLinkMeta[]> {
-    try {
-      const rows = this.db()
-        .prepare(
-          `SELECT m.* FROM "${META}" m JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
-            WHERE m."source" = 'GENERATED' AND m."category" = 'IMAGE'
-            ORDER BY m."createdAt" DESC, m."linkId"`,
-        )
-        .all() as RawMetaRow[];
-      const found = rows.map(parseMetaRow).filter((m): m is DocMountLinkMeta => m !== null);
-      logger.debug('Read generated picture meta', { context: LOG_CONTEXT, found: found.length });
-      return found;
-    } catch (error) {
-      logger.warn('Generated picture meta lookup failed; answering none', {
-        context: LOG_CONTEXT,
-        error: getErrorMessage(error),
-      });
-      return [];
-    }
+    return safeQuery(
+      async () => {
+        const rows = this.db()
+          .prepare(
+            `SELECT m.* FROM "${META}" m JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
+              WHERE m."source" = 'GENERATED' AND m."category" = 'IMAGE'
+              ORDER BY m."createdAt" DESC, m."linkId"`,
+          )
+          .all() as RawMetaRow[];
+        const found = rows.map(parseMetaRow).filter((m): m is DocMountLinkMeta => m !== null);
+        logger.debug('Read generated picture meta', { context: LOG_CONTEXT, found: found.length });
+        return found;
+      },
+      'Generated picture meta lookup failed',
+      { context: LOG_CONTEXT },
+      [],
+    );
   }
 
   /**
@@ -401,7 +389,9 @@ export class DocMountLinkMetaRepository {
   async findInMountPoints(
     mountPointIds: readonly string[],
   ): Promise<Array<{ mountPointId: string; meta: DocMountLinkMeta }>> {
-    return this.readInMountPoints(mountPointIds, false);
+    const unique = Array.from(new Set(mountPointIds.filter(Boolean)));
+    if (unique.length === 0) return [];
+    return safeQuery(() => this.selectInMountPoints(unique), 'Link meta lookup by store failed', { context: LOG_CONTEXT, stores: unique.length }, []);
   }
 
   /**
@@ -413,41 +403,29 @@ export class DocMountLinkMetaRepository {
   async findInMountPointsOrThrow(
     mountPointIds: readonly string[],
   ): Promise<Array<{ mountPointId: string; meta: DocMountLinkMeta }>> {
-    return this.readInMountPoints(mountPointIds, true);
-  }
-
-  private async readInMountPoints(
-    mountPointIds: readonly string[],
-    strict: boolean,
-  ): Promise<Array<{ mountPointId: string; meta: DocMountLinkMeta }>> {
     const unique = Array.from(new Set(mountPointIds.filter(Boolean)));
     if (unique.length === 0) return [];
-    try {
-      const list = sqlInList(unique);
-      const rows = this.db()
-        .prepare(
-          `SELECT m.*, l."mountPointId" AS "__mountPointId" FROM "${META}" m
-             JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
-            WHERE l."mountPointId" IN ${list.sql}
-            ORDER BY m."createdAt" DESC, m."linkId"`,
-        )
-        .all(...list.params) as Array<RawMetaRow & { __mountPointId: string }>;
-      const out: Array<{ mountPointId: string; meta: DocMountLinkMeta }> = [];
-      for (const { __mountPointId, ...raw } of rows) {
-        const meta = parseMetaRow(raw);
-        if (meta) out.push({ mountPointId: __mountPointId, meta });
-      }
-      logger.debug('Read link meta by store', { context: LOG_CONTEXT, stores: unique.length, found: out.length });
-      return out;
-    } catch (error) {
-      if (strict) throw error;
-      logger.warn('Link meta lookup by store failed; answering none', {
-        context: LOG_CONTEXT,
-        stores: unique.length,
-        error: getErrorMessage(error),
-      });
-      return [];
+    return safeQuery(() => this.selectInMountPoints(unique), 'Link meta lookup by store failed (strict)', { context: LOG_CONTEXT, stores: unique.length });
+  }
+
+  /** The query behind both; whatever it throws is theirs to answer for. */
+  private async selectInMountPoints(unique: readonly string[]): Promise<Array<{ mountPointId: string; meta: DocMountLinkMeta }>> {
+    const list = sqlInList(unique);
+    const rows = this.db()
+      .prepare(
+        `SELECT m.*, l."mountPointId" AS "__mountPointId" FROM "${META}" m
+           JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
+          WHERE l."mountPointId" IN ${list.sql}
+          ORDER BY m."createdAt" DESC, m."linkId"`,
+      )
+      .all(...list.params) as Array<RawMetaRow & { __mountPointId: string }>;
+    const out: Array<{ mountPointId: string; meta: DocMountLinkMeta }> = [];
+    for (const { __mountPointId, ...raw } of rows) {
+      const meta = parseMetaRow(raw);
+      if (meta) out.push({ mountPointId: __mountPointId, meta });
     }
+    logger.debug('Read link meta by store', { context: LOG_CONTEXT, stores: unique.length, found: out.length });
+    return out;
   }
 
   /**
@@ -464,29 +442,27 @@ export class DocMountLinkMetaRepository {
   ): Promise<Array<{ sha256: string; linkId: string; generationModeration: string }>> {
     const unique = Array.from(new Set(sha256s.filter(Boolean)));
     if (unique.length === 0 || moderations.length === 0) return [];
-    try {
-      const shas = sqlInList(unique);
-      const mods = sqlInList(Array.from(new Set(moderations)));
-      const rows = this.db()
-        .prepare(
-          `SELECT f."sha256" AS "sha256", m."linkId" AS "linkId", m."generationModeration" AS "generationModeration"
-             FROM "${META}" m
-             JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
-             JOIN "doc_mount_files" f ON f."id" = l."fileId"
-            WHERE f."sha256" IN ${shas.sql} AND m."generationModeration" IN ${mods.sql}
-            ORDER BY m."createdAt", m."linkId"`,
-        )
-        .all(...shas.params, ...mods.params) as Array<{ sha256: string; linkId: string; generationModeration: string }>;
-      logger.debug('Read moderation verdicts by content hash', { context: LOG_CONTEXT, asked: unique.length, found: rows.length });
-      return rows;
-    } catch (error) {
-      logger.warn('Moderation lookup by content hash failed; answering none', {
-        context: LOG_CONTEXT,
-        asked: unique.length,
-        error: getErrorMessage(error),
-      });
-      return [];
-    }
+    return safeQuery(
+      async () => {
+        const shas = sqlInList(unique);
+        const mods = sqlInList(Array.from(new Set(moderations)));
+        const rows = this.db()
+          .prepare(
+            `SELECT f."sha256" AS "sha256", m."linkId" AS "linkId", m."generationModeration" AS "generationModeration"
+               FROM "${META}" m
+               JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
+               JOIN "doc_mount_files" f ON f."id" = l."fileId"
+              WHERE f."sha256" IN ${shas.sql} AND m."generationModeration" IN ${mods.sql}
+              ORDER BY m."createdAt", m."linkId"`,
+          )
+          .all(...shas.params, ...mods.params) as Array<{ sha256: string; linkId: string; generationModeration: string }>;
+        logger.debug('Read moderation verdicts by content hash', { context: LOG_CONTEXT, asked: unique.length, found: rows.length });
+        return rows;
+      },
+      'Moderation lookup by content hash failed',
+      { context: LOG_CONTEXT, asked: unique.length },
+      [],
+    );
   }
 
   // ==========================================================================

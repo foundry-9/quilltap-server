@@ -18,6 +18,9 @@
  *   - Metadata-only reads (findByFileId, listByMountPoint) — cheap.
  *   - readData() — only when serving bytes to a client or tool.
  *
+ * A read that fails is logged and answers its fallback (`safeQuery`), except
+ * inside `withStrictRepositoryFailures`, where it throws.
+ *
  * Nothing here deletes. A blob leaves with its link, through the link
  * repository's `removeLinkTx` (`deleteWithGC`, or the document core's
  * `deleteDocument` above it), which collects the bytes once no link is left.
@@ -30,6 +33,7 @@ import { pathEquals, toldError } from './doc-mount-link-projection';
 import { LIKE_ESCAPE_CHAR, escapeLikeLiteral } from './like-escape';
 import { getRepositories } from '@/lib/repositories/locator';
 import { getErrorMessage } from '@/lib/error-utils';
+import { safeQuery } from './safe-query';
 
 /**
  * Joined view: a blob row with the link metadata callers need to know where
@@ -224,32 +228,33 @@ export class DocMountBlobsRepository {
   }
 
   async findById(id: string): Promise<DocMountBlobMetadata | null> {
-    try {
-      const row = this.db().prepare(
-        `SELECT id, fileId, sha256, sizeBytes, storedMimeType, createdAt, updatedAt
-         FROM "${TABLE}" WHERE id = ?`
-      ).get(id) as Record<string, unknown> | undefined;
-      return row ? rowToMetadata(row) : null;
-    } catch (error) {
-      logger.warn('Failed to find blob by id', { id, error: getErrorMessage(error) });
-      return null;
-    }
+    return safeQuery(
+      async () => {
+        const row = this.db().prepare(
+          `SELECT id, fileId, sha256, sizeBytes, storedMimeType, createdAt, updatedAt
+           FROM "${TABLE}" WHERE id = ?`
+        ).get(id) as Record<string, unknown> | undefined;
+        return row ? rowToMetadata(row) : null;
+      },
+      'Failed to find blob by id',
+      { id },
+      null,
+    );
   }
 
   async findByFileId(fileId: string): Promise<DocMountBlobMetadata | null> {
-    try {
-      const row = this.db().prepare(
-        `SELECT id, fileId, sha256, sizeBytes, storedMimeType, createdAt, updatedAt
-         FROM "${TABLE}" WHERE fileId = ?`
-      ).get(fileId) as Record<string, unknown> | undefined;
-      return row ? rowToMetadata(row) : null;
-    } catch (error) {
-      logger.warn('Failed to find blob by fileId', {
-        fileId,
-        error: getErrorMessage(error),
-      });
-      return null;
-    }
+    return safeQuery(
+      async () => {
+        const row = this.db().prepare(
+          `SELECT id, fileId, sha256, sizeBytes, storedMimeType, createdAt, updatedAt
+           FROM "${TABLE}" WHERE fileId = ?`
+        ).get(fileId) as Record<string, unknown> | undefined;
+        return row ? rowToMetadata(row) : null;
+      },
+      'Failed to find blob by fileId',
+      { fileId },
+      null,
+    );
   }
 
   /**
@@ -258,33 +263,31 @@ export class DocMountBlobsRepository {
    * reference, not a blob row).
    */
   async readData(id: string): Promise<Buffer | null> {
-    try {
-      const row = this.db().prepare(
-        `SELECT data FROM "${TABLE}" WHERE id = ?`
-      ).get(id) as { data: Buffer } | undefined;
-      return row ? row.data : null;
-    } catch (error) {
-      logger.warn('Failed to read blob data', {
-        id,
-        error: getErrorMessage(error),
-      });
-      return null;
-    }
+    return safeQuery(
+      async () => {
+        const row = this.db().prepare(
+          `SELECT data FROM "${TABLE}" WHERE id = ?`
+        ).get(id) as { data: Buffer } | undefined;
+        return row ? row.data : null;
+      },
+      'Failed to read blob data',
+      { id },
+      null,
+    );
   }
 
   async readDataByFileId(fileId: string): Promise<Buffer | null> {
-    try {
-      const row = this.db().prepare(
-        `SELECT data FROM "${TABLE}" WHERE fileId = ?`
-      ).get(fileId) as { data: Buffer } | undefined;
-      return row ? row.data : null;
-    } catch (error) {
-      logger.warn('Failed to read blob data by fileId', {
-        fileId,
-        error: getErrorMessage(error),
-      });
-      return null;
-    }
+    return safeQuery(
+      async () => {
+        const row = this.db().prepare(
+          `SELECT data FROM "${TABLE}" WHERE fileId = ?`
+        ).get(fileId) as { data: Buffer } | undefined;
+        return row ? row.data : null;
+      },
+      'Failed to read blob data by fileId',
+      { fileId },
+      null,
+    );
   }
 
   /**
@@ -346,21 +349,19 @@ export class DocMountBlobsRepository {
     mountPointId: string,
     relativePath: string
   ): Promise<DocMountBlobWithLink | null> {
-    try {
-      const db = this.db();
-      const row = db.prepare(
-        `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM}
-         WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}`
-      ).get(mountPointId, relativePath) as DocMountBlobWithLink | undefined;
-      return row ? asRead(row) : null;
-    } catch (error) {
-      logger.warn('Failed to find blob by path', {
-        mountPointId,
-        relativePath,
-        error: getErrorMessage(error),
-      });
-      return null;
-    }
+    return safeQuery(
+      async () => {
+        const db = this.db();
+        const row = db.prepare(
+          `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM}
+           WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}`
+        ).get(mountPointId, relativePath) as DocMountBlobWithLink | undefined;
+        return row ? asRead(row) : null;
+      },
+      'Failed to find blob by path',
+      { mountPointId, relativePath },
+      null,
+    );
   }
 
   /**
@@ -368,18 +369,17 @@ export class DocMountBlobsRepository {
    * the link is gone or carries no blob bytes.
    */
   async findByLinkId(linkId: string): Promise<DocMountBlobWithLink | null> {
-    try {
-      const row = this.db().prepare(
-        `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM} WHERE l.id = ?`
-      ).get(linkId) as DocMountBlobWithLink | undefined;
-      return row ? asRead(row) : null;
-    } catch (error) {
-      logger.warn('Failed to find blob by link id', {
-        linkId,
-        error: getErrorMessage(error),
-      });
-      return null;
-    }
+    return safeQuery(
+      async () => {
+        const row = this.db().prepare(
+          `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM} WHERE l.id = ?`
+        ).get(linkId) as DocMountBlobWithLink | undefined;
+        return row ? asRead(row) : null;
+      },
+      'Failed to find blob by link id',
+      { linkId },
+      null,
+    );
   }
 
   /**
@@ -392,32 +392,31 @@ export class DocMountBlobsRepository {
     mountPointId: string,
     options: { folder?: string } = {}
   ): Promise<DocMountBlobWithLink[]> {
-    try {
-      const db = this.db();
-      const baseSelect = `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM} WHERE l.mountPointId = ?`;
+    return safeQuery(
+      async () => {
+        const db = this.db();
+        const baseSelect = `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM} WHERE l.mountPointId = ?`;
 
-      let rows: DocMountBlobWithLink[];
-      if (options.folder !== undefined) {
-        // The folder is a literal prefix: `_` and `%` in its name are
-        // characters, not wildcards (`my_photos` must not list `myXphotos/`).
-        const folderPrefix = options.folder.endsWith('/') ? options.folder : `${options.folder}/`;
-        rows = db.prepare(
-          `${baseSelect} AND l.relativePath LIKE ? ESCAPE '${LIKE_ESCAPE_CHAR}' ORDER BY l.relativePath ASC`
-        ).all(mountPointId, `${escapeLikeLiteral(folderPrefix)}%`) as DocMountBlobWithLink[];
-        logger.debug('Listed blobs under a folder', { mountPointId, folder: options.folder, count: rows.length });
-      } else {
-        rows = db.prepare(
-          `${baseSelect} ORDER BY l.relativePath ASC`
-        ).all(mountPointId) as DocMountBlobWithLink[];
-      }
-      return rows.map(asRead);
-    } catch (error) {
-      logger.warn('Failed to list blobs by mount point', {
-        mountPointId,
-        error: getErrorMessage(error),
-      });
-      return [];
-    }
+        let rows: DocMountBlobWithLink[];
+        if (options.folder !== undefined) {
+          // The folder is a literal prefix: `_` and `%` in its name are
+          // characters, not wildcards (`my_photos` must not list `myXphotos/`).
+          const folderPrefix = options.folder.endsWith('/') ? options.folder : `${options.folder}/`;
+          rows = db.prepare(
+            `${baseSelect} AND l.relativePath LIKE ? ESCAPE '${LIKE_ESCAPE_CHAR}' ORDER BY l.relativePath ASC`
+          ).all(mountPointId, `${escapeLikeLiteral(folderPrefix)}%`) as DocMountBlobWithLink[];
+          logger.debug('Listed blobs under a folder', { mountPointId, folder: options.folder, count: rows.length });
+        } else {
+          rows = db.prepare(
+            `${baseSelect} ORDER BY l.relativePath ASC`
+          ).all(mountPointId) as DocMountBlobWithLink[];
+        }
+        return rows.map(asRead);
+      },
+      'Failed to list blobs by mount point',
+      { mountPointId },
+      [],
+    );
   }
 
   /**
@@ -431,25 +430,24 @@ export class DocMountBlobsRepository {
    */
   async listUnextractedByExtensions(extensions: string[]): Promise<DocMountBlobWithLink[]> {
     if (extensions.length === 0) return [];
-    try {
-      const likes = extensions.map(() => 'LOWER(l.relativePath) LIKE ?').join(' OR ');
-      const rows = this.db().prepare(
-        `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM}
-         JOIN doc_mount_points m ON m.id = l.mountPointId
-         JOIN doc_mount_files f ON f.id = l.fileId
-         WHERE (m.mountType = 'database' OR f.source = 'database')
-           AND COALESCE(l.extractionStatus, 'none') = 'none' AND (${likes})
-         ORDER BY l.mountPointId, l.relativePath`
-      ).all(...extensions.map(ext => `%${ext.toLowerCase()}`)) as DocMountBlobWithLink[];
-      logger.debug('Listed the uploads whose text was never extracted', { count: rows.length });
-      return rows.map(asRead);
-    } catch (error) {
-      logger.warn('Failed to list unextracted blobs', {
-        extensions,
-        error: getErrorMessage(error),
-      });
-      return [];
-    }
+    return safeQuery(
+      async () => {
+        const likes = extensions.map(() => 'LOWER(l.relativePath) LIKE ?').join(' OR ');
+        const rows = this.db().prepare(
+          `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM}
+           JOIN doc_mount_points m ON m.id = l.mountPointId
+           JOIN doc_mount_files f ON f.id = l.fileId
+           WHERE (m.mountType = 'database' OR f.source = 'database')
+             AND COALESCE(l.extractionStatus, 'none') = 'none' AND (${likes})
+           ORDER BY l.mountPointId, l.relativePath`
+        ).all(...extensions.map(ext => `%${ext.toLowerCase()}`)) as DocMountBlobWithLink[];
+        logger.debug('Listed the uploads whose text was never extracted', { count: rows.length });
+        return rows.map(asRead);
+      },
+      'Failed to list unextracted blobs',
+      { extensions },
+      [],
+    );
   }
 
   /**
@@ -458,22 +456,24 @@ export class DocMountBlobsRepository {
    * database-backed store the rescan picks such a file up.
    */
   async listExtractedWithoutChunks(): Promise<DocMountBlobWithLink[]> {
-    try {
-      const rows = this.db().prepare(
-        `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM}
-         JOIN doc_mount_points m ON m.id = l.mountPointId
-         JOIN doc_mount_files f ON f.id = l.fileId
-         WHERE m.mountType <> 'database' AND f.source = 'database'
-           AND l.extractionStatus = 'converted' AND l.chunkCount = 0
-           AND l.extractedText IS NOT NULL
-         ORDER BY l.mountPointId, l.relativePath`
-      ).all() as DocMountBlobWithLink[];
-      logger.debug('Listed the uploads with extracted text and no chunks', { count: rows.length });
-      return rows.map(asRead);
-    } catch (error) {
-      logger.warn('Failed to list uploads with extracted text and no chunks', { error: getErrorMessage(error) });
-      return [];
-    }
+    return safeQuery(
+      async () => {
+        const rows = this.db().prepare(
+          `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM}
+           JOIN doc_mount_points m ON m.id = l.mountPointId
+           JOIN doc_mount_files f ON f.id = l.fileId
+           WHERE m.mountType <> 'database' AND f.source = 'database'
+             AND l.extractionStatus = 'converted' AND l.chunkCount = 0
+             AND l.extractedText IS NOT NULL
+           ORDER BY l.mountPointId, l.relativePath`
+        ).all() as DocMountBlobWithLink[];
+        logger.debug('Listed the uploads with extracted text and no chunks', { count: rows.length });
+        return rows.map(asRead);
+      },
+      'Failed to list uploads with extracted text and no chunks',
+      {},
+      [],
+    );
   }
 
   /**

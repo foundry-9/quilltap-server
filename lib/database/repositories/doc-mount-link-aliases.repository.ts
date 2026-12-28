@@ -17,6 +17,9 @@
  * the picture's new link. The boot step, restore and the backup read the
  * whole table.
  *
+ * A lookup that fails is logged and answers "no alias" (`safeQuery`), except
+ * inside `withStrictRepositoryFailures`, where it throws.
+ *
  * Nothing here deletes. A link's aliases leave with the link, inside
  * `removeLinkTx` / `removeLinksTx` (`doc-mount-file-links.repository.ts`);
  * a replace-mode restore and "delete all data" empty the table with the other
@@ -30,6 +33,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { safeQuery } from './safe-query';
 import {
   DocMountLinkAliasSchema,
   type DocMountLinkAlias,
@@ -104,20 +108,18 @@ export class DocMountLinkAliasesRepository {
    * link still exists is the caller's to check.
    */
   async findLinkIdByLegacyFileId(legacyFileId: string): Promise<string | null> {
-    try {
-      const row = this.db()
-        .prepare(`SELECT "linkId" FROM "${TABLE}" WHERE "legacyFileId" = ?`)
-        .get(legacyFileId) as { linkId: string } | undefined;
-      logger.debug('Looked up a link alias', { context: LOG_CONTEXT, legacyFileId, found: !!row });
-      return row?.linkId ?? null;
-    } catch (error) {
-      logger.warn('Link alias lookup failed; answering no alias', {
-        context: LOG_CONTEXT,
-        legacyFileId,
-        error: getErrorMessage(error),
-      });
-      return null;
-    }
+    return safeQuery(
+      async () => {
+        const row = this.db()
+          .prepare(`SELECT "linkId" FROM "${TABLE}" WHERE "legacyFileId" = ?`)
+          .get(legacyFileId) as { linkId: string } | undefined;
+        logger.debug('Looked up a link alias', { context: LOG_CONTEXT, legacyFileId, found: !!row });
+        return row?.linkId ?? null;
+      },
+      'Link alias lookup failed',
+      { context: LOG_CONTEXT, legacyFileId },
+      null,
+    );
   }
 
   /**
@@ -129,34 +131,33 @@ export class DocMountLinkAliasesRepository {
    * (the reason is logged), so the reference names nothing.
    */
   async findLinkIdsByLegacyFileIds(legacyFileIds: readonly string[]): Promise<Map<string, string>> {
-    const out = new Map<string, string>();
     const unique = Array.from(new Set(legacyFileIds.filter(Boolean)));
-    if (unique.length === 0) return out;
-    try {
-      const db = this.db();
-      // SQLite's bound-parameter limit is well above any item's picture count,
-      // but a caller may hand a whole gallery: read in slices.
-      const SLICE = 500;
-      for (let i = 0; i < unique.length; i += SLICE) {
-        const slice = unique.slice(i, i + SLICE);
-        const rows = db
-          .prepare(
-            `SELECT a."legacyFileId", a."linkId"
-               FROM "${TABLE}" a JOIN "doc_mount_file_links" l ON l."id" = a."linkId"
-              WHERE a."legacyFileId" IN (${slice.map(() => '?').join(', ')})`,
-          )
-          .all(...slice) as Array<{ legacyFileId: string; linkId: string }>;
-        for (const row of rows) out.set(row.legacyFileId, row.linkId);
-      }
-      logger.debug('Looked up link aliases in a batch', { context: LOG_CONTEXT, requested: unique.length, found: out.size });
-    } catch (error) {
-      logger.warn('Batched link alias lookup failed; answering no aliases', {
-        context: LOG_CONTEXT,
-        requested: unique.length,
-        error: getErrorMessage(error),
-      });
-    }
-    return out;
+    if (unique.length === 0) return new Map();
+    return safeQuery(
+      async () => {
+        const out = new Map<string, string>();
+        const db = this.db();
+        // SQLite's bound-parameter limit is well above any item's picture count,
+        // but a caller may hand a whole gallery: read in slices.
+        const SLICE = 500;
+        for (let i = 0; i < unique.length; i += SLICE) {
+          const slice = unique.slice(i, i + SLICE);
+          const rows = db
+            .prepare(
+              `SELECT a."legacyFileId", a."linkId"
+                 FROM "${TABLE}" a JOIN "doc_mount_file_links" l ON l."id" = a."linkId"
+                WHERE a."legacyFileId" IN (${slice.map(() => '?').join(', ')})`,
+            )
+            .all(...slice) as Array<{ legacyFileId: string; linkId: string }>;
+          for (const row of rows) out.set(row.legacyFileId, row.linkId);
+        }
+        logger.debug('Looked up link aliases in a batch', { context: LOG_CONTEXT, requested: unique.length, found: out.size });
+        return out;
+      },
+      'Batched link alias lookup failed',
+      { context: LOG_CONTEXT, requested: unique.length },
+      new Map(),
+    );
   }
 
   /**
@@ -167,20 +168,18 @@ export class DocMountLinkAliasesRepository {
    * picture's new link (`carryItemImages`, `lib/wardrobe/item-images.ts`).
    */
   async findLegacyFileIdsByLinkId(linkId: string): Promise<string[]> {
-    try {
-      const rows = this.db()
-        .prepare(`SELECT "legacyFileId" FROM "${TABLE}" WHERE "linkId" = ? ORDER BY "createdAt", "legacyFileId"`)
-        .all(linkId) as Array<{ legacyFileId: string }>;
-      logger.debug('Looked up the retired ids of a link', { context: LOG_CONTEXT, linkId, found: rows.length });
-      return rows.map(r => r.legacyFileId);
-    } catch (error) {
-      logger.warn('Reverse link alias lookup failed; answering none', {
-        context: LOG_CONTEXT,
-        linkId,
-        error: getErrorMessage(error),
-      });
-      return [];
-    }
+    return safeQuery(
+      async () => {
+        const rows = this.db()
+          .prepare(`SELECT "legacyFileId" FROM "${TABLE}" WHERE "linkId" = ? ORDER BY "createdAt", "legacyFileId"`)
+          .all(linkId) as Array<{ legacyFileId: string }>;
+        logger.debug('Looked up the retired ids of a link', { context: LOG_CONTEXT, linkId, found: rows.length });
+        return rows.map(r => r.legacyFileId);
+      },
+      'Reverse link alias lookup failed',
+      { context: LOG_CONTEXT, linkId },
+      [],
+    );
   }
 
   /**

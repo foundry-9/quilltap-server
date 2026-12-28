@@ -291,8 +291,9 @@ describe('DocMountLinkMetaRepository: the Phase 8 readers', () => {
   });
 
   it('answers none, logged, when a join cannot be read', async () => {
+    const logged = jest.spyOn(logger, 'error').mockImplementation(() => logger);
     db.exec('DROP TABLE doc_mount_files');
     expect(await repo.findModerationBySha256s(['e'.repeat(64)], ['uncensored-routed'])).toEqual([]);
-    expect(logger.warn).toHaveBeenCalled();
+    expect(logged).toHaveBeenCalledWith('Moderation lookup by content hash failed', expect.objectContaining({ asked: 1 }));
   });
 });

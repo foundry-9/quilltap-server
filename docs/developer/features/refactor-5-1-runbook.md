@@ -100,7 +100,7 @@ The high-severity faults that need nothing built and stop for nobody, with one r
 
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
-| S1.P1 | The strict reads that exist are strict |  | B |  | L002 | |
+| S1.P1 | The strict reads that exist are strict |  | B |  | #1170 (L002) | 2026-12-28 |
 | S1.P3 | Memories are not wiped or passed on a doubt |  | B |  | L001, L012, L029 | |
 | S2.P22 | A tool does not write over a sheet or a state it could not read |  | B |  | L034, L036 | |
 | S4.P27 | A tool does not write over a file the turn is still moving or deleting |  | B |  | L056, L057 | |

@@ -28,7 +28,9 @@
  * - `withRawDb(fallback, fn, …)` is the one preamble for raw SQL: it applies
  *   the degraded / uninitialized guard (returning `fallback` quietly, as the
  *   hand-rolled `if (!db) return` sites did), ensures the table, and runs
- *   `fn` inside `safeQuery`.
+ *   `fn` inside `safeQuery`. In `'rethrow'` mode, and inside
+ *   `withStrictRepositoryFailures`, both failures throw: a database that
+ *   cannot be opened is no more "nothing there" than a query that fails.
  * - `ensureRawDb()` is `withRawDb` without the fallback — the connection or
  *   a throw — for writers that must fail loudly when the database is gone.
  * - `verifyStructure()` is the boot-time check (bug 176): the same ensure a
@@ -54,6 +56,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { findTableShapeProblem } from '../table-shape';
 import { isReadOnlyHandle } from './mount-index-case-repair';
 import { sqlInList } from '../backends/sqlite/in-list';
+import { strictRepositoryFailuresActive } from './strict-failures';
 
 /** The dedicated databases a repository can live in — everything but main. */
 export type DedicatedDbTarget = Exclude<RepositoryDbTarget, 'main'>;
@@ -84,9 +87,9 @@ export interface DedicatedDbOptions {
 }
 
 /**
- * How {@link AbstractDedicatedDbRepository.withRawDb} treats an error thrown
- * by the query itself (the guard always answers with the fallback):
- * `'fallback'` logs and returns the fallback, `'rethrow'` logs and rethrows.
+ * How {@link AbstractDedicatedDbRepository.withRawDb} treats a failure, of the
+ * query or of opening the database: `'fallback'` logs and returns the
+ * fallback (unless a strict scope is open), `'rethrow'` logs and rethrows.
  */
 export type RawDbFailureMode = 'fallback' | 'rethrow';
 
@@ -279,11 +282,14 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
   /**
    * Run raw SQL against the dedicated database.
    *
-   * Returns `fallback` — quietly, with a debug line — when the database is
-   * degraded or not initialized. Otherwise ensures the table and runs `fn`
-   * inside `safeQuery`: a thrown error is logged under `errorMessage` and
-   * answered with `fallback` (`'fallback'` mode, the default) or rethrown
-   * (`'rethrow'` mode, for callers whose own caller must see the failure).
+   * Ensures the table and runs `fn` inside `safeQuery`: a thrown error is
+   * logged under `errorMessage` and answered with `fallback` (`'fallback'`
+   * mode, the default) or rethrown (`'rethrow'` mode, for callers whose own
+   * caller must see the failure).
+   *
+   * A database that is degraded or not initialized goes the same way:
+   * `fallback`, quietly, with a debug line; or a throw, logged, in
+   * `'rethrow'` mode and inside `withStrictRepositoryFailures`.
    */
   protected async withRawDb<R>(
     fallback: R,
@@ -296,6 +302,16 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
     try {
       db = this.acquireDb();
     } catch (error) {
+      if (mode === 'rethrow' || strictRepositoryFailuresActive()) {
+        logger.error(errorMessage, {
+          collection: this.collectionName,
+          dbTarget: this.dbTarget,
+          ...context,
+          databaseUnavailable: true,
+          error: getErrorMessage(error),
+        });
+        throw error;
+      }
       logger.debug('Dedicated database unavailable; answering with the fallback', {
         collection: this.collectionName,
         dbTarget: this.dbTarget,
