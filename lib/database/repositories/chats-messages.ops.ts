@@ -17,10 +17,12 @@ import {
 import { UUIDSchema, TimestampSchema, JsonSchema, RoleEnum } from '@/lib/schemas/common.types';
 import { QueryFilter, SortSpec } from '../interfaces';
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 import type { ChatOpsContext } from './chats-ops-context';
 import { rawQuery } from '../manager';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { safeQuery } from './safe-query';
+import { withStrictRepositoryFailures } from './strict-failures';
 import { runAtomicallyOnMainDb } from './main-db';
 import { moveCursorsOffDoomedMessages, noteTurnsJoinedByDeletion } from './memory-extraction-cursors.repository';
 import {
@@ -31,7 +33,7 @@ import {
 import {
   isCharacterAuthoredMessage,
   CHARACTER_AUTHORED_MESSAGE_FILTER,
-  countsAsVisibleMessage,
+  VISIBLE_MESSAGE_FILTER,
 } from '@/lib/chat/chat-activity';
 import { publishRealtime } from '@/lib/realtime/bus';
 
@@ -264,11 +266,48 @@ export class ChatMessagesOps {
   constructor(private readonly ctx: ChatOpsContext) {}
 
   /**
-   * Count only messages that appear as visible bubbles in the UI
-   * (type === 'message' with USER or ASSISTANT role, excluding SYSTEM and TOOL)
+   * How many of a chat's rows are bubbles in the transcript: what the chat's
+   * `messageCount` stores (`countsAsVisibleMessage`, `@/lib/chat/chat-activity`).
+   * A COUNT; no line is read or decoded.
+   *
+   * @throws when the lines cannot be counted. "Could not count" is never zero.
    */
-  private countVisibleMessages(messages: ChatEvent[]): number {
-    return messages.filter(countsAsVisibleMessage).length;
+  async countVisibleMessages(chatId: string): Promise<number> {
+    return safeQuery(async () => {
+      const messagesCollection = await this.ctx.getMessagesCollection();
+      const count = await messagesCollection.countDocuments(
+        { chatId, ...(VISIBLE_MESSAGE_FILTER as object) } as QueryFilter,
+      );
+      logger.debug('Visible messages counted', { chatId, count });
+      return count;
+    }, 'Failed to count the visible messages of a chat', { chatId });
+  }
+
+  /**
+   * One stored counter for the chat row, read again after its lines changed.
+   *
+   * The lines are written by the time this runs. A read that fails must
+   * neither store "none" nor report the write as failed, which would have the
+   * caller make it a second time. So the counter is left out of the update and
+   * keeps the value it had; the next line written or deleted puts it right.
+   *
+   * @param read Must throw when it cannot read.
+   */
+  private async counterUpdate<K extends 'messageCount' | 'lastMessageAt'>(
+    chatId: string,
+    counter: K,
+    read: () => Promise<ChatMetadata[K]>,
+  ): Promise<Partial<ChatMetadata>> {
+    try {
+      return { [counter]: await read() } as Partial<ChatMetadata>;
+    } catch (error) {
+      logger.error('A stored chat counter could not be brought up to date and was left as it was', {
+        chatId,
+        counter,
+        error: getErrorMessage(error),
+      });
+      return {};
+    }
   }
 
   /**
@@ -451,15 +490,14 @@ export class ChatMessagesOps {
       // quiet chat at the top of the list.
       //
       // Only a message row moves any of it. A system event changes neither the
-      // visible count nor whose turn it is, so neither the chat nor its
-      // transcript is read for one: a restore or an import adds events one at
-      // a time, and reading the transcript for each made it quadratic (#989).
+      // visible count nor whose turn it is, so the chat is not read and its
+      // lines are not counted for one: a restore or an import adds events one
+      // at a time (#989).
       const isActualMessage = validated.type === 'message';
       const chat = isActualMessage ? await this.ctx.findById(chatId) : null;
       const updateData: Record<string, unknown> = {};
       if (chat) {
-        const allMessages = await this.getMessages(chatId);
-        updateData.messageCount = this.countVisibleMessages(allMessages);
+        Object.assign(updateData, await this.counterUpdate(chatId, 'messageCount', () => this.countVisibleMessages(chatId)));
         if (isCharacterAuthoredMessage(validated)) {
           updateData.lastMessageAt = now;
         }
@@ -638,12 +676,15 @@ export class ChatMessagesOps {
         const chat = await this.ctx.findById(chatId);
         const updateData: Record<string, unknown> = {};
         if (chat) {
-          const allMessages = await this.getMessages(chatId);
           // Deleting the newest character-authored message must walk
           // `lastMessageAt` *backwards*, not leave it pointing at a row that no
           // longer exists — recompute from what survives.
-          updateData.messageCount = this.countVisibleMessages(allMessages);
-          updateData.lastMessageAt = await this.getLastPlayedMessageAt(chatId);
+          Object.assign(
+            updateData,
+            await this.counterUpdate(chatId, 'messageCount', () => this.countVisibleMessages(chatId)),
+            await this.counterUpdate(chatId, 'lastMessageAt', () =>
+              withStrictRepositoryFailures(() => this.getLastPlayedMessageAt(chatId))),
+          );
         }
         // A swept Commonplace whisper is a transcript change too — the reason
         // the version counter beats a `since=<timestamp>` cursor, which cannot

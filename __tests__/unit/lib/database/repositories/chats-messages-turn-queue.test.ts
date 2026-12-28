@@ -17,7 +17,7 @@ async function patchAfter(line: Record<string, unknown>, chat: Record<string, un
   const rows: unknown[] = []
   const collection = {
     insertOne: async (row: unknown) => { rows.push(row); return row },
-    find: async () => rows,
+    countDocuments: async () => rows.length,
     updateOne: async () => ({}),
   }
   const ops = new ChatMessagesOps({

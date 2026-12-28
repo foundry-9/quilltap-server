@@ -1,6 +1,6 @@
 # Refactor 5.1 — Reads at scale on one thread
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S13.P1, S13.P6 and S13.P13 have landed (§9). Spec S13 of the 5.1 backend refactor. Lets a read name the columns it needs, gives the transcript and the chat list narrow readers, makes a loop over many rows give the event loop a turn, reports it when something holds the loop, and puts a limit on the last waits that have none.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S13.P1, S13.P3, S13.P6 and S13.P13 have landed (§9). Spec S13 of the 5.1 backend refactor. Lets a read name the columns it needs, gives the transcript and the chat list narrow readers, makes a loop over many rows give the event loop a turn, reports it when something holds the loop, and puts a limit on the last waits that have none.
 
 Line numbers drift, so sites are named by file and symbol. The other specs are S1 to S17; §3 says what each owns. The set is listed in the [index](refactor-5-1.md), and the order of work in the [runbook](refactor-5-1-runbook.md).
 
@@ -102,7 +102,7 @@ Also left out, with the reason:
 | L250 (#1191) | high | The character list scans and loads chats once per character to show a count | `server/routes/v1/characters/handlers/get.ts` `handleGet` | traced; the query measured | S13.P1 |
 | L260 (#1192) | medium | The chats export picker compares every memory with every chat | `lib/system-tools/export.ts` `handleExportEntities` | traced | S13.P1 |
 | L258 | medium | Deleting or archiving a character with tens of thousands of memories stops the server for many seconds | `lib/database/repositories/memories.repository.ts` `findDigestsContainingMembers` | run (scratch benchmark) | S13.P2 |
-| L259 | medium | Each posted line re-reads the whole chat, and a failed re-read stores a message count of zero | `lib/database/repositories/chats-messages.ops.ts` `addMessage`, `deleteMessagesByIds` | traced | S13.P3 |
+| L259 (#1211) | medium | Each posted line re-reads the whole chat, and a failed re-read stores a message count of zero | `lib/database/repositories/chats-messages.ops.ts` `addMessage`, `deleteMessagesByIds` | traced | S13.P3 |
 | L252 | high | Deleting one filed picture decodes every message of every chat | `lib/files/get-file-associations.ts` `getFileAssociations`; `lib/files/dissociate-stored-file.ts` | traced | S13.P4 |
 | L254 | medium | Opening the character delete dialog reads every one of its chats in full | `lib/cascade-delete.ts` `findExclusiveImagesForChats` | traced | S13.P4 |
 | L256 | medium | Console and help chat lists read every transcript to show counts | `handleList` in `server/routes/v1/brahma-console/route.ts`, `help-chats/route.ts`, `calliope/route.ts` | traced | S13.P5 |
@@ -597,6 +597,17 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 | No limit on vectors kept in memory. | Eviction adds the block this spec removes. | not built |
 
 ## 9. Outcome
+
+**S13.P3, 2026-12-28. Posting a line counts in SQL.** L259 is closed. On the old code a line posted to a chat of 200 read all 201 lines back, every column of each, and a read that failed stored a count of 0; a delete also cleared `lastMessageAt`. The count is now one `COUNT` with `VISIBLE_MESSAGE_FILTER`, and a counter that cannot be read is left out of the update.
+
+- `countVisibleMessages(chatId)` is on `ChatMessagesOps` and throws. Nothing outside the file calls it yet, so `ChatsRepository` does not offer it; the first of S7.P32, S7.P11 and S13.P16 to need it adds the line.
+- **Departure: a failed count does not hold back `lastMessageAt` when a line is posted.** §5.9 leaves out `messageCount` only, and the test list in §6 named both. The date of a new line is now, and no read is needed for it. On a delete each of the two is left alone by itself, so one that can be read is still written.
+- A failed count is caught inside a strict scope too. On the old code an import reported a line as failed when only the count after it had failed, although the line was saved.
+- The render job asks `chats.getMessageCount`, which counts every kind of row, in a strict scope. Rows that are there and cannot be read are a warning, and the chunks stay. If the rows cannot be counted the job fails and is tried again.
+- **Departure: four existing tests changed.** `chats-messages-transcript-version.test.ts` asserted that a posted line reads the transcript, and now asserts that it does not. The stand-in collections of `-last-activity` and `-turn-queue` count instead of listing; both suites also passed before that edit. `conversation-render.test.ts` gives the count of rows. The delete-count integration suite passes unchanged.
+- One line posted is still one `COUNT` over the chat's rows, so a restore or an import of a long chat still counts once for each line. S7.P32 and S7.P11 deal with that.
+- Left: `restore.ts` stamps `lastMessageAt` from `getLastPlayedMessageAt`, which answers null when the read fails (S7.P11 replaces those lines). `memory-regenerate-chat.ts` still takes a stored `messageCount` of 0 as proof that a chat whose lines all fail validation has none.
+- Items struck: none.
 
 **S13.P13, 2026-12-28. The log says when the event loop was held.** §5.6 is built. A hold of 250 ms or more is a warning with what was open, one of 100 ms or more a debug line, and the Almanack has a line, **Longest Pause of the Server**. It closes no item of §4.
 

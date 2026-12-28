@@ -7,6 +7,7 @@ const mockGetRepositories = jest.fn()
 const mockFindChatById = jest.fn()
 const mockFindCharacterById = jest.fn()
 const mockGetMessages = jest.fn()
+const mockGetMessageCount = jest.fn<(...args: any[]) => Promise<number>>()
 const mockUpdateChat = jest.fn()
 const mockUpsertChunk = jest.fn()
 const mockFindChunksByChatId = jest.fn<(...args: any[]) => Promise<any[]>>()
@@ -54,11 +55,13 @@ describe('conversation-render handler', () => {
     jest.clearAllMocks()
     mockFindChunksByChatId.mockResolvedValue([])
     mockFindWhisperTargets.mockResolvedValue([])
+    mockGetMessageCount.mockResolvedValue(0)
 
     mockGetRepositories.mockReturnValue({
       chats: {
         findById: mockFindChatById,
         getMessages: mockGetMessages,
+        getMessageCount: mockGetMessageCount,
         update: mockUpdateChat,
         findWhisperTargets: mockFindWhisperTargets,
       },
@@ -108,13 +111,14 @@ describe('conversation-render handler', () => {
 
   // #954: deleting a chat's last message left its text in the search chunks.
   describe('a chat with no messages left', () => {
-    const leftWith = async (messageCount: number) => {
+    const leftWith = async (rows: number) => {
+      mockGetMessageCount.mockResolvedValue(rows)
       mockFindChatById.mockResolvedValue({
         id: 'chat-1',
         title: 'Emptied conversation',
         createdAt: '2026-04-01T00:00:00.000Z',
         updatedAt: '2026-04-02T00:00:00.000Z',
-        messageCount,
+        messageCount: 0,
         participants: [],
       })
       mockGetMessages.mockResolvedValue([])
@@ -130,7 +134,7 @@ describe('conversation-render handler', () => {
       expect(mockDeleteStatusByEntityIds).toHaveBeenCalledWith('CONVERSATION_CHUNK', ['chunk-0'])
     })
 
-    it('keeps them when the chat still counts messages: the read failed', async () => {
+    it('keeps them when the chat still has rows: the read failed', async () => {
       await leftWith(4)
       expect(mockDeleteChunksForChat).not.toHaveBeenCalled()
     })

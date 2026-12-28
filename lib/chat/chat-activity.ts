@@ -77,7 +77,8 @@ export function isOperatorsOwnLine(row: OperatorLineCandidate): boolean {
  * Is this row counted in the chat's `messageCount`? Wider than
  * {@link isCharacterAuthoredMessage}: every bubble in the transcript, the
  * Staff's notes among them. A place kept as a `messageCount` is found by
- * counting these rows and no others.
+ * counting these rows and no others. Its SQLite mirror is
+ * {@link VISIBLE_MESSAGE_FILTER}: change both together.
  */
 export function countsAsVisibleMessage(event: ChatEvent): boolean {
   return event.type === 'message' && event.role !== 'SYSTEM' && event.role !== 'TOOL';
@@ -96,6 +97,21 @@ export const CHARACTER_AUTHORED_MESSAGE_FILTER = {
   role: { $in: ['USER', 'ASSISTANT'] },
   systemSender: null,
   customAnnouncer: null,
+} as unknown as QueryFilter;
+
+/**
+ * The SQLite mirror of {@link countsAsVisibleMessage}, to count a chat's
+ * bubbles without reading one. Spread it alongside a `chatId`, as
+ * {@link CHARACTER_AUTHORED_MESSAGE_FILTER} is.
+ * `chats-messages-count-real-sqlite.test.ts` holds the two equal over every
+ * type and role.
+ *
+ * SQL cannot validate a row, so a damaged one is counted: it is still a line
+ * of the chat.
+ */
+export const VISIBLE_MESSAGE_FILTER = {
+  type: 'message',
+  role: { $nin: ['SYSTEM', 'TOOL'] },
 } as unknown as QueryFilter;
 
 /**

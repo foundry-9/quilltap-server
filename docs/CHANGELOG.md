@@ -6,6 +6,9 @@
 
 #### Fixes
 
+- Posting or deleting a line in a long chat no longer reads the whole chat again to count its messages. The messages are now counted in the database without reading their text.
+- A chat's message count is no longer set to 0, and its last activity no longer cleared, when its messages cannot be read just after a line is posted or deleted. Both now stay as they were until the next change that can be counted. A line that is in the chat but damaged is now counted.
+- A chat whose messages cannot be read no longer loses its entries in conversation search. Before, they were removed when the chat's stored message count was 0, which the same failure could cause.
 - The log now says when something stops the whole server for a quarter of a second or more, and what was running at the time. Before, nothing recorded it. The Almanack shows the longest such pause since the server started.
 - A theme registry added with `quilltap themes registry add` now appears in the app. Before, it made the app ignore every registry, and adding one in the app then erased the others. The app and the CLI now read and write the list of registries with the same code. An entry with a mistake in it no longer hides the others; it is kept, and `registry list` names it.
 - If the list of theme registries (`sources.json`) is damaged, the app and the CLI now say so and leave the file alone. Before, they treated it as empty and saved over it. `registry add` now refuses an address that is not a URL, and the app and the CLI both refuse a registry name longer than 100 characters. `registry refresh` no longer undoes a change made to the list while it runs.

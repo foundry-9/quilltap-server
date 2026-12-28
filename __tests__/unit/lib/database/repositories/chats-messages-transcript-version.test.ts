@@ -51,7 +51,7 @@ const MESSAGE_ID = '00000000-0000-4000-8000-000000000001'
 
 let rows: Record<string, unknown>[]
 let ctx: ChatOpsContext
-let messagesCollection: { insertOne: jest.Mock; find: jest.Mock }
+let messagesCollection: { insertOne: jest.Mock; find: jest.Mock; countDocuments: jest.Mock }
 let updates: Array<Partial<ChatMetadata>>
 /** Every `updateOne` issued against the `chats` row itself. */
 let chatRowWrites: Array<Record<string, unknown>>
@@ -69,6 +69,7 @@ function makeOps(startingVersion: number | null = 7): ChatMessagesOps {
       return doc
     }),
     find: jest.fn(async () => rows),
+    countDocuments: jest.fn(async () => rows.length),
     findOne: jest.fn(async () => rows.find((r) => r.id === MESSAGE_ID) ?? null),
     updateOne: jest.fn(async () => ({})),
     deleteMany: jest.fn(async () => {
@@ -138,8 +139,8 @@ describe('the funnel bumps and announces together', () => {
   })
 
   it('addMessage — a system event, without reading the chat or its transcript', async () => {
-    // A restore adds a chat's events one at a time; a transcript read for each
-    // made it quadratic (#989). No chat field depends on an event.
+    // A restore adds a chat's events one at a time, and what each one reads adds
+    // up (#989). No chat field depends on an event.
     const ops = makeOps()
     await ops.addMessage(CHAT_ID, {
       type: 'system',
@@ -151,16 +152,18 @@ describe('the funnel bumps and announces together', () => {
 
     expect(messagesCollection.insertOne).toHaveBeenCalledTimes(1)
     expect(messagesCollection.find).not.toHaveBeenCalled()
+    expect(messagesCollection.countDocuments).not.toHaveBeenCalled()
     expect(ctx.findById).not.toHaveBeenCalled()
     expect(updates).toEqual([])
     expect(bumps()).toEqual([{ transcriptVersion: 1 }])
     expect(publishRealtime).toHaveBeenCalledWith('chats', CHAT_ID)
   })
 
-  it('addMessage — a message still recounts the transcript', async () => {
+  it('addMessage — a message recounts the lines, and reads none', async () => {
     const ops = makeOps()
     await ops.addMessage(CHAT_ID, msg())
-    expect(messagesCollection.find).toHaveBeenCalledTimes(1)
+    expect(messagesCollection.countDocuments).toHaveBeenCalledTimes(1)
+    expect(messagesCollection.find).not.toHaveBeenCalled()
     expect(updates).toEqual([expect.objectContaining({ messageCount: 1, lastMessageAt: NOW, updatedAt: NOW })])
   })
 

@@ -27,9 +27,7 @@ function makeOps(): ChatMessagesOps {
       inserted.push(doc)
       return doc
     }),
-    // getMessages() re-reads the transcript to recount; the inserted rows are
-    // enough for that, and the ops layer Zod-validates whatever comes back.
-    find: jest.fn(async () => inserted),
+    countDocuments: jest.fn(async () => inserted.length),
     findOne: jest.fn(async () => null),
     updateOne: jest.fn(async () => ({})),
     deleteOne: jest.fn(async () => 1),
