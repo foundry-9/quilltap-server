@@ -1,6 +1,6 @@
 # Refactor 5.1 — The database layer: one transaction door
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S3.P1 and S3.P3 have landed (§9). Spec S3 of the [5.1 backend refactor](refactor-5-1.md); its phases are queued in the [runbook](refactor-5-1-runbook.md). It gives the repositories a synchronous typed table layer and one unit of work, moves both async transactions onto it, replaces the two definitions of each table with one registry, and makes the filter language refuse what it cannot answer before shrinking it.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S3.P1, S3.P3 and S3.P5 have landed (§9). Spec S3 of the [5.1 backend refactor](refactor-5-1.md); its phases are queued in the [runbook](refactor-5-1-runbook.md). It gives the repositories a synchronous typed table layer and one unit of work, moves both async transactions onto it, replaces the two definitions of each table with one registry, and makes the filter language refuse what it cannot answer before shrinking it.
 
 Line numbers drift, so sites are named by file and symbol. The other specs are named S1 to S17; what each owns is in §3.
 
@@ -643,3 +643,22 @@ The import's tests pass on HEAD as well: they hold the behavior that narrowing t
 What the refusals do to other work: `updateOne` that finds two rows now throws where it wrote both. A caller that means both uses `updateMany`.
 
 Three suites changed with it. Two had made a table by hand or from the Zod schema without a column that production has (`chats.transcriptVersion`, `chat_messages.systemSender` and `customAnnouncer`), and a fallback had hidden the failed statement from them. The third called `llmLogs.findPage` with no scope, which read every log.
+
+### S3.P5 — 2026-12-28
+
+`lib/database/tables/` declares the 57 tables of §1; no earlier phase had added one. `defineTable`, `defineRawTable` and their types are in `define-table.ts`, one file per area holds the definitions, and `index.ts` has `ALL_TABLES`. `ChatMessageRowSchema` is in `lib/schemas/chat-message-row.types.ts`. Nothing reads the registry yet.
+
+The codecs are compared with today's on a real instance (`table-registry-codecs.integration.test.ts`): every repository's own collection, `chat_messages` and `api_keys` included, with its registered BLOB and compressed columns and the name guess applied to the columns on disk. They are equal for the 46 tables read that way. The four a repository reads with raw SQL (`held_mail` and the three timelines) are compared with a list in the test, taken from that SQL. The six columns of `chats` outside the schema are `transcriptVersion`, `moderationRefusalCount`, `lastModerationRefusalAt`, `openingState`, `openingPhase` and `openingPlan`. Nothing was struck: the phase closes no item.
+
+Departures:
+
+- `defineTable` also takes `json`. `chat_disguise_timeline.knownTo` is a word or a list, always stored as JSON, and its schema type hides that as a union hides a boolean. It is the one column that needs it; its repository encodes it by hand today.
+- A definition also has `columns`: the schema's and the extra ones for a table with a schema, so that S3.P6 compares both kinds of table in one way.
+- For `projects` and `groups` the comparison leaves out the vault fields, which have a codec today and no column.
+
+Two columns hold JSON and have no codec, today or in the registry, because their schema types hide it:
+
+- `roleplay_templates.narrationDelimiters` is encoded and decoded by its repository. A codec means taking that step out in the same change.
+- `character_plugin_data.data` is not decoded at all: an object saved for a character comes back as its JSON text. This was reproduced on a real instance. It is an existing fault outside this phase, which changes no behavior, and it is reported to be filed. A `json` codec is not enough by itself: a plain string is stored as it is today, not as JSON, so the fix must still read such rows.
+
+S3.P7 deletes the other side of the comparison test, so that test goes with it.

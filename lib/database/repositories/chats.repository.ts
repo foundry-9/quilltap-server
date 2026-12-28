@@ -45,7 +45,8 @@ import { ChatParticipantsOps, type SetParticipantStatusOptions } from './chats-p
 import { ChatImpersonationOps } from './chats-impersonation.ops';
 import { ChatTokenTrackingOps, CHAT_USAGE_AGGREGATE_FIELDS } from './chats-tokens.ops';
 import type { UsageTally } from '@/lib/llm/profile-usage';
-import { ChatMessagesOps, ChatMessageRowSchema, type AttachmentUse } from './chats-messages.ops';
+import { ChatMessageRowSchema } from '@/lib/schemas/chat-message-row.types';
+import { ChatMessagesOps, type AttachmentUse } from './chats-messages.ops';
 import { ChatSearchReplaceOps, exceptChatTypesSql, type GlobalSearchChat, type GlobalMessageSearchFilters, type GlobalMessageSearchHit, type MessageReplaceOptions, type FindChatIdsWithMessageTextOptions } from './chats-search.ops';
 import { countRowsByTagIds } from './tag-counts';
 import type { MessageReplaceCounts } from '@/lib/search-replace/message-plan';
