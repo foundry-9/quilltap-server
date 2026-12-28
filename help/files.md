@@ -112,7 +112,7 @@ Quilltap converts bitmap images (PNG, JPEG, GIF, HEIC, TIFF and AVIF) to WebP wh
 
 ### The page says Quilltap Uploads has not been built
 
-Quilltap creates the store the first time it starts. Restart Quilltap. If the message stays, check the logs.
+Quilltap looks for the store each time it starts, and creates it if it is missing. Restart Quilltap. If the message stays, check the logs.
 
 ### A file will not open in the viewer
 

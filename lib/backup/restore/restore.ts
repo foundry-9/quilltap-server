@@ -88,6 +88,9 @@ import { assertReplaceKeepsNothingUnread } from '../unread-parts';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
 import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store-claims';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
+import { ensureBuiltInStoresOrWarning } from '@/lib/mount-index/built-in-stores';
+import { resolveInstanceStore } from '@/lib/file-storage/store-blob';
+import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { soleWriterSeats } from '@/migrations/lib/annotation-seats';
 import { hasMissingFolderRefs, repairMissingFolderRefs } from '@/migrations/lib/missing-folder-refs';
 import { closeHeldMarkdownByFrontmatter, closeHeldTextByFrontmatter } from '@/migrations/lib/held-markdown-policy';
@@ -676,14 +679,15 @@ async function restoreArchive(
   // that carries its rows has them ignored (parseBackupZip no longer reads
   // data/folders.json).
 
-  // 19. Wardrobe Items — DEFERRED to step 22g (after doc-store mounts exist).
+  // 19. Wardrobe Items — DEFERRED to steps 22f-bis (a character's own) and
+  // 22o-iii (shared ones), after the doc-store mounts exist.
   // Wardrobe is vault-only: `wardrobe.create` writes into the character's
   // Character Vault / Quilltap General document store and now refuses a
   // SQL-row fallback. At this point in the restore those mounts haven't been
   // recreated yet (they land at 22a), so resolving the vault would fail.
   // Items from a post-cutover backup already restore as `Wardrobe/*.md`
   // documents via 22c–22e; only LEGACY (pre-cutover) backups carry
-  // `data.wardrobeItems`, and those are seeded into the vault at 22g.
+  // `data.wardrobeItems`, and those are seeded into the stores at those steps.
   const wardrobeItemTally = new OutcomeTally();
 
   // 20. Outfit Presets — REMOVED: presets are now composite WardrobeItems and
@@ -800,10 +804,10 @@ async function restoreArchive(
     storesRestored: restoredMountPointIds.size,
   });
 
-  // 22a-bis. Files (deferred from step 5). The mount points now exist, so
-  // both bridges resolve: projects (13) own their official stores and the
-  // Quilltap Uploads mount is back under the id its `instance_settings`
-  // pointer still names.
+  // 22a-bis. Files (deferred from step 5). The mount points now exist, so a
+  // project's file can go into its official store (13). One for Quilltap
+  // Uploads waits longer: the pointer still names the store this instance had
+  // before the restore, until 22o.
   //
   // Only a backup made before 4.19 carries `files.json` (the retired
   // `files` table; refactor 4.17 Phase 11). Its rows are folded into the
@@ -871,7 +875,7 @@ async function restoreArchive(
       // A carried row no archived link holds: its upload was deleted from
       // its store while the row stayed, so it named nothing the source
       // instance showed. There is no `files` row to restore it as; it is
-      // counted in the one warning about files left out (22h-bis).
+      // counted in the one warning about files left out (22o-ii).
       moduleLogger.debug('Left out backup file rows no stored copy holds', { unmatched: fileFold.result.unmatched });
     }
   } catch (error) {
@@ -959,6 +963,9 @@ async function restoreArchive(
   // when it lands as an ordinary write into the populated store.
   const boundProjectIds = new Set(boundProjects.map(({ project }) => project.id));
   const deferredFileIndices: number[] = [];
+  // Files that go into Quilltap Uploads, replayed once its pointer names a
+  // store that is there (22o-ii).
+  const uploadsFileIndices: number[] = [];
 
   for (let i = 0; i < legacyFiles.length; i++) {
     const file = legacyFiles[i];
@@ -973,6 +980,11 @@ async function restoreArchive(
 
       if (file.projectId && boundProjectIds.has(file.projectId)) {
         deferredFileIndices.push(i);
+        continue;
+      }
+
+      if (!file.projectId || !(await isProjectHere(file.projectId))) {
+        uploadsFileIndices.push(i);
         continue;
       }
 
@@ -1215,15 +1227,29 @@ async function restoreArchive(
 
   // 22f-bis. Legacy wardrobe items (deferred from step 19). The doc-store
   // mounts, folders, and file rows now exist (22a–22f), so each character's
-  // Character Vault — and Quilltap General for shared archetypes — resolves.
-  // `wardrobe.create` therefore writes these straight into the vault document
-  // store (its sole home); it no longer falls back to a SQL `wardrobe_items`
-  // row. Post-cutover backups carry their wardrobe as `Wardrobe/*.md`
-  // documents (already restored above) and leave `data.wardrobeItems` empty,
-  // so this loop only fires for older, pre-cutover backups.
-  for (const item of data.wardrobeItems || []) {
+  // Character Vault resolves. `wardrobe.create` therefore writes these
+  // straight into the vault document store (its sole home); it no longer
+  // falls back to a SQL `wardrobe_items` row. Post-cutover backups carry
+  // their wardrobe as `Wardrobe/*.md` documents (already restored above) and
+  // leave `data.wardrobeItems` empty, so this loop only fires for older,
+  // pre-cutover backups. A shared item (no character) goes into Quilltap
+  // General, whose pointer still names the store this instance had before the
+  // restore, so those wait for 22o-iii.
+  const restoreWardrobeItem = async (item: NonNullable<typeof data.wardrobeItems>[number]): Promise<void> => {
     const { id, createdAt, updatedAt, ...itemData } = item;
-    await restoreRow(wardrobeItemTally, 'wardrobe item', item.title, item.id, () => globalRepos.wardrobe.create(itemData, { id: item.id, ...archivedTimestamps(item) }));
+    await restoreRow(wardrobeItemTally, 'wardrobe item', item.title, item.id, async () => {
+      // `wardrobe.create` takes General's pointer at its word, and an item
+      // written under the id of a store that is gone is lost without an error.
+      if (item.characterId == null && !(await resolveInstanceStore(getGeneralMountPointId, 'Quilltap General'))) {
+        throw new Error('Quilltap General is not there');
+      }
+      return globalRepos.wardrobe.create(itemData, { id: item.id, ...archivedTimestamps(item) });
+    });
+  };
+  const sharedWardrobeItems: NonNullable<typeof data.wardrobeItems> = [];
+  for (const item of data.wardrobeItems || []) {
+    if (item.characterId == null) sharedWardrobeItems.push(item);
+    else await restoreWardrobeItem(item);
   }
 
   // 22f-ter. Wardrobe picture pointers (new-account mode). The vaults and
@@ -1370,14 +1396,6 @@ async function restoreArchive(
   }
   if (deferredFileIndices.length > 0) {
     moduleLogger.debug('Replayed deferred project files', { count: deferredFileIndices.length });
-  }
-  if (filesOfAbsentProjects > 0) {
-    warnings.push(`${filesOfAbsentProjects} file(s) the backup filed for a project that is not here were put in Quilltap Uploads, under restored/`);
-  }
-  const fileWarning = filesLeftOutWarning(filesWithoutBytes, fileFold.result.unmatched);
-  if (fileWarning) {
-    warnings.push(fileWarning);
-    moduleLogger.warn('Backup file rows left out', { filesWithoutBytes, unmatched: fileFold.result.unmatched });
   }
 
   // 22h-ter. The legacy files/<projectId>/ directories of projects that
@@ -1696,6 +1714,44 @@ async function restoreArchive(
   } catch (error) {
     warnings.push(`Failed to restore the instance settings: ${publicErrorMessage(error)}`);
     moduleLogger.warn('Failed to restore the instance settings', { rows: instanceSettingRows.length, error });
+  }
+
+  // 22o-i. The built-in stores (General, Uploads, Lantern Backgrounds). An
+  // archive may carry none, or not the one its pointer names. Made only now:
+  // before the archive's rows a new one would take the name theirs needs.
+  const builtInStoresWarning = await ensureBuiltInStoresOrWarning();
+  if (builtInStoresWarning) warnings.push(builtInStoresWarning);
+
+  // 22o-ii. The files that go into Quilltap Uploads (deferred from 22a-bis).
+  // Written any sooner they failed on an instance whose Uploads store was not
+  // the archive's own.
+  for (const i of uploadsFileIndices) {
+    const file = legacyFiles[i];
+    try {
+      await replayFile(file, parsedFiles[i]);
+    } catch (error) {
+      warnings.push(`Failed to restore file "${file.originalFilename}": ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to restore a file into Quilltap Uploads', { fileId: file.id, error });
+    }
+  }
+  if (uploadsFileIndices.length > 0) {
+    moduleLogger.debug('Replayed the files that go into Quilltap Uploads', { count: uploadsFileIndices.length });
+  }
+  if (filesOfAbsentProjects > 0) {
+    warnings.push(`${filesOfAbsentProjects} file(s) the backup filed for a project that is not here were put in Quilltap Uploads, under restored/`);
+  }
+  const fileWarning = filesLeftOutWarning(filesWithoutBytes, fileFold.result.unmatched);
+  if (fileWarning) {
+    warnings.push(fileWarning);
+    moduleLogger.warn('Backup file rows left out', { filesWithoutBytes, unmatched: fileFold.result.unmatched });
+  }
+
+  // 22o-iii. The shared legacy wardrobe items (deferred from 22f-bis), now
+  // that General's pointer names a store that is there. Before 22p, which
+  // re-addresses the pictures the items name.
+  for (const item of sharedWardrobeItems) await restoreWardrobeItem(item);
+  if (sharedWardrobeItems.length > 0) {
+    moduleLogger.debug('Replayed the shared wardrobe items into Quilltap General', { count: sharedWardrobeItems.length });
   }
 
   // 22o-bis. The vaults' Commonplace files came from the archive too. One

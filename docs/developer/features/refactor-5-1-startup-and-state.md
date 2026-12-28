@@ -1,6 +1,6 @@
 # Refactor 5.1 — Start-up, instance state and plugins (S15)
 
-**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Part of the 5.1 backend refactor. It makes start-up remember and show what did not work, says whose fact each piece of instance state is, runs the same repairs after a restore and a wipe that start-up runs, stops the plugin loader from treating a failure as an answer, and gives the theme files one reader and one writer.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S15.P1 has landed (§9). Part of the 5.1 backend refactor. It makes start-up remember and show what did not work, says whose fact each piece of instance state is, runs the same repairs after a restore and a wipe that start-up runs, stops the plugin loader from treating a failure as an answer, and gives the theme files one reader and one writer.
 
 The index of the refactor is [refactor-5-1.md](refactor-5-1.md) and the order of work is in the [runbook](refactor-5-1-runbook.md). The other specs are named S1 to S17, and one of their phases as `S9.P1`; `P1` alone is a phase of this spec.
 
@@ -76,7 +76,7 @@ None was run. "Traced" means read in the code and confirmed by a second reading.
 | Id | Severity | Item | Site | Evidence | Phase |
 |---|---|---|---|---|---|
 | L282 | high | A theme registry added with the CLI makes the server ignore every registry, and the next in-app add erases them | `loadSources`, `addSource`, `lib/themes/registry-client.ts`; `registryAdd`, `packages/quilltap/lib/theme-commands.js` writes `publicKey: null` and no `addedAt` | traced | S15.P2 |
-| L283 | high | Delete All Data removes Quilltap General, Quilltap Uploads and Lantern Backgrounds for good | `clearFormat3Entities`, `lib/backup/restore/delete-service.ts`; `MigrationRunner.runMigrations`, `migrations/index.ts` skips recorded ids | traced | S15.P1 |
+| L283 (#1188) | high | Delete All Data removes Quilltap General, Quilltap Uploads and Lantern Backgrounds for good | `clearFormat3Entities`, `lib/backup/restore/delete-service.ts`; `MigrationRunner.runMigrations`, `migrations/index.ts` skips recorded ids | traced | S15.P1 |
 | L284 | medium | A theme install or update that fails deletes the theme already installed | `installThemeBundle`, `lib/themes/bundle-loader.ts`; `installBundleFile`, `theme-commands.js` | traced | S15.P10 |
 | L285 | medium | Refresh in the theme browser fetches nothing for an hour | `refreshAllRegistries`, `fetchRegistryIndex`, `lib/themes/registry-client.ts` | traced | S15.P8 |
 | L286 | medium | Restore and Delete All Data neither start nor stop folder watchers | `restore`, `lib/backup/restore/restore.ts`; `clearFormat3Entities`. Only `lib/mount-index/store-admin.ts` attaches and detaches | traced | S15.P4 |
@@ -630,4 +630,19 @@ Each phase leaves lint, `npx tsc`, `npm run typecheck:tests` and the unit and in
 
 ## 9. Outcome
 
-Nothing has landed yet.
+### S15.P1 — 2026-12-28
+
+L283 was reproduced and is fixed. Nothing was struck.
+
+Landed as planned: `ensureBuiltInStores` (`lib/mount-index/built-in-stores.ts`), `setBuiltInStorePointer`, the phase `ensure-built-in-stores`, and the calls at the end of `deleteAllUserData` and after step 22o of `restore`.
+
+Departures:
+
+- Each store is seen to on its own. One that cannot be read or made is named in the error at the end, and the others are still made. With one throw for all, a damaged row for Quilltap General would have kept Quilltap Uploads away at every start.
+- Folders go through `ensureFolderPath` (`lib/mount-index/folder-paths.ts`). `folders.ensureByPath`, which §5.1 names, belongs to the other folder table.
+- The folders are made before the pointer is written, and an adopted store is given the ones it lacks. A pointer then never names a store that is half made.
+- The reads run in `withStrictRepositoryFailures`, because `docMountPoints.create` and `ensureFolderPath` read softly inside. S1's rows remove the need.
+- `DeleteSummary` had no place for a warning. It has an optional `warnings` list, and the Delete All Data dialog shows it. That is a change to the Angular app, which the row's flags did not name.
+- `restore` puts an old backup's loose files (`files.json` rows whose bytes are in no store) into Quilltap Uploads after the built-in stores are sure (step 22o-ii), not at 22a-bis. At 22a-bis the pointer still named the store from before the restore, so on an instance with another Uploads store every such file failed. That was so already for a backup from another instance. With new stores after a wipe it would have been so for an instance's own backup too. Files that go into a project's store stay where they were.
+- `restore` does the same for the shared wardrobe items an old backup carries as rows (`wardrobe-items.json`, from before 4.7). They go into Quilltap General at step 22o-iii, not at 22f-bis. At 22f-bis General's pointer named the store from before the restore, and `resolveVaultFolderMount` does not ask whether that store is there, so the item was written under the id of a store that was gone, with no warning. A restore beside existing data (new-account mode) put it in the instance's former General. A character's own items stay at 22f-bis. When General could not be made, each shared item is named in the summary and none is written.
+- `general-scenarios-folder` and `general-state-file` name the new phase in their `needs`.

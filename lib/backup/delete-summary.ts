@@ -38,6 +38,8 @@ export interface DeleteSummary {
     prompt: number;
     roleplay: number;
   };
+  /** What went wrong after the deletion itself, in sentences for the person. Absent when nothing did. */
+  warnings?: string[];
 }
 
 /** The counted rows of a delete summary, in display order (templates follow separately). */

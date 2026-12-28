@@ -39,6 +39,7 @@ Archived-character bundles are the one thing you can choose to keep. See the sec
 
 - The encryption key file (`quilltap.dbkey`) and your passphrase, so the instance still opens the same way.
 - Installed plugins and instance-wide settings.
+- The three built-in document stores: **Quilltap General**, **Quilltap Uploads** and **Lantern Backgrounds**. Everything in them is deleted, and Quilltap makes them again at once, empty.
 - Backups you downloaded to your own computer.
 - Quilltap itself. The program stays installed.
 
@@ -79,6 +80,9 @@ The box must read exactly `DELETE`.
 
 **The deletion failed.**
 The dialog shows an error and returns to the confirmation step, and Quilltap logs the details. Some data may already be gone. Try again, and if it keeps failing, check the log in the instance's `logs` folder.
+
+**The dialog says the built-in document stores could not all be made.**
+Your data has been deleted, but Quilltap could not make one or more of its own stores again. Until it does, uploads and general scenarios may not work. Restart Quilltap, which tries again. If they are still missing, check the log.
 
 **The message says a background task could not be stopped.**
 Nothing has been deleted. Wait a minute and try again. If the message comes back, restart Quilltap and try once more.

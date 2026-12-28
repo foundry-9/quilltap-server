@@ -561,6 +561,24 @@ export async function getGeneralMountPointIdOrThrow(): Promise<string | null> {
   return readSettingOrThrow(KEY_GENERAL_MOUNT_POINT_ID);
 }
 
+/** The keys that say which stores are Quilltap General, Quilltap Uploads and Lantern Backgrounds. */
+export type BuiltInStorePointerKey =
+  | typeof KEY_GENERAL_MOUNT_POINT_ID
+  | typeof KEY_USER_UPLOADS_MOUNT_POINT_ID
+  | typeof KEY_LANTERN_BACKGROUNDS_MOUNT_POINT_ID;
+
+/**
+ * Point one of the built-in stores' keys at a store. Only
+ * `ensureBuiltInStores` (`lib/mount-index/built-in-stores.ts`) calls it, once
+ * the store is there. Parent only: in the job child it throws
+ * {@link InstanceSettingsWriteInChildError}.
+ */
+export async function setBuiltInStorePointer(key: BuiltInStorePointerKey, storeId: string): Promise<void> {
+  if (isJobChild()) throw new InstanceSettingsWriteInChildError([key]);
+  await writeSetting(key, storeId);
+  logger.debug('[InstanceSettings] Pointed a built-in store key at its store', { key, storeId });
+}
+
 
 /**
  * Read the timestamp of the last completed scheduled maintenance pass, as a

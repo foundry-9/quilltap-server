@@ -22,6 +22,7 @@ import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/b
 import { deleteArchiveBundle, listArchiveBundles } from '@/lib/characters/archive-bundles';
 import { readOwnedCharacters, readOwnedProjects, readOwnedGroups } from '../owned-rows';
 import { deleteInstancePreferences } from '@/lib/instance-settings/restore-rows';
+import { ensureBuiltInStoresOrWarning } from '@/lib/mount-index/built-in-stores';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -374,6 +375,11 @@ export async function deleteAllUserData(
     }
   }
 
+  // The three built-in stores went with the rest, and an instance without them
+  // cannot take an upload. A replace restore makes its own check, once the
+  // archive's stores are in.
+  const storesWarning = await ensureBuiltInStoresOrWarning();
+
   const summary: DeleteSummary = {
     characters: characters.length,
     chats: chats.length,
@@ -393,6 +399,7 @@ export async function deleteAllUserData(
       prompt: promptTemplates.length,
       roleplay: roleplayTemplates.length,
     },
+    ...(storesWarning ? { warnings: [storesWarning] } : {}),
   };
 
   moduleLogger.info('Complete user data deletion finished', { summary });

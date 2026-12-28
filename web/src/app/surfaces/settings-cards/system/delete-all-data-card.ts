@@ -157,6 +157,9 @@ import { CONTROLLED } from '../shared/controlled';
                     {{ summary.archiveBundles === 1 ? 'bundle remains' : 'bundles remain' }} on the shelf, ready for import.
                   </p>
                 }
+                @for (warning of summary.warnings ?? []; track warning) {
+                  <div class="qt-alert-warning" role="status">{{ warning }}</div>
+                }
                 <p class="text-center qt-text-xs">
                   Your account is now clean. You can start fresh or restore from a backup.
                 </p>

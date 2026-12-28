@@ -58,6 +58,7 @@ const FROZEN_SERVER_ORDER = [
   'file-storage',
   'verify-structural-tables',
   'settle-interrupted-store-work',
+  'ensure-built-in-stores',
   'seed-initial-data',
   'character-vault-backfill',
   'mount-point-scan',
@@ -217,6 +218,16 @@ describe('the start-up orders the table holds', () => {
     expect(phasesCalling('await seedInitialData()')).toEqual(['seed-initial-data'])
     expect(at('seed-initial-data')).toBeGreaterThan(at('file-storage'))
     expect(at('seed-initial-data')).toBeGreaterThan(at('verify-structural-tables'))
+  })
+
+  it('makes the built-in stores before the seeding and before the steps that write into General', () => {
+    expect(phasesCalling('await ensureBuiltInStores()')).toEqual(['ensure-built-in-stores'])
+    const made = at('ensure-built-in-stores')
+    expect(made).toBeGreaterThan(at('verify-structural-tables'))
+    expect(made).toBeGreaterThan(at('settle-interrupted-store-work'))
+    for (const id of ['seed-initial-data', 'character-vault-backfill', 'general-scenarios-folder', 'general-state-file']) {
+      expect({ id, after: at(id) > made }).toEqual({ id, after: true })
+    }
   })
 
   it('sets the start-up migrations gate once, before the locked-mode halt', () => {

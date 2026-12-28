@@ -85,28 +85,29 @@ One runtime check stays literal on purpose: `typeof window`, which asks "is ther
 | 18 | `file-storage` | 13 | fail-startup | in `run`, after the import: `file-storage` / `subsystem:file-storage:start` |
 | 19 | `verify-structural-tables` | 13 | warn | — |
 | 20 | `settle-interrupted-store-work` | 19 | warn | — |
-| 21 | `seed-initial-data` | 18, 19, 20 | warn | `seeding` / `subsystem:seeding` |
-| 22 | `character-vault-backfill` | 20 | warn; fire-and-forget chain | — |
-| 23 | `mount-point-scan` | 18 | warn; fire-and-forget, two passes | — |
-| 24 | `reap-orphaned-store-children` | 13 | warn | — |
-| 25 | `project-store-backfill` | 20 | warn | — |
-| 26 | `rekey-project-roleplay-templates` | 25 | warn | — |
-| 27 | `project-scenarios` | 25 | warn | — |
-| 28 | `group-store-backfill` | 20 | warn | — |
-| 29 | `group-scenarios` | 28 | warn | — |
-| 30 | `general-scenarios-folder` | 20 | warn | — |
-| 31 | `general-state-file` | 20 | warn | — |
-| 32 | `settle-legacy-file-references` | 22, 23 | fail-startup; fire-and-forget, own catch | — |
-| 33 | `schedulers-and-watchers` | 17, 18 | warn | — |
-| 34 | `reconcile-conversation-rendering` | 33 | warn; fire-and-forget | — |
-| 35 | `reconcile-chat-message-fts` | 13 | warn | — |
-| 36 | `reconcile-help-docs` | 13 | warn | — |
-| 37 | `reconcile-embedding-dimensions` | 36 | warn; fire-and-forget | — |
-| 38 | `prune-embedding-status` | 37 | warn; fire-and-forget | — |
-| 39 | `builtin-refit-check` | 37 | warn; fire-and-forget | — |
-| 40 | `rewrite-commonplace-mirrors` | 22, 33 | warn; fire-and-forget, once per instance | — |
-| 41 | `mark-ready` | 37 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
-| 42 | `track-background-settling` | 22, 23, 32 | fail-startup; fire-and-forget, 5-minute cap | — |
+| 21 | `ensure-built-in-stores` | 19, 20 | warn | — |
+| 22 | `seed-initial-data` | 18, 19, 20 | warn | `seeding` / `subsystem:seeding` |
+| 23 | `character-vault-backfill` | 20 | warn; fire-and-forget chain | — |
+| 24 | `mount-point-scan` | 18 | warn; fire-and-forget, two passes | — |
+| 25 | `reap-orphaned-store-children` | 13 | warn | — |
+| 26 | `project-store-backfill` | 20 | warn | — |
+| 27 | `rekey-project-roleplay-templates` | 26 | warn | — |
+| 28 | `project-scenarios` | 26 | warn | — |
+| 29 | `group-store-backfill` | 20 | warn | — |
+| 30 | `group-scenarios` | 29 | warn | — |
+| 31 | `general-scenarios-folder` | 20, 21 | warn | — |
+| 32 | `general-state-file` | 20, 21 | warn | — |
+| 33 | `settle-legacy-file-references` | 23, 24 | fail-startup; fire-and-forget, own catch | — |
+| 34 | `schedulers-and-watchers` | 17, 18 | warn | — |
+| 35 | `reconcile-conversation-rendering` | 34 | warn; fire-and-forget | — |
+| 36 | `reconcile-chat-message-fts` | 13 | warn | — |
+| 37 | `reconcile-help-docs` | 13 | warn | — |
+| 38 | `reconcile-embedding-dimensions` | 37 | warn; fire-and-forget | — |
+| 39 | `prune-embedding-status` | 38 | warn; fire-and-forget | — |
+| 40 | `builtin-refit-check` | 38 | warn; fire-and-forget | — |
+| 41 | `rewrite-commonplace-mirrors` | 23, 34 | warn; fire-and-forget, once per instance | — |
+| 42 | `mark-ready` | 38 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
+| 43 | `track-background-settling` | 23, 24, 33 | fail-startup; fire-and-forget, 5-minute cap | — |
 
 **The version guard's marker is stored inside `run-migrations`, by `storeCurrentVersion` and nothing else:** once as soon as the first migration of the run is recorded (the runner's `onFirstMigrationRecorded`), and once after a run that succeeds. Never move it to after the run only: a run that fails partway has already changed the schema, and the previous version must be refused (#724). The first call passes `keyFile: false`: it stores `highest_app_version` in the database and leaves `minServerVersion` in the `.dbkey` alone, because the key file is not part of a database backup and the desktop shell reads it before launching a server. Raised mid-run, it would still refuse the previous version after the database had been restored. Only the call after a successful run raises it.
 

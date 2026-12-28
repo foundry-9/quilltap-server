@@ -274,6 +274,24 @@ describe('deleting everything', () => {
     expect(sent(requests, 'POST', '/api/v1/system/tools?action=delete-data')).toEqual([{ confirm: 'DELETE_ALL_MY_DATA', keepArchivedCharacterBundles: false }]);
   });
 
+  it('tells what went wrong after the deletion', async () => {
+    const warnings = ['The built-in stores could not be made.'];
+    const { until } = await mounted(DeleteAllDataCard, {
+      'GET /api/v1/system/tools?action=delete-data-preview': { summary },
+      'POST /api/v1/system/tools?action=delete-data': { summary: { ...summary, warnings } },
+    });
+    button('Delete All Data').click();
+    const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]')!;
+    await until(() => expect(button('Continue', dialog()).disabled).toBe(false));
+    button('Continue', dialog()).click();
+    await until(() => expect(control('Type DELETE to confirm', dialog())).toBeTruthy());
+    type(control('Type DELETE to confirm', dialog()), 'delete');
+    await until(() => expect(button('Delete everything', dialog()).disabled).toBe(false));
+    button('Delete everything', dialog()).click();
+    await until(() => expect(dialog().querySelector('.qt-alert-warning')?.textContent).toContain(warnings[0]));
+    expect(dialog().textContent).toContain('Successfully deleted 3 items');
+  });
+
   it('says so when the count cannot be had', async () => {
     const { until } = await mounted(DeleteAllDataCard, { 'GET /api/v1/system/tools?action=delete-data-preview': () => jsonResponse({}, 500) });
     vi.spyOn(console, 'error').mockImplementation(() => undefined);

@@ -716,6 +716,22 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     },
   },
 
+  // Make sure of the three built-in stores (Quilltap General, Quilltap
+  // Uploads, Lantern Backgrounds). The migrations that made them never run
+  // again, so an instance that lost them (a wipe before 5.1, a store deleted
+  // by hand) gets them back here. After the interrupted-work step, as every
+  // store writer is, and before the seeding and General's own steps.
+  {
+    id: 'ensure-built-in-stores',
+    roles: SERVER,
+    needs: ['verify-structural-tables', 'settle-interrupted-store-work'],
+    onError: warn('Could not make sure of the built-in document stores, continuing startup'),
+    async run() {
+      const { ensureBuiltInStores } = await import('@/lib/mount-index/built-in-stores');
+      await ensureBuiltInStores();
+    },
+  },
+
   // Seed initial data (first startup only): default character(s) when the
   // database is empty. Runs after file storage and the structural-table check,
   // which creates every mount-index table: seeding before them left the sample
@@ -993,7 +1009,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
   {
     id: 'general-scenarios-folder',
     roles: SERVER,
-    needs: ['settle-interrupted-store-work'],
+    needs: ['settle-interrupted-store-work', 'ensure-built-in-stores'],
     onError: warn('Error ensuring general scenarios folder, continuing startup'),
     async run() {
       const { resolveScenarioLocation } = await import('@/lib/scenarios/location');
@@ -1009,7 +1025,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
   {
     id: 'general-state-file',
     roles: SERVER,
-    needs: ['settle-interrupted-store-work'],
+    needs: ['settle-interrupted-store-work', 'ensure-built-in-stores'],
     onError: warn('Error ensuring general state.json, continuing startup'),
     async run(ctx) {
       const { logger } = booted(ctx);
