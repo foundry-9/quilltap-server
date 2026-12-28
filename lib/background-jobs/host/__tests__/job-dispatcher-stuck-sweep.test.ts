@@ -16,6 +16,7 @@ import {
   handleChildJobResult,
   resetStuckJobs,
   returnInFlightJobsToQueue,
+  settlePostCommitWork,
 } from '../job-dispatcher';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -83,6 +84,11 @@ beforeEach(() => {
   jest.mocked(getRawMountIndexDatabase).mockReturnValue(fakeDb() as never);
   jest.mocked(getRawLLMLogsDatabase).mockReturnValue(fakeDb() as never);
   globalThis.__quilltapJobDispatcher = undefined;
+});
+
+// A completed job's follow-up work begins in a later event-loop turn.
+afterEach(async () => {
+  await settlePostCommitWork();
 });
 
 describe('resetStuckJobs', () => {

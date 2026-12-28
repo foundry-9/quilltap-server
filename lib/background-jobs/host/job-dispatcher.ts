@@ -22,6 +22,7 @@ import { logger } from '@/lib/logger';
 import { holdRealtimeWhile, publishRealtime } from '@/lib/realtime/bus';
 import { topicsForCompletedJob, topicsForWriteBatch } from '@/lib/realtime/job-topics';
 import { getErrorMessage } from '@/lib/error-utils';
+import { nextEventLoopTurn, outsideConnectionTurn, withConnectionTurn } from '@/lib/database/connection-turn';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
@@ -133,9 +134,15 @@ function getState(): DispatcherState {
   return state;
 }
 
-/** Keep best-effort post-commit `work` tracked until it settles. */
-function trackPostCommit(work: Promise<unknown>): void {
+/**
+ * Start best-effort post-commit work and keep it tracked until it settles. It
+ * does real I/O, so it holds no turn on the connection; it begins in an
+ * event-loop turn of its own instead, and so never between two awaits of
+ * another job's apply.
+ */
+function trackPostCommit(start: () => Promise<unknown>): void {
   const pending = getState().postCommitWork!;
+  const work = nextEventLoopTurn().then(start);
   pending.add(work);
   work.finally(() => pending.delete(work)).catch(() => {
     // Each hook logs its own failure; this chain only untracks it.
@@ -153,6 +160,21 @@ export async function settlePostCommitWork(): Promise<void> {
     log.debug('Waiting for post-commit work to finish', { pending: pending.size });
     await Promise.allSettled([...pending]);
   }
+}
+
+/**
+ * The one door for what the dispatcher itself writes to the main database: a
+ * claim, a completion, a failure, a hand-back, a sweep. Each takes the main
+ * connection's turn, so none lands in the transaction another job's writes are
+ * being applied in and is undone with it: a claim undone that way was made
+ * again while the child was running the job, which then ran twice. A write that
+ * has to wait is made late, never left out.
+ *
+ * It never joins a turn its caller holds. A replayed write can wake the claim
+ * loop from inside an open partition, and that claim has to wait too.
+ */
+function inQueueTurn<R>(who: string, work: () => Promise<R>): Promise<R> {
+  return outsideConnectionTurn(() => withConnectionTurn('main', `job queue: ${who}`, work));
 }
 
 // ============================================================================
@@ -207,7 +229,7 @@ export function startDispatcher(): void {
   // Dynamic import: queue-service imports the processor, which imports this.
   state.laneNormalization = orphansReset
     .then(() => import('../queue-service'))
-    .then(m => m.normalizeJobPriorities())
+    .then(m => inQueueTurn('re-rank waiting jobs', () => m.normalizeJobPriorities()))
     .then(() => undefined)
     .catch(err => {
       log.error('Error re-ranking queued jobs into lanes at startup', { error: getErrorMessage(err) });
@@ -270,7 +292,14 @@ async function pumpClaim(): Promise<void> {
 
     while (state.inFlight.size < state.maxInFlight) {
       const repos = getRepositories();
-      const job = await repos.backgroundJobs.claimNextJob();
+      // The turn may have to wait for a job's writes to be applied, and the
+      // dispatcher may be stopped meanwhile: a claim made then would find no child.
+      const job = await inQueueTurn('claim', async () =>
+        state.running ? repos.backgroundJobs.claimNextJob() : null);
+      if (!job && !state.running) {
+        log.debug('Dispatcher stopped before the next claim; nothing claimed');
+        return;
+      }
       if (job) {
         // PENDING -> PROCESSING: the chips and the tasks queue both read this
         // transition, so it earns a hint of its own.
@@ -300,8 +329,15 @@ function dispatchJob(job: BackgroundJob): void {
     // Child is gone — return the job to PENDING and let the next claim retry.
     state.inFlight.delete(job.id);
     log.warn('Child unavailable; marking job failed for retry', { jobId: job.id });
-    void getRepositories().backgroundJobs.markFailed(job.id, 'Child process unavailable', job.attempts);
-    publishRealtime('jobs');
+    inQueueTurn('fail', () =>
+      getRepositories().backgroundJobs.markFailed(job.id, 'Child process unavailable', job.attempts))
+      .catch(err => {
+        log.error('Could not return a job to the queue after the child had gone', {
+          jobId: job.id,
+          error: getErrorMessage(err),
+        });
+      })
+      .finally(() => publishRealtime('jobs'));
   }
 }
 
@@ -351,7 +387,7 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
     log.warn('Job failed in child', { jobId: msg.jobId, type: job?.type, error: errorMessage });
     // Best-effort cleanup of staged files left behind by the failed handler.
     cleanupStagingDirs(msg.writes, msg.jobId);
-    await repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts);
+    await inQueueTurn('fail', () => repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts));
     await reconcileFailedAutonomousTurnIfNeeded(job, errorMessage);
     publishRealtime('jobs');
     pumpClaim().catch(err => log.error('Post-fail claim error', { error: getErrorMessage(err) }));
@@ -359,8 +395,10 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
   }
 
   try {
-    await applyWritesAtomically(msg.jobId, msg.writes, job?.type, chatIdOf(job));
-    await repos.backgroundJobs.markCompleted(msg.jobId, claimedAttempts);
+    await applyWritesAtomically(
+      msg.jobId, msg.writes, job?.type, chatIdOf(job),
+      () => inQueueTurn('complete', () => repos.backgroundJobs.markCompleted(msg.jobId, claimedAttempts)),
+    );
     log.info('Job completed', { jobId: msg.jobId, type: job?.type, writeCount: msg.writes.length });
     publishRealtime('jobs');
     // Entity hints for the state this job's work just changed. The handler ran
@@ -371,13 +409,13 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
     }
     // Off the result path, but tracked: they write (the vault mirror, the
     // ledger), so the shutdown drain waits for them.
-    trackPostCommit(invalidateFrozenArchivesForCompletedJob(job));
+    trackPostCommit(() => invalidateFrozenArchivesForCompletedJob(job));
     // Maintenance watermark: the counts must see the rows this batch just
     // committed, so it runs here.
-    trackPostCommit(checkMaintenanceWatermarkAfterCommit(job, msg.writes));
+    trackPostCommit(() => checkMaintenanceWatermarkAfterCommit(job, msg.writes));
     // A maintenance run's outcome goes into the parent's ledger only once its
     // writes have landed.
-    trackPostCommit(recordMaintenanceAfterCommit(job, msg.result));
+    trackPostCommit(() => recordMaintenanceAfterCommit(job, msg.result));
   } catch (err) {
     const errorMessage = getErrorMessage(err);
     log.error('Failed to apply child writes; marking job failed', {
@@ -386,7 +424,7 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
       error: errorMessage,
     });
     cleanupStagingDirs(msg.writes, msg.jobId);
-    await repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts);
+    await inQueueTurn('fail', () => repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts));
     await reconcileFailedAutonomousTurnIfNeeded(job, errorMessage);
     publishRealtime('jobs');
   }
@@ -415,10 +453,13 @@ async function reconcileFailedAutonomousTurnIfNeeded(
     const { reconcileFailedAutonomousTurn } = await import(
       '@/lib/services/chat-message/autonomous-room.service'
     );
-    await reconcileFailedAutonomousTurn(
+    // In a turn as well: undone with another job's writes, the pause would
+    // leave the room `running` with no turn in flight, which is the very thing
+    // this puts right.
+    await inQueueTurn('pause the room of a failed turn', () => reconcileFailedAutonomousTurn(
       job.payload as unknown as { chatId?: string; runId?: string } | undefined,
       failureReason,
-    );
+    ));
   } catch (err) {
     log.error('Autonomous-room failure reconcile failed', {
       jobId: job.id,
@@ -440,15 +481,20 @@ function chatIdOf(job: BackgroundJob | undefined): string | undefined {
 // transaction." Chain applies through a Promise so only one runs at a
 // time; the dispatcher's claim loop still runs jobs in the child up to the
 // global concurrency cap, but the parent's transaction boundary is single-file.
-// The chain lives in the dispatcher's global state (`applyChain`).
+// The chain lives in the dispatcher's global state (`applyChain`). `complete`
+// records the job's completion before the next apply may begin.
 
 async function applyWritesAtomically(
   jobId: string,
   writes: ChildWritePayload[],
   jobType: string | undefined,
   chatId: string | undefined,
+  complete: () => Promise<unknown>,
 ): Promise<void> {
-  if (writes.length === 0) return;
+  if (writes.length === 0) {
+    await complete();
+    return;
+  }
 
   // Wait for any in-progress apply to finish before we begin our own
   // transactions. Serializing the whole multi-partition apply is what makes
@@ -464,6 +510,7 @@ async function applyWritesAtomically(
 
   try {
     await applyWritesUnsafe(jobId, writes, jobType, chatId);
+    await complete();
   } finally {
     release();
   }
@@ -549,7 +596,7 @@ export async function applyWritesUnsafe(
   // safe even when a best-effort secondary partition was dropped.
   cleanupStagingDirs(writes, jobId);
   dispatchInvalidations(writes, memoryOwners);
-  trackPostCommit(mirrorDeletedDigestsAfterCommit(deletedDigestBuckets, jobId));
+  trackPostCommit(() => mirrorDeletedDigestsAfterCommit(deletedDigestBuckets, jobId));
 
   // The Concierge's refusal ledger: a child can buffer an increment but can
   // neither read the resulting count nor act on it, so the auto-switch check
@@ -1958,6 +2005,9 @@ function watchForEventLoopYield(): () => boolean {
  * database abstraction is async-first even though the underlying SQL is sync),
  * and `db.transaction` requires a synchronous body. BEGIN IMMEDIATE takes the
  * reserved lock up front so lock contention surfaces early, not mid-batch.
+ *
+ * The connection's turn is held from BEGIN to COMMIT, so nothing else that
+ * takes one ({@link inQueueTurn}) can write between two of the awaits.
  */
 async function applyPartition(
   partition: WriteDbTarget,
@@ -1972,16 +2022,32 @@ async function applyPartition(
     );
   }
 
+  // Real I/O first, so the transaction body is synchronous work only, and the
+  // turn on the connection is held for nothing else.
+  const ready = await preNormalizeWrites(writes, jobId);
+  const readCurrentText = await loadCurrentTextReader(ready);
+  const folderHasContents = await loadFolderCheck(ready);
+  return withConnectionTurn(partition, `apply job ${jobId}`, () =>
+    replayInTransaction(partition, db, ready, readCurrentText, folderHasContents, jobId));
+}
+
+/**
+ * The body of {@link applyPartition}: BEGIN, the writes, COMMIT or ROLLBACK.
+ * Its caller holds the connection's turn.
+ */
+async function replayInTransaction(
+  partition: WriteDbTarget,
+  db: Database,
+  writes: ChildWritePayload[],
+  readCurrentText: ReadCurrentText | null,
+  folderHasContents: FolderHasContents | null,
+  jobId: string,
+): Promise<ReplayedDocuments> {
   const isMount = partition === 'mountIndex';
   // bufferedFolderId → existing folderId, populated when a concurrent folder
   // create is reconciled to an already-committed row (mount-index only).
   const folderRemap = new Map<string, string>();
   const stagedRenames: Array<{ from: string; to: string }> = [];
-
-  // Real I/O first, so the transaction body is synchronous work only.
-  writes = await preNormalizeWrites(writes, jobId);
-  const readCurrentText = await loadCurrentTextReader(writes);
-  const folderHasContents = await loadFolderCheck(writes);
   let refused: RefusedDocumentWrite[] = [];
   const written: ReplayedDocuments['written'] = new Map();
   const made: ReplayedDocuments['made'] = new Map();
@@ -2595,7 +2661,7 @@ export async function abandonInFlightJobs(reason: string, onlyIds?: Iterable<str
   const repos = getRepositories();
   for (const job of jobs) {
     try {
-      await repos.backgroundJobs.markFailed(job.id, reason, job.attempts);
+      await inQueueTurn('fail', () => repos.backgroundJobs.markFailed(job.id, reason, job.attempts));
     } catch (err) {
       log.error('Could not return an abandoned job to the queue', {
         jobId: job.id,
@@ -2632,7 +2698,7 @@ export async function returnInFlightJobsToQueue(reason: string): Promise<number>
   const repos = getRepositories();
   for (const job of jobs) {
     try {
-      await repos.backgroundJobs.returnToQueue(job.id, job.attempts);
+      await inQueueTurn('hand back', () => repos.backgroundJobs.returnToQueue(job.id, job.attempts));
     } catch (err) {
       log.error('Could not return a job to the queue', {
         jobId: job.id,
@@ -2646,7 +2712,7 @@ export async function returnInFlightJobsToQueue(reason: string): Promise<number>
 
 async function resetOrphanedJobs(): Promise<void> {
   const repos = getRepositories();
-  const count = await repos.backgroundJobs.resetAllProcessingJobs();
+  const count = await inQueueTurn('reset orphans', () => repos.backgroundJobs.resetAllProcessingJobs());
   if (count > 0) {
     log.info('Reset orphaned PROCESSING jobs at startup', { count });
   }
@@ -2660,8 +2726,12 @@ export async function resetStuckJobs(timeoutMinutes: number = 10): Promise<numbe
   const repos = getRepositories();
   // A job the dispatcher still tracks has a live handler in the child: slow,
   // not stuck. Sweeping it would re-dispatch it and run it twice (#412).
-  const inFlightIds = [...getState().inFlight.keys()];
-  const count = await repos.backgroundJobs.resetStuckJobs(timeoutMinutes, inFlightIds);
+  // Asked inside the turn, since a job may be claimed while this waits for it.
+  let inFlightIds: string[] = [];
+  const count = await inQueueTurn('reset stuck jobs', () => {
+    inFlightIds = getInFlightJobIds();
+    return repos.backgroundJobs.resetStuckJobs(timeoutMinutes, inFlightIds);
+  });
   if (count > 0) {
     log.info('Reset stuck jobs', { count, timeoutMinutes, inFlight: inFlightIds.length });
   }

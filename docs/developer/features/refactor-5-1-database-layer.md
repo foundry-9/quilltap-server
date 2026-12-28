@@ -1,6 +1,6 @@
 # Refactor 5.1 — The database layer: one transaction door
 
-**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S3 of the [5.1 backend refactor](refactor-5-1.md); its phases are queued in the [runbook](refactor-5-1-runbook.md). It gives the repositories a synchronous typed table layer and one unit of work, moves both async transactions onto it, replaces the two definitions of each table with one registry, and makes the filter language refuse what it cannot answer before shrinking it.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S3.P1 has landed (§9). Spec S3 of the [5.1 backend refactor](refactor-5-1.md); its phases are queued in the [runbook](refactor-5-1-runbook.md). It gives the repositories a synchronous typed table layer and one unit of work, moves both async transactions onto it, replaces the two definitions of each table with one registry, and makes the filter language refuse what it cannot answer before shrinking it.
 
 Line numbers drift, so sites are named by file and symbol. The other specs are named S1 to S17; what each owns is in §3.
 
@@ -80,7 +80,7 @@ Also left out on purpose:
 
 **Verified by reading or by a script on 2026-12-28:** every count in §1. The driver is built so that an unknown quoted name is an error (`SQLITE_ERROR: no such column`), so the comment on `translateSort` that says SQLite reads it as a string is wrong for this driver. `better-sqlite3` nests `.immediate()` inside an open transaction as a savepoint, and throws when a transaction function returns a promise. The promise's own code has started by then, so the compile-time refusal matters too.
 
-**Run:** the double claim in L054, against the real dispatcher and queue on a throwaway instance: the third job was sent to the child twice in every run where the second job's batch failed, and once in every control run. The loss of a *completion* was not seen in those runs; it follows from the same mechanism and is fixed with it.
+**Run:** the double claim in L054, against the real dispatcher and queue on a throwaway instance: the third job was sent to the child twice in every run where the second job's batch failed, and once in every control run. The loss of a *completion* was not seen in those runs; it was expected to follow from the same mechanism, but its test passed when S3.P1 landed (§9).
 
 **Traced only:** L055.
 
@@ -90,7 +90,7 @@ Also left out on purpose:
 
 | Id | Severity | Title | Site | Evidence | Phase |
 |---|---|---|---|---|---|
-| L054 | high | A job whose writes fail can undo another job's completion or claim, so that job runs twice | `lib/background-jobs/host/job-dispatcher.ts`: `applyPartition`, `applyWritesAtomically`, `handleChildJobResult`, `pumpClaim` | run (the claim); traced (the completion) | S3.P1; made impossible by S3.P18 |
+| L054 (#1180) | high | A job whose writes fail can undo another job's completion or claim, so that job runs twice | `lib/background-jobs/host/job-dispatcher.ts`: `applyPartition`, `applyWritesAtomically`, `handleChildJobResult`, `pumpClaim` | run (the claim, and the pause of a failed room); the completion half struck: its test passes | S3.P1; made impossible by S3.P18 |
 | L055 | low | An Inform that was not stored leaves its record in the transcript | `server/routes/v1/chats/[id]/actions/inform.ts`: `handleInform`; `lib/database/repositories/chat-informs.repository.ts`: `createBatch` | traced | S3.P2 |
 
 ### Further candidates, not verified
@@ -598,4 +598,25 @@ The audit's other recommendations are placed elsewhere: patch-only update in S2.
 
 ## 9. Outcome
 
-Nothing has landed yet.
+### S3.P1 — 2026-12-28
+
+L054 was reproduced for the claim, on real SQLite: with 1, 6 and 25 writes before the failure, the third job was sent to the child twice. It is fixed.
+
+Struck: the completion half. No completion was lost, and none began inside another job's transaction, in any case tried: a job that wrote something, one that wrote nothing, and one whose writes failed. The recording of a failure was not lost either. Both take a turn all the same, as planned, and the tests stay.
+
+Found with the same test and fixed with it: when a room's turn fails, the dispatcher pauses the room, and that pause was undone with another job's failed writes. The room stayed `running` with no turn in flight. The pause now takes a turn too.
+
+Landed as planned: `lib/database/connection-turn.ts`; a turn from `BEGIN` to `COMMIT` in `applyPartition`; a turn for every claim, outcome and sweep; the completion inside the apply chain; the order of nesting; `trackPostCommit` and `dispatchHostRpc` in event-loop turns of their own.
+
+Departures:
+
+- The dispatcher's writes go through one function, `inQueueTurn`, which never joins a turn its caller holds. A replayed write can queue work, and that wakes the claim loop from inside the open partition. Under the plain re-entry rule such a claim would have run inside the transaction, or been refused by the nesting order when the partition was the mount index's. `outsideConnectionTurn` is the new export behind it.
+- The hand-back of a code-change restart (`returnToQueue`) and the re-ranking at start-up take a turn as well. They are the dispatcher's own queue writes too.
+- The claim asks `state.running` again once it has its turn, because the wait is new. S4.P10 lists that check; it need not add it for this wait.
+- The stuck sweep reads the jobs in flight inside its turn. Read before the wait, the list could lack a job claimed during it.
+- There is a gate, which this phase did not ask for: `connection-turn.test.ts` fails on a claim, outcome, hand-back or sweep outside `inQueueTurn`.
+- `applyPartition` is split: what must happen before `BEGIN` stays there, and the transaction is `replayInTransaction`.
+
+What the turn does to other work: a claim or outcome waits for the partition being applied, normally for milliseconds. Nothing is dropped. A partition that never ended would hold up claims as well as applies; it is logged after ten seconds.
+
+Left as they are: the transaction of an overwriting import takes no turn until S3.P4, so a claim can still land in it. Writes by requests and schedulers take none; S3.P4 reports them and S3.P18 ends the cause.

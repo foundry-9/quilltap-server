@@ -49,6 +49,7 @@ import {
   settlePostCommitWork,
 } from './job-dispatcher';
 import { dispatchHostRpc } from './host-rpc-dispatcher';
+import { nextEventLoopTurn } from '@/lib/database/connection-turn';
 import { applyChildActivityDelta, resetChildActivity } from '../activity-registry';
 import type { SuspensionHolder } from '../interval-scheduler';
 import { applyChildAgentRun, resetChildAgentRuns } from '@/lib/agent-runs/registry';
@@ -374,8 +375,12 @@ function handleChildMessage(raw: unknown): void {
       applyChildAgentRun(msg);
       break;
     case 'host-rpc':
+      // It writes and does real I/O, so it begins in an event-loop turn of its
+      // own, never between two awaits of a job's writes being applied. Tracked
+      // from here, so that shutdown waits for one that has not begun.
       trackParentWork(
-        dispatchHostRpc(msg)
+        nextEventLoopTurn()
+          .then(() => dispatchHostRpc(msg))
           .then(response => sendToChild(response))
           .catch(err => {
             log.error('host-rpc dispatch threw before reply', {

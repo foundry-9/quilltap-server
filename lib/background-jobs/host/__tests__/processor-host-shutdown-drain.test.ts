@@ -17,6 +17,7 @@ import {
   drainJobChildForShutdown,
   ensureProcessorRunning,
 } from '../processor-host';
+import { dispatchHostRpc } from '../host-rpc-dispatcher';
 import { abandonInFlightJobs, stopDispatcher, handleChildJobResult, settlePostCommitWork } from '../job-dispatcher';
 
 const mockFork = jest.fn();
@@ -120,6 +121,28 @@ describe('processor host: the shutdown drain', () => {
     childGoesAway(child);
     await drained;
     expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  it("begins a call from the child in an event-loop turn of its own, and waits for it", async () => {
+    let answer: () => void = () => {};
+    jest.mocked(dispatchHostRpc).mockImplementation(() => new Promise(resolve => {
+      answer = () => resolve({ type: 'host-rpc-response', requestId: 'r1', ok: true, value: null } as never);
+    }));
+    ensureProcessorRunning();
+    child.emit('message', { type: 'host-rpc', requestId: 'r1', method: 'countRecentAdmissions', args: {} });
+    const drained = drainJobChildForShutdown();
+    childGoesAway(child);
+
+    // Neither at once nor in a promise job of this turn, where an open
+    // transaction's awaits run.
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    expect(dispatchHostRpc).not.toHaveBeenCalled();
+
+    expect(await isSettled(drained)).toBe(false);
+    expect(dispatchHostRpc).toHaveBeenCalledTimes(1);
+    expect(await isSettled(drained)).toBe(false);
+    answer();
+    await drained;
   });
 
   it('waits for the results the child sent to be applied before resolving', async () => {
