@@ -90,11 +90,15 @@ export async function handleMemoryMaintenance(job: BackgroundJob): Promise<void>
   // One run per character at a time (bug 221). A running job never absorbs a
   // new request (it has already read the corpus), so this one may have been
   // enqueued beside it: hand it back to the queue for later and stand down.
+  // It gets a job of its own and is not folded into a waiting one: the merge
+  // would be a buffered write here, and one that misses, because that job was
+  // claimed first, goes unseen and loses what this job was asked to do.
   const running = await findOtherRunningMaintenance(job);
   if (running) {
     const { enqueueMemoryMaintenance } = await import('../queue-service');
     const successorId = await enqueueMemoryMaintenance(payload, {
       scheduledAt: new Date(Date.now() + MAINTENANCE_DEFER_MS),
+      skipDedupCheck: true,
     });
     log.info('Another maintenance run is under way for the character; deferred', {
       jobId: job.id,

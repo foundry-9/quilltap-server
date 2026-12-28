@@ -8,7 +8,8 @@
  *     manual exemption (PR 97 review);
  *   - a running job never absorbs a request: a new waiting job is made, which
  *     the handler defers while the running one finishes (PR 97 review);
- *   - a user-wide run reads the user's pending jobs once (PR 97 review).
+ *   - a user-wide run reads each character's waiting job just before it is
+ *     widened, and a job claimed meanwhile is left alone (L068).
  *   - bug 223: a manual run carries the requested `clusterThreshold`.
  */
 
@@ -53,17 +54,18 @@ beforeEach(() => {
       findAll: jest.fn(async () => [{ id: 'char-a' }, { id: 'char-b' }, { id: 'char-gone', archivedAt: '2026-01-01' }]),
     },
     backgroundJobs: {
-      findAbsorbers: jest.fn(async (type: string, statuses: string[]) =>
-        jobs.filter((j) => j.type === type && statuses.includes(j.status))),
+      findAbsorbers: jest.fn(async (type: string, statuses: string[], scope: { payloadField?: string; payloadValue?: string } = {}) =>
+        jobs.filter((j) => j.type === type && statuses.includes(j.status)
+          && (!scope.payloadField || j.payload[scope.payloadField] === scope.payloadValue))),
       create: jest.fn(async (data: any) => {
         const job: Job = { id: `job-${nextId++}`, type: data.type, status: 'PENDING', payload: data.payload };
         jobs.push(job);
         return job;
       }),
-      update: jest.fn(async (id: string, data: any) => {
-        const job = jobs.find((j) => j.id === id);
-        if (job && data.payload) job.payload = data.payload;
-        return job ?? null;
+      updateQueuedPayload: jest.fn(async (id: string, status: string, payload: Record<string, unknown>) => {
+        const job = jobs.find((j) => j.id === id && j.status === status);
+        if (job) job.payload = payload;
+        return !!job;
       }),
     },
   };
@@ -73,15 +75,16 @@ beforeEach(() => {
 const ALL = ['fold-near-duplicates', 'consolidate', 'demote', 'retire', 'mirror'];
 
 describe('one maintenance job per character (bug 221)', () => {
-  it('a user-wide run fans out into one job per live character, reading pending jobs once', async () => {
+  it('a user-wide run fans out into one job per live character, each reading its own waiting job', async () => {
     const ids = await enqueueMemoryMaintenanceForUser({ reason: 'scheduled' });
     expect(ids).toHaveLength(2);
     expect(jobs.map((j) => [j.type, j.payload])).toEqual([
       ['MEMORY_MAINTENANCE', { reason: 'scheduled', characterId: 'char-a', exemptPhases: [] }],
       ['MEMORY_MAINTENANCE', { reason: 'scheduled', characterId: 'char-b', exemptPhases: [] }],
     ]);
-    expect(repos.backgroundJobs.findAbsorbers).toHaveBeenCalledTimes(1);
-    expect(repos.backgroundJobs.findAbsorbers).toHaveBeenCalledWith('MEMORY_MAINTENANCE', ['PENDING']);
+    expect(repos.backgroundJobs.findAbsorbers.mock.calls).toEqual(['char-a', 'char-b'].map((id) => [
+      'MEMORY_MAINTENANCE', ['PENDING'], { payloadField: 'characterId', payloadValue: id },
+    ]));
   });
 
   it('a watermark run collides with the scheduled run for the same character', async () => {
@@ -156,7 +159,23 @@ describe('one maintenance job per character (bug 221)', () => {
     expect(id).toBe('job-2');
     expect(jobs[0].payload.phases).toEqual(['demote']);
     expect(jobs[1].payload).toMatchObject({ characterId: 'char-a', phases: ['consolidate'], exemptPhases: ['consolidate'] });
-    expect(repos.backgroundJobs.update).not.toHaveBeenCalled();
+    expect(repos.backgroundJobs.updateQueuedPayload).not.toHaveBeenCalled();
+  });
+
+  it('a request that may not be merged gets a job of its own beside the waiting one', async () => {
+    await enqueueMemoryMaintenance({ characterId: 'char-a', reason: 'watermark', phases: ['demote'] });
+    const id = await enqueueMemoryMaintenance(
+      { characterId: 'char-a', reason: 'manual', phases: ['consolidate'] },
+      { skipDedupCheck: true },
+    );
+    expect(id).toBe('job-2');
+    expect(jobs[0].payload.phases).toEqual(['demote']);
+  });
+
+  it('a queue that cannot be read costs a second job, never the request', async () => {
+    await enqueueMemoryMaintenance({ characterId: 'char-a', reason: 'watermark', phases: ['demote'] });
+    repos.backgroundJobs.findAbsorbers.mockRejectedValueOnce(new Error('the queue could not be read'));
+    expect(await enqueueMemoryMaintenance({ characterId: 'char-a', reason: 'manual', phases: ['consolidate'] })).toBe('job-2');
   });
 
   it('bug 223: a manual run carries the requested cluster threshold', async () => {

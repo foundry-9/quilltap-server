@@ -46,6 +46,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { liveSwipeVariantIds } from '@/lib/chat/swipe-variants';
 import { isAutonomousTurnAnchor, opensTurn } from '@/lib/services/chat-message/turn-transcript';
 import { embeddingProfilesAwaitingKey } from './embedding-key-hold';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 
 /**
  * Options for creating a job
@@ -518,10 +519,17 @@ export interface SceneStateTrackingEnqueueResult {
   isNew: boolean;
 }
 
+/** Whether two id lists of queued payloads name the same ids, in any order. */
+function sameIds(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  const left = new Set(a ?? []);
+  const right = new Set(b ?? []);
+  return left.size === right.size && [...left].every(id => right.has(id));
+}
+
 /**
  * Enqueue a chat danger classification job. The classifier reads the chat
  * when it runs, so a queued job absorbs the request and a running one does
- * not.
+ * not. The connection profile it reads from the payload: the latest one wins.
  */
 export async function enqueueChatDangerClassification(
   payload: ChatDangerClassificationPayload,
@@ -531,13 +539,15 @@ export async function enqueueChatDangerClassification(
     key: p => p.chatId,
     absorbs: 'pending',
     scope: 'chatId',
+    replaces: (incoming, waiting) => incoming.connectionProfileId !== waiting.connectionProfileId,
     label: 'ChatDangerClassification',
   }, options);
 }
 
 /**
  * Enqueue a scene state tracking job. The tracker reads the chat when it
- * runs, so a queued job absorbs the request and a running one does not.
+ * runs, so a queued job absorbs the request and a running one does not. The
+ * cast and the connection profile it reads from the payload: the latest win.
  */
 export async function enqueueSceneStateTracking(
   payload: SceneStateTrackingPayload,
@@ -547,6 +557,8 @@ export async function enqueueSceneStateTracking(
     key: p => p.chatId,
     absorbs: 'pending',
     scope: 'chatId',
+    replaces: (incoming, waiting) => incoming.connectionProfileId !== waiting.connectionProfileId
+      || !sameIds(incoming.characterIds, waiting.characterIds),
     label: 'SceneStateTracking',
   }, options);
 }
@@ -616,7 +628,8 @@ export async function isHistorySweepInFlight(historyId: string): Promise<boolean
 /**
  * Enqueue a conversation render job (Scriptorium). The renderer reads the
  * chat when it runs, so a queued job absorbs the request and a running one
- * does not.
+ * does not. A request to embed every chunk (`fullReembed`) makes a waiting
+ * plain render a full one; a plain request never makes a full one plain.
  */
 export async function enqueueConversationRender(
   payload: ConversationRenderPayload,
@@ -626,6 +639,7 @@ export async function enqueueConversationRender(
     key: p => p.chatId,
     absorbs: 'pending',
     scope: 'chatId',
+    replaces: (incoming, waiting) => incoming.fullReembed === true && waiting.fullReembed !== true,
     label: 'ConversationRender',
   }, options);
 }
@@ -664,11 +678,12 @@ export interface DedupeRule<P> {
    * this field, so a busy type is not read whole on every enqueue. The key
    * must imply it.
    */
-  scope?: 'chatId' | 'entityId';
+  scope?: 'chatId' | 'entityId' | 'characterId';
   /**
    * For a payload that carries more than its key says and that the handler
    * reads from the payload rather than from live state: whether the incoming
    * payload takes the place of the waiting job's (the latest request wins).
+   * Every such field needs it, or a merged request silently loses that part.
    * Only for `'pending'` and `'held'`, whose absorbers have not started. A
    * rule without it leaves the waiting payload as it is.
    */
@@ -1267,56 +1282,6 @@ function widenPayload(prior: MemoryMaintenancePayload, payload: MemoryMaintenanc
 }
 
 /**
- * Enqueue (or widen) one character's maintenance job against an already-read
- * list of the user's PENDING maintenance jobs, which it keeps up to date.
- */
-async function enqueueMaintenanceAgainst(
-  payload: MemoryMaintenancePayload,
-  pending: BackgroundJob[] | null,
-  options?: EnqueueJobOptions
-): Promise<string> {
-  const normalized: MemoryMaintenancePayload = { ...payload, exemptPhases: exemptPhasesOf(payload) };
-  const existing = pending?.find(
-    j => (j.payload as Record<string, unknown>).characterId === payload.characterId
-  );
-  if (existing) {
-    const widened = widenPayload(existing.payload as unknown as MemoryMaintenancePayload, normalized);
-    await getRepositories().backgroundJobs.update(existing.id, { payload: widened as unknown as Record<string, unknown> });
-    existing.payload = widened as unknown as Record<string, unknown>;
-    logger.debug('[Maintenance] Pending job widened to the requested phases', {
-      characterId: payload.characterId,
-      existingJobId: existing.id,
-      phases: widened.phases ?? 'all',
-      exemptPhases: widened.exemptPhases,
-      reason: widened.reason,
-    });
-    return existing.id;
-  }
-  const id = await enqueueJob(
-    'MEMORY_MAINTENANCE',
-    normalized as unknown as Record<string, unknown>,
-    { ...options, maxAttempts: options?.maxAttempts ?? 1 },
-  );
-  pending?.push({ id, payload: normalized } as unknown as BackgroundJob);
-  return id;
-}
-
-/** The user's PENDING maintenance jobs, or null when they cannot be read. */
-async function findPendingMaintenance(characterId?: string): Promise<BackgroundJob[] | null> {
-  try {
-    // PENDING only: a running maintenance job has already read the corpus.
-    return await getRepositories().backgroundJobs.findAbsorbers('MEMORY_MAINTENANCE', ['PENDING']);
-  } catch (error) {
-    logger.warn('[Maintenance] Failed to check for pending jobs during enqueue', {
-      characterId,
-      error: getErrorMessage(error),
-    });
-    // A duplicate run is wasteful, not harmful.
-    return null;
-  }
-}
-
-/**
  * Enqueue memory maintenance for one character.
  *
  * Dedupe key is the character, whatever the reason (bug 221): a PENDING
@@ -1330,7 +1295,8 @@ async function findPendingMaintenance(characterId?: string): Promise<BackgroundJ
  * A PROCESSING job never absorbs a request: it has already read the corpus
  * and may be past the phase asked for. A new PENDING job is created instead,
  * and the handler defers it while the running one finishes, so two runs
- * never work on one character at once.
+ * never work on one character at once. A waiting job claimed between the read
+ * and the widening is left as it was, and the request gets its own job too.
  *
  * Retry-hostile: a rerun redoes every model call, and the next scheduled or
  * watermark pass picks up whatever this one left, so attempts default to 1.
@@ -1339,27 +1305,49 @@ export async function enqueueMemoryMaintenance(
   payload: MemoryMaintenancePayload,
   options?: EnqueueJobOptions
 ): Promise<string> {
-  const pending = await findPendingMaintenance(payload.characterId);
-  return enqueueMaintenanceAgainst(payload, pending, options);
+  const normalized: MemoryMaintenancePayload = { ...payload, exemptPhases: exemptPhasesOf(payload) };
+  const { jobId, isNew } = await enqueueDeduped('MEMORY_MAINTENANCE', normalized, {
+    key: p => p.characterId,
+    absorbs: 'pending',
+    scope: 'characterId',
+    replaces: () => true,
+    replacement: (incoming, waiting) => widenPayload(waiting, incoming),
+    label: 'Maintenance',
+  }, { ...options, maxAttempts: options?.maxAttempts ?? 1 });
+  logger.debug('[Maintenance] Maintenance requested', {
+    context: 'background-jobs.queue',
+    characterId: payload.characterId,
+    jobId,
+    isNew,
+    phases: normalized.phases ?? 'all',
+    exemptPhases: normalized.exemptPhases,
+    reason: normalized.reason,
+  });
+  return jobId;
 }
 
+/** Characters queued between two turns of the event loop. */
+const MAINTENANCE_ENQUEUES_PER_TURN = 50;
+
 /**
- * One maintenance job per listed character, each deduped per character, with
- * one read of the user's pending jobs for the whole batch. Returns every job
- * id, new or widened, without duplicates.
+ * One maintenance job per listed character, each deduped per character.
+ * Returns every job id, new or widened, without duplicates.
+ *
+ * Each character's waiting job is read just before it is widened, never once
+ * for the batch: the first job queued wakes the claimer, which may take a job
+ * further down the list.
  */
 export async function enqueueMemoryMaintenanceMany(
   characterIds: readonly string[],
   payload: Omit<MemoryMaintenancePayload, 'characterId'>,
   options?: EnqueueJobOptions
 ): Promise<string[]> {
-  const pending = await findPendingMaintenance();
-  const ids: string[] = [];
-  for (const characterId of characterIds) {
-    const id = await enqueueMaintenanceAgainst({ ...payload, characterId }, pending, options);
-    if (id && !ids.includes(id)) ids.push(id);
+  const ids = new Set<string>();
+  for (const [i, characterId] of characterIds.entries()) {
+    if (i > 0 && i % MAINTENANCE_ENQUEUES_PER_TURN === 0) await yieldToEventLoop();
+    ids.add(await enqueueMemoryMaintenance({ ...payload, characterId }, options));
   }
-  return ids;
+  return [...ids];
 }
 
 /**
@@ -1483,7 +1471,8 @@ export async function enqueueRegenerateConversationSummaries(
  * so a full rebuild is never absorbed by an ordinary fold. The handler reads
  * the chat when it runs, so a queued job absorbs the request and a running
  * one does not (`'pending'`): "Rebuild summary" clears the summary before it
- * enqueues, and a running job read the chat before that.
+ * enqueues, and a running job read the chat before that. The connection
+ * profile it reads from the payload: the latest one wins.
  */
 export async function enqueueContextSummary(
   payload: ContextSummaryPayload,
@@ -1493,6 +1482,7 @@ export async function enqueueContextSummary(
     key: p => `${p.chatId}|${p.forceRegenerate === true ? 'whole' : 'fold'}`,
     absorbs: 'pending',
     scope: 'chatId',
+    replaces: (incoming, waiting) => incoming.connectionProfileId !== waiting.connectionProfileId,
     label: 'ContextSummary',
   }, options);
   return jobId;
@@ -1791,10 +1781,37 @@ export function storyBackgroundDedupeKey(
   return `${payload.chatId}:${payload.forceUncensored ? 'uncensored' : 'plain'}`;
 }
 
+/** The painters a waiting "Try uncensored" job and a second press exclude between them. */
+function excludedPainters(
+  incoming: StoryBackgroundGenerationPayload,
+  waiting: StoryBackgroundGenerationPayload,
+): string[] {
+  return Array.from(new Set([...(waiting.excludeImageProfileIds ?? []), ...(incoming.excludeImageProfileIds ?? [])]));
+}
+
+/**
+ * Whether a backdrop request takes the place of a waiting one: it names
+ * another image profile, cast, scene or project, or a painter to exclude that
+ * the waiting one does not.
+ */
+function backdropRequestReplaces(
+  incoming: StoryBackgroundGenerationPayload,
+  waiting: StoryBackgroundGenerationPayload,
+): boolean {
+  return incoming.imageProfileId !== waiting.imageProfileId
+    || !sameIds(incoming.characterIds, waiting.characterIds)
+    || (incoming.sceneContext ?? '') !== (waiting.sceneContext ?? '')
+    || (incoming.projectId ?? null) !== (waiting.projectId ?? null)
+    || !sameIds(excludedPainters(incoming, waiting), waiting.excludeImageProfileIds);
+}
+
 /**
  * Enqueue a story background generation job. The handler reads the chat
  * when it runs, so a queued job of the same kind (ordinary or "Try
- * uncensored") absorbs the request and a running one does not.
+ * uncensored") absorbs the request and a running one does not. The image
+ * profile, the cast, the scene and the project it reads from the payload, so
+ * a request that differs in one of them replaces the waiting job's payload:
+ * the latest wins, and one picture is made. Painters to exclude add up.
  */
 export async function enqueueStoryBackgroundGeneration(
   payload: StoryBackgroundGenerationPayload,
@@ -1809,6 +1826,11 @@ export async function enqueueStoryBackgroundGeneration(
     key: storyBackgroundDedupeKey,
     absorbs: 'pending',
     scope: 'chatId',
+    replaces: backdropRequestReplaces,
+    replacement: (incoming, waiting) => {
+      const excludeImageProfileIds = excludedPainters(incoming, waiting);
+      return { ...incoming, ...(excludeImageProfileIds.length > 0 ? { excludeImageProfileIds } : {}) };
+    },
     label: 'StoryBackground',
   }, options);
 }

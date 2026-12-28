@@ -1,6 +1,6 @@
 # Refactor 5.1: Jobs — where they run and how they commit
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27, S4.P2 and S4.P3 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27, S4.P2, S4.P3 and S4.P1 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
 
 Line counts were measured on HEAD and will drift. Find each site by file and symbol before editing.
 
@@ -91,10 +91,10 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 | L065 | medium | A scene close's memory or an established fact is never retried after an embedding failure | `handlers/established-fact-memories.ts`; `lib/scene-close/pass.ts` `runSceneClosePass` | traced | P4 |
 | L066 | medium | A turn is read and counted twice when the app stops during the staleness review | `lib/memory/extraction/run.ts` `admitPass` | traced | P23 |
 | L067 | medium | Stop then Start during a turn leaves the new run with no turn queued | `handlers/autonomous-room-turn.ts`, the elder-sibling guard | traced | P11 |
-| L068 | medium | A maintenance request merged into a waiting job is lost, or resets the job, if that job was just started | `queue-service.ts` `enqueueMaintenanceAgainst` | run on a scratch instance: the old payload ran in 7 of 7 tries, and in one the job ran twice | P1 |
+| L068 (#1218) | medium | A maintenance request merged into a waiting job is lost, or resets the job, if that job was just started | `queue-service.ts` `enqueueMaintenanceAgainst` | run on a scratch instance: the old payload ran in 7 of 7 tries, and in one the job ran twice | P1 |
 | L069 | low | In a room, a fact-sheet edit made with a document tool is not seen by a custom tool run after it | `lib/pascal/side-effects.ts` | traced | P17 |
 | L070 | low | A failed read while writes are applied makes a file look deleted, and its move is dropped | `job-dispatcher.ts` `applyPartition`, `refuseLostMove` | traced | P18 |
-| L071 | low | A character's archive refresh becomes a plain render when one is already waiting | `queue-service.ts` `enqueueConversationRender` | traced | P1 |
+| L071 (#1219) | low | A character's archive refresh becomes a plain render when one is already waiting | `queue-service.ts` `enqueueConversationRender` | traced | P1 |
 | L072 | low | A passing embedding failure is never recorded as failed | `handlers/embedding-generate.ts`, four `markAsFailed` then `throw` | traced | P7 |
 | L073 | low | A late result of a job already handed back is still applied | `job-dispatcher.ts` `handleChildJobResult` | traced; the missing check is certain, the timing unproven | P10 |
 | L074 | low | Work requested by a job can be lost when the waiting job it was merged into runs first | `queue-service.ts` `enqueueDeduped` | traced | P13 |
@@ -632,6 +632,24 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 22. **The two store-backed updates left in the child become host calls; their handlers stay there** (before P18). Each makes one write after a long model call, which is the shape the child is for.
 
 ## 9. Outcome
+
+### S4.P1 — 2026-12-28
+
+L068 and L071 were reproduced and are fixed. Nothing was struck.
+
+Landed as planned: both maintenance enqueues go through `enqueueDeduped`, with `widenPayload` as the replacement. Each character's waiting job is read just before it is widened, and a job claimed meanwhile is left as it is while the request gets its own. A full render replaces a plain one's payload, never the reverse. A waiting backdrop takes the newer image profile, cast, scene and project; a waiting scene tracker takes the newer cast and connection profile.
+
+Departures:
+
+- The maintenance test is `__tests__/integration/lib/background-jobs/maintenance-merge.integration.test.ts` and not a unit file, because it runs on `startRealInstance` as the other queue tests on real SQLite do.
+- A maintenance job that defers itself behind a running one passes `skipDedupCheck`. It runs in the job child, where a merge into a job claimed meanwhile is a miss nobody sees (#1009). P11 removes the deferral.
+- A danger check and a context summary take the newer connection profile too. Their handlers read it from the payload, so they broke the same rule.
+- Two "Try uncensored" presses for one backdrop add up the painters they exclude, so a painter that refused is not tried again.
+- `findAbsorbers` can be narrowed by `characterId`. A batch now reads the queue once for each character, and lets the event loop turn every 50 characters.
+
+What the guard does to other requests: the latest request wins, whoever made it. An automatic backdrop queued after one asked for by hand gives the waiting job its own profile and scene, and one picture is made. A request that differs in nothing writes nothing, except in maintenance, where the merged payload is always written. A maintenance request that arrives after its character's job was claimed makes a second job, which waits for the first.
+
+Left for later phases: a merge made in the job child can still miss unseen (P13), which concerns the renders, scene trackers and backdrops that a job queues. The types that absorb into a running job as well (title updates, regenerations, history sweeps, and extraction other than a live turn's) still keep a waiting job's payload when the newer request names another connection profile, or `ignoreWait` for a sweep; `fields` (P9) makes each of them state its rule.
 
 ### S4.P3 — 2026-12-28
 

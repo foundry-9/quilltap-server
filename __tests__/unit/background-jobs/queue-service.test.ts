@@ -13,6 +13,8 @@ import {
   enqueueDeduped,
   enqueueEmbeddingGenerate,
   enqueueSceneStateTracking,
+  enqueueChatDangerClassification,
+  enqueueConversationRender,
   enqueueTitleUpdate,
   enqueueStoryBackgroundGeneration,
   getJobStatus,
@@ -714,6 +716,97 @@ describe('enqueueStoryBackgroundGeneration (#681)', () => {
     expect(await enqueueStoryBackgroundGeneration(plain)).toEqual({ jobId: 'ordinary', isNew: false });
     expect(await enqueueStoryBackgroundGeneration(forced)).toEqual({ jobId: 'forced', isNew: false });
     expect(backgroundJobs.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('a request merged into a waiting job keeps what it asked for (L071)', () => {
+  const waitingJob = (type: string, payload: Record<string, unknown>) => {
+    queued = [{ id: 'waiting', type, status: 'PENDING', payload, priority: 400 }];
+  };
+
+  it('a full archive refresh makes a waiting plain render a full one', async () => {
+    waitingJob('CONVERSATION_RENDER', { chatId: 'c1' });
+    const result = await enqueueConversationRender({ chatId: 'c1', fullReembed: true }, { lane: 'backfill' });
+    expect(result).toEqual({ jobId: 'waiting', isNew: false });
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenCalledWith('waiting', 'PENDING', { chatId: 'c1', fullReembed: true });
+    expect(backgroundJobs.create).not.toHaveBeenCalled();
+  });
+
+  it('gets a job of its own when the plain render was claimed meanwhile', async () => {
+    waitingJob('CONVERSATION_RENDER', { chatId: 'c1' });
+    backgroundJobs.updateQueuedPayload.mockResolvedValueOnce(false);
+    const result = await enqueueConversationRender({ chatId: 'c1', fullReembed: true });
+    expect(result).toEqual({ jobId: 'job-123', isNew: true });
+    expect(backgroundJobs.create).toHaveBeenCalledWith(expect.objectContaining({
+      payload: { chatId: 'c1', fullReembed: true },
+    }));
+  });
+
+  it('a plain render never makes a waiting full one plain, and equal ones write nothing', async () => {
+    waitingJob('CONVERSATION_RENDER', { chatId: 'c1', fullReembed: true });
+    expect((await enqueueConversationRender({ chatId: 'c1' })).jobId).toBe('waiting');
+    expect((await enqueueConversationRender({ chatId: 'c1', fullReembed: true })).jobId).toBe('waiting');
+    waitingJob('CONVERSATION_RENDER', { chatId: 'c1' });
+    expect((await enqueueConversationRender({ chatId: 'c1', fullReembed: false })).jobId).toBe('waiting');
+    expect(backgroundJobs.updateQueuedPayload).not.toHaveBeenCalled();
+    expect(backgroundJobs.create).not.toHaveBeenCalled();
+  });
+
+  const backdrop = { chatId: 'c1', imageProfileId: 'img-1', characterIds: ['a', 'b'], sceneContext: 'The Pier', projectId: null };
+
+  it.each([
+    ['image profile', { imageProfileId: 'img-2' }],
+    ['cast', { characterIds: ['a'] }],
+    ['scene', { sceneContext: 'The Lighthouse' }],
+    ['project', { projectId: 'p1' }],
+  ])('a waiting backdrop takes the newer request\'s %s', async (_what, change) => {
+    waitingJob('STORY_BACKGROUND_GENERATION', backdrop);
+    const incoming = { ...backdrop, ...change };
+    expect(await enqueueStoryBackgroundGeneration(incoming)).toEqual({ jobId: 'waiting', isNew: false });
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenCalledWith('waiting', 'PENDING', incoming);
+  });
+
+  it('the same backdrop writes nothing, whatever the order of its cast', async () => {
+    waitingJob('STORY_BACKGROUND_GENERATION', backdrop);
+    const { projectId: _none, ...rest } = backdrop;
+    await enqueueStoryBackgroundGeneration({ ...rest, characterIds: ['b', 'a'] });
+    expect(backgroundJobs.updateQueuedPayload).not.toHaveBeenCalled();
+  });
+
+  it('a second "Try uncensored" excludes the painters both presses named', async () => {
+    waitingJob('STORY_BACKGROUND_GENERATION', { ...backdrop, forceUncensored: true, excludeImageProfileIds: ['x'] });
+    await enqueueStoryBackgroundGeneration({ ...backdrop, forceUncensored: true, excludeImageProfileIds: ['y'] });
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenCalledWith('waiting', 'PENDING', {
+      ...backdrop, forceUncensored: true, excludeImageProfileIds: ['x', 'y'],
+    });
+    // One that names no more than the waiting job already excludes changes nothing.
+    backgroundJobs.updateQueuedPayload.mockClear();
+    waitingJob('STORY_BACKGROUND_GENERATION', { ...backdrop, forceUncensored: true, excludeImageProfileIds: ['x', 'y'] });
+    await enqueueStoryBackgroundGeneration({ ...backdrop, forceUncensored: true, excludeImageProfileIds: ['y'] });
+    expect(backgroundJobs.updateQueuedPayload).not.toHaveBeenCalled();
+  });
+
+  it('a waiting scene tracker takes the newer cast and profile', async () => {
+    const tracked = { chatId: 'c1', characterIds: ['a', 'b'], connectionProfileId: 'p1' };
+    waitingJob('SCENE_STATE_TRACKING', tracked);
+    await enqueueSceneStateTracking({ ...tracked, characterIds: ['b', 'a'] });
+    expect(backgroundJobs.updateQueuedPayload).not.toHaveBeenCalled();
+    await enqueueSceneStateTracking({ ...tracked, characterIds: ['a', 'b', 'c'] });
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenLastCalledWith('waiting', 'PENDING', { ...tracked, characterIds: ['a', 'b', 'c'] });
+    await enqueueSceneStateTracking({ ...tracked, connectionProfileId: 'p2' });
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenLastCalledWith('waiting', 'PENDING', { ...tracked, connectionProfileId: 'p2' });
+  });
+
+  it('a waiting danger check or summary takes the newer connection profile', async () => {
+    waitingJob('CHAT_DANGER_CLASSIFICATION', { chatId: 'c1', connectionProfileId: 'p1' });
+    await enqueueChatDangerClassification({ chatId: 'c1', connectionProfileId: 'p1' });
+    expect(backgroundJobs.updateQueuedPayload).not.toHaveBeenCalled();
+    await enqueueChatDangerClassification({ chatId: 'c1', connectionProfileId: 'p2' });
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenLastCalledWith('waiting', 'PENDING', { chatId: 'c1', connectionProfileId: 'p2' });
+
+    waitingJob('CONTEXT_SUMMARY', { chatId: 'c1', connectionProfileId: 'p1', forceRegenerate: false });
+    expect(await enqueueContextSummary({ chatId: 'c1', connectionProfileId: 'p2' })).toBe('waiting');
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenLastCalledWith('waiting', 'PENDING', { chatId: 'c1', connectionProfileId: 'p2' });
   });
 });
 

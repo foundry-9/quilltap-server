@@ -308,9 +308,11 @@ describe('MEMORY_MAINTENANCE handler', () => {
     await handleMemoryMaintenance(job)
     expect(runMaintenance).not.toHaveBeenCalled()
     expect(setJobResult).not.toHaveBeenCalled()
-    const [payload, options] = mockEnqueue.mock.calls[0] as unknown as [unknown, { scheduledAt: Date }]
+    const [payload, options] = mockEnqueue.mock.calls[0] as unknown as [unknown, { scheduledAt: Date; skipDedupCheck?: boolean }]
     expect(payload).toEqual({ characterId: 'char-a', reason: 'watermark', phases: ['demote'] })
     expect(options.scheduledAt.getTime()).toBeGreaterThan(Date.now())
+    // In the job child a merge into a job claimed meanwhile is lost unseen.
+    expect(options.skipDedupCheck).toBe(true)
   })
 
   it('runs when the only other run is another character\'s, or younger than itself', async () => {

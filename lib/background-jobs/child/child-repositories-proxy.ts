@@ -1685,7 +1685,7 @@ function applyCreatedJobsOverlay(scope: JobScope, args: unknown[], result: unkno
   const [type, statuses, payloadScope] = args as [
     BackgroundJobType,
     readonly BackgroundJobStatus[],
-    { payloadField?: 'chatId' | 'entityId'; payloadValue?: string } | undefined,
+    { payloadField?: 'chatId' | 'entityId' | 'characterId'; payloadValue?: string } | undefined,
   ];
   const field = payloadScope?.payloadField;
   const value = payloadScope?.payloadValue;

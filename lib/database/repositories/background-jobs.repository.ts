@@ -292,8 +292,8 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   /**
    * The jobs of one type an enqueue may be absorbed by — PENDING only, or
    * PENDING and PROCESSING — for `enqueueDeduped`. Optionally narrowed to one
-   * payload field's value (`payload.chatId`,
-   * `payload.entityId`) so a hot type is not read whole on every enqueue.
+   * payload field's value (`payload.chatId`, `payload.entityId`,
+   * `payload.characterId`) so a hot type is not read whole on every enqueue.
    *
    * No row cap: a window that crowded out the absorbing job would enqueue a
    * duplicate. No fallback either: a failed read throws (a strict read, not
@@ -302,7 +302,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   async findAbsorbers(
     type: BackgroundJobType,
     statuses: readonly BackgroundJobStatus[],
-    scope: { payloadField?: 'chatId' | 'entityId'; payloadValue?: string } = {},
+    scope: { payloadField?: 'chatId' | 'entityId' | 'characterId'; payloadValue?: string } = {},
   ): Promise<BackgroundJob[]> {
     return this.safeQuery(
       async () => {
