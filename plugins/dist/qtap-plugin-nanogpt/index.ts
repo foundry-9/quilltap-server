@@ -49,7 +49,8 @@ const logger = createPluginLogger('qtap-plugin-nanogpt');
  * default model (hidream) advertises, plus the 1536-wide pair the Flux and
  * GPT-Image families share. Portrait/landscape use hidream's native
  * 832x1248 / 1248x832 pair (≈2:3), which NanoGPT maps sensibly for models
- * with different native grids.
+ * with different native grids. The ratio beside each size goes with a profile's
+ * resolution tier (`2k`), which the host then keeps instead of the size.
  */
 const NANOGPT_IMAGE_CONSTRAINTS: ImageProviderConstraints = {
   maxImagesPerRequest: 1,
@@ -66,9 +67,9 @@ const NANOGPT_IMAGE_CONSTRAINTS: ImageProviderConstraints = {
   ],
   orientationSupport: {
     strategy: 'size',
-    portrait: { size: '832x1248', nominalWidth: 832, nominalHeight: 1248 },
-    landscape: { size: '1248x832', nominalWidth: 1248, nominalHeight: 832 },
-    square: { size: '1024x1024', nominalWidth: 1024, nominalHeight: 1024 },
+    portrait: { size: '832x1248', aspectRatio: '2:3', nominalWidth: 832, nominalHeight: 1248 },
+    landscape: { size: '1248x832', aspectRatio: '3:2', nominalWidth: 1248, nominalHeight: 832 },
+    square: { size: '1024x1024', aspectRatio: '1:1', nominalWidth: 1024, nominalHeight: 1024 },
   },
 };
 

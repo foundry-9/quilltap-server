@@ -37,6 +37,7 @@ import type { DocMountFileLinkWithContent } from './schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
 import { buildMountBlobUrl, buildMountFileItemUrl } from '@/lib/files/mount-file-url';
 import { runDetached } from '@/lib/process/stoppable-runs';
+import { documentHiddenFromCharacters } from './mount-index/hidden-from-characters';
 
 export interface ChatFileUploadResult {
   id: string;
@@ -527,6 +528,12 @@ export interface LoadChatFilesOptions {
   provider?: Provider
   /** Whether to automatically resize images that exceed limits (default: true) */
   autoResize?: boolean
+  /**
+   * The reader is one of the operator's own consoles (Brahma, Calliope), which
+   * has no character and reads what the operator reads. Everywhere else a file
+   * closed to characters is left out.
+   */
+  operatorReach?: boolean
 }
 
 /**
@@ -678,6 +685,15 @@ export async function loadChatFilesForLLM(
       const mountLink =
         (await resolveStoredFile(fileId, repos))?.link ??
         (await findLinkByContentId(fileId, repos));
+      // Closed since it was attached, or attached by a path that did not ask:
+      // `character_read: false` and `Disguises/` hold for bytes as for text.
+      if (mountLink && !options.operatorReach
+        && await documentHiddenFromCharacters(mountLink.mountPointId, mountLink.relativePath)) {
+        logger.info('[chat-files] Left an attachment out: its file is closed to characters', {
+          fileId, linkId: mountLink.id, mountPointId: mountLink.mountPointId,
+        });
+        continue;
+      }
       if (mountLink) {
         const attachment = await loadMountFileAsAttachment(mountLink, fileId, options);
         if (attachment) {

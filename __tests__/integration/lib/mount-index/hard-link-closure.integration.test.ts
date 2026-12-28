@@ -78,6 +78,8 @@ import { convertStoreToDatabase } from '@/lib/mount-index/store-admin';
 import { adoptDiskAsSource, writeStoreToDirectory } from '@/lib/mount-index/conversion';
 import { syncMountPoint } from '@/lib/mount-index/sync';
 import { markdownNameOnDisk } from '@/lib/mount-index/names-on-disk';
+import { fileWithOneName, forgetFreedFile } from '@/lib/mount-index/hard-link-names';
+import { changeFolderStoreIndex } from '@/lib/mount-index/folder-store-index';
 import { policyOfFileChangedSince, policyOfUnindexedFile } from '@/lib/mount-index/unindexed-file-policy';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler';
@@ -815,6 +817,33 @@ describe('the text of a closed file, put under a name that is not Markdown', () 
   });
 });
 
+describe('the text of a closed file under a name that is no text file\'s', () => {
+  it.each([
+    ['at once', false],
+    ['after a scan', true],
+  ])('stays closed when it is copied to such a name in a folder and moved on to a database-backed store %s', async (_when, scanned) => {
+    ({ id: store, root } = await openStore('filesystem'));
+    const vault = await openStore('database');
+    await put('sealed.md', closing);
+    await put('calm.md', calm);
+    await scan();
+    const inStore = (sourcePath: string, destPath: string) => ({ sourceMountPointId: store, sourcePath, destMountPointId: store, destPath });
+    await copyFile(inStore('sealed.md', 'sealed.md.bak'));
+    await copyFile(inStore('calm.md', 'calm.md.bak'));
+    expect(await flagsAt('sealed.md.bak')).toEqual(CLOSED);
+    if (scanned) {
+      await scan();
+      await scan();
+    }
+    expect(await flagsAt('sealed.md.bak')).toEqual(CLOSED);
+    const out = (sourcePath: string) => ({ sourceMountPointId: store, sourcePath, destMountPointId: vault.id, destPath: sourcePath });
+    await moveFile(out('sealed.md.bak'));
+    await moveFile(out('calm.md.bak'));
+    expect(await flagsAt('sealed.md.bak', vault.id)).toEqual(CLOSED);
+    expect(await flagsAt('calm.md.bak', vault.id)).toEqual(OPEN);
+  });
+});
+
 describe('a closed Markdown file that another program renames', () => {
   const read = (relativePath: string) => useTool('doc_read_file', { path: relativePath });
   const isClosed = async (relativePath: string) => {
@@ -852,6 +881,51 @@ describe('a closed Markdown file that another program renames', () => {
     expect(await flagsAt('notes.txt')).toEqual(OPEN);
   });
 
+  // Where the bytes go next, nothing can ask the disk again.
+  it.each([
+    ['copied', copyFile],
+    ['moved', moveFile],
+  ])('arrives closed when it is %s into a database-backed store before a scan meets its new name', async (_how, place) => {
+    ({ id: store, root } = await openStore('filesystem'));
+    const vault = await openStore('database');
+    await put('sealed.md', closing);
+    await put('plain.txt', closing); // the same text, and never a closed file
+    await scan();
+    await fs.rename(at('sealed.md'), at('sealed.txt'));
+    const to = (sourcePath: string) => ({ sourceMountPointId: store, sourcePath, destMountPointId: vault.id, destPath: sourcePath });
+    await place(to('sealed.txt'));
+    await place(to('plain.txt'));
+    expect(await flagsAt('sealed.txt', vault.id)).toEqual(CLOSED);
+    expect(await flagsAt('plain.txt', vault.id)).toEqual(OPEN);
+  });
+
+  it('arrives closed when it took the place of an open file the index knows, and is copied on before a scan', async () => {
+    ({ id: store, root } = await openStore('filesystem'));
+    const vault = await openStore('database');
+    await put('sealed.md', closing);
+    await put('notes.txt', 'Nothing to hide.');
+    await scan();
+    await fs.rename(at('sealed.md'), at('notes.txt'));
+    await copyFile({ sourceMountPointId: store, sourcePath: 'notes.txt', destMountPointId: vault.id, destPath: 'notes.txt' });
+    expect(await flagsAt('notes.txt', vault.id)).toEqual(CLOSED);
+  });
+
+  it.each([
+    ['z-sealed.md', 'the open file is met first'],
+    ['a-sealed.md', 'its old entry is dropped first'],
+  ])('stays closed when its store is converted to the database before a scan, where %s took the place of an open file (%s)', async (sealed) => {
+    ({ id: store, root } = await openStore('filesystem'));
+    await put(sealed, closing);
+    await put('notes.txt', 'Nothing to hide.');
+    await put('plain.txt', closing); // the same text, there all along
+    await scan();
+    await fs.rename(at(sealed), at('notes.txt'));
+    await convertStoreToDatabase(store);
+    expect(await flagsAt('notes.txt')).toEqual(CLOSED);
+    expect(await flagsAt('plain.txt')).toEqual(OPEN);
+    expect(await flagsAt(sealed)).toBeNull();
+  });
+
   it.each([
     ['a name', { includePatterns: ['*.md'] }, 'sealed.txt'],
     ['a folder', { excludePatterns: ['Private'] }, 'Private/sealed.txt'],
@@ -869,6 +943,88 @@ describe('a closed Markdown file that another program renames', () => {
     expect(await flagsAt('sealed.md')).toBeNull();
     expect(await flagsAt(target)).toEqual(CLOSED);
     expect(await flagsAt('Private/other.txt')).toBeNull();
+  });
+});
+
+describe('a closed Markdown file that Quilltap itself takes off the disk', () => {
+  const remembered = () => createCache<unknown[]>('mount-index.closed-entries-gone');
+
+  it('is not taken for a new file of the same text, in its store or in another (#1169)', async () => {
+    ({ id: store, root } = await openStore('filesystem'));
+    const annex = await openStore('filesystem');
+    await put('sealed.md', closing);
+    await scan();
+    await deleteFile({ mountPointId: store, relativePath: 'sealed.md' });
+    expect(remembered().size).toBe(0);
+    // Whatever number the disk gives them, the closed file's own included.
+    await put('fresh.txt', closing);
+    await fs.writeFile(path.join(annex.root, 'fresh.txt'), closing);
+    await scan();
+    await scan(annex.id);
+    expect([await flagsAt('fresh.txt'), await flagsAt('fresh.txt', annex.id)]).toEqual([OPEN, OPEN]);
+  });
+
+  it('is not taken for a new file in the store it was moved out of, into the database', async () => {
+    ({ id: store, root } = await openStore('filesystem'));
+    // A database-backed store: the move is a copy and a delete here, where one between two folders on a disk is a rename.
+    const annex = await openStore('database');
+    await put('sealed.md', closing);
+    await scan();
+    await moveFile({ sourceMountPointId: store, sourcePath: 'sealed.md', destMountPointId: annex.id, destPath: 'sealed.md' });
+    expect(remembered().size).toBe(0);
+    await put('fresh.txt', closing);
+    await scan();
+    expect([await flagsAt('fresh.txt'), await flagsAt('sealed.md', annex.id)]).toEqual([OPEN, CLOSED]);
+  });
+
+  it('is forgotten when the folder watcher removed its entry first', async () => {
+    ({ id: store, root } = await openStore('filesystem'));
+    await put('sealed.md', closing);
+    await scan();
+    const freed = await fileWithOneName(at('sealed.md'));
+    await fs.rm(at('sealed.md'));
+    await removeMountFile(store, 'sealed.md');
+    expect(remembered().size).toBe(1);
+    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: store, relativePath: 'sealed.md' }, freed: freed! });
+    expect(remembered().size).toBe(0);
+  });
+
+  it('is forgotten when it was moved by a copy to another disk and the folder watcher removed its entry first', async () => {
+    ({ id: store, root } = await openStore('filesystem'));
+    await put('sealed.md', closing);
+    await scan();
+    const linkId = (await links().findByMountPointAndPath(store, 'sealed.md'))!.id;
+    const freed = await fileWithOneName(at('sealed.md'));
+    await fs.rm(at('sealed.md'));
+    await removeMountFile(store, 'sealed.md');
+    expect(remembered().size).toBe(1);
+    const place = (relativePath: string) => ({ mountPointId: store, relativePath });
+    await changeFolderStoreIndex({ kind: 'file-moved', linkId, from: place('sealed.md'), to: place('moved.md'), freed: freed! });
+    expect(remembered().size).toBe(0);
+  });
+
+  it('is still known when another program deleted it, or when it lives on under another name', async () => {
+    ({ id: store, root } = await openStore('filesystem'));
+    await put('sealed.md', closing);
+    await put('kept.md', text('character_read: false', 'Under two names.'));
+    await scan();
+    await fs.rm(at('sealed.md'));
+    await scan();
+    expect(remembered().size).toBe(1);
+    forgetFreedFile('0:0');
+    expect(remembered().size).toBe(1);
+
+    if (process.platform === 'win32') return;
+    const outside = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'hard-link-closure-outside-')));
+    try {
+      await fs.link(at('kept.md'), path.join(outside, 'kept.txt'));
+      expect(await fileWithOneName(at('kept.md'))).toBeNull();
+      await fs.symlink(path.join(outside, 'kept.txt'), at('pointer.txt'));
+      expect(await fileWithOneName(at('pointer.txt'))).toBeNull();
+      expect(await fileWithOneName(at('nothing.txt'))).toBeNull();
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
   });
 });
 

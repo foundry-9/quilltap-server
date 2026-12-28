@@ -12,7 +12,7 @@ import { createContextParamsHandler, dispatchAction, type RequestContext } from 
 import { uploadChatFile, type ConflictResolution } from '@/lib/chat-files';
 import { logger } from '@/lib/logger';
 import { notFound, badRequest, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
-import { postLibrarianAttachAnnouncement } from '@/lib/services/librarian-notifications/writer';
+import { documentHiddenFromCharacters, postLibrarianAttachAnnouncement } from '@/lib/services/librarian-notifications/writer';
 import { generateImageDescription } from '@/lib/chat/file-attachment-fallback';
 import { isInAlbum } from '@/lib/photos/album-places';
 import { buildAttachDescriptionFromKeptImage } from '@/lib/photos/keep-image-markdown';
@@ -372,6 +372,16 @@ async function handleAttachMountFile(
   const mountFile = await repos.docMountFiles.findByMountPointAndPath(mountPointId, relativePath);
   if (!mountFile) {
     return notFound('Mount-point file');
+  }
+
+  // Attaching hands the file to the characters of the chat, and the Librarian's
+  // note names its path. The person asked, so they are told why not.
+  if (await documentHiddenFromCharacters(mountPointId, relativePath)) {
+    logger.info('[Chats v1 Files] Refused to attach a file that is closed to characters', { chatId, mountPointId, linkId: mountFile.id });
+    return badRequest(
+      'This file is closed to characters, so it cannot be attached to a chat. '
+      + 'A file in a Disguises folder is always closed; elsewhere, remove "character_read: false" from the top of the file to open it.',
+    );
   }
 
   const blob = await repos.docMountBlobs.findByMountPointAndPath(mountPointId, relativePath);

@@ -152,6 +152,46 @@ describe('buildImageGenParams — orientation', () => {
     expect(built.params.size).toBe('832x1248');
   });
 
+  it('keeps a resolution tier and takes only the shape, where the mapping gives a ratio', () => {
+    givenProvider({
+      constraints: {
+        orientationSupport: {
+          strategy: 'size',
+          portrait: { size: '832x1248', aspectRatio: '2:3' },
+          landscape: { size: '1248x832', aspectRatio: '3:2' },
+        },
+      },
+    });
+    const build = (size: string) => buildImageGenParams({
+      profile: { provider: 'NANOGPT', modelName: 'qwen-image-2.1', parameters: { size, aspectRatio: '1:1' } },
+      prompt: 'p',
+      orientation: 'landscape',
+    }).params;
+
+    expect(build('2k')).toMatchObject({ size: '2k', aspectRatio: '3:2' });
+    expect(build('1024x1024').size).toBe('1248x832');
+  });
+
+  it('replaces a leftover tier where the mapping gives only a size', () => {
+    givenProvider({
+      constraints: {
+        orientationSupport: {
+          strategy: 'size',
+          portrait: { size: '1024x1536' },
+          landscape: { size: '1536x1024' },
+        },
+      },
+    });
+
+    const built = buildImageGenParams({
+      profile: { provider: 'OPENAI', modelName: 'gpt-image-2', parameters: { size: '2k' } },
+      prompt: 'p',
+      orientation: 'landscape',
+    });
+    expect(built.params.size).toBe('1536x1024');
+    expect(built.params.aspectRatio).toBeUndefined();
+  });
+
   it('leaves size alone when no orientation is asked for', () => {
     const built = buildImageGenParams({
       profile: { provider: 'NANOGPT', modelName: 'hidream', parameters: { size: '1024x1024' } },

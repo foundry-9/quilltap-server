@@ -23,6 +23,10 @@ jest.mock('@/lib/file-storage/manager', () => ({
   fileStorageManager: { downloadFile: jest.fn() },
 }));
 
+jest.mock('@/lib/mount-index/hidden-from-characters', () => ({
+  documentHiddenFromCharacters: jest.fn(async () => false),
+}));
+
 import { loadChatFilesForLLM } from '@/lib/chat-files';
 
 const { getRepositories } = jest.requireMock('@/lib/repositories/factory') as {

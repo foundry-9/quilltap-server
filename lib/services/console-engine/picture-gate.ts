@@ -151,7 +151,7 @@ export async function gateConsolePictures<Plan extends ConsoleTurnPlanBase>(
     return { ok: true, described }
   }
 
-  const loaded = await loadChatFilesForLLM([...args.fileIds], { provider: profile.provider })
+  const loaded = await loadChatFilesForLLM([...args.fileIds], { provider: profile.provider, operatorReach: true })
   const pictures = loaded.filter(file => isImageFile(file.mimeType) && needsFallbackProcessing(profile, file.mimeType))
   if (pictures.length === 0) {
     logger.debug('Picture gate: no picture among the attachments', { persona: persona.label, chatId, attachments: loaded.length })

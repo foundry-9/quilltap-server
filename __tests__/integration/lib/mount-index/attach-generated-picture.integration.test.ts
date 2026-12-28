@@ -159,3 +159,37 @@ describe('attaching an uncaptioned picture from a store', () => {
     expect(sendVisionRequest).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('attaching a file that is closed to characters', () => {
+  const post = (relativePath: string) => ATTACH(
+    new Request(`http://localhost:3000/api/v1/chats/${CHAT}/files?action=attach-mount-file`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mountPointId: storeId, relativePath }),
+    }),
+    { params: Promise.resolve({ id: CHAT }) },
+  );
+  const keepText = (relativePath: string, text: string) => storeMountFile({
+    mountPointId: storeId, relativePath, data: Buffer.from(text), originalMimeType: 'text/markdown',
+    originalFileName: relativePath.split('/').pop()!, enqueueEmbedding: false,
+  });
+
+  it('is refused with the reason, posts no Librarian note, and an open file beside it is attached', async () => {
+    await keepText('Letters/sealed.md', '---\ncharacter_read: false\n---\nThe harbormaster lied.\n');
+    await keepText('Letters/open.md', 'The tide turns at four.\n');
+    await putPicture('Disguises/portrait.webp', '#804020');
+    const told = async () => (await getRepositories().chats.getMessages(CHAT)).length;
+    const before = await told();
+
+    for (const closed of ['Letters/sealed.md', 'Disguises/portrait.webp']) {
+      const res = await post(closed);
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(await res.json())).toContain('closed to characters');
+    }
+    expect(await told()).toBe(before);
+    expect(sendVisionRequest).not.toHaveBeenCalled();
+
+    expect((await post('Letters/open.md')).status).toBe(200);
+    expect(await told()).toBe(before + 1);
+  });
+});

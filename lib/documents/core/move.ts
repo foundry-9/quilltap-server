@@ -245,6 +245,7 @@ export async function renameDocument(
   // file has its entry under its own path (#1135).
   const link = store ? await findIndexedEntry(store, from.relativePath) : null;
   let movedAsLink = false;
+  let freed: string | undefined;
   let newName: NewNameClosed = { undo: async () => undefined };
   if (store && from.entryPath === undefined) {
     const { beforeNameLeaves } = await import('@/lib/mount-index/folder-store-index');
@@ -254,8 +255,12 @@ export async function renameDocument(
   try {
     // The disk may have the new spelling already, and only the index not.
     if (from.entryPath !== undefined || target.absolutePath !== from.absolutePath) {
+      // A move to another disk (through a linked folder) is a copy, and the file here is then removed for good.
+      const { fileWithOneName } = await import('@/lib/mount-index/hard-link-names');
+      const onlyName = store ? await fileWithOneName(from.entryPath ?? from.absolutePath) : null;
       const outcome = await moveResolvedFile(from, target);
       movedAsLink = from.entryPath !== undefined && outcome !== 'copied';
+      if (outcome === 'copied') freed = onlyName ?? undefined;
     }
   } catch (error) {
     await newName.undo(isPathTakenError(error) ? undefined : target.absolutePath);
@@ -275,6 +280,7 @@ export async function renameDocument(
       sourceRelativePath: link.relativePath,
       destMountPointId: to.mountPointId ?? from.mountPointId,
       destRelativePath: to.relativePath,
+      freed,
     });
   }
   logger.debug('renameDocument: moved file', {

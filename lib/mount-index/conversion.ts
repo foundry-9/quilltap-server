@@ -25,7 +25,7 @@ import { sha256OfBuffer, sha256OfString } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountPoint, DocMountFile } from '@/lib/schemas/mount-index.types';
 import { assertPersistentTarget } from './persistent-target';
-import { flagsToClose, hardLinkDiffersOnDisk, policyAsHardLink, settleHardLinkGroup } from './hard-link-names';
+import { flagsToClose, hardLinkDiffersOnDisk, noteEntryGone, policyAsHardLink, settleHardLinkGroup } from './hard-link-names';
 import { detectBlobFileType, textDocumentTypeOf } from './path-utils';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import { foldStorePath } from './store-path-fold';
@@ -245,6 +245,9 @@ export async function convertMountPointToDatabase(
           relativePath: file.relativePath,
           absolutePath,
         });
+        // It may be at another name by another program's doing, in this store or
+        // another: remembered, as a scan remembers it, so that it is known there.
+        noteEntryGone(file);
         await repos.docMountFileLinks.deleteWithGC(file.id);
         result.filesSkipped += 1;
         continue;
@@ -257,7 +260,10 @@ export async function convertMountPointToDatabase(
         absolutePath, bytes, sha256, nlink: (await fs.stat(absolutePath)).nlink, anyHash: true,
       });
       // Closed by the write itself: a retry passes over a file the database holds.
-      const closedAs = policyAsHardLink(file.relativePath, { bytes, sha256 }, file, names.markdown);
+      // A closed file that another program put at this path since the last scan
+      // has only its text to say so, and the database keeps no trace of the rename.
+      const closedAs = await policyAsHardLink(
+        file.relativePath, { bytes, sha256, onDisk: { mountPointId: mountPoint.id, absolutePath } }, file, names.markdown);
 
       // A database store holds text as a string. A text-named file that is
       // not valid UTF-8 would not survive that, so it keeps its bytes as a

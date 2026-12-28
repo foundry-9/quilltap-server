@@ -40,8 +40,6 @@ import { formatScopedUri, formatDocStoreUri } from '@/lib/doc-edit/qtap-uri';
 import { policyFor } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
-import { pathsThroughLinks } from '@/lib/mount-index/indexed-place';
-import { policyOfFileChangedSince, policyOfUnindexedFile } from '@/lib/mount-index/unindexed-file-policy';
 import type { MessageEvent } from '@/lib/schemas/types';
 
 // ---------------------------------------------------------------------------
@@ -74,53 +72,8 @@ export function contentHiddenFromCharacters(content: string, ...relativePaths: A
     .some((relativePath) => !policyFor(relativePath, 'markdown', content).characterRead);
 }
 
-/**
- * True when the indexed document at (mountPointId, relativePath) is
- * `character_read:false`. Returns false for non-mount scopes and missing links.
- * A lookup that fails says nothing of the file, so it counts as hidden: a note
- * left out is a smaller loss than the name of a closed file in a chat.
- *
- * In a folder-backed store the entry is under the path as the disk has it, so
- * a file named through a symbolic link, or in other letters than the disk's, is
- * looked up there too (#1135), as the `doc_*` gates do (`policyLinkFor`). A file
- * under `Disguises/` is hidden before any scan has indexed it, and a Markdown file
- * the index has no row for, or an older one, by its own frontmatter
- * (`policyOfUnindexedFile`, `policyOfFileChangedSince`).
- */
-export async function documentHiddenFromCharacters(
-  mountPointId: string | null | undefined,
-  relativePath: string | null | undefined,
-): Promise<boolean> {
-  if (!mountPointId || !relativePath) return false;
-  if (isUnderDisguisesFolder(relativePath)) return true;
-  try {
-    const repos = getRepositories();
-    const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
-    if (link?.allowCharacterRead === false) return true;
-    const store = await repos.docMountPoints.findById(mountPointId);
-    if (!store || store.mountType === 'database') return false;
-    const { diskRelativePath, entryRelativePath } = await pathsThroughLinks(store, relativePath);
-    let own = link;
-    for (const at of [entryRelativePath, diskRelativePath]) {
-      if (at === undefined) continue;
-      own = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, at);
-      if (isUnderDisguisesFolder(at) || own?.allowCharacterRead === false) {
-        logger.debug('A document is hidden under its path on disk', { mountPointId, relativePath, at });
-        return true;
-      }
-    }
-    const fileAt = diskRelativePath ?? relativePath;
-    const now = own ? await policyOfFileChangedSince(store, { ...own, relativePath: fileAt }) : await policyOfUnindexedFile(store, fileAt);
-    if (now?.characterRead !== false) return false;
-    logger.debug('A document is hidden by its own text, which the index has not read yet', { mountPointId, relativePath, indexed: own !== null });
-    return true;
-  } catch (error) {
-    logger.warn('Could not tell whether a document is hidden from characters; it is not announced', {
-      mountPointId, relativePath, error: getErrorMessage(error),
-    });
-    return true;
-  }
-}
+// Kept here for the callers that announce; the check itself is below the services.
+export { documentHiddenFromCharacters } from '@/lib/mount-index/hidden-from-characters';
 
 export type LibrarianOpenKind =
   | { kind: 'opened-by-user' }

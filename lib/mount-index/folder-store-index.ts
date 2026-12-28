@@ -44,7 +44,7 @@ import { withIndexPathLock } from './index-path-lock';
 import { reindexLinkGroupSiblings } from './link-groups';
 import { publishMountChange } from './realtime';
 import { resolveFsAbsolute } from './resolve-fs-absolute';
-import { flagsOf, flagsToClose, holdsOtherBytes, isMarkdownNameOfClosedLink } from './hard-link-names';
+import { flagsOf, flagsToClose, forgetFreedFile, holdsOtherBytes, isMarkdownNameOfClosedLink } from './hard-link-names';
 import { CLOSED_UNREAD_STATUS, CLOSURE_ONLY_STATUS, closeNamesOnDisk, detectFileType, indexedFileType, processMountFile, removeMountFile } from './scanner';
 import { detectNativeText } from './path-utils';
 import { foldStorePath, sameStorePath } from './store-path-fold';
@@ -68,8 +68,10 @@ export type FolderStoreIndexChange =
   /** Asked before the disk is changed, and undone when it was not: see {@link closeBeforeArrival}. */
   | { kind: 'file-arriving'; file: StorePath; sha256: string; sizeBytes: number; closedAs: DocumentPolicy }
   | { kind: 'arrival-undone'; file: StorePath; sha256: string; flagsBefore: DocumentPolicy | null }
-  | { kind: 'file-moved'; linkId: string; from: StorePath; to: StorePath }
-  | { kind: 'file-removed'; file: StorePath }
+  /** `freed`: the file at the old path, when the move was a copy to another disk that removed it for good; as for `file-removed`. */
+  | { kind: 'file-moved'; linkId: string; from: StorePath; to: StorePath; freed?: string }
+  /** `freed`: the file, when Quilltap took its only name off the disk itself (`fileWithOneName`): it is not one that another program renamed. */
+  | { kind: 'file-removed'; file: StorePath; freed?: string }
   /** Asked before the disk is changed: see {@link beforeNameLeaves}. */
   | { kind: 'name-leaving'; mountPointId: string; absolutePath: string }
   | { kind: 'upload-removed'; linkId: string; file: StorePath }
@@ -127,8 +129,10 @@ export async function beforeNameLeaves(store: Pick<DocMountPoint, 'id'>, absolut
  * there, where the name does not say so (`notes.md` copied to `notes.txt`). Its
  * entry is then all that keeps characters out, and indexing the file afterwards may
  * fail, or never come to it. Throws when the entry cannot be made: the caller must
- * then leave the disk as it is. A Markdown name, or one that no document tool
- * reads, gets none.
+ * then leave the disk as it is. A Markdown name gets none. A name that is no text
+ * file's (`notes.md.bak`) gets one too: no document tool reads it there, but the
+ * entry is what a later move, copy or conversion into the database goes by, where
+ * `doc_read_blob` gives the bytes of any file.
  *
  * Answers what takes it back, for a caller whose change was not made. Given the
  * path on disk, that leaves the closure in place when a file is there that was not
@@ -141,7 +145,7 @@ export async function closeBeforeArrival(
   closedAs: DocumentPolicy | undefined,
 ): Promise<(leftAt?: string) => Promise<void>> {
   const nothingToUndo = async (): Promise<void> => undefined;
-  if (!closedAs || store.mountType === 'database' || detectNativeText(relativePath) === null
+  if (!closedAs || store.mountType === 'database'
     || isUnderDisguisesFolder(relativePath) || Object.keys(flagsToClose(relativePath, closedAs)).length === 0) return nothingToUndo;
   const file: StorePath = { mountPointId: store.id, relativePath: await indexedEntryPathAt(store, relativePath) };
   const before = await getRepositories().docMountFileLinks.findByMountPointAndPath(file.mountPointId, file.relativePath);
@@ -195,10 +199,14 @@ async function applyChange(change: FolderStoreIndexChange): Promise<void> {
       const dir = path.posix.dirname(to.relativePath);
       const folderId = dir === '.' ? null : await ensureFolderPath(to.mountPointId, dir);
       await moveFileLink(linkId, from, to, folderId);
+      // The folder watcher may have dropped the old entry as a file that went.
+      if (change.freed) forgetFreedFile(change.freed);
       return;
     }
     case 'file-removed':
       await removeMountFile(change.file.mountPointId, change.file.relativePath);
+      // After the entry has gone, whoever removed it: the folder watcher may have been first.
+      if (change.freed) forgetFreedFile(change.freed);
       return;
     case 'name-leaving':
       if (await closeNamesOnDisk(change.absolutePath) > 0) throw new Error('A name of the file could not be closed');
@@ -235,7 +243,8 @@ async function closeArrivingFile(
       await docMountFileLinks.linkFilesystemFile({
         mountPointId, relativePath, sha256, fileSizeBytes: sizeBytes, ...flags,
         fileName: path.posix.basename(relativePath),
-        fileType: detectFileType(relativePath) ?? 'txt',
+        // A name that is no text file's (`notes.md.bak`) is kept as the bytes it is.
+        fileType: detectFileType(relativePath) ?? (detectNativeText(relativePath) === null ? 'blob' : 'txt'),
         lastModified: new Date().toISOString(),
         conversionStatus: CLOSURE_ONLY_STATUS,
         plainTextLength: null,

@@ -36,7 +36,7 @@ import {
   NANOGPT_LORA_FAMILIES,
 } from './image-loras';
 import { applyImageDials, imageDials, type CatalogDial, type ImageDial } from './image-dials';
-import { fitImageShape } from './image-sizes';
+import { fitImageShape, isTier } from './image-sizes';
 
 const logger = createPluginLogger('qtap-plugin-nanogpt');
 
@@ -286,7 +286,9 @@ export class NanoGPTImageProvider implements ImageProviderBase {
         // 1:1 worked) — gets one more try as a plain square. A square picture
         // beats no picture; the caller measures what comes back. Bug 269.
         const square = isNonSquare(requestParams.size, extraBody.aspect_ratio) && isShapeFailure(error)
-          ? fitImageShape(sizeCatalog, '1024x1024', undefined)
+          ? isTier(requestParams.size) && sizeCatalog?.resolutions?.length
+            ? fitImageShape(sizeCatalog, requestParams.size ?? undefined, '1:1')
+            : fitImageShape(sizeCatalog, '1024x1024', undefined)
           : null;
         if (!square) throw error;
         logger.warn('NanoGPT turned down a non-square image; retrying once as a square', {

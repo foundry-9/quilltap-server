@@ -36,7 +36,8 @@ import { rowsAtPath, rowsUnderFolder } from '@/lib/database/repositories/chat-do
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import type { DocMountDocumentWithLink } from '@/lib/database/repositories/doc-mount-documents.repository';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
-import { policyFor } from '@/lib/doc-edit/document-policy';
+import { DEFAULT_DOCUMENT_POLICY, isClosedBeyondPath, policyFor, strictestPolicy, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
+import { detectNativeText } from '@/lib/mount-index/path-utils';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import { calculateReinforcedImportance } from '@/lib/memory/scoring/reinforced-importance';
 import { appendCappedFootnotes } from '@/lib/memory/reinforcement-footnotes';
@@ -430,6 +431,27 @@ interface BufferedDocument {
   contentSha256: string;
   plainTextLength: number;
   writtenAt: string;
+  /**
+   * What the job's writes here close whatever the path and the text say: the
+   * flags a writer handed over as `false` (`flagsToClose`, for the copy of a
+   * closed file under a name that is not Markdown), and what later text says
+   * while the file is closed that way ({@link policyOfTextClosedBefore}). The
+   * parent makes the entry so; a read in the same job has only this to go by.
+   */
+  closedAs: DocumentPolicy;
+}
+
+/**
+ * What new text says of a file that was closed in a way its path does not ask
+ * for (`before`), as the links repository reads it (`textHasFrontmatter`): for
+ * frontmatter, whatever the name, so that a save leaves it closed until the line
+ * is taken out. Open when nothing closed it before.
+ */
+function policyOfTextClosedBefore(relativePath: string, content: string, before: DocumentPolicy | null): DocumentPolicy {
+  if (before === null || detectNativeText(relativePath) === null || !isClosedBeyondPath(relativePath, before)) {
+    return DEFAULT_DOCUMENT_POLICY;
+  }
+  return policyFor(relativePath, 'markdown', content);
 }
 
 function documentKey(mountPointId: string, relativePath: string): string {
@@ -444,6 +466,13 @@ function recordBufferedDocumentWrite(scope: JobScope, fqn: string, args: unknown
       || typeof input.content !== 'string') return;
     const key = documentKey(input.mountPointId, input.relativePath);
     const seq = ++scope.documentSeq;
+    // Only `false` counts, as in the repository: a writer never opens a flag.
+    const flags = input as { allowEmbed?: unknown; allowCharacterRead?: unknown; allowCharacterWrite?: unknown };
+    const closedByWriter: DocumentPolicy = {
+      embed: flags.allowEmbed !== false, characterRead: flags.allowCharacterRead !== false, characterWrite: flags.allowCharacterWrite !== false,
+    };
+    const closedAs = strictestPolicy(
+      closedByWriter, policyOfTextClosedBefore(input.relativePath, input.content, scope.documents.get(key)?.closedAs ?? null));
     scope.documents.set(key, {
       mountPointId: input.mountPointId,
       relativePath: input.relativePath,
@@ -459,8 +488,12 @@ function recordBufferedDocumentWrite(scope: JobScope, fqn: string, args: unknown
       writtenAt: typeof input.lastModified === 'string' ? input.lastModified : new Date().toISOString(),
       seq,
       wholeSeq: typeof input.mergeBase === 'string' ? scope.documents.get(key)?.wholeSeq ?? 0 : seq,
+      closedAs,
     });
-    log.debug('Recorded buffered document write for in-job reads', { jobId: scope.jobId, relativePath: input.relativePath });
+    log.debug('Recorded buffered document write for in-job reads', {
+      jobId: scope.jobId, relativePath: input.relativePath,
+      closedToRead: !closedAs.characterRead, closedToWrite: !closedAs.characterWrite, closedToEmbed: !closedAs.embed,
+    });
   } else if (fqn === 'docMountFileLinks.deleteWithGC' && typeof args[0] === 'string') {
     scope.removedDocLinkIds.set(args[0], ++scope.documentSeq);
     scope.movedDocLinks.delete(args[0]);
@@ -724,8 +757,17 @@ function overlaySinglePathRead(scope: JobScope, fqn: string, args: unknown[], ro
     return standIn;
   }
   // docMountFileLinks: the link row with its content fields. The policy flags
-  // follow the new text through the one door that derives them.
-  const policy = policyFor(doc.relativePath, doc.fileType, doc.content);
+  // follow the new text through the one door that derives them, and stay closed
+  // where the job's writer closed them, or the entry before the job was closed
+  // beyond its path and the text still asks for it: the parent will make the
+  // entry so, and a gate in this job must not find it open meanwhile.
+  const realFlags: DocumentPolicy | null = liveReal ? {
+    embed: liveReal.allowEmbed !== false, characterRead: liveReal.allowCharacterRead !== false, characterWrite: liveReal.allowCharacterWrite !== false,
+  } : null;
+  const policy = strictestPolicy(
+    strictestPolicy(policyFor(doc.relativePath, doc.fileType, doc.content), doc.closedAs),
+    policyOfTextClosedBefore(doc.relativePath, doc.content, realFlags),
+  );
   const linkFields = {
     sha256: doc.contentSha256,
     fileSizeBytes: Buffer.byteLength(doc.content, 'utf-8'),

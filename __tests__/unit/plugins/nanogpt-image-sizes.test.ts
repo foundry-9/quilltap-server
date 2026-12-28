@@ -51,6 +51,24 @@ describe('fitImageShape', () => {
     expect(fitImageShape(QWEN3, '2k', undefined)).toEqual({ size: '2k', aspectRatio: undefined, adjusted: false });
   });
 
+  it('keeps a named tier and fits its shape to the nearest listed ratio', () => {
+    expect(fitImageShape(QWEN3, '2k', '3:2')).toEqual({ size: '2k', aspectRatio: '3:2', adjusted: false });
+    expect(fitImageShape(QWEN3, '2k', '5:7')).toEqual({ size: '2k', aspectRatio: '3:4', adjusted: true });
+  });
+
+  it('takes the nearest tier when the model does not list the one named', () => {
+    expect(fitImageShape({ ...QWEN3, resolutions: ['1k'] }, '2k', '3:2')).toMatchObject({ size: '1k', aspectRatio: '3:2' });
+  });
+
+  it('turns a tier left over from another model into a listed size of the same shape', () => {
+    const catalog = { resolutions: ['1024x1024', '1248x832', '832x1248'] };
+    expect(fitImageShape(catalog, '2k', '3:2')).toEqual({ size: '1248x832', aspectRatio: undefined, adjusted: true });
+  });
+
+  it('sends a tier with its ratio when there is no catalog entry', () => {
+    expect(fitImageShape(undefined, '2k', '3:2')).toEqual({ size: '2k', aspectRatio: '3:2', adjusted: false });
+  });
+
   it('takes the shape from aspectRatio when no size is given', () => {
     expect(fitImageShape(QWEN3, undefined, '9:16')).toMatchObject({ size: '1k', aspectRatio: '9:16' });
   });
@@ -181,6 +199,27 @@ describe('NanoGPTImageProvider.generateImage retries a turned-down shape as a sq
 
     expect(generate).toHaveBeenCalledTimes(2);
     expect(generate.mock.calls[1][0]).toMatchObject({ size: '1k', aspect_ratio: '1:1' });
+  });
+
+  it('keeps the tier in the square retry', async () => {
+    const generate = mockGenerate();
+    // The provider changes one body object between tries, so each is copied as posted.
+    const posted: object[] = [];
+    generate.mockImplementation(async (body: object) => {
+      posted.push({ ...body });
+      if (posted.length === 1) throw failWith(503, 'Service is temporarily unavailable.');
+      return OK;
+    });
+
+    await new NanoGPTImageProvider().generateImage(
+      { prompt: 'a lighthouse keeper', model: 'qwen-image-3-uncensored', size: '2k', aspectRatio: '3:2' } as never,
+      'test-key',
+    );
+
+    expect(posted).toEqual([
+      expect.objectContaining({ size: '2k', aspect_ratio: '3:2' }),
+      expect.objectContaining({ size: '2k', aspect_ratio: '1:1' }),
+    ]);
   });
 
   it('retries a size 400 at 1024x1024 when the model has no catalog entry', async () => {
