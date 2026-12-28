@@ -974,7 +974,8 @@ export async function removeMountFile(
 /**
  * Recompute and persist a mount point's aggregate totals (file count,
  * chunk count, total bytes). Called after any mutation that could
- * affect the rollups.
+ * affect the rollups. It writes the counts only: a scan may be running, and
+ * its claim on the store is the scan's to end ({@link finishScan}).
  */
 export async function updateMountPointTotals(mountPointId: string): Promise<void> {
   const repos = getRepositories();
@@ -986,12 +987,22 @@ export async function updateMountPointTotals(mountPointId: string): Promise<void
     logger.debug('Store totals left as they were: the mount index could not be counted', { mountPointId });
     return;
   }
-  await repos.docMountPoints.updateLastScanned(
-    mountPointId,
-    totals.files,
-    totals.linkChunks,
-    totals.bytes
-  );
+  await repos.docMountPoints.updateTotals(mountPointId, totals);
+}
+
+/**
+ * The end of a scan that ran to its end: the counts, the date, and the store's
+ * mark back to idle. Counts that could not be read do not keep the claim: the
+ * scan is over, and a store left marked as scanning refuses every later scan,
+ * conversion and delete until the next start.
+ */
+async function finishScan(mountPoint: DocMountPoint): Promise<void> {
+  const repos = getRepositories();
+  const totals = await repos.docMountFiles.countByMountPointId(mountPoint.id);
+  if (!totals) {
+    logger.warn('Scan finished, but its files could not be counted; the store keeps its old counts', { mountPointId: mountPoint.id });
+  }
+  await repos.docMountPoints.updateLastScanned(mountPoint.id, totals);
 }
 
 /**
@@ -1171,7 +1182,7 @@ export async function scanMountPoint(
       const count = await rescanDatabaseMountPoint(mountPoint);
       result.filesScanned = count;
       result.filesModified = count;
-      await updateMountPointTotals(mountPoint.id);
+      await finishScan(mountPoint);
     } catch (error) {
       const errorMsg = getErrorMessage(error);
       logger.error('Database-backed rescan failed', {
@@ -1356,7 +1367,7 @@ export async function scanMountPoint(
     if (foldersPruned > 0) result.foldersPruned = foldersPruned;
 
     // 8. Update mount point with scan results
-    await updateMountPointTotals(mountPoint.id);
+    await finishScan(mountPoint);
 
     logger.info('Mount point scan completed', {
       mountPointId: mountPoint.id,

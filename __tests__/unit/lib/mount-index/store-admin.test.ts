@@ -25,7 +25,7 @@ import {
 } from '@/lib/mount-index/conversion';
 import { scanMountPoint } from '@/lib/mount-index/scanner';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
-import { detachMountPoint, refreshMountPoint } from '@/lib/mount-index/watcher';
+import { detachMountPoint, refreshMountPoint, WatcherStillWorkingError } from '@/lib/mount-index/watcher';
 import { deleteStoreCascade, StoreBusyError } from '@/lib/mount-index/delete-store-cascade';
 import { MountPointNameTakenError } from '@/lib/database/repositories/doc-mount-points.repository';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
@@ -80,6 +80,7 @@ jest.mock('@/lib/mount-index/watcher', () => ({
   attachMountPoint: jest.fn(async () => undefined),
   detachMountPoint: jest.fn(async () => undefined),
   refreshMountPoint: jest.fn(async () => undefined),
+  WatcherStillWorkingError: class extends Error {},
 }));
 
 function makeStore(overrides: Partial<DocMountPoint> = {}): DocMountPoint {
@@ -113,6 +114,14 @@ function makeRepos(store: DocMountPoint | null, calls: string[] = []) {
         calls.push(`update:${patch.mountType ?? Object.keys(patch).join(',')}`);
         row = row ? ({ ...row, ...patch } as DocMountPoint) : row;
         return row ? { ...row } : null;
+      }),
+      // As the repository's one transaction: a name and a store type are written during a conversion.
+      updateSettingsUnlessConverting: jest.fn(async (_id: string, settings: Partial<DocMountPoint>) => {
+        const bound = Object.keys(settings).some((key) => key !== 'name' && key !== 'storeType');
+        if (!row || (bound && (row.conversionStatus === 'converting' || row.conversionStatus === 'deconverting'))) return false;
+        calls.push(`settings:${Object.keys(settings).join(',')}`);
+        row = { ...row, ...settings } as DocMountPoint;
+        return true;
       }),
       updateConversionStatus: jest.fn(async (_id: string, status: DocMountPoint['conversionStatus']) => {
         calls.push(`status:${status}`);
@@ -172,7 +181,7 @@ describe('updateStore', () => {
 
     expect(error.code).toBe('CONFLICT');
     expect(error.message).toContain('Deconvert');
-    expect(repos.docMountPoints.update).not.toHaveBeenCalled();
+    expect(repos.docMountPoints.updateSettingsUnlessConverting).not.toHaveBeenCalled();
   });
 
   it('refuses to relabel a folder-backed store as database-backed', async () => {
@@ -182,7 +191,7 @@ describe('updateStore', () => {
 
     expect(error.code).toBe('CONFLICT');
     expect(error.message).toContain('Convert');
-    expect(repos.docMountPoints.update).not.toHaveBeenCalled();
+    expect(repos.docMountPoints.updateSettingsUnlessConverting).not.toHaveBeenCalled();
   });
 
   it('allows a folder-backed store to move between Filesystem and Obsidian', async () => {
@@ -191,8 +200,41 @@ describe('updateStore', () => {
     const updated = await updateStore('mp-1', { mountType: 'obsidian' });
 
     expect(updated.mountType).toBe('obsidian');
-    expect(repos.docMountPoints.update).toHaveBeenCalledWith('mp-1', { mountType: 'obsidian' });
-    expect(refreshMountPoint).toHaveBeenCalled();
+    expect(repos.docMountPoints.updateSettingsUnlessConverting).toHaveBeenCalledWith('mp-1', { mountType: 'obsidian' });
+    expect(refreshMountPoint).toHaveBeenCalledWith('mp-1');
+  });
+
+  // L173: a conversion goes by these to its end.
+  it.each([
+    [{ basePath: '/srv/other' }],
+    [{ includePatterns: ['*.txt'] }],
+    [{ excludePatterns: [] }],
+    [{ enabled: false }],
+    [{ mountType: 'obsidian' as const }],
+    [{ name: 'Tales', enabled: false }],
+  ])('refuses %j while a conversion holds the store', async (patch) => {
+    const repos = makeRepos(makeStore({ mountType: 'filesystem', basePath: '/vault', conversionStatus: 'converting' }));
+    expect((await refusal(() => updateStore('mp-1', patch))).code).toBe('CONFLICT');
+    expect(repos.docMountPoints.updateSettingsUnlessConverting).not.toHaveBeenCalled();
+    expect(refreshMountPoint).not.toHaveBeenCalled();
+  });
+
+  it('refuses a setting when a conversion claims the store after the check, and does not rename it either', async () => {
+    const calls: string[] = [];
+    const repos = makeRepos(makeStore({ mountType: 'filesystem', basePath: '/vault' }), calls);
+    repos.docMountPoints.findNameHolder.mockImplementation(async () => {
+      await repos.docMountPoints.beginConversion('mp-1', 'converting');
+      return null;
+    });
+    expect((await refusal(() => updateStore('mp-1', { name: 'Tales', enabled: false }))).code).toBe('CONFLICT');
+    expect(calls).toEqual(['status:converting']);
+    expect(refreshMountPoint).not.toHaveBeenCalled();
+  });
+
+  it('renames a store that is being converted, and does not restart its watcher', async () => {
+    makeRepos(makeStore({ mountType: 'filesystem', basePath: '/vault', conversionStatus: 'converting' }));
+    expect((await updateStore('mp-1', { name: 'Tales' })).name).toBe('Tales');
+    expect(refreshMountPoint).not.toHaveBeenCalled();
   });
 
   it('answers NOT_FOUND for a store that is not there', async () => {
@@ -212,9 +254,13 @@ describe('updateStore', () => {
 
   it('turns a name taken at write time into a CONFLICT, not a fault', async () => {
     const repos = makeRepos(makeStore());
-    repos.docMountPoints.update.mockRejectedValue(new MountPointNameTakenError('taken' as never, 'x' as never));
+    repos.docMountPoints.updateSettingsUnlessConverting.mockRejectedValue(new MountPointNameTakenError('taken' as never, 'x' as never));
 
-    expect((await refusal(() => updateStore('mp-1', { name: 'Taken' }))).code).toBe('CONFLICT');
+    expect((await refusal(() => updateStore('mp-1', { name: 'Taken', enabled: false }))).code).toBe('CONFLICT');
+    // The name and the settings are one write, so there is no half of it to follow.
+    expect(repos.docMountPoints.updateSettingsUnlessConverting).toHaveBeenCalledWith('mp-1', { name: 'Taken', enabled: false });
+    expect(repos.docMountPoints.update).not.toHaveBeenCalled();
+    expect(refreshMountPoint).not.toHaveBeenCalled();
   });
 });
 
@@ -382,6 +428,52 @@ describe('convertStoreToDatabase: an incomplete move', () => {
     expect(error.code).toBe('INCOMPLETE');
     expect(calls).toEqual(['status:converting', 'status:error']);
     expect(repos.docMountPoints.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('a conversion goes by the store as it is under its claim', () => {
+  it('converts the folder the store has by then', async () => {
+    const repos = makeRepos(makeStore({ mountType: 'filesystem', basePath: '/old' }));
+    const claim = repos.docMountPoints.beginConversion.getMockImplementation()!;
+    repos.docMountPoints.beginConversion.mockImplementation(async (id, status) => {
+      await repos.docMountPoints.updateSettingsUnlessConverting('mp-1', { basePath: '/new' });
+      return claim(id, status);
+    });
+    jest.mocked(convertMountPointToDatabase).mockRejectedValue(new Error('enough'));
+
+    await expect(convertStoreToDatabase('mp-1')).rejects.toThrow('enough');
+
+    expect(convertMountPointToDatabase).toHaveBeenCalledWith(expect.objectContaining({ basePath: '/new' }));
+  });
+
+  // The look at the target takes time, in which another request can convert the store or switch it off.
+  it.each<[string, Partial<DocMountPoint>]>([
+    ['was deconverted elsewhere', { mountType: 'filesystem', basePath: '/first' }],
+    ['was switched off', { enabled: false }],
+  ])('gives the claim back when the store %s meanwhile', async (_what, change) => {
+    const calls: string[] = [];
+    const repos = makeRepos(makeStore(), calls);
+    jest.mocked(validateDeconvertTarget).mockImplementation(async () => {
+      await repos.docMountPoints.update('mp-1', change);
+      calls.length = 0;
+    });
+
+    expect((await refusal(() => deconvertStoreToFilesystem('mp-1', '/second'))).code).toBe('CONFLICT');
+
+    expect(calls).toEqual(['status:deconverting', 'status:idle']);
+    expect(writeStoreToDirectory).not.toHaveBeenCalled();
+  });
+
+  it('does not start while the watcher is still indexing a file', async () => {
+    const calls: string[] = [];
+    makeRepos(makeStore({ mountType: 'filesystem', basePath: '/vault' }), calls);
+    jest.mocked(detachMountPoint).mockRejectedValueOnce(new WatcherStillWorkingError('mp-1'));
+
+    expect((await refusal(() => convertStoreToDatabase('mp-1'))).code).toBe('CONFLICT');
+
+    expect(calls).toEqual(['status:converting', 'status:error']);
+    expect(convertMountPointToDatabase).not.toHaveBeenCalled();
+    expect(refreshMountPoint).toHaveBeenCalledWith('mp-1');
   });
 });
 

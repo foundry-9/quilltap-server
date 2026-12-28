@@ -10,7 +10,14 @@
  * reconfiguring a single mount point does not disturb the others. The API
  * routes that mutate mount points (POST/PATCH/DELETE) call
  * {@link attachMountPoint}, {@link refreshMountPoint}, and
- * {@link detachMountPoint} to keep watchers in sync with the database.
+ * {@link detachMountPoint} to keep watchers in sync with the database. The three
+ * take a store's id, run one at a time per store, and read the row inside that
+ * turn, so the last of several quick changes decides. A store that is being
+ * converted has no watcher; the conversion asks for one when it ends.
+ *
+ * A watcher keeps no copy of the row. Its handlers read the store again before
+ * they touch the index ({@link watchedStore}), and do nothing once the store has
+ * another folder or kind: an event can arrive after either changed.
  *
  * Each store runs one {@link createRecursiveWatcher} (`lib/files/recursive-watcher.ts`),
  * which owns the native recursive `fs.watch`, the per-path debounce, the
@@ -61,6 +68,9 @@ import {
 } from './db-store-events';
 import { reindexLinkGroupSiblings } from './link-groups';
 import { publishMountChange } from './realtime';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { withTimeout } from '@/lib/promise-timeout';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import {
   createRecursiveWatcher,
@@ -76,8 +86,23 @@ const logger = createServiceLogger('MountIndex:Watcher');
 // STATE
 // ============================================================================
 
+/**
+ * The watching of one store, from its first watcher to the detach. A restart
+ * hands it on to the next watcher, so ending it reaches the earlier ones too: a
+ * closed watcher may still be waiting for the disk to say what an event was, and
+ * calls its handler after that. A restart does not end it: a folder that is
+ * being indexed is finished, each file for the store as it is by then.
+ */
+interface Watch {
+  /** Set when the store is no longer to be watched; a handler then starts nothing more. */
+  stopped: boolean;
+}
+
 interface MountWatcher {
-  mountPoint: DocMountPoint;
+  mountPointId: string;
+  /** The folder this watcher watches, which the store may have left since. */
+  basePath: string;
+  watch: Watch;
   instance: RecursiveWatcher | null;
   embeddingTimer: NodeJS.Timeout | null;
   pendingEmbedding: boolean;
@@ -95,6 +120,39 @@ const watchers = processSingleton(
   'mount-index.watcher.watchers',
   () => new Map<string, MountWatcher>(),
 );
+
+/** The watch each store is under, until {@link endWatch}. */
+const watches = processSingleton('mount-index.watcher.watches', () => new Map<string, Watch>());
+
+/**
+ * The handlers at work, by store. Apart from the running watchers, because a
+ * handler outlives its own: closing one ends its events and not the file being
+ * indexed.
+ */
+const runningHandlers = processSingleton(
+  'mount-index.watcher.runningHandlers',
+  () => new Map<string, Set<Promise<void>>>(),
+);
+
+/** How often every watcher was stopped, so that one still starting is not left behind. */
+const lifecycle = processSingleton('mount-index.watcher.lifecycle', () => ({ stops: 0 }));
+
+/** Starting, restarting and stopping a store's watcher, one at a time per store. */
+const oneAtATime = createKeyedLock('mount-index.watcher');
+
+/**
+ * The longest wait for a running handler, and for a folder that does not
+ * answer (a stalled share). It ends every wait behind {@link oneAtATime}.
+ */
+const WAIT_LIMIT_MS = 30_000;
+
+/** A store's watcher is stopped, but a file it was indexing has not finished. */
+export class WatcherStillWorkingError extends Error {
+  constructor(readonly mountPointId: string) {
+    super('Quilltap is still indexing a file that changed in this store. Try again in a minute.');
+    this.name = 'WatcherStillWorkingError';
+  }
+}
 
 /** Per-mount-point debounce — batches embedding enqueue after a burst of edits */
 const EMBEDDING_DEBOUNCE_MS = 2000;
@@ -193,10 +251,10 @@ function scheduleEmbedding(watcher: MountWatcher): void {
     if (!watcher.pendingEmbedding) return;
     watcher.pendingEmbedding = false;
     try {
-      const enqueued = await enqueueEmbeddingJobsForMountPoint(watcher.mountPoint.id);
+      const enqueued = await enqueueEmbeddingJobsForMountPoint(watcher.mountPointId);
     } catch (err) {
       logger.warn('Failed to enqueue embedding jobs after watcher changes', {
-        mountPointId: watcher.mountPoint.id,
+        mountPointId: watcher.mountPointId,
         error: getErrorMessage(err),
       });
     }
@@ -208,8 +266,8 @@ function schedulePublish(watcher: MountWatcher): void {
   if (watcher.publishTimer) clearTimeout(watcher.publishTimer);
   watcher.publishTimer = setTimeout(() => {
     watcher.publishTimer = null;
-    logger.debug('Mount watcher announcing an outside change', { mountPointId: watcher.mountPoint.id });
-    publishMountChange(watcher.mountPoint.id);
+    logger.debug('Mount watcher announcing an outside change', { mountPointId: watcher.mountPointId });
+    publishMountChange(watcher.mountPointId);
   }, PUBLISH_DEBOUNCE_MS);
 }
 
@@ -217,14 +275,50 @@ function schedulePublish(watcher: MountWatcher): void {
 // EVENT HANDLERS
 // ============================================================================
 
+/**
+ * The store as it is now, or null when this watcher has nothing more to say
+ * about it: it was stopped, or the store is gone, switched off, in the database
+ * or in another folder. A store that could not be read throws; the event is then
+ * logged and left to the next scan.
+ */
+async function watchedStore(watcher: MountWatcher): Promise<DocMountPoint | null> {
+  const store = watcher.watch.stopped ? null : await readStore(watcher.mountPointId);
+  if (!watcher.watch.stopped && store?.enabled && store.mountType !== 'database' && store.basePath === watcher.basePath) {
+    return store;
+  }
+  logger.debug('Mount watcher left an event alone: the store changed, or its watcher was stopped', {
+    mountPointId: watcher.mountPointId,
+    stopped: watcher.watch.stopped,
+    mountType: store?.mountType,
+  });
+  return null;
+}
+
+/** Run a handler on the store as it is now, and count it as running until it ends. */
+function handle(watcher: MountWatcher, work: (store: DocMountPoint) => Promise<void>): Promise<void> {
+  const { mountPointId } = watcher;
+  const running = runningHandlers.get(mountPointId) ?? new Set<Promise<void>>();
+  runningHandlers.set(mountPointId, running);
+  const run = (async () => {
+    const store = await watchedStore(watcher);
+    if (store) await work(store);
+  })();
+  running.add(run);
+  return run.finally(() => {
+    running.delete(run);
+    if (running.size === 0 && runningHandlers.get(mountPointId) === running) runningHandlers.delete(mountPointId);
+  });
+}
+
 async function handleAddOrChange(
   watcher: MountWatcher,
+  mountPoint: DocMountPoint,
   absolutePath: string,
   relativePath: string
 ): Promise<void> {
   // What the store indexes is `processMountFile`'s to decide, for every type:
   // it also keeps the entry of a picture a Deconvert left behind (#1032).
-  const outcome = await processMountFile(watcher.mountPoint, absolutePath, relativePath);
+  const outcome = await processMountFile(mountPoint, absolutePath, relativePath);
 
   switch (outcome.status) {
     case 'unchanged':
@@ -240,19 +334,19 @@ async function handleAddOrChange(
       // would download it straight back; the download that brings it home
       // fires another, which indexes it.
       logger.debug('Mount watcher left a cloud-evicted file unread', {
-        mountPointId: watcher.mountPoint.id,
+        mountPointId: watcher.mountPointId,
         relativePath,
       });
       return;
     case 'new':
     case 'modified':
       logger.info('Mount watcher processed file change', {
-        mountPointId: watcher.mountPoint.id,
+        mountPointId: watcher.mountPointId,
         relativePath,
         status: outcome.status,
         chunksCreated: outcome.chunksCreated,
       });
-      await updateMountPointTotals(watcher.mountPoint.id);
+      await updateMountPointTotals(watcher.mountPointId);
       scheduleEmbedding(watcher);
       schedulePublish(watcher);
       if (outcome.status === 'modified') {
@@ -260,9 +354,9 @@ async function handleAddOrChange(
         // may report the edit for this name only (#1036). Re-indexing writes
         // nothing to disk, and an event that does come for a sibling finds it
         // unchanged, so this cannot go round in circles.
-        const siblings = await reindexLinkGroupSiblings(watcher.mountPoint.id, relativePath);
+        const siblings = await reindexLinkGroupSiblings(watcher.mountPointId, relativePath);
         logger.debug('Mount watcher carried an outside edit to the hard-linked names', {
-          mountPointId: watcher.mountPoint.id,
+          mountPointId: watcher.mountPointId,
           relativePath,
           siblings,
         });
@@ -273,18 +367,19 @@ async function handleAddOrChange(
 
 async function handleUnlink(
   watcher: MountWatcher,
+  mountPoint: DocMountPoint,
   relativePath: string
 ): Promise<void> {
   if (!detectFileType(relativePath)) return;
 
-  const leaving = await getRepositories().docMountFileLinks.findByMountPointAndPath(watcher.mountPoint.id, relativePath);
-  const [removed] = await dropGoneFiles(watcher, leaving ? [leaving] : []);
+  const leaving = await getRepositories().docMountFileLinks.findByMountPointAndPath(watcher.mountPointId, relativePath);
+  const [removed] = await dropGoneFiles(watcher, mountPoint, leaving ? [leaving] : []);
   if (removed) {
     logger.info('Mount watcher removed file from index', {
-      mountPointId: watcher.mountPoint.id,
+      mountPointId: watcher.mountPointId,
       relativePath,
     });
-    await updateMountPointTotals(watcher.mountPoint.id);
+    await updateMountPointTotals(watcher.mountPointId);
     schedulePublish(watcher);
   }
 }
@@ -297,7 +392,8 @@ async function handleUnlink(
  * again just before an entry goes, as a scan asks it.
  */
 async function dropGoneFiles<T extends Parameters<typeof staysClosedUnindexed>[1] & { id: string; source: string }>(
-  { mountPoint }: MountWatcher,
+  watcher: MountWatcher,
+  mountPoint: DocMountPoint,
   leaving: readonly T[],
 ): Promise<T[]> {
   // The database holds the only copy of an upload's bytes, whatever left the disk at its path.
@@ -306,6 +402,7 @@ async function dropGoneFiles<T extends Parameters<typeof staysClosedUnindexed>[1
   const keptForNow = await keepRenamedFilesClosed(mountPoint, onDisk);
   const dropped: T[] = [];
   for (const entry of onDisk) {
+    if (watcher.watch.stopped) break;
     if (keptForNow.has(entry.id) || await staysClosedUnindexed(mountPoint, entry)) {
       logger.debug('Mount watcher kept the entry of a closed file', { mountPointId: mountPoint.id, relativePath: entry.relativePath });
       continue;
@@ -329,21 +426,22 @@ async function dropGoneFiles<T extends Parameters<typeof staysClosedUnindexed>[1
  */
 async function handleGone(
   watcher: MountWatcher,
+  mountPoint: DocMountPoint,
   relativePath: string,
   sawRename: boolean,
 ): Promise<void> {
-  const root = await checkBasePathAvailability(watcher.mountPoint.basePath);
+  const root = await checkBasePathAvailability(mountPoint.basePath);
   if (!root.available) {
     logger.debug('Mount watcher kept a path in the index: the store folder is unavailable', {
-      mountPointId: watcher.mountPoint.id,
+      mountPointId: watcher.mountPointId,
       relativePath,
       reason: root.reason,
     });
     return;
   }
-  await handleUnlink(watcher, relativePath);
+  await handleUnlink(watcher, mountPoint, relativePath);
   if (sawRename && !detectFileType(relativePath)) {
-    await removeIndexedBeneath(watcher, relativePath);
+    await removeIndexedBeneath(watcher, mountPoint, relativePath);
     // A folder that left, even an empty one, changes the listing.
     schedulePublish(watcher);
   }
@@ -353,8 +451,7 @@ async function handleGone(
  * A folder appeared by rename: index every file in it, since a folder moved
  * in also sends a single event.
  */
-async function handleDirArrived(watcher: MountWatcher, relativePath: string): Promise<void> {
-  const { mountPoint } = watcher;
+async function handleDirArrived(watcher: MountWatcher, mountPoint: DocMountPoint, relativePath: string): Promise<void> {
   const files = await walkDirectory(
     mountPoint.basePath,
     mountPoint.includePatterns,
@@ -367,7 +464,10 @@ async function handleDirArrived(watcher: MountWatcher, relativePath: string): Pr
     files: files.length,
   });
   for (const file of files) {
-    await handleAddOrChange(watcher, file.absolutePath, file.relativePath);
+    // A large folder takes a while: each file is indexed for the store as it is by then.
+    const now = await watchedStore(watcher);
+    if (!now) return;
+    await handleAddOrChange(watcher, now, file.absolutePath, file.relativePath);
   }
   // A folder that arrived, even an empty one, changes the listing.
   schedulePublish(watcher);
@@ -376,49 +476,81 @@ async function handleDirArrived(watcher: MountWatcher, relativePath: string): Pr
 /** Drop every indexed file under a folder that has left the store. */
 async function removeIndexedBeneath(
   watcher: MountWatcher,
+  mountPoint: DocMountPoint,
   folderRelativePath: string,
 ): Promise<void> {
   const prefix = folderRelativePath + path.sep;
-  const indexed = await getRepositories().docMountFiles.findByMountPointId(watcher.mountPoint.id);
+  const indexed = await getRepositories().docMountFiles.findByMountPointId(watcher.mountPointId);
   const doomed = indexed.filter(f => f.relativePath.startsWith(prefix));
   if (doomed.length === 0) return;
 
-  const dropped = await dropGoneFiles(watcher, doomed);
+  const dropped = await dropGoneFiles(watcher, mountPoint, doomed);
   if (dropped.length === 0) return;
   logger.info('Mount watcher removed a departed folder from index', {
-    mountPointId: watcher.mountPoint.id,
+    mountPointId: watcher.mountPointId,
     relativePath: folderRelativePath,
     removed: dropped.length,
   });
-  await updateMountPointTotals(watcher.mountPoint.id);
+  await updateMountPointTotals(watcher.mountPointId);
 }
 
 // ============================================================================
 // WATCHER LIFECYCLE
 // ============================================================================
 
-async function startWatcherFor(mountPoint: DocMountPoint): Promise<void> {
+/**
+ * The store's row, or null when there is none. A row that could not be read
+ * throws: taken for "no such store", it would end a watcher that is wanted.
+ */
+function readStore(mountPointId: string): Promise<DocMountPoint | null> {
+  return withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
+}
+
+/** Start the store's watcher, if it is to have one. Only behind {@link oneAtATime}. */
+async function startWatcherFor(mountPointId: string, stopsBefore: number): Promise<void> {
+  const mountPoint = await readStore(mountPointId);
   // Database-backed stores have no filesystem to watch — content changes
   // flow through db-store-events, which the module-level subscription in the
   // bridge above translates into the same embedding-scheduler enqueues the
-  // filesystem watcher triggers.
-  if (mountPoint.mountType === 'database') {
+  // filesystem watcher triggers. A store being converted is about to change
+  // kind; the conversion settles its watcher when it ends.
+  if (
+    !mountPoint?.enabled ||
+    mountPoint.mountType === 'database' ||
+    mountPoint.conversionStatus === 'converting' ||
+    mountPoint.conversionStatus === 'deconverting'
+  ) {
+    logger.debug('No mount watcher for this store as it is', {
+      mountPointId,
+      enabled: mountPoint?.enabled,
+      mountType: mountPoint?.mountType,
+      conversionStatus: mountPoint?.conversionStatus,
+    });
     return;
   }
 
   // Guard: basePath must exist and be accessible
   try {
-    await fs.access(mountPoint.basePath);
-  } catch {
+    await withTimeout(fs.access(mountPoint.basePath), WAIT_LIMIT_MS, 'The folder did not answer.');
+  } catch (err) {
     logger.warn('Skipping watcher for inaccessible mount point', {
       mountPointId: mountPoint.id,
       basePath: mountPoint.basePath,
+      error: getErrorMessage(err),
     });
     return;
   }
+  if (lifecycle.stops !== stopsBefore) {
+    logger.debug('Mount watcher not started: every watcher was stopped meanwhile', { mountPointId });
+    return;
+  }
 
+  const watch = watches.get(mountPoint.id) ?? { stopped: false };
+  watches.set(mountPoint.id, watch);
   const watcher: MountWatcher = {
-    mountPoint,
+    mountPointId: mountPoint.id,
+    basePath: mountPoint.basePath,
+    watch,
     instance: null,
     embeddingTimer: null,
     pendingEmbedding: false,
@@ -431,9 +563,9 @@ async function startWatcherFor(mountPoint: DocMountPoint): Promise<void> {
     ignore: rel => isExcluded(rel, mountPoint),
     polling: { snapshot: () => snapshotStore(mountPoint) },
     on: {
-      file: rel => handleAddOrChange(watcher, path.join(mountPoint.basePath, rel), rel),
-      gone: (rel, sawRename) => handleGone(watcher, rel, sawRename),
-      dirArrived: rel => handleDirArrived(watcher, rel),
+      file: rel => handle(watcher, store => handleAddOrChange(watcher, store, path.join(store.basePath, rel), rel)),
+      gone: (rel, sawRename) => handle(watcher, store => handleGone(watcher, store, rel, sawRename)),
+      dirArrived: rel => handle(watcher, store => handleDirArrived(watcher, store, rel)),
       inCloud: rel => {
         logger.debug('Mount watcher left a cloud-evicted file unread', {
           mountPointId: mountPoint.id,
@@ -508,6 +640,34 @@ function stopWatcherFor(mountPointId: string): void {
   logger.info('Mount watcher stopped', { mountPointId });
 }
 
+/**
+ * Close the store's watcher for good: no handler, this watcher's or an earlier
+ * one's, starts anything more. A later attach begins a new watch.
+ */
+function endWatch(mountPointId: string): void {
+  const watch = watches.get(mountPointId);
+  if (watch) watch.stopped = true;
+  watches.delete(mountPointId);
+  stopWatcherFor(mountPointId);
+}
+
+/**
+ * Wait for the handlers still at work on the store. Only behind
+ * {@link oneAtATime}, once its watcher is closed.
+ *
+ * @throws {WatcherStillWorkingError} when one has not finished in time
+ */
+async function settleHandlers(mountPointId: string): Promise<void> {
+  const running = runningHandlers.get(mountPointId);
+  if (!running?.size) return;
+  logger.debug('Waiting for the mount watcher to finish what it is indexing', { mountPointId, handlers: running.size });
+  await withTimeout(
+    Promise.allSettled([...running]),
+    WAIT_LIMIT_MS,
+    () => new WatcherStillWorkingError(mountPointId),
+  );
+}
+
 // ============================================================================
 // PUBLIC API
 // ============================================================================
@@ -517,6 +677,7 @@ function stopWatcherFor(mountPointId: string): void {
  * times — existing watchers are left in place.
  */
 export async function startMountWatchers(): Promise<void> {
+  const stopsBefore = lifecycle.stops;
   try {
     const repos = getRepositories();
     const enabled = await repos.docMountPoints.findEnabled();
@@ -524,8 +685,9 @@ export async function startMountWatchers(): Promise<void> {
     logger.info('Starting mount watchers', { count: enabled.length });
 
     for (const mp of enabled) {
-      if (watchers.has(mp.id)) continue;
-      await startWatcherFor(mp);
+      await attach(mp.id, stopsBefore).catch((err) => {
+        logger.warn('Failed to start a mount watcher', { mountPointId: mp.id, error: getErrorMessage(err) });
+      });
     }
   } catch (err) {
     logger.error('Failed to start mount watchers', {
@@ -535,40 +697,66 @@ export async function startMountWatchers(): Promise<void> {
 }
 
 /**
- * Stop every running watcher. Synchronous, so the shutdown hook registered
- * beside the start call (the `schedulers-and-watchers` start-up phase,
- * `lib/startup/phases/server.ts`) finishes before the database
- * handlers close the connections a pending timer would reach for.
+ * Stop every running watcher, and any that is still starting. Synchronous, so
+ * the shutdown hook registered beside the start call (the
+ * `schedulers-and-watchers` start-up phase, `lib/startup/phases/server.ts`)
+ * finishes before the database handlers close the connections a pending timer
+ * would reach for. It does not wait for a handler that is running.
  */
 export function stopMountWatchers(): void {
   logger.info('Stopping all mount watchers', { count: watchers.size });
-  for (const id of Array.from(watchers.keys())) stopWatcherFor(id);
+  lifecycle.stops += 1;
+  for (const id of Array.from(watches.keys())) endWatch(id);
+}
+
+function attach(mountPointId: string, stopsBefore: number): Promise<void> {
+  return oneAtATime(mountPointId, async () => {
+    if (watchers.has(mountPointId)) return;
+    await startWatcherFor(mountPointId, stopsBefore);
+  });
 }
 
 /**
- * Begin watching a newly-created or newly-enabled mount point.
+ * Begin watching a newly-created mount point, if it is one to watch. A watcher
+ * that is already running is left as it is.
  */
-export async function attachMountPoint(mountPoint: DocMountPoint): Promise<void> {
-  if (!mountPoint.enabled) return;
-  if (watchers.has(mountPoint.id)) return;
-  await startWatcherFor(mountPoint);
+export async function attachMountPoint(mountPointId: string): Promise<void> {
+  await attach(mountPointId, lifecycle.stops);
 }
 
 /**
- * Stop watching a mount point (deletion or disablement).
+ * Stop watching a mount point (deletion or conversion). When this resolves,
+ * nothing the watcher started is still writing to the index, and an event it was
+ * still looking into starts nothing.
+ *
+ * @throws {WatcherStillWorkingError} when a handler has not finished within
+ *   thirty seconds; the watcher is stopped all the same
  */
 export async function detachMountPoint(mountPointId: string): Promise<void> {
-  stopWatcherFor(mountPointId);
+  await oneAtATime(mountPointId, async () => {
+    endWatch(mountPointId);
+    await settleHandlers(mountPointId);
+  });
 }
 
 /**
- * Restart a watcher after the mount point's configuration changed
- * (basePath, patterns, or enabled flag toggled).
+ * Bring a store's watcher in line with its row, after its folder, patterns or
+ * enabled flag changed or a conversion ended: stop the one there is, and start
+ * one if the store is to have it. A store whose row cannot be read keeps the
+ * watcher it has.
  */
-export async function refreshMountPoint(mountPoint: DocMountPoint): Promise<void> {
-  stopWatcherFor(mountPoint.id);
-  if (mountPoint.enabled) {
-    await startWatcherFor(mountPoint);
-  }
+export async function refreshMountPoint(mountPointId: string): Promise<void> {
+  const stopsBefore = lifecycle.stops;
+  await oneAtATime(mountPointId, async () => {
+    await readStore(mountPointId);
+    stopWatcherFor(mountPointId);
+    // One that takes longer reads the store again before its next file.
+    await settleHandlers(mountPointId).catch((err) => {
+      logger.warn('Restarting a mount watcher while its last file is still being indexed', {
+        mountPointId,
+        error: getErrorMessage(err),
+      });
+    });
+    await startWatcherFor(mountPointId, stopsBefore);
+  });
 }
-

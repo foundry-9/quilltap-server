@@ -69,6 +69,8 @@ Click the pencil on a card, or click **Edit** on a store's own page. The dialog 
 - **Name**, **Contents** and **Path** work as when you add a store. A character's own vault keeps its name, its **Character** classification and its database storage. To rename the vault, rename the character.
 - **Type**: a store that reads a folder can be switched between **Filesystem** and **Obsidian** here. A database-backed store shows a note in place of the choices.
 
+While a store is being converted, you can rename it, but you cannot change its path, type, patterns or **Enabled** setting. Quilltap refuses such a change and says that a conversion is in progress. Make the change once the **Converting** or **Deconverting** badge clears.
+
 Renaming a store is safe. See "Renaming a store" below for what keeps working.
 
 This dialog cannot move a store between a folder and the database, because that means moving the files as well. Use **Convert** or **Deconvert** on the store's card. See "Converting between filesystem and database storage" below.
@@ -211,9 +213,15 @@ In both directions the existing chunks and embeddings are kept, so there is no r
 
 The card shows **Converting** or **Deconverting** while this runs, and the store is read-only until it finishes. Nothing can add, change, move or delete a file in it during that time, so the copy Quilltap is making cannot miss a change. A document you have open from the store stays open, and its unsaved edits stay in the editor. Save again when the conversion has finished.
 
+You can still rename the store during a conversion. Its path, type, patterns and **Enabled** setting cannot be changed until the conversion has finished.
+
+After a Convert, Quilltap no longer watches the old folder. If you edit the original files that were left there, the store does not change.
+
 If a Deconvert cannot write or check even one file, it stops and changes nothing: the store stays database-backed with every file still in the database, and the card shows **Conversion error**. The files it had already written stay in the target folder. Fix the cause (a full disk, a folder you cannot write to, or two files whose names differ only in capitals on a disk that treats them as one), then run **Deconvert** again into an empty folder.
 
 If a Convert cannot read a file that is still there (for example, because of its permissions), or cannot reach the store's folder at all, it stops and the store stays filesystem-backed, with every file still listed. The card shows **Conversion error**. Fix the cause and run **Convert** again.
+
+A Convert also stops at the start if Quilltap is still indexing a file that just changed in the folder, such as a very large PDF, and has not finished after 30 seconds. Nothing is changed. Wait a minute and run **Convert** again.
 
 If Quilltap is closed while a conversion is running, the conversion does not resume. The next time Quilltap starts, the card shows **Conversion error** with a note that the conversion was interrupted. Nothing is lost: run **Convert** or **Deconvert** again.
 

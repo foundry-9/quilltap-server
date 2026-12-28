@@ -24,11 +24,12 @@ jest.mock('@/lib/mount-index/scanner', () => ({}));
 jest.mock('@/lib/files/recursive-watcher', () => ({ createRecursiveWatcher: jest.fn() }));
 
 const mockRefreshStats = jest.fn(async () => undefined);
+/** The store rows, as they are when a watcher asks. */
+const mockRows = new Map<string, unknown>();
+const mockFindById = jest.fn(async (id: string) => mockRows.get(id) ?? null);
 jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: () => ({ docMountPoints: { refreshStats: mockRefreshStats } }),
+  getRepositories: () => ({ docMountPoints: { refreshStats: mockRefreshStats, findById: mockFindById } }),
 }));
-
-import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 
 type WatcherModule = typeof import('@/lib/mount-index/watcher');
 type EventsModule = typeof import('@/lib/mount-index/db-store-events');
@@ -42,8 +43,9 @@ function freshCopy<T>(modulePath: string): T {
   return loaded as T;
 }
 
-function folderStore(id: string, basePath: string, enabled = true): DocMountPoint {
-  return {
+/** Write a folder store's row, and answer its id. */
+function storeId(id: string, basePath: string, enabled = true): string {
+  mockRows.set(id, {
     id,
     name: `Store ${id}`,
     basePath,
@@ -51,7 +53,8 @@ function folderStore(id: string, basePath: string, enabled = true): DocMountPoin
     enabled,
     includePatterns: [],
     excludePatterns: [],
-  } as unknown as DocMountPoint;
+  });
+  return id;
 }
 
 describe('mount watchers across bundle copies', () => {
@@ -93,7 +96,7 @@ describe('mount watchers across bundle copies', () => {
     const startupBundle = watcherCopy();
     const routeBundle = watcherCopy();
 
-    await startupBundle.attachMountPoint(folderStore('mp-detach', basePath));
+    await startupBundle.attachMountPoint(storeId('mp-detach', basePath));
     expect(closes).toHaveLength(1);
 
     await routeBundle.detachMountPoint('mp-detach');
@@ -105,8 +108,8 @@ describe('mount watchers across bundle copies', () => {
     const startupBundle = watcherCopy();
     const routeBundle = watcherCopy();
 
-    await startupBundle.attachMountPoint(folderStore('mp-disable', basePath));
-    await routeBundle.refreshMountPoint(folderStore('mp-disable', basePath, false));
+    await startupBundle.attachMountPoint(storeId('mp-disable', basePath));
+    await routeBundle.refreshMountPoint(storeId('mp-disable', basePath, false));
 
     expect(closes).toHaveLength(1);
     expect(closes[0]).toHaveBeenCalledTimes(1);
@@ -116,8 +119,8 @@ describe('mount watchers across bundle copies', () => {
     const startupBundle = watcherCopy();
     const routeBundle = watcherCopy();
 
-    await startupBundle.attachMountPoint(folderStore('mp-refresh', basePath));
-    await routeBundle.refreshMountPoint(folderStore('mp-refresh', basePath));
+    await startupBundle.attachMountPoint(storeId('mp-refresh', basePath));
+    await routeBundle.refreshMountPoint(storeId('mp-refresh', basePath));
 
     // The old watcher closed, one new one started.
     expect(closes).toHaveLength(2);
@@ -125,13 +128,76 @@ describe('mount watchers across bundle copies', () => {
     expect(closes[1]).not.toHaveBeenCalled();
 
     // Attaching again through either copy does not start a second watcher.
-    await startupBundle.attachMountPoint(folderStore('mp-refresh', basePath));
+    await startupBundle.attachMountPoint(storeId('mp-refresh', basePath));
     expect(closes).toHaveLength(2);
 
     // Stopping everything through the first copy reaches the watcher the
     // second copy started.
     startupBundle.stopMountWatchers();
     expect(closes[1]).toHaveBeenCalledTimes(1);
+  });
+
+  /** Hold every look at the store's folder until `release`; `reached` says how many have asked. */
+  function holdAccess() {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let reached = 0;
+    const spy = jest.spyOn(fs.promises, 'access').mockImplementation(async () => { reached += 1; await gate; });
+    return { release, reached: () => reached, restore: () => spy.mockRestore() };
+  }
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const open = () => closes.filter((close) => close.mock.calls.length === 0);
+
+  it('two overlapping refreshes leave one open watcher (L177)', async () => {
+    const watcher = watcherCopy();
+    const other = watcherCopy();
+    const access = holdAccess();
+    try {
+      const both = [watcher.refreshMountPoint(storeId('mp-overlap', basePath)), other.refreshMountPoint(storeId('mp-overlap', basePath))];
+      await settle();
+      expect(access.reached()).toBeGreaterThan(0);
+      access.release();
+      await Promise.all(both);
+    } finally {
+      access.restore();
+    }
+
+    expect(open()).toHaveLength(1);
+    await watcher.detachMountPoint('mp-overlap');
+    expect(open()).toHaveLength(0);
+  });
+
+  it('a detach while a watcher is starting leaves none (L177)', async () => {
+    const watcher = watcherCopy();
+    const access = holdAccess();
+    try {
+      const starting = watcher.refreshMountPoint(storeId('mp-gone', basePath));
+      await settle();
+      const stopping = watcher.detachMountPoint('mp-gone');
+      await settle();
+      access.release();
+      await Promise.all([starting, stopping]);
+    } finally {
+      access.restore();
+    }
+
+    expect(open()).toHaveLength(0);
+  });
+
+  it('stopping every watcher while one is starting leaves none', async () => {
+    const watcher = watcherCopy();
+    const access = holdAccess();
+    try {
+      const starting = watcher.attachMountPoint(storeId('mp-shutdown', basePath));
+      await settle();
+      watcher.stopMountWatchers();
+      access.release();
+      await starting;
+    } finally {
+      access.restore();
+    }
+
+    expect(open()).toHaveLength(0);
   });
 
   it('runs the database-store debounce once for a burst, whichever copy loads', async () => {

@@ -61,7 +61,13 @@ jest.mock('@/lib/mount-index/realtime', () => ({
   publishMountChange: jest.fn(),
 }));
 
-import { attachMountPoint, detachMountPoint, stopMountWatchers } from '@/lib/mount-index/watcher';
+import {
+  attachMountPoint,
+  detachMountPoint,
+  refreshMountPoint,
+  stopMountWatchers,
+  WatcherStillWorkingError,
+} from '@/lib/mount-index/watcher';
 import { watch } from 'fs';
 import fs from 'fs/promises';
 import {
@@ -93,10 +99,13 @@ const mockPublish = publishMountChange as jest.Mock;
 
 const BASE = '/Users/me/Documents';
 let nextId = 0;
+/** The store rows, as they are when the watcher asks. */
+const rows = new Map<string, DocMountPoint>();
+const docMountPoints = { findById: jest.fn(async (id: string) => rows.get(id) ?? null) };
 
 function makeMountPoint(overrides: Partial<DocMountPoint> = {}): DocMountPoint {
   nextId++;
-  return {
+  const row = {
     id: `mp-${nextId}`,
     name: 'Documents',
     basePath: BASE,
@@ -106,6 +115,8 @@ function makeMountPoint(overrides: Partial<DocMountPoint> = {}): DocMountPoint {
     enabled: true,
     ...overrides,
   } as unknown as DocMountPoint;
+  rows.set(row.id, row);
+  return row;
 }
 
 type Listener = (eventType: 'rename' | 'change', filename: string | null) => void;
@@ -116,7 +127,7 @@ function fakeFsWatcher() {
 
 /** Attach a store and return the fs.watch listener it registered. */
 async function attach(mp: DocMountPoint): Promise<Listener> {
-  await attachMountPoint(mp);
+  await attachMountPoint(mp.id);
   const call = mockWatch.mock.calls.at(-1);
   return call[2] as Listener;
 }
@@ -140,6 +151,7 @@ beforeEach(() => {
   mockListed.mockResolvedValue(false);
   mockStaysClosed.mockResolvedValue(false);
   mockGetRepositories.mockReturnValue({
+    docMountPoints,
     docMountFileLinks: { findByMountPointAndPath: jest.fn(async (_id: string, relativePath: string) => entryOf(relativePath)) },
     docMountFiles: { findByMountPointId: jest.fn().mockResolvedValue([]) },
   });
@@ -221,6 +233,7 @@ describe('document-store watcher domain', () => {
     const listener = await attachTracked(makeMountPoint());
     mockLstat.mockRejectedValue(enoent);
     mockGetRepositories.mockReturnValue({
+      docMountPoints,
       docMountFileLinks: { findByMountPointAndPath: jest.fn(async (_id: string, relativePath: string) => ({ ...entryOf(relativePath), source: 'database' })) },
       docMountFiles: { findByMountPointId: jest.fn(async () => [{ ...entryOf('Lore/kept.md'), source: 'database' }, entryOf('Lore/a.md')]) },
     });
@@ -247,6 +260,7 @@ describe('document-store watcher domain', () => {
     const listener = await attachTracked(mp);
     mockLstat.mockRejectedValue(enoent);
     mockGetRepositories.mockReturnValue({
+      docMountPoints,
       docMountFiles: {
         findByMountPointId: jest.fn().mockResolvedValue([
           { relativePath: 'Lore/a.md' },
@@ -289,8 +303,8 @@ describe('document-store watcher domain', () => {
   });
 
   it('closes every store\'s watcher on stopMountWatchers', async () => {
-    await attachMountPoint(makeMountPoint());
-    await attachMountPoint(makeMountPoint());
+    await attachMountPoint(makeMountPoint().id);
+    await attachMountPoint(makeMountPoint().id);
     const handles = mockWatch.mock.results.slice(-2).map(r => r.value);
 
     stopMountWatchers();
@@ -300,12 +314,193 @@ describe('document-store watcher domain', () => {
 
   it('closes the native watcher on detach', async () => {
     const mp = makeMountPoint();
-    await attachMountPoint(mp);
+    await attachMountPoint(mp.id);
     const handle = mockWatch.mock.results.at(-1)!.value;
 
     await detachMountPoint(mp.id);
 
     expect(handle.close).toHaveBeenCalled();
+  });
+});
+
+describe('a store that changed under its watcher', () => {
+  /** Hold the indexer at its next file until `release`. */
+  function holdIndexer() {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mockProcess.mockImplementationOnce(async () => { await gate; return { status: 'unchanged' }; });
+    return release;
+  }
+
+  it.each<[string, Partial<DocMountPoint> | null]>([
+    ['is in the database now', { mountType: 'database', basePath: '' }],
+    ['reads another folder now', { basePath: '/Users/me/Elsewhere' }],
+    ['was switched off', { enabled: false }],
+    ['was deleted', null],
+  ])('leaves an event alone when the store %s', async (_what, change) => {
+    const mp = makeMountPoint();
+    const listener = await attachTracked(mp);
+    listener('change', 'Notes/plan.md');
+    listener('rename', 'Notes/old.md');
+    if (change) rows.set(mp.id, { ...mp, ...change });
+    else rows.delete(mp.id);
+    mockLstat.mockImplementation(async (abs: string) => {
+      if (abs.endsWith('old.md')) throw enoent;
+      return fileStat;
+    });
+    await jest.advanceTimersByTimeAsync(800);
+
+    expect(mockLstat).toHaveBeenCalledTimes(2);
+    expect(mockProcess).not.toHaveBeenCalled();
+    expect(mockRemove).not.toHaveBeenCalled();
+  });
+
+  it('indexes with the patterns the store has now', async () => {
+    const mp = makeMountPoint();
+    const listener = await attachTracked(mp);
+    rows.set(mp.id, { ...mp, includePatterns: ['*.txt'] });
+    mockLstat.mockResolvedValue(fileStat);
+    listener('change', 'Notes/plan.md');
+    await jest.advanceTimersByTimeAsync(800);
+    expect(mockProcess).toHaveBeenCalledWith(expect.objectContaining({ includePatterns: ['*.txt'] }), `${BASE}/Notes/plan.md`, 'Notes/plan.md');
+  });
+
+  it('indexes nothing when the store cannot be read, and goes on watching', async () => {
+    const listener = await attachTracked(makeMountPoint());
+    mockLstat.mockResolvedValue(fileStat);
+    docMountPoints.findById.mockRejectedValueOnce(new Error('database is locked'));
+    listener('change', 'Notes/plan.md');
+    await jest.advanceTimersByTimeAsync(800);
+    expect(mockProcess).not.toHaveBeenCalled();
+
+    listener('change', 'Notes/plan.md');
+    await jest.advanceTimersByTimeAsync(800);
+    expect(mockProcess).toHaveBeenCalledTimes(1);
+  });
+
+  it('gets no watcher while it is being converted', async () => {
+    await attachMountPoint(makeMountPoint({ conversionStatus: 'converting' }).id);
+    expect(mockWatch).not.toHaveBeenCalled();
+  });
+
+  it('keeps its watcher when a restart cannot read the store', async () => {
+    const mp = makeMountPoint();
+    await attachTracked(mp);
+    const handle = mockWatch.mock.results.at(-1)!.value;
+    docMountPoints.findById.mockRejectedValueOnce(new Error('database is locked'));
+    await expect(refreshMountPoint(mp.id)).rejects.toThrow('database is locked');
+    expect(handle.close).not.toHaveBeenCalled();
+  });
+
+  it('is detached only when the file being indexed is done, and starts no other', async () => {
+    const mp = makeMountPoint();
+    const listener = await attachTracked(mp);
+    mockLstat.mockResolvedValue(dirStat);
+    mockWalk.mockResolvedValue(['a.md', 'b.md'].map((name) => ({ relativePath: `In/${name}`, absolutePath: `${BASE}/In/${name}` })));
+    const release = holdIndexer();
+    listener('rename', 'In');
+    await jest.advanceTimersByTimeAsync(800);
+
+    let detached = false;
+    const detaching = detachMountPoint(mp.id).then(() => { detached = true; });
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(detached).toBe(false);
+
+    release();
+    await detaching;
+    expect(mockProcess.mock.calls.map(c => c[2])).toEqual(['In/a.md']);
+  });
+
+  // The watcher asks the disk what an event was before any handler runs. A
+  // store being converted is still a folder, enabled and on the same path.
+  it.each<[string, (id: string) => Promise<void> | void]>([
+    ['the store was detached', (id) => detachMountPoint(id)],
+    ['the store was restarted and then detached', async (id) => { await refreshMountPoint(id); await detachMountPoint(id); }],
+    ['every watcher was stopped', () => stopMountWatchers()],
+    ['the store was detached and is watched again', async (id) => { await detachMountPoint(id); await attachMountPoint(id); }],
+  ])('starts nothing for an event the disk answers after %s', async (_what, stop) => {
+    const mp = makeMountPoint();
+    const listener = await attachTracked(mp);
+    const answers: Array<() => void> = [];
+    mockLstat.mockImplementation((abs: string) => new Promise((resolve, reject) => {
+      answers.push(() => (abs.endsWith('old.md') ? reject(enoent) : resolve(abs.endsWith('In') ? dirStat : fileStat)));
+    }));
+    mockWalk.mockResolvedValue([{ relativePath: 'In/a.md', absolutePath: `${BASE}/In/a.md` }]);
+    listener('change', 'Notes/plan.md');
+    listener('rename', 'Notes/old.md');
+    listener('rename', 'In');
+    await jest.advanceTimersByTimeAsync(800);
+    expect(answers).toHaveLength(3);
+
+    await stop(mp.id);
+    for (const answer of answers) answer();
+    await jest.advanceTimersByTimeAsync(1000);
+
+    expect(mockProcess).not.toHaveBeenCalled();
+    expect(mockRemove).not.toHaveBeenCalled();
+    expect(mockWalk).not.toHaveBeenCalled();
+  });
+
+  it('indexes a file whose event the disk answers after a restart', async () => {
+    const mp = makeMountPoint();
+    const listener = await attachTracked(mp);
+    let answer!: () => void;
+    mockLstat.mockReturnValue(new Promise((resolve) => { answer = () => resolve(fileStat); }));
+    listener('change', 'Notes/plan.md');
+    await jest.advanceTimersByTimeAsync(800);
+    await refreshMountPoint(mp.id);
+    answer();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockProcess).toHaveBeenCalledTimes(1);
+  });
+
+  it('finishes an arrived folder through a restart', async () => {
+    const mp = makeMountPoint();
+    const listener = await attachTracked(mp);
+    mockLstat.mockResolvedValue(dirStat);
+    mockWalk.mockResolvedValue(['a.md', 'b.md'].map((name) => ({ relativePath: `In/${name}`, absolutePath: `${BASE}/In/${name}` })));
+    const release = holdIndexer();
+    listener('rename', 'In');
+    await jest.advanceTimersByTimeAsync(800);
+
+    const restarting = refreshMountPoint(mp.id);
+    release();
+    await restarting;
+    expect(mockProcess.mock.calls.map(c => c[2])).toEqual(['In/a.md', 'In/b.md']);
+    expect(mockWatch).toHaveBeenCalledTimes(2);
+  });
+
+  it('says so when the file does not finish, each time it is asked, and can be watched again', async () => {
+    const mp = makeMountPoint();
+    const listener = await attachTracked(mp);
+    mockLstat.mockResolvedValue(fileStat);
+    const release = holdIndexer();
+    listener('change', 'huge.pdf');
+    await jest.advanceTimersByTimeAsync(800);
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const outcome = detachMountPoint(mp.id).then(() => null, (err: unknown) => err);
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(await outcome).toBeInstanceOf(WatcherStillWorkingError);
+    }
+
+    const restarting = refreshMountPoint(mp.id);
+    await jest.advanceTimersByTimeAsync(30_000);
+    await restarting;
+    expect(mockWatch).toHaveBeenCalledTimes(2);
+    release();
+    await jest.advanceTimersByTimeAsync(0);
+    await expect(detachMountPoint(mp.id)).resolves.toBeUndefined();
+  });
+
+  it('does not hold up a detach for good when its folder does not answer', async () => {
+    const mp = makeMountPoint();
+    mockAccess.mockReturnValue(new Promise(() => undefined));
+    const starting = attachMountPoint(mp.id);
+    const detaching = detachMountPoint(mp.id);
+    await jest.advanceTimersByTimeAsync(30_000);
+    await Promise.all([starting, detaching]);
+    expect(mockWatch).not.toHaveBeenCalled();
   });
 });
 
@@ -415,7 +610,7 @@ describe('polling snapshot', () => {
     const mp = makeMountPoint();
     attached.push(mp.id);
 
-    await attachMountPoint(mp);
+    await attachMountPoint(mp.id);
     await jest.advanceTimersByTimeAsync(0);
 
     expect(mockWatch).not.toHaveBeenCalled();
@@ -432,7 +627,7 @@ describe('polling snapshot', () => {
     mockWalk.mockResolvedValue([file('kept.md'), file('edited.md'), file('gone.md'), file('song.m4a')]);
     const mp = makeMountPoint();
     attached.push(mp.id);
-    await attachMountPoint(mp);
+    await attachMountPoint(mp.id);
     await jest.advanceTimersByTimeAsync(0);
 
     // The baseline walk indexes nothing — the startup scan covers it.
@@ -465,7 +660,7 @@ describe('polling snapshot', () => {
     mockWalk.mockImplementation(async () => (away ? [] : [file('a.md'), file('b.md')]));
     const mp = makeMountPoint();
     attached.push(mp.id);
-    await attachMountPoint(mp);
+    await attachMountPoint(mp.id);
     await jest.advanceTimersByTimeAsync(0);
 
     away = true;

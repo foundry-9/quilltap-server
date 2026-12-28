@@ -1,6 +1,6 @@
 # Refactor 5.1 — Document stores: the index and its schema
 
-**Status:** Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). Spec S9 of the [5.1 refactor set](refactor-5-1.md). Gives a document store one lease, so that no work on it goes by an old copy of its row. Gives the mount index one writer, which says what it expects to find. Records on the link why a file is closed. Gives the mount-index database real keys, a source for derived text, a home for album records and a row that no longer mixes settings, a lock and a cache. Open documents and conversions stop depending on paths and on lists kept by hand.
+**Status:** In progress since 2026-12-28 (§9 lists the phases that have landed). Written against `HEAD` abc30168f (5.1.0-dev.0). Spec S9 of the [5.1 refactor set](refactor-5-1.md). Gives a document store one lease, so that no work on it goes by an old copy of its row. Gives the mount index one writer, which says what it expects to find. Records on the link why a file is closed. Gives the mount-index database real keys, a source for derived text, a home for album records and a row that no longer mixes settings, a lock and a cache. Open documents and conversions stop depending on paths and on lists kept by hand.
 
 Line numbers drift. Sites are named by file and symbol; find each by name before editing.
 
@@ -78,14 +78,14 @@ Private findings: see `.claude/plans/`.
 
 | Id | Severity | Title | Site | Evidence | Phase |
 |---|---|---|---|---|---|
-| L173 | high | Changing a store's settings during Convert leaves a folder watcher that later drops documents from the database | `lib/mount-index/store-admin.ts` `updateStore`, `convertStoreToDatabase` | traced | S9.P1 |
+| L173 (#1197) | high | Changing a store's settings during Convert leaves a folder watcher that later drops documents from the database | `lib/mount-index/store-admin.ts` `updateStore`, `convertStoreToDatabase` | traced | S9.P1 |
 | L174 | high | A scan can delete an upload that was made while the scan was running | `lib/mount-index/scanner.ts` `scanMountPoint` (stale sweep), `removeMountFile` | traced | S9.P2 |
 | L175 | high | Deconvert accepts a live character vault or a project's or group's own store, whose readers read only the database | `lib/mount-index/store-admin.ts` `deconvertStoreToFilesystem` | traced | S9.P3 |
 | L176 | medium | A document chunk left without a vector is not embedded again until its store is written to | `lib/mount-index/scan-runner.ts` `scanAllMountPoints`; `lib/startup/reconcile-embedding-dimensions.ts` | traced | S9.P6 |
-| L177 | medium | Two quick changes to a folder store leave a second watcher that nothing can stop | `lib/mount-index/watcher.ts` `refreshMountPoint`, `startWatcherFor` | traced | S9.P1 |
+| L177 (#1198) | medium | Two quick changes to a folder store leave a second watcher that nothing can stop | `lib/mount-index/watcher.ts` `refreshMountPoint`, `startWatcherFor` | traced | S9.P1 |
 | L178 | medium | A forced reindex that overlaps Convert undoes the conversion file by file | `lib/mount-index/reindex.ts` `reindexLinks`, `isReadFromDatabase` | traced | S9.P7 |
 | L179 | medium | A readable file another program puts at an upload's path destroys the upload's only bytes | `lib/mount-index/scanner.ts` `indexFileOnDisk`; `linkFilesystemFile` in the links repository | traced | S9.P2 |
-| L180 | medium | An outside edit during a scan releases the scan's claim on the store | `doc-mount-points.repository.ts` `updateLastScanned`, reached from `watcher.ts` through `updateMountPointTotals` | traced | S9.P1 |
+| L180 (#1199) | medium | An outside edit during a scan releases the scan's claim on the store | `doc-mount-points.repository.ts` `updateLastScanned`, reached from `watcher.ts` through `updateMountPointTotals` | traced | S9.P1 |
 | L181 | medium | A caption edited in the Library does not reach the albums or the characters | `lib/mount-index/link-caption.ts` `writeCaption` | traced | S9.P5, final form in S9.P16 |
 | L182 | low | Deconvert drops empty folders without saying so | `lib/mount-index/conversion.ts` `writeStoreToDirectory` | traced | S9.P3 |
 | L183 | low | Moving a file into another hard-link group can leave its former group with a single member | `doc-mount-file-links.repository.ts` `bindLinkGroup` | traced | S9.P4 |
@@ -701,4 +701,18 @@ By hand on the scratch instance, each deferrable but S9.P14's: S9.P7 (a folder s
 
 ## 9. Outcome
 
-Nothing has landed yet.
+### S9.P1, 2026-12-28
+
+Landed as planned: settings a conversion goes by are refused while one runs, a rename is accepted and leaves the watcher alone; attach, refresh and detach take a store id, run one at a time per store and read the row in their turn; a handler reads the store again and does nothing when it is gone, switched off, in the database or in another folder; detach waits for running handlers; Convert detaches again after the switch; a recount writes counts only, and the scan writes its own end. L173, L177 and L180 each had a failing test first; none is struck. The candidate in §4 about a running handler is fixed with them.
+
+Departures, all additions:
+
+- **The refusal is a conditional `UPDATE`** (`updateSettingsUnlessConverting`) and not only a check. It is one transaction with the name and the store type, so a name that was taken meanwhile leaves the settings as they were, and the watcher is settled as soon as it is written. The other half of the same race is closed too: a conversion and a scan use the row as read under their claim, and a conversion gives its claim back if the store changed kind or was switched off before it. A deconversion looks at its target folder between its check and its claim, which can take long enough for that.
+- **A store that is being converted gets no watcher**, whoever asks. The second detach is then a precaution.
+- **The wait for a handler ends after 30 seconds**, as §5.1 has it for the lease. Convert is then refused; a delete goes on, as it did. The look at the store's folder when a watcher starts has the same limit, because a detach now waits behind it.
+- **A detach also ends what a closed watcher has not started yet.** The watcher core asks the disk what an event was before it calls a handler, and neither closing it nor waiting for handlers covers that. All of a store's watchers since its last detach share one mark, which a detach and `stopMountWatchers` set.
+- **A restart does not cut off a folder that is being indexed.** Only a detach does. Otherwise a change of patterns would leave part of a folder that had just arrived out of the index until the next scan.
+- **`stopMountWatchers` also stops a watcher that is still starting.** It stays synchronous and waits for nothing.
+- **Every column of the store row is patch-only.** The generic `_update` wrote back the whole row it had read, so a change of store type could undo a claim made between its read and its write. S2's column-scoped `update` replaces this.
+- **A scan that cannot count its files at the end still releases its claim.**
+- **A deconversion that fails settles the watcher**, since it can fail after the store has become a folder.

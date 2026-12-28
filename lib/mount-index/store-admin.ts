@@ -19,6 +19,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { scaffoldCharacterMount } from '@/lib/characters/vault/scaffold';
 import { MountPointNameTakenError } from '@/lib/database/repositories/doc-mount-points.repository';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { checkBasePathAvailability } from './base-path-availability';
 import { deriveMountCapabilities } from './capabilities';
@@ -35,7 +36,7 @@ import {
 import { deleteStoreCascade, StoreBusyError, type StoreCascadeDeleteCounts } from './delete-store-cascade';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { scanMountPoint, type ScanResult } from './scanner';
-import { attachMountPoint, detachMountPoint, refreshMountPoint } from './watcher';
+import { attachMountPoint, detachMountPoint, refreshMountPoint, WatcherStillWorkingError } from './watcher';
 import { getErrorMessage } from '@/lib/error-utils';
 import { linkedAlbumFolder } from '@/lib/photos/album-places';
 import { PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
@@ -82,11 +83,14 @@ function nameTakenMessage(holderName: string): string {
   return `A document store named "${holderName}" already exists. Names are matched without regard to case — please choose a different name.`;
 }
 
-/** Start, restart or stop the store's watcher; a failure is logged, never thrown. */
-function settleWatcher(mountPoint: DocMountPoint, why: string): void {
-  refreshMountPoint(mountPoint).catch((err) => {
+/**
+ * Start, restart or stop the store's watcher, as its row says by the time its
+ * turn comes; a failure is logged, never thrown.
+ */
+function settleWatcher(mountPointId: string, why: string): void {
+  refreshMountPoint(mountPointId).catch((err) => {
     logger.warn('Failed to refresh watcher', {
-      mountPointId: mountPoint.id,
+      mountPointId,
       why,
       error: getErrorMessage(err),
     });
@@ -184,7 +188,7 @@ export async function createStore(
     });
   }
 
-  attachMountPoint(mountPoint).catch((err) => {
+  attachMountPoint(mountPoint.id).catch((err) => {
     logger.warn('Failed to attach watcher for new mount point', {
       mountPointId: mountPoint.id,
       error: getErrorMessage(err),
@@ -211,18 +215,28 @@ export interface StoreUpdate {
 /**
  * Change a store's settings.
  *
- * Refused: renaming or retyping a live character vault (it is named after its
- * character and must stay a database-backed character store, #169); taking a
- * name another store holds; and changing where the bytes live. The last is not
- * a setting: a store's documents are either in its folder or in the database,
- * and only {@link convertStoreToDatabase} and
- * {@link deconvertStoreToFilesystem} move them. Relabelling the store without
- * moving them leaves an index that describes files which are not there, and
- * the next scan deletes it.
+ * Refused: changing the folder, the type, the patterns or `enabled` while a
+ * conversion holds the store (it goes by them to its end, and the watcher this
+ * would start would outlive the folder); renaming or retyping a live character
+ * vault (it is named after its character and must stay a database-backed
+ * character store, #169); taking a name another store holds; and changing
+ * where the bytes live. The last is not a setting: a store's documents are
+ * either in its folder or in the database, and only
+ * {@link convertStoreToDatabase} and {@link deconvertStoreToFilesystem} move
+ * them. Relabelling the store without moving them leaves an index that
+ * describes files which are not there, and the next scan deletes it.
  */
 export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMountPoint> {
   const repos = getRepositories();
   const existing = await loadStore(id);
+
+  // What a conversion goes by, apart from the name and the store type, which it does not.
+  const { name: _name, storeType: _storeType, ...settings } = patch;
+  const changesSettings = Object.values(settings).some((value) => value !== undefined);
+  if (changesSettings && isMidConversion(existing)) {
+    logger.debug('Settings change refused: a conversion holds the store', { mountPointId: id, settings: Object.keys(settings) });
+    throw new StoreAdminError(SETTINGS_REFUSED_CONVERTING, 'CONFLICT');
+  }
 
   const renames = patch.name !== undefined && patch.name !== existing.name;
   const retypes =
@@ -277,27 +291,39 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
     }
   }
 
-  let updated: DocMountPoint | null;
+  // The checks above read a snapshot; this write is what decides. It is one
+  // change: a name taken or a store claimed since then leaves all of it as it was.
+  let written: boolean;
   try {
-    updated = await repos.docMountPoints.update(id, patch);
+    written = await repos.docMountPoints.updateSettingsUnlessConverting(id, patch);
   } catch (err) {
-    // Another store took the name between the check above and the write.
     if (err instanceof MountPointNameTakenError) throw new StoreAdminError(err.message, 'CONFLICT');
     throw err;
   }
-  if (!updated) throw new Error(`Mount point ${id} could not be updated`);
+  if (!written) {
+    await loadStore(id);
+    logger.debug('Settings change refused: a conversion claimed the store', { mountPointId: id });
+    throw new StoreAdminError(SETTINGS_REFUSED_CONVERTING, 'CONFLICT');
+  }
 
-  logger.info('Mount point updated', {
-    mountPointId: id,
-    name: updated.name,
-    ...(renames ? { renamedFrom: existing.name } : {}),
-  });
+  // From here the change stands, whatever the rest does. basePath / pattern /
+  // enabled changes take effect in the watcher; a rename does not concern it,
+  // and a restart would drop the events it is holding.
+  if (changesSettings) settleWatcher(id, 'update');
 
   // A rename changes what every open store list, picker and document pane
   // shows; tell them to re-read. Nothing that points AT the store needs
   // rewriting: open documents, links and settings hold its id, and an
   // address written under the old name still resolves (`matchStoreRef`).
   if (renames) publishRealtime('mountPoints');
+
+  const updated = await withStrictRepositoryFailures(() => loadStore(id));
+
+  logger.info('Mount point updated', {
+    mountPointId: id,
+    name: updated.name,
+    ...(renames ? { renamedFrom: existing.name } : {}),
+  });
 
   // Scaffold preset structure when storeType is flipped to 'character' on a
   // database-backed store. Missing-only — existing files are not touched.
@@ -314,8 +340,6 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
     });
   }
 
-  // basePath / pattern / enabled changes take effect in the watcher.
-  settleWatcher(updated, 'update');
   return updated;
 }
 
@@ -373,9 +397,8 @@ export async function deleteStore(id: string): Promise<{ name: string; deleted: 
         busyWith: err.busyWith,
       });
       // The store stays, and so does its watcher, unless a conversion now
-      // holds it (a conversion settles the watcher itself).
-      const now = await repos.docMountPoints.findById(id);
-      if (now && !isMidConversion(now)) settleWatcher(now, 'delete refused');
+      // holds it (it gets none then; the conversion asks for one at its end).
+      settleWatcher(id, 'delete refused');
       throw new StoreAdminError(err.message, 'CONFLICT');
     }
     throw err;
@@ -425,7 +448,8 @@ export async function scanStore(
   // the claim standing.
   let scanResult: ScanResult;
   try {
-    scanResult = await scanMountPoint(mountPoint, { claimed: true });
+    // Read again under the claim: the store may have changed before it took.
+    scanResult = await scanMountPoint(await loadStore(id), { claimed: true });
   } catch (err) {
     const message = getErrorMessage(err);
     logger.warn('Scan threw after claiming the store; releasing the claim', { mountPointId: id, error: message });
@@ -457,7 +481,11 @@ export async function scanStore(
 // ============================================================================
 
 const SCAN_REFUSED_CONVERTING = 'A conversion is in progress for this mount point; scan it once that has finished';
+const SETTINGS_REFUSED_CONVERTING =
+  'A conversion is in progress for this mount point; change its folder, type, patterns or enabled setting once that has finished';
 const SCAN_REFUSED_SCANNING = 'This mount point is already being scanned';
+
+const CONVERT_REFUSED_DISABLED = 'This mount point is disabled; enable it before converting';
 
 function isMidConversion(mountPoint: DocMountPoint): boolean {
   return mountPoint.conversionStatus === 'converting' || mountPoint.conversionStatus === 'deconverting';
@@ -472,7 +500,7 @@ function assertMayConvert(mountPoint: DocMountPoint): void {
     throw new StoreAdminError(
       mountPoint.enabled
         ? 'This mount point is being scanned; convert it once the scan has finished'
-        : 'This mount point is disabled; enable it before converting',
+        : CONVERT_REFUSED_DISABLED,
       'CONFLICT',
     );
   }
@@ -485,11 +513,29 @@ function assertMayConvert(mountPoint: DocMountPoint): void {
  * the claim (`docMountPoints.beginConversion`, one compare-and-set) is what
  * decides. Of two requests that both passed the check, one takes the store
  * and the other is refused here. Nothing is left to undo on a refusal.
+ *
+ * Answers the store as it is under the claim, which is the row to convert: from
+ * here on its folder, patterns and `enabled` do not change. The one checked
+ * before may be out of date (a deconversion looks at its target first, and
+ * another may have run to its end meanwhile), so its kind and `enabled` are
+ * asked again.
  */
-async function claimForConversion(id: string, status: 'converting' | 'deconverting'): Promise<void> {
-  if (await getRepositories().docMountPoints.beginConversion(id, status)) {
+async function claimForConversion(id: string, status: 'converting' | 'deconverting'): Promise<DocMountPoint> {
+  const points = getRepositories().docMountPoints;
+  if (await points.beginConversion(id, status)) {
     logger.debug('Conversion claimed the store', { mountPointId: id, status });
-    return;
+    try {
+      const claimed = await loadStore(id);
+      if (isDatabaseBacked(claimed.mountType) !== (status === 'deconverting')) {
+        throw new StoreAdminError('This mount point was converted by another request in the meantime', 'CONFLICT');
+      }
+      if (!claimed.enabled) throw new StoreAdminError(CONVERT_REFUSED_DISABLED, 'CONFLICT');
+      return claimed;
+    } catch (err) {
+      logger.debug('Conversion gave its claim back', { mountPointId: id, status, error: getErrorMessage(err) });
+      await points.updateConversionStatus(id, 'idle');
+      throw err;
+    }
   }
   const now = await loadStore(id);
   logger.debug('Conversion refused: the store was claimed by another operation', {
@@ -514,27 +560,30 @@ export async function convertStoreToDatabase(
   id: string,
 ): Promise<{ mountPoint: DocMountPoint | null; convertResult: ConvertResult; previousBasePath: string }> {
   const repos = getRepositories();
-  const mountPoint = await loadStore(id);
-  if (isDatabaseBacked(mountPoint.mountType)) {
+  const seen = await loadStore(id);
+  if (isDatabaseBacked(seen.mountType)) {
     throw new StoreAdminError(
-      `Mount point is already database-backed (mountType=${mountPoint.mountType})`,
+      `Mount point is already database-backed (mountType=${seen.mountType})`,
       'INVALID',
     );
   }
-  assertMayConvert(mountPoint);
+  assertMayConvert(seen);
 
-  await claimForConversion(id, 'converting');
+  const mountPoint = await claimForConversion(id, 'converting');
 
   // Everything after the claim is inside the try, so no failure leaves the
   // store marked as converting.
   try {
     // Stop the watcher so it doesn't react to the store changing kind;
-    // database-backed stores have no filesystem to watch.
+    // database-backed stores have no filesystem to watch. A file it is still
+    // indexing would be written to the index after this had passed it, so a
+    // watcher that did not come to rest ends the conversion here.
     await detachMountPoint(id).catch((err) => {
       logger.warn('Failed to detach watcher before convert', {
         mountPointId: id,
         error: getErrorMessage(err),
       });
+      throw err instanceof WatcherStillWorkingError ? new StoreAdminError(err.message, 'CONFLICT') : err;
     });
 
     // The database holds each file at its own path only, so a document open
@@ -546,6 +595,11 @@ export async function convertStoreToDatabase(
     const linkedAlbum = await linkedAlbumFolder(mountPoint);
     const convertResult = await convertMountPointToDatabase(mountPoint);
     await repos.docMountPoints.update(id, { mountType: 'database', basePath: '' });
+    // None can have started while the store was marked as converting. Asked
+    // again because one left on the old folder would cost documents.
+    await detachMountPoint(id).catch((err) => {
+      logger.warn('Failed to detach watcher after convert', { mountPointId: id, error: getErrorMessage(err) });
+    });
     await sweepChatDocumentsAfterConversion({ mountPointId: id, before });
     await repos.docMountPoints.updateConversionStatus(id, 'idle');
     if (linkedAlbum !== null) await refileLinkedAlbum(id, linkedAlbum);
@@ -571,7 +625,7 @@ export async function convertStoreToDatabase(
     await repos.docMountPoints.updateConversionStatus(id, 'error', message);
     // Best-effort: re-attach the watcher so a partially-converted store still
     // picks up on-disk changes until the operator retries.
-    settleWatcher(mountPoint, 'convert failed');
+    settleWatcher(id, 'convert failed');
     if (err instanceof ConvertIncompleteError) {
       // The store stays folder-backed: a file not in the database would have
       // nowhere to be read from once it switched.
@@ -640,14 +694,14 @@ export async function deconvertStoreToFilesystem(
   targetPath: string,
 ): Promise<{ mountPoint: DocMountPoint; deconvertResult: DeconvertResult; scanResult: ScanResult }> {
   const repos = getRepositories();
-  const mountPoint = await loadStore(id);
-  if (!isDatabaseBacked(mountPoint.mountType)) {
+  const seen = await loadStore(id);
+  if (!isDatabaseBacked(seen.mountType)) {
     throw new StoreAdminError(
-      `Mount point is not database-backed (mountType=${mountPoint.mountType}); nothing to deconvert`,
+      `Mount point is not database-backed (mountType=${seen.mountType}); nothing to deconvert`,
       'INVALID',
     );
   }
-  assertMayConvert(mountPoint);
+  assertMayConvert(seen);
 
   // The target is checked before the store is claimed, so a bad target has
   // no claim to release. The await costs nothing: the claim below is atomic,
@@ -658,7 +712,7 @@ export async function deconvertStoreToFilesystem(
     throw new StoreAdminError(getErrorMessage(err), 'INVALID');
   }
 
-  await claimForConversion(id, 'deconverting');
+  const mountPoint = await claimForConversion(id, 'deconverting');
 
   try {
     const deconvertResult = await writeStoreToDirectory(mountPoint, targetPath);
@@ -673,7 +727,7 @@ export async function deconvertStoreToFilesystem(
 
     await repos.docMountPoints.updateConversionStatus(id, 'idle');
     // Live edits on disk now flow back into the index.
-    settleWatcher(updated, 'deconvert');
+    settleWatcher(id, 'deconvert');
 
     logger.info('Deconvert completed', {
       mountPointId: id,
@@ -698,6 +752,8 @@ export async function deconvertStoreToFilesystem(
     const message = publicErrorMessage(err);
     logger.warn('A store conversion failed', { mountPointId: id, error: getErrorMessage(err) });
     await repos.docMountPoints.updateConversionStatus(id, 'error', message);
+    // It may have failed after the switch, and is then a folder to watch.
+    settleWatcher(id, 'deconvert failed');
     if (err instanceof DeconvertIncompleteError) {
       throw new StoreAdminError(message, 'INCOMPLETE');
     }

@@ -59,6 +59,11 @@ export type NewDocMountPoint = Omit<DocMountPoint, 'id' | 'createdAt' | 'updated
   formerNames?: string[];
 };
 
+/** The settings a conversion goes by, and so must not see change while it runs. */
+export type ConversionBoundSettings = Partial<
+  Pick<DocMountPoint, 'basePath' | 'mountType' | 'includePatterns' | 'excludePatterns' | 'enabled'>
+>;
+
 /** Parse the `formerNames` column as raw SQL reads it (JSON text). */
 function parseFormerNamesColumn(raw: unknown): string[] {
   if (Array.isArray(raw)) return cleanFormerNames(raw);
@@ -158,13 +163,14 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
   // ============================================================================
 
   /**
-   * A store's name and its former names change only through `create`,
-   * `update` and `renameStores`. Every other write here is a whole-row
-   * `_update` built from a snapshot read a moment earlier (a scan status, a
-   * stats refresh), and must never carry a stale name back over a rename.
+   * Every write here sets the columns its patch names and no others. `_update`
+   * rebuilds the row from a snapshot read a moment earlier, and the row is many
+   * writers' at once: a rename, a scan's or a conversion's claim, the switch of
+   * kind at a conversion's end, and the recount after each change. None may
+   * carry its old copy of another's column back.
    */
   protected override patchOnlyFields(): readonly string[] {
-    return ['name', 'formerNames'];
+    return Object.keys(DocMountPointSchema.shape).filter((field) => field !== 'updatedAt');
   }
 
   /**
@@ -232,7 +238,11 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
    * in `store-names.ts`, which is how the reconcile repairs rows that drifted.
    */
   async renameStores(renames: ReadonlyArray<MountPointRename>): Promise<void> {
-    const db = await this.ensureRawDb();
+    this.renameStoresOn(await this.ensureRawDb(), renames);
+  }
+
+  /** {@link renameStores} on an open connection; within a transaction, a part of it. */
+  private renameStoresOn(db: DatabaseType, renames: ReadonlyArray<MountPointRename>): void {
     const now = this.getCurrentTimestamp();
 
     db.transaction(() => {
@@ -372,21 +382,86 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
   }
 
   /**
-   * Update scan results after a successful scan
-   * @param id The mount point ID
-   * @param fileCount Number of active files found
-   * @param chunkCount Number of chunks generated
-   * @param totalSizeBytes Total size of all files in bytes
+   * Change a store's settings in one transaction, all of them or none; answers
+   * whether they were written. A patch that names a setting a conversion goes by
+   * ({@link ConversionBoundSettings}) is written only while none holds the
+   * store. `false` is also the answer for a store that does not exist.
+   *
+   * {@link update} would check nothing: a conversion that claimed the store
+   * after the caller looked would then end with settings it never saw (or be
+   * undone by them). It also renames before it writes the rest.
+   *
+   * Parent only, for the same reason as {@link beginConversion}.
+   *
+   * @throws {MountPointNameTakenError} when another store holds the name
    */
-  async updateLastScanned(id: string, fileCount: number, chunkCount: number, totalSizeBytes: number): Promise<void> {
+  async updateSettingsUnlessConverting(
+    id: string,
+    settings: ConversionBoundSettings & Partial<Pick<DocMountPoint, 'name' | 'storeType'>>,
+  ): Promise<boolean> {
+    const bound: Array<[string, unknown]> = [];
+    if (settings.basePath !== undefined) bound.push(['basePath', settings.basePath]);
+    if (settings.mountType !== undefined) bound.push(['mountType', settings.mountType]);
+    if (settings.includePatterns !== undefined) bound.push(['includePatterns', JSON.stringify(settings.includePatterns)]);
+    if (settings.excludePatterns !== undefined) bound.push(['excludePatterns', JSON.stringify(settings.excludePatterns)]);
+    if (settings.enabled !== undefined) bound.push(['enabled', settings.enabled ? 1 : 0]);
+    const columns = [...bound];
+    if (settings.storeType !== undefined) columns.push(['storeType', settings.storeType]);
+    const { name } = settings;
+
+    const db = await this.ensureRawDb();
+    const written = db.transaction(() => {
+      const info = db
+        .prepare(
+          `UPDATE "${this.collectionName}"
+              SET ${columns.map(([column]) => `"${column}" = ?, `).join('')}"updatedAt" = ?
+            WHERE "id" = ?${
+              bound.length > 0
+                ? ` AND COALESCE("conversionStatus", 'idle') NOT IN ('converting', 'deconverting')`
+                : ''
+            }`,
+        )
+        .run(...columns.map(([, value]) => value), this.getCurrentTimestamp(), id);
+      if (info.changes === 0) return false;
+      const row = db.prepare(`SELECT "name" FROM "${this.collectionName}" WHERE "id" = ?`).get(id) as { name: string };
+      // A name that is taken throws, and takes the settings above back with it.
+      if (name !== undefined && name !== row.name) this.renameStoresOn(db, [{ id, to: name }]);
+      return true;
+    })();
+    logger.debug('Settings change on a document store', {
+      mountPointId: id, settings: columns.map(([column]) => column), named: name !== undefined, written,
+    });
+    return written;
+  }
+
+  /**
+   * Write a store's counts, after something changed its index outside a scan
+   * (the folder watcher). It leaves the scan's mark and date alone: they belong
+   * to the scan, which may be running ({@link updateLastScanned} is its end).
+   * A store that was deleted meanwhile is left alone.
+   */
+  async updateTotals(id: string, totals: { files: number; bytes: number; linkChunks: number }): Promise<void> {
+    const updated = await this._update(id, {
+      fileCount: totals.files,
+      chunkCount: totals.linkChunks,
+      totalSizeBytes: totals.bytes,
+    } as Partial<DocMountPoint>);
+    logger.debug('Store counts written', { mountPointId: id, ...totals, written: updated !== null });
+  }
+
+  /**
+   * End a scan that succeeded: release its claim, and record when it was and
+   * what it counted. Only a scan calls this; a recount is {@link updateTotals}.
+   * @param totals The counts, or null when they could not be read: the scan is
+   *   over all the same, and the store keeps the counts it had
+   */
+  async updateLastScanned(id: string, totals: { files: number; bytes: number; linkChunks: number } | null): Promise<void> {
     await this.safeQuery(
       async () => {
         const updated = await this._update(id, {
           lastScannedAt: this.getCurrentTimestamp(),
           scanStatus: 'idle',
-          fileCount,
-          chunkCount,
-          totalSizeBytes,
+          ...(totals && { fileCount: totals.files, chunkCount: totals.linkChunks, totalSizeBytes: totals.bytes }),
         } as Partial<DocMountPoint>);
 
         if (!updated) {
@@ -394,7 +469,7 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
         }
       },
       'Error updating last scanned for mount point',
-      { id, fileCount, chunkCount, totalSizeBytes }
+      { id, ...totals }
     );
   }
 

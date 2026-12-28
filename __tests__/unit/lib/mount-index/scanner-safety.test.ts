@@ -33,8 +33,13 @@ jest.mock('@/lib/mount-index/converters', () => ({
   convertBufferToPlainText: jest.fn(async (bytes: Buffer) => bytes.toString('utf-8')),
 }));
 
+// The claim is a statement of the real store repository, on a database of its own.
+jest.mock('@/lib/database/backends/sqlite/mount-index-guard', () => ({ requireMountIndexDb: jest.fn() }));
+
+import { DocMountPointsRepository } from '@/lib/database/repositories/doc-mount-points.repository';
+import { requireMountIndexDb } from '@/lib/database/backends/sqlite/mount-index-guard';
 import { getRepositories } from '@/lib/repositories/factory';
-import { processMountFile, scanMountPoint } from '@/lib/mount-index/scanner';
+import { processMountFile, scanMountPoint, updateMountPointTotals } from '@/lib/mount-index/scanner';
 import { withIndexPathLock } from '@/lib/mount-index/index-path-lock';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 
@@ -529,5 +534,78 @@ describe('processMountFile — a file that no longer has any text', () => {
 
     expect(outcome).toEqual({ status: 'empty' });
     expect(index.links).toHaveLength(0);
+  });
+});
+
+describe('scanMountPoint — the scan\'s claim on the store', () => {
+  // The real driver: `better-sqlite3` is auto-mocked for unit tests.
+  const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
+  let db: { close(): void };
+
+  beforeEach(() => {
+    db = new Database(':memory:');
+    jest.mocked(requireMountIndexDb).mockReturnValue(db as never);
+  });
+  afterEach(() => { db.close(); });
+
+  /** An index over a real store row, already claimed by a scan. */
+  async function claimed(files: Parameters<typeof makeIndex>[0]) {
+    const index = makeIndex(files);
+    const points = new DocMountPointsRepository();
+    const { id: _id, createdAt: _c, updatedAt: _u, ...row } = store(root);
+    const created = await points.create(row);
+    Object.assign(index.repos, { docMountPoints: points });
+    expect(await points.beginScan(created.id)).toBe(true);
+    return { index, points, mountPoint: { ...created, scanStatus: 'scanning' as const } };
+  }
+
+  it('is not released by the recount after an outside edit (L180)', async () => {
+    const { index, points, mountPoint } = await claimed([{ relativePath: 'a.md', content: 'A' }]);
+    await put('a.md', 'A');
+    await put('b.md', 'B');
+
+    // The scan stops at b.md: its indexing lock is held.
+    let release!: () => void;
+    let held!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const taken = new Promise<void>((resolve) => { held = resolve; });
+    const holding = withIndexPathLock(mountPoint.id, 'b.md', async () => { held(); await gate; });
+    await taken;
+    const scanning = scanMountPoint(mountPoint, { claimed: true });
+    try {
+      // What the folder watcher does after it indexed an edit made elsewhere.
+      index.repos.docMountFiles.countByMountPointId.mockResolvedValue({ files: 7, bytes: 70, linkChunks: 3 });
+      await updateMountPointTotals(mountPoint.id);
+
+      const recounted = await points.findById(mountPoint.id);
+      expect(recounted).toMatchObject({ scanStatus: 'scanning', fileCount: 7, chunkCount: 3, totalSizeBytes: 70 });
+      expect(recounted?.lastScannedAt ?? null).toBeNull();
+      expect(await points.beginScan(mountPoint.id)).toBe(false);
+      expect(await points.beginConversion(mountPoint.id, 'converting')).toBe(false);
+    } finally {
+      release();
+      await Promise.all([holding, scanning]);
+    }
+
+    // The scan's own end releases it.
+    expect(await points.findById(mountPoint.id)).toMatchObject({ scanStatus: 'idle', lastScannedAt: expect.any(String) });
+    expect(await points.beginScan(mountPoint.id)).toBe(true);
+  });
+
+  it('is released when the scan ends, even if the files could not be counted', async () => {
+    const { index, points, mountPoint } = await claimed([{ relativePath: 'a.md', content: 'A' }]);
+    await put('a.md', 'A');
+    index.repos.docMountFiles.countByMountPointId.mockResolvedValue(null as never);
+
+    await scanMountPoint(mountPoint, { claimed: true });
+
+    expect(await points.findById(mountPoint.id)).toMatchObject({ scanStatus: 'idle', fileCount: 0, lastScannedAt: expect.any(String) });
+    expect(await points.beginScan(mountPoint.id)).toBe(true);
+  });
+
+  it('is not disturbed by a recount for a store that was deleted', async () => {
+    const { index } = await claimed([]);
+    index.repos.docMountFiles.countByMountPointId.mockResolvedValue({ files: 0, bytes: 0, linkChunks: 0 });
+    await expect(updateMountPointTotals('00000000-0000-4000-8000-000000000000')).resolves.toBeUndefined();
   });
 });
