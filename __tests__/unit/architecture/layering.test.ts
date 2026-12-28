@@ -14,7 +14,8 @@
  * `architecture/baseline.json` lists the debts measured when the ratchet
  * landed. It may only lose entries: a new debt fails here, and so does an entry
  * that no longer occurs. Static import cycles and lazy imports that would close
- * one are held the same way. The import graph comes from
+ * one are held the same way. A path rule for one file has no baseline: it gives
+ * a reason, and its file imports nothing above the layer it names. The import graph comes from
  * `__tests__/helpers/import-graph.ts`.
  */
 
@@ -30,6 +31,7 @@ import {
   measure,
   readBaseline,
   readLayerMap,
+  unearnedPathRules,
 } from '../../helpers/layer-map'
 
 let map: LayerMap
@@ -115,6 +117,64 @@ describe('architecture/layers.json', () => {
       .filter((entry) => !present.has(entry))
       .map((entry) => `lib/${entry} no longer exists: delete it from architecture/layers.json`)
     expect(stale).toEqual([])
+  })
+})
+
+describe('a path rule for one file is earned', () => {
+  const plant = (rule: { glob?: string; layer?: string; reason?: string }, text = 'export const x = 1\n') => {
+    const files: Record<string, string> = {
+      'lib/chat/planted-leaf.ts': text,
+      'lib/schemas/planted.ts': 'export const s = 1\n',
+      'lib/utils/planted.ts': 'export const u = 1\n',
+      'lib/chat/planted-heavy.ts': "import { s } from '@/lib/schemas/planted'\nexport const h = s\n",
+    }
+    const known = new Set(Object.keys(files))
+    const planted: ImportGraph = { files: [...known], allFiles: [...known], edges: [] }
+    for (const [from, source] of Object.entries(files)) {
+      for (const found of parseImports(from, source)) {
+        const to = resolveSpecifier(found.spec, from, known)
+        if (to !== null) planted.edges.push({ from, to, kind: found.kind, line: found.line })
+      }
+    }
+    const pathRules = [{ glob: 'lib/chat/planted-leaf.ts', layer: 'data', reason: 'constants the schemas read', ...rule }]
+    return unearnedPathRules({ ...map, pathRules }, planted)
+  }
+
+  it('each gives a reason, names a file, and imports nothing above its layer', () => {
+    expect(map.pathRules.filter((r) => !r.glob.includes('*')).length).toBeGreaterThan(0)
+    expect(unearnedPathRules(map, graph)).toEqual([])
+  })
+
+  it.each([
+    ['static', "import { h } from './planted-heavy'\nexport const x = h\n"],
+    ['re-export', "export { h } from './planted-heavy'\n"],
+    ['type-only', "import type { h } from './planted-heavy'\nexport type X = typeof h\n"],
+    ['lazy', "export const x = () => import('@/lib/chat/planted-heavy')\n"],
+  ])('catches a planted rule whose file imports upward (%s)', (_kind, text) => {
+    expect(plant({}, text)).toEqual([
+      'lib/chat/planted-leaf.ts is data by path rule but imports lib/chat/planted-heavy.ts (orchestration): remove the import, or the rule',
+    ])
+  })
+
+  it('lets the file import its own layer and lower ones', () => {
+    const text = "import { s } from '@/lib/schemas/planted'\nimport { u } from '@/lib/utils/planted'\nexport const x = [s, u]\n"
+    expect(plant({}, text)).toEqual([])
+    expect(plant({ layer: 'core' }, text)).toEqual([
+      'lib/chat/planted-leaf.ts is core by path rule but imports lib/schemas/planted.ts (data): remove the import, or the rule',
+    ])
+  })
+
+  it('catches a rule with no reason, with one that says nothing, and for a file that is gone', () => {
+    const needsReason = [expect.stringContaining('the path rule for lib/chat/planted-leaf.ts needs a "reason"')]
+    expect(plant({ reason: undefined })).toEqual(needsReason)
+    expect(plant({ reason: '  leaf file ' })).toEqual(needsReason)
+    expect(plant({ glob: 'lib/chat/planted-gone.ts' })).toEqual([
+      'the path rule for lib/chat/planted-gone.ts names no file: correct the path or delete the rule',
+    ])
+  })
+
+  it('asks nothing of a rule for a directory or a naming pattern', () => {
+    expect(plant({ glob: 'lib/chat/**', reason: undefined }, "export { h } from './planted-heavy'\n")).toEqual([])
   })
 })
 

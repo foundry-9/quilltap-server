@@ -13,9 +13,16 @@ import path from 'node:path'
 import { type ImportGraph, reachableFrom, stronglyConnectedComponents } from './import-graph'
 import { REPO_ROOT } from './source-tree'
 
+export interface PathRule {
+  glob: string
+  layer: string
+  /** Why the file is not in its directory's layer. Required of a rule for one file ({@link unearnedPathRules}). */
+  reason?: string
+}
+
 export interface LayerMap {
   layers: string[]
-  pathRules: { glob: string; layer: string }[]
+  pathRules: PathRule[]
   lib: Record<string, string[]>
   roots: { glob: string; layer: string }[]
   lazyByDesign: LazyEdge[]
@@ -193,6 +200,39 @@ export function measure(map: LayerMap, graph: ImportGraph): Measurement {
     lazyCycleClosing: uniqueEdges(lazyCycleClosing),
     libEntries,
   }
+}
+
+/**
+ * What is wrong with the path rules that name one file (a glob without `*`),
+ * one sentence each. Such a rule lifts a file out of its directory's layer, so
+ * it must be earned: it says why, the file is there, and the file imports
+ * nothing above the layer the rule names, by any kind of import. The imports
+ * are judged by the rule's own layer and never by the baseline, so a rule
+ * cannot rest on a debt.
+ */
+export function unearnedPathRules(map: LayerMap, graph: ImportGraph): string[] {
+  const resolver = layerResolver(map)
+  const files = new Set(graph.allFiles)
+  const problems: string[] = []
+  for (const rule of map.pathRules) {
+    if (rule.glob.includes('*')) continue
+    if ((rule.reason ?? '').trim().split(/\s+/).filter(Boolean).length < 3) {
+      problems.push(`the path rule for ${rule.glob} needs a "reason": say why the file is ${rule.layer} and not in its directory's layer`)
+    }
+    if (!files.has(rule.glob)) {
+      problems.push(`the path rule for ${rule.glob} names no file: correct the path or delete the rule`)
+    }
+    const above = graph.edges.filter((e) => {
+      const toLayer = e.from === rule.glob ? resolver.layerOf(e.to) : null
+      return toLayer !== null && resolver.rank(toLayer) > resolver.rank(rule.layer)
+    })
+    for (const e of uniqueEdges(above)) {
+      problems.push(
+        `${rule.glob} is ${rule.layer} by path rule but imports ${e.to} (${resolver.layerOf(e.to)}): remove the import, or the rule`,
+      )
+    }
+  }
+  return problems
 }
 
 /** `baseline.json` text: one entry per line, sorted, so a fix shows as deleted lines. */

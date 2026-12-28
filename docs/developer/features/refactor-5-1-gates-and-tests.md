@@ -609,3 +609,10 @@ Departures from the plan:
 - **A test with a fence and a search of its own is still listed.** Rule 2 looks at what the test does beside its fences, so one fence does not excuse a second, hand-made gate. `utility-chokepoints` (two files with one singleton name) and `name-roster-chokepoint` (five named scans each ask the roster) are on `OTHER_FORM` for that part.
 - **"Reads a file" means a code file that exists, or a folder with something after it.** A `package.json`, a file the test made and a module it loads by its path are not source. The import of `REPO_ROOT` alone is not a walk.
 - **The four converted tests no longer search tests under `lib/`,** which `git grep` did. Tests are left out of every fence.
+
+**S17.P21 — A path rule must be earned (2026-12-28).** Landed: `unearnedPathRules` in `__tests__/helpers/layer-map.ts` and its cases in `layering.test.ts`. A path rule for one file, which means a glob without `*`, gives a reason of at least three words, and its file imports nothing above the layer the rule names, by any kind of import. The baseline is not read, so such a file cannot carry a debt. The eight rules for one file on HEAD had no reason and have one now; none of the eight files imports upward. The phase closes no item, so none is struck.
+
+Departures from the plan:
+
+- **A rule whose file is gone fails too.** Without that, a rule left behind by a move would pass, since a file that is not there imports nothing. A phase that moves a file with a rule corrects the rule in the same change.
+- **A glob that holds a `*` is not checked,** even if it matches one file today, because the four rules for route names are patterns. A phase that lifts one file writes its whole path.
