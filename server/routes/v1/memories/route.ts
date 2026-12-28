@@ -1224,7 +1224,7 @@ async function handleRegenerateAll(): Promise<ApiResponse> {
   const { jobId, isNew, cleared } = started;
 
   const clearedSuffix = cleared > 0
-    ? ` Cleared ${cleared} in-flight job${cleared === 1 ? '' : 's'} from the previous sweep.`
+    ? ` Cleared ${cleared} unfinished job${cleared === 1 ? '' : 's'} from the previous sweep.`
     : '';
 
   return Response.json({

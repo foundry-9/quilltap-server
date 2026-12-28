@@ -9,6 +9,7 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { BackgroundJob, BackgroundJobSchema, BackgroundJobType, BackgroundJobStatus } from '@/lib/schemas/types';
+import { CLAIMABLE, RUNNING, UNFINISHED, WAITING } from '@/lib/schemas/job-status-sets';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { QueryFilter, TypedQueryFilter } from '../interfaces';
 import { logger } from '@/lib/logger';
@@ -123,9 +124,10 @@ export function hasUnfinishedTurnExtraction(db: DatabaseType, chatId: string, tu
   if (!tableExists(db, 'background_jobs')) return false;
   const rows = db.prepare(
     `SELECT "id", "payload" FROM "background_jobs"
-      WHERE ("status" IN ('PENDING', 'PROCESSING', 'PAUSED') OR ("status" = 'FAILED' AND "attempts" < "maxAttempts"))
+      WHERE "status" IN (${UNFINISHED.map(() => '?').join(', ')})
+        AND ("status" <> 'FAILED' OR "attempts" < "maxAttempts")
         AND ${EXTRACTION_JOBS_OF_CHAT}`,
-  ).all(chatId) as Array<{ id: string; payload: string }>;
+  ).all(...UNFINISHED, chatId) as Array<{ id: string; payload: string }>;
   const unfinished = rows.filter(row => {
     const payload = JSON.parse(row.payload) as TurnJobPayload;
     return isOpenEndedTurnExtraction(payload.turnOpenerMessageId ? payload : { ...payload, extractionAnchorMessageId: null })
@@ -340,7 +342,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
 
         const result = await collection.findOneAndUpdate(
           {
-            status: { $in: ['PENDING', 'FAILED'] },
+            status: { $in: [...CLAIMABLE] },
             scheduledAt: { $lte: now },
             $expr: { $lt: ['$attempts', '$maxAttempts'] },
           } as TypedQueryFilter<BackgroundJob>,
@@ -392,7 +394,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
       async () => {
         const collection = await this.getCollection();
         const rows = await collection.find({
-          status: { $in: ['PENDING', 'FAILED', 'PAUSED', 'HELD'] },
+          status: { $in: UNFINISHED.filter(status => !RUNNING.includes(status)) },
           priority: { $nin: [...lanePriorities] },
         } as TypedQueryFilter<BackgroundJob>);
         logger.debug('Read queued jobs whose priority is not a lane', { found: rows.length });
@@ -443,7 +445,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
         const collection = await this.getCollection();
         const results = await collection.find(
           {
-            status: { $in: ['PENDING', 'FAILED'] },
+            status: { $in: [...CLAIMABLE] },
             $expr: { $lt: ['$attempts', '$maxAttempts'] },
           } as TypedQueryFilter<BackgroundJob>,
           {
@@ -1035,10 +1037,11 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   /**
    * Hard-delete every job whose type AND status matches the given filters.
    *
-   * Used by the regenerate-all flow when the operator presses the button
-   * a second time and wants to fully reset the queue: PENDING and
-   * PROCESSING jobs from a prior sweep get removed entirely, not just
-   * marked DEAD, so the fresh sweep starts from a clean slate.
+   * For work that starts over (Regenerate all memories, a full re-embedding):
+   * the jobs of the last round are removed, not just marked DEAD, so the
+   * fresh one starts from a clean slate. Such a caller passes `UNFINISHED`
+   * (`lib/schemas/job-status-sets.ts`): a job left waiting for its retry, or
+   * paused, would run after the fresh work and do its part again.
    *
    * Currently-executing JS handlers will continue running until their
    * LLM call returns; their subsequent markCompleted/markFailed calls
@@ -1048,23 +1051,28 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    *
    * `exceptPass` leaves the memory extraction jobs of one pass: a scene
    * close's (`'scene-close'`) is not part of a sweep, and nothing queues it
-   * again.
+   * again. `olderThan` leaves the jobs created at that time or later: a job
+   * that clears its own type passes its own `createdAt`, so that it leaves
+   * itself and a newer request. `exceptProfileId` leaves the jobs of one
+   * embedding profile.
    */
   async deleteByTypesAndStatuses(
-    types: BackgroundJobType[],
-    statuses: BackgroundJobStatus[],
-    options: { exceptPass?: string } = {},
+    types: readonly BackgroundJobType[],
+    statuses: readonly BackgroundJobStatus[],
+    options: { exceptPass?: string; olderThan?: string; exceptProfileId?: string } = {},
   ): Promise<number> {
     if (types.length === 0 || statuses.length === 0) return 0;
     return this.safeQuery(
       async () => {
         const deletedCount = await this.deleteMany({
-          type: { $in: types },
-          status: { $in: statuses },
+          type: { $in: [...types] },
+          status: { $in: [...statuses] },
           // Most jobs name no pass, and SQL's `!=` is not true of a missing one.
           ...(options.exceptPass
             ? { $or: [{ 'payload.pass': { $exists: false } }, { 'payload.pass': { $ne: options.exceptPass } }] }
             : {}),
+          ...(options.olderThan ? { createdAt: { $lt: options.olderThan } } : {}),
+          ...(options.exceptProfileId ? { 'payload.profileId': { $ne: options.exceptProfileId } } : {}),
         } as TypedQueryFilter<BackgroundJob>);
         if (deletedCount > 0) {
           logger.info('Deleted background jobs by types/statuses', {
@@ -1092,7 +1100,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
         const now = this.getCurrentTimestamp();
 
         const result = await collection.findOneAndUpdate(
-          { id, status: { $in: ['PENDING', 'FAILED'] } } as TypedQueryFilter<BackgroundJob>,
+          { id, status: { $in: [...WAITING] } } as TypedQueryFilter<BackgroundJob>,
           {
             $set: {
               status: 'PAUSED',

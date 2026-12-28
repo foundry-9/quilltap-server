@@ -896,7 +896,7 @@ Routes: [`memories`](#memories). Rules: [memory.md](rules/memory.md).
 
 #### Regenerate all
 
-`POST ?action=regenerate-all` first chooses the cheap profiles, which the job payload carries. With no connection profile it answers a 400, and if the settings or the profiles cannot be read, a 500; either way no job is deleted. Only then does it delete every PENDING/PROCESSING `MEMORY_REGENERATE_ALL`, `MEMORY_REGENERATE_CHAT` and `MEMORY_EXTRACTION` job (a scene close's own extraction jobs, `pass: 'scene-close'`, are left) and enqueue a fresh fan-out.
+`POST ?action=regenerate-all` first chooses the cheap profiles, which the job payload carries. With no connection profile it answers a 400, and if the settings or the profiles cannot be read, a 500; either way no job is deleted. Only then does it delete every unfinished `MEMORY_REGENERATE_ALL`, `MEMORY_REGENERATE_CHAT` and `MEMORY_EXTRACTION` job, the ones waiting for a retry and the paused ones included (a scene close's own extraction jobs, `pass: 'scene-close'`, are left) and enqueue a fresh fan-out.
 
 #### Settings actions
 

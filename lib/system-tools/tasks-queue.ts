@@ -13,6 +13,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 import { serverError, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import type { BackgroundJob } from '@/lib/schemas/types';
+import { CLAIMABLE } from '@/lib/schemas/job-status-sets';
 import { isHeld, isHeldForApiKey, isHeldForNextTurn } from '@/lib/schemas/job.types';
 import { laneForPriority } from '@/lib/background-jobs/job-lanes';
 import { startProcessor, stopProcessor, getProcessorStatus, wakeProcessor } from '@/lib/background-jobs/processor';
@@ -109,7 +110,7 @@ export function sortInClaimOrder(jobs: BackgroundJob[], now: string): void {
   const group = (job: BackgroundJob): number => {
     if (job.status === 'PROCESSING') return 0;
     if (isHeld(job)) return 3;
-    if ((job.status === 'PENDING' || job.status === 'FAILED') && job.scheduledAt <= now) return 1;
+    if (CLAIMABLE.includes(job.status) && job.scheduledAt <= now) return 1;
     return 2;
   };
   jobs.sort((a, b) => {

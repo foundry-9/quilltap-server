@@ -26,6 +26,7 @@
  */
 
 import { BackgroundJob } from '@/lib/schemas/types';
+import { UNFINISHED } from '@/lib/schemas/job-status-sets';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { newJobRow, type EmbeddingReindexAllPayload } from '../queue-service';
@@ -123,14 +124,36 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
     // list of them although nothing failed (#394). A still-running one's late
     // markCompleted/markFailed becomes a no-op, as for the memory sweeps.
     // Jobs held for an API key are superseded too: the sweep below queues
-    // their entities again, held or not by the profile's key.
+    // their entities again, held or not by the profile's key. So are paused
+    // ones: resumed later, one would embed for the profile it was queued for.
     const removedCount = await repos.backgroundJobs.deleteByTypesAndStatuses(
       ['EMBEDDING_GENERATE'],
-      ['PENDING', 'FAILED', 'PROCESSING', 'HELD'],
+      UNFINISHED,
     );
     logger.debug('[EmbeddingReindexAll] Removed superseded embedding jobs', {
       context: 'handleEmbeddingReindexAll',
       removedCount,
+    });
+
+    // So is whatever would redo the whole corpus and was asked for before this
+    // job: retried or resumed later, it would turn every vector back to its own
+    // profile, or shorten them to its size. Only older ones go, so this job and
+    // a newer request stay. A refit of this same profile stays too, because
+    // nothing else fits its vocabulary.
+    await repos.backgroundJobs.deleteByTypesAndStatuses(
+      ['EMBEDDING_REINDEX_ALL', 'EMBEDDING_REAPPLY_PROFILE'],
+      UNFINISHED,
+      { olderThan: job.createdAt },
+    );
+    await repos.backgroundJobs.deleteByTypesAndStatuses(
+      ['EMBEDDING_REFIT'],
+      UNFINISHED,
+      { olderThan: job.createdAt, exceptProfileId: payload.profileId },
+    );
+    logger.debug('[EmbeddingReindexAll] Removed superseded whole-corpus jobs', {
+      context: 'handleEmbeddingReindexAll',
+      jobId: job.id,
+      olderThan: job.createdAt,
     });
 
     // Rows for chunks that are gone and profiles that are deleted first, so

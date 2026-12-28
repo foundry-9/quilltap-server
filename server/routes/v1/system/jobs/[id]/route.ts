@@ -13,6 +13,7 @@ import { ensureProcessorRunning } from '@/lib/background-jobs';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { WAITING } from '@/lib/schemas/job-status-sets';
 import { publicJob } from '@/lib/background-jobs/public-job';
 import { notFound, forbidden, badRequest, serverError, serverFailure, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { BackgroundJobResponse } from '@/lib/api/contract/responses/system';
@@ -103,7 +104,7 @@ async function handleJobStatusChange(
 
       let updatedJob;
       if (action === 'pause') {
-        if (!['PENDING', 'FAILED'].includes(job.status)) {
+        if (!WAITING.includes(job.status)) {
           return badRequest(
             `Cannot pause a job with status "${job.status}". Only PENDING or FAILED jobs can be paused.`
           );

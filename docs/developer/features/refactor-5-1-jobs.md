@@ -1,6 +1,6 @@
 # Refactor 5.1: Jobs — where they run and how they commit
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27, S4.P2, S4.P3 and S4.P1 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27, S4.P2, S4.P3, S4.P1 and S4.P5 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
 
 Line counts were measured on HEAD and will drift. Find each site by file and symbol before editing.
 
@@ -99,7 +99,7 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 | L073 | low | A late result of a job already handed back is still applied | `job-dispatcher.ts` `handleChildJobResult` | traced; the missing check is certain, the timing unproven | P10 |
 | L074 | low | Work requested by a job can be lost when the waiting job it was merged into runs first | `queue-service.ts` `enqueueDeduped` | traced | P13 |
 | L075 | low | An older scene-state job that finishes late puts the scene back | `handlers/scene-state-tracking.ts` | traced | P11 |
-| L076 | low | Regenerate all memories leaves jobs that wait for a retry | `server/routes/v1/memories/route.ts` `handleRegenerateAll` | traced | P5 |
+| L076 (#1232) | low | Regenerate all memories leaves jobs that wait for a retry | `server/routes/v1/memories/route.ts` `handleRegenerateAll` | traced | P5 |
 | L077 | low | A chat judged dangerous whose switch to Unmoderated fails is never switched | `job-dispatcher.ts` `runClassifierSwitchChecks`; `classifier-switch.ts` | traced | P6 |
 | L078 | low | An extraction running when Regenerate all is pressed can leave memories beside the rebuilt ones | `server/routes/v1/memories/route.ts`; `host-rpc-dispatcher.ts` | traced | P12 |
 | L079 | low | Maintenance can send a new keystone or a freshly reinforced memory cold | `lib/memory/maintenance/run.ts`, the demote phase | traced | P21 |
@@ -632,6 +632,28 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 22. **The two store-backed updates left in the child become host calls; their handlers stay there** (before P18). Each makes one write after a long model call, which is the shape the child is for.
 
 ## 9. Outcome
+
+### S4.P5 — 2026-12-28
+
+L076 was reproduced, for a FAILED and for a PAUSED job of each of the three types, and is fixed. Nothing was struck.
+
+Landed as planned: `lib/schemas/job-status-sets.ts` with the six sets, `startRegenerateAll` clearing `UNFINISHED`, and the gate `job-status-sets.test.ts`. The claimer, the next-retry lookup, pausing, the start-up re-ranking, the Tasks Queue's order and the log's "a re-embed is in progress" check read the sets and answer as before.
+
+Departures:
+
+- The test is `__tests__/integration/lib/background-jobs/starting-over-clears-unfinished-jobs.integration.test.ts` and not a unit file, because it runs on `startRealInstance`, as P1's does. It presses the button through the route.
+- The full re-embedding broke the same rule. Its purge left PAUSED jobs, and one resumed later embedded its text for the profile that had been replaced. It clears `UNFINISHED` too.
+- It also clears the unfinished whole-corpus jobs that are older than itself: `EMBEDDING_REINDEX_ALL`, `EMBEDDING_REAPPLY_PROFILE`, and `EMBEDDING_REFIT` of another profile, which queues a reindex when it ends. One for the profile before it, retried or resumed later, would have re-embedded everything for that profile. `deleteByTypesAndStatuses` takes `olderThan` and `exceptProfileId` for this. The job itself, a newer request and a refit of its own profile stay. Reproduced in the same test file.
+- `hasUnfinishedTurnExtraction` keeps its check of a failed job's attempts beside the set. Older builds could leave a row FAILED at its last attempt, and such a row would hold the chat's cursor for ever.
+- The button's message says "unfinished jobs" and not "in-flight jobs".
+
+What the guard does to other requests: an ordinary extraction that waits for its retry, or that the operator paused, goes when the button is pressed. The sweep covers its turn. A scene close's job stays, in any status. A full re-embedding that waits when a newer one runs goes, whatever its profile: the newest request is the one that counts. A partial one (`mismatched-dim`) clears nothing, as before.
+
+Left: an older whole-corpus job that is already running when the newer one starts. Its row goes, but its result is still applied if it ends last, so it clears the newer one's jobs and queues its own. P10 closes this for the reindex, since a result whose row was deleted applies nothing there. A refit that ends before the newer reindex commits has by then queued a reindex that is newer than that one and stays. No phase has that yet; S6.P2 is where a full re-embed gets its one door.
+
+The gate's baseline has 20 lists in seven files, all for P13. Most leave FAILED out. Five ask for something no set names, and P13 has to name it or allow it with a reason: `cancel` (all but PAUSED of what has not started), the wait for a turn's other jobs (running or failed), a turn's completed jobs, and the Almanack's two figures of failed and dead jobs. So do the lists of HELD alone. The toolbar's active counts leave FAILED out because it counts failed jobs beside them; adding it there would count a job twice. The "In flight" lines of the memory and summary cards leave it out with nothing beside them, so a card can say that nothing is left while a job waits for its retry.
+
+The gate reads arrays and SQL lists, as §5.2 has it. A chain of comparisons is not seen. One leaves FAILED out: `enqueueMismatchedReindex` (`lib/startup/reconcile-embedding-dimensions.ts`) queues a second reindex at start-up beside one that waits for its retry. P13 should take it in.
 
 ### S4.P1 — 2026-12-28
 

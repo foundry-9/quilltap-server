@@ -48,7 +48,7 @@ To remove one of these on purpose, delete it from the character's memory list.
 - **A connection profile is required.** If you have none, the button reports an error and nothing is deleted. The rebuild uses the profile you named as the default cheap profile, or your first connection profile if none is named.
 - **Unmoderated chats.** A chat set to **Unmoderated** uses an uncensored profile for its extraction. Quilltap picks the profile you named as the uncensored text profile on **The Uncensored Desk** card in **Moderation**, if it is a cheap profile. Otherwise it picks any connection profile marked both cheap and uncensored-compatible. If it finds neither, it uses the standard cheap profile. See [The Concierge](the-concierge.md).
 - **Hand edits to extracted memories are lost.** If you edited an automatic memory, the edit goes with it. Copy anything you want to keep into a manual memory or a keystone first.
-- **Pressing it again restarts the sweep.** If you click the button while a sweep is running, Quilltap cancels the jobs still waiting (including any ordinary memory extraction that has not started) and starts over. The memories of a scene you have just closed are still written.
+- **Pressing it again restarts the sweep.** If you click the button while a sweep is running, Quilltap cancels the memory jobs that have not finished and starts over. This includes ordinary memory extraction, jobs that failed and are waiting for another try, and jobs you paused on the **Tasks Queue** card. The rebuild covers their part of the chats. The memories of a scene you have just closed are still written.
 - **No undo.** Take a backup first if the memories matter (see [Backup & Restore](system-backup-restore.md)).
 
 ## Watching progress

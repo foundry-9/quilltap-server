@@ -8,6 +8,7 @@
 import type { z } from 'zod';
 import { getRepositories } from '@/lib/repositories/factory';
 import { BackgroundJobStatusEnum, BackgroundJobType, BackgroundJobTypeEnum, type BackgroundJob, type BackgroundJobStatus, type MessageEvent } from '@/lib/schemas/types';
+import { RUNNING } from '@/lib/schemas/job-status-sets';
 import { logger } from '@/lib/logger';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
@@ -1648,7 +1649,7 @@ export async function enqueueEmbeddingGenerateMany(
   const anyHeld = payloads.some(isHeldPayload);
   const statuses: BackgroundJobStatus[] = [
     'PENDING',
-    ...(runningCounts ? ['PROCESSING' as const] : []),
+    ...(runningCounts ? RUNNING : []),
     ...(anyHeld ? ['HELD' as const] : []),
   ];
   let inQueue: BackgroundJob[] = [];

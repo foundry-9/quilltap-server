@@ -20,6 +20,7 @@ jest.mock('@/lib/instance-settings', () => ({
   getInstanceSettingsOrThrow: () => mockStrictSettings(),
 }))
 
+import { UNFINISHED } from '@/lib/schemas/job-status-sets'
 import { defaultInstanceSettings } from '@/lib/instance-settings/keys'
 import { POST } from '@/server/routes/v1/memories/route'
 
@@ -84,7 +85,7 @@ it('clears the earlier jobs, a closed scene\'s excepted, and then enqueues the s
   expect(steps).toEqual(['clear', 'enqueue'])
   expect(repos.mocks.backgroundJobs.deleteByTypesAndStatuses).toHaveBeenCalledWith(
     ['MEMORY_REGENERATE_ALL', 'MEMORY_REGENERATE_CHAT', 'MEMORY_EXTRACTION'],
-    ['PENDING', 'PROCESSING'],
+    UNFINISHED,
     { exceptPass: 'scene-close' },
   )
   expect(mockEnqueueSweep).toHaveBeenCalledWith({ standardProfileId: 'cheap', dangerousProfileId: 'cheap' })

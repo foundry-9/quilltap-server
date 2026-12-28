@@ -1,9 +1,9 @@
 /**
  * "Delete and regenerate all memories": the press that starts the sweep.
  *
- * Pressing again means "stop the last sweep and start over", so the queued and
- * running jobs of an earlier one are deleted before the new fan-out is
- * enqueued. Those jobs include the ordinary per-turn extractions, which nothing
+ * Pressing again means "stop the last sweep and start over", so the jobs
+ * of an earlier one that have not finished are deleted before the new fan-out
+ * is enqueued. Those jobs include the ordinary per-turn extractions, which nothing
  * else would queue again: deleting them is right only because the sweep that
  * follows covers their turns. So everything the sweep can be refused for is
  * settled first, with reads that throw when they fail.
@@ -15,6 +15,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { getInstanceSettingsOrThrow } from '@/lib/instance-settings';
 import { readConciergeSettings } from '@/lib/concierge/resolver';
 import { logger } from '@/lib/logger';
+import { UNFINISHED } from '@/lib/schemas/job-status-sets';
 import { enqueueMemoryRegenerateAll, type MemoryRegenerateAllPayload } from './queue-service';
 
 /** There is no connection profile to regenerate with. Nothing was cleared. */
@@ -60,15 +61,16 @@ export async function startRegenerateAll(): Promise<{ jobId: string; isNew: bool
 
   // A handler still running finishes its call and marks a row that is gone,
   // which changes nothing. What it wrote meanwhile is wiped by the fresh
-  // sweep's per-chat jobs.
+  // sweep's per-chat jobs. A job waiting for its retry, or paused, goes as
+  // well: it would run after its chat was rebuilt and read its turn again.
   const cleared = await getRepositories().backgroundJobs.deleteByTypesAndStatuses(
     ['MEMORY_REGENERATE_ALL', 'MEMORY_REGENERATE_CHAT', 'MEMORY_EXTRACTION'],
-    ['PENDING', 'PROCESSING'],
+    UNFINISHED,
     // The memories of a scene the operator closed are not a sweep's to rebuild.
     { exceptPass: 'scene-close' },
   );
   if (cleared > 0) {
-    logger.info('[MemoryRegenerateAll] Cleared in-flight jobs before the fresh sweep', { cleared });
+    logger.info('[MemoryRegenerateAll] Cleared unfinished jobs before the fresh sweep', { cleared });
   }
 
   // Deduped, so a double-click does not produce two fan-outs.

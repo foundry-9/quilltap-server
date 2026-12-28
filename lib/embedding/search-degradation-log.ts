@@ -19,15 +19,13 @@
 
 import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
+import { QUEUED_OR_RUNNING } from '@/lib/schemas/job-status-sets'
 import type { BackgroundJob } from '@/lib/schemas/types'
 import type { TypedQueryFilter } from '@/lib/database/interfaces'
 import { getErrorMessage } from '@/lib/error-utils'
 
 /** Job types whose presence means the corpus is being (re-)embedded. */
 const REEMBED_JOB_TYPES = ['EMBEDDING_REINDEX_ALL', 'EMBEDDING_REFIT', 'EMBEDDING_GENERATE'] as const
-
-/** Statuses of a job still to run: queued, running, or waiting on a retry. */
-const UNFINISHED_STATUSES = ['PENDING', 'PROCESSING', 'FAILED'] as const
 
 /**
  * How long one answer is reused. A turn can hit several searches at once;
@@ -49,7 +47,7 @@ export async function isEmbeddingReindexInProgress(): Promise<boolean> {
   try {
     const count = await getRepositories().backgroundJobs.count({
       type: { $in: [...REEMBED_JOB_TYPES] },
-      status: { $in: [...UNFINISHED_STATUSES] },
+      status: { $in: [...QUEUED_OR_RUNNING] },
     } as unknown as TypedQueryFilter<BackgroundJob>)
     inProgress = count > 0
   } catch (error) {
