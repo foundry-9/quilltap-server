@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 27 of 463 rows have landed; the last is S17.P21 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 33 of 463 rows have landed; the last is S11.P12 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -114,13 +114,13 @@ The high-severity faults that need nothing built and stop for nobody, with one r
 | S8.P4 | Replace by upload keeps the file | S8.P3 | B W | deferrable | #1193 (L159), #1194 (L167), #1195 (L168) | 2026-12-28 |
 | S9.P2 | The database's only copy is not dropped from the disk side |  | B |  | L174, L179 | |
 | S9.P1 | Watchers and claims that hold |  | B |  | #1197 (L173), #1198 (L177), #1199 (L180) | 2026-12-28 |
-| S9.P3 | What may be deconverted, and empty folders |  | B W |  | L175, L182 | |
+| S9.P3 | What may be deconverted, and empty folders |  | B W |  | #1213 (L175), #1214 (L182) | 2026-12-28 |
 | S10.P2 | An updater that refuses a block it cannot read |  | B |  | #1184 (L187) | 2026-12-28 |
 | S10.P1 | A section edit keeps its lines |  | B |  | #1189 (L186) | 2026-12-28 |
 | S12.P1 | A refused document tool call does not run |  | B |  | #1185 (L218) | 2026-12-28 |
 | S12.P2 | No tool call from a cut-off reply runs, in any protocol |  | B |  | #1200 (L223), #1201 (L229), #1202 (L248) | 2026-12-28 |
 | S12.P37 | Extraction does not mark a half-read stretch as read |  | B |  | L219 | |
-| S12.P36 | A room whose use cannot be counted is paused |  | B |  | L221 | |
+| S12.P36 | A room whose use cannot be counted is paused |  | B |  | #1212 (L221) | 2026-12-28 |
 | S12.P4 | The help chat replays its history as the consoles do, and runs calls beside its answer |  | B |  | L222, L242 | |
 | S14.P1 | A woken character's memories keep their chat, project and dates |  | B |  | #1187 (L266) | 2026-12-28 |
 | S14.P2 | Characters can read an imported SillyTavern conversation |  | B |  | #1196 (L267) | 2026-12-28 |
@@ -145,7 +145,7 @@ One comment stripper, one helper for a fence and the gate over the gates; a chea
 | S17.P11 | fakeRepositories |  |  |  |  | 2026-12-28 |
 | S17.P12 | The ratchet on repository mocks | S17.P11 |  |  |  | |
 | S17.P21 | A path rule must be earned |  |  |  |  | 2026-12-28 |
-| S16.P5 | The gates see the CLI | S17.P1, S17.P5 |  |  |  | |
+| S16.P5 | The gates see the CLI | S17.P1, S17.P5 |  |  |  | 2026-12-28 |
 | S13.P13 | The log says when the event loop was held |  | n |  |  | 2026-12-28 |
 
 ### Stage 3: high-severity fixes that carry a flag, and the rows they lean on
@@ -154,15 +154,15 @@ The other high faults that can be fixed now, held out of stage 1 because they ca
 
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
-| S1.P2 | Who uses a picture is asked of the row | S1.P1 | B |  | L008, L011, L014, L023 | |
+| S1.P2 | Who uses a picture is asked of the row | S1.P1 | B |  | #1203 (L008), #1204 (L011), #1205 (L014), #1206 (L023) | 2026-12-28 |
 | S6.P3 | Which messages use a file is read from the messages | S1.P2 | B |  | L110 | |
 | S11.P1 | A character delete takes only its own pictures | S1.P2, S6.P3 | B W ! |  | L198, L199, L207 | |
 | S13.P4 | A chat's pictures are listed in one query and deleted in batches | S1.P2, S6.P3, S11.P1 | B |  | L252, L254 | |
 | S12.P5 | OpenRouter errors are errors, and Ollama always closes its stream |  | B P |  | L220 | |
 | S15.P2 | One source list for the server and the CLI |  | B C |  | #1207 (L282) | 2026-12-28 |
 | S11.P2 | A chat delete is one transaction |  | B |  | L200, L211 | |
-| S11.P12 | The wipe is a table | S4.P2 | B ! |  | L201 | |
-| S13.P3 | Posting a line counts in SQL |  | B |  | L259 | |
+| S11.P12 | The wipe is a table | S4.P2 | B ! |  | #1210 (L201) | 2026-12-28 |
+| S13.P3 | Posting a line counts in SQL |  | B |  | #1211 (L259) | 2026-12-28 |
 | S7.P32 | The replay loops let the server breathe | S13.P3 | B |  |  | |
 | S14.P3 | An imported chat keeps its dates and can be searched |  | B |  | #1208 (L268), #1209 (L280) | 2026-12-28 |
 | S7.P11 | The replay door, for restore and .qtap import | S7.P32, S13.P3, S14.P3 | B ! | deferrable | L116 | |
