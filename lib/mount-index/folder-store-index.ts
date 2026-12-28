@@ -129,8 +129,10 @@ export async function beforeNameLeaves(store: Pick<DocMountPoint, 'id'>, absolut
  * there, where the name does not say so (`notes.md` copied to `notes.txt`). Its
  * entry is then all that keeps characters out, and indexing the file afterwards may
  * fail, or never come to it. Throws when the entry cannot be made: the caller must
- * then leave the disk as it is. A Markdown name, or one that no document tool
- * reads, gets none.
+ * then leave the disk as it is. A Markdown name gets none. A name that is no text
+ * file's (`notes.md.bak`) gets one too: no document tool reads it there, but the
+ * entry is what a later move, copy or conversion into the database goes by, where
+ * `doc_read_blob` gives the bytes of any file.
  *
  * Answers what takes it back, for a caller whose change was not made. Given the
  * path on disk, that leaves the closure in place when a file is there that was not
@@ -143,7 +145,7 @@ export async function closeBeforeArrival(
   closedAs: DocumentPolicy | undefined,
 ): Promise<(leftAt?: string) => Promise<void>> {
   const nothingToUndo = async (): Promise<void> => undefined;
-  if (!closedAs || store.mountType === 'database' || detectNativeText(relativePath) === null
+  if (!closedAs || store.mountType === 'database'
     || isUnderDisguisesFolder(relativePath) || Object.keys(flagsToClose(relativePath, closedAs)).length === 0) return nothingToUndo;
   const file: StorePath = { mountPointId: store.id, relativePath: await indexedEntryPathAt(store, relativePath) };
   const before = await getRepositories().docMountFileLinks.findByMountPointAndPath(file.mountPointId, file.relativePath);
@@ -241,7 +243,8 @@ async function closeArrivingFile(
       await docMountFileLinks.linkFilesystemFile({
         mountPointId, relativePath, sha256, fileSizeBytes: sizeBytes, ...flags,
         fileName: path.posix.basename(relativePath),
-        fileType: detectFileType(relativePath) ?? 'txt',
+        // A name that is no text file's (`notes.md.bak`) is kept as the bytes it is.
+        fileType: detectFileType(relativePath) ?? (detectNativeText(relativePath) === null ? 'blob' : 'txt'),
         lastModified: new Date().toISOString(),
         conversionStatus: CLOSURE_ONLY_STATUS,
         plainTextLength: null,

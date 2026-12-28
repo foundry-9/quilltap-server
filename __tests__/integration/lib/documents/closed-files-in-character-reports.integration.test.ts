@@ -67,6 +67,7 @@ import { rowsOpenToCharacter } from '@/lib/tools/handlers/doc-edit/shared';
 import { createCache } from '@/lib/utils/cache';
 import { assembleCorePacket } from '@/lib/services/aurora-notifications/core-whisper';
 import { loadAtlasPool } from '@/lib/atlas/pool';
+import { projectMountAtlas, readMountAtlas } from '@/lib/atlas/vault-writes';
 import { executeProjectInfoTool, formatProjectInfoResults } from '@/lib/tools/handlers/project-info-handler';
 
 const OPEN = 'The lantern is lit.';
@@ -267,4 +268,50 @@ it('tells a character no lore of an Atlas entry whose file is closed, nor lets i
   await keep(vault, 'Atlas/Vault Door.md', entry('0a000000-0000-4000-8000-000000000003', 'Vault Door', 'alwaysOn: true\ncharacter_read: false\n'));
   const { entries } = await loadAtlasPool(repos(), { characterId: mirela, projectId });
   expect(entries.map(({ name, origin }) => [name, origin.scope])).toEqual([['Lighthouse', 'project']]);
+});
+
+it('keeps an Atlas entry closed when its shelf is saved, also under a new name, and closes no new entry by an old file', async () => {
+  const entry = (id: string, name: string, line = '') => `---\nid: ${id}\nname: ${name}\n${line}---\n\nWhat is known of ${name}.\n`;
+  const SEALED = '0a000000-0000-4000-8000-000000000011';
+  const READ_ONLY = '0a000000-0000-4000-8000-000000000012';
+  await keep(vault, 'Atlas/Sealed Cove.md', entry(SEALED, 'Sealed Cove', 'character_read: false\n'));
+  await keep(vault, 'Atlas/Tide Table.md', entry(READ_ONLY, 'Tide Table', 'character_write: false\nembed: false\n'));
+  await keep(vault, 'Atlas/Quay.md', entry('0a000000-0000-4000-8000-000000000013', 'Quay'));
+  const mount = { mountPointId: vault, scope: 'character' as const, characterId: mirela };
+  const flagsAt = async (relativePath: string) => {
+    const link = await repos().docMountFileLinks.findByMountPointAndPath(vault, relativePath);
+    return link && [link.allowCharacterRead, link.allowCharacterWrite, link.allowEmbed];
+  };
+  const told = async () => (await loadAtlasPool(repos(), { characterId: mirela, projectId })).entries
+    .filter(({ origin }) => origin.scope !== 'project').map(({ name }) => name).sort();
+
+  // Any save of the shelf renders every entry from its fields.
+  await projectMountAtlas(mount, await readMountAtlas(mount));
+  expect(await flagsAt('Atlas/Sealed Cove.md')).toEqual([false, false, false]);
+  expect(await flagsAt('Atlas/Tide Table.md')).toEqual([true, false, false]);
+  expect(await flagsAt('Atlas/Quay.md')).toEqual([true, true, true]);
+  expect(await told()).toEqual(['Quay', 'Tide Table']);
+
+  // Renamed, the entry takes its line to the new file; a new entry at the old name is a file of its own.
+  const records = (await readMountAtlas(mount)).map((record) => (record.id === SEALED ? { ...record, name: 'Smugglers Cove' } : record));
+  const [quay] = records.filter((record) => record.name === 'Quay');
+  await projectMountAtlas(mount, [...records, { ...quay, id: '0a000000-0000-4000-8000-000000000014', name: 'Sealed Cove' }]);
+  expect(await flagsAt('Atlas/Smugglers Cove.md')).toEqual([false, false, false]);
+  expect(await flagsAt('Atlas/Sealed Cove.md')).toEqual([true, true, true]);
+  expect(await told()).toEqual(['Quay', 'Sealed Cove', 'Tide Table']);
+});
+
+it('files an imported library file of a project closed when it was closed where it came from', async () => {
+  const { writeProjectFileToMountStore } = await import('@/lib/file-storage/project-store-bridge');
+  const file = (filename: string) => ({ projectId, filename, content: Buffer.from(CLOSED), contentType: 'text/plain' });
+  const flagsOfLink = async (linkId: string | undefined) => {
+    const link = await repos().docMountFileLinks.findByIdWithContent(linkId!);
+    return link && [link.allowCharacterRead, link.allowCharacterWrite, link.allowEmbed];
+  };
+  const sealed = await writeProjectFileToMountStore({
+    ...file('imported-sealed.txt'), closedAs: { embed: false, characterRead: false, characterWrite: false },
+  });
+  const plain = await writeProjectFileToMountStore(file('imported-plain.txt'));
+  expect(await flagsOfLink(sealed.linkId)).toEqual([false, false, false]);
+  expect(await flagsOfLink(plain.linkId)).toEqual([true, true, true]);
 });

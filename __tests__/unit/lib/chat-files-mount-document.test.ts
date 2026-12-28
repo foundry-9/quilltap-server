@@ -19,6 +19,10 @@ jest.mock('@/lib/logger', () => {
   return { logger: l };
 });
 
+jest.mock('@/lib/mount-index/hidden-from-characters', () => ({
+  documentHiddenFromCharacters: jest.fn(async () => false),
+}));
+
 import { loadChatFilesForLLM } from '@/lib/chat-files';
 
 const { getRepositories } = jest.requireMock('@/lib/repositories/factory') as {
@@ -47,8 +51,13 @@ function reposWithDocument(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const { documentHiddenFromCharacters } = jest.requireMock('@/lib/mount-index/hidden-from-characters') as {
+  documentHiddenFromCharacters: jest.Mock;
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
+  documentHiddenFromCharacters.mockResolvedValue(false);
 });
 
 describe('Bug 38 — mount document resolves to a text FileAttachment', () => {
@@ -111,5 +120,25 @@ describe('Bug 38 — mount document resolves to a text FileAttachment', () => {
     const attachments = await loadChatFilesForLLM(['link-1']);
 
     expect(attachments).toHaveLength(0);
+  });
+});
+
+describe('a stored file that is closed to characters', () => {
+  it('is left out of what a model is sent, and the other attachments still load', async () => {
+    getRepositories.mockReturnValue(reposWithDocument());
+    documentHiddenFromCharacters.mockResolvedValueOnce(true);
+
+    const attachments = await loadChatFilesForLLM(['link-1', 'link-1']);
+
+    expect(documentHiddenFromCharacters).toHaveBeenCalledWith('mp-1', 'Notes/field.md');
+    expect(attachments).toHaveLength(1);
+  });
+
+  it('is read by the operator\'s own console, which is not asked', async () => {
+    getRepositories.mockReturnValue(reposWithDocument());
+    documentHiddenFromCharacters.mockResolvedValue(true);
+
+    expect(await loadChatFilesForLLM(['link-1'], { operatorReach: true })).toHaveLength(1);
+    expect(documentHiddenFromCharacters).not.toHaveBeenCalled();
   });
 });

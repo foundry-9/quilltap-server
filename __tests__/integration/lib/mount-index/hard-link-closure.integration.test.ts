@@ -817,6 +817,33 @@ describe('the text of a closed file, put under a name that is not Markdown', () 
   });
 });
 
+describe('the text of a closed file under a name that is no text file\'s', () => {
+  it.each([
+    ['at once', false],
+    ['after a scan', true],
+  ])('stays closed when it is copied to such a name in a folder and moved on to a database-backed store %s', async (_when, scanned) => {
+    ({ id: store, root } = await openStore('filesystem'));
+    const vault = await openStore('database');
+    await put('sealed.md', closing);
+    await put('calm.md', calm);
+    await scan();
+    const inStore = (sourcePath: string, destPath: string) => ({ sourceMountPointId: store, sourcePath, destMountPointId: store, destPath });
+    await copyFile(inStore('sealed.md', 'sealed.md.bak'));
+    await copyFile(inStore('calm.md', 'calm.md.bak'));
+    expect(await flagsAt('sealed.md.bak')).toEqual(CLOSED);
+    if (scanned) {
+      await scan();
+      await scan();
+    }
+    expect(await flagsAt('sealed.md.bak')).toEqual(CLOSED);
+    const out = (sourcePath: string) => ({ sourceMountPointId: store, sourcePath, destMountPointId: vault.id, destPath: sourcePath });
+    await moveFile(out('sealed.md.bak'));
+    await moveFile(out('calm.md.bak'));
+    expect(await flagsAt('sealed.md.bak', vault.id)).toEqual(CLOSED);
+    expect(await flagsAt('calm.md.bak', vault.id)).toEqual(OPEN);
+  });
+});
+
 describe('a closed Markdown file that another program renames', () => {
   const read = (relativePath: string) => useTool('doc_read_file', { path: relativePath });
   const isClosed = async (relativePath: string) => {

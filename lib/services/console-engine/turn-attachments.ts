@@ -58,7 +58,7 @@ export async function loadConsoleTurnAttachments(args: {
     if (ids.length === 0) continue
 
     try {
-      const loaded = await loadChatFilesForLLM(ids, { provider: args.connectionProfile.provider })
+      const loaded = await loadChatFilesForLLM(ids, { provider: args.connectionProfile.provider, operatorReach: true })
       const isCurrent = m.id === args.currentMessageId
       const { attachmentsToSend, messageContentPrefix } = await prepareTurnAttachments(loaded, {
         connectionProfile: args.connectionProfile,

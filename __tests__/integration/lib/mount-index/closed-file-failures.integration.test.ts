@@ -299,6 +299,92 @@ describe('a closed file under a new name, when the index cannot be written', () 
     expect(await fs.readFile(at('Shelf/held.txt'), 'utf-8')).toBe(calm);
   });
 
+  // The entry that closes the new name is made first. Each way of putting the file
+  // there takes it back when the file did not arrive.
+  const intoShelf: Array<[string, (dest: string, destPath: string) => Promise<unknown>]> = [
+    ['moved in the Library', (dest, destPath) => moveFile({ sourceMountPointId: store, sourcePath: 'notes.md', destMountPointId: dest, destPath })],
+    ['imported', (dest, destPath) => storeMountFile({
+      mountPointId: dest, relativePath: destPath, data: Buffer.from(closing), collisionStrategy: 'error-if-exists',
+      closedAs: { embed: false, characterRead: false, characterWrite: false },
+    })],
+    ['copied with doc_copy_file', async (dest, destPath) => {
+      const { success, error } = await useTool('doc_copy_file', {
+        source_mount_point: store, source_path: 'notes.md', dest_mount_point: dest, dest_path: destPath,
+      }, true);
+      if (!success) throw new Error(error);
+    }],
+  ];
+
+  it.each(intoShelf)('leaves no closed entry behind when it is %s and the file cannot be put there', async (_how, put_) => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) return;
+    ({ id: store, root } = await openStore('filesystem'));
+    const annex = await openStore('filesystem');
+    await put('notes.md', closing);
+    await scan();
+    const shelf = path.join(annex.root, 'Shelf');
+    await fs.mkdir(shelf);
+    await fs.chmod(shelf, 0o500);
+    const made_ = jest.spyOn(links(), 'linkFilesystemFile');
+    try {
+      await expect(put_(annex.id, 'Shelf/new.txt')).rejects.toThrow();
+    } finally {
+      await fs.chmod(shelf, 0o700);
+    }
+    // The entry was made, so it is the taking back that is seen here.
+    expect(made_.mock.calls.map(([input]) => input.relativePath)).toEqual(['Shelf/new.txt']);
+    expect(await isThere(path.join(shelf, 'new.txt'))).toBe(false);
+    expect(await flagsAt('Shelf/new.txt', annex.id)).toBeNull();
+    expect([await isThere(at('notes.md')), await flagsAt('notes.md')]).toEqual([true, CLOSED]);
+  });
+
+  it('leaves no closed entry behind when it is renamed with doc_move_file and the file cannot be put there', async () => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) return;
+    ({ id: store, root } = await openStore('filesystem'));
+    await put('notes.md', closing);
+    await put('Shelf/held.txt', calm);
+    await scan();
+    await fs.chmod(at('Shelf'), 0o500);
+    const made_ = jest.spyOn(links(), 'linkFilesystemFile');
+    try {
+      expect(await useTool('doc_move_file', { path: 'notes.md', new_path: 'Shelf/new.txt' }, true)).toMatchObject({ success: false });
+    } finally {
+      await fs.chmod(at('Shelf'), 0o700);
+    }
+    expect(made_.mock.calls.map(([input]) => input.relativePath)).toEqual(['Shelf/new.txt']);
+    expect(await flagsAt('Shelf/new.txt')).toBeNull();
+    expect([await isThere(at('notes.md')), await flagsAt('notes.md')]).toEqual([true, CLOSED]);
+  });
+
+  it('gives a held path its flags back when an import that may not replace it finds it taken', async () => {
+    ({ id: store, root } = await openStore('filesystem'));
+    await put('Shelf/held.txt', calm);
+    await scan();
+    await expect(storeMountFile({
+      mountPointId: store, relativePath: 'Shelf/held.txt', data: Buffer.from(closing), collisionStrategy: 'error-if-exists',
+      closedAs: { embed: false, characterRead: false, characterWrite: false },
+    })).rejects.toThrow();
+    expect(await flagsAt('Shelf/held.txt')).toEqual(OPEN);
+    expect(await fs.readFile(at('Shelf/held.txt'), 'utf-8')).toBe(calm);
+  });
+
+  it('stays closed where a copy failed half-way and left a file at the new name', async () => {
+    ({ id: store, root } = await openStore('filesystem'));
+    await put('notes.md', closing);
+    await scan();
+    const realCopy = fs.copyFile.bind(fs);
+    jest.spyOn(fs, 'copyFile').mockImplementation(async (from, to, mode) => {
+      if (!String(to).endsWith('half.txt')) return realCopy(from, to, mode);
+      await fs.writeFile(to as string, closing.slice(0, 40));
+      throw Object.assign(new Error('EIO: i/o error, copyfile'), { code: 'EIO' });
+    });
+    await expect(copyFile({ sourceMountPointId: store, sourcePath: 'notes.md', destMountPointId: store, destPath: 'half.txt' }))
+      .rejects.toThrow('EIO');
+    // Part of the closed text is on disk under a name that says nothing: the entry is all that closes it.
+    expect(await isThere(at('half.txt'))).toBe(true);
+    expect(await flagsAt('half.txt')).toEqual(CLOSED);
+    expect(await read('half.txt')).toMatchObject(REFUSED);
+  });
+
   it('keeps its Markdown name when another name of it cannot be closed', async () => {
     if (process.platform === 'win32') return;
     ({ id: store, root } = await openStore('filesystem'));
