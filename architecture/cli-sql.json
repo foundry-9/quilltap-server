@@ -1,0 +1,25 @@
+{
+  "$comment": "SQL in the CLI's hand-written code, measured by __tests__/unit/cli/cli-sql.test.ts (\"The CLI's generated bundles\" in docs/developer/rules/platform.md). statements: calls of .prepare(, .exec( and .pragma( on a database, per module. changingSql: SQL that changes data, per module. Both equal the tree and only shrink: lower a number, or delete its line, in the commit that removes the SQL. Never add a module or raise a number: ask the running server, or share the server's module through the core bundle.",
+  "statements": {
+    "packages/quilltap/lib/backups-report-command.js": 5,
+    "packages/quilltap/lib/characters-commands.js": 6,
+    "packages/quilltap/lib/chats-commands.js": 17,
+    "packages/quilltap/lib/db-commands.js": 45,
+    "packages/quilltap/lib/db-helpers.js": 9,
+    "packages/quilltap/lib/db-raw.js": 12,
+    "packages/quilltap/lib/dbkey-restore.js": 1,
+    "packages/quilltap/lib/docs-commands.js": 52,
+    "packages/quilltap/lib/graph-integrity.js": 7,
+    "packages/quilltap/lib/jobs-commands.js": 4,
+    "packages/quilltap/lib/maintenance-commands.js": 29,
+    "packages/quilltap/lib/memories-commands.js": 17,
+    "packages/quilltap/lib/memory-diff-command.js": 1,
+    "packages/quilltap/lib/migrations-commands.js": 1,
+    "packages/quilltap/lib/profiles-commands.js": 2,
+    "packages/quilltap/lib/settings-commands.js": 1,
+    "packages/quilltap/lib/status-commands.js": 2
+  },
+  "changingSql": {
+    "packages/quilltap/lib/maintenance-commands.js": 10
+  }
+}

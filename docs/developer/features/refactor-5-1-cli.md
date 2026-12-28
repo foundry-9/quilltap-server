@@ -1,6 +1,6 @@
 # Refactor 5.1 — The CLI asks the server (S16)
 
-**Status:** Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). Part of the 5.1 refactor set. The CLI stops predicting what the server would do to a store and asks it. The maintenance sweeps become one registry that the server runs, and the CLI's own sweep engine goes. The CLI's writers get one door that checks the lock and the version, and the repository's gates start to see the CLI. Fixes nine traced faults.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S16.P5 has landed (§9). Part of the 5.1 refactor set. The CLI stops predicting what the server would do to a store and asks it. The maintenance sweeps become one registry that the server runs, and the CLI's own sweep engine goes. The CLI's writers get one door that checks the lock and the version, and the repository's gates start to see the CLI. Fixes nine traced faults.
 
 The index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in the [runbook](refactor-5-1-runbook.md). The other specs are named S1 to S17, and a phase of one is written `S8.P28`. Line numbers drift, so sites are named by file and symbol. `DC` is `packages/quilltap/lib/docs-commands.js`, `MC` is `maintenance-commands.js` and `DB` is `db-commands.js`, in the same folder.
 
@@ -560,4 +560,18 @@ By hand on the scratch instance: S16.P4's stall, S16.P13's pass and S16.P18's fo
 
 ## 9. Outcome
 
-Nothing has landed yet.
+**S16.P5. The gates see the CLI (2026-12-28).** Landed: `__tests__/unit/cli/cli-sql.test.ts` with its three rules, `architecture/cli-sql.json`, and `delete-path-chokepoint.test.ts` over `packages/quilltap/{bin,lib}` with `MC` allowed. The baseline holds 211 statements in 17 modules (197 `.prepare(`, 8 `.exec(`, 6 `.pragma(`) and the 10 changing statements of `MC`. With a delete from `doc_mount_chunks` planted in a CLI file, the delete gate passed as it was and fails now, and so do all three rules. The scan found no changing SQL outside `MC`. The phase closes no item, so none is struck.
+
+Departures from the plan:
+
+- **The list of changing SQL holds a count and not only a file name.** `MC` has 10 today, so it cannot gain an eleventh while it waits for S16.P13.
+- **A regular expression's `.exec(` is not a statement.** The test leaves out a call on a literal, or on a name the file gives to one.
+- **Changing SQL in capitals is found anywhere in a string, and in small letters only where the string starts.** Otherwise a message such as "nothing to delete from this store" would match. Strings joined with `+` are read as one.
+- **The rule on comments is not a fence.** `defineFence` blanks comments and requires that a sample inside one is not caught. The rule stands in the same file with its own planted cases, and the file is in `OTHER_FORM` of `gate-hygiene.test.ts` for it.
+- **The comment rule also reads "in step" and "in sync" without "with",** and a named folder counts as a file does, or it would miss the lists of vault files in `DB`. "In step with each other" is left out: `sync-command.js` says it of a store and a folder.
+- **The delete gate has one more case:** every file allowed to delete still does. S16.P13 must therefore take `MC` off that list, as planned.
+
+For later rows:
+
+- **S16.P7:** the two copies that stay, `LINK_SOURCE_SQL` and the scan in `graph-integrity.js`, are not on the list, because their comments name no file of the server. The list then ends empty and not with two entries, unless S16.P7 names the files in those comments when it adds the parity test. The gate sees only a comment that both says it copies and names a server file. `TEXT_FILE_TYPES`, `JOB_STATUSES`, `JOB_END_STATUSES` and the optimize steps are in §5.7's table and have no such comment. Two more copies have none either and are not in that table: the ambiguous-name check in `DC` (`loadAmbiguousMountNames`), which mirrors the server's `countByName`, and the logger's levels in `logs-commands.js` (`LEVELS`).
+- **Every row that removes SQL from the CLI** lowers its module's number in `architecture/cli-sql.json` in the same commit.

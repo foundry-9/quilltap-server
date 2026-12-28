@@ -17,10 +17,11 @@
  * A `docMountFileLinks.update(...)` that writes `relativePath` skips that, and
  * a folder moved into `Disguises/` left its files readable and embeddable.
  *
- * Shipped migrations (`migrations/scripts/`) are history and exempt. So is the
- * CLI (`packages/quilltap/`): it cannot import the repositories, and its one
- * sweep (`sweepOrphanedMountFiles`, `maintenance run`) mirrors
- * `gcOrphanedFileRow` in SQL, with a test of its own.
+ * Shipped migrations (`migrations/scripts/`) are history and exempt. The CLI's
+ * hand-written code is scanned, its generated bundles where their source lives.
+ * One CLI file is allowed, `maintenance-commands.js`: the CLI cannot import the
+ * repositories, and that file's sweep (`sweepOrphanedMountFiles`, `maintenance
+ * run`) mirrors `gcOrphanedFileRow` in SQL, with a test of its own.
  */
 
 import fs from 'fs'
@@ -36,9 +37,11 @@ const ALLOWED = new Set([
   LINKS_REPOSITORY,
   path.join('lib', 'mount-index', 'delete-store-cascade.ts'),
   path.join('lib', 'mount-index', 'orphan-store-reaper.ts'),
+  // The CLI's own sweep, until `maintenance run` asks the server (S16.P13).
+  path.join('packages', 'quilltap', 'lib', 'maintenance-commands.js'),
 ])
 
-const SCANNED_ROOTS = ['lib', 'server', 'scripts', 'migrations', 'plugins']
+const SCANNED_ROOTS = ['lib', 'server', 'scripts', 'migrations', 'plugins', 'packages/quilltap/bin', 'packages/quilltap/lib']
 const EXEMPT_DIRS = ['migrations/scripts']
 
 const RAW_DELETE = /DELETE\s+FROM\s+["'`]?doc_mount_/i
@@ -53,7 +56,7 @@ function scannedFiles(): string[] {
     roots: SCANNED_ROOTS,
     extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
     includeTests: true,
-    exclude: [...EXEMPT_DIRS, /(^|\/)(__tests__|dist)\//],
+    exclude: [...EXEMPT_DIRS, /(^|\/)(__tests__|dist)\//, /^packages\/.*\.generated\.js$/],
   }).map((rel) => path.join(ROOT, rel))
 }
 
@@ -83,7 +86,13 @@ describe('mount-index delete chokepoint', () => {
       path.join('lib', 'database', 'repositories', 'doc-mount-blobs.repository.ts'),
       path.join('lib', 'database', 'repositories', 'doc-mount-documents.repository.ts'),
       path.join('lib', 'database', 'repositories', 'doc-mount-files.repository.ts'),
+      path.join('packages', 'quilltap', 'lib', 'docs-commands.js'),
     ]))
+    expect(rels.filter(rel => rel.endsWith('.generated.js'))).toEqual([])
+  })
+
+  it('every file allowed to delete still does', () => {
+    expect([...ALLOWED].filter(rel => !RAW_DELETE.test(stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))).toEqual([])
   })
 
   it.each([

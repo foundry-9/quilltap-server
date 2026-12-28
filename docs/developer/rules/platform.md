@@ -176,6 +176,14 @@ Each helper the tree used to write again in every file has one home here and one
 
 The CLI requires a bundle on first use. `__tests__/unit/cli/cli-no-hand-twins.test.ts` fails when a retired hand copy (a key pragma, a text codec, a `qt_text` / `regexp` registration, the offline store writes, the instance lock's constants, process probe or whole-file publish) comes back into the CLI's JavaScript, and grep-tests that scan `packages/quilltap/lib` skip `*.generated.js`, since a bundle's source is scanned where it lives. Details: [CLI.md](../CLI.md#the-core-the-servers-own-modules-bundled).
 
+**The CLI's own SQL reads, and there is only less of it.** `__tests__/unit/cli/cli-sql.test.ts` holds three rules over the hand-written files of `packages/quilltap/{bin,lib}`:
+
+- **The number of statements in a module** (`.prepare(`, `.exec(` and `.pragma(` on a database) equals its line in `architecture/cli-sql.json`. It never goes up, and a module that is not listed has none. When you remove a statement, lower the number in the same commit. For a new question, ask the running server or share the server's module through the core bundle.
+- **No SQL that changes data**, but for the counted statements of `maintenance-commands.js`, which go when `maintenance run` asks the server. The statement a person types into `db sql` or `db repl` is not the CLI's.
+- **No rule copied from the server and held equal by a comment.** A comment that says "mirrors", "in step" or "in sync" and names a file of the server's `lib/` fails, unless the copy is in the test's `HELD_BY_COMMENT`. That list only shrinks. Import the rule through the core bundle, or compare the two answers in a test.
+
+`delete-path-chokepoint.test.ts` scans the CLI too: only `maintenance-commands.js` may delete from `doc_mount_*` there.
+
 ## The server
 
 **The server is ours, and there is one: `server/main.ts` owns the listener and sends every request through `handleRequest` (`server/app.ts`)**: the request-origin gate (*not* auth, which is single-user), then the router over `server/routes/` for `/api/**` or the pages handler (`server/http/pages.ts`) for everything else, then the security headers (CSP and friends, `server/http/security-headers.ts`, where a response's own header wins) and compression. A gate, a header or a redirect goes there, never beside it. `server/load-env.ts` is the first import of `server/main.ts` (and the first module `server/dev.mts` loads) and loads the `.env*` files, with `@next/env` (a small package of its own; it brings in nothing of Next.js), before any `lib/` module reads `process.env`; keep it first. `server/main.ts` runs start-up itself (`runServerStartup()`, before the listener opens; "Start-up phases" above), and the unlock route is the only route that runs it again. A route handler is web-standard: it takes a `Request` and answers a `Response`; its second argument's `params` is a Promise (`await params`).

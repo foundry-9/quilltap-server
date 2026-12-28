@@ -218,6 +218,7 @@ const OTHER_FORM: Readonly<Record<string, string>> = {
   '__tests__/unit/web-gates/markup-gates.test.ts': 'runs the lint gates on files it plants',
   // What one match in one file cannot say. The rest of these tests are fences.
   '__tests__/unit/lib/utils/utility-chokepoints.test.ts': 'two files that give their state one name',
+  '__tests__/unit/cli/cli-sql.test.ts': 'a rule over the comments, which a fence blanks',
   '__tests__/unit/lib/chat/name-roster-chokepoint.test.ts': 'five named scans each ask the roster',
   // The path is of a file that runs. What the test reads is what that wrote.
   '__tests__/unit/config/child-bundle-import-meta.test.ts': "reads the built bundle and the server's list of packages",
