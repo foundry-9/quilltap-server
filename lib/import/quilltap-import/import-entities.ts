@@ -22,7 +22,7 @@ import type {
 } from '@/lib/schemas/types';
 import { ChatEventSchema, isRetiredChatEventType } from '@/lib/schemas/types';
 import { withTransaction } from '@/lib/database/manager';
-import { isUniqueConstraintError } from '@/lib/database/sqlite-errors';
+import { isConstraintError } from '@/lib/database/sqlite-errors';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
 import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
 import { type ImportOptions, type IdMappingState, type ImportCounts, arrivalDates, countsFrom, noteWritten } from './types';
@@ -351,7 +351,7 @@ async function addImportedMessages(
       const sourceId = sourceMessages[index]?.id;
       if (landed && sourceId && !landed.has(sourceId)) landed.set(sourceId, message.id);
     } catch (msgError) {
-      const rowAtFault = isUniqueConstraintError(msgError) || !ChatEventSchema.safeParse(message).success;
+      const rowAtFault = isConstraintError(msgError) || !ChatEventSchema.safeParse(message).success;
       if (replacing && !rowAtFault) throw msgError;
       warnings.push(
         `Failed to import message in chat "${chat.title}": ${

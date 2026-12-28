@@ -190,6 +190,52 @@ describe('a file whose messages are damaged (#1019)', () => {
   });
 });
 
+/**
+ * A constraint that is not a uniqueness one also says the row is at fault, and
+ * not the write: the row is dropped with a warning and the overwrite goes on.
+ * The trigger makes SQLite raise the real failure for the marked row alone.
+ */
+describe.each([
+  ['NOT NULL', 'INSERT INTO refusals (needed) VALUES (NULL)'],
+  ['CHECK', "INSERT INTO refusals (needed, positive) VALUES ('x', 0)"],
+  ['foreign key', "INSERT INTO refusals (needed, chatId) VALUES ('x', 'no-such-chat')"],
+])('a row a %s constraint refuses', (_kind, violation) => {
+  const db = () => getRawDatabase()!;
+
+  beforeEach(() => {
+    db().exec(`
+      CREATE TABLE refusals (needed TEXT NOT NULL, positive INTEGER CHECK (positive > 0), chatId TEXT REFERENCES chats(id));
+      CREATE TRIGGER refuse_message BEFORE INSERT ON chat_messages WHEN NEW.id LIKE 'dead%' BEGIN ${violation}; END;
+      CREATE TRIGGER refuse_annotation BEFORE INSERT ON conversation_annotations WHEN NEW.content = 'refused' BEGIN ${violation}; END;
+    `);
+  });
+  afterEach(() => {
+    db().exec('DROP TRIGGER refuse_message; DROP TRIGGER refuse_annotation; DROP TABLE refusals;');
+  });
+
+  it('is reported, and the rest of the file\'s copy goes in', async () => {
+    const { chat, file } = await chatWithBundle('The Pewter Astrolabe');
+    const [good] = file.data.chats[0].messages;
+    file.data.chats[0].messages.unshift({ ...good, id: `dead${crypto.randomUUID().slice(4)}` });
+    const AT = new Date().toISOString();
+    const annotation = { chatId: chat.id, sourceMessageId: good.id, characterName: 'Philomena', createdAt: AT, updatedAt: AT };
+    file.data.conversationAnnotations = [
+      { ...annotation, id: crypto.randomUUID(), messageIndex: 0, content: 'refused' },
+      { ...annotation, id: crypto.randomUUID(), messageIndex: 1, content: 'kept' },
+    ];
+
+    const result = await executeImport(SINGLE_USER_ID, file, options);
+
+    expect(result.imported).toMatchObject({ chats: 1, messages: 1, conversationAnnotations: 1 });
+    expect(result.warnings).toEqual([
+      expect.stringContaining('Failed to import message in chat "The Pewter Astrolabe"'),
+      expect.stringContaining('Failed to import'),
+    ]);
+    expect(await linesOf(chat.id)).toEqual(['Wind the orrery.']);
+    expect(db().prepare('SELECT content FROM conversation_annotations WHERE chatId = ?').all(chat.id)).toEqual([{ content: 'kept' }]);
+  });
+});
+
 describe('a write that fails after the removal (#1020)', () => {
   /** Everything the overwrite would touch, as stored. */
   const stored = (chatId: string) => {

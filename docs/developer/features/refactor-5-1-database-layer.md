@@ -1,6 +1,6 @@
 # Refactor 5.1 — The database layer: one transaction door
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S3.P1 has landed (§9). Spec S3 of the [5.1 backend refactor](refactor-5-1.md); its phases are queued in the [runbook](refactor-5-1-runbook.md). It gives the repositories a synchronous typed table layer and one unit of work, moves both async transactions onto it, replaces the two definitions of each table with one registry, and makes the filter language refuse what it cannot answer before shrinking it.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S3.P1 and S3.P3 have landed (§9). Spec S3 of the [5.1 backend refactor](refactor-5-1.md); its phases are queued in the [runbook](refactor-5-1-runbook.md). It gives the repositories a synchronous typed table layer and one unit of work, moves both async transactions onto it, replaces the two definitions of each table with one registry, and makes the filter language refuse what it cannot answer before shrinking it.
 
 Line numbers drift, so sites are named by file and symbol. The other specs are named S1 to S17; what each owns is in §3.
 
@@ -98,7 +98,7 @@ Also left out on purpose:
 | Candidate | Site | Status | Where it is dealt with |
 |---|---|---|---|
 | A failed set-up of the messages collection is swallowed; every message then fails validation and the transcript reads as empty | `ChatsRepository.ensureMessagesCollectionInitialized` | unverified | S3.P7 deletes the method |
-| `insertMany` puts a value in the wrong column when two rows have different optional keys | `SQLiteCollection.insertMany` | unverified as a live bug: its one caller builds uniform rows | S3.P3 |
+| `insertMany` puts a value in the wrong column when two rows have different optional keys | `SQLiteCollection.insertMany` | its test failed on HEAD, so the method had the fault; no caller reached it, because the one there is builds uniform rows. Fixed, no issue | S3.P3 |
 | A corrupt compressed value is answered as the raw bytes, and a later whole-row update stores that | `blobToText`, `lib/database/text-compression.ts` | unverified | S3.P10 gives the table layer a strict decode; S3.P20 and S3.P22 move the repositories that hold compressed columns onto it. S1.P9 owns the error callers see |
 | A vector embedded again during a wait is overwritten by the old one, shortened | `reapplyTable`, `lib/embedding/reapply-profile.ts` | unverified | S3.P4, which owns it for S1 and S2 as well; an issue is filed only if its test fails first |
 | A job of a type this build does not know is claimed, then fails validation, and is retried until dead | `BackgroundJobsRepository.claimNextJob` | unverified | S4.P9: a payload that does not parse is given up at the claim |
@@ -620,3 +620,26 @@ Departures:
 What the turn does to other work: a claim or outcome waits for the partition being applied, normally for milliseconds. Nothing is dropped. A partition that never ended would hold up claims as well as applies; it is logged after ten seconds.
 
 Left as they are: the transaction of an overwriting import takes no turn until S3.P4, so a claim can still land in it. Writes by requests and schedulers take none; S3.P4 reports them and S3.P18 ends the cause.
+
+### S3.P3 — 2026-12-28
+
+Every row of the table in §5.7 landed as written, with a test on real SQLite that failed on HEAD for each. `isUniqueConstraintError` answers for the two codes and for the message `UNIQUE constraint failed`, which is all a wrapped error keeps. `isConstraintError` is new, and the import's two callers use it. The comment on `translateSort` is corrected.
+
+Read by hand: the filters with a spread, those built in a variable, and every `updateOne`. None can hold `undefined`, an empty list or a field that is not a column, and every `updateOne` names an id. No caller had to change.
+
+Departures, all in the same class and in the same functions:
+
+- The column check covers every update operator, not only `$set`, and `$expr`. An operator the filter does not know at its top level is refused as an operator, where it was read as a field.
+- An update that mixes operators with plain fields, or names an operator that is not there, is refused. Those keys were left out of the statement and the update reported as done.
+- `undefined` or `null` as the whole filter is refused. It meant every row, on a delete as well. `countDocuments()` with no argument still counts every row.
+- Nothing is refused for a table that is not there, so its error stays `no such table`. A sort on such a table was refused as "not a column" before.
+- A failure raised by a trigger is a constraint failure too, and not a unique one.
+- An operand SQLite cannot bind is refused in every operator: a list, an object or a `Date` where one value belongs. The driver's own error was one a fallback hides. `Date` is gone from the types of the range operators, which never worked with one.
+- Shapes that matched every row are refused too: `$nin` without a list, `$nin` on a JSON column, `$regex: []`, and an empty `$expr`. So are the ones that failed in SQL or matched no row: `$in` without a list, `$like` without text, a list against a column that holds no list or against a nested field of a JSON column, and a list whose items are not text. A second comparison in one `$expr` was left out of the statement; it is refused.
+- A boolean inside a JSON column (`participants.isActive`, `$in: [true]`) is bound as 1 or 0. It failed in the driver before.
+
+The import's tests pass on HEAD as well: they hold the behavior that narrowing the first predicate alone would have changed.
+
+What the refusals do to other work: `updateOne` that finds two rows now throws where it wrote both. A caller that means both uses `updateMany`.
+
+Three suites changed with it. Two had made a table by hand or from the Zod schema without a column that production has (`chats.transcriptVersion`, `chat_messages.systemSender` and `customAnnouncer`), and a fallback had hidden the failed statement from them. The third called `llmLogs.findPage` with no scope, which read every log.

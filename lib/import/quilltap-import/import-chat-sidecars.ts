@@ -24,7 +24,7 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ExportedChat, QuilltapExportCounts } from '@/lib/export/types';
 import type { ChatSceneClose, SceneScope } from '@/lib/schemas/history.types';
 import { isRetiredChatEventType } from '@/lib/schemas/types';
-import { isUniqueConstraintError } from '@/lib/database/sqlite-errors';
+import { isConstraintError } from '@/lib/database/sqlite-errors';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { soleWriterSeats } from '@/migrations/lib/annotation-seats';
@@ -99,7 +99,7 @@ class DamagedRowError extends Error {}
 
 /** The row itself is refused (its schema, a constraint), not the write. */
 function isRowAtFault(error: unknown): boolean {
-  return error instanceof DamagedRowError || error instanceof ZodError || isUniqueConstraintError(error);
+  return error instanceof DamagedRowError || error instanceof ZodError || isConstraintError(error);
 }
 
 const isFailedWrite = (error: unknown): boolean => !isRowAtFault(error);

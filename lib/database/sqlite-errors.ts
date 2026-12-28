@@ -7,19 +7,38 @@
  * write applier can use one definition.
  */
 
+const codeOf = (err: unknown): string | null => {
+  const code = err && typeof err === 'object' ? (err as { code?: unknown }).code : null;
+  return typeof code === 'string' ? code : null;
+};
+
+/** The message of an error object: all that is left of a wrapped or re-thrown one. */
+const messageOf = (err: unknown): string => {
+  const message = err && typeof err === 'object' ? (err as { message?: unknown }).message : null;
+  return typeof message === 'string' ? message : '';
+};
+
 /**
- * True when `err` is a `better-sqlite3` constraint violation — either the
- * structured `code` (`SQLITE_CONSTRAINT_UNIQUE`, `SQLITE_CONSTRAINT_PRIMARYKEY`,
- * …) or the message a wrapped/re-thrown error carries.
+ * True when `err` says that a row with this unique or primary key is already
+ * there: "somebody else got here first".
  *
  * Recovering from one is only ever correct when the losing writer can resolve
  * the *winning* row afterwards — a find-or-create chokepoint, or the applier's
- * cross-job folder reconcile.
+ * cross-job folder reconcile. A NOT NULL, CHECK, foreign-key or trigger
+ * failure is not one: no other writer won, and there is no row to resolve to.
+ * For "is this row at fault?" ask {@link isConstraintError}.
  */
 export function isUniqueConstraintError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const code = (err as { code?: unknown }).code;
-  if (typeof code === 'string' && code.startsWith('SQLITE_CONSTRAINT')) return true;
-  const message = (err as { message?: unknown }).message;
-  return typeof message === 'string' && /UNIQUE constraint failed/i.test(message);
+  const code = codeOf(err);
+  if (code === 'SQLITE_CONSTRAINT_UNIQUE' || code === 'SQLITE_CONSTRAINT_PRIMARYKEY') return true;
+  return /UNIQUE constraint failed/i.test(messageOf(err));
+}
+
+/**
+ * True when `err` is a constraint of any kind refusing the row: the row is at
+ * fault, and not the write (a full disk, a locked file). For a caller that
+ * reports the row and goes on with the next one.
+ */
+export function isConstraintError(err: unknown): boolean {
+  return Boolean(codeOf(err)?.startsWith('SQLITE_CONSTRAINT')) || /\bconstraint failed\b/i.test(messageOf(err));
 }

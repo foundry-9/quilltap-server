@@ -1,7 +1,8 @@
 /**
- * The error the query translator throws for a filter or sort it cannot
- * translate correctly (a sort on a field that is not a column, a `$regex`
- * carrying an escaped string, an unknown operator).
+ * The error the query translator and the SQLite collection throw for a query
+ * they would answer wrongly: a field that is not a column, `undefined` as a
+ * filter value, an empty list as a value, a list where one value belongs, an
+ * unknown operator, a `$regex` carrying an escaped string, an `updateOne` whose filter matches two rows.
  *
  * It is a programming error, never "no rows": `safeQuery` rethrows it even
  * in fallback mode, so a repository's `[]` / `null` fallback can never hide a

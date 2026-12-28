@@ -6,7 +6,7 @@
  */
 
 import { z } from 'zod';
-import { Database as DatabaseType } from 'better-sqlite3';
+import { Database as DatabaseType, Statement } from 'better-sqlite3';
 import {
   DatabaseBackend,
   DatabaseCollection,
@@ -48,7 +48,15 @@ import {
   tearDownAndExit,
 } from '@/lib/process-lifecycle';
 import { generateDDL, classifySchemaColumns } from '../../schema-translator';
-import { buildSelectQuery, buildCountQuery, buildUpdateQuery, buildDeleteQuery } from './query-translator';
+import {
+  buildSelectQuery,
+  buildSelectIdsQuery,
+  buildCountQuery,
+  buildUpdateQuery,
+  buildDeleteQuery,
+  type TableColumns,
+} from './query-translator';
+import { QueryTranslationError } from '../../query-translation-error';
 import { documentToRow, blobToEmbedding } from './json-columns';
 import { parseJsonOr } from '@/lib/utils/safe-json';
 import { blobToText } from '@/lib/database/text-compression';
@@ -65,7 +73,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 /**
  * Each connection's table columns, read from `PRAGMA table_info` — the live
  * table, so a column a migration added outside the Zod schema counts. Used
- * to refuse a sort on a field that is not a column (refactor 4.13 §5.1).
+ * to refuse a filter, a sort or an update on a field that is not a column.
  * Cached per connection; a miss re-reads once, so a column added after the
  * first read is still found.
  */
@@ -84,20 +92,21 @@ function readTableColumns(db: DatabaseType, table: string): Set<string> {
 }
 
 /**
- * The column set to validate `sort` against, or undefined when there is no
- * sort to check. Re-reads the table once when a sort names a column the
- * cached set lacks.
+ * The live columns of one table, for one statement: a field the cached set
+ * lacks re-reads the table, once. A table with no columns is not there;
+ * nothing is refused for it, so that SQLite says `no such table`.
  */
-function sortColumnsFor(db: DatabaseType, table: string, options?: QueryOptions): Set<string> | undefined {
-  const fields = options?.sort ? Object.keys(options.sort) : [];
-  if (fields.length === 0) return undefined;
-  const cached = tableColumnCache.get(db)?.get(table);
-  if (cached && fields.every(f => cached.has(f))) return cached;
-  const fresh = readTableColumns(db, table);
-  if (fields.some(f => !fresh.has(f))) {
-    logger.debug('Sort names a field that is not a column', { table, fields });
-  }
-  return fresh;
+function liveColumns(db: DatabaseType, table: string): TableColumns {
+  let fresh: Set<string> | undefined;
+  return {
+    has(field: string): boolean {
+      if ((fresh ?? tableColumnCache.get(db)?.get(table))?.has(field)) return true;
+      fresh ??= readTableColumns(db, table);
+      if (fresh.size === 0 || fresh.has(field)) return true;
+      logger.debug('A query names a field that is not a column', { table, field });
+      return false;
+    },
+  };
 }
 
 /**
@@ -123,19 +132,34 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     this.compressedColumns = new Set(compressedColumns);
   }
 
+  // The synchronous bodies. A method that reads and then writes uses these and
+  // never the async ones: an await between its own statements would let
+  // another chain change the row in between.
+
+  private readOne(filter: QueryFilter, options?: QueryOptions): T | null {
+    const query = buildSelectQuery(this.name, filter, { ...options, limit: 1 }, this.jsonColumns, this.arrayColumns, liveColumns(this.db, this.name));
+    const row = this.db.prepare(query.sql).get(...query.params) as Record<string, unknown> | undefined;
+    return row ? this.hydrateRow(row) : null;
+  }
+
+  /** The ids of the first `limit` matching rows, without reading the rows. */
+  private readIds(filter: QueryFilter, limit: number): unknown[] {
+    const query = buildSelectIdsQuery(this.name, filter, limit, this.jsonColumns, this.arrayColumns, liveColumns(this.db, this.name));
+    return (this.db.prepare(query.sql).all(...query.params) as Array<{ id: unknown }>).map((row) => row.id);
+  }
+
+  /** Update every matching row; the number changed. */
+  private runUpdate(filter: QueryFilter, update: UpdateSpec<T>): number {
+    const query = buildUpdateQuery(this.name, filter, update as UpdateSpec<unknown>, this.jsonColumns, this.arrayColumns, this.blobColumns, this.compressedColumns, liveColumns(this.db, this.name));
+    return this.db.prepare(query.sql).run(...query.params).changes;
+  }
+
   /**
    * Find a single document
    */
   async findOne(filter: TypedQueryFilter<T>, options?: QueryOptions): Promise<T | null> {
     try {
-      const query = buildSelectQuery(this.name, filter as QueryFilter, { ...options, limit: 1 }, this.jsonColumns, this.arrayColumns, sortColumnsFor(this.db, this.name, options));
-      const row = this.db.prepare(query.sql).get(...query.params) as Record<string, unknown> | undefined;
-
-      if (!row) {
-        return null;
-      }
-
-      return this.hydrateRow(row);
+      return this.readOne(filter as QueryFilter, options);
     } catch (error) {
       logger.error('SQLite findOne error', {
         table: this.name,
@@ -150,7 +174,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
    */
   async find(filter: TypedQueryFilter<T>, options?: QueryOptions): Promise<T[]> {
     try {
-      const query = buildSelectQuery(this.name, filter as QueryFilter, options, this.jsonColumns, this.arrayColumns, sortColumnsFor(this.db, this.name, options));
+      const query = buildSelectQuery(this.name, filter as QueryFilter, options, this.jsonColumns, this.arrayColumns, liveColumns(this.db, this.name));
       const rows = this.db.prepare(query.sql).all(...query.params) as Record<string, unknown>[];
 
       return rows.map(row => this.hydrateRow(row));
@@ -205,23 +229,31 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
       const insertedIds: string[] = [];
       // A legacy owner column no schema declares is filled here (lib/database/legacy-owner-columns.ts).
       const stampOwner = needsLegacyOwner(this.db, this.name);
-      const firstDoc = withLegacyOwner(documents[0] as Record<string, unknown>, this.name, stampOwner);
-      const columns = Object.keys(documentToRow(firstDoc, Array.from(this.jsonColumns), this.blobColumns, this.compressedColumns));
-      const placeholders = columns.map(() => '?').join(', ');
 
-      const sql = `INSERT INTO "${this.name}" (${columns.map(c => `"${c}"`).join(', ')}) VALUES (${placeholders})`;
-      const stmt = this.db.prepare(sql);
+      // One statement for each set of keys the rows have, and every value bound
+      // by its column's name: a row may lack an optional key another one has.
+      const statements = new Map<string, Statement>();
+      const insertRow = (row: Record<string, unknown>): void => {
+        const columns = Object.keys(row).sort();
+        const list = columns.map(c => `"${c}"`).join(', ');
+        let stmt = statements.get(list);
+        if (!stmt) {
+          stmt = this.db.prepare(`INSERT INTO "${this.name}" (${list}) VALUES (${columns.map(() => '?').join(', ')})`);
+          statements.set(list, stmt);
+        }
+        stmt.run(...columns.map(c => row[c]));
+      };
 
       const insertAll = this.db.transaction((docs: T[]) => {
         for (const document of docs) {
           const doc = withLegacyOwner(document as Record<string, unknown>, this.name, stampOwner);
-          const row = documentToRow(doc, Array.from(this.jsonColumns), this.blobColumns, this.compressedColumns);
-          stmt.run(...Object.values(row));
+          insertRow(documentToRow(doc, Array.from(this.jsonColumns), this.blobColumns, this.compressedColumns));
           insertedIds.push(doc.id as string);
         }
       });
 
       insertAll(documents);
+      logger.debug('SQLite insertMany', { table: this.name, rows: insertedIds.length, keySets: statements.size });
       return { insertedIds, acknowledged: true };
     } catch (error) {
       logger.error('SQLite insertMany error', {
@@ -233,22 +265,26 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
   }
 
   /**
-   * Update a single document
+   * Update a single document. A filter that matches two rows is refused
+   * before anything is written: it does not say which one is meant.
    */
   async updateOne(filter: TypedQueryFilter<T>, update: UpdateSpec<T>): Promise<UpdateResult> {
     try {
-      // First, check if document exists
-      const existing = await this.findOne(filter);
-      if (!existing) {
+      const matched = this.readIds(filter as QueryFilter, 2);
+      if (matched.length === 0) {
         return { matchedCount: 0, modifiedCount: 0, acknowledged: true };
       }
+      if (matched.length > 1) {
+        throw new QueryTranslationError(
+          `updateOne on "${this.name}" matches more than one row (filter on ${Object.keys(filter).join(', ')}); nothing was written`
+        );
+      }
 
-      const query = buildUpdateQuery(this.name, filter as QueryFilter, update as UpdateSpec<unknown>, this.jsonColumns, this.arrayColumns, this.blobColumns, this.compressedColumns);
-      const result = this.db.prepare(query.sql).run(...query.params);
+      const changes = this.runUpdate(filter as QueryFilter, update);
 
       return {
-        matchedCount: result.changes > 0 ? 1 : 0,
-        modifiedCount: result.changes,
+        matchedCount: changes > 0 ? 1 : 0,
+        modifiedCount: changes,
         acknowledged: true,
       };
     } catch (error) {
@@ -265,12 +301,11 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
    */
   async updateMany(filter: TypedQueryFilter<T>, update: UpdateSpec<T>): Promise<UpdateResult> {
     try {
-      const query = buildUpdateQuery(this.name, filter as QueryFilter, update as UpdateSpec<unknown>, this.jsonColumns, this.arrayColumns, this.blobColumns, this.compressedColumns);
-      const result = this.db.prepare(query.sql).run(...query.params);
+      const changes = this.runUpdate(filter as QueryFilter, update);
 
       return {
-        matchedCount: result.changes,
-        modifiedCount: result.changes,
+        matchedCount: changes,
+        modifiedCount: changes,
         acknowledged: true,
       };
     } catch (error) {
@@ -288,21 +323,16 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
   async findOneAndUpdate(
     filter: TypedQueryFilter<T>,
     update: UpdateSpec<T>,
-    options?: { returnDocument?: 'before' | 'after'; upsert?: boolean; sort?: import('../../interfaces').SortSpec }
+    options?: { returnDocument?: 'before' | 'after'; sort?: import('../../interfaces').SortSpec }
   ): Promise<T | null> {
     try {
       const returnAfter = options?.returnDocument !== 'before';
 
       // Always find the document first to get its ID
       // This is needed for returnDocument: 'after' since the filter may not match post-update
-      const before = await this.findOne(filter, options?.sort ? { sort: options.sort } : undefined);
+      const before = this.readOne(filter as QueryFilter, options?.sort ? { sort: options.sort } : undefined);
 
       if (!before) {
-        if (options?.upsert) {
-          // Document doesn't exist and upsert is requested
-          // This is a simplified implementation - full upsert would need more logic
-          logger.warn('Upsert not fully implemented for findOneAndUpdate');
-        }
         return null;
       }
 
@@ -310,17 +340,14 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
       const docId = doc.id;
 
       // Perform the update using the document's ID for precision
-      const updateQuery = buildUpdateQuery(this.name, { id: docId } as QueryFilter, update as UpdateSpec<unknown>, this.jsonColumns, this.arrayColumns, this.blobColumns, this.compressedColumns);
-      const result = this.db.prepare(updateQuery.sql).run(...updateQuery.params);
-
-      if (result.changes === 0) {
+      if (this.runUpdate({ id: docId } as QueryFilter, update) === 0) {
         return null;
       }
 
       // Return the appropriate document
       if (returnAfter) {
         // Find by ID since the original filter may no longer match after update
-        return await this.findOne({ id: docId } as TypedQueryFilter<T>);
+        return this.readOne({ id: docId } as QueryFilter);
       }
 
       return before;
@@ -339,15 +366,14 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
   async deleteOne(filter: TypedQueryFilter<T>): Promise<DeleteResult> {
     try {
       // First find the document to ensure we only delete one
-      const existing = await this.findOne(filter);
-      if (!existing) {
+      const [id] = this.readIds(filter as QueryFilter, 1);
+      if (id === undefined) {
         return { deletedCount: 0, acknowledged: true };
       }
 
       // Delete by the document's ID
-      const doc = existing as Record<string, unknown>;
       const sql = `DELETE FROM "${this.name}" WHERE "id" = ?`;
-      const result = this.db.prepare(sql).run(doc.id);
+      const result = this.db.prepare(sql).run(id);
       return {
         deletedCount: result.changes,
         acknowledged: true,
@@ -366,7 +392,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
    */
   async deleteMany(filter: TypedQueryFilter<T>): Promise<DeleteResult> {
     try {
-      const query = buildDeleteQuery(this.name, filter as QueryFilter, this.jsonColumns, this.arrayColumns);
+      const query = buildDeleteQuery(this.name, filter as QueryFilter, this.jsonColumns, this.arrayColumns, liveColumns(this.db, this.name));
       const result = this.db.prepare(query.sql).run(...query.params);
 
       return {
@@ -387,7 +413,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
    */
   async countDocuments(filter?: TypedQueryFilter<T>): Promise<number> {
     try {
-      const query = buildCountQuery(this.name, (filter || {}) as QueryFilter, this.jsonColumns, this.arrayColumns);
+      const query = buildCountQuery(this.name, (filter ?? {}) as QueryFilter, this.jsonColumns, this.arrayColumns, liveColumns(this.db, this.name));
 
       const result = this.db.prepare(query.sql).get(...query.params) as { count: number };
 

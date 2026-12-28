@@ -72,6 +72,8 @@ CREATE TABLE "chat_messages" (
   "role" TEXT,
   "content" TEXT,
   "attachments" TEXT DEFAULT '[]',
+  "systemSender" TEXT,
+  "customAnnouncer" TEXT,
   "createdAt" TEXT NOT NULL
 );
 `;

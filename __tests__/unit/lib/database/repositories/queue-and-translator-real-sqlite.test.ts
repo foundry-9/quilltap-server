@@ -13,6 +13,8 @@
  *     it embedded (a re-render in between must not get the old vector).
  *   - A sort on a field that is not a column throws instead of returning
  *     unsorted rows, and `safeQuery`'s fallback does not hide it.
+ *   - Refactor 5.1 S3.P3: a filter, update or insert that would be answered
+ *     wrongly without failing is refused instead.
  */
 
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
@@ -51,7 +53,10 @@ jest.mock('@/lib/database/manager', () => {
 import { BackgroundJobsRepository } from '@/lib/database/repositories/background-jobs.repository';
 import { MemoriesRepository } from '@/lib/database/repositories/memories.repository';
 import { ConversationChunksRepository } from '@/lib/database/repositories/conversation-chunks.repository';
+import { SQLiteCollection } from '@/lib/database/backends/sqlite/backend';
+import type { TypedQueryFilter, UpdateSpec } from '@/lib/database/interfaces';
 import { QueryTranslationError } from '@/lib/database/query-translation-error';
+import { safeQuery } from '@/lib/database/repositories/safe-query';
 import { embeddedMemoryHash, embeddedTextHash } from '@/lib/database/embedded-text-hash';
 
 // The jest moduleNameMapper mocks bare `better-sqlite3`; require the real
@@ -322,5 +327,204 @@ describe('a memory vector is conditional on the memory it was made from (#907)',
     const memory = await embedded(repo);
     await repo.updateForCharacter(HOLDER, memory.id, { content: 'Rewritten.', embedding: new Float32Array([0, 1]) });
     expect(await vectorOf(repo, memory.id)).toEqual([0, 1]);
+  });
+});
+
+describe('the filter layer refuses what it would answer wrongly', () => {
+  type Row = { id: string; name: string | null; n: number; tags: string[]; seats: Array<{ seatId?: string | null }>; note?: string };
+  type Filter = TypedQueryFilter<Row>;
+  let lamps: SQLiteCollection<Row>;
+
+  const idsLeft = () => (mockDb.prepare('SELECT id FROM lamps ORDER BY id').all() as Array<{ id: string }>).map(r => r.id);
+  const found = async (filter: unknown) => (await lamps.find(filter as Filter)).map(r => r.id).sort();
+  const row = (id: string, extra: Partial<Row> = {}): Row => ({ id, name: 'brass', n: 0, tags: [], seats: [], ...extra });
+
+  beforeEach(async () => {
+    mockDb.exec('CREATE TABLE lamps (id TEXT PRIMARY KEY, name TEXT, n INTEGER, tags TEXT, seats TEXT, note TEXT)');
+    lamps = new SQLiteCollection<Row>(mockDb, 'lamps', ['tags', 'seats'], ['seats']);
+    await lamps.insertOne(row('a', { tags: ['lit'], seats: [{ seatId: 's1' }] }));
+    await lamps.insertOne(row('b', { seats: [{ seatId: null }] }));
+    await lamps.insertOne(row('c', { name: null }));
+  });
+
+  describe('undefined as a filter value', () => {
+    it.each<[string, unknown]>([
+      ['the value', { name: undefined }],
+      ['beside a good field', { id: 'a', name: undefined }],
+      ['an operand', { name: { $eq: undefined } }],
+      ['a $ne operand', { name: { $ne: undefined } }],
+      ['a range operand', { n: { $lt: undefined } }],
+      ['an $exists operand', { name: { $exists: undefined } }],
+      ['an $in list', { name: { $in: ['tin', undefined] } }],
+      ['a $nin list', { name: { $nin: ['tin', undefined] } }],
+      ['inside $or', { $or: [{ id: 'a' }, { name: undefined }] }],
+      ['inside $and', { $and: [{ name: undefined }] }],
+      ['inside $not', { $not: { name: undefined } }],
+      ['the value of $or', { $or: undefined }],
+      ['a branch of $or', { $or: [undefined] }],
+      ['a field of an object list', { 'seats.seatId': undefined }],
+      ['the whole filter', undefined],
+    ])('%s: the read and the delete are refused, and nothing is deleted', async (_where, filter) => {
+      await expect(lamps.find(filter as Filter)).rejects.toThrow(QueryTranslationError);
+      await expect(lamps.deleteMany(filter as Filter)).rejects.toThrow(QueryTranslationError);
+      expect(idsLeft()).toEqual(['a', 'b', 'c']);
+    });
+
+    it('names the table and the field', async () => {
+      await expect(lamps.find({ name: undefined } as Filter)).rejects.toThrow(/lamps.*"name"/);
+    });
+
+    it('null is still a null test, and a count with no filter still counts every row', async () => {
+      expect(await found({ name: null })).toEqual(['c']);
+      expect(await found({ name: { $in: ['tin', null] } })).toEqual(['c']);
+      expect(await lamps.countDocuments()).toBe(3);
+    });
+  });
+
+  it('an empty $or matches no row, on a delete as well', async () => {
+    expect(await found({ $or: [] })).toEqual([]);
+    expect((await lamps.deleteMany({ $or: [] })).deletedCount).toBe(0);
+    expect(await found({ $or: [{ id: 'a' }, { id: 'c' }] })).toEqual(['a', 'c']);
+  });
+
+  it('an empty list as a value is refused; an empty $in still matches no row', async () => {
+    await expect(lamps.find({ tags: [] })).rejects.toThrow(QueryTranslationError);
+    await expect(lamps.deleteMany({ tags: [] })).rejects.toThrow(QueryTranslationError);
+    expect(idsLeft()).toHaveLength(3);
+    expect(await found({ tags: ['lit'] })).toEqual(['a']);
+    expect(await found({ id: { $in: [] } })).toEqual([]);
+  });
+
+  // Every one of these matched each row, matched none, or failed in the driver
+  // with an error a repository's fallback turns into "no rows".
+  it.each<[string, unknown]>([
+    ['an empty list against a field of an object list', { 'seats.seatId': [] }],
+    ['a list against a field of an object list', { 'seats.seatId': ['s1'] }],
+    ['$eq [] against a field of an object list', { 'seats.seatId': { $eq: [] } }],
+    ['$ne [] against a field of an object list', { 'seats.seatId': { $ne: [] } }],
+    ['a list inside $in against a field of an object list', { 'seats.seatId': { $in: [['s1']] } }],
+    ['$in with no list against a field of an object list', { 'seats.seatId': { $in: 's1' } }],
+    ['$eq []', { name: { $eq: [] } }],
+    ['$eq [] on a list column', { tags: { $eq: [] } }],
+    ['$eq with a list', { name: { $eq: ['brass'] } }],
+    ['$ieq []', { name: { $ieq: [] } }],
+    ['$ne []', { name: { $ne: [] } }],
+    ['$gt []', { n: { $gt: [] } }],
+    ['$gte []', { n: { $gte: [] } }],
+    ['$lt []', { n: { $lt: [] } }],
+    ['$lte []', { n: { $lte: [] } }],
+    ['$like []', { name: { $like: [] } }],
+    ['$regex []', { name: { $regex: [] } }],
+    ['an object as a value', { name: {} }],
+    ['a Date as an operand', { name: { $lt: new Date(0) } }],
+    ['$in with no list', { name: { $in: 'brass' } }],
+    ['$nin with no list', { name: { $nin: 'x' } }],
+    ['$nin with null', { name: { $nin: null } }],
+    ['a list inside $in', { name: { $in: [['brass']] } }],
+    ['a list inside $in on a list column', { tags: { $in: [['lit']] } }],
+    ['$nin on a list column', { tags: { $nin: ['lit'] } }],
+    ['a list against a plain column', { name: ['brass'] }],
+    ['a list against a nested field', { 'tags.x': ['a'] }],
+    ['a list holding something other than text', { tags: [1] }],
+    ['an empty $expr', { $expr: {} }],
+    ['two comparisons in one $expr', { $expr: { $eq: ['$n', '$n'], $lt: ['$n', '$n'] } }],
+  ])('%s is refused, and a fallback does not hide it', async (_what, filter) => {
+    await expect(safeQuery(() => lamps.find(filter as Filter), 'lamps', {}, [])).rejects.toThrow(QueryTranslationError);
+    await expect(safeQuery(() => lamps.deleteMany(filter as Filter), 'lamps', {}, null)).rejects.toThrow(QueryTranslationError);
+    expect(idsLeft()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('an empty $in and $nin keep their meaning, and a boolean is bound as SQLite stores it', async () => {
+    expect(await found({ 'seats.seatId': { $in: [] } })).toEqual([]);
+    expect(await found({ name: { $nin: [] } })).toEqual(['a', 'b', 'c']);
+    mockDb.exec(`UPDATE lamps SET seats = '[{"taken":true}]', tags = '[true]' WHERE id = 'c'`);
+    expect(await found({ 'seats.taken': true })).toEqual(['c']);
+    expect(await found({ 'seats.taken': { $in: [true] } })).toEqual(['c']);
+    expect(await found({ tags: { $in: [true] } })).toEqual(['c']);
+  });
+
+  describe('a field that is not a column', () => {
+    it.each<[string, () => Promise<unknown>]>([
+      ['a find', () => lamps.find({ nmae: 'brass' } as unknown as Filter)],
+      ['a count', () => lamps.countDocuments({ nmae: 'brass' } as unknown as Filter)],
+      ['a nested field of no column', () => lamps.find({ 'payload.chatId': 'x' } as unknown as Filter)],
+      ['a nested field of a plain column', () => lamps.find({ 'name.first': 'x' } as unknown as Filter)],
+      ['inside $or', () => lamps.find({ $or: [{ id: 'a' }, { nmae: 'x' }] } as unknown as Filter)],
+      ['inside $expr', () => lamps.find({ $expr: { $lt: ['$n', '$maxN'] } } as unknown as Filter)],
+      ['an unknown logical operator', () => lamps.find({ $nor: [{ id: 'a' }] } as unknown as Filter)],
+      ['a delete', () => lamps.deleteMany({ nmae: 'brass' } as unknown as Filter)],
+      ['a $set', () => lamps.updateMany({ id: 'a' }, { $set: { nmae: 'tin' } } as unknown as UpdateSpec<Row>)],
+      ['a plain update', () => lamps.updateOne({ id: 'a' }, { nmae: 'tin' } as unknown as UpdateSpec<Row>)],
+      ['an $inc', () => lamps.findOneAndUpdate({ id: 'a' }, { $inc: { count: 1 } } as unknown as UpdateSpec<Row>)],
+      ['a field beside an operator', () => lamps.updateMany({ id: 'a' }, { $set: { n: 1 }, name: 'tin' } as unknown as UpdateSpec<Row>)],
+      ['an unknown update operator', () => lamps.updateMany({ id: 'a' }, { $set: { n: 1 }, $max: { n: 2 } } as unknown as UpdateSpec<Row>)],
+    ])('%s is refused, and a fallback does not hide it', async (_what, run) => {
+      await expect(safeQuery(run, 'lamps', {}, 'the fallback')).rejects.toThrow(QueryTranslationError);
+      expect(idsLeft()).toHaveLength(3);
+    });
+
+    it('a column added after the first read is found', async () => {
+      expect(await found({ name: 'brass' })).toEqual(['a', 'b']);
+      mockDb.exec("ALTER TABLE lamps ADD COLUMN wick TEXT DEFAULT 'flat'");
+      expect(await found({ wick: 'flat' })).toEqual(['a', 'b', 'c']);
+    });
+
+    it('a table that is not there is still the database error, not a refused filter', async () => {
+      const gone = new SQLiteCollection<Row>(mockDb, 'gone');
+      await expect(gone.find({ name: 'brass' }, { sort: { name: 1 } })).rejects.toThrow('no such table: gone');
+    });
+  });
+
+  it.each<[string, unknown]>([
+    ['null', { 'seats.seatId': null }],
+    ['$eq null', { 'seats.seatId': { $eq: null } }],
+    ['$ne null', { 'seats.seatId': { $ne: null } }],
+    ['a null in $in', { 'seats.seatId': { $in: ['s1', null] } }],
+  ])('%s against a field of an object list is refused', async (_what, filter) => {
+    await expect(lamps.find(filter as Filter)).rejects.toThrow(QueryTranslationError);
+    expect(await found({ 'seats.seatId': 's1' })).toEqual(['a']);
+  });
+
+  it('updateOne refuses a filter that matches two rows, before it writes', async () => {
+    await expect(
+      safeQuery(() => lamps.updateOne({ name: 'brass' }, { $set: { n: 9 } }), 'lamps', {}, null),
+    ).rejects.toThrow(/lamps.*more than one row/);
+    expect(mockDb.prepare('SELECT COUNT(*) AS c FROM lamps WHERE n = 9').get()).toEqual({ c: 0 });
+
+    expect(await lamps.updateOne({ name: null }, { $set: { n: 9 } })).toMatchObject({ matchedCount: 1, modifiedCount: 1 });
+    expect(await lamps.updateOne({ id: 'nobody' }, { $set: { n: 9 } })).toMatchObject({ matchedCount: 0, modifiedCount: 0 });
+  });
+
+  it('insertMany puts every value in its own column when the rows have different keys', async () => {
+    const { insertedIds } = await lamps.insertMany([
+      row('d', { note: 'trimmed' }),
+      row('e'),
+      { note: 'smoking', id: 'f', seats: [], tags: [], n: 3, name: 'tin' },
+    ]);
+    expect(insertedIds).toEqual(['d', 'e', 'f']);
+    expect(mockDb.prepare("SELECT id, name, n, note FROM lamps WHERE id IN ('d', 'e', 'f') ORDER BY id").all()).toEqual([
+      { id: 'd', name: 'brass', n: 0, note: 'trimmed' },
+      { id: 'e', name: 'brass', n: 0, note: null },
+      { id: 'f', name: 'tin', n: 3, note: 'smoking' },
+    ]);
+  });
+
+  it('insertMany stores none of its rows when a later one fails', async () => {
+    await expect(lamps.insertMany([row('d', { note: 'trimmed' }), row('a')])).rejects.toThrow('UNIQUE constraint failed');
+    expect(idsLeft()).toEqual(['a', 'b', 'c']);
+  });
+
+  // Each reads first and writes second. A wait between the two let another
+  // chain change the row, so the write landed on something it had not read.
+  it.each<[string, () => Promise<unknown>]>([
+    ['updateOne', () => lamps.updateOne({ id: 'a', name: 'brass' }, { $set: { n: 1 } })],
+    ['findOneAndUpdate', () => lamps.findOneAndUpdate({ id: 'a', name: 'brass' }, { $set: { n: 1 } }, { returnDocument: 'before' })],
+    ['deleteOne', () => lamps.deleteOne({ id: 'a', name: 'brass' })],
+  ])('%s has finished before anything else can run', async (_what, run) => {
+    const changesBefore = mockDb.prepare('SELECT total_changes() AS c').get() as { c: number };
+    const pending = run();
+    const changesNow = mockDb.prepare('SELECT total_changes() AS c').get() as { c: number };
+    expect(changesNow.c).toBe(changesBefore.c + 1);
+    await pending;
   });
 });

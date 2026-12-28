@@ -109,6 +109,23 @@ interface DatabaseCollection<T> {
 }
 ```
 
+What a filter or an update may hold is checked before any SQL runs. A `QueryTranslationError` names the table and the field, and a repository's fallback never hides it:
+
+| Shape | Answer |
+|---|---|
+| `undefined` as a value, at any depth, or as the whole filter | refused; `null` is the null test, `{}` is every row |
+| `{ $or: [] }`, `{ field: { $in: [] } }` | no row |
+| `{ field: [] }`, a field of an object list included | refused |
+| A list, an object or a `Date` as the operand of `$eq`, `$ieq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, or inside an `$in` list | refused; pass a date as its ISO string |
+| `$in` or `$nin` without a list; `$nin` on a JSON column | refused |
+| A list against a column that holds no list, or against a nested field of a JSON column | refused |
+| A list whose items are not text; `$like` or `$regex` with something other than text | refused |
+| `$expr` with no comparison, or more than one | refused |
+| A field that is not a column, in a filter, a sort or an update | refused; the columns are read from the live table |
+| `null` against a field of an object list (`participants.characterId`) | refused |
+| `updateOne` whose filter matches two rows | refused before anything is written |
+| `insertMany` rows with different keys | one statement for each set of keys, in one transaction |
+
 ### SQLite Capabilities
 
 SQLite provides the following capabilities for Quilltap:

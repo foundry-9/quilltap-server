@@ -44,16 +44,9 @@ describe('SQLite Query Translator', () => {
         expect(result.params).toEqual([]);
       });
 
-      it('should return "1" for undefined filter', () => {
-        const result = translateFilter(undefined as unknown as QueryFilter);
-        expect(result.sql).toBe('1');
-        expect(result.params).toEqual([]);
-      });
-
-      it('should return "1" for null filter', () => {
-        const result = translateFilter(null as unknown as QueryFilter);
-        expect(result.sql).toBe('1');
-        expect(result.params).toEqual([]);
+      it('should refuse a missing filter', () => {
+        expect(() => translateFilter(undefined as unknown as QueryFilter)).toThrow(QueryTranslationError);
+        expect(() => translateFilter(null as unknown as QueryFilter)).toThrow(QueryTranslationError);
       });
     });
 
@@ -93,10 +86,8 @@ describe('SQLite Query Translator', () => {
         expect(result.params).toEqual([]);
       });
 
-      it('should handle undefined value filter', () => {
-        const result = translateFilter({ name: undefined });
-        expect(result.sql).toBe('"name" IS NULL');
-        expect(result.params).toEqual([]);
+      it('should refuse an undefined value', () => {
+        expect(() => translateFilter({ name: undefined })).toThrow(QueryTranslationError);
       });
 
       it('should handle null in multi-field filter', () => {
@@ -136,15 +127,11 @@ describe('SQLite Query Translator', () => {
         expect(translateFilter({ status: { $nin: [null] } })).toEqual({ sql: '"status" IS NOT NULL', params: [] });
       });
 
-      it('should test a nested array-column field for null without a bound parameter', () => {
+      it('should refuse null against a nested array-column field, in every spelling', () => {
         const arrayColumns = new Set(['participants']);
-        const eq = translateFilter({ 'participants.characterId': { $eq: null } }, new Set(), arrayColumns);
-        expect(eq.sql).toContain(`json_extract(value, '$.characterId') IS NULL`);
-        expect(eq.params).toEqual([]);
-
-        const ne = translateFilter({ 'participants.characterId': { $ne: null } }, new Set(), arrayColumns);
-        expect(ne.sql).toMatch(/^NOT EXISTS/);
-        expect(ne.params).toEqual([]);
+        for (const value of [null, { $eq: null }, { $ne: null }, { $in: ['c1', null] }]) {
+          expect(() => translateFilter({ 'participants.characterId': value }, new Set(), arrayColumns)).toThrow(QueryTranslationError);
+        }
       });
 
       it('should bind exactly the match parameters for a nested array-column $ne', () => {
@@ -400,7 +387,7 @@ describe('SQLite Query Translator', () => {
       it('should handle empty $or array', () => {
         const filter: QueryFilter = { $or: [] };
         const result = translateFilter(filter);
-        expect(result.sql).toBe('1');
+        expect(result.sql).toBe('0');
         expect(result.params).toEqual([]);
       });
     });
@@ -1201,8 +1188,6 @@ describe('SQLite Query Translator', () => {
       ['$in with null', { status: { $in: ['a', null] } }, ['a', 'n']],
       ['$nin keeps null rows', { status: { $nin: ['a'] } }, ['b', 'n']],
       ['$nin naming null', { status: { $nin: ['a', null] } }, ['b']],
-      ['nested $eq: null', { 'participants.characterId': { $eq: null } }, ['b']],
-      ['nested $ne: null', { 'participants.characterId': { $ne: null } }, ['a', 'n']],
       ['nested $ne: value', { 'participants.characterId': { $ne: 'c1' } }, ['n']],
     ])('%s', (_label, filter, expected) => {
       expect(ids(filter)).toEqual(expected);

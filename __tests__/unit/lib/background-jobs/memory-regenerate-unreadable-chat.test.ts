@@ -52,7 +52,10 @@ jest.mock('@/lib/database/manager', () => {
   return {
     ensureCollection: jest.fn(async (name: string, schema: z.ZodType) => {
       mockSchemas.set(name, schema);
+      const isNew = mockDb.prepare('SELECT 1 FROM sqlite_master WHERE name = ?').get(name) === undefined;
       for (const sql of generateDDL(name, schema)) mockDb.exec(sql);
+      // A column only the migrations make; saving a line counts it up.
+      if (name === 'chats' && isNew) mockDb.exec('ALTER TABLE chats ADD COLUMN transcriptVersion INTEGER DEFAULT 0');
     }),
     registerBlobColumns: jest.fn(),
     registerCompressedColumns: jest.fn(),

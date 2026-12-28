@@ -29,10 +29,10 @@ export interface ComparisonCondition {
   /** Case-insensitive equality (ASCII NOCASE). Use for filesystem paths and similar identifiers. */
   $ieq?: unknown;
   $ne?: unknown;
-  $gt?: number | string | Date;
-  $gte?: number | string | Date;
-  $lt?: number | string | Date;
-  $lte?: number | string | Date;
+  $gt?: number | string;
+  $gte?: number | string;
+  $lt?: number | string;
+  $lte?: number | string;
   $in?: unknown[];
   $nin?: unknown[];
   $exists?: boolean;
@@ -54,6 +54,12 @@ export interface ComparisonCondition {
  * When parameterized with an entity type T, only allows fields that exist on T.
  * Supports nested field access with dot notation via explicit cast for
  * fields not directly on T (e.g., 'participants.characterId').
+ *
+ * What the types let through and the translator refuses, with a
+ * `QueryTranslationError`: `undefined` at any depth, an empty list as a
+ * value, a list or an object where one value belongs, an `$in` or `$nin`
+ * without a list, a field that is not a column of the table, and `null`
+ * against a field of an object list.
  *
  * The default parameter (Record<string, unknown>) provides backward compatibility
  * so that unparameterized `QueryFilter` accepts any field name.
@@ -266,12 +272,13 @@ export interface DatabaseCollection<T = unknown> {
   insertOne(document: T): Promise<InsertResult>;
 
   /**
-   * Insert multiple documents
+   * Insert multiple documents, all of them or none
    */
   insertMany(documents: T[]): Promise<{ insertedIds: string[]; acknowledged: boolean }>;
 
   /**
-   * Update a single document
+   * Update a single document. Throws, and writes nothing, when the filter
+   * matches more than one.
    */
   updateOne(filter: TypedQueryFilter<T>, update: UpdateSpec<T>): Promise<UpdateResult>;
 
@@ -286,7 +293,7 @@ export interface DatabaseCollection<T = unknown> {
   findOneAndUpdate(
     filter: TypedQueryFilter<T>,
     update: UpdateSpec<T>,
-    options?: { returnDocument?: 'before' | 'after'; upsert?: boolean; sort?: SortSpec }
+    options?: { returnDocument?: 'before' | 'after'; sort?: SortSpec }
   ): Promise<T | null>;
 
   /**
