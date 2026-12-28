@@ -35,7 +35,8 @@ export const ALL_SEARCH_TYPES: SearchType[] = [
  * 1 — a name or title that contains the query;
  * 2 — a body (description, message, memory, document text) that contains the query;
  *     a document's path ranks 1 with its name (`searchDocumentText`);
- * 3 — a body matched by token only (a message search hit without the literal phrase).
+ * 3 — a body matched by token only (a message search hit without the literal phrase),
+ *     or a memory whose content contains the query and whose summary does not.
  */
 export type MatchPriority = 0 | 1 | 2 | 3
 

@@ -22,6 +22,7 @@
  */
 
 import type { ChatTurnMode } from '@/lib/schemas/storyteller.types';
+import type { ChatType } from '@/lib/schemas/chat.types';
 import { TaggableBaseRepository, CreateOptions } from './base.repository';
 import { strictRepositoryFailuresActive } from './strict-failures';
 import {
@@ -44,7 +45,8 @@ import { ChatImpersonationOps } from './chats-impersonation.ops';
 import { ChatTokenTrackingOps, CHAT_USAGE_AGGREGATE_FIELDS } from './chats-tokens.ops';
 import type { UsageTally } from '@/lib/llm/profile-usage';
 import { ChatMessagesOps, ChatMessageRowSchema } from './chats-messages.ops';
-import { ChatSearchReplaceOps, type GlobalMessageSearchFilters, type GlobalMessageSearchHit, type MessageReplaceOptions, type FindChatIdsWithMessageTextOptions } from './chats-search.ops';
+import { ChatSearchReplaceOps, exceptChatTypesSql, type GlobalSearchChat, type GlobalMessageSearchFilters, type GlobalMessageSearchHit, type MessageReplaceOptions, type FindChatIdsWithMessageTextOptions } from './chats-search.ops';
+import { countRowsByTagIds } from './tag-counts';
 import type { MessageReplaceCounts } from '@/lib/search-replace/message-plan';
 import { getRepositories } from '@/lib/repositories/locator';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -997,6 +999,23 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     options?: MessageReplaceOptions
   ): Promise<MessageReplaceCounts> {
     return this.searchOps.replaceInMessages(chatId, searchText, replaceText, options);
+  }
+
+  /** The chats global search lists, without their heavy columns. Throws on a failed read. */
+  async listForGlobalSearch(): Promise<GlobalSearchChat[]> {
+    return this.searchOps.listForGlobalSearch();
+  }
+
+  /**
+   * How many chats carry each tag, leaving out chats of `exceptTypes`. A tag
+   * no counted chat carries is absent from the map. Throws on a failed read.
+   */
+  async countByTagIds(
+    tagIds: readonly string[],
+    options: { exceptTypes?: readonly ChatType[] } = {},
+  ): Promise<Map<string, number>> {
+    const { exceptTypes = [] } = options;
+    return countRowsByTagIds('chats', tagIds, exceptTypes.length > 0 ? exceptChatTypesSql(exceptTypes) : undefined);
   }
 
   async searchMessagesGlobal(

@@ -134,13 +134,18 @@ export function isModerationExemptChatType(chatType: string | null | undefined):
 }
 
 /**
- * Whether global search lists a chat of this type (by title, and its
- * messages). Calliope's theme conversations belong to a draft and are found
- * from the theme editor, never as chats: false for `'calliope'` only. The
- * other types are listed as they always were.
+ * The chat types global search does not list, neither by title nor by their
+ * messages. Calliope's theme conversations belong to a draft and are found
+ * from the theme editor, never as chats.
+ */
+export const CHAT_TYPES_OUTSIDE_GLOBAL_SEARCH: readonly ChatType[] = ['calliope'];
+
+/**
+ * Whether global search lists a chat of this type: every type (and a chat
+ * with none) but {@link CHAT_TYPES_OUTSIDE_GLOBAL_SEARCH}.
  */
 export function isListedInGlobalSearch(chatType: string | null | undefined): boolean {
-  return chatType !== 'calliope';
+  return !CHAT_TYPES_OUTSIDE_GLOBAL_SEARCH.some((type) => type === chatType);
 }
 
 /**

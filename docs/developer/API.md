@@ -1454,11 +1454,12 @@ Built-in tools come from `BUILT_IN_TOOL_PICKER` (`lib/tools/tool-picker.ts`): ev
 
 - `q` needs at least 2 characters (`400` otherwise). `types` is comma-separated from `chats`, `characters`, `documents`, `tags`, `messages`, `memories`; unknown names are ignored and an empty list searches all. `perType` defaults to 5, clamped to 1–50. `offset` is allowed only when exactly one type is searched; otherwise any `offset` is `400`.
 - `groups` has one entry per type with at least one match, in the fixed order above (`ALL_SEARCH_TYPES`). Each group's `results` hold at most `perType` from `offset`; `total` counts every match of that type and `hasMore` says more follow. `totalCount` and `countsByType` count the whole match set.
-- `matchPriority`: `0` a name or title equal to the query, `1` a name or title containing it, `2` a body (description, message, memory summary, document text) containing it, `3` a body matched by token only. A document's relative path ranks `1` with its name. Within a group, results sort by `matchPriority`, then `updatedAt` descending.
+- `matchPriority`: `0` a name or title equal to the query, `1` a name or title containing it, `2` a body (description, message, memory summary, document text) containing it, `3` a body matched by token only, or a memory whose content holds the query and whose summary does not. A document's relative path ranks `1` with its name. Within a group, results sort by `matchPriority`, then `updatedAt` descending.
 
 Type notes:
 
 - `messages` results link to `/salon/<chatId>?msg=<id>`.
+- `memories` are paged and counted in SQL over every character that still exists. A failed read is a `500`, not an empty group.
 - `tags`: `usageCount` is the number of characters and chats carrying the tag; `url` is `/settings?section=tags`.
 - `documents` searches file names, relative paths and extracted text across every enabled document store, character vaults included and archived characters' vaults excluded. Documents with `character_read: false` are included (that flag gates characters, not the operator). Only `markdown`, `txt`, `json` and `jsonl` files are searched. Results carry `mountPointId` (used to open the result, so it survives a store rename), `mountPointName`, `storeType` and `relativePath`; `url` is the standalone Document Mode deep link, which the search UI upgrades to an in-chat open when a Salon is focused. Owner: `lib/mount-index/document-text-search.ts`.
 

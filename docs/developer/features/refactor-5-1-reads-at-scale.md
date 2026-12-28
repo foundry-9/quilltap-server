@@ -1,6 +1,6 @@
 # Refactor 5.1 — Reads at scale on one thread
 
-**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S13 of the 5.1 backend refactor. Lets a read name the columns it needs, gives the transcript and the chat list narrow readers, makes a loop over many rows give the event loop a turn, reports it when something holds the loop, and puts a limit on the last waits that have none.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S13.P6 has landed (§9). Spec S13 of the 5.1 backend refactor. Lets a read name the columns it needs, gives the transcript and the chat list narrow readers, makes a loop over many rows give the event loop a turn, reports it when something holds the loop, and puts a limit on the last waits that have none.
 
 Line numbers drift, so sites are named by file and symbol. The other specs are S1 to S17; §3 says what each owns. The set is listed in the [index](refactor-5-1.md), and the order of work in the [runbook](refactor-5-1-runbook.md).
 
@@ -106,7 +106,7 @@ Also left out, with the reason:
 | L252 | high | Deleting one filed picture decodes every message of every chat | `lib/files/get-file-associations.ts` `getFileAssociations`; `lib/files/dissociate-stored-file.ts` | traced | S13.P4 |
 | L254 | medium | Opening the character delete dialog reads every one of its chats in full | `lib/cascade-delete.ts` `findExclusiveImagesForChats` | traced | S13.P4 |
 | L256 | medium | Console and help chat lists read every transcript to show counts | `handleList` in `server/routes/v1/brahma-console/route.ts`, `help-chats/route.ts`, `calliope/route.ts` | traced | S13.P5 |
-| L251 | high | Global search loads every matching memory of every character, vectors included | `server/routes/v1/ui/search/route.ts` `GET` | traced | S13.P6 |
+| L251 (#1186) | high | Global search loads every matching memory of every character, vectors included | `server/routes/v1/ui/search/route.ts` `GET` | traced | S13.P6 |
 | L257 | medium | Recall loads every memory that mentions an anchor name, on each turn | `lib/memory/recall/gather.ts` `gather`, `gatherText` | traced | S13.P7 |
 | L255 | medium | A conversation search decompresses the text of every chunk to return about ten | `lib/scriptorium/conversation-search.ts` `searchConversationChunks` | traced | S13.P8 |
 | L253 | medium | Searching a character's conversations decompresses all their messages in one statement | `lib/database/repositories/chats-search.ops.ts` `findChatIdsWithMessageText` | traced | S13.P9 |
@@ -598,4 +598,14 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 
 ## 9. Outcome
 
-Nothing has landed yet.
+**S13.P6, 2026-12-28. Global search reads one page of memories.** L251 is closed. On the old code the test counted one statement on `memories` for each of six characters, each reading every column of every match. There are now two for a search, whatever the number of characters.
+
+- `memories.searchSummaries` and `memories.countSummaryMatches` as in §5.9, over one shared filter. A tie on the date is broken by id. A query of more than 1,000 characters still finds nothing.
+- The chats come from `chats.listForGlobalSearch()` and not from `listRows`, which S13.P16 builds. It selects the six columns a result needs. S13.P16 can fold it into `listRows({ exceptTypes })`.
+- `chats.countByTagIds` came forward from S13.P16, because the route needs it. It takes `{ exceptTypes }`, since Calliope's conversations were never counted. `characters.countByTagIds` is beside it, so that a search for tags alone opens no vault. Both use `lib/database/repositories/tag-counts.ts`.
+- The types left out of global search are a list, `CHAT_TYPES_OUTSIDE_GLOBAL_SEARCH`, from which `isListedInGlobalSearch` is derived, so that SQL and JavaScript use one rule.
+- Three answers differ from before. Memories that cannot be read make the search fail with a 500, where it said that none matched (D6). A character whose vault cannot be read is named on its chats, messages and memories, and its memories are found. A memory row that does not validate is counted and shown, as S13.P3 settles for chat lines.
+- `GET /tags` and `GET /tags/[id]` still load every chat and character to count what carries a tag. S13.P20 converts callers of `chats.findAll`, and `countByTagIds` is there for it.
+- Both raw reads give a NULL in a nullable column the schema's default, as a read through the collection does: a chat's `messageCount`, and a memory's `importance` and `source`. Without that, a chat with no stored count was left out with all its messages. A memory of importance 0 is now shown as 0; the route used to send 5.
+- Left for S13.P7 or S13.P28: `memories.searchByContentAboutCharacter`. It has the shape of `searchByContent` (every column with the vector decoded, no limit, an empty list when the read fails). Neither phase names it. Its callers are two reads in `lib/services/character-optimizer.service.ts`.
+- Items struck: none.

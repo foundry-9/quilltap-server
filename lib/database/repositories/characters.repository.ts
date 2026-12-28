@@ -21,6 +21,7 @@ import {
 } from '@/lib/schemas/types';
 import { CreateOptions } from './base.repository';
 import { runAtomicallyOnMainDb } from './main-db';
+import { countRowsByTagIds } from './tag-counts';
 import { AbstractStoreBackedRepository, type StoreOverlayBinding } from './store-backed.repository';
 import { logger } from '@/lib/logger';
 import { TypedQueryFilter, UpdateSpec } from '../interfaces';
@@ -284,6 +285,16 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
   /** Characters carrying a tag. */
   async findByTag(tagId: string): Promise<Character[]> {
     return this.hydrate(await this.findByFilter({ tags: { $in: [tagId] } } as TypedQueryFilter<CharacterRow>));
+  }
+
+  /**
+   * How many characters carry each tag, **without the vault**: `tags` is a
+   * column. A tag no character carries is absent from the map.
+   *
+   * @throws when the characters cannot be read
+   */
+  async countByTagIds(tagIds: readonly string[]): Promise<Map<string, number>> {
+    return countRowsByTagIds('characters', tagIds);
   }
 
   /**

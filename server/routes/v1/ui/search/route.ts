@@ -34,7 +34,7 @@ import {
 } from '@/lib/schemas/search.types';
 import { searchDocumentText } from '@/lib/mount-index/document-text-search';
 import { createSnippet } from '@/lib/database/repositories/fts-snippet';
-import { isListedInGlobalSearch } from '@/lib/schemas/chat.types';
+import { CHAT_TYPES_OUTSIDE_GLOBAL_SEARCH } from '@/lib/schemas/chat.types';
 import { toError } from '@/lib/error-utils'
 import { requestUrl } from '@/lib/api/request-url';
 
@@ -59,7 +59,8 @@ const DOCUMENT_SEARCH_LIMIT = 100;
  * when it is the query and 1 when it contains it. A `body` field (a
  * description, message or memory summary) ranks 2 when
  * it contains the query and 3 when it matched by token only, as a message
- * search hit can without the literal phrase. Case is ignored.
+ * search hit can without the literal phrase, or a memory in its content only.
+ * Case is ignored.
  */
 function rankMatch(field: 'name' | 'body', value: string, query: string): MatchPriority {
   const lowerValue = value.toLowerCase();
@@ -143,13 +144,15 @@ export const GET = createContextHandler(async (req, context) => {
     });
 
     const { repos, user } = context;
+    // Every match of the types matched here in JS. Memories are paged in SQL.
     const allResults: SearchResult[] = [];
+    let memoryPage: { results: SearchResult[]; total: number } = { results: [], total: 0 };
     const lowerQuery = query.toLowerCase();
 
-    // Search characters (if requested)
-    let characters: Awaited<ReturnType<typeof repos.characters.findAll>> = [];
+    // Search characters (if requested). Only this type reads whole characters,
+    // because a description lives in the vault; the others need names alone.
     if (requestedTypes.includes('characters')) {
-      characters = await repos.characters.findAll();
+      const characters = await repos.characters.findAll();
       const matchingCharacters = characters.filter(
         (c) =>
           c.name.toLowerCase().includes(lowerQuery) ||
@@ -176,30 +179,39 @@ export const GET = createContextHandler(async (req, context) => {
           isFavorite: char.isFavorite || false,
         });
       }
-    } else {
-      // Still need characters for chat lookups
-      characters = await repos.characters.findAll();
     }
 
     // Load chats if needed for chat title search or message content search
     const needChats = requestedTypes.includes('chats') || requestedTypes.includes('messages');
     // Calliope's conversations belong to their theme draft, not to the list
     // of chats: neither their titles nor their messages are search results.
-    const chats = needChats
-      ? (await repos.chats.findAll()).filter(c => isListedInGlobalSearch(c.chatType))
-      : [];
+    const chats = needChats ? await repos.chats.listForGlobalSearch() : [];
 
     // Build a chat lookup map for enriching message results
     const chatMap = new Map(chats.map(c => [c.id, c]));
 
-    const characterNamesById = new Map(characters.map((c) => [c.id, c.name]));
+    const matchingChats = requestedTypes.includes('chats')
+      ? chats.filter((c) => c.title.toLowerCase().includes(lowerQuery))
+      : [];
+    const messageMatches = requestedTypes.includes('messages')
+      ? await repos.chats.searchMessagesGlobal(chats.map(c => c.id), query, 100)
+      : [];
+
+    // Names for the chats that will be shown, in one read.
+    const shownChats = new Set([
+      ...matchingChats,
+      ...messageMatches.flatMap((msg) => chatMap.get(msg.chatId) ?? []),
+    ]);
+    const characterNamesById = await repos.characters.findNamesByIds(
+      [...shownChats].flatMap((chat) => chat.participants.map((p) => p.characterId))
+    );
 
     // The characters in a chat, in seat order and each named once. A seat's
     // own `id` is not its character's: the character is `characterId`. A
     // removed seat is no longer in the chat; an absent or silent one still is.
     const getCharacterNamesForChat = (chat: typeof chats[0]): string[] => {
       const characterIds = new Set(
-        (chat.participants ?? [])
+        chat.participants
           .filter((p) => p.type === 'CHARACTER' && p.status !== 'removed')
           .map((p) => p.characterId)
       );
@@ -209,87 +221,79 @@ export const GET = createContextHandler(async (req, context) => {
     if (needChats) {
       logger.debug('[UI Search v1] Loaded chats to search and name', {
         chats: chats.length,
+        shown: shownChats.size,
         characters: characterNamesById.size,
       });
     }
 
-    // Search chats (if requested)
-    if (requestedTypes.includes('chats')) {
-      const matchingChats = chats.filter((c) =>
-        c.title?.toLowerCase().includes(lowerQuery)
-      );
-
-      for (const chat of matchingChats) {
-        allResults.push({
-          id: chat.id,
-          type: 'chats',
-          name: chat.title || 'Untitled Chat',
-          matchedField: 'title',
-          matchedValue: chat.title || '',
-          snippet: createSnippet(chat.title || '', query),
-          url: `/salon/${chat.id}`,
-          matchPriority: rankMatch('name', chat.title || '', query),
-          createdAt: chat.createdAt || new Date().toISOString(),
-          updatedAt: chat.updatedAt || new Date().toISOString(),
-          characterNames: getCharacterNamesForChat(chat),
-          messageCount: chat.messageCount || 0,
-        });
-      }
+    // Chat title hits
+    for (const chat of matchingChats) {
+      allResults.push({
+        id: chat.id,
+        type: 'chats',
+        name: chat.title || 'Untitled Chat',
+        matchedField: 'title',
+        matchedValue: chat.title,
+        snippet: createSnippet(chat.title, query),
+        url: `/salon/${chat.id}`,
+        matchPriority: rankMatch('name', chat.title, query),
+        createdAt: chat.createdAt,
+        updatedAt: chat.updatedAt,
+        characterNames: getCharacterNamesForChat(chat),
+        messageCount: chat.messageCount,
+      });
     }
 
-    // Search message content (if requested)
-    if (requestedTypes.includes('messages')) {
-      const chatIds = chats.map(c => c.id);
-      const messageMatches = await repos.chats.searchMessagesGlobal(chatIds, query, 100);
+    // Message hits
+    for (const msg of messageMatches) {
+      const chat = chatMap.get(msg.chatId);
+      const chatTitle = chat?.title || 'Untitled Chat';
+      const characterNames = chat ? getCharacterNamesForChat(chat) : [];
 
-      for (const msg of messageMatches) {
-        const chat = chatMap.get(msg.chatId);
-        const chatTitle = chat?.title || 'Untitled Chat';
-        const characterNames = chat ? getCharacterNamesForChat(chat) : [];
-
-        allResults.push({
-          id: `msg-${msg.messageId}`,
-          type: 'messages',
-          name: chatTitle,
-          matchedField: 'content',
-          matchedValue: truncateText(msg.content, 200, { ellipsis: '' }),
-          snippet: createSnippet(msg.content, query, 120),
-          url: `/salon/${msg.chatId}?msg=${msg.messageId}`,
-          matchPriority: rankMatch('body', msg.content, query),
-          createdAt: msg.createdAt || new Date().toISOString(),
-          updatedAt: msg.createdAt || new Date().toISOString(),
-          chatId: msg.chatId,
-          chatTitle,
-          characterNames,
-          role: msg.role as 'USER' | 'ASSISTANT',
-          messageId: msg.messageId,
-        });
-      }
+      allResults.push({
+        id: `msg-${msg.messageId}`,
+        type: 'messages',
+        name: chatTitle,
+        matchedField: 'content',
+        matchedValue: truncateText(msg.content, 200, { ellipsis: '' }),
+        snippet: createSnippet(msg.content, query, 120),
+        url: `/salon/${msg.chatId}?msg=${msg.messageId}`,
+        matchPriority: rankMatch('body', msg.content, query),
+        createdAt: msg.createdAt || new Date().toISOString(),
+        updatedAt: msg.createdAt || new Date().toISOString(),
+        chatId: msg.chatId,
+        chatTitle,
+        characterNames,
+        role: msg.role as 'USER' | 'ASSISTANT',
+        messageId: msg.messageId,
+      });
     }
 
-    // Search memories (if requested)
+    // Search memories (if requested). SQL ranks, pages and counts them, so
+    // only the rows of this page are read: summary hits first, then hits in
+    // the content alone, each newest first (the order of `compareResults`).
     if (requestedTypes.includes('memories')) {
-      for (const character of characters) {
-        const characterMemories = await repos.memories.searchByContent(character.id, query);
-        for (const memory of characterMemories) {
-          allResults.push({
-            id: memory.id,
-            type: 'memories',
-            name: truncateText(memory.summary, 50, { ellipsis: '...' }),
-            matchedField: 'summary',
-            matchedValue: memory.summary,
-            snippet: createSnippet(memory.summary, query),
-            url: `/aurora/${character.id}?tab=memories`,
-            matchPriority: rankMatch('body', memory.summary, query),
-            createdAt: memory.createdAt || new Date().toISOString(),
-            updatedAt: memory.updatedAt || new Date().toISOString(),
-            characterId: memory.characterId,
-            characterName: character.name,
-            importance: memory.importance || 5,
-            source: memory.source || 'AUTO',
-          });
-          }
-      }
+      const memories = await repos.memories.searchSummaries({ query, limit: perType, offset });
+      const total = await repos.memories.countSummaryMatches(query);
+      const holderNames = await repos.characters.findNamesByIds(memories.map((m) => m.characterId));
+      const results = memories.map((memory): SearchResult => ({
+        id: memory.id,
+        type: 'memories',
+        name: truncateText(memory.summary, 50, { ellipsis: '...' }),
+        matchedField: 'summary',
+        matchedValue: memory.summary,
+        snippet: createSnippet(memory.summary, query),
+        url: `/aurora/${memory.characterId}?tab=memories`,
+        matchPriority: rankMatch('body', memory.summary, query),
+        createdAt: memory.createdAt,
+        updatedAt: memory.updatedAt,
+        characterId: memory.characterId,
+        characterName: holderNames.get(memory.characterId),
+        importance: memory.importance,
+        source: memory.source,
+      }));
+      memoryPage = { results, total };
+      logger.debug('[UI Search v1] Read one page of memories', { returned: results.length, total });
     }
 
     // Search documents across every enabled document store (if requested)
@@ -334,25 +338,15 @@ export const GET = createContextHandler(async (req, context) => {
         t.name.toLowerCase().includes(lowerQuery)
       );
 
-      // How many characters and chats carry each matching tag. Characters are
-      // always loaded above; chats only when a chat or message search asked
-      // for them, so a tags-only search loads them here.
-      const usageByTag = new Map<string, number>();
-      if (matchingTags.length > 0) {
-        const taggedChats = needChats
-          ? chats
-          : (await repos.chats.findAll()).filter(c => isListedInGlobalSearch(c.chatType));
-        for (const tagged of [...characters, ...taggedChats]) {
-          for (const tagId of new Set(tagged.tags ?? [])) {
-            usageByTag.set(tagId, (usageByTag.get(tagId) ?? 0) + 1);
-          }
-        }
-        logger.debug('[Search v1] Counted tag usage', {
-          matchingTags: matchingTags.length,
-          characters: characters.length,
-          chats: taggedChats.length,
-        });
-      }
+      // How many characters and chats carry each matching tag, counted in SQL.
+      const tagIds = matchingTags.map((t) => t.id);
+      const characterUse = await repos.characters.countByTagIds(tagIds);
+      const chatUse = await repos.chats.countByTagIds(tagIds, { exceptTypes: CHAT_TYPES_OUTSIDE_GLOBAL_SEARCH });
+      logger.debug('[UI Search v1] Counted tag usage', {
+        matchingTags: matchingTags.length,
+        carriedByCharacters: characterUse.size,
+        carriedByChats: chatUse.size,
+      });
 
       for (const tag of matchingTags) {
         allResults.push({
@@ -368,7 +362,7 @@ export const GET = createContextHandler(async (req, context) => {
           matchPriority: rankMatch('name', tag.name, query),
           createdAt: tag.createdAt || new Date().toISOString(),
           updatedAt: tag.updatedAt || new Date().toISOString(),
-          usageCount: usageByTag.get(tag.id) ?? 0,
+          usageCount: (characterUse.get(tag.id) ?? 0) + (chatUse.get(tag.id) ?? 0),
           quickHide: tag.quickHide || false,
         });
       }
@@ -376,22 +370,21 @@ export const GET = createContextHandler(async (req, context) => {
 
     // One group per type that matched, in the fixed order, each sorted on
     // its own: a type's best hits are never crowded out by a more numerous one.
+    // Memories arrive sorted and cut to the page.
+    const pageOf = (type: SearchType): { results: SearchResult[]; total: number } => {
+      if (type === 'memories') return memoryPage;
+      const ofType = allResults.filter((r) => r.type === type).sort(compareResults);
+      return { results: ofType.slice(offset, offset + perType), total: ofType.length };
+    };
     const groups: SearchGroup[] = [];
     const countsByType: Partial<Record<SearchType, number>> = {};
     for (const type of ALL_SEARCH_TYPES) {
-      const ofType = allResults.filter((r) => r.type === type);
-      if (ofType.length === 0) continue;
-      ofType.sort(compareResults);
-      const results = ofType.slice(offset, offset + perType);
-      countsByType[type] = ofType.length;
-      groups.push({
-        type,
-        total: ofType.length,
-        results,
-        hasMore: offset + results.length < ofType.length,
-      });
+      const { results, total } = pageOf(type);
+      if (total === 0) continue;
+      countsByType[type] = total;
+      groups.push({ type, total, results, hasMore: offset + results.length < total });
     }
-    const totalCount = allResults.length;
+    const totalCount = allResults.length + memoryPage.total;
 
     logger.info('[UI Search v1] Search completed', {
       query,

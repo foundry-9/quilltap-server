@@ -20,6 +20,7 @@ import { appendCappedFootnotes } from '@/lib/memory/reinforcement-footnotes';
 import { blobToFloat32 } from '@/lib/embedding/float32-conversion';
 import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash';
 import { sqlInList } from '../backends/sqlite/in-list';
+import { escapeLikeLiteral } from './like-escape';
 
 /**
  * Input to {@link MemoriesRepository.create}. The tier fields are optional
@@ -28,6 +29,16 @@ import { sqlInList } from '../backends/sqlite/in-list';
  */
 export type MemoryCreateInput = Omit<Memory, 'id' | 'createdAt' | 'updatedAt' | 'tier' | 'consolidatedFrom' | 'keystone'> &
   Partial<Pick<Memory, 'tier' | 'consolidatedFrom' | 'keystone'>>;
+
+/** One row of {@link MemoriesRepository.searchSummaries}: what a search result shows of a memory. */
+export type MemorySummaryHit = Pick<
+  Memory,
+  'id' | 'characterId' | 'summary' | 'importance' | 'source' | 'createdAt' | 'updatedAt'
+>;
+
+/** What a row that never stored these columns reads as: the schema's defaults, as through the collection. */
+const UNSTORED_IMPORTANCE = MemorySchema.shape.importance.parse(undefined);
+const UNSTORED_SOURCE = MemorySchema.shape.source.parse(undefined);
 
 /** One dangling link: row `id` (held by `characterId`) names `target`, which no longer exists. */
 export interface DanglingMemoryLink {
@@ -100,6 +111,28 @@ function decodeStoredEmbedding(value: unknown): Float32Array | null {
 
 /** Maximum allowed search query length to prevent ReDoS and excessive memory usage */
 const MAX_SEARCH_QUERY_LENGTH = 1000;
+
+/**
+ * The memories a search over every holder matches: the words in the summary or
+ * the content, as a literal substring in which LIKE folds ASCII case (`%` and
+ * `_` match themselves, #192), of a character that still exists. The page and
+ * the total both use it, so they cannot disagree. Null when the query is too
+ * long to search for.
+ */
+function summarySearch(query: string): { where: string; pattern: string } | null {
+  if (query.length > MAX_SEARCH_QUERY_LENGTH) {
+    logger.warn('Search query exceeds maximum length', {
+      queryLength: query.length,
+      maxLength: MAX_SEARCH_QUERY_LENGTH,
+    });
+    return null;
+  }
+  return {
+    where: `(m."summary" LIKE @pattern ESCAPE '\\' OR m."content" LIKE @pattern ESCAPE '\\')
+              AND EXISTS (SELECT 1 FROM "characters" AS c WHERE c."id" = m."characterId")`,
+    pattern: `%${escapeLikeLiteral(query)}%`,
+  };
+}
 
 /**
  * Memories Repository
@@ -356,6 +389,68 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
       'Error searching memories by content',
       { characterId, queryLength: query.length },
       []
+    );
+  }
+
+  /**
+   * One page of the memories, of every character, that hold the query: those
+   * whose summary holds it first, then those where only the content does, each
+   * newest first (`updatedAt`, then `id`). Global search's read. It selects
+   * neither the content nor the vector, and leaves out a memory whose
+   * character is gone. {@link countSummaryMatches} is the total.
+   *
+   * @throws whatever the underlying query threw
+   */
+  async searchSummaries(options: { query: string; limit: number; offset?: number }): Promise<MemorySummaryHit[]> {
+    const { query, limit, offset = 0 } = options;
+    return this.safeQuery(
+      async () => {
+        const search = summarySearch(query);
+        if (!search || limit <= 0) return [];
+        type Row = Omit<MemorySummaryHit, 'importance' | 'source'> & {
+          importance: number | null;
+          source: Memory['source'] | null;
+        };
+        const rows = await rawQuery<Row[]>(
+          `SELECT m."id", m."characterId", m."summary", m."importance", m."source", m."createdAt", m."updatedAt"
+             FROM "memories" AS m
+            WHERE ${search.where}
+            ORDER BY (m."summary" LIKE @pattern ESCAPE '\\') DESC, m."updatedAt" DESC, m."id" ASC
+            LIMIT @limit OFFSET @offset`,
+          [{ pattern: search.pattern, limit, offset }],
+        );
+        logger.debug('Searched memory summaries', { queryLength: query.length, limit, offset, returned: rows.length });
+        return rows.map((row) => ({
+          ...row,
+          importance: row.importance ?? UNSTORED_IMPORTANCE,
+          source: row.source ?? UNSTORED_SOURCE,
+        }));
+      },
+      'Error searching memory summaries',
+      { queryLength: query.length, limit, offset },
+    );
+  }
+
+  /**
+   * How many memories {@link searchSummaries} would answer in all.
+   *
+   * @throws whatever the underlying query threw: a failed count is not zero
+   */
+  async countSummaryMatches(query: string): Promise<number> {
+    return this.safeQuery(
+      async () => {
+        const search = summarySearch(query);
+        if (!search) return 0;
+        const [row] = await rawQuery<Array<{ total: number | bigint }>>(
+          `SELECT COUNT(*) AS total FROM "memories" AS m WHERE ${search.where}`,
+          [{ pattern: search.pattern }],
+        );
+        const total = Number(row.total);
+        logger.debug('Counted memory summary matches', { queryLength: query.length, total });
+        return total;
+      },
+      'Error counting memory summary matches',
+      { queryLength: query.length },
     );
   }
 

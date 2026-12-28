@@ -36,7 +36,7 @@ The other keyboard shortcuts in Quilltap are listed in [Keyboard Shortcuts](keyb
 | **Documents** | Document names, folders and the text inside them, across your document stores. |
 | **Tags** | Tag names. |
 | **Messages** | The words of messages you and your characters wrote, in any chat. |
-| **Memories** | The summaries of memories in every character's Commonplace Book (long-term memory). |
+| **Memories** | The summaries and the full text of memories in every character's Commonplace Book (long-term memory). |
 
 Search is not case-sensitive: "alice" finds "Alice". It matches words and phrases you type, not meanings. It finds "manifesto" but not "declaration of principles". Searching by meaning is something your characters do with their own tools; see [Conversation Records and Search](scriptorium.md).
 
@@ -51,7 +51,7 @@ Within a category, the best matches come first:
 1. A name or title that is exactly what you typed.
 2. A name or title that contains what you typed. For a document, this includes its folder.
 3. Other text (a description, a message, a memory, the text inside a document) that contains what you typed.
-4. A message that matched your words without containing them exactly as typed (for example, `cafe` finding "café").
+4. A message that matched your words without containing them exactly as typed (for example, `cafe` finding "café"), or a memory that has your words in its full text but not in its summary. The result shows the summary, so your words may not appear in it.
 
 Results that match equally well are listed newest first.
 
