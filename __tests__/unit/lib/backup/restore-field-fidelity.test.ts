@@ -23,6 +23,7 @@ import { parseBackupZip, getFileFromExtractedBackup } from '@/lib/backup/restore
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import { getRepositories } from '@/lib/repositories/factory';
 import { setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache';
+import { insertTranscriptOver } from '../../../helpers/insert-transcript';
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { ChatMetadataBaseSchema } from '@/lib/schemas/chat.types';
 import { assembleInstanceSettings } from '@/lib/instance-settings/preference-rows';
@@ -253,11 +254,7 @@ function buildRepoMocks() {
   const chatsCreate = jest.fn().mockImplementation((data: Record<string, unknown>, opts?: { id?: string }) =>
     Promise.resolve({ ...data, id: opts?.id ?? 'generated-chat-id' })
   )
-  const addMessage = jest.fn().mockResolvedValue(undefined)
-  // Re-derived after the transcript is replayed — `addMessage` stamps the
-  // wall clock, which would date every restored chat to the restore itself.
-  const getLastPlayedMessageAt = jest.fn().mockResolvedValue('2026-05-05T00:00:00.000Z')
-  const chatsUpdate = jest.fn().mockResolvedValue({})
+  const insertTranscript = insertTranscriptOver(undefined, { validate: false })
   const memoriesCreate = jest.fn().mockImplementation((data: Record<string, unknown>, opts?: { id?: string }) =>
     Promise.resolve({ ...data, id: opts?.id ?? 'generated-memory-id' })
   )
@@ -279,7 +276,7 @@ function buildRepoMocks() {
   const userRepos = new Proxy({} as Record<string, unknown>, {
     get(_t, prop: string) {
       if (prop === 'chats')
-        return repoStub({ create: chatsCreate, addMessage, getLastPlayedMessageAt, update: chatsUpdate })
+        return repoStub({ create: chatsCreate, insertTranscript })
       if (prop === 'connections') return repoStub({ create: connectionsCreate, findAll: jest.fn().mockResolvedValue([]) })
       if (prop === 'imageProfiles') return repoStub({ create: imageProfilesCreate })
       if (prop === 'embeddingProfiles') return repoStub({ create: embeddingProfilesCreate })
@@ -306,9 +303,7 @@ function buildRepoMocks() {
 
   return {
     chatsCreate,
-    addMessage,
-    getLastPlayedMessageAt,
-    chatsUpdate,
+    insertTranscript,
     memoriesCreate,
     setCursor,
     tfidfCreate,
@@ -642,7 +637,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
   })
 
   it('carries every new chats and chat_messages column through restore', async () => {
-    const { chatsCreate, addMessage, setCursor } = buildRepoMocks()
+    const { chatsCreate, insertTranscript, setCursor } = buildRepoMocks()
     primeArchive(
       makeBackupData({
         chats: [
@@ -678,17 +673,16 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
     expect(setCursor).toHaveBeenCalledWith('chat-1', 'episode-fold', 'msg-1')
     expect(setCursor).toHaveBeenCalledWith('chat-1', 'turn', 'msg-1')
 
-    expect(addMessage).toHaveBeenCalledTimes(1)
-    expect(addMessage.mock.calls[0][1]).toMatchObject(NEW_MESSAGE_FIELDS)
+    expect(insertTranscript).toHaveBeenCalledTimes(1)
+    expect(insertTranscript.mock.calls[0][1][0]).toMatchObject(NEW_MESSAGE_FIELDS)
   })
 
-  it('re-derives lastMessageAt after the transcript is replayed, so a restore does not date every chat to itself', async () => {
-    // `addMessage` stamps `lastMessageAt` with the wall clock. Replaying a
-    // transcript would therefore date every restored chat to the instant of the
-    // restore — and that column is what every list sorts and displays by, so an
-    // entire history would land in one flat heap at the top. Restore must put
-    // the real activity date back, read from the transcript it just wrote.
-    const { getLastPlayedMessageAt, chatsUpdate } = buildRepoMocks()
+  it('asks for the archive\'s dates, so a restore does not date every chat to itself', async () => {
+    // `lastMessageAt` is what every list sorts and displays by: a transcript
+    // replayed as live talk would put an entire history in one flat heap at
+    // the top. The door works the date out from the lines
+    // (`transcript-replay.integration.test.ts`).
+    const { insertTranscript } = buildRepoMocks()
     primeArchive(
       makeBackupData({
         chats: [
@@ -706,12 +700,11 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
 
     await restore('/tmp/backup.zip', { mode: MODE })
 
-    expect(getLastPlayedMessageAt).toHaveBeenCalledWith('chat-1')
-    expect(chatsUpdate).toHaveBeenCalledWith('chat-1', { lastMessageAt: '2026-05-05T00:00:00.000Z' })
+    expect(insertTranscript.mock.calls[0]).toMatchObject(['chat-1', [{ id: 'msg-1' }], { dates: { kind: 'archive' } }])
   })
 
   it('keeps the archived createdAt / updatedAt of chats and memories instead of the restore time (#454)', async () => {
-    const { chatsCreate, chatsUpdate, memoriesCreate } = buildRepoMocks()
+    const { chatsCreate, insertTranscript, memoriesCreate } = buildRepoMocks()
     const chatTimes = { createdAt: '2026-03-01T08:00:00.000Z', updatedAt: '2026-03-09T21:30:00.000Z' }
     const memoryTimes = { createdAt: '2026-03-02T03:11:47.000Z', updatedAt: '2026-03-04T12:00:00.000Z' }
     primeArchive(
@@ -736,9 +729,7 @@ describe('restore field fidelity — 4.8 data-model additions', () => {
     await restore('/tmp/backup.zip', { mode: MODE })
 
     expect(chatsCreate.mock.calls[0][1]).toEqual({ id: 'chat-1', ...chatTimes })
-    // `addMessage` stamps updatedAt with the wall clock; the follow-up write
-    // puts the archived value back.
-    expect(chatsUpdate).toHaveBeenCalledWith('chat-1', expect.objectContaining({ updatedAt: chatTimes.updatedAt }))
+    expect(insertTranscript.mock.calls[0][2]).toMatchObject({ dates: { kind: 'archive', updatedAt: chatTimes.updatedAt } })
     expect(memoriesCreate.mock.calls[0][1]).toEqual({ id: 'mem-1', ...memoryTimes })
   })
 
@@ -1010,7 +1001,7 @@ describe('restore field fidelity — 4.10 data-model additions', () => {
   }
 
   it('carries every new 4.10 chats and chat_messages column through restore', async () => {
-    const { chatsCreate, addMessage } = buildRepoMocks()
+    const { chatsCreate, insertTranscript } = buildRepoMocks()
     primeArchive(
       makeBackupData({
         chats: [
@@ -1031,7 +1022,7 @@ describe('restore field fidelity — 4.10 data-model additions', () => {
 
     // A 4.10 archive's Concierge state is restored as stored, not re-derived.
     expect(chatsCreate.mock.calls[0][0]).toMatchObject(NEW_410_CHAT_FIELDS)
-    expect(addMessage.mock.calls[0][1]).toMatchObject(NEW_410_MESSAGE_FIELDS)
+    expect(insertTranscript.mock.calls[0][1][0]).toMatchObject(NEW_410_MESSAGE_FIELDS)
   })
 
   it("carries a memory's supersededAt (cold-retention clock) through restore", async () => {
@@ -1127,7 +1118,7 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
   }
 
   it('carries every new 4.11 chats and chat_messages column through restore', async () => {
-    const { chatsCreate, addMessage } = buildRepoMocks()
+    const { chatsCreate, insertTranscript } = buildRepoMocks()
     primeArchive(
       makeBackupData({
         chats: [
@@ -1147,7 +1138,7 @@ describe('restore field fidelity — 4.11 data-model additions', () => {
     await restore('/tmp/backup.zip', { mode: MODE })
 
     expect(chatsCreate.mock.calls[0][0]).toMatchObject(NEW_411_CHAT_FIELDS)
-    expect(addMessage.mock.calls[0][1]).toMatchObject(NEW_411_MESSAGE_FIELDS)
+    expect(insertTranscript.mock.calls[0][1][0]).toMatchObject(NEW_411_MESSAGE_FIELDS)
   })
 
   it("carries a memory's keystone mark through restore", async () => {
@@ -1269,7 +1260,7 @@ describe('restore field fidelity — 4.12 data-model additions', () => {
   })
 
   it('carries both kinds of established fact (Deus Ex Machina) through restore', async () => {
-    const { addMessage } = buildRepoMocks()
+    const { insertTranscript } = buildRepoMocks()
     const seatLine = {
       id: 'msg-seat', type: 'message', role: 'USER', content: 'The bridge is gone.', isEstablishedFact: true,
     }
@@ -1295,8 +1286,8 @@ describe('restore field fidelity — 4.12 data-model additions', () => {
 
     await restore('/tmp/backup.zip', { mode: MODE })
 
-    expect(addMessage.mock.calls[0][1]).toMatchObject({ isEstablishedFact: true })
-    expect(addMessage.mock.calls[1][1]).toMatchObject({ systemSender: 'host', systemKind: 'established-fact' })
+    expect(insertTranscript.mock.calls[0][1][0]).toMatchObject({ isEstablishedFact: true })
+    expect(insertTranscript.mock.calls[0][1][1]).toMatchObject({ systemSender: 'host', systemKind: 'established-fact' })
   })
 
   function profileArchive(profile: Record<string, unknown>) {

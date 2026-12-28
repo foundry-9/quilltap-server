@@ -18,6 +18,7 @@
  * - ChatImpersonationOps: impersonation management
  * - ChatTokenTrackingOps: token usage aggregates
  * - ChatMessagesOps: message CRUD
+ * - ChatTranscriptOps: a whole old transcript put into a new chat
  * - ChatSearchReplaceOps: text search and replace in messages
  */
 
@@ -47,6 +48,11 @@ import { ChatTokenTrackingOps, CHAT_USAGE_AGGREGATE_FIELDS } from './chats-token
 import type { UsageTally } from '@/lib/llm/profile-usage';
 import { ChatMessageRowSchema } from '@/lib/schemas/chat-message-row.types';
 import { ChatMessagesOps, type AttachmentUse } from './chats-messages.ops';
+import {
+  ChatTranscriptOps,
+  type TranscriptInsertOptions,
+  type TranscriptInsertReport,
+} from './chats-transcript.ops';
 import { ChatSearchReplaceOps, exceptChatTypesSql, type GlobalSearchChat, type GlobalMessageSearchFilters, type GlobalMessageSearchHit, type MessageReplaceOptions, type FindChatIdsWithMessageTextOptions } from './chats-search.ops';
 import { countRowsByTagIds } from './tag-counts';
 import type { MessageReplaceCounts } from '@/lib/search-replace/message-plan';
@@ -164,6 +170,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   private impersonationOps: ChatImpersonationOps;
   private tokensOps: ChatTokenTrackingOps;
   private messagesOps: ChatMessagesOps;
+  private transcriptOps: ChatTranscriptOps;
   private searchOps: ChatSearchReplaceOps;
 
   constructor() {
@@ -183,6 +190,10 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     this.impersonationOps = new ChatImpersonationOps(ctx);
     this.tokensOps = new ChatTokenTrackingOps(ctx);
     this.messagesOps = new ChatMessagesOps(ctx);
+    this.transcriptOps = new ChatTranscriptOps(ctx, {
+      visibleMessages: (chatId) => this.messagesOps.countVisibleMessages(chatId),
+      lastPlayedAt: (chatId) => this.getLastPlayedMessageAt(chatId),
+    });
     this.searchOps = new ChatSearchReplaceOps(ctx, this.messagesOps);
   }
 
@@ -620,6 +631,19 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
 
   async addMessage(chatId: string, message: ChatEvent): Promise<ChatEvent> {
     return this.messagesOps.addMessage(chatId, message);
+  }
+
+  /**
+   * Put an old transcript into a chat just made, in batches, and bring the
+   * chat's row up to date once. Call `replayTranscript`
+   * (`lib/chat/lines/replay-transcript.ts`), which is the door to it.
+   */
+  async insertTranscript(
+    chatId: string,
+    rows: readonly ChatEvent[],
+    options: TranscriptInsertOptions,
+  ): Promise<TranscriptInsertReport> {
+    return this.transcriptOps.insertTranscript(chatId, rows, options);
   }
 
   async updateMessage(chatId: string, messageId: string, updates: Partial<ChatEvent>): Promise<ChatEvent | null> {

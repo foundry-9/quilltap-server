@@ -1,11 +1,12 @@
 /**
  * What a chat's row says once its transcript has been replayed.
  *
- * A restore, a `.qtap` import and a SillyTavern import create the chat and then
- * add its old lines one by one through `chats.addMessage`, which treats each as
- * said now: it dates `lastMessageAt` and `updatedAt` to the clock and strikes
- * the speaker from the turn rotation. When the last line is in, the caller puts
- * the row right here, in one write.
+ * A SillyTavern import creates the chat and then adds its old lines one by one
+ * through `chats.addMessage`, which treats each as said now: it dates
+ * `lastMessageAt` and `updatedAt` to the clock and strikes the speaker from the
+ * turn rotation. When the last line is in, the caller puts the row right here,
+ * in one write. A restore and a `.qtap` import have no need of it: they use the
+ * replay door (`lib/chat/lines/replay-transcript.ts`).
  *
  * @module backup/replayed-chat
  */

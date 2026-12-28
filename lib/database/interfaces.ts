@@ -272,6 +272,12 @@ export interface DatabaseCollection<T = unknown> {
   insertOne(document: T): Promise<InsertResult>;
 
   /**
+   * The statement {@link insertOne} would run for this document, not run: for
+   * a caller that writes many rows inside one synchronous transaction of its own.
+   */
+  encodeInsert(document: T): { sql: string; params: unknown[] };
+
+  /**
    * Insert multiple documents, all of them or none
    */
   insertMany(documents: T[]): Promise<{ insertedIds: string[]; acknowledged: boolean }>;

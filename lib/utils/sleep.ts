@@ -19,6 +19,14 @@ export function sleepSync(ms: number): void {
 }
 
 /**
+ * How many messages of one chat a pass reads, plans or rewrites before it lets
+ * the event loop turn ({@link yieldToEventLoop}). Planning is pure work and
+ * every read and write is a synchronous SQLite call, so a pass that never
+ * yields inside a chat holds the whole server until a very large chat is done.
+ */
+export const MESSAGES_PER_TURN = 50
+
+/**
  * Let the event loop turn once before going on. A loop whose every `await`
  * is a synchronous SQLite call resolves in microtasks alone and never gives
  * timers, I/O or other requests a turn: a long one starves the server (a

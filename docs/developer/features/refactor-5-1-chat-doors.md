@@ -1,6 +1,6 @@
 # Refactor 5.1 — Chat doors: lines, seats, turns and the chat row
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32 has landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32 and S7.P11 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
 
 Names, not line numbers, say where things are. Find each site by name before editing.
 
@@ -83,7 +83,7 @@ Facts the design rests on, checked on HEAD:
 |---|---|---|---|---|---|
 | L114 | high | Restoring or importing a long chat takes quadratic time and freezes the server | `lib/database/repositories/chats-messages.ops.ts` `addMessage` | traced | S7.P12 |
 | L115 | medium | A pasted Courier reply can be lost and still be reported as filed | `server/routes/v1/chats/[id]/messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
-| L116 | medium | An overwrite import of a chat open in a tab leaves the tab on the old transcript | `lib/import/quilltap-import/import-entities.ts` `importChats` | traced | S7.P11 |
+| L116 (#1228) | medium | An overwrite import of a chat open in a tab leaves the tab on the old transcript | `lib/import/quilltap-import/import-entities.ts` `importChats` | traced | S7.P11 |
 | L117 | medium | Character-voiced announcements name disguised characters by their real names | `lib/services/announcer/audience.ts` `resolveAnnouncementAudience`; `character-voiced.ts` `buildRoster` | traced | S7.P7 |
 | L118 | medium | A storyteller round whose last speaker passed or failed gets no memories, summary or scene tracking | `lib/services/chat-message/orchestrator.service.ts` (round run); `lib/storyteller/round.service.ts` `runStorytellerRound` | traced | S7.P9 |
 | L119 | medium | Pausing a room mid-turn lets a disguise change land under a turn still being written | `lib/disguises/wear.ts` `loadRoom` | traced | S7.P5 |
@@ -272,11 +272,11 @@ interface ReplayOptions {
   rotation: Rotation | null                 // as archived; null leaves the columns empty
   versionFloor?: number                     // the replaced chat's transcriptVersion
 }
-interface ReplayReport { landed: string[]; refused: Array<{ id: string; reason: 'invalid' | 'duplicate-id'; detail: string }> }
+interface ReplayReport { landed: string[]; refused: Array<{ id: string; reason: 'invalid' | 'duplicate-id' | 'constraint'; detail: string }> }
 ```
 
 - All rows are validated and encoded first, outside any transaction, with a yield every `MESSAGES_PER_TURN` rows. Then they are inserted, 500 to a transaction, with a yield between batches. Inside a caller's own transaction (an overwrite) it inserts in one go and never yields.
-- A row with an id already in use is refused alone and the rest land. Any other write failure throws, with the report of what had landed.
+- A row with an id already in use, or one that another constraint refuses (`isConstraintError`, S3.P3), is refused alone and the rest land. Any other write failure throws, with the report of what had landed.
 - **Outside a caller's transaction, batches that landed stay.** The whole replay is not one transaction, because the server could then do nothing else until it ended. The caller settles it: a SillyTavern import removes the chat and the characters it made through the delete door (S14.P4), a restore and a `.qtap` import name the chat in a warning, and Continue Elsewhere answers how many lines it carried, as today. An overwrite's caller holds a transaction, and it rolls back.
 - `messageCount` is one `COUNT` with `VISIBLE_MESSAGE_FILTER`, the SQL twin of `countsAsVisibleMessage`, which S13.P3 puts in `lib/chat/chat-activity.ts` with the test that holds the two equal.
 - `lastMessageAt` is the newest character-authored row's own date for an archive, and now for Continue Elsewhere.
@@ -727,3 +727,21 @@ Live checks on the scratch instance: P11 (restore a backup with a long chat whil
 - Left for the door (S7.P11, S7.P12): the turn order is still written after the last line (`settleReplayedChat`, `replicateTurnState`), so a turn taken while the lines go in is undone in the rotation. §5.5 has the door write it with the first batch.
 - Left for S11.P25: a chat deleted while its lines go in leaves the later lines without a chat, because `chat_messages` has no foreign key and `addMessage` does not look. With the key those lines are refused. The door (S7.P11) should then stop at the first such refusal and say so once, not once for each line.
 - Items struck: none; the row closes none.
+
+**S7.P11, 2026-12-28. The replay door, for restore and `.qtap` import.** `chats.insertTranscript` (`lib/database/repositories/chats-transcript.ops.ts`) puts a whole transcript in, 500 rows to a transaction, and writes the chat's row once. `replayTranscript` and `replayWhatLands` (`lib/chat/lines/replay-transcript.ts`) stand above it; the second is for a chat that stays, and turns what did not land into warnings that name it. `restore.ts` and `addImportedMessages` use them. L116's tests failed before the fix: after an overwrite the version was equal to the old one (the route answered "unchanged") or lower (the tab dropped the answer). A mixed chat restored and imported through the door has the same rows, count, dates and rotation as through the old loop.
+
+- **Added: the replace restore.** It makes a chat again under its old id just as an overwrite does, and only the window that ran it reloads. The wipe now reads every chat's version (`readTranscriptVersions`, handed back through `deleteUserData`'s `transcriptVersions`) and the restore passes each as the floor. The read is synchronous and comes straight before the tables are emptied, after the archive bundles are listed and the shells ended: the server answers other requests during those waits, and one line posted then would bring the restored chat to the very number the tab holds. If the versions cannot be read the restore goes on and logs it, because a damaged instance must stay restorable.
+- **Departure: the version is `MAX(own, versionFloor) + 1`**, not `versionFloor + 1`. A line posted while a long transcript goes in has raised the row's own version already, and setting it back would freeze the tab that read it.
+- **Departure: the turn order goes in before the first wait**, not with the first batch. Validating and encoding yields too, so a turn could be taken before the first batch and be undone by it.
+- **Departure: the door queues no render.** The render names the speakers, and an import points the seats at the characters that are here only after its chats are in. So the import queues its own at the end, as the restore does; §5.5 allows that. `queueImportedChatRenders` is still where it was. S7.P12 can queue from the door, because a SillyTavern chat's seats are final when it is made.
+- **A constraint of any kind refuses the row alone**, not only a taken id: S3.P3 set that rule for the overwriting import, and the door keeps it for all its callers.
+- **Departure: the report also counts the messages that landed**, because system events land beside them.
+- **Departure: no rotation is worked out for an archive that carries none.** The old replay left a guess at who had spoken this cycle. The chat now has none, and the next selection draws one.
+- **Departure: `help/character-import-export.md` is unchanged.** A character file holds no chats.
+- The count and the last date are read by the repository's own waiting reads, and the chat's row is written after them. If this process wrote anything in between (`total_changes()`), they are read again, up to five times. S3.P17's synchronous form can read both inside its unit of work and drop that.
+- A failed read of the count or the last date fails an overwrite, whose transaction puts the old chat back. For a chat that is new it is a warning, as before.
+- A chat deleted while its lines go in stops the door at the next batch, with one warning and no line left behind. S7.P32 had left that for S11.P25; its foreign key is still wanted for the other writers.
+- `DatabaseCollection.encodeInsert` is new: the statement `insertOne` runs, not run, for a caller with a synchronous transaction of its own. S3.P17's `insertTranscriptSync` can use it. `MESSAGES_PER_TURN` moved to `lib/utils/sleep.ts`, so that the repository can read it without a new upward import; `message-plan.ts` hands it on.
+- `replay-yields.integration.test.ts` now watches the table, because two of its five callers no longer call `addMessage`.
+- `settleReplayedChat` is left for the SillyTavern paths until S7.P12, which also adds the gate.
+- Items struck: none.

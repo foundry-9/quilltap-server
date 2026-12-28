@@ -24,13 +24,8 @@ import type { MatchExcerpt, TextMatcher } from './text-matcher';
 
 export type MessageReplaceClass = 'spoken' | 'staff';
 
-/**
- * How many messages of one chat a pass reads or rewrites before it lets the
- * event loop turn. Planning is pure work and every read and write is a
- * synchronous SQLite call, so a pass that never yields inside a chat holds the
- * whole server until a very large chat is done.
- */
-export const MESSAGES_PER_TURN = 50;
+/** How many messages of one chat a pass takes before it lets the event loop turn. */
+export { MESSAGES_PER_TURN } from '@/lib/utils/sleep';
 
 export const MESSAGE_REPLACE_CLASSES: readonly MessageReplaceClass[] = ['spoken', 'staff'];
 

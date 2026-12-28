@@ -1,11 +1,9 @@
 /**
  * The turn rotation a restore or a `.qtap` import puts back on a chat.
  *
- * Both create the chat as archived and then replay its transcript through
- * `chats.addMessage`, which keeps the rotation for a live chat: it strikes each
- * speaker from the turn queue and the drawn order, and works out anew who has
- * spoken this cycle. After a replay the three fields describe the replay, so
- * the archived values are written once more when it is done.
+ * Both hand it to the replay door (`lib/chat/lines/replay-transcript.ts`),
+ * which writes it before the first old line goes in and works out no turn from
+ * the lines themselves.
  *
  * @module backup/chat-rotation
  */
@@ -21,11 +19,12 @@ const ROTATION_FIELDS = ['turnQueue', 'spokenThisCycleParticipantIds', 'cycleOrd
 type RotationField = (typeof ROTATION_FIELDS)[number];
 
 /**
- * The patch to write after the replay. `chat` is the archived chat as it was
+ * The rotation to write. `chat` is the archived chat as it was
  * created here, so its ids are this instance's: a restore as new data has
  * remapped the seats and these lists together, and a `.qtap` import keeps the
  * seat ids. An id that names no seat of the chat is dropped. A field the
- * archive does not carry is left out, and keeps what the replay made of it.
+ * archive does not carry is left out, and the chat has none until the next
+ * selection draws it.
  */
 export function archivedRotationOf(
   chat: Partial<Pick<ChatMetadata, 'id' | 'participants' | RotationField>>,
@@ -41,7 +40,7 @@ export function archivedRotationOf(
     dropped += ids.length - seated.length;
     patch[field] = JSON.stringify(seated);
   }
-  moduleLogger.debug('Turn rotation to put back after a transcript replay', {
+  moduleLogger.debug('Turn rotation to put back with a replayed transcript', {
     sourceChatId: chat.id,
     fields: Object.keys(patch),
     droppedIds: dropped,

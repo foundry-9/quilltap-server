@@ -188,24 +188,30 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
   }
 
   /**
+   * The statement that stores one document, encoded for this table and not run.
+   */
+  encodeInsert(document: T): { sql: string; params: unknown[] } {
+    // A legacy owner column no schema declares is filled here (lib/database/legacy-owner-columns.ts).
+    const owned = withLegacyOwner(document as Record<string, unknown>, this.name, needsLegacyOwner(this.db, this.name));
+    const row = documentToRow(owned, Array.from(this.jsonColumns), this.blobColumns, this.compressedColumns);
+    const columns = Object.keys(row);
+    const placeholders = columns.map(() => '?').join(', ');
+    return {
+      sql: `INSERT INTO "${this.name}" (${columns.map(c => `"${c}"`).join(', ')}) VALUES (${placeholders})`,
+      params: Object.values(row),
+    };
+  }
+
+  /**
    * Insert a single document
    */
   async insertOne(document: T): Promise<InsertResult> {
     try {
-      const doc = document as Record<string, unknown>;
-      // A legacy owner column no schema declares is filled here (lib/database/legacy-owner-columns.ts).
-      const owned = withLegacyOwner(doc, this.name, needsLegacyOwner(this.db, this.name));
-      const row = documentToRow(owned, Array.from(this.jsonColumns), this.blobColumns, this.compressedColumns);
-
-      const columns = Object.keys(row);
-      const placeholders = columns.map(() => '?').join(', ');
-      const values = Object.values(row);
-
-      const sql = `INSERT INTO "${this.name}" (${columns.map(c => `"${c}"`).join(', ')}) VALUES (${placeholders})`;
-      const result = this.db.prepare(sql).run(...values);
+      const { sql, params } = this.encodeInsert(document);
+      const result = this.db.prepare(sql).run(...params);
 
       return {
-        insertedId: doc.id as string,
+        insertedId: (document as Record<string, unknown>).id as string,
         acknowledged: result.changes > 0,
       };
     } catch (error) {

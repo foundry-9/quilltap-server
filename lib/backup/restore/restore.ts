@@ -84,8 +84,7 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { insertUnderPolicy, OutcomeTally, type InsertOutcome } from '../insert-policy';
 import { archivedRotationOf } from '../chat-rotation';
-import { settleReplayedChat } from '../replayed-chat';
-import { isMessageRow } from '../chat-rows';
+import { replayWhatLands } from '@/lib/chat/lines/replay-transcript';
 import { assertReplaceKeepsNothingUnread } from '../unread-parts';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
 import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store-claims';
@@ -103,8 +102,6 @@ import { reconcileStoreNames } from '@/lib/mount-index/reconcile-store-names';
 import { reconcileChatDocumentStores } from '@/lib/chat-documents/store-ref';
 import type { Character } from '@/lib/schemas/types';
 import { isRetiredChatEventType } from '@/lib/schemas/types';
-import { MESSAGES_PER_TURN } from '@/lib/search-replace/message-plan';
-import { yieldToEventLoop } from '@/lib/utils/sleep';
 
 const moduleLogger = logger.child({ module: 'backup:restore-service' });
 
@@ -257,10 +254,12 @@ async function restoreArchive(
   // For replace mode, delete existing data first. Archived-character
   // bundles survive by default (spec §4.7) — the restore replaces the
   // tombstone rows, so what's kept is a loose, importable bundle.
+  const transcriptVersions = new Map<string, number>();
   if (mode === 'replace') {
     await deleteUserData({
       keepArchivedCharacterBundles: options.keepArchivedCharacterBundles !== false,
       warnings,
+      transcriptVersions,
     });
   }
 
@@ -434,43 +433,26 @@ async function restoreArchive(
           skipped: messages.length - keptMessages.length,
         });
       }
-      // A system event (what a background task spent) is replayed beside the
-      // messages; `addMessage` leaves the chat's own totals alone for it, and
-      // it is not counted as a message here either (#989).
-      // The server gets a turn between lines, so the chat can be opened, and a
-      // line posted to it, before the last one is in.
-      for (const [index, message] of keptMessages.entries()) {
-        if (index > 0 && index % MESSAGES_PER_TURN === 0) await yieldToEventLoop();
-        try {
-          await repos.chats.addMessage(createdChat.id, message);
-          if (isMessageRow(message)) messagesRestored++;
-          else systemEventsRestored++;
-        } catch (msgError) {
-          moduleLogger.warn('Failed to restore message', { chatId: chat.id, error: getErrorMessage(msgError) });
-          warnings.push(`Failed to restore message in chat "${chat.title}": ${publicErrorMessage(msgError)}`);
-        }
-      }
-
-      // `addMessage` stamps `lastMessageAt` with the wall clock, so replaying
-      // a transcript dates every restored chat to the instant of the restore
-      // — which is the timestamp every list sorts and displays by, so the
-      // whole history would land in one flat heap. Re-derive it from the
-      // transcript we just wrote, under the one predicate that defines it
-      // (`lib/chat/chat-activity.ts`). Null when no character ever posted,
-      // where readers fall back to `createdAt`. `addMessage` stamps
-      // `updatedAt` the same way, so the archive's own value goes back on in
-      // the same write (#454). So do the turn queue and the cycle's order,
-      // which the replay struck every past speaker from.
-      try {
-        const { updatedAt: archivedUpdatedAt } = archivedTimestamps(chat);
-        await settleReplayedChat(repos.chats, createdChat.id, {
-          ...archivedRotationOf(chat),
-          ...(archivedUpdatedAt ? { updatedAt: archivedUpdatedAt } : {}),
-        });
-      } catch (stampError) {
-        moduleLogger.warn('Failed to restore last-activity date and turn order', { chatId: chat.id, error: getErrorMessage(stampError) });
-        warnings.push(`Failed to restore the last-activity date and turn order of chat "${chat.title}": ${publicErrorMessage(stampError)}`);
-      }
+      // The lines go in through the replay door, which counts and dates the
+      // chat from them and puts the archived turn order and `updatedAt` on its
+      // row (#454). A system event (what a background task spent) goes in
+      // beside the messages and is not counted as one (#989). The server gets
+      // a turn meanwhile, so the chat can be opened, and a line posted to it,
+      // before the last one is in.
+      const replay = await replayWhatLands(
+        repos.chats,
+        { id: createdChat.id, title: chat.title },
+        keptMessages,
+        {
+          dates: { kind: 'archive', updatedAt: archivedTimestamps(chat).updatedAt },
+          rotation: archivedRotationOf(chat),
+          versionFloor: transcriptVersions.get(createdChat.id),
+        },
+        'restore',
+        warnings,
+      );
+      messagesRestored += replay.messages;
+      systemEventsRestored += replay.landed.length - replay.messages;
     });
   }
   moduleLogger.debug('Restored chat transcripts', { messages: messagesRestored, systemEvents: systemEventsRestored });

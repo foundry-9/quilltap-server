@@ -22,14 +22,13 @@ import type {
 } from '@/lib/schemas/types';
 import { ChatEventSchema, isRetiredChatEventType } from '@/lib/schemas/types';
 import { withTransaction } from '@/lib/database/manager';
-import { isConstraintError } from '@/lib/database/sqlite-errors';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
 import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
 import { type ImportOptions, type IdMappingState, type ImportCounts, arrivalDates, countsFrom, noteWritten } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { archivedRotationOf } from '@/lib/backup/chat-rotation';
-import { settleReplayedChat } from '@/lib/backup/replayed-chat';
-import { countChatMessages, isMessageRow } from '@/lib/backup/chat-rows';
+import { replayTranscript, replayWhatLands, refusedRowWarnings, type ReplayOptions } from '@/lib/chat/lines/replay-transcript';
+import { countChatMessages } from '@/lib/backup/chat-rows';
 import { remintChatMessageIds, remapImportedMessageId, type RemintedChatMessages } from './message-id-remap';
 import { importResolver } from './reconcile';
 import { remapEntity, type IdTarget } from '@/lib/backup/id-fields';
@@ -37,8 +36,7 @@ import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { withImportedGlyph, withImportedTagGlyph } from './import-glyphs';
-import { MESSAGES_PER_TURN } from '@/lib/search-replace/message-plan';
-import { yieldToEventLoop } from '@/lib/utils/sleep';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 
 const CHARACTER_TARGETS = { side: 'import' as const, targets: new Set<IdTarget>(['character']) };
 
@@ -292,25 +290,24 @@ function transcriptRefusal(chat: ChatMetadata & { messages: ChatEvent[] }, idMap
 /**
  * Insert a chat's bundle messages, under the reminted ids when `reminted` is
  * given, or under their source ids otherwise. For a reminted chat each
- * source → new pair is recorded in `idMaps.messages` only once its insert
- * succeeds, so a sidecar can never be pointed at a message that is not here.
+ * source → new pair is recorded in `idMaps.messages` only once its row is in,
+ * so a sidecar can never be pointed at a message that is not here.
  * Returns the count of messages inserted; a system event (what a background
  * task spent) goes in beside them and is not counted.
  *
- * A row that is itself at fault (the schema or a constraint refuses it) is
- * dropped with a warning. A write that fails for any other reason is the same
- * for a chat that is new here, but when the chat is `replacing` one it throws,
- * as does a transcript none of whose messages landed, so that the caller's
- * transaction puts the old transcript back (#1020).
- *
- * The server gets a turn every {@link MESSAGES_PER_TURN} rows, but never when
- * `replacing`: another request's writes would land in that transaction.
+ * A row that is itself at fault (its schema or a constraint refuses it) is
+ * dropped with a warning. A write that fails for any other reason is a warning
+ * too for a chat that is new here, which keeps the lines that are in. When the
+ * chat is `replacing` one it throws, as does a transcript none of whose
+ * messages landed, so that the caller's transaction puts the old transcript
+ * back (#1020).
  */
 async function addImportedMessages(
   newChatId: string,
   chat: ChatMetadata & { messages: ChatEvent[] },
   reminted: RemintedChatMessages | null,
   replacing: boolean,
+  options: ReplayOptions,
   idMaps: IdMappingState,
   repos: RepositoryContainer,
   warnings: string[]
@@ -337,39 +334,27 @@ async function addImportedMessages(
     newChatId,
     messageCount: countChatMessages(toInsert),
     rowCount: toInsert.length,
-    yields: !replacing,
+    replacing,
     remintedMessageIds: Boolean(reminted),
     droppedMessageRefs: reminted?.droppedRefs ?? 0,
   });
 
-  let added = 0;
-  for (const [index, message] of toInsert.entries()) {
-    if (!replacing && index > 0 && index % MESSAGES_PER_TURN === 0) await yieldToEventLoop();
-    try {
-      await repos.chats.addMessage(newChatId, message);
-      if (isMessageRow(message)) added++;
-      const sourceId = sourceMessages[index]?.id;
-      if (landed && sourceId && !landed.has(sourceId)) landed.set(sourceId, message.id);
-    } catch (msgError) {
-      const rowAtFault = isConstraintError(msgError) || !ChatEventSchema.safeParse(message).success;
-      if (replacing && !rowAtFault) throw msgError;
-      warnings.push(
-        `Failed to import message in chat "${chat.title}": ${
-          publicErrorMessage(msgError)
-        }`
-      );
-      moduleLogger.warn('Failed to import chat message', {
-        newChatId,
-        messageId: message.id,
-        error: getErrorMessage(msgError),
-      });
+  const report = replacing
+    ? await replayTranscript(repos.chats, newChatId, toInsert, options)
+    : await replayWhatLands(repos.chats, { id: newChatId, title: chat.title }, toInsert, options, 'import', warnings);
+  if (replacing) warnings.push(...refusedRowWarnings(report, chat.title, 'import'));
+  if (landed) {
+    const sourceIdOf = new Map(toInsert.map((message, index) => [message.id, sourceMessages[index]?.id]));
+    for (const id of report.landed) {
+      const sourceId = sourceIdOf.get(id);
+      if (sourceId && !landed.has(sourceId)) landed.set(sourceId, id);
     }
   }
   const messageCount = countChatMessages(toInsert);
-  if (replacing && messageCount > 0 && added === 0) {
+  if (replacing && messageCount > 0 && report.messages === 0) {
     throw new Error(`none of its ${messageCount} message(s) could be written`);
   }
-  return added;
+  return report.messages;
 }
 
 /**
@@ -496,6 +481,8 @@ export async function importChats(
     let createdMessages = 0;
     let createdTitle = chat.title;
     let publishAttachedRows: (() => void) | undefined;
+    // The transcript version of the chat an overwrite removes.
+    let versionFloor: number | undefined;
     let bundledCursors: ReturnType<typeof takeBundleCursors>['cursors'] = {};
 
     const outcome = await insertUnderPolicy<ChatMetadata>({
@@ -520,7 +507,11 @@ export async function importChats(
         // An overwrite replaces the transcript, so the chat is removed (its
         // messages, annotations, informs and timelines with it) and created
         // again under its own id. Document Mode pane state has no cascade.
+        // The new row goes on from the old one's transcript version, or a tab
+        // that has the chat open would drop everything it is sent afterwards. A
+        // version that cannot be read is not 0: the chat is then not replaced.
         remove: async (existing) => {
+          versionFloor = await withStrictRepositoryFailures(() => repos.chats.getTranscriptVersion(existing.id));
           await repos.chats.delete(existing.id, { syncVaults: false, endTerminals: false });
           await getRepositories().chatDocuments.deleteByChatId(existing.id);
         },
@@ -542,28 +533,16 @@ export async function importChats(
         );
         createdTitle = newChat.title;
         bundledCursors = cursors;
+        // A seed's dates are the moment it was laid down, not its file's.
         createdMessages = await addImportedMessages(
-          newChat.id, source, reminted, Boolean(replacing), idMaps, repos, createWarnings
+          newChat.id, source, reminted, Boolean(replacing),
+          {
+            dates: options.dates === 'now' ? { kind: 'now' } : { kind: 'archive', updatedAt: dates.updatedAt },
+            rotation: archivedRotationOf(chat),
+            versionFloor,
+          },
+          idMaps, repos, createWarnings
         );
-        // The replay struck every past speaker from the turn queue and the
-        // cycle's order, and dated the chat to this moment. A seed's dates are
-        // the moment it was laid down, so there only the rotation goes back. A
-        // chat with a wrong date or an emptied queue is still a chat, so a
-        // failure here is a warning, not a failed import.
-        const rotation = archivedRotationOf(chat);
-        try {
-          if (options.dates !== 'now') {
-            await settleReplayedChat(repos.chats, newChat.id, {
-              ...rotation,
-              ...(dates.updatedAt ? { updatedAt: dates.updatedAt } : {}),
-            });
-          } else if (Object.keys(rotation).length > 0) {
-            await repos.chats.update(newChat.id, rotation);
-          }
-        } catch (error) {
-          createWarnings.push(`Failed to restore the last-activity date and turn order of chat "${chat.title}": ${publicErrorMessage(error)}`);
-          moduleLogger.warn('Failed to restore an imported chat\'s last-activity date and turn order', { chatId: newChat.id, error: getErrorMessage(error) });
-        }
         publishAttachedRows = await writeAttachedRows?.({
           sourceId: chat.id, id: newChat.id, replacing: Boolean(replacing), warnings: createWarnings,
         });

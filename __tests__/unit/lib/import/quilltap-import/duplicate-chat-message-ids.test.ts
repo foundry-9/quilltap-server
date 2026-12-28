@@ -33,6 +33,8 @@ import { executeImport } from '@/lib/import/quilltap-import-service'
 import { remintChatMessageIds } from '@/lib/import/quilltap-import/message-id-remap'
 import { importMemories } from '@/lib/import/quilltap-import/import-entities'
 import { getRepositories } from '@/lib/repositories/factory'
+import { insertTranscriptOver } from '../../../../helpers/insert-transcript'
+import { sqliteError } from '../../../../helpers/sqlite-fault'
 import { plainRepositoryMocks } from '../../../../helpers/plain-repository-mocks'
 
 function repoStub(overrides: Record<string, unknown> = {}) {
@@ -102,8 +104,12 @@ describe('executeImport — message ids of a chat imported under a fresh id (bug
   let memoriesCreate: jest.Mock
   let setCursor: jest.Mock
 
+  /** Refuse the Host's record of an inform, as a taken id would. */
+  let refuseHost: boolean
+
   beforeEach(() => {
     jest.clearAllMocks()
+    refuseHost = false
     chats = new Map()
     messages = new Map()
 
@@ -116,11 +122,11 @@ describe('executeImport — message ids of a chat imported under a fresh id (bug
     const chatsRepo = repoStub({
       findById: jest.fn(async (id: string) => chats.get(id) ?? null),
       create: chatsCreate,
-      addMessage: jest.fn(async (chatId: string, msg: Record<string, unknown>) => {
-        const id = msg.id as string
-        if (messages.has(id)) throw new Error('UNIQUE constraint failed: chat_messages.id')
-        messages.set(id, { chatId, message: msg })
-        return msg
+      insertTranscript: insertTranscriptOver((chatId, row) => {
+        const msg = row as unknown as Record<string, unknown>
+        if (refuseHost && msg.systemSender === 'host') throw sqliteError('SQLITE_CONSTRAINT_PRIMARYKEY')
+        if (messages.has(row.id)) throw sqliteError('SQLITE_CONSTRAINT_PRIMARYKEY', 'UNIQUE constraint failed: chat_messages.id')
+        messages.set(row.id, { chatId, message: msg })
       }),
       getMessages: jest.fn(async (chatId: string) =>
         [...messages.values()].filter((m) => m.chatId === chatId).map((m) => m.message)
@@ -359,13 +365,7 @@ describe('executeImport — message ids of a chat imported under a fresh id (bug
 
   it('does not point a sidecar at a message whose insert failed', async () => {
     seedOriginal()
-    const repos = (getRepositories as jest.Mock)()
-    const chatsRepo = repos.chats as { addMessage: jest.Mock }
-    const realAdd = chatsRepo.addMessage.getMockImplementation()!
-    chatsRepo.addMessage.mockImplementation(async (chatId: string, msg: Record<string, unknown>) => {
-      if (msg.systemSender === 'host') throw new Error('disk on fire')
-      return realAdd(chatId, msg)
-    })
+    refuseHost = true
 
     const result = await executeImport(generateId(), archive() as never, {
       conflictStrategy: 'duplicate',

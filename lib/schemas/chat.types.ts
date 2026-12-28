@@ -1014,7 +1014,8 @@ export const ChatMetadataBaseSchema = z.object({
   // precisely the "answered unchanged while a message is missing" failure the
   // counter exists to prevent. Keeping it out of the schema means Zod strips it
   // from every write, so the column is touched only by the atomic `$inc` in
-  // `ChatMessagesOps.announceTranscriptChange`. Read it with
+  // `ChatMessagesOps.announceTranscriptChange` and by `insertTranscript`, which
+  // raises it past the version of a chat it takes the place of. Read it with
   // `ChatsRepository.getTranscriptVersion`. See DDL.md and
   // docs/developer/features/complete/salon-realtime-transcript.md.
   lastMessageAt: TimestampSchema.nullable().optional(),

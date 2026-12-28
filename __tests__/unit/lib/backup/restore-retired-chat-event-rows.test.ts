@@ -9,7 +9,7 @@
  * and report a failed message.
  *
  * Drives the real `restore` over a primed archive; the chats repository stub
- * validates through the real `ChatEventSchema`, as `addMessage` does, so an
+ * validates through the real `ChatEventSchema`, as `insertTranscript` does, so an
  * attempted insert of the row would surface as a warning.
  */
 
@@ -67,9 +67,9 @@ jest.mock('@/lib/profiles/names', () => ({
 import { restore } from '@/lib/backup/restore/restore';
 import { parseBackupZip } from '@/lib/backup/restore/archive';
 import { getRepositories } from '@/lib/repositories/factory';
+import { insertTranscriptOver } from '../../../helpers/insert-transcript';
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { logger } from '@/lib/logger';
-import { ChatEventSchema } from '@/lib/schemas/types';
 
 const childLogger = (logger.child as jest.Mock)() as Record<'debug' | 'info' | 'warn' | 'error', jest.Mock>;
 
@@ -147,13 +147,9 @@ describe('restore — a backup carrying a retired context-summary row', () => {
     const chats = methodStub({
       findById: jest.fn(async () => null),
       create: jest.fn(async (data: Record<string, unknown>, opts?: { id?: string }) => ({ ...data, id: opts?.id ?? CHAT_ID })),
-      addMessage: jest.fn(async (_chatId: string, msg: Record<string, unknown>) => {
-        const validated = ChatEventSchema.parse(msg);
-        inserted.push(validated as Record<string, unknown>);
-        return validated;
+      insertTranscript: insertTranscriptOver((_chatId, message) => {
+        inserted.push(message as unknown as Record<string, unknown>);
       }),
-      getLastPlayedMessageAt: jest.fn(async () => null),
-      update: jest.fn(async () => null),
     });
     (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(repoStub({ chats }), repoStub({ chats })));
     (parseBackupZip as jest.Mock).mockResolvedValue({

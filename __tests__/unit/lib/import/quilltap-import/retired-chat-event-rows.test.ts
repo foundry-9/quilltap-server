@@ -10,7 +10,7 @@
  * under its own id (source message ids kept) and one reminted under a fresh id.
  *
  * The chats repository stub validates through the real `ChatEventSchema`, as
- * `addMessage` does, so an attempted insert of the row would surface as a
+ * `insertTranscript` does, so an attempted insert of the row would surface as a
  * warning.
  */
 
@@ -36,9 +36,10 @@ jest.mock('@/lib/logger', () => {
 import { executeImport } from '@/lib/import/quilltap-import-service'
 import { remintChatMessageIds } from '@/lib/import/quilltap-import/message-id-remap'
 import { getRepositories } from '@/lib/repositories/factory'
+import { insertTranscriptOver } from '../../../../helpers/insert-transcript'
 import { plainRepositoryMocks } from '../../../../helpers/plain-repository-mocks'
 import { logger } from '@/lib/logger'
-import { ChatEventSchema, isRetiredChatEventType } from '@/lib/schemas/types'
+import { isRetiredChatEventType } from '@/lib/schemas/types'
 
 const childLogger = (logger.child as jest.Mock)() as Record<'debug' | 'info' | 'warn' | 'error', jest.Mock>
 
@@ -94,10 +95,8 @@ describe('import — a bundle carrying a retired context-summary row', () => {
         chats.set(id, row)
         return row
       }),
-      addMessage: jest.fn(async (chatId: string, msg: Record<string, unknown>) => {
-        const validated = ChatEventSchema.parse(msg)
-        inserted.push({ chatId, message: validated as Record<string, unknown> })
-        return validated
+      insertTranscript: insertTranscriptOver((chatId, message) => {
+        inserted.push({ chatId, message: message as unknown as Record<string, unknown> })
       }),
     })
     const userRepos = new Proxy({} as Record<string, unknown>, {
@@ -141,7 +140,7 @@ describe('import — a bundle carrying a retired context-summary row', () => {
     ])
     if (preserveIds) expect(inserted.map((m) => m.message.id)).toEqual([USER_MSG, REPLY])
 
-    expect(childLogger.warn).not.toHaveBeenCalledWith('Failed to import chat message', expect.anything())
+    expect(childLogger.warn).not.toHaveBeenCalledWith('Transcript rows were at fault and left out', expect.anything())
     expect(childLogger.debug).toHaveBeenCalledWith(
       'Skipping retired chat event rows in the bundle',
       expect.objectContaining({ sourceChatId: SOURCE_CHAT_ID, skipped: 1 }),

@@ -18,6 +18,7 @@ import type { DeleteSummary } from '@/lib/backup/delete-summary';
 import { logger } from '@/lib/logger';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { invalidateAllFrozenArchives } from '@/lib/memory/recall/archive';
+import { readTranscriptVersions } from '@/lib/database/repositories/chats-transcript.ops';
 import { invalidateAll as invalidateMountChunkCache } from '@/lib/mount-index/mount-chunk-cache';
 import { deleteArchiveBundle, listArchiveBundles } from '@/lib/characters/archive-bundles';
 import { ensureBuiltInStoresOrWarning } from '@/lib/mount-index/built-in-stores';
@@ -46,6 +47,13 @@ export interface DeleteUserDataOptions {
   keepArchivedCharacterBundles?: boolean;
   /** Takes a sentence for the person about each thing that could not be deleted. */
   warnings?: string[];
+  /**
+   * Takes the transcript version each chat had when it was wiped. A restore
+   * brings most chats back under the same ids, and one goes on from the version
+   * it had, or a window that has it open would drop everything it is sent
+   * afterwards.
+   */
+  transcriptVersions?: Map<string, number>;
 }
 
 /** What the open windows show that a wipe has emptied. */
@@ -71,6 +79,21 @@ async function endLiveShells(): Promise<void> {
   }
 }
 
+/**
+ * Note each chat's transcript version in `into`. An instance too damaged to say
+ * must still be restorable, so a failed read is logged and costs the windows
+ * with a chat open a reload.
+ */
+function noteTranscriptVersions(into: Map<string, number>): void {
+  try {
+    for (const [chatId, version] of readTranscriptVersions()) into.set(chatId, version);
+  } catch (error) {
+    moduleLogger.warn('Could not read the chats\' transcript versions before the wipe; a window with one open needs a reload', {
+      error: getErrorMessage(error),
+    });
+  }
+}
+
 /** Wipe the databases, and see to what is kept outside them. */
 async function wipe(
   kind: WipeKind,
@@ -84,6 +107,9 @@ async function wipe(
   const archiveBundles = await listArchiveBundles();
   await endLiveShells();
 
+  // No wait from here to the end of the wipe: the server answers other requests
+  // during one, and a line posted then would raise a version already read.
+  if (options?.transcriptVersions) noteTranscriptVersions(options.transcriptVersions);
   const counts = runWipe(kind);
 
   // The copies this process keeps of what is gone. The job child has none: it

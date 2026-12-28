@@ -21,6 +21,7 @@ jest.mock('@/lib/logger', () => ({
 
 import { executeImport } from '@/lib/import/quilltap-import-service'
 import { getRepositories } from '@/lib/repositories/factory'
+import { insertTranscriptOver } from '../../../helpers/insert-transcript'
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { ChatMetadataSchema } from '@/lib/schemas/chat.types'
 
@@ -48,7 +49,7 @@ describe('executeImport — legacy conciergeOverride', () => {
     const chatsRepo = repoStub({
       findById: jest.fn(async (id: string) => (id === OLD_CHAT_ID ? existingChat : null)),
       create: chatsCreate,
-      addMessage: jest.fn().mockResolvedValue(undefined),
+      insertTranscript: insertTranscriptOver(),
       getMessages: jest.fn(async () => []),
     })
     const userRepos = new Proxy({} as Record<string, unknown>, {

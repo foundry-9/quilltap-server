@@ -105,7 +105,9 @@ export class ChatMessagesOps {
    * chat-row write — two messages landing together would leave the counter
    * where a tab that read in between already thinks it is, and the second
    * message would never appear. Zod strips what it does not declare, so no
-   * `update` can touch this column and `SET v = v + 1` is the only writer.
+   * `update` can touch this column. The one other writer, `insertTranscript`
+   * (`chats-transcript.ops.ts`), only raises it too: past the version of the
+   * chat that a replayed one takes the place of.
    * Read it back with `ChatsRepository.getTranscriptVersion`.
    *
    * `publishRealtime` is a no-op in the forked job child by construction

@@ -8,6 +8,7 @@
  */
 
 import { jest } from '@jest/globals';
+import { insertTranscriptOver } from '../../../helpers/insert-transcript';
 import type {
   Character,
   ChatMetadata,
@@ -53,6 +54,7 @@ export interface MockChatsRepository {
   delete: jest.Mock<(id: string) => Promise<boolean>>;
   getMessages: jest.Mock<(chatId: string) => Promise<ChatEvent[]>>;
   addMessage: jest.Mock<(chatId: string, message: MessageEvent) => Promise<void>>;
+  insertTranscript: ReturnType<typeof insertTranscriptOver>;
 }
 
 export interface MockTagsRepository {
@@ -263,6 +265,7 @@ export function createMockChatsRepository(): MockChatsRepository {
     delete: jest.fn<(id: string) => Promise<boolean>>().mockResolvedValue(true),
     getMessages: jest.fn<(chatId: string) => Promise<ChatEvent[]>>().mockResolvedValue([]),
     addMessage: jest.fn<(chatId: string, message: MessageEvent) => Promise<void>>().mockResolvedValue(),
+    insertTranscript: insertTranscriptOver(undefined, { validate: false }),
     // The opening (lib/chat/opening/run.ts): every chat reads as opened unless a test says otherwise.
     getOpeningState: jest.fn<(chatId: string) => Promise<{ state: 'pending' | 'running' | 'done'; phase: string | null; plan: unknown }>>()
       .mockResolvedValue({ state: 'done', phase: null, plan: null }),

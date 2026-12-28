@@ -66,6 +66,7 @@ import {
 } from '@/lib/import/quilltap-import-service';
 import { PreserveIdsCollisionError } from '@/lib/import/quilltap-import/execute';
 import { getRepositories } from '@/lib/repositories/factory';
+import { insertTranscriptOver } from '../../../helpers/insert-transcript';
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
 import { strictRepositoryFailuresActive } from '@/lib/database/repositories/strict-failures';
 
@@ -820,7 +821,7 @@ describe('quilltap-import-service', () => {
 
       expect(result.imported.chats).toBe(1);
       expect(result.imported.messages).toBe(2);
-      expect(mockUserRepos.chats.addMessage).toHaveBeenCalledTimes(2);
+      expect(mockUserRepos.chats.insertTranscript).toHaveBeenCalledTimes(1);
     });
 
     it('carries both kinds of established fact (Deus Ex Machina) on the imported rows', async () => {
@@ -841,7 +842,7 @@ describe('quilltap-import-service', () => {
         includeRelatedEntities: false,
       });
 
-      const rows = mockUserRepos.chats.addMessage.mock.calls.map((call: unknown[]) => call[1] as Record<string, unknown>);
+      const rows = mockUserRepos.chats.insertTranscript.mock.calls[0][1] as unknown as Record<string, unknown>[];
       expect(rows[0]).toMatchObject({ isEstablishedFact: true });
       expect(rows[1]).toMatchObject({ systemSender: 'host', systemKind: 'established-fact' });
     });
@@ -856,7 +857,9 @@ describe('quilltap-import-service', () => {
         ...data,
         id: chat.id,
       }) as any);
-      mockUserRepos.chats.addMessage.mockRejectedValue(new Error('Message error'));
+      mockUserRepos.chats.insertTranscript.mockImplementation(
+        insertTranscriptOver(() => { throw new Error('Message error'); })
+      );
 
       const result = await executeImport(testUserId, exportData, {
         conflictStrategy: 'skip',
@@ -865,7 +868,7 @@ describe('quilltap-import-service', () => {
       });
 
       expect(result.warnings).toContainEqual(
-        expect.stringContaining('Failed to import message')
+        expect.stringMatching(/Failed to import all of chat .*0 of its 1 line.*Message error/)
       );
     });
   });
@@ -1609,7 +1612,6 @@ describe('quilltap-import-service', () => {
 
       // Check that participants were remapped
       expect(mockUserRepos.chats.update).toHaveBeenCalled();
-      // (the turn rotation is written back first, in an update of its own).
       const updateCall = mockUserRepos.chats.update.mock.calls.find(([, patch]) => patch.participants)!;
       expect(updateCall[1].participants![0].roleplayTemplateId).toBe(newTemplateId);
     });

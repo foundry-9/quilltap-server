@@ -69,6 +69,10 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // replays it on its RW connection; the child's own publish would be a no-op
   // anyway. Callers discard the return.
   'chats.announceTranscriptChange': 'write',
+  // chats: an old transcript put into a new chat. Restore and import run in the
+  // server process and read its report; classified so it can never be mistaken
+  // for a read.
+  'chats.insertTranscript': 'write',
   // chats: the one door that turns an autonomous room into an ordinary chat
   // (#671). Parent-side today (the participant actions); classified so it can
   // never be mistaken for a read.

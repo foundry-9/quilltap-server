@@ -28,6 +28,7 @@ jest.mock('@/lib/import/quilltap-import/import-files', () => {
 
 import '../../../helpers/real-instance-mocks';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { sqliteError } from '../../../helpers/sqlite-fault';
 import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { streamExportRecords } from '@/lib/export/ndjson-writer';
@@ -284,15 +285,15 @@ describe('a write that fails after the removal (#1020)', () => {
     const [first] = file.data.chats[0].messages;
     // The damaged row's own warning goes with the transcript it was about.
     file.data.chats[0].messages.push({ ...first, id: crypto.randomUUID(), role: 'NOBODY' }, { ...first, id: crypto.randomUUID() });
-    const chats = repos().chats;
-    const addMessage = chats.addMessage.bind(chats);
-    let calls = 0;
-    jest.spyOn(chats, 'addMessage').mockImplementation(async (chatId, message) => {
-      if (++calls === 3) throw new Error('disk I/O error');
-      return addMessage(chatId, message);
-    });
+    const db = getRawDatabase()!;
+    const prepare = db.prepare.bind(db);
+    let inserts = 0;
+    jest.spyOn(db, 'prepare').mockImplementation(((sql: string) => {
+      if (sql.startsWith('INSERT INTO "chat_messages"') && ++inserts === 2) throw sqliteError('SQLITE_IOERR_WRITE');
+      return prepare(sql);
+    }) as never);
     await expectKept(chat.id, 'The Quicksilver Post', file, before);
-    expect(calls).toBe(3);
+    expect(inserts).toBe(2);
   });
 
   it('puts the chat back when its old messages cannot be deleted', async () => {

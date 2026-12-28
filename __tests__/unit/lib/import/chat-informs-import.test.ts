@@ -5,7 +5,7 @@
  * An Inform row points at four things — the chat, one of its seats, the Host
  * message that recorded the post, and (once consumed) the assistant message
  * that carried it. Chat ids are remapped; participant and message ids are
- * carried verbatim by `chats.create` / `addMessage`, which is precisely why
+ * carried verbatim by `chats.create` / `insertTranscript`, which is precisely why
  * they have to be *verified* rather than trusted: a chat the conflict strategy
  * skipped, or a message whose insert warned and continued, leaves a hole.
  *
@@ -45,6 +45,7 @@ jest.mock('@/lib/logger', () => ({
 import { executeImport } from '@/lib/import/quilltap-import-service'
 import { remapChatInform, remapDeliveryInforms } from '@/lib/import/quilltap-import/reconcile'
 import { getRepositories } from '@/lib/repositories/factory'
+import { insertTranscriptOver } from '../../../helpers/insert-transcript'
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 
 /** Every method you touch exists and resolves to null. */
@@ -87,7 +88,7 @@ describe('executeImport — chat informs', () => {
 
   let informsCreate: jest.Mock
   let updateMessage: jest.Mock
-  /** Messages as `addMessage` received them — under their reminted ids. */
+  /** Messages as `insertTranscript` received them — under their reminted ids. */
   let addedMessages: Array<{ id: string }>
   const landedId = (index: number) => addedMessages[index].id
 
@@ -112,9 +113,7 @@ describe('executeImport — chat informs', () => {
         return chat
       }),
       updateMessage,
-      addMessage: jest.fn(async (_chatId: string, message: { id: string }) => {
-        addedMessages.push(message)
-      }),
+      insertTranscript: insertTranscriptOver((_chatId, message) => { addedMessages.push(message) }, { validate: false }),
       getMessages: jest.fn(async () => addedMessages),
     })
 
