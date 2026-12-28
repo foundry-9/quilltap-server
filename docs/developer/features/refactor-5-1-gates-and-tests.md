@@ -96,7 +96,7 @@ All four are traced, not run.
 |---|---|---|---|---|
 | L301 (#1190) | medium | Four of the tests that guard shared rules cannot see about 1,000 lines of the code they check | `delete-path-chokepoint.test.ts`, `containment-chokepoint.test.ts`, `store-ref-chokepoint.test.ts`: `code`; `deletes-close-open-documents.test.ts`: `codeOf` | S17.P1 |
 | L302 | low | The test that deletes close open documents compares counts, not pairs | `deletes-close-open-documents.test.ts`: `closesEach`, `watchesEach`, `followsEach` | S17.P2 |
-| L303 | low | The test on using a job write's return value misses wrapped writes and all code outside two folders | `job-write-return-chokepoint.test.ts`: `ROOTS`, `writeCallName` | S17.P3 |
+| L303 (#1230) | low | The test on using a job write's return value misses wrapped writes and all code outside two folders | `job-write-return-chokepoint.test.ts`: `ROOTS`, `writeCallName` | S17.P3 |
 | L304 | low | Nothing refuses direct use of the raw repository container outside the factory | `repository-locator.test.ts` | S17.P4 |
 
 ### Further candidates, unverified
@@ -630,3 +630,15 @@ Departures from the plan:
 - **The suites still build their own instance.** Only the mock block moved. P13 to P19 turn the option on as they convert.
 - **`stop()` now takes off the SIGHUP listener too.** It was left on the worker for each instance started.
 - **`job-replay.ts` was not there yet,** so nothing moved. S2.P2 writes it on the template; the three memory suites with their own factory are its first candidates.
+
+**S17.P3 — The write-return gate covers what the child loads (2026-12-28).** Landed: `__tests__/helpers/child-modules.ts`; `job-write-return-chokepoint.test.ts` over the 1,422 modules the child can load, with a write followed out of a callback, its `return` and any number of wrappers; `dropCarriedEverywhere` and `dropCarriedByEveryone` count and announce from their read. The planted cases and the test of the two functions in the job scope failed on HEAD, so L303 is not struck. Two branches that run in the child did decide wrongly there. `retireMemories` could not give its warning about a large neighbour set, because its count is 0 in a job; that is fixed here. `replaceWaitingPayload` cannot see that the waiting job was claimed before the commit, so the newer request is lost; that is L074, which S4.P13 closes.
+
+Departures from the plan:
+
+- **The gate is a `defineFence`,** and its line is gone from `architecture/gate-hygiene.json`.
+- **30 branches were found with the old detector, and 36 in 29 functions with the new one,** the two of `equip.ts` included. The other four new ones are in `job-dispatcher.ts` and `round.service.ts`, each inside a lock or a queue turn. 22 functions run only in the server, and the reason names what keeps each one out of the child.
+- **Five functions run in the child and stay as they are:** `replaceWaitingPayload`, `raiseWaitingLane`, `writeDatabaseDocument`, `deleteDatabaseDocument` and `retireMemories`. The first four take `undefined` for done, and the question they ask is one only the parent can answer when it applies the write. A read before it would answer another question. `retireMemories` only reports its counts. They are allowed under a heading of their own.
+- **The detector also looks through a type assertion** (`as`, `!`, `satisfies`).
+- **`dropCarriedEverywhere` no longer counts a chat of `alsoChatIds` that its read did not find.** Such a chat still gets the write. In the server the read finds it when it carries the object.
+- **What the detector does not follow** is wider than a named function: a destructured result, a result assigned to an existing variable, a result chosen by `?:`, and a repository held in a variable of its own. All such places in today's set were read; none decides wrongly in the child. P33 may teach it these forms.
+- **The warning about a large neighbour set moved** from `retireMemories` to `MemoriesRepository.removeRelatedMemoryIdsEverywhere`, which the parent runs for a job as well. It names the ids asked for and the rows changed; the reason for the retirement is on the debug line of `retireMemories`. The new case in `child-proxy-memory-housekeeping.test.ts` failed before the move.

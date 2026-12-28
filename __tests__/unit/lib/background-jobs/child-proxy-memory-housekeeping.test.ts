@@ -160,6 +160,46 @@ describe('child proxy — memory housekeeping writes', () => {
     expect(bulk[0].args).toEqual(['char-1', ['m-1', 'm-2']]);
   });
 
+  it('a retirement in a job that rewrites a large neighbour set is warned about when the parent applies the scrub', async () => {
+    const db = new Database(':memory:');
+    db.exec(`CREATE TABLE "memories" (
+      "id" TEXT PRIMARY KEY, "characterId" TEXT NOT NULL,
+      "relatedMemoryIds" TEXT DEFAULT '[]', "updatedAt" TEXT NOT NULL)`);
+    const insert = db.prepare(`INSERT INTO "memories" VALUES (?, 'char-1', ?, 'x')`);
+    // 200 rows name m-1; one fewer names m-2.
+    for (let i = 0; i < 200; i++) insert.run(`n-${i}`, JSON.stringify(i === 0 ? ['m-1'] : ['m-1', 'm-2']));
+    getRawDatabase.mockReturnValue(db);
+    const repo = new MemoriesRepository();
+    const retireInJob = (id: string) => runWithJobScope(`job-${id}`, async () => {
+      mockedRepoSource.mockReturnValue({
+        memories: {
+          bulkDeleteUnsafe: jest.fn(),
+          removeRelatedMemoryIdsEverywhere: jest.fn(),
+          findDigestsContainingMembers: jest.fn(async () => []),
+          findIdsSupersededByAny: jest.fn(async () => []),
+        },
+      } as never);
+      mockedRawQuery.mockImplementation((async () => [{ id, characterId: 'char-1' }]) as never);
+      await retireMemories([id], { reason: 'retention' });
+      return flushPendingWrites();
+    });
+    const scrubs = [...await retireInJob('m-2'), ...await retireInJob('m-1')]
+      .filter(w => w.method === 'memories.removeRelatedMemoryIdsEverywhere');
+    expect(scrubs.map(w => w.args)).toEqual([[['m-2']], [['m-1']]]);
+
+    // The parent applies each buffered scrub; only there is the count known.
+    delete process.env.QUILLTAP_JOB_CHILD;
+    const { warn } = jest.requireMock('@/lib/logger').logger as { warn: jest.Mock };
+    warn.mockClear();
+    await expect(repo.removeRelatedMemoryIdsEverywhere(scrubs[0].args[0] as string[])).resolves.toBe(199);
+    expect(warn).not.toHaveBeenCalled();
+    await expect(repo.removeRelatedMemoryIdsEverywhere(scrubs[1].args[0] as string[])).resolves.toBe(200);
+    expect(warn.mock.calls).toEqual([
+      ['Deleting memories rewrote an unusually large neighbour set', { ids: 1, changed: 200 }],
+    ]);
+    db.close();
+  });
+
   it('bug 182: a reinforcement in the child buffers one atomic increment, never an absolute count', async () => {
     const realUpdate = jest.fn();
     const realIncrement = jest.fn();

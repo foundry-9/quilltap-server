@@ -9,28 +9,46 @@
  * found" for an annotation it deleted (#416). Read first, and decide from the
  * read.
  *
- * This walks the tool handlers (which an autonomous room's turn runs in the
- * child) and the job handlers, and fails on a write whose return is tested in
- * an `if`, a `?:`, a `while`, or a `&&` / `||` / `??`, directly or through a
- * variable it was assigned to. Logging a returned count is fine.
+ * The scan is every module the child can load (`childModules`), whatever folder
+ * it is in. It fails on a write whose return is tested in an `if`, a `?:`, a
+ * loop's condition, or a `&&` / `||` / `??`, directly or through a variable it
+ * was assigned to. A write that is the value of a callback counts as the call
+ * the callback is given to, so a lock around the write hides nothing. Logging a
+ * returned count is fine. A named function that returns a write is not
+ * followed: its caller is not seen.
+ *
+ * Much of what the child can load runs only in the server, where a write
+ * answers for real. Such a branch is allowed by function, and the reason says
+ * what keeps it out of the child.
  */
 
 import ts from 'typescript';
-import { readSourceFiles } from '../../../helpers/source-tree';
+import { childModules } from '../../../helpers/child-modules';
+import { defineFence, enclosingFunction, type FenceFile, type Hit } from '../../../helpers/fence';
 import { createRepositories } from '@/lib/database/repositories';
 import { classifyRepositoryMethod } from '@/lib/repositories/method-classification';
 
-const ROOTS = ['lib/tools/handlers', 'lib/background-jobs/handlers'];
-
 const repoKeys = new Set(Object.keys(createRepositories() as unknown as Record<string, unknown>));
 
-/** `repos.<repoKey>.<write>(…)` (through `await` and parentheses), named; else null. */
+/** What stands around a value and leaves it the same value. */
+function isTransparent(node: ts.Node): node is ts.AwaitExpression | ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression {
+  return ts.isAwaitExpression(node) || ts.isParenthesizedExpression(node) || ts.isAsExpression(node)
+    || ts.isNonNullExpression(node) || ts.isSatisfiesExpression(node);
+}
+
+/** The write whose return is the value of `node`, as `<repoKey>.<write>`; else null. */
 function writeCallName(node: ts.Node): string | null {
   let n: ts.Node = node;
-  while (ts.isAwaitExpression(n) || ts.isParenthesizedExpression(n)) n = n.expression;
-  if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression)) return null;
-  const method = n.expression.name.text;
-  const holder = n.expression.expression;
+  while (isTransparent(n)) n = n.expression;
+  if (!ts.isCallExpression(n)) return null;
+  return repositoryWrite(n) ?? writeInCallback(n);
+}
+
+/** `repos.<repoKey>.<write>(…)`, named. */
+function repositoryWrite(call: ts.CallExpression): string | null {
+  if (!ts.isPropertyAccessExpression(call.expression)) return null;
+  const method = call.expression.name.text;
+  const holder = call.expression.expression;
   if (!ts.isPropertyAccessExpression(holder)) return null;
   const repoKey = holder.name.text;
   if (!repoKeys.has(repoKey)) return null;
@@ -40,10 +58,40 @@ function writeCallName(node: ts.Node): string | null {
   return `${repoKey}.${method}`;
 }
 
+/** The write a callback given to `call` answers with: `withLock(id, () => repos.x.update(…))`. */
+function writeInCallback(call: ts.CallExpression): string | null {
+  for (const argument of call.arguments) {
+    if (!ts.isArrowFunction(argument) && !ts.isFunctionExpression(argument)) continue;
+    const write = ts.isBlock(argument.body) ? returnedWrite(argument.body) : writeCallName(argument.body);
+    if (write) return write;
+  }
+  return null;
+}
+
+/** The first write a function's own `return` statements answer with. */
+function returnedWrite(body: ts.Node): string | null {
+  return ts.forEachChild(body, (node): string | undefined => {
+    if (ts.isFunctionLike(node)) return undefined;
+    if (ts.isReturnStatement(node)) return (node.expression && writeCallName(node.expression)) || undefined;
+    return returnedWrite(node) ?? undefined;
+  }) ?? null;
+}
+
 const LOGICAL = new Set([
   ts.SyntaxKind.AmpersandAmpersandToken,
   ts.SyntaxKind.BarBarToken,
   ts.SyntaxKind.QuestionQuestionToken,
+]);
+
+const COMPARISON = new Set([
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+  ts.SyntaxKind.GreaterThanToken,
+  ts.SyntaxKind.LessThanToken,
+  ts.SyntaxKind.GreaterThanEqualsToken,
+  ts.SyntaxKind.LessThanEqualsToken,
 ]);
 
 /** Whether `node`'s value decides a branch: it is, or feeds, a condition. */
@@ -51,7 +99,7 @@ function decidesBranch(node: ts.Node): boolean {
   let child = node;
   let parent = node.parent;
   while (parent) {
-    if (ts.isParenthesizedExpression(parent) || ts.isAwaitExpression(parent)) {
+    if (isTransparent(parent)) {
       // look through
     } else if (ts.isPrefixUnaryExpression(parent) && parent.operator === ts.SyntaxKind.ExclamationToken) {
       // `!x` is still x deciding
@@ -59,12 +107,7 @@ function decidesBranch(node: ts.Node): boolean {
       // `x.ok`, `x.length`
     } else if (ts.isBinaryExpression(parent)) {
       if (LOGICAL.has(parent.operatorToken.kind) && parent.left === child) return true;
-      const op = parent.operatorToken.kind;
-      const comparison = op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsEqualsToken
-        || op === ts.SyntaxKind.EqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken
-        || op === ts.SyntaxKind.GreaterThanToken || op === ts.SyntaxKind.LessThanToken
-        || op === ts.SyntaxKind.GreaterThanEqualsToken || op === ts.SyntaxKind.LessThanEqualsToken;
-      if (!comparison) return false;
+      if (!COMPARISON.has(parent.operatorToken.kind)) return false;
     } else if (ts.isIfStatement(parent) || ts.isWhileStatement(parent) || ts.isDoStatement(parent)) {
       return parent.expression === child;
     } else if (ts.isConditionalExpression(parent)) {
@@ -78,35 +121,33 @@ function decidesBranch(node: ts.Node): boolean {
   return false;
 }
 
-interface Offence {
-  file: string;
-  line: number;
-  call: string;
-}
-
-/** Every place in `source` that branches on a repository write's return. */
-function findWriteReturnBranches(file: string, text: string): Offence[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  const offences: Offence[] = [];
-  const lineOf = (n: ts.Node) => source.getLineAndCharacterOfPosition(n.getStart(source)).line + 1;
+/** Every place in `file` that branches on a repository write's return. */
+function findWriteReturnBranches(file: FenceFile): Hit[] {
+  const source = file.ast();
+  const hits: Hit[] = [];
+  const hit = (node: ts.Node, write: string) => {
+    const start = node.getStart(source);
+    hits.push({
+      line: source.getLineAndCharacterOfPosition(start).line + 1,
+      text: write,
+      within: enclosingFunction(file, start),
+    });
+  };
 
   const visit = (node: ts.Node): void => {
-    const direct = writeCallName(node);
-    if (direct && ts.isCallExpression(node) && decidesBranch(node)) {
-      offences.push({ file, line: lineOf(node), call: direct });
+    if (ts.isCallExpression(node)) {
+      const write = writeCallName(node);
+      if (write && decidesBranch(node)) hit(node, write);
     }
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      const call = writeCallName(node.initializer);
-      if (call) {
+      const write = writeCallName(node.initializer);
+      if (write) {
         const name = node.name.text;
         // The block the variable lives in: every later mention of the name.
         let block: ts.Node = node;
         while (block.parent && !ts.isBlock(block) && !ts.isSourceFile(block)) block = block.parent;
         const scan = (n: ts.Node): void => {
-          if (ts.isIdentifier(n) && n.text === name && n !== node.name && n.getStart(source) > node.getStart(source)
-            && decidesBranch(n)) {
-            offences.push({ file, line: lineOf(n), call });
-          }
+          if (ts.isIdentifier(n) && n.text === name && n.getStart(source) > node.getStart(source) && decidesBranch(n)) hit(n, write);
           ts.forEachChild(n, scan);
         };
         scan(block);
@@ -115,54 +156,148 @@ function findWriteReturnBranches(file: string, text: string): Offence[] {
     ts.forEachChild(node, visit);
   };
   visit(source);
-  return offences;
+  return hits;
 }
 
-describe('the detector', () => {
-  it('catches the shape #416 had, through a variable and directly', () => {
-    const offences = findWriteReturnBranches('fixture.ts', `
-      async function handler(repos) {
-        const deleted = await repos.conversationAnnotations.deleteAnnotation(chatId, 1, 'Ada');
-        if (!deleted) return { success: false };
-        if (!(await repos.chatDocuments.closeDocumentById(chatId, id))) return null;
-        return (await repos.chats.update(chatId, {})) ? 'ok' : 'missing';
-      }
-    `);
-    expect(offences.map((o) => o.call)).toEqual([
-      'conversationAnnotations.deleteAnnotation',
-      'chatDocuments.closeDocumentById',
-      'chats.update',
-    ]);
-  });
+/** What keeps each branch right: it never runs in the job child, it takes `undefined` for done, or it only reports the answer. */
+const ALLOWED: Readonly<Record<string, string>> = {
+  // ── Only the server runs it ────────────────────────────────────────────────
+  'lib/background-jobs/embedding-key-hold.ts#releaseEmbeddingJobsAwaitingKey':
+    'server only: called by the API-key routes and the profile routes (lib/profiles/routes/), which the child does not load',
+  'lib/background-jobs/host/job-dispatcher.ts#resetOrphanedJobs':
+    'server only: the dispatcher starts after processor-host.ts has returned for the child, whose proxy also refuses resetAllProcessingJobs',
+  'lib/background-jobs/host/job-dispatcher.ts#resetStuckJobs':
+    "server only: the dispatcher's own timer, and the child's proxy refuses backgroundJobs.resetStuckJobs",
+  'lib/background-jobs/queue-service.ts#cancelJob':
+    'server only: its one caller is convertAutonomousRoomForOperator, which only the participants route calls',
+  'lib/background-jobs/queue-service.ts#cancelHeldAvatarRefreshes':
+    'server only: called by the chat delete route and lib/cascade-delete.ts, which the child does not load',
+  'lib/chat/opening/run.ts#reconcileStaleOpeningsAtStartup':
+    'server only: a start-up phase (lib/startup/phases/server.ts), which the child does not load',
+  'lib/database/repositories/wardrobe-wear.repository.ts#commitEquippedOutfit':
+    'server only: the child buffers commitEquippedOutfit whole, so its body runs when the parent applies it',
+  'lib/disguises/arrival.ts#applyDisguiseSelections':
+    'server only: reached by casting, by a merge and by the participants route; an opening passes chat-start, which skips it, and a scheduled start opens the room in the parent (startScheduledAutonomousRun)',
+  'lib/files/dissociate-stored-file.ts#clear':
+    'server only: every caller of the stored-file delete is a route, a cascade or a folder delete with `recursive`, which no tool or job asks for',
+  'lib/files/dissociate-stored-file.ts#dissociateStoredFile':
+    'server only: every caller of the stored-file delete is a route, a cascade or a folder delete with `recursive`, which no tool or job asks for',
+  'lib/history/standing.ts#acceptStandingProposal':
+    'server only: called by lib/history/routes/owner-history-actions.ts, which the child does not load',
+  'lib/memory/admission/admit.ts#applyAction':
+    'server only: admitPrepared throws in the child, which admits over host-RPC (admitMemory)',
+  'lib/memory/admission/apply.ts#applyFold': 'server only: it throws on isJobChild() before it writes',
+  'lib/memory/admission/apply.ts#raiseImportance':
+    'server only: its one caller is applyAction, under admitPrepared, which throws in the child',
+  'lib/memory/extraction/cursors.ts#advanceUnderLock':
+    'server only: the child asks for it over host-RPC (advanceFoldCursor)',
+  'lib/mount-index/database-store.ts#copyDatabaseFile':
+    "server only: called by copyFile and linkFile of file-ops.ts, which only the mount-point routes reach; doc_copy_file writes the bytes",
+  'lib/mount-index/link-groups.ts#unlinkFileFromGroup': 'server only: called by the mount-point route alone',
+  'lib/services/chat-message/autonomous-room.service.ts#convertAutonomousRoomForOperator':
+    'server only: called by the participants route alone',
+  'lib/services/dangerous-content/manual-flip.ts#applyConciergeFlip':
+    "server only: the Concierge's own flip is refused on isJobChild(), and the operator's comes from a route",
+  'lib/storyteller/round.service.ts#recordCard':
+    "server only: a round opens on the operator's post, and an autonomous turn is sent with continueMode, which opens none",
+  'lib/storyteller/round.service.ts#runStorytellerRound':
+    'server only: called by handleStorytellerRun, which the storyteller route alone calls',
+  'lib/themes/drafts/service.ts#deleteDraftConversations':
+    'server only: called by deleteDraft, which the theme-drafts route alone calls',
 
-  it('lets a read decide, a create echo its id, and a count be logged', () => {
-    const offences = findWriteReturnBranches('fixture.ts', `
-      async function handler(repos) {
-        const existing = await repos.conversationAnnotations.findByMessageIndex(chatId, 1, 'Ada');
-        if (!existing) return null;
-        const made = await repos.memories.create({ content: 'x' });
-        if (made.id) log(made.id);
-        const removed = await repos.backgroundJobs.deleteByTypesAndStatuses(['A'], ['PENDING']);
-        logger.debug('removed', { removed });
-        await repos.conversationAnnotations.deleteAnnotation(chatId, 1, 'Ada');
-      }
-    `);
-    expect(offences).toEqual([]);
-  });
-});
+  // ── The child runs it, and `undefined` is done, or only reported ──────────────
+  'lib/background-jobs/queue-service.ts#replaceWaitingPayload':
+    'runs in the child: only an explicit `false` queues a new job, so a buffered replace counts as done, and one that misses at commit is lost (L074, which S4.P13 closes)',
+  'lib/background-jobs/queue-service.ts#raiseWaitingLane':
+    'runs in the child: only an explicit `false` is reported as kept, and nothing else depends on it',
+  'lib/memory/retire.ts#retireMemories':
+    'runs in the child: the counts are for the report and its debug line (the neighbours read 0 there); the parent logs the real one, and warns of a large scrub, when it applies the write',
+  'lib/mount-index/database-store.ts#writeDatabaseDocument':
+    'runs in the child: only an answer that names a conflict throws, and the parent checks again when it applies the write (#869, #1007)',
+  'lib/mount-index/database-store.ts#deleteDatabaseDocument':
+    'runs in the child: only an answer that says nothing was deleted counts, and the parent asks `onlyIf` when it applies the delete',
+};
 
-describe('handlers a job reaches', () => {
-  const files = readSourceFiles({ roots: ROOTS, extensions: ['.ts'] });
-
-  it('finds the handlers', () => {
-    expect(files.length).toBeGreaterThan(50);
-    expect(repoKeys.has('conversationAnnotations')).toBe(true);
-  });
-
-  it('never branch on a repository write\'s return', () => {
-    const offences = files.flatMap(({ rel, text }) => findWriteReturnBranches(rel, text));
-    // In the job child that return is the synthetic `undefined` (or an echo
-    // for create*/upsert*). Read what you need first and decide from the read.
-    expect(offences.map((o) => `${o.file}:${o.line} ${o.call}`)).toEqual([]);
-  });
+defineFence({
+  name: 'what a buffered write returns',
+  door: 'a read before the write, and decide from the read: in the job child the return is `undefined`',
+  roots: [...childModules()].filter((rel) => /\.tsx?$/.test(rel)).sort(),
+  sees: [
+    'lib/background-jobs/child/child-entry.ts',
+    'lib/background-jobs/handlers/index.ts',
+    'lib/tools/handlers/inventory-archive-handler.ts',
+    'lib/inventory/equip.ts',
+  ],
+  find: findWriteReturnBranches,
+  allowed: ALLOWED,
+  catches: [
+    // The shape #416 had, through a variable and directly.
+    `async function handler(repos) {
+       const deleted = await repos.conversationAnnotations.deleteAnnotation(chatId, 1, 'Ada')
+       if (!deleted) return { success: false }
+     }`,
+    `async function handler(repos) {
+       if (!(await repos.chatDocuments.closeDocumentById(chatId, id))) return null
+     }`,
+    `async function handler(repos) {
+       return (await repos.chats.update(chatId, {})) ? 'ok' : 'missing'
+     }`,
+    // A write inside a lock (L303): the callback's value, its \`return\`, a function, one more wrapper.
+    `async function drop(repos) {
+       const wrote = await withChatInventoryLock(chatId, () => repos.chats.removeEquippedInventoryId(chatId, ada, ring))
+       if (wrote) changed++
+     }`,
+    `async function drop(repos) {
+       if (await withLock(chatId, async () => { log('dropping'); return await repos.chats.removeEquippedInventoryId(chatId, ada, ring) })) changed++
+     }`,
+    `async function drop(repos) {
+       const wrote = await withLock(chatId, async function () { if (chatId) { return repos.chats.update(chatId, {}) } })
+       if (wrote) changed++
+     }`,
+    `async function drop(repos) {
+       const wrote = await outer(() => withLock(chatId, async () => { return repos.chats.removeEquippedInventoryId(chatId, ada, ring) }))
+       if (wrote) changed++
+     }`,
+    // A type said over the value changes nothing.
+    `async function drop(repos) {
+       const count = (await repos.backgroundJobs.deleteByTypesAndStatuses(['A'], ['PENDING'])) as number
+       if (count! > 0) announce()
+     }`,
+  ],
+  passes: [
+    // A read decides.
+    `async function handler(repos) {
+       const existing = await repos.conversationAnnotations.findByMessageIndex(chatId, 1, 'Ada')
+       if (!existing) return null
+       await repos.conversationAnnotations.deleteAnnotation(chatId, 1, 'Ada')
+     }`,
+    // A create echoes its id.
+    `async function handler(repos) {
+       const made = await repos.memories.create({ content: 'x' })
+       if (made.id) log(made.id)
+     }`,
+    // A count is logged.
+    `async function handler(repos) {
+       const removed = await repos.backgroundJobs.deleteByTypesAndStatuses(['A'], ['PENDING'])
+       logger.debug('removed', { removed })
+     }`,
+    // A lock around a write whose answer is something read.
+    `async function drop(repos) {
+       const had = await withLock(chatId, async () => {
+         const chat = await repos.chats.findById(chatId)
+         await repos.chats.update(chatId, {})
+         return !!chat
+       })
+       if (had) changed++
+     }`,
+    // The \`return\` of a function inside the callback is not the callback's.
+    `async function drop(repos) {
+       const done = await withLock(chatId, async () => {
+         const save = async () => { return repos.chats.update(chatId, {}) }
+         await save()
+         return true
+       })
+       if (done) changed++
+     }`,
+  ],
 });

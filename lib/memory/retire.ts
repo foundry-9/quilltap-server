@@ -110,6 +110,7 @@ export interface RetireReport {
   vectorsRemoved: number
   /** `embedding_status` rows deleted (in the job child: the ids asked for, since the delete buffers). */
   statusRowsRemoved: number
+  /** For the log (in the job child: 0, since the scrub buffers). The scrub itself warns when it is large. */
   neighboursTouched: number
   digestLinksScrubbed: number
   charactersAffected: number
@@ -128,9 +129,6 @@ interface RetireRow {
   keystone: number | null
   sceneCloseId: string | null
 }
-
-/** Warn when one retirement rewrites more neighbours than a cascade normally would. */
-const NEIGHBOUR_WARN = 200
 
 /** A digest that retires with its last member may itself be a member; bounded. */
 const MAX_DIGEST_CASCADE_PASSES = 3
@@ -530,9 +528,6 @@ export async function retireMemories(ids: readonly string[], opts: RetireOptions
     digestLinksScrubbed: report.digestLinksScrubbed,
     charactersAffected: report.charactersAffected,
     durationMs: Date.now() - startedAt,
-  }
-  if (report.neighboursTouched >= NEIGHBOUR_WARN) {
-    log.warn('Retirement rewrote an unusually large neighbour set', logFields)
   }
   log.debug('Retired memories', logFields)
 

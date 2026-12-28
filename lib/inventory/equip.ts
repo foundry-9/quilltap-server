@@ -255,7 +255,8 @@ export function withChatInventoryLock<T>(chatId: string, fn: () => Promise<T>): 
  * re-equip it). Each chat is rewritten under its own carried-set lock.
  * `alsoChatIds` names chats to check whatever the read finds: in the job
  * child the read sees only the snapshot, not this job's own equips. Returns
- * how many chats changed. Never takes the lock re-entrantly, so a caller must
+ * how many chats the read found carrying it: never what the write answers,
+ * which is nothing in the job child. Never takes the lock re-entrantly, so a caller must
  * not hold one.
  */
 export async function dropCarriedEverywhere(
@@ -265,25 +266,22 @@ export async function dropCarriedEverywhere(
   alsoChatIds: readonly string[] = [],
 ): Promise<number> {
   const found = await repos.chats.findChatIdsCarryingInventoryId(characterId, itemId);
+  const carrying = new Set(found);
   const chatIds = Array.from(new Set([...found, ...alsoChatIds]));
-  let changed = 0;
   for (const chatId of chatIds) {
-    const wrote = await withChatInventoryLock(chatId, () =>
+    await withChatInventoryLock(chatId, () =>
       repos.chats.removeEquippedInventoryId(chatId, characterId, itemId),
     );
-    if (wrote) {
-      changed++;
-      publishRealtime('chats', chatId);
-    }
+    if (carrying.has(chatId)) publishRealtime('chats', chatId);
   }
   logger.debug('[InventoryEquip] Dropped an object from every carried set', {
     characterId,
     itemId,
     checked: chatIds.length,
-    changed,
+    changed: carrying.size,
     context: 'inventory',
   });
-  return changed;
+  return carrying.size;
 }
 
 /**
@@ -293,30 +291,24 @@ export async function dropCarriedEverywhere(
  * an object on a shared shelf (General, a project, a group) can be carried
  * by many, and a restore must not quietly re-equip it for any of them. Each
  * chat is rewritten under its own carried-set lock. Returns how many
- * (chat, character) entries changed. A caller must not hold a lock.
+ * (chat, character) entries the read found. A caller must not hold a lock.
  */
 export async function dropCarriedByEveryone(repos: Repos, itemId: string): Promise<number> {
   const carriers = await repos.chats.findInventoryCarriers(itemId);
-  let changed = 0;
-  const changedChats = new Set<string>();
   for (const { chatId, characterId } of carriers) {
-    const wrote = await withChatInventoryLock(chatId, () =>
+    await withChatInventoryLock(chatId, () =>
       repos.chats.removeEquippedInventoryId(chatId, characterId, itemId),
     );
-    if (wrote) {
-      changed++;
-      changedChats.add(chatId);
-    }
   }
-  for (const chatId of changedChats) publishRealtime('chats', chatId);
+  const chatIds = new Set(carriers.map(({ chatId }) => chatId));
+  for (const chatId of chatIds) publishRealtime('chats', chatId);
   logger.debug('[InventoryEquip] Dropped an object from every character\'s carried sets', {
     itemId,
     carriers: carriers.length,
-    changed,
-    chats: changedChats.size,
+    chats: chatIds.size,
     context: 'inventory',
   });
-  return changed;
+  return carriers.length;
 }
 
 /** {@link equipItems} for a caller already inside {@link withChatInventoryLock}. */

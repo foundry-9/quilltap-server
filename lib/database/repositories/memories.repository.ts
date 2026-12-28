@@ -112,6 +112,9 @@ function decodeStoredEmbedding(value: unknown): Float32Array | null {
 /** Maximum allowed search query length to prevent ReDoS and excessive memory usage */
 const MAX_SEARCH_QUERY_LENGTH = 1000;
 
+/** Warn when one link scrub rewrites more rows than a cascade normally would. */
+const LARGE_LINK_SCRUB = 200;
+
 /**
  * The memories a search over every holder matches: the words in the summary or
  * the content, as a literal substring in which LIKE folds ASCII case (`%` and
@@ -910,8 +913,9 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
    * remove only their own id and the replay applies both (bug 234).
    * Instance-wide on purpose: the gate links only within a holder, but an
    * import, a restore or legacy data can cross characters, and an id whose row
-   * is already gone still has to leave its neighbours. Returns rows changed (0
-   * in the job child, where the write is buffered).
+   * is already gone still has to leave its neighbours. Returns rows changed
+   * (`undefined` in the job child, where the write is buffered), so the warning
+   * about a large scrub is given here, where the count is known for a job too.
    */
   async removeRelatedMemoryIdsEverywhere(ids: readonly string[]): Promise<number> {
     return this.safeQuery(
@@ -940,6 +944,9 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
           )
           .run(...list.params, now, ...list.params).changes;
         logger.debug('Scrubbed deleted ids from related links', { ids: removing.length, changed });
+        if (changed >= LARGE_LINK_SCRUB) {
+          logger.warn('Deleting memories rewrote an unusually large neighbour set', { ids: removing.length, changed });
+        }
         return changed;
       },
       'Error scrubbing related memory links',

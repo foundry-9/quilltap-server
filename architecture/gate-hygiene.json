@@ -73,7 +73,6 @@
     "__tests__/unit/lib/profiles/default-pick-chokepoint.test.ts",
     "__tests__/unit/lib/profiles/profile-kernel-chokepoints.test.ts",
     "__tests__/unit/lib/projects/roster-default.test.ts",
-    "__tests__/unit/lib/repositories/job-write-return-chokepoint.test.ts",
     "__tests__/unit/lib/repositories/no-user-scoped-repositories.test.ts",
     "__tests__/unit/lib/schemas/no-owner-field.test.ts",
     "__tests__/unit/lib/services/api-key-service.test.ts",
