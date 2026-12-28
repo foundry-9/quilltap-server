@@ -323,7 +323,8 @@ export class DocMountLinkMetaRepository {
   /**
    * The subjects of each link in `linkIds` that has some: a map from link id
    * to its subject ids (oldest first), links with none absent. The reverse of
-   * {@link findLinksBySubjects}: what a file is "for" (`getFileAssociations`).
+   * {@link findLinksBySubjects}: what a file is "for", which is not what uses
+   * it (`chats.findAttachmentUses`).
    * An unreadable table answers an empty map (the reason is logged).
    */
   async findSubjectsByLinkIds(linkIds: readonly string[]): Promise<Map<string, string[]>> {

@@ -5,7 +5,7 @@
  * link id. `deleteStoredFile(linkId, { dissociate })`:
  *
  *  1. asks what uses the file (`getFileAssociations`: portraits, per-chat
- *     avatar overrides, the messages it is attached to and filed for). With
+ *     avatar overrides, the messages whose attachments name it). With
  *     uses and no `dissociate`, it deletes nothing and answers `in-use` with
  *     the list, which a route returns as `FILE_HAS_ASSOCIATIONS`; the client
  *     shows the list and asks again with `dissociate`. Deletes stay permanent
@@ -53,7 +53,7 @@ import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { findFileEntry } from '@/lib/mount-index/indexed-place';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { sameStorePath } from '@/lib/mount-index/store-path-fold';
-import { getFileAssociations, type FileAssociation } from './get-file-associations';
+import { findFileUses, type FileAssociation } from './get-file-associations';
 import { dissociateCharacters, dissociateStoredFile } from './dissociate-stored-file';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { canGenerateThumbnail, cleanupThumbnails } from './thumbnail-utils';
@@ -186,10 +186,6 @@ async function removeLinkWhereItIs(
   return true;
 }
 
-/** What each of these links is filed for (its messages and chats). Throws when that cannot be read. */
-const subjectsOf = (linkIds: readonly string[], repos: RepositoryContainer): Promise<Map<string, string[]>> =>
-  repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(linkIds);
-
 /** Delete one stored file by its link id. See the module note. */
 export async function deleteStoredFile(
   linkId: string,
@@ -203,7 +199,7 @@ export async function deleteStoredFile(
   }
 
   const refIds = [linkId];
-  const associations = await getFileAssociations(refIds, repos);
+  const { associations, attachments } = await findFileUses(refIds, repos);
   const inUse = hasAssociations(associations);
   logger.debug('Stored file delete read its associations', {
     context: LOG_CONTEXT,
@@ -220,21 +216,10 @@ export async function deleteStoredFile(
   }
 
   const dissociated = opts.dissociate === true;
-  // The subjects go with the link, so they are read before it does.
-  const subjects = dissociated ? await subjectsOf(refIds, repos) : null;
   const removed = await removeStoredLink(linkId, { dissociated, watchRemoval: opts.watchRemoval }, repos);
   // A file that somebody else deleted meanwhile is as gone as one deleted here.
-  if (subjects) {
-    await dissociateStoredFile(
-      {
-        linkId,
-        refIds,
-        fileName: storedFileNameOf(link),
-        subjects: subjects.get(linkId) ?? [],
-        chatIds: Array.from(new Set(associations.messages.map((message) => message.chatId))),
-      },
-      repos,
-    );
+  if (dissociated) {
+    await dissociateStoredFile({ linkId, refIds, fileName: storedFileNameOf(link), uses: attachments }, repos);
   }
   await opts.afterRemove?.();
 
@@ -252,27 +237,6 @@ export type DeleteStoredFilesResult =
   | { status: 'deleted'; deleted: number; dissociated: boolean }
   | { status: 'in-use'; associations: FileAssociation };
 
-/** Which chats' messages carry each of these links, read from the chats the associations name. */
-async function chatsCarrying(
-  linkIds: readonly string[],
-  associations: FileAssociation,
-  repos: RepositoryContainer,
-): Promise<Map<string, Set<string>>> {
-  const wanted = new Set(linkIds);
-  const carrying = new Map<string, Set<string>>();
-  for (const chatId of new Set(associations.messages.map((message) => message.chatId))) {
-    for (const message of await withStrictRepositoryFailures(() => repos.chats.getMessages(chatId))) {
-      if (message.type !== 'message') continue;
-      for (const id of message.attachments ?? []) {
-        if (!wanted.has(id)) continue;
-        const chats = carrying.get(id) ?? new Set<string>();
-        carrying.set(id, chats.add(chatId));
-      }
-    }
-  }
-  return carrying;
-}
-
 /**
  * Delete several stored files as one: what a recursive folder delete does.
  *
@@ -280,8 +244,8 @@ async function chatsCarrying(
  * `dissociate`, nothing is deleted and the answer is `in-use` with the whole
  * list. Otherwise each link is removed and its file (with `dissociate`) taken
  * out of its uses, as {@link deleteStoredFile} does for one. Asking about the
- * uses reads every chat's messages and scans every character, so it is not
- * repeated for each file, and the characters are taken off all the files that
+ * uses scans every message and every character, so it is not repeated for
+ * each file, and the characters are taken off all the files that
  * went at the end, together. If a delete fails part-way that is done for the
  * files already gone, and the ones still there keep every use they had (#1139).
  * So does a file that was moved somewhere else after the uses were asked: it is
@@ -298,7 +262,7 @@ export async function deleteStoredFiles(
   // A failed read must not pass for "no such files": the folder would then go on being emptied.
   const links = await repos.docMountFileLinks.findByIdsWithContentOrThrow([...linkIds]);
   const ids = links.map((link) => link.id);
-  const associations = await getFileAssociations(ids, repos);
+  const { associations, attachments } = await findFileUses(ids, repos);
   logger.debug('Delete of several stored files read their associations', {
     context: LOG_CONTEXT,
     requested: linkIds.length,
@@ -311,8 +275,7 @@ export async function deleteStoredFiles(
     return { status: 'in-use', associations };
   }
 
-  const carrying = dissociate ? await chatsCarrying(ids, associations, repos) : null;
-  const subjects = dissociate ? await subjectsOf(ids, repos) : null;
+  const usesByFile = Map.groupBy(attachments, (use) => use.fileId);
   const gone: string[] = [];
   let deleted = 0;
   let movedAway = 0;
@@ -325,14 +288,13 @@ export async function deleteStoredFiles(
       }
       if (outcome.status === 'removed') deleted++;
       gone.push(link.id);
-      if (carrying && subjects) {
+      if (dissociate) {
         await dissociateStoredFile(
           {
             linkId: link.id,
             refIds: [link.id],
             fileName: storedFileNameOf(link),
-            subjects: subjects.get(link.id) ?? [],
-            chatIds: Array.from(carrying.get(link.id) ?? []),
+            uses: usesByFile.get(link.id) ?? [],
             charactersDone: true,
           },
           repos,

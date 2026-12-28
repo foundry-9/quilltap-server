@@ -5,9 +5,9 @@
  * use the file as a default or override image, and which messages have attachments
  * linking to the file.
  *
- * What a file is "for" is its link's subjects (`doc_mount_link_subjects`, what
- * `files.linkedTo` held; refactor 4.17 file identity spec §5.8 step 1), read
- * through `docMountLinkMeta.findSubjectsByLinkIds`.
+ * Which messages use a file is read from the messages
+ * (`chats.findAttachmentUses`), never from what the file is filed for: its
+ * link's subjects name owners, and a file attached from a store need have none.
  *
  * The answer decides whether a file is deleted, so a read that fails throws:
  * "nothing uses it" always means that everything was asked and answered.
@@ -15,6 +15,7 @@
 
 import { logger } from '@/lib/logger';
 import type { CharacterPictureUse } from '@/lib/database/repositories/characters.repository';
+import type { AttachmentUse } from '@/lib/database/repositories/chats-messages.ops';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 
@@ -23,23 +24,22 @@ export interface FileAssociation {
   messages: { chatId: string; chatName: string; messageId: string }[];
 }
 
-export interface FileAssociationOptions {
-  /**
-   * The subjects to match messages against in place of the link's own: only
-   * for a `files` row no link holds (an archive bundle, a row whose bytes are
-   * gone), whose `linkedTo` is all there is.
-   */
-  subjects?: readonly string[];
+/** What uses some files, and which message holds which of them. */
+export interface FileUses {
+  associations: FileAssociation;
+  /** An entry for each message and file, for a caller that takes the files off the messages. */
+  attachments: AttachmentUse[];
 }
+
+/** What a chat is called when its row is gone or does not validate. Its message uses the file all the same. */
+const UNREADABLE_CHAT_NAME = 'a chat that cannot be opened';
 
 /**
  * Get all associations for a file (characters using it, messages referencing it)
  *
  * @param fileIds - The ids a reference to the file may hold: its link id (and,
- *   for the Files delete route, the `files` row's own id). The subjects of every
- *   one that names a link are what the file is filed for.
+ *   for the Files delete route, the `files` row's own id)
  * @param repos - Repositories for database access
- * @param opts - {@link FileAssociationOptions}
  * @returns FileAssociation object with characters and messages arrays
  * @throws when what uses the file cannot be read, or a character's list of
  *   chat avatars is damaged (the error names the character)
@@ -54,25 +54,27 @@ export interface FileAssociationOptions {
 export async function getFileAssociations(
   fileIds: string | readonly string[],
   repos: RepositoryContainer,
-  opts: FileAssociationOptions = {}
 ): Promise<FileAssociation> {
-  const refIds = Array.from(new Set(typeof fileIds === 'string' ? [fileIds] : fileIds)).filter(Boolean);
+  return (await findFileUses(typeof fileIds === 'string' ? [fileIds] : fileIds, repos)).associations;
+}
+
+/** {@link getFileAssociations}, with which message holds which file. Throws as it does. */
+export async function findFileUses(fileIds: readonly string[], repos: RepositoryContainer): Promise<FileUses> {
+  const refIds = Array.from(new Set(fileIds)).filter(Boolean);
   // Strict: a file is deleted when nothing uses it, so a failed read must throw.
   return withStrictRepositoryFailures(async () => {
-    const subjects = opts.subjects ?? Array.from((await repos.docMountLinkMeta.findSubjectsByLinkIds(refIds)).values()).flat();
-    const result: FileAssociation = {
+    const attachments = await repos.chats.findAttachmentUses(refIds);
+    const associations: FileAssociation = {
       characters: charactersOf(await repos.characters.findPictureUsers(refIds)),
-      messages: await messagesCarrying(new Set(refIds), new Set(subjects), repos),
+      messages: await messagesOf(attachments, repos),
     };
     logger.debug('Resolved file associations', {
       context: 'getFileAssociations',
       fileId: refIds.join(','),
-      subjectCount: subjects.length,
-      subjectsFrom: opts.subjects ? 'row' : 'link',
-      characters: result.characters.length,
-      messages: result.messages.length,
+      characters: associations.characters.length,
+      messages: associations.messages.length,
     });
-    return result;
+    return { associations, attachments };
   });
 }
 
@@ -89,23 +91,17 @@ function charactersOf(uses: readonly CharacterPictureUse[]): FileAssociation['ch
   return Array.from(byId.values());
 }
 
-/** The messages whose attachments name the file and whose chat, or which themselves, are among its subjects. */
-async function messagesCarrying(
-  refIds: ReadonlySet<string>,
-  subjects: ReadonlySet<string>,
-  repos: RepositoryContainer,
-): Promise<FileAssociation['messages']> {
-  const found: FileAssociation['messages'] = [];
-  if (subjects.size === 0) return found;
-  for (const chat of await repos.chats.findAll()) {
-    const chatIsSubject = subjects.has(chat.id);
-    for (const message of await repos.chats.getMessages(chat.id)) {
-      // Only actual messages (not system events)
-      if (message.type !== 'message' || !message.attachments?.some(id => refIds.has(id))) continue;
-      if (chatIsSubject || subjects.has(message.id)) {
-        found.push({ chatId: chat.id, chatName: chat.title, messageId: message.id });
-      }
-    }
+/** Each message once, with the name of its chat. */
+async function messagesOf(uses: readonly AttachmentUse[], repos: RepositoryContainer): Promise<FileAssociation['messages']> {
+  if (uses.length === 0) return [];
+  const chatIds = Array.from(new Set(uses.map((use) => use.chatId)));
+  const names = new Map((await repos.chats.findByIds(chatIds)).map((chat) => [chat.id, chat.title]));
+  if (names.size < chatIds.length) {
+    logger.warn('A message uses a file, and its chat is gone or does not validate', {
+      context: 'getFileAssociations', chatIds: chatIds.filter((id) => !names.has(id)),
+    });
   }
-  return found;
+  const byId = new Map(uses.map(({ chatId, messageId }) =>
+    [messageId, { chatId, chatName: names.get(chatId) ?? UNREADABLE_CHAT_NAME, messageId }]));
+  return Array.from(byId.values());
 }

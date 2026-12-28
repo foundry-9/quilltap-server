@@ -1,10 +1,9 @@
 /**
  * `dissociateStoredFile` (refactor 4.17 §5.8 step 2; moved from the Files
  * delete route's `dissociateFileFromAll` in Phase 9): the messages it clears
- * are the ones the link's subjects name (the message itself, or its chat),
+ * are the ones it is given (`chats.findAttachmentUses`, refactor 5.1, S6.P3),
  * the portraits and per-chat overrides naming any of the file's ids are
  * cleared, and the link's subjects are removed through the links repository.
- * A row no link holds walks the subjects it is given (its own `linkedTo`).
  */
 
 jest.mock('@/lib/logger', () => {
@@ -18,15 +17,16 @@ import { dissociateCharacters, dissociateStoredFile } from '@/lib/files/dissocia
 import { characterRows } from '../../../helpers/character-rows'
 import { useFakeRepositories } from '../../../helpers/fake-repositories'
 
-function makeRepos(subjects: Map<string, string[]>) {
+const USES = [{ chatId: 'chat-1', messageId: 'msg-1' }, { chatId: 'chat-1', messageId: 'msg-2' }]
+
+function makeRepos() {
   const messages = [
     { id: 'msg-1', type: 'message', content: 'Here is the map.', attachments: ['link-1', 'link-other'] },
     { id: 'msg-2', type: 'message', content: 'And again.', attachments: ['link-1'] },
   ]
   return {
     chats: {
-      findAll: jest.fn(async () => [{ id: 'chat-1', title: 'Tea at Blandings' }]),
-      getMessages: jest.fn(async () => messages),
+      findMessage: jest.fn(async (_chatId: string, messageId: string) => messages.find((message) => message.id === messageId) ?? null),
       updateMessage: jest.fn(async () => ({ id: 'the row it wrote' })),
     },
     characters: {
@@ -41,20 +41,18 @@ function makeRepos(subjects: Map<string, string[]>) {
         : { id, defaultImageId: null, avatarOverrides: [{ chatId: 'chat-1', imageId: 'link-1' }, { chatId: 'chat-2', imageId: 'link-keep' }] })),
       update: jest.fn(async (id: string) => ({ id })),
     },
-    docMountLinkMeta: { findSubjectsByLinkIdsOrThrow: jest.fn(async () => subjects) },
     docMountFileLinks: { removeSubjects: jest.fn(async () => 1) },
   }
 }
 
 const asRepos = (r: ReturnType<typeof makeRepos>) => r as unknown as Parameters<typeof dissociateStoredFile>[1]
 
-it("clears the messages the link's subjects name, the avatars, and then the subjects", async () => {
-  const repos = makeRepos(new Map([['link-1', ['msg-1']]]))
+it('clears the messages it is given and no others, the avatars, and then the subjects', async () => {
+  const repos = makeRepos()
 
-  const result = await dissociateStoredFile({ linkId: 'link-1', refIds: ['link-1', 'row-1'], fileName: 'map.webp' }, asRepos(repos))
+  const result = await dissociateStoredFile({ linkId: 'link-1', refIds: ['link-1', 'row-1'], fileName: 'map.webp', uses: [USES[0]] }, asRepos(repos))
 
-  expect(repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow).toHaveBeenCalledWith(['link-1'])
-  // msg-1 is a subject; msg-2 is not, and is left alone.
+  // msg-2 names the file too, but is not among the uses.
   expect(repos.chats.updateMessage).toHaveBeenCalledTimes(1)
   expect(repos.chats.updateMessage).toHaveBeenCalledWith('chat-1', 'msg-1', expect.objectContaining({
     attachments: ['link-other'],
@@ -66,30 +64,20 @@ it("clears the messages the link's subjects name, the avatars, and then the subj
   expect(result).toEqual({ messagesUpdated: 1, portraitsCleared: 1, overridesCleared: 1, subjectsRemoved: 1 })
 })
 
-it('clears every message of a chat that is a subject', async () => {
-  const repos = makeRepos(new Map([['link-1', ['chat-1']]]))
+it('leaves alone a message that has gone, or no longer names the file', async () => {
+  const repos = makeRepos()
+  repos.chats.findMessage
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ id: 'msg-2', type: 'message', content: 'And again.', attachments: ['link-other'] })
 
-  await dissociateStoredFile({ linkId: 'link-1', refIds: ['link-1'], fileName: 'map.webp' }, asRepos(repos))
+  const result = await dissociateStoredFile({ linkId: 'link-1', refIds: ['link-1'], fileName: 'map.webp', uses: USES }, asRepos(repos))
 
-  expect(repos.chats.updateMessage).toHaveBeenCalledTimes(2)
-  expect(repos.chats.updateMessage).toHaveBeenCalledWith('chat-1', 'msg-2', expect.objectContaining({ attachments: [] }))
-})
-
-it('walks the subjects it is given when no link holds the file', async () => {
-  const repos = makeRepos(new Map())
-  repos.chats.getMessages.mockResolvedValue([
-    { id: 'msg-2', type: 'message', content: 'Old.', attachments: ['row-1'] },
-  ] as never)
-
-  await dissociateStoredFile({ linkId: null, refIds: ['row-1'], fileName: 'map.webp', subjects: ['msg-2'] }, asRepos(repos))
-
-  expect(repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow).not.toHaveBeenCalled()
-  expect(repos.chats.updateMessage).toHaveBeenCalledWith('chat-1', 'msg-2', expect.objectContaining({ attachments: [] }))
-  expect(repos.docMountFileLinks.removeSubjects).not.toHaveBeenCalled()
+  expect(repos.chats.updateMessage).not.toHaveBeenCalled()
+  expect(result.messagesUpdated).toBe(0)
 })
 
 it('goes on to the next character when one cannot be updated', async () => {
-  const repos = makeRepos(new Map())
+  const repos = makeRepos()
   repos.characters.update.mockRejectedValueOnce(new Error('the vault is not readable'))
 
   const result = await dissociateCharacters(['link-1'], asRepos(repos))
@@ -99,9 +87,9 @@ it('goes on to the next character when one cannot be updated', async () => {
 })
 
 it('leaves the characters alone when the caller has already seen to them', async () => {
-  const repos = makeRepos(new Map())
+  const repos = makeRepos()
 
-  await dissociateStoredFile({ linkId: 'link-1', refIds: ['link-1'], fileName: 'map.webp', charactersDone: true }, asRepos(repos))
+  await dissociateStoredFile({ linkId: 'link-1', refIds: ['link-1'], fileName: 'map.webp', uses: [], charactersDone: true }, asRepos(repos))
 
   expect(repos.characters.findPictureUsers).not.toHaveBeenCalled()
   expect(repos.characters.update).not.toHaveBeenCalled()
@@ -110,14 +98,25 @@ it('leaves the characters alone when the caller has already seen to them', async
 
 describe('what is counted is what was changed (refactor 5.1, S1.P2)', () => {
   it('L023: a message whose update failed is not counted, and the next one is still cleaned', async () => {
-    const repos = makeRepos(new Map([['link-1', ['chat-1']]]))
+    const repos = makeRepos()
     // What `updateMessage` answers when its write failed, or the message has gone.
     repos.chats.updateMessage.mockResolvedValueOnce(null as never)
 
-    const result = await dissociateStoredFile({ linkId: 'link-1', refIds: ['link-1'], fileName: 'map.webp' }, asRepos(repos))
+    const result = await dissociateStoredFile({ linkId: 'link-1', refIds: ['link-1'], fileName: 'map.webp', uses: USES }, asRepos(repos))
 
     expect(repos.chats.updateMessage).toHaveBeenCalledTimes(2)
     expect(result.messagesUpdated).toBe(1)
+  })
+
+  it('a message that cannot be read is not counted either, and does not stop the rest', async () => {
+    const repos = makeRepos()
+    // `findMessage` throws for a failed read and for a row that does not validate.
+    repos.chats.findMessage.mockRejectedValueOnce(new Error('disk I/O error'))
+
+    const result = await dissociateStoredFile({ linkId: 'link-1', refIds: ['link-1'], fileName: 'map.webp', uses: USES }, asRepos(repos))
+
+    expect(repos.chats.updateMessage).toHaveBeenCalledTimes(1)
+    expect(result).toMatchObject({ messagesUpdated: 1, subjectsRemoved: 1 })
   })
 
   describe('over the characters themselves', () => {

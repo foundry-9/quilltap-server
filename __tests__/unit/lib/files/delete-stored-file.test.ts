@@ -2,8 +2,8 @@
  * `deleteStoredFile` (refactor 4.17 file identity spec §5.8): the one door
  * every stored-file delete goes through.
  *
- *  - It asks what uses the file first (portraits, overrides, attachments the
- *    file is filed for) and, without `dissociate`, deletes nothing and answers
+ *  - It asks what uses the file first (portraits, overrides, the messages it
+ *    is attached to) and, without `dissociate`, deletes nothing and answers
  *    the uses.
  *  - With `dissociate` it deletes the file, then takes it out of those uses. A
  *    delete the store refuses or fails leaves every use as it was (#1139).
@@ -87,7 +87,6 @@ function setup(opts: {
   const subjects = new Map(Object.entries(opts.subjects ?? {}))
   const characters = opts.characters ?? []
   const messages = opts.messages ?? []
-  const subjectsNow = (ids: readonly string[]) => new Map(ids.filter((id) => subjects.has(id)).map((id) => [id, subjects.get(id)!]))
 
   mockDeleteFile.mockReset()
   mockDeleteFile.mockImplementation(async ({ mountPointId, relativePath }: { mountPointId: string; relativePath: string }) => {
@@ -113,10 +112,6 @@ function setup(opts: {
         return had
       }),
     },
-    docMountLinkMeta: {
-      findSubjectsByLinkIds: jest.fn(async (ids: readonly string[]) => subjectsNow(ids)),
-      findSubjectsByLinkIdsOrThrow: jest.fn(async (ids: readonly string[]) => subjectsNow(ids)),
-    },
     characters: {
       findPictureUsers: jest.fn(async (ids: readonly string[]) => characters.flatMap((c) => {
         const use = (linkId: string, usage: string) => ({ linkId, characterId: c.id, name: c.name, usage })
@@ -133,8 +128,10 @@ function setup(opts: {
       }),
     },
     chats: {
-      findAll: jest.fn(async () => [{ id: 'chat-1', title: 'Tea at the Orangery' }]),
-      getMessages: jest.fn(async () => messages),
+      findByIds: jest.fn(async () => [{ id: 'chat-1', title: 'Tea at the Orangery' }]),
+      findAttachmentUses: jest.fn(async (ids: readonly string[]) => messages.flatMap((m) =>
+        m.attachments.filter((fileId) => ids.includes(fileId)).map((fileId) => ({ fileId, chatId: 'chat-1', messageId: m.id })))),
+      findMessage: jest.fn(async (_chatId: string, messageId: string) => messages.find((m) => m.id === messageId) ?? null),
       updateMessage: jest.fn(async (_chatId: string, messageId: string, patch: Record<string, unknown>) => {
         const m = messages.find((x) => x.id === messageId)
         return m ? Object.assign(m, patch) : null
@@ -382,7 +379,7 @@ describe('deleteStoredFiles', () => {
     expect(state.characters[0].defaultImageId).toBe('link-1')
   })
 
-  it('with dissociate, takes each out of its uses and deletes it, reading every chat only once', async () => {
+  it('with dissociate, takes each out of its uses and deletes it, asking the messages only once', async () => {
     const state = inUse()
 
     expect(await deleteStoredFiles(IDS, { dissociate: true }, mockRepos)).toEqual({ status: 'deleted', deleted: 3, dissociated: true })
@@ -392,7 +389,7 @@ describe('deleteStoredFiles', () => {
     expect(state.messages[0].attachments).toEqual(['link-keep'])
     expect(state.messages[0].content).toContain('[Attachment "map.webp" deleted')
     expect(state.messages[0].content).not.toContain('spare.webp')
-    expect(mockRepos.chats.findAll).toHaveBeenCalledTimes(1)
+    expect(mockRepos.chats.findAttachmentUses).toHaveBeenCalledTimes(1)
     expect(jest.mocked(cleanupThumbnails).mock.calls.map(([id]) => id)).toEqual(IDS)
   })
 
@@ -468,9 +465,9 @@ describe('deleteStoredFiles', () => {
         { id: 'char-2', name: 'Elspeth Varrow', defaultImageId: 'link-2', avatarOverrides: [] },
       ],
     })
-    mockRepos.docMountLinkMeta.findSubjectsByLinkIds.mockImplementationOnce(async () => {
+    mockRepos.chats.findAttachmentUses.mockImplementationOnce(async () => {
       state.links.set('link-1', link('link-1', 'Kept/a.webp'))
-      return new Map()
+      return []
     })
 
     expect(await deleteStoredFiles(['link-1', 'link-2'], { dissociate: true }, mockRepos)).toMatchObject({ deleted: 1 })
@@ -564,7 +561,7 @@ describe('a file whose uses cannot be read', () => {
   }
 
   /** The real read, over a database that does not answer. */
-  function failing(repo: 'chats' | 'docMountLinkMeta' | 'docMountFileLinks', method: string) {
+  function failing(repo: 'chats' | 'docMountFileLinks', method: string) {
     const fake = fakeRepositories()
     fake.failReads(repo, method as never)
     mockRepos[repo][method] = (...args: unknown[]) => (fake.container[repo] as any)[method](...args)
@@ -581,8 +578,7 @@ describe('a file whose uses cannot be read', () => {
   const DOORS = Object.keys(doors) as Array<keyof typeof doors>
 
   it.each(DOORS)('L011: the portrait of a character whose vault cannot be read is in use (%s)', async (door) => {
-    const state = inUse()
-    state.subjects.clear()
+    inUse().messages.length = 0
     const id = rows.add({ name: 'Ottoline', defaultImageId: PORTRAIT, vaultId: randomUUID() })
 
     expect(await doors[door](false)).toMatchObject({
@@ -592,7 +588,7 @@ describe('a file whose uses cannot be read', () => {
   })
 
   it.each(DOORS)('L014: nothing is deleted when the characters cannot be read (%s)', async (door) => {
-    inUse().subjects.clear()
+    inUse().messages.length = 0
     rows.add({ name: 'Ottoline', defaultImageId: PORTRAIT })
     rows.breakReads()
     await expect(doors[door](false)).rejects.toThrow('no such table')
@@ -600,34 +596,15 @@ describe('a file whose uses cannot be read', () => {
   })
 
   it.each(DOORS.flatMap((door) => [
-    [door, 'docMountLinkMeta', 'findSubjectsByLinkIds'],
-    [door, 'chats', 'findAll'],
-    [door, 'chats', 'getMessages'],
-  ] as const))('L014: nothing is deleted when what it is filed for cannot be read (%s, %s.%s)', async (door, repo, method) => {
+    [door, 'chats', 'findAttachmentUses'],
+    [door, 'chats', 'findByIds'],
+  ] as const))('L014: nothing is deleted when the messages using it cannot be read (%s, %s.%s)', async (door, repo, method) => {
     const state = inUse()
     failing(repo, method)
     for (const dissociate of [false, true]) {
       await expect(doors[door](dissociate)).rejects.toThrow('disk I/O error')
     }
     expect(mockDeleteFile).not.toHaveBeenCalled()
-    expect(state.messages[0].attachments).toEqual([PORTRAIT])
-  })
-
-  it('L014: the subjects a forced delete takes with it are read strictly, after the uses were', async () => {
-    const state = inUse()
-    // The first read answers; the second one, for the dissociation, fails.
-    const answers = mockRepos.docMountLinkMeta.findSubjectsByLinkIds
-    const fake = fakeRepositories()
-    fake.failReads('docMountLinkMeta', 'findSubjectsByLinkIds', 'findSubjectsByLinkIdsOrThrow')
-    let asked = 0
-    const once = (method: 'findSubjectsByLinkIds' | 'findSubjectsByLinkIdsOrThrow') => async (ids: string[]) =>
-      (asked++ === 0 ? answers(ids) : fake.container.docMountLinkMeta[method](ids))
-    mockRepos.docMountLinkMeta = {
-      findSubjectsByLinkIds: once('findSubjectsByLinkIds'), findSubjectsByLinkIdsOrThrow: once('findSubjectsByLinkIdsOrThrow'),
-    }
-
-    await expect(deleteStoredFile(PORTRAIT, { dissociate: true }, mockRepos)).rejects.toThrow('disk I/O error')
-    expect(state.links.has(PORTRAIT)).toBe(true)
     expect(state.messages[0].attachments).toEqual([PORTRAIT])
   })
 

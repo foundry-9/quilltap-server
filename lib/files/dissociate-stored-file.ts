@@ -6,9 +6,9 @@
  * Under every id a reference to the file may hold (its link id, and the id of
  * a `files` row describing it), it:
  *
- *  - removes the id from the attachments of the messages the file is filed
- *    for (its link's subjects: the message itself, or the chat it is in),
- *    appending a note that the attachment was deleted;
+ *  - removes the id from the attachments of the messages the caller found
+ *    using the file (`chats.findAttachmentUses`), and of no others, appending
+ *    a note that the attachment was deleted;
  *  - clears a character's `defaultImageId` that names it;
  *  - drops the `avatarOverrides` entries that name it;
  *  - removes the link's subjects (`docMountFileLinks.removeSubjects`; raw
@@ -24,7 +24,7 @@
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { CharacterUpdate } from '@/lib/database/repositories/characters.repository';
-import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import type { AttachmentUse } from '@/lib/database/repositories/chats-messages.ops';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { CharacterRow } from '@/lib/schemas/character.types';
 
@@ -32,27 +32,18 @@ const LOG_CONTEXT = 'files.dissociate';
 
 export type DissociateRepos = Pick<
   RepositoryContainer,
-  'chats' | 'characters' | 'docMountLinkMeta' | 'docMountFileLinks'
+  'chats' | 'characters' | 'docMountFileLinks'
 >;
 
 export interface DissociateStoredFileInput {
-  /** The link whose subjects say which messages carry the file; null for a row no link holds. */
-  linkId: string | null;
+  /** The file's link, whose subjects are removed. */
+  linkId: string;
   /** Every id a reference to the file may hold (the link id, a `files` row's id). */
   refIds: readonly string[];
   /** The name the note in each message gives the file. */
   fileName: string;
-  /**
-   * The subjects to walk in place of the link's own: those a delete read
-   * before the link went, or the `linkedTo` of a `files` row no link holds.
-   */
-  subjects?: readonly string[];
-  /**
-   * The chats whose messages carry the file, when the caller already knows
-   * them (a folder delete asked once for all its files): only these are read.
-   * Left out, every chat is.
-   */
-  chatIds?: readonly string[];
+  /** The messages that use the file, as the delete found them. Only these are read and changed. */
+  uses: readonly Pick<AttachmentUse, 'chatId' | 'messageId'>[];
   /**
    * The characters have already been taken off the file (a folder delete calls
    * {@link dissociateCharacters} once for all its files), so they are not
@@ -152,18 +143,11 @@ export async function dissociateStoredFile(
 ): Promise<DissociateStoredFileResult> {
   const refIds = Array.from(new Set(input.refIds.filter(Boolean)));
   const timestamp = new Date().toISOString();
-  const subjects = input.subjects
-    ? Array.from(new Set(input.subjects))
-    : input.linkId
-      ? (await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow([input.linkId])).get(input.linkId) ?? []
-      : [];
   logger.debug('Dissociating a stored file', {
     context: LOG_CONTEXT,
     linkId: input.linkId,
     refIds,
-    subjectCount: subjects.length,
-    subjectsFrom: input.subjects ? 'caller' : 'link',
-    chatsKnown: input.chatIds?.length ?? null,
+    messages: input.uses.length,
   });
 
   const result: DissociateStoredFileResult = {
@@ -173,41 +157,34 @@ export async function dissociateStoredFile(
     subjectsRemoved: 0,
   };
 
-  // Messages: a subject is the message itself, or the chat holding it.
-  if (subjects.length > 0) {
-    const subjectSet = new Set(subjects);
-    const chats = input.chatIds ? input.chatIds.map((id) => ({ id })) : await repos.chats.findAll();
-    for (const chat of chats) {
-      try {
-        const chatIsSubject = subjectSet.has(chat.id);
-        // Strict: a transcript that cannot be read is logged below, not taken for an empty one.
-        const messages = await withStrictRepositoryFailures(() => repos.chats.getMessages(chat.id));
-        for (const message of messages) {
-          if (message.type !== 'message') continue;
-          if (!chatIsSubject && !subjectSet.has(message.id)) continue;
-          const attachments = message.attachments ?? [];
-          if (!attachments.some((id) => refIds.includes(id))) continue;
-          const note = `\n\n[Attachment "${input.fileName}" deleted ${timestamp}]`;
-          const updated = await repos.chats.updateMessage(chat.id, message.id, {
-            content: message.content + note,
-            attachments: attachments.filter((id) => !refIds.includes(id)),
-          });
-          if (updated) {
-            result.messagesUpdated++;
-          } else if (updated === null) {
-            logger.warn('A message still names a stored file that was deleted: its update failed, or it has gone', {
-              context: LOG_CONTEXT, chatId: chat.id, messageId: message.id, linkId: input.linkId,
-            });
-          }
-        }
-      } catch (error) {
-        logger.warn('Could not update a chat\'s messages while dissociating a stored file', {
-          context: LOG_CONTEXT,
-          chatId: chat.id,
-          linkId: input.linkId,
-          error: getErrorMessage(error),
+  for (const { chatId, messageId } of input.uses) {
+    try {
+      // Read now, not with the uses: it may have been edited since.
+      const message = await repos.chats.findMessage(chatId, messageId);
+      if (message?.type !== 'message') continue;
+      const attachments = message.attachments ?? [];
+      if (!attachments.some((id) => refIds.includes(id))) {
+        // A damaged list is read as an empty one; writing that back would drop whatever else it held.
+        logger.warn('A message was left as it is: it no longer names the deleted file, or its list of attachments is damaged', {
+          context: LOG_CONTEXT, chatId, messageId, linkId: input.linkId,
+        });
+        continue;
+      }
+      const updated = await repos.chats.updateMessage(chatId, messageId, {
+        content: `${message.content}\n\n[Attachment "${input.fileName}" deleted ${timestamp}]`,
+        attachments: attachments.filter((id) => !refIds.includes(id)),
+      });
+      if (updated) {
+        result.messagesUpdated++;
+      } else if (updated === null) {
+        logger.warn('A message still names a stored file that was deleted: its update failed, or it has gone', {
+          context: LOG_CONTEXT, chatId, messageId, linkId: input.linkId,
         });
       }
+    } catch (error) {
+      logger.warn('A message still names a stored file that was deleted: it could not be read or updated', {
+        context: LOG_CONTEXT, chatId, messageId, linkId: input.linkId, error: getErrorMessage(error),
+      });
     }
   }
 
@@ -217,16 +194,14 @@ export async function dissociateStoredFile(
     result.overridesCleared = cleared.overridesCleared;
   }
 
-  if (input.linkId) {
-    try {
-      result.subjectsRemoved = await repos.docMountFileLinks.removeSubjects(input.linkId);
-    } catch (error) {
-      logger.warn('Could not remove the link\'s subjects while dissociating a stored file', {
-        context: LOG_CONTEXT,
-        linkId: input.linkId,
-        error: getErrorMessage(error),
-      });
-    }
+  try {
+    result.subjectsRemoved = await repos.docMountFileLinks.removeSubjects(input.linkId);
+  } catch (error) {
+    logger.warn('Could not remove the link\'s subjects while dissociating a stored file', {
+      context: LOG_CONTEXT,
+      linkId: input.linkId,
+      error: getErrorMessage(error),
+    });
   }
 
   logger.info('Stored file dissociated', { context: LOG_CONTEXT, linkId: input.linkId, ...result });

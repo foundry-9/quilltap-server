@@ -1,6 +1,6 @@
 # Refactor 5.1 — Derived copies follow every writer (S6)
 
-**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Part of the 5.1 backend refactor. Makes every repository say which realtime topic its rows belong to, puts the refresh of every derived copy behind one typed change event, gives stored copies a stamp that says what they were made from, and gives process caches one way to be dropped in both processes. Closes 18 bugs. Index: [refactor-5-1.md](refactor-5-1.md). Runbook: [refactor-5-1-runbook.md](refactor-5-1-runbook.md).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S6.P3 has landed (§9). Part of the 5.1 backend refactor. Makes every repository say which realtime topic its rows belong to, puts the refresh of every derived copy behind one typed change event, gives stored copies a stamp that says what they were made from, and gives process caches one way to be dropped in both processes. Closes 18 bugs. Index: [refactor-5-1.md](refactor-5-1.md). Runbook: [refactor-5-1-runbook.md](refactor-5-1-runbook.md).
 
 Line numbers drift, so sites are named by file and symbol. Find each one by name before editing.
 
@@ -98,7 +98,7 @@ Also left out:
 | L107 | low | Group changes never reach another open window | `lib/realtime/topic-map.ts` `queryKeysForTopic` | traced | S6.P9 |
 | L108 | low | An Atlas, Wardrobe, Inventory or Disguises file changed as a document does not refresh its browser or the chat's chips | `lib/mount-index/db-store-events.ts` | traced; see note 2 | S6.P14 |
 | L109 | low | After lines are deleted from a chat judged safe, new lines are not classified until the old count is passed | `lib/background-jobs/handlers/chat-danger-classification.ts` `handleChatDangerClassification`; `lib/background-jobs/scheduled-danger-scan.ts` | traced | S6.P17 |
-| L110 | low | Deleting a Library file that is attached to a chat does not say it is in use | `lib/files/get-file-associations.ts` `getFileAssociations` | traced | S6.P3 |
+| L110 (#1215) | low | Deleting a Library file that is attached to a chat does not say it is in use | `lib/files/get-file-associations.ts` `getFileAssociations` | traced | S6.P3 |
 | L111 | low | Lines said while the danger classifier runs count as already classified | `lib/background-jobs/handlers/chat-danger-classification.ts` (the re-read of `messageCount` after the model call) | traced | S6.P17 |
 | L112 | low | A portrait set from the avatar rolls, or a character changed by Search & Replace, does not reach other windows | `lib/photos/avatar-rolls-service.ts` `setAvatarRollAsPortrait`; `lib/search-replace/global/characters.ts` | traced | S6.P10 |
 | L113 | low | Uninstalling a theme is not announced to other windows | `server/routes/v1/themes/[themeId]/route.ts` `handleUninstall` | traced | S6.P7 |
@@ -687,4 +687,27 @@ Checks on the scratch instance, with two browser windows on it. Each may be defe
 
 ## 9. Outcome
 
-Nothing has landed yet.
+### S6.P3 — 2026-12-28
+
+L110 was reproduced and is fixed. Nothing was struck.
+
+Landed as planned: `chats.findAttachmentUses` reads the messages' `attachments` strictly, in one statement for any number of ids. `getFileAssociations` asks it and has no `subjects` option. `dissociateStoredFile` takes the uses in place of `subjects` and `chatIds`, and changes exactly those messages. `chatsCarrying` and the subjects read before a forced delete are gone. No lookup under `lib/files/` reads a transcript. The writers of message subjects stay until S6.P24.
+
+What counts as a use: a row of type `message`, in any chat, whose list holds the id. A list that is cut short, is not an array or was put in quotes counts when its text holds the id. A message whose own row or whose chat does not validate counts, and so does one whose chat is gone. The list a person sees calls such a chat "a chat that cannot be opened".
+
+Departures:
+
+- `findFileUses` stands beside `getFileAssociations` in `get-file-associations.ts` and also answers which message holds which file. The delete of a folder needs that for each file, and the answer a client gets (`FileAssociation`) keeps its shape.
+- `ChatsRepository.findMessage(chatId, messageId)` came with this phase, with the contract S13 §5.3 gives it. `dissociateStoredFile` reads each message again just before it writes it, so that an edit made during the delete is kept, and the only other way to read one message is the whole transcript. A row that does not validate throws the validator's own error until S1.P9 has `InvalidRowError`.
+- `linkId` is required in `dissociateStoredFile`. The null was for a `files` row that no link holds, which no caller passes.
+- Neither method needed an entry in `method-classification.ts`: the `find` prefix makes both reads, and its guard test refuses an entry that repeats the prefix rule.
+- `__tests__/helpers/chat-rows.ts` gives a suite the real chats repository over an in-memory database, as `character-rows.ts` does for characters.
+
+The gate is a fence in `file-uses-from-messages.test.ts`, on `defineFence`, which had landed. It fails on a file under `lib/files/` that reads a link's subjects, or that compares a subject with a message id. `findPicturesOnlyIn` (S11.P1) will need an allowance.
+
+What the guard does to an ordinary request: a forced delete of a file named by a message that does not validate, or whose list is damaged, goes ahead. That message is left as it is, and the log says so.
+
+Left for later rows:
+
+- `findExclusiveImagesForChats` and `findExclusiveImagesForCharacter` (`lib/cascade-delete.ts`) still judge a picture by its subjects: S11.P1.
+- `subjectFacts` (`lib/research/pictures.ts`) names the chats a picture belongs to by its message subjects, so it does not name a chat that only attached the picture, and after S6.P24 it will name fewer. It belongs in that phase.

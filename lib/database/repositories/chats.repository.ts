@@ -45,7 +45,7 @@ import { ChatParticipantsOps, type SetParticipantStatusOptions } from './chats-p
 import { ChatImpersonationOps } from './chats-impersonation.ops';
 import { ChatTokenTrackingOps, CHAT_USAGE_AGGREGATE_FIELDS } from './chats-tokens.ops';
 import type { UsageTally } from '@/lib/llm/profile-usage';
-import { ChatMessagesOps, ChatMessageRowSchema } from './chats-messages.ops';
+import { ChatMessagesOps, ChatMessageRowSchema, type AttachmentUse } from './chats-messages.ops';
 import { ChatSearchReplaceOps, exceptChatTypesSql, type GlobalSearchChat, type GlobalMessageSearchFilters, type GlobalMessageSearchHit, type MessageReplaceOptions, type FindChatIdsWithMessageTextOptions } from './chats-search.ops';
 import { countRowsByTagIds } from './tag-counts';
 import type { MessageReplaceCounts } from '@/lib/search-replace/message-plan';
@@ -625,6 +625,11 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.messagesOps.updateMessage(chatId, messageId, updates);
   }
 
+  /** One message, or null when it is not there; throws when it cannot be read or does not validate. */
+  async findMessage(chatId: string, messageId: string): Promise<ChatEvent | null> {
+    return this.messagesOps.findMessage(chatId, messageId);
+  }
+
   /** Some messages' whisper targets, with no message text read (#698). */
   async findWhisperTargets(
     chatId: string,
@@ -649,6 +654,11 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   /** Which of these file ids a message in any chat names; throws when that cannot be read (#1055). */
   async findNamedAttachmentIds(ids: readonly string[]): Promise<Set<string>> {
     return this.messagesOps.findNamedAttachmentIds(ids);
+  }
+
+  /** Which messages use these files, by their `attachments`; throws when that cannot be read. */
+  async findAttachmentUses(ids: readonly string[]): Promise<AttachmentUse[]> {
+    return this.messagesOps.findAttachmentUses(ids);
   }
 
   async getLastPlayedMessageAt(chatId: string): Promise<string | null> {

@@ -262,6 +262,13 @@ export const ChatMessageRowSchema = z.object({
   createdAt: TimestampSchema,
 });
 
+/** A message whose `attachments` name a stored file ({@link ChatMessagesOps.findAttachmentUses}). */
+export interface AttachmentUse {
+  fileId: string;
+  chatId: string;
+  messageId: string;
+}
+
 export class ChatMessagesOps {
   constructor(private readonly ctx: ChatOpsContext) {}
 
@@ -415,6 +422,21 @@ export class ChatMessagesOps {
 
       return validMessages;
     }, 'Failed to get messages for chat', { chatId }, []);
+  }
+
+  /**
+   * One message of a chat, or null when it is not there.
+   *
+   * @throws when it cannot be read, or its row does not validate: "not there"
+   *   is only ever said of a message that is not there
+   */
+  async findMessage(chatId: string, messageId: string): Promise<ChatEvent | null> {
+    return safeQuery(async () => {
+      const messagesCollection = await this.ctx.getMessagesCollection();
+      const row = await messagesCollection.findOne({ id: messageId, chatId } as QueryFilter);
+      logger.debug('Chat message read', { chatId, messageId, found: row !== null });
+      return row ? ChatEventSchema.parse(row) : null;
+    }, 'Failed to read a chat message', { chatId, messageId });
   }
 
   /**
@@ -615,6 +637,47 @@ export class ChatMessagesOps {
       logger.debug('Attachments named by messages', { asked: ids.length, named: rows.length });
       return new Set(rows.map((r) => r.id));
     }, 'Failed to find which attachments messages name', { count: ids.length });
+  }
+
+  /**
+   * Which messages use these files: every message, in any chat, whose
+   * `attachments` name one, oldest first and each pair once. This is the rule
+   * for what a use is. What a file is filed for (its link's subjects) says who
+   * owns it, and is no answer to this question.
+   *
+   * The column is read alone, in one pass however many ids there are. So a
+   * message whose row does not validate still uses its files, and one whose
+   * list is damaged uses every file its text names: a doubt keeps the file.
+   *
+   * @throws when the messages cannot be read: a file nothing uses is deleted
+   *   without a question
+   */
+  async findAttachmentUses(ids: readonly string[]): Promise<AttachmentUse[]> {
+    const wanted = [...new Set(ids.filter(Boolean))];
+    if (wanted.length === 0) return [];
+    return safeQuery(async () => {
+      const list = JSON.stringify(wanted);
+      // A sound list is unpacked and its ids looked up among the wanted ones. A
+      // damaged one cannot be, so the wanted ids are looked for in its text.
+      // The CASE keeps `json_type` and `json_each` off text that is not JSON.
+      const uses = await rawQuery<AttachmentUse[]>(
+        `SELECT DISTINCT named.value AS "fileId", m."chatId" AS "chatId", m."id" AS "messageId"
+           FROM "chat_messages" AS m
+          CROSS JOIN json_each(
+            CASE WHEN CASE WHEN json_valid(m."attachments") THEN json_type(m."attachments") END = 'array'
+                 THEN m."attachments" ELSE ? END
+          ) AS named
+          WHERE m."type" = 'message'
+            AND m."attachments" IS NOT NULL
+            AND m."attachments" NOT IN ('', '[]', 'null')
+            AND named.value IN (SELECT value FROM json_each(?))
+            AND instr(m."attachments", named.value) > 0
+          ORDER BY m."createdAt", m."id"`,
+        [list, list],
+      );
+      logger.debug('Messages using some files', { asked: wanted.length, uses: uses.length });
+      return uses;
+    }, 'Failed to find which messages use some files', { count: wanted.length, firstId: wanted[0] });
   }
 
   /**
