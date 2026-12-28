@@ -174,9 +174,11 @@ export async function importCharacters(
       // memberships name that id and keep resolving; the bundle's vault
       // replaces the new one in reconciliation (bundle wins, whole-store),
       // exactly as for a new character.
-      update: async (existing) => {
-        await repos.characters.replaceWith(existing.id, charData);
-        existingByName.delete(existing.name.toLowerCase());
+      overwrite: {
+        update: async (existing) => {
+          await repos.characters.replaceWith(existing.id, charData);
+          existingByName.delete(existing.name.toLowerCase());
+        },
       },
       // create() provisions the vault and projects every managed field
       // (identity / description / manifesto / personality / etc.) into it

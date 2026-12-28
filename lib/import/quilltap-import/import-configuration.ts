@@ -15,6 +15,7 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
+import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
 import { persistPluginEnablement } from '@/lib/plugins/enablement';
 import { pluginRegistry } from '@/lib/plugins/registry';
 import { reloadPlugins } from '@/lib/plugins/loader';
@@ -22,7 +23,7 @@ import { writeImportedInstanceSetting } from '@/lib/instance-settings';
 import { createInstanceSettingNameIndex } from '@/lib/export/instance-setting-names';
 import type { PromptTemplate, ProviderModel } from '@/lib/schemas/types';
 import type { ExportedPluginConfig, ExportedInstanceSetting } from '@/lib/export/types';
-import type { ImportOptions, ImportCounts } from './types';
+import { countsFrom, type ImportOptions, type ImportCounts } from './types';
 import { planInstanceSettingImport } from './instance-setting-plan';
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 
@@ -31,16 +32,16 @@ const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 /**
  * Prompt templates, mirroring the roleplay-template importer. Built-ins never
  * appear in an archive (the writer filters them), so every row here is
- * user-created. Dedup is by name, which is what a user recognises.
+ * user-created. Dedup is by name, which is what a user recognises; nothing
+ * names a prompt template by id, so a created one always gets a fresh id.
  */
 export async function importPromptTemplates(
   templates: PromptTemplate[],
   options: ImportOptions,
   warnings: string[]
 ): Promise<ImportCounts> {
-  const globalRepos = getRepositories();
-  let imported = 0;
-  let skipped = 0;
+  const { promptTemplates } = getRepositories();
+  const tally = new OutcomeTally();
 
   moduleLogger.debug('Importing prompt templates', {
     count: templates.length,
@@ -48,48 +49,34 @@ export async function importPromptTemplates(
   });
 
   for (const template of templates) {
-    try {
-      const existing = await globalRepos.promptTemplates.findUserCreatedByName(template.name);
-
-      if (existing) {
-        if (options.conflictStrategy === 'skip') {
-          skipped++;
-          continue;
-        }
-        if (options.conflictStrategy === 'overwrite') {
-          await globalRepos.promptTemplates.delete(existing.id);
-        }
-      }
-
-      const {
-        id: _id,
-        createdAt: _createdAt,
-        updatedAt: _updatedAt,
-        ...templateData
-      } = withoutLegacyOwner(template);
-
-      await globalRepos.promptTemplates.create({
+    const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, isBuiltIn: _builtIn, ...carried } =
+      withoutLegacyOwner(template);
+    // The whole template: a field the file lacks is cleared on the row an
+    // overwrite writes onto, and content it lacks is refused, not left as it was.
+    const templateData = {
+      description: null, category: null, modelHint: null, ...carried, content: template.content, tags: template.tags ?? [],
+    };
+    tally.add(await insertUnderPolicy<PromptTemplate>({
+      kind: 'prompt template',
+      label: template.name,
+      incomingId: template.id,
+      strategy: options.conflictStrategy,
+      findExisting: () => promptTemplates.findUserCreatedByName(template.name),
+      create: ({ duplicate }) => promptTemplates.create({
         ...templateData,
-        ...(existing && options.conflictStrategy === 'duplicate' && {
-          name: `${template.name} (imported)`,
-        }),
-      });
-      imported++;
-    } catch (error) {
-      warnings.push(
-        `Failed to import prompt template "${template.name}": ${
-          publicErrorMessage(error)
-        }`
-      );
-      moduleLogger.warn('Failed to import prompt template', {
-        templateId: template.id,
-        error: getErrorMessage(error),
-      });
-    }
+        // A bundle never brings a built-in; those come from code.
+        isBuiltIn: false,
+        ...(duplicate ? { name: `${template.name} (imported)` } : {}),
+      }),
+      overwrite: { update: (existing) => promptTemplates.update(existing.id, templateData) },
+      warnings,
+    }));
   }
 
-  moduleLogger.debug('Prompt template import complete', { imported, skipped });
-  return { imported, skipped };
+  moduleLogger.debug('Prompt template import complete', {
+    created: tally.created, updated: tally.updated, skipped: tally.skipped, failed: tally.failed,
+  });
+  return countsFrom(tally);
 }
 
 /**

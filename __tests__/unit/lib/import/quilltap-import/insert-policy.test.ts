@@ -93,7 +93,7 @@ describe('insertUnderPolicy', () => {
     const update = jest.fn(async (_existing: { id: string }) => undefined)
     const inPlace = await insertUnderPolicy({
       kind: 'thing', label: 'a', incomingId: 'in', strategy: 'overwrite',
-      findExisting: async () => ({ id: 'existing' }), create, update,
+      findExisting: async () => ({ id: 'existing' }), create, overwrite: { update },
     })
     expect(inPlace).toEqual({ status: 'updated', id: 'existing' })
     expect(update).toHaveBeenCalledWith({ id: 'existing' })
@@ -103,31 +103,33 @@ describe('insertUnderPolicy', () => {
     const recreated = await insertUnderPolicy({
       kind: 'thing', label: 'a', incomingId: 'in', strategy: 'overwrite',
       findExisting: async () => ({ id: 'existing' }),
-      remove: async () => { order.push('remove') },
+      overwrite: { remove: async () => { order.push('remove') }, atomically: (work) => work() },
       create: async (req) => { order.push('create'); return { id: req.id ?? 'fresh' } },
     })
     expect(recreated).toEqual({ status: 'updated', id: 'existing' })
     expect(order).toEqual(['remove', 'create'])
   })
 
-  it('runs the removal and the create inside `atomically` when it is given (#1020)', async () => {
+  it('runs the removal and the create inside `atomically` (#1020)', async () => {
     const order: string[] = []
     const overwrite = (create: (req: CreateRequest<{ id: string }>) => Promise<{ id: string }>) => insertUnderPolicy({
       kind: 'thing', label: 'a', incomingId: 'in', strategy: 'overwrite',
       findExisting: async () => ({ id: 'existing' }),
       assertCreatable: () => { order.push('assert') },
-      atomically: async (work) => {
-        order.push('begin')
-        try {
-          const result = await work()
-          order.push('commit')
-          return result
-        } catch (error) {
-          order.push('rollback')
-          throw error
-        }
+      overwrite: {
+        atomically: async (work) => {
+          order.push('begin')
+          try {
+            const result = await work()
+            order.push('commit')
+            return result
+          } catch (error) {
+            order.push('rollback')
+            throw error
+          }
+        },
+        remove: async () => { order.push('remove') },
       },
-      remove: async () => { order.push('remove') },
       create,
     })
 
@@ -149,11 +151,31 @@ describe('insertUnderPolicy', () => {
     const update = jest.fn(async (_existing: { id: string }) => undefined)
     const outcome = await insertUnderPolicy({
       kind: 'thing', label: 'a', incomingId: 'in', strategy: 'overwrite',
-      findExisting: async () => ({ id: 'existing' }), create, update,
+      findExisting: async () => ({ id: 'existing' }), create, overwrite: { update },
       assertCreatable: () => { throw new Error('malformed') },
     })
     expect(outcome.status).toBe('failed')
     expect(update).not.toHaveBeenCalled()
+  })
+
+  it('touches nothing when it is given no way to overwrite', async () => {
+    const idMap = new Map<string, string>()
+    const outcome = await insertUnderPolicy({
+      kind: 'thing', label: 'a', incomingId: 'in', strategy: 'overwrite',
+      findExisting: async () => ({ id: 'existing' }), create, idMap,
+    })
+    expect(outcome.status).toBe('failed')
+    expect(create).not.toHaveBeenCalled()
+    expect(idMap.size).toBe(0)
+  })
+
+  it('does not call a row overwritten when the update found none', async () => {
+    const outcome = await insertUnderPolicy({
+      kind: 'thing', label: 'a', incomingId: 'in', strategy: 'overwrite',
+      findExisting: async () => ({ id: 'existing' }), create, overwrite: { update: async () => null },
+    })
+    expect(outcome.status).toBe('failed')
+    expect(create).not.toHaveBeenCalled()
   })
 
   it('treats a refused overwrite as a skip and says why', async () => {

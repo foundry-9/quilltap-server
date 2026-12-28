@@ -75,7 +75,7 @@ export async function importTags(
           : tagData,
         id ? { id } : undefined
       ),
-      update: (existing) => repos.tags.update(existing.id, tagData),
+      overwrite: { update: (existing) => repos.tags.update(existing.id, tagData) },
       idMap: idMaps.tags,
       warnings,
     })));
@@ -147,7 +147,7 @@ export async function importRoleplayTemplates(
         },
         id ? { id } : undefined
       ),
-      update: (existing) => globalRepos.roleplayTemplates.update(existing.id, templateData),
+      overwrite: { update: (existing) => globalRepos.roleplayTemplates.update(existing.id, templateData) },
       // Built-ins are read-only and come from code, never from a bundle.
       refuseOverwrite: (existing) => (existing.isBuiltIn ? 'it is a built-in template' : null),
       idMap: idMaps.roleplayTemplates,
@@ -187,7 +187,7 @@ export async function importProjects(
         duplicate ? { ...projectData, name: `${projectData.name} (imported)` } : projectData,
         id ? { id } : undefined
       ),
-      update: (existing) => repos.projects.update(existing.id, projectData),
+      overwrite: { update: (existing) => repos.projects.update(existing.id, projectData) },
       idMap: idMaps.projects,
       warnings,
     })));
@@ -233,7 +233,7 @@ export async function importGroups(
         duplicate ? { ...groupData, name: `${groupData.name} (imported)` } : groupData,
         id ? { id } : undefined
       ),
-      update: (existing) => repos.groups.update(existing.id, groupData),
+      overwrite: { update: (existing) => repos.groups.update(existing.id, groupData) },
       idMap: idMaps.groups,
       warnings,
     })));
@@ -510,18 +510,20 @@ export async function importChats(
       // answer, so they are not minted here.
       assertCreatable: () => repos.chats.assertCreatable(chatRowToCreate(chatData).row),
       refuseOverwrite: () => transcriptRefusal(chat, idMaps),
-      // Every write below goes to the main database on its one connection, so
-      // the repositories' writes join this transaction. Nothing inside may wait
-      // on real I/O (a dynamic import, a file, the network): another request's
-      // writes would then land in the transaction too. That is why the
-      // terminals and the cursors wait until after it.
-      atomically: (work) => withTransaction(() => work()),
-      // An overwrite replaces the transcript, so the chat is removed (its
-      // messages, annotations, informs and timelines with it) and created
-      // again under its own id. Document Mode pane state has no cascade.
-      remove: async (existing) => {
-        await repos.chats.delete(existing.id, { syncVaults: false, endTerminals: false });
-        await getRepositories().chatDocuments.deleteByChatId(existing.id);
+      overwrite: {
+        // Every write below goes to the main database on its one connection, so
+        // the repositories' writes join this transaction. Nothing inside may wait
+        // on real I/O (a dynamic import, a file, the network): another request's
+        // writes would then land in the transaction too. That is why the
+        // terminals and the cursors wait until after it.
+        atomically: (work) => withTransaction(() => work()),
+        // An overwrite replaces the transcript, so the chat is removed (its
+        // messages, annotations, informs and timelines with it) and created
+        // again under its own id. Document Mode pane state has no cascade.
+        remove: async (existing) => {
+          await repos.chats.delete(existing.id, { syncVaults: false, endTerminals: false });
+          await getRepositories().chatDocuments.deleteByChatId(existing.id);
+        },
       },
       create: async ({ id, duplicate, replacing }) => {
         const source = withoutEmptyRows(chat, createWarnings);

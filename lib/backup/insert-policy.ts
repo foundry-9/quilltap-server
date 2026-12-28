@@ -9,11 +9,12 @@
  * - **No existing row**: create it, under the incoming id when ids are being
  *   preserved, else under a fresh one. The id map records the row that exists.
  * - **Skip**: leave the existing row alone and map the incoming id to it.
- * - **Overwrite**: the row **keeps its id**. Updated in place when the caller
- *   supplies `update`, otherwise removed and created again under the same id
- *   (as one unit, when the caller supplies `atomically`) — never recreated under a new one, which is what left every outside
- *   reference dangling (#188). Fields the bundle cannot carry (a profile's
- *   `apiKeyId`) are the caller's to leave out of its patch.
+ * - **Overwrite**: the row **keeps its id**. The caller's `overwrite` says how
+ *   it is replaced ({@link OverwriteMethod}): updated in place, or removed and
+ *   created again under the same id as one unit — never recreated under a new
+ *   one, which is what left every outside reference dangling (#188). Fields
+ *   the bundle cannot carry (a profile's `apiKeyId`) are the caller's to leave
+ *   out of its patch.
  * - **Duplicate**: create a new row beside the existing one and map the
  *   incoming id to **the row that was created** — never to an id no row
  *   receives (#195).
@@ -26,6 +27,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 const moduleLogger = logger.child({ module: 'backup:insert-policy' });
 
@@ -52,6 +54,28 @@ export interface CreateRequest<E> {
   replacing?: E;
 }
 
+/**
+ * How an overwrite replaces the existing row. A removal cannot be given
+ * without the unit it runs in, so no caller can remove a row and then fail to
+ * create the new one.
+ */
+export type OverwriteMethod<E> =
+  /**
+   * Write onto the existing row, in place. Preferred. A `null` answer is the
+   * repositories' "no such row, nothing written", and fails the overwrite.
+   */
+  | { update: (existing: E) => Promise<unknown> }
+  | {
+      /** Clear the existing row, before `create` makes it again under its id. */
+      remove: (existing: E) => Promise<unknown>;
+      /**
+       * Run the removal and the create as one unit: both land, or neither does
+       * and the existing row is still there (#1020). The policy knows no
+       * database, so the caller supplies the transaction.
+       */
+      atomically: <T>(work: () => Promise<T>) => Promise<T>;
+    };
+
 export interface InsertPolicyOptions<E extends { id: string }> {
   /** Entity noun for warnings and logs ("connection profile"). */
   kind: string;
@@ -71,19 +95,11 @@ export interface InsertPolicyOptions<E extends { id: string }> {
    * incoming one its schema refuses.
    */
   assertCreatable?: () => void;
-  /** In-place overwrite. Preferred over remove + create when given. */
-  update?: (existing: E) => Promise<unknown>;
   /**
-   * Clear the existing row before an overwrite recreates it under its id.
-   * Pass `atomically` with it.
+   * How an overwrite replaces the row. Without it an overwrite is a failed
+   * outcome that touches nothing.
    */
-  remove?: (existing: E) => Promise<unknown>;
-  /**
-   * Run `remove` and `create` as one unit: both land, or neither does and the
-   * existing row is still there (#1020). The policy knows no database, so the
-   * caller supplies the transaction. Without it the two are separate writes.
-   */
-  atomically?: <T>(work: () => Promise<T>) => Promise<T>;
+  overwrite?: OverwriteMethod<E>;
   /**
    * Refuse an overwrite of this existing row (a built-in, a tombstone):
    * return the reason and the row is skipped instead, mapped to itself.
@@ -95,10 +111,6 @@ export interface InsertPolicyOptions<E extends { id: string }> {
   warnings?: string[];
   /** The verb a failure warning uses ("import" or "restore"). Default "import". */
   action?: 'import' | 'restore';
-}
-
-function describe(error: unknown): string {
-  return getErrorMessage(error);
 }
 
 /**
@@ -146,28 +158,29 @@ export async function insertUnderPolicy<E extends { id: string }>(
       moduleLogger.debug('Overwrite refused; existing row kept', { kind, incomingId, existingId: existing.id, refusal });
       return record({ status: 'skipped', id: existing.id, warning });
     }
+    const { overwrite } = options;
+    if (!overwrite) throw new Error('nothing here can overwrite it, so it was left as it is');
     options.assertCreatable?.();
-    if (options.update) {
-      await options.update(existing);
+    if ('update' in overwrite) {
+      if ((await overwrite.update(existing)) === null) {
+        throw new Error('it was not found when it was to be written');
+      }
     } else {
-      const recreate = async (): Promise<void> => {
-        await options.remove?.(existing);
+      moduleLogger.debug('Recreating existing row', { kind, incomingId, existingId: existing.id });
+      await overwrite.atomically(async () => {
+        await overwrite.remove(existing);
         const created = await options.create({ id: existing.id, duplicate: false, replacing: existing });
         if (created.id !== existing.id) {
           throw new Error(`overwrite recreated the row as ${created.id} instead of ${existing.id}`);
         }
-      };
-      moduleLogger.debug('Recreating existing row', {
-        kind, incomingId, existingId: existing.id, atomic: Boolean(options.atomically),
       });
-      await (options.atomically ? options.atomically(recreate) : recreate());
     }
     moduleLogger.debug('Overwrote existing row in place', { kind, incomingId, existingId: existing.id });
     return record({ status: 'updated', id: existing.id });
   } catch (error) {
-    const warning = `Failed to ${options.action ?? 'import'} ${kind} "${label}": ${describe(error)}`;
+    const warning = `Failed to ${options.action ?? 'import'} ${kind} "${label}": ${publicErrorMessage(error)}`;
     options.warnings?.push(warning);
-    moduleLogger.warn('Failed to insert row under policy', { kind, incomingId, error: describe(error) });
+    moduleLogger.warn('Failed to insert row under policy', { kind, incomingId, error: getErrorMessage(error) });
     return { status: 'failed', warning };
   }
 }

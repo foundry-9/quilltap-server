@@ -1,6 +1,6 @@
 # Refactor 5.1 — Ownership, cascades and replaces (S11)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S11.P12 has landed (§9). Part of the 5.1 backend refactor. It gives every reference to a row an answer to "what happens when that row is deleted", puts every delete of an owner behind one function, makes every replace build the new thing before the old one goes, and lets a failed replace restore put the old data back. The index of the specs is [refactor-5-1.md](refactor-5-1.md), and the order of the phases is in the [runbook](refactor-5-1-runbook.md).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S11.P12 and S11.P6 have landed (§9). Part of the 5.1 backend refactor. It gives every reference to a row an answer to "what happens when that row is deleted", puts every delete of an owner behind one function, makes every replace build the new thing before the old one goes, and lets a failed replace restore put the old data back. The index of the specs is [refactor-5-1.md](refactor-5-1.md), and the order of the phases is in the [runbook](refactor-5-1-runbook.md).
 
 Counts are from the tree on 2026-12-28. Line numbers drift, so sites are named by file and symbol.
 
@@ -97,7 +97,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L206 | medium | A deleted character stays in its groups and project rosters | `executeCascadeDelete` | traced | P4 |
 | L213 | low | A character is deleted although its memories were not | `executeCascadeDelete`: the failure is caught, and a failed count reads as 0 | traced | P4 |
 | L208 | medium | Reset Built-in Characters deletes both before it knows it can put them back | `handleResetBuiltins`, `server/routes/v1/characters/handlers/post.ts` | traced | P5 |
-| L203 | medium | An overwrite import of a prompt template that is refused deletes the person's own | `importPromptTemplates`, `lib/import/quilltap-import/import-configuration.ts` | traced | P6 |
+| L203 (#1229) | medium | An overwrite import of a prompt template that is refused deletes the person's own | `importPromptTemplates`, `lib/import/quilltap-import/import-configuration.ts` | traced | P6 |
 | L204 | medium | An error just after a character is archived deletes the bundle it needs | `archiveCharacter`, `lib/characters/archive-service.ts` | traced | P7 |
 | L205 | medium | An overwrite import of a store empties it before anything is written | `importDocumentStores`, `lib/import/quilltap-import/import-document-stores.ts` | traced | P8 |
 | L215 | low | A wardrobe item is taken off everyone before its delete can fail | `DELETE`, `lib/wardrobe/routes/wardrobe-route-factory.ts`. A failed file delete is also answered as success, in all four item families | traced | P9 |
@@ -706,6 +706,21 @@ This row carries a private fix: private findings: see .claude/plans/.
 | A project's or group's store is offered for deletion, off by default; a character's vault is not | The person is not asked today. A vault is the last copy of a character, and help already says where it is kept | P24 |
 
 ## 9. Outcome
+
+### S11.P6 — 2026-12-28
+
+L203 was reproduced and is fixed. Nothing was struck.
+
+Landed as planned: the `overwrite` member (`OverwriteMethod`, `lib/backup/insert-policy.ts`) and every caller, prompt templates on the policy with an update in place, and `replace-order.test.ts`. The callers are in `lib/import` and in `lib/profiles/transfer.ts`, which the plan did not name. `lib/backup` has none: a restore never overwrites.
+
+Departures and additions:
+
+- An `update` that answers `null` is now a failed outcome, for every kind. The repositories answer that when the row is not there and nothing was written; the import counted it as overwritten. A template deleted between the lookup and the write is named in the warnings and not made again.
+- An overwritten prompt template is replaced whole, as before: a description, category, model hint or tag list the file lacks is cleared, and content it lacks is refused.
+- An incoming prompt template never becomes a built-in, as for roleplay templates. With an update in place, a file that said so would have turned the person's own template into one, and the next start removes a built-in that is not shipped.
+- The policy's warnings go through `publicErrorMessage`, as the prompt template importer's did.
+- The gate's list has eight functions and not two. Beside S8.P5's two sites: `importDocumentStores` (P8 takes it off), `replaceForDoc` of the help document chunks (S3.P15), and four that cannot lose anything, each with its reason. S8.P4 had landed, so its sites are not there.
+- The gate reads one function at a time. It does not see a delete in one function and the write in another it calls, nor raw SQL.
 
 ### S11.P12 — 2026-12-28
 

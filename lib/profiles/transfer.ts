@@ -99,7 +99,7 @@ export interface ProfileRowInsert<P extends { id: string }> {
   incomingId: string
   findExisting: () => Promise<P | null>
   create: (request: { id?: string; duplicate: boolean }) => Promise<{ id: string }>
-  update: (existing: P) => Promise<unknown>
+  overwrite: { update: (existing: P) => Promise<unknown> }
 }
 
 export interface ProfileImportContext<P extends { id: string }> {
@@ -169,11 +169,13 @@ export async function importProfilesOfKind<P extends TransferredProfile>(
         } as unknown as NewRow<P>,
         id ? { id } : undefined
       ),
-      update: async (existing) => {
-        // The overwritten row's name is no longer taken by it.
-        names.release(existing.name)
-        // apiKeyId is left out of the patch: the existing key stays.
-        await repo.update(existing.id, { ...fields, name: names.claim(fields.name) } as unknown as Partial<P>)
+      overwrite: {
+        update: async (existing) => {
+          // The overwritten row's name is no longer taken by it.
+          names.release(existing.name)
+          // apiKeyId is left out of the patch: the existing key stays.
+          return repo.update(existing.id, { ...fields, name: names.claim(fields.name) } as unknown as Partial<P>)
+        },
       },
     })
   }

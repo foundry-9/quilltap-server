@@ -426,26 +426,28 @@ async function importIncomingStoredFile(
     // bundle's id any more: the bundle's id maps to the new link instead.
     preserveIds: false,
     findExisting: () => findExistingStoredFile(file, repos),
-    update: async (existing: ExistingStoredFile) => {
-      const linkId = existing.linkId;
-      // The file is here whatever becomes of its details below.
-      idMaps.storedFiles.set(file.bundleId, linkId);
-      const kept = await subjectsOf();
-      const write = linkMetaWriteFor(file, tags, kept);
-      if (write) {
-        await repos.docMountLinkMeta.upsertLinkMeta(linkId, { meta: write.meta });
-        if (write.subjects.length > 0) await repos.docMountLinkMeta.addSubjects(linkId, write.subjects);
-      }
-      // The bundle's caption too, on the link.
-      if (file.description && file.description !== existing.link.description) {
-        const target = await captionTargetOf(existing.link, repos);
-        if (target) await importCaption(target, { name: file.fileName, description: file.description }, repos, warnings);
-      }
-      const theirs = file.dataBase64 ? sha256OfBuffer(Buffer.from(file.dataBase64, 'base64')) : null;
-      if (theirs && existing.sha256 && theirs !== existing.sha256) {
-        warnings.push(`File "${file.fileName}" is already here with other contents; its contents were kept and its details overwritten.`);
-      }
-      moduleLogger.debug('Overwrote a stored file\'s meta in place', { linkId, subjects: kept.length });
+    overwrite: {
+      update: async (existing: ExistingStoredFile) => {
+        const linkId = existing.linkId;
+        // The file is here whatever becomes of its details below.
+        idMaps.storedFiles.set(file.bundleId, linkId);
+        const kept = await subjectsOf();
+        const write = linkMetaWriteFor(file, tags, kept);
+        if (write) {
+          await repos.docMountLinkMeta.upsertLinkMeta(linkId, { meta: write.meta });
+          if (write.subjects.length > 0) await repos.docMountLinkMeta.addSubjects(linkId, write.subjects);
+        }
+        // The bundle's caption too, on the link.
+        if (file.description && file.description !== existing.link.description) {
+          const target = await captionTargetOf(existing.link, repos);
+          if (target) await importCaption(target, { name: file.fileName, description: file.description }, repos, warnings);
+        }
+        const theirs = file.dataBase64 ? sha256OfBuffer(Buffer.from(file.dataBase64, 'base64')) : null;
+        if (theirs && existing.sha256 && theirs !== existing.sha256) {
+          warnings.push(`File "${file.fileName}" is already here with other contents; its contents were kept and its details overwritten.`);
+        }
+        moduleLogger.debug('Overwrote a stored file\'s meta in place', { linkId, subjects: kept.length });
+      },
     },
     create: async () => {
       const bytes = Buffer.from(file.dataBase64 as string, 'base64');
