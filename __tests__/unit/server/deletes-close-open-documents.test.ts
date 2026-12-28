@@ -6,7 +6,7 @@
  * documents follow the file (#1152).
  */
 
-import { readSourceFiles } from '../../helpers/source-tree';
+import { readSourceFiles, stripComments } from '../../helpers/source-tree';
 
 /** Callers that delete with no `watchRemoval`, and why. */
 const EXEMPT: Record<string, string> = {
@@ -38,8 +38,7 @@ const LOADS_THE_CORE = /import\('[^']*\/(?:documents\/core|mount-index\/database
 const LOWER_DELETE = /(?<!function |\.)\b(?:deleteDatabaseDocument(?:IfExists)?|deleteDocument|deleteFile)\(/g;
 
 /** The code without its comments and imports: a name that is only imported closes nothing. */
-const codeOf = (text: string): string => text
-  .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/^import [^;]*?from '[^']*';?$/gm, '');
+const codeOf = (text: string): string => stripComments(text).replace(/^import [^;]*?from '[^']*';?$/gm, '');
 
 const deletesBeneath = (text: string): boolean => IMPORTS_LOWER_DELETE.some((one) => one.test(text))
   || (LOADS_THE_CORE.test(text) && (codeOf(text).match(LOWER_DELETE) ?? []).length > 0);
@@ -81,6 +80,7 @@ it.each([
   ['a second delete that hands nothing on (#1155)', "await deleteStoredFile(a, { watchRemoval });\nawait deleteStoreFileAtPath(store, at);", false],
   ['a delete that hands it on', "await deleteStoredFile(a, { watchRemoval: closingOpenDocuments() });", true],
   ['a delete that hands nothing on, beside a sync that does', "await syncMountPoint(store, body, { watchRemoval });\nawait deleteStoreFileAtPath(store, at);", false],
+  ['a second delete between a glob in a string and a later comment', "await deleteStoredFile(a, { watchRemoval });\nconst TOOLS = 'Tools/*.tool.json';\nawait deleteStoreFileAtPath(store, at);\n/* a later comment */", false],
   ['two deletes that both do', "await deleteStoredFile(a, { watchRemoval });\nawait deleteFolder({ ...at, watchRemoval: closing });", true],
 ])('sees through %s', (_what, text, watches) => {
   expect(watchesEach(text)).toBe(watches);
@@ -117,6 +117,7 @@ it.each([
   ['a loader of its own', "const core = () => import('@/lib/documents/core');\nconst { deleteDocument } = await core();\nawait deleteDocument(at);", false],
   ['a name that is only imported', "import { deleteClosingDocuments } from '@/lib/documents/core';\nimport { deleteDatabaseDocument } from '@/lib/mount-index/database-store';\nawait deleteDatabaseDocument(id, at);", false],
   ['a second delete that closes nothing', "import { deleteDatabaseDocument } from '@/lib/mount-index/database-store';\nawait deleteClosingDocuments(a, () => deleteDatabaseDocument(id, at));\nawait deleteDatabaseDocument(id, other);", false],
+  ['a second delete between a glob in a string and a later comment', "import { deleteDatabaseDocument } from '@/lib/mount-index/database-store';\nawait deleteClosingDocuments(a, () => deleteDatabaseDocument(id, at));\nconst TOOLS = 'Tools/*.tool.json';\nawait deleteDatabaseDocument(id, other);\n/* a later comment */", false],
   ['a delete that closes', "import { deleteDatabaseDocument } from '@/lib/mount-index/database-store';\nawait deleteClosingDocuments(a, () => deleteDatabaseDocument(id, at));", true],
 ])('sees through %s', (_what, text, closes) => {
   expect(deletesBeneath(text)).toBe(true);
@@ -180,6 +181,7 @@ it('has the open documents follow every move in a store, or says why not', () =>
 it.each([
   ['a move that sweeps nothing', "import { sweepChatDocumentsAfterMove } from '@/lib/documents/core';\nawait moveDatabaseDocument(id, a, b);", false],
   ['a second move that sweeps nothing', 'await moveDatabaseDocument(id, a, b);\nawait sweepChatDocumentsAfterMove(at);\nawait moveDatabaseFolder(id, c, d);', false],
+  ['a second move between a glob in a string and a later comment', "await moveDatabaseDocument(id, a, b);\nawait sweepChatDocumentsAfterMove(at);\nconst TOOLS = 'Tools/*.tool.json';\nawait moveDatabaseFolder(id, c, d);\n/* a later comment */", false],
   ['a move that sweeps', 'await moveDatabaseFolder(id, a, b);\nawait sweepChatDocumentsAfterFolderMove(at);', true],
 ])('sees through %s', (_what, text, follows) => {
   expect(followsEach(text)).toBe(follows);

@@ -8,7 +8,7 @@
  */
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { readSourceFiles } from '../../helpers/source-tree'
+import { readSourceFiles, stripComments } from '../../helpers/source-tree'
 
 const ROOT = join(__dirname, '..', '..', '..')
 const DOORS = new Set(['lib/background-jobs/job-lanes.ts', 'lib/background-jobs/queue-service.ts'])
@@ -46,7 +46,7 @@ describe('job priorities are written only through the lane table', () => {
     const text = readFileSync(join(ROOT, 'lib/background-jobs/queue-service.ts'), 'utf-8')
     const match = /export interface EnqueueJobOptions \{([\s\S]*?)\n\}/.exec(text)
     expect(match).not.toBeNull()
-    const fields = match![1].split('\n').filter((line) => !/^\s*(\/\*\*|\*|\/\/)/.test(line))
+    const fields = stripComments(match![1]).split('\n')
     expect(fields.some((line) => /\bpriority\??\s*:/.test(line))).toBe(false)
     expect(fields.some((line) => /\blane\?\s*:\s*JobLane/.test(line))).toBe(true)
   })

@@ -14,6 +14,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { stripComments } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
 
@@ -39,9 +40,7 @@ function resolveLocal(spec: string, fromFile: string): string | null {
 
 /** Value import / re-export specifiers in a source file (type-only excluded). */
 function valueSpecifiers(source: string): string[] {
-  const stripped = source
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/^\s*\/\/.*$/gm, '')
+  const stripped = stripComments(source)
   const specs: string[] = []
   const re = /^\s*(import|export)\s+(type\s+)?([\s\S]*?)\s*from\s*['"]([^'"]+)['"]/gm
   let m: RegExpExecArray | null

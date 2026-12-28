@@ -19,6 +19,7 @@
  */
 
 import { ZAIProvider } from '@/plugins/dist/qtap-plugin-z-ai/provider';
+import { stripComments } from '../../helpers/source-tree';
 
 // Mock the OpenAI SDK so sendMessage hits a stub whose request body we inspect.
 jest.mock('openai', () => {
@@ -158,7 +159,7 @@ describe('the private vision list is gone from the source', () => {
       path.join(process.cwd(), 'plugins/dist/qtap-plugin-z-ai/provider.ts'),
       'utf8',
     );
-    const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const code = stripComments(source);
     expect(code).not.toMatch(/VISION_MODEL_PATTERNS/);
   });
 });

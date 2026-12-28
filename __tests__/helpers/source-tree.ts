@@ -94,6 +94,9 @@ export function readSourceFiles(q: SourceQuery): SourceFile[] {
 /** Characters after which a `/` begins a regular-expression literal, not a division. */
 const REGEX_PRECEDERS = '(,=:[!&|?{};+-*%<>~^'
 
+/** A keyword that does the same, at the end of the text before the `/`. */
+const KEYWORD_BEFORE_REGEX = /(?<![\w$.])(?:return|typeof|case|in|of|do|else|void|delete|throw|new|await|yield|instanceof)\s*$/
+
 /**
  * Removes `//` and block comments outside string, template and regular-expression
  * literals, replacing each with spaces and keeping newlines, so a failure can still
@@ -202,7 +205,12 @@ function stripCommentsUncached(text: string): string {
         continue
       }
     }
-    if (c === '/' && (lastSignificant === '' || REGEX_PRECEDERS.includes(lastSignificant))) {
+    if (
+      c === '/' &&
+      (lastSignificant === '' ||
+        REGEX_PRECEDERS.includes(lastSignificant) ||
+        KEYWORD_BEFORE_REGEX.test(text.slice(Math.max(0, i - 20), i)))
+    ) {
       // A regular-expression literal: skip it whole so quotes inside it do not open a string.
       let j = i + 1
       let inClass = false
@@ -229,6 +237,24 @@ function stripCommentsUncached(text: string): string {
   }
   parts.push(text.slice(copiedTo))
   return parts.join('')
+}
+
+/**
+ * What a stylesheet's comment marker may stand in without opening a comment: a
+ * quoted string, an address with no quotes, an escaped character. Then the comment.
+ */
+const CSS_LITERAL_OR_COMMENT =
+  /"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|\burl\(\s*[^\s"')][^)]*\)|\\[\s\S]|\/\*[\s\S]*?(?:\*\/|$)/gi
+
+/**
+ * Removes the comments of a stylesheet, as `stripComments` does those of code:
+ * each becomes spaces, the line breaks stay, and a marker inside a quoted string
+ * opens nothing. CSS has no `//` comments, so code's stripper is wrong for it.
+ */
+export function stripCssComments(text: string): string {
+  return text.replace(CSS_LITERAL_OR_COMMENT, (found) =>
+    found.startsWith('/*') ? found.replace(/[^\n]/g, ' ') : found,
+  )
 }
 
 function isAsciiLetter(code: number): boolean {

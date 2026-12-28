@@ -8,12 +8,13 @@
 
 import fs from 'fs'
 import path from 'path'
+import { stripCssComments } from '../../helpers/source-tree'
 
 const STYLES = path.resolve(__dirname, '../../../web/src/styles/qt-components')
 
 /** The insides of every `@media (forced-colors: active)` block of a stylesheet. */
 function forcedColorBlocks(file: string): string {
-  const css = fs.readFileSync(path.join(STYLES, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const css = stripCssComments(fs.readFileSync(path.join(STYLES, file), 'utf8'))
   const blocks: string[] = []
   for (const match of css.matchAll(/@media\s*\(forced-colors:\s*active\)\s*\{/g)) {
     const start = match.index + match[0].length

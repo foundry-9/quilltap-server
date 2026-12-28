@@ -94,7 +94,7 @@ All four are traced, not run.
 
 | Id | Severity | Title | Site | Phase |
 |---|---|---|---|---|
-| L301 | medium | Four of the tests that guard shared rules cannot see about 1,000 lines of the code they check | `delete-path-chokepoint.test.ts`, `containment-chokepoint.test.ts`, `store-ref-chokepoint.test.ts`: `code`; `deletes-close-open-documents.test.ts`: `codeOf` | S17.P1 |
+| L301 (#1190) | medium | Four of the tests that guard shared rules cannot see about 1,000 lines of the code they check | `delete-path-chokepoint.test.ts`, `containment-chokepoint.test.ts`, `store-ref-chokepoint.test.ts`: `code`; `deletes-close-open-documents.test.ts`: `codeOf` | S17.P1 |
 | L302 | low | The test that deletes close open documents compares counts, not pairs | `deletes-close-open-documents.test.ts`: `closesEach`, `watchesEach`, `followsEach` | S17.P2 |
 | L303 | low | The test on using a job write's return value misses wrapped writes and all code outside two folders | `job-write-return-chokepoint.test.ts`: `ROOTS`, `writeCallName` | S17.P3 |
 | L304 | low | Nothing refuses direct use of the raw repository container outside the factory | `repository-locator.test.ts` | S17.P4 |
@@ -590,3 +590,11 @@ Departures from the plan:
 - **`inJobChild` does not change what `isJobChild()` answers.** It is the proxy and the job scope. A suite whose subject asks sets the variable itself.
 - **`failWrite` accepts the parent-only methods** (`makeDefault`, `claimNextJob`), which the classifier leaves unknown, and refuses only reads.
 - **`jest.resetAllMocks()` strips the fake's mocks,** after which a method answers `undefined`. The helper and the guide say to make the fake in `beforeEach`.
+
+**S17.P1 — One comment stripper (2026-12-28).** Landed: `stripCssComments` in `__tests__/helpers/source-tree.ts`; the 13 private strippers of code on `stripComments` and the three of CSS on the new one; `__tests__/unit/architecture/gate-hygiene.test.ts` with rule 1, over every test outside `web/` and the shared helpers. The four gates of L301 each have a planted case that a glob in a string used to hide. All of them failed on HEAD, so nothing is struck. With the code in sight, no gate found a live violation.
+
+Departures from the plan:
+
+- **Four more tests are converted.** `reach-chokepoint`, `opening-chokepoints`, `job-lanes-guard` and `build-command` dropped lines by how they begin, which loses code that follows a comment on its line. The rule refuses that form too, so HEAD fails with 20 files and not 16. `build-command` also reads YAML, Dockerfiles and shell scripts; for those it keeps a filter of `#` lines, which is not a stripper of code and which the rule does not match.
+- **The rule has a list of allowed tests, with reasons and a stale check:** the gate itself (its samples) and `child-bundle-import-meta` (the comments of the built bundle name its modules).
+- **`stripComments` had a blind spot of its own.** It took the slash after `return` and other keywords for a division, so `return /^https?:\/\//.test(s) && …` lost the rest of its line. It now knows the keywords. Compared with the TypeScript parser's comments over `lib`, `server`, `migrations`, `scripts`, `packages`, `plugins` and `__tests__` (built bundles left out), it differed in one line before, in a test, and in none now. A regular expression straight after `)`, as in `if (x) /re/.test(y)`, is still read as a division. No file in the tree loses anything to it today.

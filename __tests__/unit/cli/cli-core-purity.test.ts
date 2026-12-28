@@ -22,7 +22,7 @@ import { builtinModules } from 'node:module'
 import path from 'node:path'
 
 import { parseImports } from '../../helpers/import-graph'
-import { REPO_ROOT } from '../../helpers/source-tree'
+import { REPO_ROOT, stripComments } from '../../helpers/source-tree'
 
 const ENTRIES = [
   { entry: 'lib/cli-core/index.ts', inputs: 'lib/cli-core/inputs.json' },
@@ -110,9 +110,7 @@ describe.each(ENTRIES)('the CLI core entry $entry', ({ entry: ENTRY, inputs: INP
 
   it('the entry holds only re-exports', () => {
     const text = fs.readFileSync(path.join(REPO_ROOT, ENTRY), 'utf8')
-    const code = text
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/\/\/.*$/gm, '')
+    const code = stripComments(text)
       .replace(/export\s+(type\s+)?\{[^}]*\}\s*from\s*'[^']+';/g, '')
       .replace(/export\s+\*\s*(as\s+\w+\s*)?from\s*'[^']+';/g, '')
       .trim()

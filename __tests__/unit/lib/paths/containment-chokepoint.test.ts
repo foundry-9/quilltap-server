@@ -14,7 +14,7 @@
 
 import fs from 'fs'
 import path from 'path'
-import { listSourceFiles } from '../../../helpers/source-tree'
+import { listSourceFiles, stripComments } from '../../../helpers/source-tree'
 
 const ROOT = path.resolve(__dirname, '../../../..')
 
@@ -47,9 +47,7 @@ function read(rel: string): string {
 
 /** Source with line and block comments removed, so prose cannot trip a check. */
 function code(rel: string): string {
-  return read(rel)
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|[^:])\/\/.*$/gm, '$1')
+  return stripComments(read(rel))
 }
 
 describe('path containment goes through resolveInside', () => {
@@ -118,6 +116,12 @@ describe("a store's folder is entered by real location", () => {
       }
     }
     expect(missing).toEqual([])
+  })
+
+  it('sees a call that stands between a glob in a string and a later comment', () => {
+    const planted = "const TOOLS = 'Tools/*.tool.json'\nresolveInside(base, rel)\n/* a later comment */\n"
+    expect(resolveInsideCalls(stripComments(planted))).toEqual(['resolveInside(base, rel)'])
+    expect(resolveInsideCalls(stripComments("const TOOLS = 'Tools/*.tool.json'\n// resolveInside(base, rel)\n"))).toEqual([])
   })
 
   it('every listed exception is still there', () => {

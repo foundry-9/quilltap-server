@@ -29,6 +29,7 @@ jest.mock('../cli-core.generated', () => {
 
 const core = require('../cli-core.generated');
 const { assessLock } = require('../lock-helpers');
+const { stripComments } = require('../../../../__tests__/helpers/source-tree');
 
 const WITHHELD = ['ENCRYPTION_MASTER_PEPPER', 'QUILLTAP_DB_PASSPHRASE'];
 
@@ -106,7 +107,7 @@ describe('every process the CLI starts', () => {
     return files.map((file) => ({
       rel: path.relative(LIB, file),
       // Comments out, so prose is not a call.
-      text: fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''),
+      text: stripComments(fs.readFileSync(file, 'utf8')),
     }));
   }
 

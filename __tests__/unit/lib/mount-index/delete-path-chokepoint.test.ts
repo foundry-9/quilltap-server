@@ -25,7 +25,7 @@
 
 import fs from 'fs'
 import path from 'path'
-import { listSourceFiles } from '../../../helpers/source-tree'
+import { listSourceFiles, stripComments } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
 
@@ -70,11 +70,6 @@ function linkUpdateArguments(text: string): string[] {
   return out
 }
 
-/** Source with comments removed, so a docstring may name what it replaced. */
-function code(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
-}
-
 describe('mount-index delete chokepoint', () => {
   const files: string[] = []
   beforeAll(() => {
@@ -91,11 +86,20 @@ describe('mount-index delete chokepoint', () => {
     ]))
   })
 
+  it.each([
+    ['a glob in a string', "const TOOLS = 'Tools/*.tool.json'"],
+    ['a glob in a line comment', '// reads Tools/*.tool.json'],
+  ])('sees a delete that stands between %s and a later comment', (_what, opener) => {
+    const planted = `${opener}\ndb.exec('DELETE FROM doc_mount_chunks')\n/* a later comment */\n`
+    expect(RAW_DELETE.test(stripComments(planted))).toBe(true)
+    expect(RAW_DELETE.test(stripComments(`${opener}\n/* DELETE FROM doc_mount_chunks */\n// DELETE FROM doc_mount_chunks\n`))).toBe(false)
+  })
+
   it('nothing outside the links repository, the cascade and the reaper deletes from doc_mount_*', () => {
     const offenders = files
       .map(f => path.relative(ROOT, f))
       .filter(rel => !ALLOWED.has(rel))
-      .filter(rel => RAW_DELETE.test(code(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))
+      .filter(rel => RAW_DELETE.test(stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))
     expect(offenders).toEqual([])
   })
 
@@ -103,7 +107,7 @@ describe('mount-index delete chokepoint', () => {
     const offenders = files
       .map(f => path.relative(ROOT, f))
       .filter(rel => rel !== LINKS_REPOSITORY)
-      .filter(rel => RAW_LINK_DELETE.test(code(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))
+      .filter(rel => RAW_LINK_DELETE.test(stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))
     expect(offenders).toEqual([])
   })
 
@@ -112,10 +116,10 @@ describe('mount-index delete chokepoint', () => {
     const offenders = files
       .map(f => path.relative(ROOT, f))
       .filter(rel => rel !== LINKS_REPOSITORY)
-      .filter(rel => RAW_LINK_CHILD_DELETE.test(code(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))
+      .filter(rel => RAW_LINK_CHILD_DELETE.test(stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))
     expect(offenders).toEqual([])
     // And the links repository does delete each of them, inside the one remove.
-    const links = code(fs.readFileSync(path.join(ROOT, LINKS_REPOSITORY), 'utf8'))
+    const links = stripComments(fs.readFileSync(path.join(ROOT, LINKS_REPOSITORY), 'utf8'))
     expect(links).toMatch(/DELETE FROM doc_mount_link_aliases WHERE linkId IN/)
     expect(links).toMatch(/\['meta', 'doc_mount_link_meta'\], \['subjects', 'doc_mount_link_subjects'\]/)
   })
@@ -125,7 +129,7 @@ describe('mount-index delete chokepoint', () => {
       .map(f => path.relative(ROOT, f))
       .filter(rel => /^lib[\\/]database[\\/]repositories[\\/]doc-mount-.*\.repository\.ts$/.test(rel))
       .filter(rel => !ALLOWED.has(rel))
-      .filter(rel => RAW_DELETE_ANY.test(code(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))
+      .filter(rel => RAW_DELETE_ANY.test(stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'))))
     expect(offenders).toEqual([])
   })
 
@@ -133,7 +137,7 @@ describe('mount-index delete chokepoint', () => {
     const offenders = files
       .map(f => path.relative(ROOT, f))
       .filter(rel => rel !== LINKS_REPOSITORY)
-      .filter(rel => linkUpdateArguments(code(fs.readFileSync(path.join(ROOT, rel), 'utf8')))
+      .filter(rel => linkUpdateArguments(stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8')))
         .some(args => /\brelativePath\b/.test(args)))
     expect(offenders).toEqual([])
   })

@@ -14,6 +14,7 @@ import {
   listSourceFiles,
   readSourceFiles,
   stripComments,
+  stripCssComments,
 } from '../../helpers/source-tree'
 
 const PROBE_DIR = path.join(REPO_ROOT, '__tests__', 'unit', 'helpers', '__source-tree-probe__')
@@ -146,8 +147,47 @@ describe('stripComments', () => {
     expect(stripped).not.toContain('half\n')
   })
 
+  it('takes a slash after a keyword for a regular expression, not a division', () => {
+    const source = "const f = (s) => { return /^https?:\\/\\//.test(s) && removeAll(s) } // gone\nconst myreturn = total / 2 // gone"
+    const stripped = stripComments(source)
+    expect(stripped).toContain('removeAll(s) }')
+    expect(stripped).toContain('total / 2')
+    expect(stripped).not.toContain('gone')
+  })
+
   it('strips a comment inside a template expression', () => {
     expect(stripComments('const t = `x ${/* hidden */ y} z`')).not.toContain('hidden')
+  })
+})
+
+describe('stripCssComments', () => {
+  it('blanks comments and keeps the length and the line breaks', () => {
+    const source = '/* one\n two */ .a { color: red; /* three */ }\n.b { top: 0 }\n/* never closed'
+    const stripped = stripCssComments(source)
+    expect(stripped).toHaveLength(source.length)
+    expect(stripped.split('\n')).toHaveLength(4)
+    expect(stripped).not.toMatch(/one|two|three|never/)
+    expect(stripped).toContain('.a { color: red;')
+    expect(stripped).toContain('.b { top: 0 }')
+  })
+
+  it.each([
+    ['a double-quoted string', '.a::after { content: "/*" }'],
+    ['a single-quoted string with an escaped quote', ".a::after { content: 'it\\'s /*' }"],
+    ['an address with no quotes', '.a { background: url(img/*.png) }'],
+  ])('does not take the marker in %s for a comment', (_what, rule) => {
+    const stripped = stripCssComments(`${rule}\n.hidden { display: none } /* gone */`)
+    expect(stripped).toContain(rule)
+    expect(stripped).toContain('.hidden { display: none }')
+    expect(stripped).not.toContain('gone')
+  })
+
+  it('keeps nothing of a quote inside a comment', () => {
+    expect(stripCssComments("/* it's */ .a { top: 0 } /* isn't */").trim()).toBe('.a { top: 0 }')
+  })
+
+  it('answers empty for empty', () => {
+    expect(stripCssComments('')).toBe('')
   })
 })
 

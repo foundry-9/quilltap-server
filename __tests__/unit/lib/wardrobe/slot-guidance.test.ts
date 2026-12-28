@@ -26,6 +26,7 @@ import {
   PHYSICAL_DESCRIPTION_SEMANTICS,
   WARDROBE_SEMANTICS,
 } from '@/lib/services/character-field-semantics'
+import { stripComments } from '../../../helpers/source-tree'
 
 /** Every wardrobe tool whose slot parameter must carry the guidance. */
 const SLOT_BEARING_TOOLS = [
@@ -72,9 +73,7 @@ describe('every consumer reaches for the constant', () => {
 
   it.each(SLOT_BEARING_TOOLS)('%s spells out no rival hair sentence', file => {
     const source = fs.readFileSync(path.join(process.cwd(), file), 'utf8')
-    const withoutComments = source
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/^\s*\/\/.*$/gm, '')
+    const withoutComments = stripComments(source)
     // A literal describing the slot's contents would be a second copy of the
     // rule, free to drift from the one above.
     expect(withoutComments).not.toMatch(/hairdo|hairstyle/i)

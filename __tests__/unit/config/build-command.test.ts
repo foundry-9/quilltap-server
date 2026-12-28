@@ -8,16 +8,23 @@ import fs from 'fs'
 import path from 'path'
 import { parse } from 'yaml'
 
-import { REPO_ROOT, listSourceFiles } from '../../helpers/source-tree'
+import { REPO_ROOT, listSourceFiles, stripComments } from '../../helpers/source-tree'
 
 const read = (file: string): string => fs.readFileSync(path.join(REPO_ROOT, file), 'utf8')
 
-/** The file without its comment lines (`#`, `//` and block comments). */
-const commands = (file: string): string =>
-  read(file)
-    .split('\n')
-    .filter((line) => !/^\s*(#|\/\/|\/?\*)/.test(line))
-    .join('\n')
+/** The text without its comments: a script's, or the `#` lines of YAML, a Dockerfile or a shell script. */
+const commandsOf = (file: string, text: string): string =>
+  /\.(?:mjs|js|ts)$/.test(file)
+    ? stripComments(text)
+    : text
+        .split('\n')
+        .filter((line) => !/^\s*#/.test(line))
+        .join('\n')
+
+const commands = (file: string): string => commandsOf(file, read(file))
+
+/** The build's own command, which only package.json may spell. */
+const SPELLS_THE_BUILD = /\bng build\b|\bvite build\b/
 
 const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts
 
@@ -43,7 +50,17 @@ describe('the production build', () => {
       'Dockerfile.ci',
       ...listSourceFiles({ roots: ['.github', 'scripts'], extensions: ['.yml', '.mjs', '.js', '.ts', '.sh', '.ps1'] }),
     ]
-    expect(files.filter((file) => /\bng build\b|\bvite build\b/.test(commands(file)))).toEqual([])
+    expect(files.filter((file) => SPELLS_THE_BUILD.test(commands(file)))).toEqual([])
+  })
+
+  it.each([
+    ['a script, after a comment on the same line', 'scripts/pack.mjs', '/* pack */ execSync("vite build --app")', true],
+    ['a script, after a glob in a string', 'scripts/pack.ts', "const all = 'dist/*.js'\nexecSync('ng build')\nconst done = 1 /* end */", true],
+    ['a workflow, after a glob in a path', '.github/workflows/pack.yml', "paths: 'dist/*.js'\nrun: vite build --app", true],
+    ['a comment that follows code', 'scripts/pack.js', 'const step = 1 // vite build', false],
+    ['a comment in a shell script', 'scripts/pack.sh', '  # vite build', false],
+  ])('looks for it in %s', (_what, file, text, found) => {
+    expect(SPELLS_THE_BUILD.test(commandsOf(file, text))).toBe(found)
   })
 })
 

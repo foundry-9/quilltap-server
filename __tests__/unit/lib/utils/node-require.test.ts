@@ -9,6 +9,7 @@ import fs from 'fs'
 import path from 'path'
 
 import { nodeRequire } from '@/lib/utils/node-require'
+import { stripComments } from '../../../helpers/source-tree'
 
 describe('nodeRequire', () => {
   it("reads an external package's own file from the app's node_modules, from disk", () => {
@@ -28,6 +29,6 @@ describe('nodeRequire', () => {
   it('is rooted at the working directory, not at import.meta.url, which two loaders of lib/ get wrong', () => {
     const source = fs.readFileSync(path.join(process.cwd(), 'lib/utils/node-require.ts'), 'utf8')
     expect(source).toMatch(/createRequire\(join\(process\.cwd\(\), 'package\.json'\)\)/)
-    expect(source.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/import\.meta/)
+    expect(stripComments(source)).not.toMatch(/import\.meta/)
   })
 })

@@ -12,6 +12,7 @@
 import fs from 'fs'
 import path from 'path'
 import { NARROW_MAX_WIDTH } from '@/lib/layout/breakpoints'
+import { stripCssComments } from '../../helpers/source-tree'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
@@ -21,7 +22,7 @@ const NARROW_CSS = 'web/src/styles/qt-components/_narrow.css'
 /** Every `(max-width: Npx)` / `(min-width: Npx)` inside an @media or @container prelude. */
 function queryWidths(css: string): Array<{ at: string; bound: 'max' | 'min'; px: number }> {
   const out: Array<{ at: string; bound: 'max' | 'min'; px: number }> = []
-  const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const withoutComments = stripCssComments(css)
   for (const prelude of withoutComments.matchAll(/@(media|container)\b([^{]*)\{/g)) {
     for (const m of prelude[2].matchAll(/\((max|min)-width:\s*([\d.]+)(px|rem|em)?\s*\)/g)) {
       const unit = m[3] ?? 'px'
@@ -53,7 +54,7 @@ describe('the narrow breakpoint', () => {
   })
 
   it('keys the Salon\'s insides on the chat\'s own width: one named container, queried by name', () => {
-    const css = read(NARROW_CSS).replace(/\/\*[\s\S]*?\*\//g, '')
+    const css = stripCssComments(read(NARROW_CSS))
     expect(css).toMatch(/\.qt-chat-layout\s*\{[^}]*container:\s*qt-salon\s*\/\s*inline-size/)
     const containerPreludes = [...css.matchAll(/@container\b([^{]*)\{/g)].map((m) => m[1].trim())
     expect(containerPreludes.length).toBeGreaterThan(0)

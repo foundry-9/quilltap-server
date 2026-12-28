@@ -28,6 +28,7 @@ import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mou
 import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
 import { DocMountLinkMetaRepository } from '@/lib/database/repositories/doc-mount-link-meta.repository';
 import { LINK_NOCASE_INDEX } from '@/lib/database/repositories/mount-index-case-repair';
+import { stripComments } from '../../../../helpers/source-tree';
 import {
   LINK_FILE_COLUMNS,
   LINK_FILE_FROM,
@@ -225,7 +226,7 @@ describe('one spelling of path equality', () => {
   it('no doc-mount repository compares paths with LOWER() = LOWER() or a bare COLLATE NOCASE', () => {
     const offenders: string[] = [];
     for (const file of REPOS) {
-      const text = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+      const text = stripComments(fs.readFileSync(file, 'utf8'));
       if (/LOWER\([^)]*\)\s*=\s*LOWER\(/i.test(text)) offenders.push(`${path.basename(file)}: LOWER() = LOWER()`);
       if (/COLLATE NOCASE/i.test(text)) offenders.push(`${path.basename(file)}: COLLATE NOCASE outside pathEquals`);
     }

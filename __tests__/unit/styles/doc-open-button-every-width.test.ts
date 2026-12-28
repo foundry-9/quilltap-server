@@ -8,11 +8,11 @@
  * stylesheet may hide the button again.
  */
 
-import { readSourceFiles } from '../../helpers/source-tree'
+import { readSourceFiles, stripCssComments } from '../../helpers/source-tree'
 
 it('no stylesheet hides the Open document button', () => {
   const offenders = readSourceFiles({ roots: ['web/src/styles'], extensions: ['.css'] }).filter(({ text }) => {
-    const css = text.replace(/\/\*[\s\S]*?\*\//g, '')
+    const css = stripCssComments(text)
     for (const rule of css.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
       if (rule[1].includes('.qt-doc-open-button') && /display\s*:\s*none/.test(rule[2])) return true
     }

@@ -13,19 +13,16 @@
  *     cases it used to drive through `handleCreate` live with their modules.
  */
 
-import { readSourceFiles } from '../../../../helpers/source-tree'
+import { readSourceFiles, stripComments } from '../../../../helpers/source-tree'
 
 const sources = (dirs: string[]) => readSourceFiles({ roots: dirs })
 
 const CODE = sources(['lib', 'server', 'web/src'])
 
-/** Files that call `name(` outside comments' prose (a crude but sufficient read). */
+/** Files that call `name(` outside comments. */
 function callers(name: string): string[] {
   const call = new RegExp(`(?<![\\w.])${name}\\(`)
-  return CODE.filter(({ text }) => text.split('\n').some((line) => {
-    const t = line.trim()
-    return !t.startsWith('*') && !t.startsWith('//') && call.test(line)
-  })).map(({ rel }) => rel)
+  return CODE.filter(({ text }) => call.test(stripComments(text))).map(({ rel }) => rel)
 }
 
 describe('the opening\'s chokepoints', () => {

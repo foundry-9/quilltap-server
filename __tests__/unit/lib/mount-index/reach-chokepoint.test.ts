@@ -18,7 +18,7 @@
 
 import fs from 'fs'
 import path from 'path'
-import { readSourceFiles } from '../../../helpers/source-tree'
+import { readSourceFiles, stripComments } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
 const SCAN_DIRS = ['lib', 'server']
@@ -84,11 +84,9 @@ const OFFICIAL_POINTER_SANCTIONED = new Set([
   'server/routes/v1/projects/[id]/actions/aesthetic.ts',
 ])
 
-/** A property read of the pointer, on a line that is not a comment. */
+/** A property read of the pointer, outside comments. */
 function readsOfficialPointer(text: string): boolean {
-  return text
-    .split('\n')
-    .some((line) => !/^\s*(\*|\/\/|\/\*)/.test(line) && /\.officialMountPointId\b/.test(line))
+  return /\.officialMountPointId\b/.test(stripComments(text))
 }
 
 function sourceFiles(): Array<{ rel: string; text: string }> {

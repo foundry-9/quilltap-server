@@ -19,7 +19,7 @@
 
 import fs from 'fs'
 import path from 'path'
-import { listSourceFiles } from '../../../helpers/source-tree'
+import { listSourceFiles, stripComments } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
 const SCANNED_ROOTS = ['lib', 'server', 'web/src']
@@ -52,10 +52,7 @@ const RENAME_ALLOWED = new Set([
 
 /** Source with comments removed, so a docstring may name what it replaced. */
 function code(rel: string): string {
-  return fs
-    .readFileSync(path.join(ROOT, rel), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|[^:])\/\/.*$/gm, '$1')
+  return stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'))
 }
 
 /**
@@ -99,6 +96,13 @@ describe('store reference chokepoint', () => {
         return HAND_ROLLED_MATCHERS.some((pattern) => pattern.test(text))
       })
     expect(offenders).toEqual([])
+  })
+
+  it('sees a matcher that stands between a glob in a string and a later comment', () => {
+    const matcher = 'stores.find((mp) => mp.name.toLowerCase() === needle || mp.id === ref)'
+    const caught = (text: string): boolean => HAND_ROLLED_MATCHERS.some((pattern) => pattern.test(stripComments(text)))
+    expect(caught(`const TOOLS = 'Tools/*.tool.json'\n${matcher}\n/* a later comment */\n`)).toBe(true)
+    expect(caught(`const TOOLS = 'Tools/*.tool.json'\n// ${matcher}\n`)).toBe(false)
   })
 
   it('every site that takes a store reference goes through the matcher', () => {

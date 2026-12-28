@@ -13,6 +13,7 @@ import fs from 'fs'
 import path from 'path'
 import { startProcessor } from '@/lib/background-jobs/processor'
 import { ensureProcessorRunning } from '@/lib/background-jobs/host/processor-host'
+import { stripComments } from '../../helpers/source-tree'
 
 jest.mock('@/lib/background-jobs/host/processor-host', () => ({
   ensureProcessorRunning: jest.fn(),
@@ -35,7 +36,7 @@ describe('startProcessor', () => {
 
   it('reaches the host by a static import, never a call-time require', () => {
     const source = fs.readFileSync(path.join(process.cwd(), 'lib/background-jobs/processor.ts'), 'utf8')
-    const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+    const code = stripComments(source)
     expect(code).not.toMatch(/\brequire\s*\(/)
   })
 })
