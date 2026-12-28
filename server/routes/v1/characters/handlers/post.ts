@@ -370,8 +370,6 @@ async function handleImport(req: Request, context: RequestContext) {
       }
     }
 
-    const chats = await repos.chats.findByCharacterId(character.id);
-
     logger.info('[Characters v1] Character imported', {
       characterId: character.id,
       name: character.name,
@@ -387,8 +385,10 @@ async function handleImport(req: Request, context: RequestContext) {
         defaultImageId,
         createdAt: character.createdAt,
         updatedAt: character.updatedAt,
+        // Its id was made a moment ago, so no chat can seat it. Not counted: a
+        // failed count here would report a character that was saved as failed.
         _count: {
-          chats: chats.length,
+          chats: 0,
         },
       },
     });

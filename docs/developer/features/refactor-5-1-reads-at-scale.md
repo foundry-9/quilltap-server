@@ -1,6 +1,6 @@
 # Refactor 5.1 — Reads at scale on one thread
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S13.P6 has landed (§9). Spec S13 of the 5.1 backend refactor. Lets a read name the columns it needs, gives the transcript and the chat list narrow readers, makes a loop over many rows give the event loop a turn, reports it when something holds the loop, and puts a limit on the last waits that have none.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S13.P1 and S13.P6 have landed (§9). Spec S13 of the 5.1 backend refactor. Lets a read name the columns it needs, gives the transcript and the chat list narrow readers, makes a loop over many rows give the event loop a turn, reports it when something holds the loop, and puts a limit on the last waits that have none.
 
 Line numbers drift, so sites are named by file and symbol. The other specs are S1 to S17; §3 says what each owns. The set is listed in the [index](refactor-5-1.md), and the order of work in the [runbook](refactor-5-1-runbook.md).
 
@@ -99,8 +99,8 @@ Also left out, with the reason:
 
 | Id | Severity | Title | Site | Evidence | Phase |
 |---|---|---|---|---|---|
-| L250 | high | The character list scans and loads chats once per character to show a count | `server/routes/v1/characters/handlers/get.ts` `handleGet` | traced; the query measured | S13.P1 |
-| L260 | medium | The chats export picker compares every memory with every chat | `lib/system-tools/export.ts` `handleExportEntities` | traced | S13.P1 |
+| L250 (#1191) | high | The character list scans and loads chats once per character to show a count | `server/routes/v1/characters/handlers/get.ts` `handleGet` | traced; the query measured | S13.P1 |
+| L260 (#1192) | medium | The chats export picker compares every memory with every chat | `lib/system-tools/export.ts` `handleExportEntities` | traced | S13.P1 |
 | L258 | medium | Deleting or archiving a character with tens of thousands of memories stops the server for many seconds | `lib/database/repositories/memories.repository.ts` `findDigestsContainingMembers` | run (scratch benchmark) | S13.P2 |
 | L259 | medium | Each posted line re-reads the whole chat, and a failed re-read stores a message count of zero | `lib/database/repositories/chats-messages.ops.ts` `addMessage`, `deleteMessagesByIds` | traced | S13.P3 |
 | L252 | high | Deleting one filed picture decodes every message of every chat | `lib/files/get-file-associations.ts` `getFileAssociations`; `lib/files/dissociate-stored-file.ts` | traced | S13.P4 |
@@ -120,7 +120,7 @@ Also left out, with the reason:
 |---|---|---|---|
 | `POST /memories?action=embeddings` calls a provider once per memory inside the request; its two siblings load every vector to count | `lib/memory/index-store/backfill.ts` `generateMissingEmbeddings`; `memories/route.ts` | unverified | S5.P12 retires all three. S13.P23 converts what still calls the function. |
 | The recent-documents list, a lookup by path and one by folder read the whole table | `lib/database/repositories/chat-documents.repository.ts` | unverified | S13.P15 |
-| A new character's chats are loaded to count them, and there are none | `server/routes/v1/characters/handlers/post.ts` | unverified | S13.P1 |
+| A new character's chats are loaded to count them, and there are none | `server/routes/v1/characters/handlers/post.ts` | confirmed | S13.P1 (done) |
 | The Commonplace list with a search term reads every row, vectors included | `memories.repository.ts` `findByCharacterIdPaginated` | unverified | S13.P23 |
 | Reindex and refit load every memory with its vector to read an id or a text | `embedding-reindex.ts`, `embedding-refit.ts` | unverified | S13.P23 |
 | A failed npm search reads as "no plugins found" | `searchNpm` | unverified | S13.P10 |
@@ -597,6 +597,19 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 | No limit on vectors kept in memory. | Eviction adds the block this spec removes. | not built |
 
 ## 9. Outcome
+
+**S13.P1, 2026-12-28. Counts come from one query.** L250 and L260 are closed. On the old code the character list ran 30 statements on `chats` for 30 characters, each reading every column of the chats it found. It now runs one, over `participants` alone. The chats picker read every column of every memory, once per character, and compared each memory with each chat. It now runs one grouped count, whatever the number of chats.
+
+- `chats.countByCharacterIds` and `memories.countByCharacterIds` are in their repositories. S13.P16 can move the first to `chats-list.ops.ts`. Both throw on a failed read (D6), so the character list, a character's page and stats, and the picker answer 500 where they showed 0.
+- `memories.countByChatIds` still falls back to an empty map for its other callers. The picker and the preview call it in the strict scope.
+- `help-docs?action=chat-count` uses a new `chats.countSalonChats()`. S13.P16 can fold it into `countRows({ types: ['salon'] })`.
+- **Departure: the import of a character does not count.** The plan had it call `countByCharacterIds`. The character's id is new, so the answer is always 0, and a count that failed would have reported a saved character as a failed import, to be imported again.
+- **Added: the export preview.** `previewExport` in `lib/export/quilltap-export-service.ts` had the same fault, and worse for chats: it loaded every memory of every character once for each chat. It now uses the same two counts.
+- Three numbers can differ from before. A chat row that does not validate is counted, as S13.P3 settles for chat lines. One chat whose `participants` does not parse no longer makes every character's count 0. The chats picker counts a memory whose character is gone or cannot be read, although the export writes only the memories of characters it can read (S13.P23, S14.P14).
+- Left for the rows that own them: the memory counts of Delete All Data in `lib/backup/restore/delete-service.ts` (S11.P12) and `memories?action=embeddings` (S5.P12). The candidate about a new character's chats in §4 is settled.
+- By hand: the first pass of §7 was not taken here. It can be taken from the commit before this one.
+- Also mended, from S13.P6: `fake-repositories.test.ts` calls every repository read with made-up arguments, and `memories.searchSummaries` answers an empty query without asking the database. It now has a line in the test's `ARGUMENTS`.
+- Items struck: none.
 
 **S13.P6, 2026-12-28. Global search reads one page of memories.** L251 is closed. On the old code the test counted one statement on `memories` for each of six characters, each reading every column of every match. There are now two for a search, whatever the number of characters.
 

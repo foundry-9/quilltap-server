@@ -107,13 +107,13 @@ function hydratedGetHandlers(
   const handleGetDefault = async (): Promise<ApiResponse> => {
     try {
       const defaultImage = await enrichWithDefaultImage(character.defaultImageId, repos);
-      const chats = await repos.chats.findByCharacterId(id);
+      const chatCounts = await repos.chats.countByCharacterIds([id]);
 
       const enrichedCharacter = {
         ...character,
         defaultImage,
         _count: {
-          chats: chats.length,
+          chats: chatCounts.get(id) ?? 0,
         },
       };
 
@@ -391,9 +391,9 @@ function hydratedGetHandlers(
         // Fan out the independent counts. The vault file links are fetched once
         // and reused for photos, knowledge, and core so we don't re-query the
         // mount-index three times for the same mount point.
-        const [memoryCount, chats, wardrobeItems, fileLinks, memberships, inventoryLocation] = await Promise.all([
+        const [memoryCount, chatCounts, wardrobeItems, fileLinks, memberships, inventoryLocation] = await Promise.all([
           repos.memories.countByCharacterId(id),
-          repos.chats.findByCharacterId(id),
+          repos.chats.countByCharacterIds([id]),
           repos.wardrobe.findByCharacterId(id),
           mountPointId ? repos.docMountFileLinks.findByMountPointId(mountPointId) : Promise.resolve([]),
           repos.groupCharacterMembers.findByCharacterId(id),
@@ -474,7 +474,7 @@ function hydratedGetHandlers(
 
         const stats = {
           memories: memoryCount,
-          conversations: chats.length,
+          conversations: chatCounts.get(id) ?? 0,
           wardrobeItems: wardrobeItems.length,
           inventory: {
             objects: inventoryObjects,

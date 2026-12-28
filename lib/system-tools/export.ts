@@ -19,6 +19,7 @@ import { previewExport } from '@/lib/export/quilltap-export-service';
 import { libraryFileName, listExportableLibraryFiles } from '@/lib/export/library-files';
 import { createNdjsonStream, QTAP_NDJSON_CONTENT_TYPE } from '@/lib/export/ndjson-writer';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { ExportEntityType } from '@/lib/export/types';
 import { toError } from '@/lib/error-utils';
 
@@ -146,9 +147,9 @@ export async function handleExportEntities(req: Request, context: RequestContext
         // export would carry the pruned vault only, and the full bundle
         // already exists as its archive bundle (spec §4.1 — "block it").
         const characters = (await repos.characters.findAll()).filter((c) => !c.archivedAt);
+        const memoryCounts = await repos.memories.countByCharacterIds(characters.map((c) => c.id));
         for (const char of characters) {
-          const memories = await repos.memories.findByCharacterId(char.id);
-          const charMemoryCount = memories.length;
+          const charMemoryCount = memoryCounts.get(char.id) ?? 0;
           totalMemoryCount += charMemoryCount;
           entities.push({
             id: char.id,
@@ -161,15 +162,13 @@ export async function handleExportEntities(req: Request, context: RequestContext
 
       case 'chats': {
         const chats = await repos.chats.findAll();
-        const characters = await repos.characters.findAll();
-        const allMemoriesArrays = await Promise.all(
-          characters.map((char) => repos.memories.findByCharacterId(char.id))
+        // Strict: a count that could not be read is not zero.
+        const memoryCounts = await withStrictRepositoryFailures(() =>
+          repos.memories.countByChatIds(chats.map((chat) => chat.id))
         );
-        const allMemories = allMemoriesArrays.flat();
 
         for (const chat of chats) {
-          const chatMemories = allMemories.filter((m) => m.chatId === chat.id);
-          const chatMemoryCount = chatMemories.length;
+          const chatMemoryCount = memoryCounts.get(chat.id) ?? 0;
           totalMemoryCount += chatMemoryCount;
           entities.push({
             id: chat.id,

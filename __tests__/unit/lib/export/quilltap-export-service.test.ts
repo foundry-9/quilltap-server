@@ -10,7 +10,6 @@ import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import {
   createMockCharacter,
   createMockChat,
-  createMockMemory,
   generateId,
 } from '../fixtures/test-factories';
 import {
@@ -80,14 +79,8 @@ describe('quilltap-export-service', () => {
 
     it('should include memory count in preview when includeMemories is true', async () => {
       const character = createMockCharacter();
-      const memories = [
-        createMockMemory({ characterId: character.id }),
-        createMockMemory({ characterId: character.id }),
-        createMockMemory({ characterId: character.id }),
-      ];
-
       configureFindById(mockUserRepos.characters.findById, [character]);
-      mockUserRepos.memories.findByCharacterId.mockResolvedValue(memories);
+      mockUserRepos.memories.countByCharacterIds.mockResolvedValue(new Map([[character.id, 3]]));
 
       const preview = await previewExport({
         type: 'characters',

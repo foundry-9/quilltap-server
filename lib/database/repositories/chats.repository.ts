@@ -36,7 +36,8 @@ import {
 } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
 import { TypedQueryFilter, QueryFilter, DatabaseCollection } from '../interfaces';
-import { getDatabaseAsync, ensureCollection } from '../manager';
+import { getDatabaseAsync, ensureCollection, rawQuery } from '../manager';
+import { sqlInList } from '../backends/sqlite/in-list';
 import type { EquippedSlots, EquippedOutfitState } from '@/lib/schemas/wardrobe.types';
 import { WARDROBE_SLOT_TYPES, normalizeEquippedSlots } from '@/lib/schemas/wardrobe.types';
 import type { ChatOpsContext, ChatMessageRow } from './chats-ops-context';
@@ -1016,6 +1017,47 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   ): Promise<Map<string, number>> {
     const { exceptTypes = [] } = options;
     return countRowsByTagIds('chats', tagIds, exceptTypes.length > 0 ? exceptChatTypesSql(exceptTypes) : undefined);
+  }
+
+  /**
+   * How many chats each character has a seat in, whatever the seat's status:
+   * the number `findByCharacterId` finds, in one pass over `participants`
+   * alone. Two seats in one chat count once. A character in no chat is absent
+   * from the map (read it as 0). A chat whose `participants` does not parse
+   * counts for nobody.
+   *
+   * @throws whatever the underlying query threw: a count that could not be
+   *   read is not zero
+   */
+  async countByCharacterIds(characterIds: readonly string[]): Promise<Map<string, number>> {
+    if (characterIds.length === 0) return new Map();
+    return this.safeQuery(async () => {
+      const wanted = sqlInList([...new Set(characterIds)]);
+      const rows = await rawQuery<Array<{ characterId: string; total: number | bigint }>>(
+        `SELECT seated.characterId AS characterId, COUNT(DISTINCT seated.chatId) AS total
+           FROM (SELECT c."id" AS chatId,
+                        CASE WHEN seat.type = 'object' THEN json_extract(seat.value, '$.characterId') END AS characterId
+                   FROM "chats" AS c,
+                        json_each(CASE WHEN json_valid(c."participants") THEN c."participants" ELSE '[]' END) AS seat) AS seated
+          WHERE seated.characterId IN ${wanted.sql}
+          GROUP BY seated.characterId`,
+        wanted.params,
+      );
+      logger.debug('Counted chats by character', { asked: characterIds.length, seated: rows.length });
+      return new Map(rows.map((row) => [row.characterId, Number(row.total)]));
+    }, 'Failed to count chats by character', { characterCount: characterIds.length });
+  }
+
+  /** How many Salon chats there are; a chat with no type is one. Throws on a failed read. */
+  async countSalonChats(): Promise<number> {
+    return this.safeQuery(async () => {
+      const [row] = await rawQuery<Array<{ total: number | bigint }>>(
+        `SELECT COUNT(*) AS total FROM "chats" WHERE "chatType" IS NULL OR "chatType" = 'salon'`,
+      );
+      const total = Number(row.total);
+      logger.debug('Counted Salon chats', { total });
+      return total;
+    }, 'Failed to count Salon chats');
   }
 
   async searchMessagesGlobal(

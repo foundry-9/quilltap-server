@@ -51,7 +51,7 @@ function listCtx(): RequestContext {
         findAll: jest.fn().mockResolvedValue([LIVE, ARCHIVED]),
         findById: jest.fn().mockResolvedValue(null),
       },
-      chats: { findByCharacterId: jest.fn().mockResolvedValue([]) },
+      chats: { countByCharacterIds: jest.fn().mockResolvedValue(new Map()) },
     },
   } as unknown as RequestContext;
 }

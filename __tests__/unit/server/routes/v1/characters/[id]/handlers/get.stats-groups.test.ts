@@ -30,7 +30,7 @@ describe('GET /api/v1/characters/[id]?action=stats — groups', () => {
       repos: {
         characters: { findByIdRaw: jest.fn(async () => character), findById: jest.fn(async () => character) },
         memories: { countByCharacterId: jest.fn(async () => 0) },
-        chats: { findByCharacterId: jest.fn(async () => []) },
+        chats: { countByCharacterIds: jest.fn(async () => new Map()) },
         wardrobe: { findByCharacterId: jest.fn(async () => []) },
         docMountFileLinks: { findByMountPointId: jest.fn(async () => []) },
         docMountPoints: { findById: jest.fn(async () => null) },

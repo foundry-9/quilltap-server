@@ -129,16 +129,11 @@ async function handleSearch(request: Request, _context: RequestContext) {
  */
 async function handleChatCount(_request: Request, context: RequestContext) {
   try {
-    const { user, repos } = context;
+    // Salon chats only: help chats and the other types are left out.
+    const count = await context.repos.chats.countSalonChats();
+    logger.debug('[HelpDocs] Counted Salon chats', { count });
 
-    const allChats = await repos.chats.findAll();
-
-    // Filter to salon chats (exclude help chats and other types)
-    const salonChats = allChats.filter(
-      (chat) => !chat.chatType || chat.chatType === 'salon'
-    );
-
-    return successResponse({ count: salonChats.length });
+    return successResponse({ count });
   } catch (error) {
     logger.error('[HelpDocs] Error getting chat count', {}, toError(error));
     return serverError('Failed to get chat count');

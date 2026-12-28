@@ -62,6 +62,10 @@ export async function handleGet(
     );
     logger.debug('[Characters v1] Named default partners', { partners: partnerNames.size });
 
+    // One count for the whole list; loading each character's chats to count
+    // them held the server for as long as the list was long.
+    const chatCounts = await repos.chats.countByCharacterIds(characters.map((character) => character.id));
+
     // Enrich characters
     const enrichedCharacters = await Promise.all(
       characters.map(async (character) => {
@@ -70,8 +74,6 @@ export async function handleGet(
         const defaultPartnerName = character.defaultPartnerId
           ? partnerNames.get(character.defaultPartnerId) ?? null
           : null;
-
-        const chats = await repos.chats.findByCharacterId(character.id);
 
         return {
           id: character.id,
@@ -110,7 +112,7 @@ export async function handleGet(
             content: s.content,
           })),
           _count: {
-            chats: chats.length,
+            chats: chatCounts.get(character.id) ?? 0,
           },
         };
       })

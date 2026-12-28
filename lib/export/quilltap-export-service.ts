@@ -8,9 +8,9 @@
  */
 
 import { logger as baseLogger } from '@/lib/logger';
-import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
+import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { ExportOptions, ExportPreview } from './types';
-import type { Memory } from '@/lib/schemas/types';
 import { listPortableInstanceSettings } from '@/lib/instance-settings';
 import { libraryFileName, listExportableLibraryFiles } from './library-files';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -21,38 +21,9 @@ const logger = baseLogger.child({ module: 'export:quilltap-export-service' });
 // HELPER FUNCTIONS
 // ============================================================================
 
-/**
- * Collect all memories for a character
- */
-async function collectCharacterMemories(
-  repos: RepositoryContainer,
-  characterId: string
-): Promise<Memory[]> {
-  try {
-    return await repos.memories.findByCharacterId(characterId);
-  } catch (error) {
-    return [];
-  }
-}
-
-/**
- * Collect all memories for a chat
- */
-async function collectChatMemories(
-  repos: RepositoryContainer,
-  chatId: string
-): Promise<Memory[]> {
-  try {
-    // Get all characters and collect their memories filtered by chatId
-    const characters = await repos.characters.findAll();
-    const memoriesArrays = await Promise.all(
-      characters.map(char => repos.memories.findByCharacterId(char.id))
-    );
-    const allMemories = memoriesArrays.flat();
-    return allMemories.filter(m => m.chatId === chatId);
-  } catch (error) {
-    return [];
-  }
+/** The sum of `counts` over the entities a preview lists. */
+function totalOver(entities: ReadonlyArray<{ id: string }>, counts: ReadonlyMap<string, number>): number {
+  return entities.reduce((sum, { id }) => sum + (counts.get(id) ?? 0), 0);
 }
 
 /**
@@ -132,11 +103,10 @@ export async function previewExport(
             if (char.characterDocumentMountPointId) {
               vaultMountIds.push(char.characterDocumentMountPointId);
             }
-            if (options.includeMemories) {
-              const memories = await collectCharacterMemories(repos, id);
-              memoryCount += memories.length;
-            }
           }
+        }
+        if (options.includeMemories) {
+          memoryCount = totalOver(entities, await repos.memories.countByCharacterIds(entities.map((e) => e.id)));
         }
         vaults = await summarizeCharacterVaults(vaultMountIds);
         break;
@@ -154,11 +124,14 @@ export async function previewExport(
           const chat = await repos.chats.findById(id);
           if (chat) {
             entities.push({ id: chat.id, name: chat.title });
-            if (options.includeMemories) {
-              const memories = await collectChatMemories(repos, id);
-              memoryCount += memories.length;
-            }
           }
+        }
+        if (options.includeMemories) {
+          // Strict: a count that could not be read is not zero.
+          const counts = await withStrictRepositoryFailures(() =>
+            repos.memories.countByChatIds(entities.map((e) => e.id))
+          );
+          memoryCount = totalOver(entities, counts);
         }
         break;
       }

@@ -1080,6 +1080,27 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   }
 
   /**
+   * How many memories each character holds, in one statement. A character
+   * with none is absent from the map (read it as 0).
+   *
+   * @throws whatever the underlying query threw: a count that could not be
+   *   read is not zero
+   */
+  async countByCharacterIds(characterIds: readonly string[]): Promise<Map<string, number>> {
+    if (characterIds.length === 0) return new Map();
+    return this.safeQuery(async () => {
+      const holders = sqlInList([...new Set(characterIds)]);
+      const rows = await rawQuery<Array<{ characterId: string; total: number | bigint }>>(
+        `SELECT "characterId" AS characterId, COUNT(*) AS total
+           FROM "memories" WHERE "characterId" IN ${holders.sql} GROUP BY "characterId"`,
+        holders.params,
+      );
+      logger.debug('Counted memories by character', { asked: characterIds.length, holding: rows.length });
+      return new Map(rows.map((row) => [row.characterId, Number(row.total)]));
+    }, 'Failed to count memories by character', { characterCount: characterIds.length });
+  }
+
+  /**
    * The whole memory corpus in two counts: every row, and the rows created at
    * or after `since` (0 when `since` is null). What the TF-IDF refit policy
    * weighs (`assessBuiltinRefit`); the refit fits on these same rows.
