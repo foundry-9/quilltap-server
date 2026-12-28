@@ -104,6 +104,7 @@ const ARGUMENTS: Record<string, unknown[]> = {
   'memories.findByCharacterIdPaginated': [ID, { offset: 0 }],
   'memories.findIdsInEventWindow': [ID, { from: '2026-01-01T00:00:00.000Z', to: '2026-02-01T00:00:00.000Z' }, { hotOnly: false }],
   'memories.findKeystones': [ID, 'self'],
+  'memories.searchSummaries': [{ query: 'tide', limit: 5 }],
   'wardrobe.readSharedTiers': [[ID], false, () => 'project'],
   'docMountFileLinks.scanForResearch': [[ID], { withText: false }],
 }

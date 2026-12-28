@@ -38,6 +38,7 @@
 
 #### Internal
 
+- The test that compares every repository read with a real instance calls `memories.searchSummaries` with a real query, so the call reaches the database.
 - Tests have one typed stand-in for the repositories, `fakeRepositories` (`__tests__/helpers/fake-repositories.ts`). A stub of a missing method does not compile, a call with no stub throws, and `failReads` runs the real method over a failing connection. `sqliteError` (`__tests__/helpers/sqlite-fault.ts`) makes errors as the driver throws them. `wrapForJobChild` is split out of `getChildRepositoriesProxy`, with no change in behavior. `mock-repositories.ts` and `plain-repository-mocks.ts` are marked as retired.
 - `GET /api/v1/ui/search` pages memories in SQL (`memories.searchSummaries`, `memories.countSummaryMatches`), reads chats without their heavy columns (`chats.listForGlobalSearch`) and counts tag use with `countByTagIds` on chats and characters (`lib/database/repositories/tag-counts.ts`). Characters are hydrated only when characters are searched.
 - `ImportOptions` has `dates` (`kept` or `now`), read through `arrivalDates` (`lib/import/quilltap-import/types.ts`). `importMemories` looks up the chats, projects and subjects (`aboutCharacterId`) a file names but does not carry with `findExistingIds`, once per import; if that read fails, the memories that need it are skipped with a warning. `memories.updateForCharacter` writes only the embedding column when the patch is an embedding alone.
