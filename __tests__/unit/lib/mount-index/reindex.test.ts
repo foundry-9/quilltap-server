@@ -382,6 +382,20 @@ describe('reindexLinks on a database-backed store', () => {
     expect(indexedPaths()).toEqual(['a.pdf']);
   });
 
+  it('counts a file replaced while its text was derived by what the new one is', async () => {
+    mockExtractBlobText.mockResolvedValueOnce(false);
+    mockReindexDatabaseStoreFile.mockResolvedValueOnce({ status: 'rechunked' } as never);
+    const repos = makeRepos({
+      links: [link({ id: 'l-1', relativePath: 'a.pdf', fileType: 'pdf' })],
+    });
+    repos.docMountBlobs.findByMountPointAndPath
+      .mockResolvedValueOnce({ id: 'blob-1', relativePath: 'a.pdf', extractionError: null })
+      .mockResolvedValueOnce({ id: 'blob-2', relativePath: 'a.pdf', extractionError: null });
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>);
+
+    expect(await reindexLinks(mp())).toMatchObject({ processed: 1, failed: 0, succeeded: 1 });
+  });
+
   it('counts a blob whose bytes are missing as failed', async () => {
     const repos = makeRepos({
       links: [link({ id: 'l-1', relativePath: 'a.pdf', fileType: 'pdf' })],

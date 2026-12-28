@@ -5,7 +5,7 @@
  * subject (what an older `files` row's `projectId` named; refactor 4.17 Phase
  * 11 moved it onto the link); the conflict answers with the file's link id;
  * "skip" files the existing file for the chat (its link's subjects),
- * "replace" removes it where it is (nothing that used it is rewritten),
+ * "replace" writes the upload onto it where it is, and it keeps its id (S8.P4),
  * "keepBoth" picks a name free among both.
  *
  * #599: the id the client was handed is a link id, the alias link of a file
@@ -15,7 +15,7 @@
 import { uploadChatFile } from '@/lib/chat-files';
 import { getRepositories } from '@/lib/repositories/factory';
 import { fileStorageManager } from '@/lib/file-storage/manager';
-import { deleteFile } from '@/lib/mount-index/file-ops';
+import { replaceStoredFile } from '@/lib/files/replace-stored-file';
 
 jest.mock('@/lib/photos/auto-describe-attachment', () => ({
   autoDescribeChatImageAttachment: jest.fn().mockResolvedValue({ linksUpdated: 0, description: null }),
@@ -23,8 +23,8 @@ jest.mock('@/lib/photos/auto-describe-attachment', () => ({
 jest.mock('@/lib/projects/project-file-stats', () => ({
   projectOwnStoreId: jest.fn(async () => 'project-store'),
 }));
-jest.mock('@/lib/mount-index/file-ops', () => ({
-  deleteFile: jest.fn(async () => ({ deleted: true })),
+jest.mock('@/lib/files/replace-stored-file', () => ({
+  replaceStoredFile: jest.fn(),
 }));
 
 const USER_ID = '11111111-1111-1111-1111-111111111111';
@@ -119,9 +119,13 @@ describe('chat upload conflict resolved by an alias link id (#599)', () => {
     expect(fileStorageManager.uploadFile).not.toHaveBeenCalled();
   });
 
-  it('replace removes that file where it is, then stores the new one', async () => {
+  it('replace writes the upload onto that file, with the bytes as they came, and stores no second one', async () => {
     const repos = stubRepos();
     jest.mocked(getRepositories).mockReturnValue(repos as never);
+    jest.mocked(replaceStoredFile).mockResolvedValue({
+      mountPointId: 'project-store', linkId: ALIAS_LINK_ID, relativePath: 'chat/ledger.txt',
+      storedMimeType: 'text/plain', sizeBytes: 12, sha256: CONTENT_SHA, filename: 'ledger.txt', changed: true,
+    });
 
     const result = await uploadChatFile(upload(), CHAT_ID, USER_ID, {
       projectId: PROJECT_ID,
@@ -129,12 +133,15 @@ describe('chat upload conflict resolved by an alias link id (#599)', () => {
       conflictingFileId: ALIAS_LINK_ID,
     });
 
-    expect(deleteFile).toHaveBeenCalledTimes(1);
-    expect(deleteFile).toHaveBeenCalledWith({ mountPointId: 'project-store', relativePath: 'chat/ledger.txt' });
-    expect('id' in result && result.id).toBe('link-new');
+    expect(replaceStoredFile).toHaveBeenCalledTimes(1);
+    expect(replaceStoredFile).toHaveBeenCalledWith(ALIAS_LINK_ID, expect.objectContaining({
+      content: Buffer.from(CONTENT), filename: 'ledger.txt', category: 'ATTACHMENT', addSubjects: [CHAT_ID],
+    }));
+    expect('id' in result && result.id).toBe(ALIAS_LINK_ID);
+    expect(fileStorageManager.uploadFile).not.toHaveBeenCalled();
   });
 
-  it('replace naming a retired row id removes nothing (Phase 11: it names no link here)', async () => {
+  it('replace naming a retired row id replaces nothing (Phase 11: it names no link here)', async () => {
     const repos = stubRepos();
     jest.mocked(getRepositories).mockReturnValue(repos as never);
 
@@ -144,7 +151,7 @@ describe('chat upload conflict resolved by an alias link id (#599)', () => {
       conflictingFileId: LEGACY_ROW_ID,
     });
 
-    expect(deleteFile).not.toHaveBeenCalled();
+    expect(replaceStoredFile).not.toHaveBeenCalled();
     expect('id' in result && result.id).toBe('link-new');
   });
 });

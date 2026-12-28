@@ -27,7 +27,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { DocMountBlobMetadata, DocMountBlobMetadataSchema } from '@/lib/schemas/mount-index.types';
+import { DocMountBlobMetadata, DocMountBlobMetadataSchema, type DocMountFileLink } from '@/lib/schemas/mount-index.types';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { pathEquals, toldError } from './doc-mount-link-projection';
 import { LIKE_ESCAPE_CHAR, escapeLikeLiteral } from './like-escape';
@@ -64,6 +64,16 @@ export interface UpdateExtractedTextInput {
   extractedTextSha256: string | null;
   extractionStatus: ExtractionStatus;
   extractionError?: string | null;
+  /**
+   * What the link says of its conversion, written in the same statement. Its
+   * chunks are then still to be made (`chunkCount` 0). Left out, as an import of
+   * stored text leaves it out, the link keeps what it has.
+   */
+  conversion?: {
+    status: DocMountFileLink['conversionStatus'];
+    error: string | null;
+    plainTextLength: number | null;
+  };
 }
 
 const TABLE = 'doc_mount_blobs';
@@ -502,11 +512,15 @@ export class DocMountBlobsRepository {
       const blob = await this.findById(id);
       if (!blob) return null;
 
-      db.prepare(
+      const { changes } = db.prepare(
         `UPDATE doc_mount_file_links
          SET description = ?, descriptionUpdatedAt = ?, updatedAt = ?
-         WHERE id = ?`
-      ).run(description, now, now, linkId);
+         WHERE id = ? AND fileId = ?`
+      ).run(description, now, now, linkId, blob.fileId);
+      if (changes === 0) {
+        logger.debug('The link holds another file by now; its caption was not written', { id, linkId });
+        return null;
+      }
 
       // Return the joined view so callers can pick up the new metadata.
       return this.findByLinkId(linkId);
@@ -524,6 +538,10 @@ export class DocMountBlobsRepository {
    * blob row. Same per-link semantics as updateDescription, `linkId`
    * included: the extracted text of a shared blob belongs to a location,
    * not to the bytes.
+   *
+   * Null, with nothing written, when the link no longer holds this blob: a
+   * conversion takes long, and a file can be replaced under its id meanwhile.
+   * Null too when the write failed, which is logged.
    */
   async updateExtractedText(
     id: string,
@@ -537,19 +555,28 @@ export class DocMountBlobsRepository {
       const blob = await this.findById(id);
       if (!blob) return null;
 
-      db.prepare(
+      const { conversion } = input;
+      const { changes } = db.prepare(
         `UPDATE doc_mount_file_links SET
            extractedText = ?, extractedTextSha256 = ?,
-           extractionStatus = ?, extractionError = ?, updatedAt = ?
-         WHERE id = ?`
+           extractionStatus = ?, extractionError = ?,
+           ${conversion ? 'conversionStatus = ?, conversionError = ?, plainTextLength = ?, chunkCount = 0,' : ''}
+           updatedAt = ?
+         WHERE id = ? AND fileId = ?`
       ).run(
         input.extractedText,
         input.extractedTextSha256,
         input.extractionStatus,
         input.extractionError ?? null,
+        ...(conversion ? [conversion.status, conversion.error, conversion.plainTextLength] : []),
         now,
-        linkId
+        linkId,
+        blob.fileId
       );
+      if (changes === 0) {
+        logger.debug('The link holds another file by now; its extracted text was not written', { id, linkId });
+        return null;
+      }
 
       return this.findByLinkId(linkId);
     } catch (error) {

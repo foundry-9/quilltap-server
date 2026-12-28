@@ -44,6 +44,7 @@ import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { checkBasePathAvailability } from './base-path-availability';
 import { markdownNameOnDisk, type MarkdownNameAnswer } from './names-on-disk';
 import { detectNativeText } from './path-utils';
+import { resolveFsEntry } from './resolve-fs-absolute';
 
 const logger = createServiceLogger('MountIndex:HardLinkNames');
 
@@ -110,6 +111,21 @@ export async function isMarkdownNameOfClosedLink(absolutePath: string): Promise<
     const stat = await fs.lstat(absolutePath);
     if (!stat.isFile() || stat.nlink < 2 || isEvictedCloudPlaceholder(stat)) return false;
     return textCloses(await fs.readFile(absolutePath, 'utf-8'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+/**
+ * Whether the file at a path has more names than that one, whoever made them, so
+ * that a new file put there would leave the others with the old bytes. The disk is
+ * asked and not the group, which outlives a hard link that was split. False for a
+ * file that is not there.
+ */
+export async function hasOtherNamesOnDisk(store: DocMountPoint, relativePath: string): Promise<boolean> {
+  try {
+    return (await fs.lstat(await resolveFsEntry(store, relativePath))).nlink > 1;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
     throw error;

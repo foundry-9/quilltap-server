@@ -46,7 +46,7 @@ An upload named `properties.json` is more serious, because the project cannot op
 2. Go into the folder you want, if any.
 3. Click **Upload here** and choose one or more files. The button reads "Uploading…" while it works.
 
-Any file type is accepted. A file you upload goes into the folder you are in. If a file with the same name is already in the folder, the new file replaces it. The store holds one file per name in each folder, so rename a file first if you want to keep both.
+Any file type is accepted. A file you upload goes into the folder you are in. If a file with the same name is already in the folder, the new file replaces it, and everything that used the old file shows the new one. The store holds one file per name in each folder, so rename a file first if you want to keep both.
 
 ### Getting Files From Elsewhere
 
@@ -143,7 +143,7 @@ The project's files live in one store: the project's own. Quilltap does not use 
 
 ### A new upload replaced an old file
 
-Files in a folder are unique by name. Rename the existing file or upload into a different folder.
+Files in a folder are unique by name. The new file took the old one's place, so chats and messages that used the old file now show the new one. The old contents are not kept. To keep both next time, rename the existing file or upload into a different folder.
 
 ### I deleted a file by mistake
 

@@ -16,7 +16,7 @@ The [Files](files.md) page holds everything that belongs to no project.
 2. Open the folder that should receive the file, or stay at the top.
 3. Click **Upload here** and choose one or more files.
 
-Each file is saved in the folder you were looking at, under the folder's exact name; a name with dots in it, such as `Hmm..` or `v1..v2`, is kept as typed. If a file with the same name is already there, the new file replaces it. A folder holds only one file per name, so rename the new file first if you want to keep both.
+Each file is saved in the folder you were looking at, under the folder's exact name; a name with dots in it, such as `Hmm..` or `v1..v2`, is kept as typed. If a file with the same name is already there, the new file replaces it. Everything that used the old file, such as a message in a chat or a character's portrait, then shows the new one. The file keeps its tags, but not its description: that described the old file. If the new file cannot be saved, the old one stays as it was. A folder holds only one file per name, so rename the new file first if you want to keep both.
 
 If the store already holds a file with exactly the same contents, anywhere in the store and under any name, Quilltap does not upload it again. A message names the path where it already is. A picture is usually converted to WebP when it is stored, so uploading the same original picture twice can still save two copies; this check only catches a file whose bytes match what is stored.
 
@@ -49,9 +49,11 @@ The limit for one attached file is 10 MB. There is no restriction on file type. 
 
 When you attach a file to a project chat and the project already holds one with the same name or the same contents, a **File Already Exists** dialog appears. Choose one:
 
-- **Replace** deletes the old file and uploads the new one.
+- **Replace** puts the new file in the place of the old one. Every chat that uses the old file then shows the new one, including messages you sent earlier. The old file's description is removed, and a new picture is described again. If the new file cannot be saved, the old one stays as it was.
 - **Keep Both** uploads the new file under a changed name, such as `file (1).pdf`.
 - **Skip Upload** cancels and keeps the old file.
+
+A few files cannot be replaced this way, and a message then says so: a file in a folder on disk or a [hard link](file-organization.md) when the new file is of another type, a file in a folder on disk that has hard links, and any file whose document store is disabled or being converted. For another type or a hard link, choose **Keep Both** instead.
 
 If the upload that follows gets stuck, click **Cancel** to give it up and close the dialog.
 

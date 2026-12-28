@@ -50,7 +50,7 @@ export type { ConflictResolution, FileConflictInfo } from '@/lib/ui/file-conflic
         </div>
 
         <div class="qt-text-xs qt-text-secondary space-y-1 border-t pt-3">
-          <p><strong>Replace:</strong> Delete the existing file and upload the new one.</p>
+          <p><strong>Replace:</strong> Put the new file in the place of the existing one. Every chat that uses it shows the new file.</p>
           <p><strong>Keep Both:</strong> Upload the new file with a modified name (e.g., &quot;file (1).pdf&quot;).</p>
           <p><strong>Skip Upload:</strong> Cancel and keep the existing file.</p>
         </div>

@@ -52,6 +52,7 @@ import { LIKE_ESCAPE_CHAR, escapeLikeLiteral, likeContainsPattern } from './like
 import { tableExists } from '../backends/sqlite/introspection';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { DOC_MOUNT_LINK_META_COPY_SQL } from '../backends/sqlite/doc-mount-link-meta-ddl';
+import { refileReplacedLinkTx, type RefiledAs } from './doc-mount-link-meta.repository';
 import { contentKindTypes, detectNativeText, isExtractableBlobPath, locationFileType, mimeForExtension } from '@/lib/mount-index/path-utils';
 import {
   LINK_FILE_COLUMNS,
@@ -668,6 +669,27 @@ function findLinkAtPath(
     { id: string; fileId: string; linkGroupId: string | null; sha256: string | null; lastModified: string | null } | undefined;
 }
 
+/**
+ * The link an upload is written onto, while it is still where the writer read
+ * it. One that is written at another path than its own needs that path free.
+ *
+ * @throws PathGoneRollback when it was deleted, renamed or moved since
+ * @throws PathTakenRollback when another file has the new path
+ */
+function findReplacedLink(db: SyncDb, onto: ReplacedLink, mountPointId: string, newPath: string) {
+  const link = findLinkAtPath(db, mountPointId, onto.relativePath);
+  if (link?.id !== onto.linkId) throw new PathGoneRollback();
+  const holder = findLinkAtPath(db, mountPointId, newPath);
+  if (holder && holder.id !== onto.linkId) throw new PathTakenRollback();
+  return { link, renamed: !holder };
+}
+
+/** Clear the captions of links whose bytes have gone, inside the caller's transaction. */
+function clearCaptions(db: SyncDb, linkIds: string[]): void {
+  const list = sqlInList(linkIds);
+  db.prepare(`UPDATE doc_mount_file_links SET description = '', descriptionUpdatedAt = NULL WHERE id IN ${list.sql}`).run(...list.params);
+}
+
 /** What a text write over a picture with a record needs to know of the link it lands on. */
 interface PictureRecordLink {
   originalFileName: string | null;
@@ -1085,6 +1107,14 @@ interface LinkWritePrecondition {
   expectedMtime?: number;
 }
 
+/** The stored file an upload replaces (`linkBlobContent`'s `onto`). */
+export interface ReplacedLink {
+  linkId: string;
+  /** Where the writer read the link. It is written onto only while it is still there. */
+  relativePath: string;
+  filedAs: RefiledAs;
+}
+
 /** What a create-only write is answered when something holds its path. Nothing was written. */
 export interface PathTaken {
   pathTaken: true;
@@ -1105,8 +1135,9 @@ class PathTakenRollback extends Error {}
 class MtimeConflictRollback extends Error {}
 
 /**
- * Thrown inside `linkDocumentContent`'s transaction to roll it back when an
- * edit of a document finds its path empty. Never leaves the method.
+ * Thrown inside a writer's transaction to roll it back when the document an edit
+ * was made from (`linkDocumentContent`), or the file an upload replaces
+ * (`linkBlobContent`), is no longer at its path. Never leaves the method.
  */
 class PathGoneRollback extends Error {}
 
@@ -2103,13 +2134,24 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * are checked inside the write's own transaction, after the image has been
    * converted, as {@link linkDocumentContent} checks them. A path that holds
    * nothing is written whatever `expectedMtime` says.
+   *
+   * With `onto`, the bytes replace the file that link is, and the link keeps its
+   * id, whatever `relativePath` says: when that is another path than the link's
+   * own, the link moves there in the same transaction, if no other file has it
+   * (`{ pathTaken: true }`). A link that was deleted, renamed or moved since it
+   * was read is answered `{ pathGone: true }`. A replaced file is another file, so
+   * unlike an overwrite of its path this takes away all that described the old
+   * bytes, on the link and on its hard links: caption, extracted text, chunks,
+   * dimensions and generation record ({@link refileReplacedLinkTx}). A file that
+   * is closed to characters stays closed, unless the new text is one that says.
    */
-  async linkBlobContent(rawInput: LinkBlobInput & { createOnly?: undefined; expectedMtime?: undefined }): Promise<LinkedBlob>;
+  async linkBlobContent(rawInput: LinkBlobInput & { createOnly?: undefined; expectedMtime?: undefined; onto?: undefined }): Promise<LinkedBlob>;
+  async linkBlobContent(rawInput: LinkBlobInput & { onto: ReplacedLink }): Promise<LinkedBlob | PathTaken | PathGone>;
   async linkBlobContent(rawInput: LinkBlobInput & { createOnly: true }): Promise<LinkedBlob | PathTaken>;
   async linkBlobContent(rawInput: LinkBlobInput & { expectedMtime: number }): Promise<LinkedBlob | MtimeConflict>;
-  async linkBlobContent(rawInput: LinkBlobInput & LinkWritePrecondition): Promise<LinkedBlob | PathTaken | MtimeConflict> {
+  async linkBlobContent(rawInput: LinkBlobInput & LinkWritePrecondition & { onto?: ReplacedLink }): Promise<LinkedBlob | PathTaken | MtimeConflict | PathGone> {
     const db = await this.ensureRawDb();
-    const { createOnly, expectedMtime } = rawInput;
+    const { createOnly, expectedMtime, onto } = rawInput;
 
     // Normalize image bytes BEFORE the hash is computed, so the stored sha256
     // describes the bytes that actually land in the row.
@@ -2212,8 +2254,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       // relativePath/fileName casing. NOCASE folds ASCII only; JS code that
       // must agree with this lookup compares through `foldStorePath`
       // (`lib/mount-index/store-path-fold.ts`), never `toLowerCase()` (#224).
-      const existingLink = findLinkAtPath(db, input.mountPointId, canonicalRel);
-      // Either one rolls back the content rows and folders made above.
+      const target = onto ? findReplacedLink(db, onto, input.mountPointId, canonicalRel) : null;
+      const existingLink = target ? target.link : findLinkAtPath(db, input.mountPointId, canonicalRel);
+      // Each of these rolls back the content rows and folders made above.
       if (existingLink && createOnly === true) throw new PathTakenRollback();
       assertExpectedMtime(existingLink, expectedMtime);
 
@@ -2270,10 +2313,14 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         if (
           existingLink.sha256 !== fileRow.sha256 &&
           input.extractedText === undefined &&
-          isExtractableBlobPath(canonicalRel)
+          (onto || isExtractableBlobPath(canonicalRel))
         ) {
           retireDerivedBlobState(db, [linkId], conversionStatus);
           derivedRetired = true;
+        }
+        if (target?.renamed) {
+          sets.push('relativePath = ?', 'fileName = ?');
+          values.push(canonicalRel, input.fileName);
         }
         sets.push('lastModified = ?', 'updatedAt = ?');
         values.push(linkModified, now, linkId);
@@ -2295,6 +2342,16 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         );
         groupSiblings = fanned.siblings;
         retiredSiblings = fanned.retired;
+        if (onto) {
+          const replaced = existingLink.sha256 !== fileRow.sha256;
+          const others = replaced ? groupSiblings.map(sib => sib.id) : [];
+          if (replaced) {
+            clearCaptions(db, [linkId, ...others]);
+            retireDerivedBlobState(db, others, conversionStatus);
+            retiredSiblings = groupSiblings;
+          }
+          refileReplacedLinkTx(db, linkId, others, onto.filedAs, now);
+        }
         if (existingLink.fileId !== fileRow.id) {
           gcOrphanedFileRow(db, existingLink.fileId);
         }
@@ -2344,6 +2401,14 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         });
         return { pathTaken: true };
       }
+      if (error instanceof PathGoneRollback) {
+        logger.debug('linkBlobContent: the file to replace was deleted, renamed or moved since the writer read it; nothing written', {
+          mountPointId: input.mountPointId,
+          relativePath: onto?.relativePath,
+          linkId: onto?.linkId,
+        });
+        return { pathGone: true };
+      }
       if (error instanceof MtimeConflictRollback) {
         logger.debug('linkBlobContent: the file changed since the writer read it; nothing written', {
           mountPointId: input.mountPointId,
@@ -2387,6 +2452,30 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       throw new Error(`Link disappeared immediately after upsert: ${linkId}`);
     }
     return { link, file: finalFile, blobId, groupSiblings };
+  }
+
+  /**
+   * What `linkBlobContent`'s `onto` does beside the bytes, for a file whose bytes
+   * an upload has just replaced on disk: its caption goes, with a picture's
+   * described text, and it is filed for what the upload names. The text of a
+   * document or a PDF there is the indexer's, which has read the new bytes.
+   * Answers false when there is no such link.
+   */
+  async updateReplacedFile(linkId: string, filedAs: RefiledAs): Promise<boolean> {
+    const db = await this.ensureRawDb();
+    const now = new Date().toISOString();
+    const link = db.transaction(() => {
+      const row = db.prepare('SELECT mountPointId, relativePath, conversionStatus FROM doc_mount_file_links WHERE id = ?').get(linkId) as
+        Pick<DocMountFileLink, 'mountPointId' | 'relativePath' | 'conversionStatus'> | undefined;
+      if (!row) return null;
+      clearCaptions(db, [linkId]);
+      if (!isExtractableBlobPath(row.relativePath)) retireDerivedBlobState(db, [linkId], row.conversionStatus);
+      refileReplacedLinkTx(db, linkId, [], filedAs, now);
+      return row;
+    })();
+    if (link) invalidateMountPoint(link.mountPointId);
+    logger.debug('updateReplacedFile: re-filed a file replaced on disk', { linkId, found: link !== null });
+    return link !== null;
   }
 
   /**

@@ -1,6 +1,6 @@
 # Refactor 5.1 — Document stores: one interface, one path type (S8)
 
-**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P2 and S8.P3 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P2, S8.P3 and S8.P4 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
 
 Line numbers drift. Find each site by file and symbol before editing.
 
@@ -86,7 +86,7 @@ Counts are matching lines from `rg` over the `.ts` files in `lib/` and `server/`
 | Id | Severity | Fault | Site | Evidence | Phase |
 |---|---|---|---|---|---|
 | L158 (#1181) | high | Moving a file between a folder and a database store deletes an edit saved during the move | `lib/mount-index/file-ops.ts` `moveFileUnpublished`, `moveFilesBetweenStorage`, `deleteAtSource` | traced | S8.P2 |
-| L159 | high | Replacing a file by upload deletes the original before the new one is stored | `server/routes/v1/files/shared.ts` `saveFileEntry`; `lib/chat-files.ts` `uploadChatFile` | traced | S8.P4 |
+| L159 (#1193) | high | Replacing a file by upload deletes the original before the new one is stored | `server/routes/v1/files/shared.ts` `saveFileEntry`; `lib/chat-files.ts` `uploadChatFile` | traced | S8.P4 |
 | L160 | medium | Deleting, copying or moving a folder also takes files from a folder whose name differs only in case | `lib/mount-index/folder-ops.ts` `under`, `readFolderTree`; `folder-store-index.ts` `moveFolderRows` | traced | S8.P1 |
 | L161 | medium | In a database store a file and a folder can share one path, and files can lie below a file | `file-ops.ts` `isAtPath`; `database-store.ts` `moveDatabaseFile`, `copyDatabaseFile`, `createDatabaseFolder`, `moveDatabaseFolder`; `folder-paths.ts` `ensureFolder` | traced | S8.P7 |
 | L162 | medium | An ordinary save to a folder store truncates the file before writing it | `lib/doc-edit/path-resolver.ts` `writeFileWithMtimeCheck`; `file-ops.ts` `writeFsFileBytes` | traced | S8.P12 |
@@ -94,8 +94,8 @@ Counts are matching lines from `rg` over the `.ts` files in `lib/` and `server/`
 | L164 (#1183) | medium | Creating a file without overwrite can replace one that arrived meanwhile in a database store | `store-file.ts` `storeMountFile`; `file-ops.ts` `writeDestBytes` | traced | S8.P3 |
 | L165 | medium | Directory sync silently leaves out one of two store files whose names differ only in the case of an accented letter | `lib/mount-index/sync/walk-store.ts` `walkStore` | traced | S8.P6 |
 | L166 | medium | A folder move in a database store can stop halfway, leaving files at their old paths | `database-store.ts` `moveDatabaseFolder` | traced | S8.P11 |
-| L167 | medium | "Replace" in the chat upload takes the file away from the other chats that used it | `lib/chat-files.ts` `uploadChatFile` | traced | S8.P4 |
-| L168 | medium | Replacing a file by upload orphans everything that referred to it | `lib/files/overwrite-utils.ts` `findAndPrepareOverwrite`, `removeReplacedStoredFile` | traced | S8.P4 |
+| L167 (#1194) | medium | "Replace" in the chat upload takes the file away from the other chats that used it | `lib/chat-files.ts` `uploadChatFile` | traced | S8.P4 |
+| L168 (#1195) | medium | Replacing a file by upload orphans everything that referred to it | `lib/files/overwrite-utils.ts` `findAndPrepareOverwrite`, `removeReplacedStoredFile` | traced | S8.P4 |
 | L169 | low | In an autonomous room, a folder differing only in accented case is taken for one the job already used | `folder-paths.ts` `ensureFolder` | traced | S8.P1 |
 | L170 | low | A broken symbolic link holds its path in a folder store and cannot be deleted | `file-ops.ts` `isAtPath`, `deleteFileUnpublished`; `lib/documents/core/delete.ts` `deleteDocument` | traced | S8.P8 |
 | L171 | low | Three album saves never check whether the store may be written | `lib/photos/save-image-to-album.ts`, `user-gallery-service.ts`, `character-gallery-service.ts` | traced | S8.P9 |
@@ -701,6 +701,39 @@ Each new gate carries planted cases that it must catch, and fails on a stale all
 20. **The unverified candidates are tested in the phase that rewrites their code** (before S8.P25). They are not filed until a test fails.
 
 ## 9. Outcome
+
+### S8.P4 — 2026-12-28
+
+L159, L167 and L168 were reproduced and are fixed: L159 on the Files page (in a project and outside one) and in a chat, L167 between two chats, L168 for the id, the subjects and tags, and a message in another chat. Nothing was struck.
+
+Landed as planned: `replaceStoredFile`, `onto` in `linkBlobContent` and `storeMountFile`, `findOverwritten`, the end of `removeReplacedStoredFile`, and the sentence in the dialog. The subjects, tags and category are written in the transaction that writes the bytes (`refileReplacedLinkTx`), so a replace whose filing fails has changed nothing.
+
+Departures and additions:
+
+- **`onto` is an object**, `{ linkId, filedAs }`, and the repository's also holds the path the link was read at. A link that has moved since is not written to (`{ pathGone: true }`), and `replaceStoredFile` looks again, so it follows the file.
+- **`replaceStoredFile` answers null when the file has gone**, and the upload is stored as a new one (`201` on the Files page). Its answer has no `blobId` or `storageKey`, since a file on disk has no blob, and it says whether the bytes changed.
+- **A hard link is refused a file of another type.** §5.1 keeps the group, and the group's other names would then hold bytes that do not fit them. It is the same refusal as for a file on disk.
+- **A file on disk that has hard links is not replaced** (`CONFLICT`), unless the bytes are the same. §5.1 keeps the group, but the forced write puts a new file under the one name, so the other names kept the old bytes under the same group. Writing in place, with a safety copy, is `disk-write.ts` (S8.P12); a replace can use it then and the refusal can go. The disk is asked for the number of names, not the group, so a link another program made counts, and a group whose files have been split does not.
+- **The hard links of a replaced picture lose its caption, described text, dimensions and generation record too.** They hold the new bytes. An ordinary overwrite still leaves a member's caption.
+- The extracted text of a picture goes as well as its caption: it is the same description.
+- **A file closed to characters stays closed** when the new bytes cannot say otherwise (D11). A text file goes by its new text, as on any save. Before, the new file was open.
+- **A caption written after a long wait checks the content** (`updateDescription`). The id now outlives the bytes, so a description made of the old picture could have landed on the new one.
+- **So does the text of a PDF or a DOCX** (`updateExtractedText`, which now writes the conversion status in the same statement; `extractBlobText` wrote it afterward by link id). This covers the upload, the reindex, the sync and the start-up backfill. A reindex counts a file replaced meanwhile as done when the new one is indexed.
+- The lookups that decide what is replaced are strict. A failed read is an error, not "nothing to replace".
+- An open document follows a file whose name changes.
+- `API.md` named a resolution `rename`; the code has always taken `keepBoth`.
+
+What the guards do to an ordinary request: an upload with a free name is not touched by any of this. A second replace of one file waits for nothing and lands on the same id, with the subjects of both. A replace with the bytes the file already has only adds subjects and tags, and the file keeps its name and caption.
+
+A disabled Quilltap Uploads refuses a replace, though it still takes new uploads, as the bridge always let it (`allowDisabledStore`). Before, the delete was refused there and the new file was stored beside the old one.
+
+Left as they are:
+
+- For a file on disk the bytes and the re-filing are two steps. If the second fails, the request fails with the new bytes in place. The look for hard links comes before the write, so a link made between the two is split.
+- Two people who replace one file at the same time: the later one wins, without a question. The dialog does not send the version it showed.
+- The caption of a drawing kept as a document (`writeCaption` with no blob) is written by link id without asking what the link holds.
+
+By hand, not done yet: replace a picture that two chats show, and see it in both (§7).
 
 ### S8.P3 — 2026-12-28
 

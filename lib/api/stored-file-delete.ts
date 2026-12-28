@@ -26,9 +26,10 @@ export function fileInUseResponse(associations: FileAssociation) {
 }
 
 /**
- * The answer to a delete the file's store refused (disabled, being
- * converted): `fileOpFailure`'s 409 that names the store. Null for any other
- * error, which the route answers as its own fault.
+ * The answer to a delete or an upload the file's store refused (disabled, being
+ * converted, a file that cannot be replaced so): `fileOpFailure`'s 409 that
+ * names the store. Null for any other error, which the route answers as its own
+ * fault.
  */
 export function storeRefusalResponse(error: unknown, label: string, ctx: Record<string, unknown>): ApiResponse | null {
   if (error instanceof FileOpError || error instanceof DatabaseStoreError) {

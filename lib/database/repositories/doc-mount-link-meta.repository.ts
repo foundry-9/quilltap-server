@@ -47,6 +47,7 @@
  * declaration).
  */
 
+import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { parseJsonOr } from '@/lib/utils/safe-json';
@@ -57,6 +58,7 @@ import {
   LinkMetaInputSchema,
   type DocMountLinkMeta,
   type DocMountLinkSubject,
+  type LinkMetaCategory,
   type LinkMetaInput,
 } from '@/lib/schemas/mount-index.types';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
@@ -95,6 +97,70 @@ function parseMetaRow(raw: RawMetaRow): DocMountLinkMeta | null {
     return null;
   }
   return parsed.data;
+}
+
+/** What an upload that replaces a stored file files it for. */
+export interface RefiledAs {
+  category: LinkMetaCategory;
+  /** Added to the subjects and the tags the file has; none is taken away. */
+  addSubjects: readonly string[];
+  addTags: readonly string[];
+}
+
+/** Subject rows for the ids that are ids; the others are left out, with a warning. */
+function validSubjects(linkId: string, subjectIds: readonly string[], now: string): DocMountLinkSubject[] {
+  const out: DocMountLinkSubject[] = [];
+  let skipped = 0;
+  for (const subjectId of new Set(subjectIds.filter(Boolean))) {
+    const parsed = DocMountLinkSubjectSchema.safeParse({ linkId, subjectId, createdAt: now });
+    if (parsed.success) out.push(parsed.data);
+    else skipped++;
+  }
+  if (skipped > 0) {
+    logger.warn('Skipped link subjects that are not ids', { context: LOG_CONTEXT, linkId, skipped });
+  }
+  return out;
+}
+
+/**
+ * The meta half of a replace by upload: the file keeps its subjects, its tags
+ * and the folder it was re-filed from, and gains the upload's own. The
+ * dimensions, the generation record, the avatar cache key and the moderation
+ * verdict describe the bytes that went, so they go. The other names of the file
+ * (`otherLinkIds`, its hard-link group) hold the new bytes too and lose the same.
+ *
+ * Runs inside the caller's transaction, with the write of the bytes
+ * (`DocMountFileLinksRepository`), so neither is there without the other.
+ */
+export function refileReplacedLinkTx(db: DatabaseType, linkId: string, otherLinkIds: readonly string[], filedAs: RefiledAs, now: string): void {
+  ensureDocMountLinkMetaTables(db);
+  if (otherLinkIds.length > 0) {
+    const others = sqlInList(otherLinkIds);
+    db.prepare(
+      `UPDATE "${META}" SET "source" = 'UPLOADED', "width" = NULL, "height" = NULL, "generationPrompt" = NULL,
+         "generationModel" = NULL, "generationRevisedPrompt" = NULL, "generationKey" = NULL, "generationModeration" = NULL,
+         "updatedAt" = ?
+       WHERE "linkId" IN ${others.sql}`,
+    ).run(now, ...others.params);
+  }
+  const held = db.prepare(`SELECT "tags", "refiledFromFolder" FROM "${META}" WHERE "linkId" = ?`).get(linkId) as
+    { tags: string; refiledFromFolder: string | null } | undefined;
+  const heldTags = parseJsonOr<unknown[]>(held?.tags ?? '[]', [], Array.isArray).filter((t): t is string => typeof t === 'string');
+  const meta = DocMountLinkMetaSchema.parse({
+    linkId,
+    category: filedAs.category,
+    source: 'UPLOADED',
+    tags: Array.from(new Set([...heldTags, ...filedAs.addTags])),
+    refiledFromFolder: held?.refiledFromFolder ?? null,
+    createdAt: now,
+    updatedAt: now,
+  });
+  db.prepare(DOC_MOUNT_LINK_META_UPSERT_SQL).run(...linkMetaRowParams(meta));
+  const insertSubject = db.prepare(DOC_MOUNT_LINK_SUBJECT_INSERT_SQL);
+  for (const s of validSubjects(linkId, filedAs.addSubjects, now)) insertSubject.run(s.linkId, s.subjectId, s.createdAt, s.linkId);
+  logger.debug('Re-filed a replaced file', {
+    context: LOG_CONTEXT, linkId, category: meta.category, hadMeta: !!held, tags: meta.tags.length, otherNames: otherLinkIds.length,
+  });
 }
 
 export class DocMountLinkMetaRepository {
@@ -483,7 +549,7 @@ export class DocMountLinkMetaRepository {
     const meta = input.meta
       ? DocMountLinkMetaSchema.parse({ ...LinkMetaInputSchema.parse(input.meta), linkId, createdAt: now, updatedAt: now })
       : null;
-    const subjects = this.validSubjects(linkId, input.subjects ?? [], now);
+    const subjects = validSubjects(linkId, input.subjects ?? [], now);
     if (!meta && subjects.length === 0) return;
     const db = this.db();
     const upsert = db.prepare(DOC_MOUNT_LINK_META_UPSERT_SQL);
@@ -515,7 +581,7 @@ export class DocMountLinkMetaRepository {
     const meta = input.meta
       ? DocMountLinkMetaSchema.parse({ ...LinkMetaInputSchema.parse(input.meta), linkId, createdAt: now, updatedAt: now })
       : null;
-    return this.addRows(meta ? [meta] : [], this.validSubjects(linkId, input.subjects ?? [], now));
+    return this.addRows(meta ? [meta] : [], validSubjects(linkId, input.subjects ?? [], now));
   }
 
   /**
@@ -530,7 +596,7 @@ export class DocMountLinkMetaRepository {
   /** Add subjects to a link (`INSERT OR IGNORE`), in one transaction. Returns how many were new. */
   async addSubjects(linkId: string, subjectIds: readonly string[]): Promise<number> {
     const now = new Date().toISOString();
-    const subjects = this.validSubjects(linkId, subjectIds, now);
+    const subjects = validSubjects(linkId, subjectIds, now);
     if (subjects.length === 0) return 0;
     const db = this.db();
     const insert = db.prepare(DOC_MOUNT_LINK_SUBJECT_INSERT_SQL);
@@ -594,20 +660,6 @@ export class DocMountLinkMetaRepository {
   // ==========================================================================
   // Internals
   // ==========================================================================
-
-  private validSubjects(linkId: string, subjectIds: readonly string[], now: string): DocMountLinkSubject[] {
-    const out: DocMountLinkSubject[] = [];
-    let skipped = 0;
-    for (const subjectId of new Set(subjectIds.filter(Boolean))) {
-      const parsed = DocMountLinkSubjectSchema.safeParse({ linkId, subjectId, createdAt: now });
-      if (parsed.success) out.push(parsed.data);
-      else skipped++;
-    }
-    if (skipped > 0) {
-      logger.warn('Skipped link subjects that are not ids', { context: LOG_CONTEXT, linkId, skipped });
-    }
-    return out;
-  }
 
   private async editTags(
     linkId: string,

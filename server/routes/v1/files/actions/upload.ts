@@ -8,6 +8,7 @@ import {
   saveFileEntry,
 } from '../shared';
 import { toError } from '@/lib/error-utils';
+import { storeRefusalResponse } from '@/lib/api/stored-file-delete';
 
 export async function handleUploadFile(
   request: Request,
@@ -75,6 +76,8 @@ export async function handleUploadFile(
       statusCode
     );
   } catch (error) {
+    const refused = storeRefusalResponse(error, 'upload file', { userId: ctx.user.id });
+    if (refused) return refused;
     logger.error(
       '[Files v1] Error uploading file',
       { userId: ctx.user.id },

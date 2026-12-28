@@ -3,12 +3,13 @@ import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
 import { normalizeFolderPath, validateFolderPath } from '@/lib/files/folder-utils';
-import { findAndPrepareOverwrite } from '@/lib/files/overwrite-utils';
+import { findOverwritten } from '@/lib/files/overwrite-utils';
+import { replaceStoredFile } from '@/lib/files/replace-stored-file';
 import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { folderPathOfLink } from '@/lib/files/refiled-folder';
 import { storedFileNameOf, storedMimeTypeOf, type StoredFileRecord } from '@/lib/files/stored-file-records';
 import { logger } from '@/lib/logger';
-import type { FileCategory } from '@/lib/schemas/mount-index.types';
+import type { FileCategory, LinkMetaCategory } from '@/lib/schemas/mount-index.types';
 import type { StoredFileEntry } from '@/lib/api/contract/responses/files';
 import type { ArchiveBundleSidecar } from '@/lib/characters/archive-bundles';
 
@@ -120,7 +121,7 @@ interface SaveFileEntryOptions {
   mimeType: string;
   projectId: string | null;
   folderPath: string;
-  category: FileCategory;
+  category: LinkMetaCategory;
   linkedTo: string[];
   tags: string[];
   overwriteLogMessage: string;
@@ -134,12 +135,21 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
   const sanitizedFilename = sanitizeFilename(options.filename);
 
   // A same-named file already filed where this upload lands is replaced, and
-  // the upload answers 200.
-  const overwrite = await findAndPrepareOverwrite(options.ctx.repos, {
+  // the upload answers 200. It keeps its id. Null when it went meanwhile: the
+  // upload is then a new file.
+  const overwritten = await findOverwritten(options.ctx.repos, {
     projectId: options.projectId,
     folderPath: options.folderPath,
     filename: sanitizedFilename,
     category: options.category,
+  });
+  const replaced = overwritten && await replaceStoredFile(overwritten.linkId, {
+    content: options.contentBuffer,
+    contentType: options.mimeType,
+    filename: sanitizedFilename,
+    category: options.category,
+    addSubjects: options.linkedTo,
+    addTags: options.tags,
   });
 
   // Project-bound files keep flowing through FSM (which resolves to the
@@ -148,19 +158,16 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
   // the root: uploads/, images under images/), not the catch-all _general/. The bridges transcode bitmap
   // uploads to WebP; the answer reports what was stored, not what came in.
   // The file's record is its link's meta and subjects, written beside it in
-  // the parent (refactor 4.17 Phase 7); no `files` row (Phase 8 part 2). An
-  // overwrite takes the replaced file's meta and subjects, as the row it
-  // repointed kept its fields.
-  const linkMeta = overwrite?.replaced.meta
-    ? {
-        meta: (({ linkId: _l, createdAt: _c, updatedAt: _u, ...rest }) => rest)(overwrite.replaced.meta),
-        subjects: overwrite.replacedSubjects,
-      }
-    : linkMetaFromFileRow({ source: 'UPLOADED', category: options.category, linkedTo: options.linkedTo, tags: options.tags });
+  // the parent (refactor 4.17 Phase 7); no `files` row (Phase 8 part 2).
+  const linkMeta = linkMetaFromFileRow({ source: 'UPLOADED', category: options.category, linkedTo: options.linkedTo, tags: options.tags });
   let storedMimeType: string;
   let storedSize: number;
   let mountLinkId: string;
-  if (options.projectId) {
+  if (replaced) {
+    storedMimeType = replaced.storedMimeType;
+    storedSize = replaced.sizeBytes;
+    mountLinkId = replaced.linkId;
+  } else if (options.projectId) {
     const uploaded = await fileStorageManager.uploadFile({
       filename: sanitizedFilename,
       content: options.contentBuffer,
@@ -199,20 +206,19 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
     mimeType: storedMimeType,
     size: storedSize,
     category: options.category,
-    description: null,
+    description: replaced && !replaced.changed ? overwritten?.link.description || null : null,
     projectId: options.projectId,
     // The folder asked for: the folder the link is filed under.
     folderPath: options.folderPath,
     width: null,
     height: null,
     fileStatus: 'ok',
-    createdAt: now,
+    createdAt: replaced && overwritten ? overwritten.link.createdAt : now,
     updatedAt: now,
   };
 
-  logger.info(overwrite ? options.overwriteLogMessage : options.createLogMessage, {
+  logger.info(replaced ? options.overwriteLogMessage : options.createLogMessage, {
     linkId: mountLinkId,
-    replacedLinkId: overwrite?.replaced.linkId ?? null,
     filename: sanitizedFilename,
     mimeType: storedMimeType,
     size: storedSize,
@@ -221,7 +227,7 @@ export async function saveFileEntry(options: SaveFileEntryOptions): Promise<{
 
   return {
     fileEntry,
-    statusCode: overwrite ? 200 : 201,
+    statusCode: replaced ? 200 : 201,
   };
 }
 

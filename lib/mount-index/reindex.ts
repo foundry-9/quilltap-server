@@ -191,8 +191,14 @@ async function reindexDatabaseLink(
         // extractBlobText records why on the link and never throws; the
         // file's old chunks describe text that is gone, so the indexer
         // retires them below.
-        await reindexDatabaseStoreFile(mountPoint, relativePath);
+        const now = await reindexDatabaseStoreFile(mountPoint, relativePath);
         const after = await repos.docMountBlobs.findByMountPointAndPath(mountPoint.id, relativePath);
+        if (after && after.id !== blob.id && now.status === 'rechunked') {
+          logger.debug('The file was replaced while its text was derived; the new one is indexed', {
+            mountPointId: mountPoint.id, relativePath,
+          });
+          return { status: 'done' };
+        }
         return { status: 'failed', error: after?.extractionError || EMPTY_TEXT };
       }
     }

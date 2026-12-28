@@ -10,7 +10,8 @@ import { getRepositories } from './repositories/factory';
 import { writeLibraryFileBytes } from './file-storage/library-file-writer';
 import { linkMetaFromFileRow } from './files/link-meta-from-row';
 import { detectTextContent, getBestMimeType } from './files/text-detection';
-import type { FileCategory, Provider } from './schemas/types';
+import type { Provider } from './schemas/types';
+import type { LinkMetaCategory } from './schemas/mount-index.types';
 import { logger } from '@/lib/logger';
 import { getInheritedTags } from './files/tag-inheritance';
 import { resizeImageForProvider, canResizeImage, calculateBase64Size, getProviderMaxBase64Size } from './files/image-processing';
@@ -31,7 +32,8 @@ import {
   storedMimeTypeOf,
   type StoredFileRecord,
 } from './files/stored-file-records';
-import { removeReplacedStoredFile } from './files/overwrite-utils';
+import { replaceStoredFile } from './files/replace-stored-file';
+import { withStrictRepositoryFailures } from './database/repositories/strict-failures';
 import { projectOwnStoreId } from './projects/project-file-stats';
 import type { DocMountFileLinkWithContent } from './schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -290,7 +292,7 @@ export async function uploadChatFile(
   const sha256 = stored.sha256;
 
   // Determine category based on MIME type
-  const category: FileCategory = mimeType.startsWith('image/') ? 'IMAGE' : 'ATTACHMENT';
+  const category: LinkMetaCategory = mimeType.startsWith('image/') ? 'IMAGE' : 'ATTACHMENT';
 
   // Build linkedTo array
   const linkedTo: string[] = [chatId];
@@ -356,18 +358,35 @@ export async function uploadChatFile(
       }
 
       if (resolution === 'replace' && conflictingFileId) {
-        // Remove the existing file first, where it is (its link, and its bytes
-        // when nothing else holds them). A replacement, not a delete: nothing
-        // that used it is asked about or rewritten.
-        const existing = await findConflictingStoredFile(conflictingFileId);
-        logger.debug('Replacing a conflicting chat file', {
+        // The upload is written onto the file that is there, where it is, so the
+        // other chats that use it show the new one. A read that fails is an error:
+        // taken for "no such file", it would file the upload beside the old one.
+        const existing = await withStrictRepositoryFailures(() => findConflictingStoredFile(conflictingFileId));
+        // The bytes as they came: a folder on disk keeps those, and a database
+        // store makes the same picture of them again.
+        const replaced = existing && await replaceStoredFile(existing.linkId, {
+          content: inputBuffer,
+          contentType: inputMimeType,
+          filename: file.name,
+          category,
+          addSubjects: linkedTo,
+          addTags: await getInheritedTags(linkedTo),
+        });
+        logger.debug(replaced ? 'Replaced a conflicting chat file' : 'Replace names no stored file; uploading anew', {
           context: 'chat-files',
           conflictingFileId,
-          linkId: existing?.linkId ?? null,
+          linkId: replaced?.linkId ?? null,
         });
-        if (existing) {
-          const removed = await removeReplacedStoredFile(existing);
-          logger.debug('Conflicting chat file removed for a replace', { context: 'chat-files', linkId: existing.linkId, removed });
+        if (replaced) {
+          if (replaced.changed && category === 'IMAGE') describeInBackground(replaced.linkId, userId, chatId);
+          return {
+            id: replaced.linkId,
+            filename: replaced.filename,
+            filepath: storedFileUrl(replaced.linkId),
+            mimeType: replaced.storedMimeType,
+            size: replaced.sizeBytes,
+            sha256: replaced.sha256,
+          };
         }
       }
 
@@ -417,6 +436,23 @@ export async function uploadChatFile(
 }
 
 /**
+ * Fire-and-forget vision-describe for image uploads. The describe call
+ * takes 5-15s; running it inline would block the upload response. Failures
+ * are logged inside the orchestrator — the upload still succeeds.
+ */
+function describeInBackground(linkId: string, userId: string, chatId: string): void {
+  logger.debug('Auto-describing chat image upload', { module: 'chat-files', linkId, chatId });
+  runDetached('chat-image-description', () => autoDescribeChatImageAttachment({ linkId, userId, chatId, repos: getRepositories() })
+    .catch(err => {
+      logger.warn('Auto-describe failed for chat image upload', {
+        module: 'chat-files',
+        linkId,
+        error: getErrorMessage(err),
+      });
+    }));
+}
+
+/**
  * Internal helper: store the upload's bytes, with its meta and subjects, in
  * the project's store or Quilltap Uploads.
  *
@@ -435,7 +471,7 @@ async function uploadFileToProject(
   filename: string,
   mimeType: string,
   sha256: string,
-  category: FileCategory,
+  category: LinkMetaCategory,
   userId: string,
   projectId: string | undefined,
   linkedTo: string[],
@@ -483,24 +519,7 @@ async function uploadFileToProject(
   // No `files` row (refactor 4.17 Phase 8 part 2): the link, its meta and
   // its subjects are the upload's only record.
 
-  // Fire-and-forget vision-describe for image uploads. The describe call
-  // takes 5-15s; running it inline would block the upload response. Failures
-  // are logged inside the orchestrator — the upload still succeeds.
-  if (category === 'IMAGE') {
-    logger.debug('Auto-describing chat image upload', {
-      module: 'chat-files',
-      linkId: mountLinkId,
-      chatId,
-    });
-    runDetached('chat-image-description', () => autoDescribeChatImageAttachment({ linkId: mountLinkId, userId, chatId, repos: getRepositories() })
-      .catch(err => {
-        logger.warn('Auto-describe failed for chat image upload', {
-          module: 'chat-files',
-          linkId: mountLinkId,
-          error: getErrorMessage(err),
-        });
-      }));
-  }
+  if (category === 'IMAGE') describeInBackground(mountLinkId, userId, chatId);
 
   // The chat references the upload by the link the write created (refactor
   // 4.17, Phase 3).

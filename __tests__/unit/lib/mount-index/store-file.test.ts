@@ -98,7 +98,7 @@ beforeEach(() => {
     docMountFolders: { findByMountPointAndPath: jest.fn().mockResolvedValue(null) },
     docMountChunks: { deleteByLinkId: jest.fn().mockResolvedValue(undefined) },
     docMountBlobs: {
-      updateExtractedText: jest.fn().mockResolvedValue(null),
+      updateExtractedText: jest.fn().mockResolvedValue({ id: 'blob-1' }),
       findByMountPointAndPath: jest.fn().mockResolvedValue({ id: 'blob-1' }),
       findByFileId: jest.fn().mockResolvedValue({ id: 'blob-1' }),
     },
@@ -424,14 +424,29 @@ describe('storeMountFile — binary blobs', () => {
     expect(convertMock).not.toHaveBeenCalled();
     expect(repos.docMountBlobs.updateExtractedText).toHaveBeenCalledWith(
       'blob-1',
-      expect.objectContaining({ extractionStatus: 'converted', extractedText: md }),
+      expect.objectContaining({
+        extractionStatus: 'converted', extractedText: md,
+        conversion: { status: 'converted', error: null, plainTextLength: md.length },
+      }),
       'link-1'
     );
-    expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(
-      'link-1',
-      expect.objectContaining({ conversionStatus: 'converted', plainTextLength: md.length })
-    );
+    // Never a second write by link id: the link can hold other bytes by then.
+    expect(repos.docMountFileLinks.update).not.toHaveBeenCalled();
     expect(reindexMock).toHaveBeenCalledWith(MOUNT_ID, 'CHANGELOG.md', '');
+  });
+
+  it('does not index a file whose bytes were replaced while its text was taken', async () => {
+    transcodeMock.mockResolvedValue({
+      data: Buffer.from('old'), storedMimeType: 'text/markdown', sizeBytes: 3, sha256: 'sha-old',
+    });
+    // What the repository answers when the link holds another blob.
+    repos.docMountBlobs.updateExtractedText.mockResolvedValue(null);
+    await storeMountFile({
+      mountPointId: MOUNT_ID, relativePath: 'a.md', data: Buffer.from('old'),
+      treatNativeTextAsDocument: false, collisionStrategy: 'overwrite',
+    });
+    expect(repos.docMountFileLinks.update).not.toHaveBeenCalled();
+    expect(reindexMock).not.toHaveBeenCalled();
   });
 
   it('extractText=false leaves an uploaded .md blob unextracted', async () => {

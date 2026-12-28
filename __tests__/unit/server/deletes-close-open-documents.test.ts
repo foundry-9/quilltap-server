@@ -94,7 +94,6 @@ const LOWER_EXEMPT: Record<string, string> = {
   'lib/documents/operator-doc-http.ts': 'answers the two Document Mode delete routes, which ask beforeDocumentDelete around it',
   'lib/file-storage/commonplace-digest-vault-bridge.ts': 'Quilltap\'s own mirror of a memory digest that is empty now',
   'lib/file-storage/conversation-summary-vault-bridge.ts': 'Quilltap\'s own summary of a conversation, replaced or withdrawn with it',
-  'lib/files/overwrite-utils.ts': 'an upload that is about to be replaced under the same name',
   'lib/mount-index/file-ops.ts': 'the store\'s own delete, and the source of a move, whose documents follow it',
   'lib/mount-index/folder-ops.ts': 'copies that a folder copy made and takes back when it fails',
   'lib/startup/migrate-vault-physical-files.ts': 'files of an older version, removed at start-up',

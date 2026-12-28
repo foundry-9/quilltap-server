@@ -4,14 +4,14 @@
  * and no `files` row (Phase 8 part 2).
  *
  * A new file's meta is source UPLOADED, the caller's category, linkedTo as
- * subjects, tags; an overwrite replaces the earlier file, and the new link
- * takes that file's own meta and subjects, as the row it repointed did.
- * Both bridges are the global mocks from jest.setup.ts; the overwrite lookup
- * is mocked here. Subject imports first, bare jest.mock factories after.
+ * subjects, tags; an overwrite is written onto the earlier file, which keeps its
+ * id (S8.P4), and neither bridge is asked. Both bridges are the global mocks from
+ * jest.setup.ts; the overwrite lookup and the replace are mocked here. Subject imports first, bare jest.mock factories after.
  */
 
 import { saveFileEntry } from '@/server/routes/v1/files/shared'
-import { findAndPrepareOverwrite } from '@/lib/files/overwrite-utils'
+import { findOverwritten } from '@/lib/files/overwrite-utils'
+import { replaceStoredFile } from '@/lib/files/replace-stored-file'
 import { fileStorageManager } from '@/lib/file-storage/manager'
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge'
 
@@ -21,7 +21,10 @@ jest.mock('@/lib/logger', () => {
   return { logger: mock }
 })
 jest.mock('@/lib/files/overwrite-utils', () => ({
-  findAndPrepareOverwrite: jest.fn(),
+  findOverwritten: jest.fn(),
+}))
+jest.mock('@/lib/files/replace-stored-file', () => ({
+  replaceStoredFile: jest.fn(),
 }))
 
 const CHARACTER_ID = '3c1d6a52-8f0e-4b8a-9d4e-2a7b5c9e1f30'
@@ -60,7 +63,7 @@ const stored = {
 
 beforeEach(() => {
   jest.clearAllMocks()
-  jest.mocked(findAndPrepareOverwrite).mockResolvedValue(null)
+  jest.mocked(findOverwritten).mockResolvedValue(null)
   filesCreate.mockImplementation(async (data: Record<string, unknown>, opts: { id: string }) => ({ ...data, id: opts.id }))
   filesUpdate.mockImplementation(async (id: string, patch: Record<string, unknown>) => ({ id, ...patch }))
   jest.mocked(writeUserUploadToMountStore).mockResolvedValue(stored as never)
@@ -99,7 +102,7 @@ describe('saveFileEntry — link meta beside the link (refactor 4.17 Phase 7)', 
   it('a project-less upload with a folder is filed under that folder in Quilltap Uploads, and the replace check looks there', async () => {
     await saveFileEntry(options({ folderPath: '/Letters/' }))
 
-    expect(findAndPrepareOverwrite).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ projectId: null, folderPath: '/Letters/', filename: 'notes.md' }))
+    expect(findOverwritten).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ projectId: null, folderPath: '/Letters/', filename: 'notes.md' }))
     expect(writeUserUploadToMountStore).toHaveBeenCalledWith(expect.objectContaining({ subfolder: 'uploads', folder: '/Letters/' }))
   })
 
@@ -115,49 +118,32 @@ describe('saveFileEntry — link meta beside the link (refactor 4.17 Phase 7)', 
     }))
   })
 
-  it('an overwrite gives the new link the replaced file\'s own meta and subjects, and answers 200', async () => {
-    jest.mocked(findAndPrepareOverwrite).mockResolvedValue({
-      replaced: {
-        linkId: 'old-link',
-        link: { id: 'old-link' },
-        meta: {
-          linkId: 'old-link',
-          category: 'IMAGE',
-          source: 'GENERATED',
-          width: 512,
-          height: 768,
-          generationPrompt: 'a lighthouse at dusk',
-          generationModel: 'paint-1',
-          generationRevisedPrompt: null,
-          generationKey: null,
-          generationModeration: null,
-          tags: [],
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-        },
-      },
-      replacedSubjects: ['5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b'],
-    } as never)
+  const overwritten = { linkId: 'old-link', link: { id: 'old-link', createdAt: '2026-01-01T00:00:00.000Z' }, meta: null }
+
+  it('an overwrite is written onto the earlier file with the upload\'s own subjects and tags, and answers 200 with its id', async () => {
+    jest.mocked(findOverwritten).mockResolvedValue(overwritten as never)
+    jest.mocked(replaceStoredFile).mockResolvedValue({ ...stored, linkId: 'old-link', filename: 'notes.md', changed: true })
 
     const { fileEntry, statusCode } = await saveFileEntry(options())
 
-    expect(writeUserUploadToMountStore).toHaveBeenCalledWith(expect.objectContaining({
-      meta: expect.objectContaining({
-        category: 'IMAGE',
-        source: 'GENERATED',
-        width: 512,
-        height: 768,
-        generationPrompt: 'a lighthouse at dusk',
-        generationModel: 'paint-1',
-        tags: [],
-      }),
-      subjects: ['5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b'],
-    }))
-    const input = jest.mocked(writeUserUploadToMountStore).mock.calls[0][0] as { meta: Record<string, unknown> }
-    expect(input.meta).not.toHaveProperty('linkId')
+    expect(replaceStoredFile).toHaveBeenCalledWith('old-link', {
+      content: Buffer.from('# Notes'), contentType: 'text/markdown', filename: 'notes.md',
+      category: 'DOCUMENT', addSubjects: [CHARACTER_ID], addTags: [TAG_ID],
+    })
+    expect(writeUserUploadToMountStore).not.toHaveBeenCalled()
     expect(statusCode).toBe(200)
-    expect(fileEntry.id).toBe('link-1')
+    expect(fileEntry).toMatchObject({ id: 'old-link', createdAt: '2026-01-01T00:00:00.000Z' })
     expect(filesCreate).not.toHaveBeenCalled()
     expect(filesUpdate).not.toHaveBeenCalled()
+  })
+
+  it('stores a new file when the earlier one has gone meanwhile', async () => {
+    jest.mocked(findOverwritten).mockResolvedValue(overwritten as never)
+    jest.mocked(replaceStoredFile).mockResolvedValue(null)
+
+    const { fileEntry, statusCode } = await saveFileEntry(options())
+
+    expect(statusCode).toBe(201)
+    expect(fileEntry.id).toBe('link-1')
   })
 })

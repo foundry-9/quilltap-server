@@ -33,9 +33,10 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
-import type { MtimeConflict, PathTaken } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import type { MtimeConflict, PathGone, PathTaken } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import type { RefiledAs } from '@/lib/database/repositories/doc-mount-link-meta.repository';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
-import type { DocMountFile, DocMountPoint } from '@/lib/schemas/mount-index.types';
+import type { DocMountFile, DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { FileOpError } from './file-op-error';
 import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { flagsToClose } from './hard-link-names';
@@ -50,7 +51,7 @@ import { normaliseBlobRelativePath } from './blob-transcode';
 import { transcodeBlobForStore } from './normalize-blob-image';
 import { convertBufferToPlainText } from './converters';
 import { ensureFolderPath } from './folder-paths';
-import { emitDocumentWritten } from './db-store-events';
+import { emitDocumentMoved, emitDocumentWritten } from './db-store-events';
 import { DatabaseStoreError, writeDatabaseDocument } from './database-store';
 import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
@@ -143,6 +144,17 @@ export interface StoreFileInput {
    * not stored at a path one of them is leaving or going to.
    */
   pendingInTurn?: PendingLinkChanges;
+  /**
+   * Replace this stored file, whose bytes the database keeps, instead of writing
+   * at a path: the link keeps its id and its folder, and `relativePath` gives only
+   * the new file's name. The stored name stays unless its extension no longer
+   * fits, and then the link moves to a free one in the write's own transaction.
+   * What described the old bytes goes (`linkBlobContent`'s `onto`). The bytes are
+   * kept as a blob. Neither `force`, `collisionStrategy`, `expectedMtime` nor
+   * `description` is read. `replaceStoredFile` (`lib/files/replace-stored-file.ts`)
+   * is the caller to use: it also serves a file on disk.
+   */
+  onto?: { linkId: string; filedAs: RefiledAs };
 }
 
 export interface StoreFileResult {
@@ -188,6 +200,8 @@ function isFilesystemMount(mp: DocMountPoint): boolean {
  * (`lib/startup/backfill-upload-blob-text.ts`) on uploads that predate it.
  * Does not chunk or embed — callers run `reindexSingleFile` after. Never
  * throws; a failed conversion is recorded as `failed` and returns false.
+ * Nothing is recorded, of text or of failure, when the link holds other bytes by
+ * the time the conversion ends.
  *
  * Returns true when usable text was stored.
  */
@@ -201,77 +215,42 @@ export async function extractBlobText(args: {
   const { blobId, linkId, relativePath, data, mountPointId } = args;
   if (!isExtractableBlobPath(relativePath)) return false;
 
-  const repos = getRepositories();
+  const { docMountBlobs } = getRepositories();
   const blobType = detectBlobFileType(relativePath);
+  // Text and conversion status in one write, made only while the link still
+  // holds this blob: the file can be replaced under its id during a conversion,
+  // and the writer of the new bytes then derives their text.
+  const record = async (text: string | null, error: string | null): Promise<boolean> => {
+    const written = await docMountBlobs.updateExtractedText(blobId, {
+      extractedText: text,
+      extractedTextSha256: text === null ? null : createHash('sha256').update(text, 'utf-8').digest('hex'),
+      extractionStatus: text === null ? 'failed' : 'converted',
+      extractionError: error,
+      conversion: { status: text === null ? 'skipped' : 'converted', error, plainTextLength: text?.length ?? null },
+    }, linkId);
+    logger.debug(written ? 'extractBlobText: recorded the outcome' : 'extractBlobText: outcome not recorded; the link no longer holds these bytes, or the write failed', {
+      mountPointId, linkId, relativePath, blobType, textLength: text?.length ?? null,
+    });
+    return written !== null;
+  };
+  let text: string;
   try {
-    const text = blobType === 'pdf' || blobType === 'docx'
+    text = blobType === 'pdf' || blobType === 'docx'
       ? await convertBufferToPlainText(data, blobType)
       : data.toString('utf-8');
-    if (text && text.trim().length > 0) {
-      const sha = createHash('sha256').update(text, 'utf-8').digest('hex');
-      await repos.docMountBlobs.updateExtractedText(blobId, {
-        extractedText: text,
-        extractedTextSha256: sha,
-        extractionStatus: 'converted',
-        extractionError: null,
-      }, linkId);
-      await repos.docMountFileLinks.update(linkId, {
-        conversionStatus: 'converted',
-        conversionError: null,
-        plainTextLength: text.length,
-        chunkCount: 0,
-      });
-      logger.debug('extractBlobText: stored extracted text', {
-        mountPointId,
-        relativePath,
-        blobType,
-        textLength: text.length,
-      });
-      return true;
-    }
-    await repos.docMountBlobs.updateExtractedText(blobId, {
-      extractedText: null,
-      extractedTextSha256: null,
-      extractionStatus: 'failed',
-      extractionError: 'Converter produced no text',
-    }, linkId);
-    await repos.docMountFileLinks.update(linkId, {
-      conversionStatus: 'skipped',
-      conversionError: 'Converter produced no text',
-      plainTextLength: null,
-      chunkCount: 0,
-    });
-    return false;
   } catch (err) {
-    const msg = getErrorMessage(err);
     logger.warn('extractBlobText: text extraction failed', {
       mountPointId,
       relativePath,
       blobType,
-      error: msg,
+      error: getErrorMessage(err),
     });
-    try {
-      await repos.docMountBlobs.updateExtractedText(blobId, {
-        extractedText: null,
-        extractedTextSha256: null,
-        extractionStatus: 'failed',
-        extractionError: publicErrorMessage(err),
-      }, linkId);
-      await repos.docMountFileLinks.update(linkId, {
-        conversionStatus: 'skipped',
-        conversionError: publicErrorMessage(err),
-        plainTextLength: null,
-        chunkCount: 0,
-      });
-    } catch (recordErr) {
-      logger.warn('extractBlobText: could not record the failure', {
-        mountPointId,
-        relativePath,
-        error: getErrorMessage(recordErr),
-      });
-    }
+    await record(null, publicErrorMessage(err));
     return false;
   }
+  if (text && text.trim().length > 0) return record(text, null);
+  await record(null, 'Converter produced no text');
+  return false;
 }
 
 /**
@@ -410,6 +389,43 @@ async function assertUnchangedInFolderStore(mp: DocMountPoint, relativePath: str
 }
 
 /**
+ * The stored file that bytes are to replace.
+ *
+ * @throws FileOpError `SOURCE_NOT_FOUND` when it is not in this store
+ */
+async function replacedFileIn(mountPointId: string, linkId: string): Promise<DocMountFileLinkWithContent> {
+  // The strict read: one that failed must not pass for a file that is gone.
+  const link = await withStrictRepositoryFailures(() => getRepositories().docMountFileLinks.findByIdWithContent(linkId));
+  if (link?.mountPointId === mountPointId) return link;
+  throw replacedFileGone();
+}
+
+const replacedFileGone = () =>
+  new FileOpError('The file to replace was deleted, renamed or moved in the meantime.', 'SOURCE_NOT_FOUND');
+
+/**
+ * Where a replaced file goes on: where it is, unless the new bytes need another
+ * extension. Then it is the new file's name, in the same folder.
+ *
+ * @throws FileOpError `CONFLICT` for a hard link that would need one: its other
+ *   names would hold bytes that they do not fit
+ */
+async function pathOnceReplaced(link: DocMountFileLinkWithContent, newPath: string): Promise<string> {
+  if (path.posix.extname(newPath).toLowerCase() === path.posix.extname(link.relativePath).toLowerCase()) return link.relativePath;
+  const names = link.linkGroupId
+    ? await withStrictRepositoryFailures(() => getRepositories().docMountFileLinks.findByLinkGroupId(link.linkGroupId!))
+    : [];
+  if (names.length > 1) {
+    logger.debug('storeMountFile: refused to replace a hard link by a file of another type', { linkId: link.id, names: names.length });
+    throw new FileOpError(
+      `${link.fileName} is a hard link: other files share its contents, and their names do not fit a file of another type. Keep both files instead.`,
+      'CONFLICT'
+    );
+  }
+  return path.posix.join(path.posix.dirname(link.relativePath), path.posix.basename(newPath));
+}
+
+/**
  * Store a freshly-supplied file into a mount point, ingesting it the same way
  * regardless of which surface (REST / bridge / CLI) called in.
  */
@@ -450,7 +466,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   // ---------------------------------------------------------------------------
   // Filesystem mounts (auto storage): bytes go to disk, indexed by the scanner.
   // ---------------------------------------------------------------------------
-  if (assetStorage === 'auto' && isFilesystemMount(mp)) {
+  if (assetStorage === 'auto' && isFilesystemMount(mp) && !input.onto) {
     // Optimistic concurrency: reject when the on-disk file changed under us.
     if (input.expectedMtime !== undefined) await assertUnchangedInFolderStore(mp, rel, input.expectedMtime);
     let replace = false;
@@ -505,7 +521,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       bytes: input.data.length,
     });
   }
-  if (treatNativeTextAsDocument && nativeText && mp.mountType === 'database') {
+  if (treatNativeTextAsDocument && nativeText && mp.mountType === 'database' && !input.onto) {
     // Any file at the path counts, not only a document: an uploaded text file
     // is kept as a blob, and the document would replace it.
     if (createOnly && (await destExists(mp, rel))) {
@@ -619,9 +635,12 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   const converted = transcoded.data !== input.data;
 
   const askedPath = normaliseBlobRelativePath(rel, transcoded.storedMimeType);
-  const wantedPath = isFilesystemMount(mp) ? await settleUploadPath(mp, askedPath, strategy) : askedPath;
+  const replaced = input.onto ? await replacedFileIn(mp.id, input.onto.linkId) : null;
+  const wantedPath = replaced
+    ? await pathOnceReplaced(replaced, askedPath)
+    : isFilesystemMount(mp) ? await settleUploadPath(mp, askedPath, strategy) : askedPath;
 
-  if (strategy === 'error-if-exists' && (await destExists(mp, wantedPath))) {
+  if (!replaced && strategy === 'error-if-exists' && (await destExists(mp, wantedPath))) {
     if (!input.force) throw pathHeld(wantedPath);
     // Forced: `linkBlobContent` below re-points the link already at the path,
     // as 'overwrite' does. Deleting it first lost the file when the write then
@@ -632,7 +651,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     });
   }
 
-  if (strategy !== 'unique-suffix' && isFilesystemMount(mp) && (await isHeldAgainstUpload(mp, wantedPath))) {
+  if (!replaced && strategy !== 'unique-suffix' && isFilesystemMount(mp) && (await isHeldAgainstUpload(mp, wantedPath))) {
     logger.debug('storeMountFile: something other than an upload to replace has the path; nothing stored', {
       mountPointId: mp.id, relativePath: wantedPath,
     });
@@ -680,8 +699,17 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   // what was never derived from them (bug 155); the re-chunk below then
   // runs behind the indexing lock (`reindexSingleFile`).
   let finalPath = wantedPath;
-  let linked: Awaited<ReturnType<typeof createBlobAt>> | MtimeConflict;
-  if (strategy === 'unique-suffix') {
+  let linked: Awaited<ReturnType<typeof createBlobAt>> | MtimeConflict | PathGone;
+  if (input.onto && replaced) {
+    const onto = { ...input.onto, relativePath: replaced.relativePath };
+    const replaceAt = async (at: string) => {
+      finalPath = at;
+      return docMountFileLinks.linkBlobContent({ ...(await blobInputAt(at)), onto });
+    };
+    linked = wantedPath === replaced.relativePath
+      ? await replaceAt(wantedPath)
+      : await writeAtFreePath(() => reserveUploadPath(mp, wantedPath), replaceAt);
+  } else if (strategy === 'unique-suffix') {
     // A reservation makes the path visible to the next one that looks for a
     // free name, until the link does; it says nothing to a write to that path.
     linked = await writeAtFreePath(() => reserveUploadPath(mp, wantedPath), (at) => {
@@ -699,6 +727,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     logger.debug('storeMountFile: a file arrived at the path of a new one; it was kept', { mountPointId: mp.id, relativePath: wantedPath });
     throw pathHeld(wantedPath);
   }
+  if ('pathGone' in linked) throw replacedFileGone();
   if ('mtimeConflict' in linked) {
     logger.debug('storeMountFile: the upload changed since the caller read it; nothing written', {
       mountPointId: mp.id, relativePath: wantedPath, expectedMtime: input.expectedMtime, currentMtime: linked.currentMtime,
@@ -714,10 +743,14 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     ? await extractBlobText({ blobId, linkId: link.id, relativePath: finalPath, data: input.data, mountPointId: mp.id })
     : false;
 
+  if (replaced && finalPath !== replaced.relativePath) {
+    emitDocumentMoved({ mountPointId: mp.id, fromRelativePath: replaced.relativePath, toRelativePath: finalPath });
+  }
   emitDocumentWritten({ mountPointId: mp.id, relativePath: finalPath });
   logger.debug('storeMountFile: stored a database blob', {
     mountPointId: mp.id,
     relativePath: finalPath,
+    replacedLinkId: replaced?.id ?? null,
     converted,
     bytesGiven: input.data.length,
     bytesStored: transcoded.sizeBytes,

@@ -13,22 +13,17 @@
  * wrote, a store-browser upload) is never replaced; the upload takes a
  * ` (2)` name beside it, as before.
  *
- * The earlier file is removed where it is with its store's own delete
- * (`file-ops.deleteFile`: its link, meta, subjects and aliases, and its bytes
- * when no other link holds them), and its cached thumbnails go. It is a
- * replacement, not a delete: as when a `files` row was repointed at the new
- * bytes, nothing that used the file is asked about or rewritten, and the new
- * file takes its descriptive meta and its subjects (`replacedSubjects`).
- * `removeReplacedStoredFile` is shared with the chat upload's "replace".
+ * This only looks. The replacing is `replaceStoredFile`
+ * (`lib/files/replace-stored-file.ts`), which the chat upload's "replace" shares.
  *
  * @module lib/files/overwrite-utils
  */
 
 import { logger } from '@/lib/logger';
-import { getErrorMessage } from '@/lib/error-utils';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { normalizeFolderPath } from '@/lib/files/folder-utils';
 import { folderPathOfLink } from '@/lib/files/refiled-folder';
-import { findStoredFilesByLinkIds, storedFileNameOf, storedMimeTypeOf, type StoredFileRecord } from '@/lib/files/stored-file-records';
+import { findStoredFilesByLinkIds, storedFileNameOf, type StoredFileRecord } from '@/lib/files/stored-file-records';
 import { safeStoreFolder, sanitizeLeafName } from '@/lib/file-storage/bridge-path-helpers';
 import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
@@ -46,54 +41,6 @@ export interface OverwriteScopeParams {
   filename: string;
   /** A project-less image lands in Uploads `images/`, anything else in `uploads/`. */
   category: string;
-}
-
-/**
- * Result when an existing file was found and replaced
- */
-export interface OverwriteResult {
-  /** The stored file that was replaced (now removed). */
-  replaced: StoredFileRecord;
-  /** What it was filed for (its subjects), read before it went. */
-  replacedSubjects: string[];
-}
-
-/**
- * Remove a stored file that a new upload replaces: its link where it is, by
- * its store's own delete, and its cached thumbnails. Never throws (logged): a
- * file that could not be removed leaves the upload to take a ` (2)` name.
- */
-export async function removeReplacedStoredFile(record: StoredFileRecord): Promise<boolean> {
-  try {
-    // Loaded on use: the store's file operations drag in its converters, and
-    // the thumbnail cache its image tooling (chat-files, and so the context
-    // builder, import this module).
-    const { deleteFile } = await import('@/lib/mount-index/file-ops');
-    const { canGenerateThumbnail, cleanupThumbnails } = await import('@/lib/files/thumbnail-utils');
-    const result = await deleteFile({ mountPointId: record.link.mountPointId, relativePath: record.link.relativePath });
-    logger.debug('Removed a stored file a new upload replaces', {
-      context: LOG_CONTEXT,
-      linkId: record.linkId,
-      deleted: result.deleted,
-    });
-    if (canGenerateThumbnail(storedMimeTypeOf(record.link))) {
-      await cleanupThumbnails(record.linkId, record.link.sha256).catch((error: unknown) => {
-        logger.warn('Failed to clean up thumbnails of a replaced file — continuing', {
-          context: LOG_CONTEXT,
-          linkId: record.linkId,
-          error: getErrorMessage(error),
-        });
-      });
-    }
-    return result.deleted;
-  } catch (error) {
-    logger.warn('Failed to remove a stored file a new upload replaces — continuing', {
-      context: LOG_CONTEXT,
-      linkId: record.linkId,
-      error: getErrorMessage(error),
-    });
-    return false;
-  }
 }
 
 /**
@@ -117,14 +64,15 @@ async function uploadTarget(params: OverwriteScopeParams): Promise<{ mountPointI
 }
 
 /**
- * Find the stored file a new upload with the same name in the same place
- * replaces, and delete it so the upload takes its place. Null when there is
- * none (or nowhere for the upload to go, which the upload itself reports).
+ * The stored file that a new upload with the same name in the same place
+ * replaces. Null when there is none (or nowhere for the upload to go, which the
+ * upload itself reports). Throws when the store could not be read: taken for
+ * "none", that would file the upload beside the file it was to replace.
  */
-export async function findAndPrepareOverwrite(
+export async function findOverwritten(
   repos: RepositoryContainer,
   params: OverwriteScopeParams
-): Promise<OverwriteResult | null> {
+): Promise<StoredFileRecord | null> {
   const target = await uploadTarget(params);
   if (!target) {
     logger.debug('No store for this upload; nothing to overwrite', { context: LOG_CONTEXT, projectId: params.projectId });
@@ -132,8 +80,10 @@ export async function findAndPrepareOverwrite(
   }
 
   const names = new Set([params.filename, sanitizeLeafName(params.filename)]);
-  const filed = await repos.docMountLinkMeta.findInMountPoints([target.mountPointId]);
-  const candidates = await findStoredFilesByLinkIds(filed.map(({ meta }) => meta.linkId), repos);
+  const candidates = await withStrictRepositoryFailures(async () => {
+    const filed = await repos.docMountLinkMeta.findInMountPoints([target.mountPointId]);
+    return findStoredFilesByLinkIds(filed.map(({ meta }) => meta.linkId), repos);
+  });
   const existing = candidates.find((record) =>
     folderPathOfLink(record.link.relativePath) === target.folder && names.has(storedFileNameOf(record.link)),
   );
@@ -144,17 +94,5 @@ export async function findAndPrepareOverwrite(
     filed: candidates.length,
     found: existing?.linkId ?? null,
   });
-  if (!existing) return null;
-
-  logger.info('File overwrite detected — replacing the earlier file', { context: LOG_CONTEXT,
-    linkId: existing.linkId,
-    filename: params.filename,
-    folder: target.folder,
-    projectId: params.projectId,
-  });
-
-  const replacedSubjects = (await repos.docMountLinkMeta.findSubjectsByLinkIds([existing.linkId])).get(existing.linkId) ?? [];
-  await removeReplacedStoredFile(existing);
-
-  return { replaced: existing, replacedSubjects };
+  return existing ?? null;
 }

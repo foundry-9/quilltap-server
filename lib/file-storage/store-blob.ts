@@ -20,7 +20,7 @@
 import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { storeMountFile, type PendingLinkChanges } from '@/lib/mount-index/store-file';
+import { storeMountFile, type PendingLinkChanges, type StoreFileInput } from '@/lib/mount-index/store-file';
 import { convertWrittenSvgBlobs } from '@/lib/mount-index/svg-blob-conversion';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import { buildMountBlobStorageKey } from './mount-blob-key';
@@ -103,6 +103,8 @@ export interface WriteStoreBlobInput extends LinkMetaWrite {
   closedAs?: DocumentPolicy;
   /** The running turn's own moves and deletes that have not landed (`StoreFileInput.pendingInTurn`). */
   pendingInTurn?: PendingLinkChanges | null;
+  /** The stored file these bytes replace (`StoreFileInput.onto`); `collision` is not read then. */
+  onto?: StoreFileInput['onto'];
 }
 
 /**
@@ -132,6 +134,7 @@ export async function writeStoreBlob(input: WriteStoreBlobInput): Promise<Stored
     allowDisabledStore: input.allowDisabledStore === true,
     ...(input.closedAs ? { closedAs: input.closedAs } : {}),
     ...(input.pendingInTurn ? { pendingInTurn: input.pendingInTurn } : {}),
+    ...(input.onto ? { onto: input.onto } : {}),
   });
   if (!stored.blobId || !stored.linkId) {
     throw new Error(`Blob write to ${stored.relativePath} produced no blob link`);

@@ -1,26 +1,17 @@
 /**
  * Tests for file overwrite utilities (refactor 4.17 Phase 8 part 2).
  *
- * `findAndPrepareOverwrite` finds a stored file Quilltap filed with meta under
- * the same name in the store and folder an upload lands in (a project's own
- * store at the chosen folder; Quilltap Uploads `uploads/` or `images/`
- * without a project), reads its subjects, and removes it where it is so the
- * upload takes its place. Rows written before part 2 gave their links meta,
+ * `findOverwritten` finds a stored file Quilltap filed with meta under the same
+ * name in the store and folder an upload lands in (a project's own store at the
+ * chosen folder; Quilltap Uploads `uploads/` or `images/` without a project).
+ * It only looks: the upload is written onto the file (S8.P4,
+ * `__tests__/integration/lib/files/replace-by-upload.integration.test.ts`). Rows written before part 2 gave their links meta,
  * so an older file is found the same way.
  */
 
-import { findAndPrepareOverwrite } from '@/lib/files/overwrite-utils';
-import { cleanupThumbnails } from '@/lib/files/thumbnail-utils';
-import { deleteFile } from '@/lib/mount-index/file-ops';
+import { findOverwritten } from '@/lib/files/overwrite-utils';
 import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge';
 
-jest.mock('@/lib/files/thumbnail-utils', () => ({
-  canGenerateThumbnail: jest.fn((mimeType: string) => mimeType.startsWith('image/')),
-  cleanupThumbnails: jest.fn(async () => undefined),
-}));
-jest.mock('@/lib/mount-index/file-ops', () => ({
-  deleteFile: jest.fn(async () => ({ deleted: true })),
-}));
 jest.mock('@/lib/file-storage/project-store-bridge', () => ({
   getProjectDocumentStore: jest.fn(async () => ({ mountPointId: 'project-store', mountPointName: 'Project' })),
 }));
@@ -42,19 +33,14 @@ function link(id: string, mountPointId: string, relativePath: string, originalFi
   };
 }
 
-/** `filed` links carry meta in their store; `subjects` by link id. */
-function makeRepos(
-  filed: ReturnType<typeof link>[],
-  subjects: Record<string, string[]> = {},
-) {
+/** `filed` links carry meta in their store. */
+function makeRepos(filed: ReturnType<typeof link>[]) {
   return {
     docMountLinkMeta: {
       findInMountPoints: jest.fn(async (ids: string[]) =>
         filed.filter((l) => ids.includes(l.mountPointId)).map((l) => ({ mountPointId: l.mountPointId, meta: { linkId: l.id, category: 'DOCUMENT', source: 'UPLOADED', tags: [] } }))),
       findByLinkIds: jest.fn(async (ids: readonly string[]) =>
         new Map(ids.map((id) => [id, { linkId: id, category: 'DOCUMENT', source: 'UPLOADED', tags: [] }]))),
-      findSubjectsByLinkIds: jest.fn(async (ids: readonly string[]) =>
-        new Map(ids.filter((id) => subjects[id]).map((id) => [id, subjects[id]]))),
     },
     docMountFileLinks: {
       findByIdsWithContent: jest.fn(async (ids: string[]) => filed.filter((l) => ids.includes(l.id))),
@@ -62,33 +48,29 @@ function makeRepos(
   } as never;
 }
 
-describe('findAndPrepareOverwrite', () => {
+describe('findOverwritten', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
   it('returns null when nothing of that name is filed there', async () => {
-    const result = await findAndPrepareOverwrite(makeRepos([link('l1', 'project-store', 'docs/other.txt')]), {
+    const result = await findOverwritten(makeRepos([link('l1', 'project-store', 'docs/other.txt')]), {
       projectId: 'proj-001', folderPath: '/docs/', filename: 'notes.txt', category: 'DOCUMENT',
     });
     expect(result).toBeNull();
-    expect(deleteFile).not.toHaveBeenCalled();
   });
 
-  it('finds a same-named file in the project store\'s folder, reads its subjects and removes it where it is', async () => {
+  it('finds a same-named file in the project store\'s folder', async () => {
     const existing = link('l1', 'project-store', 'docs/notes.txt');
-    const result = await findAndPrepareOverwrite(makeRepos([existing], { l1: ['chat-1'] }), {
+    const result = await findOverwritten(makeRepos([existing]), {
       projectId: 'proj-001', folderPath: '/docs/', filename: 'notes.txt', category: 'DOCUMENT',
     });
 
-    expect(result?.replaced.linkId).toBe('l1');
-    expect(result?.replacedSubjects).toEqual(['chat-1']);
-    expect(deleteFile).toHaveBeenCalledWith({ mountPointId: 'project-store', relativePath: 'docs/notes.txt' });
-    expect(cleanupThumbnails).not.toHaveBeenCalled();
+    expect(result?.linkId).toBe('l1');
   });
 
   it('a same-named file in another folder of the store is not replaced', async () => {
-    const result = await findAndPrepareOverwrite(makeRepos([link('l1', 'project-store', 'notes.txt')]), {
+    const result = await findOverwritten(makeRepos([link('l1', 'project-store', 'notes.txt')]), {
       projectId: 'proj-001', folderPath: '/docs/', filename: 'notes.txt', category: 'DOCUMENT',
     });
     expect(result).toBeNull();
@@ -96,12 +78,10 @@ describe('findAndPrepareOverwrite', () => {
 
   it('matches by the name it was uploaded under (a transcoded picture keeps its original name)', async () => {
     const picture = link('l2', 'project-store', 'photo.webp', 'photo.png');
-    const result = await findAndPrepareOverwrite(makeRepos([picture]), {
+    const result = await findOverwritten(makeRepos([picture]), {
       projectId: 'proj-001', folderPath: '/', filename: 'photo.png', category: 'IMAGE',
     });
-    expect(result?.replaced.linkId).toBe('l2');
-    // A picture's cached thumbnails go with it.
-    expect(cleanupThumbnails).toHaveBeenCalledWith('l2', 'abc');
+    expect(result?.linkId).toBe('l2');
   });
 
   it('a project-less upload looks in Quilltap Uploads uploads/ (images/ for a picture)', async () => {
@@ -109,10 +89,10 @@ describe('findAndPrepareOverwrite', () => {
     const pic = link('l4', 'mock-uploads-mount', 'images/notes.txt');
     const repos = makeRepos([doc, pic]);
 
-    const asDocument = await findAndPrepareOverwrite(repos, { projectId: null, folderPath: '/', filename: 'notes.txt', category: 'DOCUMENT' });
-    expect(asDocument?.replaced.linkId).toBe('l3');
-    const asImage = await findAndPrepareOverwrite(repos, { projectId: null, folderPath: '/', filename: 'notes.txt', category: 'IMAGE' });
-    expect(asImage?.replaced.linkId).toBe('l4');
+    const asDocument = await findOverwritten(repos, { projectId: null, folderPath: '/', filename: 'notes.txt', category: 'DOCUMENT' });
+    expect(asDocument?.linkId).toBe('l3');
+    const asImage = await findOverwritten(repos, { projectId: null, folderPath: '/', filename: 'notes.txt', category: 'IMAGE' });
+    expect(asImage?.linkId).toBe('l4');
   });
 
   it('a project-less upload with a folder matches only a same-named file in that folder of Quilltap Uploads', async () => {
@@ -122,40 +102,27 @@ describe('findAndPrepareOverwrite', () => {
     const repos = makeRepos([letters, drafts, atRoot]);
 
     // Same name, same folder: replaced, and only that one.
-    const same = await findAndPrepareOverwrite(repos, { projectId: null, folderPath: '/Letters/', filename: 'notes.txt', category: 'DOCUMENT' });
-    expect(same?.replaced.linkId).toBe('l6');
-    expect(deleteFile).toHaveBeenCalledTimes(1);
-    expect(deleteFile).toHaveBeenCalledWith({ mountPointId: 'mock-uploads-mount', relativePath: 'Letters/notes.txt' });
+    const same = await findOverwritten(repos, { projectId: null, folderPath: '/Letters/', filename: 'notes.txt', category: 'DOCUMENT' });
+    expect(same?.linkId).toBe('l6');
 
     // Same name, another folder: nothing replaced, both kept.
-    jest.mocked(deleteFile).mockClear();
-    const other = await findAndPrepareOverwrite(repos, { projectId: null, folderPath: '/Archive/', filename: 'notes.txt', category: 'DOCUMENT' });
+    const other = await findOverwritten(repos, { projectId: null, folderPath: '/Archive/', filename: 'notes.txt', category: 'DOCUMENT' });
     expect(other).toBeNull();
-    expect(deleteFile).not.toHaveBeenCalled();
   });
 
   it('a project upload matches the folder the store bridge files it under (its names made safe)', async () => {
     const existing = link('l9', 'project-store', 'Odd_Name/notes.txt');
-    const result = await findAndPrepareOverwrite(makeRepos([existing]), {
+    const result = await findOverwritten(makeRepos([existing]), {
       projectId: 'proj-001', folderPath: '/Odd:Name/', filename: 'notes.txt', category: 'DOCUMENT',
     });
-    expect(result?.replaced.linkId).toBe('l9');
+    expect(result?.linkId).toBe('l9');
   });
 
   it('returns null when the project has no store to upload into', async () => {
     jest.mocked(getProjectDocumentStore).mockResolvedValueOnce(null);
-    const result = await findAndPrepareOverwrite(makeRepos([link('l1', 'project-store', 'notes.txt')]), {
+    const result = await findOverwritten(makeRepos([link('l1', 'project-store', 'notes.txt')]), {
       projectId: 'proj-001', folderPath: '/', filename: 'notes.txt', category: 'DOCUMENT',
     });
     expect(result).toBeNull();
-  });
-
-  it('continues when the store refuses the removal', async () => {
-    jest.mocked(deleteFile).mockRejectedValueOnce(new Error('store disabled'));
-    const result = await findAndPrepareOverwrite(makeRepos([link('l1', 'project-store', 'notes.txt')]), {
-      projectId: 'proj-001', folderPath: '/', filename: 'notes.txt', category: 'DOCUMENT',
-    });
-    expect(result?.replaced.linkId).toBe('l1');
-    expect(cleanupThumbnails).not.toHaveBeenCalled();
   });
 });

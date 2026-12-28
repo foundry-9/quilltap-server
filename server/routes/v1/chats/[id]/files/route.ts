@@ -27,6 +27,7 @@ import { readStoredFileBytes, storedFileUrl } from '@/lib/files/stored-file-ref'
 import { findStoredFilesBySubject, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { RequestBodyParseError } from '@/lib/api/request-body';
 import { API } from '@/lib/api/contract';
+import { storeRefusalResponse } from '@/lib/api/stored-file-delete';
 import { AttachMountFileSchema } from '@/lib/api/contract/schemas/chats';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -133,6 +134,8 @@ async function handleUploadFile(
       logger.debug('[Chats v1 Files] Upload body is not multipart form data', { chatId });
       return badRequest(error.message);
     }
+    const refused = storeRefusalResponse(error, 'upload file', { chatId });
+    if (refused) return refused;
     logger.error('[Chats v1 Files] Error uploading chat file', { chatId }, error as Error);
 
     if (error instanceof Error) {
