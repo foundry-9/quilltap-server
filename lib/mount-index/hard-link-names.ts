@@ -320,19 +320,28 @@ export async function hasMarkdownNameElsewhere(
  * name or another one (`markdown`) is Markdown, whenever that name was saved. A file from
  * `Disguises/` is closed there by where it is, whatever it says, so its entry
  * says nothing of the text. The text alone answers, under any name.
+ *
+ * So does the text of a file on disk (`onDisk`) that is a closed Markdown file
+ * another program has renamed, when no scan has met the new name: its entry is
+ * missing, or is that of the file that had the path before, and where the bytes go
+ * next nothing can ask again ({@link isClosedFileRenamed}, as the read gates and
+ * the indexer ask). Null for bytes the database holds, which no other program renames.
  */
-export function policyAsHardLink(
+export async function policyAsHardLink(
   relativePath: string,
-  file: Pick<NamedFile, 'bytes' | 'sha256'>,
+  file: Pick<NamedFile, 'bytes' | 'sha256'> & { onDisk: { mountPointId: string; absolutePath: string } | null },
   entry: DocMountFileLinkWithContent | null,
   markdown: MarkdownNameAnswer,
-): DocumentPolicy {
+): Promise<DocumentPolicy> {
   const closedByEntry = entry !== null && isClosedBeyondPath(relativePath, flagsOf(entry));
+  const readsAsMarkdown = markdown !== 'no' || readsAsMarkdownItself(relativePath, entry)
+    // An entry of these very bytes was made by a pass that asked already.
+    || (file.onDisk !== null && entry?.sha256 !== file.sha256 && await isClosedFileRenamed(
+      file.onDisk.mountPointId, relativePath, { absolutePath: file.onDisk.absolutePath, bytes: file.bytes, sha256: file.sha256 }));
   return strictestPolicy(
     closedByEntry && entry.sha256 === file.sha256 ? flagsOf(entry) : DEFAULT_DOCUMENT_POLICY,
     // By no path: the folder a file leaves has no say in what its text asks for.
-    markdown !== 'no' || readsAsMarkdownItself(relativePath, entry)
-      ? policyFor(null, 'markdown', file.bytes.toString('utf-8')) : DEFAULT_DOCUMENT_POLICY,
+    readsAsMarkdown ? policyFor(null, 'markdown', file.bytes.toString('utf-8')) : DEFAULT_DOCUMENT_POLICY,
   );
 }
 

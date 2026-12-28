@@ -446,7 +446,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
   const destIsFs = isFilesystemMount(destMount);
   // The copy is no hard link of the source, nor has it the source's name.
   const writeCopy = async (bytes: Buffer, write: Omit<Parameters<typeof writeDestBytes>[3], 'closedAs'>): Promise<WrittenDest> => {
-    const closedAs = await policyOfSource(sourceRel, sourceInfo, bytes, sourceSha, destRel);
+    const closedAs = await policyOfSource(sourceMount, sourceRel, sourceInfo, bytes, sourceSha, destRel);
     return writeDestBytes(destMount, destRel, bytes, { ...write, closedAs });
   };
 
@@ -493,7 +493,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
     const destAbs = await prepareFsDestination(destMount, destRel);
     const sourceBytes = await fs.readFile(sourceAbs);
     sourceSha = sha256OfBuffer(sourceBytes);
-    const closedAs = await policyOfSource(sourceRel, sourceInfo, sourceBytes, sourceSha, destRel);
+    const closedAs = await policyOfSource(sourceMount, sourceRel, sourceInfo, sourceBytes, sourceSha, destRel);
     const undoClosure = await closeBeforeArrival(destMount, destRel, { sha256: sourceSha, sizeBytes: sourceBytes.length }, closedAs);
     try {
       await fs.copyFile(sourceAbs, destAbs, fsConstants.COPYFILE_FICLONE | fsConstants.COPYFILE_EXCL);
@@ -632,7 +632,7 @@ async function copyToMoveDestination(
   }
   const bytes = await readSourceBytes(sourceMount, sourceRel, sourceInfo);
   const sourceSha = sha256OfBuffer(bytes);
-  const closedAs = await policyOfSource(sourceRel, sourceInfo, bytes, sourceSha, destRel);
+  const closedAs = await policyOfSource(sourceMount, sourceRel, sourceInfo, bytes, sourceSha, destRel);
   const written = await writeDestBytes(destMount, destRel, bytes, {
     overwrite: false,
     createOnly: true,
@@ -645,10 +645,12 @@ async function copyToMoveDestination(
 /**
  * What closes the source of a copy, or of a move between stores:
  * `notes.txt` is closed because it is `notes.md` too, and the new file is not. The disk is asked,
- * as a conversion asks it, because the entry can be older than the file, or missing.
+ * as a conversion asks it, because the entry can be older than the file, or missing:
+ * a closed file that another program has just renamed has none under its new name.
  * Nothing is asked for a Markdown destination, where the text says it all.
  */
 async function policyOfSource(
+  sourceMount: DocMountPoint,
   sourceRel: string,
   { absolutePath, linkId, indexedPath, heldInDatabase }: SourceInfo,
   bytes: Buffer,
@@ -661,7 +663,8 @@ async function policyOfSource(
   const markdown = absolutePath && !heldInDatabase
     ? await hasMarkdownNameElsewhere(relativePath, { absolutePath, bytes, nlink: (await fs.stat(absolutePath)).nlink, entry })
     : 'no';
-  const policy = policyAsHardLink(relativePath, { bytes, sha256 }, entry, markdown);
+  const onDisk = absolutePath && !heldInDatabase ? { mountPointId: sourceMount.id, absolutePath } : null;
+  const policy = await policyAsHardLink(relativePath, { bytes, sha256, onDisk }, entry, markdown);
   logger.debug('Asked what closes a file that is moved or copied', { relativePath, indexed: entry !== null, ...policy });
   return policy;
 }
@@ -675,7 +678,7 @@ export async function closingPolicyOf(mountPointId: string, relativePath: string
   const rel = normaliseRelativePath(relativePath);
   const source = await sourceExistsOrThrow(store, rel);
   const bytes = await readSourceBytes(store, rel, source);
-  return policyOfSource(rel, source, bytes, sha256OfBuffer(bytes), destPath);
+  return policyOfSource(store, rel, source, bytes, sha256OfBuffer(bytes), destPath);
 }
 
 /**
@@ -691,7 +694,7 @@ export async function closeNewNameOf(
   const source = await sourceExistsOrThrow(store, rel);
   const bytes = await readSourceBytes(store, rel, source);
   const sha256 = sha256OfBuffer(bytes);
-  const closedAs = await policyOfSource(rel, source, bytes, sha256, destPath);
+  const closedAs = await policyOfSource(store, rel, source, bytes, sha256, destPath);
   return { closedAs, undo: await closeBeforeArrival(store, destPath, { sha256, sizeBytes: bytes.length }, closedAs) };
 }
 
@@ -781,7 +784,7 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     // Asked of a file with an entry too: the entry can be older than the file or
     // than a hard link of it, and a move to another disk leaves the other names behind.
     const sourceBytes = sourceIsSymlink ? null : await fs.readFile(sourceAbs);
-    const closedAs = sourceBytes ? await policyOfSource(sourceRel, sourceInfo, sourceBytes, sha256OfBuffer(sourceBytes), destRel) : undefined;
+    const closedAs = sourceBytes ? await policyOfSource(sourceMount, sourceRel, sourceInfo, sourceBytes, sha256OfBuffer(sourceBytes), destRel) : undefined;
     await beforeNameLeaves(sourceMount, sourceAbs);
     const undoClosure = await closeBeforeArrival(
       destMount, destRel, { sha256: sha256OfBuffer(sourceBytes ?? Buffer.alloc(0)), sizeBytes: sourceBytes?.length ?? 0 }, closedAs);

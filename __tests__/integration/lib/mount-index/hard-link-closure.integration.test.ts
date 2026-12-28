@@ -854,6 +854,51 @@ describe('a closed Markdown file that another program renames', () => {
     expect(await flagsAt('notes.txt')).toEqual(OPEN);
   });
 
+  // Where the bytes go next, nothing can ask the disk again.
+  it.each([
+    ['copied', copyFile],
+    ['moved', moveFile],
+  ])('arrives closed when it is %s into a database-backed store before a scan meets its new name', async (_how, place) => {
+    ({ id: store, root } = await openStore('filesystem'));
+    const vault = await openStore('database');
+    await put('sealed.md', closing);
+    await put('plain.txt', closing); // the same text, and never a closed file
+    await scan();
+    await fs.rename(at('sealed.md'), at('sealed.txt'));
+    const to = (sourcePath: string) => ({ sourceMountPointId: store, sourcePath, destMountPointId: vault.id, destPath: sourcePath });
+    await place(to('sealed.txt'));
+    await place(to('plain.txt'));
+    expect(await flagsAt('sealed.txt', vault.id)).toEqual(CLOSED);
+    expect(await flagsAt('plain.txt', vault.id)).toEqual(OPEN);
+  });
+
+  it('arrives closed when it took the place of an open file the index knows, and is copied on before a scan', async () => {
+    ({ id: store, root } = await openStore('filesystem'));
+    const vault = await openStore('database');
+    await put('sealed.md', closing);
+    await put('notes.txt', 'Nothing to hide.');
+    await scan();
+    await fs.rename(at('sealed.md'), at('notes.txt'));
+    await copyFile({ sourceMountPointId: store, sourcePath: 'notes.txt', destMountPointId: vault.id, destPath: 'notes.txt' });
+    expect(await flagsAt('notes.txt', vault.id)).toEqual(CLOSED);
+  });
+
+  it.each([
+    ['z-sealed.md', 'the open file is met first'],
+    ['a-sealed.md', 'its old entry is dropped first'],
+  ])('stays closed when its store is converted to the database before a scan, where %s took the place of an open file (%s)', async (sealed) => {
+    ({ id: store, root } = await openStore('filesystem'));
+    await put(sealed, closing);
+    await put('notes.txt', 'Nothing to hide.');
+    await put('plain.txt', closing); // the same text, there all along
+    await scan();
+    await fs.rename(at(sealed), at('notes.txt'));
+    await convertStoreToDatabase(store);
+    expect(await flagsAt('notes.txt')).toEqual(CLOSED);
+    expect(await flagsAt('plain.txt')).toEqual(OPEN);
+    expect(await flagsAt(sealed)).toBeNull();
+  });
+
   it.each([
     ['a name', { includePatterns: ['*.md'] }, 'sealed.txt'],
     ['a folder', { excludePatterns: ['Private'] }, 'Private/sealed.txt'],
