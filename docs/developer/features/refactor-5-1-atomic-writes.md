@@ -686,6 +686,22 @@ Flags: **B** a bug fix a user could notice; **W** a change under `web/`; **n** n
 
 **What other specs take from here.** S1.P14 takes `salvageSetting` and the patch door (P1). S3.P14 follows P4, and S3.P18 follows P10 and P11. S5.P22 takes `updateIf` (P5) and its form for store fields (P13); S5.P23 takes P17; S5.P24 takes P8; S5.P28 takes the roster (P13). S7.P13 takes `decideProposal` (P6), and S7.P16 the primitives (P5). S8 takes `OverwriteReason` (P14).
 
+### S2.P24 Cases left by S2.P22
+
+Flags: B. Closes L307. Needs S2.P22.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. **L307** (a fault; its test fails first, and it gets an issue). From S2.P22. In `statePathChoices` (lib/tools/operator-form/resolve.ts), tell an unreadable tier from an empty one. Use the readers the `state` tool uses (`readGeneralStateTier`, `isStateUnreadable` with the project and group store readers, `loadGroupCandidates` with its `incomplete` flag, in the strict scope), or `readTier` once S2.P8 has landed. For an unreadable tier return no options and an `emptyNote` that says the tier's saved state could not be read, in place of 'Nothing is stored there yet'. Test first, in `__tests__/unit/lib/tools/operator-form/resolve.test.ts` or an integration suite on real stores: for each of project, group and general, a malformed `state.json` and a failed read give the new note, and a missing file still gives the old one.
+
+2. From S2.P22. Until this phase lands, a `state` tool `set` on the general tier can still replace the whole `state.json` when only the first read of General's store id fails, because `writeGeneralState` reads the id again. Add to the planned tests a case in `state-tool-unreadable-tier.integration.test.ts`: the pointer read fails once, `set` and `delete` on `general` refuse, and the file's text is unchanged. Also correct the last leftover in section 9 of refactor-5-1-atomic-writes.md, which says only that the tier 'still reads as empty'. (It was given to S1.P5, which has landed or is not in the queue: check whether that row took it, and do it here if not.)
+
+3. From S2.P22. In docs/developer/features/refactor-5-1-atomic-writes.md, section 9, the paragraph 'The high items L034 and L036 are split off as S2.P22...' sits after two blank lines under the S2.P22 outcome entry. Move it above the '### S2.P22 - 2026-12-28' heading (or to the end of section 6, beside 'Order'), so that later outcome entries are not appended after it, and leave single blank lines. Docs only, no test.
+
+4. From S2.P22. In side-effects-metadata-unreadable.integration.test.ts, case 'drops the effect when the sheet cannot be read before the write', make the findByMountPointAndPath spy throw only while strictRepositoryFailuresActive() is true and call the real method otherwise (today it answers null outside the strict scope, so the vault write's own path check can fail and hide a missing guard). Also spy on characters.update and assert that it was never called with a metadata key. Prove it by taking the strict read out of factSheetBase in lib/pascal/side-effects.ts: the case must then fail. Land it before S2.P9, which must pass this suite unedited.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
 ## 7. Tests and gates
 
 | Test | Phase | Fails when |

@@ -140,7 +140,7 @@ On 2026-12-28, with nine rows landed at about nineteen minutes a row, the owner 
 
 **What runs together.** A row starts when every row it needs is on `main`. Only one row of a spec is in flight at a time, since rows of one spec share its file and most of their code. Among the rows that are ready, the urgent stages (1, then 2, then 3) go first, then the row with the longest chain of rows waiting on it.
 
-**A row that stops** (a decision, a spec that is wrong about the code, a security finding, checks failed twice) does not stop the others. Its unfinished work is kept under `refactor-5-1/blocked/<row>`, the rows that need it wait, and the coordinator settles it.
+**A row that stops** (a decision, a spec that is wrong about the code, a security finding, checks failed twice) does not stop the others. Its unfinished work is kept under `refactor-5-1/blocked/<row>`, the rows that need it wait, and the coordinator settles it. A row that stopped only because its second reader still held a defect open is carried on by the next run: any lane brings the kept commit onto the newest green state of `main` and goes on from the reader's open defects.
 
 **Flagged rows** (`M` and `!`) follow [Stops for the human](#stops-for-the-human). A flagged row gets a second, separate reader whose only question is what the change can break.
 
@@ -154,7 +154,7 @@ On 2026-12-28, with nine rows landed at about nineteen minutes a row, the owner 
 
 These are the only places the job waits. Everywhere else, carry on.
 
-- An **`M`** row no longer waits for a go-ahead (decision 18, 2026-12-28). It is built and checked like a high-risk row, then held under `refactor-5-1/hold/<row>` while the coordinator runs its migration on the scratch instance and on a copy of a large instance, with row counts before and after. Then it lands. The table of every migration's results goes to the human before they next start one of their own instances on this code: that start is what runs the migrations there.
+- An **`M`** row no longer waits for a go-ahead (decision 18, 2026-12-28). It is built and checked like a high-risk row. Then a prover inside the run boots its commit on a copy of the scratch instance and on a copy of a large instance (one proof at a time, in a clone of its own, beside a control boot of the code just before it) and compares the row counts before and after with what the migration's own rule gives. If the proof passes, the row lands; if not, its commit is held under `refactor-5-1/hold/<row>` for the coordinator. The table of every migration's results goes to the human before they next start one of their own instances on this code: that start is what runs the migrations there.
 - A row flagged **`!`** no longer waits either (decision 17, 2026-12-28). It gets two separate readers, one of whom asks only what the change can break, and the full gate; then it lands. The human reviews afterwards from a list the coordinator keeps: each row's plain summary, and what the risk reader said to look at. Nothing is pushed, so a row can be reverted before it leaves the machine.
 - A step **only the human can take**: a push, an `npm publish`, a desktop-shell run, a dev server in the way of a live pass that cannot be deferred.
 - Anything **outward-facing** other than filing a bug as above: pushing, opening a pull request, closing or commenting on an issue. After the human pushes, list the issues the pushed rows closed and ask once whether to add each closing comment.

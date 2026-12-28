@@ -554,6 +554,20 @@ A live proof is a pass on the scratch instance V4test. Every one named here may 
 - **Docs:** `DATABASE_ABSTRACTION.md` rewritten around the registry, tables and the unit of work.
 - **Flags:** none. **Size** medium, **risk** low. **Live proof:** none.
 
+### S3.P24 Cases left by S3.P1
+
+Flags: none. Needs S3.P1.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. From S3.P1. Run the integration suites that import lib/background-jobs/host/job-dispatcher.ts, one at a time, with jest.integration.config.ts and --detectOpenHandles, and name the timer, handle or unfinished work that outlives each. Start with blob-write-over-pending-change.integration.test.ts, which calls applyWritesUnsafe and so starts tracked post-commit hooks. Fix it where it starts: await settlePostCommitWork() and stop the dispatcher in the suite's teardown or in stop() of __tests__/helpers/real-instance.ts, or unref or clear the timer in the module that owns it. Do not use forceExit. Done when those suites run together without Jest's warning about a worker that failed to exit; if the warning cannot be reproduced, record that and close it.
+
+2. From S3.P1. In bareQueueWrites (__tests__/unit/lib/database/connection-turn.test.ts), match the queue methods by name whatever the receiver, since no other class has these names. Exempt only lib/database/repositories/background-jobs.repository.ts, where the class calls its own markFailed. Drop the early return for a file that does not contain the text 'backgroundJobs'. Catch a destructured method, and calls of normalizeJobPriorities and reconcileFailedAutonomousTurn outside inQueueTurn (their declarations are not calls). First add samples to the detector's own test and see each fail: `const jobs = repos.backgroundJobs; jobs.markFailed(id)`, `const { markFailed } = repos.backgroundJobs; markFailed(id)`, and a bare call of each of the two functions.
+
+3. From S3.P1. In docs/developer/BACKGROUND_JOBS_CHILD.md ('The turn on the connection') and docs/developer/rules/data-and-jobs.md (the inQueueTurn paragraph), limit the claim to the dispatcher's changes to the job queue and the pause of a room whose turn failed. Add to both: the follow-up writes applyWritesUnsafe makes after the partitions commit (open documents followed or closed, renamed records, the refusal and classifier checks, rechunking, the refused and dropped reports) take no turn; they are kept out of another job's transaction because they run before the apply chain is released, so they must stay inside it or take a turn. Make the same correction in the comment on inQueueTurn in lib/background-jobs/host/job-dispatcher.ts, which calls it the one door for what the dispatcher itself writes to the main database. Words only; no test.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
 ## 7. Tests and gates
 
 - A test that reads, decides and writes uses real SQLite: `startRealInstance` for anything that crosses repositories, an in-memory database built from the snapshot for the table layer.

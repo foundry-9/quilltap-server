@@ -762,6 +762,19 @@ The layering baseline goes to nothing, and each rules section names what holds i
 | S17.P34 | What holds each rule: data, stores, platform | S17.P5, S1.P28, S2.P21, S3.P23, S4.P26, S5.P34, S6.P25, S8.P32, S9.P23, S10.P24, S11.P20, S13.P28, S14.P25, S15.P17, S16.P20 |  |  |  | |
 | S17.P35 | What holds each rule: the rest | S17.P34, S7.P31, S12.P35 |  |  |  | |
 
+### Follow-ups: cases the landed rows left
+
+Rows added during the run. Each gathers cases that landed rows left behind and that no later row owns: from the rows' own reports, their second readers, and the audit of the landed commits. They go first among the rows that are ready.
+
+| Row | Phase | Needs | Flags | Live | Closes | Done |
+|---|---|---|---|---|---|---|
+| S1.P29 | Cases left by S1.P3 | S1.P3 | B |  | L305, L306 |  |
+| S2.P24 | Cases left by S2.P22 | S2.P22 | B |  | L307 |  |
+| S4.P28 | Cases left by S4.P3, S4.P27, S4.P2 | S4.P3, S4.P27, S4.P2 | B |  | L308 |  |
+| S4.P29 | Cases left by S4.P3 | S4.P3 |  |  |  |  |
+| S3.P24 | Cases left by S3.P1 | S3.P1 |  |  |  |  |
+| S8.P33 | Cases left by S8.P2, S8.P3 | S8.P2, S8.P3 | B |  | L309, L310 |  |
+
 ## 5. Stops for the owner
 
 Until 2026-12-28 the rows below stopped for the owner. By D17 and D18 they no longer wait, and what the owner gets instead is said under each heading. A row still stops when it meets one of the cases the command lists: a decision the spec did not make, a security finding, or checks failed twice.
@@ -944,6 +957,7 @@ A deferred live pass goes here, with its row, what to check and what is ready fo
 
 Decisions made or changed during the run, rows struck or added, and stage reports. Newest first.
 
+- 2026-12-28 — The first lane run started 48 rows in eight lanes and landed 41 of them in three and a quarter hours, closing 51 issues; 50 of the 463 rows have now landed. The gate on `main` ran eight times and was red once, when two rows that had each passed alone disagreed over a test table; it was mended forward. Since then a lane starts from the last state of `main` that passed the whole gate, and a row counts as landed for the rows that need it only once it has passed that gate. Seven rows stopped, each with one defect its second reader still held open after a single rework round; their work is kept and the next run carries each on, in any lane, with up to three rework rounds. The next run uses ten lanes, and a migration row is proven inside the run, one at a time, on copies of the scratch instance and of a large instance before it lands. Six follow-up rows were added for cases the first landed rows left (the table at the end of §4), with six new ledger items, L305 to L310.
 - 2026-12-28 — The owner's fourth card: D17 (a high-risk row lands after two readers and is reviewed afterwards) and D18 (a migration is proven on the scratch instance and on a copy of a large instance, then lands). The 46 flagged rows had stood in front of 251 of the 454 rows then left.
 - 2026-12-28 — Lanes (D16). Nine rows had landed at about nineteen minutes each, and the owner asked that whatever can run in parallel does. Rows are now built in eight lanes (plain clones outside the checkout, not worktrees) and land on `main` one at a time, with the gate on `main` after every six. Stages 1 to 3 no longer hold back a ready row of a later stage; the Needs column still binds. The audit no longer waits for a stage to end. The command's Lanes section has the rules.
 - 2026-12-28 — The first stretch, one row at a time, landed eight more rows of stage 1 (S1.P3, S2.P22, S4.P27, S4.P2, S4.P3, S3.P1, S8.P2, S8.P3), closing thirteen issues, and stopped at S9.P2 when its second reader found the same fault still open on one path after the rework. That row's work was carried into a lane and goes on there. Half of L054 was struck: its completion case passed before the fix.
