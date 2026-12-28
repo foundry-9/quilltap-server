@@ -107,8 +107,9 @@ export function historyCutFor(
  * may take from this chat to somewhere else): null as well for a seat that was
  * in the chat from the start and never came back from a removal.
  *
- * An imported transcript makes the difference. Its seats are all dated at the
- * import, after every line they spoke, and none of them joined late. So the
+ * A SillyTavern transcript imported before 5.1 makes the difference. Its seats
+ * are all dated at the import, after every line they spoke, and none of them
+ * joined late. (Imports since then date the seats by the file.) So the
  * chat's earliest seats are not late joiners, unless the chat is itself a
  * continuation: there a seat's date is set on purpose, and a cast of nothing
  * but late joiners is possible.

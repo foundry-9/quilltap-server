@@ -737,6 +737,9 @@ export function assembleQtapExport(
     // The character's seat in the chat: its own id, never the character's.
     const seatId = crypto.randomUUID();
     const lineCount = exampleChat.messages.length;
+    // The character was there from the first line. A seat dated later could not
+    // read the lines before its date (`historyCutFor`).
+    const startedAt = new Date(assembledAt - (lineCount - 1) * 1000).toISOString();
     const chatMessages = exampleChat.messages.map((msg, idx) => ({
       type: 'message',
       id: crypto.randomUUID(),
@@ -766,7 +769,7 @@ export function assembleQtapExport(
         status: 'active',
         hasHistoryAccess: false,
         joinScenario: null,
-        createdAt: now,
+        createdAt: startedAt,
         updatedAt: now,
       }],
       messages: chatMessages,
@@ -789,7 +792,7 @@ export function assembleQtapExport(
       isManuallyRenamed: false,
       impersonatingParticipantIds: [],
       activeTypingParticipantId: null,
-      createdAt: now,
+      createdAt: startedAt,
       updatedAt: now,
       _participantInfo: [
         {
@@ -978,9 +981,9 @@ export function restampStructuralFields(data: QuilltapExport['data'], now: strin
       }
 
       const seatIds = new Set(seats.map((seat) => seat.id));
-      for (const rawLine of Array.isArray(chat.messages) ? chat.messages : []) {
-        if (!rawLine || typeof rawLine !== 'object') continue;
-        const line = rawLine as Record<string, unknown>;
+      const lines = (Array.isArray(chat.messages) ? chat.messages : [])
+        .filter((line): line is Record<string, unknown> => !!line && typeof line === 'object');
+      for (const line of lines) {
         if (!isValidUuid(line.id)) {
           line.id = crypto.randomUUID();
           fixes++;
@@ -991,6 +994,18 @@ export function restampStructuralFields(data: QuilltapExport['data'], now: strin
         }
         if (line.role === 'ASSISTANT' && seats.length > 0 && !seatIds.has(line.participantId)) {
           line.participantId = seats[0].id;
+          fixes++;
+        }
+      }
+
+      // Every seat of an example chat was there from its first line.
+      const firstLineAt = lines.reduce<string | null>((first, line) => {
+        const said = line.createdAt as string;
+        return first === null || Date.parse(said) < Date.parse(first) ? said : first;
+      }, null);
+      for (const seat of seats) {
+        if (firstLineAt !== null && Date.parse(seat.createdAt as string) > Date.parse(firstLineAt)) {
+          seat.createdAt = firstLineAt;
           fixes++;
         }
       }

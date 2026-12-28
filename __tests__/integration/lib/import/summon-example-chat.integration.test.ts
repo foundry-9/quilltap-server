@@ -50,6 +50,7 @@ import { startRealInstance, type RealInstance } from '../../../helpers/real-inst
 import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { assembleQtapExport } from '@/lib/services/ai-import.service';
+import { historyCutFor } from '@/lib/chat/context/message-attribution';
 import { executeImport } from '@/lib/import/quilltap-import-service';
 import { validateQtapExport } from '@/lib/validation/qtap-schema-validator';
 
@@ -99,4 +100,6 @@ it('imports the example chat, seated with the new character', async () => {
     ['ASSISTANT', 'That is a lamp.', seat.id],
   ]);
   for (const line of lines) expect(Date.parse(line.createdAt)).toBeLessThanOrEqual(Date.now());
+  // It was there from the first line, so it can still read it when a second seat is added.
+  expect(historyCutFor(seat, lines)).toBe(lines[0].createdAt);
 }, 240_000);

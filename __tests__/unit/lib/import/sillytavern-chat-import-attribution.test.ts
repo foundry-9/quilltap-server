@@ -4,7 +4,7 @@
  */
 
 import { importLegacyChat, importMultiCharacterChat, stMessageExtras } from '@/lib/import/sillytavern-import-service'
-import { exportSTChat } from '@/lib/sillytavern/chat'
+import { exportSTChat, type STMessage } from '@/lib/sillytavern/chat'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 
 jest.mock('@/lib/chat/context-summary', () => ({ generateContextSummaryAsync: jest.fn() }))
@@ -216,6 +216,55 @@ describe("each swipe keeps its own reasoning and model (#1028)", () => {
       [2000, { reasoning: 'For two.', model: 'model-two' }],
       [3000, {}],
       [1000, lineExtra],
+    ])
+  })
+})
+
+describe('a line whose date cannot be read stays between its neighbours', () => {
+  const line = (mes: string, send_date: unknown, more: Record<string, unknown> = {}) =>
+    ({ name: 'Ada', is_user: false, is_name: true, send_date, mes, ...more }) as STMessage
+  const imports: Array<[string, (messages: STMessage[], repos: RepositoryContainer) => Promise<unknown>]> = [
+    ['single-character', (messages, repos) =>
+      importLegacyChat({ chatData: { messages }, characterId: 'char-ada', connectionProfileId: 'profile-1' }, repos)],
+    ['wizard', (messages, repos) =>
+      importMultiCharacterChat(
+        'user-1',
+        {
+          chatData: { messages },
+          mappings: [{ speakerName: 'Ada', isUser: false, mappingType: 'existing_character', entityId: 'char-ada', controlledBy: 'llm' }],
+          defaultConnectionProfileId: 'profile-1',
+        },
+        repos,
+      )],
+  ]
+
+  it.each(imports)('through the %s import', async (_label, runImport) => {
+    const { repos, added } = fakeRepos()
+    await runImport([
+      line('First, undated.', 'one evening'),
+      line('Second.', 1000),
+      line('Third, undated.', undefined),
+      line('Fourth, with swipes.', 2000, {
+        swipes: ['Fourth, with swipes.', 'A later try.'], swipe_id: 0,
+        swipe_info: [{ send_date: 2000 }, { send_date: 5000 }],
+      }),
+      line('Fifth, undated.', 'one evening'),
+      line('Sixth, an undated swipe.', 6000, {
+        swipes: ['An undated try.', 'Sixth, an undated swipe.'], swipe_id: 1,
+        swipe_info: [{ send_date: 'one evening' }, { send_date: 6000 }],
+      }),
+    ], repos)
+
+    expect(added.map((m) => [m.content, Date.parse(m.createdAt)])).toEqual([
+      ['First, undated.', 1000],
+      ['Second.', 1000],
+      ['Third, undated.', 1000],
+      ['Fourth, with swipes.', 2000],
+      ['A later try.', 5000],
+      // After every version of the line before it, not between two of them.
+      ['Fifth, undated.', 5000],
+      ['An undated try.', 6000],
+      ['Sixth, an undated swipe.', 6000],
     ])
   })
 })

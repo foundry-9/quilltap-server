@@ -36,23 +36,23 @@ export interface STChat {
   }
   character_name?: string
   user_name?: string
-  create_date?: number
+  create_date?: number | string
 }
 
 /**
- * Helper function to parse send_date which can be either a timestamp or a string
+ * The moment a SillyTavern date names (`send_date`, `create_date`): a number of
+ * milliseconds or a string. Null when it cannot tell, a missing date included:
+ * the caller knows what stands beside the line, and "now" is never when an old
+ * line was said ({@link stChatDates}).
  */
-function parseSendDate(sendDate: number | string): Date {
-  if (typeof sendDate === 'number') {
-    return new Date(sendDate)
-  }
+export function parseSendDate(value: unknown): Date | null {
+  const sendDate = typeof value === 'string' ? value.trim() : value
+  if (typeof sendDate !== 'number' && typeof sendDate !== 'string') return null
 
-  // Try parsing the string date with multiple formats
   let parsed = new Date(sendDate)
 
-  // If standard parsing failed, try other formats
-  if (Number.isNaN(parsed.getTime())) {
-    // Try to parse format like "November 16, 2025 7:45am"
+  // If standard parsing failed, try a format like "November 16, 2025 7:45am"
+  if (typeof sendDate === 'string' && Number.isNaN(parsed.getTime())) {
     // Replace ordinal indicators and normalize the string
     const normalized = sendDate
       .replace(/(\d+)(?:st|nd|rd|th)/, '$1')
@@ -66,8 +66,70 @@ function parseSendDate(sendDate: number | string): Date {
     parsed = new Date(normalized)
   }
 
-  // If still invalid, return current date as fallback
-  return Number.isNaN(parsed.getTime()) ? new Date() : parsed
+  // A year of more than four digits is a number in the wrong unit, and no row takes it.
+  const year = parsed.getUTCFullYear()
+  return year >= 0 && year <= 9999 ? parsed : null
+}
+
+/** When a file's conversation began, and when each of its lines was said. */
+export interface STChatDates {
+  /**
+   * The date of the chat and of every seat in it. No line is older, so
+   * `historyCutFor` hides nothing of the file from a seat with this date.
+   */
+  startedAt: Date
+  /** By file position; `swipes` is empty for a line without alternatives. */
+  lines: Array<{ said: Date; swipes: Date[] }>
+}
+
+/**
+ * The dates of a SillyTavern file. Both importers read them here.
+ *
+ * A line whose date cannot be read takes the date of the line before it (the
+ * latest of its swipes), so the transcript, which is read by date, keeps the
+ * order of the file. The first line takes the date of the next one that has
+ * one. A swipe with no date of its own takes its line's.
+ *
+ * The chat began at the file's `create_date` when that can be read and no line
+ * is older, else at its oldest line, and never later than now: what is said
+ * after the import must not be older than the seats either.
+ */
+export function stChatDates(stChat: Pick<STChat, 'messages' | 'create_date'>): STChatDates {
+  const now = new Date()
+  const earlier = (a: Date, b: Date) => (b < a ? b : a)
+  const later = (a: Date, b: Date) => (b > a ? b : a)
+  const created = parseSendDate(stChat.create_date)
+
+  const read = stChat.messages.map((msg) => {
+    const swipeDate = (position: number) => parseSendDate(msg.swipe_info?.[position]?.send_date)
+    return {
+      said: parseSendDate(msg.send_date) ?? swipeDate(chosenSwipeIndex(msg)),
+      swipes: msg.swipes && msg.swipes.length > 1 ? msg.swipes.map((_, position) => swipeDate(position)) : [],
+    }
+  })
+
+  const nextDated = read
+    .map(({ said, swipes }) => [said, ...swipes].filter((date) => date !== null))
+    .find((dates) => dates.length > 0)
+  let previous = nextDated?.reduce(earlier) ?? earlier(created ?? now, now)
+  let oldest = now
+  const lines = read.map((line) => {
+    const said = line.said ?? previous
+    const swipes = line.swipes.map((date) => date ?? said)
+    oldest = swipes.reduce(earlier, earlier(oldest, said))
+    previous = swipes.reduce(later, said)
+    return { said, swipes }
+  })
+  const startedAt = earlier(created ?? oldest, oldest)
+
+  logger.debug('Dated a SillyTavern chat', {
+    context: 'sillytavern-chat',
+    lineCount: lines.length,
+    undatedLines: read.filter((line) => line.said === null).length,
+    createDateRead: created !== null,
+    startedAt: startedAt.toISOString(),
+  })
+  return { startedAt, lines }
 }
 
 /**
@@ -128,12 +190,13 @@ export function importSTChat(
 ) {
   // If there are swipes, we need to create additional message records
   const allMessages: any[] = []
+  const dates = stChatDates(stChat)
 
   stChat.messages.forEach((msg, index) => {
     const baseMessage = {
       role: msg.is_user ? 'USER' : 'ASSISTANT',
       swipeGroupId: msg.swipes && msg.swipes.length > 1 ? `swipe-${index}` : null,
-      createdAt: parseSendDate(msg.send_date),
+      createdAt: dates.lines[index].said,
       rawResponse: msg.extra || null,
     }
 
@@ -149,7 +212,7 @@ export function importSTChat(
           ...baseMessage,
           content: swipe,
           swipeIndex: swipeIndexes[swipeIdx],
-          createdAt: parseSendDate(msg.swipe_info?.[swipeIdx]?.send_date ?? msg.send_date),
+          createdAt: dates.lines[index].swipes[swipeIdx],
           rawResponse: extra ?? null,
         })
       })
@@ -172,6 +235,7 @@ export function importSTChat(
 
   return {
     messages: allMessages,
+    startedAt: dates.startedAt,
     metadata: stChat.chat_metadata,
   }
 }

@@ -289,7 +289,11 @@ Timestamps use the chat's own clock: fictional time if the chat uses it, otherwi
 
 ## Importing a SillyTavern chat
 
-On the **Chats** page, press **Import SillyTavern Chat**. Choose a SillyTavern `.jsonl` file, match each speaker to a Quilltap character, and the chat is created. **Back** returns to the file step and keeps your matches unless you choose another file. Each message is credited to the character you matched its speaker to. If the message carries the model's reasoning or the model's name, those come across too. If a message has several swipes (alternative versions), all of them are imported, and the one chosen in SillyTavern is the one shown. It becomes the last version of that message in Quilltap. Two speakers matched to the same character share that character's place in the chat. If the import creates a new character for your side of the conversation, that character is set to be played by you.
+On the **Chats** page, press **Import SillyTavern Chat**. Choose a SillyTavern `.jsonl` file, match each speaker to a Quilltap character, and the chat is created. **Back** returns to the file step and keeps your matches unless you choose another file. Each message is credited to the character you matched its speaker to. If the message carries the model's reasoning or the model's name, those come across too. If a message has several swipes (alternative versions), all of them are imported, and the one chosen in SillyTavern is the one shown. It becomes the last version of that message in Quilltap. Two speakers matched to the same character share that character's place in the chat. Every character you matched can read the whole imported conversation. A character you add to the chat later starts from the moment they join, unless you tick **Include chat history in context** when you add them.
+
+The chat and its messages keep the dates in the file. A message with no readable date takes the date of the message before it, so the order stays the same.
+
+If the import creates a new character for your side of the conversation, that character is set to be played by you.
 
 If you tick **Analyze messages for memories**, a final dialog offers to read the whole conversation for the Commonplace Book, turn by turn, for every character in the chat. It uses whichever connection profile the chat would use. The dialog shows how many turns there are and how many were queued, and the work then runs in the background.
 

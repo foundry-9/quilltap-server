@@ -511,6 +511,8 @@ describe('ai-import.service', () => {
       const times = chat.messages.map((line: any) => Date.parse(line.createdAt));
       expect(times[0]).toBeLessThan(times[1]);
       expect(times[1]).toBeLessThanOrEqual(Date.now());
+      // Its character was there from the first line, and so reads it.
+      expect([chat.createdAt, seat.createdAt]).toEqual([chat.messages[0].createdAt, chat.messages[0].createdAt]);
     });
 
     it.each([
@@ -553,6 +555,22 @@ describe('ai-import.service', () => {
       expect(chat.messages[0]).toMatchObject({ participantId, createdAt: now, id: expect.any(String) });
       expect(chat.messages[1].participantId).toBeUndefined();
       expect(validateQtapExport(bundle)).toEqual({ valid: true, errors: [] });
+    });
+
+    it.each([
+      ['has no date', undefined],
+      ['is dated after a line', '2026-01-01T00:00:00.000Z'],
+    ])('has a seat that a repair left where it %s put at its first line', (_what, seatDate) => {
+      const now = '2026-01-01T00:00:00.000Z';
+      const bundle = assemble(talk);
+      const [chat] = chatsOf(bundle)!;
+      chat.messages[0].createdAt = '2025-12-31T23:00:00.000Z';
+      chat.messages[1].createdAt = '2025-12-31T23:05:00.000Z';
+      chat.participants[0].createdAt = seatDate;
+
+      expect(restampStructuralFields(bundle.data, now)).toBeGreaterThan(0);
+      expect(chat.participants[0].createdAt).toBe('2025-12-31T23:00:00.000Z');
+      expect(restampStructuralFields(bundle.data, now)).toBe(0);
     });
   });
 });

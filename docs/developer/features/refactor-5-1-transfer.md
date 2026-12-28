@@ -1,6 +1,6 @@
 # Refactor 5.1 — Data that travels: backup, restore, import, export (S14)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Landed: P1. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Landed: P1, P2. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
 
 Counts are from the tree on 2026-12-28. Line numbers drift, so sites are named by file and symbol. Other specs are named S1 to S17.
 
@@ -87,7 +87,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L264 | high | A store export finishes with documents, uploads or folders missing after a failed read | `lib/export/ndjson-writer.ts` `streamOneStore` | traced | P14 |
 | L265 | high | A backup that could not read some chats, transcripts or memories says it is whole, and a Replace restore then loses them | `lib/backup/backup-service.ts` `collectUserData` | traced | P13 |
 | L266 (#1187) | high | Waking an archived character strips its memories' chat, project and dates | `lib/import/quilltap-import/import-entities.ts` `importMemories`, called by the wake in `lib/characters/archive-service.ts` with `preserveIds` | traced | P1 |
-| L267 | high | Characters in an imported SillyTavern chat cannot read the imported conversation | `lib/import/sillytavern-import-service.ts` `importMultiCharacterChat`, `importLegacyChat` | traced | P2. P17 mends the chats already here |
+| L267 (#1196) | high | Characters in an imported SillyTavern chat cannot read the imported conversation | `lib/import/sillytavern-import-service.ts` `importMultiCharacterChat`, `importLegacyChat` | traced | P2. P17 mends the chats already here |
 | L268 | medium | Imported chats are all dated to the moment of the import | `import-entities.ts` `importChats`; both SillyTavern paths | traced | P3 |
 | L269 | medium | An export can contain a chat with no messages and no warning | `ndjson-writer.ts` `streamChats` | traced | P14 |
 | L270 | medium | A SillyTavern import that fails leaves new characters and half a chat, and a retry makes them again | `sillytavern-import-service.ts` `importMultiCharacterChat` | traced | P4 |
@@ -740,3 +740,19 @@ Closes L266. Its test failed before the fix, for the wake and for a characters f
 - A date the file lacks, or that the schema refuses, becomes now. The memory is not refused for it.
 
 **Left.** Memories stripped by an earlier wake are not repaired. Their bundle still holds the right values if it was kept, but nothing reads it for this.
+
+### S14.P2 — 2026-12-28
+
+Closes L267. Its tests failed before the fix, for the wizard import, the one-character import and the example chat of Summon From Lore. Nothing was struck.
+
+**What landed.** `stChatDates` (`lib/sillytavern/chat.ts`) dates a file once for both importers: when the chat began, and when each line and swipe was said. The chat and every seat take the first. `parseSendDate` has its one home beside it and answers null when it cannot tell. The wizard path builds every row before it makes the chat; `importSTChat` already did for the other. In `ai-import.service.ts` the example chat and its seat take the first line's date, and `restampStructuralFields` puts a seat that the repair step left undated, or dated after a line, at the first line. The tests are in `__tests__/integration/lib/import/sillytavern-history.integration.test.ts`, with cases added to the four suites beside it.
+
+**Departures.**
+
+- The chat begins at the oldest line of the file, not at the first one, and `create_date` is taken only when no line is older. Lines can be out of order, and a swipe can be older than the line it belongs to. With the first line's date, a seat would still not have read those.
+- It never begins later than now. The dates in a file are often local times with no zone, so a file from another zone can lie some hours ahead, and what is said after the import would then be hidden from its own seats.
+- An undated line takes the latest date among the swipes of the line before it. With that line's own date it would stand between two of the swipes.
+- A line without any date is dated by the same rule. Before, a missing `send_date` stopped the import with an error after the chat had been made.
+- A number whose year has more than four digits counts as unreadable, because the message schema refuses it. Spaces around a date are trimmed.
+
+**Left.** Chats already here are P17's. `parseSendDate` does not read SillyTavern's own compact form (`2023-11-16@07h45m32s`), which older files use for lines and many headers use for `create_date`. Such lines keep the order of the file, dated by the import when no other date helps.

@@ -1,6 +1,6 @@
 /**
  * Unit Tests for Send Date Parser
- * Tests lib/import/sillytavern-import-service.ts - parseSendDate function
+ * Tests lib/sillytavern/chat.ts - parseSendDate function
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
@@ -18,7 +18,14 @@ jest.mock('@/lib/logger', () => ({
 }));
 
 // Import after mocking
-import { parseSendDate } from '@/lib/import/sillytavern-import-service';
+import { parseSendDate as readSendDate } from '@/lib/sillytavern/chat';
+
+/** A date that must be readable. */
+const parseSendDate = (sendDate: number | string): Date => {
+  const date = readSendDate(sendDate);
+  if (!date) throw new Error(`Not read as a date: ${sendDate}`);
+  return date;
+};
 
 describe('Send Date Parser', () => {
   describe('parseSendDate()', () => {
@@ -273,45 +280,19 @@ describe('Send Date Parser', () => {
     // ============================================================================
 
     describe('edge cases and error handling', () => {
-      it('should handle invalid date string and return current date', () => {
-        const invalidString = 'not a valid date at all';
-        const beforeParse = new Date();
-        const result = parseSendDate(invalidString);
-        const afterParse = new Date();
-
-        expect(result).toBeInstanceOf(Date);
-        expect(Number.isNaN(result.getTime())).toBe(false);
-        // Result should be close to current time
-        expect(result.getTime()).toBeGreaterThanOrEqual(beforeParse.getTime() - 1000);
-        expect(result.getTime()).toBeLessThanOrEqual(afterParse.getTime() + 1000);
-      });
-
-      it('should handle empty string and return current date', () => {
-        const beforeParse = new Date();
-        const result = parseSendDate('');
-        const afterParse = new Date();
-
-        expect(result).toBeInstanceOf(Date);
-        expect(result.getTime()).toBeGreaterThanOrEqual(beforeParse.getTime() - 1000);
-        expect(result.getTime()).toBeLessThanOrEqual(afterParse.getTime() + 1000);
-      });
-
-      it('should handle malformed date with ordinals but no month', () => {
-        const malformedString = '22nd invalid';
-        const result = parseSendDate(malformedString);
-
-        expect(result).toBeInstanceOf(Date);
-        // Should fallback to current date
-        expect(Number.isNaN(result.getTime())).toBe(false);
-      });
-
-      it('should handle date with only ordinal numbers', () => {
-        const ordinalOnly = '1st 2nd 3rd';
-        const result = parseSendDate(ordinalOnly);
-
-        expect(result).toBeInstanceOf(Date);
-        // Should fallback to current date
-        expect(Number.isNaN(result.getTime())).toBe(false);
+      it.each([
+        ['a string that is no date', 'not a valid date at all'],
+        ['an empty string', ''],
+        ['an ordinal and no month', '22nd invalid'],
+        ['only ordinals', '1st 2nd 3rd'],
+        ['nothing', undefined],
+        ['null', null],
+        ['an object', {}],
+        ['not a number', Number.NaN],
+        ['a number past the last date there is', 1e20],
+        ['microseconds, a year no row takes', 1705923600000000],
+      ])('should answer null, never the current date, for %s', (_what, sendDate) => {
+        expect(readSendDate(sendDate)).toBeNull();
       });
 
       it('should handle dates with future years', () => {
@@ -357,8 +338,7 @@ describe('Send Date Parser', () => {
         const result = parseSendDate(paddedDate);
 
         expect(result).toBeInstanceOf(Date);
-        // Trimming might not work, so just verify it's a valid date
-        expect(Number.isNaN(result.getTime())).toBe(false);
+        expect(result.toISOString()).toBe('2024-01-22T09:00:00.000Z');
       });
 
       it('should handle date with milliseconds precision', () => {

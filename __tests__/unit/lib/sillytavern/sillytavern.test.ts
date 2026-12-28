@@ -7,7 +7,7 @@ import {
   exportSTCharacter,
   STCharacterV2,
 } from '@/lib/sillytavern/character'
-import { chosenSwipeIndex, importSTChat, exportSTChat, exportSTChatAsJSONL, swipeExtra } from '@/lib/sillytavern/chat'
+import { chosenSwipeIndex, importSTChat, stChatDates, exportSTChat, exportSTChatAsJSONL, swipeExtra } from '@/lib/sillytavern/chat'
 import { parseSTFile } from '@/lib/sillytavern/multi-char-parser'
 
 describe('SillyTavern Character Import/Export', () => {
@@ -279,6 +279,33 @@ describe('SillyTavern Chat Import/Export', () => {
     ])('gives the line extra to the chosen swipe only: %s', (_label, swipe_info, chosen, rejected) => {
       expect(swipeExtra({ ...line, swipe_info }, 0)).toEqual(chosen)
       expect(swipeExtra({ ...line, swipe_info }, 1)).toEqual(rejected)
+    })
+  })
+
+  describe('stChatDates', () => {
+    const said = (send_date: unknown) => ({ name: 'Ada', is_user: false, is_name: true, send_date, mes: 'Well.' }) as never
+
+    it('never begins a chat later than now, or what is said next would be older than its seats', () => {
+      const tomorrow = Date.now() + 86_400_000
+      for (const file of [
+        { messages: [said(tomorrow)] },
+        { messages: [said(tomorrow)], create_date: tomorrow },
+        { messages: [], create_date: tomorrow },
+        { messages: [said('one evening')], create_date: tomorrow },
+      ]) {
+        expect(stChatDates(file).startedAt.getTime()).toBeLessThanOrEqual(Date.now())
+      }
+    })
+
+    it('dates a file that dates none of its lines by its create_date', () => {
+      const { startedAt, lines } = stChatDates({ messages: [said('one evening'), said(undefined)], create_date: 5000 })
+      expect([startedAt, ...lines.map((line) => line.said)].map(Number)).toEqual([5000, 5000, 5000])
+    })
+
+    it('takes a very long file', () => {
+      const { startedAt, lines } = stChatDates({ messages: Array.from({ length: 200_000 }, (_, at) => said(at % 2 ? 1000 + at : null)) })
+      expect(lines).toHaveLength(200_000)
+      expect(startedAt.getTime()).toBe(1001)
     })
   })
 

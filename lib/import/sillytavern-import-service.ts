@@ -4,7 +4,7 @@
  * Handles importing of SillyTavern chat format files.
  */
 
-import { chosenSwipeIndex, importedSwipeIndexes, swipeExtra, importSTChat, type STChat } from '@/lib/sillytavern/chat'
+import { chosenSwipeIndex, importedSwipeIndexes, swipeExtra, importSTChat, stChatDates, type STChat } from '@/lib/sillytavern/chat'
 import { logger } from '@/lib/logger'
 import { generateContextSummaryAsync } from '@/lib/chat/context-summary'
 import { enqueueMemoryExtractionBatch, ensureProcessorRunning } from '@/lib/background-jobs'
@@ -127,32 +127,6 @@ interface MessageData {
 // ============================================================================
 
 /**
- * Helper to parse send_date which can be either a timestamp or a string
- */
-export function parseSendDate(sendDate: number | string): Date {
-  if (typeof sendDate === 'number') {
-    return new Date(sendDate)
-  }
-
-  let parsed = new Date(sendDate)
-
-  if (Number.isNaN(parsed.getTime())) {
-    const normalized = sendDate
-      .replace(/(\d+)(?:st|nd|rd|th)/, '$1')
-      .replace(/(\d{1,2}):(\d{2})(am|pm)/i, (match, hours, mins, ampm) => {
-        let h = Number.parseInt(hours)
-        if (ampm.toLowerCase() === 'pm' && h !== 12) h += 12
-        if (ampm.toLowerCase() === 'am' && h === 12) h = 0
-        return `${h.toString().padStart(2, '0')}:${mins}`
-      })
-
-    parsed = new Date(normalized)
-  }
-
-  return Number.isNaN(parsed.getTime()) ? new Date() : parsed
-}
-
-/**
  * The parts of a SillyTavern message's `extra` that have a Quilltap field:
  * the model's reasoning (shown, never re-fed) and which model wrote it.
  */
@@ -216,6 +190,10 @@ export async function importMultiCharacterChat(
 
   const tagIds = new Set<string>()
   const now = new Date().toISOString()
+  // Everyone mapped was there from the first line: a seat dated at the import
+  // would hide the whole file from its character (`historyCutFor`).
+  const dates = stChatDates(chatData)
+  const startedAt = dates.startedAt.toISOString()
   const participants: ChatParticipantBase[] = []
   let displayOrder = 0
 
@@ -350,7 +328,7 @@ export async function importMultiCharacterChat(
       status: 'active' as const,
       hasHistoryAccess: false,
       joinScenario: null,
-      createdAt: now,
+      createdAt: startedAt,
       updatedAt: now,
     })
   }
@@ -380,26 +358,9 @@ export async function importMultiCharacterChat(
   const chatTitle =
     title || (characterName ? `Chat with ${characterName}` : null) || 'Imported Chat'
 
-  // Create chat
-  const chat = await repos.chats.create({
-    participants,
-    title: chatTitle,
-    roleplayTemplateId: await importedChatRoleplayTemplateId(repos),
-    sillyTavernMetadata: chatMetadata,
-    tags: Array.from(tagIds),
-    messageCount: 0,
-    lastRenameCheckInterchange: 0,
-  })
-
-  importLogger.info('Created chat', {
-    chatId: chat.id,
-    title: chatTitle,
-    participantCount: participants.length,
-  })
-
-  // Process messages
+  // Build every row before the chat is made
   const messages = chatData.messages
-  let messageCount = 0
+  const rows: MessageEvent[] = []
   let skippedCount = 0
 
   for (let index = 0; index < messages.length; index++) {
@@ -420,7 +381,6 @@ export async function importMultiCharacterChat(
       const swipeIndexes = importedSwipeIndexes(msg)
       const swipeExtras = msg.swipes!.map((_, position) => swipeExtra(msg, position))
       importLogger.debug('Importing a line with swipes', {
-        chatId: chat.id,
         line: index,
         swipeCount: msg.swipes!.length,
         chosenSwipe: chosenSwipeIndex(msg),
@@ -432,7 +392,7 @@ export async function importMultiCharacterChat(
 
         const swipeInfo = msg.swipe_info?.[swipeIdx]
         const extra = swipeExtras[swipeIdx]
-        await repos.chats.addMessage(chat.id, {
+        rows.push({
           id: crypto.randomUUID(),
           type: 'message',
           role,
@@ -447,12 +407,11 @@ export async function importMultiCharacterChat(
             swipe_info: swipeInfo,
           },
           attachments: [],
-          createdAt: parseSendDate(swipeInfo?.send_date ?? msg.send_date).toISOString(),
+          createdAt: dates.lines[index].swipes[swipeIdx].toISOString(),
         })
-        messageCount++
       }
     } else {
-      await repos.chats.addMessage(chat.id, {
+      rows.push({
         id: crypto.randomUUID(),
         type: 'message',
         role,
@@ -466,11 +425,31 @@ export async function importMultiCharacterChat(
           ...msg.extra,
         },
         attachments: [],
-        createdAt: parseSendDate(msg.send_date).toISOString(),
+        createdAt: dates.lines[index].said.toISOString(),
       })
-      messageCount++
     }
   }
+
+  // Create chat
+  const chat = await repos.chats.create({
+    participants,
+    title: chatTitle,
+    roleplayTemplateId: await importedChatRoleplayTemplateId(repos),
+    sillyTavernMetadata: chatMetadata,
+    tags: Array.from(tagIds),
+    messageCount: 0,
+    lastRenameCheckInterchange: 0,
+  }, { createdAt: startedAt })
+
+  importLogger.info('Created chat', {
+    chatId: chat.id,
+    title: chatTitle,
+    participantCount: participants.length,
+    startedAt,
+  })
+
+  for (const row of rows) await repos.chats.addMessage(chat.id, row)
+  const messageCount = rows.length
 
   // Update message count
   await repos.chats.update(chat.id, {
@@ -560,6 +539,8 @@ export async function importLegacyChat(
 
   // Build participants array
   const now = new Date().toISOString()
+  // There from the first line, as in the multi-character import
+  const startedAt = importedData.startedAt.toISOString()
   const participants: ChatParticipantBase[] = []
 
   const characterParticipantId = crypto.randomUUID()
@@ -575,7 +556,7 @@ export async function importLegacyChat(
     status: 'active' as const,
     hasHistoryAccess: false,
     joinScenario: null,
-    createdAt: now,
+    createdAt: startedAt,
     updatedAt: now,
   })
 
@@ -588,12 +569,13 @@ export async function importLegacyChat(
     tags: Array.from(tagIds),
     messageCount: importedData.messages.length,
     lastRenameCheckInterchange: 0,
-  })
+  }, { createdAt: startedAt })
 
   importLogger.info('Created legacy chat', {
     chatId: chat.id,
     title: chat.title,
     participantCount: participants.length,
+    startedAt,
   })
 
   // Add messages
