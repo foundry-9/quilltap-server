@@ -1,6 +1,6 @@
 # Refactor 5.1 — Gates and tests for the new foundation (S17)
 
-**Status:** Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S17 of the 5.1 backend refactor: the [index](refactor-5-1.md) lists the set, called S1 to S17 here, and the [runbook](refactor-5-1-runbook.md) gives the order. It makes the gates see what they claim to see, gives tests one honest stand-in for the repositories, clears the layering baseline, and ties each kept rule to a gate.
+**Status:** In progress since 2026-12-28 (§9 says what has landed); written against HEAD abc30168f (5.1.0-dev.0). Spec S17 of the 5.1 backend refactor: the [index](refactor-5-1.md) lists the set, called S1 to S17 here, and the [runbook](refactor-5-1-runbook.md) gives the order. It makes the gates see what they claim to see, gives tests one honest stand-in for the repositories, clears the layering baseline, and ties each kept rule to a gate.
 
 Line numbers drift. Sites are named by file and symbol.
 
@@ -579,4 +579,14 @@ Each may be overruled before the phase named.
 
 ## 9. Outcome
 
-Nothing has landed yet.
+**S17.P11 — `fakeRepositories` (2026-12-28).** Landed: `__tests__/helpers/fake-repositories.ts` with `fakeRepositories` and `useFakeRepositories`, `__tests__/helpers/sqlite-fault.ts` with `sqliteError` and `SqliteErrorCode`, and `wrapForJobChild` in `child-repositories-proxy.ts`, which `getChildRepositoriesProxy()` now calls. The suite compares 583 public reads of the live container with a real instance, and all agree. The testing guide has the table of §5.6 and marks the two old helpers as retired. The phase closes no item, so none is struck.
+
+Departures from the plan:
+
+- **The real instance's tables are damaged, not dropped.** A root page that points at the wrong kind of page gives a real `SQLITE_CORRUPT` on that table and leaves the schema whole. A dropped table is a different fault: a sorted read then fails on the missing column with `QueryTranslationError`, which never falls back, and a repository that ensures a table later (`api_keys` on each read of the keys, `chat_messages` at its first use) makes it again and finds it empty. `breakTable` (P10) should damage the table too, or say which of the two it does.
+- **All the tables of the repository's database are damaged, not one.** Many reads join or use a second table, and `failReads` fails every statement.
+- **The failing connection says it is read-only,** so a repository skips its DDL on first access and the statement that fails is the read's own.
+- **The one function that hands over the connection is `handOverConnection`.** Besides the slots on `globalThis` where the manager and the clients keep their handles, it steers past a suite's mocks of those modules and of the factory, for the length of the read and for that read alone. The suite names a read that never reached the failing connection.
+- **`inJobChild` does not change what `isJobChild()` answers.** It is the proxy and the job scope. A suite whose subject asks sets the variable itself.
+- **`failWrite` accepts the parent-only methods** (`makeDefault`, `claimNextJob`), which the classifier leaves unknown, and refuses only reads.
+- **`jest.resetAllMocks()` strips the fake's mocks,** after which a method answers `undefined`. The helper and the guide say to make the fake in `beforeEach`.

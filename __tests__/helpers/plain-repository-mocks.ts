@@ -1,6 +1,8 @@
 /**
  * One `getRepositories()` mock from a suite's two mock containers.
  *
+ * Retired: a new suite uses `fakeRepositories` (`./fake-repositories.ts`).
+ *
  * Until refactor-4-17-data-model-leftovers Phase 8, code read the user's rows
  * through a per-user scoped container (retired in Phase 8) and
  * everything else through `getRepositories()`, and many suites mock the two

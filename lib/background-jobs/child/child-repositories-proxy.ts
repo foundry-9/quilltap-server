@@ -2048,11 +2048,13 @@ export function __resetProxyCacheForTesting(): void {
   cachedProxyContainer = null;
 }
 
-export function getChildRepositoriesProxy(): RepositoryContainer {
-  if (cachedProxyContainer) return cachedProxyContainer;
-
-  const real = getRealRepositories();
-
+/**
+ * A container whose reads go through to `real` and whose writes are buffered
+ * for the parent: what the job child gets. `getChildRepositoriesProxy()` wraps
+ * the child's one real container with it; a test wraps a container of its own
+ * (`inJobChild` in `__tests__/helpers/fake-repositories.ts`).
+ */
+export function wrapForJobChild(real: RepositoryContainer): RepositoryContainer {
   // Build a wrapping object whose own keys mirror the real container, but
   // whose values are repo-Proxy wrappers. We can't Proxy the container
   // itself because property access patterns inside Quilltap include
@@ -2067,6 +2069,13 @@ export function getChildRepositoriesProxy(): RepositoryContainer {
       wrapped[key as string] = inst;
     }
   }
-  cachedProxyContainer = wrapped as unknown as RepositoryContainer;
+  log.debug('Wrapped the repositories for the job child', { repositories: Object.keys(wrapped).length });
+  return wrapped as unknown as RepositoryContainer;
+}
+
+export function getChildRepositoriesProxy(): RepositoryContainer {
+  if (cachedProxyContainer) return cachedProxyContainer;
+
+  cachedProxyContainer = wrapForJobChild(getRealRepositories());
   return cachedProxyContainer;
 }

@@ -1,6 +1,8 @@
 /**
  * Mock Repository Objects
  *
+ * Retired: a new suite uses `fakeRepositories` (`__tests__/helpers/fake-repositories.ts`).
+ *
  * Pre-configured mock implementations of repository interfaces for testing.
  * These mocks match the user-owned repositories and `getRepositories()` return shapes.
  */

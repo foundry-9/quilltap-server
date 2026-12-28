@@ -66,7 +66,7 @@ These mocks apply to every test file. A suite whose subject is one of these modu
 
 ### Test Fixtures
 
-Two critical fixture files power most tests:
+Two fixture files hold test data and the older repository mocks. New suites take their repositories from [`fakeRepositories`](#testing-with-repositories):
 
 #### 1. [test-factories.ts](../../__tests__/unit/lib/fixtures/test-factories.ts)
 
@@ -101,7 +101,7 @@ Available factories:
 
 #### 2. [mock-repositories.ts](../../__tests__/unit/lib/fixtures/mock-repositories.ts)
 
-Centralized repository mocking utilities:
+**Retired: use [`fakeRepositories`](#testing-with-repositories) in a new suite, and in an old one you rework.** These mocks are not tied to the real repositories: they still offer methods and repositories that are gone, and a read they make fail does not fail as the real one does. The suites that use them are being moved off (`docs/developer/features/refactor-5-1-gates-and-tests.md`, S17.P13 to S17.P20).
 
 ```typescript
 import { createMockUserRepositories, configureFindById } from '../fixtures/mock-repositories'
@@ -117,7 +117,7 @@ configureFindById(mockRepos.charactersRepository, character)
 Available utilities:
 - `createMockUserRepositories()` - The user's repositories (characters, chats, tags, profiles, memories, files, LLM logs), shaped as the retired per-user container was
 - `createMockGlobalRepositories()` - Global/system repositories
-- `plainRepositoryMocks(global, user)` (`__tests__/helpers/plain-repository-mocks.ts`) - One `getRepositories()` mock from the two: the user mock's `findAll()`, `findApiKeyById()` and `findDefault()` answer the same base names, and its `getAllApiKeys()` and `llmLogs.countByUserId()` answer `getApiKeys()` and `llmLogs.count()` (no base method takes a `userId` since Phase 9). A method both mocks define and the code could reach either way throws, so the suite picks one
+- `plainRepositoryMocks(global, user)` (`__tests__/helpers/plain-repository-mocks.ts`, retired too) - One `getRepositories()` mock from the two: the user mock's `findAll()`, `findApiKeyById()` and `findDefault()` answer the same base names, and its `getAllApiKeys()` and `llmLogs.countByUserId()` answer `getApiKeys()` and `llmLogs.count()` (no base method takes a `userId` since Phase 9). A method both mocks define and the code could reach either way throws, so the suite picks one
 - `configureFindById()` - Set up findById mock responses
 - `configureFindAll()` - Set up findAll/list mock responses
 - `configureCreate()` - Set up create mock responses
@@ -214,40 +214,50 @@ describe('asyncFunction', () => {
 
 ### Testing with Repositories
 
+First choose what the code is tested on:
+
+| The code | Test it with |
+|---|---|
+| reads, decides, writes; or deletes; or replaces; or opens a unit of work | a real instance (`startRealInstance`, see [Test Types](#test-types)): a mock cannot show a lost update, a unique index or a rollback |
+| runs in the job child and writes | `inJobChild` for one call; a real instance and the real proxy for a whole handler |
+| calls a model or a provider and reads one or two rows | `fakeRepositories` |
+| pure | neither |
+
+[`fakeRepositories`](../../__tests__/helpers/fake-repositories.ts) is the one stand-in for the container. `useFakeRepositories` also makes the mocked factory answer it.
+
 ```typescript
-import { createMockUserRepositories, configureFindById } from '../fixtures/mock-repositories'
+import { useFakeRepositories, type FakeRepositories } from '../../../helpers/fake-repositories'
 import { createMockChat } from '../fixtures/test-factories'
-import { getChatWithCharacters } from '@/lib/services/chat.service'
+import { describeChat } from '@/lib/services/describe-chat'
 
-jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: jest.fn()
-}))
-
-describe('getChatWithCharacters', () => {
-  let mockRepos: ReturnType<typeof createMockUserRepositories>
+describe('describeChat', () => {
+  let repos: FakeRepositories
 
   beforeEach(() => {
-    mockRepos = createMockUserRepositories()
-    const { getRepositories } = require('@/lib/repositories/factory')
-    getRepositories.mockReturnValue(mockRepos)
+    repos = useFakeRepositories({ chats: { findById: async () => createMockChat({ title: 'Low tide' }) } })
   })
 
-  it('should return chat with characters', async () => {
-    const chat = createMockChat()
-    const character = createMockCharacter()
-    
-    configureFindById(mockRepos.chatsRepository, chat)
-    configureFindAll(mockRepos.charactersRepository, [character])
+  it('names the chat', async () => {
+    await expect(describeChat('chat-123')).resolves.toContain('Low tide')
+    expect(repos.mocks.chats.findById).toHaveBeenCalledWith('chat-123')
+  })
 
-    const result = await getChatWithCharacters('chat-123', 'user-123')
-
-    expect(result).toEqual({
-      chat,
-      characters: [character]
-    })
+  it('does not call a chat it could not read a deleted one', async () => {
+    repos.failReads('chats', 'findById')
+    // ...
   })
 })
 ```
+
+It is typed from the real container, so a stub of a method that does not exist does not compile. A method with no stub throws `NotStubbedError` and names itself; it never answers empty, because "nothing there" is an answer the test has to give.
+
+**A failed read is made with `failReads`, never with `mockRejectedValue`.** Many reads answer empty or null when the database fails, and a mock that throws in their place tests a path that cannot happen. `failReads('chats', 'findById')` runs the real method over a connection on which every statement fails, so the subject sees what the real code makes of it, today and after that code changes; with no method it fails every read of the repository. It refuses a method that is not a read. `failWrite('chats', 'update', code?)` rejects with the driver's error, a disk I/O error unless a code is given. An error made by hand comes from `sqliteError(code, message?)` in [`sqlite-fault.ts`](../../__tests__/helpers/sqlite-fault.ts), which has the driver's class name, code and message; a bare `new Error('database is locked')` has none of them.
+
+**`inJobChild(work)`** runs `work` with the same container behind the real job-child proxy and answers `{ result, writes }`: an update answers `undefined` and is in `writes`. It does not change the process's role, so a suite whose subject asks `isJobChild()` sets `QUILLTAP_JOB_CHILD` itself.
+
+**Make the fake in `beforeEach`.** `jest.resetAllMocks()` strips its mocks too, and a stripped method answers `undefined` instead of throwing.
+
+The helper's own suite (`__tests__/unit/helpers/fake-repositories.test.ts`) calls every read of every repository on a real instance with damaged tables and through `failReads`, and fails when they differ. If it names reads that never asked the failing connection, a repository now gets its connection somewhere else: change `handOverConnection` in the helper.
 
 `jest.setup.ts` already mocks `@/lib/repositories/factory` for every test; a test's own `jest.mock` replaces it, and `jest.unmock` gives the real factory.
 
@@ -297,18 +307,19 @@ expect(mockFunction).toHaveBeenCalledTimes(1)
 
 ### Repository Mocking Pattern
 
-Standard pattern for mocking repository methods:
+Standard pattern for mocking repository methods (see [Testing with Repositories](#testing-with-repositories)):
 
 ```typescript
-const mockRepos = createMockUserRepositories()
+const repos = useFakeRepositories({
+  chats: { findById: async () => createMockChat() },
+})
 
-// Configure specific responses
-mockRepos.chatsRepository.findById = jest.fn().mockResolvedValue(createMockChat())
-mockRepos.charactersRepository.findAll = jest.fn().mockResolvedValue([createMockCharacter()])
+// Or later, through the typed mocks
+repos.mocks.characters.findAll.mockResolvedValue([createMockCharacter()])
 
-// Or use helper utilities
-configureFindById(mockRepos.chatsRepository, createMockChat())
-configureFindAll(mockRepos.charactersRepository, [createMockCharacter()])
+// A read, and a write, that fail as the real ones do
+repos.failReads('characters', 'findById')
+repos.failWrite('chats', 'update')
 ```
 
 ### Testing API Routes
@@ -474,7 +485,7 @@ Jest's SWC transform strips types without checking them, and `tsconfig.json` (wh
 - **A fixed error** also fails: the baseline is stale. Run `npm run typecheck:tests -- --update` and commit the baseline with the fix. `--update` only lowers counts and removes entries; it refuses, writing nothing, if any count would rise or a new file or code would appear.
 - **Moving a test file** is the one reason to raise an entry by hand: move its entry to the new path in the same commit, so the change is visible in review.
 - **Where it runs:** `/commit` step 7, CI's Lint job and the release checklist's verify step. It is not part of `npm run lint`. It takes about 23 seconds cold and 4 seconds warm (`tsconfig.tests.tsbuildinfo`, ignored by git, keeps the incremental state).
-- Every test file must type-check cleanly; the baseline is empty and stays empty. Never fix a test type error with `@ts-ignore`, `@ts-expect-error` or `any`: type the mock (`jest.mocked`, `jest.fn<typeof fn>()`), build fixtures with the factories in `__tests__/unit/lib/fixtures/test-factories.ts`, and where a test passes a value the types forbid on purpose (a legacy or malformed shape), type it once as a named constant with a comment. How the baseline was burned down is in [the 4.17 gates spec](features/complete/refactor-4-17-gates-and-tooling.md) §9.
+- Every test file must type-check cleanly; the baseline is empty and stays empty. Never fix a test type error with `@ts-ignore`, `@ts-expect-error` or `any` (one file may use `@ts-expect-error`, `__tests__/unit/helpers/fake-repositories.test.ts`, to show that a stub of a missing method does not compile): type the mock (`jest.mocked`, `jest.fn<typeof fn>()`), build fixtures with the factories in `__tests__/unit/lib/fixtures/test-factories.ts`, and where a test passes a value the types forbid on purpose (a legacy or malformed shape), type it once as a named constant with a comment. How the baseline was burned down is in [the 4.17 gates spec](features/complete/refactor-4-17-gates-and-tooling.md) §9.
 
 ## Running Tests
 
@@ -809,7 +820,9 @@ The GitHub Actions runner is roughly two to three times slower than a developer 
 - [jest.config.ts](../../jest.config.ts) - Jest configuration
 - [jest.setup.ts](../../jest.setup.ts) - Global mocks and setup
 - [test-factories.ts](../../__tests__/unit/lib/fixtures/test-factories.ts) - Test data factories
-- [mock-repositories.ts](../../__tests__/unit/lib/fixtures/mock-repositories.ts) - Repository mocks
+- [fake-repositories.ts](../../__tests__/helpers/fake-repositories.ts) - The stand-in for the repositories
+- [sqlite-fault.ts](../../__tests__/helpers/sqlite-fault.ts) - Errors as the SQLite driver throws them
+- [mock-repositories.ts](../../__tests__/unit/lib/fixtures/mock-repositories.ts) - Repository mocks (retired)
 - [__tests__/unit/](../../__tests__/unit/) - Example unit tests
 
 ### External Resources
