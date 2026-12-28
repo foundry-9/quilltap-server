@@ -8,9 +8,12 @@
 
 import { describe, it, expect, beforeEach } from '@jest/globals';
 
-jest.mock('@/lib/logger', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}));
+jest.mock('@/lib/logger', () => {
+  const makeLogger = (): Record<string, unknown> => ({
+    debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn(() => makeLogger()),
+  });
+  return { logger: makeLogger() };
+});
 
 jest.mock('@/lib/instance-settings', () => ({
   getGeneralMountPointId: jest.fn(),

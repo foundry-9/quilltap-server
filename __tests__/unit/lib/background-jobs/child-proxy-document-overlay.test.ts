@@ -186,3 +186,53 @@ describe('child proxy — whole-store reads follow the job\'s deletes (#1106)', 
     expect(warnings()).toHaveLength(1);
   });
 });
+
+describe('child proxy — a document the job wrote closed reads as closed in the same job', () => {
+  const CLOSING = '---\ncharacter_write: false\n---\nNo dice after midnight.\n';
+  const flagsAt = async (relativePath: string) => {
+    const link = await getChildRepositoriesProxy().docMountFileLinks.findByMountPointAndPath('mp-1', relativePath);
+    return link && { read: link.allowCharacterRead, write: link.allowCharacterWrite, embed: link.allowEmbed };
+  };
+  const text = (content: string, relativePath: string, closing: object = {}) => ({ ...write(content, relativePath), fileType: 'txt', ...closing });
+
+  it('keeps the flags its writer closed: the copy of a closed file under a name that is not Markdown', async () => {
+    useRepos({ existing: false });
+    await runWithJobScope('job-closed-copy', async () => {
+      const repos = getChildRepositoriesProxy();
+      await repos.docMountFileLinks.linkDocumentContent(text(CLOSING, 'rules.txt', { allowCharacterWrite: false }) as never);
+      expect(await flagsAt('rules.txt')).toEqual({ read: true, write: false, embed: true });
+      // The same text with no word from the writer is a text file like any other.
+      await repos.docMountFileLinks.linkDocumentContent(text(CLOSING, 'plain.txt') as never);
+      expect(await flagsAt('plain.txt')).toEqual({ read: true, write: true, embed: true });
+    });
+  });
+
+  it('stays closed over a later write in the job while its text asks for it, and opens when the line is gone', async () => {
+    useRepos({ existing: false });
+    await runWithJobScope('job-closed-then-saved', async () => {
+      const repos = getChildRepositoriesProxy();
+      await repos.docMountFileLinks.linkDocumentContent(text(CLOSING, 'rules.txt', { allowCharacterWrite: false }) as never);
+      await repos.docMountFileLinks.linkDocumentContent(text(`${CLOSING}Nor before noon.\n`, 'rules.txt') as never);
+      expect(await flagsAt('rules.txt')).toEqual({ read: true, write: false, embed: true });
+      await repos.docMountFileLinks.linkDocumentContent(text('Dice at any hour.\n', 'rules.txt') as never);
+      expect(await flagsAt('rules.txt')).toEqual({ read: true, write: true, embed: true });
+    });
+  });
+
+  it('stays closed when the entry before the job was closed beyond its path and the new text still asks for it', async () => {
+    mockedRepoSource.mockReturnValue({
+      docMountFileLinks: {
+        findByMountPointAndPath: jest.fn(async () => ({
+          ...snapshotLink, relativePath: 'rules.txt', fileName: 'rules.txt', fileType: 'txt',
+          allowEmbed: true, allowCharacterRead: false, allowCharacterWrite: true,
+        })),
+        linkDocumentContent: jest.fn(),
+      },
+    } as never);
+    await runWithJobScope('job-closed-before', async () => {
+      const repos = getChildRepositoriesProxy();
+      await repos.docMountFileLinks.linkDocumentContent(text('---\ncharacter_read: false\n---\nStill sealed.\n', 'rules.txt') as never);
+      expect(await flagsAt('rules.txt')).toEqual({ read: false, write: false, embed: false });
+    });
+  });
+});

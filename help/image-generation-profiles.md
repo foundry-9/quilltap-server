@@ -116,7 +116,7 @@ Providers ask for the shape of a picture in different ways. Some want exact pixe
 
 You can ask a character in chat for a portrait, landscape or square picture. Avatars default to portrait, and story backgrounds default to wide landscape. If a provider cannot make a shape (DALL-E 2 makes only squares, for example), Quilltap does not send a size the provider would reject, and nudges the composition with words instead.
 
-NanoGPT routes to many models, each with its own list of allowed sizes. Quilltap checks the model's own list before each request and asks for the closest size it offers. If a model refuses every shape except a square, Quilltap asks once more for a square rather than failing. Providers sometimes return a different shape than requested, so Quilltap measures every finished picture and records its real size.
+NanoGPT routes to many models, each with its own list of allowed sizes. Quilltap checks the model's own list before each request and asks for the closest size it offers. Some models, such as Qwen Image 2.1, list `1k` and `2k` in place of exact sizes. If you choose one of these as the profile's **Default Size**, Quilltap keeps it for avatars, story backgrounds and other pictures with a set shape. A `2k` picture can cost more than a `1k` one on some models. If a model refuses every shape except a square, Quilltap asks once more for a square rather than failing. Providers sometimes return a different shape than requested, so Quilltap measures every finished picture and records its real size.
 
 ## OpenAI options
 

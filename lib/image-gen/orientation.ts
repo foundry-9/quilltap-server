@@ -37,6 +37,13 @@ import type {
 export interface ResolvedOrientation {
   /** Mutations to merge into ImageGenParams before calling generateImage. */
   params: Partial<Pick<ImageGenParams, 'size' | 'aspectRatio'>>;
+  /**
+   * For a `size` answer, the same shape as an aspect ratio, when the plugin's
+   * mapping gives one. That is how a plugin says its models can take a
+   * resolution tier (`2k`) and a ratio instead of a pixel size, so a profile's
+   * tier can be kept ({@link isResolutionTier}).
+   */
+  tierAspectRatio?: string;
   /** Phrase to append to the prompt (prompt-strategy / fallback), else ''. */
   promptHint: string;
   /**
@@ -48,6 +55,11 @@ export interface ResolvedOrientation {
   /** Nominal dims for UI/optimistic display only. */
   nominalWidth?: number;
   nominalHeight?: number;
+}
+
+/** Whether a size names a resolution tier (`1k`, `2k`), which says how large a picture is but not its shape. */
+export function isResolutionTier(size: string | undefined): boolean {
+  return size !== undefined && /^\s*\d+(\.\d+)?\s*k\s*$/i.test(size);
 }
 
 /** Generic, provider-agnostic phrasing used when nothing more specific exists. */
@@ -97,7 +109,13 @@ function realize(
   const nominal = { nominalWidth: mapping.nominalWidth, nominalHeight: mapping.nominalHeight };
 
   if (strategy === 'size' && mapping.size) {
-    return { params: { size: mapping.size }, promptHint: '', dimensionsAuthoritative: true, ...nominal };
+    return {
+      params: { size: mapping.size },
+      ...(mapping.aspectRatio ? { tierAspectRatio: mapping.aspectRatio } : {}),
+      promptHint: '',
+      dimensionsAuthoritative: true,
+      ...nominal,
+    };
   }
   if (strategy === 'aspectRatio' && mapping.aspectRatio) {
     return { params: { aspectRatio: mapping.aspectRatio }, promptHint: '', dimensionsAuthoritative: true, ...nominal };

@@ -468,7 +468,7 @@ image: {
 
 `createProvider` returns an `ImageProvider`: `provider` and `supportedModels` fields, `generateImage(params, apiKey)`, `validateApiKey(apiKey)` and `getAvailableModels(apiKey?)`. `generateImage` answers `{ images: [{ data, mimeType, revisedPrompt? }] }` with base64 `data`; if the service returns URLs, fetch them with `downloadImage(url, { label: 'Brass Models' })`, which goes through `hostFetch` with a size cap and the `imageDownload` budget. Use `callSignal('image')` or `openAIClient({ …, call: 'image' })` for the generation call itself. `getAvailableModels` throws when the fetch fails: Quilltap then offers `supportedModels`, while a list it answers is saved as complete, as for chat models.
 
-Declare how each model makes portrait, landscape and square images in `orientationSupport` (`strategy: 'size' | 'aspectRatio' | 'prompt'`, then a mapping for each), per model in `getModels` or for every model in `getConstraints`. Omit an orientation the model cannot do and Quilltap falls back to a hint in the prompt.
+Declare how each model makes portrait, landscape and square images in `orientationSupport` (`strategy: 'size' | 'aspectRatio' | 'prompt'`, then a mapping for each), per model in `getModels` or for every model in `getConstraints`. Omit an orientation the model cannot do and Quilltap falls back to a hint in the prompt. With the `size` strategy, give an `aspectRatio` beside the `size` only if your plugin can take a resolution tier (`1k`, `2k`) with a ratio: a profile whose size is a tier then keeps it, and `generateImage` gets that tier as `size` and the shape as `aspectRatio`.
 
 ### Content refusals
 

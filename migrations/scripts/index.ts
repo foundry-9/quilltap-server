@@ -355,6 +355,8 @@ import { repairDocMountMissingFolderRefsMigration } from './repair-doc-mount-mis
 import { addAnnotationParticipantIdMigration } from './add-annotation-participant-id-v1';
 // Scriptorium: Markdown files kept in the database are closed to characters as their frontmatter asks
 import { closeHeldMarkdownByFrontmatterMigration } from './close-held-markdown-by-frontmatter-v1';
+// Scriptorium: text files that are not Markdown are closed to characters where their own frontmatter says so
+import { closeOtherTextByFrontmatterMigration } from './close-other-text-by-frontmatter-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -1183,6 +1185,8 @@ export const migrations: Migration[] = [
   addAnnotationParticipantIdMigration,
   // Scriptorium: Markdown files kept in the database are closed to characters as their frontmatter asks
   closeHeldMarkdownByFrontmatterMigration,
+  // Scriptorium: text files that are not Markdown are closed where their own frontmatter says so
+  closeOtherTextByFrontmatterMigration,
 ];
 
 export {
@@ -1709,5 +1713,6 @@ export {
   repairDocMountMissingFolderRefsMigration,
   addAnnotationParticipantIdMigration,
   closeHeldMarkdownByFrontmatterMigration,
+  closeOtherTextByFrontmatterMigration,
 };
 

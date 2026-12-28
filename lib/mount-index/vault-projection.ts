@@ -16,6 +16,7 @@ import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { FixedPathOccupiedError } from '@/lib/mount-index/fixed-path-occupied-error';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { getErrorMessage } from '@/lib/error-utils';
+import { parseFrontmatter, updateFrontmatterInContent } from '@/lib/doc-edit/markdown-parser';
 
 /** Options for {@link projectArrayIntoVaultFolder}. */
 export interface ProjectArrayOptions<T = unknown> {
@@ -200,6 +201,34 @@ export async function followMovedFolder(mountPointId: string, oldFolderPath: str
   });
 }
 
+/** The frontmatter keys that close a Markdown file to characters or to embedding (`policyFromFrontmatterData`). */
+const POLICY_FRONTMATTER_KEYS = ['embed', 'character_read', 'character_write'] as const;
+
+/**
+ * A record's rendered file with the policy lines its file had before
+ * (`character_read: false` and its siblings, added by hand): a record has no
+ * field for them, so rendering it from its fields alone opened a file the person
+ * had closed. A key the render sets itself is the render's. Text that is not
+ * Markdown with frontmatter is returned as it is.
+ */
+export function withPolicyLinesOf(previous: string | null | undefined, rendered: string): string {
+  if (!previous) return rendered;
+  let before: Record<string, unknown> | null;
+  let now: Record<string, unknown> | null;
+  try {
+    before = parseFrontmatter(previous).data;
+    now = parseFrontmatter(rendered).data;
+  } catch {
+    return rendered;
+  }
+  if (!before) return rendered;
+  const kept: Record<string, unknown> = {};
+  for (const key of POLICY_FRONTMATTER_KEYS) {
+    if (Object.hasOwn(before, key) && before[key] !== null && !(now && Object.hasOwn(now, key))) kept[key] = before[key];
+  }
+  return Object.keys(kept).length > 0 ? updateFrontmatterInContent(rendered, kept) : rendered;
+}
+
 /**
  * Replace a vault folder's contents with a fresh projection of an array.
  * Files corresponding to items in `items` are written; any other files
@@ -221,6 +250,11 @@ export async function followMovedFolder(mountPointId: string, oldFolderPath: str
  * narrows the sweep and the writes to the files the caller owns. A file that
  * is not a document (an upload kept as a blob) is never owned: it holds its
  * name, and an item of that name gets a suffix.
+ *
+ * A Markdown file keeps the policy lines it had ({@link withPolicyLinesOf}): those
+ * of the item's current file where the caller says which it is
+ * (`opts.currentPathOf`; an item that is new has none, whatever file had its
+ * name), else those of the file at the path written.
  */
 export async function projectArrayIntoVaultFolder<T>(
   mountPointId: string,
@@ -367,14 +401,27 @@ export async function projectArrayIntoVaultFolder<T>(
   // of them: a projection that renames anything writes something, while the old
   // path is deleted only when no other record took it (#1159, #1163).
   const writtenPaths = new Set<string>();
+  const existingByFoldedPath = new Map(existing.map((d) => [foldStorePath(d.relativePath), d]));
+  const keepsPolicyLines = (opts?.ext ?? '.md').toLowerCase() === '.md';
+  let policyLinesKept = 0;
   for (let idx = 0; idx < mappedItems.length; idx++) {
     const relPath = `${folder}/${assigned[idx]}`;
     writtenPaths.add(foldStorePath(relPath));
-    if (idx === 0 && moves.length > 0) {
-      await writeDatabaseDocument(mountPointId, relPath, mappedItems[idx].content, undefined, { renames: moves });
-    } else {
-      await writeDatabaseDocument(mountPointId, relPath, mappedItems[idx].content);
+    let content = mappedItems[idx].content;
+    if (keepsPolicyLines) {
+      const before = opts?.currentPathOf ? opts.currentPathOf(items[idx]) : relPath;
+      const kept = withPolicyLinesOf(before ? existingByFoldedPath.get(foldStorePath(before))?.content : null, content);
+      if (kept !== content) policyLinesKept++;
+      content = kept;
     }
+    if (idx === 0 && moves.length > 0) {
+      await writeDatabaseDocument(mountPointId, relPath, content, undefined, { renames: moves });
+    } else {
+      await writeDatabaseDocument(mountPointId, relPath, content);
+    }
+  }
+  if (policyLinesKept > 0) {
+    logger.debug('Vault projection kept the policy lines of files it rendered again', { characterId, mountPointId, folder, files: policyLinesKept });
   }
 
   // Before the sweep below, which closes what is still open on a file it deletes.

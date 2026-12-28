@@ -13,8 +13,9 @@
  * A size the model does not list is a hard 400 ("supports 1K and 2K output"),
  * so the request is fitted here, at the wire, from the model's own catalog
  * entry: the nearest listed concrete size by aspect ratio, or the nearest tier
- * by long edge plus the nearest listed aspect ratio. With no catalog entry, or
- * no shape to fit, the request goes out exactly as asked.
+ * by long edge plus the nearest listed aspect ratio. A request may also name the
+ * tier itself, with its shape in the aspect ratio; the tier is then kept. With no
+ * catalog entry, or no shape to fit, the request goes out exactly as asked.
  *
  * Pure: no network, no logging — the provider fetches the catalog and records
  * what changed.
@@ -60,6 +61,11 @@ function tierLongEdge(value: string): number | null {
   return match ? Number(match[1]) * 1024 : null;
 }
 
+/** Whether a size is a tier (`2k`), which carries no shape of its own. */
+export function isTier(size: string | null | undefined): boolean {
+  return typeof size === 'string' && tierLongEdge(size) !== null;
+}
+
 /** Distance between two ratios, symmetric for portrait and landscape. */
 function ratioDistance(a: number, b: number): number {
   return Math.abs(Math.log(a) - Math.log(b));
@@ -74,12 +80,14 @@ export function fitImageShape(
   size: string | undefined,
   aspectRatio: string | undefined,
 ): FittedImageShape {
-  const asked: FittedImageShape = { size, aspectRatio: undefined, adjusted: false };
+  // Beside a pixel size the ratio says nothing new; beside a tier it is the shape.
+  const tierShape = isTier(size) ? aspectRatio : undefined;
+  const asked: FittedImageShape = { size, aspectRatio: tierShape, adjusted: false };
   const resolutions = catalog?.resolutions ?? [];
   if (resolutions.length === 0) return asked;
 
-  // A size the model lists verbatim needs no fitting.
-  if (size && resolutions.includes(size)) return asked;
+  // A size the model lists verbatim needs no fitting; a tier's shape still may.
+  if (size && resolutions.includes(size) && !tierShape) return asked;
 
   const dims = size ? parseDims(size) : null;
   const targetRatio = dims ? dims.width / dims.height : aspectRatio ? parseRatio(aspectRatio) : null;
@@ -103,7 +111,9 @@ export function fitImageShape(
   }
 
   // Tier models: the size names a tier, the shape rides in `aspect_ratio`.
-  const targetLongEdge = dims ? Math.max(dims.width, dims.height) : 1024;
+  const targetLongEdge = dims
+    ? Math.max(dims.width, dims.height)
+    : (size ? tierLongEdge(size) : null) ?? 1024;
   const tiers = resolutions
     .map((value) => ({ value, edge: tierLongEdge(value) }))
     .filter((entry): entry is { value: string; edge: number } => entry.edge !== null);
@@ -122,5 +132,5 @@ export function fitImageShape(
       ).value
     : undefined;
 
-  return { size: tier.value, aspectRatio: ratio, adjusted: true };
+  return { size: tier.value, aspectRatio: ratio, adjusted: tier.value !== size || ratio !== aspectRatio };
 }

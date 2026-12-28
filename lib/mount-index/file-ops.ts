@@ -65,7 +65,7 @@ import { reindexLinkGroupSiblings } from './link-groups';
 import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
 import { DEFAULT_DOCUMENT_POLICY, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
-import { hasMarkdownNameElsewhere, policyAsHardLink } from './hard-link-names';
+import { fileWithOneName, hasMarkdownNameElsewhere, policyAsHardLink } from './hard-link-names';
 import { getErrorMessage } from '@/lib/error-utils';
 
 // Re-exported so existing imports from '@/lib/mount-index/file-ops' keep
@@ -446,7 +446,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
   const destIsFs = isFilesystemMount(destMount);
   // The copy is no hard link of the source, nor has it the source's name.
   const writeCopy = async (bytes: Buffer, write: Omit<Parameters<typeof writeDestBytes>[3], 'closedAs'>): Promise<WrittenDest> => {
-    const closedAs = await policyOfSource(sourceRel, sourceInfo, bytes, sourceSha, destRel);
+    const closedAs = await policyOfSource(sourceMount, sourceRel, sourceInfo, bytes, sourceSha, destRel);
     return writeDestBytes(destMount, destRel, bytes, { ...write, closedAs });
   };
 
@@ -493,7 +493,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
     const destAbs = await prepareFsDestination(destMount, destRel);
     const sourceBytes = await fs.readFile(sourceAbs);
     sourceSha = sha256OfBuffer(sourceBytes);
-    const closedAs = await policyOfSource(sourceRel, sourceInfo, sourceBytes, sourceSha, destRel);
+    const closedAs = await policyOfSource(sourceMount, sourceRel, sourceInfo, sourceBytes, sourceSha, destRel);
     const undoClosure = await closeBeforeArrival(destMount, destRel, { sha256: sourceSha, sizeBytes: sourceBytes.length }, closedAs);
     try {
       await fs.copyFile(sourceAbs, destAbs, fsConstants.COPYFILE_FICLONE | fsConstants.COPYFILE_EXCL);
@@ -632,7 +632,7 @@ async function copyToMoveDestination(
   }
   const bytes = await readSourceBytes(sourceMount, sourceRel, sourceInfo);
   const sourceSha = sha256OfBuffer(bytes);
-  const closedAs = await policyOfSource(sourceRel, sourceInfo, bytes, sourceSha, destRel);
+  const closedAs = await policyOfSource(sourceMount, sourceRel, sourceInfo, bytes, sourceSha, destRel);
   const written = await writeDestBytes(destMount, destRel, bytes, {
     overwrite: false,
     createOnly: true,
@@ -645,10 +645,12 @@ async function copyToMoveDestination(
 /**
  * What closes the source of a copy, or of a move between stores:
  * `notes.txt` is closed because it is `notes.md` too, and the new file is not. The disk is asked,
- * as a conversion asks it, because the entry can be older than the file, or missing.
+ * as a conversion asks it, because the entry can be older than the file, or missing:
+ * a closed file that another program has just renamed has none under its new name.
  * Nothing is asked for a Markdown destination, where the text says it all.
  */
 async function policyOfSource(
+  sourceMount: DocMountPoint,
   sourceRel: string,
   { absolutePath, linkId, indexedPath, heldInDatabase }: SourceInfo,
   bytes: Buffer,
@@ -661,7 +663,8 @@ async function policyOfSource(
   const markdown = absolutePath && !heldInDatabase
     ? await hasMarkdownNameElsewhere(relativePath, { absolutePath, bytes, nlink: (await fs.stat(absolutePath)).nlink, entry })
     : 'no';
-  const policy = policyAsHardLink(relativePath, { bytes, sha256 }, entry, markdown);
+  const onDisk = absolutePath && !heldInDatabase ? { mountPointId: sourceMount.id, absolutePath } : null;
+  const policy = await policyAsHardLink(relativePath, { bytes, sha256, onDisk }, entry, markdown);
   logger.debug('Asked what closes a file that is moved or copied', { relativePath, indexed: entry !== null, ...policy });
   return policy;
 }
@@ -675,7 +678,7 @@ export async function closingPolicyOf(mountPointId: string, relativePath: string
   const rel = normaliseRelativePath(relativePath);
   const source = await sourceExistsOrThrow(store, rel);
   const bytes = await readSourceBytes(store, rel, source);
-  return policyOfSource(rel, source, bytes, sha256OfBuffer(bytes), destPath);
+  return policyOfSource(store, rel, source, bytes, sha256OfBuffer(bytes), destPath);
 }
 
 /**
@@ -691,7 +694,7 @@ export async function closeNewNameOf(
   const source = await sourceExistsOrThrow(store, rel);
   const bytes = await readSourceBytes(store, rel, source);
   const sha256 = sha256OfBuffer(bytes);
-  const closedAs = await policyOfSource(rel, source, bytes, sha256, destPath);
+  const closedAs = await policyOfSource(store, rel, source, bytes, sha256, destPath);
   return { closedAs, undo: await closeBeforeArrival(store, destPath, { sha256, sizeBytes: bytes.length }, closedAs) };
 }
 
@@ -781,10 +784,12 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     // Asked of a file with an entry too: the entry can be older than the file or
     // than a hard link of it, and a move to another disk leaves the other names behind.
     const sourceBytes = sourceIsSymlink ? null : await fs.readFile(sourceAbs);
-    const closedAs = sourceBytes ? await policyOfSource(sourceRel, sourceInfo, sourceBytes, sha256OfBuffer(sourceBytes), destRel) : undefined;
+    const closedAs = sourceBytes ? await policyOfSource(sourceMount, sourceRel, sourceInfo, sourceBytes, sha256OfBuffer(sourceBytes), destRel) : undefined;
     await beforeNameLeaves(sourceMount, sourceAbs);
     const undoClosure = await closeBeforeArrival(
       destMount, destRel, { sha256: sha256OfBuffer(sourceBytes ?? Buffer.alloc(0)), sizeBytes: sourceBytes?.length ?? 0 }, closedAs);
+    // A move to another disk is a copy, and the file here is then removed for good.
+    const onlyName = await fileWithOneName(sourceAbs);
     const moved = await moveFileOnDisk(sourceAbs, destAbs, { within: destMount.basePath }).catch(async (err: unknown) => {
       await undoClosure(destAbs);
       throw err;
@@ -805,6 +810,7 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
         sourceRelativePath: sourceInfo.indexedPath ?? sourceRel,
         destMountPointId: destMount.id,
         destRelativePath: destRel,
+        freed: moved === 'copied' ? onlyName ?? undefined : undefined,
       });
     }
     // A symbolic link that moved as a link gets no entry: scans skip links, and
@@ -1219,17 +1225,20 @@ async function deleteAtSource(
   if (isFilesystemMount(mp)) {
     const abs = await resolveFsEntry(mp, relativePath);
     await beforeNameLeaves(mp, abs);
+    // The file, when this removes it for good: the index then knows it was no rename by another program.
+    let freed = await fileWithOneName(abs) ?? undefined;
     try {
       await fs.unlink(abs);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      freed = undefined;
     }
     if (sourceInfo.linkId) {
       const indexedAt = sourceInfo.indexedPath ?? relativePath;
       logger.debug('Dropping the index entry of a file moved out of a folder-backed store', {
-        mountPointId: mp.id, relativePath, indexedAt,
+        mountPointId: mp.id, relativePath, indexedAt, freed: freed !== undefined,
       });
-      await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath: indexedAt } });
+      await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath: indexedAt }, freed });
     }
     return;
   }
@@ -1284,11 +1293,20 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
     });
   }
   const abs = isAnotherFile ? null : found;
+  // Read before the unlink: the folder watcher may drop the entry first, and the
+  // index is still to be told which file went (#1169).
+  const entryLink = isAnotherFile || sameStorePath(entryRel, relativePath)
+    ? null
+    : await repos.docMountFileLinks.findByMountPointAndPath(mp.id, entryRel);
+  const dropsEntryLink = entryLink !== null && entryLink.source !== 'database';
   if (abs !== null) await beforeNameLeaves(mp, abs);
+  // The file, when this removes it for good: not when its name was already gone, which says nothing of the file.
+  let freed = abs === null ? undefined : await fileWithOneName(abs) ?? undefined;
   try {
     if (abs !== null) await fs.unlink(abs);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    freed = undefined;
     if (!isUpload) await assertStoreFolderReachable(mp, relativePath);
   }
   if (isUpload) {
@@ -1296,17 +1314,13 @@ export async function deleteAtDest(mp: DocMountPoint, relativePath: string): Pro
     // child too: the job may put a file on disk at the path next (#1131).
     await changeFolderStoreIndex({ kind: 'upload-removed', linkId: link.id, file: { mountPointId: mp.id, relativePath } });
   } else if (link) {
-    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath } });
+    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath }, freed });
   }
-  const entryLink = isAnotherFile || sameStorePath(entryRel, relativePath)
-    ? null
-    : await repos.docMountFileLinks.findByMountPointAndPath(mp.id, entryRel);
-  const dropsEntryLink = entryLink !== null && entryLink.source !== 'database';
   if (dropsEntryLink) {
     logger.debug('Dropping the index entry of a file deleted through a linked folder', {
       mountPointId: mp.id, relativePath, indexedAt: entryRel,
     });
-    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath: entryRel } });
+    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: mp.id, relativePath: entryRel }, freed });
   }
   if (link || dropsEntryLink) refreshStatsUnwatched(mp.id);
   return abs === null ? 'upload-only' : 'path-cleared';
@@ -1373,12 +1387,15 @@ export async function updateLinkLocation(input: {
   sourceRelativePath: string;
   destMountPointId: string;
   destRelativePath: string;
+  /** The file at the old path, when the move was a copy that removed it for good (`fileWithOneName`). */
+  freed?: string;
 }): Promise<void> {
   await changeFolderStoreIndex({
     kind: 'file-moved',
     linkId: input.linkId,
     from: { mountPointId: input.sourceMountPointId, relativePath: input.sourceRelativePath },
     to: { mountPointId: input.destMountPointId, relativePath: input.destRelativePath },
+    freed: input.freed,
   });
 }
 

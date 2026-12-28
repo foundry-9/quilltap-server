@@ -24,7 +24,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { resolveOrientation, type ResolvedOrientation } from './orientation';
+import { isResolutionTier, resolveOrientation, type ResolvedOrientation } from './orientation';
 import {
   capLoras,
   joinLoraTriggerPhrases,
@@ -223,8 +223,11 @@ export function buildImageGenParams(
   if (orientation) {
     resolvedOrientation = resolveOrientation(provider, model, orientation);
     // Orientation outranks any raw size/aspectRatio that arrived above: the
-    // caller asked for a shape, not for a string.
-    if (resolvedOrientation.params.size) {
+    // caller asked for a shape, not for a string. A resolution tier is no
+    // shape, so where the plugin can take the shape as a ratio, the tier stays.
+    if (resolvedOrientation.tierAspectRatio && isResolutionTier(params.size)) {
+      params.aspectRatio = resolvedOrientation.tierAspectRatio;
+    } else if (resolvedOrientation.params.size) {
       params.size = resolvedOrientation.params.size;
     }
     if (resolvedOrientation.params.aspectRatio) {

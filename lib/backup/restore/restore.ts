@@ -89,7 +89,8 @@ import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
 import { soleWriterSeats } from '@/migrations/lib/annotation-seats';
 import { hasMissingFolderRefs, repairMissingFolderRefs } from '@/migrations/lib/missing-folder-refs';
-import { closeHeldMarkdownByFrontmatter } from '@/migrations/lib/held-markdown-policy';
+import { closeHeldMarkdownByFrontmatter, closeHeldTextByFrontmatter } from '@/migrations/lib/held-markdown-policy';
+import { backupPredatesOtherTextPass } from './other-text-pass';
 import { invalidateAll } from '@/lib/mount-index/mount-chunk-cache';
 import { convertWrittenSvgBlobs, svgConversionWarning } from '@/lib/mount-index/svg-blob-conversion';
 import { reconcileStoreNames } from '@/lib/mount-index/reconcile-store-names';
@@ -98,6 +99,22 @@ import type { Character } from '@/lib/schemas/types';
 import { isRetiredChatEventType } from '@/lib/schemas/types';
 
 const moduleLogger = logger.child({ module: 'backup:restore-service' });
+
+/**
+ * The ids of every store file link the instance holds now, or null when they
+ * cannot be listed: that is not "none were here", and a caller that would read
+ * every link but these must not take it so.
+ */
+function storeLinkIdsNow(): Set<string> | null {
+  try {
+    const db = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
+    if (!db) return null;
+    return new Set((db.prepare('SELECT id FROM doc_mount_file_links').all() as Array<{ id: string }>).map((row) => row.id));
+  } catch (error) {
+    moduleLogger.warn('Could not list the store files held before the restore', { error: getErrorMessage(error) });
+    return null;
+  }
+}
 
 /**
  * The bytes of an older backup's `files.json` row whose bytes are in no store
@@ -215,6 +232,12 @@ export async function restore(
         keepArchivedCharacterBundles: options.keepArchivedCharacterBundles !== false,
       });
     }
+
+    // The store files this instance holds before anything is restored (none after
+    // the wipe of a replace). Step 22q-bis reads only the ones written from here on.
+    // After a replace the wipe has just run, and whatever is there afterwards is the
+    // restore's; beside what is here, a list that could not be made leaves the pass unmade.
+    const linksBeforeRestore = storeLinkIdsNow() ?? (mode === 'replace' ? new Set<string>() : null);
 
     // For new-account mode, remap all UUIDs
     let wardrobeImagePointerFixes: WardrobeImagePointerFix[] = [];
@@ -1708,6 +1731,48 @@ export async function restore(
     ]);
     const svgWarning = svgConversionWarning(svgs.failed);
     if (svgWarning) warnings.push(svgWarning);
+
+    // 22q-bis. What characters may do with the text files that are not Markdown.
+    // One that was a closed Markdown file is closed only by its flags, and a
+    // backup made before 5.0.6 can hold it open though its own text closes it
+    // (`backupPredatesOtherTextPass`). The start-up pass that read those files has
+    // run here already and does not run again, so it runs now, after the last
+    // step that writes a store file, over the files this restore wrote and no
+    // others: what was here before is open or closed by the rule of today. It
+    // only ever closes a flag.
+    try {
+      const mountIndexDb = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
+      const backupVersion = parsedData.manifest?.appVersion;
+      if (!mountIndexDb) {
+        moduleLogger.debug('No mount index to check restored text files in');
+      } else if (!backupPredatesOtherTextPass(backupVersion)) {
+        moduleLogger.debug('The backup was made after text files were read for their frontmatter; they are left as it held them', { backupVersion });
+      } else if (linksBeforeRestore === null) {
+        warnings.push('The restored text files could not be checked to see what characters may do with them, because the files already here could not be listed; they kept the setting in the backup');
+        moduleLogger.warn('Left restored text files unread for their frontmatter: the links held before the restore could not be listed');
+      } else {
+        const text = await closeHeldTextByFrontmatter(mountIndexDb, {
+          stampUpdatedAt: false,
+          inScope: (linkId) => !linksBeforeRestore.has(linkId),
+          onSkipped: (link, error) =>
+            moduleLogger.warn('Could not read the frontmatter of a restored text file', { ...link, error: getErrorMessage(error) }),
+          onUnread: (link, reason) => moduleLogger.warn('Could not look at a restored text file, and the index holds no text of it', { ...link, reason }),
+          // At `warn`: the person is told to look here, whatever the log level.
+          onClosed: (link) => moduleLogger.warn('Closed a restored text file to characters, as its own frontmatter asks', link),
+        });
+        if (text.closed > 0) {
+          invalidateAll();
+          warnings.push(`${text.closed} text file(s) that begin with "character_read: false" or "character_write: false" were closed to characters; the backup held them open. Each is named in the log`);
+        }
+        moduleLogger.info('Checked restored text files for the access their frontmatter allows', { ...text, backupVersion: backupVersion ?? null });
+        if (text.skipped + text.unread > 0) {
+          warnings.push(`${text.skipped + text.unread} text file(s) could not be read to see what characters may do with them, so they kept the setting in the backup`);
+        }
+      }
+    } catch (error) {
+      warnings.push(`Failed to check what characters may do with the restored text files: ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to check restored text files for the access their frontmatter allows', { error });
+    }
 
     // 23. NPM plugins. A restore never installs plugin code: the backup's
     // plugins/npm/ directory is left in the archive, and the operator is told

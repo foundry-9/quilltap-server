@@ -42,9 +42,10 @@
  * Qwen Image 2.1, Krea 3, Anima, MOSS Image, P-H3, FLUX.3 Klein and MiniMax H3
  * turned the name down as not an HTTPS file link, which is the links-only rule
  * below. Flux 2 Klein, Flux 2 Klein Base, Krea V2 Turbo and the `weights` and
- * `url` families failed on the name only when fetching it. No picture was made
- * with a real adapter, and a dead link comes back as a 400 that speaks of
- * "input images". The studio gives the `weights` pair
+ * `url` families failed on the name only when fetching it. A dead link comes back
+ * as a 400 that speaks of "input images". Qwen Image 2.1 was also given a real
+ * adapter: at one seed, strength 0 twice made the same file and strength 1 a
+ * different picture. No other family has had a picture made with one. The studio gives the `weights` pair
  * no strength range, and calls the source of the `weights` and `url` families
  * only a URL; their ranges and the HuggingFace `owner/model-name` source are
  * older than this reading. The listing agrees where it says
