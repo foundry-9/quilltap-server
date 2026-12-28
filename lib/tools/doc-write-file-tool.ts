@@ -49,7 +49,9 @@ export const docWriteFileToolInputSchema = z.object({
     .boolean()
     .describe('Set true only for a deliberate full rewrite that makes an existing file much shorter. Without it, a write that drops more than half of an existing file\'s bytes and more than 20 of its lines is refused and nothing is written.')
     .optional(),
-}).refine((d) => Boolean(d.uri || d.path), 'Provide either a `uri` or a `path`.');
+}).refine((d) => Boolean(d.uri || d.path), 'Provide either a `uri` or a `path`.')
+  // `z.unknown()` accepts a missing key, and any value but that one may be JSON.
+  .refine((d) => d.content !== undefined, { path: ['content'], error: 'Required' });
 
 /**
  * Input parameters for the doc-write-file tool

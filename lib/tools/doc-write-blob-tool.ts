@@ -32,10 +32,12 @@ export const docWriteBlobToolInputSchema = z.object({
     .describe('Base64-encoded bytes of the asset to upload.'),
   original_filename: z
     .string()
-    .describe('Original filename as the user provided it. Preserved as metadata.'),
+    .describe('Original filename as the user provided it. Preserved as metadata.')
+    .optional(),
   mime_type: z
     .string()
-    .describe('MIME type of the uploaded bytes (e.g. image/png, image/jpeg).'),
+    .describe('MIME type of the uploaded bytes (e.g. image/png, image/jpeg).')
+    .optional(),
   description: z
     .string()
     .describe('Optional human-authored description / transcript of the asset. Consumed by the embedding pipeline so the blob becomes searchable.')

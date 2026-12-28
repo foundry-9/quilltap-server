@@ -16,14 +16,14 @@
  */
 
 import packageJson from '@/package.json';
-import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
   SELF_INVENTORY_SECTIONS,
   SelfInventoryToolOutput,
-  validateSelfInventoryInput,
+  selfInventoryToolInputSchema,
   type SelfInventorySection,
 } from '../self-inventory-tool';
+import { parseToolInput } from '../parse-tool-input';
 import { toolFailureText } from '@/lib/tool-failure';
 import {
   HIGH_IMPORTANCE_THRESHOLD,
@@ -50,9 +50,7 @@ import { buildHoldingsSection, resolveHoldingsIncludedParts } from './self-inven
 export { formatSelfInventoryResults } from './self-inventory/formatters';
 export type { SelfInventoryToolContext } from './self-inventory/helpers';
 
-function resolveRequestedSections(input: unknown): Set<SelfInventorySection> {
-  const parsed = input as { sections?: SelfInventorySection[] } | null | undefined;
-  const requested = parsed?.sections;
+function resolveRequestedSections(requested: SelfInventorySection[] | undefined): Set<SelfInventorySection> {
   if (!requested || requested.length === 0) {
     return new Set(SELF_INVENTORY_SECTIONS);
   }
@@ -63,15 +61,17 @@ export async function executeSelfInventoryTool(
   input: unknown,
   context: SelfInventoryToolContext
 ): Promise<SelfInventoryToolOutput> {
-  const parsed = validateSelfInventoryInput(input);
-  if (!parsed) {
-    logger.warn('self_inventory: invalid input', {
-      context: 'self-inventory-handler',
-      userId: context.userId,
-    });
+  const parsed = parseToolInput(selfInventoryToolInputSchema, 'self_inventory', input);
+  if (parsed.kind === 'refused') {
+    return {
+      success: false,
+      quilltapVersion: packageJson.version,
+      characterId: context.characterId,
+      characterName: '',
+      error: parsed.reason,
+    };
   }
-
-  const requested = resolveRequestedSections(parsed ?? input);
+  const requested = resolveRequestedSections(parsed.input.sections);
 
   if (!context.characterId) {
     return {
@@ -102,9 +102,7 @@ export async function executeSelfInventoryTool(
     characterName: character.name,
   };
 
-  const includeAutomaticImages = Boolean(
-    (parsed ?? (input as { includeAutomaticImages?: boolean } | null | undefined))?.includeAutomaticImages
-  );
+  const includeAutomaticImages = parsed.input.includeAutomaticImages ?? false;
 
   const vaultParts = resolveVaultIncludedParts(requested);
   if (vaultParts) {

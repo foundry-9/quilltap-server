@@ -3,8 +3,8 @@
  * call is malformed, and what they do when the file's punctuation is curlier
  * than the caller's find text.
  *
- * Bug 108: the dispatcher hands a handler its RAW input when the Zod parse
- * fails, so a call that omitted `find` used to reach the matcher as `undefined`,
+ * Bug 108: the dispatcher used to hand a handler its RAW input when the Zod
+ * parse failed, so a call that omitted `find` reached the matcher as `undefined`,
  * match nothing, and be reported as *"Text not found in file… use the exact
  * text from your most recent read"* — advice that cannot work, for a fault that
  * is not in the file. A model reading it re-reads and repeats the same
@@ -195,8 +195,7 @@ describe('doc_str_replace / doc_insert_text — malformed calls and typographic 
     );
 
     expect(res.success).toBe(false);
-    expect(res.error).toContain('`find`');
-    expect(res.error).toContain('missing');
+    expect(res.error).toContain('"find" is required');
     // The sentence that sent the model back to re-read must not appear.
     expect(res.error).not.toContain('Text not found');
     expect(mockWrite).not.toHaveBeenCalled();
@@ -223,7 +222,7 @@ describe('doc_str_replace / doc_insert_text — malformed calls and typographic 
     );
 
     expect(res.success).toBe(false);
-    expect(res.error).toContain('`replace`');
+    expect(res.error).toContain('"replace" is required');
     expect(mockWrite).not.toHaveBeenCalled();
   });
 
@@ -246,7 +245,7 @@ describe('doc_str_replace / doc_insert_text — malformed calls and typographic 
     );
 
     expect(res.success).toBe(false);
-    expect(res.error).toContain('`position`');
+    expect(res.error).toContain('"position" is required');
     expect(res.error).not.toContain('Cannot read properties');
     expect(mockWrite).not.toHaveBeenCalled();
   });

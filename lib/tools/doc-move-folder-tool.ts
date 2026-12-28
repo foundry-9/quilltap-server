@@ -19,9 +19,9 @@ export const docMoveFolderToolInputSchema = z.object({
     .describe('A qtap:// URI addressing the target, e.g. "qtap://self/Notes/today.md". When provided, it supersedes scope/mount_point/path.')
     .optional(),
   scope: z
-    .enum(['document_store'])
+    .enum(['document_store', 'project', 'general'])
     .default('document_store')
-    .describe('The folder scope. Only "document_store" is supported for folder operations.')
+    .describe('The folder scope, as for doc_move_file.')
     .optional(),
   mount_point: z
     .string()

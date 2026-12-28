@@ -30,12 +30,16 @@ export const docReadFileToolInputSchema = z.object({
     .string()
     .describe('Relative path to the file within the selected scope.')
     .optional(),
-  offset: llmNumber(
-    z
-      .number()
-      .int()
-      .min(1)
-      .describe('Start line number (1-based) for pagination. Default is 1.')
+  // A model that counts lines from 0 asks for the start of the file.
+  offset: z.preprocess(
+    (value) => (value === 0 || value === '0' ? 1 : value),
+    llmNumber(
+      z
+        .number()
+        .int()
+        .min(1)
+        .describe('Start line number (1-based) for pagination. Default is 1.')
+    )
   )
     .optional(),
   limit: llmNumber(

@@ -583,9 +583,11 @@ exports[`tool definitions: derived OpenAI parameters docMoveFolder: parameters s
     },
     "scope": {
       "default": "document_store",
-      "description": "The folder scope. Only "document_store" is supported for folder operations.",
+      "description": "The folder scope, as for doc_move_file.",
       "enum": [
         "document_store",
+        "project",
+        "general",
       ],
       "type": "string",
     },
@@ -985,8 +987,6 @@ exports[`tool definitions: derived OpenAI parameters docWriteBlob: parameters sn
   },
   "required": [
     "data_base64",
-    "original_filename",
-    "mime_type",
   ],
   "type": "object",
 }

@@ -87,7 +87,8 @@ const cases: NumericFieldCase[] = [
     base: { path: 'Notes/today.md' },
     quoted: '2',
     expected: 2,
-    outOfBounds: '0',
+    // 0 is the start of the file to a model that counts lines from 0.
+    outOfBounds: '-1',
   },
   {
     name: 'doc_read_file.limit',

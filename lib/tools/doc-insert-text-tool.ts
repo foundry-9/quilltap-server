@@ -28,8 +28,9 @@ const docInsertTextPositionSchema = z
   })
   .refine(
     (obj) => {
-      const definedKeys = Object.keys(obj).filter((k) => obj[k as keyof typeof obj] !== undefined);
-      return definedKeys.length === 1;
+      // An empty anchor marks no place: models fill in the two they are not using.
+      const givenKeys = Object.keys(obj).filter((k) => Boolean(obj[k as keyof typeof obj]));
+      return givenKeys.length === 1;
     },
     'Must specify exactly one of: before, after, or at'
   );

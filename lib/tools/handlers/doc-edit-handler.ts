@@ -18,6 +18,8 @@
  * @module tools/handlers/doc-edit-handler
  */
 
+import type { z } from 'zod';
+
 import { PathResolutionError } from '@/lib/doc-edit';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 
@@ -61,32 +63,33 @@ import {
   handleDescribeImage,
 } from './doc-edit/photo-handlers';
 
-import { validateDocReadFileInput } from '../doc-read-file-tool';
-import { validateDocWriteFileInput } from '../doc-write-file-tool';
-import { validateDocStrReplaceInput } from '../doc-str-replace-tool';
-import { validateDocInsertTextInput } from '../doc-insert-text-tool';
-import { validateDocGrepInput } from '../doc-grep-tool';
-import { validateDocListFilesInput } from '../doc-list-files-tool';
-import { validateDocReadFrontmatterInput } from '../doc-read-frontmatter-tool';
-import { validateDocUpdateFrontmatterInput } from '../doc-update-frontmatter-tool';
-import { validateDocReadHeadingInput } from '../doc-read-heading-tool';
-import { validateDocUpdateHeadingInput } from '../doc-update-heading-tool';
-import { validateDocMoveFileInput } from '../doc-move-file-tool';
-import { validateDocCopyFileInput } from '../doc-copy-file-tool';
-import { validateDocDeleteFileInput } from '../doc-delete-file-tool';
-import { validateDocCreateFolderInput } from '../doc-create-folder-tool';
-import { validateDocDeleteFolderInput } from '../doc-delete-folder-tool';
-import { validateDocMoveFolderInput } from '../doc-move-folder-tool';
-import { validateDocOpenDocumentInput } from '../doc-open-document-tool';
-import { validateDocFocusInput } from '../doc-focus-tool';
-import { validateDocWriteBlobInput } from '../doc-write-blob-tool';
-import { validateDocReadBlobInput } from '../doc-read-blob-tool';
-import { validateDocListBlobsInput } from '../doc-list-blobs-tool';
-import { validateDocDeleteBlobInput } from '../doc-delete-blob-tool';
-import { validateKeepImageInput } from '../keep-image-tool';
-import { validateListImagesInput } from '../list-images-tool';
-import { validateShowImageInput } from '../show-image-tool';
-import { validateDescribeImageInput } from '../describe-image-tool';
+import { docReadFileToolInputSchema } from '../doc-read-file-tool';
+import { docWriteFileToolInputSchema } from '../doc-write-file-tool';
+import { docStrReplaceToolInputSchema } from '../doc-str-replace-tool';
+import { docInsertTextToolInputSchema } from '../doc-insert-text-tool';
+import { docGrepToolInputSchema } from '../doc-grep-tool';
+import { docListFilesToolInputSchema } from '../doc-list-files-tool';
+import { docReadFrontmatterToolInputSchema } from '../doc-read-frontmatter-tool';
+import { docUpdateFrontmatterToolInputSchema } from '../doc-update-frontmatter-tool';
+import { docReadHeadingToolInputSchema } from '../doc-read-heading-tool';
+import { docUpdateHeadingToolInputSchema } from '../doc-update-heading-tool';
+import { docMoveFileToolInputSchema } from '../doc-move-file-tool';
+import { docCopyFileToolInputSchema } from '../doc-copy-file-tool';
+import { docDeleteFileToolInputSchema } from '../doc-delete-file-tool';
+import { docCreateFolderToolInputSchema } from '../doc-create-folder-tool';
+import { docDeleteFolderToolInputSchema } from '../doc-delete-folder-tool';
+import { docMoveFolderToolInputSchema } from '../doc-move-folder-tool';
+import { docOpenDocumentToolInputSchema } from '../doc-open-document-tool';
+import { docFocusToolInputSchema } from '../doc-focus-tool';
+import { docWriteBlobToolInputSchema } from '../doc-write-blob-tool';
+import { docReadBlobToolInputSchema } from '../doc-read-blob-tool';
+import { docListBlobsToolInputSchema } from '../doc-list-blobs-tool';
+import { docDeleteBlobToolInputSchema } from '../doc-delete-blob-tool';
+import { keepImageToolInputSchema } from '../keep-image-tool';
+import { listImagesToolInputSchema } from '../list-images-tool';
+import { showImageToolInputSchema } from '../show-image-tool';
+import { describeImageToolInputSchema } from '../describe-image-tool';
+import { parseToolInput } from '../parse-tool-input';
 import { FrontmatterUnreadableError } from '@/lib/doc-edit/markdown-parser';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -106,22 +109,30 @@ export interface DocEditToolResult {
 }
 
 /**
- * One registered doc-edit tool: its Zod-backed validator and the handler that
- * consumes the parsed input. The generic is erased at the registry boundary
- * (see {@link defineDocEditTool}) so tools with different input types can
- * share one table; the pairing is type-checked where each entry is built.
+ * One registered doc-edit tool: parse the call's raw arguments, then run the
+ * handler on the parsed input, or refuse the call.
  */
-interface DocEditTool {
-  validate: (input: unknown) => unknown | null;
-  handle: (input: never, context: DocEditToolContext) => Promise<DocEditToolResult>;
-}
+type DocEditTool = (
+  toolName: string,
+  rawInput: unknown,
+  context: DocEditToolContext,
+) => Promise<DocEditToolResult>;
 
-/** Pair a validator with its handler, checking that their input types agree. */
-function defineDocEditTool<I>(
-  validate: (input: unknown) => I | null,
-  handle: (input: I, context: DocEditToolContext) => Promise<DocEditToolResult>,
+/**
+ * Pair a tool's input schema with its handler, checking that the handler takes
+ * what the schema gives. The handler is reachable only through the parse.
+ */
+function defineDocEditTool<S extends z.ZodType>(
+  schema: S,
+  handle: (input: z.output<S>, context: DocEditToolContext) => Promise<DocEditToolResult>,
 ): DocEditTool {
-  return { validate, handle: handle as DocEditTool['handle'] };
+  return async (toolName, rawInput, context) => {
+    const parsed = parseToolInput(schema, toolName, rawInput);
+    if (parsed.kind === 'refused') {
+      return { success: false, error: parsed.reason, formattedText: `Error: ${parsed.reason}` };
+    }
+    return handle(parsed.input, context);
+  };
 }
 
 /**
@@ -129,32 +140,32 @@ function defineDocEditTool<I>(
  * single source of truth for both {@link DOC_EDIT_TOOL_NAMES} and dispatch.
  */
 const DOC_EDIT_TOOLS: Record<string, DocEditTool> = {
-  doc_read_file: defineDocEditTool(validateDocReadFileInput, handleReadFile),
-  doc_write_file: defineDocEditTool(validateDocWriteFileInput, handleWriteFile),
-  doc_str_replace: defineDocEditTool(validateDocStrReplaceInput, handleStrReplace),
-  doc_insert_text: defineDocEditTool(validateDocInsertTextInput, handleInsertText),
-  doc_grep: defineDocEditTool(validateDocGrepInput, handleGrep),
-  doc_list_files: defineDocEditTool(validateDocListFilesInput, handleListFiles),
-  doc_read_frontmatter: defineDocEditTool(validateDocReadFrontmatterInput, handleReadFrontmatter),
-  doc_update_frontmatter: defineDocEditTool(validateDocUpdateFrontmatterInput, handleUpdateFrontmatter),
-  doc_read_heading: defineDocEditTool(validateDocReadHeadingInput, handleReadHeading),
-  doc_update_heading: defineDocEditTool(validateDocUpdateHeadingInput, handleUpdateHeading),
-  doc_move_file: defineDocEditTool(validateDocMoveFileInput, handleMoveFile),
-  doc_copy_file: defineDocEditTool(validateDocCopyFileInput, handleCopyFile),
-  doc_delete_file: defineDocEditTool(validateDocDeleteFileInput, handleDeleteFile),
-  doc_create_folder: defineDocEditTool(validateDocCreateFolderInput, handleCreateFolder),
-  doc_delete_folder: defineDocEditTool(validateDocDeleteFolderInput, handleDeleteFolder),
-  doc_move_folder: defineDocEditTool(validateDocMoveFolderInput, handleMoveFolder),
-  doc_open_document: defineDocEditTool(validateDocOpenDocumentInput, handleOpenDocument),
-  doc_focus: defineDocEditTool(validateDocFocusInput, handleDocFocus),
-  doc_write_blob: defineDocEditTool(validateDocWriteBlobInput, handleWriteBlob),
-  doc_read_blob: defineDocEditTool(validateDocReadBlobInput, handleReadBlob),
-  doc_list_blobs: defineDocEditTool(validateDocListBlobsInput, handleListBlobs),
-  doc_delete_blob: defineDocEditTool(validateDocDeleteBlobInput, handleDeleteBlob),
-  keep_image: defineDocEditTool(validateKeepImageInput, handleKeepImage),
-  list_images: defineDocEditTool(validateListImagesInput, handleListImages),
-  show_image: defineDocEditTool(validateShowImageInput, handleShowImage),
-  describe_image: defineDocEditTool(validateDescribeImageInput, handleDescribeImage),
+  doc_read_file: defineDocEditTool(docReadFileToolInputSchema, handleReadFile),
+  doc_write_file: defineDocEditTool(docWriteFileToolInputSchema, handleWriteFile),
+  doc_str_replace: defineDocEditTool(docStrReplaceToolInputSchema, handleStrReplace),
+  doc_insert_text: defineDocEditTool(docInsertTextToolInputSchema, handleInsertText),
+  doc_grep: defineDocEditTool(docGrepToolInputSchema, handleGrep),
+  doc_list_files: defineDocEditTool(docListFilesToolInputSchema, handleListFiles),
+  doc_read_frontmatter: defineDocEditTool(docReadFrontmatterToolInputSchema, handleReadFrontmatter),
+  doc_update_frontmatter: defineDocEditTool(docUpdateFrontmatterToolInputSchema, handleUpdateFrontmatter),
+  doc_read_heading: defineDocEditTool(docReadHeadingToolInputSchema, handleReadHeading),
+  doc_update_heading: defineDocEditTool(docUpdateHeadingToolInputSchema, handleUpdateHeading),
+  doc_move_file: defineDocEditTool(docMoveFileToolInputSchema, handleMoveFile),
+  doc_copy_file: defineDocEditTool(docCopyFileToolInputSchema, handleCopyFile),
+  doc_delete_file: defineDocEditTool(docDeleteFileToolInputSchema, handleDeleteFile),
+  doc_create_folder: defineDocEditTool(docCreateFolderToolInputSchema, handleCreateFolder),
+  doc_delete_folder: defineDocEditTool(docDeleteFolderToolInputSchema, handleDeleteFolder),
+  doc_move_folder: defineDocEditTool(docMoveFolderToolInputSchema, handleMoveFolder),
+  doc_open_document: defineDocEditTool(docOpenDocumentToolInputSchema, handleOpenDocument),
+  doc_focus: defineDocEditTool(docFocusToolInputSchema, handleDocFocus),
+  doc_write_blob: defineDocEditTool(docWriteBlobToolInputSchema, handleWriteBlob),
+  doc_read_blob: defineDocEditTool(docReadBlobToolInputSchema, handleReadBlob),
+  doc_list_blobs: defineDocEditTool(docListBlobsToolInputSchema, handleListBlobs),
+  doc_delete_blob: defineDocEditTool(docDeleteBlobToolInputSchema, handleDeleteBlob),
+  keep_image: defineDocEditTool(keepImageToolInputSchema, handleKeepImage),
+  list_images: defineDocEditTool(listImagesToolInputSchema, handleListImages),
+  show_image: defineDocEditTool(showImageToolInputSchema, handleShowImage),
+  describe_image: defineDocEditTool(describeImageToolInputSchema, handleDescribeImage),
 };
 
 export const DOC_EDIT_TOOL_NAMES = new Set(Object.keys(DOC_EDIT_TOOLS));
@@ -167,7 +178,8 @@ export function isDocEditTool(name: string): boolean {
 }
 
 /**
- * Execute a doc-edit tool call.
+ * Execute a doc-edit tool call. A call whose arguments do not fit the tool's
+ * schema is refused before its handler runs ({@link parseToolInput}).
  */
 export async function executeDocEditTool(
   toolName: string,
@@ -175,12 +187,6 @@ export async function executeDocEditTool(
   context: DocEditToolContext
 ): Promise<DocEditToolResult> {
 
-  // Each tool's schema runs first so the handler sees the PARSED input —
-  // defaults materialized and llmNumber's quoted-number coercions in effect.
-  // On a failed parse the raw input passes through unchanged: the handlers'
-  // own lenient per-field checks still produce their friendlier errors, and
-  // pre-schema flows (e.g. a qtap:// uri standing in for path) keep working
-  // exactly as before.
   try {
     const tool = Object.prototype.hasOwnProperty.call(DOC_EDIT_TOOLS, toolName)
       ? DOC_EDIT_TOOLS[toolName]
@@ -188,7 +194,7 @@ export async function executeDocEditTool(
     if (!tool) {
       return { success: false, error: `Unknown doc-edit tool: ${toolName}` };
     }
-    return await tool.handle((tool.validate(input) ?? input) as never, context);
+    return await tool(toolName, input, context);
   } catch (error) {
     if (error instanceof PathResolutionError) {
       logger.warn('Path resolution error in doc-edit tool', {

@@ -128,6 +128,18 @@ const baseContext = {
   characterId: 'char-1',
 }
 
+describe('self-inventory arguments that do not fit the schema', () => {
+  it('refuses the call and names the field, instead of answering an empty report', async () => {
+    const context = { userId: 'user-1', chatId: 'chat-1', characterId: 'char-1' }
+    for (const input of [{ sections: 'memory' }, { sections: ['memories'] }]) {
+      const output = await executeSelfInventoryTool(input, context)
+      expect(output.success).toBe(false)
+      expect(output.error).toContain('Invalid arguments for self_inventory: "sections')
+    }
+    expect(mockRepos.characters.findById).not.toHaveBeenCalled()
+  })
+})
+
 describe('self-inventory quilltap sub-sections', () => {
   beforeEach(() => {
     jest.clearAllMocks()

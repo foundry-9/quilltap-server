@@ -212,6 +212,10 @@ Check that the chat is in a project, that the project has a linked store, and th
 
 The text must match exactly once. Ask the character to read the file again and include more surrounding text. If the file changed since it was read, a fresh read helps.
 
+### A tool says "Invalid arguments"
+
+The model left out something the tool needs, or sent it in the wrong form. The tool did not run, so nothing was read or changed. The message names what to correct, and the character usually tries again by itself. If it does not, ask it to repeat the change. If this happens often, try a different model.
+
 ### A write was rejected for an out-of-date modification time
 
 The file changed after the character read it, or while the character was writing it, perhaps because you edited it. Ask it to read the file again and repeat the change.

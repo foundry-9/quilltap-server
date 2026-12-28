@@ -1,6 +1,6 @@
 # Refactor 5.1: How a reply ended, and one tool loop (S12)
 
-**Status:** Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of the work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). Every model answer says how it ended, and its text cannot be used as a whole answer until that has been judged. Model JSON is read against a schema. The five tool loops become one. Every tool call is parsed and refused in one place, and a tool can say "done, but a later step failed". An autonomous room's limits are counted from usage accounting instead of the optional LLM log.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S12.P1 has landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of the work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). Every model answer says how it ended, and its text cannot be used as a whole answer until that has been judged. Model JSON is read against a schema. The five tool loops become one. Every tool call is parsed and refused in one place, and a tool can say "done, but a later step failed". An autonomous room's limits are counted from usage accounting instead of the optional LLM log.
 
 Line numbers drift, so this spec names files and symbols. Find each site by name before editing. Counts were taken on 2026-12-28 with `ggrep` over `lib` and `server`, leaving out `__tests__`; the pattern is given beside each.
 
@@ -91,7 +91,7 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 
 | Id | Sev. | Title | Site | State | Phase |
 |---|---|---|---|---|---|
-| L218 | high | A document tool call with invalid arguments runs anyway | `lib/tools/handlers/doc-edit-handler.ts` `executeDocEditTool` | traced; the pure functions were run | P1 |
+| L218 (#1185) | high | A document tool call with invalid arguments runs anyway | `lib/tools/handlers/doc-edit-handler.ts` `executeDocEditTool` | traced; the pure functions were run | P1 |
 | L219 | high | Memory extraction treats a cut-off or unreadable answer as a finished pass | `lib/memory/extraction/parse.ts` `parseJsonItems`; `run.ts` `wasLost` | traced | P37 |
 | L220 | high | OpenRouter: an error sent partway through a reply is ignored | `plugins/dist/qtap-plugin-openrouter/provider.ts` `streamViaChatCompletions`, `sendViaChatCompletions` | traced | P5 |
 | L221 | high | A room's token, spend and daily limits never apply while the LLM log is off or unreadable | `lib/background-jobs/handlers/autonomous-room-turn.ts` | traced | P36 |
@@ -835,6 +835,28 @@ P36, P37, P1, P2 and P4 go first: they close high-severity items and need nothin
 
 ## 9. Outcome
 
-Nothing has landed yet.
+### S12.P1 — 2026-12-28
+
+L218 was reproduced in all its forms and is fixed. Nothing was struck.
+
+Landed as planned: `parseToolInput(schema, name, raw)` (`lib/tools/parse-tool-input.ts`), and a table in `doc-edit-handler.ts` whose 26 entries hold the schema. A handler can be reached only through the parse, so `?? input` and `as never` are gone. A refusal names up to five fields.
+
+The 26 schemas were read against their handlers. Widened, because the handler took the form on purpose and the schema refused it:
+
+- `doc_move_folder`: the scopes `project` and `general`.
+- `doc_write_blob`: `original_filename` and `mime_type` may be left out; the store takes the name from the path and the type from its extension.
+- `doc_read_file`: an `offset` of 0 is the first line.
+- `doc_insert_text`: an empty `before` or `after` is not a place, so one place beside two blanks is accepted.
+
+Narrowed: `doc_write_file` requires `content`. `z.unknown()` accepts a missing key, and a `.json` file then got nothing useful written to it. A `null` given as the content of a `.json` file is still written.
+
+Departures:
+
+- An empty string given for an optional field whose schema refuses it is dropped as a `null` is. The plan named only `null`. Such calls ran before, on the raw arguments, and would now have been refused.
+- `self_inventory` had the same fallback (`parsed ?? input`) and goes through the door too. S12.P34 still converts it.
+- Two definitions sent with a tool list changed with their schemas (`doc_move_folder`, `doc_write_blob`), and with them two snapshots. Neither tool is offered to a model.
+- A gate came early: `__tests__/unit/lib/tools/parse-tool-input.test.ts` fails on a parse that falls back to the raw arguments. The gate of P31 covers more and can replace it.
+
+Left for P31: `computedToolEffect` parses the raw arguments, blanks included, so `doc_open_document` with `create: null` counts as a write when its effect is judged. That is the stricter reading, as before. The `validate*Input` functions stay until P32, as planned.
 
 **High-severity items and early guards.** L218, L222 and L223 (P1, P4, P2) and L220 (P5) need nothing built. L219 and L221 were behind larger phases and were split: P37 and P36 are the guards, and P18 and P8 keep the rest. No high item of this spec waits for a foundation.

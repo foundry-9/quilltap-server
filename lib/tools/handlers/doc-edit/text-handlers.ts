@@ -653,24 +653,13 @@ export async function handleStrReplace(
     return { success: false, error: 'A `path` or a `uri` is required.' };
   }
 
-  // The arguments themselves, before the file is opened. The dispatcher hands
-  // a handler its RAW input when the schema parse fails (see doc-edit-handler),
-  // so a call that simply omitted `find` arrives here with it undefined — and
-  // an undefined needle matches nothing, which the matcher would report as
-  // "text not found" and the model would read as *its text* being stale. It
-  // then re-reads and repeats the identical malformed call. Say what is
-  // actually wrong instead (bug 108).
-  if (typeof input.find !== 'string' || input.find.length === 0) {
-    const what = typeof input.find === 'string' ? 'empty' : 'missing';
+  // An empty needle fits the schema and matches nothing, which the matcher
+  // would report as "text not found": the model would take its text for stale,
+  // read again and repeat the same call. Say what is wrong instead (bug 108).
+  if (input.find.length === 0) {
     return {
       success: false,
-      error: `The \`find\` argument was ${what}. doc_str_replace needs \`find\` (the exact existing text) and \`replace\` (what to put in its place); nothing in ${input.path} was changed. This is a problem with the call, not with the file — re-issue it with both arguments.`,
-    };
-  }
-  if (typeof input.replace !== 'string') {
-    return {
-      success: false,
-      error: `The \`replace\` argument was missing. doc_str_replace needs \`replace\` (use an empty string to delete the found text); nothing in ${input.path} was changed.`,
+      error: `The \`find\` argument was empty. doc_str_replace needs \`find\` (the exact existing text) and \`replace\` (what to put in its place); nothing in ${input.path} was changed. This is a problem with the call, not with the file — re-issue it with both arguments.`,
     };
   }
 
@@ -776,21 +765,6 @@ export async function handleInsertText(
   const input = applyQtapUriToInput(rawInput);
   if (typeof input.path !== 'string') {
     return { success: false, error: 'A `path` or a `uri` is required.' };
-  }
-  // Same raw-input fallback as doc_str_replace: an omitted `position` reaches
-  // this handler as undefined and would throw a TypeError reading `.at`, which
-  // the dispatcher reports as a file error rather than a call error (bug 108).
-  if (!input.position || typeof input.position !== 'object') {
-    return {
-      success: false,
-      error: `The \`position\` argument was missing. doc_insert_text needs \`position\` — {"at": "start"}, {"at": "end"}, {"before": "…"} or {"after": "…"}; nothing in ${input.path} was changed.`,
-    };
-  }
-  if (typeof input.content !== 'string') {
-    return {
-      success: false,
-      error: `The \`content\` argument was missing. doc_insert_text needs the text to insert; nothing in ${input.path} was changed.`,
-    };
   }
 
   const scope = (input.scope || 'document_store') as DocEditScope;

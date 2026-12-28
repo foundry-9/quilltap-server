@@ -233,10 +233,10 @@ describe('doc_write_file → afterDocumentWrite', () => {
     expect(mockEnqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith('mp-project-official-1');
   });
 
-  it('hands a scope:"character" write into a vault mount to the store\'s writer and enqueues embeddings', async () => {
+  it('hands a write into a vault mount to the store\'s writer and enqueues embeddings', async () => {
     const resolved = {
       absolutePath: '',
-      scope: 'character',
+      scope: 'document_store',
       mountPointId: 'mp-vault-1',
       mountPointName: 'Robin Character Vault',
       mountType: 'database',
@@ -248,7 +248,8 @@ describe('doc_write_file → afterDocumentWrite', () => {
     const result = await executeDocEditTool(
       'doc_write_file',
       {
-        scope: 'character',
+        scope: 'document_store',
+        mount_point: 'self',
         path: 'Knowledge/notes.md',
         content: '# Private notes\n',
       },
