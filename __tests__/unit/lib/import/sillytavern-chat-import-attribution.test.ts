@@ -6,6 +6,7 @@
 import { importLegacyChat, importMultiCharacterChat, stMessageExtras } from '@/lib/import/sillytavern-import-service'
 import { exportSTChat, type STMessage } from '@/lib/sillytavern/chat'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
+import { insertTranscriptOver } from '../../../helpers/insert-transcript'
 
 jest.mock('@/lib/chat/context-summary', () => ({ generateContextSummaryAsync: jest.fn() }))
 jest.mock('@/lib/background-jobs', () => ({
@@ -44,10 +45,8 @@ function fakeRepos() {
         createdChat = { ...data, id: 'chat-1', createdAt: 'now', updatedAt: 'now' }
         return createdChat
       }),
-      addMessage: jest.fn(async (_chatId: string, message: Record<string, any>) => {
-        added.push(message)
-      }),
-      update: jest.fn(async () => createdChat),
+      insertTranscript: insertTranscriptOver((_chatId, message) => added.push(message), { validate: false }),
+      findById: jest.fn(async () => createdChat),
       getMessages: jest.fn(async () => added),
     },
   }

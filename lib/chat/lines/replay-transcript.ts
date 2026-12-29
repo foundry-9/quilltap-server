@@ -1,15 +1,16 @@
 /**
  * The replay door: how an old transcript gets into a chat that has just been
- * made from an archive.
+ * made, from an archive, a SillyTavern file or another chat (Continue
+ * Elsewhere).
  *
- * Nobody is speaking when a transcript is restored or imported, so its lines
+ * Nobody is speaking when a transcript is replayed, so its lines
  * do not go through `chats.addMessage`. They go in by batches
  * (`chats.insertTranscript`), and the chat's row is written once from the
  * lines that are in: its message count, its dates, the turn order it was
  * archived with, and its transcript version.
  *
- * The door queues no conversation render. A restore and a `.qtap` import each
- * queue theirs at the end, once the chat's seats name characters that are here.
+ * The door queues no conversation render, because a render names the speakers:
+ * each caller queues it once the chat's seats and their names are final.
  *
  * @module chat/lines/replay-transcript
  */
@@ -38,7 +39,7 @@ export interface ReplayTarget {
 }
 
 /** What the person was doing, for a warning's words. */
-export type ReplayVerb = 'restore' | 'import';
+export type ReplayVerb = 'restore' | 'import' | 'copy';
 
 /** One sentence for each row that was at fault and left out. */
 export function refusedRowWarnings(report: ReplayReport, title: string, verb: ReplayVerb): string[] {
@@ -77,8 +78,9 @@ export async function replayTranscript(
  *
  * @throws {TranscriptInsertError} when the chat was deleted meanwhile
  *   (`chatGone`). It does not stay then: the caller must not count it, map its
- *   id or write anything else for it. Nothing is added to `warnings`, because
- *   the insert policy both callers create a chat under says it, once.
+ *   id or write anything else for it. Nothing is added to `warnings`: the
+ *   caller says it, once (for a restore and a `.qtap` import, the insert policy
+ *   they create a chat under does).
  */
 export async function replayWhatLands(
   chats: ReplayingChats,

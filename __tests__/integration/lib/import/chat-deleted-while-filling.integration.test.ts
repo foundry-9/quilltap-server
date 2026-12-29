@@ -2,7 +2,9 @@
  * A chat deleted while an import or a restore is putting its lines in (refactor
  * 5.1, S7.P33, L354). The replay door stopped at the next batch, but its
  * callers went on: they counted the chat as brought in, wrote its attached rows
- * for a chat that was gone, and pointed its memories at it. A real instance.
+ * for a chat that was gone, and pointed its memories at it. The SillyTavern
+ * imports went on adding lines to it one by one, and reported a chat (S7.P12).
+ * A real instance.
  */
 
 // A chat that is imported or restored is queued for search: no real job child runs it.
@@ -20,6 +22,7 @@ import { ROWS_PER_TRANSCRIPT_BATCH } from '@/lib/database/repositories/chats-tra
 import { streamExportRecords } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { executeImport } from '@/lib/import/quilltap-import-service';
+import { importLegacyChat, importMultiCharacterChat } from '@/lib/import/sillytavern-import-service';
 import { getRepositories } from '@/lib/repositories/factory';
 
 const LONG = ROWS_PER_TRANSCRIPT_BATCH + 100;
@@ -139,5 +142,43 @@ describe('L354: a chat deleted while its lines go in', () => {
     expect(about(summary.warnings)).toEqual([expect.stringMatching(/The Demolished Gallery.*deleted while/)]);
     expect(summary).toMatchObject({ chats: 1, messages: 2, chatDocuments: 1, conversationAnnotations: 1 });
     expect((await repos().chatDocuments.findByChatId(stays.id))).toHaveLength(1);
+  }, 240_000);
+});
+
+describe('S7.P12: a SillyTavern chat deleted while its lines go in', () => {
+  const character = async (name: string) => (await repos().characters.create({ name } as never)).id;
+  const profile = async () => (await repos().connections.create({
+    name: `A Quiet Profile ${crypto.randomUUID()}`, provider: 'OPENAI', modelName: 'gpt-4o', parameters: {},
+  } as never)).id;
+  const chatData = {
+    messages: Array.from({ length: LONG }, (_, n) =>
+      ({ name: n % 2 ? 'Hesper' : 'Tobiah', is_user: n % 2 === 0, is_name: true, send_date: Date.UTC(2024, 1, 3) + n * 1000, mes: `Line ${n}` })),
+  };
+  const WAYS: Array<[string, () => Promise<unknown>]> = [
+    ['the wizard', async () => importMultiCharacterChat(SINGLE_USER_ID, {
+      chatData,
+      title: TITLE,
+      mappings: [
+        { speakerName: 'Tobiah', isUser: true, mappingType: 'existing_character', entityId: await character('Tobiah'), controlledBy: 'user' },
+        { speakerName: 'Hesper', isUser: false, mappingType: 'existing_character', entityId: await character('Hesper'), controlledBy: 'llm' },
+      ],
+      defaultConnectionProfileId: await profile(),
+      createMemories: true,
+    } as never, repos())],
+    ['one character', async () => importLegacyChat({
+      chatData, title: TITLE, characterId: await character('Hesper'), connectionProfileId: await profile(),
+    } as never, repos())],
+  ];
+
+  it.each(WAYS)('is not imported, and nothing is queued for it: %s', async (_way, bringIn) => {
+    db().prepare('DELETE FROM background_jobs').run();
+    const demolition = deleteWhileFilling();
+    demolition.watch();
+    const outcome = await bringIn().then(() => 'imported', (error: Error) => error.message);
+    await demolition.done();
+
+    expect(outcome).toBe('The chat was not imported: it was deleted while its messages were being put in.');
+    expect(strays()).toEqual({});
+    expect(db().prepare("SELECT type FROM background_jobs WHERE type IN ('CONVERSATION_RENDER', 'MEMORY_EXTRACTION')").all()).toEqual([]);
   }, 240_000);
 });

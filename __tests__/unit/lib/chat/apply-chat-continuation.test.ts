@@ -25,6 +25,7 @@ import {
   postHostContinuationToAnnouncement,
   postHostOffSceneCharactersAnnouncement,
 } from '@/lib/services/host-notifications/writer'
+import { insertTranscriptOver } from '../../../helpers/insert-transcript'
 
 jest.mock('@/lib/services/host-notifications/writer', () => ({
   postHostContinuationFromAnnouncement: jest.fn(),
@@ -74,7 +75,8 @@ function buildRepos(opts: {
         { type: 'message', id: 'm1', role: 'ASSISTANT', participantId: 'src-charlie', content: 'I will think on it.' },
         { type: 'message', id: 'm2', role: 'ASSISTANT', participantId: 'src-friday', content: 'Charlie, answer her.' },
       ]),
-      addMessage: jest.fn(),
+      // The rows here are only sketched.
+      insertTranscript: insertTranscriptOver(undefined, { validate: false }),
       update: jest.fn(),
     },
     characters: {
@@ -111,7 +113,7 @@ describe('applyChatContinuation — left-behind notice', () => {
     expect(call.characters.map((c: { outward: { name: string } }) => c.outward.name)).toEqual(['Charlie'])
     expect(result.leftBehindCharacterIds).toEqual(['char-charlie'])
     // Charlie's own line is dropped; Friday's line to him is kept.
-    expect(repos.chats.addMessage).toHaveBeenCalledTimes(1)
+    expect(repos.chats.insertTranscript.mock.calls.map(([, rows]) => rows.length)).toEqual([1])
   })
 
   it('posts the notice after the carryover, so it is the last word before the new scene', async () => {
@@ -123,7 +125,7 @@ describe('applyChatContinuation — left-behind notice', () => {
 
     await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', userId: 'user', repos: repos as any })
 
-    const replayOrder = repos.chats.addMessage.mock.invocationCallOrder[0]
+    const replayOrder = repos.chats.insertTranscript.mock.invocationCallOrder[0]
     const noticeOrder = mockedOffScene.mock.invocationCallOrder[0]
     expect(noticeOrder).toBeGreaterThan(replayOrder)
   })
@@ -236,7 +238,7 @@ describe('applyChatContinuation — the source chat\'s user-character introducti
 
     await applyChatContinuation({ newChatId: 'new', sourceChatId: 'src', userId: 'user', repos: repos as any })
 
-    const written = repos.chats.addMessage.mock.calls.map((c: unknown[]) => c[1] as Record<string, unknown>)
+    const written = repos.chats.insertTranscript.mock.calls.flatMap(([, rows]) => rows as unknown as Array<Record<string, unknown>>)
     const intro = written.find((m) => m.systemKind === 'user-character')
     const add = written.find((m) => m.systemKind === 'add')
     expect(intro).toBeDefined()
@@ -345,7 +347,7 @@ describe('applyChatContinuation — a seat without the history (#1025)', () => {
     repos.chats.findById = jest.fn(async (id: string) =>
       (id === 'src' ? { id: 'src', title: 'The Cottage', participants: sourceParticipants, ...opts.source } : { ...stored })) as never
     repos.chats.getMessages = jest.fn(async () => sourceRows) as never
-    repos.chats.addMessage = jest.fn(async (_id: string, row: Row) => { rows.push(row) }) as never
+    repos.chats.insertTranscript = insertTranscriptOver((_id, row) => rows.push(row), { validate: false })
     repos.chats.update = jest.fn(async (_id: string, changes: Row) => {
       if (changes.participants) opts.beforeSeatWrite?.()
       return Object.assign(stored, changes)

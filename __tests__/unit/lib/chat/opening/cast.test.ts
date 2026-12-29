@@ -23,7 +23,7 @@ jest.mock('@/lib/services/dangerous-content/manual-flip', () => ({
   applyConciergeFlip: jest.fn(async () => ({ changed: true })),
 }))
 jest.mock('@/lib/chat/apply-chat-continuation', () => ({
-  applyChatContinuation: jest.fn(async () => {}),
+  applyChatContinuation: jest.fn(async () => ({ replayedMessageCount: 0, newChatGone: false })),
 }))
 jest.mock('@/lib/chat/scenario-selection', () => {
   class ScenarioRefRefusedError extends Error {}
@@ -280,6 +280,12 @@ describe('continuations and autonomous rooms', () => {
     expect(row).toMatchObject({ chatType: 'autonomous', avatarGenerationEnabled: false, runState: 'idle' })
     expect(applyChatContinuation).toHaveBeenCalledWith(expect.objectContaining({ newChatId: NEW_CHAT, sourceChatId: SOURCE }))
     expect(repos.chats.setOpeningState).toHaveBeenCalledWith(NEW_CHAT, 'pending', null, expect.objectContaining({ sourceChatId: SOURCE }))
+  })
+
+  it('answers a refusal when the new chat was deleted while the history was copied', async () => {
+    (applyChatContinuation as jest.Mock).mockResolvedValueOnce({ replayedMessageCount: 0, newChatGone: true })
+    const { result } = await cast(room({ continuationFromChatId: SOURCE }))
+    expect(result).toMatchObject({ ok: false, refusal: { status: 404 } })
   })
 
   it('persists budgetExcludeCacheHits=0 when the room counts every token', async () => {

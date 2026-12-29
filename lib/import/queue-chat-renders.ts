@@ -1,6 +1,7 @@
 /**
- * Queue the conversation index of chats an import has just written, so that
- * search finds them without waiting for a turn, a restart or the daily sweep.
+ * Queue the conversation index of chats whose lines have just been replayed (an
+ * import, Continue Elsewhere), so that search finds them without waiting for a
+ * turn, a restart or the daily sweep.
  *
  * @module import/queue-chat-renders
  */
@@ -26,12 +27,12 @@ export async function queueImportedChatRenders(chatIds: readonly string[]): Prom
       const { isNew } = await enqueueConversationRender({ chatId }, { lane: 'backfill' });
       if (isNew) queued++;
     } catch (error) {
-      moduleLogger.warn('Could not queue an imported chat for conversation search; the daily sweep will', {
+      moduleLogger.warn('Could not queue a replayed chat for conversation search; the daily sweep will', {
         chatId,
         error: getErrorMessage(error),
       });
     }
     await yieldToEventLoop();
   }
-  moduleLogger.debug('Queued imported chats for conversation search', { chats: chatIds.length, queued });
+  moduleLogger.debug('Queued replayed chats for conversation search', { chats: chatIds.length, queued });
 }

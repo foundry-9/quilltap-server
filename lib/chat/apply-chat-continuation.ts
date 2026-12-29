@@ -5,19 +5,22 @@
  * a fresh one, the create handler runs the normal init prelude (system prompt
  * only) and then calls this module to:
  *
- *   1. Post a Host bubble in the new chat linking back to the source chat.
- *   2. Replay the carryover window — the most recent Librarian summary plus
- *      every later message — into the new chat, with participant IDs remapped
- *      by characterId. Then name anyone seated in the source chat who did not
- *      come along (bug 171): their own lines are dropped from the replay, but
+ *   1. Replicate turn state (isPaused, lastTurnParticipantId, activeTypingParticipantId,
+ *      allLLMPauseTurnCount, and with the replay turnQueue and the cycle
+ *      rotation), with participant IDs remapped by characterId. It goes in
+ *      before anything can wait, so that a pause or a turn made while the
+ *      lines go in stands. Who plays whom is not replicated: the New Chat
+ *      dialog asked, and the new chat's seats are the answer.
+ *   2. Post a Host bubble in the new chat linking back to the source chat.
+ *   3. Replay the carryover window — the most recent Librarian summary plus
+ *      every later message — into the new chat, through the replay door
+ *      (`lib/chat/lines/replay-transcript.ts`), with the same remapping. Then
+ *      name anyone seated in the source chat who did not come along (bug
+ *      171): their own lines are dropped from the replay, but
  *      the rest of the cast's lines to them are not. A travelling seat that
  *      joined the source chat without its history is dated in the new chat at
  *      the first copied row it may read, so the usual history cut keeps the
  *      rest from it (#1025).
- *   3. Replicate turn state (isPaused, turnQueue, cycle rotation, lastTurnParticipantId,
- *      activeTypingParticipantId, allLLMPauseTurnCount), again with
- *      participant ID remapping. Who plays whom is not replicated: the New
- *      Chat dialog asked, and the new chat's seats are the answer.
  *   4. Post a Host bubble at the tail of the source chat linking to the new
  *      chat.
  *
@@ -25,6 +28,10 @@
  * Host scenario announcement, Host adds for additional LLMs, Aurora opening
  * outfit whispers, avatar generation triggers) — but skips the auto-generated
  * first character message, since the conversation is already underway.
+ *
+ * The event loop gets a turn while the lines go in, so the new chat is read
+ * again before it is used after them. One that was deleted meanwhile ends the
+ * continuation: nothing more is written for it, or about it in the source chat.
  *
  * Errors during backfill are logged loudly. The Host tail bubble in the
  * source chat is intentionally posted last so we never link to a chat that
@@ -46,8 +53,10 @@ import {
 import { historyCutFor, lateJoinCutFor } from '@/lib/chat/context/message-attribution';
 import { isRunningSummaryRow, summaryReachesPastCut } from '@/lib/chat/context/running-summary';
 import { isEstablishedFact } from '@/lib/chat/established-fact';
-import { sleep, yieldToEventLoop } from '@/lib/utils/sleep';
-import { MESSAGES_PER_TURN } from '@/lib/search-replace/message-plan';
+import { replayWhatLands, type ReplayReport } from '@/lib/chat/lines/replay-transcript';
+import { TranscriptInsertError, type TranscriptRotation } from '@/lib/database/repositories/chats-transcript.ops';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { sleep } from '@/lib/utils/sleep';
 import { isUserDrivenSeat } from '@/lib/schemas/participant-seats';
 import {
   isUserPersonaInRoom,
@@ -72,6 +81,8 @@ export interface ApplyChatContinuationResult {
   postedSourceTailBubble: boolean;
   /** Character IDs the Host named as left behind in the source chat. */
   leftBehindCharacterIds: string[];
+  /** The new chat is not there any more: nothing further may be done for it. */
+  newChatGone: boolean;
 }
 
 /** Copy the travelling seats' disguise ledger rows into the new chat. Never throws. */
@@ -390,16 +401,15 @@ async function carryHistoryCuts(
 }
 
 /**
- * Replicate turn state from source chat to new chat with participant ID
- * remapping. Persists the remapped state via repos.chats.update().
+ * The source chat's turn state in the new chat's seats: the turn order, which
+ * the replay door writes, and the fields the door has no place for.
  */
-async function replicateTurnState(
-  newChatId: string,
+function remapTurnState(
+  newChat: ChatMetadata,
   sourceChat: ChatMetadata,
-  newSeats: ChatMetadata['participants'],
   participantMap: Map<string, string>,
-  repos: Repos,
-): Promise<void> {
+): { rotation: TranscriptRotation; state: Partial<ChatMetadata> } {
+  const newChatId = newChat.id;
   const remapId = (oldId: string | null | undefined): string | null => {
     if (!oldId) return null;
     return participantMap.get(oldId) ?? null;
@@ -423,46 +433,57 @@ async function replicateTurnState(
     }
   };
 
-  const newTurnQueue = remapJsonIdArray(sourceChat.turnQueue, 'turnQueue');
-  const newSpokenThisCycle = remapJsonIdArray(
-    sourceChat.spokenThisCycleParticipantIds,
-    'spokenThisCycleParticipantIds',
-  );
-  const newCycleOrder = remapJsonIdArray(
-    sourceChat.cycleOrderParticipantIds,
-    'cycleOrderParticipantIds',
-  );
-
   // The voice the operator was writing in comes along only if they play that
   // seat here. The source's taken-over seats never do: copied, a seat the model
   // now plays would be left without anyone to answer for it.
-  const speakingAs = newSeats.find((seat) => seat.id === remapId(sourceChat.activeTypingParticipantId));
+  const speakingAs = newChat.participants.find((seat) => seat.id === remapId(sourceChat.activeTypingParticipantId));
   const keepsVoice = !!speakingAs && isUserDrivenSeat(speakingAs);
-  logger.debug('[ChatContinuation] Turn state replicated', {
+  logger.debug('[ChatContinuation] Turn state to replicate', {
     newChatId,
     sourceChatId: sourceChat.id,
     keepsVoice,
     takenOverSeatsLeft: sourceChat.impersonatingParticipantIds?.length ?? 0,
   });
 
-  const update: Partial<ChatMetadata> = {
-    isPaused: sourceChat.isPaused ?? false,
-    lastTurnParticipantId: remapId(sourceChat.lastTurnParticipantId),
-    ...(keepsVoice ? { activeTypingParticipantId: speakingAs.id } : {}),
-    allLLMPauseTurnCount: sourceChat.allLLMPauseTurnCount ?? 0,
-    turnQueue: newTurnQueue,
-    spokenThisCycleParticipantIds: newSpokenThisCycle,
-    cycleOrderParticipantIds: newCycleOrder,
+  return {
+    rotation: {
+      turnQueue: remapJsonIdArray(sourceChat.turnQueue, 'turnQueue'),
+      spokenThisCycleParticipantIds: remapJsonIdArray(sourceChat.spokenThisCycleParticipantIds, 'spokenThisCycleParticipantIds'),
+      cycleOrderParticipantIds: remapJsonIdArray(sourceChat.cycleOrderParticipantIds, 'cycleOrderParticipantIds'),
+    },
+    state: {
+      isPaused: sourceChat.isPaused ?? false,
+      lastTurnParticipantId: remapId(sourceChat.lastTurnParticipantId),
+      ...(keepsVoice ? { activeTypingParticipantId: speakingAs.id } : {}),
+      allLLMPauseTurnCount: sourceChat.allLLMPauseTurnCount ?? 0,
+    },
   };
-
-  await repos.chats.update(newChatId, update);
 }
 
 /**
- * Backfill, turn-state replication, and cross-link bubbles. Call this from
+ * The new chat as it is now, or null when it has been deleted. A read that
+ * failed is not a deletion: `lastRead` stands then.
+ */
+async function newChatNow(lastRead: ChatMetadata, repos: Repos): Promise<ChatMetadata | null> {
+  try {
+    return await withStrictRepositoryFailures(() => repos.chats.findById(lastRead.id));
+  } catch (err) {
+    logger.warn('[ChatContinuation] The new chat could not be read again; going on with it as it was', {
+      newChatId: lastRead.id,
+      error: getErrorMessage(err),
+    });
+    return lastRead;
+  }
+}
+
+/**
+ * Turn-state replication, backfill, and cross-link bubbles. Call this from
  * the create handler after the init prelude and before the scenario-and-staff
  * phase, so the carryover lands between the system prompt and the new
  * chat's Host scenario whisper.
+ *
+ * @throws when the new chat could not be read, before anything is written, or
+ *   when the replay stopped for a reason other than the chat's deletion
  */
 export async function applyChatContinuation(
   params: ApplyChatContinuationParams,
@@ -480,10 +501,13 @@ export async function applyChatContinuation(
       hadLibrarianSummary: false,
       postedSourceTailBubble: false,
       leftBehindCharacterIds: [],
+      newChatGone: false,
     };
   }
 
-  const newChat = await repos.chats.findById(newChatId);
+  // Strict: only a chat that is not there counts as deleted. A read that failed
+  // throws, and casting goes on without the copy.
+  const newChat = await withStrictRepositoryFailures(() => repos.chats.findById(newChatId));
   if (!newChat) {
     logger.error('[ChatContinuation] New chat not found, aborting continuation', {
       newChatId,
@@ -494,17 +518,30 @@ export async function applyChatContinuation(
       hadLibrarianSummary: false,
       postedSourceTailBubble: false,
       leftBehindCharacterIds: [],
+      newChatGone: true,
     };
   }
 
   const participantMap = buildParticipantIdMap(sourceChat.participants, newChat.participants);
+
+  // 1. Whose turn it is, before anything here can wait.
+  const { rotation, state } = remapTurnState(newChat, sourceChat, participantMap);
+  try {
+    await repos.chats.update(newChatId, state);
+  } catch (err) {
+    logger.error('[ChatContinuation] Failed to replicate turn state', {
+      newChatId,
+      sourceChatId,
+      error: getErrorMessage(err),
+    });
+  }
 
   // Travelling seats keep their disguises and what they know (D46): the
   // ledger rows come along, participant ids remapped, and a seat left behind
   // drops out of every `knownTo`. Replayed lines keep their names.
   await copyDisguiseLedger(repos, sourceChatId, newChatId, participantMap);
 
-  // 1. Post the Host link bubble in the new chat first, so the carryover
+  // 2. Post the Host link bubble in the new chat first, so the carryover
   //    appears beneath it.
   const linkBubble = await postHostContinuationFromAnnouncement({
     chatId: newChatId,
@@ -512,7 +549,7 @@ export async function applyChatContinuation(
     sourceTitle: sourceChat.title ?? null,
   });
 
-  // 2. Find the carryover anchor and replay messages.
+  // 3. Find the carryover anchor and replay messages.
   const sourceEvents = await repos.chats.getMessages(sourceChatId);
   const messageEvents = sourceEvents.filter((e): e is MessageEvent => e.type === 'message');
   const anchorIndex = findLibrarianSummaryAnchorIndex(messageEvents);
@@ -524,29 +561,48 @@ export async function applyChatContinuation(
   );
 
   // Each copy is dated after the one before it, never in the same millisecond:
-  // a seat's history may begin between any two of them.
-  let lastCopyAt = Date.parse(linkBubble?.createdAt ?? '') || 0;
-  const copied: CopiedRow[] = [];
-  for (const [index, source] of carryover.entries()) {
-    // Taken before the copy is dated: a line can be posted during it, and the
-    // copy must not be dated before that line.
-    if (index > 0 && index % MESSAGES_PER_TURN === 0) await yieldToEventLoop();
-    const copyAt = Math.max(Date.now(), lastCopyAt + 1);
-    const projected = projectMessageForNewChat(source, participantMap, freshSeatIds, new Date(copyAt).toISOString());
-    if (!projected) continue;
-    try {
-      await repos.chats.addMessage(newChatId, projected);
-      lastCopyAt = copyAt;
-      copied.push({ source, copy: projected });
-    } catch (err) {
-      logger.error('[ChatContinuation] Failed to replay carried message', {
-        newChatId,
-        sourceChatId,
-        sourceMessageId: source.id,
-        error: getErrorMessage(err),
-      });
-    }
+  // a seat's history may begin between any two of them. They cannot be dated
+  // back from now, because the link and the new seats are older than all of them.
+  const firstCopyAt = Math.max(Date.now(), (Date.parse(linkBubble?.createdAt ?? '') || 0) + 1);
+  const projected: CopiedRow[] = [];
+  for (const source of carryover) {
+    const createdAt = new Date(firstCopyAt + projected.length).toISOString();
+    const copy = projectMessageForNewChat(source, participantMap, freshSeatIds, createdAt);
+    if (copy) projected.push({ source, copy });
   }
+
+  /** Nothing more may be written for the new chat, and the source chat must not link to it. */
+  const stoppedBecauseGone = (): ApplyChatContinuationResult => {
+    logger.debug('[ChatContinuation] The new chat was deleted while it was being filled; stopping', { newChatId, sourceChatId });
+    return { replayedMessageCount: 0, hadLibrarianSummary, postedSourceTailBubble: false, leftBehindCharacterIds: [], newChatGone: true };
+  };
+
+  // What could not be copied is left out, and the rest of the chat goes on.
+  const notCopied: string[] = [];
+  let report: ReplayReport;
+  try {
+    report = await replayWhatLands(
+      repos.chats,
+      { id: newChatId, title: newChat.title },
+      projected.map((row) => row.copy),
+      { dates: { kind: 'now' }, rotation },
+      'copy',
+      notCopied,
+    );
+  } catch (err) {
+    if (err instanceof TranscriptInsertError && err.chatGone) return stoppedBecauseGone();
+    throw err;
+  }
+  if (notCopied.length > 0) {
+    logger.error('[ChatContinuation] Failed to replay all carried messages', {
+      newChatId,
+      sourceChatId,
+      failures: notCopied.length,
+      first: notCopied[0],
+    });
+  }
+  const landed = new Set(report.landed);
+  const copied = projected.filter((row) => landed.has(row.copy.id));
 
   const replayedMessageCount = copied.length;
   logger.debug('[ChatContinuation] Carryover replayed', {
@@ -556,13 +612,18 @@ export async function applyChatContinuation(
     replayedMessageCount,
   });
 
-  // Fast writes can date the last copies a little ahead of the clock. Let it
-  // catch up, so that whatever is posted next sorts below the carryover.
-  // The lead is at most a millisecond a row; more means the clock was set back.
-  const lead = lastCopyAt - Date.now();
-  if (lead >= 0 && lead <= copied.length) await sleep(lead + 2);
+  // The rows go in faster than one a millisecond, so the last copies are dated
+  // ahead of the clock. Let it catch up, so that whatever is posted next sorts
+  // below the carryover. The lead is at most a millisecond a row; more means
+  // the clock was set back.
+  const lead = Date.parse(copied.at(-1)?.copy.createdAt ?? '') - Date.now();
+  if (lead >= 0 && lead <= projected.length) await sleep(lead + 2);
 
-  // 2a. What a seat could not read in the source chat, it cannot read here.
+  // Everything read of the new chat before the replay may be out of date.
+  const filledChat = await newChatNow(newChat, repos);
+  if (!filledChat) return stoppedBecauseGone();
+
+  // 3a. What a seat could not read in the source chat, it cannot read here.
   try {
     await carryHistoryCuts(newChatId, sourceChat, messageEvents, copied, participantMap, repos);
   } catch (err) {
@@ -573,12 +634,12 @@ export async function applyChatContinuation(
     });
   }
 
-  // 2b. Name whoever stayed behind, at the tail of the carryover — the last
+  // 3b. Name whoever stayed behind, at the tail of the carryover — the last
   //     word before the new scene, and stamped so the per-turn off-scene scan
   //     does not introduce them again.
   let leftBehindCharacterIds: string[] = [];
   try {
-    const leftBehind = await findLeftBehindCharacters(sourceChat, newChat, params.userId, repos);
+    const leftBehind = await findLeftBehindCharacters(sourceChat, filledChat, params.userId, repos);
     if (leftBehind.length > 0) {
       const notice = await postHostOffSceneCharactersAnnouncement({
         chatId: newChatId,
@@ -600,25 +661,16 @@ export async function applyChatContinuation(
     });
   }
 
-  // 3. Replicate turn state.
-  try {
-    await replicateTurnState(newChatId, sourceChat, newChat.participants, participantMap, repos);
-  } catch (err) {
-    logger.error('[ChatContinuation] Failed to replicate turn state', {
-      newChatId,
-      sourceChatId,
-      error: getErrorMessage(err),
-    });
-  }
-
   // 4. Tail bubble in the source chat — last so we never link to a chat we
-  //    failed to populate.
+  //    failed to populate, or to one that has been deleted.
+  const linkedChat = await newChatNow(filledChat, repos);
+  if (!linkedChat) return stoppedBecauseGone();
   let postedSourceTailBubble = false;
   try {
     const tail = await postHostContinuationToAnnouncement({
       chatId: sourceChatId,
       newChatId,
-      newTitle: newChat.title ?? null,
+      newTitle: linkedChat.title ?? null,
     });
     postedSourceTailBubble = tail !== null;
   } catch (err) {
@@ -638,5 +690,5 @@ export async function applyChatContinuation(
     leftBehindCharacterIds,
   });
 
-  return { replayedMessageCount, hadLibrarianSummary, postedSourceTailBubble, leftBehindCharacterIds };
+  return { replayedMessageCount, hadLibrarianSummary, postedSourceTailBubble, leftBehindCharacterIds, newChatGone: false };
 }

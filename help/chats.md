@@ -293,6 +293,8 @@ On the **Chats** page, press **Import SillyTavern Chat**. Choose a SillyTavern `
 
 The chat and its messages keep the dates in the file. A message with no readable date takes the date of the message before it, so the order stays the same. Messages at the start with no readable date take the date of the first message that has one. If no message has a readable date, they all take the chat's creation date from the file, or the date of the import when that cannot be read either. In your chat list, the chat is placed by the date of its last message, so an old conversation does not appear at the top. Quilltap indexes the conversation for search in the background.
 
+A long chat can appear in your chat list before all of its messages are in, so wait for the import to finish before you open it or write in it. If you delete the chat before then, the import stops and tells you that the chat was not imported.
+
 If the import creates a new character for your side of the conversation, that character is set to be played by you.
 
 If you tick **Analyze messages for memories**, a final dialog offers to read the whole conversation for the Commonplace Book, turn by turn, for every character in the chat. It uses whichever connection profile the chat would use. The dialog shows how many turns there are and how many were queued, and the work then runs in the background. Two kinds of background work are not in that count. Unless the Extraction Grain card is set to **Every turn**, Quilltap also reads the conversation for what the characters learned about each other. It also writes episodes (short, dated accounts of what happened) for the part of the conversation that its summary covers, when the chat has a summary.
@@ -336,7 +338,9 @@ Quilltap then:
 
 The old chat is not deleted. The new chat becomes the main thread.
 
-A long conversation can appear in your chat list before all of its messages are copied, so wait for the copy to finish before you open it there or write in it. If you do open it early, Quilltap waits for the copy before it dresses the cast and sets the scene.
+A long conversation can appear in your chat list before all of its messages are copied, so wait for the copy to finish before you open it there or write in it. If you do open it early, Quilltap waits for the copy before it dresses the cast and sets the scene. If you delete the new chat before the copy is done, the copy stops, you get a message that says so, and the old chat gets no notice about it.
+
+Quilltap indexes the copied messages for search in the background, even if nobody says anything in the new chat.
 
 To continue as an autonomous room instead, choose **Autonomous room** under **Your Part in the Proceedings** before you press **Continue**. Your characters are handed to the AI, and the room's settings appear under **More options**. An autonomous room needs at least two characters. Continuing an autonomous room opens the dialog with **Autonomous room** already chosen.
 

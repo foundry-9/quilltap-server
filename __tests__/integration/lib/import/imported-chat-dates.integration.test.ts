@@ -11,6 +11,7 @@ jest.mock('@/lib/background-jobs/processor', () => ({ ensureProcessorRunning: je
 
 import '../../../helpers/real-instance-mocks';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { sqliteError } from '../../../helpers/sqlite-fault';
 import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { LANE_PRIORITY } from '@/lib/background-jobs/job-lanes';
@@ -198,6 +199,17 @@ describe.each(SILLYTAVERN)('a SillyTavern chat (%s)', (_way, importChat) => {
     const empty = (await repos().chats.findById((await importChat([])).id))!;
     expect(empty.lastMessageAt ?? null).toBeNull();
     expect(empty.messageCount).toBe(0);
+  });
+
+  it('is not reported as imported when a line is refused', async () => {
+    const real = getRawDatabase()!;
+    const prepare = real.prepare.bind(real);
+    let asked = 0;
+    jest.spyOn(real, 'prepare').mockImplementation(((sql: string) => {
+      if (/^\s*INSERT INTO "chat_messages"/.test(sql) && ++asked === 2) throw sqliteError('SQLITE_CONSTRAINT_FOREIGNKEY');
+      return prepare(sql);
+    }) as never);
+    await expect(importChat(conversation())).rejects.toThrow('FOREIGN KEY constraint failed');
   });
 
   it('L280: queues one render, behind live work', async () => {

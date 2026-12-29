@@ -1,6 +1,6 @@
 # Refactor 5.1 — Chat doors: lines, seats, turns and the chat row
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32, S7.P11, S7.P33 and S7.P34 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32, S7.P11, S7.P33, S7.P34 and S7.P12 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
 
 Names, not line numbers, say where things are. Find each site by name before editing.
 
@@ -81,7 +81,7 @@ Facts the design rests on, checked on HEAD:
 
 | Id | Severity | Title | Site | Basis | Phase |
 |---|---|---|---|---|---|
-| L114 | high | Restoring or importing a long chat takes quadratic time and freezes the server | `lib/database/repositories/chats-messages.ops.ts` `addMessage` | traced | S7.P12 |
+| L114 (#1315) | high | Restoring or importing a long chat takes quadratic time and freezes the server | `lib/database/repositories/chats-messages.ops.ts` `addMessage` | traced | S7.P12 |
 | L115 | medium | A pasted Courier reply can be lost and still be reported as filed | `server/routes/v1/chats/[id]/messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
 | L116 (#1228) | medium | An overwrite import of a chat open in a tab leaves the tab on the old transcript | `lib/import/quilltap-import/import-entities.ts` `importChats` | traced | S7.P11 |
 | L117 | medium | Character-voiced announcements name disguised characters by their real names | `lib/services/announcer/audience.ts` `resolveAnnouncementAudience`; `character-voiced.ts` `buildRoster` | traced | S7.P7 |
@@ -826,3 +826,17 @@ Live checks on the scratch instance: P11 (restore a backup with a long chat whil
 - S7.P35 item 1 also covers the help sentence written here. Its case in `help/system-import-export.md` is still open.
 - The test reads the stream's `closed` flag and does not use `events.once`, which listens for `error` too and would hide a manager that does not. It also counts how often a transcript is opened, because a second one after the failure would write too late for the last check to see.
 - Items struck: none; the row closes none.
+
+**S7.P12, 2026-12-28. The replay door, for SillyTavern and Continue Elsewhere.** L114 is closed. Both loops in `sillytavern-import-service.ts` and the one in `apply-chat-continuation.ts` use the door. On the old code 2,000 lines cost 2,000 counts, 2,000 announcements and 4,000 writes of the chat's row; now each caller has the same number for 2,000 lines as for 20. `lib/backup/replayed-chat.ts` is deleted, and `replay-door-chokepoint.test.ts` refuses the name `addMessage` in the three places.
+
+- **The batch is 200 rows, not 500.** With replies of about 1,500 characters a batch of 500 held the event loop for 40 to 110 ms, and with replies of 5,000 characters for 110 to 460 ms, on a machine under heavy load. At 200 rows the figures are 30 to 75 ms and 60 to 210 ms. The lines are encoded 50 at a time and are not the longest hold.
+- **Departure: the wait at the end of a continuation stays.** The copies must be a millisecond apart, because a seat's history may begin between any two (#1025), and later than the link and the new seats, so they cannot be dated back. They therefore run ahead of the clock, by at most a millisecond a row, and what is posted next must sort below them. The old loop took at least as long. 2,000 lines take about 2 seconds, where they took 7 and more.
+- **Turn state goes in first.** `remapTurnState` works all of it out before anything waits. The door writes the rotation; `isPaused`, `lastTurnParticipantId`, `activeTypingParticipantId` and `allLLMPauseTurnCount` are written just before. The new chat is read again after the rows, and again before the link is posted in the source chat. A read that fails there is not a deletion: the row read before stands, with a warning. The first read of the new chat is strict too: when it fails nothing is copied, and casting goes on with the chosen disguises, as before.
+- **A chat deleted meanwhile.** `applyChatContinuation` answers `newChatGone`, and casting then records no disguise, does not retitle and queues nothing. **Added:** `castChat` answers with a 404 refusal; it would otherwise report a chat that is not there. A SillyTavern import fails and queues no render, title or memory job. The characters it made are S14.P4's.
+- **Added: a rename made during the copy stands over the title for a disguised cast.** Casting retitles a chat whose seats wear a disguise, and it compared with the title read before the copy. `retitleForDisguises` reads the chat again, strictly, and leaves a title that has changed or was given by hand.
+- **`updatedAt` keeps a later date** written while the rows went in, for every caller of the door.
+- **Departure: a refused line fails a SillyTavern import**, as the old loop did, because the answer has no place for a warning. The other lines are in; S14.P4 removes them. A continuation logs what it left out, as before.
+- **Departure: a SillyTavern chat is created with its count and its last date**, so that they are right although they cannot be read back.
+- **Departure: the render of a continued chat is queued by casting**, after the chosen disguises, not by `applyChatContinuation`, because the render names the speakers. It uses `queueImportedChatRenders`.
+- `replay-yields.integration.test.ts` now allows one batch between two turns for every caller; the two it held to 50 rows no longer add line by line.
+- Items struck: none.

@@ -15,10 +15,10 @@ import type { SpeakerMapping } from '@/lib/sillytavern/multi-char-parser'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import { enrichWithDefaultImage } from '@/lib/api/middleware/enrichment'
 import { getInstanceSettings } from '@/lib/instance-settings'
-import { settleReplayedChat } from '@/lib/backup/replayed-chat'
+import { replayTranscript, type ReplayReport } from '@/lib/chat/lines/replay-transcript'
+import { TranscriptInsertError } from '@/lib/database/repositories/chats-transcript.ops'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { getErrorMessage } from '@/lib/error-utils'
-import { MESSAGES_PER_TURN } from '@/lib/search-replace/message-plan'
-import { yieldToEventLoop } from '@/lib/utils/sleep'
 import { queueImportedChatRenders } from './queue-chat-renders'
 
 const importLogger = logger.child({ module: 'sillytavern-import' })
@@ -151,32 +151,80 @@ export function stMessageExtras(extra: Record<string, unknown> | undefined): {
   return result
 }
 
+/** When the last line of the file was said; null for a file with none. ISO dates, so the latest is the greatest. */
+function lastLineDate(rows: readonly MessageEvent[]): string | null {
+  return rows.reduce<string | null>((latest, { createdAt }) => (latest === null || createdAt > latest ? createdAt : latest), null)
+}
+
 /**
- * What both importers do once every line is in: the chat takes the date of its
- * last line, which the replay had set to now, and is queued for conversation
- * search. The file has no date of a last change, so that is the last line's
- * too. The import has succeeded by here, so a failure is logged and the chat
- * keeps the date of the import: failing now would make the person import again
- * and have the chat twice.
+ * Put the file's lines into the chat both importers have just created, queue it
+ * for conversation search, and answer its row as it is then.
+ *
+ * The file has no date of a last change, so the chat's is its last line's. It
+ * carries no turn order either, so the next selection draws one.
+ *
+ * @throws when a line could not be stored, as nothing in the answer could say
+ *   that one is missing, and when the chat was deleted meanwhile: nothing more
+ *   is written or queued for it then. A chat whose lines are all in is
+ *   imported, though its row could not be brought up to date: failing now would
+ *   make the person import again and have the chat twice.
  */
-async function finishImportedChat(
+async function fillImportedChat(
   created: ChatMetadata,
-  lineDates: string[],
+  rows: readonly MessageEvent[],
   repos: RepositoryContainer
 ): Promise<ChatMetadata> {
-  let chat = created
+  const chatId = created.id
+  const lastLine = lastLineDate(rows)
+  const updatedAt = lastLine !== null && lastLine > created.createdAt ? lastLine : created.createdAt
+  let report: ReplayReport
   try {
-    // ISO dates, so the latest is the greatest.
-    const updatedAt = lineDates.reduce((latest, date) => (date > latest ? date : latest), created.createdAt)
-    chat = (await settleReplayedChat(repos.chats, created.id, { updatedAt })) ?? created
+    report = await replayTranscript(repos.chats, chatId, rows, { dates: { kind: 'archive', updatedAt }, rotation: null })
   } catch (error) {
-    importLogger.warn('Could not date an imported chat by its last line; it keeps the date of the import', {
-      chatId: created.id,
+    if (!(error instanceof TranscriptInsertError)) throw error
+    if (error.chatGone) throw deletedMeanwhile(chatId)
+    if (error.stage === 'lines') {
+      importLogger.error('Not all lines of an imported chat could be stored', {
+        chatId,
+        landed: error.report.landed.length,
+        lines: rows.length,
+        error: error.message,
+      })
+      throw error
+    }
+    importLogger.warn('Could not bring an imported chat up to date with its lines; it keeps what it was created with', {
+      chatId,
+      error: error.message,
+    })
+    report = error.report
+  }
+  const [refused] = report.refused
+  if (refused) {
+    importLogger.error('Lines of an imported chat were refused', { chatId, refused: report.refused.length, first: refused })
+    throw new Error(`${report.refused.length} of the chat's ${rows.length} message(s) could not be stored: ${refused.detail}`)
+  }
+
+  await queueImportedChatRenders([chatId])
+
+  let chat: ChatMetadata | null
+  try {
+    chat = await withStrictRepositoryFailures(() => repos.chats.findById(chatId))
+  } catch (error) {
+    // Not read is not gone: the lines are in.
+    importLogger.warn('Could not read an imported chat back; answering with it as it was created', {
+      chatId,
       error: getErrorMessage(error),
     })
+    return { ...created, updatedAt }
   }
-  await queueImportedChatRenders([created.id])
+  if (!chat) throw deletedMeanwhile(chatId)
+  importLogger.debug('Filled an imported chat', { chatId, lines: rows.length, lastLine, updatedAt: chat.updatedAt })
   return chat
+}
+
+function deletedMeanwhile(chatId: string): Error {
+  importLogger.warn('A chat was deleted while it was being imported; nothing more is written for it', { chatId })
+  return new Error('The chat was not imported: it was deleted while its messages were being put in.')
 }
 
 // ============================================================================
@@ -471,7 +519,8 @@ export async function importMultiCharacterChat(
     roleplayTemplateId: await importedChatRoleplayTemplateId(repos),
     sillyTavernMetadata: chatMetadata,
     tags: Array.from(tagIds),
-    messageCount: 0,
+    messageCount: rows.length,
+    lastMessageAt: lastLineDate(rows),
     lastRenameCheckInterchange: 0,
   }, { createdAt: startedAt })
 
@@ -482,12 +531,8 @@ export async function importMultiCharacterChat(
     startedAt,
   })
 
-  for (const [index, row] of rows.entries()) {
-    if (index > 0 && index % MESSAGES_PER_TURN === 0) await yieldToEventLoop()
-    await repos.chats.addMessage(created.id, row)
-  }
   const messageCount = rows.length
-  const chat = await finishImportedChat(created, rows.map((row) => row.createdAt), repos)
+  const chat = await fillImportedChat(created, rows, repos)
 
   importLogger.info('Imported messages', {
     chatId: chat.id,
@@ -592,6 +637,21 @@ export async function importLegacyChat(
     updatedAt: now,
   })
 
+  const rows = importedData.messages.map((msg): MessageEvent => ({
+    id: crypto.randomUUID(),
+    type: 'message',
+    role: msg.role,
+    content: msg.content,
+    swipeGroupId: msg.swipeGroupId || null,
+    swipeIndex: msg.swipeIndex ?? null,
+    // The character's lines are theirs; the user has no seat in this chat.
+    participantId: msg.role === 'ASSISTANT' ? characterParticipantId : null,
+    ...stMessageExtras(msg.rawResponse ?? undefined),
+    rawResponse: msg.rawResponse || null,
+    attachments: [],
+    createdAt: msg.createdAt.toISOString(),
+  }))
+
   // Create chat
   const created = await repos.chats.create({
     participants,
@@ -599,7 +659,8 @@ export async function importLegacyChat(
     roleplayTemplateId: await importedChatRoleplayTemplateId(repos),
     sillyTavernMetadata: importedData.metadata || null,
     tags: Array.from(tagIds),
-    messageCount: 0,
+    messageCount: rows.length,
+    lastMessageAt: lastLineDate(rows),
     lastRenameCheckInterchange: 0,
   }, { createdAt: startedAt })
 
@@ -610,29 +671,11 @@ export async function importLegacyChat(
     startedAt,
   })
 
-  // Add messages
-  for (const [index, msg] of importedData.messages.entries()) {
-    if (index > 0 && index % MESSAGES_PER_TURN === 0) await yieldToEventLoop()
-    await repos.chats.addMessage(created.id, {
-      id: crypto.randomUUID(),
-      type: 'message',
-      role: msg.role,
-      content: msg.content,
-      swipeGroupId: msg.swipeGroupId || null,
-      swipeIndex: msg.swipeIndex ?? null,
-      // The character's lines are theirs; the user has no seat in this chat.
-      participantId: msg.role === 'ASSISTANT' ? characterParticipantId : null,
-      ...stMessageExtras(msg.rawResponse ?? undefined),
-      rawResponse: msg.rawResponse || null,
-      attachments: [],
-      createdAt: msg.createdAt.toISOString(),
-    })
-  }
-  const chat = await finishImportedChat(created, importedData.messages.map((msg) => msg.createdAt.toISOString()), repos)
+  const chat = await fillImportedChat(created, rows, repos)
 
   importLogger.info('Imported legacy chat messages', {
     chatId: chat.id,
-    messageCount: importedData.messages.length,
+    messageCount: rows.length,
   })
 
   // Build response

@@ -31,6 +31,7 @@ import {
 } from '@/lib/chat/scenario-selection'
 import { ensureFictionalBaseRealTime } from '@/lib/chat/timestamp-utils'
 import { applyChatContinuation } from '@/lib/chat/apply-chat-continuation'
+import { queueImportedChatRenders } from '@/lib/import/queue-chat-renders'
 import { computeNextRunFromCron } from '@/lib/services/chat-message/autonomous-room-cron'
 import {
   CastingProjectNotFoundError,
@@ -49,6 +50,7 @@ import type { CreateChatInput, CreateParticipantInput } from './schema'
 import { whileCasting } from './castings'
 import type { OpeningPlan } from './run'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 
 /** Why casting refused, as the route maps it. */
 export type CastingRefusal = { status: 400 | 404; message: string }
@@ -290,6 +292,13 @@ export async function castChat(
 
   // An opening asked for from here on waits until this has ended.
   const conciergeColumns = await whileCasting(chat.id, () => settleCastChat(repos, chat, input, userId))
+  if (!conciergeColumns) {
+    logger.warn('[Casting] The new chat was deleted while it was being cast', {
+      chatId: chat.id,
+      continuationFromChatId: input.continuationFromChatId ?? null,
+    })
+    return refuse(404, 'The new chat was deleted while the old conversation was being copied into it.')
+  }
 
   logger.info('[Casting] Chat cast; awaiting its opening', {
     chatId: chat.id,
@@ -304,13 +313,16 @@ export async function castChat(
 /**
  * What a created chat needs before it may be opened: its opening plan, the
  * Concierge's state, a continuation's history and the chosen disguises.
+ *
+ * @returns null when the chat was deleted while its history was copied in;
+ *   nothing more is written for it then
  */
 async function settleCastChat(
   repos: RepositoryContainer,
   chat: ChatMetadata,
   input: CreateChatInput,
   userId: string,
-): Promise<ConciergeColumns> {
+): Promise<ConciergeColumns | null> {
   // The opening is the Salon's to start; until then the chat is "not yet opened".
   const plan: OpeningPlan = {
     outfitSelections: input.outfitSelections,
@@ -327,14 +339,17 @@ async function settleCastChat(
     repos,
   )
 
+  let carriedLines = 0
   if (input.continuationFromChatId) {
     try {
-      await applyChatContinuation({
+      const carried = await applyChatContinuation({
         newChatId: chat.id,
         sourceChatId: input.continuationFromChatId,
         userId,
         repos,
       })
+      if (carried.newChatGone) return null
+      carriedLines = carried.replayedMessageCount
     } catch (error) {
       logger.error('[Casting] applyChatContinuation failed', {
         chatId: chat.id,
@@ -348,6 +363,11 @@ async function settleCastChat(
   // continuation has carried its travelling seats' over), dated before any
   // message, so every Staff line and the identity stacks meet the disguise.
   await castDisguises(repos, chat, input)
+
+  // The carried lines are found by conversation search from now on, not from
+  // the first turn: a chat that never gets one would wait for the daily sweep.
+  // Only here, because the render names the speakers as the room knows them.
+  if (carriedLines > 0) await queueImportedChatRenders([chat.id])
   return conciergeColumns
 }
 
@@ -395,7 +415,9 @@ async function castDisguises(
  * The default title names each LLM seat as the room knows it. Casting's
  * default is the real names (no disguise is worn until casting records it), so
  * once the chosen disguises and a continuation's carried ones are on, a chat
- * with any seat disguised is retitled. Never throws.
+ * with any seat disguised is retitled. The copy of a continuation lets other
+ * requests in, so the chat is read again first, and a name it was given
+ * meanwhile stands. Never throws.
  */
 async function retitleForDisguises(
   repos: RepositoryContainer,
@@ -415,12 +437,18 @@ async function retitleForDisguises(
       worn: ledger.currentWearings().length,
       changed: title !== chat.title,
     })
-    if (title !== chat.title) {
-      await repos.chats.update(chat.id, { title })
-      chat.title = title
+    if (title === chat.title) return
+    const now = await withStrictRepositoryFailures(() => repos.chats.findById(chat.id))
+    if (!now) return
+    if (now.isManuallyRenamed || now.title !== chat.title) {
+      logger.debug('[Casting] The chat was renamed while it was being cast; keeping its name', { chatId: chat.id })
+      chat.title = now.title
+      return
     }
+    await repos.chats.update(chat.id, { title })
+    chat.title = title
   } catch (error) {
-    logger.warn('[Casting] Could not retitle the chat for its disguises; the default title stands', {
+    logger.warn('[Casting] Could not retitle the chat for its disguises; its title stands', {
       chatId: chat.id,
       error: getErrorMessage(error),
     })

@@ -22,8 +22,13 @@ import { requireMainDb, runAtomicallyOnMainDb } from './main-db';
 import { safeQuery } from './safe-query';
 import { withStrictRepositoryFailures } from './strict-failures';
 
-/** How many rows of an old transcript go in with one transaction, between two turns of the event loop. */
-export const ROWS_PER_TRANSCRIPT_BATCH = 500;
+/**
+ * How many rows of an old transcript go in with one transaction, between two
+ * turns of the event loop. Each insert runs the full-text triggers, so the time
+ * goes by the length of the text: 500 replies of 5,000 characters held the
+ * server for well over 100 ms.
+ */
+export const ROWS_PER_TRANSCRIPT_BATCH = 200;
 
 /** Whose turn it was when the chat was archived, in the ids its seats have here. */
 export type TranscriptRotation = Partial<
@@ -34,7 +39,8 @@ export interface TranscriptInsertOptions {
   /**
    * `archive`: the chat was last active when its last line was said, and last
    * changed at `updatedAt` (now, when the archive does not say). `now`: both
-   * are this moment.
+   * are this moment. Whichever it is, a change made to the chat while the rows
+   * went in is later, and its date stands.
    */
   dates: { kind: 'archive'; updatedAt?: string } | { kind: 'now' };
   /** The archived turn order; null leaves the chat with none, so the next selection draws one. */
@@ -168,6 +174,7 @@ export class ChatTranscriptOps {
     return safeQuery(async () => {
       const inTransaction = requireMainDb('Transcript insert').inTransaction;
       const report: TranscriptInsertReport = { landed: [], messages: 0, refused: [] };
+      const updatedAtBefore = this.readUpdatedAt(chatId);
 
       let failure: unknown;
       try {
@@ -183,7 +190,7 @@ export class ChatTranscriptOps {
 
       let rowFailure: unknown;
       try {
-        await this.settleChatRow(chatId, options);
+        await this.settleChatRow(chatId, options, updatedAtBefore);
       } catch (error) {
         rowFailure = error;
       }
@@ -214,6 +221,14 @@ export class ChatTranscriptOps {
       if (rowFailure !== undefined) throw new TranscriptInsertError('chat-row', report, rowFailure);
       return report;
     }, 'Failed to insert a transcript', { chatId, rows: rows.length });
+  }
+
+  /** As the row was created: any other value at the end was written by somebody else meanwhile. */
+  private readUpdatedAt(chatId: string): string | null {
+    const row = requireMainDb('Transcript insert')
+      .prepare('SELECT "updatedAt" FROM "chats" WHERE "id" = ?')
+      .get(chatId) as { updatedAt: string | null } | undefined;
+    return row?.updatedAt ?? null;
   }
 
   private writeRotation(chatId: string, rotation: TranscriptRotation | null): void {
@@ -300,8 +315,15 @@ export class ChatTranscriptOps {
    * instance says how far it had counted, but a window still open on it knows.
    * A count of writes cannot outrun the clock, which also puts a second return
    * of the same chat above the first.
+   *
+   * `updatedAt` is the archive's only when nobody has changed it since
+   * `updatedAtBefore` was read: a line posted meanwhile keeps its later date.
    */
-  private async settleChatRow(chatId: string, options: TranscriptInsertOptions): Promise<void> {
+  private async settleChatRow(
+    chatId: string,
+    options: TranscriptInsertOptions,
+    updatedAtBefore: string | null,
+  ): Promise<void> {
     const now = this.ctx.getCurrentTimestamp();
     // The reads wait and the write below does not. A line that another request
     // stored and counted meanwhile must not be lost from the count or the date,
@@ -314,10 +336,8 @@ export class ChatTranscriptOps {
       facts = await this.readChatFacts(chatId, options, now);
     }
     const { unread } = facts;
-    const set: Record<string, string | number | null> = {
-      updatedAt: options.dates.kind === 'archive' ? options.dates.updatedAt ?? now : now,
-      ...facts.set,
-    };
+    const set: Record<string, string | number | null> = facts.set;
+    const updatedAt = options.dates.kind === 'archive' ? options.dates.updatedAt ?? now : now;
 
     const fields = Object.keys(set);
     // Above the floor, the clock and what this row has reached by itself: a
@@ -325,11 +345,12 @@ export class ChatTranscriptOps {
     const { changes } = requireMainDb('Transcript insert')
       .prepare(
         `UPDATE "chats"
-            SET ${fields.map((field) => `"${field}" = ?`).join(', ')},
+            SET ${fields.map((field) => `"${field}" = ?, `).join('')}
+                "updatedAt" = CASE WHEN "updatedAt" IS ? THEN ? ELSE MAX(COALESCE("updatedAt", ''), ?) END,
                 "transcriptVersion" = MAX(COALESCE("transcriptVersion", 0), ?, ?) + 1
           WHERE "id" = ?`,
       )
-      .run(...Object.values(set), options.versionFloor ?? 0, Date.now(), chatId);
+      .run(...Object.values(set), updatedAtBefore, updatedAt, updatedAt, options.versionFloor ?? 0, Date.now(), chatId);
     if (changes === 0) throw new ChatGone();
     // The bus delivers it a moment later, after a caller's transaction has ended.
     publishRealtime('chats', chatId);

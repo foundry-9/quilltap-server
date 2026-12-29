@@ -23,14 +23,15 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { createBackup } from '@/lib/backup/backup-service';
 import { archivedRotationOf } from '@/lib/backup/chat-rotation';
-import { settleReplayedChat } from '@/lib/backup/replayed-chat';
 import { restore } from '@/lib/backup/restore/restore';
+import { applyChatContinuation } from '@/lib/chat/apply-chat-continuation';
 import { replayTranscript, replayWhatLands, type ReplayOptions } from '@/lib/chat/lines/replay-transcript';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { ROWS_PER_TRANSCRIPT_BATCH } from '@/lib/database/repositories/chats-transcript.ops';
 import { streamExportRecords } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { executeImport } from '@/lib/import/quilltap-import-service';
+import { importLegacyChat, importMultiCharacterChat } from '@/lib/import/sillytavern-import-service';
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/types';
 
 const DAY = 86_400_000;
@@ -123,7 +124,7 @@ async function theOldWay(chat: ChatMetadata, messages: ChatEvent[]) {
   const { id, createdAt, updatedAt, ...row } = chat;
   await chats().create(row as never, { id, createdAt, updatedAt });
   for (const message of messages) await chats().addMessage(id, message);
-  await settleReplayedChat(chats(), id, { ...archivedRotationOf(chat), updatedAt });
+  await chats().update(id, { lastMessageAt: await chats().getLastPlayedMessageAt(id), ...archivedRotationOf(chat), updatedAt });
 }
 
 /** Both tables, without the version: the two ways count it differently, on purpose. */
@@ -213,6 +214,20 @@ describe('a long transcript', () => {
     expect(await chats().getTranscriptVersion(id)).toBeGreaterThan(versionSeen);
   });
 
+  it('is last changed when a line was posted while it went in, and otherwise when the archive says', async () => {
+    const posted = line(1, { content: 'Posted meanwhile.', createdAt: new Date().toISOString() });
+    const id = await emptyChat('The Dated Gallery');
+    const before = new Date().toISOString();
+    const finished = whileFilling(id, LONG, () => chats().addMessage(id, posted));
+    await replayTranscript(chats(), id, lines(LONG), ARCHIVE);
+    await finished();
+    expect((await chats().findById(id))!.updatedAt >= before).toBe(true);
+
+    const quiet = await emptyChat('The Undisturbed Gallery');
+    await replayTranscript(chats(), quiet, lines(LONG), ARCHIVE);
+    expect((await chats().findById(quiet))!.updatedAt).toBe(at(3));
+  });
+
   it('counts and dates a line posted while the chat is being counted', async () => {
     const id = await emptyChat('The Recounted Gallery');
     const posted = line(1, { content: 'Posted as it is counted.', createdAt: new Date().toISOString() });
@@ -267,7 +282,7 @@ describe('a long transcript', () => {
     const result = await bringIn(file, 'duplicate');
 
     expect(result).toMatchObject({ success: true, imported: { chats: 1, messages: ROWS_PER_TRANSCRIPT_BATCH } });
-    expect(result.warnings).toEqual([expect.stringMatching(/The Flooded Gallery.*500 of its 1100 line.*disk I\/O error/)]);
+    expect(result.warnings).toEqual([expect.stringMatching(new RegExp(`The Flooded Gallery.*${ROWS_PER_TRANSCRIPT_BATCH} of its ${LONG} line.*disk I/O error`))]);
     const copy = (await chats().findAll()).find((chat) => chat.title === 'The Flooded Gallery (imported)')!;
     expect(rowsOf(copy.id)).toHaveLength(ROWS_PER_TRANSCRIPT_BATCH);
     expect(copy).toMatchObject({ messageCount: ROWS_PER_TRANSCRIPT_BATCH, lastMessageAt: at(0, (ROWS_PER_TRANSCRIPT_BATCH - 1) * 1000) });
@@ -354,4 +369,115 @@ describe('the dates', () => {
     expect(await replayTranscript(chats(), id, [], ARCHIVE)).toEqual({ landed: [], messages: 0, refused: [] });
     expect(await chats().findById(id)).toMatchObject({ messageCount: 0, updatedAt: at(3) });
   });
+});
+
+describe('L114: every way in that replays a transcript', () => {
+  const FEW = 20;
+  const MANY = 2000;
+  /** A line about as long as a reply is, no two alike. */
+  const words = (n: number) => `Line ${n}. ${Array.from({ length: 180 }, (_, word) => `lamp${(n * 31 + word * 7) % 997}`).join(' ')}`;
+  const spoken = (count: number) => Array.from({ length: count }, (_, n) => line(n, { content: words(n) }));
+  const tavern = (count: number) => ({
+    messages: Array.from({ length: count }, (_, n) =>
+      ({ name: n % 2 ? 'Hesper' : 'Tobiah', is_user: n % 2 === 0, is_name: true, send_date: Date.parse(at(0, n * 1000)), mes: words(n) })),
+  });
+  const seated = () => ({ ...seat(0), characterId: hesper });
+  let hesper: string;
+  let tobiah: string;
+  let connectionProfileId: string;
+
+  beforeAll(async () => {
+    const make = async (name: string) => (await getRepositories().characters.create({ name } as never)).id;
+    [hesper, tobiah] = [await make('Hesper'), await make('Tobiah')];
+    connectionProfileId = (await getRepositories().connections.create({
+      name: 'A Quiet Profile', provider: 'OPENAI', modelName: 'gpt-4o', parameters: {},
+    } as never)).id;
+  });
+
+  async function filled(count: number) {
+    const id = await emptyChat('The Counted Gallery', { participants: [seated()] });
+    await replayTranscript(chats(), id, spoken(count), ARCHIVE);
+    return id;
+  }
+
+  /** Get everything ready, and answer the replay itself, which answers the id of the chat it filled. */
+  const WAYS: Array<[string, (count: number) => Promise<() => Promise<string>>]> = [
+    ['a .qtap import', async (count) => {
+      const id = await filled(count);
+      const file = await exportOf(id);
+      await chats().delete(id);
+      const here = new Set((await chats().findAll()).map((chat) => chat.id));
+      return async () => { await bringIn(file, 'skip'); return (await chats().findAll()).find((chat) => !here.has(chat.id))!.id; };
+    }],
+    ['a restore', async (count) => {
+      for (const chat of await chats().findAll()) await chats().delete(chat.id);
+      const id = await filled(count);
+      const { zipPath } = await createBackup(SINGLE_USER_ID);
+      await chats().delete(id);
+      return async () => {
+        await restore(zipPath, { mode: 'new-account' });
+        fs.rmSync(zipPath, { force: true });
+        return (await chats().findAll())[0].id;
+      };
+    }],
+    ['the SillyTavern wizard', async (count) => async () => (await importMultiCharacterChat(SINGLE_USER_ID, {
+      chatData: tavern(count),
+      mappings: [
+        { speakerName: 'Tobiah', isUser: true, mappingType: 'existing_character', entityId: tobiah, controlledBy: 'user' },
+        { speakerName: 'Hesper', isUser: false, mappingType: 'existing_character', entityId: hesper, controlledBy: 'llm' },
+      ],
+      defaultConnectionProfileId: connectionProfileId,
+    } as never, getRepositories())).chat.id],
+    ['a one-character SillyTavern import', async (count) => async () => (await importLegacyChat(
+      { chatData: tavern(count), characterId: hesper, connectionProfileId } as never, getRepositories(),
+    )).chat.id],
+    ['Continue Elsewhere', async (count) => {
+      const sourceChatId = await filled(count);
+      const newChatId = await emptyChat('The Next Gallery', { participants: [seated()] });
+      return async () => {
+        await applyChatContinuation({ newChatId, sourceChatId, userId: SINGLE_USER_ID, repos: getRepositories() });
+        return newChatId;
+      };
+    }],
+  ];
+
+  /** What the replay of `count` lines asks of the chat's row; the time is for the log alone. */
+  async function costOf(prepareReplay: (count: number) => Promise<() => Promise<string>>, count: number) {
+    const replay = await prepareReplay(count);
+    const real = db();
+    const prepare = real.prepare.bind(real);
+    const statements: string[] = [];
+    const spy = jest.spyOn(real, 'prepare').mockImplementation(((sql: string) => { statements.push(sql); return prepare(sql); }) as never);
+    published.length = 0;
+    const started = performance.now();
+    let longestHold = 0;
+    let last = started;
+    let watching = true;
+    const turn = () => {
+      longestHold = Math.max(longestHold, performance.now() - last);
+      last = performance.now();
+      if (watching) setImmediate(turn);
+    };
+    setImmediate(turn);
+    const id = await replay();
+    watching = false;
+    spy.mockRestore();
+    expect(rowsOf(id).length).toBeGreaterThanOrEqual(count);
+    return {
+      cost: {
+        counts: statements.filter((sql) => /SELECT COUNT[\s\S]*chat_messages/i.test(sql)).length,
+        chatRowWrites: statements.filter((sql) => /^\s*UPDATE "chats"/i.test(sql)).length,
+        announcements: published.filter((topic) => topic === `chats:${id}`).length,
+      },
+      time: `${count} lines in ${Math.round(performance.now() - started)} ms, longest hold ${Math.round(longestHold)} ms`,
+    };
+  }
+
+  it.each(WAYS)('counts the lines, writes the chat row and announces it as often for 2,000 lines as for 20: %s', async (name, prepareReplay) => {
+    const few = await costOf(prepareReplay, FEW);
+    const many = await costOf(prepareReplay, MANY);
+    process.stdout.write(`${name}: ${many.time}\n`);
+    expect(many.cost).toEqual(few.cost);
+    expect(many.cost.counts).toBeGreaterThan(0);
+  }, 240_000);
 });

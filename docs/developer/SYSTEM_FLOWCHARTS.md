@@ -672,6 +672,7 @@ flowchart TD
     ROW --> CON["applyRequestedConciergeState()<br/><i>concierge.ts</i>"]
     CON --> CONT{"continuation?"}
     CONT -->|yes| BACK["applyChatContinuation()"] --> R201
+    BACK -->|"chat deleted meanwhile"| R404(["404"])
     CONT -->|no| R201(["201 { chat, openingState: 'pending' }"])
 
     SALON["Salon opens a chat not 'done'<br/>POST …/messages { continueMode, opening }"] --> RUN

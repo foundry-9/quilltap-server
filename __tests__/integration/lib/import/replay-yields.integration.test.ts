@@ -3,10 +3,9 @@
  * (refactor 5.1, S7.P32). A restore, a `.qtap` import, both SillyTavern
  * imports and Continue Elsewhere put a whole transcript in, and every wait in
  * that is a synchronous SQLite call, so nothing else ran until the last line
- * was in. A restore and a `.qtap` import go through the replay door, by batches
- * (S7.P11); the others still add line by line. An import that replaces a chat
- * holds a transaction, and must not yield. A real instance; turns and
- * statements are counted, never time.
+ * was in. All of them go through the replay door now, by batches (S7.P11,
+ * S7.P12). An import that replaces a chat holds a transaction, and must not
+ * yield. A real instance; turns and statements are counted, never time.
  */
 
 jest.unmock('@/lib/file-storage/character-vault-bridge');
@@ -31,7 +30,6 @@ import { executeImport } from '@/lib/import/quilltap-import-service';
 import { importLegacyChat, importMultiCharacterChat } from '@/lib/import/sillytavern-import-service';
 import type { STMessage } from '@/lib/sillytavern/chat';
 import { ROWS_PER_TRANSCRIPT_BATCH } from '@/lib/database/repositories/chats-transcript.ops';
-import { MESSAGES_PER_TURN } from '@/lib/search-replace/message-plan';
 
 /** More than one batch of the replay door. */
 const ROWS = 600;
@@ -141,10 +139,10 @@ beforeAll(async () => {
 afterEach(() => { jest.restoreAllMocks(); });
 afterAll(async () => { await instance?.stop(); });
 
-/** Each way in that replays a transcript into a chat that is new here, and how many lines it may put in at one go. */
-const WAYS_IN: Array<[string, number, () => Promise<unknown>]> = [
-  ['a .qtap import', ROWS_PER_TRANSCRIPT_BATCH, () => bringIn('duplicate')],
-  ['the SillyTavern wizard', MESSAGES_PER_TURN, () => importMultiCharacterChat(SINGLE_USER_ID, {
+/** Each way in that replays a transcript into a chat that is new here. */
+const WAYS_IN: Array<[string, () => Promise<unknown>]> = [
+  ['a .qtap import', () => bringIn('duplicate')],
+  ['the SillyTavern wizard', () => importMultiCharacterChat(SINGLE_USER_ID, {
     chatData: { messages: tavern() },
     mappings: [
       { speakerName: 'Tobiah', isUser: true, mappingType: 'existing_character', entityId: writerId, controlledBy: 'user' },
@@ -152,10 +150,10 @@ const WAYS_IN: Array<[string, number, () => Promise<unknown>]> = [
     ],
     defaultConnectionProfileId: profileId,
   } as never, getRepositories())],
-  ['a one-character SillyTavern import', MESSAGES_PER_TURN, () => importLegacyChat(
+  ['a one-character SillyTavern import', () => importLegacyChat(
     { chatData: { messages: tavern() }, characterId, connectionProfileId: profileId } as never, getRepositories(),
   )],
-  ['a restore', ROWS_PER_TRANSCRIPT_BATCH, async () => {
+  ['a restore', async () => {
     // Only the long chat, so that the lines counted are its own.
     for (const chat of await chats().findAll()) if (chat.id !== sourceId) await chats().delete(chat.id);
     const { zipPath } = await createBackup(SINGLE_USER_ID);
@@ -166,19 +164,19 @@ const WAYS_IN: Array<[string, number, () => Promise<unknown>]> = [
     }
   }],
   // Last: it posts a line in the source chat, which the ways above count.
-  ['Continue Elsewhere', MESSAGES_PER_TURN, async () => {
+  ['Continue Elsewhere', async () => {
     const next = await chats().create({ title: 'The Next Room', participants: [seat()] } as never);
     const result = await applyChatContinuation({ newChatId: next.id, sourceChatId: sourceId, userId: SINGLE_USER_ID, repos: getRepositories() });
     expect(result.replayedMessageCount).toBe(ROWS);
   }],
 ];
 
-describe.each(WAYS_IN)('%s', (_name, atOneGo, run) => {
+describe.each(WAYS_IN)('%s', (_name, run) => {
   it('gives the event loop a turn, and a line posted in it stands', async () => {
     const { turns, longest, reads, chatId } = await watched(run);
 
     expect(turns).toBeGreaterThan(0);
-    expect(longest).toBeLessThanOrEqual(atOneGo);
+    expect(longest).toBeLessThanOrEqual(ROWS_PER_TRANSCRIPT_BATCH);
 
     // Nothing reads the transcript back while it goes in: the rows are counted.
     expect(reads.length).toBeGreaterThan(0);
