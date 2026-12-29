@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 130 of 543 rows have landed; the last is S1.P16 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 132 of 543 rows have landed; the last is S3.P12 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -358,7 +358,7 @@ The table registry, the table layer and one unit of work; the primitives S2 buil
 | S3.P9 | No table is made on the main database at run time | S3.P7, S3.P8 |  | deferrable |  | |
 | S3.P10 | The table layer and the unit of work | S3.P5, S1.P9 | n |  |  | 2026-12-28 |
 | S3.P11 | The old collection stands on the new SQL and codecs | S3.P7, S3.P10 | n |  |  | 2026-12-29 |
-| S3.P12 | Raw transactions on the main database use the unit of work | S3.P10 |  |  |  | |
+| S3.P12 | Raw transactions on the main database use the unit of work | S3.P10 |  |  |  | 2026-12-29 |
 | S3.P13 | The same for the mount-index and LLM-logs repositories | S3.P10 | n |  |  | |
 | S2.P5 | The primitives | S2.P4, S3.P7, S3.P10, S1.P11 |  |  |  | |
 | S3.P14 | Base repository writes can join | S3.P7, S3.P10, S1.P11, S1.P13, S2.P4 |  |  |  | |
@@ -406,7 +406,7 @@ One definition for each type, a commit under the claim, one job of a subject at 
 | S4.P18 | Measure, then the child refuses documents and store-backed rows | S4.P12, S4.P17 | B | required | L070 | |
 | S4.P19 | The parent's document replay goes | S4.P18 |  |  |  | |
 | S4.P20 | The child's document overlays go | S4.P19 |  |  |  | |
-| S4.P21 | Demotion and retention by rule | S4.P12 | B |  | L079, L080 | |
+| S4.P21 | Demotion and retention by rule | S4.P12 | B |  | #1385 (L079), #1386 (L080) | 2026-12-29 |
 | S4.P22 | The parent writes the vectors | S4.P12, S4.P21 | B |  | L081 | |
 | S4.P23 | A turn's memories and its mark commit together | S4.P3, S4.P12, S4.P13, S3.P10, S3.P14, S3.P15 | B ! | deferrable | L066 | |
 | S4.P24 | Folds, closes and facts use the window too | S4.P4, S4.P23 | B |  |  | |
