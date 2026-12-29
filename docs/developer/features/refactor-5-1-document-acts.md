@@ -1,6 +1,6 @@
 # Refactor 5.1 — Document acts shared by tools and routes
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S10.P1 and S10.P2 have landed (§9). Spec S10 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)); S1 to S17 are the specs that the index lists. Gives each document verb (open, write, edit, move, copy, delete, and the folder verbs) one function that the `doc_*` tools and the Document Mode routes both call; gives listing and searching one enumerator; makes "missing" a statement that was checked; and fixes twelve bugs.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S10.P1, S10.P2 and S10.P26 have landed (§9). Spec S10 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)); S1 to S17 are the specs that the index lists. Gives each document verb (open, write, edit, move, copy, delete, and the folder verbs) one function that the `doc_*` tools and the Document Mode routes both call; gives listing and searching one enumerator; makes "missing" a statement that was checked; and fixes twelve bugs.
 
 Line numbers drift. This spec names things by file and symbol. Find each site by name before editing.
 
@@ -109,6 +109,8 @@ Read in the code on HEAD. "Run" means the pure function was called from a scratc
 | L195 | low | Reading a text file that is not UTF-8 returns damaged text without saying so | `lib/mount-index/read-file.ts` `readMountFile` | traced | S10.P7 |
 | L196 | low | A picture can be saved into an archived character's vault | `lib/photos/save-image-to-album.ts` `saveImageToAlbum`; `lib/photos/character-gallery-service.ts` `saveToCharacterGallery` | traced | S10.P8 |
 | L197 | low | A failed Writing Assistant save leaves an empty file that blocks the next try | `server/routes/v1/brahma-console/[id]/route.ts`, the `save-output` action | traced | S10.P3 |
+| L311 (#1240) | low | The heading tools cannot find the first heading of a file saved with a byte order mark | `lib/doc-edit/markdown-parser.ts` `parseHeadingTree` | run | S10.P26 |
+| L312 (#1241) | low | Search names a comment in a code block or in the front matter as the section a passage is under | `lib/mount-index/chunker.ts` `chunkDocument` | run | S10.P26 |
 
 L193's reach, corrected: Document Mode shows a picture in a viewer with no delete button, so the picture case is reached by `doc_delete_file` and `doc_delete_blob`. Document Mode reaches the bug with a text file that is attached to a message. For L190, the missing folder boundary (`Notes` also takes in `Notes-archive/`) is in the disk branch too.
 
@@ -784,5 +786,22 @@ Departures and additions:
 What the refusal does to an ordinary request: a file with no block, an empty block or only a comment in it is updated as before. A page that starts with a `---` divider is refused until another line stands above it, and the message says so.
 
 Left for S10.P21: the callers that still ask `parseFrontmatter` and then write. `composeStandingFile` in `lib/history/standing.ts`, and `withPolicyLinesOf` for the file it replaces.
+
+### S10.P26 — 2026-12-28
+
+L311 and L312 were reproduced and are fixed. Nothing was struck.
+
+Landed as planned: `parseHeadingTree` leaves a byte order mark out of the first line, with every offset still that of the content as given; `chunkDocument` takes its headings from `parseHeadingTree`, and `HEADING_RE` is gone; the help page says what a `---` line at the top of a page hides. `lib/mount-index` and `lib/doc-edit` are both in the domain layer, so nothing moved.
+
+Departures and additions:
+
+- **The fence test already passed over the mark,** because `\s` matches it. A code fence on the first line of such a file is kept as a regression test.
+- **Front matter and code comments reached the chunker from folder stores too.** The entry in §6 says a folder store's Markdown is converted first; the scanner has chunked its raw text since #400. The fix is in the function both use.
+- **A part of an oversized paragraph takes the heading above it.** The old code gave every part the last heading of the paragraph. A text with Windows line ends has no `\n\n`, so a long one is a single such paragraph, and once its headings were found every chunk would have named the last of them. The pieces now carry their offsets. Chunk text and boundaries are unchanged: the old and the new function were compared over this repository's Markdown, JSON and `lib/` sources, as they are, with Windows line ends, without blank lines and without any whitespace.
+- **An indented `#` line at the start of a paragraph** counted as a heading in a long text and not in a short one. It counts in neither now, as in the heading tools.
+- A page that starts with a `---` divider and has a second one gives no section for what stands between them, as the heading tools do.
+- A fence, `heading-parser-fence.test.ts`, holds the list of files that take a heading's text with a pattern of their own. Two of them are left and are faults of the same kind: the title of a scenario file and of a garment file (`lib/characters/vault/parsers.ts`, `lib/wardrobe/vault-parsers.ts`) is missed with Windows line ends or a byte order mark.
+
+Stored chunks get the right heading when their file is next indexed. Nothing indexes them again for this.
 
 The two high items (L186, L187) are P1 and P2, which need nothing, so neither waits for the foundation.

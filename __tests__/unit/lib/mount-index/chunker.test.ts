@@ -260,6 +260,84 @@ describe('chunkDocument', () => {
   )
 
   // ---------------------------------------------------------------------------
+  // What counts as a heading: the answer of the one Markdown parser
+  // ---------------------------------------------------------------------------
+
+  const small = { targetMinTokens: 50, targetMaxTokens: 80, overlapTokens: 0 }
+  const headingsOf = (text: string, options = small) => chunkDocument(text, options).map(c => c.headingContext)
+  /** Three paragraphs of which each fills most of a chunk. */
+  const filler = (letter: string) => Array.from({ length: 3 }, () => letter.repeat(200))
+
+  describe.each([['Unix', '\n'], ['Windows', '\r\n']])('headings in a text with %s line ends', (_what, lineEnd) => {
+    const inText = (...lines: string[]) => lines.join(lineEnd)
+
+    it('finds one in a short text', () => {
+      expect(headingsOf(inText('# Quay', '', 'The tide is out.', ''))).toEqual(['Quay'])
+    })
+
+    it('takes no comment in a code block for one, in a short or a long text', () => {
+      const fenced = ['```sh', '# not a heading', 'ls', '```']
+      expect(headingsOf(inText('# Real', '', ...fenced, ''))).toEqual(['Real'])
+
+      const long = headingsOf(inText('# Real', '', ...fenced, '', ...filler('x').flatMap(p => [p, '']), ''))
+      expect(long.length).toBeGreaterThan(1)
+      expect(new Set(long)).toEqual(new Set(['Real']))
+    })
+
+    it('takes no comment in front matter for one, in a short or a long text', () => {
+      const block = ['---', '# not a heading', 'title: Quay', '---']
+      expect(headingsOf(inText(...block, 'The tide is out.', ''))).toEqual([null])
+
+      const long = headingsOf(inText(...block, '', ...filler('x').flatMap(p => [p, '']), ''))
+      expect(long.length).toBeGreaterThan(1)
+      expect(new Set(long)).toEqual(new Set([null]))
+    })
+
+    it('finds one after a byte order mark, in a short or a long text', () => {
+      expect(headingsOf(`\uFEFF${inText('# Quay', '', 'The tide is out.', '')}`)).toEqual(['Quay'])
+      expect(headingsOf(`\uFEFF${inText('# Quay', '', ...filler('x').flatMap(p => [p, '']))}`)[0]).toBe('Quay')
+    })
+
+    it('names for each chunk of a long text the section it starts in', () => {
+      const words = (word: string) => Array.from({ length: 12 }, () => `The ${word} is here and stays here.`).join(' ')
+      const text = inText('# Quay', '', words('boat'), '', '# Lamps', '', words('lamp'), '', '# Ropes', '', words('rope'), '')
+
+      const chunks = chunkDocument(text, small)
+
+      const starting = (word: string) => chunks.filter(c => !c.content.startsWith('#') && c.content.startsWith(`The ${word}`))
+      expect(starting('boat').length + starting('lamp').length + starting('rope').length).toBeGreaterThan(2)
+      expect(new Set(starting('boat').map(c => c.headingContext))).toEqual(new Set(['Quay']))
+      expect(new Set(starting('lamp').map(c => c.headingContext))).toEqual(new Set(['Lamps']))
+      expect(new Set(starting('rope').map(c => c.headingContext))).toEqual(new Set(['Ropes']))
+      expect(chunks[0].headingContext).toBe('Quay')
+    })
+  })
+
+  it('names the section of each part of one long paragraph that holds several', () => {
+    const lines = (word: string) => Array.from({ length: 12 }, () => `The ${word} is here and stays here.`)
+    const chunks = chunkDocument(['# Quay', ...lines('boat'), '# Lamps', ...lines('lamp')].join('\n'), small)
+    expect(chunks[0].headingContext).toBe('Quay')
+    expect(chunks.at(-1)!.headingContext).toBe('Lamps')
+  })
+
+  it('names a heading further down a long paragraph when nothing stands above it', () => {
+    const before = Array.from({ length: 4 }, () => 'The tide is out and stays out.')
+    const after = Array.from({ length: 24 }, () => 'The boat is here and stays here.')
+    const headings = headingsOf([...before, '# Quay', ...after].join('\n'))
+    expect(headings.length).toBeGreaterThan(1)
+    expect(new Set(headings)).toEqual(new Set(['Quay']))
+  })
+
+  it('keeps every heading of a text with thousands of them in its place', () => {
+    const text = Array.from({ length: 5000 }, (_, i) => `# Section ${i}\n\nLine ${i}. ${'x'.repeat(300)}`).join('\n\n')
+    const chunks = chunkDocument(text, small)
+    for (const chunk of chunks) {
+      const own = /^# Section (\d+)/.exec(chunk.content)?.[1] ?? /^Line (\d+)\./.exec(chunk.content)?.[1]
+      expect(chunk.headingContext).toBe(`Section ${own}`)
+    }
+  })
+
+  // ---------------------------------------------------------------------------
   // Custom option defaults
   // ---------------------------------------------------------------------------
 

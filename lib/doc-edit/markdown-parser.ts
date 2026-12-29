@@ -261,8 +261,11 @@ const closesFence = (line: string, fence: string): boolean => {
  *
  * A frontmatter block has no headings, whether it can be read or not: a `#` line
  * in it is a comment. Headings inside fenced code blocks (``` or ~~~) are ignored.
- * Windows line ends are read as any other; the offsets are those of the content as
- * given, and none is past its end.
+ * Windows line ends are read as any other, and a byte order mark is no part of the
+ * first line; the offsets are those of the content as given, and none is past its end.
+ *
+ * The one answer to "is this line a heading": the heading tools and the chunker
+ * (`lib/mount-index/chunker.ts`), which names the section of a search result, both ask it.
  */
 export function parseHeadingTree(content: string): HeadingInfo[] {
   const lines = content.split('\n');
@@ -281,23 +284,22 @@ export function parseHeadingTree(content: string): HeadingInfo[] {
 
   for (let i = bodyStartLine; i < lines.length; i++) {
     const line = lines[i];
+    // What is read of the line. The offsets count `line`, which is as given.
+    const text = withoutCarriageReturn(i === 0 ? line.slice(byteOrderMarkOf(line).length) : line);
 
     if (openFence !== null) {
-      if (closesFence(line, openFence)) openFence = null;
+      if (closesFence(text, openFence)) openFence = null;
     } else {
-      openFence = OPENING_FENCE.exec(line)?.[1] ?? null;
+      openFence = OPENING_FENCE.exec(text)?.[1] ?? null;
     }
 
     // Only parse headings outside code blocks
     if (openFence === null) {
-      const match = withoutCarriageReturn(line).match(/^(#{1,6})\s+(.+)$/);
+      const match = text.match(/^(#{1,6})\s+(.+)$/);
       if (match) {
-        const level = match[1].length;
-        const text = match[2].trim();
-
         headings.push({
-          text,
-          level,
+          text: match[2].trim(),
+          level: match[1].length,
           line: i,
           offset: currentOffset,
           contentStart: Math.min(currentOffset + line.length + 1, content.length), // +1 for newline, if there is one

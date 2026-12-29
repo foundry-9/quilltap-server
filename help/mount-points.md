@@ -122,6 +122,8 @@ Files are cut into chunks of roughly 800 to 1,200 tokens, with 200 tokens of ove
 
 Before version 4.16, Markdown files in filesystem and Obsidian stores lost their headings when they were chunked, so their search results could not say which section they came from. A file gets its headings back the next time it changes. To rebuild a whole store at once, run `npx quilltap stores reindex "<store name>" --force`. This re-chunks every file and clears its embeddings, so the store is embedded again afterward, which costs a pass through your embedding provider.
 
+Before version 5.1, search results could name the wrong section, such as a `#` comment in a code block or in the front matter, and often named none for files with Windows line ends. This too is corrected for a file the next time it changes, or when you rebuild the store.
+
 ## Files stored in the cloud
 
 If a filesystem store is inside a folder synced by iCloud Drive (macOS) or OneDrive (Windows), the provider may replace some files with placeholders that are downloaded on demand. Quilltap does not read placeholders, because reading them would force the provider to download them all. A file that was indexed before it went to the cloud keeps its index entry. A file that was never indexed waits.

@@ -112,3 +112,35 @@ describe('a code fence', () => {
     expect(headingsOf('# Quay\n```\n# not one\n')).toEqual(['Quay']);
   });
 });
+
+describe.each([['Unix', '\n'], ['Windows', '\r\n']])('a byte order mark in a file with %s line ends', (_what, lineEnd) => {
+  const inFile = (...lines: string[]) => `\uFEFF${lines.join(lineEnd)}`;
+
+  it('hides no heading on the first line, and stays when the section is replaced', () => {
+    const content = inFile('# Quay', 'The tide is out.', '# Lamps', '');
+    expect(headingsOf(content)).toEqual(['Quay', 'Lamps']);
+
+    const quay = findHeadingSection(content, 'Quay');
+    expect(quay).toMatchObject({ level: 1, line: 0, offset: 0 });
+    expect(readHeadingContent(content, quay)).toBe(`The tide is out.${lineEnd}`);
+    expect(replaceHeadingContent(content, quay, 'The tide is in.')).toBe(inFile('# Quay', 'The tide is in.', '# Lamps', ''));
+  });
+
+  it('ends the section of no heading it does not belong to', () => {
+    const content = inFile('## Quay', 'The tide is out.', '### Boats', 'Four.', '## Lamps', '');
+    const [quay, boats] = parseHeadingTree(content);
+    expect([quay.text, boats.text]).toEqual(['Quay', 'Boats']);
+    expect(content.slice(quay.contentStart, quay.contentEnd)).toBe(['The tide is out.', '### Boats', 'Four.', ''].join(lineEnd));
+  });
+
+  it('hides no code fence on the first line', () => {
+    const content = inFile('```', '# not one', '```', '# Lamps', 'Lit.', '');
+    expect(headingsOf(content)).toEqual(['Lamps']);
+    expect(replaceHeadingContent(content, findHeadingSection(content, 'Lamps'), 'Out.\n'))
+      .toBe(inFile('```', '# not one', '```', '# Lamps', 'Out.', ''));
+  });
+
+  it('is no part of a line further down', () => {
+    expect(headingsOf(['# Quay', '\uFEFF# Lamps', ''].join(lineEnd))).toEqual(['Quay']);
+  });
+});

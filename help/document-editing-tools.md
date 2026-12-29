@@ -245,6 +245,8 @@ The file starts with a `---` line, but what follows is not a list of properties.
 
 `doc_read_frontmatter` says that the block cannot be read. `doc_update_frontmatter` refuses to change it, with `replace_all` too, so that nothing in the block is lost. The message says what is wrong and, when it is known, on which line. Correct the block yourself in Document Mode, or ask the character to correct it as ordinary text, then try again. If the `---` line is only a divider, put another line above it.
 
+Everything between a `---` line at the top of the page and the next `---` line counts as this block, even when it cannot be read. So `doc_read_heading` and `doc_update_heading` do not find a heading between the two, and search results do not name it as a section. Put another line above the first `---` line and such headings are found again. When the block has no closing `---` line, headings are still found.
+
 ### A tool says the file is not saved as UTF-8 text
 
 UTF-8 is the usual way of saving text with accents and symbols. A file saved in an older encoding, such as Windows-1252 or Latin-1, can be read (some characters appear as `�`), but no tool will change it or copy it, because saving it would damage the characters that could not be read. Document Mode opens such a file in a read-only viewer. Open the file in the program it came from, save it as UTF-8, and try again.

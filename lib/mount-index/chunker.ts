@@ -1,5 +1,6 @@
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { isDiagramFilePath } from '@/lib/markdown/diagrams';
+import { parseHeadingTree } from '@/lib/doc-edit/markdown-parser';
 
 const logger = createServiceLogger('MountIndex:Chunker');
 
@@ -42,74 +43,88 @@ export function estimateTokens(text: string): number {
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-/** Detect markdown-style headings (lines starting with one or more `#`). */
-const HEADING_RE = /^(#{1,6})\s+(.+)$/;
-
-/**
- * Split text at sentence boundaries (`.` `?` `!`) followed by whitespace.
- * Keeps each sentence as a separate element.
- */
-function splitAtSentences(text: string): string[] {
-  // Split after sentence-ending punctuation followed by space or end-of-string
-  const parts = text.split(/(?<=[.?!])\s+/);
-  return parts.filter((p) => p.length > 0);
+/** A part of a text, and the character offsets in that text where it starts and ends. */
+interface Piece {
+  text: string;
+  start: number;
+  end: number;
 }
 
-/**
- * Split text at word boundaries when sentence splitting is still too coarse.
- */
-function splitAtWords(text: string): string[] {
-  return text.split(/\s+/).filter((w) => w.length > 0);
+/** What is between the matches of a separator (a global pattern), empty parts left out. */
+function splitWithOffsets(text: string, separator: RegExp): Piece[] {
+  const pieces: Piece[] = [];
+  const add = (start: number, end: number) => {
+    if (end > start) pieces.push({ text: text.slice(start, end), start, end });
+  };
+  let start = 0;
+  for (const match of text.matchAll(separator)) {
+    add(start, match.index);
+    start = match.index + match[0].length;
+  }
+  add(start, text.length);
+  return pieces;
 }
+
+/** Paragraphs: what blank lines separate. */
+const PARAGRAPH_BREAK = /\n{2,}/g;
+/** Sentence-ending punctuation (`.` `?` `!`) followed by whitespace. */
+const SENTENCE_BREAK = /(?<=[.?!])\s+/g;
+/** Word boundaries, when sentence splitting is still too coarse. */
+const WORD_BREAK = /\s+/g;
 
 /**
  * Break a single oversized paragraph into pieces that each fit within
  * `maxChars` characters.  Tries sentence boundaries first, then word
  * boundaries, and as a last resort hard-splits by character count.
  */
-function breakOversizedBlock(text: string, maxChars: number): string[] {
+function breakOversizedBlock(text: string, maxChars: number): Piece[] {
   if (text.length <= maxChars) {
-    return [text];
+    return [{ text, start: 0, end: text.length }];
   }
 
   // Try sentence-level splitting first
-  const sentences = splitAtSentences(text);
+  const sentences = splitWithOffsets(text, SENTENCE_BREAK);
   if (sentences.length > 1) {
     return assemblePieces(sentences, maxChars);
   }
 
   // Fall back to word-level splitting
-  const words = splitAtWords(text);
+  const words = splitWithOffsets(text, WORD_BREAK);
   if (words.length > 1) {
     return assemblePieces(words, maxChars);
   }
 
   // Absolute fallback: hard split by character count
-  const pieces: string[] = [];
+  const pieces: Piece[] = [];
   for (let i = 0; i < text.length; i += maxChars) {
-    pieces.push(text.slice(i, i + maxChars));
+    pieces.push({ text: text.slice(i, i + maxChars), start: i, end: Math.min(i + maxChars, text.length) });
   }
   return pieces;
 }
 
 /**
  * Greedily assemble an array of small pieces into blocks that stay under
- * `maxChars`.
+ * `maxChars`.  A block runs from the start of its first piece to the
+ * end of its last.
  */
-function assemblePieces(pieces: string[], maxChars: number): string[] {
-  const blocks: string[] = [];
-  let current = '';
+function assemblePieces(pieces: Piece[], maxChars: number): Piece[] {
+  const blocks: Piece[] = [];
+  let current: Piece | null = null;
 
   for (const piece of pieces) {
-    const candidate = current.length === 0 ? piece : current + ' ' + piece;
-    if (candidate.length > maxChars && current.length > 0) {
+    if (current === null) {
+      current = piece;
+      continue;
+    }
+    const candidate: string = current.text + ' ' + piece.text;
+    if (candidate.length > maxChars) {
       blocks.push(current);
       current = piece;
     } else {
-      current = candidate;
+      current = { text: candidate, start: current.start, end: piece.end };
     }
   }
-  if (current.length > 0) {
+  if (current !== null) {
     blocks.push(current);
   }
   return blocks;
@@ -124,9 +139,13 @@ function assemblePieces(pieces: string[], maxChars: number): string[] {
  *
  * The algorithm:
  * 1. Split input into paragraphs (double-newline boundaries).
- * 2. Track the most recent markdown-style heading (`# …`).
+ * 2. Track the most recent Markdown heading.  What is a heading is the answer
+ *    of the one parser, `parseHeadingTree`: a `#` line in a code block or in
+ *    front matter is a comment.
  * 3. Greedily accumulate paragraphs until `targetMaxTokens` is approached.
  * 4. Oversized single paragraphs are broken at sentence then word boundaries.
+ *    Each part keeps the heading above it: a text with Windows line ends has no
+ *    `\n\n`, so all of it is one such paragraph.
  * 5. Each successive chunk is prefixed with the last `overlapTokens` worth of
  *    text from the previous chunk for context continuity.
  */
@@ -143,30 +162,17 @@ export function chunkDocument(text: string, options?: ChunkOptions): ChunkResult
     return [];
   }
 
-  // Split into paragraphs
-  const paragraphs = text.split(/\n{2,}/);
+  const headings = parseHeadingTree(text);
 
   // Small document that fits in a single chunk
   if (estimateTokens(text) <= targetMaxTokens) {
-    // Determine heading from paragraphs
-    let heading: string | null = null;
-    for (const para of paragraphs) {
-      const lines = para.split('\n');
-      for (const line of lines) {
-        const match = line.match(HEADING_RE);
-        if (match) {
-          heading = match[2].trim();
-        }
-      }
-    }
-
     const trimmed = text.trim();
     return [
       {
         content: trimmed,
         tokenCount: estimateTokens(trimmed),
         chunkIndex: 0,
-        headingContext: heading,
+        headingContext: headings.at(-1)?.text ?? null,
       },
     ];
   }
@@ -174,33 +180,36 @@ export function chunkDocument(text: string, options?: ChunkOptions): ChunkResult
   // Greedy accumulation
   const chunks: ChunkResult[] = [];
   let currentContent = '';
-  let currentHeading: string | null = null;
   let chunkHeading: string | null = null; // heading assigned to the chunk being built
 
-  for (const para of paragraphs) {
-    const trimmedPara = para.trim();
+  // The last heading that starts at or before an offset, which never goes back
+  let passedHeadings = 0;
+  const headingAt = (offset: number): string | null => {
+    while (passedHeadings < headings.length && headings[passedHeadings].offset <= offset) passedHeadings++;
+    return passedHeadings === 0 ? null : headings[passedHeadings - 1].text;
+  };
+
+  for (const para of splitWithOffsets(text, PARAGRAPH_BREAK)) {
+    const trimmedPara = para.text.trim();
     if (trimmedPara.length === 0) {
       continue;
     }
-
-    // Detect heading within this paragraph (a paragraph can contain
-    // multiple lines, e.g. a heading followed by body text that wasn't
-    // separated by a blank line).
-    const lines = trimmedPara.split('\n');
-    for (const line of lines) {
-      const match = line.match(HEADING_RE);
-      if (match) {
-        currentHeading = match[2].trim();
-      }
-    }
+    const paraStart = para.start + para.text.indexOf(trimmedPara);
 
     // If this single paragraph is oversized, break it up
-    const blocks =
-      trimmedPara.length > maxChars
-        ? breakOversizedBlock(trimmedPara, maxChars)
-        : [trimmedPara];
+    const oversized = trimmedPara.length > maxChars;
+    const blocks = oversized
+      ? breakOversizedBlock(trimmedPara, maxChars)
+      : [{ text: trimmedPara, start: 0, end: trimmedPara.length }];
 
-    for (const block of blocks) {
+    for (const { text: block, start, end } of blocks) {
+      // A whole paragraph may hold its own heading, on a line above its text.
+      // A part of one is under the heading it starts with or comes after; with
+      // none above it, the first heading it holds.
+      const currentHeading = oversized
+        ? headingAt(paraStart + start) ?? (headings.length > 0 && headings[0].offset < paraStart + end ? headings[0].text : null)
+        : headingAt(paraStart + end);
+
       const candidate =
         currentContent.length === 0 ? block : currentContent + '\n\n' + block;
 
@@ -225,6 +234,7 @@ export function chunkDocument(text: string, options?: ChunkOptions): ChunkResult
     flushChunk(currentContent, chunkHeading);
   }
 
+  logger.debug('Chunked a text', { length: text.length, chunks: chunks.length, headings: headings.length });
   return chunks;
 
   // -----------------------------------------------------------------------
