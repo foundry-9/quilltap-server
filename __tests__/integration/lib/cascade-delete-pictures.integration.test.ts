@@ -1,3 +1,9 @@
+// A background embedding pass can outlive the test database and Jest environment.
+jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
+  ...jest.requireActual('@/lib/mount-index/embedding-scheduler'),
+  enqueueEmbeddingJobsForMountPoint: jest.fn(async () => 0),
+}));
+
 import '../../helpers/real-instance-mocks';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
