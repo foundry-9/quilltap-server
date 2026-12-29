@@ -7,7 +7,8 @@
  * - Memories are added/updated/deleted (debounced)
  * - User manually triggers a refit
  *
- * After refit, triggers EMBEDDING_REINDEX_ALL to re-embed all memories.
+ * After refit, triggers EMBEDDING_REINDEX_ALL to re-embed all memories, if the
+ * profile is still the default one by then.
  */
 
 import { BackgroundJob } from '@/lib/schemas/types';
@@ -16,6 +17,7 @@ import { logger } from '@/lib/logger';
 import { lexicalEmbeddingTextFor, LEXICAL_TEXT_SHAPE_VERSION } from '@/lib/memory/index-store';
 import type { EmbeddingRefitPayload } from '../queue-service';
 import { enqueueEmbeddingReindexAll } from '../queue-service';
+import { isDefaultEmbeddingProfile } from '@/lib/embedding/default-profile';
 import { getErrorMessage } from '@/lib/error-utils';
 
 // Import the TF-IDF vectorizer from the plugin
@@ -146,6 +148,16 @@ export async function handleEmbeddingRefit(job: BackgroundJob): Promise<void> {
 
   // Trigger reindex if requested
   if (payload.triggerReindex !== false) {
+    // The default can change while the refit runs. Its own reindex is then the
+    // one that counts; a later one for this profile would undo it.
+    if (!(await isDefaultEmbeddingProfile(payload.profileId))) {
+      logger.info('[EmbeddingRefit] The profile is not the default; vocabulary kept, no reindex queued', {
+        context: 'handleEmbeddingRefit',
+        jobId: job.id,
+        profileId: payload.profileId,
+      });
+      return;
+    }
     await enqueueEmbeddingReindexAll({ profileId: payload.profileId });
 
     logger.info('[EmbeddingRefit] Enqueued reindex job', {

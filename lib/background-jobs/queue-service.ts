@@ -75,6 +75,12 @@ export interface EnqueueJobOptions {
    * a per-call scan turns N enqueues into 2N DB queries.
    */
   skipDedupCheck?: boolean;
+  /**
+   * For a request a job makes from its own payload, which can be older than
+   * the waiting job it is merged into: that one keeps its payload as it is
+   * (`DedupeRule.replaces` is not asked).
+   */
+  keepWaitingPayload?: boolean;
 }
 
 /**
@@ -571,7 +577,8 @@ export interface HistorySweepPayload {
  * **Sweep now** ask {@link isHistorySweepInFlight} first, and a queued or
  * running job of the same history and continuation absorbs the request. A
  * continuation carries its number in the key, so the running job that queues
- * it does not absorb it.
+ * it does not absorb it. A request that ignores the wait makes a waiting sweep
+ * one that does, never the reverse.
  */
 export async function enqueueHistorySweep(
   payload: HistorySweepPayload,
@@ -580,6 +587,7 @@ export async function enqueueHistorySweep(
   return enqueueDeduped('HISTORY_SWEEP', payload, {
     key: p => `${p.historyId}#${p.continuation ?? 0}`,
     absorbs: 'active',
+    replaces: (incoming, waiting) => incoming.ignoreWait === true && waiting.ignoreWait !== true,
     label: 'HistorySweep',
   }, options);
 }
@@ -675,8 +683,9 @@ export interface DedupeRule<P> {
    * reads from the payload rather than from live state: whether the incoming
    * payload takes the place of the waiting job's (the latest request wins).
    * Every such field needs it, or a merged request silently loses that part.
-   * Only for `'pending'` and `'held'`, whose absorbers have not started. A
-   * rule without it leaves the waiting payload as it is.
+   * Asked of a job that has not started only: under `'active'`, a running
+   * absorber has read its payload and is left as it is. A rule without it
+   * leaves the waiting payload as it is.
    */
   replaces?: (incoming: P, waiting: P) => boolean;
   /**
@@ -696,8 +705,9 @@ export interface DedupedEnqueueResult {
 /**
  * Put `payload` in the place of a waiting job's. False when the job was
  * claimed, released or cancelled since it was read, or the write failed: the
- * request then needs a job of its own. In the job child the write is buffered
- * and answers `undefined`, which counts as done.
+ * request then needs a job of its own, unless {@link stillStandsForRequest}. In
+ * the job child the write is buffered and answers `undefined`, which counts as
+ * done.
  */
 async function replaceWaitingPayload(
   waiting: BackgroundJob,
@@ -709,19 +719,36 @@ async function replaceWaitingPayload(
   try {
     const replaced = await getRepositories().backgroundJobs.updateQueuedPayload(waiting.id, waiting.status, payload);
     if (replaced === false) {
-      logger.debug(`[${label}] The waiting job is no longer waiting; queueing a new one`, context);
+      logger.debug(`[${label}] The waiting job is no longer waiting; its payload was kept`, context);
       return false;
     }
     logger.debug(`[${label}] Replaced the waiting job's payload with the newer request`, context);
     publishRealtime('jobs');
     return true;
   } catch (error) {
-    logger.warn(`[${label}] Failed to replace a waiting job's payload; queueing a new one`, {
+    logger.warn(`[${label}] Failed to replace a waiting job's payload; it keeps its own`, {
       ...context,
       error: getErrorMessage(error),
     });
     return false;
   }
+}
+
+/**
+ * Under an `'active'` rule: whether a waiting job that could not be given the
+ * newer payload covers the request all the same, because it was claimed since
+ * it was read (or the write failed and it still waits). A second job would do
+ * its work again. False when it is gone or could not be read.
+ */
+async function stillStandsForRequest(absorber: BackgroundJob, label: string): Promise<boolean> {
+  const status = (await getRepositories().backgroundJobs.findById(absorber.id))?.status;
+  logger.debug(`[${label}] Asked whether the job still stands for the newer request`, {
+    context: 'background-jobs.queue',
+    type: absorber.type,
+    existingJobId: absorber.id,
+    status: status ?? 'gone',
+  });
+  return !!status && ABSORBING_STATUSES.active.includes(status);
 }
 
 /**
@@ -766,8 +793,10 @@ async function raiseWaitingLane(
 
 /**
  * Enqueue a job unless one that absorbs it is already queued, by the rule's
- * key and absorption rule. A rule with `replaces` may hand the waiting job the
- * new payload; when that job can no longer take it, a new job is queued.
+ * key and absorption rule. One that waits is preferred to one that runs. A rule
+ * with `replaces` may hand the waiting job the new payload; when that job can no
+ * longer take it, a new job is queued, unless the rule is `'active'` and the job
+ * was claimed meanwhile: running, it still stands for the request.
  * A waiting job in a lower lane than the request would have had is raised to
  * that lane ({@link raiseWaitingLane}).
  * `options.skipDedupCheck` skips the read (for a caller that owns its own
@@ -788,14 +817,20 @@ export async function enqueueDeduped<P extends object>(
         ...(rule.scope && typeof scopeValue === 'string' ? { payloadField: rule.scope, payloadValue: scopeValue } : {}),
       });
       const wanted = rule.key(payload);
-      const existing = candidates.find(job => rule.key(job.payload as unknown as P) === wanted);
-      const superseded = !!existing && rule.replaces?.(payload, existing.payload as unknown as P) === true;
+      const matches = candidates.filter(job => rule.key(job.payload as unknown as P) === wanted);
+      const existing = matches.find(job => job.status !== 'PROCESSING') ?? matches[0];
+      const superseded = !!existing
+        && existing.status !== 'PROCESSING'
+        && !options?.keepWaitingPayload
+        && rule.replaces?.(payload, existing.payload as unknown as P) === true;
       const replacement = existing && superseded && rule.replacement
         ? rule.replacement(payload, existing.payload as unknown as P)
         : payload;
       if (
         existing
-        && (!superseded || await replaceWaitingPayload(existing, replacement as unknown as Record<string, unknown>, rule.label))
+        && (!superseded
+          || await replaceWaitingPayload(existing, replacement as unknown as Record<string, unknown>, rule.label)
+          || (rule.absorbs === 'active' && await stillStandsForRequest(existing, rule.label)))
       ) {
         await raiseWaitingLane(existing, payload as unknown as Record<string, unknown>, options, rule.label);
         logger.debug(`[${rule.label}] Reusing a queued job`, {
@@ -1171,6 +1206,12 @@ export async function joinedTurnOf(job: BackgroundJob): Promise<JoinedTurn | nul
  * a scene close cover a fixed stretch, and a second job for the same key would
  * extract it again and count its memories twice (admission is keyed per job
  * attempt, not per turn).
+ *
+ * Any other request gives a waiting job its connection profile, since the
+ * latest one wins, and nothing else: a reread stays a reread, a rebuild a
+ * rebuild, and a turn whose opener was deleted keeps the note of where its
+ * lines went. A job that queues its own follow-up passes `keepWaitingPayload`:
+ * the profile it was made with is no newer than the waiting job's.
  */
 export async function enqueueMemoryExtraction(
   payload: MemoryExtractionPayload,
@@ -1180,18 +1221,20 @@ export async function enqueueMemoryExtraction(
     key: memoryExtractionKey,
     absorbs: isOpenEndedTurnExtraction(payload) || payload.reread ? 'pending' : 'active',
     scope: 'chatId',
-    replaces: incoming => !!incoming.reread,
-    // Two re-rolls of one line name two replaced variants, and a running job
-    // may still write memories stamped with either.
-    replacement: (incoming, waiting) => incoming.reread && waiting.reread
-      ? {
-          ...incoming,
-          reread: {
-            ...incoming.reread,
-            messageIds: Array.from(new Set([...waiting.reread.messageIds, ...incoming.reread.messageIds])),
-          },
-        }
-      : incoming,
+    replaces: (incoming, waiting) => !!incoming.reread || incoming.connectionProfileId !== waiting.connectionProfileId,
+    replacement: (incoming, waiting) => {
+      if (!incoming.reread) return { ...waiting, connectionProfileId: incoming.connectionProfileId };
+      if (!waiting.reread) return incoming;
+      // Two re-rolls of one line name two replaced variants, and a running job
+      // may still write memories stamped with either.
+      return {
+        ...incoming,
+        reread: {
+          ...incoming.reread,
+          messageIds: Array.from(new Set([...waiting.reread.messageIds, ...incoming.reread.messageIds])),
+        },
+      };
+    },
     label: 'MemoryExtraction',
   }, options);
   return jobId;
@@ -1203,7 +1246,8 @@ export async function enqueueMemoryExtraction(
  * Dedupe: keyed on the posted carina message id. Each Carina answer is a
  * distinct message, so this only guards against an accidental double-enqueue
  * for the same message (e.g. a retry of `runCarinaQuery`). The message does
- * not change, so a running job covers it (`'active'`). Works from both the
+ * not change, so a running job covers it (`'active'`). A waiting one takes the
+ * latest request's connection profile. Works from both the
  * main process (markup path) and the forked child (the `ask_carina` tool during
  * an autonomous-room turn) — the child buffers the create back to the parent,
  * exactly as the per-turn extractor already does.
@@ -1216,6 +1260,7 @@ export async function enqueueCarinaMemoryExtraction(
     key: p => p.carinaMessageId,
     absorbs: 'active',
     scope: 'chatId',
+    replaces: (incoming, waiting) => incoming.connectionProfileId !== waiting.connectionProfileId,
     label: 'CarinaMemoryExtraction',
   }, options);
   return jobId;
@@ -1405,7 +1450,9 @@ export async function enqueueCharacterHeadShouldersBackfill(
  *
  * Dedupes on the chat against PENDING and PROCESSING jobs (`'active'`): a
  * running regeneration is already wiping and re-queuing that chat, and a
- * second would wipe what the first just re-extracted.
+ * second would wipe what the first just re-extracted. A waiting one takes the
+ * latest request's connection profile. The regenerate-all job passes
+ * `keepWaitingPayload`: one that waits was asked for after its sweep began.
  *
  * Capped at maxAttempts: 1 — a retry would double-enqueue the per-turn
  * extraction jobs spawned by the first attempt.
@@ -1418,6 +1465,7 @@ export async function enqueueMemoryRegenerateChat(
     key: p => p.chatId,
     absorbs: 'active',
     scope: 'chatId',
+    replaces: (incoming, waiting) => incoming.connectionProfileId !== waiting.connectionProfileId,
     label: 'MemoryRegenerateChat',
   }, { ...options, maxAttempts: options?.maxAttempts ?? 1 });
   return jobId;
@@ -1432,6 +1480,10 @@ export async function enqueueMemoryRegenerateChat(
  * One fan-out per user at a time (`'active'`): a running fan-out is already
  * enqueuing every chat. Capped at maxAttempts: 1 — a retry would re-enqueue
  * every per-chat wipe.
+ *
+ * It needs no rule for the profiles in the payload: the one caller,
+ * `startRegenerateAll`, deletes an unfinished fan-out before it enqueues, so
+ * only a second press of the same moment is ever absorbed.
  */
 export async function enqueueMemoryRegenerateAll(
   payload: MemoryRegenerateAllPayload,
@@ -1498,7 +1550,9 @@ export async function enqueueContextSummary(
  * (`'active'`). Multiple finalizer firings at the same interchange checkpoint
  * (multi-character turns, autonomous rooms re-firing every assistant turn)
  * are one request: the running job checks that checkpoint and advances the
- * chat's title cursor past it, and the next checkpoint fires again.
+ * chat's title cursor past it, and the next checkpoint fires again. A waiting
+ * job takes the latest request's connection profile and the higher of the two
+ * interchanges, which is where it leaves the cursor.
  */
 export async function enqueueTitleUpdate(
   payload: TitleUpdatePayload,
@@ -1508,6 +1562,12 @@ export async function enqueueTitleUpdate(
     key: p => p.chatId,
     absorbs: 'active',
     scope: 'chatId',
+    replaces: (incoming, waiting) => incoming.connectionProfileId !== waiting.connectionProfileId
+      || incoming.currentInterchange > waiting.currentInterchange,
+    replacement: (incoming, waiting) => ({
+      ...incoming,
+      currentInterchange: Math.max(incoming.currentInterchange, waiting.currentInterchange),
+    }),
     label: 'Title Update',
   }, options);
   return jobId;
@@ -1784,12 +1844,24 @@ export function storyBackgroundDedupeKey(
   return `${payload.chatId}:${payload.forceUncensored ? 'uncensored' : 'plain'}`;
 }
 
-/** The painters a waiting "Try uncensored" job and a second press exclude between them. */
+/**
+ * The painters a waiting "Try uncensored" job and a second press exclude
+ * between them. Such a job also excludes its own image profile, so the waiting
+ * one's joins the list when the second press names another (L363). An ordinary
+ * job excludes only its own.
+ */
 function excludedPainters(
   incoming: StoryBackgroundGenerationPayload,
   waiting: StoryBackgroundGenerationPayload,
 ): string[] {
-  return Array.from(new Set([...(waiting.excludeImageProfileIds ?? []), ...(incoming.excludeImageProfileIds ?? [])]));
+  const replacedPainter = incoming.forceUncensored && waiting.imageProfileId !== incoming.imageProfileId
+    ? [waiting.imageProfileId]
+    : [];
+  return Array.from(new Set([
+    ...(waiting.excludeImageProfileIds ?? []),
+    ...replacedPainter,
+    ...(incoming.excludeImageProfileIds ?? []),
+  ]));
 }
 
 /**

@@ -19,6 +19,9 @@
  * `lib/background-jobs/maintenance/collapse-stale-chat-caches.ts`), so a
  * stale chat's chunks are re-embedded exactly like any other chat's.
  *
+ * Either scope runs only for the default profile. One whose profile was replaced
+ * while the job waited ends with nothing changed.
+ *
  * In `mismatched-dim` scope, entities already marked FAILED for this profile
  * are skipped too — those are deterministic failures (oversize, over-context,
  * NaN inputs), and re-enqueueing them on every reconcile would re-pay for the
@@ -34,6 +37,7 @@ import { ensureProcessorRunning } from '../processor';
 import { syncHelpDocs } from '@/lib/help/help-doc-sync';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isDefaultEmbeddingProfile } from '@/lib/embedding/default-profile';
 import { embeddingProfileLacksKey } from '@/lib/embedding/profile-key';
 import { pruneEmbeddingStatus } from '@/lib/embedding/prune-embedding-status';
 
@@ -89,6 +93,18 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
     throw new Error(`Embedding profile not found: ${payload.profileId}`);
   }
 
+  // Before anything is deleted or marked: the stored vectors are the default
+  // profile's, and the jobs in the queue may be a newer default's.
+  if (!(await isDefaultEmbeddingProfile(profile.id))) {
+    logger.info('[EmbeddingReindexAll] The profile is not the default; nothing re-embedded', {
+      context: 'handleEmbeddingReindexAll',
+      jobId: job.id,
+      profileId: payload.profileId,
+      scope,
+    });
+    return;
+  }
+
   // A profile that needs an API key and has none (a restore into another
   // instance leaves keys out) gets its embedding jobs written HELD, not run
   // and retried to DEAD; saving a key releases them (#648).
@@ -139,7 +155,10 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
     // job: retried or resumed later, it would turn every vector back to its own
     // profile, or shorten them to its size. Only older ones go, so this job and
     // a newer request stay. A refit of this same profile stays too, because
-    // nothing else fits its vocabulary.
+    // nothing else fits its vocabulary. A refit of another profile queued with
+    // `triggerReindex: false`, which only POST /api/v1/system/jobs can do, goes
+    // as well although it would only rebuild that profile's vocabulary: making
+    // that profile the default queues a refit again.
     await repos.backgroundJobs.deleteByTypesAndStatuses(
       ['EMBEDDING_REINDEX_ALL', 'EMBEDDING_REAPPLY_PROFILE'],
       UNFINISHED,

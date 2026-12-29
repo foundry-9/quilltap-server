@@ -56,6 +56,7 @@ jest.mock('@/lib/repositories/factory', () => ({
         const profile = (global as any).__reapplyTest.profile
         return profile && profile.id === id ? profile : null
       }),
+      findDefault: jest.fn(async () => (global as any).__reapplyTest.profile ?? null),
     },
   })),
 }))

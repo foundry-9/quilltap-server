@@ -18,6 +18,7 @@
 import { BackgroundJob } from '@/lib/schemas/types'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
+import { isDefaultEmbeddingProfile } from '@/lib/embedding/default-profile'
 import { requestEmbeddingProfileReapply } from '@/lib/embedding/reapply-profile'
 import type { EmbeddingReapplyProfilePayload } from '../queue-service'
 
@@ -37,6 +38,15 @@ export async function handleEmbeddingReapplyProfile(job: BackgroundJob): Promise
 
   if (!profile.truncateToDimensions) {
     logger.info('[EmbeddingReapplyProfile] Profile has no truncateToDimensions; nothing to do', {
+      profileId: profile.id,
+    })
+    return
+  }
+
+  // The stored vectors are the default profile's: another's size is not theirs.
+  if (!(await isDefaultEmbeddingProfile(profile.id))) {
+    logger.info('[EmbeddingReapplyProfile] The profile is not the default; vectors left as they are', {
+      jobId: job.id,
       profileId: profile.id,
     })
     return

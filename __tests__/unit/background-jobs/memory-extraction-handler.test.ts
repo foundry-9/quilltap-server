@@ -178,7 +178,7 @@ describe('handleMemoryExtraction (per-turn)', () => {
     await handleMemoryExtraction(job as any);
 
     expect(turnExtractionWaitUntil).toHaveBeenCalledWith(job);
-    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(job.payload, { scheduledAt, lane: 'conversation' });
+    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(job.payload, { scheduledAt, lane: 'conversation', keepWaitingPayload: true });
     expect(mockBuildContext).not.toHaveBeenCalled();
     expect(mockRunTurn).not.toHaveBeenCalled();
   });
@@ -214,7 +214,7 @@ describe('handleMemoryExtraction (per-turn)', () => {
       const job = rereadJob(1);
       await handleMemoryExtraction(job as any);
       expect(retireTurnMemoriesBeforeReread).not.toHaveBeenCalled();
-      expect(enqueueMemoryExtraction).toHaveBeenCalledWith(job.payload, { scheduledAt, lane: 'backfill', skipDedupCheck: true });
+      expect(enqueueMemoryExtraction).toHaveBeenCalledWith(job.payload, { scheduledAt, lane: 'backfill', keepWaitingPayload: true, skipDedupCheck: true });
     });
 
     it('is not asked of an ordinary turn', async () => {
@@ -328,7 +328,8 @@ describe('handleMemoryExtraction (per-turn)', () => {
     await handleMemoryExtraction({ ...buildJob(), attempts: 2, maxAttempts: 3 } as any);
     expect(enqueueMemoryExtraction).toHaveBeenCalledWith(
       { chatId: 'chat-1', turnOpenerMessageId: 'user-msg-0', extractionAnchorMessageId: null, connectionProfileId: 'profile-1' },
-      expect.objectContaining({ maxAttempts: 2 }),
+      // Its profile is no newer than that of a job of the joined turn already waiting (L361).
+      expect.objectContaining({ maxAttempts: 2, keepWaitingPayload: true }),
     );
     expect(recordTurnReadThrough).not.toHaveBeenCalled();
   });
@@ -401,7 +402,7 @@ describe('handleMemoryExtraction (fold catch-up)', () => {
       pass: 'episode-fold',
       cursor: 'msg-240',
       ignoreIdle: true,
-    });
+    }, { keepWaitingPayload: true });
   });
 
   it('enqueues no follow-up when the rate limit deferred the backlog (review of PR 94)', async () => {
@@ -416,13 +417,13 @@ describe('handleMemoryExtraction (fold catch-up)', () => {
     mockRunFoldCatchup.mockResolvedValue(foldResult({ slicesDeferred: 3, cursorAdvancedTo: 'msg-240' }));
     await handleMemoryExtraction(foldJob({ backfill: true }) as any);
     expect(mockBuildContext).toHaveBeenCalledWith('chat-1', SINGLE_USER_ID, expect.objectContaining({ backfill: true }));
-    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(expect.objectContaining({ backfill: true, cursor: 'msg-240' }));
+    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(expect.objectContaining({ backfill: true, cursor: 'msg-240' }), { keepWaitingPayload: true });
   });
 
   it('hands a slice lost to a timeout to a follow-up once an earlier one was read (#1113)', async () => {
     mockRunFoldCatchup.mockResolvedValue(foldResult({ timedOut: 1, usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 } }));
     await handleMemoryExtraction(foldJob() as any);
-    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(expect.objectContaining({ pass: 'episode-fold', cursor: 'msg-60' }));
+    expect(enqueueMemoryExtraction).toHaveBeenCalledWith(expect.objectContaining({ pass: 'episode-fold', cursor: 'msg-60' }), { keepWaitingPayload: true });
     expect(createMemoryExtractionEvent).toHaveBeenCalledTimes(1);
   });
 

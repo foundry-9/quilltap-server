@@ -34,7 +34,11 @@
  * action" lists `generate-progress` among the available actions since the
  * Generate Image dialog's stage record (#595) added that action, and
  * "connection item GET an unknown action" lists `context-window` since the
- * profile form's window line (#778) added that one.
+ * profile form's window line (#778) added that one. The three "embedding item
+ * POST reindex" cases that queued a job, and "embedding item POST reapply",
+ * name a profile that is not the default and are refused since the 5.1 row
+ * S4.P30 (L364); what they answer for the default is in
+ * `starting-over-clears-unfinished-jobs.integration.test.ts`.
  *
  * The plugins are fakes in the real provider registry; the provider door,
  * auto-configure, image generation and the HuggingFace lookup are stubs with

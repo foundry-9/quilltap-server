@@ -97,12 +97,23 @@ describe('qt-character-conversations-tab', () => {
     const bed = await show({
       [pageUrl(0)]: { chats: [chat(1)], total: 1 },
       'POST /api/v1/chats/t1?action=render-conversation': {},
-      [`POST ${DETAIL}?action=refresh-archive`]: { queued: 1, total: 1 },
+      [`POST ${DETAIL}?action=refresh-archive`]: { queued: 1, failed: 0, total: 1 },
     });
     button('Search index: not yet transcribed — click to render and index').click();
     await bed.until(() => expect(bed.toasts()).toEqual(['Conversation rendering queued']));
     button('Refresh Conversation Archive').click();
     await bed.until(() => expect(bed.toasts()).toContain('Queued re-render for 1 of 1 conversations'));
+  });
+
+  it('says how many conversations could not be queued (L362)', async () => {
+    const bed = await show({
+      [pageUrl(0)]: { chats: [chat(1), chat(2), chat(3)], total: 3 },
+      [`POST ${DETAIL}?action=refresh-archive`]: { queued: 2, failed: 1, total: 3 },
+    });
+    button('Refresh Conversation Archive').click();
+    await bed.until(() => expect(bed.toasts()).toEqual([
+      'Queued re-render for 2 of 3 conversations. 1 could not be queued; pray try again presently.',
+    ]));
   });
 
   it('says why the list could not be read, and tries again', async () => {

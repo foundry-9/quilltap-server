@@ -191,6 +191,8 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
     const followUpJobId = await enqueueMemoryExtraction(payload, {
       scheduledAt: waitUntil,
       lane: laneOfJob(job),
+      // A waiting job of the turn was asked for later than this one.
+      keepWaitingPayload: true,
       // A reread's follow-up is always a job of its own; see requeueRereadAfterRetiring.
       // An anchored turn's would be absorbed by this very job, which is running.
       ...(payload.reread || payload.extractionAnchorMessageId ? { skipDedupCheck: true } : {}),
@@ -251,7 +253,7 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
         cursor: readThrough,
         ...(ignoreIdle ? { ignoreIdle: true } : {}),
         ...(payload.backfill ? { backfill: true } : {}),
-      });
+      }, { keepWaitingPayload: true });
       logger.debug('[MemoryExtraction] Fold catch-up continues in a follow-up job', {
         jobId: job.id,
         chatId: payload.chatId,
@@ -326,6 +328,7 @@ async function handOnJoinedTurn(job: BackgroundJob, payload: MemoryExtractionPay
   }, {
     lane: laneOfJob(job),
     maxAttempts: Math.max(1, job.maxAttempts - job.attempts + 1),
+    keepWaitingPayload: true,
     ...(rereads ? { skipDedupCheck: true } : {}),
   });
   logger.info('[MemoryExtraction] Turn\'s opener was deleted; its lines go to a job of the turn they joined', {
@@ -418,7 +421,7 @@ async function handleRemovedStretchEpisodes(
     pass: 'episode-fold',
     episodeRange: { ...range, afterMessageId: readThrough },
     backfill: true,
-  });
+  }, { keepWaitingPayload: true });
   logger.debug('[MemoryExtraction] Removed close\'s stretch continues in a follow-up job', {
     jobId: job.id,
     chatId: payload.chatId,

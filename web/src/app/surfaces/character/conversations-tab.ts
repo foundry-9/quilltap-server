@@ -248,12 +248,17 @@ export class ConversationsTab {
   protected async refreshArchive(): Promise<void> {
     this.refreshing.set(true);
     try {
-      const { queued, total } = await characterRequest<{ queued: number; total: number }>(
+      const { queued, failed, total } = await characterRequest<{ queued: number; failed: number; total: number }>(
         `/api/v1/characters/${this.characterId()}?action=refresh-archive`,
         { method: 'POST' },
         'Failed to refresh conversation archive',
       );
-      this.toasts.success(`Queued re-render for ${queued} of ${total} conversations`, { action: this.openTasksQueue });
+      const message = `Queued re-render for ${queued} of ${total} conversations`;
+      if (failed > 0) {
+        this.toasts.warning(`${message}. ${failed} could not be queued; pray try again presently.`, { action: this.openTasksQueue });
+      } else {
+        this.toasts.success(message, { action: this.openTasksQueue });
+      }
       notifyQueueChange();
       this.watch.set({ chatId: null, expiresAt: Date.now() + ARCHIVE_WATCH_MS });
     } catch (error) {

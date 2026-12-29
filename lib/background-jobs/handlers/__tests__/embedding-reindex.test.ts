@@ -94,6 +94,7 @@ function makeRepos(overrides: RepoOverrides = {}) {
         truncateToDimensions: null,
         isDefault: true,
       })),
+      findDefault: jest.fn(async () => ({ id: PROFILE_ID })),
     },
     connections: {
       findApiKeyById: jest.fn(async () => ({ id: 'key-1', key_value: 'sk-invented' })),

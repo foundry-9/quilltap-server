@@ -9,6 +9,7 @@ import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { getQueueStats, getActiveCountsByType, getActivitySnapshot, enqueueOperatorJob, ensureProcessorRunning, getProcessorStatus } from '@/lib/background-jobs';
 import { OPERATOR_JOB_PAYLOAD_SCHEMAS, OPERATOR_JOB_TYPES, isOperatorJobType } from '@/lib/schemas/job.types';
+import { isDefaultEmbeddingProfile, NOT_DEFAULT_PROFILE_MESSAGE } from '@/lib/embedding/default-profile';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicJob } from '@/lib/background-jobs/public-job';
@@ -134,6 +135,16 @@ export const POST = createContextHandler(async (req: Request) => {
 
   // A payload that fails its type's schema throws a ZodError: the middleware's 400.
   const parsed = OPERATOR_JOB_PAYLOAD_SCHEMAS[type].parse(payload);
+
+  // The handler would end without doing anything; say so here instead.
+  if (
+    (type === 'EMBEDDING_REINDEX_ALL' || type === 'EMBEDDING_REAPPLY_PROFILE')
+    && 'profileId' in parsed
+    && !(await isDefaultEmbeddingProfile(parsed.profileId))
+  ) {
+    logger.debug('[System Jobs v1] Refused: not the default embedding profile', { type, profileId: parsed.profileId });
+    return badRequest(NOT_DEFAULT_PROFILE_MESSAGE);
+  }
 
   logger.info('[System Jobs v1] Creating job', { type, lane: 'by job type' });
 

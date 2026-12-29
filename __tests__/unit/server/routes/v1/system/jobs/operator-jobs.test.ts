@@ -52,6 +52,7 @@ beforeEach(() => {
   created = [];
   const repos = {
     users: { findById: jest.fn(async (id: string) => ({ id })) },
+    embeddingProfiles: { findDefault: jest.fn(async () => ({ id: PROFILE_ID })) },
     backgroundJobs: {
       create: jest.fn(async (row: { type: string; payload: Record<string, unknown>; priority?: number }) => {
         created.push({ type: row.type, payload: row.payload, priority: row.priority });

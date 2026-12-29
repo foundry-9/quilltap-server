@@ -60,7 +60,8 @@ import {
   renameSchema,
   setDefaultPartnerSchema,
 } from '@/lib/api/contract/schemas/characters';
-import { toError } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { runStoppable } from '@/lib/process/stoppable-runs';
 import { publicErrorMessage, withPublicErrors } from '@/lib/public-error-text';
 
@@ -396,14 +397,17 @@ function hydratedPostHandlers(
 
     'refresh-archive': async () => {
       try {
-        // Find all chats this character participates in
-        const chats = await repos.chats.findByCharacterId(id);
+        // Find all chats this character participates in. A read that failed
+        // throws; it is not "no chats".
+        const chats = await withStrictRepositoryFailures(() => repos.chats.findByCharacterId(id));
 
         if (chats.length === 0) {
-          return Response.json({ queued: 0 });
+          logger.debug('[Characters v1] No conversation archive to refresh', { characterId: id });
+          return Response.json({ queued: 0, failed: 0, total: 0 });
         }
 
         let queued = 0;
+        let failed = 0;
         for (const chat of chats) {
           try {
             await enqueueConversationRender({
@@ -411,8 +415,15 @@ function hydratedPostHandlers(
               fullReembed: true,
             }, { lane: 'backfill' }); // a rebuild of every chat's archive, not live work
             queued++;
-          } catch (err) {
-            // Skip chats that already have a pending render job
+          } catch (error) {
+            // Never a render that is already waiting: that one takes the
+            // request in, and it counts as queued.
+            failed++;
+            logger.warn('[Characters v1] Could not queue a conversation for the archive refresh', {
+              characterId: id,
+              chatId: chat.id,
+              error: getErrorMessage(error),
+            });
           }
         }
 
@@ -421,9 +432,13 @@ function hydratedPostHandlers(
           userId: user.id,
           totalChats: chats.length,
           queued,
+          failed,
         });
 
-        return Response.json({ queued, total: chats.length });
+        if (queued === 0) {
+          return serverError(`None of the ${chats.length} conversations could be queued. Nothing was refreshed.`);
+        }
+        return Response.json({ queued, failed, total: chats.length });
       } catch (error) {
         logger.error('[Characters v1] Error refreshing conversation archive', { characterId: id }, toError(error));
         return serverError('Failed to refresh conversation archive');

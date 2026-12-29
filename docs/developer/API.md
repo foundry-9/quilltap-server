@@ -320,7 +320,7 @@ Routes: [`characters`](#characters).
 
 - `POST ?action=optimize-stream` needs `connectionProfileId`. `outputMode` is `apply` (default) or `suggestions-file`. With `useMemories: false`, non-blank `instructions` are required (400 otherwise). Events carry `type`: `start`, `step_start`, `step_complete`, `substep_start`, `substep_complete`, `suggestions_file_written`, `done`, `error` (`OptimizerProgressEvent`, `lib/services/character-optimizer.service.ts`). A suggestion pass that fails (the call failed, the answer was cut off at the token limit, it was not JSON, or it was JSON but not a list of suggestions, including a non-empty list in which no entry has a numeric `significance`) sends its `substep_complete` with empty `partialSuggestions` and the reason in `failure`; `done` then lists every such pass in `failedPasses` (`{ label, error }[]`, absent when all finished). A failure of the run itself, a cut-off analysis or the failure of every pass arrives as an `error` event, not an HTTP status.
 - `POST ?action=generate-external-prompt` answers `{ prompt, tokensUsed }`; 500 with the reason in `error` on failure.
-- `POST ?action=refresh-archive` queues a full re-render and re-embed (`fullReembed`, backfill lane) for each chat the character is in, skipping chats with a render job already pending. Answers `{ queued, total }`.
+- `POST ?action=refresh-archive` queues a full re-render and re-embed (`fullReembed`, backfill lane) for each chat the character is in. A render already waiting for a chat becomes a full one and counts as queued. Answers `{ queued, failed, total }`; 500 when no chat could be queued or the character's chats could not be read.
 
 #### Depiction guidelines
 
@@ -694,7 +694,8 @@ Names are unique among embedding profiles, ignoring case and surrounding spaces 
 #### Re-embedding side effects
 
 - `PUT /api/v1/embedding-profiles/[id]` invalidates all embeddings and enqueues `EMBEDDING_REINDEX_ALL` when the change alters what the default profile produces (the profile becomes the default, or a default profile's provider, model or dimensions change). A `BUILTIN` profile goes through refit. Changing only `truncateToDimensions` enqueues the local Matryoshka re-apply when narrowing and a full reindex when widening. `reembeddingTriggered` in the response reports whether anything was queued.
-- `?action=refit` is for `BUILTIN` profiles only (other providers get `400`); a full reindex follows it.
+- `?action=refit` is for `BUILTIN` profiles only (other providers get `400`). A full reindex follows it if the profile is still the default when the refit ends; for a profile that is not the default, only the vocabulary is rebuilt, and `message` says so.
+- `?action=reindex` and `?action=reapply` answer `400` for a profile that is not the default, as do `EMBEDDING_REINDEX_ALL` and `EMBEDDING_REAPPLY_PROFILE` on `POST /api/v1/system/jobs`. Such a job ends without changing anything if its profile has stopped being the default by the time it runs.
 - `?action=reindex` takes optional `scope`: `all` (default; invalidates every embedding status row first) or `mismatched-dim` (only rows whose stored dimension differs from `truncateToDimensions`, or `dimensions` when unset; `400` if neither is set).
 - `?action=reapply` slices and renormalizes stored vectors to `truncateToDimensions` without calling the provider, backing up each affected database first. `400` if `truncateToDimensions` is unset.
 

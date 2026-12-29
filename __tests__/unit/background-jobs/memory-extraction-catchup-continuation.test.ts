@@ -91,7 +91,7 @@ describe.each(['other-fold', 'episode-fold'] as const)('%s catch-up job', pass =
       pass,
       cursor: 'h240',
       ignoreIdle: true,
-    })
+    }, { keepWaitingPayload: true })
   })
 
   it('does not carry ignoreIdle into a successor of an ordinary sweep job', async () => {

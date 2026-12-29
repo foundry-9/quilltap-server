@@ -73,6 +73,7 @@ import {
   type EmbeddingProfileCreateInput,
   type EmbeddingProfileUpdateInput,
 } from '@/lib/embedding/embedding-profile-input';
+import { isDefaultEmbeddingProfile, NOT_DEFAULT_PROFILE_MESSAGE } from '@/lib/embedding/default-profile';
 import { invalidateAllEmbeddings } from '@/lib/embedding/embedding-service';
 import { enqueueEmbeddingRefit, enqueueEmbeddingReindexAll, enqueueEmbeddingReapplyProfile } from '@/lib/background-jobs/queue-service';
 import { releaseEmbeddingJobsAwaitingKey } from '@/lib/background-jobs/embedding-key-hold';
@@ -1030,7 +1031,7 @@ async function handleTestEmbedding(req: Request, { repos }: RequestContext) {
   return successResponse({ success: true, dimensions: result.dimensions });
 }
 
-/** Queue a vocabulary refit (and the re-embedding after it) for a Built-in profile. */
+/** Queue a vocabulary refit for a Built-in profile, and the re-embedding after it when it is the default. */
 async function handleRefit(_req: Request, { repos }: RequestContext, id: string) {
   try {
     const profile = await repos.embeddingProfiles.findById(id);
@@ -1042,7 +1043,8 @@ async function handleRefit(_req: Request, { repos }: RequestContext, id: string)
       return badRequest('Refit is only available for built-in embedding profiles. Use reindex action for external providers.');
     }
 
-    logger.info(`${EMBEDDING_LOG} Manual refit triggered`, { profileId: id });
+    const isDefault = await isDefaultEmbeddingProfile(id);
+    logger.info(`${EMBEDDING_LOG} Manual refit triggered`, { profileId: id, isDefault });
 
     const jobId = await enqueueEmbeddingRefit({
       profileId: id,
@@ -1050,7 +1052,9 @@ async function handleRefit(_req: Request, { repos }: RequestContext, id: string)
     });
 
     return successResponse({
-      message: 'Vocabulary refit job enqueued',
+      message: isDefault
+        ? 'Vocabulary refit job enqueued'
+        : 'Vocabulary refit job enqueued. This profile is not the default, so only its vocabulary is rebuilt and nothing is re-embedded.',
       jobId,
     });
   } catch (error) {
@@ -1062,7 +1066,8 @@ async function handleRefit(_req: Request, { repos }: RequestContext, id: string)
 /**
  * Queue re-embedding. Optional body `{ scope: 'all' | 'mismatched-dim' }`
  * (default `'all'`); `'mismatched-dim'` re-embeds only rows whose stored
- * vector size differs from the profile's target.
+ * vector size differs from the profile's target. Refused for a profile that is
+ * not the default.
  */
 async function handleReindex(req: Request, { repos }: RequestContext, id: string) {
   try {
@@ -1100,6 +1105,11 @@ async function handleReindex(req: Request, { repos }: RequestContext, id: string
       }
     }
 
+    if (!(await isDefaultEmbeddingProfile(id))) {
+      logger.debug(`${EMBEDDING_LOG} Reindex refused: not the default profile`, { profileId: id });
+      return badRequest(NOT_DEFAULT_PROFILE_MESSAGE);
+    }
+
     logger.info(`${EMBEDDING_LOG} Manual reindex triggered`, { profileId: id, scope });
 
     // Full scope: invalidate every embedding status row up front so the UI's
@@ -1130,7 +1140,10 @@ async function handleReindex(req: Request, { repos }: RequestContext, id: string
   }
 }
 
-/** Queue slicing and renormalising stored vectors to the profile's truncated size (Matryoshka; no provider call). */
+/**
+ * Queue slicing and renormalising stored vectors to the profile's truncated
+ * size (Matryoshka; no provider call). Refused for a profile that is not the default.
+ */
 async function handleReapply(_req: Request, { repos }: RequestContext, id: string) {
   try {
     const profile = await repos.embeddingProfiles.findById(id);
@@ -1142,6 +1155,11 @@ async function handleReapply(_req: Request, { repos }: RequestContext, id: strin
       return badRequest(
         'Profile has no truncateToDimensions set. Re-apply only slices Matryoshka vectors; nothing to do.'
       );
+    }
+
+    if (!(await isDefaultEmbeddingProfile(id))) {
+      logger.debug(`${EMBEDDING_LOG} Re-apply refused: not the default profile`, { profileId: id });
+      return badRequest(NOT_DEFAULT_PROFILE_MESSAGE);
     }
 
     logger.info(`${EMBEDDING_LOG} Manual re-apply (Matryoshka) triggered`, {

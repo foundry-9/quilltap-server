@@ -75,7 +75,7 @@ it('continues from where it stopped when slices were deferred', async () => {
   expect(enqueueMemoryExtraction).toHaveBeenCalledWith({
     chatId: 'chat-1', turnOpenerMessageId: null, extractionAnchorMessageId: null, connectionProfileId: 'prof-1',
     pass: 'episode-fold', episodeRange: { ...episodeRange, afterMessageId: 'm240' }, backfill: true,
-  })
+  }, { keepWaitingPayload: true })
 })
 
 it('hands a timed-out slice to a successor, without failing, once earlier slices were read', async () => {

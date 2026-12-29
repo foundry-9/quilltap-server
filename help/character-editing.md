@@ -345,7 +345,7 @@ The default system prompt and default scenario are not set here. Use the stars o
 
 ## History
 
-- **Conversations** lists every chat the character has been in. Each card shows a line on where things stand, taken from the chat's running summary. A chat too new to have a summary shows its latest line.
+- **Conversations** lists every chat the character has been in. Each card shows a line on where things stand, taken from the chat's running summary. A chat too new to have a summary shows its latest line. **Refresh Conversation Archive** queues a fresh transcript and search index for every chat the character is in. The work runs in the background and shows on the **Tasks Queue** card (see [Managing Tasks](system-tasks-queue.md)). If some chats could not be queued, a message says how many. You rarely need this button, because Quilltap checks every conversation at startup and once a day.
 - **Memories** is the character's Commonplace Book. You open and save each memory in its own dialog. See [Memory Maintenance](memory-maintenance.md).
 - **Bulk edits** has **Search & Replace** and **Rename / Replace**.
 - **LLM logs** are collapsed at the bottom until you open them. They record the model calls made for this character.

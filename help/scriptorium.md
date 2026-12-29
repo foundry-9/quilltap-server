@@ -38,7 +38,7 @@ Each conversation card in the Salon's chat list, and on a character's **Conversa
 - **Amber**: the conversation is transcribed, but indexing is still in progress. It also shows when Quilltap is waiting for an embedding provider that is not responding.
 - **Red**: the conversation has not been transcribed yet.
 
-Click the badge to render and index the conversation again from the start. You rarely need to. Quilltap checks every conversation at startup and again once a day, and finishes whatever was left undone. That includes conversations indexed by an older version as one oversized chunk, which are split again so they can be searched.
+Click the badge to render and index the conversation again from the start. To do this for all of a character's chats at once, use **Refresh Conversation Archive** on the character's **Conversations** list. You rarely need to. Quilltap checks every conversation at startup and again once a day, and finishes whatever was left undone. That includes conversations indexed by an older version as one oversized chunk, which are split again so they can be searched.
 
 ## Tools characters use
 

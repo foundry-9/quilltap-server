@@ -119,7 +119,7 @@ export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<voi
       await enqueueMemoryRegenerateChat({
         chatId: chat.id,
         connectionProfileId: profileId,
-      });
+      }, { keepWaitingPayload: true });
       chatsQueued++;
     } catch (error) {
       logger.error('[MemoryRegenerateAll] Failed to enqueue per-chat wipe', {
@@ -137,7 +137,7 @@ export async function handleMemoryRegenerateAll(job: BackgroundJob): Promise<voi
       await enqueueMemoryRegenerateChat({
         chatId: orphanChatId,
         connectionProfileId: payload.standardProfileId,
-      });
+      }, { keepWaitingPayload: true });
       orphansQueued++;
     } catch (error) {
       logger.error('[MemoryRegenerateAll] Failed to enqueue orphan wipe', {

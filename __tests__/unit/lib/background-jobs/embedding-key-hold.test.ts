@@ -138,6 +138,7 @@ beforeEach(() => {
     embeddingProfiles: {
       findById: jest.fn(async (id: string) => profiles.get(id) ?? null),
       findAll: jest.fn(async () => [...profiles.values()]),
+      findDefault: jest.fn(async () => [...profiles.values()].find((row) => row.isDefault) ?? null),
     },
     connections: {
       findApiKeyById: jest.fn(async (id: string) => keys.get(id) ?? null),
@@ -299,7 +300,7 @@ describe('running an embedding job whose profile has no key', () => {
 
 describe('a reindex for a profile with no key', () => {
   it('writes its fan-out HELD and removes the held jobs it supersedes', async () => {
-    profile('p-no-key', 'PAID_EMBED')
+    profile('p-no-key', 'PAID_EMBED').isDefault = true
     chunks.set('chunk-1', { id: 'chunk-1', mountPointId: 'mount-1', content: 'One.', embedding: null })
     chunks.set('chunk-2', { id: 'chunk-2', mountPointId: 'mount-1', content: 'Two.', embedding: null })
     await enqueueEmbeddingGenerate(payload('chunk-1', 'p-no-key'))

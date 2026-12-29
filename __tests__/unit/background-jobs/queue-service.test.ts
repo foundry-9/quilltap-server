@@ -786,6 +786,28 @@ describe('a request merged into a waiting job keeps what it asked for (L071)', (
     expect(backgroundJobs.updateQueuedPayload).not.toHaveBeenCalled();
   });
 
+  it('a second "Try uncensored" after the chat changed painters still excludes the first one (L363)', async () => {
+    const forced = { ...backdrop, forceUncensored: true, imageProfileId: 'painter-a', excludeImageProfileIds: ['x'] };
+    waitingJob('STORY_BACKGROUND_GENERATION', forced);
+    await enqueueStoryBackgroundGeneration({ ...forced, imageProfileId: 'painter-b' });
+    const merged = { ...forced, imageProfileId: 'painter-b', excludeImageProfileIds: ['x', 'painter-a'] };
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenCalledWith('waiting', 'PENDING', merged);
+
+    // The same press again, before or after the merge, changes nothing.
+    backgroundJobs.updateQueuedPayload.mockClear();
+    waitingJob('STORY_BACKGROUND_GENERATION', merged);
+    await enqueueStoryBackgroundGeneration({ ...forced, imageProfileId: 'painter-b' });
+    waitingJob('STORY_BACKGROUND_GENERATION', { ...forced, excludeImageProfileIds: undefined });
+    await enqueueStoryBackgroundGeneration({ ...forced, excludeImageProfileIds: undefined });
+    expect(backgroundJobs.updateQueuedPayload).not.toHaveBeenCalled();
+  });
+
+  it('an ordinary backdrop excludes nobody when its painter changes (L363)', async () => {
+    waitingJob('STORY_BACKGROUND_GENERATION', backdrop);
+    await enqueueStoryBackgroundGeneration({ ...backdrop, imageProfileId: 'painter-b' });
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenCalledWith('waiting', 'PENDING', { ...backdrop, imageProfileId: 'painter-b' });
+  });
+
   it('a waiting scene tracker takes the newer cast and profile', async () => {
     const tracked = { chatId: 'c1', characterIds: ['a', 'b'], connectionProfileId: 'p1' };
     waitingJob('SCENE_STATE_TRACKING', tracked);

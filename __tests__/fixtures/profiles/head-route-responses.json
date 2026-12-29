@@ -1314,29 +1314,21 @@
   },
   {
     "name": "embedding item POST reindex, no body",
-    "status": 200,
-    "body": "{\"message\":\"Re-embedding job enqueued\",\"jobId\":\"job-11\",\"scope\":\"all\",\"invalidatedCount\":7}",
-    "effects": [
-      "invalidateAllEmbeddings([\"<id:22>\"])",
-      "enqueueEmbeddingReindexAll([{\"profileId\":\"<id:22>\",\"scope\":\"all\"}])"
-    ]
+    "status": 400,
+    "body": "{\"error\":\"This embedding profile is not the default, so the stored embeddings are not made for it. Make it the default to re-embed everything with it.\"}",
+    "effects": []
   },
   {
     "name": "embedding item POST reindex, all",
-    "status": 200,
-    "body": "{\"message\":\"Re-embedding job enqueued\",\"jobId\":\"job-12\",\"scope\":\"all\",\"invalidatedCount\":7}",
-    "effects": [
-      "invalidateAllEmbeddings([\"<id:22>\"])",
-      "enqueueEmbeddingReindexAll([{\"profileId\":\"<id:22>\",\"scope\":\"all\"}])"
-    ]
+    "status": 400,
+    "body": "{\"error\":\"This embedding profile is not the default, so the stored embeddings are not made for it. Make it the default to re-embed everything with it.\"}",
+    "effects": []
   },
   {
     "name": "embedding item POST reindex, mismatched-dim",
-    "status": 200,
-    "body": "{\"message\":\"Partial re-embedding job enqueued — only rows whose stored vector dim differs from the profile target will be re-embedded.\",\"jobId\":\"job-13\",\"scope\":\"mismatched-dim\",\"invalidatedCount\":0}",
-    "effects": [
-      "enqueueEmbeddingReindexAll([{\"profileId\":\"<id:22>\",\"scope\":\"mismatched-dim\"}])"
-    ]
+    "status": 400,
+    "body": "{\"error\":\"This embedding profile is not the default, so the stored embeddings are not made for it. Make it the default to re-embed everything with it.\"}",
+    "effects": []
   },
   {
     "name": "embedding item POST reindex, mismatched-dim without a size",
@@ -1358,11 +1350,9 @@
   },
   {
     "name": "embedding item POST reapply",
-    "status": 200,
-    "body": "{\"message\":\"Embedding profile re-apply job enqueued. A backup of each affected database will be created before any rewrite.\",\"jobId\":\"job-14\",\"targetDimensions\":64}",
-    "effects": [
-      "enqueueEmbeddingReapplyProfile([{\"profileId\":\"<id:22>\"}])"
-    ]
+    "status": 400,
+    "body": "{\"error\":\"This embedding profile is not the default, so the stored embeddings are not made for it. Make it the default to re-embed everything with it.\"}",
+    "effects": []
   },
   {
     "name": "embedding item POST reapply, no truncation",
