@@ -11,7 +11,11 @@
  * keys are encrypted at rest, so no SQL could compare them.
  *
  * Stores run one at a time in this process, so two wizard sessions saving the
- * same key at the same moment still leave one row.
+ * same key at the same moment still leave one row. An import of keys
+ * (`import-keys.ts`) holds the same lock from its read to its last write.
+ *
+ * This folder is the only place that creates a key row:
+ * `store-key-chokepoint.test.ts` fails on a `createApiKey` anywhere else.
  *
  * @module api-keys/store-key
  */
@@ -27,6 +31,15 @@ const LOG_CONTEXT = 'api-keys.store-key';
 /** One lock for every store: a store is rare, and a match may cross provider spellings. */
 const runStore = createKeyedLock('api-keys.store');
 const STORE_LOCK_KEY = 'store';
+
+/**
+ * Run `work`, which reads the stored keys and writes by what it read, with no
+ * other store in between. The lock is not re-entrant: `work` writes with
+ * {@link writeNewKey}, never `storeApiKey`.
+ */
+export function withKeyStoreLock<T>(work: () => Promise<T>): Promise<T> {
+  return runStore(STORE_LOCK_KEY, work);
+}
 
 export interface StoreApiKeyInput {
   provider: string;
@@ -57,6 +70,18 @@ export async function findMatchingStoredKey(provider: string, apiKey: string): P
   return match;
 }
 
+/** Write a new active key. The caller holds the store's lock ({@link withKeyStoreLock}). */
+export async function writeNewKey(input: StoreApiKeyInput): Promise<ApiKey> {
+  const key = await getRepositories().connections.createApiKey({
+    provider: input.provider as Provider,
+    label: input.label,
+    key_value: input.apiKey,
+    isActive: true,
+  });
+  logger.debug('[API Keys] Stored a new key', { context: LOG_CONTEXT, keyId: key.id, provider: key.provider });
+  return key;
+}
+
 /**
  * Store a new active key, or with `reuseMatching` answer the matching stored
  * key instead (see the module note). Never logs the key.
@@ -65,7 +90,7 @@ export async function storeApiKey(
   input: StoreApiKeyInput,
   options: { reuseMatching?: boolean } = {},
 ): Promise<StoreApiKeyResult> {
-  return runStore(STORE_LOCK_KEY, async () => {
+  return withKeyStoreLock(async () => {
     if (options.reuseMatching) {
       const existing = await findMatchingStoredKey(input.provider, input.apiKey);
       if (existing) {
@@ -77,18 +102,6 @@ export async function storeApiKey(
         return { key: existing, reused: true };
       }
     }
-    const key = await getRepositories().connections.createApiKey({
-      provider: input.provider as Provider,
-      label: input.label,
-      key_value: input.apiKey,
-      isActive: true,
-    });
-    logger.debug('[API Keys] Stored a new key', {
-      context: LOG_CONTEXT,
-      keyId: key.id,
-      provider: key.provider,
-      reuseMatching: options.reuseMatching === true,
-    });
-    return { key, reused: false };
+    return { key: await writeNewKey(input), reused: false };
   });
 }

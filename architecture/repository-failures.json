@@ -123,6 +123,7 @@
     "lib/database/repositories/store-backed.repository.ts": 3
   },
   "orThrowCalls": {
+    "lib/api-keys/import-keys.ts": 2,
     "lib/api-keys/store-key.ts": 1,
     "lib/background-jobs/handlers/autonomous-room-turn.ts": 1,
     "lib/background-jobs/handlers/llm-log-cleanup.ts": 1,
@@ -176,6 +177,7 @@
     "lib/tools/almanack/phase6-wire-records.ts": 1,
     "migrations/scripts/cutover-characters-to-vault.ts": 1,
     "server/routes/health/route.ts": 1,
+    "server/routes/v1/api-keys/route.ts": 1,
     "server/routes/v1/chat-files/[id]/route.ts": 2,
     "server/routes/v1/system/image-aesthetics/route.ts": 2
   },

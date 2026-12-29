@@ -109,8 +109,12 @@ The file is encrypted with your passphrase. If you forget the passphrase, the fi
 1. Click **Import** on the API Keys list and choose an export file (a `.json` file).
 2. Enter its passphrase and click **Verify**.
 3. Review the keys that were found. A warning appears if the file's signature could not be verified, for example if it came from another Quilltap instance or was edited. You can still import it.
-4. If any keys in the file already exist (same provider and label), Quilltap asks how to handle duplicates: **Skip duplicates**, **Replace existing**, or **Import as new** (creates new keys with modified labels). This question does not appear when there are no duplicates.
+4. If any keys in the file already exist (same provider and label), Quilltap asks how to handle duplicates: **Skip duplicates**, **Replace existing**, or **Import as new** (creates new keys with modified labels). This question does not appear when there are no duplicates. A key that was saved under an older name of the same provider counts as a duplicate too.
 5. Click the button at the bottom, which reads **Import** followed by the number of keys, for example **Import 3 Keys**.
+
+If the file itself has two different keys with the same provider and label, the second does not overwrite the first. It replaces another saved key of that name if there is one and you chose **Replace existing**. Otherwise it is saved under a new label, such as "Work (imported)". With **Skip duplicates**, both are skipped if a key of that name is already saved. The same key listed twice is saved once.
+
+If Quilltap cannot read the keys you already have, the import stops with an error and saves nothing. Try again in a moment.
 
 Imported keys are linked to profiles that were missing a key, as when you add a key by hand.
 

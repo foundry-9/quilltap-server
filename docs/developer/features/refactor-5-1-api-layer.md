@@ -1,6 +1,6 @@
 # Refactor 5.1 — The API layer: thin routes over shared operations
 
-**Status:** In progress. S5.P1, S5.P2, S5.P3, S5.P5 and S5.P6 have landed (§9). Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S5 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)). The request wrapper parses the body from the contract, one place turns errors into answers, a save says what it was made from, a create can be repeated safely, and a route handler holds parse, call and answer and nothing else.
+**Status:** In progress. S5.P1, S5.P2, S5.P3, S5.P4, S5.P5 and S5.P6 have landed (§9). Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S5 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)). The request wrapper parses the body from the contract, one place turns errors into answers, a save says what it was made from, a create can be repeated safely, and a route handler holds parse, call and answer and nothing else.
 
 Line numbers drift. Every site below is named by file and symbol. `R/` stands for `server/routes/v1/`.
 
@@ -103,7 +103,7 @@ A fact that limits several items: SQLite calls are synchronous here. Two request
 | L083 (#1327) | medium | A misspelled or unreadable memory maintenance or repair request runs for every character, for real | `R/memories/route.ts` `handleMaintain`, `handleRepair`, `maintainSchema`; `repairSchema` | traced | S5.P1 |
 | L084 (#1318) | medium | The Library and qtap links can show and download a file's old version for up to an hour | `R/mount-points/[id]/files/[...path]/route.ts`, `R/mount-points/[id]/blobs/[...path]/route.ts`, `R/chats/[id]/qtap-target/route.ts` (GET); `serveStoredBytes` | traced | S5.P6 |
 | L085 (#1220) | medium | Regenerate all memories clears the extraction queue before it can refuse | `R/memories/route.ts` `handleRegenerateAll` | traced | S5.P2 |
-| L086 | medium | API key import stores duplicates when existing keys cannot be read, and matches providers by exact text | `R/api-keys/route.ts` `handleImport`, `handleImportPreview` | traced | S5.P4 |
+| L086 (#1350) | medium | API key import stores duplicates when existing keys cannot be read, and matches providers by exact text | `R/api-keys/route.ts` `handleImport`, `handleImportPreview` | traced | S5.P4 |
 | L087 (#1328) | low | A malformed request is a server error in the import, text replacement and scenario routes | `R/characters/handlers/post.ts` `handleImport`; `R/chats/route.ts`; `R/settings/text-replacements/route.ts` and `[id]/route.ts`; `scenarioErrorResponse` in `lib/mount-index/scenario-item-route-factory.ts` | traced | S5.P1 |
 | L088 (#1329) | low | An unreadable delete request deletes the chat's earliest-opened document, not the one named | `R/chats/[id]/actions/documents.ts` `handleDeleteDocument`, `resolveTargetDocument` | traced | S5.P1 |
 | L089 (#1221) | low | A refused update has already saved part of itself | `R/characters/[id]/handlers/put.ts` `handleUpdateCharacter`; `R/chats/[id]/helpers.ts` `processChatUpdates` | traced | S5.P2 |
@@ -125,7 +125,7 @@ Seen by the first reader only. The phase that touches the code writes the test f
 | An unknown key on most PUTs is dropped and answered 200 | §1.1 | unverified as a user fault; the 170 is counted | S5.P10 to S5.P20 |
 | Three character switches and the avatar switch flip the stored value, so a second window does the opposite of what was clicked | `R/characters/[id]/handlers/post.ts`; `R/chats/[id]/actions/toggle-avatar-generation.ts` | unverified | S5.P14, S5.P17 |
 | `update-tool-settings` with one list clears the other | `updateToolSettingsSchema` | unverified | S5.P17 |
-| Two imported keys with one provider and label both become "(imported)" | `R/api-keys/route.ts` `handleImport` | unverified | S5.P4 |
+| Two imported keys with one provider and label both become "(imported)" | `R/api-keys/route.ts` `handleImport` | failed its test; fixed in S5.P4 | S5.P4 |
 | `defaultPartnerId` in a character PUT or create skips the checks its own action makes | `lib/characters/api-schemas.ts` | unverified | S5.P14 |
 | A PUT of a group or tag deleted meanwhile answers 200 with `null` | `R/groups/[id]/actions/group-crud.ts`; `R/tags/[id]/route.ts` | unverified | S5.P15 |
 | `order: [null]` in a profile reorder is a 500, and a failure midway leaves a mixed order | `lib/profiles/routes/descriptors.ts` `handleReorder` | unverified | S5.P11 |
@@ -758,6 +758,30 @@ Left:
 - A failed read of the default profile or of its key still answers null outside a strict scope, so the search says that no profile or no key is set up. It becomes a 503 when S1 turns those repositories to throwing.
 - `set-avatar` copies the roll into the album before the refusal, so an archived character's album keeps the copy (S10.P8).
 - The My Photos page never draws the error of its list, so a failed search looks like an empty album.
+
+### S5.P4 — 2026-12-28
+
+L086 was reproduced, in the import and in the preview, and is fixed, and so is the candidate of §4 (two imported keys that both become "(imported)"). Nothing was struck.
+
+Landed as planned: `planKeyImport` and `importApiKeys` (`lib/api-keys/import-keys.ts`), with the lock taken round the read and every write (`withKeyStoreLock`) and the write that `storeApiKey` makes itself (`writeNewKey`). The preview asks the same plan. The route opens the file, and links the keys and releases the held jobs afterwards.
+
+Departures:
+
+- "Each stored key joins the list the next one is compared with", taken literally, would have dropped a key: with "skip" the second of two different keys that share a provider and a label would be left out, and with "replace" it would overwrite the first, as it did before. So a key that this import has just written counts as a duplicate only of the same value. A different one takes another stored key of that name, or a label of its own. With "skip", both are still skipped when a key of that name was stored before the import.
+- "Replace" can now meet several stored keys that count as one name, so the plan gives them out by fit over the whole file: the provider name as it is written with the same value, that name with another value, another name of the provider with the same value, then any. The written name comes before the value because profiles point at a key by id: a value found under `GOOGLE_IMAGEN` must not leave the `GOOGLE` key on its old one, nor send the file's `GOOGLE_IMAGEN` key to the `GOOGLE` row.
+- A key that the file repeats is skipped only once the key it repeats is written. If that write failed, the repeat is tried in its place, and the failure stays in `errors`.
+- The preview plans with "skip", the policy the dialog sends when it asks no question. A key that the file holds twice is shown as a duplicate the second time, without an `existingId`.
+- Both routes lost the catch round their work, so a failed read is the middleware's 503 `READ_FAILED` and any other failure its general 500. The preview's own 500 body, `{ valid: false, error }`, is gone; its 400 for a file that will not open stays.
+- The gate has no exception for the restore or the `.qtap` import: neither creates a key.
+
+The same rules at the siblings: an export whose read fails answers a 500, not "No API keys to export", and a stored key that is gone when the import comes to replace it is an error and not a "replaced".
+
+Gate: `store-key-chokepoint.test.ts` fails on `createApiKey` or `writeNewKey` in `lib/`, `server/` or `migrations/` outside the two files of the key store.
+
+Left:
+
+- A stored key whose row does not validate is left out by the strict reader too, with a warning in the log, so an import can still store a second copy of it, and an export leaves it out (S1, damaged rows).
+- Linking keys to profiles after an import reads leniently: when that read fails, nothing is linked and nothing says so. The sweep on the Settings page links them later (S1.P24 to S1.P28 make the read throw, and `noteRunFailure` then reports it).
 
 ### S5.P5 — 2026-12-28
 

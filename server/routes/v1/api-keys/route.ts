@@ -14,10 +14,10 @@ import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { getRepositories } from '@/lib/repositories/factory';
 import { maskApiKey, encryptWithPassphrase, decryptWithPassphrase, signWithPassphrase, verifyWithPassphrase } from '@/lib/encryption';
-import { Provider } from '@/lib/schemas/types';
 import { getAllAvailableProviders } from '@/lib/llm';
 import { logger } from '@/lib/logger';
 import { autoAssociateApiKeys, autoAssociateAllKeys, type ProfileAssociation } from '@/lib/api-keys/auto-associate';
+import { importApiKeys, previewKeyImport } from '@/lib/api-keys/import-keys';
 import { storeApiKey } from '@/lib/api-keys/store-key';
 import { releaseEmbeddingJobsAwaitingKey } from '@/lib/background-jobs/embedding-key-hold';
 import { badRequest, serverError, successResponse, created } from '@/lib/api/responses';
@@ -35,7 +35,6 @@ import {
 } from '@/lib/api-keys/api-key-input';
 import { API } from '@/lib/api/contract';
 import { toError } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
 
 /** What an export file seals: the plaintext keys. */
 interface ExportPayload {
@@ -193,8 +192,8 @@ async function handleExport(req: Request) {
   const { passphrase } = ApiKeyExportSchema.parse(await req.json());
   try {
 
-    const repos = getRepositories();
-    const apiKeys = await repos.connections.getApiKeys();
+    // Strict: a failed read is not "no keys to export".
+    const apiKeys = await getRepositories().connections.getApiKeysOrThrow();
 
     if (apiKeys.length === 0) {
       return badRequest('No API keys to export');
@@ -253,120 +252,38 @@ async function handleExport(req: Request) {
 
 /**
  * POST /api/v1/api-keys?action=import
- * Import API keys from export file
+ * Import API keys from export file. What becomes of each key is decided and
+ * written by `importApiKeys`; stored keys that cannot be read fail the whole
+ * import, and the middleware answers it.
  */
 async function handleImport(req: Request) {
-  const { file, passphrase, duplicateHandling: handling } = ApiKeyImportSchema.parse(await req.json());
-  try {
-    const payload = openExportFile(file, passphrase);
-    if (!payload) {
-      return badRequest('Invalid passphrase or corrupted file');
-    }
-
-    const repos = getRepositories();
-    const existingKeys = await repos.connections.getApiKeys();
-
-    const result = {
-      imported: 0,
-      skipped: 0,
-      replaced: 0,
-      errors: [] as string[],
-      associations: [] as ProfileAssociation[],
-    };
-
-    // Track IDs of newly imported/replaced keys for auto-association
-    const newKeyIds: string[] = [];
-
-    for (const key of payload.keys) {
-      try {
-        // Validate key data
-        if (!key.provider || !key.label || !key.apiKey) {
-          result.errors.push('Invalid key data: missing required fields');
-          continue;
-        }
-
-        // Find duplicate by provider + label
-        const existing = existingKeys.find(
-          (e) => e.provider === key.provider && e.label === key.label
-        );
-
-        if (existing) {
-          if (handling === 'skip') {
-            result.skipped++;
-            continue;
-          } else if (handling === 'replace') {
-            // Update existing key
-            await repos.connections.updateApiKey(existing.id, {
-              key_value: key.apiKey,
-            });
-            newKeyIds.push(existing.id);
-            result.replaced++;
-            continue;
-          }
-          // For 'rename', fall through to create with modified label
-        }
-
-        // Determine label (may be modified for rename)
-        let label = key.label;
-        if (existing && handling === 'rename') {
-          let counter = 1;
-          let newLabel = `${key.label} (imported)`;
-          while (
-            existingKeys.some((e) => e.label === newLabel) ||
-            payload.keys.some((k) => k !== key && k.label === newLabel)
-          ) {
-            counter++;
-            newLabel = `${key.label} (imported ${counter})`;
-          }
-          label = newLabel;
-        }
-
-        // Create the new key
-        const newKey = await repos.connections.createApiKey({
-          provider: key.provider as Provider,
-          label,
-          key_value: key.apiKey,
-          isActive: true,
-        });
-
-        newKeyIds.push(newKey.id);
-        result.imported++;
-      } catch (error) {
-        logger.error('[API Keys v1] Failed to import key', {
-          provider: key.provider,
-          label: key.label,
-        }, toError(error));
-        result.errors.push(
-          `Failed to import key "${key.label}": ${publicErrorMessage(error)}`
-        );
-      }
-    }
-
-    // Auto-associate new keys with profiles that need them
-    if (newKeyIds.length > 0) {
-      const associationResult = await autoAssociateApiKeys(newKeyIds);
-      result.associations = associationResult.associations;
-
-      if (associationResult.errors.length > 0) {
-        result.errors.push(...associationResult.errors);
-      }
-      // Embedding jobs held for want of a key run now (#648).
-      await releaseEmbeddingJobsAwaitingKey();
-    }
-
-    logger.info('[API Keys v1] Import completed', {
-      imported: result.imported,
-      skipped: result.skipped,
-      replaced: result.replaced,
-      associations: result.associations.length,
-      errors: result.errors.length,
-    });
-
-    return successResponse(result);
-  } catch (error) {
-    logger.error('[API Keys v1] Error importing keys', {}, toError(error));
-    return serverError('Failed to import API keys');
+  const { file, passphrase, duplicateHandling } = ApiKeyImportSchema.parse(await req.json());
+  const payload = openExportFile(file, passphrase);
+  if (!payload) {
+    return badRequest('Invalid passphrase or corrupted file');
   }
+
+  const { keyIds, ...counts } = await importApiKeys(payload.keys, duplicateHandling);
+  const result = { ...counts, associations: [] as ProfileAssociation[] };
+
+  // Auto-associate new keys with profiles that need them
+  if (keyIds.length > 0) {
+    const associationResult = await autoAssociateApiKeys(keyIds);
+    result.associations = associationResult.associations;
+    result.errors.push(...associationResult.errors);
+    // Embedding jobs held for want of a key run now (#648).
+    await releaseEmbeddingJobsAwaitingKey();
+  }
+
+  logger.info('[API Keys v1] Import completed', {
+    imported: result.imported,
+    skipped: result.skipped,
+    replaced: result.replaced,
+    associations: result.associations.length,
+    errors: result.errors.length,
+  });
+
+  return successResponse(result);
 }
 
 /**
@@ -376,81 +293,47 @@ async function handleImport(req: Request) {
 async function handleImportPreview(req: Request) {
   // A malformed file or passphrase is the middleware's 400; the preview's own
   // `{ valid: false, error }` answers are for a file that is well-formed but
-  // will not open.
+  // will not open. Stored keys that cannot be read are the middleware's to answer.
   const { file: importFile, passphrase } = ApiKeyImportPreviewSchema.parse(await req.json());
-  try {
-    // Verify signature (warn but don't block if invalid)
-    const payloadJson = JSON.stringify({
-      ciphertext: importFile.payload.ciphertext,
-      iv: importFile.payload.iv,
-      authTag: importFile.payload.authTag,
-    });
-    // Files written before the iteration count was raised carry 100,000.
-    const signatureValid = verifyWithPassphrase(
-      payloadJson,
-      importFile.signature,
-      passphrase,
-      importFile.encryption.kdfIterations ?? 100_000,
-    );
+  // Verify signature (warn but don't block if invalid)
+  const payloadJson = JSON.stringify({
+    ciphertext: importFile.payload.ciphertext,
+    iv: importFile.payload.iv,
+    authTag: importFile.payload.authTag,
+  });
+  // Files written before the iteration count was raised carry 100,000.
+  const signatureValid = verifyWithPassphrase(
+    payloadJson,
+    importFile.signature,
+    passphrase,
+    importFile.encryption.kdfIterations ?? 100_000,
+  );
 
-    if (!signatureValid) {
-      logger.warn('[API Keys v1] Import file signature verification failed');
-    }
-
-    const payload = openExportFile(importFile, passphrase);
-    if (!payload) {
-      return Response.json({ valid: false, error: 'Invalid passphrase or corrupted file' }, { status: 400 });
-    }
-
-    // Get existing keys to check for duplicates
-    const repos = getRepositories();
-    const existingKeys = await repos.connections.getApiKeys();
-
-    // Build preview response
-    const previewKeys: Array<{
-      provider: string;
-      label: string;
-      keyPreview: string;
-      isDuplicate: boolean;
-      existingId?: string;
-    }> = [];
-    let duplicateCount = 0;
-
-    for (const key of payload.keys) {
-      const existing = existingKeys.find(
-        (e) => e.provider === key.provider && e.label === key.label
-      );
-
-      if (existing) {
-        duplicateCount++;
-      }
-
-      previewKeys.push({
-        provider: key.provider ?? '',
-        label: key.label ?? '',
-        keyPreview: maskApiKey(key.apiKey ?? ''),
-        isDuplicate: !!existing,
-        existingId: existing?.id,
-      });
-    }
-
-    logger.info('[API Keys v1] Import preview completed', {
-      keyCount: previewKeys.length,
-      duplicateCount,
-      signatureValid,
-    });
-
-    return successResponse({
-      valid: true,
-      signatureValid,
-      keyCount: previewKeys.length,
-      keys: previewKeys,
-      duplicateCount,
-    });
-  } catch (error) {
-    logger.error('[API Keys v1] Error previewing import file', {}, toError(error));
-    return Response.json({ valid: false, error: 'Failed to preview import file' }, { status: 500 });
+  if (!signatureValid) {
+    logger.warn('[API Keys v1] Import file signature verification failed');
   }
+
+  const payload = openExportFile(importFile, passphrase);
+  if (!payload) {
+    return Response.json({ valid: false, error: 'Invalid passphrase or corrupted file' }, { status: 400 });
+  }
+
+  const keys = await previewKeyImport(payload.keys);
+  const duplicateCount = keys.filter((key) => key.isDuplicate).length;
+
+  logger.info('[API Keys v1] Import preview completed', {
+    keyCount: keys.length,
+    duplicateCount,
+    signatureValid,
+  });
+
+  return successResponse({
+    valid: true,
+    signatureValid,
+    keyCount: keys.length,
+    keys,
+    duplicateCount,
+  });
 }
 
 /**
