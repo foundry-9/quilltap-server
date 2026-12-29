@@ -156,26 +156,96 @@ function takesOnlyTheRoot(node: ts.Node): boolean {
   return names !== undefined && ts.isNamedImports(names) && names.elements.every((name) => (name.propertyName ?? name.name).text === 'REPO_ROOT')
 }
 
-/** The path in the source that an expression spells, as far as it is literal; `null` when it spells none. */
-function sourcePathOf(node: ts.Node): { rel: string; open: boolean } | null {
-  let spelled: string | undefined
-  let open = false
-  if (ts.isStringLiteralLike(node)) spelled = node.text
-  else if (ts.isTemplateExpression(node)) {
-    spelled = node.head.text
-    open = true
-  } else if (ts.isCallExpression(node) && /(?:^|\.)(?:join|resolve)$/.test(node.expression.getText())) {
-    // path.join(ROOT, 'lib', 'x.ts'); a first part of '/app' is no place in this tree.
-    if (node.arguments[0] !== undefined && ts.isStringLiteralLike(node.arguments[0]) && node.arguments[0].text.startsWith('/')) return null
-    const parts = node.arguments.map((part) => (ts.isStringLiteralLike(part) ? part.text : null))
-    const start = parts.findIndex((part) => part !== null && SOURCE_PATH.test(part))
-    if (start === -1) return null
-    const end = parts.indexOf(null, start)
-    open = end !== -1
-    spelled = parts.slice(start, open ? end : undefined).join('/')
+/** A path as a test spells it. `anchored`: it is known from the root, and not only from an unknown folder on. */
+interface Place {
+  at: string
+  /** Something the test does not spell goes after it. */
+  open: boolean
+  anchored: boolean
+}
+
+/** The initializer of the constant that `use` names, in the scope it is used in. */
+function constantValue(use: ts.Identifier): ts.Expression | undefined {
+  for (let scope: ts.Node = use.parent; scope; scope = scope.parent) {
+    if (ts.isFunctionLike(scope) && scope.parameters.some((parameter) => parameter.name.getText() === use.text)) return undefined
+    if (!ts.isSourceFile(scope) && !ts.isBlock(scope)) continue
+    for (const statement of scope.statements) {
+      if (!ts.isVariableStatement(statement)) continue
+      const held = statement.declarationList.declarations.find((d) => ts.isIdentifier(d.name) && d.name.text === use.text)
+      // A name used within its own declaration is not looked up again.
+      if (held) return use.pos >= held.pos && use.end <= held.end ? undefined : held.initializer
+    }
   }
-  const rel = spelled === undefined ? undefined : SOURCE_PATH.exec(spelled)?.[1]
-  return rel === undefined ? null : { rel, open }
+  return undefined
+}
+
+/** One part of a longer path, when all of it is known; else null. `test` is the path of the test. */
+function knownPart(node: ts.Expression, test: string): Place | null {
+  if (ts.isStringLiteralLike(node)) return { at: node.text, open: false, anchored: false }
+  if (ts.isIdentifier(node)) {
+    if (node.text === '__dirname') return { at: path.posix.dirname(test), open: false, anchored: true }
+    const value = constantValue(node)
+    return value === undefined ? null : knownPart(value, test)
+  }
+  const place = placeOf(node, test)
+  return place === null || place.open ? null : place
+}
+
+/** The operands of `a + b + c`, and the text and the spans of a template, in their order. */
+function addedParts(node: ts.Expression): ts.Expression[] | null {
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    return [...(addedParts(node.left) ?? [node.left]), ...(addedParts(node.right) ?? [node.right])]
+  }
+  return null
+}
+
+/** The parts of a path that is joined, added up or a template: what is known of each, or null. `null` for another expression. */
+function partsOf(node: ts.Expression, test: string): { parts: Array<Place | null>; joined: boolean } | null {
+  if (ts.isCallExpression(node)) {
+    if (!/(?:^|\.)(?:join|resolve)$/.test(node.expression.getText())) return null
+    return { parts: node.arguments.map((part) => knownPart(part, test)), joined: true }
+  }
+  const text = (at: string): Place => ({ at, open: false, anchored: false })
+  const spelled = (part: ts.Expression): Array<Place | null> =>
+    ts.isTemplateExpression(part)
+      ? [text(part.head.text), ...part.templateSpans.flatMap((span) => [knownPart(span.expression, test), text(span.literal.text)])]
+      : [knownPart(part, test)]
+  const added = ts.isTemplateExpression(node) ? [node] : addedParts(node)
+  if (added === null) return null
+  return { parts: added.flatMap(spelled).filter((part) => part === null || part.at !== ''), joined: false }
+}
+
+/** What an expression spells of a path, from the first part that is a place in the source, or from `__dirname`. */
+function placeOf(node: ts.Expression, test: string): Place | null {
+  const found = partsOf(node, test)
+  if (found === null) return null
+  const { parts, joined } = found
+  /** From the part at `start` up to the first that is not known. */
+  const from = (start: number, anchored: boolean): Place => {
+    const end = parts.indexOf(null, start)
+    const run = parts.slice(start, end === -1 ? undefined : end).map((part) => part!.at)
+    const at = joined ? run.join('/') : run.join('')
+    return { at: path.posix.normalize(start > 0 && !joined && !anchored ? at.replace(/^\//, '') : at), open: end !== -1, anchored }
+  }
+  const anchor = parts.findLastIndex((part) => part?.anchored)
+  if (anchor !== -1) return from(anchor, true)
+  // A first part of '/app' is no place in this tree.
+  if (parts[0]?.at.startsWith('/')) return null
+  const start = parts.findIndex((part, i) => {
+    if (part === null) return false
+    if (joined || i === 0) return SOURCE_PATH.test(part.at)
+    // Added to a part that is not known, it goes on with a '/': `${ROOT}/lib`.
+    return parts[i - 1] === null && part.at.startsWith('/') && SOURCE_PATH.test(part.at.slice(1))
+  })
+  return start === -1 ? null : { ...from(start, false), anchored: true }
+}
+
+/** The path in the source that an expression spells, as far as the test spells it; `null` when it spells none. */
+function sourcePathOf(node: ts.Expression, test: string): { rel: string; open: boolean } | null {
+  const place = ts.isStringLiteralLike(node) ? knownPart(node, test) : placeOf(node, test)
+  const rel = place === null ? undefined : SOURCE_PATH.exec(place.at)?.[1]
+  // What lies beside a test is the test's own: its samples, another test.
+  return place === null || rel === undefined || /(?:^|\/)__tests__(?:\/|$)/.test(rel) ? null : { rel, open: place.open }
 }
 
 const isFolder = (abs: string): boolean => statSync(abs, { throwIfNoEntry: false })?.isDirectory() ?? false
@@ -204,7 +274,7 @@ function readsSource(rel: string, text: string): string | null {
     }
     // What is loaded as a module runs; its text is not read.
     if (ts.isExpression(node) && namesAModule(node)) return
-    const found = readsFiles ? sourcePathOf(node) : null
+    const found = readsFiles && ts.isExpression(node) ? sourcePathOf(node, rel) : null
     if (found !== null && isRead(found, lists)) {
       how = `reads ${found.rel}`
       return
@@ -253,6 +323,9 @@ const OTHER_FORM: Readonly<Record<string, string>> = {
   '__tests__/unit/lib/startup/dbkey-mismatch-exit-log.test.ts': 'runs the key check in a process and reads its log',
   '__tests__/unit/packages/quilltap-themes-create.test.ts': 'runs the CLI and reads the theme it makes',
   '__tests__/unit/packages/quilltap/lock-helpers.test.js': "runs the CLI's lock code and reads the lock file",
+  '__tests__/integration/packages/quilltap/restore-key-corrupt.integration.test.js': 'runs the CLI and reads the key files it leaves',
+  'packages/quilltap/lib/__tests__/mcp-server.test.js': 'runs the CLI on an empty instance and reads what it prints',
+  'packages/quilltap/lib/__tests__/plugin-commands.test.js': 'runs the CLI and reads the plugin it makes',
 }
 
 const DEBTS = (
@@ -303,8 +376,29 @@ describe('a test that reads source is a fence', () => {
     ['files with their names put in', "for (const name of NAMES) readFileSync(path.join(ROOT, 'lib', name), 'utf8')"],
     ['files of a folder', "for (const name of readdirSync('lib/utils')) readFileSync(name, 'utf8')"],
     ['a path with a name put in', "readFileSync(`lib/utils/${name}.ts`, 'utf8')"],
+    ['a path after the root in a template', "readFileSync(`${ROOT}/lib/error-utils.ts`, 'utf8')"],
+    ['a folder after the root in a template', "readFileSync(`${ROOT}/lib/${name}.ts`, 'utf8')"],
+    ['a path added to the root', "readFileSync(ROOT + '/lib/error-utils.ts', 'utf8')"],
+    ['a folder and a name added to the root', "readFileSync(ROOT + '/lib/' + name, 'utf8')"],
+    ['a folder and a name added to it', "readFileSync('lib/' + name, 'utf8')"],
+    ['a folder held in a constant and joined', "const LIB = path.join(ROOT, 'lib')\nreadFileSync(path.join(LIB, name), 'utf8')"],
+    ['a folder held in a constant and resolved', "const LIB = path.resolve(ROOT, 'lib')\nit('x', () => { readFileSync(resolve(LIB, name), 'utf8') })"],
+    ['a folder held in a constant and put in a template', "const LIB = path.join(ROOT, 'lib')\nreadFileSync(`${LIB}/${name}`, 'utf8')"],
+    ['a folder held in a constant and added to', "const LIB = path.join(ROOT, 'lib')\nreadFileSync(LIB + '/error-utils.ts', 'utf8')"],
+    ['a package held in a constant', "const CLI = path.join(ROOT, 'packages/quilltap')\nreadFileSync(path.join(CLI, 'bin', 'quilltap.js'), 'utf8')"],
+    ['a folder joined inside a join', "readFileSync(path.join(path.join(ROOT, 'lib'), name), 'utf8')"],
   ])('sees %s', (_what, source) => {
     expect(readsSource('planted.test.ts', source)).not.toBeNull()
+  })
+
+  it.each([
+    ['a file by its parts', "readFileSync(path.join(__dirname, '..', 'child-entry.ts'), 'utf8')"],
+    ['a file by one part', "readFileSync(resolve(__dirname, '../child-entry.ts'), 'utf8')"],
+    ['a file in a template', "readFileSync(`${__dirname}/../child-entry.ts`, 'utf8')"],
+    ['files with their names put in', "readFileSync(path.join(__dirname, '..', name), 'utf8')"],
+    ['a file of a folder held in a constant', "const CHILD = path.join(__dirname, '..')\nreadFileSync(path.join(CHILD, 'child-entry.ts'), 'utf8')"],
+  ])('sees, in a test beside the source, %s', (_what, source) => {
+    expect(readsSource('lib/background-jobs/child/__tests__/planted.test.ts', source)).toMatch(/^reads lib\/background-jobs\/child/)
   })
 
   it.each([
@@ -314,10 +408,22 @@ describe('a test that reads source is a fence', () => {
     ['a module it loads by its path', "const lock = require(path.join(__dirname, '../../lib/error-utils.ts'))\nreadFileSync(tmp)"],
     ['a file it made', "readFileSync(path.join(tmp, 'data', 'x.json'), 'utf8')"],
     ['a file of another tree', "readFileSync(path.join('/app', 'server', 'main.ts'), 'utf8')"],
+    ['a file of another tree, in a template', "readFileSync(`/app/${name}/lib/error-utils.ts`, 'utf8')"],
+    ['a file of another tree, added up', "readFileSync('/app' + '/lib/error-utils.ts', 'utf8')"],
+    ['a file it made in a folder with the name of a constant elsewhere', "it('a', () => { const dir = path.join(ROOT, 'lib') })\nit('b', () => { const dir = tmp(); readFileSync(path.join(dir, name), 'utf8') })"],
+    ['a file of a package that is not code', "const CLI = path.join(ROOT, 'packages/quilltap')\nreadFileSync(path.join(CLI, 'package.json'), 'utf8')"],
     ['a file that is not code', "readFileSync(path.join(ROOT, 'packages/quilltap/package.json'), 'utf8')"],
     ['a path it reads nothing at', "expect(layerOf('lib/error-utils.ts')).toBe('foundation')"],
   ])('leaves %s alone', (_what, source) => {
     expect(readsSource('planted.test.ts', source)).toBeNull()
+  })
+
+  it.each([
+    ['a sample beside it', "readFileSync(path.join(__dirname, 'samples', name), 'utf8')"],
+    ['a folder of its own with the name of a source folder', "readFileSync(path.join(__dirname, 'lib', 'error-utils.ts'), 'utf8')"],
+    ['a module beside it that it loads', "const entry = require(path.join(__dirname, '..', 'child-entry.ts'))\nreadFileSync(tmp)"],
+  ])('leaves alone, in a test beside the source, %s', (_what, source) => {
+    expect(readsSource('lib/background-jobs/child/__tests__/planted.test.ts', source)).toBeNull()
   })
 })
 

@@ -215,7 +215,9 @@ describe('breakTable', () => {
 
   it('can break every ordinary table, and refuses what is none', async () => {
     const { breakTable } = await fromTemplate();
+    const before = takePicture();
     const readable: string[] = [];
+    const cleared: string[] = [];
     for (const key of DATABASES) {
       const db = HANDLES[key]()!;
       const names = db
@@ -230,11 +232,21 @@ describe('breakTable', () => {
         } catch (error) {
           expect(error).toMatchObject({ code: 'SQLITE_CORRUPT' });
         }
+        // SQLite may clear a whole table by its pages, without a look at what they are.
+        try {
+          db.prepare(`DELETE FROM "${name}"`).run();
+          cleared.push(`${key}.${name}`);
+        } catch (error) {
+          expect(error).toMatchObject({ code: 'SQLITE_CORRUPT' });
+        }
         mend();
         db.prepare(`SELECT * FROM "${name}"`).all();
       }
+      expect([key, db.pragma('integrity_check', { simple: true })]).toEqual([key, 'ok']);
     }
     expect(readable).toEqual([]);
+    expect(cleared).toEqual([]);
+    expect(takePicture()).toEqual(before);
     expect(() => breakTable('lighthouses')).toThrow('no open database of the test instance has a table "lighthouses"');
     expect(() => breakTable('chat_messages_fts')).toThrow('"chat_messages_fts" is not an ordinary table');
   }, 60_000);

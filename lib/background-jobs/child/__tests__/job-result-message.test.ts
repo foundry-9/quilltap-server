@@ -8,6 +8,7 @@
  * to the attempt it tracked and could not tell a stale result from a live one.
  */
 
+import { defineFence } from '../../../../__tests__/helpers/fence';
 import { buildJobResultMessage } from '../job-result-message';
 
 const job = { id: 'job-7', attempts: 3 };
@@ -48,13 +49,28 @@ describe('buildJobResultMessage', () => {
   });
 });
 
-describe('the child sends every result through it', () => {
-  it('child-entry builds no job-result message by hand', () => {
-    const fs = jest.requireActual<typeof import('fs')>('fs');
-    const path = jest.requireActual<typeof import('path')>('path');
-    const source = fs.readFileSync(path.join(__dirname, '..', 'child-entry.ts'), 'utf8');
+defineFence({
+  name: 'a job-result message is built in one place',
+  door: "`buildJobResultMessage` (lib/background-jobs/child/job-result-message.ts), which echoes the job's attempt",
+  roots: ['lib', 'server'],
+  sees: ['lib/background-jobs/child/child-entry.ts'],
+  find: /\btype:\s*(['"`])job-result\1/,
+  allowed: {
+    'lib/background-jobs/child/job-result-message.ts': 'the one builder of the message',
+    'lib/background-jobs/ipc-types.ts': 'the type of the message',
+  },
+  catches: ["trySend({ type: 'job-result', jobId: job.id, ok: true, writes: [] });"],
+  passes: ['trySend(buildJobResultMessage(job, { ok: true, writes: [] }));', "switch (message.type) { case 'job-result': return handle(message); }"],
+});
 
-    expect(source).not.toMatch(/type:\s*'job-result'/);
-    expect(source).toMatch(/buildJobResultMessage\(job,/);
-  });
+// The allowance must still match, so this also says that the child does send through the builder.
+defineFence({
+  name: 'the job child has one sender of results',
+  door: '`sendJobResult` in lib/background-jobs/child/child-entry.ts',
+  roots: ['lib', 'server'],
+  sees: ['lib/background-jobs/child/child-entry.ts'],
+  find: /(?<!function )\bbuildJobResultMessage\(/,
+  allowed: { 'lib/background-jobs/child/child-entry.ts#sendJobResult': 'the one sender of every result' },
+  catches: ['trySend(buildJobResultMessage(job, { ok: true, writes: [] }));'],
+  passes: ['sendJobResult(job, true, writes);'],
 });

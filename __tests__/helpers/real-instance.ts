@@ -273,11 +273,20 @@ function openHandle(name: InstanceDatabase): Database {
   return db;
 }
 
+/** Numbers the triggers, so that a table may be broken twice. */
+let triggersMade = 0;
+
 /**
  * The table's root page is taken for an index's, and the root page of each of
  * its indexes for a table's. SQLite sees at the first step into either that
  * the page is of the wrong kind. The indexes go too, because a read that an
  * index answers by itself never opens the table.
+ *
+ * A `DELETE` with no `WHERE` is the one statement that would not see it: SQLite
+ * clears such a table by its pages and asks nothing of them, so it would empty
+ * the other index and leave this table whole. A table with a trigger is deleted
+ * from row by row, so a broken one has a trigger that does nothing. It is part of
+ * the schema and not `TEMP`, because every connection must see it.
  */
 function breakTable(name: string): () => void {
   interface SchemaRow { rowid: number; type: string; rootpage: number }
@@ -312,7 +321,12 @@ function breakTable(name: string): () => void {
       holder.unsafeMode(false);
     }
   };
+  const trigger = `break_table_${++triggersMade}`;
+  holder.exec(`CREATE TRIGGER "${trigger}" BEFORE DELETE ON "${name}" BEGIN SELECT 1; END`);
   // A page each: SQLite refuses two indexes of one table on the same page.
   point(own.map((row, i) => ({ ...row, rootpage: pages[row.type][i % pages[row.type].length] })));
-  return () => point(own);
+  return () => {
+    point(own);
+    holder.exec(`DROP TRIGGER "${trigger}"`);
+  };
 }

@@ -13,9 +13,12 @@
  * it is in. It fails on a write whose return is tested in an `if`, a `?:`, a
  * loop's condition, or a `&&` / `||` / `??`, directly or through a variable it
  * was assigned to. A write that is the value of a callback counts as the call
- * the callback is given to, so a lock around the write hides nothing. Logging a
- * returned count is fine. A named function that returns a write is not
- * followed: its caller is not seen.
+ * the callback is given to, so a write inside a lock is seen: as the callback's
+ * expression, in its `return`, or in a variable of the callback that it
+ * returns. So is one with a `.then`, `.catch` or `.finally` behind it. Logging a
+ * returned count is fine. What is not followed is listed under "What a buffered
+ * write returns" in docs/developer/BACKGROUND_JOBS_CHILD.md: a named function
+ * that returns a write, above all, whose caller is not seen.
  *
  * Much of what the child can load runs only in the server, where a write
  * answers for real. Such a branch is allowed by function, and the reason says
@@ -41,7 +44,62 @@ function writeCallName(node: ts.Node): string | null {
   let n: ts.Node = node;
   while (isTransparent(n)) n = n.expression;
   if (!ts.isCallExpression(n)) return null;
-  return repositoryWrite(n) ?? writeInCallback(n);
+  return repositoryWrite(n) ?? writeInCallback(n) ?? writeHandedOn(n);
+}
+
+/** The write that `node` answers with, when a function answers with `node`: the call, or a variable that holds it. */
+function answeredWrite(node: ts.Node): string | null {
+  let n: ts.Node = node;
+  while (isTransparent(n)) n = n.expression;
+  return ts.isIdentifier(n) ? writeHeldBy(n) : writeCallName(n);
+}
+
+/** The write held by the variable that `use` names, declared in the same function, or by the parameter of a `then`. */
+function writeHeldBy(use: ts.Identifier): string | null {
+  for (let scope: ts.Node = use.parent; scope; scope = scope.parent) {
+    if (ts.isBlock(scope) || ts.isCaseClause(scope) || ts.isDefaultClause(scope)) {
+      for (const statement of scope.statements) {
+        if (!ts.isVariableStatement(statement)) continue;
+        const held = statement.declarationList.declarations.find((d) => ts.isIdentifier(d.name) && d.name.text === use.text);
+        if (held) return held.initializer ? writeCallName(held.initializer) : null;
+      }
+    }
+    if (ts.isFunctionLike(scope)) return settledParameter(scope)?.text === use.text ? writeBefore(scope.parent) : null;
+  }
+  return null;
+}
+
+/** The method of a promise that `call` calls, and the promise; else null. */
+function promiseCall(call: ts.Node): { method: string; promise: ts.Expression } | null {
+  if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return null;
+  const method = call.expression.name.text;
+  return ['then', 'catch', 'finally'].includes(method) ? { method, promise: call.expression.expression } : null;
+}
+
+/** The write that `call`, a method of a promise, follows. */
+function writeBefore(call: ts.Node): string | null {
+  const settled = promiseCall(call);
+  return settled && writeCallName(settled.promise);
+}
+
+/** The parameter in which the first callback of a `then` gets what the promise answered. */
+function settledParameter(callback: ts.Node): ts.Identifier | null {
+  if (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) return null;
+  const call = callback.parent;
+  if (promiseCall(call)?.method !== 'then' || (call as ts.CallExpression).arguments[0] !== callback) return null;
+  const name = callback.parameters[0]?.name;
+  return name && ts.isIdentifier(name) ? name : null;
+}
+
+/**
+ * The write whose answer `call`, a method of a promise, hands on. `catch` and
+ * `finally` do. A `then` does through a function it only names (`Boolean`); one
+ * written there answers for itself (`writeInCallback`).
+ */
+function writeHandedOn(call: ts.CallExpression): string | null {
+  const callback = call.arguments[0];
+  if (promiseCall(call)?.method === 'then' && callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) return null;
+  return writeBefore(call);
 }
 
 /** `repos.<repoKey>.<write>(…)`, named. */
@@ -62,7 +120,7 @@ function repositoryWrite(call: ts.CallExpression): string | null {
 function writeInCallback(call: ts.CallExpression): string | null {
   for (const argument of call.arguments) {
     if (!ts.isArrowFunction(argument) && !ts.isFunctionExpression(argument)) continue;
-    const write = ts.isBlock(argument.body) ? returnedWrite(argument.body) : writeCallName(argument.body);
+    const write = ts.isBlock(argument.body) ? returnedWrite(argument.body) : answeredWrite(argument.body);
     if (write) return write;
   }
   return null;
@@ -72,7 +130,7 @@ function writeInCallback(call: ts.CallExpression): string | null {
 function returnedWrite(body: ts.Node): string | null {
   return ts.forEachChild(body, (node): string | undefined => {
     if (ts.isFunctionLike(node)) return undefined;
-    if (ts.isReturnStatement(node)) return (node.expression && writeCallName(node.expression)) || undefined;
+    if (ts.isReturnStatement(node)) return (node.expression && answeredWrite(node.expression)) || undefined;
     return returnedWrite(node) ?? undefined;
   }) ?? null;
 }
@@ -134,23 +192,32 @@ function findWriteReturnBranches(file: FenceFile): Hit[] {
     });
   };
 
+  /** Every later mention of `name` within `scope` that decides a branch. */
+  const hitUses = (scope: ts.Node, name: ts.Identifier, write: string): void => {
+    const scan = (n: ts.Node): void => {
+      if (ts.isIdentifier(n) && n.text === name.text && n.getStart(source) > name.getStart(source) && decidesBranch(n)) hit(n, write);
+      ts.forEachChild(n, scan);
+    };
+    scan(scope);
+  };
+
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
       const write = writeCallName(node);
       if (write && decidesBranch(node)) hit(node, write);
     }
+    const settled = settledParameter(node);
+    if (settled) {
+      const write = writeBefore(node.parent);
+      if (write) hitUses(node, settled, write);
+    }
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
       const write = writeCallName(node.initializer);
       if (write) {
-        const name = node.name.text;
         // The block the variable lives in: every later mention of the name.
         let block: ts.Node = node;
         while (block.parent && !ts.isBlock(block) && !ts.isSourceFile(block)) block = block.parent;
-        const scan = (n: ts.Node): void => {
-          if (ts.isIdentifier(n) && n.text === name && n.getStart(source) > node.getStart(source) && decidesBranch(n)) hit(n, write);
-          ts.forEachChild(n, scan);
-        };
-        scan(block);
+        hitUses(block, node.name, write);
       }
     }
     ts.forEachChild(node, visit);
@@ -258,6 +325,35 @@ defineFence({
        const wrote = await outer(() => withLock(chatId, async () => { return repos.chats.removeEquippedInventoryId(chatId, ada, ring) }))
        if (wrote) changed++
      }`,
+    // The callback answers with a variable that holds the write, one of an outer block of it too.
+    `async function drop(repos) {
+       const done = await withLock(chatId, async () => { const wrote = await repos.chats.update(chatId, {}); return wrote })
+       if (done) changed++
+     }`,
+    `async function drop(repos) {
+       if (await withLock(chatId, async () => {
+         const wrote = repos.chats.update(chatId, {})
+         try { return (await wrote) } finally { log('done') }
+       })) changed++
+     }`,
+    // A promise's own methods hand the answer on.
+    `async function drop(repos) {
+       const wrote = await repos.chats.update(chatId, {}).catch(() => null)
+       if (wrote) changed++
+     }`,
+    `async function drop(repos) {
+       if (!(await repos.chats.update(chatId, {}).finally(() => log('done')))) return
+     }`,
+    `async function drop(repos) {
+       if (await repos.chats.update(chatId, {}).then(Boolean)) changed++
+     }`,
+    `async function drop(repos) {
+       const done = await repos.chats.update(chatId, {}).then((wrote) => wrote)
+       if (done) changed++
+     }`,
+    `async function drop(repos) {
+       await repos.chats.update(chatId, {}).then((wrote) => { if (wrote) changed++ })
+     }`,
     // A type said over the value changes nothing.
     `async function drop(repos) {
        const count = (await repos.backgroundJobs.deleteByTypesAndStatuses(['A'], ['PENDING'])) as number
@@ -297,6 +393,29 @@ defineFence({
          await save()
          return true
        })
+       if (done) changed++
+     }`,
+    // A name that an inner block, or a function inside the callback, gives to something else.
+    `async function drop(repos) {
+       const done = await withLock(chatId, async () => {
+         const wrote = await repos.chats.update(chatId, {})
+         log(wrote)
+         { const wrote = await repos.chats.findById(chatId); return wrote }
+       })
+       if (done) changed++
+     }`,
+    `async function drop(repos) {
+       const done = await withLock(chatId, async () => {
+         const save = async () => { const wrote = await repos.chats.update(chatId, {}); return wrote }
+         const wrote = await repos.chats.findById(chatId)
+         await save()
+         return wrote
+       })
+       if (done) changed++
+     }`,
+    // What follows a write in its \`then\` answers for itself.
+    `async function drop(repos) {
+       const done = await repos.chats.update(chatId, {}).then(() => true)
        if (done) changed++
      }`,
   ],

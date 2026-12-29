@@ -294,23 +294,9 @@ describe('Version Guard', () => {
     });
   });
 
-  // Bug 65: `migrations/lib/database-utils` is an async module in the bundler's
-  // server graph, and a synchronous `require()` of one returns an exports object
-  // whose body never ran — so every call throws and the guard fails open in
-  // silence. Jest resolves modules synchronously and cannot reproduce that, so
-  // the regression is pinned at the source level instead.
+  // Bug 65: the migration utilities are reached with `await import(...)`. The
+  // fence is migrations-by-dynamic-import.test.ts.
   describe('async module access', () => {
-    it('should never reach the migration utilities with a synchronous require', () => {
-      const realFs = jest.requireActual<typeof import('fs')>('fs');
-      const source = realFs.readFileSync(
-        `${process.cwd()}/lib/startup/version-guard.ts`,
-        'utf-8'
-      );
-
-      expect(source).not.toMatch(/[^.]\brequire\(\s*['"]@\/migrations/);
-      expect(source).toMatch(/await import\(\s*'@\/migrations\/lib\/database-utils'\s*\)/);
-    });
-
     it('should expose both entry points as async functions', () => {
       expect(versionGuard.checkVersionGuard.constructor.name).toBe('AsyncFunction');
       expect(versionGuard.storeCurrentVersion.constructor.name).toBe('AsyncFunction');
