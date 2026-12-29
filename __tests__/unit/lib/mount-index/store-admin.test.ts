@@ -211,6 +211,16 @@ describe('updateStore', () => {
     expect(error.message).not.toContain('Deconvert');
   });
 
+  it('does not send Quilltap General to Deconvert either (L383)', async () => {
+    makeRepos(makeStore({ id: 'mp-general' }));
+
+    const error = await refusal(() => updateStore('mp-general', { mountType: 'filesystem', basePath: '/srv/lore' }));
+
+    expect(error.code).toBe('CONFLICT');
+    expect(error.message).toContain('Quilltap General');
+    expect(error.message).not.toContain('Deconvert');
+  });
+
   it('refuses to relabel a folder-backed store as database-backed', async () => {
     const repos = makeRepos(makeStore({ mountType: 'obsidian', basePath: '/vault' }));
 
@@ -547,13 +557,19 @@ describe('deconvertStoreToFilesystem', () => {
     expect(calls).toEqual([]);
   });
 
-  it('lets Quilltap General go to a folder', async () => {
-    makeRepos(makeStore({ id: 'mp-general' }));
+  it('refuses Quilltap General before it looks at the target (L383)', async () => {
+    const calls: string[] = [];
+    const repos = makeRepos(makeStore({ id: 'mp-general' }), calls);
     writable();
 
-    const result = await deconvertStoreToFilesystem('mp-general', '/out');
+    const error = await refusal(() => deconvertStoreToFilesystem('mp-general', '/out'));
 
-    expect(result.mountPoint).toMatchObject({ mountType: 'filesystem', basePath: '/out' });
+    expect(error.code).toBe('CONFLICT');
+    expect(error.message).toContain('Quilltap General');
+    expect(validateDeconvertTarget).not.toHaveBeenCalled();
+    expect(writeStoreToDirectory).not.toHaveBeenCalled();
+    expect(repos.docMountPoints.update).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
   });
 
   it('leaves the store in the database when it came to belong to someone while its files were written', async () => {

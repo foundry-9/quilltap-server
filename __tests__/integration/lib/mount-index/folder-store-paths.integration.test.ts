@@ -200,7 +200,7 @@ afterAll(async () => {
     });
   });
 
-  describe('for a theme draft of a General store that was converted to a folder', () => {
+  describe('for a theme draft of a General store that an earlier version moved out to a folder', () => {
     let general: string | null;
     let folder: string;
     beforeEach(async () => {
@@ -223,7 +223,10 @@ afterAll(async () => {
     it.each(['fonts/lamp.woff2', 'images/bg.png'])('saves %s over the file on disk, and a new file in the database', async (file) => {
       const drafts = { mountPointId: store, name: 'General' };
       await writeDraftFile(drafts, 'my-theme', file, Buffer.from('the first'));
+      // General is refused a deconversion now, so the pointer names it afterwards.
+      setGeneral(general);
       await deconvertStoreToFilesystem(store, folder);
+      setGeneral(store);
       expect(await fs.readFile(path.join(folder, 'Themes/my-theme', file), 'utf-8')).toBe('the first');
 
       await writeDraftFile(drafts, 'my-theme', file, Buffer.from('the second'));

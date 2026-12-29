@@ -697,9 +697,9 @@ async function refileLinkedAlbum(mountPointId: string, linkedAlbum: string): Pro
  * folder the store.
  *
  * Refused for a store that is read only in the database (a character's vault,
- * a project's or group's own store: `deconvert-rule.ts`), before the target is
- * looked at, and again before the switch: writing the files can take long
- * enough for the store to have been given an owner.
+ * a project's or group's own store, Quilltap General: `deconvert-rule.ts`),
+ * before the target is looked at, and again before the switch: writing the
+ * files can take long enough for the store to have been given an owner.
  *
  * Order matters. Every file is written first, and a single failure stops
  * there with the database untouched ({@link DeconvertIncompleteError}). Only
