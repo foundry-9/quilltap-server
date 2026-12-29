@@ -1587,10 +1587,11 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   }
 
   /**
-   * The links, in every store, that hold extracted text and have no chunks, so
-   * that search cannot find them, each with where its bytes are kept. Which of
-   * them a scan sees to, and how the rest are chunked, is the caller's to say
-   * (`lib/startup/backfill-upload-blob-text.ts`).
+   * The links, in every store that is switched on, that hold extracted text and
+   * have no chunks, so that search cannot find them, each with where its bytes
+   * are kept. Which of them a scan sees to, and how the rest are chunked, is the
+   * caller's to say
+   * (`lib/mount-index/backfill-upload-blob-text.ts`).
    */
   async listTextWithoutChunks(): Promise<LinkWithoutChunks[]> {
     return this.safeQuery(
@@ -1600,7 +1601,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
             `SELECT l.id, l.mountPointId, l.relativePath, f.source
                FROM doc_mount_file_links l
                JOIN doc_mount_files f ON f.id = l.fileId
-              WHERE l.extractionStatus = 'converted' AND l.chunkCount = 0
+               JOIN doc_mount_points m ON m.id = l.mountPointId
+              WHERE m.enabled = 1 AND l.extractionStatus = 'converted' AND l.chunkCount = 0
                 AND TRIM(COALESCE(l.extractedText, '')) <> ''
               ORDER BY l.mountPointId, l.relativePath`,
           )

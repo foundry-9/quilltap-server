@@ -911,7 +911,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
         // Uploads stored before bug 260 carry no extracted text; give them
         // what new uploads get at ingest. A no-op once they all have it.
         .then(async () => {
-          const { backfillUploadBlobText } = await import('@/lib/startup/backfill-upload-blob-text');
+          const { backfillUploadBlobText } = await import('@/lib/mount-index/backfill-upload-blob-text');
           await inBackground('mount-point-scan', backfillUploadBlobText);
         })
         .catch((backfillError) => {
@@ -1321,7 +1321,8 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
   // vault backfill has settled, because the files go into the vaults, and after
   // the job processor, because a rewritten file queues its embedding.
   // Fire-and-forget, and not held by the UI gate: only memory
-  // extraction reads these files. One settings read once it has been done.
+  // extraction reads these files. Two settings reads once it has been done and
+  // no file is owed since a digest changed.
   {
     id: 'rewrite-commonplace-mirrors',
     roles: SERVER,

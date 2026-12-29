@@ -212,3 +212,29 @@ describe("L318: a file dated in SillyTavern's compact form", () => {
     await expectFileDates(chat.id);
   });
 });
+
+describe('L421: a line whose number is no moment a chat can have', () => {
+  // A day written as digits, no date at all, and a count of seconds, between dated lines.
+  const dates = [minute(0), '20231116', 0, minute(3) / 1000];
+  const messages = conversation().map((line, at) => ({ ...line, send_date: dates[at] as never }));
+
+  const expectOrder = async (chatId: string) => {
+    const { chat, lines } = await stored(chatId);
+    expect(lines.map((line) => line.content)).toEqual(WORDS);
+    expect(lines.map((line) => Date.parse(line.createdAt))).toEqual([minute(0), minute(0), minute(0), minute(3)]);
+    expect(Date.parse(chat.createdAt)).toBe(minute(0));
+    for (const seat of chat.participants) expect(Date.parse(seat.createdAt)).toBe(minute(0));
+  };
+
+  it('takes the date of the line before it through the wizard', async () => {
+    await expectOrder((await importWithPersona({ messages, create_date: 20240203 })).chatId);
+  });
+
+  it('and through the one-character import', async () => {
+    const { chat } = await importLegacyChat(
+      { chatData: { messages, create_date: '20240203' }, characterId: await makeCharacter('Hesper'), connectionProfileId: profileId },
+      repos(),
+    );
+    await expectOrder(chat.id);
+  });
+});

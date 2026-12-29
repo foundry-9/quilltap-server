@@ -216,6 +216,7 @@ beforeEach(() => {
   delete process.env.QUILLTAP_JOB_CHILD
   sqlSeen.length = 0
   db = new Database(':memory:')
+  db.exec('CREATE TABLE instance_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
   db.exec(`CREATE TABLE memories (
     id TEXT PRIMARY KEY, characterId TEXT, aboutCharacterId TEXT, tier TEXT, source TEXT, content TEXT,
     importance REAL, reinforcedImportance REAL, supersededById TEXT, supersededAt TEXT,

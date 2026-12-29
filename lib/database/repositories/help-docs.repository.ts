@@ -49,16 +49,17 @@ export class HelpDocsRepository extends AbstractBaseRepository<HelpDoc> {
   }
 
   /**
-   * Clear all embeddings by setting them to null.
-   * Useful when the embedding model changes and all docs need re-embedding.
+   * Clear the embeddings of these documents by setting them to null, for a
+   * full re-embedding. They are named, because its writes land after its reads:
+   * a document added meanwhile keeps its own.
    * @returns Promise<number> The number of documents modified
    */
-  async clearAllEmbeddings(): Promise<number> {
+  async clearEmbeddings(ids: readonly string[]): Promise<number> {
     return this.safeQuery(
       async () => {
         const collection = await this.getCollection();
         const result = await collection.updateMany(
-          {},
+          { id: { $in: [...ids] } },
           { $set: { embedding: null, updatedAt: this.getCurrentTimestamp() } }
         );
 

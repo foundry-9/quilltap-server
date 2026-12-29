@@ -10,7 +10,7 @@ jest.mock('@/lib/memory/commonplace-mirror', () => ({ rewriteCommonplaceMirror: 
 
 import { requireCommonplaceMirrorRewrite, rewriteCommonplaceMirrorsOnce } from '@/lib/startup/rewrite-commonplace-mirrors';
 import { getRepositories } from '@/lib/repositories/factory';
-import { readInstanceSettingTextSync, writeInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
+import { deleteInstanceSettingSync, readInstanceSettingTextSync, writeInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
 import { rewriteCommonplaceMirror } from '@/lib/memory/commonplace-mirror';
 
 const findDigestBuckets = jest.fn();
@@ -52,7 +52,30 @@ it('leaves the pass unrecorded when a restore landed while it ran', async () => 
   expect(writeInstanceSettingTextSync).not.toHaveBeenCalled();
 });
 
-it('reads nothing once it is recorded', async () => {
+describe('the files that are owed', () => {
+  const OWED = 'commonplace_files_owed_v1';
+  const settings = (rows: Record<string, string>) =>
+    jest.mocked(readInstanceSettingTextSync).mockImplementation((key) => rows[key] ?? null);
+
+  it('are written though the pass was recorded, by holder', async () => {
+    settings({ commonplace_mirrors_rewritten_v2: 'true', [OWED]: '[["a","gone"],["b","x"],["a","x"]]' });
+    expect(await rewriteCommonplaceMirrorsOnce()).toMatchObject({ alreadyDone: true });
+    expect(jest.mocked(rewriteCommonplaceMirror).mock.calls).toEqual([['a', ['gone', 'x']], ['b', ['x']]]);
+  });
+
+  it('make the pass due after a restore of an archive that had some, whatever its marker says', () => {
+    const marker = { key: 'commonplace_mirrors_rewritten_v2', value: 'true' };
+    expect(requireCommonplaceMirrorRewrite([marker, { key: OWED, value: '[]' }])).toBe(false);
+    expect(requireCommonplaceMirrorRewrite([marker, { key: OWED, value: '[["a","x"]]' }])).toBe(true);
+  });
+});
+
+it('answers that nothing was cleared when no database is open', () => {
+  jest.mocked(deleteInstanceSettingSync).mockReturnValueOnce(false);
+  expect(requireCommonplaceMirrorRewrite([])).toBe(false);
+});
+
+it('reads no digest once it is recorded', async () => {
   jest.mocked(readInstanceSettingTextSync).mockReturnValue('true');
   expect(await rewriteCommonplaceMirrorsOnce()).toMatchObject({ alreadyDone: true });
   expect(findDigestBuckets).not.toHaveBeenCalled();

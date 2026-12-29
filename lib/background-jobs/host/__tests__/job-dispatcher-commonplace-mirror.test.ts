@@ -21,6 +21,7 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({ getRawMo
 jest.mock('@/lib/database/backends/sqlite/llm-logs-client', () => ({ getRawLLMLogsDatabase: jest.fn() }));
 jest.mock('../processor-host', () => ({ sendToChild: jest.fn(() => true), notifyChild: jest.fn() }));
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }));
+jest.mock('@/lib/instance-settings/raw-sync', () => ({ readInstanceSettingTextSync: () => null, writeInstanceSettingTextSync: () => true }));
 jest.mock('@/lib/memory/recall/archive', () => ({
   invalidateFrozenArchive: jest.fn(),
   invalidateAllFrozenArchives: jest.fn(),
@@ -200,6 +201,20 @@ describe('Commonplace mirror after a batch that deletes a digest', () => {
     expect(digestBucketsDeletedByWrites).toHaveBeenCalledWith(deleteWrites);
     expect(mirrorCommonplaceForDeletedDigests).toHaveBeenCalledWith(buckets);
     expect(callsAtMirror).toEqual(['BEGIN IMMEDIATE', 'COMMIT']);
+  });
+
+  it('a batch whose digests cannot be read is not committed', async () => {
+    const mainDb = fakeDb();
+    jest.mocked(getRawDatabase).mockReturnValue(mainDb as never);
+    digestBucketsDeletedByWrites.mockRejectedValueOnce(new Error('disk I/O error'));
+    const job = sweepJob('job-sweep-unread');
+    inFlight(job);
+
+    await handleChildJobResult({ type: 'job-result', jobId: job.id, ok: true, writes: deleteWrites } as never);
+    await flush();
+
+    expect(mainDb.calls).toEqual([]);
+    expect(repos.backgroundJobs.markFailed).toHaveBeenCalled();
   });
 
   it('a batch that fails to commit refreshes no mirror', async () => {

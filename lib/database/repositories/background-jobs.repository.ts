@@ -1090,12 +1090,15 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    * again. `olderThan` leaves the jobs created at that time or later: a job
    * that clears its own type passes its own `createdAt`, so that it leaves
    * itself and a newer request. `exceptProfileId` leaves the jobs of one
-   * embedding profile.
+   * embedding profile, and `ofProfile` takes only its jobs for these entities.
+   * A job's delete lands when the job commits, after everything it read: one
+   * without a bound also takes what was queued meanwhile, for rows it never
+   * saw. So a job goes through `lib/background-jobs/superseded-embeddings.ts`.
    */
   async deleteByTypesAndStatuses(
     types: readonly BackgroundJobType[],
     statuses: readonly BackgroundJobStatus[],
-    options: { exceptPass?: string; olderThan?: string; exceptProfileId?: string } = {},
+    options: { exceptPass?: string; olderThan?: string; exceptProfileId?: string; ofProfile?: { profileId: string; entityIds: readonly string[] } } = {},
   ): Promise<number> {
     if (types.length === 0 || statuses.length === 0) return 0;
     return this.safeQuery(
@@ -1109,6 +1112,9 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
             : {}),
           ...(options.olderThan ? { createdAt: { $lt: options.olderThan } } : {}),
           ...(options.exceptProfileId ? { 'payload.profileId': { $ne: options.exceptProfileId } } : {}),
+          ...(options.ofProfile
+            ? { 'payload.profileId': options.ofProfile.profileId, 'payload.entityId': { $in: [...options.ofProfile.entityIds] } }
+            : {}),
         } as TypedQueryFilter<BackgroundJob>);
         if (deletedCount > 0) {
           logger.info('Deleted background jobs by types/statuses', {

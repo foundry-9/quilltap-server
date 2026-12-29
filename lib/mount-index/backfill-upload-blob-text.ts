@@ -27,10 +27,16 @@
  * is not a type the indexers read. An import of a store leaves a picture so, and
  * a restore of a compact backup leaves both. They are only chunked.
  *
- * Runs in the parent after the document-store scan (it writes the
- * mount-index DB and enqueues jobs). Never throws.
+ * A store that is switched off is left alone, as the scans leave it. No scan
+ * reaches these files, so `updateStore` runs the pass for a store that is
+ * switched on again.
  *
- * @module startup/backfill-upload-blob-text
+ * Runs in the parent (it writes the mount-index DB and enqueues jobs): at
+ * start-up and after a restore behind the document-store scan, and for one store
+ * as above. Passes run one at a time, so none chunks what another is at. Never
+ * throws.
+ *
+ * @module mount-index/backfill-upload-blob-text
  */
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -41,9 +47,12 @@ import { detectFileType } from '@/lib/mount-index/scanner';
 import { rechunkPictureText } from '@/lib/photos/chunk-extracted-text';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { getErrorMessage } from '@/lib/error-utils';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { yieldToEventLoop } from '@/lib/utils/sleep';
 
-const logger = createServiceLogger('Startup:UploadBlobTextBackfill');
+const logger = createServiceLogger('MountIndex:UploadBlobTextBackfill');
+
+const onePassAtATime = createKeyedLock('mount-index.uploadBlobTextBackfill');
 
 export interface UploadBlobTextBackfillResult {
   candidates: number;
@@ -83,25 +92,41 @@ async function chunkPictureText(link: { id: string; mountPointId: string; relati
   }
 }
 
-export async function backfillUploadBlobText(): Promise<UploadBlobTextBackfillResult> {
+/** Whether the store is switched on now: the worklists were read before the first file. */
+async function isSwitchedOn(mountPointId: string): Promise<boolean> {
+  const on = (await getRepositories().docMountPoints.findById(mountPointId))?.enabled === true;
+  if (!on) logger.debug('Backfill left a store that is switched off or gone', { mountPointId });
+  return on;
+}
+
+/** The pass, over every store or over `only.mountPointId`, once any that is running has ended. */
+export function backfillUploadBlobText(only: { mountPointId?: string } = {}): Promise<UploadBlobTextBackfillResult> {
+  return onePassAtATime('instance', () => runPass(only.mountPointId));
+}
+
+async function runPass(onlyStore: string | undefined): Promise<UploadBlobTextBackfillResult> {
   const result: UploadBlobTextBackfillResult = { candidates: 0, extracted: 0, failed: 0, storesTouched: 0, chunked: 0 };
 
   try {
     const repos = getRepositories();
-    const worklist = await repos.docMountBlobs.listUnextractedByExtensions([...EXTRACTABLE_BLOB_EXTENSIONS]);
+    const inScope = (link: { mountPointId: string }): boolean => onlyStore === undefined || link.mountPointId === onlyStore;
+    const worklist = (await repos.docMountBlobs.listUnextractedByExtensions([...EXTRACTABLE_BLOB_EXTENSIONS])).filter(inScope);
     const isPicture = (link: { relativePath: string }): boolean => detectFileType(link.relativePath) === null;
     // A readable file on disk is the folder scan's.
-    const unchunked = (await repos.docMountFileLinks.listTextWithoutChunks()).filter((link) => isPicture(link) || link.source === 'database');
+    const unchunked = (await repos.docMountFileLinks.listTextWithoutChunks()).filter((link) => inScope(link) && (isPicture(link) || link.source === 'database'));
     result.candidates = worklist.length;
+    // A store switched off during an earlier pass can have chunks that were
+    // never queued for their vectors.
+    const touchedStores = new Set<string>(onlyStore === undefined ? [] : [onlyStore]);
     if (worklist.length === 0 && unchunked.length === 0) {
-      logger.debug('No unextracted text blobs; nothing to backfill');
-      return result;
+      logger.debug('No unextracted text blobs; nothing to backfill', { onlyStore });
+      if (onlyStore === undefined) return result;
+    } else {
+      logger.info('Extracting text from uploaded blobs', { onlyStore, candidates: worklist.length, withoutChunks: unchunked.length });
     }
 
-    logger.info('Extracting text from uploaded blobs', { candidates: worklist.length, withoutChunks: unchunked.length });
-
-    const touchedStores = new Set<string>();
     for (const blob of worklist) {
+      if (!(await isSwitchedOn(blob.mountPointId))) continue;
       const data = await repos.docMountBlobs.readData(blob.id);
       if (!data) {
         logger.warn('Blob bytes missing; skipping text backfill', {
@@ -131,6 +156,7 @@ export async function backfillUploadBlobText(): Promise<UploadBlobTextBackfillRe
     for (const link of unchunked) {
       // After a restore this runs while the server answers requests.
       await yieldToEventLoop();
+      if (!(await isSwitchedOn(link.mountPointId))) continue;
       if (!(await (isPicture(link) ? chunkPictureText(link) : chunkUpload(link)))) continue;
       result.chunked++;
       touchedStores.add(link.mountPointId);
@@ -138,6 +164,7 @@ export async function backfillUploadBlobText(): Promise<UploadBlobTextBackfillRe
 
     for (const mountPointId of touchedStores) {
       try {
+        if (!(await isSwitchedOn(mountPointId))) continue;
         await enqueueEmbeddingJobsForMountPoint(mountPointId);
         await repos.docMountPoints.refreshStats(mountPointId);
       } catch (err) {

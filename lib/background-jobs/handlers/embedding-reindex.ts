@@ -20,7 +20,8 @@
  * stale chat's chunks are re-embedded exactly like any other chat's.
  *
  * Either scope runs only for the default profile. One whose profile was replaced
- * while the job waited ends with nothing changed.
+ * while the job waited ends with nothing changed. When it is replaced while the
+ * job runs, the commit fails with nothing changed, and the next attempt ends so.
  *
  * In `mismatched-dim` scope, entities already marked FAILED for this profile
  * are skipped too — those are deterministic failures (oversize, over-context,
@@ -29,17 +30,16 @@
  */
 
 import { BackgroundJob } from '@/lib/schemas/types';
-import { UNFINISHED } from '@/lib/schemas/job-status-sets';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { newJobRow, type EmbeddingReindexAllPayload } from '../queue-service';
 import { ensureProcessorRunning } from '../processor';
+import { clearHelpDocVectors, clearSupersededEmbeddings, takeOverEmbeddingJobs } from '../superseded-embeddings';
 import { syncHelpDocs } from '@/lib/help/help-doc-sync';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isDefaultEmbeddingProfile } from '@/lib/embedding/default-profile';
 import { embeddingProfileLacksKey } from '@/lib/embedding/profile-key';
-import { pruneEmbeddingStatus } from '@/lib/embedding/prune-embedding-status';
 
 /** Max jobs per batch insert (SQLite variable limit is 999; stay well under). */
 const BATCH_SIZE = 200;
@@ -105,6 +105,10 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
     return;
   }
 
+  // And again when the job commits. The re-embedding for a newer default may have
+  // queued and embedded by then, and this one would undo that.
+  await repos.embeddingProfiles.requireStillDefault(profile.id);
+
   // A profile that needs an API key and has none (a restore into another
   // instance leaves keys out) gets its embedding jobs written HELD, not run
   // and retried to DEAD; saving a key releases them (#648).
@@ -129,57 +133,10 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   const { invalidateAll } = await import('@/lib/mount-index/mount-chunk-cache');
   invalidateAll();
 
-  // For full scope only: cancel stale jobs, mark all statuses pending,
-  // delete vector stores, and clear help-doc embeddings. None of those are
-  // safe in partial scope because they would also wipe correctly-sized
+  // For full scope only: clear the jobs and marks this one replaces. None of
+  // it is safe in partial scope because it would also wipe correctly-sized
   // entries that we want to keep.
-  if (scope === 'all') {
-    // Superseded embedding jobs are removed, not marked DEAD: the sweep below
-    // re-enqueues their entities, and DEAD is the status the Tasks Queue uses
-    // for jobs that gave up — a fresh instance's first provider switch showed a
-    // list of them although nothing failed (#394). A still-running one's late
-    // markCompleted/markFailed becomes a no-op, as for the memory sweeps.
-    // Jobs held for an API key are superseded too: the sweep below queues
-    // their entities again, held or not by the profile's key. So are paused
-    // ones: resumed later, one would embed for the profile it was queued for.
-    const removedCount = await repos.backgroundJobs.deleteByTypesAndStatuses(
-      ['EMBEDDING_GENERATE'],
-      UNFINISHED,
-    );
-    logger.debug('[EmbeddingReindexAll] Removed superseded embedding jobs', {
-      context: 'handleEmbeddingReindexAll',
-      removedCount,
-    });
-
-    // So is whatever would redo the whole corpus and was asked for before this
-    // job: retried or resumed later, it would turn every vector back to its own
-    // profile, or shorten them to its size. Only older ones go, so this job and
-    // a newer request stay. A refit of this same profile stays too, because
-    // nothing else fits its vocabulary. A refit of another profile queued with
-    // `triggerReindex: false`, which only POST /api/v1/system/jobs can do, goes
-    // as well although it would only rebuild that profile's vocabulary: making
-    // that profile the default queues a refit again.
-    await repos.backgroundJobs.deleteByTypesAndStatuses(
-      ['EMBEDDING_REINDEX_ALL', 'EMBEDDING_REAPPLY_PROFILE'],
-      UNFINISHED,
-      { olderThan: job.createdAt },
-    );
-    await repos.backgroundJobs.deleteByTypesAndStatuses(
-      ['EMBEDDING_REFIT'],
-      UNFINISHED,
-      { olderThan: job.createdAt, exceptProfileId: payload.profileId },
-    );
-    logger.debug('[EmbeddingReindexAll] Removed superseded whole-corpus jobs', {
-      context: 'handleEmbeddingReindexAll',
-      jobId: job.id,
-      olderThan: job.createdAt,
-    });
-
-    // Rows for chunks that are gone and profiles that are deleted first, so
-    // the re-embedding marks only rows a job will pick up (#624).
-    await pruneEmbeddingStatus(repos);
-    const markedCount = await repos.embeddingStatus.markAllPendingByProfileId(payload.profileId);
-  }
+  if (scope === 'all') await clearSupersededEmbeddings(job, payload.profileId);
 
   // Collect all job records, then batch-insert them at the end.
   const jobRecords: Omit<BackgroundJob, 'id' | 'createdAt' | 'updatedAt'>[] = [];
@@ -255,17 +212,11 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
     // Get all help docs and enqueue embeddings
     const allHelpDocs = await repos.helpDocs.findAll();
 
-    // For full scope, clear all help-doc embeddings up front so the
+    // For full scope, clear the embeddings of these help docs up front so the
     // re-embedding pass writes into a known-empty column. Partial scope
     // keeps any matching-dim rows so they don't briefly disappear from
     // help search.
-    if (scope === 'all') {
-      await repos.helpDocs.clearAllEmbeddings();
-      // Section vectors are written by the same HELP_DOC job as the
-      // whole-document one, so they clear together — otherwise the re-embed
-      // pass would skip every chunk that still had a (stale-profile) vector.
-      await repos.helpDocChunks.clearAllEmbeddings();
-    }
+    if (scope === 'all') await clearHelpDocVectors(allHelpDocs.map((doc) => doc.id));
 
     const failedHelpDocIds = await failedIdsFor('HELP_DOC');
     const helpDocs = enqueue('HELP_DOC', allHelpDocs, failedHelpDocIds);
@@ -352,6 +303,11 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   // ============================================================================
   const totalJobs = jobRecords.length;
   let inserted = 0;
+
+  // Before the inserts, which it would otherwise take.
+  if (scope === 'all') {
+    await takeOverEmbeddingJobs(job, payload.profileId, jobRecords.map((record) => String(record.payload.entityId)));
+  }
 
   for (let i = 0; i < totalJobs; i += BATCH_SIZE) {
     const batch = jobRecords.slice(i, i + BATCH_SIZE);

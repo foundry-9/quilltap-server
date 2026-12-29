@@ -63,6 +63,9 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // row back must not run in the child.
   'storytellerRounds.recordBid': 'write',
   'connections.recordApiKeyUsage': 'write',
+  // A check that must be true at the commit and not when the job asks: buffered,
+  // so that a job whose embedding profile was replaced meanwhile fails whole.
+  'embeddingProfiles.requireStillDefault': 'write',
   // memories: a footnote delta applied against the live row at commit (bug 231).
   'memories.appendReinforcementFootnotes': 'write',
   // memories: the repair of what an old wake stripped, at start-up, after a restore and

@@ -401,7 +401,7 @@ describe('runStartupPhases', () => {
     ['character-vault-backfill', '@/lib/startup/backfill-character-vaults', 'backfillCharacterVaults', 1],
     ['mount-point-scan', '@/lib/repositories/factory', 'settleChunkCounts', 1],
     ['mount-point-scan', '@/lib/mount-index/scan-runner', 'scanAllMountPoints', 2],
-    ['mount-point-scan', '@/lib/startup/backfill-upload-blob-text', 'backfillUploadBlobText', 1],
+    ['mount-point-scan', '@/lib/mount-index/backfill-upload-blob-text', 'backfillUploadBlobText', 1],
     ['settle-legacy-file-references', '@/lib/startup/settle-legacy-file-references', 'settleLegacyFileReferences', 1],
     ['reconcile-conversation-rendering', '@/lib/startup/reconcile-conversation-rendering', 'reconcileConversationRendering', 1],
     ['reconcile-embedding-dimensions', '@/lib/startup/reconcile-embedding-dimensions', 'reconcileEmbeddingDimensions', 1],
@@ -416,7 +416,7 @@ describe('runStartupPhases', () => {
     const mocks: Record<string, Record<string, unknown>> = {
       '@/lib/repositories/factory': { getRepositories: () => ({ docMountFileLinks: { settleChunkCounts } }) },
       '@/lib/mount-index/scan-runner': { scanAllMountPoints: async () => [] },
-      '@/lib/startup/backfill-upload-blob-text': { backfillUploadBlobText: async () => undefined },
+      '@/lib/mount-index/backfill-upload-blob-text': { backfillUploadBlobText: async () => undefined },
     }
     // The vault backfill leads a chain of real steps, so it fails, which ends the chain.
     const fails = id === 'character-vault-backfill'

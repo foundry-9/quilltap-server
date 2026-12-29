@@ -15,7 +15,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { readMountFileBytes } from '@/lib/mount-index/read-file';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { reindexLinks } from '@/lib/mount-index/reindex';
-import { backfillUploadBlobText } from '@/lib/startup/backfill-upload-blob-text';
+import { backfillUploadBlobText } from '@/lib/mount-index/backfill-upload-blob-text';
 import { loadChatFilesForLLM } from '@/lib/chat-files';
 import { resolveMessageAttachmentEntries } from '@/lib/photos/chat-gallery';
 

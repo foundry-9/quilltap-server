@@ -30,7 +30,8 @@
  *     `KEYSTONES_PER_SUBJECT_MAX` per subject — checked when the mark is set
  *     and when a keystone's subject moves;
  *   - the frozen archive is invalidated and `memories` is published;
- *   - a digest's Commonplace mirror bucket(s) are rewritten through
+ *   - a digest's Commonplace mirror bucket(s) are owed before the row is
+ *     written (`../commonplace-owed.ts`) and rewritten through
  *     `mirrorCommonplaceForSubjects`, the same writer consolidation uses.
  *
  * Parent-process only (it publishes realtime hints and invalidates the
@@ -49,6 +50,7 @@ import { calculateReinforcedImportance } from '../scoring'
 import { keepOriginKeywords, withoutOriginKeywords } from '../origin-keywords'
 import { invalidateFrozenArchive } from '../recall/archive'
 import { mirrorCommonplaceForSubjects } from '../commonplace-mirror'
+import { subjectsOfDigests, whileDigestsChange, type OweCommonplaceFiles } from '../commonplace-owed'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 import { memoryIndex, embeddingTextFor, lexicalEmbeddingTextFor } from '../index-store'
 import { dropChildMemoryIndex } from '../index-store/child-cache'
@@ -269,6 +271,16 @@ interface WrittenEdit extends PreparedEdit {
 }
 
 /**
+ * The subjects whose Commonplace file an edit of `before` changes. A digest's
+ * bucket is its subject (consolidation's `bucketKeyOf`); an edit that moves
+ * `aboutCharacterId` touches both the old and the new file. A cold digest is in
+ * no file.
+ */
+function mirroredSubjects(before: Memory, after: Partial<Memory>): Set<string> {
+  return (before.tier ?? 'hot') === 'hot' ? subjectsOfDigests([before, { ...before, ...after }]) : new Set()
+}
+
+/**
  * Write the row, re-embedded when its embedded text changed.
  *
  * Embed first, write second: a failed embed leaves the row (and so its links,
@@ -281,7 +293,8 @@ async function writeEdit(
   characterId: string,
   memoryId: string,
   patch: MemoryEditPatch | MemoryEditPlanner,
-  loaded?: MemoryLoadedValues,
+  loaded: MemoryLoadedValues | undefined,
+  owe: OweCommonplaceFiles,
 ): Promise<WrittenEdit | EditRefusal> {
   const { memories } = getRepositories()
   let fixedEdit: MemoryEditPatch | null = null
@@ -327,6 +340,7 @@ async function writeEdit(
     const fields = Object.keys(edit)
 
     if (!changesEmbeddedText(before, edit)) {
+      owe(characterId, mirroredSubjects(before, update))
       const memory = await memories.updateForCharacter(characterId, memoryId, update)
       return memory ? { ...prepared, before, memory, fields } : { ok: false, reason: 'not-found' }
     }
@@ -334,6 +348,7 @@ async function writeEdit(
     const merged = { ...before, ...update } as Memory
     const textHash = embeddedMemoryHash(merged)
     if (embedded && embedded.textHash === textHash) {
+      owe(characterId, mirroredSubjects(before, update))
       const [memory] = await memoryIndex.upsert(characterId, [{
         id: memoryId,
         embedding: embedded.vector,
@@ -393,7 +408,7 @@ export async function updateMemory(
   patch: MemoryEditPatch | MemoryEditPlanner,
   options: { userId: string; loaded?: MemoryLoadedValues },
 ): Promise<UpdateMemoryResult> {
-  const written = await writeEdit(characterId, memoryId, patch, options.loaded)
+  const written = await whileDigestsChange((owe) => writeEdit(characterId, memoryId, patch, options.loaded, owe))
   if (!written.ok) return written
   const { before: existing, memory, added, removed, fields } = written
   const repos = getRepositories()
@@ -414,13 +429,9 @@ export async function updateMemory(
   invalidateFrozenArchive(characterId)
   publishRealtime('memories')
 
-  if (existing.source === 'CONSOLIDATED' && (existing.tier ?? 'hot') === 'hot') {
-    // A digest's bucket is its subject (consolidation's `bucketKeyOf`); an
-    // edit that moves `aboutCharacterId` touches both the old and new file.
-    // The no-subject bucket has no mirror file. Never throws.
-    const subjects = [existing.aboutCharacterId, memory.aboutCharacterId].filter(
-      (s): s is string => typeof s === 'string' && s.length > 0
-    )
+  const subjects = [...mirroredSubjects(existing, memory)]
+  if (subjects.length > 0) {
+    // Never throws. A file that failed stays owed.
     const mirrored = await mirrorCommonplaceForSubjects(characterId, subjects)
     log.debug('Refreshed Commonplace mirror after digest edit', { characterId, memoryId, subjects, written: mirrored })
   }

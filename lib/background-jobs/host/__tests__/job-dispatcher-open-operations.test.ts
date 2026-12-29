@@ -21,6 +21,7 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({ getRawMo
 jest.mock('@/lib/database/backends/sqlite/llm-logs-client', () => ({ getRawLLMLogsDatabase: jest.fn() }));
 jest.mock('../processor-host', () => ({ sendToChild: jest.fn(() => true), notifyChild: jest.fn() }));
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }));
+jest.mock('@/lib/instance-settings/raw-sync', () => ({ readInstanceSettingTextSync: () => null, writeInstanceSettingTextSync: () => true }));
 
 /** While set, an event-loop turn that is asked for does not come before it settles. */
 let mockTurnsHeldBy: Promise<void> | null = null;

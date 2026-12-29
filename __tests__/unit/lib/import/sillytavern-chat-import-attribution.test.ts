@@ -163,18 +163,21 @@ describe('importMultiCharacterChat control of new characters (#915)', () => {
   })
 })
 
+/** A moment a chat can have; the lines are dated in milliseconds after it. */
+const DAY = Date.UTC(2024, 1, 3)
+
 describe("each swipe keeps its own reasoning and model (#1028)", () => {
   const chatData = {
     messages: [
       {
-        name: 'Ada', is_user: false, is_name: true, send_date: 1000, mes: 'One.',
+        name: 'Ada', is_user: false, is_name: true, send_date: DAY + 1000, mes: 'One.',
         swipes: ['One.', 'Two.', 'Three.'],
         swipe_id: 0,
         extra: { reasoning: 'For one.', model: 'model-one', api: 'api-one' },
         swipe_info: [
-          { send_date: 1000, gen_started: 1000, gen_finished: 1000 },
-          { send_date: 2000, gen_started: 2000, gen_finished: 2000, extra: { reasoning: 'For two.', model: 'model-two' } },
-          { send_date: 3000, gen_started: 3000, gen_finished: 3000, extra: {} },
+          { send_date: DAY + 1000, gen_started: DAY + 1000, gen_finished: DAY + 1000 },
+          { send_date: DAY + 2000, gen_started: DAY + 2000, gen_finished: DAY + 2000, extra: { reasoning: 'For two.', model: 'model-two' } },
+          { send_date: DAY + 3000, gen_started: DAY + 3000, gen_finished: DAY + 3000, extra: {} },
         ],
       },
     ],
@@ -198,9 +201,9 @@ describe("each swipe keeps its own reasoning and model (#1028)", () => {
     await runImport(repos)
 
     expect(added.map((m) => [m.content, m.reasoningContent, m.modelName, Date.parse(m.createdAt)])).toEqual([
-      ['One.', 'For one.', 'model-one', 1000],
-      ['Two.', 'For two.', 'model-two', 2000],
-      ['Three.', undefined, undefined, 3000],
+      ['One.', 'For one.', 'model-one', DAY + 1000],
+      ['Two.', 'For two.', 'model-two', DAY + 2000],
+      ['Three.', undefined, undefined, DAY + 3000],
     ])
 
     const [line] = exportSTChat(
@@ -212,9 +215,9 @@ describe("each swipe keeps its own reasoning and model (#1028)", () => {
     expect(line).toMatchObject({ mes: 'One.', swipes: ['Two.', 'Three.', 'One.'], swipe_id: 2 })
     expect(line.extra).toEqual(lineExtra)
     expect(line.swipe_info!.map((i) => [i.send_date, i.extra])).toEqual([
-      [2000, { reasoning: 'For two.', model: 'model-two' }],
-      [3000, {}],
-      [1000, lineExtra],
+      [DAY + 2000, { reasoning: 'For two.', model: 'model-two' }],
+      [DAY + 3000, {}],
+      [DAY + 1000, lineExtra],
     ])
   })
 })
@@ -241,29 +244,29 @@ describe('a line whose date cannot be read stays between its neighbours', () => 
     const { repos, added } = fakeRepos()
     await runImport([
       line('First, undated.', 'one evening'),
-      line('Second.', 1000),
+      line('Second.', DAY + 1000),
       line('Third, undated.', undefined),
-      line('Fourth, with swipes.', 2000, {
+      line('Fourth, with swipes.', DAY + 2000, {
         swipes: ['Fourth, with swipes.', 'A later try.'], swipe_id: 0,
-        swipe_info: [{ send_date: 2000 }, { send_date: 5000 }],
+        swipe_info: [{ send_date: DAY + 2000 }, { send_date: DAY + 5000 }],
       }),
       line('Fifth, undated.', 'one evening'),
-      line('Sixth, an undated swipe.', 6000, {
+      line('Sixth, an undated swipe.', DAY + 6000, {
         swipes: ['An undated try.', 'Sixth, an undated swipe.'], swipe_id: 1,
-        swipe_info: [{ send_date: 'one evening' }, { send_date: 6000 }],
+        swipe_info: [{ send_date: 'one evening' }, { send_date: DAY + 6000 }],
       }),
     ], repos)
 
     expect(added.map((m) => [m.content, Date.parse(m.createdAt)])).toEqual([
-      ['First, undated.', 1000],
-      ['Second.', 1000],
-      ['Third, undated.', 1000],
-      ['Fourth, with swipes.', 2000],
-      ['A later try.', 5000],
+      ['First, undated.', DAY + 1000],
+      ['Second.', DAY + 1000],
+      ['Third, undated.', DAY + 1000],
+      ['Fourth, with swipes.', DAY + 2000],
+      ['A later try.', DAY + 5000],
       // After every version of the line before it, not between two of them.
-      ['Fifth, undated.', 5000],
-      ['An undated try.', 6000],
-      ['Sixth, an undated swipe.', 6000],
+      ['Fifth, undated.', DAY + 5000],
+      ['An undated try.', DAY + 6000],
+      ['Sixth, an undated swipe.', DAY + 6000],
     ])
   })
 })

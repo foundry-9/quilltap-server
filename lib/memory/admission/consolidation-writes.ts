@@ -33,6 +33,8 @@
  *  - **Gone ids are dropped.** A link target, a tier-move row or a re-aim
  *    target that no longer exists is left out, so no retired id is written
  *    back into `relatedMemoryIds` or `consolidatedFrom`.
+ *  - **Files owed first.** The Commonplace files of the digests are owed before
+ *    a batch writes (`../commonplace-owed.ts`); the caller writes them.
  *  - **Inbound links are found at write time** (`findIdsLinkingTo`), so a link
  *    admission added to a member after the read is re-aimed at its digest too.
  *
@@ -61,6 +63,7 @@ import { withAdmissionLock } from './admit'
 import { linkBothWays } from './links'
 import { withoutEmbedding } from './apply'
 import { isJobChild } from '@/lib/process/runtime'
+import { subjectsOfDigests, whileDigestsChange, type OweCommonplaceFiles } from '../commonplace-owed'
 
 const log = logger.child({ module: 'memory:admission:consolidation-writes' })
 
@@ -141,6 +144,7 @@ async function applyBatch(
   request: ApplyConsolidationRequest,
   clusterIndex: number,
   supersededBy: Map<string, string>,
+  owe: OweCommonplaceFiles,
 ): Promise<{ touched: string[]; rewired: number } | null> {
   const { characterId, plan, nowIso } = request
   const remap = supersessionResolver(supersededBy)
@@ -200,6 +204,8 @@ async function applyBatch(
       })
     }
   }
+
+  owe(characterId, subjectsOfDigests([...creates.map((d) => d.data), ...updates.map((d) => fresh.get(d.id) as Memory)]))
 
   const touched = new Set<string>()
   // Ids this batch sends cold; links to them are internal to the batch now.
@@ -362,16 +368,18 @@ export async function applyConsolidationPlan(request: ApplyConsolidationRequest)
   const result: AppliedConsolidation = { landedClusters: [], staleClusters: [], rows: [], linksRewired: 0 }
   const touched = new Set<string>()
 
-  for (let c = 0; c < clusterCount; c++) {
-    const applied = await withAdmissionLock(characterId, () => applyBatch(request, c, supersededBy))
-    if (!applied) {
-      result.staleClusters.push(c)
-      continue
+  await whileDigestsChange(async (owe) => {
+    for (let c = 0; c < clusterCount; c++) {
+      const applied = await withAdmissionLock(characterId, () => applyBatch(request, c, supersededBy, owe))
+      if (!applied) {
+        result.staleClusters.push(c)
+        continue
+      }
+      result.landedClusters.push(c)
+      result.linksRewired += applied.rewired
+      for (const id of applied.touched) touched.add(id)
     }
-    result.landedClusters.push(c)
-    result.linksRewired += applied.rewired
-    for (const id of applied.touched) touched.add(id)
-  }
+  })
 
   // Considered stamps are plain field writes; a stale cluster's rows stay
   // unconsidered so the next run takes them up again.

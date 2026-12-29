@@ -126,8 +126,6 @@ defineFence({
     'lib/database/repositories/help-doc-chunks.repository.ts#replaceForDoc':
       { matches: 1, reason: 'S3.P15: made from the help file and not written by a person, but in no transaction yet' },
     // Not a replace that can lose anything.
-    'lib/background-jobs/handlers/embedding-reindex.ts#handleEmbeddingReindexAll':
-      { matches: 3, reason: 'runs in the job child, whose writes land together or not at all' },
     'lib/background-jobs/handlers/memory-regenerate-chat.ts#handleMemoryRegenerateChat':
       { matches: 1, reason: 'runs in the job child, whose writes land together or not at all' },
     'lib/file-storage/commonplace-digest-vault-bridge.ts#mirrorFiles':

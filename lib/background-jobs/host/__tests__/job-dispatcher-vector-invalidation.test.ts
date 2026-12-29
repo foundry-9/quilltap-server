@@ -104,6 +104,7 @@ describe('applyWritesUnsafe — memory-index invalidation after commit', () => {
     return {
       memories: {
         bulkDeleteUnsafe: write(),
+        findDigestSubjectsByIds: jest.fn(async () => []),
         update: write(),
         create: write(),
         updateTierBulk: write(),

@@ -20,8 +20,11 @@
  *     phase.
  *   - **Digest deletes**, buffered or not, refresh their buckets too
  *     ({@link mirrorCommonplaceForDeletedDigests}).
- *   - **Once per instance**, start-up rewrites every bucket
- *     (`lib/startup/rewrite-commonplace-mirrors.ts`).
+ *   - **At start-up**, the files still owed are written, and once per instance
+ *     every bucket (`lib/startup/rewrite-commonplace-mirrors.ts`).
+ *
+ * Whoever changes a digest records first that its file is owed
+ * (`commonplace-owed.ts`); a round here that failed at nothing settles it.
  *
  * An empty bucket's file is removed, so the digests are read strictly: a bucket
  * that cannot be read keeps its file and is counted as failed (#969).
@@ -38,10 +41,20 @@ import {
   writeCommonplaceDigestsToVault,
   type CommonplaceMirrorFile,
 } from '@/lib/file-storage/commonplace-digest-vault-bridge'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
+import { startCommonplaceRound, subjectsOfDigests } from './commonplace-owed'
 import { isJobChild } from '@/lib/process/runtime'
 import { getErrorMessage } from '@/lib/error-utils'
+import { createKeyedLock } from '@/lib/utils/keyed-lock'
 
 const log = logger.child({ module: 'memory:commonplace-mirror' })
+
+/**
+ * One round at a time for a holder, from its reading of the digests on: a longer
+ * one that read a digest before it was edited must not write its file last. A
+ * round that waits is made, and reads the digests as they are by then.
+ */
+const oneRoundPerHolder = createKeyedLock('commonplace-mirror.holder')
 
 /**
  * Most digests read per bucket. The renderer ranks by `reinforcedImportance`
@@ -66,11 +79,7 @@ export async function mirrorCommonplaceForRows(
   holderCharacterId: string,
   rows: readonly Pick<Memory, 'source' | 'aboutCharacterId'>[],
 ): Promise<number> {
-  const subjects = new Set<string>()
-  for (const row of rows) {
-    // The no-subject bucket has no mirror.
-    if (row.source === 'CONSOLIDATED' && row.aboutCharacterId) subjects.add(row.aboutCharacterId)
-  }
+  const subjects = subjectsOfDigests(rows)
   if (subjects.size === 0) {
     log.debug('Consolidation touched no mirrored bucket', { characterId: holderCharacterId, rows: rows.length })
     return 0
@@ -91,26 +100,54 @@ export async function mirrorCommonplaceForSubjects(
   return (await rewriteCommonplaceMirror(holderCharacterId, subjectCharacterIds, updatedAt)).written
 }
 
-/** {@link mirrorCommonplaceForSubjects}, also saying how many buckets could not be read, written or removed. */
+/**
+ * {@link mirrorCommonplaceForSubjects}, also saying how many buckets could not
+ * be read, written or removed. When any was, the files are owed, and the next
+ * start tries again; otherwise they are owed no more.
+ */
 export async function rewriteCommonplaceMirror(
   holderCharacterId: string,
   subjectCharacterIds: Iterable<string>,
   updatedAt: string = new Date().toISOString(),
 ): Promise<{ written: number; failed: number }> {
-  const nothing = { written: 0, failed: 0 }
   const subjects = Array.from(new Set(subjectCharacterIds))
-  if (subjects.length === 0) return nothing
+  if (subjects.length === 0) return { written: 0, failed: 0 }
   if (isJobChild()) {
     log.debug('Commonplace mirror is parent-only; the parent writes it', {
       characterId: holderCharacterId,
       subjects: subjects.length,
     })
-    return nothing
+    return { written: 0, failed: 0 }
   }
 
+  return oneRoundPerHolder(holderCharacterId, async () => {
+    const round = startCommonplaceRound(holderCharacterId, subjects)
+    const result = await writeBuckets(holderCharacterId, subjects, updatedAt)
+    try {
+      round.end(result.failed)
+    } catch (error) {
+      // A list that still names them costs the next start a second look.
+      log.warn('The list of owed Commonplace files could not be brought up to date', {
+        characterId: holderCharacterId,
+        failed: result.failed,
+        error: getErrorMessage(error),
+      })
+    }
+    return result
+  })
+}
+
+async function writeBuckets(
+  holderCharacterId: string,
+  subjects: readonly string[],
+  updatedAt: string,
+): Promise<{ written: number; failed: number }> {
+  const nothing = { written: 0, failed: 0 }
   try {
     const repos = getRepositories()
-    const holder = await repos.characters.findByIdRaw(holderCharacterId)
+    // Strict: a holder or a subject that could not be read is not one that is gone.
+    const readRow = (id: string) => withStrictRepositoryFailures(() => repos.characters.findByIdRaw(id))
+    const holder = await readRow(holderCharacterId)
     if (!holder) {
       log.debug('Commonplace mirror skipped: holder not found', { characterId: holderCharacterId })
       return nothing
@@ -130,9 +167,15 @@ export async function rewriteCommonplaceMirror(
         }
         if (!subject) {
           try {
-            subject = await repos.characters.findByIdRaw(subjectId)
-          } catch {
-            subject = null
+            subject = await readRow(subjectId)
+          } catch (error) {
+            failedReads++
+            log.warn('Commonplace mirror could not read the subject of a bucket; its file is left as it is', {
+              characterId: holderCharacterId,
+              subjectId,
+              error: getErrorMessage(error),
+            })
+            continue
           }
         }
         if (!subject) {
@@ -220,7 +263,10 @@ export function memoryIdsDeletedByWrites(writes: readonly CommittedMemoryWrite[]
  * delete. Must run **before** the batch commits — a deleted row cannot be
  * read afterwards. Any job type counts: a digest deleted by a chat wipe or a
  * retention sweep leaves its bucket's mirror as stale as one revised by
- * consolidation. Never throws; a failed read resolves nothing.
+ * consolidation.
+ *
+ * @throws when the rows cannot be read. The batch is not committed then: which
+ *   files it would leave out of date could not be found afterwards.
  */
 export async function digestBucketsDeletedByWrites(
   writes: readonly CommittedMemoryWrite[],
@@ -228,20 +274,14 @@ export async function digestBucketsDeletedByWrites(
   const buckets = new Map<string, Set<string>>()
   const ids = memoryIdsDeletedByWrites(writes)
   if (ids.length === 0) return buckets
-  try {
-    const rows = await getRepositories().memories.findDigestSubjectsByIds(ids)
-    for (const row of rows) {
-      if (!row.characterId || !row.aboutCharacterId) continue // the no-subject bucket has no mirror
-      const set = buckets.get(row.characterId) ?? new Set<string>()
-      set.add(row.aboutCharacterId)
-      buckets.set(row.characterId, set)
-    }
-    log.debug('Resolved digest buckets a batch deletes', { deletedIds: ids.length, digests: rows.length })
-  } catch (error) {
-    log.debug('Digest bucket lookup before commit failed; no mirror refresh', {
-      error: getErrorMessage(error),
-    })
+  const rows = await withStrictRepositoryFailures(() => getRepositories().memories.findDigestSubjectsByIds(ids))
+  for (const row of rows) {
+    if (!row.characterId || !row.aboutCharacterId) continue // the no-subject bucket has no mirror
+    const set = buckets.get(row.characterId) ?? new Set<string>()
+    set.add(row.aboutCharacterId)
+    buckets.set(row.characterId, set)
   }
+  log.debug('Resolved digest buckets a batch deletes', { deletedIds: ids.length, digests: rows.length })
   return buckets
 }
 

@@ -40,6 +40,7 @@ import {
   renderCommonplaceFile,
   type CommonplaceDigestEntry,
 } from '@/lib/memory/commonplace-file';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { isJobChild } from '@/lib/process/runtime';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -72,7 +73,10 @@ export interface WriteCommonplaceDigestsResult {
   /** Files removed because their bucket no longer holds a hot digest. */
   removed?: number;
   skipped: number;
-  /** Of the skipped, files a write or a removal failed on. */
+  /**
+   * Files that could not be read, written or removed. A holder or a vault that
+   * could not be read counts here too, and never as a `skippedReason`.
+   */
   failed?: number;
   /** Why the whole mirror was skipped, when it was. */
   skippedReason?: 'archived' | 'missing-character' | 'no-vault' | 'job-child';
@@ -97,8 +101,12 @@ export async function writeCommonplaceDigestsToVault(
   }
 
   try {
-    // Tombstone guard, on the raw row: the overlay read is for live characters.
-    const raw = await getRepositories().characters.findByIdRaw(input.holderCharacterId);
+    // Strict: a holder or a vault that could not be read is not one that is not
+    // there. Tombstone guard on the raw row: the overlay read is for live characters.
+    const { raw, target } = await withStrictRepositoryFailures(async () => {
+      const row = await getRepositories().characters.findByIdRaw(input.holderCharacterId);
+      return { raw: row, target: row && !row.archivedAt ? await getCharacterVaultStore(input.holderCharacterId) : null };
+    });
     if (!raw) {
       logger.debug('Skipping Commonplace mirror: holder not found', {
         context: CONTEXT,
@@ -114,7 +122,6 @@ export async function writeCommonplaceDigestsToVault(
       return { ...result, skipped: input.files.length, skippedReason: 'archived' };
     }
 
-    const target = await getCharacterVaultStore(input.holderCharacterId);
     if (!target) {
       logger.debug('Skipping Commonplace mirror: holder has no character vault', {
         context: CONTEXT,
@@ -163,7 +170,8 @@ async function mirrorFiles(
   const locate = (file: CommonplaceMirrorFile, isGone?: (subjectId: string) => Promise<boolean>) =>
     locateCommonplaceFile(
       file.isSelf ? 'self' : { id: file.subjectCharacterId, name: file.subjectName },
-      (path) => readDatabaseDocumentIfExists(mountPointId, path),
+      // Strict: a file that could not be read is not a free path, nor one that is gone.
+      (path) => withStrictRepositoryFailures(() => readDatabaseDocumentIfExists(mountPointId, path)),
       isGone,
     );
   const noteFailure = (message: string, file: CommonplaceMirrorFile, error: unknown): void => {
@@ -189,7 +197,9 @@ async function mirrorFiles(
     if (file.digests.length > 0) continue;
     try {
       const { own } = await locate(file);
-      if (own && await deleteDatabaseDocumentIfExists(mountPointId, own.path)) {
+      if (own) {
+        // It was there a moment ago: false is a link that could not be read.
+        if (!(await deleteDatabaseDocumentIfExists(mountPointId, own.path))) throw new Error('The file was found and could not be removed');
         result.removed = (result.removed ?? 0) + 1;
         logger.debug('Removed Commonplace mirror for an emptied bucket', {
           context: CONTEXT,

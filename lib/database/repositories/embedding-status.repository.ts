@@ -270,16 +270,18 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
   }
 
   /**
-   * Mark all entities as pending for a profile (for re-embedding)
+   * Mark all entities as pending for a profile (for re-embedding). `olderThan`
+   * leaves the rows written at that time or later: a job's write lands when it
+   * commits, and one embedded meanwhile, that the job never saw, stays embedded.
    */
-  async markAllPendingByProfileId(profileId: string): Promise<number> {
+  async markAllPendingByProfileId(profileId: string, options: { olderThan?: string } = {}): Promise<number> {
     return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
 
         const result = await collection.updateMany(
-          { profileId },
+          { profileId, ...(options.olderThan ? { updatedAt: { $lt: options.olderThan } } : {}) },
           {
             $set: {
               status: 'PENDING',

@@ -52,7 +52,9 @@ The backup creates a ZIP file containing:
   folded into these keys on restore. Either kind of restore clears
   `commonplace_mirrors_rewritten_v2` unless the backup carries it as done, and
   then rewrites the restored `Commonplace/` vault files in the background once it
-  has finished; if that fails, the next start tries again (5.0). A
+  has finished; if that fails, the next start tries again (5.0). It
+  does so as well when the backup carries files that were still owed
+  (`commonplace_files_owed_v1`). A
   backup made before 5.1 never carries that marker, only its `_v1`. A Replace
   restore does the same with `woken_memories_repaired_v1`: memories that a wake
   before 5.1 stripped are repaired from the restored archive bundles.

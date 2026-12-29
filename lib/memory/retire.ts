@@ -25,7 +25,9 @@
  *      two jobs, compose (bug 234);
  *   4. deletes the rows, evicts their vectors through `memoryIndex.remove`,
  *      and deletes their `embedding_status` rows (#702) — callers never
- *      delete a retired memory's status rows themselves;
+ *      delete a retired memory's status rows themselves.
+ *      The Commonplace files of the digests among them are owed first
+ *      (`commonplace-owed.ts`);
  *   5. in the parent, invalidates the holders' frozen archives, tells the job
  *      child to drop its copy of their indexes, publishes `memories` and
  *      refreshes the Commonplace mirror of any digest it removed. In the job
@@ -50,6 +52,7 @@ import { MemorySourceEnum, MemoryTierEnum } from '@/lib/schemas/memory.types'
 import { publishRealtime } from '@/lib/realtime/bus'
 import { memoryIndex } from './index-store'
 import { dropChildMemoryIndex } from './index-store/child-cache'
+import { subjectsOfDigests, whileDigestsChange } from './commonplace-owed'
 import { policyProtectionOf, type PolicyProtection } from './policy-protection'
 import { invalidateFrozenArchive } from './recall/archive'
 import { isJobChild } from '@/lib/process/runtime'
@@ -366,10 +369,11 @@ async function scrubDigestLinks(doomed: ReadonlySet<string>, { digests, members 
 function digestBucketsOf(rows: Iterable<RetireRow>): Map<string, Set<string>> {
   const buckets = new Map<string, Set<string>>()
   for (const row of rows) {
-    if (row.source !== 'CONSOLIDATED' || !row.aboutCharacterId) continue // no-subject bucket has no mirror
-    const set = buckets.get(row.characterId) ?? new Set<string>()
-    set.add(row.aboutCharacterId)
-    buckets.set(row.characterId, set)
+    for (const subject of subjectsOfDigests([row])) {
+      const set = buckets.get(row.characterId) ?? new Set<string>()
+      set.add(subject)
+      buckets.set(row.characterId, set)
+    }
   }
   return buckets
 }
@@ -507,12 +511,15 @@ export async function retireMemories(ids: readonly string[], opts: RetireOptions
   // In the job child the delete buffers and returns nothing; the ids were
   // resolved against the database just above, so their count is what the
   // commit removes.
-  for (const [characterId, characterIds] of idsByCharacter) {
-    const result: unknown = await repos.memories.bulkDeleteUnsafe(characterId, characterIds)
-    report.retired += typeof result === 'number' && Number.isFinite(result) ? result : characterIds.length
-    report.vectorsRemoved += await memoryIndex.remove(characterId, characterIds)
-    report.statusRowsRemoved += await removeStatusRows(repos, characterId, characterIds)
-  }
+  await whileDigestsChange(async (owe) => {
+    for (const [holderId, subjects] of digestBucketsOf(doomed.values())) owe(holderId, subjects)
+    for (const [characterId, characterIds] of idsByCharacter) {
+      const result: unknown = await repos.memories.bulkDeleteUnsafe(characterId, characterIds)
+      report.retired += typeof result === 'number' && Number.isFinite(result) ? result : characterIds.length
+      report.vectorsRemoved += await memoryIndex.remove(characterId, characterIds)
+      report.statusRowsRemoved += await removeStatusRows(repos, characterId, characterIds)
+    }
+  })
   report.retiredIds = [...doomed.keys()]
 
   const logFields = {

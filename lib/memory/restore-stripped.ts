@@ -18,7 +18,8 @@ import { publishRealtime } from '@/lib/realtime/bus'
 import type { Memory } from '@/lib/schemas/types'
 import { chunkArray } from '@/lib/utils/chunk'
 import { yieldToEventLoop } from '@/lib/utils/sleep'
-import { mirrorCommonplaceForSubjects } from './commonplace-mirror'
+import { rewriteCommonplaceMirror } from './commonplace-mirror'
+import { whileDigestsChange } from './commonplace-owed'
 import { invalidateFrozenArchive } from './recall/archive'
 
 const log = logger.child({ module: 'memory:restore-stripped' })
@@ -38,19 +39,23 @@ export async function restoreStrippedMemories(characterId: string, bundled: read
   const digestSubjects = new Set<string>()
   let changed = 0
   try {
-    for (const batch of chunkArray([...bundled], ROWS_AT_A_TIME)) {
-      const outcome = await repos.memories.restoreStrippedFields(characterId, batch)
-      changed += outcome.changed
-      for (const subject of outcome.digestSubjects) digestSubjects.add(subject)
-      await yieldToEventLoop()
-    }
+    // A second run finds the rows right and names no subject, so the files are
+    // owed from the moment the rows are.
+    await whileDigestsChange(async (owe) => {
+      for (const batch of chunkArray([...bundled], ROWS_AT_A_TIME)) {
+        const outcome = await repos.memories.restoreStrippedFields(characterId, batch, (subjects) => owe(characterId, subjects))
+        changed += outcome.changed
+        for (const subject of outcome.digestSubjects) digestSubjects.add(subject)
+        await yieldToEventLoop()
+      }
+    })
   } finally {
     if (changed > 0) {
       invalidateFrozenArchive(characterId)
       publishRealtime('memories')
-      // Never throws.
-      const written = await mirrorCommonplaceForSubjects(characterId, digestSubjects)
-      log.debug('Announced restored memories', { characterId, changed, digestSubjects: digestSubjects.size, written })
+      // Never throws. A file that failed stays owed: the next start writes it.
+      const { written, failed } = await rewriteCommonplaceMirror(characterId, digestSubjects)
+      log.debug('Announced restored memories', { characterId, changed, digestSubjects: digestSubjects.size, written, failed })
     }
   }
   return changed

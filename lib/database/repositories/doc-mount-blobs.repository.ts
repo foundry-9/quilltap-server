@@ -434,10 +434,10 @@ export class DocMountBlobsRepository {
   }
 
   /**
-   * Every blob link whose bytes are in the database, still marked
-   * `extractionStatus = 'none'`, whose path ends in one of `extensions`
-   * (lower-case, with the dot). The startup backfill's worklist (bug 260):
-   * uploads that predate text extraction. That is every blob of a
+   * Every blob link of a store that is switched on whose bytes are in the
+   * database, still marked `extractionStatus = 'none'`, whose path ends in one
+   * of `extensions` (lower-case, with the dot). The startup backfill's worklist
+   * (bug 260): uploads that predate text extraction. That is every blob of a
    * database-backed store, and the uploads a folder-backed store keeps in the
    * database; the rest of such a store is on disk, where the scan reads it.
    * Extension matching is case-insensitive.
@@ -451,7 +451,7 @@ export class DocMountBlobsRepository {
           `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM}
            JOIN doc_mount_points m ON m.id = l.mountPointId
            JOIN doc_mount_files f ON f.id = l.fileId
-           WHERE (m.mountType = 'database' OR f.source = 'database')
+           WHERE m.enabled = 1 AND (m.mountType = 'database' OR f.source = 'database')
              AND COALESCE(l.extractionStatus, 'none') = 'none' AND (${likes})
            ORDER BY l.mountPointId, l.relativePath`
         ).all(...extensions.map(ext => `%${ext.toLowerCase()}`)) as DocMountBlobWithLink[];

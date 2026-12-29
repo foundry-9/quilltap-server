@@ -23,6 +23,7 @@ import { holdRealtimeWhile, publishRealtime } from '@/lib/realtime/bus';
 import { topicsForCompletedJob, topicsForWriteBatch } from '@/lib/realtime/job-topics';
 import { getErrorMessage } from '@/lib/error-utils';
 import { runOperation } from '@/lib/process/open-operations';
+import { whileDigestsChange } from '@/lib/memory/commonplace-owed';
 import { nextEventLoopTurn, outsideConnectionTurn, withConnectionTurn } from '@/lib/database/connection-turn';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
@@ -645,9 +646,11 @@ export async function applyWritesUnsafe(
   // Memory-id-keyed writes (`memories.update`) name no character; resolve
   // their owners now, while the row still exists to be read (bug 217).
   const memoryOwners = lookupMemoryOwners(memoryIdsNeedingOwnerLookup(writes), jobId);
-  // Likewise the subject buckets of any digest the batch deletes, so their
-  // Commonplace mirror can be refreshed once the delete has committed.
-  const deletedDigestBuckets = await lookupDeletedDigestBuckets(writes, jobId);
+  // Likewise the subject buckets of any digest the batch deletes, whose
+  // Commonplace files are owed from before the delete is committed. When they
+  // cannot be read the job fails, with nothing written.
+  const { digestBucketsDeletedByWrites } = await import('@/lib/memory/commonplace-mirror');
+  const deletedDigestBuckets = await digestBucketsDeletedByWrites(writes);
 
   // An open that waits for its move is made after the partitions, while the mode
   // the job set for the chat is written with the main one. No hint goes out
@@ -667,7 +670,10 @@ export async function applyWritesUnsafe(
     if (movesFiles) await followOpenDocuments(writes, replayed.made, opens, jobId);
     return replayed;
   };
-  const documents = opens.waiting.size > 0 ? await holdRealtimeWhile(applyAll) : await applyAll();
+  const documents = await whileDigestsChange(async (owe) => {
+    for (const [holderId, subjects] of deletedDigestBuckets) owe(holderId, subjects);
+    return opens.waiting.size > 0 ? holdRealtimeWhile(applyAll) : applyAll();
+  });
   // Before the closing: a document that has followed its record is open on no deleted file.
   await followRenamedRecords(documents.renamed, documents.written, jobId);
   await closeDeletedDocuments(documents.removed, chatId, jobId);
@@ -2433,26 +2439,9 @@ async function recordMaintenanceAfterCommit(job: BackgroundJob, result: unknown)
 }
 
 /**
- * Before a batch commits: the holders and subjects of the digests it deletes.
- * Reads nothing when the batch deletes no memories.
- */
-async function lookupDeletedDigestBuckets(
-  writes: ChildWritePayload[],
-  jobId: string,
-): Promise<Map<string, Set<string>>> {
-  try {
-    const mod = await import('@/lib/memory/commonplace-mirror');
-    return await mod.digestBucketsDeletedByWrites(writes);
-  } catch (err) {
-    log.debug('Deleted-digest lookup skipped before commit', { jobId, error: getErrorMessage(err) });
-    return new Map();
-  }
-}
-
-/**
  * After a batch that deleted digests commits, rewrite those buckets'
  * `Commonplace/` files from what remains, so the vault stops presenting a
- * deleted digest as canon. Best-effort and off the result path.
+ * deleted digest as canon. Off the result path; a file that failed stays owed.
  */
 async function mirrorDeletedDigestsAfterCommit(
   buckets: Map<string, Set<string>>,

@@ -7,9 +7,11 @@
  * folders on disk, whose scan is bounded only by the folder. Each queues the
  * vectors of what it chunked.
  *
- * What it does not reach (the server stops, a drive is unplugged, a store is
- * switched off) still says that it has no chunks, so the next start, or the next
- * scan of that store, makes them.
+ * What it does not reach still says that it has no chunks. When the server stops
+ * or a drive is unplugged, the next start, or the next scan of that store, makes
+ * them. A store that is switched off is passed over whole: once it is on again, a
+ * scan or the next start makes the chunks of its documents, and switching it on
+ * those of its uploads and pictures (`updateStore`).
  *
  * @module backup/restore/scan-stores
  */
@@ -17,7 +19,7 @@
 import { logger } from '@/lib/logger';
 import { scanAllMountPoints } from '@/lib/mount-index/scan-runner';
 import { runDetached } from '@/lib/process/stoppable-runs';
-import { backfillUploadBlobText } from '@/lib/startup/backfill-upload-blob-text';
+import { backfillUploadBlobText } from '@/lib/mount-index/backfill-upload-blob-text';
 
 const moduleLogger = logger.child({ module: 'backup:restore-scan-stores' });
 

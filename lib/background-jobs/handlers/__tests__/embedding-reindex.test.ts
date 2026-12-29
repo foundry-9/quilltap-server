@@ -95,6 +95,7 @@ function makeRepos(overrides: RepoOverrides = {}) {
         isDefault: true,
       })),
       findDefault: jest.fn(async () => ({ id: PROFILE_ID })),
+      requireStillDefault: jest.fn(async () => undefined),
     },
     connections: {
       findApiKeyById: jest.fn(async () => ({ id: 'key-1', key_value: 'sk-invented' })),
@@ -114,8 +115,9 @@ function makeRepos(overrides: RepoOverrides = {}) {
         { id: 'doc-old', embedding: oldEmbedding },
         { id: 'doc-good', embedding: goodEmbedding },
       ]),
-      clearAllEmbeddings: jest.fn(async () => undefined),
+      clearEmbeddings: jest.fn(async () => undefined),
     },
+    helpDocChunks: { clearEmbeddingsForDocs: jest.fn(async () => undefined) },
     memories: {
       // 'char-vaultless' would be DROPPED by characters.findAll — the
       // handler must reach its memories anyway.
@@ -231,7 +233,7 @@ describe('handleEmbeddingReindexAll', () => {
     expect(memoryIndex.reloadAll).not.toHaveBeenCalled();
     expect(repos.memories.findByCharacterId).toHaveBeenCalledWith('char-ok');
     expect(repos.memories.findByCharacterId).toHaveBeenCalledWith('char-vaultless');
-    expect(repos.embeddingStatus.markAllPendingByProfileId).toHaveBeenCalledWith(PROFILE_ID);
+    expect(repos.embeddingStatus.markAllPendingByProfileId).toHaveBeenCalledWith(PROFILE_ID, { olderThan: makeJob('all').createdAt });
     // 'all' scope re-embeds conforming rows too, stale chats included.
     const ids = enqueuedEntities(createBatch).map((e) => e.id);
     expect(ids).toContain('mem-good');

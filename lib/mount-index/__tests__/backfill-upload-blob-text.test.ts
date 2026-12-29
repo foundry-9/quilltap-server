@@ -35,7 +35,7 @@ beforeEach(() => {
     },
     docMountFileLinks: { listTextWithoutChunks: jest.fn().mockResolvedValue([]) },
     docMountPoints: {
-      findById: jest.fn().mockImplementation(async (id: string) => ({ id, mountType: 'database' })),
+      findById: jest.fn().mockImplementation(async (id: string) => ({ id, mountType: 'database', enabled: true })),
       refreshStats: jest.fn().mockResolvedValue(undefined),
     },
   };
@@ -71,7 +71,7 @@ describe('backfillUploadBlobText', () => {
       mountPointId: 'mp-project',
     });
     expect(reindexDatabaseStoreFile).toHaveBeenCalledTimes(3);
-    expect(reindexDatabaseStoreFile).toHaveBeenCalledWith({ id: 'mp-project', mountType: 'database' }, 'CHANGELOG.md');
+    expect(reindexDatabaseStoreFile).toHaveBeenCalledWith({ id: 'mp-project', mountType: 'database', enabled: true }, 'CHANGELOG.md');
     expect(enqueueEmbeddingJobsForMountPoint).toHaveBeenCalledTimes(2);
     expect(result).toEqual({ candidates: 3, extracted: 3, failed: 0, storesTouched: 2, chunked: 0 });
   });

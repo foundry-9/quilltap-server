@@ -6,8 +6,9 @@
  * steps that record a one-shot marker (`headshoulders_backfill_enqueued_v1`,
  * `shared_wardrobe_moved_to_general_v1`, `wardrobe_folder_migrated_v1`,
  * `commonplace_mirrors_rewritten_v2`) or
- * consume the built-in template re-key map, and the backup's dump of every
- * row. The value is the stored text, unparsed. Each function answers its
+ * consume the built-in template re-key map, the list of owed Commonplace files,
+ * which a transaction may write (`commonplace_files_owed_v1`), and the backup's
+ * dump of every row. The value is the stored text, unparsed. Each function answers its
  * "no database" value when the connection is not open and throws on a failed
  * statement, so a caller keeps its own handling of a failure.
  *

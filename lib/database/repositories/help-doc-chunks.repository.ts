@@ -166,14 +166,14 @@ export class HelpDocChunksRepository extends AbstractBaseRepository<HelpDocChunk
   }
 
   /**
-   * Drop every stored chunk embedding, leaving the chunk text in place.
-   * Used by a full reindex so the re-embedding pass writes into a known-empty
-   * column.
+   * Drop the stored chunk embeddings of these documents, leaving the chunk text
+   * in place. Used by a full reindex so the re-embedding pass writes into a
+   * known-empty column.
    */
-  async clearAllEmbeddings(): Promise<number> {
+  async clearEmbeddingsForDocs(docIds: readonly string[]): Promise<number> {
     return this.safeQuery(
       async () => this.updateMany(
-        {} as TypedQueryFilter<HelpDocChunk>,
+        { docId: { $in: [...docIds] } } as TypedQueryFilter<HelpDocChunk>,
         { embedding: null } as Partial<HelpDocChunk>
       ),
       'Error clearing all help doc chunk embeddings',

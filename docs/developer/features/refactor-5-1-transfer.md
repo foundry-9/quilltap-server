@@ -1,6 +1,6 @@
 # Refactor 5.1 — Data that travels: backup, restore, import, export (S14)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Landed: P1, P2, P3, P9, P15, P28, P29. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Landed: P1, P2, P3, P9, P15, P28, P29, P30. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
 
 Counts are from the tree on 2026-12-28. Line numbers drift, so sites are named by file and symbol. Other specs are named S1 to S17.
 
@@ -108,6 +108,10 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L319 (#1259) | medium | After restoring a compact backup, documents stay out of search, and opening their store does not bring them back | `lib/backup/restore/restore.ts` step 22d | reproduced by its test | P28 |
 | L373 (#1299) | medium | Re-extracting a chat's memories deletes those of a duplicated character, and nothing writes them again | `lib/background-jobs/handlers/memory-regenerate-chat.ts` `handleMemoryRegenerateChat`; `lib/scene-close/regenerate.ts` | traced | P29 |
 | L374 (#1300) | medium | Analyzing an old imported SillyTavern chat can leave out what the characters learned about each other in part of it | `lib/import/sillytavern-import-service.ts` `queueMemoryExtractionJobs`; `server/routes/v1/chats/[id]/actions/memories.ts` `handleQueueMemories` | traced | P29 |
+| L419 (#1352) | low | A repaired memory digest can stay missing from the character's Commonplace file when that file could not be written | `lib/memory/restore-stripped.ts` `restoreStrippedMemories` | reproduced by its test | P30 |
+| L420 (#1353) | low | The background text pass indexes the uploads of a document store that is switched off | `lib/mount-index/backfill-upload-blob-text.ts` `backfillUploadBlobText` | reproduced by its test | P30 |
+| L421 (#1354) | medium | A SillyTavern line whose date is a day written as digits, a count of seconds or 0 is dated 1970 | `lib/sillytavern/chat.ts` `parseSendDate` | reproduced by its test | P30 |
+| L422 (#1355) | medium | A full re-embedding deletes embedding tasks queued while it reads, and nothing queues them again | `lib/background-jobs/handlers/embedding-reindex.ts` `handleEmbeddingReindexAll` | reproduced by its test | P30 |
 
 ### Further candidates, not verified
 
@@ -747,6 +751,8 @@ These are cases that rows already landed left behind, found by their own reports
 | `__tests__/unit/lib/backup/arrival-chokepoint.test.ts` | a row created by import or restore outside a descriptor | P20, tightened to P25 |
 | `__tests__/unit/lib/backup/arrival-registry.test.ts` | a descriptor that does not behave as it declares, or a table with no answer | P20 |
 | `__tests__/unit/lib/backup/item-picture-kinds.test.ts` | an item family missing from the picture table | P11 |
+| `__tests__/unit/architecture/commonplace-files-owed.test.ts` | a write to memory rows that does not owe the digest's `Commonplace/` file | P30 |
+| `__tests__/unit/architecture/job-bulk-writes.test.ts` | a sweep over the queue or the embeddings outside its door, and a job handler's write that names a condition and no rows | P30 |
 | `__tests__/unit/lib/startup/self-heals.test.ts` (S15's) | a repair of S15's table called by an import other than through its door | P27 |
 
 Tests of failure use a real database and a real failure. The writer's older suites mocked rejections that the repositories never make; those cases are moved to the integration suites as their phases land.
@@ -936,3 +942,35 @@ From S9.P1:
 - A store whose contents were kept is not in `writtenRows`, so the pass that repoints item pictures does not rewrite its documents.
 
 **Left.** Two database stores are still emptied before the new contents are written (S11.P8), and that path does not ask whether a scan holds the store. A file that was put in an unreachable folder after its last scan is not in the index, so an upload may be filed at its path; the scan that follows when the folder is back then takes the file on disk for that entry. The documents and folders of an import are written without asking whether a conversion has begun since the settings were written (S9's lease). With **Skip existing entities**, the documents, folders and uploads in the file are still written into a store that is already here (for P6).
+
+### S14.P30 — 2026-12-28
+
+Closes L419, L420, L421 and L422. Their tests failed before the fix. Nothing was struck.
+
+**What landed.**
+
+- **L419.** The rule: a `Commonplace/` file that a changed digest makes out of date is owed from before the change is committed until the file is written. The door is `whileDigestsChange` (`lib/memory/commonplace-owed.ts`). It keeps the owed files in `commonplace_files_owed_v1`, as pairs of holder and subject, and every start writes what is left, before the one-time pass. A holder's rounds of writing run one at a time, from their reading of the digests on, so that an older text is never written last. The writer (`rewriteCommonplaceMirror`) takes a file off the list, but not when somebody changed the digest after the round began. Tests: `commonplace-files-owed.integration.test.ts`, `repair-woken-memories.integration.test.ts`, `commonplace-owed.test.ts`.
+- **L419, the places.** Seven places change what such a file says, and all go through the door: the repair of stripped memories, maintenance (`applyBatch`, for a job and in the process), a hand edit (`writeEdit`), a retirement, the deletes in a job's batch (`applyWritesUnsafe`), a memory that a digest takes in (`applyDecision`, new) and a `.qtap` import. Two of them wrote no file at all before: the taking in and the import.
+- **L419, the gate.** `__tests__/unit/architecture/commonplace-files-owed.test.ts` reads every write to memory rows in `lib/` and `server/` outside the repository and fails on one in a function that does not call `owe`. Its list has 13 places that need not, each with its number of writes and its reason. A second fence keeps the files' writer and the list to their modules.
+- **L420.** `listTextWithoutChunks` and `listUnextractedByExtensions` list only stores that are switched on, and the pass asks again before each file. `updateStore` starts the pass for a store that is switched on again, behind its answer. Test: `__tests__/integration/lib/mount-index/switched-off-store-uploads.integration.test.ts`.
+- **L421.** A count, as a number or as digits in text, is milliseconds from the year 2000 on, or seconds when it has ten digits, and otherwise no date. Tests: `send-parser.test.ts`, `sillytavern-history.integration.test.ts`.
+- **L422.** The rule: a job's bulk write lands when the job commits, after everything it read, so it names the rows the job read or takes only what is older than the job. The door is `lib/background-jobs/superseded-embeddings.ts`. Of its own profile's embedding jobs, a full re-embedding deletes those older than itself, and, just before it inserts its own, the later ones of the rows it read (`ofProfile` of `deleteByTypesAndStatuses`, which cannot be given without the profile). It deletes other profiles' jobs whenever they were queued. The same rule was broken in three more places of the handler, now bounded: the marks set to pending (`olderThan`), and the vectors of help pages and of their sections (by the pages read).
+- **L422, a default that changes while the job reads.** A re-embedding, of everything or of mismatched vectors only, asks again as part of its batch whether its profile is the default (`embeddingProfiles.requireStillDefault`, buffered like a write). When it is not, the commit fails and nothing of the job lands: not its deletes, its marks, its clearing of vectors or its own jobs. The next attempt finds that it is not wanted and ends. Test for both: `starting-over-clears-unfinished-jobs.integration.test.ts`, in the job child.
+- **L422, the gate.** `__tests__/unit/architecture/job-bulk-writes.test.ts` has two fences. One finds every sweep over the queue or the embeddings in `lib/` and `server/`: ten, of which eight are in the door and two run in the server for a route, before the new work is queued (`startRegenerateAll`, `invalidateAllEmbeddings`). The other reads the job handlers for any write that names a condition and no rows, whatever the table: one is left, the reading places of one chat that `handleMemoryRegenerateChat` clears, whose lines the jobs it queues all read again.
+
+**Decided.** Ten digits are read as seconds: as milliseconds they would be in 1970, so nothing is lost. The cutoff of L422 is `job.createdAt` and not the time of the first read, because a job and its row can commit together some time after the job was dated. Switching a store on starts the pass, and does not wait for a restart.
+
+**Departures.**
+
+- L419: the item asked for the marker of the one-time pass to be cleared with the rows. A list of files took its place. That pass starts from the digests there are, so it never finds the file of a digest that was deleted or moved to another subject; and with every writer going through it, each maintenance run would have made the whole pass due. The marker is as it was, but that an archive with owed files counts as not done.
+- L419: `rewriteCommonplaceMirror` took a holder or a subject whose row could not be read for one that is gone, and answered `failed` 0, which would have settled the file. It reads both in the strict scope now and counts them as failed. `writeCommonplaceDigestsToVault` had the same fault one step later, for the holder and its vault, and for the file in the way: one that could not be read was written over or left. It reads all of them in the strict scope. For that, `getCharacterVaultStore` rethrows a failed lookup inside that scope, which the conversation summary bridge already relied on.
+- L419: `digestBucketsDeletedByWrites` took digests it could not read for none. It throws now, and the job fails before anything of its batch is written.
+- L420: the pass moved from `lib/startup/` to `lib/mount-index/`, since `updateStore` may not import from start-up. Passes run one at a time: a second one waits and then finds only what the first left.
+- L420: for one store the pass always asks for the vectors of its chunks, because a store switched off during a pass can have chunks that were never queued.
+- L421: text of one to three digits is no longer read as a year; four digits still are. Fixtures in `sillytavern.test.ts` and `sillytavern-chat-import-attribution.test.ts` that dated lines in 1970 now use 2024, and two cases of `send-parser.test.ts` that expected 1970 and 1969 now expect no date.
+- L422: the item asked for a cutoff only. With it alone, the jobs that a re-embedding for the profile before this one queued late would have survived and put that profile's vectors back; they are deleted without a bound, as before.
+- L422: the check at the commit replaces the option `exceptDefaultProfile` that an earlier draft of this row had. Sparing the newer default's jobs was not enough: this job's own would still have been queued beside them, and their vectors written last.
+
+**For later rows.** S15.P17's table names the text pass at its new place.
+
+**Left.** A digest that admission only counts again does not have its file written: the count can move it up in the file, it happens turn after turn, and each new file is a document to embed. The files of an import wait for the next start. An attempt of a re-embedding that fails because the default changed is logged as a failed attempt, though nothing is wrong. Outside the strict scope, `getCharacterVaultStore` still answers null for a failed read, so its other callers (the galleries, avatars, album saves, start-up seeding) still take that for a character with no vault; S1.P28 decides it with the default. A count of 14 digits, such as `20231116074532`, is still read as milliseconds, which gives the year 2611. The plain documents of a store that was switched off when a compact backup was restored wait for a scan or the next start, as the help says.

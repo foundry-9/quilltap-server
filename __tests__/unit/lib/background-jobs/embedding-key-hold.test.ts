@@ -139,6 +139,7 @@ beforeEach(() => {
       findById: jest.fn(async (id: string) => profiles.get(id) ?? null),
       findAll: jest.fn(async () => [...profiles.values()]),
       findDefault: jest.fn(async () => [...profiles.values()].find((row) => row.isDefault) ?? null),
+      requireStillDefault: jest.fn(async () => undefined),
     },
     connections: {
       findApiKeyById: jest.fn(async (id: string) => keys.get(id) ?? null),
@@ -155,8 +156,8 @@ beforeEach(() => {
         [...chunks.values()].filter((chunk) => chunk.mountPointId === mountPointId)),
     },
     docMountPoints: { findEnabled: jest.fn(async () => [{ id: 'mount-1' }]) },
-    helpDocs: { findAll: jest.fn(async () => []), clearAllEmbeddings: jest.fn() },
-    helpDocChunks: { clearAllEmbeddings: jest.fn() },
+    helpDocs: { findAll: jest.fn(async () => []), clearEmbeddings: jest.fn() },
+    helpDocChunks: { clearEmbeddingsForDocs: jest.fn() },
     memories: { findDistinctCharacterIds: jest.fn(async () => []), findByCharacterId: jest.fn(async () => []) },
     chats: { findAll: jest.fn(async () => []) },
     conversationChunks: { findByChatId: jest.fn(async () => []) },

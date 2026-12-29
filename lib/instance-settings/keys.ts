@@ -115,6 +115,7 @@ export const STATE_KEYS = [
   'shared_wardrobe_moved_to_general_v1',
   'wardrobe_folder_migrated_v1',
   'commonplace_mirrors_rewritten_v2',
+  'commonplace_files_owed_v1',
   'woken_memories_repaired_v1',
   'fileReferenceRetarget',
   'fileReferenceSweepArchive',
@@ -351,6 +352,9 @@ export const INSTANCE_SETTING_KEYS: Readonly<Record<InstanceSettingKey, Instance
   shared_wardrobe_moved_to_general_v1: state('text', z.string()),
   wardrobe_folder_migrated_v1: state('text', z.string()),
   commonplace_mirrors_rewritten_v2: state('text', z.string()),
+  // The vault files a changed memory digest left out of date, as pairs of the
+  // holder's and the subject's character id (`lib/memory/commonplace-owed.ts`).
+  commonplace_files_owed_v1: state('json', z.array(z.tuple([z.string(), z.string()]))),
   woken_memories_repaired_v1: state('text', z.string()),
   // Refactor 4.17 Phase 4: 'done' once `settleLegacyFileReferences` has made
   // a full pass with nothing left to file or rewrite (lib/startup/).

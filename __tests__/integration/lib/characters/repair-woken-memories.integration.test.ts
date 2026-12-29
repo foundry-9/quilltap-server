@@ -10,6 +10,16 @@ jest.mock('@/lib/background-jobs/processor', () => ({ ensureProcessorRunning: je
 
 jest.mock('@/lib/realtime/bus', () => ({ ...jest.requireActual('@/lib/realtime/bus'), publishRealtime: jest.fn() }));
 
+// Real, but a test can make one write fail, or one round of files never end.
+jest.mock('@/lib/mount-index/database-store', () => {
+  const real = jest.requireActual('@/lib/mount-index/database-store');
+  return { ...real, writeDatabaseDocument: jest.fn(real.writeDatabaseDocument) };
+});
+jest.mock('@/lib/file-storage/commonplace-digest-vault-bridge', () => {
+  const real = jest.requireActual('@/lib/file-storage/commonplace-digest-vault-bridge');
+  return { ...real, writeCommonplaceDigestsToVault: jest.fn(real.writeCommonplaceDigestsToVault) };
+});
+
 import '../../../helpers/real-instance-mocks';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
@@ -25,12 +35,16 @@ import { createBackup } from '@/lib/backup/backup-service';
 import { restore } from '@/lib/backup/restore/restore';
 import { deleteInstanceSettingSync, readInstanceSettingTextSync, writeInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
 import { memoryIndex } from '@/lib/memory/index-store';
+import { owedCommonplaceFiles } from '@/lib/memory/commonplace-owed';
 import { getOrComputeFrozenArchive } from '@/lib/memory/recall/archive';
-import { readDatabaseDocumentIfExists } from '@/lib/mount-index/database-store';
+import { writeCommonplaceDigestsToVault } from '@/lib/file-storage/commonplace-digest-vault-bridge';
+import { readDatabaseDocumentIfExists, writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { repairWokenMemoriesOnce } from '@/lib/startup/repair-woken-memories';
+import { rewriteCommonplaceMirrorsOnce } from '@/lib/startup/rewrite-commonplace-mirrors';
 
 const FLAG = 'woken_memories_repaired_v1';
+const MIRRORS = 'commonplace_mirrors_rewritten_v2';
 const CREATED = '2025-03-04T05:06:07.000Z';
 const UPDATED = '2025-08-09T10:11:12.000Z';
 const WOKEN = '2026-02-03T04:05:06.000Z';
@@ -293,5 +307,172 @@ describe('once for each instance', () => {
     }
     expect(await repairWokenMemoriesOnce()).toMatchObject({ failed: 0 });
     expect(readInstanceSettingTextSync(FLAG)).toBe('true');
+  });
+});
+
+describe('the vault file of a digest that got its subject back', () => {
+  const owed = (holder: string) => owedCommonplaceFiles().has(holder);
+  const nextStart = async () => {
+    await rewriteCommonplaceMirrorsOnce();
+    await repairWokenMemoriesOnce();
+  };
+
+  /** A woken character whose one digest lost its subject; the instance's files were all written once. */
+  async function strippedDigest(name: string, aboutName: string) {
+    const holder = await makeCharacter(name);
+    const about = await makeCharacter(aboutName);
+    await makeMemory(holder, `${aboutName} mends clocks.`, { source: 'CONSOLIDATED', aboutCharacterId: about });
+    await archiveAndWake(holder);
+    writeInstanceSettingTextSync(MIRRORS, 'true');
+    const mount = (await repos().characters.findByIdRaw(holder))!.characterDocumentMountPointId!;
+    return { holder, about, file: () => readDatabaseDocumentIfExists(mount, `Commonplace/${aboutName}.md`) };
+  }
+
+  it('L419: is written by the next start when it could not be written', async () => {
+    const { holder, file } = await strippedDigest('Lorna Pike', 'Edwin Marsh');
+    jest.mocked(writeDatabaseDocument).mockRejectedValueOnce(new Error('disk I/O error'));
+
+    expect(await repairWokenMemories({ characterId: holder })).toMatchObject({ repaired: 1, failed: 0 });
+    expect(await file()).toBeNull();
+    await nextStart();
+    expect(await file()).toContain('Edwin Marsh mends clocks.');
+    expect(owed(holder)).toBe(false);
+  });
+
+  it('L419: is written by the next start when the server stopped between the rows and the file', async () => {
+    const { holder, file } = await strippedDigest('Agnes Holloway', 'Rufus Dell');
+    const round = jest.mocked(writeCommonplaceDigestsToVault);
+    round.mockClear();
+    let stop = (_: Error) => {};
+    round.mockImplementationOnce(() => new Promise((_, reject) => { stop = reject; }));
+
+    const stopped = repairWokenMemories({ characterId: holder });
+    await waitFor(() => round.mock.calls.length > 0);
+    expect(rowsOf(holder)).toMatchObject([{ createdAt: CREATED }]);
+    // What the next start finds is there by now. A round in a process that is gone holds up nobody, so it ends here.
+    expect(owed(holder)).toBe(true);
+    stop(new Error('the server stopped'));
+    await stopped;
+    await nextStart();
+    expect(await file()).toContain('Rufus Dell mends clocks.');
+  });
+
+  it.each(['holder', 'subject'] as const)('L419: is written by the next start when the row of its %s could not be read', async (whose) => {
+    const { holder, about, file } = await strippedDigest(`Clement Ayre ${whose}`, `Sybil Nore ${whose}`);
+    const { characters } = repos();
+    const [method, target] = whose === 'holder' ? ['findByIdRaw', holder] as const : ['findById', about] as const;
+    const read = characters[method].bind(characters) as (id: string) => Promise<never>;
+    let mend: (() => void) | undefined;
+    // The table fails once the rows are right, so the repair itself is not stopped.
+    const spy = jest.spyOn(characters, method).mockImplementation(async (id: string) => {
+      if (id === target && rowsOf(holder)[0].createdAt === CREATED) mend ??= instance!.breakTable('characters');
+      return read(id);
+    });
+    try {
+      await repairWokenMemories({ characterId: holder });
+    } finally {
+      spy.mockRestore();
+      mend?.();
+    }
+    expect(mend).toBeDefined();
+    expect(await file()).toBeNull();
+    await nextStart();
+    expect(await file()).toContain(`Sybil Nore ${whose} mends clocks.`);
+  });
+
+  /** The files are written with one table failing from the moment the bridge is entered. */
+  const bridge = jest.requireActual('@/lib/file-storage/commonplace-digest-vault-bridge') as
+    typeof import('@/lib/file-storage/commonplace-digest-vault-bridge');
+  async function whileFailing<T>(table: string, work: () => Promise<T>): Promise<T> {
+    const round = jest.mocked(writeCommonplaceDigestsToVault);
+    round.mockClear();
+    round.mockImplementation(async (input) => {
+      const mend = instance!.breakTable(table);
+      try {
+        return await bridge.writeCommonplaceDigestsToVault(input);
+      } finally {
+        mend();
+      }
+    });
+    try {
+      return await work();
+    } finally {
+      expect(round).toHaveBeenCalled();
+      round.mockImplementation(bridge.writeCommonplaceDigestsToVault);
+    }
+  }
+
+  it.each(['characters', 'doc_mount_points'])('L419: is written by the first start that can look up the vault (%s could not be read)', async (table) => {
+    const { holder, file } = await strippedDigest(`Hester Vane ${table}`, `Amos Reed ${table}`);
+
+    await whileFailing(table, () => repairWokenMemories({ characterId: holder }));
+    expect(owed(holder)).toBe(true);
+    await whileFailing(table, nextStart);
+    expect(owed(holder)).toBe(true);
+    expect(await file()).toBeNull();
+
+    await nextStart();
+    expect(await file()).toContain(`Amos Reed ${table} mends clocks.`);
+    expect(owed(holder)).toBe(false);
+  });
+
+  it('L419: counts as failed when it is no longer wanted and could not be read', async () => {
+    const { holder, about, file } = await strippedDigest('Lettice Orme', 'Giles Tarn');
+    await repairWokenMemories({ characterId: holder });
+    const emptied = {
+      holderCharacterId: holder, updatedAt: EDITED,
+      files: [{ subjectCharacterId: about, subjectName: 'Giles Tarn', isSelf: false, digests: [] }],
+    };
+    expect(await whileFailing('doc_mount_documents', () => writeCommonplaceDigestsToVault(emptied))).toMatchObject({ failed: 1 });
+    expect(await file()).toContain('mends clocks.');
+    expect(await writeCommonplaceDigestsToVault(emptied)).toMatchObject({ removed: 1 });
+    expect(await file()).toBeNull();
+  });
+
+  it('L419: does not take the place of the file of another of the same name that could not be read', async () => {
+    const { holder, file } = await strippedDigest('Perpetua Lisle', 'Alban Rook');
+    await repairWokenMemories({ characterId: holder });
+    const before = await file();
+    const namesake = await makeCharacter('Alban Rook');
+    const { docMountDocuments } = repos();
+    const read = docMountDocuments.findByMountPointAndPath.bind(docMountDocuments);
+    const spy = jest.spyOn(docMountDocuments, 'findByMountPointAndPath').mockImplementationOnce(async (...args) => {
+      const mend = instance!.breakTable('doc_mount_documents');
+      try {
+        return await read(...args);
+      } finally {
+        mend();
+      }
+    });
+    try {
+      expect(await writeCommonplaceDigestsToVault({
+        holderCharacterId: holder, updatedAt: EDITED,
+        files: [{
+          subjectCharacterId: namesake, subjectName: 'Alban Rook', isSelf: false,
+          digests: [{ content: 'Keeps bees.', kind: 'semantic', occurredAt: null, reinforcedImportance: 0.5 }],
+        }],
+      })).toMatchObject({ written: 0, failed: 1 });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await file()).toBe(before);
+  });
+
+  it('is owed no more when it was written, and the pass over every file is not due', async () => {
+    const { holder, file } = await strippedDigest('Posy Garrick', 'Jonas Weir');
+    await repairWokenMemories({ characterId: holder });
+    expect(await file()).toContain('mends clocks.');
+    expect(owed(holder)).toBe(false);
+    expect(await rewriteCommonplaceMirrorsOnce()).toMatchObject({ alreadyDone: true });
+  });
+
+  it('is not owed when no digest got a subject back', async () => {
+    const { holder } = await strippedDigest('Mabel Crane', 'Otto Lind');
+    await repairWokenMemories({ characterId: holder });
+    const cleared = jest.mocked(writeCommonplaceDigestsToVault);
+    cleared.mockClear();
+    expect(await repairWokenMemories({ characterId: holder })).toMatchObject({ repaired: 0 });
+    expect(cleared).not.toHaveBeenCalled();
+    expect(owed(holder)).toBe(false);
   });
 });

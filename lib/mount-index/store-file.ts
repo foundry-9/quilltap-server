@@ -212,7 +212,7 @@ async function textOfBlob(data: Buffer, blobType: ReturnType<typeof detectBlobFi
  * Derive a blob's plain text and record it on its link (`extractedText`,
  * `extractionStatus`, `conversionStatus`). The one place blob text extraction
  * lives: `storeMountFile` calls it on ingest and the startup backfill
- * (`lib/startup/backfill-upload-blob-text.ts`) on uploads that predate it.
+ * (`lib/mount-index/backfill-upload-blob-text.ts`) on uploads that predate it.
  * Does not chunk or embed — callers run `reindexSingleFile` after. Never
  * throws; a failed conversion is recorded as `failed` and returns false.
  * Nothing is recorded, of text or of failure, when the link holds other bytes by

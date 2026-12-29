@@ -140,6 +140,9 @@ describe('SillyTavern Character Import/Export', () => {
   })
 })
 
+/** A moment a chat can have; the lines are dated in milliseconds after it. */
+const DAY = Date.UTC(2024, 1, 3)
+
 describe('SillyTavern Chat Import/Export', () => {
   const mockSTChat = {
     messages: [
@@ -298,14 +301,14 @@ describe('SillyTavern Chat Import/Export', () => {
     })
 
     it('dates a file that dates none of its lines by its create_date', () => {
-      const { startedAt, lines } = stChatDates({ messages: [said('one evening'), said(undefined)], create_date: 5000 })
-      expect([startedAt, ...lines.map((line) => line.said)].map(Number)).toEqual([5000, 5000, 5000])
+      const { startedAt, lines } = stChatDates({ messages: [said('one evening'), said(undefined)], create_date: DAY + 5000 })
+      expect([startedAt, ...lines.map((line) => line.said)].map(Number)).toEqual([DAY + 5000, DAY + 5000, DAY + 5000])
     })
 
     it('takes a very long file', () => {
-      const { startedAt, lines } = stChatDates({ messages: Array.from({ length: 200_000 }, (_, at) => said(at % 2 ? 1000 + at : null)) })
+      const { startedAt, lines } = stChatDates({ messages: Array.from({ length: 200_000 }, (_, at) => said(at % 2 ? DAY + 1000 + at : null)) })
       expect(lines).toHaveLength(200_000)
-      expect(startedAt.getTime()).toBe(1001)
+      expect(startedAt.getTime()).toBe(DAY + 1001)
     })
   })
 
@@ -315,18 +318,18 @@ describe('SillyTavern Chat Import/Export', () => {
         {
           messages: [
             {
-              name: 'Ada', is_user: false, is_name: true, send_date: 1000, mes: 'One.',
+              name: 'Ada', is_user: false, is_name: true, send_date: DAY + 1000, mes: 'One.',
               swipes: ['One.', null as unknown as string, 'Three.'],
               swipe_id: 0,
-              swipe_info: [{ send_date: 5000, gen_started: 5000, gen_finished: 5000 }],
+              swipe_info: [{ send_date: DAY + 5000, gen_started: DAY + 5000, gen_finished: DAY + 5000 }],
             },
           ],
         },
         'char-1'
       )
       expect(messages.map((m: any) => [m.content, m.createdAt.getTime(), m.rawResponse])).toEqual([
-        ['One.', 5000, null],
-        ['Three.', 1000, null],
+        ['One.', DAY + 5000, null],
+        ['Three.', DAY + 1000, null],
       ])
     })
   })

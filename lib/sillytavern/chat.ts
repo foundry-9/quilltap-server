@@ -59,22 +59,37 @@ function compactDate([, ...parts]: RegExpExecArray): Date | null {
   return inRange ? new Date(year, month - 1, day, hour, minute, second, ms) : null
 }
 
+/** No chat is older than this, so a count that names an earlier moment counts something else. */
+const OLDEST_PLAUSIBLE = Date.UTC(2000, 0, 1)
+
 /**
- * The moment a SillyTavern date names (`send_date`, `create_date`): a number of
- * milliseconds, the same number written as text, or a date as text, the compact
- * form ({@link COMPACT_DATE}) included. Null when it cannot tell, a missing
- * date included: the caller knows what stands beside the line, and "now" is
- * never when an old line was said ({@link stChatDates}).
+ * The milliseconds a count names: it is one of milliseconds, or, with ten digits
+ * before the point, of seconds, which as milliseconds would be in 1970. NaN when
+ * neither is a moment a chat can have: a day written as `20231116`, a 0 for "no
+ * date".
+ */
+function countedMoment(count: number): number {
+  if (count >= OLDEST_PLAUSIBLE) return count
+  return count >= 1e9 && count < 1e10 ? count * 1000 : Number.NaN
+}
+
+/**
+ * The moment a SillyTavern date names (`send_date`, `create_date`): a count of
+ * milliseconds or seconds ({@link countedMoment}), by one rule whether it is a
+ * number or digits in text, or a date as text, the compact form
+ * ({@link COMPACT_DATE}) included. Null when it cannot tell, a missing date
+ * included: the caller knows what stands beside the line, and "now" is never
+ * when an old line was said ({@link stChatDates}).
  */
 export function parseSendDate(value: unknown): Date | null {
   if (typeof value !== 'number' && typeof value !== 'string') return null
-  let sendDate = typeof value === 'string' ? value.trim() : value
+  let sendDate = typeof value === 'string' ? value.trim() : countedMoment(value)
 
   if (typeof sendDate === 'string') {
     const compact = COMPACT_DATE.exec(sendDate)
     if (compact) return compactDate(compact)
-    // Up to four digits are a year, as `Date` reads them.
-    if (/^\d{5,}$/.test(sendDate)) sendDate = Number(sendDate)
+    // Four digits are a year, as `Date` reads them. `Date` would find a year or a month in others too.
+    if (/^-?\d+$/.test(sendDate) && !/^\d{4}$/.test(sendDate)) sendDate = countedMoment(Number(sendDate))
   }
 
   let parsed = new Date(sendDate)

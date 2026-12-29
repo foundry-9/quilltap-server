@@ -69,6 +69,7 @@ import type { AdmissionAction, AdmissionOutcome, AdmissionRow, AdmissionTrace } 
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { createKeyedLock } from '@/lib/utils/keyed-lock'
 import { isJobChild } from '@/lib/process/runtime'
+import { subjectsOfDigests, whileDigestsChange } from '../commonplace-owed'
 import { getErrorMessage } from '@/lib/error-utils'
 
 const log = logger.child({ module: 'memory:admission' })
@@ -480,7 +481,7 @@ export async function admitPrepared(request: AdmitPreparedRequest): Promise<Admi
       bestCosine = gathered.neighbours[0]?.cosine ?? null
       const neighbourById = new Map(gathered.neighbours.map((n) => [n.memory.id, n.memory]))
 
-      const result = await applyAction(decision.action, row, embedding, neighbourById, userId, notes)
+      const result = await applyDecision(decision.action, row, embedding, neighbourById, userId, notes)
       if (result !== 'vanished') {
         applied = result
       } else if (attempt === 0) {
@@ -640,6 +641,32 @@ function planCandidateFold(target: Memory, row: AdmissionRow, observedAt: string
     }],
     FOLD_CAPS,
   )
+}
+
+/**
+ * {@link applyAction}, and the Commonplace file of a digest that took the
+ * candidate in. Not for one that was only counted: that can move the digest up
+ * in its file and changes nothing it says, happens turn after turn, and each
+ * new file is a document to embed. The next writing of the file has the order.
+ */
+async function applyDecision(...args: Parameters<typeof applyAction>): Promise<Applied | 'vanished'> {
+  const [action, row, , neighbours] = args
+  const target = 'into' in action ? neighbours.get(action.into) : undefined
+  const restated = target !== undefined && (
+    foldsWords(action) || action.kind === 'promote-and-reinforce' || (row.source === 'MANUAL' && (row.importance ?? 0) > target.importance)
+  )
+  const subjects = restated ? subjectsOfDigests([target]) : new Set<string>()
+  const result = await whileDigestsChange((owe) => {
+    owe(row.characterId, subjects)
+    return applyAction(...args)
+  })
+  if (subjects.size > 0) {
+    // Never throws. A file that failed stays owed.
+    const { mirrorCommonplaceForSubjects } = await import('../commonplace-mirror')
+    const written = await mirrorCommonplaceForSubjects(row.characterId, subjects)
+    log.debug('Refreshed the Commonplace file of a digest that took a memory in', { characterId: row.characterId, action: action.kind, written })
+  }
+  return result
 }
 
 /**

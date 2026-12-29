@@ -57,19 +57,18 @@ describe('Send Date Parser', () => {
         expect(result.getTime()).toBe(timestamp);
       });
 
-      it('should parse zero timestamp (epoch)', () => {
-        const timestamp = 0;
-        const result = parseSendDate(timestamp);
-
-        expect(result.getTime()).toBe(0);
-        expect(result.toISOString()).toBe('1970-01-01T00:00:00.000Z');
+      // No chat is that old: the number counts something else, or nothing at all.
+      it.each([0, 12, -86400000, 20231116, 946684799999, 99999999999])('L421: answers null for %p', (count) => {
+        expect(readSendDate(count)).toBeNull();
+        expect(readSendDate(String(count))).toBeNull();
       });
 
-      it('should parse negative timestamp (before epoch)', () => {
-        const timestamp = -86400000; // 1969-12-31
-        const result = parseSendDate(timestamp);
-
-        expect(result.getTime()).toBe(timestamp);
+      it('L421: reads ten digits as seconds, as a number and as text', () => {
+        expect(readSendDate(1700000000)).toEqual(new Date(1700000000000));
+        expect(readSendDate('1700000000')).toEqual(new Date(1700000000000));
+        expect(readSendDate(1700000000.5)).toEqual(new Date(1700000000500));
+        expect(readSendDate(1700000000000)).toEqual(new Date(1700000000000));
+        expect(readSendDate('1700000000000')).toEqual(new Date(1700000000000));
       });
     });
 

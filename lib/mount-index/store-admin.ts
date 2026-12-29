@@ -17,10 +17,12 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { publishRealtime } from '@/lib/realtime/bus';
+import { runDetached } from '@/lib/process/stoppable-runs';
 import { scaffoldCharacterMount } from '@/lib/characters/vault/scaffold';
 import { MountPointNameTakenError } from '@/lib/database/repositories/doc-mount-points.repository';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { backfillUploadBlobText } from './backfill-upload-blob-text';
 import { checkBasePathAvailability } from './base-path-availability';
 import { replaceDeletedBuiltInStore } from './built-in-stores';
 import { deriveMountCapabilities } from './capabilities';
@@ -314,6 +316,12 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
   // enabled changes take effect in the watcher; a rename does not concern it,
   // and a restart would drop the events it is holding.
   if (changesSettings) settleWatcher(id, 'update');
+  // While it was off, the pass over uploads and pictures left it out, and no
+  // scan reaches those. Behind the answer.
+  if (patch.enabled === true && !existing.enabled) {
+    logger.debug('The store was switched on; its uploads and pictures are looked at', { mountPointId: id });
+    runDetached('store-uploads-when-switched-on', () => backfillUploadBlobText({ mountPointId: id }));
+  }
 
   // A rename changes what every open store list, picker and document pane
   // shows; tell them to re-read. Nothing that points AT the store needs

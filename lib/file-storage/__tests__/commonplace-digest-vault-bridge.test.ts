@@ -114,6 +114,16 @@ describe('writeCommonplaceDigestsToVault', () => {
     expect(mockWrite).not.toHaveBeenCalled()
   })
 
+  it('counts a file that it found and could not remove as failed', async () => {
+    mockRead.mockImplementation(async (_mp, path) =>
+      path === 'Commonplace/Laura.md' ? '---\ntype: commonplace-digest\nsubjectCharacterId: "laura-1"\n---\n# Laura\n' : null,
+    )
+    // What the delete answers when the file's link could not be read.
+    mockDelete.mockResolvedValueOnce(false)
+    const result = await writeCommonplaceDigestsToVault({ ...input, files: [{ ...input.files[0], digests: [] }] })
+    expect(result).toMatchObject({ skipped: 1, failed: 1 })
+  })
+
   it('removes the file of a bucket whose last hot digest was deleted', async () => {
     mockRead.mockImplementation(async (_mp, path) =>
       path === 'Commonplace/Laura.md' ? '---\ntype: commonplace-digest\nsubjectCharacterId: "laura-1"\n---\n# Laura\n' : null,

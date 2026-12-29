@@ -31,12 +31,15 @@ import '../../../helpers/real-instance-mocks';
 import { randomUUID } from 'crypto';
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { flushPendingWrites, getChildRepositoriesProxy, runWithJobScope } from '@/lib/background-jobs/child/child-repositories-proxy';
 import { handleEmbeddingReapplyProfile } from '@/lib/background-jobs/handlers/embedding-reapply-profile';
 import { handleEmbeddingRefit } from '@/lib/background-jobs/handlers/embedding-refit';
 import { handleEmbeddingReindexAll } from '@/lib/background-jobs/handlers/embedding-reindex';
+import { applyWritesUnsafe } from '@/lib/background-jobs/host/job-dispatcher';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
-import { getRepositories } from '@/lib/repositories/factory';
-import type { BackgroundJobStatus, BackgroundJobType } from '@/lib/schemas/types';
+import { syncHelpDocs } from '@/lib/help/help-doc-sync';
+import { getRepositories, provideChildRepositories, _resetRepositoriesForTesting } from '@/lib/repositories/factory';
+import type { BackgroundJob, BackgroundJobStatus, BackgroundJobType } from '@/lib/schemas/types';
 import { POST as embeddingProfilePost } from '@/server/routes/v1/embedding-profiles/[id]/route';
 import { POST as memoriesPost } from '@/server/routes/v1/memories/route';
 import { POST as systemJobsPost } from '@/server/routes/v1/system/jobs/route';
@@ -45,6 +48,7 @@ let instance: RealInstance;
 const jobs = () => getRepositories().backgroundJobs;
 
 beforeAll(async () => {
+  provideChildRepositories(getChildRepositoriesProxy);
   instance = await startRealInstance('qt-starting-over');
   await getRepositories().connections.create({
     name: 'Desk', provider: 'OPENAI', modelName: 'm', parameters: {}, tags: [], isCheap: true,
@@ -178,6 +182,165 @@ describe('a full re-embedding', () => {
     await handleEmbeddingReindexAll(await reindexOf(profileId, 'mismatched-dim'));
 
     expect(await isThere(older)).toBe(true);
+  });
+
+  describe('in the job child, whose writes land after its reads (L422)', () => {
+    const makeStore = async () => (await getRepositories().docMountPoints.create({
+      name: `Shelf ${randomUUID()}`, basePath: '', mountType: 'database', storeType: 'documents', includePatterns: [], excludePatterns: [],
+      enabled: true, lastScannedAt: null, scanStatus: 'idle', lastScanError: null, conversionStatus: 'idle', conversionError: null,
+      fileCount: 0, chunkCount: 0, totalSizeBytes: 0,
+    } as never)).id;
+    const storeChunk = async (mountPointId: string, name: string) => {
+      const { link } = (await getRepositories().docMountFileLinks.linkDocumentContent({
+        mountPointId, relativePath: name, fileName: name, folderId: null, fileType: 'markdown',
+        content: `The ${name} is dry.`, contentSha256: randomUUID().replace(/-/g, '').repeat(2),
+        plainTextLength: 20, fileSizeBytes: 20, lastModified: new Date().toISOString(),
+      } as never)) as { link: { id: string } };
+      await getRepositories().docMountChunks.replaceForLink(link.id, mountPointId, [{ chunkIndex: 0, content: 'The hold is dry.', tokenCount: 5, headingContext: null }]);
+      return (await getRepositories().docMountChunks.findUnembeddedByMountPointId(mountPointId)).find(chunk => chunk.linkId === link.id)!.id;
+    };
+    const conversationChunk = async (chatId: string, interchangeIndex: number) => (await getRepositories().conversationChunks.upsert({
+      chatId, interchangeIndex, content: 'We counted the lamps.', participantNames: [], messageIds: [randomUUID()],
+    } as never)).id;
+    const embeds = (entityType: string, entityId: string, profileId: string, status: BackgroundJobStatus = 'PENDING') =>
+      jobIn(status, 'EMBEDDING_GENERATE', { entityType, entityId, profileId });
+    /** The embedding jobs that wait for one row. */
+    const jobsFor = async (entityId: string) => (await jobs().findAbsorbers('EMBEDDING_GENERATE', ['PENDING', 'HELD'], { payloadField: 'entityId', payloadValue: entityId }));
+
+    /** Run the handler as the child does, `meanwhile` between its last read and the commit. */
+    async function reindexInChild(job: BackgroundJob, meanwhile: () => Promise<void>) {
+      process.env.QUILLTAP_JOB_CHILD = '1';
+      _resetRepositoriesForTesting();
+      let writes;
+      try {
+        writes = await runWithJobScope(job.id, async () => {
+          await handleEmbeddingReindexAll(job);
+          return flushPendingWrites();
+        });
+      } finally {
+        delete process.env.QUILLTAP_JOB_CHILD;
+        _resetRepositoriesForTesting();
+      }
+      await meanwhile();
+      await applyWritesUnsafe(job.id, structuredClone(writes), 'EMBEDDING_REINDEX_ALL');
+    }
+
+    it('leaves the jobs queued for rows it did not read, and clears those from before it', async () => {
+      const profileId = await newProfile();
+      const store = await makeStore();
+      const chatId = (await getRepositories().chats.create({ title: 'The long watch', participants: [] } as never)).id;
+      const superseded = await Promise.all((['PENDING', 'FAILED', 'PAUSED', 'HELD', 'PROCESSING'] as const)
+        .map(status => embeds('MEMORY', randomUUID(), profileId, status)));
+      for (const id of superseded) createdAt(id, -5);
+      const added: string[] = [];
+
+      await reindexInChild(await reindexOf(profileId), async () => {
+        const chunk = await storeChunk(store, 'hold.md');
+        const talk = await conversationChunk(chatId, 0);
+        added.push(await embeds('MOUNT_CHUNK', chunk, profileId), await embeds('CONVERSATION_CHUNK', talk, profileId));
+      });
+
+      for (const id of added) expect(await isThere(id)).toBe(true);
+      for (const id of superseded) expect(await isThere(id)).toBe(false);
+    });
+
+    it('leaves a row queued while the job waited one job, whether or not it was read', async () => {
+      const profileId = await newProfile();
+      const store = await makeStore();
+      const job = await reindexOf(profileId);
+      createdAt(job.id, -1);
+      const read = await storeChunk(store, 'deck.md');
+      await embeds('MOUNT_CHUNK', read, profileId);
+      // Of a memory whose row the job's reads do not find.
+      const unread = randomUUID();
+      await embeds('MEMORY', unread, profileId);
+
+      await reindexInChild((await jobs().findById(job.id))!, async () => {});
+
+      expect(await jobsFor(read)).toHaveLength(1);
+      expect(await jobsFor(unread)).toHaveLength(1);
+    });
+
+    it('clears what a re-embedding for the profile before it queued after this one was asked for', async () => {
+      const replaced = await newProfile();
+      const profileId = await newProfile();
+      const job = await reindexOf(profileId);
+      const late = await embeds('MEMORY', randomUUID(), replaced);
+      createdAt(late, 5);
+
+      await reindexInChild(job, async () => {});
+
+      expect(await isThere(late)).toBe(false);
+    });
+
+    it.each(['all', 'mismatched-dim'] as const)('changes nothing when another profile became the default before it committed (%s)', async scope => {
+      const replaced = await newProfile();
+      await getRepositories().embeddingProfiles.update(replaced, { dimensions: 8 } as never);
+      const store = await makeStore();
+      const read = await storeChunk(store, 'keel.md');
+      const job = await reindexOf(replaced, scope);
+      let current = '';
+      const newer: string[] = [];
+
+      // The re-embedding for the new default was quicker, and queued the row that this one read as well.
+      await reindexInChild(job, async () => {
+        current = await newProfile();
+        newer.push(await embeds('MOUNT_CHUNK', read, current), await embeds('MEMORY', randomUUID(), current));
+      }).catch(() => undefined);
+
+      for (const id of newer) expect(await isThere(id)).toBe(true);
+      expect((await jobsFor(read)).map(({ payload }) => (payload as { profileId: string }).profileId)).toEqual([current]);
+      // Its next attempt finds that it is not wanted, and ends.
+      await reindexInChild(job, async () => {});
+      expect((await jobs().findAbsorbers('EMBEDDING_GENERATE', ['PENDING', 'HELD'])).map(one => one.id).sort()).toEqual([...newer].sort());
+    });
+
+    it('marks as pending what it embeds again, and not what was added and embedded meanwhile', async () => {
+      const profileId = await newProfile();
+      const { embeddingStatus, memories } = getRepositories();
+      const old = (await memories.create({
+        characterId: randomUUID(), content: 'The kettle is on the hob.', summary: 'A kettle', keywords: [], tags: [],
+        importance: 0.5, source: 'MANUAL', reinforcementCount: 1, relatedMemoryIds: [], reinforcedImportance: 0.5,
+      } as never)).id;
+      const added = randomUUID();
+      const statusOf = (entityId: string) =>
+        getRawDatabase()!.prepare('SELECT status FROM embedding_status WHERE "entityId" = ?').get(entityId);
+      await embeddingStatus.markAsEmbedded('MEMORY', old, profileId);
+      getRawDatabase()!.prepare('UPDATE embedding_status SET "updatedAt" = ? WHERE "entityId" = ?')
+        .run(new Date(Date.now() - 300_000).toISOString(), old);
+
+      await reindexInChild(await reindexOf(profileId), async () => {
+        await embeddingStatus.markAsEmbedded('MEMORY', added, profileId);
+      });
+
+      expect([statusOf(old), statusOf(added)]).toEqual([{ status: 'PENDING' }, { status: 'EMBEDDED' }]);
+    });
+
+    it('clears the vectors of the help pages it read, and not those of a page added meanwhile', async () => {
+      const profileId = await newProfile();
+      const { helpDocs, helpDocChunks } = getRepositories();
+      const embeddedPage = async (path: string) => {
+        const page = await helpDocs.create({ title: 'Signals', path, url: '/signals', content: 'Two short, one long.', contentHash: randomUUID() } as never);
+        await helpDocs.updateEmbedding(page.id, new Float32Array([1, 0]));
+        await helpDocChunks.replaceForDoc(page.id, [{ chunkIndex: 0, heading: null, content: 'Two short, one long.' }]);
+        await helpDocChunks.updateEmbedding((await helpDocChunks.findByDocId(page.id))[0].id, new Float32Array([1, 0]));
+        return page.id;
+      };
+      const vectorsOf = async (id: string) =>
+        [(await helpDocs.findById(id))?.embedding?.length ?? 0, (await helpDocChunks.findByDocId(id))[0]?.embedding?.length ?? 0];
+      // The re-embedding puts the pages in first, and removes one that no file is behind.
+      await syncHelpDocs();
+      const known = (await helpDocs.findAll())[0].id;
+      await helpDocs.updateEmbedding(known, new Float32Array([1, 0]));
+      await helpDocChunks.updateEmbedding((await helpDocChunks.findByDocId(known))[0].id, new Float32Array([1, 0]));
+      expect(await vectorsOf(known)).toEqual([2, 2]);
+      let added = '';
+
+      await reindexInChild(await reindexOf(profileId), async () => { added = await embeddedPage(`help/${randomUUID()}.md`); });
+
+      expect(await vectorsOf(known)).toEqual([0, 0]);
+      expect(await vectorsOf(added)).toEqual([2, 2]);
+    });
   });
 
   describe('for a profile that is no longer the default (L364)', () => {

@@ -1024,11 +1024,14 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
    * All in one transaction, so a large list is the caller's to split. Answers how
    * many rows changed, and the subjects that a digest was given back, because
    * copies are made of these fields: called only by `restoreStrippedMemories`
-   * (`lib/memory/restore-stripped.ts`), which sees to them. Parent process only.
+   * (`lib/memory/restore-stripped.ts`), which sees to them. `beforeCommit` is
+   * called in the transaction when a digest was given a subject back, to record
+   * that its file is owed; when it throws, nothing is written. Parent process only.
    */
   async restoreStrippedFields(
     characterId: string,
     bundled: readonly Partial<Memory>[],
+    beforeCommit: (digestSubjects: ReadonlySet<string>) => void,
   ): Promise<{ changed: number; digestSubjects: string[] }> {
     return this.safeWrite(
       async () => {
@@ -1062,6 +1065,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
             written++;
             if (row.source === 'CONSOLIDATED' && subject && !row.aboutCharacterId) digestSubjects.add(subject);
           }
+          if (digestSubjects.size > 0) beforeCommit(digestSubjects);
           return written;
         });
         logger.debug('Gave stripped memories their fields back', { characterId, bundled: bundled.length, changed, digestSubjects: digestSubjects.size });

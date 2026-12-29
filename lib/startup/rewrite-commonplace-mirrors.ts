@@ -22,6 +22,10 @@
  * written everything, starts the pass again
  * ({@link rewriteCommonplaceMirrorsAfterRestore}). Passes run one at a time.
  *
+ * Every start, and each pass a restore starts, first writes the files that are
+ * owed since a digest changed (`lib/memory/commonplace-owed.ts`), whatever the
+ * flag says.
+ *
  * @module startup/rewrite-commonplace-mirrors
  */
 
@@ -34,6 +38,7 @@ import {
   type RawInstanceSettingRow,
 } from '@/lib/instance-settings/raw-sync';
 import { rewriteCommonplaceMirror } from '@/lib/memory/commonplace-mirror';
+import { COMMONPLACE_FILES_OWED, owedCommonplaceFiles } from '@/lib/memory/commonplace-owed';
 import { runDetached, throwIfRunStopped } from '@/lib/process/stoppable-runs';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { processSingleton } from '@/lib/utils/process-singleton';
@@ -57,13 +62,15 @@ export interface CommonplaceMirrorRewriteResult {
 /**
  * After a restore: the flag speaks for the vault files the instance had, not
  * for the ones the archive just brought. Unless the archive says its own were
- * already rewritten, clear it, so the pass is due again. Answers whether it was
- * cleared.
+ * already rewritten and none was owed, clear it, so the pass is due again.
+ * Answers whether it was cleared.
  *
  * @throws when the flag cannot be deleted.
  */
 export function requireCommonplaceMirrorRewrite(archivedSettings: readonly RawInstanceSettingRow[]): boolean {
-  if (archivedSettings.some((row) => row.key === FLAG_KEY && row.value === 'true')) {
+  // A restore as new data does not take the list, so the pass has to do for it.
+  const owed = archivedSettings.some((row) => row.key === COMMONPLACE_FILES_OWED && row.value !== '[]');
+  if (!owed && archivedSettings.some((row) => row.key === FLAG_KEY && row.value === 'true')) {
     logger.debug('The restored Commonplace mirrors were already rewritten where they came from');
     return false;
   }
@@ -85,12 +92,30 @@ export function rewriteCommonplaceMirrorsAfterRestore(): void {
 }
 
 /**
- * The pass, after any pass already running has finished.
+ * The owed files and then the pass, after any pass already running has finished.
  *
- * @throws when the flag or the digests cannot be read; nothing is recorded, so the next start tries again.
+ * @throws when the list, the flag or the digests cannot be read; nothing is recorded, so the next start tries again.
  */
 export function rewriteCommonplaceMirrorsOnce(): Promise<CommonplaceMirrorRewriteResult> {
-  return onePassAtATime('instance', runPass);
+  return onePassAtATime('instance', async () => {
+    await writeOwedFiles();
+    return runPass();
+  });
+}
+
+/** What could not be written stays on the list, for the next start. */
+async function writeOwedFiles(): Promise<void> {
+  const owed = owedCommonplaceFiles();
+  if (owed.size === 0) return;
+  const result = { holders: owed.size, written: 0, failed: 0 };
+  for (const [holderId, subjects] of owed) {
+    throwIfRunStopped();
+    const { written, failed } = await rewriteCommonplaceMirror(holderId, subjects);
+    result.written += written;
+    result.failed += failed;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  logger.info('Wrote the Commonplace files that were owed', result);
 }
 
 async function runPass(): Promise<CommonplaceMirrorRewriteResult> {

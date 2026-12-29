@@ -159,20 +159,20 @@ describe('HelpDocChunksRepository', () => {
     })
   })
 
-  describe('clearAllEmbeddings', () => {
-    it('nulls the column across every row without touching the chunk text', async () => {
+  describe('clearEmbeddingsForDocs', () => {
+    it('nulls the column in the rows of these documents without touching the chunk text', async () => {
       const { repo, inner } = makeRepo()
       inner.updateMany.mockResolvedValue(7)
 
-      await expect(repo.clearAllEmbeddings()).resolves.toBe(7)
-      expect(inner.updateMany).toHaveBeenCalledWith({}, { embedding: null })
+      await expect(repo.clearEmbeddingsForDocs(['d'])).resolves.toBe(7)
+      expect(inner.updateMany).toHaveBeenCalledWith({ docId: { $in: ['d'] } }, { embedding: null })
     })
 
     it('reports zero rather than throwing when the sweep fails', async () => {
       const { repo, inner } = makeRepo()
       inner.updateMany.mockRejectedValue(new Error('database is locked'))
 
-      await expect(repo.clearAllEmbeddings()).resolves.toBe(0)
+      await expect(repo.clearEmbeddingsForDocs(['d'])).resolves.toBe(0)
     })
   })
 

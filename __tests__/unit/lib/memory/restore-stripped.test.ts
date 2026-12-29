@@ -7,12 +7,12 @@
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
 jest.mock('@/lib/memory/recall/archive', () => ({ invalidateFrozenArchive: jest.fn() }))
-jest.mock('@/lib/memory/commonplace-mirror', () => ({ mirrorCommonplaceForSubjects: jest.fn() }))
+jest.mock('@/lib/memory/commonplace-mirror', () => ({ rewriteCommonplaceMirror: jest.fn() }))
 
 import { getRepositories } from '@/lib/repositories/factory'
 import { publishRealtime } from '@/lib/realtime/bus'
 import { invalidateFrozenArchive } from '@/lib/memory/recall/archive'
-import { mirrorCommonplaceForSubjects } from '@/lib/memory/commonplace-mirror'
+import { rewriteCommonplaceMirror } from '@/lib/memory/commonplace-mirror'
 import { restoreStrippedMemories } from '@/lib/memory/restore-stripped'
 
 const restoreStrippedFields = jest.fn()
@@ -21,7 +21,7 @@ const bundled = Array.from({ length: 501 }, (_, i) => ({ id: `m-${i}` }))
 beforeEach(() => {
   restoreStrippedFields.mockReset()
   jest.mocked(getRepositories).mockReturnValue({ memories: { restoreStrippedFields } } as never)
-  jest.mocked(mirrorCommonplaceForSubjects).mockReset().mockResolvedValue(1)
+  jest.mocked(rewriteCommonplaceMirror).mockReset().mockResolvedValue({ written: 1, failed: 0 })
   jest.mocked(publishRealtime).mockClear()
   jest.mocked(invalidateFrozenArchive).mockClear()
 })
@@ -31,7 +31,7 @@ it('announces the rows written before a batch failed, and fails', async () => {
   await expect(restoreStrippedMemories('holder', bundled)).rejects.toThrow('disk I/O error')
   expect(invalidateFrozenArchive).toHaveBeenCalledWith('holder')
   expect(publishRealtime).toHaveBeenCalledTimes(1)
-  expect(jest.mocked(mirrorCommonplaceForSubjects).mock.calls.map(([holder, subjects]) => [holder, [...subjects]])).toEqual([['holder', ['about']]])
+  expect(jest.mocked(rewriteCommonplaceMirror).mock.calls.map(([holder, subjects]) => [holder, [...subjects]])).toEqual([['holder', ['about']]])
 })
 
 it('announces nothing when no row changed', async () => {

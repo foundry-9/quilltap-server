@@ -7,6 +7,7 @@
  * @module import/quilltap-import/import-entities
  */
 
+import { subjectsOfDigests, whileDigestsChange } from '@/lib/memory/commonplace-owed';
 import { takeBundleCursors, restoreBundleCursors } from '@/lib/memory/extraction/cursor-bundle';
 import { randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
@@ -755,7 +756,12 @@ export async function importMemories(
           ? remapImportedMessageId(idMaps, memory.chatId, memory.sourceMessageId)
           : memory.sourceMessageId,
       };
-      const created = await repos.memories.create(payload, createOptions);
+      // The holder's Commonplace files may not be in the bundle: the next start
+      // writes the ones that differ. By then the vaults of the bundle are in.
+      const created = await whileDigestsChange((owe) => {
+        owe(newCharacterId, subjectsOfDigests([payload]));
+        return repos.memories.create(payload, createOptions);
+      });
       createdIds.push({ id: created.id, characterId: newCharacterId });
       moduleLogger.debug('Imported memory', {
         memoryId: created.id,

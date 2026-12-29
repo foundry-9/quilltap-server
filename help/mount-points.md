@@ -64,7 +64,7 @@ The buttons on a card are **Scan**, **Convert** (or **Deconvert**, on a database
 
 Click the pencil on a card, or click **Edit** on a store's own page. The dialog changes only the fields you change, so renaming a disabled store leaves it disabled.
 
-- **Enabled**: turn this off and the store is not scanned or searched. Your files are not touched. While it is off, you and your characters cannot add, change, move or delete files in it from the Scriptorium, with the document tools or with the `quilltap stores` commands. Quilltap still keeps its own records there, such as a character's files in that character's vault, pictures it generates and files you attach to a chat.
+- **Enabled**: turn this off and the store is not scanned or searched. Your files are not touched. While it is off, you and your characters cannot add, change, move or delete files in it from the Scriptorium, with the document tools or with the `quilltap stores` commands. Quilltap still keeps its own records there, such as a character's files in that character's vault, pictures it generates and files you attach to a chat. When you turn it on again, Quilltap indexes any uploaded files and kept pictures that are not searchable yet, in the background. For other files that changed in the meantime, click **Scan** on the store's card.
 - **Include Patterns** and **Exclude Patterns**: empty a field to clear its patterns.
 - **Name**, **Contents** and **Path** work as when you add a store. A character's own vault keeps its name, its **Character** classification and its database storage. To rename the vault, rename the character.
 - **Type**: a store that reads a folder can be switched between **Filesystem** and **Obsidian** here. A database-backed store shows a note in place of the choices.
