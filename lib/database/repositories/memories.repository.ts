@@ -1681,7 +1681,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     return this.safeWrite(
       async () => {
         if (planned.length === 0) return [];
-        const moved = runAtomicallyOnMainDb('Memory demotion', (db) => db.prepare(
+        const moved = unitOfWork('main', 'Memory demotion', ({ db }) => db.prepare(
           `UPDATE "memories" SET "tier" = 'cold', "updatedAt" = ?
              FROM json_each(?) AS "planned"
             WHERE "memories"."id" = json_extract("planned"."value", '$.id')
