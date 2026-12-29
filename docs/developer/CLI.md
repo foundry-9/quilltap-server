@@ -458,13 +458,15 @@ is ambiguous or is `self`, `project` or `general`); the CLI has no `qtap-uri.js`
 argument is resolved by `findStore(db, spec)` (`db-helpers.js`), which loads `doc_mount_points`,
 reports two stores whose names fold alike under `foldStoreName` as ambiguous, and otherwise returns
 `matchStoreRef`'s answer (name, then id, then a former name); the `docs` verbs and `sync` call it,
-and nothing in the CLI matches a store name in SQL. The previews, `stores ls`, `stores tree` and
-`stores write` clean a typed store path through `cleanStorePath` (`docs-commands.js`), and nothing
-in the CLI tidies one by hand: it runs the server's `normaliseRelativePath`
-(`lib/mount-index/relative-path.ts`) and turns `INVALID_PATH` into a usage error (exit 2) in the
-server's words (#1034). `stores read` looks its path up as typed. `maintenance` takes its windows
-from `retention-windows.ts`, and `status` reads the stale-chat window from the `dataRetention`
-setting with `staleChatDaysFromSetting`.
+and nothing in the CLI matches a store name in SQL. The previews, `stores ls`, `stores tree`,
+`stores read` and `stores write` clean a typed store path through `cleanStorePath`
+(`docs-commands.js`), and nothing in the CLI tidies one by hand: it runs the server's
+`normaliseRelativePath` (`lib/mount-index/relative-path.ts`) and turns `INVALID_PATH` into a usage
+error (exit 2) in the server's words (#1034). Path equality and folder membership in the CLI's SQL
+come from `store-path-sql.ts` through the core bundle, so letter case (A to Z) does not matter and
+`_` and `%` in a folder name are literal. `maintenance` takes its windows from
+`retention-windows.ts`, and `status` reads the stale-chat window from the `dataRetention` setting
+with `staleChatDaysFromSetting`.
 
 And it decides which instance. `resolveInstanceRoot` (`lib/paths/instance-root.ts`) takes everything
 about the process as arguments (flags, `fallbacks`, the environment, the home folder, the platform,

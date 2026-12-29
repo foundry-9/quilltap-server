@@ -531,15 +531,16 @@ async function handleFiles(flags, id) {
     const mount = requireMount(db, id);
     let rows;
     if (flags.folder) {
-      const prefix = flags.folder.replace(/\/+$/, '') + '/';
+      const { pathInside, pathInsideArg } = cliCore();
+      const folder = flags.folder.replace(/\/+$/, '');
       rows = db.prepare(`
         SELECT l.relativePath, f.fileType, ${LINK_SOURCE_SQL}, f.fileSizeBytes,
                l.chunkCount, l.conversionStatus
         FROM doc_mount_file_links l
         JOIN doc_mount_files f ON f.id = l.fileId
-        WHERE l.mountPointId = ? AND l.relativePath LIKE ?
+        WHERE l.mountPointId = ? AND ${pathInside('l.relativePath')}
         ORDER BY l.relativePath
-      `).all(mount.id, prefix + '%');
+      `).all(mount.id, pathInsideArg(folder));
     } else {
       rows = db.prepare(`
         SELECT l.relativePath, f.fileType, ${LINK_SOURCE_SQL}, f.fileSizeBytes,
@@ -645,42 +646,67 @@ function lsFileColumns(db) {
 `;
 }
 
-function resolveLsTarget(db, mountId, normalizedPath) {
+/**
+ * What a store's index holds at a path. A file and a folder may have names
+ * that differ only in letter case; `prefer` says which one the caller means.
+ * - `file`: `write`, `delete` and `copy`. The server looks for a file, in any
+ *   letter case, and no folder stands in its way.
+ * - `spelling`: `ls`, `tree`, and `rmdir` on disk. The one spelled exactly as
+ *   typed; the file when both or neither are.
+ * - `folder`: `rmdir` in a database-backed store. The server looks for a folder
+ *   row, in any letter case, and never at files. Without one, as `spelling`.
+ */
+function resolveLsTarget(db, mountId, normalizedPath, prefer) {
   if (!normalizedPath) return { kind: 'root', path: '' };
+  const { pathEquals, pathInside, pathInsideArg } = cliCore();
 
-  // Exact file match wins — handles the single-file display mode.
   const file = db.prepare(`
     SELECT ${lsFileColumns(db)}
     FROM doc_mount_file_links l
     JOIN doc_mount_files f ON f.id = l.fileId
-    WHERE l.mountPointId = ? AND l.relativePath = ?
+    WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}
   `).get(mountId, normalizedPath);
-  if (file) return { kind: 'file', file };
+  if (file && prefer === 'file') return { kind: 'file', file };
 
-  // Explicit folder row.
-  const folder = db.prepare(
+  // Explicit folder row. Of two that differ only in letter case, the one
+  // spelled as typed, which is the one the server takes.
+  const row = db.prepare(
     `SELECT id, name, path, parentId, createdAt, updatedAt
-     FROM doc_mount_folders WHERE mountPointId = ? AND path = ?`
-  ).get(mountId, normalizedPath);
-  if (folder) return { kind: 'folder', folder, path: normalizedPath };
+     FROM doc_mount_folders WHERE mountPointId = ? AND ${pathEquals('path')}
+     ORDER BY (path COLLATE BINARY = ?) DESC LIMIT 1`
+  ).get(mountId, normalizedPath, normalizedPath);
+  const folder = row && { kind: 'folder', folder: row, path: row.path };
+  if (folder && prefer === 'folder') return folder;
+
+  if (file && file.relativePath === normalizedPath) return { kind: 'file', file };
+  if (folder && (!file || folder.path === normalizedPath)) return folder;
 
   // Implicit folder — files or subfolders live under this path even though
   // no doc_mount_folders row exists for it (or the folderId on links is
-  // null due to upstream drift). Mirrors how `docs files --folder` matches.
-  const hasFiles = db.prepare(`
-    SELECT 1 FROM doc_mount_file_links
-    WHERE mountPointId = ? AND relativePath LIKE ? LIMIT 1
-  `).get(mountId, normalizedPath + '/%');
-  const hasFolders = db.prepare(`
-    SELECT 1 FROM doc_mount_folders
-    WHERE mountPointId = ? AND path LIKE ? LIMIT 1
-  `).get(mountId, normalizedPath + '/%');
-  if (hasFiles || hasFolders) return { kind: 'folder', folder: null, path: normalizedPath };
+  // null due to upstream drift). `asTyped`: one of them spells the folder
+  // exactly as typed.
+  const typedPrefix = `${normalizedPath}/`;
+  const fileInside = db.prepare(`
+    SELECT instr(relativePath, ?) = 1 AS asTyped FROM doc_mount_file_links
+    WHERE mountPointId = ? AND ${pathInside('relativePath')}
+    ORDER BY asTyped DESC LIMIT 1
+  `).get(typedPrefix, mountId, pathInsideArg(normalizedPath));
+  const folderInside = db.prepare(`
+    SELECT instr(path, ?) = 1 AS asTyped FROM doc_mount_folders
+    WHERE mountPointId = ? AND ${pathInside('path')}
+    ORDER BY asTyped DESC LIMIT 1
+  `).get(typedPrefix, mountId, pathInsideArg(normalizedPath));
+
+  // Here a file matches only without regard to letter case.
+  if (file && !fileInside?.asTyped && !folderInside?.asTyped) return { kind: 'file', file };
+  if (folder) return folder;
+  if (fileInside || folderInside) return { kind: 'folder', folder: null, path: normalizedPath };
 
   return { kind: 'none' };
 }
 
 function fetchLsRows(db, mountId, parentPath) {
+  const { pathDirectlyIn, pathDirectlyInArgs } = cliCore();
   // parentPath: '' = mount root, else "Knowledge" or "foo/bar" etc.
   // We filter by path-prefix rather than folderId / parentId so we stay
   // honest about what the filesystem (or docs read/files) actually sees,
@@ -697,10 +723,9 @@ function fetchLsRows(db, mountId, parentPath) {
         SELECT id, name, path, createdAt, updatedAt
         FROM doc_mount_folders
         WHERE mountPointId = ?
-          AND path LIKE ?
-          AND path NOT LIKE ?
+          AND ${pathDirectlyIn('path')}
         ORDER BY name COLLATE NOCASE
-      `).all(mountId, parentPath + '/%', parentPath + '/%/%');
+      `).all(mountId, ...pathDirectlyInArgs(parentPath));
 
   const files = parentPath === ''
     ? db.prepare(`
@@ -716,10 +741,9 @@ function fetchLsRows(db, mountId, parentPath) {
         FROM doc_mount_file_links l
         JOIN doc_mount_files f ON f.id = l.fileId
         WHERE l.mountPointId = ?
-          AND l.relativePath LIKE ?
-          AND l.relativePath NOT LIKE ?
+          AND ${pathDirectlyIn('l.relativePath')}
         ORDER BY l.fileName COLLATE NOCASE
-      `).all(mountId, parentPath + '/%', parentPath + '/%/%');
+      `).all(mountId, ...pathDirectlyInArgs(parentPath));
 
   return { folders, files };
 }
@@ -790,16 +814,16 @@ async function handleLs(flags, mountSpec, rawPath) {
     let allFilesByFolder = {};
 
     if (flags.recursive) {
+      const { pathInside, pathInsideArg } = cliCore();
       // Recursive mode: fetch all files under the path prefix
-      const prefix = normalizedPath ? normalizedPath.replace(/\/+$/, '') + '/' : '';
       const allFiles = normalizedPath
         ? db.prepare(`
             SELECT ${lsFileColumns(db)}
             FROM doc_mount_file_links l
             JOIN doc_mount_files f ON f.id = l.fileId
-            WHERE l.mountPointId = ? AND l.relativePath LIKE ?
+            WHERE l.mountPointId = ? AND ${pathInside('l.relativePath')}
             ORDER BY l.relativePath
-          `).all(mount.id, prefix + '%')
+          `).all(mount.id, pathInsideArg(normalizedPath))
         : db.prepare(`
             SELECT ${lsFileColumns(db)}
             FROM doc_mount_file_links l
@@ -818,7 +842,7 @@ async function handleLs(flags, mountSpec, rawPath) {
       files = allFiles;
     } else {
       // Non-recursive: single folder listing
-      const target = resolveLsTarget(db, mount.id, normalizedPath);
+      const target = resolveLsTarget(db, mount.id, normalizedPath, 'spelling');
 
       if (target.kind === 'none') {
         throw new CliError('NOT_FOUND', `No file or folder at "${normalizedPath || '/'}" in mount ${mount.name}`);
@@ -1019,6 +1043,7 @@ async function handleLs(flags, mountSpec, rawPath) {
 // ----------------------------------------------------------------------------
 
 function buildFolderTree(db, mountId, startPath, maxDepth) {
+  const { pathDirectlyIn, pathDirectlyInArgs } = cliCore();
   // Build a folder/file tree starting from startPath
   const tree = { name: startPath || '', type: 'folder', children: [] };
 
@@ -1031,12 +1056,12 @@ function buildFolderTree(db, mountId, startPath, maxDepth) {
          WHERE mountPointId = ? AND path NOT LIKE '%/%'
          ORDER BY name COLLATE NOCASE`
       : `SELECT id, name, path FROM doc_mount_folders
-         WHERE mountPointId = ? AND path LIKE ? AND path NOT LIKE ?
+         WHERE mountPointId = ? AND ${pathDirectlyIn('path')}
          ORDER BY name COLLATE NOCASE`;
 
     const folders = parentPath === ''
       ? db.prepare(folderQuery).all(mountId)
-      : db.prepare(folderQuery).all(mountId, parentPath + '/%', parentPath + '/%/%');
+      : db.prepare(folderQuery).all(mountId, ...pathDirectlyInArgs(parentPath));
 
     // Get immediate child files
     const fileQuery = parentPath === ''
@@ -1048,12 +1073,12 @@ function buildFolderTree(db, mountId, startPath, maxDepth) {
       : `SELECT fileName, relativePath, fileSizeBytes, chunkCount, extractedText
          FROM doc_mount_file_links l
          JOIN doc_mount_files f ON f.id = l.fileId
-         WHERE l.mountPointId = ? AND l.relativePath LIKE ? AND l.relativePath NOT LIKE ?
+         WHERE l.mountPointId = ? AND ${pathDirectlyIn('l.relativePath')}
          ORDER BY fileName COLLATE NOCASE`;
 
     const files = parentPath === ''
       ? db.prepare(fileQuery).all(mountId)
-      : db.prepare(fileQuery).all(mountId, parentPath + '/%', parentPath + '/%/%');
+      : db.prepare(fileQuery).all(mountId, ...pathDirectlyInArgs(parentPath));
 
     // Add folders first (alphabetically)
     for (const folder of folders) {
@@ -1136,7 +1161,7 @@ async function handleTree(flags, mountSpec, rawPath) {
     const normalizedPath = cleanStorePath(rawPath, { allowRoot: true });
 
     // Validate the path exists
-    const target = resolveLsTarget(db, mount.id, normalizedPath);
+    const target = resolveLsTarget(db, mount.id, normalizedPath, 'spelling');
     if (target.kind === 'none') {
       throw new CliError('NOT_FOUND', `No file or folder at "${normalizedPath || '/'}" in mount ${mount.name}`);
     }
@@ -1211,6 +1236,7 @@ async function handleRead(flags, id, relativePath) {
   if (!id || !relativePath) {
     throw new CliUsageError('MISSING_ARGUMENT', 'Usage: quilltap stores read [--rendered] [--base64] <mount-id> <relativePath>');
   }
+  const cleanedPath = cleanStorePath(relativePath);
 
   // --base64: fetch raw bytes via the item route (server-required).
   if (flags.base64) {
@@ -1222,7 +1248,7 @@ async function handleRead(flags, id, relativePath) {
       db.close();
     }
     const client = await flags.server('always');
-    const body = await client.request('GET', fileItemPath(mount.id, relativePath) + '?encoding=base64', {
+    const body = await client.request('GET', fileItemPath(mount.id, cleanedPath) + '?encoding=base64', {
       why: whyServer('read --base64'),
       prefix: 'Read failed',
     });
@@ -1231,7 +1257,7 @@ async function handleRead(flags, id, relativePath) {
     if (!body || typeof body.content !== 'string') {
       throw new CliError('SERVER_ERROR', 'Read failed: server returned no content');
     }
-    if (out().json) return readRecord(mount, relativePath, { encoding: 'base64', content: body.content });
+    if (out().json) return readRecord(mount, cleanedPath, { encoding: 'base64', content: body.content });
     out().bytes(Buffer.from(body.content, 'base64'));
     return null;
   }
@@ -1241,29 +1267,31 @@ async function handleRead(flags, id, relativePath) {
     const mount = requireMount(db, id);
 
     if (flags.rendered) {
-      return readRendered(db, mount, relativePath);
+      return readRendered(db, mount, cleanedPath);
     }
-    return readRaw(db, mount, relativePath, flags);
+    return readRaw(db, mount, cleanedPath, flags);
   } finally {
     db.close();
   }
 }
 
 function readRaw(db, mount, relativePath, flags) {
+  const { pathEquals } = cliCore();
   const file = db.prepare(`
-    SELECT l.fileId, ${LINK_SOURCE_SQL}, f.fileType
+    SELECT l.fileId, l.relativePath, ${LINK_SOURCE_SQL}, f.fileType
     FROM doc_mount_file_links l
     JOIN doc_mount_files f ON f.id = l.fileId
-    WHERE l.mountPointId = ? AND l.relativePath = ?
+    WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}
   `).get(mount.id, relativePath);
 
   if (!file) {
     throw new CliError('NOT_FOUND', `No file at ${relativePath} in mount ${mount.name}`);
   }
 
-  ttyGuard(file.fileType, flags, relativePath);
+  const storedPath = file.relativePath;
+  ttyGuard(file.fileType, flags, storedPath);
   const isText = TEXT_FILE_TYPES.has(file.fileType);
-  const record = (content) => readRecord(mount, relativePath, {
+  const record = (content) => readRecord(mount, storedPath, {
     fileType: file.fileType,
     source: file.source,
     rendered: false,
@@ -1272,7 +1300,7 @@ function readRaw(db, mount, relativePath, flags) {
   });
 
   if (file.source === 'filesystem') {
-    const fullPath = path.join(mount.basePath, relativePath);
+    const fullPath = path.join(mount.basePath, storedPath);
     if (!fs.existsSync(fullPath)) {
       throw new CliError('NOT_FOUND', `File missing on disk: ${fullPath}`);
     }
@@ -1290,7 +1318,7 @@ function readRaw(db, mount, relativePath, flags) {
         `SELECT content FROM doc_mount_documents WHERE fileId = ?`
       ).get(file.fileId);
       if (!doc) {
-        throw new CliError('ERROR', `File row exists but no document content for ${relativePath}`);
+        throw new CliError('ERROR', `File row exists but no document content for ${storedPath}`);
       }
       if (out().json) return record(doc.content);
       out().write(doc.content);
@@ -1301,7 +1329,7 @@ function readRaw(db, mount, relativePath, flags) {
       `SELECT data FROM doc_mount_blobs WHERE fileId = ?`
     ).get(file.fileId);
     if (!blob) {
-      throw new CliError('ERROR', `File row exists but no blob bytes for ${relativePath}`);
+      throw new CliError('ERROR', `File row exists but no blob bytes for ${storedPath}`);
     }
     if (out().json) return record(blob.data);
     out().bytes(blob.data);
@@ -1312,22 +1340,24 @@ function readRaw(db, mount, relativePath, flags) {
 }
 
 function readRendered(db, mount, relativePath) {
+  const { pathEquals } = cliCore();
   // 1. Look up the link row (it carries extractedText now).
   const file = db.prepare(`
-    SELECT l.id AS linkId, l.fileId, l.extractedText,
+    SELECT l.id AS linkId, l.fileId, l.relativePath, l.extractedText,
            ${LINK_SOURCE_SQL}, f.fileType
     FROM doc_mount_file_links l
     JOIN doc_mount_files f ON f.id = l.fileId
-    WHERE l.mountPointId = ? AND l.relativePath = ?
+    WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}
   `).get(mount.id, relativePath);
 
   if (!file) {
     throw new CliError('NOT_FOUND', `No file at ${relativePath} in mount ${mount.name}`);
   }
 
+  const storedPath = file.relativePath;
   const emit = (text) => {
     if (out().json) {
-      return readRecord(mount, relativePath, {
+      return readRecord(mount, storedPath, {
         fileType: file.fileType,
         source: file.source,
         rendered: true,
@@ -1356,7 +1386,7 @@ function readRendered(db, mount, relativePath) {
 
   // 4. Plain-text filesystem files render to themselves.
   if (file.source === 'filesystem' && TEXT_FILE_TYPES.has(file.fileType)) {
-    const fullPath = path.join(mount.basePath, relativePath);
+    const fullPath = path.join(mount.basePath, storedPath);
     if (fs.existsSync(fullPath)) {
       return emit(fs.readFileSync(fullPath, 'utf8'));
     }
@@ -1369,7 +1399,7 @@ function readRendered(db, mount, relativePath) {
     ORDER BY chunkIndex
   `).all(file.linkId);
   if (chunks.length === 0) {
-    throw new CliError('NOT_FOUND', `No rendered text available for ${relativePath}. Run 'quilltap stores scan ${mount.id}' to extract and embed.`);
+    throw new CliError('NOT_FOUND', `No rendered text available for ${storedPath}. Run 'quilltap stores scan ${mount.id}' to extract and embed.`);
   }
   return emit(chunks.map(c => c.content).join('\n\n'));
 }
@@ -1734,24 +1764,32 @@ async function handleWrite(flags, positional) {
  * the preview a destructive verb shows before the guard asks (`delete`,
  * `rmdir`, `write --force`, `copy --force`); the server stays the judge of
  * what happens when it runs. The path is cleaned by the server's rule, and one
- * the server would refuse is a usage error.
+ * the server would refuse is a usage error. `prefer` is what the verb looks for
+ * there (`resolveLsTarget`).
  */
-function previewPath(db, mount, relativePath) {
+function previewPath(db, mount, relativePath, prefer) {
   const p = cleanStorePath(relativePath);
   const base = { store: mount.name, storeId: mount.id, path: p };
-  const target = resolveLsTarget(db, mount.id, p);
+  const target = resolveLsTarget(db, mount.id, p, prefer);
   if (target.kind === 'file') {
-    return { ...base, kind: 'file', sizeBytes: target.file.fileSizeBytes, sha256: target.file.sha256 };
+    return {
+      ...base,
+      path: target.file.relativePath ?? p,
+      kind: 'file',
+      sizeBytes: target.file.fileSizeBytes,
+      sha256: target.file.sha256,
+    };
   }
   if (target.kind === 'folder') {
-    const below = `${escapeLike(p)}/%`;
+    const folderPath = target.path;
+    const below = `${escapeLike(folderPath)}/%`;
     const files = db.prepare(
       "SELECT COUNT(*) AS n FROM doc_mount_file_links WHERE mountPointId = ? AND relativePath LIKE ? ESCAPE '\\'"
     ).get(mount.id, below).n;
     const folders = db.prepare(
       "SELECT COUNT(*) AS n FROM doc_mount_folders WHERE mountPointId = ? AND path LIKE ? ESCAPE '\\'"
     ).get(mount.id, below).n;
-    return { ...base, kind: 'folder', files, folders };
+    return { ...base, path: folderPath, kind: 'folder', files, folders };
   }
   return { ...base, kind: 'none' };
 }
@@ -1787,7 +1825,8 @@ function isGeneralStore({ dataDir, pepper }, mountId) {
 
 /**
  * Where a file sent to `relativePath` would land, offline: `target`
- * (previewPath's answer at the path the file would be stored under),
+ * (previewPath's answer at the path the file would be stored under; its `path`
+ * is a file's stored spelling, and otherwise the name the new file would get),
  * `requestedPath` when that is another name than the one asked for, and
  * `refused`, whether the server would turn it down for a file already there
  * (`inTheWay`), which `force` rules out.
@@ -1798,11 +1837,13 @@ function isGeneralStore({ dataDir, pepper }, mountId) {
 function planDestination(db, instance, mount, relativePath, { force, throughWriter, checkTyped }) {
   const asked = cleanStorePath(relativePath);
   const paths = throughWriter ? possibleStoredPaths(instance, mount, asked) : [asked];
-  const target = previewPath(db, mount, paths[0]);
-  const renamed = target.path !== asked;
+  const found = previewPath(db, mount, paths[0], 'file');
+  // A folder's stored spelling is not the name of the file about to be made.
+  const target = found.kind === 'file' ? found : { ...found, path: paths[0] };
+  const renamed = paths[0] !== asked;
   let inTheWay = null;
   if (!force) {
-    const looked = renamed && checkTyped ? [target, previewPath(db, mount, asked)] : [target];
+    const looked = renamed && checkTyped ? [target, previewPath(db, mount, asked, 'file')] : [target];
     inTheWay = looked.find((t) => t.kind === 'file') || null;
   }
   return {
@@ -1833,7 +1874,7 @@ function previewWrite(db, instance, mount, relativePath, flags) {
  * stores is another link to the same content, which keeps the name given.
  */
 function previewCopy(db, instance, sourceMount, destMount, destPath, flags) {
-  const overwrites = Boolean(flags.force) && previewPath(db, destMount, destPath).kind === 'file';
+  const overwrites = Boolean(flags.force) && previewPath(db, destMount, destPath, 'file').kind === 'file';
   return planDestination(db, instance, destMount, destPath, {
     force: flags.force,
     throughWriter: sourceMount.mountType !== 'database' || overwrites,
@@ -1920,7 +1961,7 @@ async function handleDelete(flags, positional) {
   let target;
   try {
     mount = requireMount(db, mountSpec);
-    target = previewPath(db, mount, relativePath);
+    target = previewPath(db, mount, relativePath, 'file');
   } finally {
     db.close();
   }
@@ -2018,7 +2059,7 @@ async function handleFileOp(flags, positional, action) {
     sourceMount = requireMount(db, srcMountSpec);
     destMount = requireMount(db, dstMountSpec);
     if (action === 'copy' && wantsGuard(flags)) {
-      source = previewPath(db, sourceMount, srcPath);
+      source = previewPath(db, sourceMount, srcPath, 'file');
       planned = previewCopy(db, { dataDir, pepper }, sourceMount, destMount, dstPath, flags);
     }
   } finally {
@@ -2129,7 +2170,7 @@ async function handleRmdir(flags, positional) {
   let target;
   try {
     mount = requireMount(db, mountSpec);
-    target = previewPath(db, mount, folderPath);
+    target = previewPath(db, mount, folderPath, mount.mountType === 'database' ? 'folder' : 'spelling');
   } finally {
     db.close();
   }

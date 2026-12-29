@@ -14,6 +14,7 @@
   "lib/database/repositories/fts-query.ts",
   "lib/database/repositories/fts-snippet.ts",
   "lib/database/repositories/like-escape.ts",
+  "lib/database/repositories/store-path-sql.ts",
   "lib/database/text-compression.ts",
   "lib/doc-edit/qtap-uri.ts",
   "lib/domain-error.ts",

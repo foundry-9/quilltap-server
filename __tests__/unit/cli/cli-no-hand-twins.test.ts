@@ -92,6 +92,20 @@ const TWINS: Twin[] = [
   // S15.P2: the list of theme registries is read and written by the server's
   // lib/themes/theme-files.ts, through the theme engine bundle.
   { phase: 'S15.P2', what: "the theme registry list named by hand (the theme engine's themeSourcesStore)", pattern: /\bsources\.json\b/, sample: "return path.join(getThemesDir(dataDir), 'sources.json');" },
+  // S16.P1: store path equality and folder membership in SQL come from
+  // store-path-sql.ts, through the core bundle.
+  {
+    phase: 'S16.P1',
+    what: 'a store path compared with a bare = ? (store-path-sql.ts, through the core bundle)',
+    pattern: /\b(?:relativePath|path)["'`]?\s*=\s*\?(?!\s*COLLATE)/,
+    sample: 'WHERE l.mountPointId = ? AND l.relativePath = ?',
+  },
+  {
+    phase: 'S16.P1',
+    what: 'a LIKE ? on a store path without ESCAPE (store-path-sql.ts, through the core bundle)',
+    pattern: /\b(?:relativePath|path)["'`]?\s+(?:NOT\s+)?LIKE\s+\?(?!\s*ESCAPE)/,
+    sample: 'AND path NOT LIKE ?',
+  },
 ]
 
 const files = readSourceFiles({

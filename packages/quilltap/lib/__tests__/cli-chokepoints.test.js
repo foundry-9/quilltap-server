@@ -93,4 +93,30 @@ describe('CLI chokepoints', () => {
     expect(client).toBeTruthy();
     expect(stripComments(client.text)).toMatch(/\bfetch\(/);
   });
+
+  it('a CLI test takes doc_mount_* tables from DDL.md through ddlFor instead of creating them by hand', () => {
+    const pattern = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["'`]?doc_mount_/i;
+    expect(pattern.test('CREATE TABLE "doc_mount_files" (id TEXT PRIMARY KEY)')).toBe(true);
+
+    const testFiles = readSourceFiles({
+      roots: ['packages/quilltap/lib/__tests__', '__tests__/integration/packages/quilltap'],
+      extensions: ['.js', '.ts'],
+      includeTests: true,
+      exclude: [/cli-chokepoints\.test\.js$/],
+    });
+    const matches = testFiles
+      .filter(({ text }) => pattern.test(stripComments(text)))
+      .map(({ rel }) => rel)
+      .sort();
+
+    // Known hand-written mount-index test tables; this list only gets shorter.
+    expect(matches).toEqual([
+      '__tests__/integration/packages/quilltap/db-helpers.integration.test.js',
+      'packages/quilltap/lib/__tests__/docs-output.test.js',
+      'packages/quilltap/lib/__tests__/find-store.test.js',
+      'packages/quilltap/lib/__tests__/maintenance-embedding-status.test.js',
+      'packages/quilltap/lib/__tests__/maintenance-orphan-sweep.test.js',
+      'packages/quilltap/lib/__tests__/qtap-uri.test.js',
+    ]);
+  });
 });

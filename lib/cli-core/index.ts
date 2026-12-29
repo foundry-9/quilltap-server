@@ -44,6 +44,16 @@ export { foldStoreName } from '@/lib/mount-index/store-names';
 // looks up itself.
 export { normaliseRelativePath } from '@/lib/mount-index/relative-path';
 
+// Store path equality and folder membership in SQL, for the CLI's mount-index
+// lookups and listings.
+export {
+  pathDirectlyIn,
+  pathDirectlyInArgs,
+  pathEquals,
+  pathInside,
+  pathInsideArg,
+} from '@/lib/database/repositories/store-path-sql';
+
 // The name a database-backed store keeps a file under (a picture becomes a
 // `.webp`), and the theme-draft folder that is exempt, for the previews
 // of `stores write` and `stores copy`.

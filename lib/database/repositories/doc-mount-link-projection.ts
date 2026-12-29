@@ -8,12 +8,8 @@
  * siblings served stale chunks (Bug 15). Every reader of the joined row
  * selects {@link LINK_FILE_COLUMNS} and maps through {@link mapLinkFileRow}.
  *
- * {@link pathEquals} is the one spelling of "same path in a store": SQLite's
- * `COLLATE NOCASE`, which is the rule the unique `(mountPointId, relativePath
- * COLLATE NOCASE)` index enforces and the only form that index can serve.
- * `LOWER(a) = LOWER(b)` folds the same ASCII letters but cannot use it, and a
- * bare `=` is case-sensitive where the namespace is not (#147). JavaScript
- * that must agree with it folds through `foldStorePath`.
+ * {@link pathEquals} lives in `./store-path-sql` (re-exported here for
+ * existing callers) alongside the folder-membership SQL fragments.
  *
  * Two of the joined row's fields describe a location, not the content row
  * every location of the same bytes shares (#398):
@@ -175,10 +171,4 @@ export function resolveLinkSources<T extends Pick<DocMountFileLinkWithContent, '
   return rows.map(r => (r.source !== 'database' && databaseStores.has(r.mountPointId) ? { ...r, source: 'database' } : r));
 }
 
-/**
- * `<column> = ? COLLATE NOCASE` — the one path-equality fragment for the
- * mount index. Binds one parameter.
- */
-export function pathEquals(column: string): string {
-  return `${column} = ? COLLATE NOCASE`;
-}
+export { pathEquals } from './store-path-sql';

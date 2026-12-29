@@ -45,29 +45,58 @@ jest.mock('../db-helpers', () => ({
     return db;
   },
   openMountIndexDb: () => {
+    const { ddlFor, insert, MOUNT_TABLES } = require('../../../../__tests__/helpers/cli-fixture-instance');
+    const posixPath = require('path').posix;
+    const T = '2026-12-06T05:09:12.000Z';
     const db = new (mockDatabase())(':memory:');
-    db.exec(`
-      CREATE TABLE doc_mount_points (id TEXT PRIMARY KEY, name TEXT, mountType TEXT, storeType TEXT, basePath TEXT,
-        enabled INTEGER DEFAULT 1, formerNames TEXT DEFAULT '[]');
-      CREATE TABLE doc_mount_folders (id TEXT PRIMARY KEY, mountPointId TEXT, name TEXT, path TEXT COLLATE NOCASE,
-        parentId TEXT, createdAt TEXT, updatedAt TEXT);
-      CREATE TABLE doc_mount_files (id TEXT PRIMARY KEY, sha256 TEXT, fileSizeBytes INTEGER, fileType TEXT, source TEXT,
-        createdAt TEXT, updatedAt TEXT);
-      CREATE TABLE doc_mount_file_links (id TEXT PRIMARY KEY, fileId TEXT, mountPointId TEXT,
-        relativePath TEXT COLLATE NOCASE, fileName TEXT, folderId TEXT, extractionStatus TEXT, extractedText TEXT, extractedTextSha256 TEXT,
-        chunkCount INTEGER, lastModified TEXT, conversionStatus TEXT, plainTextLength INTEGER, description TEXT,
-        originalFileName TEXT, originalMimeType TEXT, linkGroupId TEXT, createdAt TEXT, updatedAt TEXT);
-      CREATE TABLE doc_mount_blobs (id TEXT PRIMARY KEY, fileId TEXT, storedMimeType TEXT);
-      CREATE TABLE doc_mount_chunks (id TEXT PRIMARY KEY, linkId TEXT, embedding BLOB);
-    `);
-    const store = db.prepare('INSERT INTO doc_mount_points (id, name, mountType, storeType, basePath) VALUES (?, ?, ?, ?, ?)');
-    store.run('11111111-2222-3333-4444-555555555555', 'Lore', 'database', 'documents', '');
-    store.run('22222222-3333-4444-5555-666666666666', 'Shelf', 'filesystem', 'documents', '/srv/shelf');
-    store.run('33333333-4444-5555-6666-777777777777', 'Quilltap General', 'database', 'documents', '');
+    for (const name of MOUNT_TABLES) db.exec(ddlFor(name));
+    insert(db, 'doc_mount_points', {
+      id: '11111111-2222-3333-4444-555555555555',
+      name: 'Lore',
+      mountType: 'database',
+      storeType: 'documents',
+      basePath: '',
+      createdAt: T,
+      updatedAt: T,
+    });
+    insert(db, 'doc_mount_points', {
+      id: '22222222-3333-4444-5555-666666666666',
+      name: 'Shelf',
+      mountType: 'filesystem',
+      storeType: 'documents',
+      basePath: '/srv/shelf',
+      createdAt: T,
+      updatedAt: T,
+    });
+    insert(db, 'doc_mount_points', {
+      id: '33333333-4444-5555-6666-777777777777',
+      name: 'Quilltap General',
+      mountType: 'database',
+      storeType: 'documents',
+      basePath: '',
+      createdAt: T,
+      updatedAt: T,
+    });
     for (const [i, f] of mockFiles.entries()) {
-      db.prepare("INSERT INTO doc_mount_files (id, sha256, fileSizeBytes, fileType, source) VALUES (?, ?, 10, 'blob', 'database')").run(`f${i}`, `sha${i}`);
-      db.prepare('INSERT INTO doc_mount_file_links (id, fileId, mountPointId, relativePath, fileName) VALUES (?, ?, ?, ?, ?)')
-        .run(`l${i}`, `f${i}`, f.store, f.path, path.posix.basename(f.path));
+      insert(db, 'doc_mount_files', {
+        id: `f${i}`,
+        sha256: `sha${i}`,
+        fileSizeBytes: 10,
+        fileType: 'blob',
+        source: 'database',
+        createdAt: T,
+        updatedAt: T,
+      });
+      insert(db, 'doc_mount_file_links', {
+        id: `l${i}`,
+        fileId: `f${i}`,
+        mountPointId: f.store,
+        relativePath: f.path,
+        fileName: posixPath.basename(f.path),
+        lastModified: T,
+        createdAt: T,
+        updatedAt: T,
+      });
     }
     return db;
   },
@@ -338,5 +367,43 @@ describe('stores copy --dry-run (#1035)', () => {
 
     expect(await dryRun('copy', FOLDER_STORE, 'photo.png', GENERAL_STORE, 'Themes/dusk/bg.png'))
       .toMatchObject({ target: { path: 'Themes/dusk/bg.png' }, refused: false });
+  });
+});
+
+describe('a path typed in another letter case (S16.P1)', () => {
+  it('write and delete find Today.md when typed as today.md, reporting the stored name', async () => {
+    mockFiles = [{ store: DB_STORE, path: 'Today.md' }];
+
+    const writeData = await preview(DB_STORE, 'today.md');
+    expect(writeData).toMatchObject({
+      target: { path: 'Today.md', kind: 'file' },
+      refused: true,
+    });
+    expect(writeData).not.toHaveProperty('requestedPath');
+
+    const deleteData = await dryRun('delete', DB_STORE, 'today.md');
+    expect(deleteData).toMatchObject({
+      target: { path: 'Today.md', kind: 'file' },
+    });
+  });
+
+  it('copy reports Today.md as the source when typed as today.md', async () => {
+    mockFiles = [{ store: DB_STORE, path: 'Today.md' }];
+
+    const copyData = await dryRun('copy', DB_STORE, 'today.md', FOLDER_STORE, 'out.md');
+    expect(copyData).toMatchObject({
+      source: { path: 'Today.md', kind: 'file' },
+    });
+  });
+
+  it('write of art/photo.png against stored art/Photo.webp reports the stored target and requestedPath', async () => {
+    mockFiles = [{ store: DB_STORE, path: 'art/Photo.webp' }];
+
+    const data = await preview(DB_STORE, 'art/photo.png');
+    expect(data).toMatchObject({
+      target: { path: 'art/Photo.webp', kind: 'file' },
+      requestedPath: 'art/photo.png',
+      refused: true,
+    });
   });
 });

@@ -94,15 +94,15 @@ The five differ from the server's in small ways too: how dead embedding records 
 
 | Id | Severity | Fault | Site | Evidence | Phase |
 |---|---|---|---|---|---|
-| L292 | medium | A CLI store preview misses an existing file typed in another letter case, and `--force` then replaces it | `DC` `resolveLsTarget`, `previewPath`, `planDestination` | traced; the comparison was run in a scratch database | S16.P1 |
+| L292 (#1436) | medium | A CLI store preview misses an existing file typed in another letter case, and `--force` then replaces it | `DC` `resolveLsTarget`, `previewPath`, `planDestination` | traced; the comparison was run in a scratch database | S16.P1 |
 | L293 (#1428) | medium | `maintenance run` stamps the sweep as done after 5 of 16 sweeps, so the server skips its own | `MC` `handleRun` | traced | S16.P2 |
 | L294 | medium | `db backup` beside a live server locks out its reads for the whole file copy | `DB` `backupOneDb` | traced; the lock was run in a scratch database | S16.P4 |
 | L295 | low | `db sql --dry-run` leaves cascaded deletes out of its row count | `packages/quilltap/lib/db-raw.js` `previewStatement`, `execute` | traced; the count was run in a scratch database | S16.P3 |
 | L296 | low | The CLI maintenance preview's counts are not what the run removes | `MC` `judgeDeadStatusRows`, `handleStatus` | traced | S16.P13 |
 | L297 (#1429) | low | `maintenance run` reports zero orphaned files when that sweep failed | `MC` `handleRun`, `countOrphanedFiles` | traced | S16.P2 |
-| L298 | low | `stores read` does not clean its path or fold its case, so an existing file is "not found" | `DC` `handleRead`, `readRaw`, `readRendered` | traced | S16.P1 |
+| L298 (#1437) | low | `stores read` does not clean its path or fold its case, so an existing file is "not found" | `DC` `handleRead`, `readRaw`, `readRendered` | traced | S16.P1 |
 | L299 | low | A CLI store preview shows a path as free when a file on disk there is not yet indexed | `DC` `previewPath`; server `file-ops.ts` `isAtPath` | traced | S16.P17 |
-| L300 | low | The CLI's store listings treat `_` and `%` in a folder name as wildcards | `DC` `handleFiles`, `resolveLsTarget`, `fetchLsRows`, `handleLs`, `buildFolderTree` | traced; the match was run in a scratch database | S16.P1 |
+| L300 (#1438) | low | The CLI's store listings treat `_` and `%` in a folder name as wildcards | `DC` `handleFiles`, `resolveLsTarget`, `fetchLsRows`, `handleLs`, `buildFolderTree` | traced; the match was run in a scratch database | S16.P1 |
 
 ### Further candidates, unverified
 
@@ -581,3 +581,16 @@ For later rows:
 - **After a failed sweep, the status rows of document chunks are left alone**, because the mount index that would judge them has just failed.
 - **A mount index without its tables holds no orphans.** `status` now answers 0 for it, as a run does.
 - The server's own pass still reports zeros for a sweep that failed (§4). S16.P9 has it.
+
+**S16.P1. Store lookups use the server's path rules (2026-12-29).** Landed: `lib/database/repositories/store-path-sql.ts` with its five functions, exported to the CLI through the core bundle; `doc-mount-link-projection.ts` re-exports `pathEquals`. `DC`'s lookups and listings use them, `stores read` cleans its path, and a file that is found goes by its stored path. The two rows in `cli-no-hand-twins.test.ts` and the fixture rule in `cli-chokepoints.test.js` stand, and `docs-write-preview.test.js` builds its tables from `DDL.md`. `DC` still holds 52 statements. Closes L292, L298 and L300.
+
+Departures from the plan:
+
+- **When a file and a folder have names that differ only in letter case, what the command looks for decides** (`resolveLsTarget`'s `prefer`). A database-backed store can hold the file `Clash` beside the folder `clash`, and a file lookup that ignores letter case would otherwise hide the folder.
+  - `write`, `delete` and both ends of `copy` take the file, in any letter case, as the server does; a write or copy that finds only a folder at the path keeps the typed name.
+  - `ls`, `tree`, and `rmdir` in a folder-backed store take the one spelled exactly as typed, and the file when neither is. A folder with no row of its own counts as spelled so when a stored path inside it begins with what was typed.
+  - `rmdir` in a database-backed store takes a folder that has a row, in any letter case, even when a file is spelled exactly as typed: the server's `deleteDatabaseFolder` looks only for a folder row. When there is no such row, the rule for `ls` holds.
+- **Of two folder rows that differ only in letter case, the lookup takes the one spelled as typed**, as the server's does.
+- **`planDestination` calls a file renamed when the store would change its name** (`photo.png` to `photo.webp`), and no longer when only the letter case differs.
+- **Two spellings are still the typed one, tidied:** `read --base64` reports the path it asked the server for, and a folder with no row of its own has no stored spelling to show.
+- **Six CLI suites still create `doc_mount_*` tables by hand.** They are named in the fixture rule's list, which only gets shorter.
