@@ -1317,9 +1317,10 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
 
   // Rewrite the vault files that mirror each character's memory digests, once
   // per instance: from 4.13 to 4.20 maintenance saved digests without writing
-  // them. After the vault backfill has settled, because the files go into the
-  // vaults, and after the job processor, because a rewritten file queues its
-  // embedding. Fire-and-forget, and not held by the UI gate: only memory
+  // them, and before 5.1 an import left them naming ids nobody has. After the
+  // vault backfill has settled, because the files go into the vaults, and after
+  // the job processor, because a rewritten file queues its embedding.
+  // Fire-and-forget, and not held by the UI gate: only memory
   // extraction reads these files. One settings read once it has been done.
   {
     id: 'rewrite-commonplace-mirrors',

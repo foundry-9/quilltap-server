@@ -9,6 +9,12 @@
  * Maintenance now refreshes each bucket it touches; this rewrites every bucket
  * once, for the ones no later run would touch.
  *
+ * It is due a second time from 5.1 (`_v2`; 5.0 recorded `_v1`, which nothing
+ * reads now). An import or a restore as new data before 5.1 gave characters new
+ * ids and left the old ones in these files, and a file is now read only for the
+ * character it names. The pass writes over a file that names nobody here, and
+ * gives two characters of one name, who shared a file, one each.
+ *
  * Gated by a flag in `instance_settings`. An instance with no digests costs one
  * query and is recorded as done. A file that already matches is not written,
  * so a repeated pass changes nothing. A restore whose archive does not carry
@@ -34,7 +40,7 @@ import { processSingleton } from '@/lib/utils/process-singleton';
 
 const logger = createServiceLogger('Startup:CommonplaceMirrors');
 
-const FLAG_KEY = 'commonplace_mirrors_rewritten_v1';
+const FLAG_KEY = 'commonplace_mirrors_rewritten_v2';
 
 const onePassAtATime = createKeyedLock('startup.commonplaceMirrors');
 

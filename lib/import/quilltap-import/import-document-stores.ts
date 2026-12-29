@@ -36,6 +36,7 @@ import { sha256OfString } from '@/lib/utils/sha256';
 import { bundledClosedAs } from '@/lib/export/closed-flags';
 import { flagsToClose } from '@/lib/mount-index/hard-link-names';
 import { withImportedItemFileGlyph } from './import-glyphs';
+import { readdressCommonplaceFile } from '@/lib/memory/commonplace-file';
 
 /**
  * A path a bundle supplies, in the store's own form. A bundle is a file from
@@ -377,7 +378,12 @@ export async function importDocumentStores(
       const relativePath = bundledStorePath(doc.relativePath);
       // An Atlas or Inventory file's glyph SVG is cleaned on the way in; a
       // changed file is hashed and measured afresh.
-      const content = withImportedItemFileGlyph(relativePath, doc.content, warnings);
+      // A vault's memory digest names its subject by id, which may be new here.
+      const content = readdressCommonplaceFile(
+        relativePath,
+        withImportedItemFileGlyph(relativePath, doc.content, warnings),
+        (id) => idMaps.characters.get(id),
+      );
       const changed = content !== doc.content;
       const { link } = await globalRepos.docMountFileLinks.linkDocumentContent({
         mountPointId: targetMountId,

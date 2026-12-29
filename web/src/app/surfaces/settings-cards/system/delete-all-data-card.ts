@@ -100,6 +100,9 @@ import { CONTROLLED } from '../shared/controlled';
                     </p>
                   </div>
                 }
+                @for (warning of summary.warnings ?? []; track warning) {
+                  <div class="qt-alert-warning" role="status">{{ warning }}</div>
+                }
                 <div class="qt-bg-destructive/10 border qt-border-destructive/30 rounded-lg p-3">
                   <p class="text-sm qt-text-destructive font-medium">
                     This action cannot be undone. All your data will be permanently deleted.
@@ -144,12 +147,16 @@ import { CONTROLLED } from '../shared/controlled';
             @if (deleted(); as summary) {
               <div class="space-y-4">
                 <div class="flex items-center justify-center">
-                  <div class="w-16 h-16 qt-bg-success/10 rounded-full flex items-center justify-center">
-                    <qt-icon name="check" class="w-8 h-8 qt-text-success" />
-                  </div>
+                  @if (summary.warnings?.length) {
+                    <qt-icon name="alert-triangle" class="w-8 h-8 qt-text-warning" />
+                  } @else {
+                    <div class="w-16 h-16 qt-bg-success/10 rounded-full flex items-center justify-center">
+                      <qt-icon name="check" class="w-8 h-8 qt-text-success" />
+                    </div>
+                  }
                 </div>
                 <p class="text-center qt-text-small">
-                  Successfully deleted {{ totalOf(summary) }} items from your account.
+                  {{ summary.warnings?.length ? 'Deleted' : 'Successfully deleted' }} {{ totalOf(summary) }} items from your account.
                 </p>
                 @if (summary.archiveBundlesKept && summary.archiveBundles > 0) {
                   <p class="text-center qt-text-xs">
@@ -160,9 +167,15 @@ import { CONTROLLED } from '../shared/controlled';
                 @for (warning of summary.warnings ?? []; track warning) {
                   <div class="qt-alert-warning" role="status">{{ warning }}</div>
                 }
-                <p class="text-center qt-text-xs">
-                  Your account is now clean. You can start fresh or restore from a backup.
-                </p>
+                @if (summary.warnings?.length) {
+                  <p class="text-center qt-text-xs">
+                    The sweep did not go off entirely as planned, and some of your data may still be here. The note above says what went amiss.
+                  </p>
+                } @else {
+                  <p class="text-center qt-text-xs">
+                    Your account is now clean. You can start fresh or restore from a backup.
+                  </p>
+                }
               </div>
             }
           }
@@ -272,7 +285,8 @@ export class DeleteAllDataCard {
       });
       this.deleted.set(summary);
       this.step.set('complete');
-      this.toasts.success('All data has been deleted');
+      if (summary.warnings?.length) this.toasts.warning('The deletion is finished, but not everything went as planned');
+      else this.toasts.success('All data has been deleted');
     } catch (error) {
       const message = apiErrorMessage(error, 'Failed to delete data');
       this.error.set(message);

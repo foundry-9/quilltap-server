@@ -8,8 +8,9 @@
  * is raw SQL. A delete whose branch leaves the function or the loop pass before
  * the write is not followed by it.
  *
- * The exceptions are functions, each with its reason. One that is a fault still
- * to be fixed names the phase that takes it off.
+ * The exceptions are functions, each with its reason and the number of such
+ * deletes in it, so that a new one in a long function is not covered. One that
+ * is a fault still to be fixed names the phase that takes it off.
  */
 
 import ts from 'typescript'
@@ -121,22 +122,22 @@ defineFence({
   allowed: {
     // Faults, each with the phase that takes it off.
     'lib/file-storage/character-vault-bridge.ts#writeCharacterAvatarToVault':
-      'S8.P5: the main portrait gets a new link id each time, so the old link goes before the new one is made',
+      { matches: 1, reason: 'S8.P5: the main portrait gets a new link id each time, so the old link goes before the new one is made' },
     'lib/file-storage/conversation-summary-vault-bridge.ts#writeConversationSummaryToVaults':
-      'S8.P5: the earlier summary is deleted so that the new one can take its name',
+      { matches: 1, reason: 'S8.P5: the earlier summary is deleted so that the new one can take its name' },
     'lib/import/quilltap-import/import-document-stores.ts#importDocumentStores':
-      'S11.P8: an overwritten store is emptied, and its content written afterwards',
+      { matches: 1, reason: 'S11.P8: an overwritten store is emptied, and its content written afterwards' },
     'lib/database/repositories/help-doc-chunks.repository.ts#replaceForDoc':
-      'S3.P15: made from the help file and not written by a person, but in no transaction yet',
+      { matches: 1, reason: 'S3.P15: made from the help file and not written by a person, but in no transaction yet' },
     // Not a replace that can lose anything.
     'lib/background-jobs/handlers/embedding-reindex.ts#handleEmbeddingReindexAll':
-      'runs in the job child, whose writes land together or not at all',
+      { matches: 3, reason: 'runs in the job child, whose writes land together or not at all' },
     'lib/background-jobs/handlers/memory-regenerate-chat.ts#handleMemoryRegenerateChat':
-      'runs in the job child, whose writes land together or not at all',
-    'lib/file-storage/commonplace-digest-vault-bridge.ts#writeCommonplaceDigestsToVault':
-      'removes the files of subjects with nothing left and writes those of other subjects',
+      { matches: 1, reason: 'runs in the job child, whose writes land together or not at all' },
+    'lib/file-storage/commonplace-digest-vault-bridge.ts#mirrorFiles':
+      { matches: 1, reason: 'removes the files of subjects with nothing left and writes those of other subjects' },
     'lib/mount-index/conversion.ts#adoptDiskAsSource':
-      'takes the link out of its hard-link group; the link itself stays and is written onto',
+      { matches: 1, reason: 'takes the link out of its hard-link group; the link itself stays and is written onto' },
   },
   catches: [
     `async function f(repos) { await repos.promptTemplates.delete(old.id); await repos.promptTemplates.create(data) }`,

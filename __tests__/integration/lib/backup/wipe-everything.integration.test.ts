@@ -417,7 +417,24 @@ describe('what could not be deleted is said', () => {
     expect(count(mounts(), 'doc_mount_points')).toBe(stores);
   }, 240_000);
 
-  it('spares the archive bundles unless told otherwise, and says when one stays', async () => {
+  it('names a database that is not open before anything is deleted (L351)', async () => {
+    await seed();
+    expect(await previewDeleteAllUserData()).not.toHaveProperty('warnings');
+    mockMountIndex.degraded = true;
+    let preview: Awaited<ReturnType<typeof previewDeleteAllUserData>>;
+    try {
+      preview = await previewDeleteAllUserData();
+    } finally {
+      mockMountIndex.degraded = false;
+    }
+    expect(preview.characters).toBe(1);
+    expect(preview.warnings).toEqual([
+      expect.stringMatching(/document store database \(the mount index\) could not be opened.*not counted.*will not be deleted/),
+    ]);
+  }, 240_000);
+
+  /** An archived character's bundle in the files folder. */
+  function layDownBundle(): { folder: string; bundle: string } {
     const id = crypto.randomUUID();
     const sidecar = { id, sha256: 'a'.repeat(64), size: 6, originalFilename: 'Tock.qtap', mimeType: 'application/octet-stream', createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z' };
     const folder = path.join(instance.baseDir, 'files', id);
@@ -425,6 +442,30 @@ describe('what could not be deleted is said', () => {
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(bundle, 'sealed');
     fs.writeFileSync(path.join(folder, 'bundle.json'), JSON.stringify(sidecar));
+    return { folder, bundle };
+  }
+
+  it('counts the bundles it deleted, not the ones it found (L349)', async () => {
+    const stuck = layDownBundle();
+    layDownBundle();
+    const { unlink } = fs.promises;
+    const refuse = jest.spyOn(fs.promises, 'unlink').mockImplementation(async (target) => {
+      if (String(target).startsWith(stuck.folder)) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      return unlink(target);
+    });
+    try {
+      const summary = await deleteAllUserData({ keepArchivedCharacterBundles: false });
+      expect(summary.warnings).toEqual(['1 archived-character bundle could not be deleted from the files folder.']);
+      expect(summary).toMatchObject({ archiveBundles: 1, archiveBundlesKept: false });
+    } finally {
+      refuse.mockRestore();
+    }
+    expect(fs.existsSync(stuck.bundle)).toBe(true);
+    await deleteAllUserData({ keepArchivedCharacterBundles: false });
+  }, 240_000);
+
+  it('spares the archive bundles unless told otherwise, and says when one stays', async () => {
+    const { folder, bundle } = layDownBundle();
 
     expect(await previewDeleteAllUserData()).toMatchObject({ archiveBundles: 1, archiveBundlesKept: true });
     expect(await deleteAllUserData()).toMatchObject({ archiveBundles: 1, archiveBundlesKept: true });

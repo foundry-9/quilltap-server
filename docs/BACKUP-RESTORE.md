@@ -50,9 +50,10 @@ The backup creates a ZIP file containing:
   three store pointers, remapped to the restored stores (4.20); the receiving
   instance keeps its own state. An older backup's chat-settings record is
   folded into these keys on restore. Either kind of restore clears
-  `commonplace_mirrors_rewritten_v1` unless the backup carries it as done, and
+  `commonplace_mirrors_rewritten_v2` unless the backup carries it as done, and
   then rewrites the restored `Commonplace/` vault files in the background once it
-  has finished; if that fails, the next start tries again (5.0). A Replace
+  has finished; if that fails, the next start tries again (5.0). A
+  backup made before 5.1 never carries that marker, only its `_v1`. A Replace
   restore does the same with `woken_memories_repaired_v1`: memories that a wake
   before 5.1 stripped are repaired from the restored archive bundles.
 - Text replacement rules (the global find→replace list)
@@ -158,6 +159,11 @@ deleted. The upload is kept: send the same `uploadId` again with
 `"acceptMissingData": true` to go ahead, or with `"mode": "new-account"`, which
 deletes nothing and is never refused. The preview returns the same `unread`
 list. Backups without the field restore as before.
+
+Wardrobe items that are still only in the retired `wardrobe_items` table (5.1)
+are in `data/wardrobe-items.json` when a restore can write them into a vault,
+and in `unread` when it cannot: the character has no vault or is archived, the
+row does not validate, or the document stores are not open.
 
 A `replace` restore stops the running background jobs first. If one cannot be
 stopped, it is refused with status 409 and code `JOBS_STILL_RUNNING`, before

@@ -115,6 +115,9 @@ describe('writeCommonplaceDigestsToVault', () => {
   })
 
   it('removes the file of a bucket whose last hot digest was deleted', async () => {
+    mockRead.mockImplementation(async (_mp, path) =>
+      path === 'Commonplace/Laura.md' ? '---\ntype: commonplace-digest\nsubjectCharacterId: "laura-1"\n---\n# Laura\n' : null,
+    )
     mockDelete.mockResolvedValueOnce(true)
     const result = await writeCommonplaceDigestsToVault({
       ...input,

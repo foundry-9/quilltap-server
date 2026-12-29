@@ -181,7 +181,7 @@ export type BackupUnreadKind =
   | 'table'
   /** The document stores of some characters, projects or groups. */
   | 'owner-store'
-  /** Rows of a table that no longer validate. */
+  /** Rows of a table that no longer validate, or that nothing in the backup can hold. */
   | 'rows'
   /** Archived-character bundles. */
   | 'archive-bundles'

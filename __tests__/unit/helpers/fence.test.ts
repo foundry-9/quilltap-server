@@ -149,6 +149,38 @@ describe('an allowance by function', () => {
       expect.stringMatching(/An allowance no longer matches[^]*#somethingElse/),
     ])
   })
+
+  describe('that states how many matches it covers', () => {
+    // `compareText` has one match of the first pattern and one of the second.
+    const two: Partial<Fence> = { ...byFunction, find: [/\.localeCompare\(/, /\ba\.localeCompare\(/] }
+    const covering = (matches: number) => ({ [`${DOOR}#compareText`]: { reason: 'the door itself', matches } })
+
+    it('holds when the count is the tree\'s', () => {
+      expect(complaints({ ...two, allowed: covering(2) })).toEqual([])
+      expect(complaints({ ...two, allowed: { [`${DOOR}#compareText`]: 'the door itself' } })).toEqual([])
+    })
+
+    it('fails on one match more, and names them', () => {
+      expect(complaints({ ...two, allowed: covering(1) })).toEqual([
+        expect.stringMatching(/more matches than it states[^]*#compareText: 2 \(states 1\)[^]*title-sort\.ts:\d+/),
+      ])
+    })
+
+    it('asks for the number to be lowered when there are fewer', () => {
+      expect(complaints({ ...two, allowed: covering(3) })).toEqual([
+        expect.stringMatching(/fewer matches than it states: lower the number[^]*#compareText: 2 \(states 3\)/),
+      ])
+    })
+
+    it('is stale without a match, and needs a reason, as any other', () => {
+      expect(complaints({ ...two, allowed: { ...covering(2), [`${DOOR}#gone`]: { reason: 'it was here once', matches: 1 } } })).toEqual([
+        expect.stringMatching(/An allowance no longer matches[^]*#gone/),
+      ])
+      expect(complaints({ ...two, allowed: { [`${DOOR}#compareText`]: { reason: 'the door', matches: 2 } } })).toEqual([
+        expect.stringMatching(/at least three words[^]*'the door'/),
+      ])
+    })
+  })
 })
 
 describe('enclosingFunction', () => {

@@ -71,6 +71,11 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-protection', () => ({
   runMountIndexBackupCheckpoint: jest.fn(),
 }));
 
+// No main database here, so the retired table cannot be looked for.
+jest.mock('@/migrations/lib/legacy-wardrobe-rows', () => ({
+  readUnprovenLegacyWardrobe: () => ({ restorable: [], homeless: [] }),
+}));
+
 jest.mock('@/lib/backup/restore/archive', () => ({
   parseBackupZip: jest.fn(),
   getFileFromExtractedBackup: jest.fn(),

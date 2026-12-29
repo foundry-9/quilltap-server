@@ -1,6 +1,6 @@
 # Refactor 5.1 — Ownership, cascades and replaces (S11)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S11.P12 and S11.P6 have landed (§9). Part of the 5.1 backend refactor. It gives every reference to a row an answer to "what happens when that row is deleted", puts every delete of an owner behind one function, makes every replace build the new thing before the old one goes, and lets a failed replace restore put the old data back. The index of the specs is [refactor-5-1.md](refactor-5-1.md), and the order of the phases is in the [runbook](refactor-5-1-runbook.md).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S11.P12, S11.P6 and S11.P26 have landed (§9). Part of the 5.1 backend refactor. It gives every reference to a row an answer to "what happens when that row is deleted", puts every delete of an owner behind one function, makes every replace build the new thing before the old one goes, and lets a failed replace restore put the old data back. The index of the specs is [refactor-5-1.md](refactor-5-1.md), and the order of the phases is in the [runbook](refactor-5-1-runbook.md).
 
 Counts are from the tree on 2026-12-28. Line numbers drift, so sites are named by file and symbol.
 
@@ -106,6 +106,10 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L212 | low | The stale-chat sweep never removes superseded avatars | `skipReason`, `lib/background-jobs/maintenance/collapse-stale-chat-assets.ts` | traced | P11 |
 | L046 | low | Deleting a tag can leave it on records and undo a tag change made meanwhile | `DELETE`, `server/routes/v1/tags/[id]/route.ts`. Moved here from S2.P7 | traced; the second half has no reachable gap today | P14 |
 | L201 (#1210) | medium | "Delete all data" can leave API keys and rows and report a complete reset | `deleteUserData`, `deleteAllUserData`, `lib/backup/restore/delete-service.ts`. A key that does not validate survives every time | traced | P12 |
+| L349 (#1289) | low | Delete All Data reports archived-character bundles as deleted when some could not be removed | `wipe`, `lib/backup/restore/delete-service.ts` | reproduced | P26 |
+| L350 (#1290) | medium | A backup says nothing about old wardrobe items that are in no vault, and restoring it with Replace deletes them for good | `collectUserData`, `lib/backup/backup-service.ts` | reproduced | P26 |
+| L351 (#1291) | low | Delete All Data says the account is clean when one of the databases could not be opened | `previewDeleteAllUserData`, `lib/backup/restore/delete-service.ts`; `DeleteAllDataCard` | reproduced | P26 |
+| L352 (#1292) | medium | Two characters with the same name share one Commonplace digest file | `commonplacePathFor`, `lib/memory/commonplace-file.ts`; `writeCommonplaceDigestsToVault`; `loadCommonplaceCanon` | reproduced | P26 |
 
 ### Further candidates, not verified
 
@@ -676,7 +680,7 @@ Flags: B. Closes L386. Needs S11.P12.
 
 These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
 
-1. **L386** (a fault; its test fails first, and it gets an issue). From S11.P12. In web/src/app/surfaces/settings-cards/system/delete-all-data-card.ts, make DeleteAllDataCard.anything `preview !== null && (getTotalCount(preview) > 0 || (preview.archiveBundles > 0 && !this.keepArchives()))`. Leave getTotalCount as it is, since bundles are reported apart. On the completion step, when archiveBundlesKept is false and archiveBundles > 0, do not let 'Successfully deleted 0 items' be the only account of a bundles-only deletion: say the bundles were dealt with, without claiming success when a warning says some could not be deleted (after a deletion, archiveBundles is the count found, not the count deleted). In help/system-delete-data.md, add to the 'The Continue button is greyed out' entry, and to step 5, that when only archived-character bundles are left the box must be unticked first. Add a CHANGELOG line. Test that must fail first, in web/src/app/surfaces/settings-cards/system/system-cards.spec.ts: with a preview whose every count is 0 and archiveBundles is 1, Continue is disabled while the box is ticked and enabled once it is unticked, and going through sends keepArchivedCharacterBundles: false. Also assert that with every count 0 and archiveBundles 0, Continue stays disabled.
+1. **L386** (a fault; its test fails first, and it gets an issue). From S11.P12. In web/src/app/surfaces/settings-cards/system/delete-all-data-card.ts, make DeleteAllDataCard.anything `preview !== null && (getTotalCount(preview) > 0 || (preview.archiveBundles > 0 && !this.keepArchives()))`. Leave getTotalCount as it is, since bundles are reported apart. On the completion step, when archiveBundlesKept is false and archiveBundles > 0, do not let 'Successfully deleted 0 items' be the only account of a bundles-only deletion: say the bundles were dealt with, without claiming success when a warning says some could not be deleted (after a deletion, archiveBundles is the count deleted, since S11.P26). In help/system-delete-data.md, add to the 'The Continue button is greyed out' entry, and to step 5, that when only archived-character bundles are left the box must be unticked first. Add a CHANGELOG line. Test that must fail first, in web/src/app/surfaces/settings-cards/system/system-cards.spec.ts: with a preview whose every count is 0 and archiveBundles is 1, Continue is disabled while the box is ticked and enabled once it is unticked, and going through sends keepArchivedCharacterBundles: false. Also assert that with every count 0 and archiveBundles 0, Continue stays disabled.
 
 **Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
 
@@ -770,3 +774,27 @@ Departures and additions:
 - Removed because nothing calls them now: `deleteAll` of the job, LLM log and log entry repositories, and the retire reason `restore-replace`. `restore-service.test.ts`, whose cases all counted mocked rows for the preview, went with the two suites the phase names.
 
 The wipe holds the server's one thread while it runs. With 100,000 messages in a test instance it took 0.6 seconds.
+
+### S11.P26 — 2026-12-28
+
+L349, L350, L351 and L352 were reproduced and are fixed. Nothing was struck.
+
+Landed as planned: the count of deleted bundles; the preview's warnings and the card's two steps; `readUnprovenLegacyWardrobe` and its gap in the backup; `locateCommonplaceFile` for the writer, the remover and the reader, with a fence; and `{ reason, matches }` for a fence's allowance, stated for every entry of `replace-order.test.ts`. `handleEmbeddingReindexAll` states three, the others one.
+
+Departures and additions:
+
+- L350: rows that the backup carries are not named in `unread` as well. `unread` means "the backup does not hold this", and a replace puts these rows into a vault, so refusing it would be untrue. A row is carried when it validates and its character has a vault that is there and is not archived, or when it is shared; without an open mount index nothing is carried. Every other unproven row is named by title, up to 20.
+- L351: the finished step says that some data may still be here, not that some was left. The same list of warnings holds "a built-in store could not be made", where everything was deleted.
+- L352: a restore as new data and a `.qtap` import give a vault's characters new ids, and its mirrors still named the old ones. The reader would no longer have taken them, so both ways in now put the new id into the file (`readdressCommonplaceFile`; `planCommonplaceReaddress` for the restore). An archived character's vault is left as it is.
+- L352: rounds for one vault run one at a time, or two subjects of one name written at once could both find its path free. A later round waits and is not dropped. `mirrorFiles` holds the loop now, so the replace-order allowance names it.
+- L352: a file whose subject has no character row is nobody's to the writer (`subjectIsGone` over `characters.findExistingIds`). Without that, a character deleted and brought back under a new id got `<Name> (<id>).md` beside the dead one's file. A failed lookup is not "gone": nothing is written, and the file counts as failed.
+- L352: the one-time pass is due once more, under `commonplace_mirrors_rewritten_v2`. Before this row, an import or a restore as new data left the old ids in the mirrors, and the reader would have ignored those files with nothing to repair them. The pass also gives two subjects that already shared a file one each. A backup that carries only the `_v1` marker of 5.0 makes the pass due after a restore. `_v2` takes the place of `_v1` in the settings registry; an old `_v1` row stays and is not read.
+- L352: a file that names nobody is written over, as before, but is not read. When all three names a subject may have are another's, the file is counted as failed and nothing is written.
+
+What it does not do:
+
+- The pass goes by the digests saved here. A mirror that came without them (a `.qtap` import without memories, before 5.1) and names an id nobody has is left, and is not read.
+- A `.qtap` file made by an earlier version can still carry a mirror that names an id nobody has. The import cannot know whose it is; the file is not read until its subject's digests next change, which writes over it.
+- Copies imported before 5.1 beside their originals have mirrors that name the originals, who still exist. The pass gives each copy a file of its own, and the old one stays in the copy's vault. The file of a subject who was deleted, or renamed, also stays when nobody takes the path, as before.
+
+For S11.P27: `archiveBundles` is now the number deleted when the bundles go too, not the number found, so a run in which none could be deleted answers 0 with a warning.

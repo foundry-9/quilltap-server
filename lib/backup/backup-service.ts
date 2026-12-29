@@ -41,6 +41,8 @@ import type {
   SerializedDocMountChunk,
 } from './types';
 import type { DocMountBlobMetadata } from '@/lib/schemas/mount-index.types';
+import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
+import { readUnprovenLegacyWardrobe } from '@/migrations/lib/legacy-wardrobe-rows';
 import { getErrorMessage } from '@/lib/error-utils';
 import packageJson from '@/package.json';
 import { BackupGaps } from './unread-parts';
@@ -76,6 +78,7 @@ function encodeEmbedding(
 /** What a table holds, as a warning names it. */
 const TABLE_CONTENTS: Record<string, string> = {
   instance_settings: 'the instance-wide settings',
+  wardrobe_items: 'the wardrobe items of an older version of Quilltap that may be in no vault yet',
   doc_mount_points: 'the list of document stores',
   doc_mount_folders: 'the folders of the document stores',
   doc_mount_files: 'the list of stored files',
@@ -133,6 +136,37 @@ function dumpInstanceSettings(gaps: BackupGaps): InstanceSettingRow[] {
     return dumpInstanceSettingRowsSync() ?? [];
   } catch (error) {
     noteUnreadTable('instance_settings', error, gaps);
+    return [];
+  }
+}
+
+/** Titles named in the manifest before the rest is only counted. */
+const WARDROBE_TITLES_NAMED = 20;
+
+/**
+ * Wardrobe items live in document stores (`Wardrobe/*.md`), which the backup
+ * carries as documents. An upgrade that has not finished can still hold some
+ * only in the retired `wardrobe_items` table, which a replace restore empties:
+ * those a restore can put into a vault are carried as rows, and the others are
+ * named in `gaps`. Usually empty.
+ */
+function collectUnprovenWardrobe(gaps: BackupGaps): WardrobeItem[] {
+  try {
+    const { restorable, homeless } = readUnprovenLegacyWardrobe(isMountIndexDegraded() ? null : getRawMountIndexDatabase());
+    moduleLogger.debug('Checked the retired wardrobe table for the backup', { carried: restorable.length, homeless: homeless.length });
+    if (homeless.length > 0) {
+      const more = homeless.length - WARDROBE_TITLES_NAMED;
+      const titles = homeless.slice(0, WARDROBE_TITLES_NAMED).map((title) => `"${title}"`).join(', ') + (more > 0 ? ` and ${more} more` : '');
+      const items = `${homeless.length} wardrobe item${homeless.length === 1 ? '' : 's'}`;
+      const [are, them] = homeless.length === 1 ? ['is', 'it'] : ['are', 'them'];
+      gaps.unreadPart(
+        `${items} from an older version of Quilltap ${are} in no character's vault and ${are} not in this backup: ${titles}. Restoring it in replace mode will remove ${them} for good`,
+        { kind: 'rows', name: 'wardrobe_items', count: homeless.length, contents: `${items} from an older version that ${are} in no character's vault (${titles})` },
+      );
+    }
+    return restorable;
+  } catch (error) {
+    noteUnreadTable('wardrobe_items', error, gaps);
     return [];
   }
 }
@@ -243,10 +277,6 @@ async function collectUserData(
       contents: `the document stores of ${unreadable.length} ${name}${unreadable.length === 1 ? '' : 's'}`,
     });
   }
-  // Wardrobe items live in document stores (`Wardrobe/*.md`), which the backup
-  // carries as documents; the legacy `wardrobeItems` array stays empty so old
-  // restorers still read the format.
-  const wardrobeItems: never[] = [];
 
   // Each bundle travels at its own key under files/, beside its sidecar.
   const archiveBundles = archiveBundleSidecars.map((sidecar: ArchiveBundleSidecar) => ({
@@ -409,6 +439,9 @@ async function collectUserData(
       { kind: 'mount-index', contents: 'the document stores, with every document and stored picture in them' },
     );
   }
+  // Read in one stretch with the stores below, so an item is in one of the two.
+  const wardrobeItems = collectUnprovenWardrobe(gaps);
+
   // Scriptorium / document store tables live in a separate mount-index
   // database. We dump them with raw SELECTs because most repositories don't
   // expose a "give me everything" helper, and bulk export wants the latter.

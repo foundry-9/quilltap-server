@@ -59,6 +59,7 @@ import { bySlot } from '@/lib/schemas/wardrobe.types';
 import { hashEquippedSlots } from '@/lib/wardrobe/outfit-hash';
 import { isWardrobeItemDocumentPath, wardrobeItemIdForDocument } from '@/lib/wardrobe/vault-parsers';
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
+import { readdressCommonplaceFile } from '@/lib/memory/commonplace-file';
 import { isInventoryItemDocumentPath } from '@/lib/inventory/folders';
 import { isAtlasEntryDocumentPath } from '@/lib/atlas/folders';
 import { isDisguiseDocumentPath } from '@/lib/disguises/folders';
@@ -372,6 +373,33 @@ export function planInventoryImagePointerFixes(original: BackupData, remapper: U
 /** The Atlas's pointer fixes. */
 export function planAtlasImagePointerFixes(original: BackupData, remapper: UuidRemapper): ItemImagePointerFix[] {
   return planItemImagePointerFixes(original, remapper, ATLAS_ITEM_FILE_KIND);
+}
+
+/** One `Commonplace/` file as it must read once its subject has a new id. */
+export interface CommonplaceReaddress {
+  mountPointId: string;
+  relativePath: string;
+  content: string;
+}
+
+/**
+ * A vault's memory digests name their subject by id in their front matter,
+ * which this remap never rewrites. List the files that must follow, for the
+ * restore to write once the vaults have landed. Pass the REMAPPED data, whose
+ * files' text is still the archive's.
+ */
+export function planCommonplaceReaddress(data: BackupData, remapper: UuidRemapper): CommonplaceReaddress[] {
+  const contentByFileId = new Map<string, unknown>(
+    (data.docMountDocuments || []).map((doc) => [doc.fileId, doc.content])
+  );
+  const out: CommonplaceReaddress[] = [];
+  for (const { mountPointId, relativePath, fileId } of data.docMountFileLinks || []) {
+    const was = contentByFileId.get(fileId);
+    if (typeof was !== 'string') continue;
+    const content = readdressCommonplaceFile(relativePath, was, (id) => remapper.lookup(id));
+    if (content !== was) out.push({ mountPointId, relativePath, content });
+  }
+  return out;
 }
 
 /**

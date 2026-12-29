@@ -147,6 +147,9 @@ Check that the computer has free disk space, wait for running tasks to finish an
 **The dialog says something could not be packed.**
 Quilltap could not read part of its own database, so the file you saved does not contain what the list names, such as the text of your stored documents or some of your pictures. Keep your older backups. Do not restore this file with **Replace Existing Data**, because the missing items would be deleted. If you try, Quilltap lists them and does not start until you accept the loss. Restart Quilltap and make another backup. If the list appears again, a database file may be damaged. See the [Database Protection](database-protection.md) page.
 
+**The dialog says wardrobe items from an older version are in no character's vault.**
+Quilltap 4.7 moved wardrobe items into each character's vault. The items named here belong to a character that had no vault, or are ones Quilltap could not move, and the backup does not hold them. Your current data still does. Restart Quilltap, which tries again to move them, and make another backup. If the message comes back, do not restore the backup with **Replace Existing Data** unless you can do without these items.
+
 **The backup is very large.**
 Images and uploaded files make up most of the size. Try a compact backup, or delete files you no longer need.
 

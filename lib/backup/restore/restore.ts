@@ -53,6 +53,7 @@ import {
   requireCommonplaceMirrorRewrite,
   rewriteCommonplaceMirrorsAfterRestore,
 } from '@/lib/startup/rewrite-commonplace-mirrors';
+import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { enqueueEmbeddingReindexAll } from '@/lib/background-jobs/queue-service';
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service';
 import { findEmbeddingProfilesLackingKey } from '@/lib/embedding/profile-key';
@@ -66,6 +67,7 @@ import { instanceSettingRowsOfArchive } from './archived-settings';
 import {
   instanceSettingValueRemapper,
   planAtlasImagePointerFixes,
+  planCommonplaceReaddress,
   planInventoryImagePointerFixes,
   planWardrobeImagePointerFixes,
   remapBackupData,
@@ -682,8 +684,9 @@ async function restoreArchive(
   // SQL-row fallback. At this point in the restore those mounts haven't been
   // recreated yet (they land at 22a), so resolving the vault would fail.
   // Items from a post-cutover backup already restore as `Wardrobe/*.md`
-  // documents via 22c–22e; only LEGACY (pre-cutover) backups carry
-  // `data.wardrobeItems`, and those are seeded into the stores at those steps.
+  // documents via 22c–22e. `data.wardrobeItems` holds the items of LEGACY
+  // (pre-cutover) backups, and the ones an upgrade had not yet put into a
+  // vault; those are seeded into the stores at those steps.
   const wardrobeItemTally = new OutcomeTally();
 
   // 20. Outfit Presets — REMOVED: presets are now composite WardrobeItems and
@@ -1230,9 +1233,9 @@ async function restoreArchive(
   // Character Vault resolves. `wardrobe.create` therefore writes these
   // straight into the vault document store (its sole home); it no longer
   // falls back to a SQL `wardrobe_items` row. Post-cutover backups carry
-  // their wardrobe as `Wardrobe/*.md` documents (already restored above) and
-  // leave `data.wardrobeItems` empty, so this loop only fires for older,
-  // pre-cutover backups. A shared item (no character) goes into Quilltap
+  // their wardrobe as `Wardrobe/*.md` documents (already restored above), so
+  // this loop only fires for older, pre-cutover backups and for items an
+  // upgrade had not yet put into a vault. A shared item (no character) goes into Quilltap
   // General, whose pointer still names the store this instance had before the
   // restore, so those wait for 22o-iii.
   const restoreWardrobeItem = async (item: NonNullable<typeof data.wardrobeItems>[number]): Promise<void> => {
@@ -1765,10 +1768,33 @@ async function restoreArchive(
     moduleLogger.debug('Replayed the shared wardrobe items into Quilltap General', { count: sharedWardrobeItems.length });
   }
 
-  // 22o-bis. The vaults' Commonplace files came from the archive too. One
-  // written before 5.0 may hold them out of date, and this instance's marker
-  // speaks for the files it had before, so the rewrite is due again unless
-  // the archive says its files were already done. It starts at the end (27).
+  // 22o-bis. The vaults' Commonplace files came from the archive too. In
+  // new-account mode each names its subject by the archive's id, and one that
+  // names somebody else is neither read nor rewritten, so they are readdressed
+  // first. An archived character's vault is never written.
+  const readdressed = remapper ? planCommonplaceReaddress(data, remapper) : [];
+  let readdressFailures = 0;
+  for (const { mountPointId, relativePath, content } of readdressed) {
+    if (tombstonedVaults.has(mountPointId)) continue;
+    try {
+      await writeDatabaseDocument(mountPointId, relativePath, content);
+    } catch (error) {
+      readdressFailures++;
+      moduleLogger.warn('Failed to readdress a restored Commonplace file', { mountPointId, relativePath, error: getErrorMessage(error) });
+    }
+  }
+  if (readdressed.length > 0) {
+    moduleLogger.debug('Readdressed the restored Commonplace files', { files: readdressed.length, failed: readdressFailures });
+  }
+  if (readdressFailures > 0) {
+    warnings.push(`${readdressFailures} memory digest ${readdressFailures === 1 ? 'file' : 'files'} in the characters' Commonplace folders could not be updated for the new copies`);
+  }
+
+  // One written before 5.0 may hold its digests out of date, one written before
+  // 5.1 may name a character by an id it no longer has, and this
+  // instance's marker speaks for the files it had before, so the rewrite is due
+  // again unless the archive says its files were already done. It starts at the
+  // end (27).
   let commonplaceMirrorsDue = false;
   try {
     commonplaceMirrorsDue = requireCommonplaceMirrorRewrite(instanceSettingRows);

@@ -23,7 +23,7 @@ export interface DeleteSummary {
    * Archived-character bundles (`files/<id>/` with a `bundle.json` sidecar)
    * present at the time of the operation. In a preview this is the count on hand; after a
    * deletion it is the count kept (when `keepArchivedCharacterBundles`) or
-   * wiped (when not) — read alongside `archiveBundlesKept`.
+   * the count actually deleted (when not) — read alongside `archiveBundlesKept`.
    */
   archiveBundles: number;
   /** True when the operation spared the archive bundles. */
@@ -38,7 +38,10 @@ export interface DeleteSummary {
     prompt: number;
     roleplay: number;
   };
-  /** What went wrong after the deletion itself, in sentences for the person. Absent when nothing did. */
+  /**
+   * In sentences for the person, what the deletion cannot reach (in a preview)
+   * or what went wrong with it or after it. Absent when there is nothing to say.
+   */
   warnings?: string[];
 }
 

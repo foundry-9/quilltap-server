@@ -17,7 +17,7 @@ import { planConsolidationWrites } from '@/lib/memory/consolidation-plan';
 import { readInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
 import { rewriteCommonplaceMirrorsOnce } from '@/lib/startup/rewrite-commonplace-mirrors';
 
-const FLAG = 'commonplace_mirrors_rewritten_v1';
+const FLAG = 'commonplace_mirrors_rewritten_v2';
 const NOW = '2026-12-24T12:00:00.000Z';
 let instance: RealInstance;
 const repos = () => getRepositories();

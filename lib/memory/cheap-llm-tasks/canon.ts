@@ -41,9 +41,10 @@ import { sanitizeFileName } from '@/lib/mount-index/character-vault'
 import { logger } from '@/lib/logger'
 import { estimateTokens } from '@/lib/tokens/token-counter'
 import {
-  commonplacePathFor,
+  locateCommonplaceFile,
   commonplaceFileToCanonText,
   truncateToTokenBudget,
+  type CommonplaceSubject,
 } from '@/lib/memory/commonplace-file'
 import { getErrorMessage } from '@/lib/error-utils'
 
@@ -197,21 +198,22 @@ export function loadCanonForSelf(character: {
 /**
  * Read a Commonplace digest mirror from a holder's vault and return it as
  * canon text (frontmatter and heading stripped), or null when there is no
- * vault or no file. Never throws — a missing digest is not an error.
+ * vault or no file that says it is about this subject. Another subject's file
+ * is never read for it, though the two share a name. Never throws — a missing digest is not an error.
  */
 export async function loadCommonplaceCanon(
   holder: { characterId: string; mountPointId: string | null },
-  subject: 'self' | { id: string; name: string },
+  subject: CommonplaceSubject,
 ): Promise<string | null> {
   if (!holder.mountPointId) return null
-  const path = commonplacePathFor(subject)
+  const { mountPointId, characterId } = holder
   try {
-    const raw = await readVaultFile(holder.mountPointId, path, holder.characterId)
-    const text = commonplaceFileToCanonText(raw)
+    const { own } = await locateCommonplaceFile(subject, (path) => readVaultFile(mountPointId, path, characterId))
+    const text = commonplaceFileToCanonText(own?.content)
     if (text) {
       logger.debug('[Canon] Commonplace digest loaded into canon', {
         characterId: holder.characterId,
-        path,
+        path: own?.path,
         chars: text.length,
       })
     }
@@ -219,7 +221,7 @@ export async function loadCommonplaceCanon(
   } catch (error) {
     logger.debug('[Canon] Commonplace digest unavailable; canon continues without it', {
       characterId: holder.characterId,
-      path,
+      subject: subject === 'self' ? subject : subject.id,
       error: getErrorMessage(error),
     })
     return null

@@ -6,7 +6,10 @@
  * subject bucket, `Commonplace/<Subject Name>.md` and `Commonplace/Self.md`,
  * rewritten whole each time. The folder is separate from the hand-written
  * `Others/` folder, so no user prose is ever touched. The extractor reads the
- * files back as canon (`cheap-llm-tasks/canon.ts`).
+ * files back as canon (`cheap-llm-tasks/canon.ts`). Which file is a subject's
+ * is `locateCommonplaceFile`'s answer: another subject's file is never written
+ * over or removed, whatever the two are called. A file whose subject has no
+ * character row any more is nobody's, and is written over.
  *
  * Parent-only. The mirror describes committed digests, so it is written after
  * they are committed — by `lib/memory/commonplace-mirror.ts`, from the parent's
@@ -33,12 +36,18 @@ import {
 } from '@/lib/mount-index/database-store';
 import {
   COMMONPLACE_FOLDER,
-  commonplacePathFor,
+  locateCommonplaceFile,
   renderCommonplaceFile,
   type CommonplaceDigestEntry,
 } from '@/lib/memory/commonplace-file';
 import { isJobChild } from '@/lib/process/runtime';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { getErrorMessage } from '@/lib/error-utils';
+
+const CONTEXT = 'file-storage.commonplace-digest-vault-bridge';
+
+/** One round at a time per vault: two subjects of one name must not both find its path free. */
+const oneRoundPerVault = createKeyedLock('commonplace-mirror.vault');
 
 /** One subject bucket's mirror. */
 export interface CommonplaceMirrorFile {
@@ -78,11 +87,10 @@ export async function writeCommonplaceDigestsToVault(
   input: WriteCommonplaceDigestsInput
 ): Promise<WriteCommonplaceDigestsResult> {
   const result: WriteCommonplaceDigestsResult = { written: 0, unchanged: 0, skipped: 0 };
-  const context = 'file-storage.commonplace-digest-vault-bridge';
 
   if (isJobChild()) {
     logger.warn('Commonplace mirror refused in the job child; the parent writes it after commit', {
-      context,
+      context: CONTEXT,
       characterId: input.holderCharacterId,
     });
     return { ...result, skipped: input.files.length, skippedReason: 'job-child' };
@@ -93,14 +101,14 @@ export async function writeCommonplaceDigestsToVault(
     const raw = await getRepositories().characters.findByIdRaw(input.holderCharacterId);
     if (!raw) {
       logger.debug('Skipping Commonplace mirror: holder not found', {
-        context,
+        context: CONTEXT,
         characterId: input.holderCharacterId,
       });
       return { ...result, skipped: input.files.length, skippedReason: 'missing-character' };
     }
     if (raw.archivedAt) {
       logger.debug('Skipping Commonplace mirror for archived character', {
-        context,
+        context: CONTEXT,
         characterId: input.holderCharacterId,
       });
       return { ...result, skipped: input.files.length, skippedReason: 'archived' };
@@ -109,103 +117,124 @@ export async function writeCommonplaceDigestsToVault(
     const target = await getCharacterVaultStore(input.holderCharacterId);
     if (!target) {
       logger.debug('Skipping Commonplace mirror: holder has no character vault', {
-        context,
+        context: CONTEXT,
         characterId: input.holderCharacterId,
       });
       return { ...result, skipped: input.files.length, skippedReason: 'no-vault' };
     }
 
-    const toWrite = input.files.filter((f) => f.digests.length > 0);
-    if (toWrite.length > 0) {
-      await ensureFolderPath(target.mountPointId, COMMONPLACE_FOLDER);
-    }
-
-    // A bucket with no hot digest left (its last one was deleted) has no
-    // canon to state: remove its file rather than leave it presenting the
-    // deleted digests as established fact.
-    for (const file of input.files) {
-      if (file.digests.length > 0) continue;
-      const path = commonplacePathFor(
-        file.isSelf ? 'self' : { id: file.subjectCharacterId, name: file.subjectName }
-      );
-      try {
-        if (await deleteDatabaseDocumentIfExists(target.mountPointId, path)) {
-          result.removed = (result.removed ?? 0) + 1;
-          logger.debug('Removed Commonplace mirror for an emptied bucket', {
-            context,
-            characterId: input.holderCharacterId,
-            path,
-          });
-        } else {
-          result.skipped++;
-        }
-      } catch (error) {
-        result.skipped++;
-        result.failed = (result.failed ?? 0) + 1;
-        logger.warn('Failed to remove an emptied Commonplace mirror', {
-          context,
-          characterId: input.holderCharacterId,
-          path,
-          error: getErrorMessage(error),
-        });
-      }
-    }
-
-    // Episode dates print on the memory calendar (#187).
-    const timeZone = toWrite.length > 0 ? await refreshMemoryTimeZone() : undefined;
-    for (const file of toWrite) {
-      const path = commonplacePathFor(
-        file.isSelf ? 'self' : { id: file.subjectCharacterId, name: file.subjectName }
-      );
-      try {
-        const rendered = renderCommonplaceFile({
-          subjectCharacterId: file.subjectCharacterId,
-          subjectName: file.subjectName,
-          isSelf: file.isSelf,
-          digests: file.digests,
-          updatedAt: input.updatedAt,
-          timeZone,
-        });
-        const existing = await readDatabaseDocumentIfExists(target.mountPointId, path);
-        if (existing !== null && stripUpdatedAt(existing) === stripUpdatedAt(rendered.content)) {
-          result.unchanged++;
-          continue;
-        }
-        await writeDatabaseDocument(target.mountPointId, path, rendered.content);
-        result.written++;
-        logger.debug('Wrote Commonplace digest mirror', {
-          context,
-          characterId: input.holderCharacterId,
-          path,
-          entriesWritten: rendered.entriesWritten,
-          entriesDropped: rendered.entriesDropped,
-        });
-      } catch (error) {
-        result.skipped++;
-        result.failed = (result.failed ?? 0) + 1;
-        logger.warn('Failed to write a Commonplace digest mirror', {
-          context,
-          characterId: input.holderCharacterId,
-          path,
-          error: getErrorMessage(error),
-        });
-      }
-    }
+    await oneRoundPerVault(target.mountPointId, () => mirrorFiles(input, target.mountPointId, result));
   } catch (error) {
     result.failed = (result.failed ?? 0) + 1;
     logger.warn('Commonplace mirror failed', {
-      context,
+      context: CONTEXT,
       characterId: input.holderCharacterId,
       error: getErrorMessage(error),
     });
   }
 
   logger.debug('Commonplace mirror complete', {
-    context,
+    context: CONTEXT,
     characterId: input.holderCharacterId,
     ...result,
   });
   return result;
+}
+
+/**
+ * Whether a file's subject has no character row left. An archived one has.
+ *
+ * @throws when the characters cannot be read: unknown is not gone.
+ */
+async function subjectIsGone(subjectId: string): Promise<boolean> {
+  const existing = await getRepositories().characters.findExistingIds([subjectId]);
+  if (existing === null) throw new Error('Could not check whether the subject of a Commonplace file still exists');
+  const gone = !existing.has(subjectId);
+  logger.debug('Checked the subject of a Commonplace file in the way', { context: CONTEXT, subjectId, gone });
+  return gone;
+}
+
+/** Remove the files of the emptied buckets and write the others', counting into `result`. */
+async function mirrorFiles(
+  input: WriteCommonplaceDigestsInput,
+  mountPointId: string,
+  result: WriteCommonplaceDigestsResult,
+): Promise<void> {
+  const locate = (file: CommonplaceMirrorFile, isGone?: (subjectId: string) => Promise<boolean>) =>
+    locateCommonplaceFile(
+      file.isSelf ? 'self' : { id: file.subjectCharacterId, name: file.subjectName },
+      (path) => readDatabaseDocumentIfExists(mountPointId, path),
+      isGone,
+    );
+  const noteFailure = (message: string, file: CommonplaceMirrorFile, error: unknown): void => {
+    result.skipped++;
+    result.failed = (result.failed ?? 0) + 1;
+    logger.warn(message, {
+      context: CONTEXT,
+      characterId: input.holderCharacterId,
+      subjectId: file.subjectCharacterId,
+      error: getErrorMessage(error),
+    });
+  };
+
+  const toWrite = input.files.filter((f) => f.digests.length > 0);
+  if (toWrite.length > 0) {
+    await ensureFolderPath(mountPointId, COMMONPLACE_FOLDER);
+  }
+
+  // A bucket with no hot digest left (its last one was deleted) has no
+  // canon to state: remove its file rather than leave it presenting the
+  // deleted digests as established fact.
+  for (const file of input.files) {
+    if (file.digests.length > 0) continue;
+    try {
+      const { own } = await locate(file);
+      if (own && await deleteDatabaseDocumentIfExists(mountPointId, own.path)) {
+        result.removed = (result.removed ?? 0) + 1;
+        logger.debug('Removed Commonplace mirror for an emptied bucket', {
+          context: CONTEXT,
+          characterId: input.holderCharacterId,
+          path: own.path,
+        });
+      } else {
+        result.skipped++;
+      }
+    } catch (error) {
+      noteFailure('Failed to remove an emptied Commonplace mirror', file, error);
+    }
+  }
+
+  // Episode dates print on the memory calendar (#187).
+  const timeZone = toWrite.length > 0 ? await refreshMemoryTimeZone() : undefined;
+  for (const file of toWrite) {
+    try {
+      const rendered = renderCommonplaceFile({
+        subjectCharacterId: file.subjectCharacterId,
+        subjectName: file.subjectName,
+        isSelf: file.isSelf,
+        digests: file.digests,
+        updatedAt: input.updatedAt,
+        timeZone,
+      });
+      const { own, writeTo } = await locate(file, subjectIsGone);
+      if (own && stripUpdatedAt(own.content) === stripUpdatedAt(rendered.content)) {
+        result.unchanged++;
+        continue;
+      }
+      if (writeTo === null) throw new Error('Every path its name allows holds the file of another subject');
+      await writeDatabaseDocument(mountPointId, writeTo, rendered.content);
+      result.written++;
+      logger.debug('Wrote Commonplace digest mirror', {
+        context: CONTEXT,
+        characterId: input.holderCharacterId,
+        path: writeTo,
+        entriesWritten: rendered.entriesWritten,
+        entriesDropped: rendered.entriesDropped,
+      });
+    } catch (error) {
+      noteFailure('Failed to write a Commonplace digest mirror', file, error);
+    }
+  }
 }
 
 /**

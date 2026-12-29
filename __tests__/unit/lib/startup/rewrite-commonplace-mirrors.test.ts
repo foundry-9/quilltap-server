@@ -28,7 +28,7 @@ beforeEach(() => {
 it('visits each holder once with all its subjects and records the pass', async () => {
   expect(await rewriteCommonplaceMirrorsOnce()).toEqual({ alreadyDone: false, holders: 2, written: 2, failed: 0 });
   expect(jest.mocked(rewriteCommonplaceMirror).mock.calls.map((c) => c.slice(0, 2))).toEqual([['a', ['x', 'a']], ['b', ['x']]]);
-  expect(writeInstanceSettingTextSync).toHaveBeenCalledWith('commonplace_mirrors_rewritten_v1', 'true');
+  expect(writeInstanceSettingTextSync).toHaveBeenCalledWith('commonplace_mirrors_rewritten_v2', 'true');
 });
 
 it('leaves the pass unrecorded when a file could not be written', async () => {

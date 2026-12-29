@@ -1,17 +1,24 @@
 /**
- * Read a character's rows from the retired `wardrobe_items` table.
+ * Read the rows of the retired `wardrobe_items` table.
  *
- * Kept only for the two paths that project those rows into a vault before
- * `drop-wardrobe-items-table-v1` removes the table: the one-time startup
+ * Kept for the two paths that project a character's rows into a vault before
+ * `drop-wardrobe-items-table-v1` removes the table, the one-time startup
  * refresh (`lib/startup/refresh-vault-wardrobe.ts`) and the
- * `cutover-characters-to-vault` migration. Once the table is gone this reads
+ * `cutover-characters-to-vault` migration, and for the backup, which must not
+ * be silent about rows that are in no vault yet. Once the table is gone this reads
  * nothing. The wardrobe repository no longer knows the table exists.
  *
  * @module migrations/lib/legacy-wardrobe-rows
  */
 
+import type { Database as DatabaseType } from 'better-sqlite3';
 import { getRawDatabase } from '../../lib/database/backends/sqlite/client';
-import type { WardrobeItem, WardrobeItemType } from '../../lib/schemas/wardrobe.types';
+import { WardrobeItemSchema, type WardrobeItem, type WardrobeItemType } from '../../lib/schemas/wardrobe.types';
+import { tableExists } from './database-utils';
+import { groupRowIdsByCharacter, wardrobeOwnersUnproven } from './wardrobe-projection-evidence';
+
+/** "true" once the shared rows (no character) are in Quilltap General. */
+const SHARED_MOVED_FLAG = 'shared_wardrobe_moved_to_general_v1';
 
 interface LegacyWardrobeRow {
   id: string;
@@ -63,7 +70,57 @@ export function readLegacyWardrobeRows(characterId: string): WardrobeItem[] {
   const rows = db
     .prepare(`SELECT * FROM "wardrobe_items" WHERE "characterId" = ?`)
     .all(characterId) as LegacyWardrobeRow[];
-  return rows.map((row) => ({
+  return rows.map(itemOfRow);
+}
+
+export interface UnprovenLegacyWardrobe {
+  /** Items a restore can write into a vault or into Quilltap General. */
+  restorable: WardrobeItem[];
+  /** The titles of the others, whose table is their only home. */
+  homeless: string[];
+}
+
+/**
+ * The rows that are not proven to be in any vault: those of a character
+ * {@link wardrobeOwnersUnproven} names, and the shared ones while the startup
+ * task that moves them has not finished. A row of a character that no longer
+ * exists is nobody's and is left out. Throws when it cannot tell.
+ *
+ * @param mountDb the mount index, or null when it is not open: then no store
+ *   can be checked, and nothing is restorable
+ */
+export function readUnprovenLegacyWardrobe(mountDb: DatabaseType | null): UnprovenLegacyWardrobe {
+  const result: UnprovenLegacyWardrobe = { restorable: [], homeless: [] };
+  const db = getRawDatabase();
+  if (!db) throw new Error('Main database not initialized');
+  if (!tableExists(db, 'wardrobe_items')) return result;
+  const rows = db.prepare(`SELECT * FROM "wardrobe_items" ORDER BY "title"`).all() as LegacyWardrobeRow[];
+  if (rows.length === 0) return result;
+
+  const { vaultless, unprojected } = wardrobeOwnersUnproven(db, mountDb, groupRowIdsByCharacter(rows));
+  const unproven = new Set([...vaultless, ...unprojected]);
+  const sharedMoved = tableExists(db, 'instance_settings')
+    && (db.prepare(`SELECT "value" AS value FROM "instance_settings" WHERE "key" = ?`).get(SHARED_MOVED_FLAG) as { value: string } | undefined)?.value === 'true';
+
+  // A restore writes an item only into a vault that is there, and never into an archived character's.
+  const owner = db.prepare(`SELECT "characterDocumentMountPointId" AS vaultId, "archivedAt" FROM "characters" WHERE "id" = ?`);
+  const store = mountDb && tableExists(mountDb, 'doc_mount_points') && mountDb.prepare(`SELECT 1 FROM "doc_mount_points" WHERE "id" = ?`);
+  const writable = new Set(unprojected.filter((id) => {
+    const { vaultId, archivedAt } = owner.get(id) as { vaultId: string | null; archivedAt: string | null };
+    return !archivedAt && Boolean(vaultId && store && store.get(vaultId));
+  }));
+
+  for (const row of rows) {
+    if (row.characterId === null ? sharedMoved : !unproven.has(row.characterId)) continue;
+    const item = WardrobeItemSchema.safeParse(itemOfRow(row));
+    if (item.success && mountDb && (row.characterId === null || writable.has(row.characterId))) result.restorable.push(item.data);
+    else result.homeless.push(row.title);
+  }
+  return result;
+}
+
+function itemOfRow(row: LegacyWardrobeRow): WardrobeItem {
+  return {
     id: row.id,
     characterId: row.characterId,
     title: row.title,
@@ -78,5 +135,5 @@ export function readLegacyWardrobeRows(characterId: string): WardrobeItem[] {
     folder: '',
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-  }));
+  };
 }

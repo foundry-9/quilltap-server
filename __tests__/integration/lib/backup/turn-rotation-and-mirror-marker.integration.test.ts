@@ -30,7 +30,9 @@ import {
 import { validateQtapExport } from '@/lib/validation/qtap-schema-validator';
 import type { ChatMetadata } from '@/lib/schemas/types';
 
-const FLAG = 'commonplace_mirrors_rewritten_v1';
+const FLAG = 'commonplace_mirrors_rewritten_v2';
+/** The marker of 5.0, whose backups may hold mirrors that name nobody (S11.P26). */
+const OLD_FLAG = 'commonplace_mirrors_rewritten_v1';
 const STRANGER = '99999999-9999-4999-8999-999999999999';
 
 let instance: RealInstance;
@@ -167,6 +169,16 @@ describe('the Commonplace vault files', () => {
     expect(await rewriteCommonplaceMirrorsOnce()).toMatchObject({ alreadyDone: true });
     expect(readInstanceSettingTextSync(FLAG)).toBe('true');
     expect(await mirrorsOf(name)).toEqual(Array(holders).fill(expect.stringContaining(DIGEST)));
+  }, 240_000);
+
+  it('are rewritten after a backup that carries only the marker of 5.0', async () => {
+    deleteInstanceSettingSync(FLAG);
+    writeInstanceSettingTextSync(OLD_FLAG, 'true');
+    const name = await staleMirror();
+    await backUpThenRestore('replace', () => { writeInstanceSettingTextSync(FLAG, 'true'); });
+    await rewriteCommonplaceMirrorsOnce();
+    expect(readInstanceSettingTextSync(FLAG)).toBe('true');
+    expect(await mirrorsOf(name)).toEqual([expect.stringContaining(DIGEST)]);
   }, 240_000);
 
   it('are left alone when the backup carries the marker', async () => {

@@ -68,6 +68,11 @@ const DATABASE_LABELS: Record<WipeDatabase, string> = {
   llmLogs: 'The LLM logs database',
 };
 
+/** A sentence for the person about each database that is not open: `consequence` ends it. */
+function unopenedWarnings(unopened: readonly WipeDatabase[], consequence: string): string[] {
+  return unopened.map((database) => `${DATABASE_LABELS[database]} could not be opened, ${consequence}`);
+}
+
 /** End every live shell: its chat is about to go, and its transcript with it. */
 async function endLiveShells(): Promise<void> {
   try {
@@ -96,7 +101,10 @@ function noteTranscriptVersions(into: Map<string, number>): void {
   }
 }
 
-/** Wipe the databases, and see to what is kept outside them. */
+/**
+ * Wipe the databases, and see to what is kept outside them. `archiveBundles`
+ * counts the bundles kept, or, when they go too, the ones deleted.
+ */
 async function wipe(
   kind: WipeKind,
   options: DeleteUserDataOptions | undefined,
@@ -123,11 +131,7 @@ async function wipe(
   for (const topic of WIPED_TOPICS) publishRealtime(topic);
   if (counts.rows.api_keys !== undefined) publishRealtime('apiKeys');
 
-  for (const database of counts.unopened) {
-    warnings.push(
-      `${DATABASE_LABELS[database]} could not be opened, so nothing in it was deleted. Restart Quilltap and try again.`,
-    );
-  }
+  warnings.push(...unopenedWarnings(counts.unopened, 'so nothing in it was deleted. Restart Quilltap and try again.'));
 
   // Archived-character bundles are spared when `keepArchivedCharacterBundles`
   // (the default): bytes and sidecar both survive as loose, importable
@@ -162,7 +166,7 @@ async function wipe(
     archiveBundlesDeleted,
     instancePreferences: counts.preferences,
   });
-  return { counts, archiveBundles: archiveBundles.length };
+  return { counts, archiveBundles: keepArchives ? archiveBundles.length : archiveBundlesDeleted };
 }
 
 /**
@@ -232,11 +236,18 @@ export async function deleteAllUserData(
 }
 
 /**
- * Preview what will be deleted (counts only, no actual deletion)
+ * Preview what will be deleted (counts only, no actual deletion). A database
+ * that is not open cannot be counted and will not be wiped, and `warnings` says so.
  */
 export async function previewDeleteAllUserData(): Promise<DeleteSummary> {
   const archiveBundles = await listArchiveBundles();
   // Whether the bundles survive is the caller's checkbox, so `kept` here just
   // states the default.
-  return summaryOf(countWipe('delete-data'), archiveBundles.length, true);
+  const counts = countWipe('delete-data');
+  const warnings = unopenedWarnings(
+    counts.unopened,
+    'so what is in it is not counted here and will not be deleted. Restart Quilltap first if it should go too.',
+  );
+  moduleLogger.debug('Previewed the deletion of all data', { archiveBundles: archiveBundles.length, unopened: counts.unopened });
+  return { ...summaryOf(counts, archiveBundles.length, true), ...(warnings.length > 0 ? { warnings } : {}) };
 }

@@ -29,10 +29,13 @@ import {
 } from '../cheap-llm-tasks/canon'
 import {
   commonplaceFileToCanonText,
-  commonplacePathFor,
+  commonplacePathsFor,
+  locateCommonplaceFile,
+  readdressCommonplaceFile,
   renderCommonplaceFile,
   COMMONPLACE_FILE_TOKEN_BUDGET,
 } from '../commonplace-file'
+import { defineFence } from '../../../__tests__/helpers/fence'
 import { characterIdsFromMemoryWrites } from '../maintenance/triggers'
 import { estimateTokens } from '@/lib/tokens/token-counter'
 
@@ -55,11 +58,57 @@ beforeEach(() => {
   mockRead.mockReset()
 })
 
+defineFence({
+  name: 'a Commonplace path made from a name',
+  door: '`locateCommonplaceFile`, which goes by whom the file says it is about',
+  roots: ['lib', 'server'],
+  sees: ['lib/memory/commonplace-file.ts', 'lib/memory/cheap-llm-tasks/canon.ts', 'lib/file-storage/commonplace-digest-vault-bridge.ts'],
+  find: [/\bcommonplacePathsFor\(/, /\$\{COMMONPLACE_FOLDER/, /['"`]Commonplace\//],
+  allowed: { 'lib/memory/commonplace-file.ts': 'the door itself, which tries the paths in order' },
+  catches: [
+    "const path = commonplacePathsFor(subject)[0]",
+    'const path = `${COMMONPLACE_FOLDER}/${name}.md`',
+    "await readVaultFile(mount, 'Commonplace/Self.md')",
+  ],
+  passes: ['await ensureFolderPath(mount, COMMONPLACE_FOLDER)', 'const { own } = await locateCommonplaceFile(subject, read)'],
+})
+
 describe('commonplace file paths and rendering', () => {
   it('maps subjects to Commonplace/<name>.md and the self bucket to Commonplace/Self.md', () => {
-    expect(commonplacePathFor('self')).toBe('Commonplace/Self.md')
-    expect(commonplacePathFor({ id: 'laura-1', name: 'Laura' })).toBe('Commonplace/Laura.md')
-    expect(commonplacePathFor({ id: 'abcdef12-0000', name: 'Self' })).toBe('Commonplace/Self (abcdef12).md')
+    expect(commonplacePathsFor('self')).toEqual(['Commonplace/Self.md'])
+    expect(commonplacePathsFor({ id: 'laura-1', name: 'Laura' })[0]).toBe('Commonplace/Laura.md')
+    expect(commonplacePathsFor({ id: 'abcdef12-0000', name: 'Laura' })).toEqual([
+      'Commonplace/Laura.md', 'Commonplace/Laura (abcdef12).md', 'Commonplace/Laura (abcdef12-0000).md',
+    ])
+    expect(commonplacePathsFor({ id: 'abcdef12-0000', name: 'Self' })).toEqual([
+      'Commonplace/Self (abcdef12).md', 'Commonplace/Self (abcdef12-0000).md',
+    ])
+  })
+
+  it('finds a subject\'s file by whom it says it is about', async () => {
+    const files: Record<string, string> = { 'Commonplace/Laura.md': digestFile('someone-else', ['x']) }
+    const read = async (path: string) => files[path] ?? null
+    const laura = { id: 'abcdef12-0000', name: 'Laura' }
+    const withId = 'Commonplace/Laura (abcdef12).md'
+    expect(await locateCommonplaceFile(laura, read)).toEqual({ own: null, writeTo: withId })
+    files[withId] = digestFile(laura.id, ['y'])
+    expect(await locateCommonplaceFile(laura, read)).toMatchObject({ own: { path: withId }, writeTo: withId })
+    // It stays where it is when the plain name comes free.
+    delete files['Commonplace/Laura.md']
+    expect(await locateCommonplaceFile(laura, read)).toMatchObject({ own: { path: withId }, writeTo: withId })
+    // Every path taken by others: nowhere to write.
+    for (const path of commonplacePathsFor(laura)) files[path] = digestFile('someone-else', ['x'])
+    expect(await locateCommonplaceFile(laura, read)).toEqual({ own: null, writeTo: null })
+  })
+
+  it('readdresses a mirror to its subject\'s new id, and leaves everything else alone', () => {
+    const newIdOf = (id: string) => (id === 'laura-1' ? 'laura-2' : undefined)
+    const file = digestFile('laura-1', ['subjectCharacterId: "laura-1"'])
+    const moved = readdressCommonplaceFile('Commonplace/Laura.md', file, newIdOf)
+    expect(moved).toBe(file.replace('subjectCharacterId: "laura-1"', 'subjectCharacterId: "laura-2"'))
+    expect(readdressCommonplaceFile('Others/Laura.md', file, newIdOf)).toBe(file)
+    expect(readdressCommonplaceFile('Commonplace/Laura.md', file, () => undefined)).toBe(file)
+    expect(readdressCommonplaceFile('Commonplace/Laura.md', 'subjectCharacterId: "laura-1"', newIdOf)).toBe('subjectCharacterId: "laura-1"')
   })
 
   it('renders frontmatter, highest importance first, and episode dates', () => {
@@ -151,7 +200,7 @@ describe('OTHER canon order: hand-written first, then the Commonplace digest', (
     const lines = Array.from({ length: 200 }, (_, i) => `Fact number ${i} about Laura and the charts she keeps.`)
     mockRead.mockImplementation(async (_mp, path) => {
       if (path === 'Others/Laura.md') return hand
-      if (path === 'Commonplace/Laura.md') return `---\ntype: commonplace-digest\n---\n# Laura\n\n${lines.map((l) => `- ${l}`).join('\n')}\n`
+      if (path === 'Commonplace/Laura.md') return `---\ntype: commonplace-digest\nsubjectCharacterId: laura-1\n---\n# Laura\n\n${lines.map((l) => `- ${l}`).join('\n')}\n`
       return null
     })
     const block = renderOtherCanonBlock(await loadCanonForObserverAboutSubject(OBSERVER, LAURA))

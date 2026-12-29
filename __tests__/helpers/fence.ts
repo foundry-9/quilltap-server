@@ -32,6 +32,12 @@ export interface Hit {
   within?: string
 }
 
+/**
+ * Why a place may match. With `matches`, it covers exactly that many, so that a
+ * new match in a long function that is already allowed is not covered with the rest.
+ */
+export type Allowance = string | { readonly reason: string; readonly matches: number }
+
 export interface Fence {
   name: string
   /** What to write instead, for the failure message. */
@@ -47,7 +53,7 @@ export interface Fence {
   /** Patterns run over the code without its comments, or a function that says where the matches are. */
   find: RegExp | readonly RegExp[] | ((file: FenceFile) => Hit[])
   /** `file` or `file#function` to the reason it may match. Each must still match. */
-  allowed?: Readonly<Record<string, string>>
+  allowed?: Readonly<Record<string, Allowance>>
   /** Known debts per file. Only shrinks. */
   baseline?: Readonly<Record<string, number>>
   /** Source the fence must catch, and source it must let through. */
@@ -171,20 +177,23 @@ function hitsOf(fence: Fence, file: FenceFile, named: boolean): Hit[] {
 interface Scan {
   /** Matches that no allowance covers, by file. */
   open: Map<string, Hit[]>
-  /** The allowances that covered a match. */
-  used: Set<string>
+  /** The matches each allowance covered. One that covered none has no entry. */
+  used: Map<string, { rel: string; hits: Hit[] }>
 }
 
 function scan(fence: Fence): Scan {
   const allowed = fence.allowed ?? {}
   const byFunction = new Set(Object.keys(allowed).filter((key) => key.includes('#')).map((key) => key.split('#')[0]))
   const open = new Map<string, Hit[]>()
-  const used = new Set<string>()
+  const used: Scan['used'] = new Map()
   for (const file of filesOf(fence)) {
     const left = hitsOf(fence, file, byFunction.has(file.rel)).filter((hit) => {
       const key = [`${file.rel}#${hit.within}`, file.rel].find((candidate) => Object.hasOwn(allowed, candidate))
-      if (key !== undefined) used.add(key)
-      return key === undefined
+      if (key === undefined) return true
+      const covered = used.get(key)
+      if (covered) covered.hits.push(hit)
+      else used.set(key, { rel: file.rel, hits: [hit] })
+      return false
     })
     if (left.length > 0) open.set(file.rel, left)
   }
@@ -224,6 +233,15 @@ export function fenceCases(fence: Fence): FenceCase[] {
   let scanned: Scan | undefined
   const result = (): Scan => (scanned ??= scan(fence))
   const baseline = fence.baseline ?? {}
+  /** The allowances whose stated number is not the tree's, `more` or fewer. One that matches nothing is stale instead. */
+  const miscounted = (more: boolean): string[] =>
+    Object.entries(fence.allowed ?? {}).flatMap(([key, allowance]) => {
+      const covered = result().used.get(key)
+      if (typeof allowance === 'string' || !covered) return []
+      const found = covered.hits.length
+      if (more ? found <= allowance.matches : found >= allowance.matches) return []
+      return [`  ${key}: ${found} (states ${allowance.matches})\n${describeHits(covered.rel, covered.hits)}`]
+    })
   const counts = (): Record<string, number> =>
     Object.fromEntries([...result().open].map(([rel, hits]) => [rel, hits.length]))
 
@@ -261,6 +279,7 @@ export function fenceCases(fence: Fence): FenceCase[] {
             .sort()
             .map((rel) => `  ${rel}: ${found[rel]} (baseline ${baseline[rel] ?? 0})\n${describeHits(rel, open.get(rel) ?? [])}`),
         )
+        refuse(fence, `An allowance covers more matches than it states. Use ${fence.door}.`, miscounted(true))
       },
     },
     {
@@ -282,6 +301,7 @@ export function fenceCases(fence: Fence): FenceCase[] {
           'An allowance no longer matches: delete it, so it cannot be used again.',
           Object.keys(fence.allowed ?? {}).filter((key) => !used.has(key)).map((key) => `  ${key}`),
         )
+        refuse(fence, 'An allowance covers fewer matches than it states: lower the number.', miscounted(false))
       },
     },
     {
@@ -291,6 +311,7 @@ export function fenceCases(fence: Fence): FenceCase[] {
           fence,
           'A reason has at least three words.',
           Object.entries(fence.allowed ?? {})
+            .map(([key, allowance]) => [key, typeof allowance === 'string' ? allowance : allowance.reason] as const)
             .filter(([, reason]) => wordsIn(reason) < 3)
             .map(([key, reason]) => `  ${key}: '${reason}'`),
         )
