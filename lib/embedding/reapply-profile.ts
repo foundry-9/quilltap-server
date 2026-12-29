@@ -25,6 +25,17 @@
  *     the runner refuses up front when it detects the corpus is wider than
  *     the requested target. Callers should fall back to the existing
  *     reindex flow in that case.
+ *   - The stored vectors are the default profile's, at the settings it has.
+ *     When another profile is made the default, or a setting that decides its
+ *     vectors is changed (`OUTPUT_SETTINGS`), the pass ends where it is: the
+ *     longer vectors may be from the new settings. A change saved through the
+ *     profile routes queues its own re-embedding or re-apply; an overwriting
+ *     import of the default profile queues nothing, during a pass or without
+ *     one. Every backup and every page goes through
+ *     `whileStandard`, which asks; `reapply-standard.test.ts` fails on one
+ *     that does not.
+ *   - A page is read, shortened and written in one transaction, so a vector
+ *     embedded again meanwhile is never overwritten by the old one.
  *
  * Where it runs: in the parent, always, on the parent's own connections
  * (`getRawDatabase()` and `getRawMountIndexDatabase()`), because the parent is
@@ -44,12 +55,14 @@ import type { Database as DatabaseType } from 'better-sqlite3'
 import { logger } from '@/lib/logger'
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client'
 import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client'
+import { withConnectionTurn } from '@/lib/database/connection-turn'
 import { DatabaseUnavailableError } from '@/lib/database/repository-errors'
 import { unitOfWork } from '@/lib/database/unit-of-work'
 import { getMountIndexDatabasePath, getSQLiteDatabasePath } from '@/lib/paths'
 import { getRepositories } from '@/lib/repositories/factory'
 import { invalidateAll as invalidateMountChunkCacheAll } from '@/lib/mount-index/mount-chunk-cache'
 import { memoryIndex } from '@/lib/memory/index-store'
+import { readDefaultEmbeddingProfile } from '@/lib/embedding/default-profile'
 import { blobToFloat32, float32ToBlob, EMBEDDING_DIM_SQL } from '@/lib/embedding/float32-conversion'
 import { tableExists } from '@/lib/database/backends/sqlite/introspection'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
@@ -61,9 +74,6 @@ import { getErrorMessage } from '@/lib/error-utils'
 /** Rows read, rewritten and committed per step; the event loop gets a turn between steps. */
 const PAGE_SIZE = 500
 const ZERO_MAG = 1e-10
-/** How long a step waits for another writer's open transaction on the same connection. */
-const IDLE_WAIT_MS = 60_000
-const IDLE_POLL_MS = 25
 
 const MAIN_DB_TABLES = ['memories', 'conversation_chunks', 'help_docs', 'help_doc_chunks'] as const
 
@@ -72,32 +82,59 @@ export interface ReapplyEmbeddingProfileRequest {
   profileId: string
 }
 
-function pause(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+/**
+ * Compact a database while no transaction is open on the connection. A job's
+ * results and an overwriting import hold theirs open around awaited calls, and
+ * hold the connection's turn meanwhile: `VACUUM` is refused inside one. It
+ * waits as long as they take. It changes no vector, so it does not ask.
+ */
+function vacuum(database: 'main' | 'mountIndex', db: DatabaseType): Promise<void> {
+  return withConnectionTurn(database, 're-apply embedding profile: vacuum', async () => { db.exec('VACUUM') })
 }
 
 /**
- * Run a synchronous step on one of the parent's shared connections once no
- * transaction is open on it. The job dispatcher drives its write partitions by
- * hand (`BEGIN IMMEDIATE` … `COMMIT`) on these same connections; a step run
- * inside one would join that job's transaction (and roll back with it), and
- * `VACUUM` refuses to run inside any. The last check and `step` run with no
- * `await` between them, so nothing can open a transaction in the gap.
+ * The settings that decide which vectors a profile makes. A change of one saved
+ * on the default profile through its route queues a re-embedding or a re-apply
+ * (`reembedAfterUpdate`, `lib/profiles/routes/descriptors.ts`). An import that
+ * overwrites the default profile (`importProfilesOfKind`) queues neither, so
+ * after one the vectors stay as they are until a re-embedding is asked for or
+ * the start-up check finds their length wrong. `normalizeL2` is not among them:
+ * no job follows its change on any path, so the pass goes on and each page takes
+ * the value of then.
+ * `reapply-standard.test.ts` holds this list equal to the one a save goes by.
  */
-async function runWhenIdle<T>(db: DatabaseType, what: string, step: () => T): Promise<T> {
-  const deadline = Date.now() + IDLE_WAIT_MS
-  let waited = false
-  while (db.inTransaction) {
-    if (Date.now() >= deadline) {
-      throw new Error(`Timed out waiting for the connection to be idle before: ${what}`)
-    }
-    waited = true
-    await pause(IDLE_POLL_MS)
-  }
-  if (waited) {
-    logger.debug('[ReapplyProfile] Waited for an open transaction to finish', { what })
-  }
-  return step()
+export const OUTPUT_SETTINGS = ['provider', 'modelName', 'dimensions', 'truncateToDimensions'] as const
+
+/** The default profile as it is now, if it is still what the pass began with. Throws when it cannot be read. */
+async function currentStandard(began: EmbeddingProfile): Promise<EmbeddingProfile | null> {
+  const current = await readDefaultEmbeddingProfile()
+  const changed = OUTPUT_SETTINGS.filter((name) => (current?.[name] ?? null) !== (began[name] ?? null))
+  if (current?.id === began.id && changed.length === 0) return current
+  logger.info('[ReapplyProfile] The default embedding profile is not what this pass is for', {
+    profileId: began.id, defaultProfileId: current?.id ?? null, changed,
+  })
+  return null
+}
+
+const STOPPED = Symbol('the standard of the stored vectors has changed')
+
+/**
+ * Take a turn on the connection and, in it, ask whether the default profile is
+ * still what the pass began with; only then run the synchronous step, with the
+ * profile as it is now. The step follows the answer with no wait between them
+ * but promises, so nothing that called a provider meanwhile lands there.
+ */
+function whileStandard<T>(
+  database: 'main' | 'mountIndex',
+  what: string,
+  began: EmbeddingProfile,
+  step: (current: EmbeddingProfile, who: string) => T,
+): Promise<T | typeof STOPPED> {
+  const who = `re-apply embedding profile: ${what}`
+  return withConnectionTurn(database, who, async () => {
+    const current = await currentStandard(began)
+    return current ? step(current, who) : STOPPED
+  })
 }
 
 function requireMainDatabase(): DatabaseType {
@@ -134,6 +171,11 @@ export interface ReapplyEmbeddingProfileResult {
   durationMs: number
   backupPath: string | null
   mountBackupPath: string | null
+  /**
+   * Another profile was made the default, or the default's output settings were
+   * changed, and the pass ended there; `perTable` is what it had done.
+   */
+  stopped: boolean
 }
 
 /**
@@ -165,9 +207,11 @@ function sliceAndNormalize(
  * opened, or degraded). This module never opens a connection of its own.
  */
 function parentMountIndexDatabase(): DatabaseType | null {
-  const db = isMountIndexDegraded() ? null : getRawMountIndexDatabase()
+  // A damaged one keeps its connection open, and a unit of work on it is refused.
+  const degraded = isMountIndexDegraded()
+  const db = degraded ? null : getRawMountIndexDatabase()
   if (!db) {
-    logger.warn('[ReapplyProfile] The mount index is not open in this process; doc_mount_chunks is left alone')
+    logger.warn('[ReapplyProfile] The mount index is not open in this process or is degraded; doc_mount_chunks is left alone', { degraded })
   }
   return db
 }
@@ -197,82 +241,92 @@ function vacuumIntoBackup(db: DatabaseType, srcPath: string): string {
   return dst
 }
 
+/** What a pass began with: the profile, whose vectors they are, and the length it asks for. */
+interface PassTarget {
+  profile: EmbeddingProfile
+  targetDim: number
+}
+
 /**
- * Walk one table and rewrite any embedding BLOBs longer than `targetDim`, a
- * page of rows at a time in id order. Each page is read and computed outside
- * a transaction and written in a unit of work on `target`, whose connection
- * `db` is, and the event loop gets its turns
- * between pages (`forEachRow`) so the parent keeps serving requests.
+ * Walk one table and rewrite any embedding BLOBs longer than the target, a
+ * page of rows at a time in id order. Each page takes one turn on the
+ * connection, asks whether the standard still holds, and is then read,
+ * shortened and written in one transaction. The event loop gets its turns
+ * between pages (`forEachRow`) so the parent keeps serving requests. Answers
+ * false when the standard has changed; `result` then counts the pages before
+ * that.
  */
 async function reapplyTable(
-  target: 'main' | 'mountIndex',
-  db: DatabaseType,
+  database: 'main' | 'mountIndex',
   table: string,
-  targetDim: number,
-  normalize: boolean,
-): Promise<TableReapplyResult> {
-  const result: TableReapplyResult = {
-    table,
-    truncated: 0,
-    alreadyAtTarget: 0,
-    shorterThanTarget: 0,
-    degenerate: 0,
+  { profile, targetDim }: PassTarget,
+  result: TableReapplyResult,
+): Promise<boolean> {
+  let finished = true
+  async function* pages(): AsyncGenerator<RewrittenPage, void, undefined> {
+    for (let after: string | null = ''; after !== null;) {
+      const afterId: string = after
+      const page: RewrittenPage | typeof STOPPED = await whileStandard(database, table, profile, ({ normalizeL2 }, who) =>
+        unitOfWork(database, who, ({ db }) => rewritePage(db, table, afterId, targetDim, normalizeL2 !== false)))
+      if (page === STOPPED) {
+        finished = false
+        return
+      }
+      yield page
+      after = page.lastId
+    }
   }
 
-  const page = db.prepare(
-    `SELECT id, embedding FROM "${table}" WHERE embedding IS NOT NULL AND id > ? ORDER BY id LIMIT ?`,
-  )
+  // Counted once the page has landed.
+  await forEachRow(pages(), (page) => {
+    result.truncated += page.truncated
+    result.alreadyAtTarget += page.alreadyAtTarget
+    result.shorterThanTarget += page.shorterThanTarget
+    result.degenerate += page.degenerate
+    if (page.truncated > 0) {
+      logger.debug('[ReapplyProfile] Page rewritten', { table, rows: page.truncated, truncated: result.truncated })
+    }
+  })
+  return finished
+}
+
+/** What one page held. `lastId` is null when it was the last one. */
+type RewrittenPage = Omit<TableReapplyResult, 'table'> & { lastId: string | null }
+
+/** Shorten the page of `table` after `afterId`. */
+function rewritePage(db: DatabaseType, table: string, afterId: string, targetDim: number, normalize: boolean): RewrittenPage {
+  const counts = { truncated: 0, alreadyAtTarget: 0, shorterThanTarget: 0, degenerate: 0 }
+  const rows = db
+    .prepare(`SELECT id, embedding FROM "${table}" WHERE embedding IS NOT NULL AND id > ? ORDER BY id LIMIT ?`)
+    .all(afterId, PAGE_SIZE) as { id: string; embedding: Buffer | string | null }[]
   const update = db.prepare(`UPDATE "${table}" SET embedding = ? WHERE id = ?`)
-  const writeMany = (items: { id: string; blob: Buffer }[]): void => unitOfWork(target, 'Re-apply embedding profile', () => {
-    for (const item of items) update.run(item.blob, item.id)
-  })
 
-  type StoredVector = { id: string; embedding: Buffer | string | null }
-  function* pages(): Generator<StoredVector[], void, undefined> {
-    let afterId = ''
-    for (;;) {
-      const rows = page.all(afterId, PAGE_SIZE) as StoredVector[]
-      if (rows.length > 0) yield rows
-      if (rows.length < PAGE_SIZE) return
-      afterId = rows[rows.length - 1].id
+  for (const row of rows) {
+    if (!row.embedding || typeof row.embedding === 'string') continue
+    // Dimensions must come from the decoded vector, not the byte length —
+    // blobs may be legacy raw Float32 OR the self-describing quantized format
+    // (different bytes-per-dimension).
+    const src = blobToFloat32(row.embedding)
+    if (src.length === targetDim) {
+      counts.alreadyAtTarget++
+      continue
     }
+    if (src.length < targetDim) {
+      counts.shorterThanTarget++
+      continue
+    }
+
+    const { dst, magnitude } = sliceAndNormalize(src, targetDim, normalize)
+
+    if (magnitude < ZERO_MAG) {
+      counts.degenerate++
+      continue
+    }
+
+    update.run(float32ToBlob(dst), row.id)
+    counts.truncated++
   }
-
-  await forEachRow(pages(), async (rows) => {
-    const batch: { id: string; blob: Buffer }[] = []
-    for (const row of rows) {
-      if (!row.embedding || typeof row.embedding === 'string') continue
-      // Dimensions must come from the decoded vector, not the byte length —
-      // blobs may be legacy raw Float32 OR the self-describing quantized format
-      // (different bytes-per-dimension).
-      const src = blobToFloat32(row.embedding)
-      if (src.length === targetDim) {
-        result.alreadyAtTarget++
-        continue
-      }
-      if (src.length < targetDim) {
-        result.shorterThanTarget++
-        continue
-      }
-
-      const { dst, magnitude } = sliceAndNormalize(src, targetDim, normalize)
-
-      if (magnitude < ZERO_MAG) {
-        result.degenerate++
-        continue
-      }
-
-      batch.push({ id: row.id, blob: float32ToBlob(dst) })
-    }
-
-    if (batch.length > 0) {
-      await runWhenIdle(db, `rewrite ${table}`, () => writeMany(batch))
-      result.truncated += batch.length
-      logger.debug('[ReapplyProfile] Page rewritten', { table, rows: batch.length, truncated: result.truncated })
-    }
-  })
-
-  return result
+  return { ...counts, lastId: rows.length < PAGE_SIZE ? null : rows[rows.length - 1].id }
 }
 
 /**
@@ -322,9 +376,11 @@ function maxStoredDimension(): number {
  * which asks through `requestEmbeddingProfileReapply`. Two passes never
  * overlap: a second waits for the first.
  *
- * Throws if the profile lacks a `truncateToDimensions` setting, or if the
- * corpus contains vectors *shorter* than the target (which would require
- * re-embedding, not slicing).
+ * Ends early, with `stopped` set, when the profile is not the default one,
+ * stops being it, or has a setting that decides its vectors changed. Throws if
+ * the default cannot be read, if the profile lacks a `truncateToDimensions`
+ * setting, or if every stored vector is *shorter* than the target (which would
+ * require re-embedding, not slicing).
  */
 export async function reapplyEmbeddingProfile(
   profile: EmbeddingProfile,
@@ -353,7 +409,23 @@ async function reapplyOnParentConnections(
     )
   }
 
-  const normalize = profile.normalizeL2 !== false
+  const target: PassTarget = { profile, targetDim }
+  const result: ReapplyEmbeddingProfileResult = {
+    profileId: profile.id,
+    targetDimensions: targetDim,
+    perTable: [],
+    totalTruncated: 0,
+    durationMs: 0,
+    backupPath: null,
+    mountBackupPath: null,
+    stopped: false,
+  }
+
+  if (!(await currentStandard(profile))) {
+    result.stopped = true
+    logger.info('[ReapplyProfile] Vectors left as they are', { profileId: profile.id })
+    return result
+  }
 
   const observedMax = maxStoredDimension()
   if (observedMax === 0) {
@@ -361,15 +433,8 @@ async function reapplyOnParentConnections(
       profileId: profile.id,
       targetDim,
     })
-    return {
-      profileId: profile.id,
-      targetDimensions: targetDim,
-      perTable: [],
-      totalTruncated: 0,
-      durationMs: Date.now() - startTime,
-      backupPath: null,
-      mountBackupPath: null,
-    }
+    result.durationMs = Date.now() - startTime
+    return result
   }
 
   if (observedMax < targetDim) {
@@ -382,18 +447,53 @@ async function reapplyOnParentConnections(
   logger.info('[ReapplyProfile] Starting truncation pass', {
     profileId: profile.id,
     targetDim,
-    normalize,
+    normalize: profile.normalizeL2 !== false,
     observedMax,
   })
 
-  // Backup each DB BEFORE opening any write transaction.
+  try {
+    result.stopped = !(await rewriteMainDatabase(target, result) && await rewriteMountIndex(target, result))
+  } finally {
+    // Also when it ended early or failed: the pages before that are rewritten.
+    dropVectorCaches()
+    result.totalTruncated = result.perTable.reduce((sum, r) => sum + r.truncated, 0)
+    result.durationMs = Date.now() - startTime
+  }
+
+  logger.info(
+    result.stopped
+      ? '[ReapplyProfile] The default embedding profile was changed; stopped where it was'
+      : '[ReapplyProfile] Completed',
+    { ...result, targetDim },
+  )
+  return result
+}
+
+/** Rewrite one table into a new line of the report. False: the standard has changed. */
+async function rewriteInto(
+  result: ReapplyEmbeddingProfileResult,
+  database: 'main' | 'mountIndex',
+  table: string,
+  target: PassTarget,
+): Promise<boolean> {
+  const counts: TableReapplyResult = { table, truncated: 0, alreadyAtTarget: 0, shorterThanTarget: 0, degenerate: 0 }
+  result.perTable.push(counts)
+  const finished = await reapplyTable(database, table, target, counts)
+  logger.info(`[ReapplyProfile] ${table}`, { ...counts, finished })
+  return finished
+}
+
+/** Back the main database up, rewrite its tables, and reclaim the space. False: stopped partway. */
+async function rewriteMainDatabase(target: PassTarget, result: ReapplyEmbeddingProfileResult): Promise<boolean> {
   const main = requireMainDatabase()
   const mainPath = getSQLiteDatabasePath()
 
-  let backupPath: string | null = null
+  // The backup comes BEFORE any write.
   try {
-    backupPath = await runWhenIdle(main, 'back up the main database', () => vacuumIntoBackup(main, mainPath))
-    logger.info('[ReapplyProfile] Main DB backed up', { backupPath })
+    const backup = await whileStandard('main', 'back up the main database', target.profile, () => vacuumIntoBackup(main, mainPath))
+    if (backup === STOPPED) return false
+    result.backupPath = backup
+    logger.info('[ReapplyProfile] Main DB backed up', { backupPath: result.backupPath })
   } catch (err) {
     logger.error('[ReapplyProfile] Main DB backup failed — aborting', {
       error: getErrorMessage(err),
@@ -401,56 +501,59 @@ async function reapplyOnParentConnections(
     throw err
   }
 
-  // Walk main DB tables.
-  const perTable: TableReapplyResult[] = []
   for (const table of MAIN_DB_TABLES) {
     if (!tableExists(main, table)) continue
-    const result = await reapplyTable('main', main, table, targetDim, normalize)
-    perTable.push(result)
-    logger.info(`[ReapplyProfile] ${table}`, result)
+    if (!(await rewriteInto(result, 'main', table, target))) return false
   }
 
   // VACUUM main DB to reclaim space.
   try {
-    await runWhenIdle(main, 'vacuum the main database', () => main.exec('VACUUM'))
+    await vacuum('main', main)
   } catch (err) {
     logger.warn('[ReapplyProfile] VACUUM on main DB failed (non-fatal)', {
       error: getErrorMessage(err),
     })
   }
+  return true
+}
 
-  // Walk the mount index, on the parent's own connection.
-  let mountBackupPath: string | null = null
+/** The same for the mount index, on the parent's own connection. */
+async function rewriteMountIndex(target: PassTarget, result: ReapplyEmbeddingProfileResult): Promise<boolean> {
   const mount = parentMountIndexDatabase()
-  if (mount && tableExists(mount, 'doc_mount_chunks')) {
-    try {
-      mountBackupPath = await runWhenIdle(mount, 'back up the mount index', () =>
-        vacuumIntoBackup(mount, getMountIndexDatabasePath()),
-      )
-      logger.info('[ReapplyProfile] Mount index DB backed up', { mountBackupPath })
-    } catch (err) {
-      logger.error('[ReapplyProfile] Mount index DB backup failed — aborting', {
-        error: getErrorMessage(err),
-      })
-      throw err
-    }
+  if (!mount || !tableExists(mount, 'doc_mount_chunks')) return true
 
-    const result = await reapplyTable('mountIndex', mount, 'doc_mount_chunks', targetDim, normalize)
-    perTable.push(result)
-    logger.info('[ReapplyProfile] doc_mount_chunks', result)
-
-    try {
-      await runWhenIdle(mount, 'vacuum the mount index', () => mount.exec('VACUUM'))
-    } catch (err) {
-      logger.warn('[ReapplyProfile] VACUUM on mount DB failed (non-fatal)', {
-        error: getErrorMessage(err),
-      })
-    }
+  try {
+    const backup = await whileStandard('mountIndex', 'back up the mount index', target.profile, () =>
+      vacuumIntoBackup(mount, getMountIndexDatabasePath()),
+    )
+    if (backup === STOPPED) return false
+    result.mountBackupPath = backup
+    logger.info('[ReapplyProfile] Mount index DB backed up', { mountBackupPath: result.mountBackupPath })
+  } catch (err) {
+    logger.error('[ReapplyProfile] Mount index DB backup failed — aborting', {
+      error: getErrorMessage(err),
+    })
+    throw err
   }
 
-  // Invalidate any in-memory caches that hold stale (now-truncated) vectors.
-  // `invalidateAll` also tells the job child to drop its mount-chunk cache
-  // (the dispatcher's listener forwards it).
+  if (!(await rewriteInto(result, 'mountIndex', 'doc_mount_chunks', target))) return false
+
+  try {
+    await vacuum('mountIndex', mount)
+  } catch (err) {
+    logger.warn('[ReapplyProfile] VACUUM on mount DB failed (non-fatal)', {
+      error: getErrorMessage(err),
+    })
+  }
+  return true
+}
+
+/**
+ * Drop the in-memory caches that hold the vectors as they were. In the parent
+ * `invalidateAll` also tells the job child to drop its mount-chunk cache (the
+ * dispatcher's listener forwards it).
+ */
+function dropVectorCaches(): void {
   try {
     invalidateMountChunkCacheAll()
   } catch (err) {
@@ -464,28 +567,6 @@ async function reapplyOnParentConnections(
     logger.warn('[ReapplyProfile] Failed to drop the memory index caches', {
       error: getErrorMessage(err),
     })
-  }
-
-  const totalTruncated = perTable.reduce((sum, r) => sum + r.truncated, 0)
-  const durationMs = Date.now() - startTime
-
-  logger.info('[ReapplyProfile] Completed', {
-    profileId: profile.id,
-    targetDim,
-    totalTruncated,
-    durationMs,
-    backupPath,
-    mountBackupPath,
-  })
-
-  return {
-    profileId: profile.id,
-    targetDimensions: targetDim,
-    perTable,
-    totalTruncated,
-    durationMs,
-    backupPath,
-    mountBackupPath,
   }
 }
 
@@ -507,7 +588,7 @@ export async function runEmbeddingProfileReapply(
 /**
  * Run the pass from wherever the caller is: directly in the parent, over
  * host-RPC from the job child. In the child, the caches this process holds
- * are dropped once the parent has finished (the parent drops its own).
+ * are dropped once the parent has finished or failed (the parent drops its own).
  */
 export async function requestEmbeddingProfileReapply(
   request: ReapplyEmbeddingProfileRequest,
@@ -516,16 +597,10 @@ export async function requestEmbeddingProfileReapply(
 
   logger.debug('[ReapplyProfile] Asking the parent to re-apply the profile', { profileId: request.profileId })
   const { callHost } = await import('@/lib/background-jobs/child/host-rpc-client')
-  const result = await callHost<ReapplyEmbeddingProfileResult>('reapplyEmbeddingProfile', request)
-
-  // This process's caches still hold the wider vectors.
   try {
-    invalidateMountChunkCacheAll()
-    memoryIndex.reloadAll()
-  } catch (err) {
-    logger.warn('[ReapplyProfile] Failed to drop the job child caches', {
-      error: getErrorMessage(err),
-    })
+    return await callHost<ReapplyEmbeddingProfileResult>('reapplyEmbeddingProfile', request)
+  } finally {
+    // This process's caches may still hold the wider vectors, also when the pass failed partway.
+    dropVectorCaches()
   }
-  return result
 }

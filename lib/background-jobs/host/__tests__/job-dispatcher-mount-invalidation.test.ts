@@ -23,8 +23,8 @@ import {
 } from '@/lib/mount-index/mount-chunk-cache';
 
 jest.mock('@/lib/database/backends/sqlite/client', () => ({ getRawDatabase: jest.fn() }));
-jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({ getRawMountIndexDatabase: jest.fn() }));
-jest.mock('@/lib/database/backends/sqlite/llm-logs-client', () => ({ getRawLLMLogsDatabase: jest.fn() }));
+jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({ getRawMountIndexDatabase: jest.fn(), isMountIndexDegraded: () => false }));
+jest.mock('@/lib/database/backends/sqlite/llm-logs-client', () => ({ getRawLLMLogsDatabase: jest.fn(), isLLMLogsDegraded: () => false }));
 jest.mock('../processor-host', () => ({ sendToChild: jest.fn(() => true), notifyChild: jest.fn() }));
 // startDispatcher re-ranks queued jobs through the queue service; not the subject.
 jest.mock('../../queue-service', () => ({ normalizeJobPriorities: jest.fn(async () => undefined) }));

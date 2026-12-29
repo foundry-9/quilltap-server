@@ -122,14 +122,6 @@ describe('SQLiteCollection round trip', () => {
     ).toThrow()
   })
 
-  it('refuses a JSON-mutating operator on a compressed column', async () => {
-    const c = collection()
-    await c.insertOne({ id: 'log-4', request: { a: 1 }, note: SHORT, createdAt: 'now' })
-    await expect(
-      c.updateOne({ id: 'log-4' }, { $push: { request: 'x' } } as any),
-    ).rejects.toThrow(/compressed column/)
-  })
-
   it('serializes for BACKUP as clean JSON, never as a Buffer shape', async () => {
     // Backup reads llm_logs and conversation_chunks through the repository
     // (lib/backup/backup-service.ts), then JSON.stringifies the rows. If

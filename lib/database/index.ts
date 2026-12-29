@@ -42,7 +42,6 @@ export type {
   // Backend types
   DatabaseBackend,
   DatabaseCollection,
-  DatabaseTransaction,
   ConnectionState,
   DisconnectOptions,
   DisconnectReport,

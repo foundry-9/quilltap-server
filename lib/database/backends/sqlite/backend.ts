@@ -10,7 +10,6 @@ import { Database as DatabaseType, Statement } from 'better-sqlite3';
 import {
   DatabaseBackend,
   DatabaseCollection,
-  DatabaseTransaction,
   ConnectionState,
   TypedQueryFilter,
   QueryFilter,
@@ -62,6 +61,7 @@ import {
 import type { RepositoryDbTarget } from '../../repositories/base.repository';
 import { QueryTranslationError } from '../../query-translation-error';
 import { DatabaseUnavailableError } from '../../repository-errors';
+import { reportForeignWrite } from '../../connection-turn';
 import { decodeRowLeniently, planOf, type SqlValue, type TablePlan } from '../../table-codec';
 import { insertSql } from '../../table-sql';
 import { unitOfWorkOn } from '../../unit-of-work';
@@ -152,6 +152,14 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     return { ...this.codecs, columns: liveColumns(this.db, this.name) };
   }
 
+  /**
+   * Before every write: one that lands in somebody else's open transaction is
+   * logged. `insertMany` is a unit of work, which does this itself.
+   */
+  private noteWrite(method: string): void {
+    reportForeignWrite(this.db, `${this.name}.${method}`);
+  }
+
   // The synchronous bodies. A method that reads and then writes uses these and
   // never the async ones: an await between its own statements would let
   // another chain change the row in between.
@@ -226,6 +234,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
    */
   async insertOne(document: T): Promise<InsertResult> {
     try {
+      this.noteWrite('insertOne');
       const { sql, params } = this.encodeInsert(document);
       const result = this.db.prepare(sql).run(...params);
 
@@ -281,6 +290,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
    */
   async updateOne(filter: TypedQueryFilter<T>, update: UpdateSpec<T>): Promise<UpdateResult> {
     try {
+      this.noteWrite('updateOne');
       const matched = this.readIds(filter as QueryFilter, 2);
       if (matched.length === 0) {
         return { matchedCount: 0, modifiedCount: 0, acknowledged: true };
@@ -312,6 +322,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
    */
   async updateMany(filter: TypedQueryFilter<T>, update: UpdateSpec<T>): Promise<UpdateResult> {
     try {
+      this.noteWrite('updateMany');
       const changes = this.runUpdate(filter as QueryFilter, update);
 
       return {
@@ -337,6 +348,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     options?: { returnDocument?: 'before' | 'after'; sort?: import('../../interfaces').SortSpec }
   ): Promise<T | null> {
     try {
+      this.noteWrite('findOneAndUpdate');
       const returnAfter = options?.returnDocument !== 'before';
 
       // Always find the document first to get its ID
@@ -376,6 +388,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
    */
   async deleteOne(filter: TypedQueryFilter<T>): Promise<DeleteResult> {
     try {
+      this.noteWrite('deleteOne');
       // First find the document to ensure we only delete one
       const [id] = this.readIds(filter as QueryFilter, 1);
       if (id === undefined) {
@@ -403,6 +416,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
    */
   async deleteMany(filter: TypedQueryFilter<T>): Promise<DeleteResult> {
     try {
+      this.noteWrite('deleteMany');
       const query = buildDeleteQuery(this.name, filter as QueryFilter, this.livePlan());
       const result = this.db.prepare(query.sql).run(...query.params);
 
@@ -905,6 +919,7 @@ export class SQLiteBackend implements DatabaseBackend {
       if (isRowReturning) {
         return db.prepare(query).all(...params) as R;
       } else {
+        reportForeignWrite(db, 'a raw query');
         return db.prepare(query).run(...params) as R;
       }
     } catch (error) {
@@ -914,17 +929,6 @@ export class SQLiteBackend implements DatabaseBackend {
       });
       throw error;
     }
-  }
-
-  /**
-   * Begin a transaction
-   */
-  async beginTransaction(): Promise<DatabaseTransaction> {
-    const db = this.requireDb();
-
-    // SQLite transactions in better-sqlite3 are handled via the transaction() method
-    // For the interface compliance, we provide a wrapper
-    return new SQLiteTransaction(db);
   }
 
   /**
@@ -956,55 +960,6 @@ export class SQLiteBackend implements DatabaseBackend {
         message: getErrorMessage(error),
       };
     }
-  }
-}
-
-// ============================================================================
-// SQLite Transaction Implementation
-// ============================================================================
-
-/**
- * SQLite Transaction wrapper
- */
-class SQLiteTransaction implements DatabaseTransaction {
-  private db: DatabaseType;
-  private committed = false;
-  private rolledBack = false;
-
-  constructor(db: DatabaseType) {
-    this.db = db;
-    // Start the transaction
-    this.db.exec('BEGIN IMMEDIATE');
-  }
-
-  async commit(): Promise<void> {
-    if (this.committed || this.rolledBack) {
-      throw new Error('Transaction already ended');
-    }
-    this.db.exec('COMMIT');
-    this.committed = true;
-  }
-
-  async rollback(): Promise<void> {
-    if (this.committed || this.rolledBack) {
-      throw new Error('Transaction already ended');
-    }
-    // SQLite ends the transaction itself on some failures (a full disk, an I/O
-    // error). A second ROLLBACK would throw and hide the error that caused it.
-    if (this.db.inTransaction) {
-      this.db.exec('ROLLBACK');
-    } else {
-      logger.debug('SQLite had already rolled the transaction back');
-    }
-    this.rolledBack = true;
-  }
-
-  /**
-   * A collection handed out inside a transaction has the codecs of any other
-   * collection of its table (`collectionOf`).
-   */
-  getCollection<T = unknown>(name: string): DatabaseCollection<T> {
-    return collectionOf<T>(this.db, rowTable('main', name));
   }
 }
 

@@ -64,8 +64,6 @@ describe('reading', () => {
   it.each<[string, Row]>([
     ['$in', { $in: ['lamps'] }],
     ['$contains', { $contains: 'amp' }],
-    ['$startsWith', { $startsWith: 'lam' }],
-    ['$regex', { $regex: 'l.mps' }],
   ])('a filter inside a list passes over a row whose list is an empty text: %s', async (_operator, test) => {
     await open(memories).insertMany([memory('m1'), memory('m2')]);
     db.prepare(`UPDATE memories SET keywords = '' WHERE id = 'm2'`).run();
@@ -81,8 +79,6 @@ describe('reading', () => {
   });
 
   it.each<[string, Row]>([
-    ['$startsWith', { request: { $startsWith: 'brass' } }],
-    ['$regex', { request: { $regex: 'brass' } }],
     ['$contains', { request: { $contains: 'brass' } }],
     ['$in', { request: { $in: ['brass'] } }],
     ['$like', { request: { $like: 'brass' } }],
@@ -194,7 +190,7 @@ describe('writing', () => {
     // Not named at all: the column's default.
     expect(stored('m2').source).toBe('MANUAL');
 
-    await collection.updateOne({ id: 'm2' }, { $set: { source: undefined, embedding: [] }, $unset: { chatId: true } });
+    await collection.updateOne({ id: 'm2' }, { $set: { source: undefined, embedding: [], chatId: undefined } });
     expect(stored('m2')).toMatchObject({ source: null, embedding: null, chatId: null });
   });
 

@@ -90,9 +90,9 @@ defineFence({
   sees: ['lib/startup/backfill-character-vaults.ts', 'migrations/lib/held-markdown-policy.ts'],
   find: [/\bsetImmediate\b/, /\bsetTimeout\s*\(\s*(?:resolve|r|res|done)\s*(?:,\s*0\s*)?\)/, /\bscheduler\s*\.\s*yield\b/],
   allowed: {
+    'lib/database/async-transaction.ts': { matches: 2, reason: 'the check that a transaction gave no turn' },
     'lib/database/connection-turn.ts': { matches: 1, reason: 'the real timer under a name of its own, for work that must start outside a turn of the connection' },
     'lib/net/safe-fetch.ts': { matches: 1, reason: 'answers a DNS lookup later, as a real one does' },
-    'lib/background-jobs/host/job-dispatcher.ts': { matches: 2, reason: 'the check that a transaction gave no turn' },
     'migrations/scripts/normalize-upgraded-schema-v1.ts': { matches: 1, reason: 'a migration that has shipped is left as it is' },
     'migrations/lib/held-markdown-policy.ts': { matches: 1, reason: 'the pass of a migration that has shipped, left as it is' },
   },

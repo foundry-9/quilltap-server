@@ -22,6 +22,7 @@ import type {
   Group,
 } from '@/lib/schemas/types';
 import { ChatEventSchema, isRetiredChatEventType } from '@/lib/schemas/types';
+import { inApplyChain } from '@/lib/background-jobs/host/job-dispatcher';
 import { withTransaction } from '@/lib/database/manager';
 import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
 import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
@@ -502,11 +503,15 @@ export async function importChats(
       refuseOverwrite: () => transcriptRefusal(chat, idMaps),
       overwrite: {
         // Every write below goes to the main database on its one connection, so
-        // the repositories' writes join this transaction. Nothing inside may wait
-        // on real I/O (a dynamic import, a file, the network): another request's
-        // writes would then land in the transaction too. That is why the
-        // terminals and the cursors wait until after it.
-        atomically: (work) => withTransaction(() => work()),
+        // the repositories' writes join this transaction. It holds the
+        // connection's turn, so a job's claim and its results wait for it. It
+        // also waits in the line of the jobs' results, because what is written
+        // after a job's results have landed takes no turn.
+        // Nothing inside may wait on real I/O (a dynamic import, a file, the
+        // network): another request's writes, which take no turn, would then
+        // land in the transaction too. That is why the terminals and the
+        // cursors wait until after it.
+        atomically: (work) => inApplyChain(() => withTransaction(() => work(), 'replace a chat on import')),
         // An overwrite replaces the transcript, so the chat is removed (its
         // messages, annotations, open documents, waiting jobs, informs and
         // timelines with it) and created again under its own id.

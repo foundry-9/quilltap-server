@@ -25,6 +25,7 @@ import { topicsForCompletedJob, topicsForWriteBatch } from '@/lib/realtime/job-t
 import { getErrorMessage } from '@/lib/error-utils';
 import { runOperation } from '@/lib/process/open-operations';
 import { whileDigestsChange, type OweCommonplaceFiles } from '@/lib/memory/commonplace-owed';
+import { withAsyncTransaction } from '@/lib/database/async-transaction';
 import { nextEventLoopTurn, outsideConnectionTurn, withConnectionTurn } from '@/lib/database/connection-turn';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
@@ -196,10 +197,14 @@ export async function settlePostCommitWork(): Promise<void> {
  * One completion is made elsewhere: that of a job with writes is part of their
  * transaction ({@link applyUnderClaim}), which holds the same turn.
  *
- * What {@link applyUnderClaim} writes after its partitions have committed
- * takes no turn. It is kept out of another job's transaction by the apply
- * chain, which is released only after it: such a write stays inside the chain,
- * or takes a turn.
+ * What {@link applyUnderClaim} awaits after its partitions have committed
+ * takes no turn. It is kept out of every other transaction that is held open
+ * around awaited calls by the apply chain ({@link inApplyChain}), which is
+ * released only after it, and which another job's results and an overwriting
+ * import both wait for. Such a write stays inside the chain, or takes a turn.
+ * Work it only starts, through {@link trackPostCommit} (the digest mirror), is
+ * not held by the chain and takes no turn; it begins in an event-loop turn of
+ * its own.
  */
 function inQueueTurn<R>(who: string, work: () => Promise<R>): Promise<R> {
   return outsideConnectionTurn(() => withConnectionTurn('main', `job queue: ${who}`, work));
@@ -597,14 +602,21 @@ function chatIdOf(job: BackgroundJob | undefined): string | undefined {
 // time; the dispatcher's claim loop still runs jobs in the child up to the
 // global concurrency cap, but the parent's transaction boundary is single-file.
 // The chain lives in the dispatcher's global state (`applyChain`). A write that
-// travels at once joins the same chain, by itself.
+// travels at once joins the same chain, by itself, and so does each chat an
+// import replaces.
 
 /**
  * Run `work` when every apply that was asked for before it has finished. The
  * place in the line is taken as this is called, before anything is awaited. A
  * failure is the caller's own and never reaches the next in line.
+ *
+ * An overwriting import runs its transaction in here too (`importChats`): the
+ * turn on the connection alone would let it begin as soon as a job's main
+ * partition had committed, with the job's follow-up writes still to come. The
+ * chain is taken before a turn, never while one is held, and `work` must not
+ * ask for the chain again: it would wait for itself.
  */
-async function inApplyChain<R>(work: () => Promise<R>): Promise<R> {
+export async function inApplyChain<R>(work: () => Promise<R>): Promise<R> {
   const state = getState();
   const prev = state.applyChain;
   let release: () => void = () => {};
@@ -2171,47 +2183,39 @@ async function preNormalizeWrites(writes: ChildWritePayload[], jobId: string): P
 }
 
 /**
- * Development check that a transaction body never yielded to the event
- * loop. Microtasks (the async repository methods over a synchronous driver)
- * are fine; a macrotask turn means real I/O ran while the transaction was
- * open, and other writers could have joined it.
+ * Run `work` in one transaction on `target`, for the batch `writes` belong to.
+ * Throws on any failure, after rolling that database back.
+ *
+ * The repository methods are async, so the transaction is held open around
+ * them by `withAsyncTransaction`. It holds the connection's turn from BEGIN to
+ * COMMIT, so nothing else that takes one ({@link inQueueTurn}) can write
+ * between two of the awaits.
  */
-function watchForEventLoopYield(): () => boolean {
-  if (process.env.NODE_ENV === 'production' || typeof setImmediate !== 'function') return () => false;
-  let yielded = false;
-  // Left to fire on its own: setting a flag nobody reads is harmless.
-  setImmediate(() => { yielded = true; });
-  return () => yielded;
-}
-
-function reportYield(jobId: string, partition: WriteDbTarget, writes: ChildWritePayload[]): void {
-  log.error('Partition transaction yielded to the event loop: a replayed write did real I/O inside BEGIN … COMMIT', {
-    jobId,
-    partition,
-    methods: [...new Set(writes.map(w => w.method))],
+function inApplyTransaction<R>(
+  target: WriteDbTarget,
+  jobId: string,
+  writes: ChildWritePayload[],
+  work: () => Promise<R>,
+): Promise<R> {
+  const who = `apply job ${jobId}`;
+  return withConnectionTurn(target, who, async () => {
+    // A replayed write drops its store's cached chunks before this transaction
+    // commits. Hold the word to the child until it has (or has rolled back).
+    const tellChild = holdMountInvalidations();
+    try {
+      return await withAsyncTransaction(target, who, work, { jobId, methods: [...new Set(writes.map(w => w.method))] });
+    } finally {
+      tellChild();
+    }
   });
-}
-
-function connectionFor(partition: WriteDbTarget, db: Database | null, jobId: string): Database {
-  if (db) return db;
-  throw new DatabaseUnavailableError(
-    `Cannot apply ${partition} writes for job ${jobId}: database connection is not initialized`,
-  );
 }
 
 /**
  * Run `work` in the batch's outermost transaction, on the main connection.
- * Throws on any failure, after rolling the main database back.
+ * Throws on any failure, after rolling the main database back. The child hears
+ * of a changed store once this one is settled, the partitions inside included.
  *
- * We drive BEGIN/COMMIT/ROLLBACK by hand rather than using better-sqlite3's
- * `db.transaction(fn)` wrapper because the repository methods are async (the
- * database abstraction is async-first even though the underlying SQL is sync),
- * and `db.transaction` requires a synchronous body. BEGIN IMMEDIATE takes the
- * reserved lock up front so lock contention surfaces early, not mid-batch.
- *
- * The connection's turn is held from BEGIN to COMMIT, so nothing else that
- * takes one ({@link inQueueTurn}) can write between two of the awaits. The
- * turns of the `secondaries` the batch writes to are taken before BEGIN too:
+ * The turns of the `secondaries` the batch writes to are taken before BEGIN:
  * waiting for one inside would let any other write join the open transaction.
  */
 async function inMainTransaction<R>(
@@ -2220,28 +2224,10 @@ async function inMainTransaction<R>(
   secondaries: readonly SecondaryTarget[],
   work: () => Promise<R>,
 ): Promise<R> {
-  const db = connectionFor('main', getRawDatabase(), jobId);
-  const transact = async (): Promise<R> => {
-    db.exec('BEGIN IMMEDIATE');
-    // Held for the partitions inside as well: the child hears of a store once all is settled.
-    const tellChild = holdMountInvalidations();
-    const yielded = watchForEventLoopYield();
-    try {
-      const result = await work();
-      if (yielded()) reportYield(jobId, 'main', writes);
-      db.exec('COMMIT');
-      return result;
-    } catch (err) {
-      try { db.exec('ROLLBACK'); } catch { /* may already be rolled back */ }
-      throw err;
-    } finally {
-      tellChild();
-    }
-  };
   // The first of the list ends up outermost, which is the order turns nest in.
   const inTurns = (['main', ...secondaries] as const).reduceRight<() => Promise<R>>(
     (inner, target) => () => withConnectionTurn(target, `apply job ${jobId}`, inner),
-    transact,
+    () => inApplyTransaction('main', jobId, writes, work),
   );
   return inTurns();
 }
@@ -2265,26 +2251,26 @@ const nothingReplayed = (): ReplayedDocuments => ({ refused: [], written: new Ma
  */
 async function preparePartition(
   partition: SecondaryTarget,
-  handle: Database | null,
+  db: Database | null,
   writes: ChildWritePayload[],
   jobId: string,
 ): Promise<() => Promise<ReplayedDocuments>> {
   if (writes.length === 0) return async () => nothingReplayed();
-  const db = connectionFor(partition, handle, jobId);
+  if (!db) {
+    throw new DatabaseUnavailableError(
+      `Cannot apply ${partition} writes for job ${jobId}: database connection is not initialized`,
+    );
+  }
   const ready = await preNormalizeWrites(writes, jobId);
   const readCurrentText = await loadCurrentTextReader(ready);
   const folderHasContents = await loadFolderCheck(ready);
-  return () => withConnectionTurn(partition, `apply job ${jobId}`, () =>
-    replayInTransaction(partition, db, ready, readCurrentText, folderHasContents, jobId));
+  return () => inApplyTransaction(partition, jobId, ready, () =>
+    replayWrites(partition, ready, readCurrentText, folderHasContents, jobId));
 }
 
-/**
- * The body of {@link preparePartition}: BEGIN, the writes, COMMIT or ROLLBACK.
- * Its caller holds the connection's turn.
- */
-async function replayInTransaction(
+/** The body of {@link preparePartition}'s transaction: the writes, in their order. */
+async function replayWrites(
   partition: SecondaryTarget,
-  db: Database,
   writes: ChildWritePayload[],
   readCurrentText: ReadCurrentText | null,
   folderHasContents: FolderHasContents | null,
@@ -2300,140 +2286,126 @@ async function replayInTransaction(
   const removed: RemovedFile[] = [];
   const renamed: RenamedRecords[] = [];
 
-  db.exec('BEGIN IMMEDIATE');
-  // A replayed write drops its store's cached chunks before this transaction
-  // commits. Hold the word to the child until it has (or has rolled back).
-  const tellChild = holdMountInvalidations();
-  const yielded = watchForEventLoopYield();
-  try {
-    const before = isMount ? await addressesHeldBefore(writes) : new Map<string, string>();
-    const addresses: BatchAddresses = {
-      before, held: new Set(before.keys()), refusedCreates: new Map(), links: new Map(), unmoved: new Map(), written,
-    };
-    /** The folder whose move was left out just now, while the writes for what is inside it follow. */
-    let unmovedFolder: UnmovedFolder | null = null;
-    /** The links the job itself has deleted, and the folders made for moves that were lost. */
-    const deletedByJob = new Set<string>();
-    const madeForNothing: string[] = [];
-    /** The link has moved elsewhere after all, or was deleted: its move that was not made needs no note. */
-    const noLongerUnmoved = (linkId: unknown): void => {
-      for (const [address, id] of addresses.unmoved) {
-        if (id === linkId) addresses.unmoved.delete(address);
-      }
-      refused = refused.filter(r => (r.reason !== 'unmoved' && r.reason !== 'lost') || r.rowId !== linkId);
-    };
-    for (const raw of writes) {
-      // Redirect any folder reference an earlier same-batch create reconciled
-      // to an existing folder row (no-op when nothing has been remapped).
-      let w = isMount ? rewriteFolderRefs(raw, folderRemap) : raw;
-      if (w.method !== FOLDER_UPDATE && w.method !== LINK_MOVE) unmovedFolder = null;
+  const before = isMount ? await addressesHeldBefore(writes) : new Map<string, string>();
+  const addresses: BatchAddresses = {
+    before, held: new Set(before.keys()), refusedCreates: new Map(), links: new Map(), unmoved: new Map(), written,
+  };
+  /** The folder whose move was left out just now, while the writes for what is inside it follow. */
+  let unmovedFolder: UnmovedFolder | null = null;
+  /** The links the job itself has deleted, and the folders made for moves that were lost. */
+  const deletedByJob = new Set<string>();
+  const madeForNothing: string[] = [];
+  /** The link has moved elsewhere after all, or was deleted: its move that was not made needs no note. */
+  const noLongerUnmoved = (linkId: unknown): void => {
+    for (const [address, id] of addresses.unmoved) {
+      if (id === linkId) addresses.unmoved.delete(address);
+    }
+    refused = refused.filter(r => (r.reason !== 'unmoved' && r.reason !== 'lost') || r.rowId !== linkId);
+  };
+  for (const raw of writes) {
+    // Redirect any folder reference an earlier same-batch create reconciled
+    // to an existing folder row (no-op when nothing has been remapped).
+    let w = isMount ? rewriteFolderRefs(raw, folderRemap) : raw;
+    if (w.method !== FOLDER_UPDATE && w.method !== LINK_MOVE) unmovedFolder = null;
 
-      if (isMount && w.method === DOC_MOUNT_FOLDER_CREATE) {
-        await applyFolderCreateIdempotent(w, folderRemap, jobId);
+    if (isMount && w.method === DOC_MOUNT_FOLDER_CREATE) {
+      await applyFolderCreateIdempotent(w, folderRemap, jobId);
+      continue;
+    }
+    if (folderHasContents && w.method === FOLDER_DELETE && await folderFilledMeanwhile(w, folderHasContents, jobId)) {
+      continue;
+    }
+
+    if (w.method === DOCUMENT_CONTENT_WRITE) {
+      // Whether or not this write is saved: each rename is checked against its own.
+      const told = renamesToldBy(w);
+      if (told) renamed.push(told);
+      const refusal = await applyDocumentWrite(w, readCurrentText, addresses, jobId);
+      if (refusal && !foldIntoLostMove(refused, refusal)) refused.push(refusal);
+      continue;
+    }
+    if (w.method === FOLDER_UPDATE) {
+      if (unmovedFolder && await insideUnmovedFolder(w, null, unmovedFolder)) {
+        log.debug('A folder stays with the folder around it, which was not moved', { jobId, folderId: w.args[0] });
         continue;
       }
-      if (folderHasContents && w.method === FOLDER_DELETE && await folderFilledMeanwhile(w, folderHasContents, jobId)) {
+      const taken = await refuseTakenFolderMove(w, jobId);
+      unmovedFolder = taken?.folder ?? null;
+      if (taken) {
+        if (taken.refusal) refused.push(taken.refusal);
         continue;
-      }
-
-      if (w.method === DOCUMENT_CONTENT_WRITE) {
-        // Whether or not this write is saved: each rename is checked against its own.
-        const told = renamesToldBy(w);
-        if (told) renamed.push(told);
-        const refusal = await applyDocumentWrite(w, readCurrentText, addresses, jobId);
-        if (refusal && !foldIntoLostMove(refused, refusal)) refused.push(refusal);
-        continue;
-      }
-      if (w.method === FOLDER_UPDATE) {
-        if (unmovedFolder && await insideUnmovedFolder(w, null, unmovedFolder)) {
-          log.debug('A folder stays with the folder around it, which was not moved', { jobId, folderId: w.args[0] });
-          continue;
-        }
-        const taken = await refuseTakenFolderMove(w, jobId);
-        unmovedFolder = taken?.folder ?? null;
-        if (taken) {
-          if (taken.refusal) refused.push(taken.refusal);
-          continue;
-        }
-      }
-      let deleting: RemovedFile | null = null;
-      if (w.method === LINK_DELETE || w.method === LINK_MOVE) {
-        const resolved = resolveBufferedLink(w, addresses, jobId);
-        if (!resolved) continue;
-        w = resolved;
-        if (w.method === LINK_MOVE) {
-          const gone = !(await getRepositories().docMountFileLinks.findByIdWithContent(w.args[0] as string));
-          holdMovedFrom(w, gone, addresses, jobId);
-          // First, so that a file deleted out of a folder that was not moved
-          // does not end the run of moves that stay with that folder.
-          if (gone) {
-            const lost = await refuseLostMove(w, deletedByJob, jobId);
-            if (lost) refused = addLostMove(refused, lost);
-            madeForNothing.push(...((w.args[2] as MovedFileOrigin | undefined)?.madeFolderIds ?? []));
-            continue;
-          }
-          if (unmovedFolder && await insideUnmovedFolder(w, w.args[0] as string, unmovedFolder)) {
-            log.debug('A file stays with its folder, which was not moved', { jobId, linkId: w.args[0] });
-            const [linkId, dest] = w.args as [string, FileAddress];
-            const from = `${unmovedFolder.from}${dest.relativePath.slice(unmovedFolder.to.length)}`;
-            addresses.unmoved.set(documentAddress({ mountPointId: dest.mountPointId, relativePath: from }), linkId);
-            continue;
-          }
-          unmovedFolder = null;
-          const taken = await refuseTakenMove(w, readCurrentText, jobId);
-          if (taken) {
-            if (taken.refusal) {
-              refused.push(taken.refusal);
-              addresses.unmoved.set(taken.from, w.args[0] as string);
-            }
-            continue;
-          }
-          const move = await databaseMoveOf(w);
-          if (move) made.set(raw, move);
-          noLongerUnmoved(w.args[0]);
-        } else {
-          deleting = await databaseDeleteOf(w);
-        }
-      }
-
-      // The picture went after the job described it, deleted by somebody else
-      // or, on disk, by the job itself. Its chunks would fail on the missing
-      // link and take the whole partition with them (#1116).
-      if (w.method === CHUNKS_REPLACE
-        && !(await getRepositories().docMountFileLinks.findByIdWithContent(w.args[0] as string))) {
-        log.debug('Chunks of a file that is no longer indexed were left out', { jobId, linkId: w.args[0] });
-        continue;
-      }
-
-      const result = applyRepositoryWrite(w);
-      const answer: unknown = result && typeof (result as { then?: unknown }).then === 'function' ? await result : result;
-      if (w.method === LINK_DELETE) {
-        if ((answer as DeletedLink | undefined)?.changed) {
-          log.warn('A buffered delete was not made: the file, its caption or its place changed after the job read it; it stays', {
-            jobId, linkId: w.args[0], mountPointId: deleting?.mountPointId, relativePath: deleting?.relativePath,
-          });
-          continue;
-        }
-        // The link is gone from here on, whichever paths it was written at.
-        deletedByJob.add(w.args[0] as string);
-        if (deleting) removed.push(deleting);
-        for (const [key, linkId] of addresses.links) {
-          if (linkId === w.args[0]) addresses.links.delete(key);
-        }
-        noLongerUnmoved(w.args[0]);
       }
     }
-    await lookAtLostDestinations(refused, jobId);
-    if (folderHasContents) await removeFoldersMadeForNothing(madeForNothing, folderRemap, folderHasContents, jobId);
-    if (yielded()) reportYield(jobId, partition, writes);
-    db.exec('COMMIT');
-    return { refused, written, made, removed, renamed };
-  } catch (err) {
-    try { db.exec('ROLLBACK'); } catch { /* may already be rolled back */ }
-    throw err;
-  } finally {
-    tellChild();
+    let deleting: RemovedFile | null = null;
+    if (w.method === LINK_DELETE || w.method === LINK_MOVE) {
+      const resolved = resolveBufferedLink(w, addresses, jobId);
+      if (!resolved) continue;
+      w = resolved;
+      if (w.method === LINK_MOVE) {
+        const gone = !(await getRepositories().docMountFileLinks.findByIdWithContent(w.args[0] as string));
+        holdMovedFrom(w, gone, addresses, jobId);
+        // First, so that a file deleted out of a folder that was not moved
+        // does not end the run of moves that stay with that folder.
+        if (gone) {
+          const lost = await refuseLostMove(w, deletedByJob, jobId);
+          if (lost) refused = addLostMove(refused, lost);
+          madeForNothing.push(...((w.args[2] as MovedFileOrigin | undefined)?.madeFolderIds ?? []));
+          continue;
+        }
+        if (unmovedFolder && await insideUnmovedFolder(w, w.args[0] as string, unmovedFolder)) {
+          log.debug('A file stays with its folder, which was not moved', { jobId, linkId: w.args[0] });
+          const [linkId, dest] = w.args as [string, FileAddress];
+          const from = `${unmovedFolder.from}${dest.relativePath.slice(unmovedFolder.to.length)}`;
+          addresses.unmoved.set(documentAddress({ mountPointId: dest.mountPointId, relativePath: from }), linkId);
+          continue;
+        }
+        unmovedFolder = null;
+        const taken = await refuseTakenMove(w, readCurrentText, jobId);
+        if (taken) {
+          if (taken.refusal) {
+            refused.push(taken.refusal);
+            addresses.unmoved.set(taken.from, w.args[0] as string);
+          }
+          continue;
+        }
+        const move = await databaseMoveOf(w);
+        if (move) made.set(raw, move);
+        noLongerUnmoved(w.args[0]);
+      } else {
+        deleting = await databaseDeleteOf(w);
+      }
+    }
+
+    // The picture went after the job described it, deleted by somebody else
+    // or, on disk, by the job itself. Its chunks would fail on the missing
+    // link and take the whole partition with them (#1116).
+    if (w.method === CHUNKS_REPLACE
+      && !(await getRepositories().docMountFileLinks.findByIdWithContent(w.args[0] as string))) {
+      log.debug('Chunks of a file that is no longer indexed were left out', { jobId, linkId: w.args[0] });
+      continue;
+    }
+
+    const result = applyRepositoryWrite(w);
+    const answer: unknown = result && typeof (result as { then?: unknown }).then === 'function' ? await result : result;
+    if (w.method === LINK_DELETE) {
+      if ((answer as DeletedLink | undefined)?.changed) {
+        log.warn('A buffered delete was not made: the file, its caption or its place changed after the job read it; it stays', {
+          jobId, linkId: w.args[0], mountPointId: deleting?.mountPointId, relativePath: deleting?.relativePath,
+        });
+        continue;
+      }
+      // The link is gone from here on, whichever paths it was written at.
+      deletedByJob.add(w.args[0] as string);
+      if (deleting) removed.push(deleting);
+      for (const [key, linkId] of addresses.links) {
+        if (linkId === w.args[0]) addresses.links.delete(key);
+      }
+      noLongerUnmoved(w.args[0]);
+    }
   }
+  await lookAtLostDestinations(refused, jobId);
+  if (folderHasContents) await removeFoldersMadeForNothing(madeForNothing, folderRemap, folderHasContents, jobId);
+  return { refused, written, made, removed, renamed };
 }
 
 /**

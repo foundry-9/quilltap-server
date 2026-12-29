@@ -11,8 +11,7 @@
 import { logger } from '@/lib/logger';
 import { User } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
-import { TypedQueryFilter, UpdateSpec } from '../interfaces';
-import { requireMainDb } from './main-db';
+import { unitOfWork } from '../unit-of-work';
 import { getRawLLMLogsDatabase } from '../backends/sqlite/llm-logs-client';
 import {
   REHOMED_MAIN_OWNER_TABLES,
@@ -180,32 +179,16 @@ export class UsersRepository extends AbstractBaseRepository<User> {
   async migrateUserId(oldId: string, newId: string): Promise<void> {
     return this.safeWrite(
       async () => {
-        const { withTransaction } = await import('../manager');
         const source = { kind: 'owner', id: oldId } as const;
         const log = {
           debug: (message: string, context?: Record<string, unknown>) =>
             logger.debug(message, { context: 'UsersRepository.migrateUserId', ...context }),
         };
-        const moved: RehomeTableResult[] = [];
-
-        await withTransaction(async (getCollection) => {
-          // The transaction is open on the main connection, so these
-          // statements commit or roll back with it.
-          moved.push(
-            ...rehomeOwnerRows(requireMainDb('UsersRepository.migrateUserId'), {
-              tables: REHOMED_MAIN_OWNER_TABLES,
-              source,
-              toUserId: newId,
-              log,
-            }),
-          );
-
+        const moved: RehomeTableResult[] = unitOfWork('main', 'Legacy user id move', (tx) => {
+          const rehomed = rehomeOwnerRows(tx.db, { tables: REHOMED_MAIN_OWNER_TABLES, source, toUserId: newId, log });
           // Finally, update the user's own primary key
-          const usersCollection = getCollection('users');
-          await usersCollection.updateMany(
-            { id: oldId } as TypedQueryFilter<User>,
-            { $set: { id: newId } } as UpdateSpec<unknown>
-          );
+          tx.db.prepare('UPDATE "users" SET "id" = ? WHERE "id" = ?').run(newId, oldId);
+          return rehomed;
         });
 
         const logsDb = getRawLLMLogsDatabase();

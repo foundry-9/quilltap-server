@@ -17,16 +17,11 @@ jest.mock('@/lib/logger', () => {
 })
 
 /**
- * One main connection for both copies. It reports an open transaction until
- * `idle` is set, so a pass waits in `runWhenIdle` before its backup; the backup
- * itself then fails, which ends the pass.
+ * One main connection for both copies. The test holds its turn, so a pass waits
+ * before its backup; the backup itself then fails, which ends the pass.
  */
 const mockDb = {
-  idle: false,
   prepares: 0,
-  get inTransaction() {
-    return !this.idle
-  },
   prepare() {
     this.prepares++
     return { get: () => ({ maxDim: 8 }) }
@@ -46,8 +41,13 @@ jest.mock('@/lib/paths', () => ({
   getMountIndexDatabasePath: () => '/nonexistent/qt-reapply-process-wide/mount-index.db',
 }))
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: () => ({}) }))
+jest.mock('@/lib/embedding/default-profile', () => ({
+  readDefaultEmbeddingProfile: async () => ({ id: 'profile-1', truncateToDimensions: 4, normalizeL2: true }),
+}))
 jest.mock('@/lib/mount-index/mount-chunk-cache', () => ({ invalidateAll: jest.fn() }))
 jest.mock('@/lib/memory/index-store', () => ({ memoryIndex: { reloadAll: jest.fn() } }))
+
+import { withConnectionTurn } from '@/lib/database/connection-turn'
 
 type ReapplyModule = typeof import('@/lib/embedding/reapply-profile')
 
@@ -69,6 +69,8 @@ describe('reapplyEmbeddingProfile across bundle copies', () => {
     const dispatcherCopy = freshCopy()
     const routeCopy = freshCopy()
 
+    let letGo: () => void = () => {}
+    const held = withConnectionTurn('main', 'a job', () => new Promise<void>((resolve) => { letGo = resolve }))
     const first = dispatcherCopy.reapplyEmbeddingProfile(profile)
     const firstSettled = first.catch((error: Error) => error)
     await turn()
@@ -85,7 +87,8 @@ describe('reapplyEmbeddingProfile across bundle copies', () => {
     await turn()
     expect(mockDb.prepares).toBe(1)
 
-    mockDb.idle = true
+    letGo()
+    await held
     expect(await firstSettled).toEqual(new Error('backup refused by the test'))
     expect(await second).toEqual(new Error('backup refused by the test'))
     expect(mockDb.prepares).toBe(2)

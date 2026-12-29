@@ -150,7 +150,7 @@ Narrowing the truncation length on the default profile queues a local re-apply a
 1. Click **Re-apply (Matryoshka)**.
 2. Click **Confirm: slice to …d**.
 
-Before it changes anything, Quilltap copies each affected database to a backup file next to the original, named like `quilltap.bak-pre-truncation-<date>.db`. It then shortens every stored vector that is longer than the target, normalizes it again, and compacts the database. On a few thousand items this takes seconds. Vectors that are already shorter than the target are skipped, because they would need a real re-embed.
+Before it changes anything, Quilltap copies each affected database to a backup file next to the original, named like `quilltap.bak-pre-truncation-<date>.db`. It then shortens every stored vector that is longer than the target, normalizes it again, and compacts the database. On a few thousand items this takes seconds. Vectors that are already shorter than the target are skipped, because they would need a real re-embed. If you make another profile the default while this runs, or save a change to the default profile's provider, model, dimensions, or truncation length, it stops where it is. The vectors it has not reached are left for the re-embedding or re-apply that Quilltap queues when you save. An import that overwrites the default profile and changes one of these settings also stops it, but queues neither. After such an import, click **Re-embed Everything**.
 
 ## The Built-in (TF-IDF) profile
 

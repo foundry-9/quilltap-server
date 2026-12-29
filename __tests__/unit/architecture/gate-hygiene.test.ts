@@ -297,6 +297,7 @@ const OTHER_FORM: Readonly<Record<string, string>> = {
   // Tests over live objects: the source is compared with what the running code has.
   '__tests__/unit/helpers/fake-repositories.test.ts': 'compares the live container with the classes in the source',
   '__tests__/unit/lib/repositories/method-classification-guard.test.ts': 'classifies every method of the live container',
+  '__tests__/unit/architecture/reapply-standard.test.ts': 'two fences, and the live settings a re-apply stops for against those a save reads',
   // Registry tests: a list the code ships and the files it names must be the same.
   '__tests__/unit/lib/api/contract/registry-completeness.test.ts': 'the API registry against the route files',
   '__tests__/unit/lib/api/contract/query-params.test.ts': 'each registry route against the parameters its files read',

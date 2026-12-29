@@ -5,13 +5,12 @@
  * The SQL is the table layer's (`lib/database/table-sql.ts`), and so are the
  * stored forms (`lib/database/table-codec.ts`). What is here is what the older
  * filter says otherwise: which meaning a comparison has on a JSON column, a
- * dotted path, `$expr`, a `LIKE` pattern, and the logical operators. It goes
+ * dotted path, `$expr`, a `LIKE` pattern, and `$or`. It goes
  * with the collection, once every repository uses `Table`.
  */
 
 import { QueryFilter, QueryOptions, SortSpec, UpdateSpec, UpdateOperators } from '../../interfaces';
-import { jsonExtract, jsonArrayContainsLike, toJson } from './json-columns';
-import { escapeLikeLiteral } from '@/lib/database/repositories/like-escape';
+import { jsonExtract } from './json-columns';
 import { QueryTranslationError } from '@/lib/database/query-translation-error';
 import { encodeColumns, requireColumn, type SqlValue, type TablePlan } from '@/lib/database/table-codec';
 import {
@@ -80,21 +79,6 @@ function textOperand(plan: TablePlan, field: string, op: string, value: unknown)
   return value;
 }
 
-/**
- * Translate a hand-written `$regex` to a `%…%` LIKE pattern: `.*` → `%`,
- * `.` → `_`. That is all it can express, so a pattern carrying a backslash —
- * which is always an escaped user string (`Mr\. Darcy`) — is refused: LIKE
- * would match the backslashes literally and find nothing (#192). User text
- * goes through `$contains`.
- */
-function regexToLikePattern(plan: TablePlan, field: string, value: unknown): string {
-  const source = value instanceof RegExp ? value.source : textOperand(plan, field, '$regex', value);
-  if (source.includes('\\')) {
-    throw refuse(plan, field, 'carries an escaped pattern in $regex, which cannot be translated to LIKE; use $contains for literal text');
-  }
-  return `%${source.replace(/\.\*/g, '%').replace(/\./g, '_')}%`;
-}
-
 const isComparison = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).some((key) => key.startsWith('$'));
 
@@ -119,22 +103,11 @@ function storedTest(plan: TablePlan, field: string, op: string, operand: unknown
   if (op === '$exists') return conditionStatement(plan, { [field]: { $exists: operand === undefined ? undefined : Boolean(operand) } });
   if (SAME_TESTS.has(op)) return conditionStatement(plan, { [field]: { [op]: operand } });
 
-  if (op === '$ieq') {
-    // ASCII-only case folding: right for paths and identifiers, not for arbitrary text.
-    const equal = storedTest(plan, field, '$eq', operand);
-    return operand === null ? equal : { ...equal, sql: `${equal.sql} COLLATE NOCASE` };
-  }
-
   if (plan.compressed.has(field) || plan.blobs.has(field)) throw refuseEncoded(plan, field);
   const name = plan.sqlNameOf?.(field) ?? named(plan, field);
-  switch (op) {
-    // The caller's own `%` and `_`.
-    case '$like': return { sql: `${name} LIKE ?`, params: [textOperand(plan, field, op, operand)] };
-    case '$regex': return { sql: `${name} LIKE ?`, params: [regexToLikePattern(plan, field, operand)] };
-    case '$startsWith':
-      return { sql: `${name} LIKE ? ESCAPE '\\'`, params: [`${escapeLikeLiteral(textOperand(plan, field, op, operand))}%`] };
-    default: throw new QueryTranslationError(`Unknown query operator ${op} on "${field}"`);
-  }
+  // The caller's own `%` and `_`.
+  if (op === '$like') return { sql: `${name} LIKE ?`, params: [textOperand(plan, field, op, operand)] };
+  throw new QueryTranslationError(`Unknown query operator ${op} on "${field}"`);
 }
 
 /**
@@ -148,16 +121,6 @@ function jsonTest(plan: TablePlan, field: string, op: string, operand: unknown):
     case '$in': return conditionStatement(asList, { [field]: { $hasAny: operand } });
     case '$contains': return conditionStatement(asList, { [field]: { $contains: operand } });
     case '$nin': throw refuse(plan, field, 'uses $nin, which cannot look inside a JSON column');
-    case '$regex':
-    case '$startsWith': {
-      // `json_each` would be given the compressed bytes.
-      if (plan.compressed.has(field)) throw refuseEncoded(plan, field);
-      const pattern = op === '$regex'
-        ? regexToLikePattern(plan, field, operand)
-        : `${escapeLikeLiteral(textOperand(plan, field, op, operand))}%`;
-      const { sql, params } = jsonArrayContainsLike(field, pattern, { escaped: op === '$startsWith' });
-      return { sql, params: params as SqlValue[] };
-    }
     default: return storedTest(asStored(plan), field, op, operand);
   }
 }
@@ -239,7 +202,7 @@ function columnComparison(plan: TablePlan, expr: Record<string, unknown>): State
   return { sql: `${left} ${EXPR_OPERATORS[op]} ${right}`, params: [] };
 }
 
-/** An operand that must be a list of filters: `$and`, `$or`. */
+/** An operand that must be a list of filters: `$or`. */
 function branches(plan: TablePlan, op: string, value: unknown): Statement[] {
   if (!Array.isArray(value)) throw refuse(plan, op, value === undefined ? 'holds undefined' : 'needs a list of filters');
   return value.map((branch) => enclosed(filterCondition(plan, branch)));
@@ -253,15 +216,10 @@ function filterCondition(plan: TablePlan, filter: QueryFilter): Statement {
     throw new QueryTranslationError(`A filter${plan.table ? ` on "${plan.table}"` : ''} is missing; every row is {}`);
   }
   const conditions = Object.entries(filter).flatMap(([key, value]): Statement[] => {
-    if (key === '$and' || key === '$or') {
+    if (key === '$or') {
       const filters = branches(plan, key, value);
-      // All of nothing is every row, and any of nothing is no row.
-      if (filters.length === 0) return key === '$and' ? [] : [{ sql: '0', params: [] }];
-      return [enclosed(joined(filters, key === '$and' ? ' AND ' : ' OR '))];
-    }
-    if (key === '$not' && isPlainObject(value)) {
-      const { sql, params } = enclosed(filterCondition(plan, value as QueryFilter));
-      return [{ sql: `NOT ${sql}`, params }];
+      // Any of nothing is no row.
+      return [filters.length === 0 ? { sql: '0', params: [] } : enclosed(joined(filters, ' OR '))];
     }
     if (key === '$expr' && isPlainObject(value)) return [columnComparison(plan, value)];
     if (key.startsWith('$')) throw refuse(plan, key, 'uses what is not an operator a filter can use this way');
@@ -339,44 +297,7 @@ export function buildDeleteQuery(table: string, filter: QueryFilter, known?: Par
 }
 
 /** Every operator an update can have. */
-const UPDATE_OPERATORS: ReadonlySet<string> = new Set(['$set', '$unset', '$inc', '$push', '$pull', '$addToSet']);
-
-/** `$push`, `$pull` and `$addToSet`: an assignment that changes the stored list in SQL. */
-function listAssignments(plan: TablePlan, update: UpdateOperators<Record<string, unknown>>): Statement[] {
-  const assign = (operator: '$push' | '$pull' | '$addToSet', make: (field: string, value: unknown) => Statement): Statement[] =>
-    Object.entries(update[operator] ?? {}).map(([field, value]) => {
-      if (plan.compressed.has(field)) {
-        throw new Error(
-          `Cannot apply ${operator} to compressed column "${field}": the stored value is a ` +
-            `compressed BLOB and SQLite's json_* functions cannot read it. Read, modify and ` +
-            `write the whole value instead.`
-        );
-      }
-      return make(field, value);
-    });
-
-  return [
-    ...assign('$push', (field, value) => ({
-      sql: `"${field}" = CASE
-          WHEN "${field}" IS NULL THEN json_array(?)
-          ELSE json_insert("${field}", '$[#]', json(?))
-        END`,
-      params: [value as SqlValue, toJson(value)],
-    })),
-    ...assign('$pull', (field, value) => ({
-      sql: `"${field}" = (SELECT json_group_array(value) FROM json_each("${field}") WHERE value != ?)`,
-      params: [typeof value === 'string' ? value : toJson(value)],
-    })),
-    ...assign('$addToSet', (field, value) => ({
-      sql: `"${field}" = CASE
-          WHEN "${field}" IS NULL THEN json_array(?)
-          WHEN NOT EXISTS (SELECT 1 FROM json_each("${field}") WHERE value = ?) THEN json_insert("${field}", '$[#]', json(?))
-          ELSE "${field}"
-        END`,
-      params: [value as SqlValue, value as SqlValue, toJson(value)],
-    })),
-  ];
-}
+const UPDATE_OPERATORS: ReadonlySet<string> = new Set(['$set', '$inc']);
 
 /**
  * The columns of a document as they are stored. A key that holds `undefined` is
@@ -399,7 +320,6 @@ export function buildUpdateQuery(
 
   let set: Record<string, unknown>;
   let counters: ReadonlyMap<string, number> = new Map();
-  let written: Statement[] = [];
   if (Object.keys(fields).some((key) => key.startsWith('$'))) {
     const operators = fields as UpdateOperators<Record<string, unknown>>;
     for (const [operator, named_] of Object.entries(operators)) {
@@ -409,17 +329,16 @@ export function buildUpdateQuery(
       }
       for (const field of Object.keys(named_ ?? {})) requireColumn(plan, field);
     }
-    set = { ...operators.$set, ...Object.fromEntries(Object.keys(operators.$unset ?? {}).map((field) => [field, null])) };
+    set = { ...operators.$set };
     counters = countersOf(plan, operators.$inc ?? {});
-    written = listAssignments(plan, operators);
   } else {
     const { id: _id, createdAt: _createdAt, ...rest } = fields;
     set = rest;
   }
 
   const values = encodeDocument(plan, set);
-  if (values.size + counters.size + written.length === 0) {
+  if (values.size + counters.size === 0) {
     throw new Error('Update must specify at least one field to update');
   }
-  return updateStatement(plan, where, values, counters, written);
+  return updateStatement(plan, where, values, counters);
 }

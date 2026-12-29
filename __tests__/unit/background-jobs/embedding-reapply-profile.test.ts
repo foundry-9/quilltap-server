@@ -67,6 +67,7 @@ jest.mock('@/lib/memory/index-store', () => ({ memoryIndex: { reloadAll: jest.fn
 jest.mock('@/lib/background-jobs/child/host-rpc-client', () => ({ callHost: jest.fn() }))
 
 import { handleEmbeddingReapplyProfile } from '@/lib/background-jobs/handlers/embedding-reapply-profile'
+import { withAsyncTransaction } from '@/lib/database/async-transaction'
 import { reapplyEmbeddingProfile, requestEmbeddingProfileReapply } from '@/lib/embedding/reapply-profile'
 import { dispatchHostRpcUnsafe } from '@/lib/background-jobs/host/host-rpc-dispatcher'
 import { callHost } from '@/lib/background-jobs/child/host-rpc-client'
@@ -385,8 +386,11 @@ describe('reapplyEmbeddingProfile in the parent', () => {
 
   it("waits for another writer's open transaction instead of joining it", async () => {
     // A job's write partition, mid-apply on the same connection.
-    parentMain.exec('BEGIN IMMEDIATE')
-    parentMain.prepare('INSERT INTO memories (id, embedding) VALUES (?, ?)').run('m9', float32ToBlob(vector(WIDE, 9)))
+    let fail: (error: Error) => void = () => {}
+    const writer = withAsyncTransaction('main', 'apply a job', () => {
+      parentMain.prepare('INSERT INTO memories (id, embedding) VALUES (?, ?)').run('m9', float32ToBlob(vector(WIDE, 9)))
+      return new Promise<void>((_resolve, reject) => { fail = reject })
+    }).catch((error: Error) => error.message)
 
     let settled = false
     const pass = reapplyEmbeddingProfile(state().profile).then((result) => {
@@ -398,7 +402,8 @@ describe('reapplyEmbeddingProfile in the parent', () => {
     expect(parentMain.inTransaction).toBe(true)
     expect(fs.readdirSync(tmpDir).filter((name) => name.includes('.bak-'))).toEqual([])
 
-    parentMain.exec('ROLLBACK')
+    fail(new Error('the job failed'))
+    expect(await writer).toBe('the job failed')
     const result = await pass
 
     // The rolled-back row is gone, and nothing of the pass rolled back with it.

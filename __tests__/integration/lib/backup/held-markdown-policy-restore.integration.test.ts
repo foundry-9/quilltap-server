@@ -22,6 +22,7 @@ jest.mock('@/migrations/lib/held-markdown-policy', () => {
 });
 
 import '../../../helpers/real-instance-mocks';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'fs';
 
 import { madeBy, rewriteBackupManifest } from '../../../helpers/backup-manifest';
@@ -150,8 +151,19 @@ it('beside what is here, a restore that cannot list what was here reads no text 
   db().prepare('UPDATE doc_mount_file_links SET allowCharacterRead = 1, allowCharacterWrite = 1, allowEmbed = 1 WHERE mountPointId = ? AND relativePath = ?')
     .run(store, 'Letters/sealed.txt');
   // The first thing a restore asks the mount index for is what it holds now.
-  jest.mocked(isMountIndexDegraded).mockReturnValueOnce(true);
-  const { warnings } = await restoreIt('new-account');
+  // Only the restore's own question is answered so: a store's follow-up (its counts and
+  // vectors, two seconds after a write) may ask while the archive is still being read.
+  const insideRestore = new AsyncLocalStorage<{ asked: boolean }>();
+  const real = jest.mocked(isMountIndexDegraded).getMockImplementation()!;
+  jest.mocked(isMountIndexDegraded).mockImplementation(() => {
+    const restoring = insideRestore.getStore();
+    if (!restoring || restoring.asked) return real();
+    restoring.asked = true;
+    return true;
+  });
+  const restoring = insideRestore.run({ asked: false }, () => restoreIt('new-account'));
+  expect(isMountIndexDegraded()).toBe(false);
+  const { warnings } = await restoring.finally(() => { jest.mocked(isMountIndexDegraded).mockImplementation(real); });
   expect(closeHeldTextByFrontmatter).not.toHaveBeenCalled();
   expect(warnings.filter((warning) => /restored text files could not be checked/.test(warning))).toHaveLength(1);
   expect(rowsOf(store)['Letters/sealed.txt']).toMatchObject(OPEN);

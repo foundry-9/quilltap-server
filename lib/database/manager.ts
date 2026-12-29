@@ -8,6 +8,7 @@
 
 import { z } from 'zod';
 import { DatabaseBackend, DatabaseCollection, DatabaseCapabilities } from './interfaces';
+import { withAsyncTransaction } from './async-transaction';
 import { getDatabaseConfig, DatabaseBackendType } from './config';
 import { createSQLiteBackend } from './backends/sqlite';
 import { logger } from '@/lib/logger';
@@ -340,29 +341,16 @@ export async function rawQuery<R = unknown>(query: string, params?: unknown[]): 
 // ============================================================================
 
 /**
- * Execute a function within a transaction
+ * Run `fn` in one transaction on the main database, held open around its
+ * awaits (`withAsyncTransaction`). The overwriting chat import is its one
+ * caller; anything new is a `unitOfWork`.
  */
 export async function withTransaction<T>(
-  fn: (getCollection: <C>(name: string) => DatabaseCollection<C>) => Promise<T>
+  fn: (getCollection: <C>(name: string) => DatabaseCollection<C>) => Promise<T>,
+  who = 'a transaction on the main database',
 ): Promise<T> {
   const backend = await getDatabaseAsync();
-
-  if (!backend.beginTransaction) {
-    // Backend doesn't support transactions, run without
-    logger.warn('Backend does not support transactions, running without');
-    return fn(<C>(name: string) => backend.getCollection<C>(name));
-  }
-
-  const transaction = await backend.beginTransaction();
-
-  try {
-    const result = await fn(<C>(name: string) => transaction.getCollection<C>(name));
-    await transaction.commit();
-    return result;
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  return withAsyncTransaction('main', who, () => fn(<C>(name: string) => backend.getCollection<C>(name)));
 }
 
 // ============================================================================

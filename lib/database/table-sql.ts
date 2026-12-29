@@ -451,15 +451,14 @@ export function insertSql(plan: TablePlan, columns: readonly string[]): string {
 }
 
 /**
- * Update the matching rows: `set` holds encoded values, `by` what is added to a
- * counter, and `written` assignments that are SQL already.
+ * Update the matching rows: `set` holds encoded values, and `by` what is added
+ * to a counter.
  */
 export function updateStatement(
   plan: TablePlan,
   where: unknown,
   set: ReadonlyMap<string, SqlValue>,
   by: ReadonlyMap<string, number> = new Map(),
-  written: readonly Statement[] = [],
 ): Statement {
   const condition = writeCondition(plan, where);
   for (const column of by.keys()) {
@@ -469,11 +468,10 @@ export function updateStatement(
     ...[...set.keys()].map((column) => `"${column}" = ?`),
     // A counter that is NULL starts from 0.
     ...[...by.keys()].map((column) => `"${column}" = COALESCE("${column}", 0) + ?`),
-    ...written.map(({ sql }) => sql),
   ];
   return {
     sql: `UPDATE "${plan.table}" SET ${terms.join(', ')} WHERE ${condition.sql}`,
-    params: [...set.values(), ...by.values(), ...written.flatMap(({ params }) => params), ...condition.params],
+    params: [...set.values(), ...by.values(), ...condition.params],
   };
 }
 

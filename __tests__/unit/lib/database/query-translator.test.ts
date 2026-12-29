@@ -103,10 +103,6 @@ describe('SQLite Query Translator', () => {
         expect(translateFilter({ messageId: { $ne: null } })).toEqual({ sql: '"messageId" IS NOT NULL', params: [] });
       });
 
-      it('should translate $ieq: null to IS NULL with no bound parameter', () => {
-        expect(translateFilter({ path: { $ieq: null } })).toEqual({ sql: '"path" IS NULL', params: [] });
-      });
-
       it('should match a null in $in with IS NULL', () => {
         expect(translateFilter({ status: { $in: ['a', null] } })).toEqual({
           sql: '("status" IS NULL OR "status" IN (?))',
@@ -243,42 +239,9 @@ describe('SQLite Query Translator', () => {
       });
     });
 
-    describe('$regex operator', () => {
-      it('should convert basic regex pattern with wildcards for substring matching', () => {
-        // $regex is used for substring matching, so % wildcards are added
-        const result = translateFilter({ name: { $regex: '.*john' } });
-        expect(result.sql).toBe('"name" LIKE ?');
-        // .* converts to %, and we add surrounding % for substring matching
-        expect(result.params).toEqual(['%%john%']);
-      });
-
-      it('should convert dot to underscore with wildcards', () => {
-        const result = translateFilter({ email: { $regex: 'test.com' } });
-        expect(result.sql).toBe('"email" LIKE ?');
-        // . converts to _, and we add surrounding % for substring matching
-        expect(result.params).toEqual(['%test_com%']);
-      });
-
-      it('should handle simple string pattern with wildcards', () => {
-        const result = translateFilter({ name: { $regex: 'test' } });
-        expect(result.sql).toBe('"name" LIKE ?');
-        // Surrounding % added for substring matching
-        expect(result.params).toEqual(['%test%']);
-      });
-
-      it('refuses an escaped pattern rather than mistranslate it (#192)', () => {
-        // An escaped user string (`Mr\\. Darcy`) would become a LIKE pattern
-        // with literal backslashes and match nothing. User text uses $contains.
-        expect(() => translateFilter({ path: { $regex: '^Prompts/[^/]+\\.md$' } })).toThrow(QueryTranslationError);
-        expect(() => translateFilter({ name: { $regex: /Mr\. Darcy/i } })).toThrow(QueryTranslationError);
-      });
-    });
-
     describe('$like operator', () => {
       it('should emit a literal LIKE without wrapping', () => {
-        // Regression test: $like was added specifically because $regex always wraps
-        // in %…% which prevents anchored/prefix matches from working. $like lets
-        // the caller supply exact LIKE wildcards.
+        // $like lets the caller supply exact LIKE wildcards.
         const result = translateFilter({ path: { $like: 'Prompts/%' } });
         expect(result.sql).toBe('"path" LIKE ?');
         expect(result.params).toEqual(['Prompts/%']);
@@ -296,63 +259,14 @@ describe('SQLite Query Translator', () => {
         expect(result.params).toEqual(['user_name']);
       });
 
-      it('should work inside $and alongside other operators', () => {
-        const result = translateFilter({
-          $and: [
-            { mountPointId: 'mp-1' },
-            { path: { $like: 'Scenarios/%' } },
-          ],
-        });
+      it('should work alongside other fields', () => {
+        const result = translateFilter({ mountPointId: 'mp-1', path: { $like: 'Scenarios/%' } });
         expect(result.sql).toContain('"mountPointId" = ?');
         expect(result.sql).toContain('"path" LIKE ?');
         expect(result.params).toContain('mp-1');
         expect(result.params).toContain('Scenarios/%');
       });
 
-      it('differs from $regex in that it does not add surrounding percent signs', () => {
-        // $regex wraps in %…%, $like does not
-        const regexResult = translateFilter({ path: { $regex: 'Prompts' } });
-        const likeResult = translateFilter({ path: { $like: 'Prompts' } });
-        // $regex adds surrounding %
-        expect(regexResult.params).toEqual(['%Prompts%']);
-        // $like passes through unchanged
-        expect(likeResult.params).toEqual(['Prompts']);
-      });
-    });
-
-    describe('Logical operators - $and', () => {
-      it('should handle $and with multiple conditions', () => {
-        const filter: QueryFilter = {
-          $and: [{ name: 'test' }, { age: 25 }],
-        };
-        const result = translateFilter(filter);
-        expect(result.sql).toContain('(');
-        expect(result.sql).toContain(')');
-        expect(result.sql).toContain('AND');
-        expect(result.params).toEqual(['test', 25]);
-      });
-
-      it('should handle $and with complex conditions', () => {
-        const filter: QueryFilter = {
-          $and: [
-            { age: { $gte: 18 } },
-            { age: { $lte: 65 } },
-            { status: 'active' },
-          ],
-        };
-        const result = translateFilter(filter);
-        expect(result.sql).toContain('>= ?');
-        expect(result.sql).toContain('<= ?');
-        expect(result.sql).toContain('= ?');
-        expect(result.params).toEqual([18, 65, 'active']);
-      });
-
-      it('should handle empty $and array', () => {
-        const filter: QueryFilter = { $and: [] };
-        const result = translateFilter(filter);
-        expect(result.sql).toBe('1');
-        expect(result.params).toEqual([]);
-      });
     });
 
     describe('Logical operators - $or', () => {
@@ -389,24 +303,15 @@ describe('SQLite Query Translator', () => {
       });
     });
 
-    describe('Logical operators - $not', () => {
-      it('should handle $not with simple condition', () => {
-        const filter: QueryFilter = {
-          $not: { status: 'deleted' },
-        };
-        const result = translateFilter(filter);
-        expect(result.sql).toContain('NOT');
-        expect(result.params).toEqual(['deleted']);
-      });
-
-      it('should handle $not with comparison operator', () => {
-        const filter: QueryFilter = {
-          $not: { age: { $gt: 65 } },
-        };
-        const result = translateFilter(filter);
-        expect(result.sql).toContain('NOT');
-        expect(result.params).toEqual([65]);
-      });
+    // They had no caller. Read as a field name or left out, one would answer wrongly.
+    it.each<[string, unknown]>([
+      ['$ieq', { path: { $ieq: 'x' } }],
+      ['$regex', { name: { $regex: 'x' } }],
+      ['$startsWith', { name: { $startsWith: 'x' } }],
+      ['$and', { $and: [{ name: 'x' }] }],
+      ['$not', { $not: { name: 'x' } }],
+    ])('refuses %s, which is gone', (_operator, filter) => {
+      expect(() => translateFilter(filter as QueryFilter)).toThrow(QueryTranslationError);
     });
 
     describe('Nested field access with dot notation', () => {
@@ -470,14 +375,9 @@ describe('SQLite Query Translator', () => {
 
       it('should handle nested logical operators', () => {
         const filter: QueryFilter = {
-          $and: [
-            { status: 'active' },
-            {
-              $or: [
-                { priority: 'high' },
-                { priority: 'urgent' },
-              ],
-            },
+          $or: [
+            { status: 'active', $or: [{ priority: 'high' }, { priority: 'urgent' }] },
+            { status: 'pending' },
           ],
         };
         const result = translateFilter(filter);
@@ -536,10 +436,9 @@ describe('SQLite Query Translator', () => {
       ['booleans are 1 and 0', { active: true, archived: false }, '"active" = ?, "archived" = ?', [1, 0]],
       ['undefined clears the column', { $set: { name: undefined } }, '"name" = ?', [null]],
       ['$set', { $set: { name: 'new name', age: 30 } }, '"name" = ?, "age" = ?', ['new name', 30]],
-      ['$unset', { $unset: { email: true, phone: 1 } }, '"email" = ?, "phone" = ?', [null, null]],
       ['$inc', { $inc: { count: 1, score: -5 } }, '"count" = COALESCE("count", 0) + ?, "score" = COALESCE("score", 0) + ?', [1, -5]],
-      ['$set, $inc and $unset together', { $inc: { count: 1 }, $set: { name: 'test' }, $unset: { email: true } },
-        '"name" = ?, "email" = ?, "count" = COALESCE("count", 0) + ?', ['test', null, 1]],
+      ['$set and $inc together', { $inc: { count: 1 }, $set: { name: 'test' } },
+        '"name" = ?, "count" = COALESCE("count", 0) + ?', ['test', 1]],
     ])('%s', (_what, update, set, params) => {
       expect(assigned(update)).toEqual({ set, params });
     });
@@ -555,10 +454,8 @@ describe('SQLite Query Translator', () => {
       expect(() => assigned({ $set: { count: 1 }, $inc: { count: 1 } })).toThrow(/both set and added to/);
     });
 
-    it('$push, $pull and $addToSet change the stored list, after the columns that are set', () => {
-      const { set, params } = assigned({ $push: { tags: { id: '1' } }, $pull: { items: 'old' }, $addToSet: { categories: 'c' }, $set: { name: 'n' } });
-      expect(set).toMatch(/^"name" = \?, "tags" = CASE[^]*json_insert[^]*"items" = \(SELECT json_group_array[^]*"categories" = CASE[^]*NOT EXISTS/);
-      expect(params).toEqual(['n', { id: '1' }, '{"id":"1"}', 'old', 'c', 'c', '"c"']);
+    it.each(['$unset', '$push', '$pull', '$addToSet'])('refuses %s, which is gone', (operator) => {
+      expect(() => assigned({ [operator]: { tags: 'x' } } as UpdateSpec, ['tags'])).toThrow(QueryTranslationError);
     });
   });
 
@@ -610,10 +507,8 @@ describe('SQLite Query Translator', () => {
       const result = buildSelectQuery(
         'users',
         {
-          $and: [
-            { status: 'active' },
-            { age: { $gte: 18 } },
-          ],
+          status: 'active',
+          age: { $gte: 18 },
         },
         { sort: { name: 1 } }
       );
@@ -778,25 +673,15 @@ describe('SQLite Query Translator', () => {
 
     it('should handle deeply nested logical operators', () => {
       const filter: QueryFilter = {
-        $and: [
-          {
-            $or: [
-              { status: 'active' },
-              { status: 'pending' },
-            ],
-          },
-          {
-            $or: [
-              { priority: 'high' },
-              { priority: 'urgent' },
-            ],
-          },
+        $or: [
+          { status: 'active', $or: [{ priority: 'high' }, { priority: 'urgent' }] },
+          { status: 'pending', $or: [{ priority: 'low' }, { age: { $gt: 65 } }] },
         ],
       };
       const result = translateFilter(filter);
       expect(result.sql).toContain('AND');
       expect(result.sql).toContain('OR');
-      expect(result.params).toHaveLength(4);
+      expect(result.params).toEqual(['active', 'high', 'urgent', 'pending', 'low', 65]);
     });
 
     it('should handle numeric zero values', () => {
@@ -849,12 +734,10 @@ describe('SQLite Query Translator', () => {
       expect(result.sql).toContain('"age" <= ?');
     });
 
-    it('should accept $and/$or with typed sub-filters', () => {
+    it('should accept $or with typed sub-filters', () => {
       const filter: TypedQueryFilter<TestEntity> = {
-        $and: [
-          { name: 'test' },
-          { $or: [{ active: true }, { age: { $gt: 18 } }] },
-        ],
+        name: 'test',
+        $or: [{ active: true }, { age: { $gt: 18 } }],
       };
       const result = translateFilter(filter as QueryFilter);
       expect(result.sql).toContain('AND');
@@ -976,8 +859,7 @@ describe('SQLite Query Translator', () => {
       ['backslash is literal', { content: { $contains: 'a\\b' } }, ['under']],
       ['percent is literal in an array column', { keywords: { $contains: '100%' } }, ['dotless']],
       ['underscore is literal in an array column', { keywords: { $contains: 'a_' } }, ['under']],
-      ['prefix', { content: { $startsWith: 'mrs' } }, ['dotless']],
-    ])('$contains / $startsWith: %s', (_label, filter, expected) => {
+    ])('$contains: %s', (_label, filter, expected) => {
       expect(ids(filter).sort()).toEqual(expected);
     });
 

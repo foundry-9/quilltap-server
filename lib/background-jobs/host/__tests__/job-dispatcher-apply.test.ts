@@ -25,8 +25,8 @@ import type { ChildAlwaysWriteMessage, ChildWritePayload } from '../../ipc-types
 
 // `@/lib/repositories/factory` is already mocked globally in jest.setup.ts.
 jest.mock('@/lib/database/backends/sqlite/client', () => ({ getRawDatabase: jest.fn() }));
-jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({ getRawMountIndexDatabase: jest.fn() }));
-jest.mock('@/lib/database/backends/sqlite/llm-logs-client', () => ({ getRawLLMLogsDatabase: jest.fn() }));
+jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({ getRawMountIndexDatabase: jest.fn(), isMountIndexDegraded: () => false }));
+jest.mock('@/lib/database/backends/sqlite/llm-logs-client', () => ({ getRawLLMLogsDatabase: jest.fn(), isLLMLogsDegraded: () => false }));
 jest.mock('../processor-host', () => ({ sendToChild: jest.fn(() => true), notifyChild: jest.fn() }));
 jest.mock('@/lib/mount-index/normalize-blob-image', () => ({ normalizeLinkBlobImage: jest.fn() }));
 import { normalizeLinkBlobImage } from '@/lib/mount-index/normalize-blob-image';

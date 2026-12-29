@@ -59,7 +59,10 @@ export async function handleEmbeddingReapplyProfile(job: BackgroundJob): Promise
   })
   const result = await requestEmbeddingProfileReapply({ profileId: profile.id })
 
-  logger.info('[EmbeddingReapplyProfile] Completed', {
+  logger.info(
+    result.stopped
+      ? '[EmbeddingReapplyProfile] Stopped: the default embedding profile was changed'
+      : '[EmbeddingReapplyProfile] Completed', {
     jobId: job.id,
     profileId: profile.id,
     targetDimensions: result.targetDimensions,

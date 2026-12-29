@@ -101,7 +101,7 @@ Also left out on purpose:
 | A failed set-up of the messages collection is swallowed; every message then fails validation and the transcript reads as empty | `ChatsRepository.ensureMessagesCollectionInitialized` | its test failed on HEAD, so the method had the fault; an instance cannot reach it, because the first migration makes the table and its index, so that the set-up had nothing to do. Fixed, no issue | S3.P7 deleted the method |
 | `insertMany` puts a value in the wrong column when two rows have different optional keys | `SQLiteCollection.insertMany` | its test failed on HEAD, so the method had the fault; no caller reached it, because the one there is builds uniform rows. Fixed, no issue | S3.P3 |
 | A corrupt compressed value is answered as the raw bytes, and a later whole-row update stores that | `blobToText`, `lib/database/text-compression.ts` | unverified | S3.P10 gives the table layer a strict decode; S3.P20 and S3.P22 move the repositories that hold compressed columns onto it. S1.P9 owns the error callers see |
-| A vector embedded again during a wait is overwritten by the old one, shortened | `reapplyTable`, `lib/embedding/reapply-profile.ts` | unverified | S3.P4, which owns it for S1 and S2 as well; an issue is filed only if its test fails first |
+| A vector embedded again during a wait is overwritten by the old one, shortened | `reapplyTable`, `lib/embedding/reapply-profile.ts` | its test failed on HEAD, on real SQLite: the page had been read when another transaction held the connection. Fixed (#1379) | S3.P4, which owned it for S1 and S2 as well |
 | A job of a type this build does not know is claimed, then fails validation, and is retried until dead | `BackgroundJobsRepository.claimNextJob` | unverified | S4.P9: a payload that does not parse is given up at the claim |
 | Editing a message answers 404 when the database write failed | the message edit route | unverified | S1.P12 |
 
@@ -874,3 +874,45 @@ Departures:
 - `transaction-door.test.ts` does not exist here: S3.P4 makes it, and S3.P4 had not landed. Its baseline must not hold these lines.
 - The three helpers in `client.ts` that nobody calls are left to S3.P4, whose entry deletes them.
 - Two S3.P4 changes meet this phase. `migrateUserId` is to go to `unitOfWork`, since `runAtomicallyOnMainDb` is gone, and the page transaction it gives `reapplyTable` is to be a unit.
+
+### S3.P4 — 2026-12-29
+
+`withAsyncTransaction(target, who, work)` is in `lib/database/async-transaction.ts`, as §5.6 step 2 describes it. The job applier opens a batch's main transaction with it, and inside that one each of the other two partitions; `withTransaction` is a thin call of it. The phase closes no ledger item, and nothing was struck.
+
+Five faults were shown by a test that failed before its fix, on real SQLite, and are fixed:
+
+1. **A claim landed in an overwriting import's transaction.** (#1381) When the import then failed, the job was sent to the child twice. The claim now waits. (Left by S3.P1.)
+2. **A second transaction was refused by SQLite while an import's was open** (#1381): two overwriting imports at once, or a job's results that arrived meanwhile. One of the two failed. They now run one after the other.
+3. **A vector embedded again was overwritten by the old one, shortened** (#1379) (§4, further candidates). `reapplyTable` had read its page and then waited for another transaction to end.
+4. **A re-apply went on after another profile was made the default** (#1380), and cut the longer vectors that were left. It now asks in the turn of each backup and each page. When the answer is no it stops and its report says `stopped`, with what was rewritten. A failed read of the default fails the job. (Left by S4.P30.) The same happened when the default profile itself was edited: its id was still the default's, while its vectors had another length or came from another model. So the question is about the settings, too.
+5. **A job's follow-up writes landed in an overwriting import's transaction.** (#1381) They take no turn, and an import that waited behind the job's main partition began as soon as that had committed. When the import failed, they were undone, and the job was marked completed. Each replaced chat now runs in the apply chain (`inApplyChain`, exported for it) and then takes the turn, the order the applier uses.
+
+Added to the plan, or settled where it left a choice:
+
+- **`UsersRepository.migrateUserId` uses `unitOfWork`, not `runAtomicallyOnMainDb`.** S3.P10 had landed, and S3.P12, which deleted the older way. Each page of a re-apply is a unit of work too.
+- **`beginTransaction`, `DatabaseTransaction` and `SQLiteTransaction` are deleted here**, not in S3.P17. With `withTransaction` behind the door nothing called them.
+- **A write from outside the holder is reported by more than the collection**: `rawQuery` and `unitOfWork` report as well, since their writes are undone in the same way. Each is one line per transaction, so a loop does not flood the log. Raw SQL on the connection is not seen. The function is `reportForeignWrite`, in `connection-turn.ts`, because `unit-of-work.ts` needs it and `async-transaction.ts` stands on `unit-of-work.ts`.
+- **The watch on the event loop has two marks**, an immediate and a timer. The immediate alone misses a short timer when the transaction begins in the same phase as immediates run in. A body that waited is reported when it fails, too, and not only when it commits.
+- **One inside another on the same database throws.** Neither caller nests on one database.
+- **The deleted operators leave nothing behind them.** S3.P11 had moved the collection onto the table layer, so what goes with them is `updateStatement`'s argument for assignments that are already SQL, and `jsonArrayContainsLike`, which only `$regex` and `$startsWith` still used.
+- **The degraded state counts.** The door takes its connection as `unitOfWork` does, so a partition for a mount index or an LLM-logs database that is degraded is refused before `BEGIN`. The repositories in it refused already. A re-apply leaves such a mount index alone and does the main database, as it did for one that is not open: a page is a unit of work now, which would be refused after the backup was made.
+- **`transaction-door.test.ts` has a second fence**, on callers of `withAsyncTransaction` and `withTransaction`.
+- **The rule behind items 3 and 4 has a door and a gate.** The rule: stored vectors are shortened in place only while the default profile is the one the work began with, at the settings that decide its vectors, asked in the turn that writes. A search of `lib/` and `server/` for a statement that sets `embedding` to a value found two places. One is the page of a re-apply. The other is `lib/startup/repair-text-embeddings.ts`, which changes a vector's format and not its length, before the job queue starts, and is allowed with that reason. In the pass the rule has three places, the two backups and the page, and all go through `whileStandard`. `reapply-standard.test.ts` fails on a step outside it and on a third such statement. It does not see a vector shortened and then saved through a repository.
+- **A change of `normalizeL2` alone does not stop a re-apply.** Saving it queues nothing, so a pass that stopped there would leave the rest of the vectors too long until somebody pressed the button again. Each page takes the value of that moment. The other settings (`provider`, `modelName`, `dimensions`, `truncateToDimensions`) are those for which `reembedAfterUpdate` queues a re-embedding or a new re-apply when a change is saved through the profile routes. That job then waits for the pass and does the rest; the gate holds the two lists equal.
+- **The caches of vectors are dropped when a re-apply stops or fails partway**, in the server and in the job child. They were dropped only at the end.
+
+What the turn does to other work: a claim, an outcome or a job's results that arrive while an import replaces a chat wait until that chat is done, and nothing is dropped. The wait in a re-apply has no limit any more; it was 60 seconds, after which the job failed. A holder of more than ten seconds is logged.
+
+With the import in the apply chain, a write that travels at once and the whole of a batch, its writes to the other two databases included, wait for the chat being replaced, and that chat waits for a batch's follow-up writes. S3.P18 keeps `applyChain`, and S3.P17 can take the import out of it once its body is synchronous.
+
+Settled here: S3.P29 item 1. The comment on `inQueueTurn`, `BACKGROUND_JOBS_CHILD.md` and `rules/data-and-jobs.md` now speak of what is awaited in the chain, and name the digest mirror as the exception.
+
+Not covered: a write by a request, a scheduler or a post-commit hook takes no turn. One that lands in an open transaction is logged, and S3.P17 and S3.P18 end the cause.
+
+Not covered either: a new vector that was being made when the default was changed. It is saved at the old length after its provider answers (`embedding-generate`, and the memories embedded as they are saved). It is not shortened in place, so it is not this phase's rule. The re-embedding for the change makes it again if it reads the row afterwards, and the dimension check at start-up finds one of the wrong length. One of the right length from the old model is found by neither. Reported for a row of its own.
+
+Nor an import with **Overwrite existing entities** that carries the default profile. `importProfilesOfKind` (`lib/profiles/transfer.ts`) writes the bundle's provider, model, dimensions and truncation over it and queues nothing, as before. A re-apply that is running then stops, as it must, because vectors made from then on are the new settings'. No job does the rest. The start-up check finds the vectors of a wrong length, and **Re-embed Everything** replaces them all. That a change of the default's output is followed by a job, whoever makes it, is a wider rule than this phase's. S6.P2 makes the door for a full re-embed and does not name this caller. Reported for S14.P23, which moves the import of profiles.
+
+The baseline of `transaction-door.test.ts` holds none of the files S3.P12 moved. That phase landed first.
+
+A test of other code was mended: `held-markdown-policy-restore.integration.test.ts` failed once in the gate and passed alone. It had the mount index answer "cannot be read" to whoever asked first, and on a busy machine that was the document store watcher's follow-up, which runs two seconds after a write, and not the restore. With the follow-up timed to fall there, the test failed in the same way without this phase. The answer is now given to the restore's own question only.

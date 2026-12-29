@@ -14,20 +14,18 @@ import { z } from 'zod';
 /**
  * Comparison operators for query filters
  */
-export type ComparisonOperator = '$eq' | '$ieq' | '$ne' | '$gt' | '$gte' | '$lt' | '$lte' | '$in' | '$nin' | '$exists' | '$like';
+export type ComparisonOperator = '$eq' | '$ne' | '$gt' | '$gte' | '$lt' | '$lte' | '$in' | '$nin' | '$exists' | '$like';
 
 /**
  * Logical operators for combining filters
  */
-export type LogicalOperator = '$and' | '$or' | '$not';
+export type LogicalOperator = '$or';
 
 /**
  * A single comparison condition
  */
 export interface ComparisonCondition {
   $eq?: unknown;
-  /** Case-insensitive equality (ASCII NOCASE). Use for filesystem paths and similar identifiers. */
-  $ieq?: unknown;
   $ne?: unknown;
   $gt?: number | string;
   $gte?: number | string;
@@ -36,17 +34,9 @@ export interface ComparisonCondition {
   $in?: unknown[];
   $nin?: unknown[];
   $exists?: boolean;
-  /**
-   * Hand-written pattern only (`.*` → `%`, `.` → `_`, wrapped in `%…%`).
-   * Refused when it contains a backslash: that is an escaped user string,
-   * which this translation cannot represent — use `$contains`.
-   */
-  $regex?: RegExp | string;
   $like?: string;
   /** Literal substring match (ASCII case-insensitive), safe for user text: `LIKE '%…%' ESCAPE '\'`. */
   $contains?: string;
-  /** Literal prefix match (ASCII case-insensitive), safe for user text: `LIKE '…%' ESCAPE '\'`. */
-  $startsWith?: string;
 }
 
 /**
@@ -70,9 +60,7 @@ export interface ComparisonCondition {
 export type TypedQueryFilter<T = Record<string, unknown>> = {
   [K in keyof T]?: T[K] | ComparisonCondition | null;
 } & {
-  $and?: TypedQueryFilter<T>[];
   $or?: TypedQueryFilter<T>[];
-  $not?: TypedQueryFilter<T>;
   $expr?: Record<string, unknown>;
 };
 
@@ -104,8 +92,6 @@ export interface QueryOptions {
   limit?: number;
   /** Number of results to skip (for pagination) */
   skip?: number;
-  /** Fields to include/exclude (projection) */
-  projection?: { [field: string]: 0 | 1 | boolean };
 }
 
 // ============================================================================
@@ -118,16 +104,8 @@ export interface QueryOptions {
 export interface UpdateOperators<T = unknown> {
   /** Set fields to values */
   $set?: Partial<T>;
-  /** Unset (remove) fields */
-  $unset?: { [K in keyof T]?: true | 1 | '' };
   /** Increment numeric fields */
   $inc?: { [K in keyof T]?: number };
-  /** Push values to arrays */
-  $push?: { [K in keyof T]?: unknown };
-  /** Pull values from arrays */
-  $pull?: { [K in keyof T]?: unknown };
-  /** Add unique values to arrays */
-  $addToSet?: { [K in keyof T]?: unknown };
 }
 
 /**
@@ -193,7 +171,7 @@ export interface DatabaseCapabilities {
   transactions: boolean;
   /** Supports native JSON field querying */
   jsonFields: boolean;
-  /** Supports array field operations ($push, $pull, etc.) */
+  /** Supports operators that change one item of an array field */
   arrayOperations: boolean;
   /** Supports text search */
   textSearch: boolean;
@@ -417,26 +395,9 @@ export interface DatabaseBackend {
   rawQuery<R = unknown>(query: string, params?: unknown[]): Promise<R>;
 
   /**
-   * Begin a transaction (if supported)
-   */
-  beginTransaction?(): Promise<DatabaseTransaction>;
-
-  /**
    * Run a health check
    */
   healthCheck(): Promise<{ healthy: boolean; latencyMs: number; message?: string }>;
-}
-
-/**
- * Transaction interface for backends that support transactions
- */
-export interface DatabaseTransaction {
-  /** Commit the transaction */
-  commit(): Promise<void>;
-  /** Rollback the transaction */
-  rollback(): Promise<void>;
-  /** Get a collection within the transaction context */
-  getCollection<T = unknown>(name: string): DatabaseCollection<T>;
 }
 
 // ============================================================================

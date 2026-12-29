@@ -65,6 +65,19 @@ const holders = processSingleton(
   () => new Map<RepositoryDbTarget, string>(),
 );
 
+interface OpenTransaction {
+  readonly target: RepositoryDbTarget;
+  readonly who: string;
+  /** What has been reported already, so that a loop of writes is one line. */
+  readonly reported: Set<string>;
+}
+
+/** The transaction held open around awaited calls on each connection. */
+const openTransactions = processSingleton(
+  'database.connectionTurn.openTransactions',
+  () => new WeakMap<object, OpenTransaction>(),
+);
+
 /** The turns the calling chain holds, innermost first. */
 function turnsHeldHere(): HeldTurn[] {
   const held: HeldTurn[] = [];
@@ -133,6 +146,32 @@ export async function withConnectionTurn<R>(
  */
 export function outsideConnectionTurn<R>(fn: () => R): R {
   return heldTurns.run(undefined, fn);
+}
+
+/**
+ * For `withAsyncTransaction` alone, which holds `target`'s turn: say that a
+ * transaction is open on `db`, until the answer is called.
+ */
+export function noteOpenTransaction(db: object, target: RepositoryDbTarget, who: string): () => void {
+  openTransactions.set(db, { target, who, reported: new Set() });
+  return () => { openTransactions.delete(db); };
+}
+
+/**
+ * Called by whatever writes on a connection: log an error when somebody else's
+ * transaction is open on it, because the write is then undone if that one rolls
+ * back. `what` names the write; each is reported once for a transaction. The
+ * write goes on. It cannot be made to wait here, because the holder may be
+ * waiting for a lock the writer owns.
+ */
+export function reportForeignWrite(db: object, what: string): void {
+  const open = openTransactions.get(db);
+  if (!open || open.reported.has(what)) return;
+  if (turnsHeldHere().some(turn => turn.target === open.target)) return;
+  open.reported.add(what);
+  log.error('A write landed in the open transaction of other work and is undone if that fails', {
+    target: open.target, heldBy: open.who, write: what,
+  });
 }
 
 /**

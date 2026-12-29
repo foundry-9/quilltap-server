@@ -50,6 +50,8 @@ lib/database/
 ├── schema-translator.ts    # Zod to SQL conversion
 ├── tables/                 # The table registry: every table, its columns and their codecs
 ├── unit-of-work.ts         # unitOfWork: one synchronous transaction on any of the three databases
+├── async-transaction.ts    # withAsyncTransaction: one held open around awaited calls (job applier, overwriting import)
+├── connection-turn.ts      # withConnectionTurn: one holder at a time per connection
 ├── table.ts                # Table: typed synchronous reads and writes of one registered table
 ├── table-sql.ts            # What a filter means, and the SQL of a Table and of a collection
 ├── table-codec.ts          # How a column is stored and read back: strictly for a Table, leniently for a collection
@@ -121,11 +123,12 @@ What a filter or an update may hold is checked before any SQL runs. A `QueryTran
 | `undefined` as a value, at any depth, or as the whole filter | refused; `null` is the null test, `{}` is every row |
 | `{ $or: [] }`, `{ field: { $in: [] } }` | no row |
 | `{ field: [] }`, a field of an object list included | refused |
-| A list, an object or a `Date` as the operand of `$eq`, `$ieq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, or inside an `$in` list | refused; pass a date as its ISO string |
+| A list, an object or a `Date` as the operand of `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, or inside an `$in` list | refused; pass a date as its ISO string |
 | `$in` or `$nin` without a list; `$nin` on a JSON column | refused |
 | A list against a column that holds no list, or against a nested field of a JSON column | refused |
-| A list whose items are not text; `$like` or `$regex` with something other than text | refused |
+| A list whose items are not text; `$like` or `$contains` with something other than text | refused |
 | `$expr` with no comparison, or more than one | refused |
+| An operator that is not one of these: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$like`, `$contains`, `$or`, `$expr` in a filter; `$set`, `$inc` in an update | refused |
 | A field that is not a column, in a filter, a sort or an update | refused; the columns are read from the live table |
 | `null` against a field of an object list (`participants.characterId`) | refused |
 | `updateOne` whose filter matches two rows | refused before anything is written |

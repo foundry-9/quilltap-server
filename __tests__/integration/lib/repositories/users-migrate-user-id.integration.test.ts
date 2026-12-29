@@ -7,8 +7,8 @@
  * rest of a legacy user's rows behind, reachable only by id
  * (refactor-4-17-data-model-leftovers §5.7, U1).
  *
- * Runs on a real instance: the main-database moves share the transaction
- * `withTransaction` opens, so this also shows they commit with it.
+ * Runs on a real instance: the main-database moves are one unit of work, so
+ * this also shows they commit with it.
  */
 
 import '../../../helpers/real-instance-mocks';

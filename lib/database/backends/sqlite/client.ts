@@ -21,7 +21,6 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { nodeRequire } from '@/lib/utils/node-require';
 import { getReadonlyChildSQLiteClient } from './child-client';
 import { applyMainForeignKeySetting } from './main-foreign-keys';
-import { DatabaseUnavailableError } from '../../repository-errors';
 
 export { applyMainForeignKeySetting } from './main-foreign-keys';
 
@@ -346,47 +345,4 @@ export function vacuumDatabase(): void {
 export function getRawDatabase(): DatabaseType | null {
   const db = getDb();
   return db && getInitFlag() ? db : null;
-}
-
-// ============================================================================
-// Transaction Support
-// ============================================================================
-
-/**
- * Execute a function within a transaction
- */
-export function withTransaction<T>(fn: () => T): T {
-  const db = getDb();
-  if (!db || !getInitFlag()) {
-    throw new DatabaseUnavailableError('SQLite database not initialized');
-  }
-
-  const transaction = db.transaction(fn);
-  return transaction();
-}
-
-/**
- * Execute a function within an immediate transaction (write lock)
- */
-export function withImmediateTransaction<T>(fn: () => T): T {
-  const db = getDb();
-  if (!db || !getInitFlag()) {
-    throw new DatabaseUnavailableError('SQLite database not initialized');
-  }
-
-  const transaction = db.transaction(fn);
-  return transaction.immediate();
-}
-
-/**
- * Execute a function within an exclusive transaction (full lock)
- */
-export function withExclusiveTransaction<T>(fn: () => T): T {
-  const db = getDb();
-  if (!db || !getInitFlag()) {
-    throw new DatabaseUnavailableError('SQLite database not initialized');
-  }
-
-  const transaction = db.transaction(fn);
-  return transaction.exclusive();
 }

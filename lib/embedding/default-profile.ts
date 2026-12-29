@@ -13,12 +13,18 @@
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
+import type { EmbeddingProfile } from '@/lib/schemas/types'
 
 const logger = createServiceLogger('DefaultEmbeddingProfile')
 
-/** Throws when the default cannot be read: a failed read is not "no default". */
+/** The default profile, or null when there is none. Throws when it cannot be read: a failed read is not "no default". */
+export async function readDefaultEmbeddingProfile(): Promise<EmbeddingProfile | null> {
+  return withStrictRepositoryFailures(() => getRepositories().embeddingProfiles.findDefault())
+}
+
+/** Throws when the default cannot be read. */
 export async function isDefaultEmbeddingProfile(profileId: string): Promise<boolean> {
-  const current = await withStrictRepositoryFailures(() => getRepositories().embeddingProfiles.findDefault())
+  const current = await readDefaultEmbeddingProfile()
   logger.debug('Checked whether a profile is the default', { profileId, defaultProfileId: current?.id ?? null })
   return current?.id === profileId
 }

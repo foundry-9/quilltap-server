@@ -109,27 +109,6 @@ export function jsonExtract(column: string, path: string): string {
   return `json_extract(${jsonTextOf(column)}, '${path}')`;
 }
 
-/**
- * Generate SQL for checking if any element in a JSON array matches a LIKE pattern
- * Used for regex-like text search on array fields like keywords
- * @param column The column name containing a JSON array
- * @param pattern The LIKE pattern to match (use % for wildcards)
- * @param options.escaped The pattern escapes `%`/`_` with `\` (declares ESCAPE)
- */
-export function jsonArrayContainsLike(
-  column: string,
-  pattern: string,
-  options: { escaped?: boolean } = {}
-): { sql: string; params: unknown[] } {
-  // An escaped pattern (built by escapeLikeLiteral) must declare its escape
-  // character, or the backslashes are matched literally.
-  const escape = options.escaped ? ` ESCAPE '\\'` : '';
-  return {
-    sql: `EXISTS (SELECT 1 FROM json_each(${jsonTextOf(column)}) WHERE value LIKE ?${escape})`,
-    params: [pattern],
-  };
-}
-
 // ============================================================================
 // BLOB Serialization (Float32 embeddings)
 // ============================================================================

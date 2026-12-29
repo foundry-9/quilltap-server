@@ -31,6 +31,7 @@ import { processSingleton } from '@/lib/utils/process-singleton';
 
 import { requireLLMLogsDb } from './backends/sqlite/llm-logs-guard';
 import { requireMountIndexDb } from './backends/sqlite/mount-index-guard';
+import { reportForeignWrite } from './connection-turn';
 import { QueryTranslationError } from './query-translation-error';
 import type { RepositoryDbTarget } from './repositories/base.repository';
 import { requireMainDb } from './repositories/main-db';
@@ -111,7 +112,8 @@ function stateOf(db: DatabaseType): ConnectionState {
   return state;
 }
 
-function connectionOf(target: RepositoryDbTarget, who: string): DatabaseType {
+/** The open connection of a database; throws when there is none to write on. */
+export function connectionOf(target: RepositoryDbTarget, who: string): DatabaseType {
   switch (target) {
     case 'main': return requireMainDb(who);
     case 'mountIndex': return requireMountIndexDb();
@@ -202,6 +204,7 @@ function runOn<DB extends RepositoryDbTarget, R>(
   const state = stateOf(db);
   const outer = state.levels.at(-1);
   if (outer && !db.inTransaction) throw lostTransaction(outer.who);
+  if (!outer) reportForeignWrite(db, who);
 
   const level: Level = { who, open: true };
   const depth = state.levels.length + 1;
@@ -271,7 +274,7 @@ function lostTransaction(who: string): UnitOfWorkClosedError {
 }
 
 /**
- * For the door that opens a transaction by hand around awaited calls: hold what
+ * For `withAsyncTransaction`, which opens one around awaited calls: hold what
  * the units of work inside it want done after a commit. Call it once the
  * transaction has begun, then `release` after its COMMIT, or `drop` after a
  * rollback.
