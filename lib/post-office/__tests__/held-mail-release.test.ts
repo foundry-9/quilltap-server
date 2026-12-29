@@ -24,7 +24,7 @@ import { releaseHeldMail, releaseHeldMailOnHost } from '../held-mail';
 import { deliverLetter } from '../mailbox';
 import { callHost } from '@/lib/background-jobs/child/host-rpc-client';
 import { getRepositories } from '@/lib/repositories/factory';
-import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher';
+import { dispatchHostRpcUnsafe } from '@/lib/background-jobs/host/host-rpc-dispatcher';
 import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
 
 const DISGUISE = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
@@ -93,7 +93,7 @@ describe('releaseHeldMail — one copy per letter', () => {
     const box = wire([letter(1), letter(2)]);
     // The parent's dispatcher answers the child's host-RPC, as processor-host does.
     jest.mocked(callHost).mockImplementation(async (method, ...args) => {
-      const response = await dispatchHostRpc({ type: 'host-rpc', requestId: 'r1', method, args });
+      const response = await dispatchHostRpcUnsafe({ type: 'host-rpc', requestId: 'r1', method, args });
       if (!response.ok) throw new Error(response.error?.message);
       return response.result as never;
     });

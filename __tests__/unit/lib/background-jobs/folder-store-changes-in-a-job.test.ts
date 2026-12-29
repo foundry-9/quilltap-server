@@ -47,7 +47,7 @@ jest.mock('@/lib/services/librarian-notifications/writer', () => ({
 
 import * as runtime from '@/lib/process/runtime';
 import { provideParentCaller } from '@/lib/process/parent-call';
-import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher';
+import { dispatchHostRpcUnsafe } from '@/lib/background-jobs/host/host-rpc-dispatcher';
 import {
   runWithJobScope,
   flushPendingWrites,
@@ -154,7 +154,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
   __resetProxyCacheForTesting();
   provideParentCaller((method, ...args) => side.run('parent', async () => {
-    const answer = await dispatchHostRpc({ type: 'host-rpc', requestId: 'r', method: method as never, args: structuredClone(args) });
+    const answer = await dispatchHostRpcUnsafe({ type: 'host-rpc', requestId: 'r', method: method as never, args: structuredClone(args) });
     if (!answer.ok) throw new Error(answer.error?.message);
     return answer.result;
   }));
@@ -452,7 +452,7 @@ describe('a file written by a turn in a folder-backed store', () => {
     it('stays closed to a turn after another program renamed it and the watcher dropped its entry, or when the parent cannot say', async () => {
       mockRepos.docMountPoints.findAll = async () => [store(FOLDER)];
       const asked = jest.fn(async (method: string, ...args: unknown[]): Promise<unknown> => side.run('parent', async () => {
-        const answer = await dispatchHostRpc({ type: 'host-rpc', requestId: 'r', method: method as never, args: structuredClone(args) });
+        const answer = await dispatchHostRpcUnsafe({ type: 'host-rpc', requestId: 'r', method: method as never, args: structuredClone(args) });
         return answer.ok ? answer.result : Promise.reject(new Error(answer.error?.message));
       }));
       provideParentCaller(asked);

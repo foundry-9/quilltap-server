@@ -30,7 +30,7 @@ import {
   __resetProxyCacheForTesting, flushPendingWrites, getChildRepositoriesProxy, runWithJobScope,
 } from '@/lib/background-jobs/child/child-repositories-proxy';
 import { getHandler } from '@/lib/background-jobs/handlers';
-import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher';
+import { dispatchHostRpcUnsafe } from '@/lib/background-jobs/host/host-rpc-dispatcher';
 import { enqueueEstablishedFactMemories } from '@/lib/background-jobs/queue-service';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service';
@@ -147,7 +147,7 @@ beforeEach(async () => {
       // A clone's typed array is of Node's realm, which Jest's `instanceof` does not know.
       const sent = structuredClone(request) as { embedding: Float32Array };
       const args = [{ ...sent, embedding: new Float32Array(sent.embedding) }];
-      const res = await dispatchHostRpc({ type: 'host-rpc', requestId: 'r', method, args });
+      const res = await dispatchHostRpcUnsafe({ type: 'host-rpc', requestId: 'r', method, args });
       if (!res.ok) throw new Error(res.error?.message);
       return structuredClone(res.result) as never;
     } finally {

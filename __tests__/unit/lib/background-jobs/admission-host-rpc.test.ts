@@ -38,7 +38,7 @@ import { admitCandidate } from '@/lib/memory/admission'
 import { resetAdmissionStateForTests } from '@/lib/memory/admission/admit'
 import { runWithJobScope } from '@/lib/background-jobs/child/child-repositories-proxy'
 import { MemoryCandidateSchema, type MemoryCandidate } from '@/lib/memory/candidate'
-import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher'
+import { dispatchHostRpcUnsafe } from '@/lib/background-jobs/host/host-rpc-dispatcher'
 import { createFakeMemoryStore, fakeMemoryIndex, fakeRepositories, seedMemory, type FakeMemoryStore } from '../../../helpers/memory-admission-fake'
 
 const factoryMock = jest.requireMock('@/lib/repositories/factory') as { getRepositories: jest.Mock }
@@ -117,7 +117,7 @@ describe('admission from the job child runs in the parent', () => {
     rpcMock.callHost.mockImplementation(async (method: string, ...args: unknown[]) => {
       delete process.env.QUILLTAP_JOB_CHILD
       try {
-        const response = await dispatchHostRpc({
+        const response = await dispatchHostRpcUnsafe({
           type: 'host-rpc',
           requestId: 'r',
           method: method as 'admitMemory',

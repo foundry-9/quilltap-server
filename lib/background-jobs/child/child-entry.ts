@@ -32,6 +32,7 @@ import {
   describeIpcMessage,
 } from '../ipc-types';
 import { callHost, handleHostRpcResponse } from './host-rpc-client';
+import { runWithJobClaim } from '../job-claim';
 import { buildJobResultMessage } from './job-result-message';
 import { reloadPluginsBehindGate, startPluginInitialization, whenPluginsReady } from './plugin-readiness';
 import { initializeChildRuntime } from './child-startup';
@@ -224,7 +225,7 @@ async function runJob(job: BackgroundJob): Promise<void> {
 
   try {
     await whenPluginsReady();
-    await runWithJobScope(job.id, async () => {
+    await runWithJobClaim({ jobId: job.id, attempts: job.attempts }, () => runWithJobScope(job.id, async () => {
       const handler = getHandler(job.type);
       // Attribute the handler to its own chip kind without adding a count —
       // the job row already is the count. Inline work of the *same* kind
@@ -242,7 +243,7 @@ async function runJob(job: BackgroundJob): Promise<void> {
       }
       const writes = flushPendingWrites();
       sendJobResult(job, true, writes, undefined, undefined, takeJobResult());
-    }, job.type, (write) => sendAtOnce(job, write));
+    }, job.type, (write) => sendAtOnce(job, write)));
   } catch (err) {
     const errorMessage = getErrorMessage(err);
     const stack = err instanceof Error ? err.stack : undefined;

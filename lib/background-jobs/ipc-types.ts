@@ -12,6 +12,7 @@
 
 import type { BackgroundJob } from '@/lib/schemas/types';
 import type { ActivityKind } from './activity-kinds';
+import type { JobClaim } from './job-claim';
 import type { AgentRunView } from '@/lib/agent-runs/types';
 
 // ============================================================================
@@ -73,7 +74,8 @@ export interface ParentHostRpcResponseMessage {
   requestId: string;
   ok: boolean;
   result?: unknown;
-  error?: { message: string; stack?: string };
+  /** `name` lets the child tell a refusal for a lost claim from a failure of the work. */
+  error?: { name?: string; message: string; stack?: string };
 }
 
 export type ParentToChildMessage =
@@ -171,6 +173,9 @@ export interface ChildShutdownAckMessage {
  * by host RPCs are NOT rolled back if the job's later buffered writes
  * fail; periodic file reconciliation cleans up any orphan blobs.
  *
+ * `claim` names the job that asks. The parent does nothing for one that no
+ * longer holds its row, and answers `JobNoLongerClaimedError`.
+ *
  * Supported methods, all routing to the parent's RW file-storage layer:
  *   - `uploadFile` — project-scoped `FileStorageManager.uploadFile`
  *   - `writeCharacterAvatarToVault` — the project-less character-vault bridge
@@ -244,6 +249,7 @@ export interface ChildShutdownAckMessage {
 export interface ChildHostRpcRequestMessage {
   type: 'host-rpc';
   requestId: string;
+  claim: JobClaim;
   method:
     | 'uploadFile'
     | 'writeCharacterAvatarToVault'

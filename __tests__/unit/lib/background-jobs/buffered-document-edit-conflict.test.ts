@@ -99,7 +99,7 @@ import {
   postLibrarianDeleteAnnouncement,
   postLibrarianEditRefusedAnnouncement,
 } from '@/lib/services/librarian-notifications/writer';
-import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher';
+import { dispatchHostRpcUnsafe } from '@/lib/background-jobs/host/host-rpc-dispatcher';
 import { provideParentCaller } from '@/lib/process/parent-call';
 import { sha256OfString } from '@/lib/utils/sha256';
 import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository';
@@ -180,7 +180,7 @@ async function inParent(method: string, ...args: unknown[]): Promise<unknown> {
   delete process.env.QUILLTAP_JOB_CHILD;
   useContainer(repos);
   try {
-    const answer = await dispatchHostRpc({ type: 'host-rpc', requestId: 'r', method: method as never, args });
+    const answer = await dispatchHostRpcUnsafe({ type: 'host-rpc', requestId: 'r', method: method as never, args });
     if (!answer.ok) throw new Error(answer.error?.message);
     return answer.result;
   } finally {

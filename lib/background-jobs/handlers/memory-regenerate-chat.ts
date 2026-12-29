@@ -17,6 +17,12 @@
  *    the latest scene close that has memories, whose stretch the live pipeline
  *    does not read for episodes either (`planMemoryRebuild`).
  *
+ * What the chat still has queued or running for the turns the rebuild reads is
+ * deleted first, in the transaction that queues the new jobs
+ * (`backgroundJobs.deleteChatExtractions`): left over from an earlier press or
+ * from live turns, it would read them a second time and count each memory twice.
+ * A turn begun since the transcript was read keeps its job.
+ *
  * Each catch-up reads its backlog in slices, advancing its cursor past each
  * and enqueuing its own successor, so the rebuilt fold-grain rows cover the
  * whole history (bug 206).
@@ -66,6 +72,7 @@ export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<vo
   if (!chat) {
     await assertChatIsGone(job.id, payload.chatId);
     // Orphaned memories: chat is gone, just wipe whatever is left and stop.
+    await repos.backgroundJobs.deleteChatExtractions(payload.chatId, null);
     const wipeResult = await retireChatMemories(payload.chatId);
     logger.info('[MemoryRegenerateChat] Chat no longer exists; deleted orphan memories', {
       jobId: job.id,
@@ -107,6 +114,10 @@ export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<vo
       `The transcript of chat ${payload.chatId} read as empty, but the chat counts ${chat.messageCount} messages; none of its memories were removed`,
     );
   }
+  await repos.backgroundJobs.deleteChatExtractions(payload.chatId, {
+    messageIds: messages.map((message) => message.id),
+    episodesAfterMessageId: plan.resumeAfterMessageId,
+  });
   const wipeResult = await retireChatMemories(payload.chatId, { keepIds: plan.keepIds });
   const clearedCursors = await repos.memoryExtractionCursors.clearForChat(payload.chatId);
   if (plan.resumeAfterMessageId) {
@@ -121,9 +132,8 @@ export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<vo
 
   const turns = listExtractionTurns(messages, chat.chatType);
 
-  // The wipe removed this chat's rows, and nothing else enqueues extractions
-  // for a chat mid-regenerate, so the per-opener dedupe scan would only cost
-  // two queries a turn.
+  // The earlier jobs of these turns go in the same commit, which a dedupe scan
+  // here would not see: it would find one of them and queue nothing.
   for (const turn of turns) {
     await enqueueMemoryExtraction(
       {

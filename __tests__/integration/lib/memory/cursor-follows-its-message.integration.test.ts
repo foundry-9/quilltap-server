@@ -81,8 +81,8 @@ jest.mock('@/lib/repositories/factory', () => {
 });
 jest.mock('@/lib/background-jobs/child/host-rpc-client', () => ({
   callHost: jest.fn((method: string, ...args: unknown[]) => require('@/lib/process/runtime').side.run('parent', async () => {
-    const { dispatchHostRpc } = require('@/lib/background-jobs/host/host-rpc-dispatcher');
-    const answer = await dispatchHostRpc({ type: 'host-rpc', requestId: 'r', method, args });
+    const { dispatchHostRpcUnsafe } = require('@/lib/background-jobs/host/host-rpc-dispatcher');
+    const answer = await dispatchHostRpcUnsafe({ type: 'host-rpc', requestId: 'r', method, args });
     if (!answer.ok) throw new Error(answer.error.message);
     return answer.result;
   })),

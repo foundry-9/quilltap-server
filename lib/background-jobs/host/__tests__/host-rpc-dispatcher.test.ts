@@ -9,7 +9,7 @@
  * right RW entry point and wraps success/failure in the IPC response envelope.
  */
 
-import { dispatchHostRpc } from '../host-rpc-dispatcher';
+import { dispatchHostRpcUnsafe } from '../host-rpc-dispatcher';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeCharacterAvatarToVault } from '@/lib/file-storage/character-vault-bridge';
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
@@ -35,7 +35,7 @@ const mockDocToolBlob = jest.mocked(writeDocToolBlob);
 function req(
   method: ChildHostRpcRequestMessage['method'],
   ...args: unknown[]
-): ChildHostRpcRequestMessage {
+): Omit<ChildHostRpcRequestMessage, 'claim'> {
   return { type: 'host-rpc', requestId: 'req-1', method, args };
 }
 
@@ -43,13 +43,13 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-describe('dispatchHostRpc', () => {
+describe('dispatchHostRpcUnsafe', () => {
   it('is open under the method\'s name while it works, and not after a failure (S13.P29)', async () => {
     const open = () => operationsOpenSince(performance.now());
     let during: string[] = [];
     mockUpload.mockImplementationOnce(async () => { during = open(); throw new Error('disk full'); });
 
-    expect(await dispatchHostRpc(req('uploadFile', { filename: 'letter to Odile.png' }))).toMatchObject({ ok: false });
+    expect(await dispatchHostRpcUnsafe(req('uploadFile', { filename: 'letter to Odile.png' }))).toMatchObject({ ok: false });
 
     expect(during).toEqual(['job request: uploadFile']);
     expect(open()).toEqual([]);
@@ -63,7 +63,7 @@ describe('dispatchHostRpc', () => {
       projectId: 'p1',
     };
 
-    const res = await dispatchHostRpc(req('uploadFile', params));
+    const res = await dispatchHostRpcUnsafe(req('uploadFile', params));
 
     expect(mockUpload).toHaveBeenCalledWith(params);
     expect(res).toMatchObject({
@@ -83,7 +83,7 @@ describe('dispatchHostRpc', () => {
       contentType: 'image/webp',
     };
 
-    const res = await dispatchHostRpc(req('writeCharacterAvatarToVault', params));
+    const res = await dispatchHostRpcUnsafe(req('writeCharacterAvatarToVault', params));
 
     expect(mockVault).toHaveBeenCalledWith(params);
     expect(res.ok).toBe(true);
@@ -101,7 +101,7 @@ describe('dispatchHostRpc', () => {
       subfolder: 'generated',
     };
 
-    const res = await dispatchHostRpc(req('writeLanternBackgroundToMountStore', params));
+    const res = await dispatchHostRpcUnsafe(req('writeLanternBackgroundToMountStore', params));
 
     expect(mockLantern).toHaveBeenCalledWith(params);
     expect(res.ok).toBe(true);
@@ -125,7 +125,7 @@ describe('dispatchHostRpc', () => {
       originalFileName: 'deed.pdf',
     };
 
-    const res = await dispatchHostRpc(req('writeDocToolBlob', params));
+    const res = await dispatchHostRpcUnsafe(req('writeDocToolBlob', params));
 
     expect(mockDocToolBlob).toHaveBeenCalledTimes(1);
     const passed = mockDocToolBlob.mock.calls[0][0];
@@ -146,7 +146,7 @@ describe('dispatchHostRpc', () => {
     jest.mocked(saveImageToAlbumOnHost).mockResolvedValueOnce(refusal);
     const input = { mountPointId: 'mp-1', fileId: 'link-1', attribution: { name: 'Olive', id: 'c1', role: 'character' } };
 
-    const res = await dispatchHostRpc(req('saveImageToAlbum', input));
+    const res = await dispatchHostRpcUnsafe(req('saveImageToAlbum', input));
 
     expect(saveImageToAlbumOnHost).toHaveBeenCalledWith(input);
     expect(res.ok).toBe(true);
@@ -161,7 +161,7 @@ describe('dispatchHostRpc', () => {
       summaryAnchorMessageIds: ['m-1'], coveredLinesDigest: 'abc', lastSummaryTurn: 1,
     };
 
-    const res = await dispatchHostRpc(req('storeFoldedSummary', fold));
+    const res = await dispatchHostRpcUnsafe(req('storeFoldedSummary', fold));
 
     expect(storeFoldedSummaryOnHost).toHaveBeenCalledWith(fold);
     expect(res).toMatchObject({ ok: true, result: refusal });
@@ -171,14 +171,14 @@ describe('dispatchHostRpc', () => {
     const copied = { mirrored: true, written: 2, withheld: 1 };
     jest.mocked(remirrorContextSummaryOnHost).mockResolvedValueOnce(copied);
 
-    const res = await dispatchHostRpc(req('remirrorContextSummary', 'chat-1'));
+    const res = await dispatchHostRpcUnsafe(req('remirrorContextSummary', 'chat-1'));
 
     expect(remirrorContextSummaryOnHost).toHaveBeenCalledWith('chat-1');
     expect(res).toMatchObject({ ok: true, result: copied });
   });
 
   it('returns a failure envelope for an unknown method', async () => {
-    const res = await dispatchHostRpc(req('bogus' as never));
+    const res = await dispatchHostRpcUnsafe(req('bogus' as never));
 
     expect(res.ok).toBe(false);
     expect(res.error?.message).toContain('Unknown host-rpc method');
@@ -188,7 +188,7 @@ describe('dispatchHostRpc', () => {
   it('wraps a thrown bridge error in a failure envelope, preserving the requestId', async () => {
     mockVault.mockRejectedValueOnce(new Error('vault exploded'));
 
-    const res = await dispatchHostRpc(req('writeCharacterAvatarToVault', {}));
+    const res = await dispatchHostRpcUnsafe(req('writeCharacterAvatarToVault', {}));
 
     expect(res.ok).toBe(false);
     expect(res.error?.message).toBe('vault exploded');

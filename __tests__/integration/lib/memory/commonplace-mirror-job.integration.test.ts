@@ -12,7 +12,7 @@ import '../../../helpers/real-instance-mocks';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
 import { readDatabaseDocumentIfExists, writeDatabaseDocument } from '@/lib/mount-index/database-store';
-import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher';
+import { dispatchHostRpcUnsafe } from '@/lib/background-jobs/host/host-rpc-dispatcher';
 import { planConsolidationWrites } from '@/lib/memory/consolidation-plan';
 import { readInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
 import { rewriteCommonplaceMirrorsOnce } from '@/lib/startup/rewrite-commonplace-mirrors';
@@ -58,7 +58,7 @@ it('writes the subject\'s file when the parent applies a job\'s consolidation pl
     newId: () => crypto.randomUUID(),
   });
 
-  const answer = await dispatchHostRpc({
+  const answer = await dispatchHostRpcUnsafe({
     type: 'host-rpc', requestId: 'r1', method: 'applyConsolidation',
     args: [{ characterId: holder.id, plan, extraConsidered: [], nowIso: NOW }],
   });

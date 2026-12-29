@@ -57,6 +57,7 @@ function setup(otherPass: 'turn' | 'fold' | 'hybrid', opts: { chatType?: string;
     connections: { findById: findProfile },
     memoryExtractionCursors: { clearForChat },
     chatSceneCloses: { findByChatId: jest.fn(async () => []) },
+    backgroundJobs: { deleteChatExtractions: jest.fn(async () => 0) },
     memories: { findStoredRowsByChatId: jest.fn(async () => []) },
   })
 }

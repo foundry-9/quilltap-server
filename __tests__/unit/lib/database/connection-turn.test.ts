@@ -271,3 +271,14 @@ defineFence({
   catches: ["await applyWritesUnsafe(job.id, writes, job.type)"],
   passes: ['await handleChildJobResult(message)'],
 });
+
+defineFence({
+  name: 'a host call answered without a claim',
+  door: 'dispatchHostRpc, which asks first whether the job still holds its row',
+  roots: ['lib', 'server'],
+  sees: ['lib/background-jobs/host/host-rpc-dispatcher.ts', 'lib/background-jobs/host/processor-host.ts'],
+  find: /\bdispatchHostRpcUnsafe\b/,
+  allowed: { 'lib/background-jobs/host/host-rpc-dispatcher.ts': 'where it is made, for tests of the methods themselves' },
+  catches: ['.then(() => dispatchHostRpcUnsafe(msg))'],
+  passes: ['.then(() => dispatchHostRpc(msg))'],
+});

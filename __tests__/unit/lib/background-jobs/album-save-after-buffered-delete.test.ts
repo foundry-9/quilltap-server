@@ -40,7 +40,7 @@ import {
   __resetProxyCacheForTesting,
 } from '@/lib/background-jobs/child/child-repositories-proxy';
 import { callHost } from '@/lib/background-jobs/child/host-rpc-client';
-import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher';
+import { dispatchHostRpcUnsafe } from '@/lib/background-jobs/host/host-rpc-dispatcher';
 import { applyWritesUnsafe } from '@/lib/background-jobs/host/job-dispatcher';
 import { saveImageToAlbumInParent } from '@/lib/background-jobs/album-save-bridge';
 import {
@@ -159,7 +159,7 @@ beforeEach(async () => {
   jest.mocked(callHost).mockImplementation(async (method, ...args) => {
     be('parent');
     try {
-      const res = await dispatchHostRpc({ type: 'host-rpc', requestId: 'r', method, args: structuredClone(args) });
+      const res = await dispatchHostRpcUnsafe({ type: 'host-rpc', requestId: 'r', method, args: structuredClone(args) });
       if (!res.ok) throw new Error(res.error?.message);
       return structuredClone(res.result) as never;
     } finally {

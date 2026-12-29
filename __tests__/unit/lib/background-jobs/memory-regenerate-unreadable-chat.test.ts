@@ -145,7 +145,7 @@ beforeEach(async () => {
       delete: jest.fn(async (id: string) => { closes = closes.filter((close) => close.id !== id); }),
     },
     characters: { findByIdRaw: jest.fn(async (id: string) => ({ id, archivedAt: null })) },
-    backgroundJobs: { findAbsorbers: jest.fn(async () => []) },
+    backgroundJobs: { findAbsorbers: jest.fn(async () => []), deleteChatExtractions: jest.fn(async () => 0) },
   });
 });
 

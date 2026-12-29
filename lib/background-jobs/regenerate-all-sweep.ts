@@ -64,8 +64,9 @@ export async function startRegenerateAll(): Promise<{ jobId: string; isNew: bool
   logger.debug('[MemoryRegenerateAll] Profiles chosen; clearing the earlier sweep', { ...payload });
 
   // A handler still running finishes its call, but its row is gone, so the
-  // writes it buffered are dropped. What it sent over host-RPC, such as a
-  // memory it formed, is saved, and the fresh sweep's per-chat jobs wipe it.
+  // writes it buffered are dropped and what it asks of the parent from now on
+  // is refused. A memory it had already saved is wiped by the fresh sweep's
+  // per-chat jobs.
   // A job waiting for its retry, or paused, goes as well: it would run after
   // its chat was rebuilt and read its turn again.
   const cleared = await getRepositories().backgroundJobs.deleteByTypesAndStatuses(

@@ -27,7 +27,7 @@ import { saveToCharacterGallery, saveLinkToCharacterGallery } from '@/lib/photos
 import { saveImageToAlbum } from '@/lib/photos/save-image-to-album'
 import { saveImageToAlbumInParent } from '@/lib/background-jobs/album-save-bridge'
 import { callHost } from '@/lib/background-jobs/child/host-rpc-client'
-import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher'
+import { dispatchHostRpcUnsafe } from '@/lib/background-jobs/host/host-rpc-dispatcher'
 import { saveToUserGallery } from '@/lib/photos/user-gallery-service'
 import { requireUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge'
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events'
@@ -346,7 +346,7 @@ describe('a picture kept from an autonomous room (#1072)', () => {
     jest.mocked(callHost).mockImplementation(async (method, ...args) => {
       beParent()
       try {
-        const res = await dispatchHostRpc({ type: 'host-rpc', requestId: 'r', method, args: structuredClone(args) })
+        const res = await dispatchHostRpcUnsafe({ type: 'host-rpc', requestId: 'r', method, args: structuredClone(args) })
         if (!res.ok) throw new Error(res.error?.message)
         return structuredClone(res.result) as never
       } finally {

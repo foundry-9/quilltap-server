@@ -5,6 +5,13 @@
  * side-effects committed here persist independently of whether the job's
  * later buffered writes succeed.
  *
+ * A job's row is its claim. {@link dispatchHostRpc} asks first whether the job
+ * still holds it, on the attempt that asks, and does nothing for one that was
+ * deleted, handed back or claimed again: its handler runs on until its model
+ * call returns, and would otherwise go on saving what it forms (a memory beside
+ * the ones a rebuild has just written). A claim that cannot be read is a
+ * failure, and nothing is done either.
+ *
  * Most supported methods share one root cause: they issue real DB writes
  * (`docMountBlobs.create`, `docMountFiles.create` / `docMountFileLinks.linkBlobContent`,
  * `docMountPoints.refreshStats`) whose server-computed return values
@@ -81,7 +88,10 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { outsideConnectionTurn, withConnectionTurn } from '@/lib/database/connection-turn';
 import { runOperation } from '@/lib/process/open-operations';
+import { getRepositories } from '@/lib/repositories/factory';
+import { JobNoLongerClaimedError, type JobClaim } from '../job-claim';
 import type {
   ChildHostRpcRequestMessage,
   ParentHostRpcResponseMessage,
@@ -89,10 +99,44 @@ import type {
 
 const log = logger.child({ module: 'jobs:host-rpc' });
 
-export async function dispatchHostRpc(
-  msg: ChildHostRpcRequestMessage,
+/**
+ * Throws unless `claim`'s job still holds its row. Asked under a turn on the
+ * main connection: a delete inside a batch that is still being applied may yet
+ * be undone.
+ */
+async function requireClaim(claim: JobClaim | undefined): Promise<void> {
+  const held = claim !== undefined && await outsideConnectionTurn(() =>
+    withConnectionTurn('main', 'check a job\'s claim', () =>
+      getRepositories().backgroundJobs.isClaimed(claim.jobId, claim.attempts)));
+  if (!held) {
+    throw new JobNoLongerClaimedError(
+      `Job ${claim?.jobId ?? '(unnamed)'} no longer holds its row; nothing more is done for it`,
+    );
+  }
+  log.debug('Host RPC: the job that asks holds its row', { ...claim });
+}
+
+/** Answer one request of the child: refused, with nothing done, unless its job still holds its claim. */
+export function dispatchHostRpc(msg: ChildHostRpcRequestMessage): Promise<ParentHostRpcResponseMessage> {
+  return answer(msg, () => requireClaim(msg.claim));
+}
+
+/**
+ * {@link dispatchHostRpc} for a request that no job makes. For tests of the
+ * methods themselves: the server does nothing without a claim.
+ */
+export function dispatchHostRpcUnsafe(
+  msg: Omit<ChildHostRpcRequestMessage, 'claim'>,
+): Promise<ParentHostRpcResponseMessage> {
+  return answer(msg, async () => {});
+}
+
+async function answer(
+  msg: Omit<ChildHostRpcRequestMessage, 'claim'>,
+  mayRun: () => Promise<void>,
 ): Promise<ParentHostRpcResponseMessage> {
   try {
+    await mayRun();
     const result = await runOperation(`job request: ${msg.method}`, () => runMethod(msg.method, msg.args));
     return {
       type: 'host-rpc-response',
@@ -101,7 +145,8 @@ export async function dispatchHostRpc(
       result,
     };
   } catch (err) {
-    log.warn('Host RPC failed', {
+    const refused = err instanceof JobNoLongerClaimedError;
+    log[refused ? 'info' : 'warn'](refused ? 'Host RPC refused: its job no longer holds its row' : 'Host RPC failed', {
       method: msg.method,
       requestId: msg.requestId,
       error: getErrorMessage(err),
@@ -111,6 +156,7 @@ export async function dispatchHostRpc(
       requestId: msg.requestId,
       ok: false,
       error: {
+        ...(err instanceof Error ? { name: err.name } : {}),
         message: getErrorMessage(err),
         stack: err instanceof Error ? err.stack : undefined,
       },

@@ -67,7 +67,7 @@ import {
 import { handleContextSummary } from '@/lib/background-jobs/handlers/context-summary'
 import { handleRegenerateConversationSummaries } from '@/lib/background-jobs/handlers/regenerate-conversation-summaries'
 import { logger } from '@/lib/logger'
-import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher'
+import { dispatchHostRpcUnsafe } from '@/lib/background-jobs/host/host-rpc-dispatcher'
 import { callHost } from '@/lib/background-jobs/child/host-rpc-client'
 import {
   __resetProxyCacheForTesting,
@@ -200,7 +200,7 @@ beforeEach(() => {
     const wasChild = process.env.QUILLTAP_JOB_CHILD
     be('parent')
     try {
-      const res = await dispatchHostRpc({ type: 'host-rpc', requestId: 'r', method, args: structuredClone(args) })
+      const res = await dispatchHostRpcUnsafe({ type: 'host-rpc', requestId: 'r', method, args: structuredClone(args) })
       if (!res.ok) throw new Error(res.error?.message)
       return res.result as never
     } finally {

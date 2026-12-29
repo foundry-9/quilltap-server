@@ -66,7 +66,7 @@ jest.mock('@/lib/background-jobs/child/host-rpc-client', () => ({ callHost: jest
 
 import { handleEmbeddingReapplyProfile } from '@/lib/background-jobs/handlers/embedding-reapply-profile'
 import { reapplyEmbeddingProfile, requestEmbeddingProfileReapply } from '@/lib/embedding/reapply-profile'
-import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher'
+import { dispatchHostRpcUnsafe } from '@/lib/background-jobs/host/host-rpc-dispatcher'
 import { callHost } from '@/lib/background-jobs/child/host-rpc-client'
 import { invalidateAll } from '@/lib/mount-index/mount-chunk-cache'
 import { memoryIndex } from '@/lib/memory/index-store'
@@ -133,7 +133,7 @@ function hostAnswersWithRealDispatcher(): void {
     state().mount = parentMount
     delete process.env.QUILLTAP_JOB_CHILD
     try {
-      const response = await dispatchHostRpc({
+      const response = await dispatchHostRpcUnsafe({
         type: 'host-rpc',
         requestId: 'req-1',
         method: wire.method,

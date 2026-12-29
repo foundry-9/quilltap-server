@@ -8,9 +8,13 @@
  * `callHost(method, args)` helper that:
  *
  *   1. allocates a UUID `requestId`,
- *   2. posts a `host-rpc` IPC message to the parent,
+ *   2. posts a `host-rpc` IPC message to the parent, naming the job that asks,
  *   3. parks a Promise in the `pending` map keyed by the requestId, and
  *   4. resolves or rejects when the matching `host-rpc-response` arrives.
+ *
+ * The parent refuses a job that no longer holds its row, and the call rejects
+ * with `JobNoLongerClaimedError`. A call made outside a job has nobody to be
+ * made for, and is not sent.
  *
  * Pending requests do not need to be cleared on disconnect because the
  * child exits when its IPC channel drops — the whole process and its
@@ -24,6 +28,7 @@ import type {
   ParentHostRpcResponseMessage,
 } from '../ipc-types';
 import { hasParentChannel } from '@/lib/process/runtime';
+import { currentJobClaim, JobNoLongerClaimedError } from '../job-claim';
 
 const log = logger.child({ module: 'jobs:child:host-rpc' });
 
@@ -43,11 +48,16 @@ export function callHost<T = unknown>(
       new Error('Host RPC unavailable: child has no IPC channel'),
     );
   }
+  const claim = currentJobClaim();
+  if (!claim) {
+    return Promise.reject(new Error(`Host RPC "${method}" was asked for outside a job`));
+  }
   return new Promise<T>((resolve, reject) => {
     const requestId = randomUUID();
     const msg: ChildHostRpcRequestMessage = {
       type: 'host-rpc',
       requestId,
+      claim,
       method,
       args,
     };
@@ -77,7 +87,8 @@ export function handleHostRpcResponse(msg: ParentHostRpcResponseMessage): void {
     entry.resolve(msg.result);
     return;
   }
-  const err = new Error(msg.error?.message ?? 'Host RPC failed');
+  const message = msg.error?.message ?? 'Host RPC failed';
+  const err = msg.error?.name === JobNoLongerClaimedError.NAME ? new JobNoLongerClaimedError(message) : new Error(message);
   if (msg.error?.stack) {
     (err as Error & { stack?: string }).stack = msg.error.stack;
   }

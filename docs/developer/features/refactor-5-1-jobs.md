@@ -87,7 +87,7 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 | L061 | medium | A document written in a room's turn is lost when its store is deconverted meanwhile | `job-dispatcher.ts` `applyDocumentWrite` | traced | P17 |
 | L062 (#1316) | medium | Model calls made by a failed attempt never reach the LLM log or the usage totals | `child-entry.ts` `runJob` | traced | P7 |
 | L063 | medium | An older portrait or backdrop job that finishes late replaces the newer picture | `handlers/character-avatar.ts` `bindAvatarToChat`; `handlers/story-background.ts` | traced | P11 |
-| L064 | medium | Re-extracting a chat's memories twice extracts every turn twice | `handlers/memory-regenerate-chat.ts` | traced | P12 |
+| L064 (#1377) | medium | Re-extracting a chat's memories twice extracts every turn twice | `handlers/memory-regenerate-chat.ts` | traced | P12 |
 | L065 (#1358) | medium | A scene close's memory or an established fact is never retried after an embedding failure | `handlers/established-fact-memories.ts`; `lib/scene-close/pass.ts` `runSceneClosePass` | traced | P4 |
 | L066 | medium | A turn is read and counted twice when the app stops during the staleness review | `lib/memory/extraction/run.ts` `admitPass` | traced | P23 |
 | L067 | medium | Stop then Start during a turn leaves the new run with no turn queued | `handlers/autonomous-room-turn.ts`, the elder-sibling guard | traced | P11 |
@@ -101,7 +101,7 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 | L075 | low | An older scene-state job that finishes late puts the scene back | `handlers/scene-state-tracking.ts` | traced | P11 |
 | L076 (#1232) | low | Regenerate all memories leaves jobs that wait for a retry | `server/routes/v1/memories/route.ts` `handleRegenerateAll` | traced | P5 |
 | L077 | low | A chat judged dangerous whose switch to Unmoderated fails is never switched | `job-dispatcher.ts` `runClassifierSwitchChecks`; `classifier-switch.ts` | traced | P6 |
-| L078 | low | An extraction running when Regenerate all is pressed can leave memories beside the rebuilt ones | `server/routes/v1/memories/route.ts`; `host-rpc-dispatcher.ts` | traced | P12 |
+| L078 (#1378) | low | An extraction running when Regenerate all is pressed can leave memories beside the rebuilt ones | `server/routes/v1/memories/route.ts`; `host-rpc-dispatcher.ts` | traced | P12 |
 | L079 | low | Maintenance can send a new keystone or a freshly reinforced memory cold | `lib/memory/maintenance/run.ts`, the demote phase | traced | P21 |
 | L080 | low | Retention can delete a memory promoted back to hot during the run | `lib/memory/maintenance/run.ts`, the retire phase | traced | P21 |
 | L081 | low | A failed job leaves the child's memory index holding changes that were never saved | `lib/memory/index-store/memory-index.ts` | traced | P22 |
@@ -746,6 +746,33 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 22. **The two store-backed updates left in the child become host calls; their handlers stay there** (before P18). Each makes one write after a long model call, which is the shape the child is for.
 
 ## 9. Outcome
+
+### S4.P12 — 2026-12-29
+
+L064 and L078 were reproduced and are fixed. Nothing was struck.
+
+**A host call names its job (L078).** Landed as §5.12. `callHost` sends `claim: { jobId, attempts }`, and `dispatchHostRpc` asks `backgroundJobs.isClaimed` before it does anything. The refusal reaches the handler as `JobNoLongerClaimedError`. The gate is `host-call-needs-the-claim.integration.test.ts`, which runs the real child entry, client, host and dispatcher.
+
+- The claim is in a scope of its own (`runWithJobClaim`, `lib/background-jobs/job-claim.ts`), which `child-entry.ts` opens, and not in the proxy's `JobScope`. Domain code loads `callHost` from the server's graph too, and the proxy stays out of that.
+- The question is asked under a turn on the main connection, so a delete that another job's batch may yet undo is not believed. A read that fails refuses the call as a failure and not as a lost claim.
+- A call made outside a job is not sent.
+- `dispatchHostRpcUnsafe` answers without a claim, for the tests of the methods themselves. A fence beside the one for `applyWritesUnsafe` keeps it out of the server's code. The 17 test files that call it changed by that name, and one of them by a type.
+
+What the refusal does to other requests: a job handed back is run again and makes its calls under its new attempt. A handler that treats a failed host call as passing (held letters, the rate limit's count) goes on as it does for any other failure, and its batch is refused at the end.
+
+**A rebuild replaces the last one (L064).** `backgroundJobs.deleteChatExtractions` is buffered before the wipe and lands in the transaction that queues the new jobs. The test is `memory-regenerate-chat.integration.test.ts`. Departures from the phase's text:
+
+- **It takes the lines the job read, and no `exceptPass`.** The delete lands some time after the transcript was read. "Every unfinished extraction" would also have removed the job of a turn begun in that time, which none of the new jobs covers. So a turn's job goes when its opener, or the line that closes it, is among those lines. No date is compared.
+- **A ranged episode job stays when the rebuild does not read its stretch**, which is when a later close stands and the episode pass resumes after it. Nothing would write those episodes again.
+- **"Its own job left out" needs no rule**: the job is a `MEMORY_REGENERATE_CHAT` and the delete takes extractions only.
+- A chat that is gone loses its extractions as well, all but a scene close's.
+
+What it does to other requests: a second press while the first regeneration still waits or runs is taken in by it, as before. A live turn's job that goes was counted against the hourly limit, and the rebuild's job in its place is not.
+
+Left:
+
+- **A memory admitted while a single chat's rebuild is being worked out.** The job lists what to wipe in the child, and its deletes land when it commits. An extraction of the chat that runs meanwhile still holds its row until then, so a memory it saves between the two is in no list and stays beside the rebuilt ones. P25 ends this: `rebuildChatMemories` removes the jobs, wipes and queues in one transaction. Regenerate all does not have the gap, since the rows go before any chat's job starts.
+- **A host call that had passed the check when the row went** is finished. For memories P23 asks again inside the transaction that writes.
 
 ### S4.P4 — 2026-12-29
 

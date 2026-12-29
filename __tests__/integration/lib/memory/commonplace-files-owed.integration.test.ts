@@ -22,7 +22,7 @@ import '../../../helpers/real-instance-mocks';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
-import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher';
+import { dispatchHostRpcUnsafe } from '@/lib/background-jobs/host/host-rpc-dispatcher';
 import { applyWritesUnsafe, settlePostCommitWork } from '@/lib/background-jobs/host/job-dispatcher';
 import { importMemories } from '@/lib/import/quilltap-import/import-entities';
 import { createIdMappingState } from '@/lib/import/quilltap-import/types';
@@ -148,7 +148,7 @@ it('L419: a digest that maintenance made', async () => {
   });
   failOneWrite();
 
-  expect(await dispatchHostRpc({
+  expect(await dispatchHostRpcUnsafe({
     type: 'host-rpc', requestId: 'r1', method: 'applyConsolidation', args: [{ characterId: holder.id, plan, extraConsidered: [], nowIso: NOW }],
   })).toMatchObject({ ok: true, result: { landedClusters: [0] } });
   expect(await file(holder, about)).toBeNull();

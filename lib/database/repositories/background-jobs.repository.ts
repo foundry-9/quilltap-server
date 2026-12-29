@@ -9,9 +9,10 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { BackgroundJob, BackgroundJobType, BackgroundJobStatus } from '@/lib/schemas/types';
-import type { JoinedTurn } from '@/lib/schemas/job-payloads';
+import type { JoinedTurn, MemoryExtractionPayload } from '@/lib/schemas/job-payloads';
 import { CLAIMABLE, RUNNING, UNFINISHED, WAITING } from '@/lib/schemas/job-status-sets';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
+import { runAtomicallyOnMainDb } from './main-db';
 import { QueryFilter, TypedQueryFilter } from '../interfaces';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -58,12 +59,52 @@ function claimedFilter(id: string, attempts?: number): TypedQueryFilter<Backgrou
   } as TypedQueryFilter<BackgroundJob>;
 }
 
+/** What a rebuild of a chat's memories reads again ({@link BackgroundJobsRepository.deleteChatExtractions}). */
+export interface RebuiltTranscript {
+  /** Every message the rebuild read, in the chat's order. */
+  messageIds: readonly string[];
+  /** Where its episode pass starts: after this message, or from the start of the chat. */
+  episodesAfterMessageId: string | null;
+}
+
 /** A turn extraction's payload, as far as finding its turn needs it. */
 type TurnJobPayload = Parameters<typeof isOpenEndedTurnExtraction>[0] & { joinedTurn?: JoinedTurn };
+
+/** An extraction's payload of any pass, as far as telling what it reads needs it. */
+type ExtractionJobPayload = TurnJobPayload & Pick<MemoryExtractionPayload, 'episodeRange'>;
 
 /** The opener of the turn a job's lines are in now. */
 export function currentTurnOpener(payload: TurnJobPayload): string | null {
   return (payload.joinedTurn ? payload.joinedTurn.turnOpenerMessageId : payload.turnOpenerMessageId) ?? null;
+}
+
+/**
+ * Whether a rebuild that read `rebuilt` covers what an extraction job is for.
+ *
+ * A turn is covered when the line that names it was read: its opener, or the
+ * line that closes a turn without one. The rebuild's own job reads the turn as
+ * it stands when it runs. A turn begun since is not covered. A fold pass is,
+ * since the rebuild reads the whole backlog again, but not the episodes of a
+ * removed close's stretch when the rebuild starts reading after it. A scene
+ * close's memories are the operator's, and no rebuild writes them.
+ */
+function isCoveredByRebuild(payload: ExtractionJobPayload, rebuilt: RebuiltTranscript, placeOf: ReadonlyMap<string, number>): boolean {
+  switch (memoryExtractionPassOf(payload)) {
+    case 'scene-close':
+      return false;
+    case 'other-fold':
+      return true;
+    case 'episode-fold': {
+      if (!payload.episodeRange || rebuilt.episodesAfterMessageId === null) return true;
+      const end = placeOf.get(payload.episodeRange.throughMessageId);
+      const start = placeOf.get(rebuilt.episodesAfterMessageId);
+      return end !== undefined && start !== undefined && end > start;
+    }
+    case 'turn': {
+      const line = currentTurnOpener(payload) ?? payload.extractionAnchorMessageId;
+      return line ? placeOf.has(line) : placeOf.size > 0;
+    }
+  }
 }
 
 /** Limits a query to the jobs whose payload names one chat; binds the chat id. A row with a broken payload is passed over. */
@@ -553,6 +594,21 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
       status: (current as { status?: unknown }).status,
       currentAttempts: (current as { attempts?: unknown }).attempts,
     });
+  }
+
+  /**
+   * Whether a job still holds its row: PROCESSING, on the attempt it was
+   * claimed with. A failed read throws; it is never "no".
+   */
+  async isClaimed(id: string, attempts: number): Promise<boolean> {
+    return this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        return (await collection.countDocuments(claimedFilter(id, attempts))) > 0;
+      },
+      'Error reading whether a job still holds its row',
+      { jobId: id, attempts }
+    );
   }
 
   /**
@@ -1082,9 +1138,10 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    *
    * Currently-executing JS handlers will continue running until their
    * LLM call returns. The writes such a job buffered are then dropped, since
-   * its row is gone and it has no claim to complete. What it sent over
-   * host-RPC as it ran, such as a memory it formed, was saved all the same:
-   * that is why the fresh sweep's MEMORY_REGENERATE_CHAT jobs still wipe.
+   * its row is gone and it has no claim to complete, and what it asks of the
+   * parent from then on is refused (`dispatchHostRpc`). What it had sent
+   * before, such as a memory it formed, stays: the fresh sweep's
+   * MEMORY_REGENERATE_CHAT jobs wipe it.
    *
    * `exceptPass` leaves the memory extraction jobs of one pass: a scene
    * close's (`'scene-close'`) is not part of a sweep, and nothing queues it
@@ -1130,6 +1187,45 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
       'Error deleting background jobs by types/statuses',
       { types, statuses },
       0,
+    );
+  }
+
+  /**
+   * Hard-delete the unfinished memory extractions of a chat that a rebuild of
+   * its memories covers ({@link isCoveredByRebuild}), running ones included: the
+   * rebuild queues a job for each of their turns, and both would count the same
+   * memories. `rebuilt` null is a chat that is gone, where every one goes but a
+   * scene close's. Returns how many went. A failed write throws.
+   *
+   * Called from the job that rebuilds, so it lands in the transaction that
+   * queues the new jobs. It goes by the lines the job read and not by dates: a
+   * turn begun while the job ran is in none of its new jobs, and keeps its own.
+   */
+  async deleteChatExtractions(chatId: string, rebuilt: RebuiltTranscript | null): Promise<number> {
+    return this.safeWrite(
+      async () => {
+        const placeOf = new Map((rebuilt?.messageIds ?? []).map((id, place) => [id, place]));
+        return runAtomicallyOnMainDb('Background jobs', (db) => {
+          const rows = db.prepare(
+            `SELECT "id", "payload" FROM "background_jobs"
+              WHERE "status" IN (${UNFINISHED.map(() => '?').join(', ')}) AND ${EXTRACTION_JOBS_OF_CHAT}`,
+          ).all(...UNFINISHED, chatId) as Array<{ id: string; payload: string }>;
+          const remove = db.prepare('DELETE FROM "background_jobs" WHERE "id" = ?');
+          const jobIds: string[] = [];
+          for (const row of rows) {
+            const payload = JSON.parse(row.payload) as ExtractionJobPayload;
+            if (rebuilt ? !isCoveredByRebuild(payload, rebuilt, placeOf) : memoryExtractionPassOf(payload) === 'scene-close') continue;
+            remove.run(row.id);
+            jobIds.push(row.id);
+          }
+          logger.debug('Deleted the extractions a rebuild of the chat replaces', {
+            chatId, deleted: jobIds.length, kept: rows.length - jobIds.length,
+          });
+          return jobIds.length;
+        });
+      },
+      'Error deleting the extractions a rebuild replaces',
+      { chatId }
     );
   }
 
