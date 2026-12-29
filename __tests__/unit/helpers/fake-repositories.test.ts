@@ -94,6 +94,7 @@ const ARGUMENTS: Record<string, unknown[]> = {
   'backgroundJobs.countByTypes': [['MEMORY_EXTRACTION'], ['PENDING']],
   'backgroundJobs.findAbsorbers': ['MEMORY_EXTRACTION', ['PENDING']],
   'backgroundJobs.findQueuedOffLane': [[1]],
+  'chats.findByTypes': [['help']],
   'chats.findRecentSummarizedByCharacter': [ID, { limit: 5 }],
   'llmLogs.findPage': [{ kind: 'recent' }, 5],
   'llmLogs.countByScope': [{ kind: 'recent' }],

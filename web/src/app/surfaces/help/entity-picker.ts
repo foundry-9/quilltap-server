@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 
 import { findParamRoute } from '@/lib/help-guide/help-links';
-import { apiErrorMessage } from '@/lib/query/fetcher';
 
 import { injectCharactersList } from '../../data/characters-list';
 import { injectProjects } from '../../data/projects';
 import { Autofocus } from '../../ui/autofocus';
 import { Icon } from '../../ui/icon';
+import { injectLoadFailure } from '../../ui/load-failure';
 import { injectChatChoices } from './help-data';
 
 type Row = Record<string, unknown>;
@@ -87,11 +87,11 @@ export class HelpEntityPicker {
     return { data: query.data(), loading: query.isLoading(), error: query.error() };
   });
 
+  private readonly failure = injectLoadFailure({ data: () => this.list().data, error: () => this.list().error }, 'The list to choose from', 'Failed to load');
   protected readonly loading = computed(() => this.list().loading);
   protected readonly error = computed(() => {
     if (!this.route()) return 'Unknown entity type';
-    const { error } = this.list();
-    return error ? apiErrorMessage(error, 'Failed to load') : null;
+    return this.failure();
   });
   protected readonly items = computed(() => {
     const route = this.route();

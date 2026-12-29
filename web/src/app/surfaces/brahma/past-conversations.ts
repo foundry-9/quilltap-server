@@ -7,6 +7,7 @@ import { queryKeys } from '@/lib/query/keys';
 import { DestructiveActions } from '../../ui/destructive-actions';
 import { ErrorAlert } from '../../ui/error-alert';
 import { Icon } from '../../ui/icon';
+import { injectLoadFailure } from '../../ui/load-failure';
 import { LoadingState } from '../../ui/loading-state';
 import { Modal, ModalFooter } from '../../ui/modal';
 import { ToastService } from '../../ui/toast.service';
@@ -67,8 +68,8 @@ import type { ConsoleSeat } from './console-seat';
         } @else {
           <div class="p-4 text-sm qt-text-secondary">No prior conversations. Pose a question below to open a fresh line to the engine.</div>
         }
-      } @else if (chats.isError()) {
-        <qt-error-alert rootClass="m-4" retryable [message]="message(chats.error(), 'The past conversations could not be read.')" (retried)="chats.refetch()" />
+      } @else if (chatsFailure(); as failure) {
+        <qt-error-alert rootClass="m-4" retryable [message]="failure" (retried)="chats.refetch()" />
       } @else {
         <qt-loading-state message="" />
       }
@@ -103,6 +104,7 @@ export class PastConsoleConversations {
   private readonly toasts = inject(ToastService);
   protected readonly engines = inject(ConsoleEngines);
   protected readonly chats = injectPastConsoleChats(() => this.active());
+  protected readonly chatsFailure = injectLoadFailure(this.chats, 'The list of Console conversations', 'The past conversations could not be read.');
   protected readonly message = apiErrorMessage;
   protected readonly pending = signal<PastConsoleChat | null>(null);
   protected readonly deleting = signal<ReadonlySet<string>>(new Set());

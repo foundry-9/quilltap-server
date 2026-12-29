@@ -21,6 +21,7 @@ jest.mock('@/lib/realtime/bus', () => ({
 
 import path from 'path'
 import { ChatMessagesOps } from '@/lib/database/repositories/chats-messages.ops'
+import { sqliteError } from '@/__tests__/helpers/sqlite-fault'
 import type { ChatOpsContext } from '@/lib/database/repositories/chats-ops-context'
 
 const { rawQuery } = jest.requireMock('@/lib/database/manager') as { rawQuery: jest.Mock }
@@ -37,8 +38,8 @@ describe('message counts', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     db = new Database(':memory:')
-    db.exec('CREATE TABLE "chat_messages" ("id" TEXT PRIMARY KEY, "chatId" TEXT NOT NULL, "type" TEXT, "createdAt" TEXT NOT NULL)')
-    const insert = db.prepare('INSERT INTO "chat_messages" VALUES (?, ?, ?, ?)')
+    db.exec('CREATE TABLE "chat_messages" ("id" TEXT PRIMARY KEY, "chatId" TEXT NOT NULL, "type" TEXT, "createdAt" TEXT NOT NULL, "attachments" TEXT)')
+    const insert = db.prepare('INSERT INTO "chat_messages" ("id", "chatId", "type", "createdAt") VALUES (?, ?, ?, ?)')
     for (let i = 0; i < 3; i++) insert.run(`a${i}`, 'chat-a', 'message', `2026-01-01T00:00:0${i}.000Z`)
     insert.run('b0', 'chat-b', 'system', '2026-01-01T00:00:00.000Z')
 
@@ -81,6 +82,24 @@ describe('message counts', () => {
 
   it('asks nothing for an empty list', async () => {
     expect(await ops.countByChatIds([])).toEqual(new Map())
+    expect(await ops.countAttachmentsByChatIds([])).toEqual(new Map())
     expect(rawQuery).not.toHaveBeenCalled()
+  })
+
+  it('counts the different files of a very long list of chats in one query', async () => {
+    db.exec(`UPDATE "chat_messages" SET "attachments" = '["f1","f2"]' WHERE "id" = 'a0'`)
+    db.exec(`UPDATE "chat_messages" SET "attachments" = '["f2","f3"]' WHERE "id" = 'a1'`)
+    db.exec(`UPDATE "chat_messages" SET "attachments" = '["f1' WHERE "id" = 'a2'`)
+    const chatIds = [...Array.from({ length: 40_000 }, (_, i) => `chat-${i}`), 'chat-a', 'chat-b']
+
+    expect(await ops.countAttachmentsByChatIds(chatIds)).toEqual(new Map([['chat-a', 3]]))
+
+    expect(rawQuery).toHaveBeenCalledTimes(1)
+    expect(rawQuery.mock.calls[0][1]).toHaveLength(1)
+  })
+
+  it('does not say that a chat has no files when they cannot be read', async () => {
+    rawQuery.mockRejectedValue(sqliteError('SQLITE_IOERR'))
+    await expect(ops.countAttachmentsByChatIds(['chat-a'])).rejects.toThrow()
   })
 })

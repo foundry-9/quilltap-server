@@ -316,6 +316,27 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   }
 
   /**
+   * The chats of these types, found by the index on `chatType`, in no order.
+   * A chat from before chats had types has none, and is not found here. A row
+   * that does not validate is left out, with a warning.
+   *
+   * @throws when the chats cannot be read: that is not "there are none"
+   */
+  async findByTypes(types: readonly ChatType[]): Promise<ChatMetadata[]> {
+    if (types.length === 0) return [];
+    return this.safeQuery(async () => {
+      const collection = await this.getCollection();
+      const rows = await collection.find({ chatType: { $in: [...types] } } as TypedQueryFilter<ChatMetadata>);
+      const chats = rows.flatMap((row) => this.validateSafe(row).data ?? []);
+      if (chats.length < rows.length) {
+        logger.warn('Left chats that do not validate out of a list', { types, skipped: rows.length - chats.length });
+      }
+      logger.debug('Chats found by type', { types, count: chats.length });
+      return chats;
+    }, 'Failed to find chats by type', { types });
+  }
+
+  /**
    * Calliope's conversations about one theme draft (`chatType: 'calliope'`,
    * `themeDraftId`). The draft's delete takes them with it.
    */
@@ -678,9 +699,14 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.messagesOps.getMessageCount(chatId);
   }
 
-  /** Message-row counts for many chats in one grouped query; absent means 0. */
+  /** Message-row counts for many chats in one grouped query; absent means 0. Throws when that cannot be read. */
   async countMessagesByChatIds(chatIds: readonly string[]): Promise<Map<string, number>> {
     return this.messagesOps.countByChatIds(chatIds);
+  }
+
+  /** How many different files each chat's messages name; absent means 0. Throws when that cannot be read. */
+  async countAttachmentsByChatIds(chatIds: readonly string[]): Promise<Map<string, number>> {
+    return this.messagesOps.countAttachmentsByChatIds(chatIds);
   }
 
   /** When these messages were said, by id; absent means not here. Throws when that cannot be read. */

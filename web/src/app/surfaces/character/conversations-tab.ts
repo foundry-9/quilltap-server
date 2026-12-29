@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, li
 import { QueryClient, injectQuery, keepPreviousData } from '@tanstack/angular-query';
 
 import { getErrorMessage } from '@/lib/error-utils';
-import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
+import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import { transformCharacterChatToCardData, type CharacterChatShape } from '@/lib/ui/chat-card';
 
@@ -11,6 +11,7 @@ import { RealtimeService } from '../../data/realtime.service';
 import { ChatActions } from '../../ui/chat-actions';
 import { Icon } from '../../ui/icon';
 import { ListPager } from '../../ui/list-pager';
+import { injectLoadFailure } from '../../ui/load-failure';
 import { ToastService } from '../../ui/toast.service';
 import { notifyQueueChange } from '../../workspace/queue-status-badges';
 import { injectOpenTasksQueueAction } from '../../workspace/tasks-queue/open-tasks-queue-action';
@@ -59,7 +60,7 @@ const NO_CHATS: CharacterChatShape[] = [];
           Loading conversations...
         </div>
       </div>
-    } @else if (failure() && chats().length === 0) {
+    } @else if (failure()) {
       <div class="text-center py-12">
         <p class="qt-text-destructive">{{ failure() }}</p>
         <button type="button" class="mt-4 qt-text-brand hover:underline" (click)="query.refetch()">Try again</button>
@@ -178,10 +179,7 @@ export class ConversationsTab {
       )
       .map(transformCharacterChatToCardData),
   );
-  protected readonly failure = computed(() => {
-    const error = this.query.error();
-    return error ? apiErrorMessage(error, 'Failed to load conversations') : null;
-  });
+  protected readonly failure = injectLoadFailure(this.query, 'The list of conversations', 'Failed to load conversations');
   protected readonly newChatHref = computed(() => `/aurora/${this.characterId()}?action=chat`);
 
   protected readonly refreshing = signal(false);

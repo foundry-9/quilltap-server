@@ -70,6 +70,21 @@ describe('qt-project-detail', () => {
     expect(closes).toHaveBeenCalledTimes(1);
   });
 
+  it('says when the chats could not be read, and does not say there are none', async () => {
+    const server = projectServer();
+    server.setChats([chat('a')]);
+    const LIST = 'GET /api/v1/projects/p1?action=list-chats&limit=20&offset=0';
+    let shut = true;
+    const bed = await show({ ...server.routes, [LIST]: (asked) => (shut ? jsonResponse({ error: 'The ledger is shut.' }, 500) : (server.routes[LIST] as (asked: unknown) => unknown)(asked)) });
+    await bed.until(() => expect(text(bed.element.querySelector('.qt-alert-error p')!)).toBe('The ledger is shut.'));
+    expect(text(bed.element)).not.toContain('No chats in this project yet.');
+
+    shut = false;
+    button('Retry').click();
+    await bed.until(() => expect(text(bed.element)).toContain('Chat a'));
+    expect(bed.element.querySelector('.qt-alert-error')).toBeNull();
+  });
+
   it('opens every card on a first visit and none after, and remembers it', async () => {
     const first = await show(projectServer().routes);
     expect(headers(first).every((one) => one.getAttribute('aria-expanded') === 'true')).toBe(true);

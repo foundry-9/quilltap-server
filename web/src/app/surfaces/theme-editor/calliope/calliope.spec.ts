@@ -279,6 +279,25 @@ describe('Calliope in the draft editor', () => {
     expect(view.message().disabled).toBe(false);
   });
 
+  it('says when her conversations could not be read, and opens on the latest once they are', async () => {
+    let shut = true;
+    answer = ({ url }) => (shut && url.startsWith('/api/v1/calliope?draftId=') ? { status: 500, json: { error: 'The ledger is shut.' } } : undefined);
+    const view = await openPanel();
+    named('button', 'Calliope').click();
+    await vi.waitFor(async () => {
+      await view.settled();
+      expect(words(document.querySelector('.qt-alert-error p'))).toBe('The ledger is shut.');
+    });
+
+    shut = false;
+    named('button', 'Retry').click();
+    await vi.waitFor(async () => {
+      await view.settled();
+      expect(named<HTMLSelectElement>('select', 'Conversation').value).toBe('c1');
+    });
+    expect(document.querySelector('.qt-alert-error')).toBeNull();
+  });
+
   it('begins a conversation with the first message of a new one', async () => {
     answer = ({ url, method }) => {
       if (method !== 'POST') return undefined;

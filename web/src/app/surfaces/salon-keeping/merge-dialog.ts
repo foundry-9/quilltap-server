@@ -11,7 +11,9 @@ import { disguisesAsBefore } from '@/lib/ui/disguises/ledger-overlay';
 import { mergeCandidates, presentCharacters } from '@/lib/ui/salon/merge-conversation';
 import type { OutfitSelection, PreviousOutfitSummary } from '@/lib/ui/wardrobe/outfit-selection';
 
+import { ErrorAlert } from '../../ui/error-alert';
 import { Icon } from '../../ui/icon';
+import { injectLoadFailure } from '../../ui/load-failure';
 import { Modal, ModalFooter, ModalHeaderActions } from '../../ui/modal';
 import { now } from '../../ui/now';
 import { ToastService } from '../../ui/toast.service';
@@ -30,7 +32,7 @@ import { OutfitSelector } from '../wardrobe/outfit-selector';
 @Component({
   selector: 'qt-merge-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisguiseSelector, Icon, Modal, ModalFooter, ModalHeaderActions, OutfitSelector],
+  imports: [DisguiseSelector, ErrorAlert, Icon, Modal, ModalFooter, ModalHeaderActions, OutfitSelector],
   host: { class: 'contents' },
   template: `
     <!-- Choices, and a search: nothing typed that is worth guarding. -->
@@ -112,6 +114,8 @@ import { OutfitSelector } from '../wardrobe/outfit-selector';
           />
           @if (chats.isLoading()) {
             <div class="py-12 text-center qt-text-secondary">Gathering conversations…</div>
+          } @else if (chatsFailure(); as failure) {
+            <qt-error-alert retryable [message]="failure" (retried)="chats.refetch()" />
           } @else if (candidates().length === 0) {
             <div class="py-12 text-center qt-text-secondary">{{ search() ? 'No matching conversations.' : 'No other conversations to merge in.' }}</div>
           } @else {
@@ -173,6 +177,7 @@ export class MergeDialog {
     queryKey: queryKeys.chats.list({ includeAutonomous: false }),
     queryFn: ({ signal: abort }: { signal: AbortSignal }) => apiFetch<ChatListResponse>('/api/v1/chats', { signal: abort }),
   }));
+  protected readonly chatsFailure = injectLoadFailure(this.chats, 'The list of conversations', 'The conversations could not be read.');
   protected readonly candidates = computed(() =>
     mergeCandidates(this.chats.data()?.chats ?? [], this.session.chatId(), this.search()).map((chat) => ({
       chat,

@@ -44,7 +44,7 @@ async function handleGet(_req: Request, context: RequestContext, id: string): Pr
   const result = await verifyCalliopeChat(id, context);
   if (result instanceof Response) return result;
   const { chat } = result;
-  const messages = await repos.chats.getMessages(id);
+  const messageCount = await repos.chats.getMessageCount(id);
 
   return successResponse({
     chat: {
@@ -53,7 +53,7 @@ async function handleGet(_req: Request, context: RequestContext, id: string): Pr
       chatType: chat.chatType,
       themeDraftId: chat.themeDraftId,
       consoleConnectionProfileId: chat.consoleConnectionProfileId ?? null,
-      messageCount: messages.length,
+      messageCount,
       createdAt: chat.createdAt,
       updatedAt: chat.updatedAt,
       lastMessageAt: chat.lastMessageAt ?? null,

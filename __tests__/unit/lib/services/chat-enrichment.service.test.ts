@@ -16,6 +16,7 @@ import {
   getConnectionProfile,
   getImageProfile,
 } from '@/lib/services/chat-enrichment.service'
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
 import type {
   EnrichedChatSummary,
   EnrichedParticipantSummary,
@@ -30,6 +31,7 @@ jest.mock('@/lib/logger', () => ({
     info: jest.fn(),
     warn: jest.fn(),
     error: jest.fn(),
+    child() { return this },
   },
 }))
 
@@ -681,6 +683,21 @@ describe('chat-enrichment.service', () => {
       expect(mockRepos.chats.getMessageCount).not.toHaveBeenCalled()
       const counts = Object.fromEntries(result.map((c) => [c.id, c._count.messages]))
       expect(counts).toEqual({ 'chat-busy': 17, 'chat-empty': 0 })
+    })
+
+    it('still lists the chats when their messages cannot be counted', async () => {
+      const chat = createMockChat({ id: 'chat-busy', participants: [], tags: [] })
+      const repos = fakeRepositories({
+        tags: { findByIds: async () => [] },
+        memories: { countByChatId: async () => 0, countByChatIds: async () => new Map() },
+        conversationChunks: { countByChatIds: async () => new Map() },
+      })
+      repos.failReads('chats', 'countMessagesByChatIds', 'getMessageCount')
+
+      expect((await enrichChatsForList([chat], repos.container)).map((c) => c._count.messages)).toEqual([0])
+      expect((await enrichChatForList(chat, repos.container))._count.messages).toBe(0)
+      expect(repos.mocks.chats.countMessagesByChatIds).toHaveBeenCalledTimes(1)
+      expect(repos.mocks.chats.getMessageCount).toHaveBeenCalledTimes(1)
     })
   })
 

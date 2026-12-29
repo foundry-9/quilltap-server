@@ -24,11 +24,11 @@ import { badRequest, created, serverError, successResponse } from '@/lib/api/res
 import { byChatActivityDesc } from '@/lib/chat/chat-activity';
 import { dedupeContextRefs } from '@/lib/brahma-console/writing-context';
 import {
-  collectAttachmentIds,
   discardConsoleAttachment,
   findConsoleAttachmentLink,
   storeConsoleAttachment,
 } from '@/lib/brahma-console/attachments';
+import { listConversations } from '@/lib/console-engine/conversation-list';
 import { validateChatFile } from '@/lib/chat-files';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -50,27 +50,22 @@ const logger = createServiceLogger('BrahmaConsoleRoute');
 async function handleList(_req: Request, context: RequestContext) {
   const { repos } = context;
 
-  const allChats = await repos.chats.findAll();
-  const brahmaChats = allChats
-    .filter((c) => c.chatType === 'brahma')
-    .sort(byChatActivityDesc);
+  const brahmaChats = (await repos.chats.findByTypes(['brahma'])).sort(byChatActivityDesc);
 
-  const enrichedChats = await Promise.all(
-    brahmaChats.map(async (chat) => {
-      const messages = await repos.chats.getMessages(chat.id);
-      return {
-        id: chat.id,
-        title: chat.title,
-        createdAt: chat.createdAt,
-        updatedAt: chat.updatedAt,
-        lastMessageAt: chat.lastMessageAt ?? null,
-        messageCount: messages.length,
-        consoleConnectionProfileId: chat.consoleConnectionProfileId ?? null,
-        consoleMode: chat.consoleMode ?? null,
-        attachmentCount: collectAttachmentIds(messages).length,
-      };
-    })
-  );
+  const listed = await listConversations(brahmaChats, repos);
+  const enrichedChats = listed.map(({ chat, messageCount, attachmentCount }) => ({
+    id: chat.id,
+    title: chat.title,
+    createdAt: chat.createdAt,
+    updatedAt: chat.updatedAt,
+    lastMessageAt: chat.lastMessageAt ?? null,
+    messageCount,
+    consoleConnectionProfileId: chat.consoleConnectionProfileId ?? null,
+    consoleMode: chat.consoleMode ?? null,
+    attachmentCount,
+  }));
+
+  logger.debug('Listed Brahma Console conversations', { count: enrichedChats.length });
 
   return successResponse({ chats: enrichedChats });
 }

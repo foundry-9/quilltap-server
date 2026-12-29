@@ -10,12 +10,16 @@ import {
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 
+import { injectLoadFailure } from '../../ui/load-failure';
 import { ToastService } from '../../ui/toast.service';
 
 export interface ProjectChats {
   /** Every chat of the pages read so far. */
   chats: Signal<ProjectChat[]>;
   loading: Signal<boolean>;
+  /** Why there is no list to show, or null. */
+  error: Signal<string | null>;
+  readAgain: () => void;
   loadingMore: Signal<boolean>;
   hasMore: Signal<boolean>;
   /** How many the project has, read or not. */
@@ -53,6 +57,8 @@ export function injectProjectChats(projectId: () => string): ProjectChats {
   return {
     chats: computed(() => query.data()?.pages.flatMap((page) => page.chats ?? []) ?? []),
     loading: query.isLoading,
+    error: injectLoadFailure(query, 'The list of chats in the project', 'The chats could not be read.'),
+    readAgain: () => void query.refetch(),
     loadingMore: query.isFetchingNextPage,
     hasMore: query.hasNextPage,
     total: computed(() => query.data()?.pages.at(-1)?.pagination?.total ?? 0),

@@ -11,6 +11,7 @@ import { compareTitles } from '@/lib/utils/title-sort';
 import { injectDocumentStores } from '../../data/document-stores';
 import { injectProjects } from '../../data/projects';
 import { mintDialogId } from '../../ui/dialog-focus';
+import { injectLoadFailure } from '../../ui/load-failure';
 import { Modal, ModalFooter } from '../../ui/modal';
 
 const SEARCH_DELAY_MS = 250;
@@ -99,7 +100,7 @@ const byName = (a: NamedRow, b: NamedRow): number => compareTitles(a.name, b.nam
               <ng-container [ngTemplateOutlet]="list" [ngTemplateOutletContext]="{ $implicit: conversations(), height: 'max-h-56 overflow-y-auto' }" />
             }
           } @else {
-            <ng-container [ngTemplateOutlet]="failed" [ngTemplateOutletContext]="{ $implicit: failure(chats.error(), 'The conversations could not be read.') }" />
+            <ng-container [ngTemplateOutlet]="failed" [ngTemplateOutletContext]="{ $implicit: chatsFailure() }" />
           }
         </section>
 
@@ -176,6 +177,7 @@ export class ConsoleContextDialog {
       },
     };
   });
+  protected readonly chatsFailure = injectLoadFailure(this.chats, 'The list of conversations', 'The conversations could not be read.');
   protected readonly projects = injectProjects<NamedRow>();
   protected readonly stores = injectDocumentStores<NamedRow>();
 

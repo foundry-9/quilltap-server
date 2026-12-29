@@ -55,7 +55,7 @@ async function handleGet(
   if (result instanceof Response) return result;
   const { chat } = result;
 
-  const messages = await repos.chats.getMessages(id);
+  const messageCount = await repos.chats.getMessageCount(id);
   const writing = chat.consoleMode === 'writing';
 
   return successResponse({
@@ -71,7 +71,7 @@ async function handleGet(
       contextRefs: writing ? (chat.consoleContext ?? []) : null,
       // A reply is being written now, on whatever page's stream.
       runOpen: isRunOpen(chat.id),
-      messageCount: messages.length,
+      messageCount,
       createdAt: chat.createdAt,
       updatedAt: chat.updatedAt,
       lastMessageAt: chat.lastMessageAt ?? null,

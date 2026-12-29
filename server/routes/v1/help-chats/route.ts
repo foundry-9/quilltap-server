@@ -12,6 +12,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { ChatParticipantBaseInput, ChatEvent } from '@/lib/schemas/types';
 import { notFound, badRequest, created, successResponse } from '@/lib/api/responses';
 import { enrichParticipantSummary } from '@/lib/services/chat-enrichment.service';
+import { listConversations } from '@/lib/console-engine/conversation-list';
 import { pickHelpCharacterProfile } from '@/lib/services/help-chat/help-profile';
 import { API } from '@/lib/api/contract';
 import { createHelpChatSchema } from '@/lib/api/contract/schemas/help-chats';
@@ -29,22 +30,16 @@ const logger = createServiceLogger('HelpChatsRoute');
  * List help chats for the current user
  */
 async function handleList(_req: Request, context: RequestContext) {
-  const { user, repos } = context;
+  const { repos } = context;
 
-  const allChats = await repos.chats.findAll();
-  const helpChats = allChats
-    .filter((c: any) => c.chatType === 'help')
+  const helpChats = (await repos.chats.findByTypes(['help']))
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 
   const enrichedChats = await Promise.all(
-    helpChats.map(async (chat) => {
+    (await listConversations(helpChats, repos)).map(async ({ chat, messageCount }) => {
       const enrichedParticipants = await Promise.all(
         chat.participants.map((p) => enrichParticipantSummary(p, repos))
       );
-
-      // Get message count
-      const messages = await repos.chats.getMessages(chat.id);
-      const messageCount = messages.length;
 
       return {
         id: chat.id,
@@ -57,6 +52,7 @@ async function handleList(_req: Request, context: RequestContext) {
     })
   );
 
+  logger.debug('Listed help chats', { count: enrichedChats.length });
   return successResponse({ chats: enrichedChats });
 }
 

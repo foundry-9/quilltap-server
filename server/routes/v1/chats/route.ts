@@ -44,6 +44,7 @@ import {
   type CastingSeat,
 } from '@/lib/chat/opening/defaults';
 import { API } from '@/lib/api/contract';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { ExistingChatsAnswer } from '@/lib/workspace/dead-chat-tabs';
 
 // ============================================================================
@@ -65,7 +66,7 @@ async function handleList(req: Request, context: RequestContext) {
     const titleQuery = (searchParams.get('q') ?? '').trim().toLocaleLowerCase();
     const excludeTagIds = excludeTagIdsParam ? excludeTagIdsParam.split(',').filter(Boolean) : [];
     const limit = limitParam ? readPagination(req, { defaultLimit: 50, maxLimit: 1000 }).limit : undefined;
-    const allChatMetadata = await repos.chats.findAll();
+    const allChatMetadata = await withStrictRepositoryFailures(() => repos.chats.findAll());
     // Default Salon listing: salon chats only (no help, no autonomous unless asked).
     // Autonomous rooms with per-room runVisibility = 'household' | 'open' are
     // visible regardless of the includeAutonomous flag (per-room override

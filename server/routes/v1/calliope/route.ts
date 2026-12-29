@@ -20,11 +20,12 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { badRequest, created, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { byChatActivityDesc } from '@/lib/chat/chat-activity';
 import {
-  collectAttachmentIds,
   discardConsoleAttachment,
   findConsoleAttachmentLink,
   storeConsoleAttachment,
 } from '@/lib/console-engine/attachments';
+import { listConversations } from '@/lib/console-engine/conversation-list';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { CALLIOPE_ATTACHMENT_FOLDER, CALLIOPE_PERSONA } from '@/lib/services/calliope/persona';
 import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts';
@@ -46,25 +47,21 @@ async function handleList(req: Request, context: RequestContext) {
   const { repos } = context;
   const { draftId } = listSchema.parse({ draftId: requestUrl(req).searchParams.get('draftId') ?? '' });
 
-  const chats = (await repos.chats.findCalliopeByThemeDraft(draftId))
+  const chats = (await withStrictRepositoryFailures(() => repos.chats.findCalliopeByThemeDraft(draftId)))
     .sort(byChatActivityDesc);
 
-  const enriched = await Promise.all(
-    chats.map(async (chat) => {
-      const messages = await repos.chats.getMessages(chat.id);
-      return {
-        id: chat.id,
-        title: chat.title,
-        themeDraftId: chat.themeDraftId ?? null,
-        createdAt: chat.createdAt,
-        updatedAt: chat.updatedAt,
-        lastMessageAt: chat.lastMessageAt ?? null,
-        messageCount: messages.length,
-        consoleConnectionProfileId: chat.consoleConnectionProfileId ?? null,
-        attachmentCount: collectAttachmentIds(messages).length,
-      };
-    })
-  );
+  const listed = await listConversations(chats, repos);
+  const enriched = listed.map(({ chat, messageCount, attachmentCount }) => ({
+    id: chat.id,
+    title: chat.title,
+    themeDraftId: chat.themeDraftId ?? null,
+    createdAt: chat.createdAt,
+    updatedAt: chat.updatedAt,
+    lastMessageAt: chat.lastMessageAt ?? null,
+    messageCount,
+    consoleConnectionProfileId: chat.consoleConnectionProfileId ?? null,
+    attachmentCount,
+  }));
 
   logger.debug('Listed Calliope conversations', { draftId, count: enriched.length });
   return successResponse({ chats: enriched });

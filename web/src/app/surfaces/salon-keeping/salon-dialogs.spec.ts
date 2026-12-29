@@ -170,6 +170,19 @@ describe('merging a conversation in', () => {
     await until(() => expect(words(dialog())).toContain('No matching conversations.'));
   });
 
+  it('says when the conversations could not be read, and does not say there are none', async () => {
+    let shut = true;
+    new SalonServer([], {}, { ...answers, 'GET /api/v1/chats': () => (shut ? jsonResponse({ error: 'The ledger is shut.' }, 500) : answers['GET /api/v1/chats']) });
+    const { host, until } = await openKeptSalon();
+    void host.dialogs.open('merge');
+    await until(() => expect(words(dialog()!.querySelector('.qt-alert-error p'))).toBe('The ledger is shut.'));
+    expect(words(dialog())).not.toContain('No other conversations to merge in.');
+
+    shut = false;
+    press('Retry');
+    await until(() => expect(rows()).toEqual(['The Regatta', 'Only us']));
+  });
+
   it('brings only those who are not here, and only those chosen', async () => {
     const { server, until, toasts } = await open();
     dialog()!.querySelector<HTMLElement>('button.w-full')!.click();

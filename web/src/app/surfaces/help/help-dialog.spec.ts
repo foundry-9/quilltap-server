@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { RealtimeService } from '../../data/realtime.service';
 import { clearBody } from '../../testing/dom';
+import { jsonResponse } from '../../testing/query-harness';
 import { HelpDialog } from './help-dialog';
 import { HelpState } from './help-state';
 import { ADA, buttonNamed, configureHelp, done, heldReply, mountHelp, reply, seen, server, type, type Answer } from './testing';
@@ -229,6 +230,21 @@ describe('the Help dialog', () => {
     held.close();
     await seen(() => expect(box().disabled).toBe(false));
     expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('says when the past conversations could not be read, and reads them again on Retry', async () => {
+    let shut = true;
+    const past = { id: 'chat-1', title: 'An older one', messageCount: 1 };
+    await openDialog({
+      'GET /api/v1/help-chats': () => (shut ? jsonResponse({ error: 'The ledger is shut.' }, 500) : { chats: [past] }),
+    });
+    await seen(() => expect(words('.qt-alert-error p')).toEqual(['The ledger is shut.']));
+    expect(document.querySelector('.qt-help-past-chat')).toBeNull();
+
+    shut = false;
+    buttonNamed('Retry').click();
+    await seen(() => expect(words('.qt-help-past-chat')).toEqual(['An older one 1']));
+    expect(document.querySelector('.qt-alert-error')).toBeNull();
   });
 
   it('asks before it deletes a past conversation, and keeps it on Cancel (#708)', async () => {

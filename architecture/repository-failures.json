@@ -8,7 +8,7 @@
       "lib/database/repositories/characters.repository.ts": 2,
       "lib/database/repositories/chat-documents.repository.ts": 6,
       "lib/database/repositories/chat-informs.repository.ts": 5,
-      "lib/database/repositories/chats-messages.ops.ts": 5,
+      "lib/database/repositories/chats-messages.ops.ts": 3,
       "lib/database/repositories/chats-search.ops.ts": 1,
       "lib/database/repositories/chats.repository.ts": 9,
       "lib/database/repositories/connection-profiles.repository.ts": 2,
@@ -183,7 +183,6 @@
   },
   "strictScope": {
     "lib/api/state-handlers.ts": 1,
-    "lib/background-jobs/handlers/conversation-render.ts": 1,
     "lib/background-jobs/handlers/disguise-reveal-memories.ts": 3,
     "lib/background-jobs/handlers/memory-regenerate-all.ts": 2,
     "lib/background-jobs/handlers/memory-regenerate-chat.ts": 1,
@@ -232,11 +231,15 @@
     "lib/tools/almanack/phase6-wire-records.ts": 1,
     "lib/tools/handlers/state-handler.ts": 1,
     "lib/tools/operator-form/resolve.ts": 1,
+    "server/routes/v1/calliope/route.ts": 1,
+    "server/routes/v1/characters/[id]/handlers/get.ts": 1,
     "server/routes/v1/characters/[id]/handlers/post.ts": 1,
     "server/routes/v1/chat-files/[id]/route.ts": 2,
     "server/routes/v1/chats/[id]/actions/memories.ts": 1,
+    "server/routes/v1/chats/route.ts": 1,
     "server/routes/v1/groups/[id]/actions/state.ts": 1,
     "server/routes/v1/mount-points/[id]/folders/route.ts": 1,
+    "server/routes/v1/projects/[id]/actions/chats.ts": 1,
     "server/routes/v1/projects/[id]/actions/state.ts": 1
   },
   "literalCatches": {

@@ -5,8 +5,10 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { queryKeys } from '@/lib/query/keys';
 
 import { DeleteConfirmPopover } from '../../ui/delete-confirm-popover';
+import { ErrorAlert } from '../../ui/error-alert';
 import { HelpChatComposer, type ComposerSend } from '../../ui/help-chat-composer';
 import { Icon } from '../../ui/icon';
+import { injectLoadFailure } from '../../ui/load-failure';
 import { HelpState } from './help-state';
 import { HelpConversation } from './help-conversation';
 import { deleteHelpChat, injectPastHelpChats, type PastHelpChat } from './help-data';
@@ -19,7 +21,7 @@ import { HelpMessageList } from './message-list';
 @Component({
   selector: 'qt-help-ask-tab',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DeleteConfirmPopover, HelpChatComposer, HelpMessageList, Icon],
+  imports: [DeleteConfirmPopover, ErrorAlert, HelpChatComposer, HelpMessageList, Icon],
   host: { class: 'contents' },
   template: `
     @if (help.currentChatId()) {
@@ -79,7 +81,9 @@ import { HelpMessageList } from './message-list';
         </div>
 
         <div class="flex-1 overflow-y-auto">
-          @if (past.data()?.chats?.length) {
+          @if (pastFailure(); as failure) {
+            <qt-error-alert rootClass="m-3" retryable [message]="failure" (retried)="past.refetch()" />
+          } @else if (past.data()?.chats?.length) {
             <div class="p-3">
               <div class="qt-help-section-label">Recent Help Chats</div>
               <div class="flex flex-col gap-1">
@@ -146,6 +150,7 @@ export class HelpAskTab {
   private readonly composer = viewChild(HelpChatComposer);
 
   protected readonly past = injectPastHelpChats(() => this.active() && this.help.currentChatId() === null);
+  protected readonly pastFailure = injectLoadFailure(this.past, 'The list of help chats', 'The past conversations could not be read.');
   /** The past conversation whose delete is being confirmed. */
   protected readonly confirming = signal<string | null>(null);
   protected readonly deleting = signal<string | null>(null);

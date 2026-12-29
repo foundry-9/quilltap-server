@@ -88,6 +88,7 @@ function chatIs(chat: object): void {
           ...chat,
         }),
         getMessages: async () => [],
+        getMessageCount: async () => 0,
         getTranscriptVersion: async () => 7,
       },
     },

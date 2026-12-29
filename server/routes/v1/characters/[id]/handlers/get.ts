@@ -42,6 +42,7 @@ import {
 import { deriveScriptoriumStatus } from '@/lib/scriptorium/status';
 import { resolveInventoryLocation } from '@/lib/inventory/location';
 import { API } from '@/lib/api/contract';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { toError } from '@/lib/error-utils';
 import { toGroupBadge } from '@/lib/groups/group-badge.types';
 
@@ -193,7 +194,7 @@ function hydratedGetHandlers(
         const search = searchParams.get('search') || '';
         const { limit, offset } = readPagination(req, { defaultLimit: 10, maxLimit: 200 });
 
-        const allChats = await repos.chats.findByCharacterId(id);
+        const allChats = await withStrictRepositoryFailures(() => repos.chats.findByCharacterId(id));
         const userChats = allChats;
 
         // Activity is the stored `lastMessageAt` — when a character last posted

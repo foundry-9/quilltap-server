@@ -16,7 +16,6 @@ import { laneOfJob } from '../job-lanes';
 import type { ConversationRenderPayload } from '../queue-service';
 import type { InterchangeInfo } from '@/lib/schemas/scriptorium.types';
 import { getErrorMessage } from '@/lib/error-utils';
-import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { hasWhisperTargets } from '@/lib/schemas/chat.types';
 
 const logger = createServiceLogger('ConversationRenderHandler');
@@ -74,7 +73,7 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
     // that does not validate, so a count of the chat's rows has to say there
     // are none before anything is removed. The count stored on the chat proves
     // nothing. If the rows cannot be counted the job fails and is tried again.
-    const rowsLeft = await withStrictRepositoryFailures(() => repos.chats.getMessageCount(payload.chatId));
+    const rowsLeft = await repos.chats.getMessageCount(payload.chatId);
     if (rowsLeft > 0) {
       logger.warn('[ConversationRender] No line of the chat could be read; its stored chunks were left alone', {
         jobId: job.id,

@@ -12,6 +12,7 @@ import {
 import { projectChatCard, projectChatTagIds } from '@/lib/projects/project-page';
 
 import { QuickHideState } from '../../../data/quick-hide';
+import { ErrorAlert } from '../../../ui/error-alert';
 import { ContentWidth } from '../../../workspace/content-width';
 import { ChatCard } from '../../salon-list/chat-card';
 import type { ProjectChats } from '../project-chats-data';
@@ -26,7 +27,7 @@ import type { ProjectChats } from '../project-chats-data';
 @Component({
   selector: 'qt-project-chats-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ChatCard],
+  imports: [ChatCard, ErrorAlert],
   host: { class: 'contents' },
   template: `
     @if (list().loading()) {
@@ -48,7 +49,9 @@ import type { ProjectChats } from '../project-chats-data';
           <a [href]="newChatHref()" class="qt-button qt-button-primary">New Chat</a>
         </div>
 
-        @if (visible().length === 0) {
+        @if (list().error(); as failure) {
+          <qt-error-alert retryable [message]="failure" (retried)="list().readAgain()" />
+        } @else if (visible().length === 0) {
           <div class="rounded-2xl qt-border border-dashed qt-bg-card px-8 py-12 text-center qt-shadow-sm">
             <p class="mb-4 text-lg qt-text-secondary">
               {{ list().chats().length === 0 ? 'No chats in this project yet.' : 'No visible chats (some may be hidden).' }}

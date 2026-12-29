@@ -69,13 +69,13 @@ async function handleGet(
     chat.participants.map((p: any) => enrichParticipantSummary(p, repos))
   );
 
-  const messages = await repos.chats.getMessages(id);
+  const messageCount = await repos.chats.getMessageCount(id);
 
   return successResponse({
     chat: {
       ...chat,
       participants: enrichedParticipants,
-      messageCount: messages.length,
+      messageCount,
     },
   });
 }

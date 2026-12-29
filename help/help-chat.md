@@ -49,7 +49,7 @@ To start another conversation later, click the **+** button in the dialog's head
 
 ### Continue an Earlier Help Chat
 
-Past conversations are listed under **Recent Help Chats**, with the number of messages in each. Click one to continue it. The character is told which screen you are on now. To delete one, click the trash button at the end of its row, then **Delete conversation**. **Cancel** keeps it.
+Past conversations are listed under **Recent Help Chats**, with the number of messages in each. Click one to continue it. The character is told which screen you are on now. To delete one, click the trash button at the end of its row, then **Delete conversation**. **Cancel** keeps it. If the list cannot be loaded, an error with a **Retry** button takes its place.
 
 ## Which Characters Can Help
 

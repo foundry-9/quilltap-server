@@ -23,8 +23,10 @@ import { injectConnectionProfiles } from '../../../data/profiles';
 import { foundRun } from '../../../data/stop-turn';
 import { ConsoleModelPicker, type ConsoleModelChoice } from '../../../ui/console-model-picker';
 import { DestructiveActions } from '../../../ui/destructive-actions';
+import { ErrorAlert } from '../../../ui/error-alert';
 import { HelpChatComposer, type ComposerSeed, type ComposerSend } from '../../../ui/help-chat-composer';
 import { Icon } from '../../../ui/icon';
+import { injectLoadFailure } from '../../../ui/load-failure';
 import { Modal, ModalFooter } from '../../../ui/modal';
 import { ToastService } from '../../../ui/toast.service';
 import { mintId, valueOf } from '../dom';
@@ -66,7 +68,7 @@ function toolProfiles(rows: Record<string, unknown>[]): ConsoleModelChoice[] {
 @Component({
   selector: 'qt-calliope-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CalliopeAvatar, CalliopeMessages, ConsoleModelPicker, DestructiveActions, HelpChatComposer, Icon, Modal, ModalFooter, ProposalCard, SelectValue],
+  imports: [CalliopeAvatar, CalliopeMessages, ConsoleModelPicker, DestructiveActions, ErrorAlert, HelpChatComposer, Icon, Modal, ModalFooter, ProposalCard, SelectValue],
   host: { class: 'contents' },
   template: `
     <section [attr.aria-labelledby]="headingId" class="qt-card flex flex-col min-h-0 h-[calc(100cqh-6rem)] @4xl:sticky @4xl:top-20">
@@ -114,6 +116,9 @@ function toolProfiles(rows: Record<string, unknown>[]): ConsoleModelChoice[] {
         }
       </div>
 
+      @if (chatsFailure(); as failure) {
+        <qt-error-alert rootClass="mx-3 mt-3" retryable [message]="failure" (retried)="chats.refetch()" />
+      }
       @if (stream.error() ?? foundRun.error(); as error) {
         <div class="qt-help-error" role="alert">{{ error }}</div>
       }
@@ -179,7 +184,8 @@ export class CalliopePanel {
   protected readonly valueOf = valueOf;
 
   protected readonly profiles = injectConnectionProfiles<Record<string, unknown>, ConsoleModelChoice[]>({ select: toolProfiles, staleTime: Infinity });
-  private readonly chats = injectCalliopeChats(() => this.draftId());
+  protected readonly chats = injectCalliopeChats(() => this.draftId());
+  protected readonly chatsFailure = injectLoadFailure(this.chats, 'The list of conversations with Calliope', 'The past conversations could not be read.');
   protected readonly chatList = computed(() => this.chats.data() ?? []);
   protected readonly chatId = signal<string | null>(null);
   /** The author has said which conversation they want. */

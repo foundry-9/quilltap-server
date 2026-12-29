@@ -15,6 +15,7 @@ import { addChatSchema, removeChatSchema } from '@/lib/api/contract/schemas/proj
 import type { RequestContext } from '@/lib/api/middleware';
 import { byChatActivityDesc } from '@/lib/chat/chat-activity';
 import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/concierge/chat-override';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { toError } from '@/lib/error-utils';
 
 /**
@@ -34,7 +35,7 @@ export async function handleListChats(
     // Parse pagination params
     const { limit, offset } = readPagination(req, { defaultLimit: 20, maxLimit: 200 });
 
-    const projectChats = await repos.chats.findByProjectId(projectId);
+    const projectChats = await withStrictRepositoryFailures(() => repos.chats.findByProjectId(projectId));
 
     // Newest conversational activity first — see `lib/chat/chat-activity.ts`.
     projectChats.sort(byChatActivityDesc);

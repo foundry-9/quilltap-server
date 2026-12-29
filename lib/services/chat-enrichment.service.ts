@@ -21,6 +21,7 @@ import {
   type StoredFileImage,
 } from '@/lib/files/stored-file-ref'
 import { logger } from '@/lib/logger'
+import { readOr } from '@/lib/database/repositories/read-or'
 import { byChatActivityDesc } from '@/lib/chat/chat-activity'
 import type {
   EnrichedCharacterDetail,
@@ -392,7 +393,7 @@ export async function enrichChatForList(
 
   const messageCount = preloaded
     ? preloaded.messageCounts.get(chat.id) ?? 0
-    : await repos.chats.getMessageCount(chat.id)
+    : await readOr(0, () => repos.chats.getMessageCount(chat.id), 'the chat is listed without its number of messages')
 
   let project: EnrichedProject | null = null
   if (chat.projectId) {
@@ -517,7 +518,7 @@ export async function enrichChatsForList(
       ? repos.conversationChunks.countByChatIds(chatIds)
       : Promise.resolve(new Map<string, { total: number; embedded: number }>()),
     chatIds.length > 0
-      ? repos.chats.countMessagesByChatIds(chatIds)
+      ? readOr(new Map<string, number>(), () => repos.chats.countMessagesByChatIds(chatIds), 'the chats are listed without their numbers of messages')
       : Promise.resolve(new Map<string, number>()),
   ])
 

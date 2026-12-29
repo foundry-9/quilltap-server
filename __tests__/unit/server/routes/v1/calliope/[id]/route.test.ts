@@ -80,6 +80,7 @@ beforeEach(() => {
     chats: {
       findById: jest.fn(async (id: string) => chats[id] ?? null),
       getMessages: jest.fn(async () => messages),
+      getMessageCount: jest.fn(async () => messages.length),
       update: jest.fn(async (_id: string, data: any) => ({ ...chats[CHAT], ...data })),
       updateMessage: jest.fn(),
       delete: jest.fn(async () => true),

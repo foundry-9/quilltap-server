@@ -357,6 +357,8 @@ export class ChatMessagesOps {
   /**
    * How many message rows a chat holds (every event type). A COUNT on the
    * indexed `chatId` column — no row is read or decoded.
+   *
+   * @throws when they cannot be counted: that is not zero
    */
   async getMessageCount(chatId: string): Promise<number> {
     return safeQuery(async () => {
@@ -364,12 +366,14 @@ export class ChatMessagesOps {
       const count = await messagesCollection.countDocuments({ chatId } as QueryFilter);
       logger.debug('Chat message count', { chatId, count });
       return count;
-    }, 'Failed to get message count for chat', { chatId }, 0);
+    }, 'Failed to get message count for chat', { chatId });
   }
 
   /**
    * {@link getMessageCount} for many chats in one grouped query — the chat
    * list's batch. Chats with no rows are absent from the map (read them as 0).
+   *
+   * @throws when they cannot be counted
    */
   async countByChatIds(chatIds: readonly string[]): Promise<Map<string, number>> {
     if (chatIds.length === 0) return new Map();
@@ -384,7 +388,42 @@ export class ChatMessagesOps {
       );
       logger.debug('Chat message counts', { chats: chatIds.length, withMessages: rows.length });
       return new Map(rows.map((r) => [r.chatId, Number(r.total)]));
-    }, 'Failed to count messages for chats', { chatCount: chatIds.length }, new Map<string, number>());
+    }, 'Failed to count messages for chats', { chatCount: chatIds.length });
+  }
+
+  /**
+   * How many different files each chat's messages name in their `attachments`,
+   * in one grouped query that reads no message text. A chat whose messages
+   * name none is absent from the map (read it as 0). A list that is damaged
+   * adds nothing to its chat's number. This is a number to show: a caller that
+   * keeps or deletes files asks {@link findAttachmentUses}.
+   *
+   * @throws when the messages cannot be read: that is not "no files"
+   */
+  async countAttachmentsByChatIds(chatIds: readonly string[]): Promise<Map<string, number>> {
+    if (chatIds.length === 0) return new Map();
+    return safeQuery(async () => {
+      const list = sqlInList(chatIds);
+      // The CASE keeps `json_type` and `json_each` off text that is not JSON.
+      const rows = await rawQuery<Array<{ chatId: string; total: number | bigint }>>(
+        `SELECT m."chatId" AS chatId, COUNT(DISTINCT named.value) AS total
+           FROM "chat_messages" AS m
+          CROSS JOIN json_each(
+            CASE WHEN NOT json_valid(m."attachments") THEN '[]'
+                 WHEN json_type(m."attachments") <> 'array' THEN '[]'
+                 ELSE m."attachments" END
+          ) AS named
+          WHERE m."chatId" IN ${list.sql}
+            AND m."type" = 'message'
+            AND m."attachments" IS NOT NULL
+            AND m."attachments" NOT IN ('', '[]', 'null')
+            AND named.type = 'text'
+          GROUP BY m."chatId"`,
+        list.params,
+      );
+      logger.debug('Chat attachment counts', { chats: chatIds.length, withAttachments: rows.length });
+      return new Map(rows.map((r) => [r.chatId, Number(r.total)]));
+    }, 'Failed to count the attachments of chats', { chatCount: chatIds.length });
   }
 
   /**
