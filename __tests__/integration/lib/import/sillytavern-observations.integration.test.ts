@@ -30,7 +30,7 @@ import { LANE_PRIORITY } from '@/lib/background-jobs/job-lanes';
 import { handleMemoryExtraction } from '@/lib/background-jobs/handlers/memory-extraction';
 import { wakeProcessor } from '@/lib/background-jobs/processor';
 import { enqueueMemoryExtraction } from '@/lib/background-jobs/queue-service';
-import { isContextSummaryFoldInFlight } from '@/lib/chat/context-summary';
+import { isContextSummaryFoldInFlight, whenContextSummaryFoldsSettled } from '@/lib/chat/context-summary';
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service';
 import { setMemoryExtractionModeSettings } from '@/lib/instance-settings';
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution';
@@ -414,4 +414,35 @@ describe('while the summary fold that titles the import is still reading', () =>
       expect(await cursorOf(chatId, 'episode-fold')).toBe(await foldedThrough(chatId));
     });
   });
+});
+
+it('an import whose title was asked for keeps the chat and the title it came with while the background model is damaged (S1.P15)', async () => {
+  const settings = getRawDatabase()!;
+  settings.prepare('INSERT OR REPLACE INTO "instance_settings" ("key", "value") VALUES (?, ?)')
+    .run('cheapLLMSettings', '{"strategy":"USER_DEFINED","defaultCheapProfileId":7}');
+  jest.mocked(executeCheapLLMTask).mockClear();
+  try {
+    const chatId = (await importOldChat(false, true)).chat.id;
+    await whenContextSummaryFoldsSettled(chatId);
+    expect(executeCheapLLMTask).not.toHaveBeenCalled();
+    expect(await repos().chats.getMessages(chatId)).toHaveLength(SAID.length);
+  } finally {
+    settings.prepare('DELETE FROM "instance_settings" WHERE "key" = ?').run('cheapLLMSettings');
+  }
+});
+
+it('an import whose memories were asked for queues no job that would fail while the background model is damaged (S1.P15)', async () => {
+  const settings = getRawDatabase()!;
+  settings.prepare('INSERT OR REPLACE INTO "instance_settings" ("key", "value") VALUES (?, ?)')
+    .run('cheapLLMSettings', '{"strategy":"USER_DEFINED","defaultCheapProfileId":7}');
+  try {
+    const { chat, memoryJobCount } = await importOldChat(true, false);
+    // No count is what makes the wizard offer the dialog, whose refusal names the card.
+    expect(memoryJobCount).toBeUndefined();
+    expect(await repos().chats.getMessages(chat.id)).toHaveLength(SAID.length);
+    const jobs = settings.prepare(`SELECT COUNT(*) AS n FROM "background_jobs" WHERE "type" = 'MEMORY_EXTRACTION' AND json_extract("payload", '$.chatId') = ?`);
+    expect(jobs.get(chat.id)).toEqual({ n: 0 });
+  } finally {
+    settings.prepare('DELETE FROM "instance_settings" WHERE "key" = ?').run('cheapLLMSettings');
+  }
 });

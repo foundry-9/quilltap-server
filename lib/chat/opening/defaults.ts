@@ -100,6 +100,8 @@ export async function resolveCastingDefaults(input: ResolveCastingDefaultsInput)
 
   const project = projectId ? await repos.projects.findById(projectId) : null
   if (projectId && !project) throw new CastingProjectNotFoundError(projectId)
+  // Nothing is required: this is what a dialog shows. `castChat` requires what
+  // a chat may not be made without.
   const chatSettings = await getInstanceSettings()
 
   const llmSeats = seats.filter((s) => s.controlledBy !== 'user')

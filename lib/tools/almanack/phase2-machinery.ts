@@ -47,6 +47,7 @@ import type {
   ThemeReportInfo,
   WebSearchInfo,
 } from './types';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { getInstanceSettings } from '@/lib/instance-settings';
 
 const moduleLogger = logger.child({ module: 'almanack:machinery' });
@@ -577,11 +578,11 @@ export async function collectMCPServers(): Promise<MCPServersInfo> {
   }
 }
 
-/** No themes known, on the default (`system`) colour mode. */
+/** Nothing read: no themes known, and no colour mode, which the report says instead of the default. */
 export function emptyThemeInfo(): ThemeReportInfo {
   return {
     activeThemeId: null,
-    colorMode: 'system',
+    colorMode: null,
     stats: { total: 0, withDarkMode: 0, refused: 0, errors: 0 },
     themes: [],
     themesWithIcons: 0,
@@ -597,10 +598,10 @@ export function emptyThemeInfo(): ThemeReportInfo {
  * nothing — it is a typo the theme author cannot see, so the report counts it.
  */
 export async function collectThemeInfo(): Promise<ThemeReportInfo> {
-  const chatSettings = await getInstanceSettings();
+  const chatSettings = await readOr(null, getInstanceSettings, 'the report says that the theme in use could not be read');
 
   const activeThemeId = chatSettings?.themePreference?.activeThemeId ?? null;
-  const colorMode = chatSettings?.themePreference?.colorMode ?? 'system';
+  const colorMode = chatSettings ? chatSettings.themePreference?.colorMode ?? 'system' : null;
 
   let stats: ThemeReportInfo['stats'] = emptyThemeInfo().stats;
   try {

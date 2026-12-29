@@ -15,6 +15,8 @@ import type { SpeakerMapping } from '@/lib/sillytavern/multi-char-parser'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import { enrichWithDefaultImage } from '@/lib/api/middleware/enrichment'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { readExtractionSettings } from '@/lib/memory/settings'
+import { isUnreadableError } from '@/lib/database/repository-errors'
 import { replayTranscript, type ReplayReport } from '@/lib/chat/lines/replay-transcript'
 import { TranscriptInsertError } from '@/lib/database/repositories/chats-transcript.ops'
 import { readOr } from '@/lib/database/repositories/read-or'
@@ -747,25 +749,16 @@ async function triggerTitleGenerationAsync(
   const profiles = await readOr(null, async () => ({
     own: await repos.connections.findById(connectionProfileId),
     all: await repos.connections.findAll(),
-    settings: await getInstanceSettings(),
   }), 'the imported chat keeps the title it was given')
   if (!profiles?.own) return
 
-  const chatSettings = profiles.settings
-  const cheapLLMSettings = chatSettings?.cheapLLMSettings || {
-    strategy: 'PROVIDER_CHEAPEST' as const,
-    userDefinedProfileId: null,
-    defaultCheapProfileId: null,
-    fallbackToLocal: true,
-    allowCheapFallback: false,
-  }
-
+  // The chat is imported. A fold that cannot tell its model asks none and logs
+  // why, and the chat keeps the title it came with.
   importLogger.info('Triggering title generation', { chatId })
   generateContextSummaryAsync({
     userId,
     chatId,
     connectionProfile: profiles.own,
-    cheapLLMSettings,
     availableProfiles: profiles.all,
     forceRegenerate: true,
   })
@@ -790,6 +783,20 @@ async function queueMemoryExtractionJobs(
   const turns = listExtractionTurns(allImportedMessages, null)
 
   if (turns.length === 0) return 0
+
+  // What every job reads first. The chat is imported and stays; with no count
+  // the wizard offers to ask again, and that answer says what is wrong.
+  try {
+    await readExtractionSettings()
+  } catch (error) {
+    if (!isUnreadableError(error)) throw error
+    importLogger.warn('The settings that memory extraction goes by cannot be read; no jobs queued', {
+      chatId,
+      turnCount: turns.length,
+      error: getErrorMessage(error),
+    })
+    return 0
+  }
 
   importLogger.info('Queueing per-turn memory extraction jobs', {
     chatId,

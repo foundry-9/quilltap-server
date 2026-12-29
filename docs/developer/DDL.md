@@ -2220,7 +2220,8 @@ Each value is JSON. A one-column key holds the column of the same name; a
 group key holds an object whose fields keep their column names (a field it
 lacks reads as its default). Read only by `getInstanceSettings()` (one `SELECT`
 over the 25 keys; a value its schema refuses reads as its default, field by
-field in a group) and written only by `updateInstanceSettings(patch)` (each
+field in a group, and is an error for a caller that requires it) and
+`readInstanceSettingsForEdit()` (the same, with the good fields of such a value) and written only by `updateInstanceSettings(patch)` (each
 field validated, a group merged field by field, every touched key in one
 transaction, parent process only). Schemas: `InstanceSettingsSchema` and the
 group schemas in `lib/schemas/settings.types.ts`; the registry is

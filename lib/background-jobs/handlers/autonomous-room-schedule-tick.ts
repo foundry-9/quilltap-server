@@ -59,7 +59,9 @@ function nextCronFireFrom(cronExpr: string, anchor: Date): string | null {
 export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Promise<void> {
   const repos = getRepositories();
   const userId = SINGLE_USER_ID;
-  const chatSettings = await getInstanceSettings();
+  // The window decides whether a slot is passed over for good. While it cannot
+  // be known nothing starts and no slot is passed over; the next minute asks again.
+  const chatSettings = await getInstanceSettings({ require: ['autonomousRoomSettings'] });
 
   // Enumerate user-owned autonomous chats with a cron and a non-terminal
   // run state. Stopped / running rooms are skipped — the scheduler only

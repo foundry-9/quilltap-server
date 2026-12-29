@@ -101,6 +101,24 @@ export interface RegenerateSwipeOptions {
 }
 
 /**
+ * What becomes of the memories of a line that a new version replaces. The
+ * default removes them, so it does not stand in for a choice that is damaged or
+ * cannot be read: they are kept then, and the new version is not lost over it.
+ */
+async function swipeCascadeAction(chatId: string): Promise<MemoryCascadeAction> {
+  try {
+    const { memoryCascadePreferences } = await getInstanceSettings({ require: ['memoryCascadePreferences'] })
+    return memoryCascadePreferences?.onSwipeRegenerate || 'DELETE_MEMORIES'
+  } catch (error) {
+    logger.warn('[RegenerateSwipe] The choice for the memories of a replaced line could not be read; they are kept', {
+      chatId,
+      error: getErrorMessage(error),
+    })
+    return 'KEEP_MEMORIES'
+  }
+}
+
+/**
  * Generate a fresh response for an existing assistant message and persist it as
  * a swipe variant. Returns the new swipe message.
  */
@@ -420,8 +438,7 @@ export async function regenerateMessageAsSwipe({
   // line's and extract the turn again with the new line standing in its place,
   // as an edit does (#236). Only when nothing could extract it (no profile, no
   // turn to address) are the old memories simply retired, as before.
-  const cascadeAction: MemoryCascadeAction =
-    chatSettings?.memoryCascadePreferences?.onSwipeRegenerate || 'DELETE_MEMORIES'
+  const cascadeAction = await swipeCascadeAction(chat.id)
   if (cascadeAction !== 'KEEP_MEMORIES') {
     try {
       const transcript = (await repos.chats.getMessages(chat.id)).filter(

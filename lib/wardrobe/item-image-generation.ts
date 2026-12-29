@@ -238,7 +238,7 @@ export async function generateWardrobeItemImage(
   const chatId = args.chatId ?? null;
   // Its Concierge state decides who is asked: a chat that cannot be read throws.
   const chat = chatId ? await repos.chats.findById(chatId) : null;
-  const chatSettings = await getInstanceSettings();
+  const chatSettings = await getInstanceSettings({ require: ['conciergeSettings'] });
   const conciergePolicy = resolveConciergeSettings(chatSettings, chat);
   logger.debug('[WardrobeItemImage] Concierge policy resolved', {
     context: LOG_CONTEXT,

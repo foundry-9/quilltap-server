@@ -97,7 +97,10 @@ const mockFold = foldChatSummary as jest.Mock
 const mockTitle = generateTitleFromSummary as jest.Mock
 const mockApply = applyAutoTitle as jest.Mock
 
-const chatSettings = { storyBackgroundsSettings: { enabled: true } }
+const chatSettings = {
+  storyBackgroundsSettings: { enabled: true },
+  cheapLLMSettings: { strategy: 'auto', fallbackToLocal: false },
+}
 
 function primeRepos(chatOver: Record<string, unknown> = {}) {
   const chat = {
@@ -136,7 +139,6 @@ function options(): never {
     userId: 'user-1',
     chatId: 'chat-1',
     connectionProfile: { id: 'profile-1', maxContext: 8000 },
-    cheapLLMSettings: { strategy: 'auto', fallbackToLocal: false },
     availableProfiles: [{ id: 'profile-1' }],
   } as never
 }
@@ -274,7 +276,7 @@ describe('generateContextSummary — one fold per chat at a time', () => {
     const o = options() as unknown as Record<string, unknown>
     await checkAndGenerateSummaryIfNeeded(
       'chat-1', 'anthropic' as never, 'model', 'user-1',
-      o.connectionProfile as never, o.cheapLLMSettings as never, o.availableProfiles as never,
+      o.connectionProfile as never, o.availableProfiles as never,
       { awaitFold: true },
     )
 

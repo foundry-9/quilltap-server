@@ -14,7 +14,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution';
 import { admitCandidate } from '@/lib/memory/admission';
-import { resolveMemorySettings } from '@/lib/memory/settings';
+import { readExtractionSettings } from '@/lib/memory/settings';
 import type { MemoryCandidate } from '@/lib/memory/candidate';
 
 jest.mock('@/lib/logger', () => {
@@ -41,7 +41,7 @@ jest.mock('@/lib/memory/admission', () => {
   const { admissionHalves } = require('../../helpers/admission-mock');
   return { ...jest.requireActual('@/lib/memory/admission'), admitCandidate, ...admissionHalves(admitCandidate) };
 });
-jest.mock('@/lib/memory/settings', () => ({ resolveMemorySettings: jest.fn() }));
+jest.mock('@/lib/memory/settings', () => ({ readExtractionSettings: jest.fn() }));
 jest.mock('@/lib/memory/time/calendar-refresh', () => ({ refreshMemoryTimeZone: jest.fn(async () => 'UTC') }));
 jest.mock('@/lib/chat/speaker-names', () => ({
   ...jest.requireActual('@/lib/chat/speaker-names'),
@@ -111,12 +111,15 @@ function promptText(): string {
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(getInstanceSettings).mockResolvedValue({ cheapLLMSettings: {} } as never);
-  jest.mocked(resolveMemorySettings).mockResolvedValue({
-    extraction: {
-      limits: { enabled: false, maxPerHour: 20, softStartFraction: 0.7, softFloor: 0.7 },
-      mode: { otherPass: 'turn', perTurnOtherFloor: 0.75, foldCandidatesPerSubject: 3 },
+  jest.mocked(readExtractionSettings).mockImplementation((async () => ({
+    memory: {
+      extraction: {
+        limits: { enabled: false, maxPerHour: 20, softStartFraction: 0.7, softFloor: 0.7 },
+        mode: { otherPass: 'turn', perTurnOtherFloor: 0.75, foldCandidatesPerSubject: 3 },
+      },
     },
-  } as never);
+    preferences: await getInstanceSettings(),
+  })) as never);
   jest.mocked(executeCheapLLMTask).mockImplementation((async (
     _sel: unknown, _msgs: unknown, _user: unknown, parse: (raw: string) => unknown,
   ) => ({

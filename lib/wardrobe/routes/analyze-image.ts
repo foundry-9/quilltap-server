@@ -16,9 +16,9 @@
 import type { RequestContext } from '@/lib/api/middleware'
 import { logger } from '@/lib/logger'
 import { z } from 'zod'
-import { successResponse, badRequest, serverError } from '@/lib/api/responses'
+import { successResponse, badRequest, errorResponse, serverError } from '@/lib/api/responses'
 import { analyzeImageForWardrobeItems } from '@/lib/wardrobe/image-analysis'
-import { listVisionProfiles, resolveVisionProfile } from '@/lib/llm/vision-request'
+import { damagedVisionChoice, listVisionProfiles, resolveVisionProfile } from '@/lib/llm/vision-request'
 import { getErrorMessage } from '@/lib/error-utils'
 import { publicErrorMessage } from '@/lib/public-error-text'
 
@@ -36,7 +36,12 @@ export async function handleAnalyzeImageProfiles(_req: Request, { repos }: Reque
   const [profiles, defaultProfile] = await Promise.all([
     listVisionProfiles(repos),
     // The same resolution the POST uses when no profile is chosen.
-    resolveVisionProfile(repos, { prefer: 'capable', configured: 'skip-incapable' }),
+    resolveVisionProfile(repos, { prefer: 'capable', configured: 'skip-incapable' }).catch((error: unknown) => {
+      // The list is still good to pick from by hand; only the usual choice cannot be told.
+      if (!damagedVisionChoice(error)) throw error
+      logger.warn('[Wardrobe Image Analysis API] The usual vision profile cannot be told', { error: getErrorMessage(error) })
+      return null
+    }),
   ])
 
   logger.debug('[Wardrobe Image Analysis API] Listed vision profiles', {
@@ -91,6 +96,11 @@ export async function handleAnalyzeImage(req: Request, { repos, user }: RequestC
       model: result.model,
     })
   } catch (error) {
+    const damagedChoice = damagedVisionChoice(error)
+    if (damagedChoice) {
+      logger.warn('[Wardrobe Image Analysis API] The saved vision profile is damaged; nothing sent', { error: getErrorMessage(error) })
+      return errorResponse(damagedChoice, 409)
+    }
     const message = getErrorMessage(error, 'Image analysis failed')
 
     // User-facing errors (no vision provider, parse failures) are not server errors

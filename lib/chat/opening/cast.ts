@@ -49,7 +49,7 @@ import {
 import type { CreateChatInput, CreateParticipantInput } from './schema'
 import { whileCasting } from './castings'
 import type { OpeningPlan } from './run'
-import { getInstanceSettings } from '@/lib/instance-settings'
+import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings'
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { stillThere } from '@/lib/database/repository-errors'
 
@@ -251,6 +251,13 @@ export async function castChat(
   const tags = new Set<string>()
   for (const s of built) for (const tag of s.character.tags ?? []) tags.add(tag)
 
+  // Read before there is a chat: a failure then leaves none behind half cast.
+  // A room allowed destructive tools is made only while their ceiling can be told.
+  const chatSettings = await getInstanceSettings({
+    require: isAutonomous && input.runDestructiveToolsAllowed
+      ? ['conciergeSettings', 'autonomousRoomSettings']
+      : ['conciergeSettings'],
+  })
   const chat = await repos.chats.create({
     participants,
     title: defaults.title,
@@ -292,7 +299,7 @@ export async function castChat(
   })
 
   // An opening asked for from here on waits until this has ended.
-  const conciergeColumns = await whileCasting(chat.id, () => settleCastChat(repos, chat, input, userId))
+  const conciergeColumns = await whileCasting(chat.id, () => settleCastChat(repos, chat, input, userId, chatSettings))
   if (!conciergeColumns) {
     logger.warn('[Casting] The new chat was deleted while it was being cast', {
       chatId: chat.id,
@@ -323,6 +330,7 @@ async function settleCastChat(
   chat: ChatMetadata,
   input: CreateChatInput,
   userId: string,
+  chatSettings: InstanceSettings,
 ): Promise<ConciergeColumns | null> {
   // The opening is the Salon's to start; until then the chat is "not yet opened".
   const plan: OpeningPlan = {
@@ -333,7 +341,6 @@ async function settleCastChat(
 
   // The Concierge's state lands before anything is said in the chat, so the
   // greeting is composed under it.
-  const chatSettings = await getInstanceSettings()
   const conciergeColumns = await applyRequestedConciergeState(
     chat,
     requestedConciergeStateAtCreation(input.conciergeState, chatSettings, chat),

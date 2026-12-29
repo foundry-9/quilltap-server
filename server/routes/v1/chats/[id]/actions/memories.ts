@@ -34,7 +34,7 @@ import {
   runExtractionDryRun,
   toExtractedCandidate,
 } from '@/lib/memory/extraction';
-import { damagedMemorySettingRefusal, resolveMemorySettings } from '@/lib/memory/settings';
+import { damagedMemorySettingRefusal, readExtractionSettings } from '@/lib/memory/settings';
 import { listExtractionTurns, loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript';
 import { planMemoryRebuild } from '@/lib/scene-close/regenerate';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
@@ -69,7 +69,17 @@ async function prepareExtraction(
     }
   | { ok: false; response: ApiResponse }
 > {
-  const connectionProfileId = await resolveExtractionProfileId(chat, ctx);
+  let connectionProfileId: string | null;
+  try {
+    // What every job reads first. The profile may come from the same settings.
+    await readExtractionSettings();
+    connectionProfileId = await resolveExtractionProfileId(chat, ctx);
+  } catch (error) {
+    const refusal = damagedMemorySettingRefusal(error);
+    if (!refusal) throw error;
+    logger.warn('[Chats v1] A setting that extraction goes by is damaged; nothing queued', { chatId, error: getErrorMessage(error) });
+    return { ok: false, response: errorResponse(refusal, 409) };
+  }
   if (!connectionProfileId) {
     logger.warn('[Chats v1] No connection profile for memory extraction', { userId: ctx.user.id, chatId });
     return {
@@ -99,7 +109,7 @@ async function prepareExtraction(
  *
  * Everything that can refuse is checked here, in the request, before the wipe
  * is queued: a missing extraction profile or a chat with no turns is a 400, a
- * damaged memory setting a 409, and no memory is touched. The wipe and the re-enqueue then happen together in
+ * damaged setting that the jobs go by a 409, and no memory is touched. The wipe and the re-enqueue then happen together in
  * MEMORY_REGENERATE_CHAT, so a delete can never land without its rebuild.
  */
 export async function handleReextractMemories(
@@ -110,14 +120,6 @@ export async function handleReextractMemories(
 ): Promise<ApiResponse> {
   const prepared = await prepareExtraction(chatId, chat, ctx);
   if (!prepared.ok) return prepared.response;
-  try {
-    await resolveMemorySettings();
-  } catch (error) {
-    const refusal = damagedMemorySettingRefusal(error);
-    if (!refusal) throw error;
-    logger.warn('[Chats v1] A memory setting is damaged; nothing re-extracted', { chatId, error: getErrorMessage(error) });
-    return errorResponse(refusal, 409);
-  }
 
   const jobId = await enqueueMemoryRegenerateChat({
     chatId,

@@ -32,6 +32,18 @@ export async function handleToggleAgentMode(
     return notFound('Chat');
   }
 
+  // The rungs below the chat's own, with the first character seat as the
+  // character rung. Only the answer needs them, so they are read before the
+  // change: a failed read then never reports a saved change as failed.
+  const characterParticipant = chat.participants.find(
+    (p) => p.type === 'CHARACTER' && p.characterId
+  );
+  const ladder = await loadChatLadderContext({
+    repos,
+    chat,
+    characterId: characterParticipant?.characterId ?? null,
+  });
+
   // Update the chat with new agent mode setting
   const enabled = validatedData.enabled;
   const updatedChat = await repos.chats.update(chatId, {
@@ -42,16 +54,6 @@ export async function handleToggleAgentMode(
     return notFound('Chat');
   }
 
-  // Resolve the ladder to return the effective state, with the first
-  // character seat as the character rung
-  const characterParticipant = updatedChat.participants.find(
-    (p) => p.type === 'CHARACTER' && p.characterId
-  );
-  const ladder = await loadChatLadderContext({
-    repos,
-    chat: updatedChat,
-    characterId: characterParticipant?.characterId ?? null,
-  });
   const resolved = resolveAgentModeSetting(updatedChat, ladder.project, ladder.character, ladder.instance);
 
   logger.info('[Chats v1] Agent mode toggled', {

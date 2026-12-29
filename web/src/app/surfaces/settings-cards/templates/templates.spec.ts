@@ -31,6 +31,12 @@ describe('the Roleplay Templates card', () => {
     await until(() => expect(saves()).toEqual([{ defaultRoleplayTemplateId: 'mine' }]));
   });
 
+  it('names no default template when the chat settings cannot be read (S1.P15)', async () => {
+    const { element, until } = await card({ 'GET /api/v1/settings/chat': () => jsonResponse({ error: 'The drawer is stuck.' }, 503) });
+    await until(() => expect(element.textContent).toContain('Failed to load settings'));
+    expect(element.querySelector('select')).toBeNull();
+  });
+
   it('drafts formatting instructions into the prompt, and keeps them through the next edit', async () => {
     const { until } = await card();
     button('Edit').click();

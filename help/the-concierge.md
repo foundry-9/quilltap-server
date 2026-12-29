@@ -267,6 +267,8 @@ The **Dangerous Chats** toggle in the quick-hide menu (the eye on the rail, unde
 
 **The Concierge moved my chat and I did not want that.** Set the chat back to Moderated in the sidebar. To stop it happening, raise the refusal number on the **When a Provider Refuses** card, or set it to 0, or set the chat to Locked.
 
+**No picture is made and no new chat with characters starts, and the error says that a record is damaged.** The saved Concierge settings may be damaged. An image request in a chat names the setting `conciergeSettings`, and so does the server log. Quilltap then cannot tell who may receive your text and pictures, so it makes no picture, starts no new chat with characters, and does no background work that sends a chat to a model, such as summaries, titles and memories. Existing chats still answer, with the default Concierge settings. If the setting named is `cheapLLMSettings`, the damaged one is **Cheap LLM Settings** instead: see [Chat Settings: The Staff Behind the Scenes](chat-settings-ai-services.md). Open the **Moderation** group in Settings. The cards show every setting Quilltap could keep, and the default for the damaged one. Change any setting to save them all, then check the others.
+
 **I turned the Concierge off, and the dropdown is greyed out.** That is expected. Turn the **The Concierge is on duty** switch back on.
 
 **A reroute produced a refusal anyway.** The uncensored profile may be more restrictive than you expected. Try a different profile on the desk.

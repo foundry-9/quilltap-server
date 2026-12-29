@@ -222,6 +222,8 @@ Characters form memories from autonomous rooms like any other chat. Every memory
 
 **The room did not start.** Check that it has at least two LLM-controlled characters and that each has a connection profile. A scheduled room waits for its first scheduled time; click **Start** to run it now.
 
+If no room starts, by hand or on schedule, and the server log says that `autonomousRoomSettings` is damaged, your saved defaults cannot be used, and Quilltap will not run a room without knowing its limits. For the same reason you cannot allow a room destructive tools, or create one with them allowed, until this is fixed. Open the **Autonomous Rooms** card in Settings, change any setting to save the rest, and check the others.
+
 **The room stopped by itself.** Look at the state in the management list. **Out of budget** means a limit was reached; click **Start** to begin a new run, after raising the limit with **Edit** if you want it to go further. **Paused** after a restart or failure means click **Resume**. **Error** means a turn failed (for example, a provider error, a model that answered with nothing, or no character able to speak); the message under the room's name gives the reason. Fix the cause, then click **Stop** and then **Start**: **Start** is greyed out until you do. A scheduled room tries again by itself at its next scheduled time.
 
 **All my rooms paused at once.** The daily token budget was reached. It counts the tokens all your rooms used that day together. Raise or clear the budget in **Settings**, then click **Resume**, or wait for the next day. Scheduled rooms start a new run at their next scheduled time.

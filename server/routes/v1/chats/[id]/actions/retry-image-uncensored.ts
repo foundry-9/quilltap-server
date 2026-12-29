@@ -70,7 +70,7 @@ export async function handleRetryImageUncensored(
   if (!parsed.success) {
     return badRequest('Expected { toolMessageId } or { kind: "background" }');
   }
-  const chatSettings = await getInstanceSettings();
+  const chatSettings = await getInstanceSettings({ require: ['conciergeSettings'] });
 
   // --- The Lantern's backdrop -------------------------------------------------
   if ('kind' in parsed.data) {

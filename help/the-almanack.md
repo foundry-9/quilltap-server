@@ -61,7 +61,7 @@ A count of what is in the main database (characters, chats, memories, tags, proj
 - Autonomous rooms by run state, how many are scheduled and how many are overdue, and which budgets are set.
 - The Commonplace Book (character memory) by kind, source and context, and how many memories have an event time, extracted entities or an embedding. It also counts memories folded into a digest (the cold tier), the digests themselves, and keystones.
 - Characters: vault-linked or not (a vault is the document store Quilltap keeps for a character), archived, non-player characters, characters you play (some apps call these personas), and which characters may answer Carina questions.
-- Every feature setting and its current value, including how background work picks its model, the composer options and the defaults for autonomous rooms.
+- Every feature setting and its current value, including how background work picks its model, the composer options and the defaults for autonomous rooms. If the settings cannot be read, the section says so and lists none.
 - Instance settings, including the stale-chat retention window and how many chats the next maintenance sweep would touch, or that they could not be counted (see [Data Retention](data-retention.md)), the memory consolidation and maintenance settings, the running history settings, how many calls a chat and the character generators make at once, the search provider chosen for the whole instance, how long the Log keeps its lines, and how many taboo phrases you have set. The phrases themselves are not printed. A setting that cannot be read, or whose saved value is damaged, is marked "could not be read".
 - Background jobs by status and type, with failures and their latest errors.
 - The embedding pipeline: what is indexed, what failed, and whether the stored vectors match the width the current embedding profile expects. A mismatch is flagged because recall against mismatched vectors is wrong.
@@ -93,7 +93,7 @@ The ten busiest characters, with their chats, memories and vault sizes. Then eve
 
 Drawn from the LLM logs: requests by type with token totals and measured latency, per-profile usage over its lifetime and within the log retention window, and prompt-cache hit and miss figures by provider and profile. It also counts the lines in the Log, which is kept in the same database.
 
-This section is only as rich as your logging settings. If the numbers look thin, the log retention window is probably short or logging is off. Open the **LLM Logging** card in the same Settings group, turn logging on and lengthen the retention window. The report prints your current setting at the top of the section. See [LLM Logs](system-llm-logs.md).
+This section is only as rich as your logging settings. If the numbers look thin, the log retention window is probably short or logging is off. Open the **LLM Logging** card in the same Settings group, turn logging on and lengthen the retention window. The report prints your current setting at the top of the section, or says that it could not be read. See [LLM Logs](system-llm-logs.md).
 
 The report also notes two caveats beside the figures. Average latency always shows how many requests it averages, because many older log rows carry no timing. If your database predates per-row profile tracking, usage is grouped by provider and model, which cannot tell apart two profiles that share a pair.
 

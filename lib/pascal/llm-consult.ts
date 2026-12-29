@@ -36,7 +36,7 @@ import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
 import { logger } from '@/lib/logger';
 import { MAX_LLM_OUTPUT_LENGTH } from './custom-tool.types';
 import type { LlmInvokeOptions, LlmInvoker, LlmInvokeResult } from './custom-tools';
-import { getInstanceSettings } from '@/lib/instance-settings';
+import { MODEL_ROUTE_PREFERENCES, getInstanceSettings } from '@/lib/instance-settings';
 
 const CONTEXT = 'pascal.llm-consult';
 
@@ -90,7 +90,7 @@ async function consult(
   const repos = getRepositories();
 
   const [chatSettings, profiles] = await Promise.all([
-    getInstanceSettings(),
+    getInstanceSettings({ require: MODEL_ROUTE_PREFERENCES }),
     repos.connections.findAll(),
   ]);
 

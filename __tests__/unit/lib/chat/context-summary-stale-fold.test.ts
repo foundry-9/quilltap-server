@@ -123,7 +123,7 @@ function summarized() {
 
 const options = (over: Row = {}) => ({
   userId: 'user-1', chatId: CHAT, connectionProfile: PROFILE,
-  cheapLLMSettings: { strategy: 'auto', fallbackToLocal: false }, availableProfiles: [PROFILE], ...over,
+  availableProfiles: [PROFILE], ...over,
 }) as never
 
 /** Hold the next model call; `reached` settles once it is made. */

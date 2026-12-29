@@ -63,7 +63,7 @@ export async function startAutonomousRoomManually(
   const nowIso = new Date(now).toISOString();
   const runId = randomUUID();
 
-  const freshness = resolveChatSetting('freshnessWindowMs', { chat, instance: await getInstanceSettings() });
+  const freshness = resolveChatSetting('freshnessWindowMs', { chat, instance: await getInstanceSettings({ require: ['autonomousRoomSettings'] }) });
   const freshnessWindowMs = freshness.value;
   logger.debug('Manual start: resolved freshness window', {
     context: HANDLER,
@@ -464,7 +464,11 @@ export async function updateAutonomousRoomSettings(
   // --- Destructive-tool authorization, clamped by the user-level ceiling ---
   let clampedDestructive = false;
   if (patch.runDestructiveToolsAllowed !== undefined) {
-    const chatSettings = await getInstanceSettings();
+    // The ceiling: a default in place of a damaged one would lift it. A room
+    // that is not given the tools by this edit needs none, so that a damaged
+    // one does not stop every other change to the room.
+    const givesTools = patch.runDestructiveToolsAllowed && chat.runDestructiveToolsAllowed !== 1;
+    const chatSettings = await getInstanceSettings({ require: givesTools ? ['autonomousRoomSettings'] : [] });
     const policyRefuse =
       chatSettings?.autonomousRoomSettings?.destructiveToolPolicy === 'always_refuse';
     const allowed = policyRefuse ? false : patch.runDestructiveToolsAllowed;

@@ -46,7 +46,7 @@ import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import { storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { storedFileCaptions } from '@/lib/files/stored-file-caption';
 import { listExportableLibraryFiles } from '@/lib/export/library-files';
-import { getInstanceSettings } from '@/lib/instance-settings';
+import { MODEL_ROUTE_PREFERENCES, getInstanceSettings } from '@/lib/instance-settings';
 import { pickProfile } from '@/lib/profiles/pick';
 
 const importFromUrlSchema = z.object({
@@ -253,19 +253,12 @@ async function handleGenerateImage(request: Request, user: { id: string }, repos
 
   // Concierge settings, resolved WITH the chat when one asked, so a chat's own
   // Concierge state (Locked, Unmoderated) governs its pictures too.
-  // Fail safe, like the classification below: a settings read that fails
-  // leaves the Concierge at its defaults rather than failing the picture. The
-  // chat's own state is no default: when it cannot be read, no picture is made.
+  // No default stands in for either: when the chat or the settings cannot be
+  // read, or the Concierge's or the background model's (which may read the
+  // prompt first) are damaged, nobody can say who may be sent this, and no
+  // picture is made.
   const chatForConcierge = chatId ? await repos.chats.findById(chatId) : null;
-  let chatSettings = null;
-  try {
-    chatSettings = await getInstanceSettings();
-  } catch (error) {
-    logger.warn('[Images v1] Could not load Concierge settings; using defaults', {
-      chatId: chatId ?? null,
-      error: getErrorMessage(error),
-    });
-  }
+  const chatSettings = await getInstanceSettings({ require: MODEL_ROUTE_PREFERENCES });
   const conciergePolicy = resolveConciergeSettings(chatSettings, chatForConcierge);
 
   // The Atlas: the operator typed this prompt and no crafter runs, so a thing

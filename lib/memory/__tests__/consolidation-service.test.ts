@@ -17,6 +17,7 @@ jest.mock('@/lib/logger', () => {
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/instance-settings', () => ({
   // The real reader, over this file's repository mock.
+  MODEL_ROUTE_PREFERENCES: jest.requireActual('@/lib/instance-settings/keys').MODEL_ROUTE_PREFERENCES,
   getInstanceSettings: (...args: never[]) => jest.requireActual('@/lib/instance-settings').getInstanceSettings(...args),
   getMemoryConsolidationSettings: jest.fn(),
   getMemoryMaintenanceSettings: jest.fn(async () => ({
@@ -82,7 +83,15 @@ jest.mock('../cheap-llm-tasks/consolidation-tasks', () => ({
   consolidateMemoryCluster: jest.fn(),
 }))
 
+jest.mock('../maintenance/apply-tiers', () => ({
+  demoteUnderCap: jest.fn(async ({ rows }: { rows: Array<{ id: string }> }) => rows.map((r) => r.id)),
+  retireExpired: jest.fn(async ({ rows }: { rows: Array<{ id: string }> }) => rows.map((r) => r.id)),
+}))
+
 import { runMaintenance } from '../maintenance/run'
+import { demoteUnderCap, retireExpired } from '../maintenance/apply-tiers'
+import { rawQuery } from '@/lib/database/manager'
+import { openInstanceSettingsTable, type InstanceSettingsTable } from '@/__tests__/helpers/instance-settings-table'
 import type { RunConsolidationOptions, ConsolidationReport } from '../consolidation'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getMemoryConsolidationSettings } from '@/lib/instance-settings'
@@ -541,5 +550,61 @@ describe('the consolidate phase', () => {
     expect(consolidateMemoryCluster).not.toHaveBeenCalled()
     expect(report.stats.budgetExhausted).toBe(true)
     expect(report.stats.clustersDeferred).toBe(1)
+  })
+})
+
+describe('while a preference that chooses the model is damaged (refactor 5.1, S1.P15)', () => {
+  let table: InstanceSettingsTable
+  const damage = {
+    cheapLLMSettings: { strategy: 'USER_DEFINED', fallbackToLocal: 'perhaps' },
+    conciergeSettings: { enabled: false, autoSwitchAfterRefusals: 'two' },
+  }
+
+  beforeEach(() => {
+    table = openInstanceSettingsTable()
+  })
+  afterEach(() => {
+    table.close()
+    ;(rawQuery as jest.Mock).mockResolvedValue([])
+  })
+
+  it.each(['cheapLLMSettings', 'conciergeSettings'] as const)(
+    '%s: no notes are sent to a model, and the rest of the maintenance runs',
+    async (key) => {
+      table.store(key, damage[key])
+      const settings = await getMemoryConsolidationSettings()
+      ;(getMemoryConsolidationSettings as jest.Mock).mockResolvedValue({ ...settings, coldRetentionDays: 30 })
+
+      const run = await runMaintenance(
+        // Not the near-duplicate fold: these vectors are all alike to it.
+        { characterId: HOLDER, reason: 'manual', phases: ['consolidate', 'demote', 'retire', 'mirror'], settings: { cap: 1 } },
+        { now: NOW },
+      )
+
+      expect(consolidateMemoryCluster).not.toHaveBeenCalled()
+      expect(run.consolidation).toMatchObject({ skippedReason: 'setting-damaged', stats: { digestsCreated: 0, membersSuperseded: 0 } })
+      expect(demoteUnderCap).toHaveBeenCalledTimes(1)
+      expect(retireExpired).toHaveBeenCalledTimes(1)
+      // The notes of the cluster are not stamped, so the next run takes them up again.
+      const considered = repos.memories.markConsidered.mock.calls.flatMap((c: any[]) => c[1])
+      expect(considered.filter((id: string) => ['l1', 'l2', 'l3'].includes(id))).toEqual([])
+    },
+  )
+
+  it('a profile named for consolidation is used although the background model is damaged', async () => {
+    table.store('cheapLLMSettings', damage.cheapLLMSettings)
+    repos.connections.findAll.mockResolvedValue([{ id: 'archivist', provider: 'OPENAI', modelName: 'archivist-model' }])
+    const settings = await getMemoryConsolidationSettings()
+    ;(getMemoryConsolidationSettings as jest.Mock).mockResolvedValue({ ...settings, connectionProfileId: 'archivist' })
+
+    await runConsolidation(HOLDER, { now: NOW })
+
+    expect((consolidateMemoryCluster as jest.Mock).mock.calls[0][1]).toMatchObject({ modelName: 'archivist-model' })
+  })
+
+  it('a failed read of the settings still fails the run', async () => {
+    table.failNextReads(1)
+    await expect(runConsolidation(HOLDER, { now: NOW })).rejects.toMatchObject({ code: 'READ_FAILED' })
+    expect(consolidateMemoryCluster).not.toHaveBeenCalled()
   })
 })

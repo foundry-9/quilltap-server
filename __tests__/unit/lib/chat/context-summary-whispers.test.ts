@@ -165,7 +165,6 @@ function options(): never {
     userId: 'user-1',
     chatId: 'chat-1',
     connectionProfile: { id: 'profile-1', maxContext: 8000 },
-    cheapLLMSettings: { strategy: 'auto', fallbackToLocal: false },
     availableProfiles: [{ id: 'profile-1' }],
   } as never
 }
@@ -266,7 +265,7 @@ describe('the gate', () => {
   const check = (messages: Row[], over: AnyRecord = {}) => {
     primeRepos(messages, { lastRenameCheckInterchange: 100, ...over })
     return checkAndGenerateSummaryIfNeeded(
-      'chat-1', 'ANTHROPIC' as never, 'm', 'user-1', { id: 'profile-1' } as never, {} as never, [], { awaitFold: true },
+      'chat-1', 'ANTHROPIC' as never, 'm', 'user-1', { id: 'profile-1' } as never, [], { awaitFold: true },
     )
   }
 

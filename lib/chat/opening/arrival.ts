@@ -60,6 +60,7 @@ import { refreshAvatarForOutfit } from '@/lib/wardrobe/outfit-change-effects'
 import { loadWearablePool } from '@/lib/wardrobe/pool'
 import { buildOutfitSlotValues } from '@/lib/wardrobe/outfit-description'
 import type { GreenRoomNarrator } from './narrator'
+import { readOr } from '@/lib/database/repositories/read-or';
 import { getInstanceSettings } from '@/lib/instance-settings';
 
 /** Which door a seat came through — also the wear ledger's `source`. */
@@ -173,7 +174,8 @@ export async function seatArrivals(
   }
   const { narrator } = options
   const sourceChat = options.sourceChatId ? await repos.chats.findById(options.sourceChatId) : null
-  const chatSettings = await getInstanceSettings()
+  // The seat is in the chat already, so it arrives whatever can be read.
+  const chatSettings = await readOr(null, getInstanceSettings, 'a character who chooses an outfit does so on the default background model')
   const cheapLLMConfig = buildCheapLLMConfig(chatSettings)
   const projectTier = await resolveProjectMountPointIds(chat.projectId ?? null)
 

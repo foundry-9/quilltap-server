@@ -17,7 +17,7 @@ import { themeRegistry } from '@/lib/themes/theme-registry';
 import type { ThemePreference } from '@/lib/themes/types';
 import { avatarSchema, themePreferenceUpdateSchema, updateProfileSchema } from '@/lib/api/contract/schemas/user';
 import { logger } from '@/lib/logger';
-import { getInstanceSettings, updateInstanceSettings } from '@/lib/instance-settings';
+import { readInstanceSettingsForEdit, updateInstanceSettings } from '@/lib/instance-settings';
 import {
   badRequest,
   notFound,
@@ -40,8 +40,9 @@ export const GET = createContextHandler(async (req, context) =>
 );
 
 async function handleGetThemePreference({ user }: RequestContext): Promise<ApiResponse> {
-  // The instance's settings, with the defaults before anything is saved.
-  const chatSettings = await getInstanceSettings();
+  // The instance's settings, with the defaults before anything is saved. The
+  // Appearance card edits this, so a damaged preference comes with its good fields.
+  const chatSettings = await readInstanceSettingsForEdit();
   logger.debug('[User Profile v1] Read theme preference', { userId: user.id });
 
   // Extract theme preference (with fallback to defaults)

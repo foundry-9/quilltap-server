@@ -86,7 +86,7 @@ export async function runScheduledDangerScan(): Promise<{ usersProcessed: number
     // (`getInstanceSettings`), with the defaults before the first save. The
     // sweep is for the single user: a stale row for a retired user id is not
     // a user to sweep.
-    const settings = await getInstanceSettings();
+    const settings = await getInstanceSettings({ require: ['conciergeSettings'] });
 
     let usersProcessed = 0;
     let chatsEnqueued = 0;

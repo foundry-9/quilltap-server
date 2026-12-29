@@ -12,18 +12,15 @@ const mockEnqueueSweep = jest.fn()
 jest.mock('@/lib/background-jobs/queue-service', () => ({
   enqueueMemoryRegenerateAll: (...args: unknown[]) => mockEnqueueSweep(...args),
 }))
-// Two mocks, because the two fail differently: the lenient read never rejects.
-const mockLenientSettings = jest.fn()
-const mockStrictSettings = jest.fn()
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('../../helpers/memory-setting-getters').memorySettingGetters(),
-  getInstanceSettings: () => mockLenientSettings(),
-  getInstanceSettingsOrThrow: () => mockStrictSettings(),
 }))
 
+import { getInstanceSettings } from '@/lib/instance-settings'
 import { UNFINISHED } from '@/lib/schemas/job-status-sets'
 import { defaultInstanceSettings } from '@/lib/instance-settings/keys'
-import { damageMemorySetting, MEMORY_SETTING_NAMES } from '../../helpers/memory-setting-getters'
+import { readError } from '../../helpers/sqlite-fault'
+import { damageMemorySetting, MEMORY_SETTING_NAMES, settingsGroupOf } from '../../helpers/memory-setting-getters'
 import { POST } from '@/server/routes/v1/memories/route'
 
 const profile = (id: string, over: Record<string, unknown> = {}) =>
@@ -49,9 +46,7 @@ beforeEach(() => {
     backgroundJobs: { deleteByTypesAndStatuses: async () => { steps.push('clear'); return 3 } },
   })
   withProfiles([profile('first'), profile('cheap', { isCheap: true })])
-  const settings = { ...defaultInstanceSettings(), cheapLLMSettings: { defaultCheapProfileId: 'cheap' } }
-  mockLenientSettings.mockResolvedValue(settings)
-  mockStrictSettings.mockResolvedValue(settings)
+  jest.mocked(getInstanceSettings).mockResolvedValue({ ...defaultInstanceSettings(), cheapLLMSettings: { defaultCheapProfileId: 'cheap' } } as never)
   mockEnqueueSweep.mockImplementation(async () => { steps.push('enqueue'); return { jobId: 'job-1', isNew: true } })
 })
 
@@ -72,23 +67,20 @@ it('clears nothing when the connection profiles cannot be read, and does not say
 })
 
 it('clears nothing when the settings that choose the profile cannot be read', async () => {
-  // What a failed read really looks like from each: the lenient one answers the
-  // defaults, which name no cheap profile, so the sweep would take the first.
-  mockLenientSettings.mockResolvedValue(defaultInstanceSettings())
-  mockStrictSettings.mockRejectedValue(new Error('disk I/O error'))
+  jest.mocked(getInstanceSettings).mockRejectedValue(readError('instance_settings'))
   const res = await press()
   expect(steps).toEqual([])
   expect(mockEnqueueSweep).not.toHaveBeenCalled()
-  expect(res.status).toBe(500)
+  expect(res.status).toBe(503)
 })
 
-// Every job of the sweep reads the five together, so any one of them stops it.
+// Every job of the sweep reads them together, so any one of them stops it.
 it.each(MEMORY_SETTING_NAMES)('refuses, clearing nothing, while %s is damaged, and names the cards', async (setting) => {
   damageMemorySetting(setting)
   const res = await press()
   expect(steps).toEqual([])
   expect(res.status).toBe(409)
-  expect((await res.json()).error).toContain('Context & Memory')
+  expect((await res.json()).error).toContain(`${settingsGroupOf(setting)} in Settings`)
 })
 
 it('clears the earlier jobs, a closed scene\'s excepted, and then enqueues the sweep', async () => {

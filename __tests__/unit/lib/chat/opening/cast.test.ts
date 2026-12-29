@@ -53,6 +53,7 @@ jest.mock('@/lib/memory/cheap-llm-tasks/outfit-selection', () => ({
 }))
 
 import { castChat } from '@/lib/chat/opening/cast'
+import { resolveCastingDefaults } from '@/lib/chat/opening/defaults'
 import { createChatSchema } from '@/lib/chat/opening/schema'
 import { applyConciergeFlip } from '@/lib/services/dangerous-content/manual-flip'
 import { applyChatContinuation } from '@/lib/chat/apply-chat-continuation'
@@ -60,6 +61,8 @@ import { resolveScenarioSelection } from '@/lib/chat/scenario-selection'
 import { chooseLLMOutfit } from '@/lib/memory/cheap-llm-tasks/outfit-selection'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { InvalidSettingError } from '@/lib/instance-settings/errors'
+import { readError } from '../../../../helpers/sqlite-fault'
 
 const USER = 'user-1'
 const ALICE = '11111111-1111-4111-8111-111111111111'
@@ -140,6 +143,28 @@ async function cast(body: Record<string, unknown>, repos = makeRepos()) {
 }
 
 beforeEach(() => jest.clearAllMocks())
+
+it('leaves no chat behind when the settings cannot be read once the defaults are worked out (S1.P15)', async () => {
+  const repos = makeRepos()
+  const settings = await getInstanceSettings()
+  jest.mocked(getInstanceSettings).mockReset()
+  jest.mocked(getInstanceSettings).mockResolvedValueOnce(settings).mockRejectedValue(readError('instance_settings'))
+  await expect(cast({}, repos)).rejects.toMatchObject({ code: 'READ_FAILED' })
+  expect(repos.chats.create).not.toHaveBeenCalled()
+})
+
+it('while the Concierge settings are damaged, the defaults are still shown and no chat is made (S1.P15)', async () => {
+  const repos = makeRepos()
+  const sound = await getInstanceSettings()
+  jest.mocked(getInstanceSettings).mockImplementation((async (options?: { require?: string[] }) => {
+    if (options?.require?.includes('conciergeSettings')) throw new InvalidSettingError('conciergeSettings', 40, ['enabled'])
+    return sound
+  }) as never)
+  const seats = [{ character: { id: ALICE, name: 'Alice', canChooseOutfit: true }, controlledBy: 'llm' }] as never
+  await expect(resolveCastingDefaults({ repos: repos as never, userId: USER, seats })).resolves.toMatchObject({ outfitModes: { [ALICE]: 'llm_choose' } })
+  await expect(cast({}, repos)).rejects.toMatchObject({ name: 'InvalidSettingError', id: 'conciergeSettings' })
+  expect(repos.chats.create).not.toHaveBeenCalled()
+})
 
 describe('casting calls no model and leaves the chat to be opened', () => {
   it('returns with the Green Room\'s chooser hanging, and keeps the choice for the opening', async () => {
@@ -280,6 +305,22 @@ describe('continuations and autonomous rooms', () => {
     expect(row).toMatchObject({ chatType: 'autonomous', avatarGenerationEnabled: false, runState: 'idle' })
     expect(applyChatContinuation).toHaveBeenCalledWith(expect.objectContaining({ newChatId: NEW_CHAT, sourceChatId: SOURCE }))
     expect(repos.chats.setOpeningState).toHaveBeenCalledWith(NEW_CHAT, 'pending', null, expect.objectContaining({ sourceChatId: SOURCE }))
+  })
+
+  it.each([
+    ['is not made with destructive tools allowed', { runDestructiveToolsAllowed: true }, false],
+    ['is made without them', {}, true],
+  ])('while the ceiling on destructive tools is damaged, a room %s (S1.P15)', async (_what, extra, made) => {
+    const repos = makeRepos()
+    const sound = await getInstanceSettings()
+    jest.mocked(getInstanceSettings).mockImplementation((async (options?: { require?: string[] }) => {
+      if (options?.require?.includes('autonomousRoomSettings')) throw new InvalidSettingError('autonomousRoomSettings', 40, ['dailyTokenBudget'])
+      return sound
+    }) as never)
+    const casting = cast(room(extra), repos)
+    if (made) await expect(casting).resolves.toMatchObject({ result: { ok: true } })
+    else await expect(casting).rejects.toMatchObject({ name: 'InvalidSettingError', id: 'autonomousRoomSettings' })
+    expect(repos.chats.create).toHaveBeenCalledTimes(made ? 1 : 0)
   })
 
   it('answers a refusal when the new chat was deleted while the history was copied', async () => {

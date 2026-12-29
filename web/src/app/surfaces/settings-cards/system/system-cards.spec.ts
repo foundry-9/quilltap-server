@@ -8,6 +8,7 @@ import { ChatSettingsState } from '../../settings/chat-settings-state';
 import { button, hasButton, mountSettings, type } from '../../settings/spec-harness';
 import { SPOKEN, blur, choose, control, mountChatCard, sent } from '../card-spec-harness';
 import { SETTINGS_CARD_PARTS_MAP } from '../settings-card-parts';
+import { CoreWhisperCard } from '../chat/core-whisper-card';
 import { AutoLockCard } from './auto-lock-card';
 import { AutonomousRoomSchedulesCard } from './autonomous-room-schedules-card';
 import { BrahmaConsoleCard } from './brahma-console-card';
@@ -439,6 +440,20 @@ describe('the Auto-Lock card', () => {
     blur(control('Lock after'));
     await until(() => expect(saves()).toEqual([{ autoLockSettings: { idleMinutes: 40 } }]));
   });
+});
+
+it.each([
+  ['Auto-Lock', AutoLockCard],
+  ['Aurora’s Core Whisper', CoreWhisperCard],
+] as const)('%s draws no defaults when the chat settings cannot be read (S1.P15)', async (_name, card) => {
+  const { element, until } = await mountChatCard(card as Type<unknown>, {}, {
+    routes: {
+      'GET /api/v1/system/unlock': { state: 'resolved', hasUserPassphrase: true },
+      'GET /api/v1/settings/chat': () => jsonResponse({ error: 'The drawer is stuck.' }, 503),
+    },
+  });
+  await until(() => expect(element.textContent).toContain('Failed to load settings'));
+  expect(element.querySelectorAll('select, input')).toHaveLength(0);
 });
 
 describe('the cards that name an engine', () => {

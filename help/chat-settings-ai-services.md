@@ -66,6 +66,8 @@ Small, fast, inexpensive vision models describe images well, for example `gpt-4o
 - Quilltap checks that the describer really saw the picture. Some gateways accept an image and then send it to a model that ignores it, and that model will invent a description. If the bill shows the image was not read, or the provider reports it was never sent, the answer is discarded and the next fallback is tried.
 - Every attempt is recorded in the LLM logs as an **IMAGE_DESCRIPTION** call, so you can see its cost, speed and refusals.
 
+If the saved choice of profile is damaged, Quilltap does not pick another one, because the picture could go to a provider you did not choose. Pictures then get no description, and a chat model that cannot see answers without the picture. Calliope sends nothing while a picture that her model cannot read is attached. The server log names the setting `imageDescriptionProfileId`. Open the **Image Description** card and choose the profile again. If the card already shows the choice you want, choose another one first and then change it back.
+
 The same primary profile is used by the wardrobe's image analysis and Aurora's *Describe from image* step. Those features prefer a more capable model when left to choose, because reading a garment from a photograph is harder than summarizing a snapshot.
 
 ## Memory Cascade
@@ -157,7 +159,7 @@ Characters with a physical description, and with outfits recorded in the wardrob
 
 **The cheap model is not being used.** Check the **Strategy**. A profile marked **Cheap** is used only under **User Defined**, or when it is named as the **Global Default Cheap LLM**. Under **User Defined**, make sure **Select Cheap LLM Profile** names a profile that still exists. A **Global Default Cheap LLM** overrides every strategy, so clear it if the wrong model keeps answering. Chat replies always use the chat's own profile.
 
-**Titles or memories stopped appearing.** The cheap route may be failing. Check the profile's API key and model, look at the LLM logs for errors, and consider ticking **Allow a Similar-Tier Stand-In**.
+**Titles or memories stopped appearing.** The cheap route may be failing. Check the profile's API key and model, look at the LLM logs for errors, and consider ticking **Allow a Similar-Tier Stand-In**. If the server log says that `cheapLLMSettings` or `conciergeSettings` is damaged, background work stops until you save that setting again, because Quilltap will not pick a model you did not choose. Portraits, story backgrounds, and pictures you or a character ask for fail too, because this model may read or write their prompts. Replies continue with the default settings, and so does the outfit a character chooses on joining a chat. The steps inside a reply that use this model, such as shortening a long conversation, may then use a different model than the one you chose. Open the **Cheap LLM Settings** card, or the cards in the **Moderation** group, change any setting to save the rest, and check the others.
 
 **Memories are not being created.** Memory extraction needs a working embedding profile. See [Embedding Profiles](embedding-profiles.md).
 

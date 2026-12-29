@@ -29,7 +29,7 @@ import { enqueueChatDangerClassification } from '../queue-service';
 import { laneOfJob } from '../job-lanes';
 import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import type { ContextSummaryPayload } from '../queue-service';
-import { getInstanceSettings } from '@/lib/instance-settings';
+import { MODEL_ROUTE_PREFERENCES, getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -142,7 +142,7 @@ export async function handleContextSummary(job: BackgroundJob): Promise<void> {
     throw new Error(`Connection profile not found: ${payload.connectionProfileId}`);
   }
 
-  const chatSettings = await getInstanceSettings();
+  const chatSettings = await getInstanceSettings({ require: MODEL_ROUTE_PREFERENCES });
 
   const availableProfiles = await repos.connections.findAll();
 
@@ -150,7 +150,6 @@ export async function handleContextSummary(job: BackgroundJob): Promise<void> {
     userId: SINGLE_USER_ID,
     chatId: payload.chatId,
     connectionProfile,
-    cheapLLMSettings: chatSettings.cheapLLMSettings,
     availableProfiles,
     forceRegenerate: payload.forceRegenerate ?? false,
   });

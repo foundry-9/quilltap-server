@@ -358,6 +358,7 @@ export function makeAlmanackFixture(
       withDefaultPartner: 17,
     },
     featureConfig: {
+      unread: false,
       concierge: {
         enabled: true,
         newChatsStartAs: 'moderated',

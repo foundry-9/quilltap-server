@@ -64,9 +64,8 @@ async function collectProfileLifetime(userId: string): Promise<ProfileLifetimeRo
 }
 
 /**
- * Wire records that could not be read, under the default logging settings
- * (enabled, 30-day retention) — what the section reads as when the collector
- * fails.
+ * Wire records that could not be read — what the section reads as when the
+ * collector fails.
  */
 export function emptyWireRecords(): WireRecordsInfo {
   return {
@@ -74,8 +73,8 @@ export function emptyWireRecords(): WireRecordsInfo {
     totalEntries: 0,
     logEntries: 0,
     tokenUsage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
-    loggingEnabled: true,
-    retentionDays: 30,
+    loggingEnabled: null,
+    retentionDays: null,
     exactProfileAttribution: false,
     byType: [],
     connectionProfileLifetime: [],
@@ -113,7 +112,7 @@ async function readOrNull<T>(what: string, read: () => Promise<T>): Promise<T | 
   try {
     return await withStrictRepositoryFailures(read);
   } catch (error) {
-    moduleLogger.warn('A read of the LLM logs database failed; the report says so in place of its figures', {
+    moduleLogger.warn('A read for the wire records failed; the report says so in place of its figures', {
       what,
       error: getErrorMessage(error),
     });
@@ -131,15 +130,10 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
   const repos = getRepositories().llmLogs;
   const globalRepos = getRepositories();
 
-  let loggingEnabled = true;
-  let retentionDays = 30;
-  try {
-    const chatSettings = await getInstanceSettings();
-    loggingEnabled = chatSettings?.llmLoggingSettings?.enabled ?? true;
-    retentionDays = chatSettings?.llmLoggingSettings?.retentionDays ?? 30;
-  } catch (error) {
-    moduleLogger.debug('Failed to read LLM logging settings', { error: getErrorMessage(error) });
-  }
+  // The clean-up requires this setting and deletes nothing without it, so the
+  // report does not give the default for one that is damaged either.
+  const logging = await readOrNull('llmLoggingSettings', async () =>
+    (await getInstanceSettings({ require: ['llmLoggingSettings'] })).llmLoggingSettings);
 
   // Null (the check failed) groups by provider and model, which needs no profile column.
   const exactAttribution = await readOrNull('profileColumns', async () => repos.hasProfileAttributionColumns());
@@ -254,8 +248,8 @@ export async function collectWireRecords(userId: string): Promise<WireRecordsInf
     totalEntries: totalEntries ?? 0,
     logEntries,
     tokenUsage,
-    loggingEnabled,
-    retentionDays,
+    loggingEnabled: logging?.enabled ?? null,
+    retentionDays: logging?.retentionDays ?? null,
     exactProfileAttribution: exactAttribution,
     byType: byType && byType.map(row => ({
       type: row.type,

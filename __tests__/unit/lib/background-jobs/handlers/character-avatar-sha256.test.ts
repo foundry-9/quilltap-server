@@ -32,6 +32,8 @@ import { writeCharacterAvatarToVault } from '@/lib/file-storage/character-vault-
 import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service'
 import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache'
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer'
+import { rawQuery } from '@/lib/database/manager'
+import { openInstanceSettingsTable } from '../../../../helpers/instance-settings-table'
 
 jest.mock('@/lib/logger', () => {
   const makeLogger = (): Record<string, jest.Mock> => ({
@@ -525,5 +527,24 @@ describe('character-avatar handler — a refused portrait', () => {
     } as any)
 
     await expect(handleCharacterAvatarGeneration(makeJob())).rejects.toThrow(/Avatar image generation failed/)
+  })
+})
+
+describe('character-avatar handler — the model that reads the prompt first (refactor 5.1, S1.P15)', () => {
+  it('fails while the background model in the settings is damaged, and sends the prompt to nobody', async () => {
+    const table = openInstanceSettingsTable()
+    table.store('cheapLLMSettings', { strategy: 'USER_DEFINED', fallbackToLocal: 'perhaps' })
+    const policy = mockResolveDanger({} as never, null)
+    mockResolveDanger.mockReturnValue({ ...policy, onDuty: true, preScreen: { ...policy.preScreen, enabled: true, scanImagePrompts: true } })
+    const findAll = jest.fn().mockResolvedValue([])
+    Object.assign(getRepositories().connections, { findAll })
+    try {
+      await expect(handleCharacterAvatarGeneration(makeJob())).rejects.toMatchObject({ name: 'InvalidSettingError', id: 'cheapLLMSettings' })
+      expect(findAll).not.toHaveBeenCalled()
+      expect(mockCreateImageProvider).not.toHaveBeenCalled()
+    } finally {
+      table.close()
+      jest.mocked(rawQuery).mockResolvedValue([])
+    }
   })
 })

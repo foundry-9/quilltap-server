@@ -37,6 +37,7 @@ import type { FileAttachment, LLMResponse } from '@/lib/llm/base'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { LLMLogType } from '@/lib/schemas/llm-log.types'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { InvalidSettingError } from '@/lib/instance-settings/errors'
 
 const moduleLogger = logger.child({ module: 'vision-request' })
 
@@ -269,15 +270,29 @@ export async function resolveChosenVisionProfile(
 }
 
 /**
+ * What to tell a person whose picture went to no model because the saved choice
+ * of one is damaged, or null when `error` is something else.
+ */
+export function damagedVisionChoice(error: unknown): string | null {
+  if (!(error instanceof InvalidSettingError)) return null
+  return 'The saved Image Description setting is damaged, so Quilltap cannot tell which model may see this picture. '
+    + 'Open the Image Description card in the Images group of Settings and choose the profile again.'
+}
+
+/**
  * The vision profile for a request: the operator's configured Image
  * Description profile (Chat settings) first, else any profile that can
  * receive an image (`profileCanReceiveAttachment`), by the stated preference.
+ *
+ * @throws InvalidSettingError when the saved choice is damaged: an auto-pick
+ *   might send the picture to a provider the operator chose against. A caller
+ *   that goes on without one words it with {@link damagedVisionChoice}
  */
 export async function resolveVisionProfile(
   repos: VisionRepos,
   options: ResolveVisionProfileOptions
 ): Promise<ConnectionProfile | null> {
-  const chatSettings = await getInstanceSettings()
+  const chatSettings = await getInstanceSettings({ require: ['imageDescriptionProfileId'] })
   const configuredId = chatSettings.imageDescriptionProfileId
   if (configuredId) {
     const configured = await repos.connections.findById(configuredId)

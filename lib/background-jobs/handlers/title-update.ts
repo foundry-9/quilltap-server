@@ -30,7 +30,7 @@ import { estimateMessageCost } from '@/lib/services/cost-estimation.service';
 import type { TitleUpdatePayload } from '../queue-service';
 import { applyAutoTitle } from '@/lib/chat/auto-title';
 import { loadSpeakerNames } from '@/lib/chat/speaker-names';
-import { getInstanceSettings } from '@/lib/instance-settings';
+import { MODEL_ROUTE_PREFERENCES, getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 /**
@@ -66,7 +66,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
   }
 
   // Get user's chat settings for cheap LLM config
-  const chatSettings = await getInstanceSettings();
+  const chatSettings = await getInstanceSettings({ require: MODEL_ROUTE_PREFERENCES });
 
   // Get available profiles for cheap LLM selection
   const availableProfiles = await repos.connections.findAll();

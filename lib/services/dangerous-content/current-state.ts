@@ -66,7 +66,7 @@ export async function readCurrentConciergeOnDuty(
 ): Promise<boolean> {
   if (!userId) return snapshot
   try {
-    const settings = await getInstanceSettings()
+    const settings = await getInstanceSettings({ require: ['conciergeSettings'] })
     const onDuty = readConciergeSettings(settings).enabled
     if (onDuty !== snapshot) {
       logger.info('Concierge on-duty switch changed since the request began', { userId, snapshot, current: onDuty })

@@ -13,9 +13,9 @@
 
 import { DomainError } from '@/lib/domain-error';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getInstanceSettingsOrThrow } from '@/lib/instance-settings';
+import type { InstanceSettings } from '@/lib/instance-settings';
 import { readConciergeSettings } from '@/lib/concierge/resolver';
-import { resolveMemorySettings } from '@/lib/memory/settings';
+import { readExtractionSettings } from '@/lib/memory/settings';
 import { logger } from '@/lib/logger';
 import { UNFINISHED } from '@/lib/schemas/job-status-sets';
 import { enqueueMemoryRegenerateAll, type MemoryRegenerateAllPayload } from './queue-service';
@@ -29,8 +29,7 @@ export class NoProfileToRegenerateWithError extends DomainError {
 }
 
 /** The profiles the sweep's calls go to. Throws when there are none, or when they cannot be read. */
-async function chooseProfiles(): Promise<MemoryRegenerateAllPayload> {
-  const settings = await getInstanceSettingsOrThrow();
+async function chooseProfiles(settings: InstanceSettings): Promise<MemoryRegenerateAllPayload> {
   const profiles = await getRepositories().connections.findAllOrThrow();
 
   const cheapDefaultId = settings.cheapLLMSettings?.defaultCheapProfileId ?? null;
@@ -55,13 +54,13 @@ async function chooseProfiles(): Promise<MemoryRegenerateAllPayload> {
  * milliseconds however many memories there are.
  *
  * @throws NoProfileToRegenerateWithError with nothing cleared
- * @throws InvalidSettingError when a memory setting is damaged, with nothing cleared
+ * @throws InvalidSettingError when a memory setting, the background model's or the Concierge's is damaged, with nothing cleared
  * @throws whatever a failed read of the settings or the profiles threw, with nothing cleared
  */
 export async function startRegenerateAll(): Promise<{ jobId: string; isNew: boolean; cleared: number }> {
-  const payload = await chooseProfiles();
   // The read every job of the sweep makes: what would stop them stops this.
-  await resolveMemorySettings();
+  const { preferences } = await readExtractionSettings();
+  const payload = await chooseProfiles(preferences);
   logger.debug('[MemoryRegenerateAll] Profiles chosen; clearing the earlier sweep', { ...payload });
 
   // A handler still running finishes its call, but its row is gone, so the

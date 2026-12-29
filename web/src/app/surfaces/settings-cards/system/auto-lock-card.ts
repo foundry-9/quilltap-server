@@ -6,6 +6,7 @@ import { type AutoLockSettings } from '@/lib/ui/settings/chat-settings-options';
 import { injectChatSettings, injectChatSettingsMutation } from '../../../data/chat-settings';
 import { draftOf } from '../../../data/draft';
 import { injectUnlockState } from '../../../data/instance-ready';
+import { WITH_CHAT_SETTINGS } from '../shared/chat-settings-card';
 import { CONTROLLED } from '../shared/controlled';
 import { fieldId } from '../shared/field-id';
 import { QueryClient } from '@tanstack/angular-query';
@@ -19,7 +20,7 @@ const DEFAULT_AUTO_LOCK: AutoLockSettings = { enabled: false, idleMinutes: 15 };
 @Component({
   selector: 'qt-auto-lock-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CONTROLLED],
+  imports: [CONTROLLED, WITH_CHAT_SETTINGS],
   host: { class: 'block' },
   template: `
     @if (hasPassphrase() === null) {
@@ -33,40 +34,44 @@ const DEFAULT_AUTO_LOCK: AutoLockSettings = { enabled: false, idleMinutes: 15 };
         </p>
       </div>
     } @else {
-      <div class="space-y-4">
-        <label class="flex items-center gap-3 cursor-pointer">
-          <input
-            type="checkbox"
-            class="qt-checkbox"
-            [qtChecked]="config().enabled"
-            [disabled]="writer.saving()"
-            (qtCheckedChange)="save({ enabled: $event })"
-          />
-          <span class="qt-text-small">Automatically lock after idle period</span>
-        </label>
+      <qt-with-chat-settings>
+        <ng-template qtChatSettingsLoaded>
+          <div class="space-y-4">
+            <label class="flex items-center gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                class="qt-checkbox"
+                [qtChecked]="config().enabled"
+                [disabled]="writer.saving()"
+                (qtCheckedChange)="save({ enabled: $event })"
+              />
+              <span class="qt-text-small">Automatically lock after idle period</span>
+            </label>
 
-        @if (config().enabled) {
-          <div class="flex items-center gap-2">
-            <label class="qt-text-small" [attr.for]="id">Lock after</label>
-            <input
-              type="number"
-              min="1"
-              class="qt-input w-20 p-1 text-center"
-              [id]="id"
-              [disabled]="writer.saving()"
-              [qtValue]="minutes.value()"
-              (qtValueChange)="minutes.set($event)"
-              (qtCommit)="commitMinutes()"
-              enterCommits
-            />
-            <span class="qt-text-small">minutes of inactivity</span>
+            @if (config().enabled) {
+              <div class="flex items-center gap-2">
+                <label class="qt-text-small" [attr.for]="id">Lock after</label>
+                <input
+                  type="number"
+                  min="1"
+                  class="qt-input w-20 p-1 text-center"
+                  [id]="id"
+                  [disabled]="writer.saving()"
+                  [qtValue]="minutes.value()"
+                  (qtValueChange)="minutes.set($event)"
+                  (qtCommit)="commitMinutes()"
+                  enterCommits
+                />
+                <span class="qt-text-small">minutes of inactivity</span>
+              </div>
+            }
+
+            @if (saved()) {
+              <p class="qt-text-xs qt-text-success">Settings saved</p>
+            }
           </div>
-        }
-
-        @if (saved()) {
-          <p class="qt-text-xs qt-text-success">Settings saved</p>
-        }
-      </div>
+        </ng-template>
+      </qt-with-chat-settings>
     }
   `,
 })

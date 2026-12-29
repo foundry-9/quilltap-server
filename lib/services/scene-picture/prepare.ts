@@ -59,7 +59,7 @@ import { loadOutwardCast, outwardOf, ROOM_VIEWER, type OutwardCharacter } from '
 import { figureInCast, type DepictedFigure } from '@/lib/image-gen/depicted-figure';
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description';
 import { loadImageAtlasView, resolveAtlasImageReferences, type KnownThing } from '@/lib/atlas/image-reference';
-import { getInstanceSettings } from '@/lib/instance-settings';
+import { MODEL_ROUTE_PREFERENCES, getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 function escapeRegex(s: string): string {
@@ -262,7 +262,7 @@ export async function prepareScenePicture(input: ScenePictureInput): Promise<Sce
   }
 
   // 5. Get user's chat settings for cheap LLM configuration
-  const chatSettings = await getInstanceSettings();
+  const chatSettings = await getInstanceSettings({ require: MODEL_ROUTE_PREFERENCES });
 
   // 6. Get cheap LLM selection for prompt crafting. The standard cheap LLM
   // makes the initial attempt at story backgrounds (the Concierge desk's

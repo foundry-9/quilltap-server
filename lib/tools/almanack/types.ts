@@ -207,7 +207,8 @@ export interface ThemeListItem {
 
 export interface ThemeReportInfo {
   activeThemeId: string | null;
-  colorMode: string;
+  /** Null when the preferences could not be read; which theme is worn is then not known either. */
+  colorMode: string | null;
   stats: { total: number; withDarkMode: number; refused: number; errors: number };
   themes: ThemeListItem[];
   themesWithIcons: number;
@@ -366,6 +367,8 @@ export interface CharacterBreakdownInfo {
 
 /** The feature dials, as configured. */
 export interface FeatureConfigInfo {
+  /** True when the preferences could not be read: nothing below is theirs. */
+  unread: boolean;
   /** The Concierge's own settings (`conciergeSettings`), with profile ids reduced to "is one set?". */
   concierge: {
     enabled: boolean;
@@ -822,8 +825,9 @@ export interface WireRecordsInfo {
   /** Lines in The Log (`log_entries`), which shares this database and its retention. */
   logEntries: number | null;
   tokenUsage: { promptTokens: number; completionTokens: number; totalTokens: number } | null;
-  loggingEnabled: boolean;
-  retentionDays: number;
+  /** Null, with `retentionDays`, when the setting could not be read or is damaged. */
+  loggingEnabled: boolean | null;
+  retentionDays: number | null;
   /**
    * False when the 4.9 attribution columns aren't present, null when the check
    * for them failed. Joins are approximate either way.

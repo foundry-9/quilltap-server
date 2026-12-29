@@ -38,7 +38,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { retireChatMemories } from '@/lib/memory/retire';
 import { listExtractionTurns, loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript';
 import { planMemoryRebuild } from '@/lib/scene-close/regenerate';
-import { resolveMemorySettings } from '@/lib/memory/settings';
+import { readExtractionSettings } from '@/lib/memory/settings';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { enqueueMemoryExtraction } from '../queue-service';
 import { logger } from '@/lib/logger';
@@ -95,7 +95,7 @@ export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<vo
 
   // The read every rebuild job makes, before anything is removed: one that
   // stops them (a failed read, any memory setting damaged) stops the wipe.
-  const { mode } = (await resolveMemorySettings()).extraction;
+  const { mode } = (await readExtractionSettings()).memory.extraction;
 
   // What the wipe spares and what is rebuilt both come from these reads, so a
   // failed one must not pass for "nothing there".

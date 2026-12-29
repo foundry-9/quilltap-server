@@ -980,15 +980,14 @@ export async function collectCharacterBreakdown(userId: string): Promise<Charact
 }
 
 /**
- * The feature dials as they read with no settings row at all.
- *
- * Written out in full rather than left as a `null` fallback: if the collector
- * fails, the report should say "everything at its default" — which is what an
- * unconfigured instance genuinely looks like — instead of dropping the section.
- * Values mirror the defaults in `InstanceSettingsSchema`.
+ * What stands in for the feature dials when the collector fails. `unread`
+ * makes the report say that the preferences could not be read and list none of
+ * them, so the values here are printed nowhere: they only fill the shape, with
+ * the defaults of `InstanceSettingsSchema`.
  */
 export function defaultFeatureConfig(): FeatureConfigInfo {
   return {
+    unread: true,
     concierge: conciergeFeatureConfig(null),
     cheapLLM: {
       strategy: 'PROVIDER_CHEAPEST',
@@ -1112,6 +1111,7 @@ export async function collectFeatureConfig(): Promise<FeatureConfigInfo> {
   ]);
 
   return {
+    unread: false,
     concierge: conciergeFeatureConfig(chatSettings),
     cheapLLM: {
       strategy: cheap?.strategy ?? 'PROVIDER_CHEAPEST',

@@ -24,7 +24,7 @@ import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { isReadFailure } from '@/lib/database/repository-errors'
 import { loadChatMessageEvents, transcriptVisibleTo, type TurnTranscript, type TurnCharacterSlice } from '@/lib/services/chat-message/turn-transcript'
-import { resolveMemorySettings, type MemorySettings } from '../settings'
+import { readExtractionSettings, type MemorySettings } from '../settings'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 import type { MemoryClock } from '../time/clock'
 import {
@@ -207,7 +207,7 @@ export async function resolveChatExtractionProfileId(
   if (seatProfileId) return seatProfileId
 
   const repos = getRepositories()
-  const cheapLLMSettings = (await getInstanceSettings()).cheapLLMSettings
+  const cheapLLMSettings = (await getInstanceSettings({ require: ['cheapLLMSettings'] })).cheapLLMSettings
   for (const id of [
     cheapLLMSettings?.defaultCheapProfileId,
     cheapLLMSettings?.strategy === 'USER_DEFINED' ? cheapLLMSettings.userDefinedProfileId : null,
@@ -285,10 +285,9 @@ export async function buildExtractionContext(
     throw new ExtractionContextError('no-connection-profile', `No connection profile for extraction on chat ${chatId}`)
   }
 
-  const [chatSettings, availableProfiles, settings, timeZone, parallelCalls] = await Promise.all([
-    getInstanceSettings(),
+  const [{ memory: settings, preferences: chatSettings }, availableProfiles, timeZone, parallelCalls] = await Promise.all([
+    readExtractionSettings(),
     repos.connections.findAll(),
-    resolveMemorySettings(),
     refreshMemoryTimeZone(),
     opts.modelCalls ? null : readOr(ChatParallelCallsSettingsSchema.parse({}), getChatParallelCallsSettings, 'memories are extracted at the default number of calls at once'),
   ])

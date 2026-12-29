@@ -225,7 +225,7 @@ async function resolveResearchModel(
   // The same reroute a chat turn takes in an Unmoderated chat. A plain consult
   // already reroutes there; a researched one must not be the exception.
   if (chat && shouldUseUncensoredRoute(chat) && !profile.isDangerousCompatible) {
-    const chatSettings = await getInstanceSettings();
+    const chatSettings = await getInstanceSettings({ require: ['conciergeSettings'] });
     const conciergePolicy = resolveConciergeSettings(chatSettings, chat);
     if (conciergePolicy.routeDirect) {
       const route = await resolveProviderForDangerousContent(profile, key.apiKey, conciergePolicy, userId);

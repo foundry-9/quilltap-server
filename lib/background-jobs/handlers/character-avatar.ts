@@ -44,7 +44,7 @@ import { postLanternImageNotification, readLanternImageAlert } from '@/lib/servi
 import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { figureInCast, seatIdForCharacter } from '@/lib/image-gen/depicted-figure';
-import { getInstanceSettings } from '@/lib/instance-settings';
+import { MODEL_ROUTE_PREFERENCES, getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 /**
@@ -249,7 +249,8 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   // The chat's Concierge policy, resolved before the cache: the key is the
   // prompt alone, so a portrait the uncensored desk drew for one chat would
   // otherwise turn up in a chat that may not use the desk.
-  const chatSettings = await getInstanceSettings();
+  // The background model is required too: it may read the prompt first (step 6).
+  const chatSettings = await getInstanceSettings({ require: MODEL_ROUTE_PREFERENCES });
   const conciergePolicy = resolveConciergeSettings(chatSettings, chat);
   // A chat may show an uncensored portrait when the Concierge may send its
   // calls to the desk (Unmoderated, or a Moderated chat with failover), or

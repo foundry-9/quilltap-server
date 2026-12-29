@@ -115,6 +115,6 @@ export interface ConsolidationReport {
   settings: MemoryConsolidationSettings
   clusters: ConsolidationClusterReport[]
   stats: ConsolidationStats
-  /** Set when the run did nothing at all, and why. */
-  skippedReason?: 'no-llm'
+  /** Set when the run did nothing at all, and why: no model to ask, or a damaged setting that chooses it. */
+  skippedReason?: 'no-llm' | 'setting-damaged'
 }

@@ -44,12 +44,13 @@ jest.mock('@/lib/memory/retire', () => ({
   retireChatMemories: jest.fn(),
 }));
 
-import { handleReextractMemories } from '@/server/routes/v1/chats/[id]/actions/memories';
-import { enqueueMemoryRegenerateChat, ensureProcessorRunning } from '@/lib/background-jobs';
+import { handleQueueMemories, handleReextractMemories } from '@/server/routes/v1/chats/[id]/actions/memories';
+import { enqueueMemoryExtractionBatch, enqueueMemoryRegenerateChat, ensureProcessorRunning } from '@/lib/background-jobs';
 import { resolveChatExtractionProfileId } from '@/lib/memory/extraction';
 import { loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript';
 import { retireChatMemories } from '@/lib/memory/retire';
-import { damageMemorySetting, MEMORY_SETTING_NAMES } from '../../../../../../../helpers/memory-setting-getters';
+import { InvalidSettingError } from '@/lib/instance-settings/errors';
+import { damageMemorySetting, MEMORY_SETTING_NAMES, settingsGroupOf } from '../../../../../../../helpers/memory-setting-getters';
 
 const enqueueRegenerate = enqueueMemoryRegenerateChat as jest.Mock;
 const resolveProfile = resolveChatExtractionProfileId as jest.Mock;
@@ -103,8 +104,24 @@ describe('reextract-memories', () => {
     const res = await handleReextractMemories(req, CHAT_ID, chat, ctx);
 
     expect(res.status).toBe(409);
-    expect((await res.json()).error).toContain('Context & Memory');
+    expect((await res.json()).error).toContain(`${settingsGroupOf(setting)} in Settings`);
     expect(enqueueRegenerate).not.toHaveBeenCalled();
+  });
+
+  // No seat has a profile, so the background model's names one, and that read meets the damage first.
+  it.each([
+    ['reextract-memories', handleReextractMemories],
+    ['queue-memories', handleQueueMemories],
+  ])('%s refuses with the same 409 when the profile itself cannot be told (S1.P15)', async (_action, handle) => {
+    resolveProfile.mockRejectedValue(new InvalidSettingError('cheapLLMSettings', 40, ['strategy']));
+    loadMessages.mockResolvedValue(MESSAGES);
+
+    const res = await handle(req, CHAT_ID, chat, ctx);
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain('under Connections in Settings');
+    expect(enqueueRegenerate).not.toHaveBeenCalled();
+    expect(enqueueMemoryExtractionBatch).not.toHaveBeenCalled();
   });
 
   it('queues one wipe-and-rebuild job with the resolved profile', async () => {

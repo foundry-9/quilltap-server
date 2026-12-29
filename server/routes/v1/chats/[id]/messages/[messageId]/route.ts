@@ -477,7 +477,7 @@ async function handleRetryUncensored(
     return badRequest('Staff and system messages cannot be regenerated');
   }
 
-  const chatSettings = await getInstanceSettings();
+  const chatSettings = await getInstanceSettings({ require: ['conciergeSettings'] });
   const gate = await resolveTextRetryUnderstudy({
     repos,
     userId: user.id,

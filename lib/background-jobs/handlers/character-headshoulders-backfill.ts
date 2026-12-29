@@ -84,7 +84,7 @@ export async function handleCharacterHeadShouldersBackfill(job: BackgroundJob): 
 
   // Resolve a cheap-LLM provider — mirrors the character-avatar handler's
   // danger-classification selection.
-  const chatSettings = await getInstanceSettings();
+  const chatSettings = await getInstanceSettings({ require: ['cheapLLMSettings'] });
   const allProfiles = await repos.connections.findAll();
 
   // The profile read stays outside the guard on purpose: a failing read is the

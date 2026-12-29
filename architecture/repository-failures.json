@@ -102,7 +102,12 @@
     "lib/database/repositories/provider-models.repository.ts": 2,
     "lib/database/repositories/roleplay-template-narration-codec.ts": 1,
     "lib/database/repositories/store-backed.repository.ts": 1,
-    "lib/database/repositories/terminal-sessions.repository.ts": 2
+    "lib/database/repositories/terminal-sessions.repository.ts": 2,
+    "lib/instance-settings/index.ts": 4,
+    "lib/instance-settings/legacy-row.ts": 1,
+    "lib/instance-settings/portable.ts": 1,
+    "lib/instance-settings/preference-rows.ts": 1,
+    "lib/instance-settings/salvage.ts": 1
   },
   "orThrowNames": {
     "lib/database/repositories/base.repository.ts": 5,
@@ -122,12 +127,9 @@
   "orThrowCalls": {
     "lib/api-keys/import-keys.ts": 2,
     "lib/api-keys/store-key.ts": 1,
-    "lib/background-jobs/handlers/autonomous-room-turn.ts": 1,
-    "lib/background-jobs/handlers/llm-log-cleanup.ts": 1,
     "lib/background-jobs/maintenance/sweep-orphaned-thumbnails.ts": 1,
     "lib/background-jobs/maintenance/sweep-unsent-console-uploads.ts": 2,
-    "lib/background-jobs/regenerate-all-sweep.ts": 2,
-    "lib/background-jobs/scheduled-cleanup.ts": 1,
+    "lib/background-jobs/regenerate-all-sweep.ts": 1,
     "lib/backup/backup-service.ts": 4,
     "lib/backup/owned-rows.ts": 2,
     "lib/cascade-delete.ts": 2,

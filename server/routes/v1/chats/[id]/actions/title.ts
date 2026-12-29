@@ -25,7 +25,7 @@ export async function handleRegenerateTitle(
 ): Promise<ApiResponse> {
   try {
 
-    const chatSettings = await getInstanceSettings();
+    const chatSettings = await getInstanceSettings({ require: ['cheapLLMSettings'] });
     if (!chatSettings?.cheapLLMSettings) {
       return badRequest('Cheap LLM settings not configured');
     }

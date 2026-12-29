@@ -14,6 +14,8 @@ import {
   regenerateEditedMessageMemories,
   retireTurnMemoriesBeforeReread,
 } from '@/lib/services/chat-message/message-edit-impact'
+import { InvalidSettingError } from '@/lib/instance-settings/errors'
+import { readError } from '../../../../helpers/sqlite-fault'
 import { getRepositories } from '@/lib/repositories/factory'
 import { retireMemories } from '@/lib/memory/retire'
 import {
@@ -233,6 +235,20 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
     const impact = await assessMessageEditImpact(chat(), messages, u1)
     expect(impact.memoryCount).toBe(2)
     expect(impact.canRegenerateMemories).toBe(false)
+  })
+
+  it('still says what was read and remembered while the setting that names the profile is damaged (S1.P15)', async () => {
+    repos.llmLogs.countForChatSince.mockResolvedValue(0)
+    mockProfile.mockRejectedValue(new InvalidSettingError('cheapLLMSettings', 40, ['strategy']))
+    await expect(assessMessageEditImpact(chat(), messages, u1)).resolves.toMatchObject({
+      seenByLlm: true, memoryCount: 2, canRegenerateMemories: false,
+    })
+  })
+
+  it('answers nothing when the profile could not be read', async () => {
+    repos.llmLogs.countForChatSince.mockResolvedValue(0)
+    mockProfile.mockRejectedValue(readError('connection_profiles'))
+    await expect(assessMessageEditImpact(chat(), messages, u1)).rejects.toMatchObject({ code: 'READ_FAILED' })
   })
 
   it('retires the turn\'s AUTO memories and re-extracts the turn whole', async () => {

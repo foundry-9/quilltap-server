@@ -19,7 +19,7 @@ import {
 import { enqueueAutonomousRoomTurn } from '@/lib/background-jobs/queue-service'
 import { checkAndGenerateSummaryIfNeeded } from '@/lib/chat/context-summary'
 import { estimateRunSpendUSD } from '@/lib/services/cost-estimation.service'
-import { getInstanceSettings, getInstanceSettingsOrThrow, defaultInstanceSettings } from '@/lib/instance-settings'
+import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
 import { LLMLogsRepository } from '@/lib/database/repositories/llm-logs.repository'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { readError } from '../../../../helpers/sqlite-fault'
@@ -35,7 +35,6 @@ jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
   getInstanceSettings: jest.fn(),
-  getInstanceSettingsOrThrow: jest.fn(),
 }))
 // The logs database as it is after it could not be opened: degraded for as long
 // as the process runs. Only the tests that use the real repository reach it.
@@ -66,11 +65,9 @@ jest.mock('@/lib/services/cost-estimation.service', () => ({
 }))
 
 const mockGetInstanceSettings = jest.mocked(getInstanceSettings)
-const mockGetInstanceSettingsOrThrow = jest.mocked(getInstanceSettingsOrThrow)
-/** What both readers of the settings answer. */
+/** What the reader of the settings answers. */
 const settingsAre = (settings: ReturnType<typeof defaultInstanceSettings>) => {
   mockGetInstanceSettings.mockResolvedValue(settings)
-  mockGetInstanceSettingsOrThrow.mockResolvedValue(settings)
 }
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockHandleSendMessage = handleSendMessage as jest.MockedFunction<typeof handleSendMessage>
@@ -694,9 +691,9 @@ describe('handleAutonomousRoomTurn — context-summary fold', () => {
 
     expect(mockCheckAndGenerateSummaryIfNeeded).toHaveBeenCalledTimes(1)
     const args = mockCheckAndGenerateSummaryIfNeeded.mock.calls[0]
-    // Signature: (chatId, provider, modelName, userId, connectionProfile, cheapLLMSettings, availableProfiles, options)
+    // Signature: (chatId, provider, modelName, userId, connectionProfile, availableProfiles, options)
     expect(args[4]).toMatchObject({ id: 'cp-default' }) // resolved fold profile
-    expect(args[7]).toEqual({ awaitFold: true })        // awaited so the forked-child write survives
+    expect(args[6]).toEqual({ awaitFold: true })        // awaited so the forked-child write survives
     // The fold runs after the turn but before the next turn is enqueued.
     expect(mockEnqueueAutonomousRoomTurn).toHaveBeenCalledTimes(1)
   })
@@ -1033,9 +1030,7 @@ describe('handleAutonomousRoomTurn — a room whose use cannot be counted', () =
 
     it('pauses any room when the settings, and with them the daily budget, cannot be read (L378)', async () => {
       const { state } = setUp({ budgetMaxTurns: 100, scheduleCron: '0 4 * * *' })
-      // As the real ones do: the lenient reader answers defaults.
-      mockGetInstanceSettings.mockResolvedValue(defaultInstanceSettings())
-      mockGetInstanceSettingsOrThrow.mockRejectedValue(new Error('disk I/O error'))
+      mockGetInstanceSettings.mockRejectedValue(new Error('disk I/O error'))
 
       await handleAutonomousRoomTurn(baseJob() as never)
       expectHeld(state)

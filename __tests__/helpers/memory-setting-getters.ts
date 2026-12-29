@@ -1,6 +1,7 @@
 /**
- * The readers of the five memory settings, for a suite that mocks
- * `@/lib/instance-settings`. Each answers its default:
+ * The readers of what an extraction job goes by, for a suite that mocks
+ * `@/lib/instance-settings`: the five memory settings, and the preferences,
+ * two of which choose the model. Each answers its default:
  *
  * ```ts
  * jest.mock('@/lib/instance-settings', () => ({
@@ -13,7 +14,7 @@
  */
 
 import { InvalidSettingError } from '@/lib/instance-settings/errors'
-import { INSTANCE_SETTING_KEYS } from '@/lib/instance-settings/keys'
+import { INSTANCE_SETTING_KEYS, defaultInstanceSettings } from '@/lib/instance-settings/keys'
 
 /** Each memory setting's key, its reader, and a field to damage. */
 const MEMORY_SETTING_READERS = [
@@ -22,16 +23,25 @@ const MEMORY_SETTING_READERS = [
   ['memoryRecall', 'getMemoryRecallSettings', 'scopePolicy'],
   ['memoryConsolidation', 'getMemoryConsolidationSettings', 'watermark'],
   ['memoryMaintenance', 'getMemoryMaintenanceSettings', 'perCharacterCap'],
+  ['cheapLLMSettings', 'getInstanceSettings', 'strategy'],
+  ['conciergeSettings', 'getInstanceSettings', 'enabled'],
 ] as const
 
 type MemorySettingReader = (typeof MEMORY_SETTING_READERS)[number]
 
-/** The five settings, for `it.each`. */
+/** The settings, for `it.each`. */
 export const MEMORY_SETTING_NAMES = MEMORY_SETTING_READERS.map(([key]) => key)
+
+/** The group of the Settings page whose cards mend the setting. */
+export const settingsGroupOf = (name: MemorySettingReader[0]): string =>
+  name === 'cheapLLMSettings' ? 'Connections' : name === 'conciergeSettings' ? 'Moderation' : 'Context & Memory'
 
 export function memorySettingGetters(): Record<MemorySettingReader[1], jest.Mock> {
   return Object.fromEntries(
-    MEMORY_SETTING_READERS.map(([key, getter]) => [getter, jest.fn(async () => INSTANCE_SETTING_KEYS[key].default)]),
+    MEMORY_SETTING_READERS.map(([key, getter]) => [
+      getter,
+      jest.fn(async () => (getter === 'getInstanceSettings' ? defaultInstanceSettings() : INSTANCE_SETTING_KEYS[key].default)),
+    ]),
   ) as unknown as Record<MemorySettingReader[1], jest.Mock>
 }
 

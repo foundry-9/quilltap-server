@@ -298,7 +298,7 @@ it('an autonomous room\'s next fold starts after what a failed turn\'s fold had 
   const fold = () => droppedJob(async () => {
     const profile = (await repos().connections.findById(profileId))!;
     await checkAndGenerateSummaryIfNeeded(
-      chatId, profile.provider, profile.modelName, 'user-1', profile, (await getInstanceSettings()).cheapLLMSettings, [profile], { awaitFold: true },
+      chatId, profile.provider, profile.modelName, 'user-1', profile, [profile], { awaitFold: true },
     );
   });
 

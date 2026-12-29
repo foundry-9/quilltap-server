@@ -329,7 +329,7 @@ export function createItemImages<
       profileId: profile.id,
     });
 
-    const conciergePolicy = resolveConciergeSettings(await getInstanceSettings(), null);
+    const conciergePolicy = resolveConciergeSettings(await getInstanceSettings({ require: ['conciergeSettings'] }), null);
     const attempt = makeLoggedImageAttempt({
       userId,
       logType: config.logType,

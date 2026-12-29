@@ -1077,7 +1077,7 @@ Left for later rows:
 - After a help chat is created, its participants are described by `enrichParticipantSummary`, and after a character arrives in a chat, the join note reads the name in force. Both are in `lib/services` and `lib/chat`: S1.P20.
 - `GET /api/v1/chats/[id]` still answers 500 when the vault of one of the chat's characters cannot be read, because `enrichParticipantDetail` (`lib/services/chat-enrichment.service.ts`) reads the character whole. Such a chat cannot be opened in the Salon, so the acts above that now succeed there are reached only from a page loaded earlier. Letting it open means deciding what the Salon shows for a seat without a name: its participant card is drawn only for a seat that has a character. S1.P20 owns the service; when its enrichment goes on without a detail, `enrichSavedSeat` in `handlers/put.ts` can go.
 - `processChatUpdates` closes the open storyteller round after the turn mode is saved, and `abandonStorytellerRound` reads the rounds first. Once that read throws, the mode is saved and the round stays open, and a second try no longer sees the change of mode. S1.P20 has `lib/storyteller`.
-- An image request goes on with the default Concierge settings when the instance's settings cannot be read. S1.P15 decides what it requires.
+- An image request goes on with the default Concierge settings when the instance's settings cannot be read. Settled by S1.P15.
 
 ### S1.P16 — 2026-12-29
 
@@ -1353,3 +1353,56 @@ Left for later rows:
 - S1.P23: the dressing instructions of a farther tier are used while a nearer one is unread (it already has `readVaultFile`); an outfit is put on without a piece that is unread, and a chat's opening outfit is chosen from what could be read.
 - The other readers of a character's own wardrobe (`findByCharacterId` in the character `GET`, the export's writer, the optimizer and the Brahma lookup) still get an empty list when the character's row cannot be read, and a transfer answers "not found": S1.P26, which makes that finder throw.
 - The Wardrobe dialog does not show `unverified`, and the document picker does not show `unread`. New Chat (`new-chat-store.ts`) and the Salon's scenario control (`chat-scenario-control.ts`) show neither the failed request for group scenarios nor its `unread`, and the file picker (`library-file-picker.ts`) shows neither for the group stores: the group's section is absent without a word. No row has these.
+
+### S1.P15 — 2026-12-29
+
+The row closes no ledger item, so nothing was struck. Its tests failed before the change: the reader and its `require` over a real table, the settings route, the log lines, and each kind of caller below.
+
+Landed as planned: `getInstanceSettings` throws a `RepositoryReadError` on a failed read and takes `require`, whose damaged field is an `InvalidSettingError`; `getInstanceSettingsOrThrow` is gone (`getDataRetentionSettingsOrThrow` went with S1.P14); `read-or-chokepoint.test.ts` refuses `readOr` around a read with `require`; the ratchet counts the catches of `lib/instance-settings/` that do not throw (eight, each a parse that answers "damaged" or "not done").
+
+Left by S2.P1 and done here:
+
+- No log line quotes a stored preference, on a read or a save. One warning for each damaged key gives the key, the bad fields and the length.
+- `readInstanceSettingsForEdit` answers the good fields of a damaged preference, and `updateInstanceSettings` answers the same. The `GET` of the chat settings uses it, and has lost its own catch, so a failed read is the middleware's 503. The theme preference's `GET` and the auto-lock's minutes use it too, so that the lock runs as its card shows it. `settingsToChange` became an argument of `assembleInstanceSettings`.
+
+**What requires what.** §8 item 10 stands: a turn, a regenerated reply, a post nobody answers and a Courier reply require nothing. Outside a turn a reader names what a default would mislead:
+
+| Preference | Required by |
+|---|---|
+| `conciergeSettings` | the item pictures, the avatar preview and the retry of a picture, a retry of a reply on the uncensored desk, the voice preview and a researched consult of an Unmoderated chat, the auto-switch, the duty check at a refusal, the scan of the chats and its trigger, the state of a new chat, the route of a history draft, consolidation on a profile named for it |
+| `cheapLLMSettings` | the title a person asks for or an import asks for, the recall replay, the wardrobe's prompt review, the head-and-shoulders backfill, the profile of an extraction by hand |
+| both (`MODEL_ROUTE_PREFERENCES`) | extraction, consolidation, the summary fold wherever it is started, the pre-compression after a reply, the title, scene and classification jobs, a custom tool's consult, and the pictures whose prompt the background model may word or check: the dialog's route, the image tool, the portraits, the scene pictures and backdrops |
+| `wardrobeImageSettings` | the profile that draws the picture of a garment, a disguise, or an Inventory or Atlas item, unless one was picked for that picture |
+| `imageDescriptionProfileId` | the profile that describes a picture: after an upload, for an attachment, for a chat model that cannot see, for `describe_image`, and for the wardrobe's image analysis unless one was picked |
+| `autonomousRoomSettings` | the room's turn, the schedule tick, a start by hand, an edit that gives a room destructive tools and a new room made with them |
+| `llmLoggingSettings` | the log clean-up and what the Almanack says of it |
+| `memoryCascadePreferences` | what becomes of the memories of a regenerated line; they are kept when the choice is not known |
+
+`required-preferences-chokepoint.test.ts` is a gate the plan did not have. The rule is: a read of the preferences names each one whose default would choose for the operator where something goes, what it may cost or do, or what is deleted. The door is `require`, and the first fence lists **every** read in `lib/` and `server/` that requires nothing, with the reason (37 in 28 files). At first it looked only at files that named one of five preferences, and so could not see the two in the table that name a picture's provider; reading all 37 found those two and no other. A second fence there refuses a file that builds the background model's selection from a read that requires something else. A third refuses a `trigger…`, an `enqueue…` or a detached run that is handed a choice of the background model or of the Concierge. The rule is: work that nobody waits for chooses its model from preferences it has read and required itself, never from a turn's copy. The search for it, over every start of such work in `lib/` and `server/`, found two places that took a turn's choice, the summary fold and the pre-compression, and both now read for themselves. Three more calls only say that there are cheap-model settings; the fence lists them. The picture description after an upload reads for itself.
+
+Beyond the plan, in the same class:
+
+- `readExtractionSettings` (`lib/memory/settings.ts`) is the read of every extraction job, the five memory settings and the two that choose the model. The four places that remove memories for a job to write again make it first, as S1.P14 had them do for the five. The `409` names the card, also when no seat has a profile and the read that looks for one meets the damage. `queue-memories` refuses with it too, where it queued jobs that would all fail.
+- The summary fold took the turn's copy of the settings, in which a damaged one is already its default. `runContextSummaryFold` now reads `MODEL_ROUTE_PREFERENCES` itself, and no caller hands it any: a reply, a help chat, a console, the Courier, a room and an import all come through it. A damaged one asks no model and stores no summary; the next reply asks again, and the log has a line each time.
+- The pre-compression that starts after a saved reply (`triggerAsyncCompression`) took the turn's model and Concierge policy. It is now handed neither, and `AsyncCompressionOptions` has no field for them; `resolvePassRoute` reads both preferences inside the detached run. While one is damaged or cannot be read, nothing is sent, the log has a line, and the cache is left as if the pass had not begun: the summary made before stays in use, and the next reply asks again. A turn that then has no usable summary compresses in line on the default model, as part of the turn (§8 item 10).
+- Consolidation with a damaged route leaves its clusters for a later run and reports `setting-damaged`; demotion, retirement and the mirror use no model and run. A failed read still fails the run.
+- The report shown when a message is edited goes on without the profile: it says what was read and remembered, and offers no regenerate.
+- The image tool requires both settings inside a turn as well. A picture is not the reply: the tool call fails with its reason, and the turn goes on.
+- The image request that §9 (S1.P18) left open requires the Concierge's settings and has no default. The image tool had the same catch and has lost it, and with it the one that took a chat it could not read for a Moderated one.
+- Reads moved before the change they answer for: a new chat's Concierge state (a failure left a chat half cast) and the agent-mode switch (a saved change was reported as failed).
+- Reads after something is saved or paid for go on: an imported chat keeps its title (its fold asks no model), a fold's title asks for no new background, and an arriving character is dressed on the default model.
+- The Almanack prints no default for preferences it could not read.
+- A damaged choice of describer is answered by `generateImageDescription` as a picture without a description, with the card to open, and not as an error: a turn (§8 item 10), an upload and an attachment all go on without one. The wardrobe's image analysis answers `409` with the same sentence, and its list of profiles still opens, with none named as usual. Calliope's picture gate, which names the describer before anything is stored, does not catch it: nothing is sent.
+- An edit of a room that does not give it the tools requires nothing, because the dialog sends every field each time. A room that already has them keeps them; its turn reads the ceiling itself.
+- `resolveCastingDefaults` requires nothing: the Add Character dialog reads it too. `castChat` requires the Concierge's settings before there is a chat.
+- An import asked for memories reads `readExtractionSettings` before it queues any. When they cannot be read it keeps the chat and answers no count, so the wizard offers the dialog, whose `409` names the card.
+- Three settings cards drew their defaults when the row could not be read: Core Whisper, Auto-Lock, and the default template of the Roleplay Templates card. They now draw inside `qt-with-chat-settings`, and a fence in the same test holds every card under `settings-cards/` to it.
+
+What the throws do to an ordinary request: nothing while the settings can be read. While the Concierge's or the background model's settings are damaged, summaries, titles, scene tracking and memories stop for every chat, their jobs end as failed, and turns go on. Changing any field on the card repairs the whole setting.
+
+Left for later rows:
+
+- The cards of these preferences do not say that a value was damaged, as the cards of the other settings do since S1.P14. The person learns it from the failed action, the help pages and the log. It needs a flag beside the settings in the `GET` and a line on each card. No row has this yet.
+- The answer to a damaged setting outside the memory actions is the middleware's sentence for a damaged row, which names the key only in `details`. The developer's dry run of an extraction answers the same way. An edit that gives a room destructive tools answers the route's own plain `500`, without the reason. A wardrobe tool that is asked for a picture while `wardrobeImageSettings` is damaged says that the operator has not allowed pictures. No row has this yet.
+- `castChat` stores `runDestructiveToolsAllowed` as asked and does not hold it to the ceiling, as an edit of the room does. The room's turn applies the ceiling, so nothing runs past it. No row has this yet.
+- S1.P20: `seatArrivals` still reads the chat after the seat is saved, so once that read throws a join is reported as failed with the seat in place.

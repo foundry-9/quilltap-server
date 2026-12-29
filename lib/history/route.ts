@@ -91,7 +91,7 @@ export async function resolveHistoryRoute(chat: ChatMetadata | null): Promise<Hi
   if (chat) {
     try {
       const [chatSettings, availableProfiles] = await Promise.all([
-        getInstanceSettings(),
+        getInstanceSettings({ require: ['conciergeSettings'] }),
         getRepositories().connections.findAll(),
       ])
       const uncensoredRoute = shouldUseUncensoredRoute(chat)
@@ -100,7 +100,7 @@ export async function resolveHistoryRoute(chat: ChatMetadata | null): Promise<Hi
       uncensoredFallback = { conciergePolicy, availableProfiles, isDangerousChat: uncensoredRoute }
     } catch (error) {
       // Without the settings or the profiles the chat would go to a model its state does not choose.
-      if (isReadFailure(error)) throw error
+      if (isReadFailure(error) || error instanceof InvalidSettingError) throw error
       logger.warn('[History] Could not resolve the Concierge policy; drafting without the uncensored fallback', {
         chatId: chat.id,
         error: getErrorMessage(error),

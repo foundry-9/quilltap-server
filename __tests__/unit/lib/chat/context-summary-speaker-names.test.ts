@@ -155,7 +155,6 @@ function options(): never {
     userId: 'user-1',
     chatId: 'chat-1',
     connectionProfile: { id: 'profile-1', maxContext: 8000 },
-    cheapLLMSettings: { strategy: 'auto', fallbackToLocal: false },
     availableProfiles: [{ id: 'profile-1' }],
   } as never
 }

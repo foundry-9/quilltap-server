@@ -8,17 +8,16 @@
 import { isValidTimeZone } from '@/lib/memory/time/calendar'
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware'
 import { z } from 'zod'
-import { successResponse, serverError, badRequest } from '@/lib/api/responses'
+import { successResponse, badRequest } from '@/lib/api/responses'
 import { logger } from '@/lib/logger'
 import { layPatchOver, nestedPatchSchemaOf, type NestedPatch } from '@/lib/schemas/patch-schema'
 import {
   InstanceSettingsSchema,
-  getInstanceSettings,
+  readInstanceSettingsForEdit,
   updateInstanceSettings,
   type InstanceSettings,
   type InstanceSettingsPatch,
 } from '@/lib/instance-settings'
-import { toError } from '@/lib/error-utils'
 
 /**
  * The keys a PUT may no longer carry: `dangerousContentSettings`,
@@ -109,17 +108,14 @@ async function updateChatSettings(repos: RequestContext['repos'], patch: ChatSet
  * GET /api/v1/settings/chat
  * The instance's chat settings: every field, with the defaults where nothing
  * has been saved yet (answered, not written; a read never writes). The row's
- * identity fields (`id`, `userId`, timestamps) are not part of the answer.
+ * identity fields (`id`, `userId`, timestamps) are not part of the answer. The
+ * cards edit what this answers, so a damaged preference comes with its good
+ * fields, and a failed read is the middleware's 503.
  */
-export const GET = createContextHandler(async (req: Request) => {
-  try {
-    const chatSettings = await getInstanceSettings()
-    logger.debug('[Settings v1] Answering chat settings')
-    return successResponse(chatSettings)
-  } catch (error) {
-    logger.error('[Settings v1] Error fetching chat settings', toError(error))
-    return serverError('Failed to fetch chat settings')
-  }
+export const GET = createContextHandler(async (_req: Request) => {
+  const chatSettings = await readInstanceSettingsForEdit()
+  logger.debug('[Settings v1] Answering chat settings')
+  return successResponse(chatSettings)
 })
 
 /**

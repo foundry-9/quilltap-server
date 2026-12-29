@@ -80,6 +80,7 @@ import { resolveRespondingParticipant } from '@/lib/services/chat-message/partic
 import type { MessageEvent, ChatMetadataBase } from '@/lib/schemas/types'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { InvalidSettingError } from '@/lib/instance-settings/errors'
 
 const now = Date.now()
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -459,6 +460,18 @@ describe('regenerateMessageAsSwipe', () => {
       const repos = buildRepos(cascade('REGENERATE_MEMORIES'))
       await regenerateMessageAsSwipe({ repos, userId: 'user-1', chat, targetMessage: target, allMessages: [opener, target] })
       expect(regenerateEditedMessageMemories).toHaveBeenCalledTimes(1)
+    })
+
+    // The default removes them, whatever was chosen (S1.P15).
+    it('keeps the memories, and the new line, when the saved choice is damaged', async () => {
+      jest.mocked(getInstanceSettings).mockImplementation((async (options?: { require?: string[] }) => {
+        if (options?.require?.includes('memoryCascadePreferences')) throw new InvalidSettingError('memoryCascadePreferences', 40, ['onMessageDelete'])
+        return { memoryCascadePreferences: { onSwipeRegenerate: 'DELETE_MEMORIES' } }
+      }) as never)
+      const newSwipe = await regenerateMessageAsSwipe({ repos: buildRepos(), userId: 'user-1', chat, targetMessage: target, allMessages: [opener, target] })
+      expect(newSwipe.content).toBe('A freshly regenerated line.')
+      expect(regenerateEditedMessageMemories).not.toHaveBeenCalled()
+      expect(retireMemories).not.toHaveBeenCalled()
     })
 
     it('neither retires nor extracts under KEEP_MEMORIES', async () => {

@@ -5,7 +5,7 @@
 import { handleLLMLogCleanup } from '@/lib/background-jobs/handlers/llm-log-cleanup';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
-import { getInstanceSettingsOrThrow, defaultInstanceSettings } from '@/lib/instance-settings';
+import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings';
 import { BackgroundJob } from '@/lib/schemas/types';
 
 // Mock dependencies
@@ -13,11 +13,11 @@ jest.mock('@/lib/repositories/factory');
 jest.mock('@/lib/logger');
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
-  getInstanceSettingsOrThrow: jest.fn(),
+  getInstanceSettings: jest.fn(),
 }));
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
-const mockGetSettings = jest.mocked(getInstanceSettingsOrThrow);
+const mockGetSettings = jest.mocked(getInstanceSettings);
 const mockLogger = logger as jest.Mocked<typeof logger>;
 
 describe('LLM Log Cleanup Job Handler', () => {

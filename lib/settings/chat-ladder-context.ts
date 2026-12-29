@@ -93,7 +93,13 @@ async function loadRungSettingKeys(chatId: string | undefined): Promise<Pick<Ins
   return keys
 }
 
-/** Read the ladder context for one chat. Never throws for a failed read. */
+/**
+ * Read the ladder context for one chat. A rung that cannot be read is absent,
+ * with a warning.
+ *
+ * @throws when the instance's settings cannot be read: they are the last rung
+ *   of every setting, and a default in their place would pass for what was chosen
+ */
 export async function loadChatLadderContext(input: LoadChatLadderContextInput): Promise<LoadedChatLadderContext> {
   const { repos, chat } = input
 

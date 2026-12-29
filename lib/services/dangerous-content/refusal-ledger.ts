@@ -189,7 +189,7 @@ async function runAutoSwitchCheck(
       return { switched: false }
     }
 
-    const chatSettings = await getInstanceSettings()
+    const chatSettings = await getInstanceSettings({ require: ['conciergeSettings'] })
     const conciergePolicy = resolveConciergeSettings(chatSettings, chat)
     // 0 when the auto-switch is off, the Concierge is off duty, or the chat
     // is not Moderated — the policy folds all three into the one number.

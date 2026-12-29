@@ -12,7 +12,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { warnIfParallelCallsOnLocal } from '@/lib/llm/local-parallel-calls'
 import { foldChatSummary, ChatMessage, generateTitleFromSummary, generateHelpChatTitleFromSummary } from '@/lib/memory/cheap-llm-tasks'
-import { Provider, ConnectionProfile, CheapLLMSettings, ChatEvent, ChatMetadata, MessageEvent, isHelpLikeChatType } from '@/lib/schemas/types'
+import { Provider, ConnectionProfile, ChatEvent, ChatMetadata, MessageEvent, isHelpLikeChatType } from '@/lib/schemas/types'
 import { hasWhisperTargets } from '@/lib/schemas/chat.types'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
@@ -33,7 +33,7 @@ import { createSingleFlight } from '@/lib/utils/single-flight'
 import { isScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary'
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { readOr } from '@/lib/database/repositories/read-or'
-import { getChatParallelCallsSettings, getInstanceSettings } from '@/lib/instance-settings'
+import { MODEL_ROUTE_PREFERENCES, getChatParallelCallsSettings, getInstanceSettings } from '@/lib/instance-settings'
 import { ChatParallelCallsSettingsSchema } from '@/lib/schemas/settings.types'
 import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -220,8 +220,6 @@ export interface GenerateSummaryOptions {
   chatId: string
   /** Current connection profile being used */
   connectionProfile: ConnectionProfile
-  /** Cheap LLM settings */
-  cheapLLMSettings: CheapLLMSettings
   /** Available connection profiles for fallback */
   availableProfiles: ConnectionProfile[]
   /** Force regeneration even if summary exists */
@@ -485,12 +483,17 @@ async function runContextSummaryFold(
     userId,
     chatId,
     connectionProfile,
-    cheapLLMSettings,
     availableProfiles,
     forceRegenerate = false,
   } = options
 
   const repos = getRepositories()
+
+  // What chooses the model that reads the chat. The fold asks for itself: a
+  // turn goes on with the default of a damaged preference, and its copy would
+  // send the chat to a model nobody chose. Outside the `try`, so a failure is
+  // the caller's to log or to fail on, and no summary that merely was not made.
+  const preferences = await getInstanceSettings({ require: MODEL_ROUTE_PREFERENCES })
 
   try {
     const chat = await repos.chats.findById(chatId)
@@ -501,10 +504,10 @@ async function runContextSummaryFold(
     let cheapLLM = getCheapLLMProvider(
       connectionProfile,
       {
-        strategy: cheapLLMSettings.strategy,
-        userDefinedProfileId: cheapLLMSettings.userDefinedProfileId ?? undefined,
-        defaultCheapProfileId: cheapLLMSettings.defaultCheapProfileId ?? undefined,
-        fallbackToLocal: cheapLLMSettings.fallbackToLocal,
+        strategy: preferences.cheapLLMSettings.strategy,
+        userDefinedProfileId: preferences.cheapLLMSettings.userDefinedProfileId ?? undefined,
+        defaultCheapProfileId: preferences.cheapLLMSettings.defaultCheapProfileId ?? undefined,
+        fallbackToLocal: preferences.cheapLLMSettings.fallbackToLocal,
       },
       availableProfiles
     )
@@ -514,8 +517,7 @@ async function runContextSummaryFold(
     }
 
     if (shouldUseUncensoredRoute(chat)) {
-      const chatSettingsForConcierge = await getInstanceSettings()
-      const conciergePolicy = resolveConciergeSettings(chatSettingsForConcierge, chat)
+      const conciergePolicy = resolveConciergeSettings(preferences, chat)
       logger.debug('[Context Summary] Unmoderated chat; resolving uncensored cheap LLM', {
         chatId,
         conciergeSource: conciergePolicy.source,
@@ -1010,7 +1012,8 @@ async function generateFoldTitle(input: {
       ? generateHelpChatTitleFromSummary(newSummary, cheapLLM, userId, chatId)
       : generateTitleFromSummary(newSummary, cheapLLM, userId, chatId))
     if (titleResult.success && titleResult.result) {
-      const chatSettings = await getInstanceSettings()
+      // The title is paid for, and the settings only decide on a new background.
+      const chatSettings = await readOr(null, getInstanceSettings, 'the title is kept and no new background is drawn for it')
       const outcome = await applyAutoTitle({
         userId,
         chatId,
@@ -1360,7 +1363,6 @@ export async function checkAndGenerateSummaryIfNeeded(
   modelName: string,
   userId: string,
   connectionProfile: ConnectionProfile,
-  cheapLLMSettings: CheapLLMSettings,
   availableProfiles: ConnectionProfile[],
   options: { awaitFold?: boolean } = {}
 ): Promise<void> {
@@ -1435,7 +1437,6 @@ export async function checkAndGenerateSummaryIfNeeded(
       userId,
       chatId,
       connectionProfile,
-      cheapLLMSettings,
       availableProfiles,
       forceRegenerate: decision === 'hard',
     }

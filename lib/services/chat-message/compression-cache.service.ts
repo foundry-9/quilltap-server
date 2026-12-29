@@ -25,6 +25,10 @@ import {
 import { toError } from '@/lib/error-utils'
 import { publicErrorMessage } from '@/lib/public-error-text'
 import { runStoppable } from '@/lib/process/stoppable-runs'
+import { MODEL_ROUTE_PREFERENCES, getInstanceSettings } from '@/lib/instance-settings'
+import { buildCheapLLMConfig, getCheapLLMProvider } from '@/lib/llm/cheap-llm'
+import { resolveConciergeSettings } from '@/lib/concierge/resolver'
+import type { ChatMetadataBase, ConnectionProfile } from '@/lib/schemas/types'
 
 /**
  * Build cache key — per-participant in multi-char chats, per-chat in single-char
@@ -87,7 +91,36 @@ export interface AsyncCompressionOptions {
   messages: CompressibleMessage[]
   scope: string
   systemPrompt: string
-  compressionOptions: ContextCompressionOptions
+  /** No model and no Concierge policy: the pass chooses both itself ({@link resolvePassRoute}). */
+  compressionOptions: Omit<ContextCompressionOptions, 'selection' | 'conciergePolicy' | 'availableProfiles' | 'latency'>
+  route: PassRouteInput
+}
+
+/** What the choice of a pass's model starts from, beside the preferences. */
+export interface PassRouteInput {
+  chat: ChatMetadataBase
+  connectionProfile: ConnectionProfile
+  availableProfiles: ConnectionProfile[]
+}
+
+/**
+ * The model of one pass, and the Concierge's policy for it. The pass is
+ * background work and asks for itself: a turn goes on with the default of a
+ * damaged preference, and its copy would send the chat to a model nobody chose.
+ * Throws while one of the two is damaged or cannot be read.
+ */
+async function resolvePassRoute(
+  input: PassRouteInput
+): Promise<Pick<ContextCompressionOptions, 'selection' | 'conciergePolicy' | 'availableProfiles'>> {
+  const { chat, connectionProfile, availableProfiles } = input
+  const preferences = await getInstanceSettings({ require: MODEL_ROUTE_PREFERENCES })
+  const selection = getCheapLLMProvider(connectionProfile, buildCheapLLMConfig(preferences), availableProfiles)
+  logger.debug('[CompressionCache] Chose the model of a pre-compression', {
+    chatId: chat.id,
+    provider: selection.provider,
+    model: selection.modelName,
+  })
+  return { selection, conciergePolicy: resolveConciergeSettings(preferences, chat), availableProfiles }
 }
 
 // In-memory cache for compression results (fast path)
@@ -382,7 +415,7 @@ function mayPersist(key: string, entry: CompressionCacheEntry): boolean {
  * Called after an LLM response is received and saved
  */
 export function triggerAsyncCompression(options: AsyncCompressionOptions): void {
-  const { chatId, participantId, messages, scope, systemPrompt, compressionOptions } = options
+  const { chatId, participantId, messages, scope, systemPrompt, compressionOptions, route } = options
 
   // Don't pre-compress if there aren't enough messages
   if (messages.length <= compressionOptions.windowSize) {
@@ -439,6 +472,27 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
   // Create the compression promise using an async helper function
   // This avoids unhandled promise rejections by catching all errors
   const runCompression = async (): Promise<ContextCompressionResult> => {
+    let passRoute: Awaited<ReturnType<typeof resolvePassRoute>>
+    try {
+      passRoute = await resolvePassRoute(route)
+    } catch (error) {
+      logger.error('[CompressionCache] Could not choose the model of a pre-compression; the chat is sent to none', {
+        chatId,
+        participantId,
+      }, toError(error))
+      // As if it had not begun: what was cached stays in use, and the next
+      // reply asks again instead of finding a pass that did not apply.
+      if (compressionCache.get(key) === entry) {
+        if (existingIsValid) {
+          delete existingEntry.supersededBy
+          compressionCache.set(key, existingEntry)
+        } else {
+          compressionCache.delete(key)
+        }
+      }
+      return { compressionApplied: false, warnings: [`Compression failed: ${publicErrorMessage(error)}`] }
+    }
+
     try {
       const result = await applyContextCompression(
         messages,
@@ -447,7 +501,7 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
         // delivered, to be ready for the next one. A budget that clears the
         // measured p99 costs nothing here and is the difference between a
         // compressed next turn and a permanently lost pass (bug 107).
-        { ...compressionOptions, latency: 'background' }
+        { ...compressionOptions, ...passRoute, latency: 'background' }
       )
 
       entry.result = result

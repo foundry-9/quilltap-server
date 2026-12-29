@@ -25,6 +25,8 @@ import { classifyContent } from '@/lib/services/dangerous-content/gatekeeper.ser
 import { generateImageWithConciergeFailover } from '@/lib/services/dangerous-content/image-failover'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { createMockRepositoryContainer, setupAuthMocks } from '@/__tests__/unit/lib/fixtures/mock-repositories'
+import { InvalidSettingError } from '@/lib/instance-settings/errors'
+import { readError } from '@/__tests__/helpers/sqlite-fault'
 import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 
@@ -44,6 +46,7 @@ jest.mock('@/lib/services/dangerous-content/image-failover', () => ({
   generateImageWithConciergeFailover: jest.fn(),
 }))
 jest.mock('@/lib/instance-settings', () => ({
+  MODEL_ROUTE_PREFERENCES: jest.requireActual('@/lib/instance-settings/keys').MODEL_ROUTE_PREFERENCES,
   getInstanceSettings: jest.fn(),
 }))
 jest.mock('@/lib/llm/cheap-llm', () => ({
@@ -218,6 +221,24 @@ describe('POST /api/v1/images?action=generate — image profiles (#634)', () => 
       POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID, chatId: CHAT_ID })))
 
     expect(response.status).toBe(503)
+    expect(generateImageWithConciergeFailover).not.toHaveBeenCalled()
+  })
+
+  // The defaults say that the Concierge is on duty, whatever the operator chose (S1.P15).
+  it.each([
+    ['cannot be read', readError('instance_settings'), 503, 'READ_FAILED'],
+    ['hold a damaged Concierge', new InvalidSettingError('conciergeSettings', 40, ['enabled']), 500, 'INVALID_ROW'],
+    ['hold a damaged background model, which reads the prompt first', new InvalidSettingError('cheapLLMSettings', 40, ['strategy']), 500, 'INVALID_ROW'],
+  ])('draws nothing when the settings %s', async (_what, error, status, code) => {
+    jest.mocked(getInstanceSettings).mockImplementation((async (options?: { require?: string[] }) => {
+      if (error instanceof InvalidSettingError && !options?.require?.includes(error.key)) return {}
+      throw error
+    }) as never)
+
+    const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
+
+    expect(response.status).toBe(status)
+    expect(await response.json()).toMatchObject({ code })
     expect(generateImageWithConciergeFailover).not.toHaveBeenCalled()
   })
 

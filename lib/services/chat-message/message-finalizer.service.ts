@@ -387,13 +387,11 @@ export async function finalizeMessageResponse({
         windowSize: contextCompressionSettings.windowSize,
         compressionTargetTokens: asyncCompressionTarget,
         systemPromptTargetTokens: contextCompressionSettings.systemPromptTargetTokens,
-        selection: cheapLLMSelection,
         userId,
         characterName: character.name,
         userName: 'User',
-        conciergePolicy,
-        availableProfiles: allProfiles,
       },
+      route: { chat, connectionProfile, availableProfiles: allProfiles },
     })
   }
 

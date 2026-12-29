@@ -37,14 +37,11 @@ const mockApplyContextCompression = jest.fn<
 >()
 
 // Mock dependencies
-jest.mock('@/lib/logger', () => ({
-  logger: {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-  },
-}))
+jest.mock('@/lib/logger', () => {
+  const logger: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+  logger.child = jest.fn(() => logger)
+  return { logger }
+})
 
 jest.mock('@/lib/chat/context/compression', () => ({
   __esModule: true,
@@ -64,11 +61,11 @@ interface AsyncCompressionOptions {
     windowSize: number
     compressionTargetTokens: number
     systemPromptTargetTokens: number
-    selection: { strategy: string; fallbackToLocal: boolean }
     userId: string
     characterName: string
     userName: string
   }
+  route: { chat: object; connectionProfile: object; availableProfiles: object[] }
 }
 
 // Import after mocks using require
@@ -117,10 +114,14 @@ const makeAsyncOptions = (overrides: Partial<AsyncCompressionOptions> = {}): Asy
     windowSize: 2,
     compressionTargetTokens: 2000,
     systemPromptTargetTokens: 1000,
-    selection: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true },
     userId: 'user-123',
     characterName: 'Assistant',
     userName: 'User',
+  },
+  route: {
+    chat: { id: 'chat-123' },
+    connectionProfile: { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o' },
+    availableProfiles: [],
   },
   ...overrides,
 })
@@ -172,12 +173,13 @@ describe('Compression Cache Service', () => {
       expect(getCompressionCacheStats().size).toBe(0)
     })
 
-    it('triggers compression when messages exceed window size', () => {
+    it('triggers compression when messages exceed window size, on the model it chose itself', async () => {
       const compressionResult = makeCompressionResult()
       mockApplyContextCompression.mockResolvedValue(compressionResult)
 
       const options = makeAsyncOptions()
       triggerAsyncCompression(options)
+      await new Promise(resolve => setTimeout(resolve, 10))
 
       expect(mockApplyContextCompression).toHaveBeenCalledWith(
         options.messages,
@@ -185,7 +187,13 @@ describe('Compression Cache Service', () => {
         // Pre-computation runs after the turn is already delivered, so it gets
         // the generous budget — the tight one belongs to the inline call the
         // operator is waiting on (bug 107).
-        { ...options.compressionOptions, latency: 'background' }
+        {
+          ...options.compressionOptions,
+          selection: expect.objectContaining({ provider: 'OPENAI' }),
+          conciergePolicy: expect.objectContaining({ failoverAllowed: expect.any(Boolean) }),
+          availableProfiles: [],
+          latency: 'background',
+        }
       )
       expect(getCompressionCacheStats().size).toBe(1)
     })
@@ -207,6 +215,8 @@ describe('Compression Cache Service', () => {
 
       // Second trigger with same options
       triggerAsyncCompression(options)
+
+      await new Promise(resolve => setTimeout(resolve, 10))
 
       // Should not trigger again because cache is valid
       expect(mockApplyContextCompression).not.toHaveBeenCalled()
@@ -249,6 +259,8 @@ describe('Compression Cache Service', () => {
       })
       triggerAsyncCompression(updatedOptions)
 
+      await new Promise(resolve => setTimeout(resolve, 10))
+
       // Should have triggered re-compression because messagesSinceCache (2) >= windowSize (2)
       expect(mockApplyContextCompression).toHaveBeenCalled()
     })
@@ -280,6 +292,7 @@ describe('Compression Cache Service', () => {
         ],
       })
       triggerAsyncCompression(updatedOptions)
+      await new Promise(resolve => setTimeout(resolve, 10))
 
       expect(mockApplyContextCompression).not.toHaveBeenCalled()
     })

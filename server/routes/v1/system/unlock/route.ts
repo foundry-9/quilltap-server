@@ -27,7 +27,7 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
 import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 import { createContextFreeHandler } from '@/lib/api/middleware';
-import { getInstanceSettings } from '@/lib/instance-settings';
+import { readInstanceSettingsForEdit } from '@/lib/instance-settings';
 import { allowRunsAfterUnlock, holdRunsForLock, runStoppable, stopRunsForLock } from '@/lib/process/stoppable-runs';
 import { holdRealtime, releaseRealtime } from '@/lib/realtime/bus';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -65,13 +65,13 @@ export const GET = createContextFreeHandler(async () => {
     let autoLockMinutes: number | null = null;
     if (state === 'resolved') {
       try {
-        // The instance's settings (the defaults before anything is saved)
-        const chatSettings = await getInstanceSettings();
+        // As the card shows them (the defaults before anything is saved)
+        const chatSettings = await readInstanceSettingsForEdit();
         if (chatSettings?.autoLockSettings?.enabled) {
           autoLockMinutes = chatSettings.autoLockSettings.idleMinutes;
         }
       } catch (settingsError) {
-        unlockLogger.debug('Could not fetch auto-lock settings', {
+        unlockLogger.warn('Could not fetch auto-lock settings', {
           error: getErrorMessage(settingsError),
         });
       }

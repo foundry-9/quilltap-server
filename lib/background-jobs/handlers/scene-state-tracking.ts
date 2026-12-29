@@ -24,7 +24,7 @@ import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description';
 import { loadOutwardCast, ROOM_VIEWER, type OutwardCharacter } from '@/lib/characters/outward';
-import { getInstanceSettings } from '@/lib/instance-settings';
+import { MODEL_ROUTE_PREFERENCES, getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isReadFailure, isUnreadableError } from '@/lib/database/repository-errors';
@@ -83,7 +83,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
   const validCharacters = characters.filter(c => c !== null);
 
   // 3. Get chat settings for cheap LLM
-  const chatSettings = await getInstanceSettings();
+  const chatSettings = await getInstanceSettings({ require: MODEL_ROUTE_PREFERENCES });
   const availableProfiles = await repos.connections.findAll();
 
   // 4. Get connection profile (with fallback)

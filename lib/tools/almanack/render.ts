@@ -480,8 +480,9 @@ function renderMachinery(push: Push, data: AlmanackReportData): void {
   push('');
 
   push('### Calliope (Themes)', '');
-  push(`- **Active Theme**: ${data.themeInfo.activeThemeId ?? 'Default'}`);
-  push(`- **Colour Mode**: ${data.themeInfo.colorMode}`);
+  const themeUnread = data.themeInfo.colorMode === null;
+  push(`- **Active Theme**: ${themeUnread ? 'could not be read' : data.themeInfo.activeThemeId ?? 'Default'}`);
+  push(`- **Colour Mode**: ${data.themeInfo.colorMode ?? 'could not be read'}`);
   push(`- **Total Themes**: ${data.themeInfo.stats.total}`);
   push(`- **With Dark Mode**: ${data.themeInfo.stats.withDarkMode}`);
   push(`- **Refused (earlier format)**: ${data.themeInfo.stats.refused}`);
@@ -1010,6 +1011,10 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
 function renderFeatureConfig(push: Push, data: AlmanackReportData): void {
   push('### Feature Configuration', '');
   const fc = data.featureConfig;
+  if (fc.unread) {
+    push('*The saved preferences could not be read, so none of them is given here. The server log gives the reason.*', '');
+    return;
+  }
   const cg = fc.concierge;
   const pinned = (set: boolean) => (set ? 'pinned' : 'auto-detect');
   push('#### The Concierge', '');
@@ -1672,9 +1677,17 @@ function renderWireRecords(push: Push, data: AlmanackReportData): void {
     }
     return;
   }
+  const { loggingEnabled, retentionDays } = data.wireRecords;
   push(
-    `> These figures are drawn from the LLM logs. Logging is currently **${data.wireRecords.loggingEnabled ? 'on' : 'off'}**`,
-    `> with a retention window of **${data.wireRecords.retentionDays === 0 ? 'forever' : `${data.wireRecords.retentionDays} days`}**.`,
+    ...(loggingEnabled === null || retentionDays === null
+      ? [
+          '> These figures are drawn from the LLM logs. Whether logging is on, and how long the logs are kept,',
+          '> **could not be read**. Until it can be, old logs are not deleted.',
+        ]
+      : [
+          `> These figures are drawn from the LLM logs. Logging is currently **${loggingEnabled ? 'on' : 'off'}**`,
+          `> with a retention window of **${retentionDays === 0 ? 'forever' : `${retentionDays} days`}**.`,
+        ]),
     "> Enable LLM logging and lengthen the retention window (Settings → Chat → LLM Logging) and the Almanack's",
     '> arithmetic grows correspondingly richer.',
     '',

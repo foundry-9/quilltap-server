@@ -43,7 +43,7 @@ export async function handleOptimizeImagePrompts(
   // Archived pieces are left out by the read; composites by the optimizer.
   const items = (await location.readItems(false)).filter((item) => !wanted || wanted.has(item.id));
 
-  const chatSettings = await getInstanceSettings();
+  const chatSettings = await getInstanceSettings({ require: ['cheapLLMSettings'] });
   const resolved = await resolveCheapLLMSelectionForUser(ctx.repos, chatSettings);
   if (!resolved) return badRequest(NO_CHEAP_LLM_MESSAGE);
 

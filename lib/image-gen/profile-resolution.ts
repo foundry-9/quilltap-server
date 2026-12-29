@@ -128,6 +128,9 @@ interface WardrobeProfileRepos<P extends ProfileResult> {
  * `storyBackgroundsSettings.defaultImageProfileId` is deliberately NOT
  * consulted: the backdrop desk is chosen for landscapes, not for a garment a
  * provider might refuse.
+ *
+ * @throws InvalidSettingError when no override was usable and the saved choice
+ *   is damaged: the default profile may be a provider nobody chose
  */
 export async function resolveWardrobeImageProfile<P extends ProfileResult>(
   repos: WardrobeProfileRepos<P>,
@@ -138,7 +141,7 @@ export async function resolveWardrobeImageProfile<P extends ProfileResult>(
     if (usableProfile(profile)) return profile;
   }
 
-  const settings = await getInstanceSettings();
+  const settings = await getInstanceSettings({ require: ['wardrobeImageSettings'] });
   const designatedId = settings.wardrobeImageSettings?.imageProfileId;
   if (designatedId) {
     const profile = await repos.imageProfiles.findById(designatedId);

@@ -51,7 +51,8 @@
 import crypto from 'crypto'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
-import { getMemoryConsolidationSettings, type MemoryConsolidationSettings, getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings'
+import { getMemoryConsolidationSettings, type MemoryConsolidationSettings, MODEL_ROUTE_PREFERENCES, getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings'
+import { InvalidSettingError } from '@/lib/instance-settings/errors'
 import type { Character, ChatMetadata, ConnectionProfile, Memory } from '@/lib/schemas/types'
 import {
   buildCheapLLMConfig,
@@ -223,16 +224,23 @@ interface ModelRoute {
   chatSettings: InstanceSettings | null
 }
 
-/** The configured consolidation profile, else the user's cheap LLM. */
+/**
+ * The configured consolidation profile, else the user's cheap LLM.
+ *
+ * @throws InvalidSettingError when a preference the route goes by is damaged:
+ *   the Concierge's always, the background model's when no profile is named
+ */
 async function resolveModelRoute(
   settings: MemoryConsolidationSettings,
 ): Promise<ModelRoute | null> {
   const repos = getRepositories()
-  const chatSettings = await getInstanceSettings()
   const availableProfiles = await repos.connections.findAll()
+  const profile = settings.connectionProfileId
+    ? availableProfiles.find((p) => p.id === settings.connectionProfileId)
+    : undefined
+  const chatSettings = await getInstanceSettings({ require: profile ? ['conciergeSettings'] : MODEL_ROUTE_PREFERENCES })
 
   if (settings.connectionProfileId) {
-    const profile = availableProfiles.find((p) => p.id === settings.connectionProfileId)
     if (profile) {
       log.debug('Consolidation using its configured connection profile', {
         connectionProfileId: profile.id,
@@ -595,9 +603,21 @@ export async function consolidate(
   const outcomeReportIndex: number[] = []
   const outcomeBucketKey: string[] = []
   let route: ModelRoute | null = null
+  let skippedReason: NonNullable<ConsolidationReport['skippedReason']> = 'no-llm'
   if (selection.selected.length > 0) {
-    route = await resolveModelRoute(settings)
-    if (!route) {
+    try {
+      route = await resolveModelRoute(settings)
+    } catch (error) {
+      // The clusters wait for a run that knows its model; the phases after
+      // this one go by no preference, and run.
+      if (!(error instanceof InvalidSettingError)) throw error
+      skippedReason = 'setting-damaged'
+      log.warn('Consolidation has clusters to fold, but the setting that chooses the model is damaged', {
+        characterId,
+        setting: error.key,
+      })
+    }
+    if (!route && skippedReason === 'no-llm') {
       log.warn('Consolidation has clusters to fold but no model to fold them with', { characterId })
     }
   }
@@ -891,7 +911,7 @@ export async function consolidate(
   }
   const touched = touchedSubjects(buckets, plan, finalBucketKey, applied ? new Set(applied.landedClusters) : null)
 
-  const report = finish(route || selection.selected.length === 0 ? {} : { skippedReason: 'no-llm' })
+  const report = finish(route || selection.selected.length === 0 ? {} : { skippedReason })
   log.info('Consolidation run complete', {
     characterId,
     characterName: holder.name,

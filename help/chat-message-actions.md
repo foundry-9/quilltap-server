@@ -77,7 +77,7 @@ There is one more exception. Memories drawn from a longer stretch and saved befo
 
 If no connection profile is available to draw new memories with, the notice says so and the old memories stay as written.
 
-If Quilltap says **Saved, but the memories could not be regenerated**, your edit is saved. One possible cause is a damaged memory setting: a card under **Context & Memory** in Settings then says so, and the old memories stay (see [Memory Maintenance](memory-maintenance.md)).
+If Quilltap says **Saved, but the memories could not be regenerated**, your edit is saved. One possible cause is a damaged memory setting: a card under **Context & Memory** in Settings then says so, and the old memories stay (see [Memory Maintenance](memory-maintenance.md)). Damaged **Cheap LLM Settings** or Concierge settings have the same effect, but their cards do not say so. See [The Concierge](the-concierge.md) for what to do.
 
 ## Delete a message
 
@@ -126,7 +126,7 @@ Details:
 - The original is kept, one swipe away. There is no limit on the number of swipes.
 - In a chat with several characters, regenerating a message does not use up that character's turn. If they are still due to speak in the current round, they still will.
 - The newest version is the one that counts. Later replies, the chat's running summary and the transcript that characters can search all use it, also while an older version is on screen. Moving back to an older version changes only what you see.
-- The memories of the old version follow your **When regenerating a response (swipe)** setting. By default the old memories are removed, except the ones that also stay when you edit a message (see "The notice about memories" above). With **Delete and regenerate** or **Always delete memories**, the exchange is re-read with the new version in place. With **Always keep memories**, the old memories stay and none are taken from the new version. Swiping back to an older version shows it, but does not bring back memories it produced.
+- The memories of the old version follow your **When regenerating a response (swipe)** setting. By default the old memories are removed, except the ones that also stay when you edit a message (see "The notice about memories" above). With **Delete and regenerate** or **Always delete memories**, the exchange is re-read with the new version in place. With **Always keep memories**, the old memories stay and none are taken from the new version. Swiping back to an older version shows it, but does not bring back memories it produced. If Quilltap cannot read your saved choice, or it is damaged, the old memories stay.
 - If the provider returns nothing at all, for example because a content filter blocked it, no blank swipe is saved. The original stays as it was, and you are told the reply was empty.
 
 ### What you see during a regeneration

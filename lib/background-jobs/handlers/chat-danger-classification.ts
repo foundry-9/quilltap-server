@@ -28,7 +28,7 @@ import { maybeSwitchAfterClassification } from '@/lib/services/dangerous-content
 import { createSystemEvent } from '@/lib/services/system-events.service';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { ChatDangerClassificationPayload } from '../queue-service';
-import { getInstanceSettings } from '@/lib/instance-settings';
+import { MODEL_ROUTE_PREFERENCES, getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { isJobChild } from '@/lib/process/runtime';
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants';
@@ -137,7 +137,7 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
   }
 
   // Get user's chat settings for the Concierge policy
-  const chatSettings = await getInstanceSettings();
+  const chatSettings = await getInstanceSettings({ require: MODEL_ROUTE_PREFERENCES });
 
   // Resolve the Concierge policy for this chat — the summary classifier runs
   // only when he is on duty, the chat is Moderated, and the user opted in.

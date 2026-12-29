@@ -60,6 +60,13 @@ it('names the card, and drafts on no other model', async () => {
   expect(repos.mocks.connections.findDefault).not.toHaveBeenCalled()
 })
 
+it('drafts nothing for a chat while the Concierge settings are damaged, on whichever model', async () => {
+  table.store('conciergeSettings', { enabled: false, autoSwitchAfterRefusals: 'two' })
+  repos.mocks.connections.findAll.mockResolvedValue([])
+  await expect(resolveHistoryRoute({ id: 'chat-1', participants: [], conciergeMode: 'unmoderated' } as never))
+    .rejects.toMatchObject({ name: 'InvalidSettingError', id: 'conciergeSettings' })
+})
+
 it('is still a failed read, to be tried again, when the setting cannot be read', async () => {
   table.failNextReads(1)
   await expect(resolveHistoryRoute(null)).rejects.toMatchObject({ code: 'READ_FAILED' })

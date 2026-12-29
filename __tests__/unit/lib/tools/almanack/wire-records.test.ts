@@ -43,6 +43,8 @@ jest.mock('@/lib/tools/almanack/db', () => ({
   ),
 }))
 
+import { getInstanceSettings } from '@/lib/instance-settings'
+import { readError } from '../../../../helpers/sqlite-fault'
 import { LLMLogsRepository } from '@/lib/database/repositories/llm-logs.repository'
 import { LogEntriesRepository } from '@/lib/database/repositories/log-entries.repository'
 import { registerTextCodecFunction } from '@/lib/database/backends/sqlite/text-codec-function'
@@ -102,6 +104,11 @@ describe('collectWireRecords: is the database readable', () => {
     await call({})
     mockDb!.exec('DROP TABLE llm_logs')
     await expect(collectWireRecords('user-1')).resolves.toMatchObject({ available: false })
+  })
+
+  it('gives no default for logging settings that cannot be read, and keeps the figures (S1.P15)', async () => {
+    jest.mocked(getInstanceSettings).mockRejectedValueOnce(readError('instance_settings'))
+    await expect(collectWireRecords('user-1')).resolves.toMatchObject({ available: true, loggingEnabled: null, retentionDays: null })
   })
 
   it('is not available when the collector failed', () => {

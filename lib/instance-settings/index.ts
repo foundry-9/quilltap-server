@@ -37,7 +37,6 @@ import {
   InstanceSettingsSchema,
   PREFERENCE_GROUP_KEYS,
   PREFERENCE_KEYS,
-  PREFERENCE_VALUE_KEYS,
   classOfInstanceSettingKey,
   defaultInstanceSettings,
   type ConsoleUploadEntry,
@@ -51,9 +50,9 @@ import {
 import {
   assembleInstanceSettings,
   encodePreferenceValue,
-  isPreferenceDamaged,
+  preferenceDamage,
   preferenceValuesOfPatch,
-  readGroupFields,
+  readStoredGroup,
   type StoredSettingRow,
 } from './preference-rows';
 import { isPortableInstanceSettingKey } from './portable';
@@ -1043,74 +1042,64 @@ function loadUnitOfWork(): Promise<typeof import('@/lib/database/unit-of-work')>
   return unitOfWorkModule;
 }
 
+/** @throws RepositoryReadError when the rows could not be read */
 async function readPreferenceRows(): Promise<StoredSettingRow[]> {
-  return (await rawQuery<StoredSettingRow[]>(SELECT_PREFERENCES, PREFERENCE_KEY_LIST.params)) ?? [];
+  return safeQuery(
+    async () => (await rawQuery<StoredSettingRow[]>(SELECT_PREFERENCES, PREFERENCE_KEY_LIST.params)) ?? [],
+    'Could not read the instance settings',
+    { collection: 'instance_settings' },
+  );
 }
 
 /**
  * Every instance-wide preference, with the defaults before anything has been
  * saved. Never null. Read fresh on every call, with no cache: the job child
- * reads the parent's writes through its own read-only connection. A failed
- * read answers the defaults, with a warning; where a default would decide
- * something, read with {@link getInstanceSettingsOrThrow}.
+ * reads the parent's writes through its own read-only connection.
+ *
+ * A damaged stored value reads as its default, with a warning, unless its
+ * field is named in `require`. A reader names what a default would mislead:
+ * which model or provider something is sent to, a verdict on a chat, a budget,
+ * a window that something is deleted by. A turn requires nothing, so that one
+ * damaged preference does not stop every chat. A caller that may go on without
+ * the settings says so with `readOr`, and then may require nothing.
+ *
+ * @throws RepositoryReadError when the settings could not be read
+ * @throws InvalidSettingError when a required preference is damaged
  */
-export async function getInstanceSettings(): Promise<InstanceSettings> {
-  let rows: StoredSettingRow[];
-  try {
-    rows = await readPreferenceRows();
-  } catch (error) {
-    logger.warn('[InstanceSettings] Failed to read the instance settings; answering defaults', {
-      error: getErrorMessage(error),
-    });
-    return defaultInstanceSettings();
-  }
-  logger.debug('[InstanceSettings] Read the instance settings', { storedKeys: rows.length });
-  return assembleInstanceSettings(rows);
-}
-
-/**
- * {@link getInstanceSettings} for a caller that a default would mislead (a
- * budget, a retention window): a failed read throws, and so does a damaged
- * stored value of a field named in `require`. Any other damaged value reads as
- * its default, with a warning.
- */
-export async function getInstanceSettingsOrThrow(
+export async function getInstanceSettings(
   { require = [] }: { require?: readonly InstanceSettingsField[] } = {},
 ): Promise<InstanceSettings> {
-  let rows: StoredSettingRow[];
-  try {
-    rows = await readPreferenceRows();
-  } catch (error) {
-    logger.error('[InstanceSettings] Failed to read the instance settings', { error: getErrorMessage(error) });
-    throw error;
+  const rows = await readPreferenceRows();
+  logger.debug('[InstanceSettings] Read the instance settings', { storedKeys: rows.length, required: require });
+  for (const field of require) {
+    const damage = preferenceDamage(rows, field);
+    if (!damage) continue;
+    throw loggedUnreadable(
+      new InvalidSettingError(damage.key, damage.storedLength, damage.badFields),
+      '[InstanceSettings] A required preference is damaged',
+      { ...damage, field },
+    );
   }
-  const damaged = require.filter((field) => isPreferenceDamaged(rows, field));
-  if (damaged.length > 0) {
-    logger.error('[InstanceSettings] A required preference is damaged', { damaged });
-    throw new Error(`These saved settings are damaged and cannot be read: ${damaged.join(', ')}`);
-  }
-  logger.debug('[InstanceSettings] Read the instance settings strictly', { storedKeys: rows.length, required: require });
   return assembleInstanceSettings(rows);
 }
 
 /**
- * The settings a change starts from: what the reader answers, but with the
- * good fields of a damaged one-column value instead of its default. (The
- * reader already takes a group field by field.)
+ * The preferences as the cards edit them, and as {@link updateInstanceSettings}
+ * answers them: like {@link getInstanceSettings}, but a damaged value comes
+ * back with its good fields, as a save would keep it. A card that was shown the
+ * default would write it over them.
+ *
+ * @throws RepositoryReadError when the settings could not be read
  */
-function settingsToChange(stored: ReadonlyMap<string, string>): InstanceSettings {
-  const settings = assembleInstanceSettings([...stored].map(([key, value]) => ({ key, value }))) as Record<string, unknown>;
-  for (const key of PREFERENCE_VALUE_KEYS) {
-    const raw = stored.get(key);
-    if (raw === undefined) continue;
-    const entry = INSTANCE_SETTING_KEYS[key];
-    settings[key] = salvageSetting(key, entry.schema, entry.default, raw);
-  }
-  return settings as InstanceSettings;
+export async function readInstanceSettingsForEdit(): Promise<InstanceSettings> {
+  const rows = await readPreferenceRows();
+  logger.debug('[InstanceSettings] Read the instance settings for the cards', { storedKeys: rows.length });
+  return assembleInstanceSettings(rows, 'good-fields');
 }
 
 /**
- * Write a patch of instance-wide preferences and return the new settings.
+ * Write a patch of instance-wide preferences and return the new settings, as
+ * {@link readInstanceSettingsForEdit} answers them.
  * A one-column field is replaced whole (a nested object included); the
  * fields of a group key are written one by one over what is stored. Each
  * value is validated against its schema first, and every touched key is
@@ -1137,30 +1126,24 @@ export async function updateInstanceSettings(
   const updated = await settingsWriteChain('instance', async () =>
     unitOfWork('main', 'Instance settings', ({ db }) => {
       const select = db.prepare(SELECT_PREFERENCES);
-      const stored = new Map(
-        (select.all(...PREFERENCE_KEY_LIST.params) as StoredSettingRow[]).map((row) => [row.key, row.value]),
-      );
+      const stored = select.all(...PREFERENCE_KEY_LIST.params) as StoredSettingRow[];
       const currentGroups: Partial<Record<PreferenceGroupKey, Partial<InstanceSettings>>> = {};
       for (const group of PREFERENCE_GROUP_KEYS) {
-        const raw = stored.get(group);
-        if (raw === undefined) continue;
-        try {
-          currentGroups[group] = readGroupFields(group, JSON.parse(raw));
-        } catch {
-          // Unreadable: the write starts the group afresh from the patch.
-          logger.warn('[InstanceSettings] A stored preference group is not valid JSON; rewriting it', { key: group });
-        }
+        // Nothing of an unreadable group is kept: the write starts it afresh from the patch.
+        const raw = stored.find((row) => row.key === group)?.value;
+        if (raw !== undefined) currentGroups[group] = readStoredGroup(group, raw);
       }
       let validated = ready;
       if (typeof change === 'function') {
-        validated = InstanceSettingsPatchSchema.parse(change(settingsToChange(stored))) as InstanceSettingsPatch;
+        validated = InstanceSettingsPatchSchema.parse(change(assembleInstanceSettings(stored, 'good-fields'))) as InstanceSettingsPatch;
         fields = Object.keys(validated);
       }
       const values = preferenceValuesOfPatch(validated ?? {}, currentGroups);
       const upsert = db.prepare(UPSERT_SETTING);
       for (const [key, value] of values) upsert.run(key, encodePreferenceValue(value));
       logger.debug('[InstanceSettings] Wrote instance settings', { keys: [...values.keys()] });
-      return assembleInstanceSettings(select.all(...PREFERENCE_KEY_LIST.params) as StoredSettingRow[]);
+      // The cards draw from this answer, so it is what they edit.
+      return assembleInstanceSettings(select.all(...PREFERENCE_KEY_LIST.params) as StoredSettingRow[], 'good-fields');
     }),
   );
   if (fields.length > 0) publishSettingsChanged(fields);
@@ -1170,6 +1153,7 @@ export async function updateInstanceSettings(
 export {
   INSTANCE_SETTING_KEYS,
   InstanceSettingsSchema,
+  MODEL_ROUTE_PREFERENCES,
   classOfInstanceSettingKey,
   defaultInstanceSettings,
 } from './keys';

@@ -49,7 +49,7 @@ import {
   postRunStartAnnouncement,
   type AutonomousRoomKind,
 } from './autonomous-room-announce';
-import { getInstanceSettingsOrThrow } from '@/lib/instance-settings';
+import { getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getErrorMessage } from '@/lib/error-utils';
 import { readFramesWith } from '@/lib/chat/frame-stream';
@@ -588,9 +588,9 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   //    budget and say that logging is on. A failure here or in the sums below
   //    holds the run as it stands. Thrown, it would fail the job, and the room
   //    would be paused as after a turn that could not be saved.
-  let chatSettings: Awaited<ReturnType<typeof getInstanceSettingsOrThrow>>;
+  let chatSettings: Awaited<ReturnType<typeof getInstanceSettings>>;
   try {
-    chatSettings = await getInstanceSettingsOrThrow({ require: ['autonomousRoomSettings'] });
+    chatSettings = await getInstanceSettings({ require: ['autonomousRoomSettings'] });
   } catch (error) {
     // Whether a daily budget applies is not known, so no room goes on.
     logger.error('Autonomous-room turn: the settings could not be read before the turn; pausing the room', {
@@ -1028,7 +1028,6 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
           foldProfile.modelName,
           userId,
           foldProfile,
-          chatSettings.cheapLLMSettings,
           availableProfiles,
           { awaitFold: true },
         );

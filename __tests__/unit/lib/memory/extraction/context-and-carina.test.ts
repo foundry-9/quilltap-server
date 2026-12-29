@@ -35,7 +35,7 @@ jest.mock('@/lib/memory/admission', () => {
 })
 
 jest.mock('@/lib/memory/settings', () => ({
-  resolveMemorySettings: jest.fn(),
+  readExtractionSettings: jest.fn(),
 }))
 
 jest.mock('@/lib/memory/time/calendar-refresh', () => ({
@@ -80,7 +80,7 @@ import { readError } from '@/__tests__/helpers/sqlite-fault'
 import { createCallGate } from '@/lib/utils/call-gate'
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
 import { admitCandidate } from '@/lib/memory/admission'
-import { resolveMemorySettings } from '@/lib/memory/settings'
+import { readExtractionSettings } from '@/lib/memory/settings'
 import {
   buildExtractionContext,
   memoryCursorStore,
@@ -179,12 +179,15 @@ function answerWith(raw: unknown) {
 
 beforeEach(() => {
   jest.clearAllMocks()
-  jest.mocked(resolveMemorySettings).mockResolvedValue({
-    extraction: {
-      limits: { enabled: false, maxPerHour: 20, softStartFraction: 0.7, softFloor: 0.7 },
-      mode: { otherPass: 'turn', perTurnOtherFloor: 0.75, foldCandidatesPerSubject: 3 },
+  jest.mocked(readExtractionSettings).mockImplementation((async () => ({
+    memory: {
+      extraction: {
+        limits: { enabled: false, maxPerHour: 20, softStartFraction: 0.7, softFloor: 0.7 },
+        mode: { otherPass: 'turn', perTurnOtherFloor: 0.75, foldCandidatesPerSubject: 3 },
+      },
     },
-  } as never)
+    preferences: await getInstanceSettings(),
+  })) as never)
   jest.mocked(admitCandidate).mockImplementation((async (candidate: MemoryCandidate) => ({
     action: { kind: 'insert' },
     memory: { id: `mem-${candidate.subject.holderId}` },
@@ -347,12 +350,15 @@ describe('the running summary is background only for a holder that may read it (
   })
 
   it('leaves the summary a fold just wrote out of the late joiner\'s fold OTHER prompt', async () => {
-    jest.mocked(resolveMemorySettings).mockResolvedValue({
-      extraction: {
-        limits: { enabled: false, maxPerHour: 20, softStartFraction: 0.7, softFloor: 0.7 },
-        mode: { otherPass: 'fold', perTurnOtherFloor: 0.75, foldCandidatesPerSubject: 3 },
+    jest.mocked(readExtractionSettings).mockImplementation((async () => ({
+      memory: {
+        extraction: {
+          limits: { enabled: false, maxPerHour: 20, softStartFraction: 0.7, softFloor: 0.7 },
+          mode: { otherPass: 'fold', perTurnOtherFloor: 0.75, foldCandidatesPerSubject: 3 },
+        },
       },
-    } as never)
+      preferences: await getInstanceSettings(),
+    })) as never)
     const rows = [PLAN, ...TURN_MESSAGES] as unknown as MessageEvent[]
     prime(chatWith({ contextSummary: null }), rows)
     const ctx = await buildExtractionContext('chat-1', 'u1', {

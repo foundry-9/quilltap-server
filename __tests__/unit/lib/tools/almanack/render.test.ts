@@ -14,6 +14,7 @@
 
 import { renderAlmanackMarkdown } from '@/lib/tools/almanack/render'
 import { ALMANACK_PHASES, ALMANACK_TITLE } from '@/lib/tools/almanack/phases'
+import { defaultFeatureConfig } from '@/lib/tools/almanack/phase3-ledgers'
 import { emptyWireRecords } from '@/lib/tools/almanack/phase6-wire-records'
 import type { AlmanackReportData } from '@/lib/tools/almanack/types'
 import { makeAlmanackFixture } from '@/__tests__/helpers/almanack/fixture'
@@ -24,6 +25,19 @@ import { makeAlmanackFixture } from '@/__tests__/helpers/almanack/fixture'
 // file is too late, because ICU has already cached the worker's default zone.
 
 describe('renderAlmanackMarkdown', () => {
+  it('says what could not be read of the preferences, and gives no default for it (S1.P15)', () => {
+    const report = makeAlmanackFixture()
+    report.featureConfig = defaultFeatureConfig()
+    report.themeInfo = { ...report.themeInfo, activeThemeId: null, colorMode: null }
+    report.wireRecords = { ...report.wireRecords, loggingEnabled: null, retentionDays: null }
+    const md = renderAlmanackMarkdown(report)
+    expect(md).toContain('The saved preferences could not be read')
+    expect(md).not.toContain('**On Duty**')
+    expect(md).toContain('- **Active Theme**: could not be read')
+    expect(md).toContain('- **Colour Mode**: could not be read')
+    expect(md).not.toContain('Logging is currently')
+  })
+
   it('renders the whole volume', () => {
     expect(renderAlmanackMarkdown(makeAlmanackFixture())).toMatchSnapshot()
   })

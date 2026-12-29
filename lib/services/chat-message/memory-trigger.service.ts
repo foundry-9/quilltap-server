@@ -123,7 +123,6 @@ export async function triggerContextSummaryCheck(
       options.modelName,
       options.userId,
       options.connectionProfile,
-      options.chatSettings.cheapLLMSettings!,
       availableProfiles
     ))
   } catch (error) {
@@ -170,7 +169,7 @@ export async function triggerChatDangerClassification(
     // on duty for this chat (Concierge enabled, chat Moderated, operator opted
     // in). Passing `chat` rules out a moderation-exempt chat type (Help Chat,
     // Brahma Console), so those surfaces are never enqueued either.
-    const chatSettings = await getInstanceSettings()
+    const chatSettings = await getInstanceSettings({ require: ['conciergeSettings'] })
     const conciergePolicy = resolveConciergeSettings(chatSettings, chat)
     if (!conciergePolicy.summaryClassification) {
       logger.debug('[DangerClassification] Summary classifier not on duty; skipping enqueue', {

@@ -7,6 +7,7 @@ import { INITIAL_FORM_DATA, templatePayload, templateToFormData, type RoleplayTe
 import { injectChatSettings, injectChatSettingsMutation } from '../../../data/chat-settings';
 import { injectRoleplayTemplates } from '../../../data/profiles';
 import { SettingsCard, type SettingsCardAction, type SettingsCardBadge } from '../../../ui/settings-card';
+import { WITH_CHAT_SETTINGS } from '../shared/chat-settings-card';
 import { CONTROLLED } from '../shared/controlled';
 import { fieldId } from '../shared/field-id';
 import { TemplateFormDialog } from './template-form-dialog';
@@ -20,7 +21,7 @@ import { QueryClient, injectMutation } from '@tanstack/angular-query';
 @Component({
   selector: 'qt-roleplay-templates-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CONTROLLED, SettingsCard, TemplateFormDialog, TemplatePreviewDialog],
+  imports: [CONTROLLED, SettingsCard, TemplateFormDialog, TemplatePreviewDialog, WITH_CHAT_SETTINGS],
   host: { class: 'block' },
   template: `
     @if (query.isLoading()) {
@@ -41,26 +42,30 @@ import { QueryClient, injectMutation } from '@tanstack/angular-query';
           <p class="qt-text-small mb-4">
             This template will be applied to all new chats by default. You can override it per-character or per-chat.
           </p>
-          <div class="flex flex-wrap items-end gap-3">
-            <div class="flex-1 min-w-[200px] max-w-md">
-              <label class="qt-label mb-1" [attr.for]="id">Template for New Chats</label>
-              <select
-                class="qt-select"
-                [id]="id"
-                [qtValue]="defaultId() ?? ''"
-                [disabled]="settings.saving()"
-                (qtValueChange)="chooseDefault($event || null)"
-              >
-                <option value="">None (no formatting template)</option>
-                @for (template of templates(); track template.id) {
-                  <option [value]="template.id">{{ template.name }}{{ template.isBuiltIn ? ' (Built-in)' : '' }}</option>
+          <qt-with-chat-settings>
+            <ng-template qtChatSettingsLoaded>
+              <div class="flex flex-wrap items-end gap-3">
+                <div class="flex-1 min-w-[200px] max-w-md">
+                  <label class="qt-label mb-1" [attr.for]="id">Template for New Chats</label>
+                  <select
+                    class="qt-select"
+                    [id]="id"
+                    [qtValue]="defaultId() ?? ''"
+                    [disabled]="settings.saving()"
+                    (qtValueChange)="chooseDefault($event || null)"
+                  >
+                    <option value="">None (no formatting template)</option>
+                    @for (template of templates(); track template.id) {
+                      <option [value]="template.id">{{ template.name }}{{ template.isBuiltIn ? ' (Built-in)' : '' }}</option>
+                    }
+                  </select>
+                </div>
+                @if (settings.saving()) {
+                  <span class="qt-text-small">Saving...</span>
                 }
-              </select>
-            </div>
-            @if (settings.saving()) {
-              <span class="qt-text-small">Saving...</span>
-            }
-          </div>
+              </div>
+            </ng-template>
+          </qt-with-chat-settings>
         </section>
 
         <section>

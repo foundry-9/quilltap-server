@@ -126,7 +126,7 @@ const handlePreviewAvatar = async (req: Request, { user, repos }: RequestContext
 
   // No chat: the global Concierge policy decides whether a refusal may fail
   // over; there is no Locked state to honour and nothing to announce.
-  const chatSettings = await getInstanceSettings();
+  const chatSettings = await getInstanceSettings({ require: ['conciergeSettings'] });
   const conciergePolicy = resolveConciergeSettings(chatSettings, null);
 
   // Portrait through the shared builder, so the preview shows what the profile

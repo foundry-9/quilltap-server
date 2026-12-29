@@ -24,7 +24,7 @@ jest.mock('@/lib/database/backends/sqlite/llm-logs-guard', () => ({
 }))
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
-  getInstanceSettingsOrThrow: jest.fn(),
+  getInstanceSettings: jest.fn(),
 }))
 jest.mock('@/lib/services/chat-message/orchestrator.service', () => ({ handleSendMessage: jest.fn() }))
 jest.mock('@/lib/chat/turn-manager', () => ({
@@ -46,7 +46,7 @@ jest.mock('@/lib/services/cost-estimation.service', () => ({
 import { getAutonomousRunId } from '@/lib/background-jobs/autonomous-run-context'
 import { handleAutonomousRoomTurn } from '@/lib/background-jobs/handlers/autonomous-room-turn'
 import { LLMLogsRepository } from '@/lib/database/repositories/llm-logs.repository'
-import { defaultInstanceSettings, getInstanceSettingsOrThrow } from '@/lib/instance-settings'
+import { defaultInstanceSettings, getInstanceSettings } from '@/lib/instance-settings'
 import {
   reconcileAutonomousRunsAtStartup,
   reconcileFailedAutonomousTurn,
@@ -113,7 +113,7 @@ beforeEach(async () => {
     runMilestonesAnnounced: 3,
     participants: [{ id: 'p1', characterId: 'c1', type: 'CHARACTER', status: 'active', controlledBy: 'llm' }],
   }
-  jest.mocked(getInstanceSettingsOrThrow).mockResolvedValue(defaultInstanceSettings())
+  jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings())
   useFakeRepositories({
     chats: {
       findById: async () => ({ ...room }) as never,

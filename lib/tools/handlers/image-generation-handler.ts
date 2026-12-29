@@ -67,7 +67,7 @@ import {
 } from '@/lib/image-gen/aesthetic';
 import { isImageGuidanceUnreadableError, readGuidance } from '@/lib/image-gen/guidance-error';
 import { appendKnownThings, loadImageAtlasView, personTerms, resolveAtlasImageReferences, resolveAtlasPlaceholders, type KnownThing } from '@/lib/atlas/image-reference';
-import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
+import { MODEL_ROUTE_PREFERENCES, getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
 import { applyParameterOverrides } from '@/lib/image-gen/parameter-overrides';
 import { describeImageFailure } from '@/lib/image-gen/failure-detail';
 import { lostPicturesNote, type ImageFailureKind, type ImageGenerationStage } from '@/lib/image-gen/generation-record';
@@ -1619,30 +1619,16 @@ async function runImageGenerationTool(
       return await runScenePictureGeneration(toolInput, imageProfile, context, tracker);
     }
 
-    // 4. Fetch user's chat settings for cheap LLM configuration
+    // 4. The settings: the Concierge's say who may paint this, and the
+    // background model's who words and checks the prompt, so no picture is
+    // made on a default in place of either. In a turn that fails the tool
+    // call, and the turn goes on.
     const repos = getRepositories();
-    let chatSettings: InstanceSettings | undefined;
-    try {
-      chatSettings = await getInstanceSettings();
-    } catch (error) {
-      logger.warn('[Image Generation] Failed to load chat settings, using defaults', {
-        errorMessage: getErrorMessage(error),
-      });
-    }
+    const chatSettings = await getInstanceSettings({ require: MODEL_ROUTE_PREFERENCES });
 
     // Fetch chat once so its Concierge state is honored everywhere downstream.
-    let chatForOverride: ChatMetadata | null = null;
-    if (context.chatId) {
-      try {
-        const fetched = await repos.chats.findById(context.chatId);
-        if (fetched) chatForOverride = fetched;
-      } catch (err) {
-        logger.warn('[Image Generation] Could not load chat for its Concierge state', {
-          chatId: context.chatId,
-          errorMessage: getErrorMessage(err),
-        });
-      }
-    }
+    // One that cannot be read is not taken for a Moderated chat: it may be Locked.
+    const chatForOverride: ChatMetadata | null = context.chatId ? await repos.chats.findById(context.chatId) : null;
 
     // How the pictures are filed for the chat (tags, the notice's credit and
     // whether it is posted), read before anything this call writes (#697).

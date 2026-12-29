@@ -61,7 +61,11 @@ jest.mock('@/lib/services/concierge-notifications/writer', () => ({
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { InvalidSettingError } from '@/lib/instance-settings/errors'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
+import { fakeRepositories } from '../../../helpers/fake-repositories'
+import { readError } from '../../../helpers/sqlite-fault'
 // The real registry, filled with made-up plugins below.
 import { providerRegistry } from '@/lib/plugins/provider-registry'
 
@@ -144,6 +148,37 @@ describe('a provider that needs a key', () => {
     expect(result.success).toBe(true)
     expect(painter.generateImage).toHaveBeenCalledWith(expect.anything(), 'sk-invented-1')
   })
+})
+
+it('draws nothing when the settings that say who may paint it cannot be read (S1.P15)', async () => {
+  const { painter } = wire(profileFor('ACME_PAINT', 'key-1'), { key_value: 'sk-invented-1' })
+  jest.mocked(getInstanceSettings).mockRejectedValue(readError('instance_settings'))
+  await expect(run()).resolves.toMatchObject({ success: false, code: 'UNKNOWN_ERROR' })
+  expect(painter.generateImage).not.toHaveBeenCalled()
+})
+
+it('draws nothing, and sends the prompt to no model, while the background model in the settings is damaged (S1.P15)', async () => {
+  const { painter } = wire(profileFor('ACME_PAINT', 'key-1'), { key_value: 'sk-invented-1' })
+  const sound = await getInstanceSettings()
+  jest.mocked(getInstanceSettings).mockImplementation((async (options?: { require?: string[] }) => {
+    if (options?.require?.includes('cheapLLMSettings')) throw new InvalidSettingError('cheapLLMSettings', 40, ['strategy'])
+    return sound
+  }) as never)
+  await expect(run()).resolves.toMatchObject({ success: false })
+  expect(painter.generateImage).not.toHaveBeenCalled()
+})
+
+it('draws nothing for a chat that cannot be read, which may be Locked (S1.P15)', async () => {
+  const { painter } = wire(profileFor('ACME_PAINT', 'key-1'), { key_value: 'sk-invented-1' })
+  const fake = fakeRepositories()
+  fake.failReads('chats', 'findById')
+  Object.assign(getRepositories(), { chats: fake.container.chats })
+  // The strict scope: a repository whose reads throw, as they all will.
+  const result = await withStrictRepositoryFailures(() => executeImageGenerationTool(
+    { prompt: 'a lighthouse at dusk' }, { userId: USER, profileId: PROFILE_ID, chatId: 'chat-1' },
+  ))
+  expect(result).toMatchObject({ success: false })
+  expect(painter.generateImage).not.toHaveBeenCalled()
 })
 
 describe('a provider no installed plugin answers to', () => {

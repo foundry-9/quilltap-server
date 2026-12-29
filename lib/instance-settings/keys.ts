@@ -166,6 +166,15 @@ export { InstanceSettingsSchema };
 export type { InstanceSettings };
 export type InstanceSettingsField = keyof InstanceSettings;
 
+/**
+ * What decides which model a chat's text goes to in work outside a turn: the
+ * background model, and whether the Concierge may send it to the uncensored
+ * desk. Such work names both in `getInstanceSettings({ require })`: a default
+ * in place of a damaged one may send the text to a provider that nobody chose,
+ * and the work can be done again once the setting is mended.
+ */
+export const MODEL_ROUTE_PREFERENCES = ['cheapLLMSettings', 'conciergeSettings'] as const satisfies readonly InstanceSettingsField[];
+
 /** A write to the instance settings: any subset of the flat fields. */
 export type InstanceSettingsPatch = Partial<InstanceSettings>;
 

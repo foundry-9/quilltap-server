@@ -79,7 +79,7 @@ export async function handleRecallReplay(
     asOf,
   });
 
-  const chatSettings = await getInstanceSettings();
+  const chatSettings = await getInstanceSettings({ require: ['cheapLLMSettings'] });
   const availableProfiles = await repos.connections.findAll();
   // Anchor on the first participant's profile when set, else any profile —
   // the cheap-LLM resolver only needs a fallback anchor.

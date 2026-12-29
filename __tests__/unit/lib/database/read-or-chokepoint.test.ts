@@ -66,6 +66,27 @@ defineFence({
   ],
 })
 
+/** `getInstanceSettings({ require: … })`: the caller has said that no default will do. */
+function requiresPreferences(call: ts.CallExpression): boolean {
+  const read = call.arguments[1]
+  return read !== undefined && nodesWhere(read, (node) =>
+    ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'getInstanceSettings' && node.arguments.length > 0,
+  ).length > 0
+}
+
+defineFence({
+  name: 'no readOr around preferences that are required',
+  door: 'either: `getInstanceSettings({ require })` alone, whose failure stops the caller, or `readOr` around `getInstanceSettings` with nothing required',
+  roots: ROOTS,
+  sees: [DOOR, 'lib/chat/opening/arrival.ts'],
+  find: (file) => callsIn(file).filter(requiresPreferences).map((call) => hit(file, call)),
+  catches: ["await readOr(null, () => getInstanceSettings({ require: ['conciergeSettings'] }), 'the picture goes on without them')"],
+  passes: [
+    "await readOr(null, getInstanceSettings, 'the title is kept without a new background')",
+    "await readOr(null, () => getInstanceSettings(), 'the title is kept without a new background')",
+  ],
+})
+
 defineFence({
   name: 'no readOr where the answer decides',
   door: 'a plain read, whose failure stops the job, the archive or the start-up step',

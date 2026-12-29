@@ -21,7 +21,7 @@
 import { BackgroundJob } from '@/lib/schemas/types';
 import { LLMLoggingSettingsSchema } from '@/lib/schemas/settings.types';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getCharacterLogSettings, getInstanceSettingsOrThrow } from '@/lib/instance-settings';
+import { getCharacterLogSettings, getInstanceSettings } from '@/lib/instance-settings';
 import { logger } from '@/lib/logger';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -36,7 +36,7 @@ export async function handleLLMLogCleanup(job: BackgroundJob): Promise<void> {
   const repos = getRepositories();
 
   try {
-    const chatSettings = await getInstanceSettingsOrThrow({ require: ['llmLoggingSettings'] });
+    const chatSettings = await getInstanceSettings({ require: ['llmLoggingSettings'] });
     const loggingEnabled = chatSettings.llmLoggingSettings?.enabled ?? LLM_LOGGING_DEFAULTS.enabled;
     const llmRetentionDays =
       chatSettings.llmLoggingSettings?.retentionDays ?? LLM_LOGGING_DEFAULTS.retentionDays;

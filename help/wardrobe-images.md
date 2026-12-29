@@ -72,6 +72,8 @@ With the checkbox **off**, nothing is drawn. A character that asks is told that 
 
 **I was charged for pictures I did not ask for.** Characters can only order pictures when **Portraits from the Wardrobe Tools** is on. Turn it off to stop that. Each picture is billed by the image provider.
 
+**No picture is drawn, and the error says that a record is damaged.** The saved Wardrobe Images settings may be damaged. The server log then names the setting `wardrobeImageSettings`. Quilltap does not fall back to the default image profile, because that may be at a provider you did not choose. Open the **Wardrobe Images** card, change either setting to save both, and check the other. Until then you can still draw a picture by picking an image profile for it. If the setting named is `conciergeSettings`, see [The Concierge](the-concierge.md).
+
 **The wrong artist drew a picture.** The setting is **The default image profile** unless you pick one. If the default profile changed, the artist changed with it. Pick a specific profile to stop that.
 
 ## In-Chat Navigation

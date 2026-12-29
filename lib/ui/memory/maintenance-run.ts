@@ -41,6 +41,7 @@ export const REPORT_SKIP_TEXT: Record<NonNullable<MaintenanceReport['skippedReas
 
 export const CONSOLIDATION_SKIP_TEXT: Record<NonNullable<ConsolidationReport['skippedReason']>, string> = {
   'no-llm': 'No model is available to do the consolidating. Name a connection profile, or configure the cheap LLM.',
+  'setting-damaged': 'The saved Cheap LLM or Concierge settings are damaged, so no model was trusted with the consolidating. In Settings, open Cheap LLM Settings under Connections and the Concierge’s cards under Moderation, change any one setting on each to save the rest, and try again.',
 }
 
 /** Whom a cluster of notes is about. */

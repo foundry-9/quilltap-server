@@ -14,6 +14,7 @@ import { defineFence, enclosingFunction, hitAt, type FenceFile, type Hit } from 
 import { kindOfMethod, nodesWhere, repositoryMethodCalled } from '../../helpers/repository-calls'
 
 const REPOSITORIES = 'lib/database/repositories'
+const SETTINGS = 'lib/instance-settings'
 const ROOTS = ['lib', 'server', 'migrations'] as const
 const BASE = `${REPOSITORIES}/base.repository.ts`
 
@@ -77,10 +78,10 @@ for (const kind of ['read', 'write', 'unknown'] as const) {
 // ─── Catches ─────────────────────────────────────────────────────────────────
 
 defineFence({
-  name: 'silent catches in the repositories',
+  name: 'silent catches in the repositories and the instance settings',
   door: '`safeQuery` for a read and `safeWrite` for a write, or a catch that throws',
-  roots: [REPOSITORIES],
-  sees: [BASE],
+  roots: [REPOSITORIES, SETTINGS],
+  sees: [BASE, `${SETTINGS}/index.ts`],
   find: (file) => nodesOf(file, /\bcatch\b/, (node) => ts.isCatchClause(node) && nodesWhere(node.block, ts.isThrowStatement).length === 0)
     .map((node) => hit(file, node)),
   baseline: BASELINE.silentCatches,

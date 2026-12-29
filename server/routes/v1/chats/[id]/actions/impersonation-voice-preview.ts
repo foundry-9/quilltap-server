@@ -98,7 +98,7 @@ export async function handleImpersonationVoicePreview(
   // restate what it would refuse. A refusal here is an ordinary preview
   // failure and never escalates on its own (bug 133's principle).
   if (shouldUseUncensoredRoute(chat)) {
-    const chatSettings = await getInstanceSettings();
+    const chatSettings = await getInstanceSettings({ require: ['conciergeSettings'] });
     const conciergePolicy = resolveConciergeSettings(chatSettings, chat);
     logger.debug('[Chats v1] Impersonation voice preview: Unmoderated chat, checking uncensored route', {
       chatId,

@@ -40,7 +40,8 @@ import {
 } from '@/lib/background-jobs/queue-service'
 import { ensureProcessorRunning } from '@/lib/background-jobs/processor'
 import { resolveChatExtractionProfileId } from '@/lib/memory/extraction'
-import { resolveMemorySettings } from '@/lib/memory/settings'
+import { readExtractionSettings } from '@/lib/memory/settings'
+import { InvalidSettingError } from '@/lib/instance-settings/errors'
 import { isAutonomousTurnAnchor, listExtractionTurns, type ExtractionTurnLocator } from './turn-transcript'
 import { liveSwipeVariantIds, withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { logger } from '@/lib/logger'
@@ -178,6 +179,24 @@ async function findSourcedMemoryIds(source: EditedMessageMemorySource): Promise<
   return ids
 }
 
+/**
+ * Whether a regenerate has a profile to run on. While the setting that would
+ * name it is damaged there is none to offer, and the rest of the report does
+ * not hang on it; the regenerate itself fails on the damage.
+ */
+async function hasExtractionProfile(chat: ChatMetadata): Promise<boolean> {
+  try {
+    return (await resolveChatExtractionProfileId(chat)) !== null
+  } catch (error) {
+    if (!(error instanceof InvalidSettingError)) throw error
+    logger.warn('[MessageEdit] The setting that names the extraction profile is damaged; no regenerate is offered', {
+      chatId: chat.id,
+      setting: error.key,
+    })
+    return false
+  }
+}
+
 /** Everything an edit of `target` would disturb. Reads only. */
 export async function assessMessageEditImpact(
   chat: ChatMetadata,
@@ -211,7 +230,7 @@ export async function assessMessageEditImpact(
   const source = locateMemorySource(messages, target, chat.chatType)
   const memoryCount = source ? (await findSourcedMemoryIds(source)).length : 0
   const canRegenerateMemories =
-    !!source && memoryCount > 0 && (await resolveChatExtractionProfileId(chat)) !== null
+    !!source && memoryCount > 0 && (await hasExtractionProfile(chat))
 
   const impact: MessageEditImpact = {
     seenByLlm: laterLlmCalls > 0 || laterCharacterLines > 0,
@@ -272,7 +291,7 @@ export async function regenerateEditedMessageMemories(
     return { memoriesRetired: 0, jobId: null }
   }
 
-  if (source.kind !== 'established-fact') await resolveMemorySettings()
+  if (source.kind !== 'established-fact') await readExtractionSettings()
 
   const memoryIds = await findSourcedMemoryIds(source)
   const report = memoryIds.length > 0

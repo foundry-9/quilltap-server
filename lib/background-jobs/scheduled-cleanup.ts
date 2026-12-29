@@ -7,7 +7,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getCharacterLogSettings, getInstanceSettingsOrThrow } from '@/lib/instance-settings';
+import { getCharacterLogSettings, getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user';
 import { enqueueLLMLogCleanup } from './queue-service';
 import { createIntervalScheduler } from './interval-scheduler';
@@ -73,7 +73,7 @@ export async function runScheduledCleanup(): Promise<{ usersProcessed: number; j
   moduleLogger.info('Starting scheduled LLM log cleanup');
 
   try {
-    const settings = await getInstanceSettingsOrThrow({ require: ['llmLoggingSettings'] });
+    const settings = await getInstanceSettings({ require: ['llmLoggingSettings'] });
     const characterLog = await getCharacterLogSettings();
 
     let usersProcessed = 0;

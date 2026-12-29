@@ -13,7 +13,7 @@
 
 import { getRepositories } from '@/lib/repositories/factory'
 import { getInstanceSettings } from '@/lib/instance-settings'
-import { resolveMemorySettings } from '@/lib/memory/settings'
+import { readExtractionSettings } from '@/lib/memory/settings'
 import { buildExtractionContext } from '@/lib/memory/extraction'
 import { summaryReaders } from '@/lib/chat/context/seat-reach'
 import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types'
@@ -38,7 +38,7 @@ jest.mock('@/lib/instance-settings', () => ({
 }))
 
 jest.mock('@/lib/memory/settings', () => ({
-  resolveMemorySettings: jest.fn(),
+  readExtractionSettings: jest.fn(),
 }))
 
 jest.mock('@/lib/memory/time/calendar-refresh', () => ({
@@ -195,12 +195,15 @@ function nameOf(transcript: TurnTranscript, characterId: string): string | undef
 
 beforeEach(() => {
   jest.clearAllMocks()
-  jest.mocked(resolveMemorySettings).mockResolvedValue({
-    extraction: {
-      limits: { enabled: false, maxPerHour: 20, softStartFraction: 0.7, softFloor: 0.7 },
-      mode: { otherPass: 'turn', perTurnOtherFloor: 0.75, foldCandidatesPerSubject: 3 },
+  jest.mocked(readExtractionSettings).mockImplementation((async () => ({
+    memory: {
+      extraction: {
+        limits: { enabled: false, maxPerHour: 20, softStartFraction: 0.7, softFloor: 0.7 },
+        mode: { otherPass: 'turn', perTurnOtherFloor: 0.75, foldCandidatesPerSubject: 3 },
+      },
     },
-  } as never)
+    preferences: await getInstanceSettings(),
+  })) as never)
 })
 
 describe('a turn spoken under a disguise that has since come off', () => {

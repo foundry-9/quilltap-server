@@ -14,11 +14,14 @@
  */
 
 import {
+  MODEL_ROUTE_PREFERENCES,
+  getInstanceSettings,
   getMemoryConsolidationSettings,
   getMemoryExtractionLimits,
   getMemoryExtractionModeSettings,
   getMemoryMaintenanceSettings,
   getMemoryRecallSettings,
+  type InstanceSettings,
 } from '@/lib/instance-settings'
 import type {
   MemoryConsolidationSettings,
@@ -83,12 +86,23 @@ function withCapFor(maintenance: MemoryMaintenanceSettings): ResolvedMemoryMaint
   return { ...maintenance, capFor: (characterId: string) => resolveMemoryCap(maintenance, characterId) }
 }
 
+/** Where each of {@link MODEL_ROUTE_PREFERENCES} is mended. */
+const MODEL_ROUTE_CARDS: Readonly<Record<string, { what: string; where: string } | undefined>> = {
+  cheapLLMSettings: { what: 'Cheap LLM', where: 'the Cheap LLM Settings card under Connections' },
+  conciergeSettings: { what: 'Concierge', where: 'the Concierge’s cards under Moderation' },
+}
+
 /**
- * What to tell a person whose rebuild of memories {@link resolveMemorySettings}
+ * What to tell a person whose rebuild of memories {@link readExtractionSettings}
  * refused over a damaged setting, or null when `error` is something else.
  */
 export function damagedMemorySettingRefusal(error: unknown): string | null {
   if (!(error instanceof InvalidSettingError)) return null
+  const card = MODEL_ROUTE_CARDS[error.key]
+  if (card) {
+    return `The saved ${card.what} settings are damaged, so Quilltap cannot tell which model may read this conversation again, and no memories were removed. `
+      + `Open ${card.where} in Settings, change any one of its settings to save the rest, look the others over, and try again.`
+  }
   return 'A saved memory setting is damaged, so nothing could write these memories again, and none were removed. '
     + 'Open the memory cards under Context & Memory in Settings, save the one that says so, and try again.'
 }
@@ -98,9 +112,7 @@ export function damagedMemorySettingRefusal(error: unknown): string | null {
  * instance-wide.
  *
  * @throws when any of the five documents cannot be read or is damaged: what is
- *   folded, archived and deleted goes by them, so none stands on a default.
- *   Every extraction job makes this read, so whatever removes memories for a
- *   job to write again makes it first
+ *   folded, archived and deleted goes by them, so none stands on a default
  */
 export async function resolveMemorySettings(): Promise<MemorySettings> {
   const [limits, mode, recall, consolidation, maintenance] = await Promise.all([
@@ -132,4 +144,28 @@ export async function resolveMemorySettings(): Promise<MemorySettings> {
       coldRetentionDays: consolidation.coldRetentionDays,
     },
   }
+}
+
+/** What an extraction job goes by. */
+export interface ExtractionSettings {
+  memory: MemorySettings
+  /** The preferences, with the ones that choose the model known to be sound. */
+  preferences: InstanceSettings
+}
+
+/**
+ * The settings every extraction job reads before its first call. Whatever
+ * removes memories for a job to write again makes this read first, so that
+ * nothing is removed while the job could not run.
+ *
+ * @throws RepositoryReadError when any of them cannot be read
+ * @throws InvalidSettingError when a memory setting, the background model's or
+ *   the Concierge's is damaged ({@link damagedMemorySettingRefusal} words it)
+ */
+export async function readExtractionSettings(): Promise<ExtractionSettings> {
+  const [memory, preferences] = await Promise.all([
+    resolveMemorySettings(),
+    getInstanceSettings({ require: MODEL_ROUTE_PREFERENCES }),
+  ])
+  return { memory, preferences }
 }

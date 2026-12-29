@@ -14,7 +14,7 @@ import { imageTransportingProviderNames } from '@/lib/plugins/provider-catalogue
 import { buildFallbackChain } from '@/lib/llm/fallback'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import { getErrorMessage } from '@/lib/error-utils'
-import { resolveVisionProfile, sendVisionRequest } from '@/lib/llm/vision-request'
+import { damagedVisionChoice, resolveVisionProfile, sendVisionRequest } from '@/lib/llm/vision-request'
 
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
@@ -489,7 +489,26 @@ export async function generateImageDescription(
   // Reading an image with a vision model is image work — it lights "Img" for
   // as long as the call takes, the same as generating one. The persisted-
   // description shortcut below returns fast enough not to register as a blip.
-  return trackActivity('image', () => runGenerateImageDescription(file, repos, userId, options))
+  return trackActivity('image', async () => {
+    try {
+      return await runGenerateImageDescription(file, repos, userId, options)
+    } catch (error) {
+      // A damaged choice of describer costs the picture its description, not
+      // the reply, the upload or the attachment it came with.
+      const reason = damagedVisionChoice(error)
+      if (!reason) throw error
+      logger.warn('[Image Fallback] The saved image description profile is damaged; no describer asked', {
+        fileId: file.id,
+        chatId: options.chatId ?? null,
+        error: getErrorMessage(error),
+      })
+      return {
+        type: 'unsupported',
+        error: reason,
+        processingMetadata: { originalFilename: file.filename, originalMimeType: file.mimeType },
+      }
+    }
+  })
 }
 
 async function runGenerateImageDescription(
