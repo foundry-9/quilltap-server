@@ -143,7 +143,7 @@ function installRepos() {
       addSubject: jest.fn(async () => true),
       setRefiledFromFolder: jest.fn(async () => true),
     },
-    projects: { findById: jest.fn(async () => null) },
+    projects: { findByIdRaw: jest.fn(async () => null) },
   });
   return addAliases;
 }
@@ -567,7 +567,8 @@ describe('the file fold — link meta for a backup made before 4.18 (refactor 4.
       docMountLinkAliases: { addAliases },
       docMountLinkMeta: metaRepo,
       docMountFileLinks: linksRepo(),
-      projects: { findById: jest.fn(async (id: string) => (id === PROJECT ? { id } : null)) },
+      // Here, though its store cannot be read: only the row says whether a project is here.
+      projects: { findByIdRaw: jest.fn(async (id: string) => (id === PROJECT ? { id } : null)) },
     });
     return metaRepo;
   }

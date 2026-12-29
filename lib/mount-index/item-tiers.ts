@@ -14,6 +14,7 @@
  */
 
 import { isUnreadableError } from '@/lib/database/repository-errors';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -48,6 +49,33 @@ export async function generalTierMounts(kind: ItemFamilyKind): Promise<{ mountPo
       error: getErrorMessage(error),
     });
     return { mountPointIds: [], unread: [{ mountPointId: GENERAL_ID_UNREAD, error: publicErrorMessage(error) }] };
+  }
+}
+
+/** What stands for the project tier in `unread` while the chat that names the project cannot be read. */
+export const CHAT_PROJECT_UNREAD = "the chat's project";
+
+/**
+ * A row that says which stores a tier has (the character's own, the chat's
+ * project). One that cannot be read is an unread source under `standsFor`, for
+ * the caller to join to {@link TierReads.unread}, and not a tier that is absent.
+ */
+export async function readTierRow<T>(
+  kind: ItemFamilyKind,
+  standsFor: string,
+  read: () => Promise<T | null>,
+): Promise<{ row: T | null; unread: UnreadMount[] }> {
+  try {
+    return { row: await withStrictRepositoryFailures(read), unread: [] };
+  } catch (error) {
+    if (!isUnreadableError(error)) throw error;
+    logger.warn('[ItemStore] Could not read which stores a tier has; it is unread', {
+      kind,
+      context: kind,
+      standsFor,
+      error: getErrorMessage(error),
+    });
+    return { row: null, unread: [{ mountPointId: standsFor, error: publicErrorMessage(error) }] };
   }
 }
 

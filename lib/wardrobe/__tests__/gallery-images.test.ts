@@ -25,6 +25,7 @@ jest.mock('@/lib/wardrobe/location', () => ({ resolveWardrobeLocation: jest.fn()
 
 import { listWardrobeGalleryImages, OWN_WARDROBE_LABEL } from '@/lib/wardrobe/gallery-images'
 import { loadWearablePool } from '@/lib/wardrobe/pool'
+import { fakeRepositories } from '../../../__tests__/helpers/fake-repositories'
 import { makeItemPictureRepos, type FakePicture } from '../../../__tests__/helpers/item-picture-repos'
 
 const mockLoadPool = loadWearablePool as jest.Mock
@@ -122,6 +123,19 @@ describe('listWardrobeGalleryImages', () => {
       url: '/api/v1/files/link-own',
       isCurrentItemImage: true,
     })
+  })
+
+  it('goes on without the mark on a picture named by a retired id when the aliases cannot be read', async () => {
+    const own = item('i-own', 'Velvet Coat', { scope: 'character', id: CHAR, name: '' }, { imageFileId: 'f-own' })
+    const hat = item('i-hat', 'Hat', { scope: 'character', id: CHAR, name: '' }, { imageFileId: 'link-hat' })
+    mockLoadPool.mockResolvedValue({ byId: new Map([[own.id, own], [hat.id, hat]]) })
+    const repos = makeRepos({ id: CHAR, name: 'Ada' }, [file('link-own', ['i-own']), file('link-hat', ['i-hat'])], { 'f-own': 'link-own' })
+    const broken = fakeRepositories()
+    broken.failReads('docMountLinkAliases', 'findLinkIdsByLegacyFileIds')
+    repos.docMountLinkAliases = broken.container.docMountLinkAliases
+
+    const { entries } = await listWardrobeGalleryImages(repos, CHAR)
+    expect(new Map(entries.map((e) => [e.fileId, e.isCurrentItemImage]))).toEqual(new Map([['link-own', false], ['link-hat', true]]))
   })
 
   it('shows a picture filed for two reachable items once', async () => {

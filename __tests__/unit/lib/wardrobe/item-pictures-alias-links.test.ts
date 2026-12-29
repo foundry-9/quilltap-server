@@ -51,6 +51,7 @@ import {
   setCurrentWardrobeItemImage,
   toWardrobeImageSummary,
 } from '@/lib/wardrobe/item-images'
+import { fakeRepositories } from '../../../helpers/fake-repositories'
 import { makeItemPictureRepos, type FakePicture } from '../../../helpers/item-picture-repos'
 import { createItemImages, type ItemImageLocation } from '@/lib/mount-index/item-family-images'
 import { createItemImagesRoute, type ItemImagesKind } from '@/lib/mount-index/item-images-route'
@@ -255,6 +256,16 @@ describe.each([
     await pictures.remove(repos, 'link-new')
     expect(await pictures.remove(repos, 'link-mid')).toBeNull()
     expect(pictures.writes()).toEqual([null])
+  })
+
+  it('deletes nothing when the older id the item holds cannot be looked up (5.1, S1.P23)', async () => {
+    const failing = fakeRepositories()
+    failing.failReads('docMountLinkAliases', 'findLinkIdsByLegacyFileIds')
+    repos.docMountLinkAliases.findLinkIdsByLegacyFileIds = failing.mocks.docMountLinkAliases.findLinkIdsByLegacyFileIds as never
+    const pictures = make('row-mid')
+    await expect(pictures.remove(repos, 'link-new')).rejects.toMatchObject({ code: 'READ_FAILED' })
+    expect(deleteWardrobeItemImageLink).not.toHaveBeenCalled()
+    expect(pictures.writes()).toEqual([])
   })
 
   it('leaves out a picture with neither a recorded link nor an alias, and refuses to make it current', async () => {

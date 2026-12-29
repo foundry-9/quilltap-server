@@ -39,6 +39,12 @@ function options(conflictStrategy: ImportOptions['conflictStrategy']): ImportOpt
   return { conflictStrategy, includeMemories: false, includeRelatedEntities: true }
 }
 
+/** {@link memoryRepo} for a store-backed kind: its row is read without the store too. */
+function memoryStoreBackedRepo<T extends { id: string }>(seed: T[] = []) {
+  const repo = memoryRepo(seed)
+  return { ...repo, findByIdRaw: jest.fn((id: string) => repo.findById(id)) }
+}
+
 /** A repository whose rows live in a map; create honours `{ id }`. */
 function memoryRepo<T extends { id: string }>(seed: T[] = []) {
   const rows = new Map(seed.map((row) => [row.id, row]))
@@ -221,7 +227,7 @@ describe('#195 — Duplicate maps to the created row', () => {
 
   it('roleplay templates and projects', async () => {
     const templates = memoryRepo([{ id: 't1', name: 'Mine', isBuiltIn: false }])
-    const projects = memoryRepo([{ id: 'pr1', name: 'Saga' }])
+    const projects = memoryStoreBackedRepo([{ id: 'pr1', name: 'Saga' }])
     const idMaps = createIdMappingState()
     await importRoleplayTemplates([{ id: 't1', name: 'Mine', systemPrompt: 's', tags: [] } as never], options('duplicate'), idMaps, { roleplayTemplates: templates } as never, [])
     await importProjects([{ id: 'pr1', name: 'Saga' } as never], options('duplicate'), idMaps, { projects } as never, [])
@@ -251,7 +257,7 @@ describe('#188 — Overwrite keeps the existing id', () => {
   it('updates tags, templates and projects in place', async () => {
     const tags = memoryRepo([{ id: 'tg', name: 'Old' }])
     const templates = memoryRepo([{ id: 't1', name: 'Mine', isBuiltIn: false }])
-    const projects = memoryRepo([{ id: 'pr1', name: 'Saga', officialMountPointId: 'store-1' }])
+    const projects = memoryStoreBackedRepo([{ id: 'pr1', name: 'Saga', officialMountPointId: 'store-1' }])
     const idMaps = createIdMappingState()
     await importTags([{ id: 'tg', name: 'New' } as never], options('overwrite'), idMaps, { tags } as never, [])
     await importRoleplayTemplates([{ id: 't1', name: 'Renamed', systemPrompt: 's', tags: [] } as never], options('overwrite'), idMaps, { roleplayTemplates: templates } as never, [])

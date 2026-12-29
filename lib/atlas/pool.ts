@@ -83,7 +83,7 @@ async function projectOrigin(
   let name = 'Project';
   if (projectId && repos.projects) {
     try {
-      name = (await repos.projects.findById(projectId))?.name || name;
+      name = (await repos.projects.findByIdRaw(projectId))?.name || name;
     } catch (error) {
       logger.warn('[AtlasPool] Project name lookup failed', {
         projectId,

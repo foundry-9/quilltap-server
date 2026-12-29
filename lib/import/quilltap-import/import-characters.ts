@@ -121,9 +121,10 @@ export async function importCharacters(
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
 
-  // Pre-fetch existing characters for name-based matching (cross-instance imports)
-  const existingCharacters = await repos.characters.findAll();
-  const existingByName = new Map<string, Character>();
+  // Pre-fetch existing characters for name-based matching (cross-instance
+  // imports). The rows: one whose vault cannot be read is here all the same.
+  const existingCharacters = await repos.characters.findAllRaw();
+  const existingByName = new Map<string, (typeof existingCharacters)[number]>();
   for (const char of existingCharacters) {
     existingByName.set(char.name.toLowerCase(), char);
   }
@@ -146,7 +147,7 @@ export async function importCharacters(
 
     const { id: _, userId: __, createdAt, updatedAt, ...charData } = character;
 
-    const outcome = await insertUnderPolicy<Character>({
+    const outcome = await insertUnderPolicy({
       kind: 'character',
       label: character.name,
       incomingId: character.id,
@@ -154,7 +155,7 @@ export async function importCharacters(
       preserveIds: options.preserveIds,
       // By id first (same-instance re-import), then by name (cross-instance).
       findExisting: async () => {
-        const byId = await repos.characters.findById(character.id);
+        const byId = await repos.characters.findByIdRaw(character.id);
         if (byId) return byId;
         const nameMatch = existingByName.get(character.name.toLowerCase()) ?? null;
         if (nameMatch) {

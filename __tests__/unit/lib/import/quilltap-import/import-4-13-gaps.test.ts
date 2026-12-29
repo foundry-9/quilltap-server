@@ -46,7 +46,7 @@ describe('groups-only bundle', () => {
     const userRepos = new Proxy({} as Record<string, unknown>, {
       get: (_t, prop: string) => {
         if (prop === 'groups') return repoStub({ create: jest.fn(async (_d: unknown, o?: { id?: string }) => ({ id: o?.id ?? 'g-new' })) })
-        if (prop === 'characters') return repoStub({ findById: jest.fn(async (id: string) => (id === LOCAL_CHARACTER ? { id } : null)) })
+        if (prop === 'characters') return repoStub({ findByIdRaw: jest.fn(async (id: string) => (id === LOCAL_CHARACTER ? { id } : null)) })
         if (prop === 'groupCharacterMembers') return repoStub({ addMember })
         if (prop === 'groupDocMountLinks') return repoStub({ link })
         return repoStub({ findAll: jest.fn(async () => []) })

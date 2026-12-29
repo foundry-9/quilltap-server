@@ -19,6 +19,7 @@
  * @module wardrobe/history/rollback
  */
 
+import { readOr } from '@/lib/database/repositories/read-or';
 import { logger } from '@/lib/logger';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { EquipSource } from '@/lib/database/repositories/wardrobe-wear.repository';
@@ -66,11 +67,8 @@ type RollbackRepos = Pick<RepositoryContainer, 'wardrobeHistory' | 'wardrobeWear
 const CONTEXT = 'wardrobe.history.rollback';
 
 async function characterName(repos: RollbackRepos, characterId: string): Promise<string> {
-  try {
-    return (await repos.characters.findByIdRaw(characterId))?.name || 'This character';
-  } catch {
-    return 'This character';
-  }
+  const row = await readOr(null, () => repos.characters.findByIdRaw(characterId), 'the refusal does not name the character');
+  return row?.name || 'This character';
 }
 
 /**

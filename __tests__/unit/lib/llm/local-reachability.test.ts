@@ -14,6 +14,8 @@ import { selectCheapLLMFromProfiles } from '@/lib/llm/cheap-llm-user-selection'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { ConnectionProfile } from '@/lib/schemas/types'
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { scanBundledLocalProviders } from '../../../helpers/bundled-local-providers'
 
 jest.mock('@/lib/plugins/provider-registry', () => ({
@@ -173,4 +175,18 @@ describe('the cheap-LLM ladder through a real caller', () => {
     await settle()
     expect(validate).not.toHaveBeenCalled()
   })
+})
+
+it('keeps no answer when the key could not be read, so the next call asks again (5.1, S1.P23)', async () => {
+  const guarded = profile('guarded', 'OLLAMA', { baseUrl: 'http://localhost:11434', apiKeyId: 'k2' })
+  validate.mockResolvedValue(true)
+  findKey.mockResolvedValue({ key_value: 'secret' })
+  expect(await refreshLocalReachability(guarded)).toBe(true)
+
+  const broken = fakeRepositories()
+  broken.failReads('connections', 'findApiKeyById')
+  jest.mocked(getRepositories).mockReturnValue(broken.container)
+  expect(await withStrictRepositoryFailures(() => refreshLocalReachability(guarded))).toBe(true)
+  expect(isLocalProfileReachable(guarded)).toBe(true)
+  expect(validate).toHaveBeenCalledTimes(1)
 })

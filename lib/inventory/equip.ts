@@ -128,14 +128,14 @@ function assertParticipant(chat: EquipChat, characterId: string): void {
 
 /**
  * Write one character's carried set in a chat — the one place this module
- * writes `chats.equippedInventory` — and tell the open Salon. `null` clears
- * the entry. The caller holds the chat's lock.
+ * writes `chats.equippedInventory` — and tell the open Salon. It replaces the
+ * set and never clears the entry first. The caller holds the chat's lock.
  */
 export async function writeCarriedSet(
   repos: Pick<RepositoryContainer, 'chats'>,
   chatId: string,
   characterId: string,
-  ids: readonly string[] | null,
+  ids: readonly string[],
 ): Promise<void> {
   await repos.chats.setEquippedInventory(chatId, characterId, ids);
   publishRealtime('chats', chatId);
@@ -235,6 +235,11 @@ interface EquipOptions {
    * it to find the defaults). Only for a caller inside the lock.
    */
   pool?: InventoryPool;
+  /**
+   * *Reset to defaults*: plan as if nothing were carried, so that the one write
+   * replaces the character's whole set. The caller has seen every tier read.
+   */
+  startOver?: boolean;
 }
 
 /**
@@ -350,8 +355,8 @@ async function equipUnserialized(
 ): Promise<EquipResult> {
   const chat = await freshChat(repos, staleChat);
   const pool = opts.pool ?? (await poolFor(repos, chat, characterId));
-  const current = readEquippedSet(chat, characterId, pool);
-  const held = heldForUnreadTiers(chat, characterId, pool);
+  const current = opts.startOver ? [] : readEquippedSet(chat, characterId, pool);
+  const held = opts.startOver ? [] : heldForUnreadTiers(chat, characterId, pool);
   const currentIds = new Set(current.map((item) => item.id));
   const carriedParents = new Set(current.map((item) => item.parentId).filter((id): id is string => !!id));
 

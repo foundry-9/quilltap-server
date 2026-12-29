@@ -23,6 +23,7 @@
  * @module lib/wardrobe/item-image-generation
  */
 
+import { isReadFailure } from '@/lib/database/repository-errors';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getProjectOfficialMountPointId } from '@/lib/image-gen/aesthetic';
@@ -50,7 +51,6 @@ import {
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { RouteAttempt } from '@/lib/schemas/chat.types';
 import type { Character } from '@/lib/schemas/character.types';
-import type { ChatMetadata } from '@/lib/schemas/types';
 import type { ImageProfile } from '@/lib/schemas/types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import { getInstanceSettings } from '@/lib/instance-settings';
@@ -143,8 +143,9 @@ async function resolveComponentLeaves(
 }
 
 /**
- * The wearer, for a character's own item. A read failure (a broken vault)
- * costs the figure, not the picture: the result is a catalogue shot.
+ * The wearer, for a character's own item. A broken vault costs the figure, not
+ * the picture: the result is a catalogue shot. A database that does not answer
+ * is thrown, for that is no reason to draw, and pay for, the lesser picture.
  */
 async function resolveOwner(
   repos: RepositoryContainer,
@@ -154,30 +155,10 @@ async function resolveOwner(
   try {
     return await repos.characters.findById(home.characterId);
   } catch (error) {
+    if (isReadFailure(error)) throw error;
     logger.warn('[WardrobeItemImage] Owner unreadable; falling back to a catalogue shot', {
       context: LOG_CONTEXT,
       characterId: home.characterId,
-      error: getErrorMessage(error),
-    });
-    return null;
-  }
-}
-
-/**
- * The chat a tool-queued picture belongs to. A failed read costs the chat's
- * Concierge state its snapshot only — the failover re-reads it by id at
- * refusal time.
- */
-async function loadChat(
-  repos: RepositoryContainer,
-  chatId: string,
-): Promise<ChatMetadata | null> {
-  try {
-    return await repos.chats.findById(chatId);
-  } catch (error) {
-    logger.warn('[WardrobeItemImage] Chat unreadable; the failover will re-read its Concierge state', {
-      context: LOG_CONTEXT,
-      chatId,
       error: getErrorMessage(error),
     });
     return null;
@@ -254,7 +235,8 @@ export async function generateWardrobeItemImage(
   });
 
   const chatId = args.chatId ?? null;
-  const chat = chatId ? await loadChat(repos, chatId) : null;
+  // Its Concierge state decides who is asked: a chat that cannot be read throws.
+  const chat = chatId ? await repos.chats.findById(chatId) : null;
   const chatSettings = await getInstanceSettings();
   const conciergePolicy = resolveConciergeSettings(chatSettings, chat);
   logger.debug('[WardrobeItemImage] Concierge policy resolved', {

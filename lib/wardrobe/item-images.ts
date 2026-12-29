@@ -30,6 +30,7 @@
  * @module lib/wardrobe/item-images
  */
 
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { logger } from '@/lib/logger';
 import {
   deleteWardrobeItemImageLink,
@@ -204,7 +205,8 @@ export function itemPictureOf(record: StoredFileRecord): ItemPicture | null {
  * reference itself when it is one of them, else (a retired `files.id` an item
  * written before 4.17 still holds) the link its row's alias names, when that
  * is one of them. References that name none of them are absent. One batched
- * alias read, for the references that are not already picture link ids.
+ * alias read, for the references that are not already picture link ids; it
+ * throws when it fails, because "names none of them" decides what becomes current.
  */
 export async function resolvePictureRefs(
   repos: Pick<RepositoryContainer, 'docMountLinkAliases'>,
@@ -219,7 +221,8 @@ export async function resolvePictureRefs(
   }
   if (retired.length > 0) {
     let throughAlias = 0;
-    for (const [ref, linkId] of await repos.docMountLinkAliases.findLinkIdsByLegacyFileIds(retired)) {
+    const aliases = await withStrictRepositoryFailures(() => repos.docMountLinkAliases.findLinkIdsByLegacyFileIds(retired));
+    for (const [ref, linkId] of aliases) {
       if (!pictureIds.has(linkId)) continue;
       out.set(ref, linkId);
       throughAlias++;
@@ -289,12 +292,16 @@ function newestFirst(a: ItemPicture, b: ItemPicture): number {
   return a.meta.createdAt < b.meta.createdAt ? 1 : a.meta.createdAt > b.meta.createdAt ? -1 : 0;
 }
 
-/** The item's pictures, newest first: the links filed for it whose meta says they are its pictures. */
+/**
+ * The item's pictures, newest first: the links filed for it whose meta says
+ * they are its pictures. Throws when they cannot be read: an empty list lets a
+ * move leave them behind and a delete promote none.
+ */
 export async function listWardrobeItemImages(
   repos: ItemPictureRepos,
   itemId: string,
 ): Promise<ItemPicture[]> {
-  const records = await findStoredFilesBySubject(itemId, repos);
+  const records = await withStrictRepositoryFailures(() => findStoredFilesBySubject(itemId, repos));
   const images = records
     .map(itemPictureOf)
     .filter((p): p is ItemPicture => !!p && p.meta.category === 'IMAGE');
@@ -589,11 +596,10 @@ export async function deleteWardrobeItemImage(
   const target = await findPictureByRef(repos, images, fileId);
   if (!target) throw new ForeignWardrobeImageError(home.item.id, fileId);
 
-  // Refuse a tombstone before touching anything.
+  // Refuse a tombstone, and settle what will be current, before touching anything.
   await home.resolveMount();
-  await removeImageFile(home.item.id, target);
-
   const { current, changed } = await currentAfterRemoval(repos, images, target, home.item.imageFileId ?? null);
+  await removeImageFile(home.item.id, target);
   if (changed) await home.update({ imageFileId: current });
 
   logger.info('[WardrobeImages] Deleted wardrobe item image', {
@@ -677,6 +683,10 @@ export async function cleanupItemImages(
  * Pictures are carried oldest first: each destination link's meta is stamped
  * as it is written, so the newest picture stays the newest.
  *
+ * What the pictures are, and what they are filed for, is read before the first
+ * write, and a read that fails throws there: the transfer then stops with the
+ * source whole.
+ *
  * Either way the returned map takes each picture's old ids (its link, and any
  * retired `files.id` whose alias names that link) to the destination link it
  * now lives at, so the landed item's `imageFileId` names its picture by its link
@@ -697,10 +707,17 @@ export async function carryItemImages(
   const fileIdMap = new Map<string, string>();
   const pendingMove: PendingImageMove = { repoints: [] };
   const images = [...(await listWardrobeItemImages(repos, args.sourceItemId))].reverse();
+  const linkIds = images.map((p) => p.linkId);
   // A move keeps each link's subjects as they are; a copy is filed for the new item.
-  const subjectsByLink = args.mode === 'move' && images.length > 0
-    ? await repos.docMountLinkMeta.findSubjectsByLinkIds(images.map((p) => p.linkId))
-    : new Map<string, string[]>();
+  // The retired `files.id`s are those whose alias names the picture: an item
+  // written before 4.17 that still names it by one is mapped through it.
+  const { subjectsByLink, retiredIdsByLink } = await withStrictRepositoryFailures(async () => ({
+    subjectsByLink: args.mode === 'move' && linkIds.length > 0
+      ? await repos.docMountLinkMeta.findSubjectsByLinkIds(linkIds)
+      : new Map<string, string[]>(),
+    retiredIdsByLink: new Map(await Promise.all(linkIds.map(async (linkId) =>
+      [linkId, await repos.docMountLinkAliases.findLegacyFileIdsByLinkId(linkId)] as const))),
+  }));
 
   for (const picture of images) {
     const { link, meta } = picture;
@@ -713,10 +730,6 @@ export async function carryItemImages(
       });
       continue;
     }
-    // The retired `files.id`s whose alias names the picture: an item written
-    // before 4.17 that still names it by one is mapped through it.
-    const retiredIds = await repos.docMountLinkAliases.findLegacyFileIdsByLinkId(picture.linkId);
-
     // The destination link takes the picture's meta with its bytes (refactor
     // 4.17 Phase 7).
     const carried: LinkMetaWrite = args.mode === 'move'
@@ -736,7 +749,7 @@ export async function carryItemImages(
 
     // The landed item references this picture by its destination link.
     fileIdMap.set(picture.linkId, written.linkId);
-    for (const retiredId of retiredIds) fileIdMap.set(retiredId, written.linkId);
+    for (const retiredId of retiredIdsByLink.get(picture.linkId) ?? []) fileIdMap.set(retiredId, written.linkId);
 
     if (args.mode === 'move') {
       pendingMove.repoints.push({

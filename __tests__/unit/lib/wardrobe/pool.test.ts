@@ -14,9 +14,11 @@
  * deleted `findWearablePoolForCharacter` / `findArchetypes*` repository reads.)
  */
 
-jest.mock('@/lib/logger', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}));
+jest.mock('@/lib/logger', () => {
+  const logger: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+  logger.child = () => logger
+  return { logger }
+});
 
 jest.mock('@/lib/wardrobe/vault-sync', () => ({
   getOverlaidWardrobeItems: jest.fn(),
@@ -64,6 +66,7 @@ const { rosterGatedProjectId } = require('@/lib/projects/roster-access');
 
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import { readError } from '@/__tests__/helpers/sqlite-fault';
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories';
 import type { WardrobeItemWithOrigin, WardrobeOrigin } from '@/lib/wardrobe/wardrobe-container';
 
 const mockOverlay = getOverlaidWardrobeItems as jest.Mock;
@@ -368,7 +371,7 @@ describe('loadWearablePool — project tier', () => {
     repos.chats.findById.mockResolvedValue({ id: 'chat-1', projectId: 'proj-1' });
     mockRoster.mockResolvedValue(undefined);
 
-    expect(await resolveProjectTierForChat(repos as never, 'chat-1', CHAR_ID)).toEqual([]);
+    expect((await resolveProjectTierForChat(repos as never, 'chat-1', CHAR_ID)).mountPointIds).toEqual([]);
     expect(mockProjectMounts).not.toHaveBeenCalled();
   });
 
@@ -377,8 +380,19 @@ describe('loadWearablePool — project tier', () => {
     mockRoster.mockResolvedValue(undefined);
     mockProjectMounts.mockResolvedValue(['mp-1']);
 
-    expect(await resolveProjectTierForChat(repos as never, 'chat-1', CHAR_ID, { operator: true })).toEqual(['mp-1']);
+    expect((await resolveProjectTierForChat(repos as never, 'chat-1', CHAR_ID, { operator: true })).mountPointIds).toEqual(['mp-1']);
     expect(mockRoster).not.toHaveBeenCalled();
+  });
+
+  it('counts the project tier as unread when the chat that names the project cannot be read (5.1, S1.P23)', async () => {
+    const broken = fakeRepositories();
+    broken.failReads('chats', 'findById');
+    repos.chats = broken.mocks.chats as never;
+
+    const pool = await load(undefined, { chatId: 'chat-1' });
+
+    expect(pool.tiers.projectMountPointIds).toEqual([]);
+    expect(pool.unread).toEqual([expect.objectContaining({ mountPointId: "the chat's project" })]);
   });
 
   it('an explicit (even empty) project tier skips the chat lookup', async () => {
@@ -389,7 +403,7 @@ describe('loadWearablePool — project tier', () => {
 
 describe('resolveOperatorProjectTier — the browser\'s project tier', () => {
   it('an explicit project wins: its stores in order, tagged with the project', async () => {
-    repos.projects.findById = jest.fn().mockResolvedValue({ id: 'proj-1', name: 'Blandings' });
+    repos.projects.findByIdRaw = jest.fn().mockResolvedValue({ id: 'proj-1', name: 'Blandings' });
     mockProjectMounts.mockResolvedValue(['mp-official', 'mp-linked']);
 
     const tier = await resolveOperatorProjectTier(repos as never, { projectId: 'proj-1', chatId: 'chat-1' });
@@ -403,7 +417,7 @@ describe('resolveOperatorProjectTier — the browser\'s project tier', () => {
   });
 
   it("otherwise the chat's project, with no roster gate (the operator is looking)", async () => {
-    repos.projects.findById = jest.fn().mockResolvedValue({ id: 'proj-1', name: 'Blandings' });
+    repos.projects.findByIdRaw = jest.fn().mockResolvedValue({ id: 'proj-1', name: 'Blandings' });
     repos.chats.findById.mockResolvedValue({ id: 'chat-1', projectId: 'proj-1' });
     mockRoster.mockResolvedValue(undefined);
     mockProjectMounts.mockResolvedValue(['mp-1']);
@@ -421,12 +435,12 @@ describe('resolveOperatorProjectTier — the browser\'s project tier', () => {
       mountPointIds: [],
       origin: undefined,
     });
-    repos.chats.findById.mockRejectedValue(new Error('locked'));
+    repos.chats.findById.mockRejectedValue(readError('chats'));
     expect((await resolveOperatorProjectTier(repos as never, { chatId: 'chat-1' })).mountPointIds).toEqual([]);
   });
 
   it('a failed name lookup still answers the tier, named "Project"', async () => {
-    repos.projects.findById = jest.fn().mockRejectedValue(new Error('locked'));
+    repos.projects.findByIdRaw = jest.fn().mockRejectedValue(new Error('locked'));
     mockProjectMounts.mockResolvedValue(['mp-1']);
 
     const tier = await resolveOperatorProjectTier(repos as never, { projectId: 'proj-1' });

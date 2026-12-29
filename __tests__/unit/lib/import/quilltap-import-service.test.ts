@@ -84,6 +84,8 @@ describe('quilltap-import-service', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(mockGlobalRepos, mockUserRepos));
+    // Whether a character is here is asked of its row.
+    mockGlobalRepos.characters.findByIdRaw.mockImplementation((id) => mockUserRepos.characters.findById(id as string));
 
     // Configure default create behavior to return input with generated ID
     configureCreate(mockUserRepos.characters.create);

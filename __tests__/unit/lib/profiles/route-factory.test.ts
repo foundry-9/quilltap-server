@@ -613,7 +613,7 @@ beforeAll(async () => {
   mockRepos.imageProfiles = images
   mockRepos.embeddingProfiles = embeddings
   mockRepos.tags = tags
-  mockRepos.characters = { findById: async (id: string) => (id === CHARACTER_ID ? { id, tags: [...characterTags] } : null) }
+  mockRepos.characters = { findByIdRaw: async (id: string) => (id === CHARACTER_ID ? { id, tags: [...characterTags] } : null) }
   mockRepos.tfidfVocabularies = {
     findByProfileId: async () => ({ vocabularySize: 1200, avgDocLength: 42.5, includeBigrams: true, fittedAt: '2026-02-03T04:05:06.000Z', extra: 'not served' }),
   }

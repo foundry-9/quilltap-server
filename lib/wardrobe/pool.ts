@@ -28,7 +28,7 @@ import { rosterGatedProjectId } from '@/lib/projects/roster-access';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import { matchWearableTitle } from '@/lib/wardrobe/wearable-ref';
-import { generalTierMounts, readTiers, shadowLayers, type TierSpec, type UnreadMount } from '@/lib/mount-index/item-tiers';
+import { CHAT_PROJECT_UNREAD, generalTierMounts, readTierRow, readTiers, shadowLayers, type TierSpec, type UnreadMount } from '@/lib/mount-index/item-tiers';
 import {
   GENERAL_WARDROBE_ORIGIN,
   type WardrobeItemWithOrigin,
@@ -166,38 +166,30 @@ export function createSharedTierLoader(
   };
 }
 
-/** The project a chat belongs to, or null (no chat, no project, or a failed lookup). */
+/** The project a chat belongs to: null for no chat or no project, and `unread` when the chat cannot be read. */
 async function projectIdOfChat(
   repos: Pick<RepositoryContainer, 'chats'>,
   chatId: string,
-): Promise<string | null> {
-  try {
-    const chat = await repos.chats.findById(chatId);
-    return chat?.projectId ?? null;
-  } catch (error) {
-    logger.warn('[WearablePool] Project lookup for chat failed', {
-      chatId,
-      context: 'wardrobe',
-      error: getErrorMessage(error),
-    });
-    return null;
-  }
+): Promise<{ projectId: string | null; unread: UnreadMount[] }> {
+  const { row, unread } = await readTierRow('wardrobe', CHAT_PROJECT_UNREAD, () => repos.chats.findById(chatId));
+  return { projectId: row?.projectId ?? null, unread };
 }
 
 /**
  * The chat's project stores as this character may see them: none when the
  * chat has no project, or (unless `operator`) when the character is off the
- * project's roster (`lib/projects/roster-access.ts`). Fails soft to `[]`.
+ * project's roster (`lib/projects/roster-access.ts`). Fails soft to no stores,
+ * with the tier in `unread` when the chat cannot be read.
  */
 export async function resolveProjectTierForChat(
   repos: Pick<RepositoryContainer, 'chats'>,
   chatId: string | null | undefined,
   characterId: string | null | undefined,
   options: { operator?: boolean } = {},
-): Promise<string[]> {
-  if (!chatId) return [];
-  const projectId = await projectIdOfChat(repos, chatId);
-  if (!projectId) return [];
+): Promise<{ mountPointIds: string[]; unread: UnreadMount[] }> {
+  if (!chatId) return { mountPointIds: [], unread: [] };
+  const { projectId, unread } = await projectIdOfChat(repos, chatId);
+  if (!projectId) return { mountPointIds: [], unread };
   const gated = options.operator ? projectId : await rosterGatedProjectId(projectId, characterId);
   if (!gated) {
     logger.debug('[WearablePool] Character off project roster — project wardrobe withheld', {
@@ -206,9 +198,9 @@ export async function resolveProjectTierForChat(
       characterId,
       context: 'wardrobe',
     });
-    return [];
+    return { mountPointIds: [], unread };
   }
-  return resolveProjectMountPointIds(gated);
+  return { mountPointIds: await resolveProjectMountPointIds(gated), unread };
 }
 
 /** The project tier the operator is looking through, resolved once. */
@@ -233,11 +225,11 @@ export async function resolveOperatorProjectTier(
   repos: Pick<RepositoryContainer, 'chats' | 'projects'>,
   context: { projectId?: string | null; chatId?: string | null },
 ): Promise<OperatorProjectTier> {
-  const projectId = context.projectId || (context.chatId ? await projectIdOfChat(repos, context.chatId) : null);
+  const projectId = context.projectId || (context.chatId ? (await projectIdOfChat(repos, context.chatId)).projectId : null);
   if (!projectId) return { projectId: null, mountPointIds: [], origin: undefined };
   const projectName = async (): Promise<string> => {
     try {
-      return (await repos.projects.findById(projectId))?.name || 'Project';
+      return (await repos.projects.findByIdRaw(projectId))?.name || 'Project';
     } catch (error) {
       logger.warn('[WearablePool] Project name lookup failed', {
         projectId,
@@ -339,10 +331,11 @@ export async function loadWearablePool(
   projectMountPointIds?: readonly string[],
   opts: LoadWearablePoolOptions = {},
 ): Promise<WearablePool> {
-  const projectIds =
+  const projectTier =
     projectMountPointIds !== undefined
-      ? Array.from(projectMountPointIds)
+      ? { mountPointIds: Array.from(projectMountPointIds), unread: [] }
       : await resolveProjectTierForChat(repos, opts.chatId, characterId, { operator: opts.operator });
+  const projectIds = projectTier.mountPointIds;
 
   const [groups, shared] = await Promise.all([
     groupMountsFor(characterId),
@@ -365,7 +358,7 @@ export async function loadWearablePool(
     ? opts.ownItems.map((item) => ({ ...item, characterId, origin: ownOrigin }))
     : read.layers[0];
   const group = read.layers[1];
-  const unread = [...read.unread, ...(shared.unread ?? [])];
+  const unread = [...projectTier.unread, ...read.unread, ...(shared.unread ?? [])];
 
   const pool = buildWearablePool(
     characterId,

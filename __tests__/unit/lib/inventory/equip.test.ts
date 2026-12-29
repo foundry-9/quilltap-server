@@ -50,6 +50,9 @@ import { readEquippedSet } from '@/lib/inventory/equipped-set'
 import { InventoryCapExceededError, InventoryNotEquippableError } from '@/lib/inventory/errors'
 import type { InventoryCreateBody } from '@/lib/schemas/inventory.types'
 import { PROJECT_MP } from '@/__tests__/helpers/inventory-fake-store'
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
+import { sqliteError } from '@/__tests__/helpers/sqlite-fault'
+import { strictRepositoryFailuresActive } from '@/lib/database/repositories/strict-failures'
 
 const repos = () => getFakeRepos() as never
 const CTX = { userId: 'user-1', provenance: 'operator' as const, announce: true }
@@ -117,6 +120,66 @@ describe('an unread tier (#186)', () => {
     expect(carried('chat-1', 'c-viv')).toEqual(expect.arrayContaining([lantern.id, knife.id]))
     await unequipItems(repos(), chat, 'c-viv', [knife.id], CTX)
     expect(carried('chat-1', 'c-viv')).toEqual([lantern.id])
+  })
+
+  it("an equip while the character's own row cannot be read keeps what was carried from their vault", async () => {
+    const project = await loc('project', 'project-1')
+    const lantern = await createInventoryItem(repos(), project, body({ name: 'lantern' }))
+    const viv = await loc('character', 'c-viv')
+    const knife = await createInventoryItem(repos(), viv, body({ name: 'knife' }))
+    const chat = addChat('chat-1', ['c-viv'])
+    await equipItems(repos(), chat, 'c-viv', [knife.id], CTX)
+
+    const broken = fakeRepositories()
+    broken.failReads('characters', 'findByIdRaw')
+    const container = getFakeRepos() as any
+    const unreadable = { ...container, characters: { ...container.characters, findByIdRaw: broken.mocks.characters.findByIdRaw } }
+    await equipItems(unreadable, chat, 'c-viv', [lantern.id], CTX)
+    expect(carried('chat-1', 'c-viv')).toEqual(expect.arrayContaining([knife.id, lantern.id]))
+  })
+
+  /** The repositories while the character's own row cannot be read. */
+  const withoutOwnRow = () => {
+    const broken = fakeRepositories()
+    broken.failReads('characters', 'findByIdRaw')
+    const container = getFakeRepos() as any
+    return { ...container, characters: { ...container.characters, findByIdRaw: broken.mocks.characters.findByIdRaw } }
+  }
+
+  it('Reset to defaults refuses, and what is carried stays', async () => {
+    const viv = await loc('character', 'c-viv')
+    const ring = await createInventoryItem(repos(), viv, body({ name: 'signet ring', equippedByDefault: true }))
+    const knife = await createInventoryItem(repos(), viv, body({ name: 'knife' }))
+    const chat = addChat('chat-1', ['c-viv'])
+    await equipItems(repos(), chat, 'c-viv', [ring.id, knife.id], CTX)
+    const before = carried('chat-1', 'c-viv')
+
+    await expect(resetInventoryToDefaults(withoutOwnRow(), chat, 'c-viv', 'user-1')).rejects.toMatchObject({ code: 'READ_FAILED' })
+    expect(carried('chat-1', 'c-viv')).toEqual(before)
+    await resetInventoryToDefaults(repos(), chat, 'c-viv', 'user-1')
+    expect(carried('chat-1', 'c-viv')).toEqual([ring.id])
+  })
+
+  it('an arrival that finds no defaults records nothing, so that the next one gives them', async () => {
+    const viv = await loc('character', 'c-viv')
+    const ring = await createInventoryItem(repos(), viv, body({ name: 'signet ring', equippedByDefault: true }))
+    addChat('chat-1', ['c-viv'])
+    await applyInventoryDefaults(withoutOwnRow(), 'chat-1', ['c-viv'], { source: 'chat-start', userId: 'user-1' })
+    expect(carried('chat-1', 'c-viv')).toBeUndefined()
+    await applyInventoryDefaults(repos(), 'chat-1', ['c-viv'], { source: 'participant-added', userId: 'user-1' })
+    expect(carried('chat-1', 'c-viv')).toEqual([ring.id])
+  })
+
+  it("the project of a chat that cannot be read is an unread tier", async () => {
+    addChat('chat-1', ['c-viv'])
+    const broken = fakeRepositories()
+    broken.failReads('chats', 'findById')
+    const container = getFakeRepos() as any
+    const unreadable = { ...container, chats: { ...container.chats, findById: broken.mocks.chats.findById } }
+    const pool = await loadInventoryPool(unreadable, { characterId: 'c-viv', chatId: 'chat-1' })
+    expect(pool.unreadMounts).toHaveLength(1)
+    // A chat that is not there has no project, and that is an answer.
+    expect((await loadInventoryPool(repos(), { characterId: 'c-viv', chatId: 'gone' })).unreadMounts).toEqual([])
   })
 
   it('with every tier read, an id that resolves nowhere is still pruned', async () => {
@@ -209,24 +272,73 @@ describe('arrival', () => {
     expect(carried('chat-1', 'c-viv')).toEqual([ring.id])
   })
 
+  /** Vivienne carries a lantern, and has a ring that Reset to defaults would give her instead. */
+  const carryingALantern = async () => {
+    await signetRing()
+    const lantern = await createInventoryItem(repos(), await loc('character', 'c-viv'), body({ name: 'lantern' }))
+    const chat = addChat('chat-1', ['c-viv'])
+    await equipItems(repos(), chat, 'c-viv', [lantern.id], CTX)
+    const { chats } = getFakeRepos() as unknown as { chats: { setEquippedInventory: jest.Mock; findById: jest.Mock } }
+    return { chat, lantern, chats, write: chats.setEquippedInventory.getMockImplementation() as (...args: unknown[]) => Promise<boolean> }
+  }
+
+  it('Reset to defaults that cannot write the defaults fails, and what was carried stays', async () => {
+    const { chat, lantern, chats, write } = await carryingALantern()
+    // As the repository answers a write that the database did not do: false, and an error in the strict scope.
+    chats.setEquippedInventory.mockImplementation(async (chatId, characterId, ids) => {
+      if (ids === null) return write(chatId, characterId, ids)
+      if (strictRepositoryFailuresActive()) throw sqliteError('SQLITE_IOERR')
+      return false
+    })
+    try {
+      await expect(resetInventoryToDefaults(repos(), chat, 'c-viv', 'user-1')).rejects.toMatchObject({ code: 'SQLITE_IOERR' })
+    } finally {
+      chats.setEquippedInventory.mockImplementation(write)
+    }
+    expect(carried('chat-1', 'c-viv')).toEqual([lantern.id])
+  })
+
+  it('Reset to defaults that cannot read the chat under its lock fails, and what was carried stays', async () => {
+    const { chat, lantern } = await carryingALantern()
+    const broken = fakeRepositories()
+    broken.failReads('chats', 'findById')
+    const container = getFakeRepos() as any
+    const unreadable = { ...container, chats: { ...container.chats, findById: broken.mocks.chats.findById } }
+    await expect(resetInventoryToDefaults(unreadable, chat, 'c-viv', 'user-1')).rejects.toMatchObject({ code: 'READ_FAILED' })
+    expect(carried('chat-1', 'c-viv')).toEqual([lantern.id])
+  })
+
+  it('Reset to defaults replaces the set in one write, and with nothing when there are no defaults', async () => {
+    const { chat, chats } = await carryingALantern()
+    chats.setEquippedInventory.mockClear()
+    const [given] = await resetInventoryToDefaults(repos(), chat, 'c-viv', 'user-1')
+    expect(carried('chat-1', 'c-viv')).toEqual([given])
+    expect(chats.setEquippedInventory).toHaveBeenCalledTimes(1)
+
+    addCharacter('c-tom', 'Tobiah')
+    const kettle = await createInventoryItem(repos(), await loc('character', 'c-tom'), body({ name: 'kettle' }))
+    const other = addChat('chat-2', ['c-tom'], null)
+    await equipItems(repos(), other, 'c-tom', [kettle.id], CTX)
+    expect(await resetInventoryToDefaults(repos(), other, 'c-tom', 'user-1')).toEqual([])
+    expect(carried('chat-2', 'c-tom')).toEqual([])
+  })
+
   it('Reset to defaults holds the chat lock: an equip sent at the same moment is never rewound', async () => {
     const viv = await loc('character', 'c-viv')
     const lantern = await createInventoryItem(repos(), viv, body({ name: 'lantern' }))
     const chat = addChat('chat-1', ['c-viv'])
-    // No defaults, so the reset ends with its own empty write — the one that
-    // used to land after a concurrent equip and wipe it. The equip is sent the
-    // moment the reset clears the entry, and given time to finish if nothing
-    // holds it back.
+    // No defaults, so the reset writes an empty set. The equip is sent just
+    // before that write, and given time to finish if nothing holds it back: the
+    // write would then wipe it.
     const setEquipped = (getFakeRepos() as unknown as { chats: { setEquippedInventory: jest.Mock } }).chats.setEquippedInventory
     const original = setEquipped.getMockImplementation() as (...args: unknown[]) => Promise<boolean>
     let equipping: Promise<unknown> | null = null
     setEquipped.mockImplementation(async (...args: unknown[]) => {
-      const result = await original(...args)
-      if (args[2] === null && !equipping) {
+      if (!equipping) {
         equipping = equipItems(repos(), chat, 'c-viv', [lantern.id], CTX)
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
-      return result
+      return original(...args)
     })
     try {
       await resetInventoryToDefaults(repos(), chat, 'c-viv', 'user-1')

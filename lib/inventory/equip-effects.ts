@@ -26,6 +26,7 @@
  * @module lib/inventory/equip-effects
  */
 
+import { withRepositoryFallbacks } from '@/lib/database/repositories/strict-failures';
 import { logger } from '@/lib/logger';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
@@ -163,9 +164,9 @@ export async function notifyInventoryChanged(
   }
   try {
     if (ctx.announce) {
-      const character = await repos.characters.findById(characterId);
       const seatNames = await seatNamesInForce(repos, chat, [characterId, change.given?.toCharacterId]);
-      const giverName = seatNames.get(characterId) ?? character?.name ?? 'Someone';
+      // The name is on the row: a vault that cannot be read does not silence the line.
+      const giverName = seatNames.get(characterId) ?? (await repos.characters.findByIdRaw(characterId))?.name ?? 'Someone';
       const toInForce = change.given?.toCharacterId ? seatNames.get(change.given.toCharacterId) : undefined;
       const named: InventoryChange = change.given && toInForce
         ? { ...change, given: { ...change.given, toName: toInForce } }
@@ -173,11 +174,12 @@ export async function notifyInventoryChanged(
       const content = describeInventoryChange(giverName, named);
       if (content) await postPascalInventoryChange({ chatId: chat.id, content });
     }
-    await refreshAvatarForAppearance(
+    // Best effort, also for a reset, which runs in the strict scope.
+    await withRepositoryFallbacks(() => refreshAvatarForAppearance(
       repos,
       { userId: ctx.userId, chatId: chat.id, characterId },
       'inventory-change',
-    );
+    ));
     logger.debug('[InventoryEffects] Inventory change effects fired', {
       chatId: chat.id,
       characterId,

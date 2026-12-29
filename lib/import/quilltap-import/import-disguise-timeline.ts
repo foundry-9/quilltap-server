@@ -67,8 +67,8 @@ export interface DisguiseTimelineRemapContext {
   imageIds: ReadonlyMap<string, string>;
   /** Source store id -> imported store id. */
   mountPointIds: ReadonlyMap<string, string>;
-  /** Store ids already on this instance (a pointer to one is kept). */
-  localMountPointIds: ReadonlySet<string>;
+  /** Store ids already on this instance (a pointer to one is kept); null when they could not be read (every pointer is). */
+  localMountPointIds: ReadonlySet<string> | null;
   /** Destination chat id -> its seats and messages. */
   landed: ReadonlyMap<string, LandedChat>;
   /** A source message id in a source chat -> its imported id, or null. */
@@ -130,7 +130,7 @@ export function remapDisguiseTimelineRows(
 
     const sourceMountPointId = row.sourceMountPointId
       ? ctx.mountPointIds.get(row.sourceMountPointId) ??
-        (ctx.localMountPointIds.has(row.sourceMountPointId) ? row.sourceMountPointId : null)
+        (ctx.localMountPointIds === null || ctx.localMountPointIds.has(row.sourceMountPointId) ? row.sourceMountPointId : null)
       : null;
 
     const snapshot = row.snapshot
@@ -162,13 +162,14 @@ export function remapDisguiseTimelineRows(
   return { rows, droppedInvalid, droppedUnknownChat, droppedUnknownSeat, droppedKnownToSeats, clearedHostMessages };
 }
 
-/** Read the seats and message ids of each destination chat the rows name. */
+/** Read the seats and message ids of each destination chat the rows name; `unread` are those that could not be. */
 async function loadLandedChats(
   repos: RepositoryContainer,
   chatIds: Iterable<string>,
   abortOn?: (error: unknown) => boolean,
-): Promise<Map<string, LandedChat>> {
+): Promise<{ landed: Map<string, LandedChat>; unread: Set<string> }> {
   const landed = new Map<string, LandedChat>();
+  const unread = new Set<string>();
   for (const chatId of chatIds) {
     if (landed.has(chatId)) continue;
     try {
@@ -184,24 +185,25 @@ async function loadLandedChats(
       landed.set(chatId, { participantIds, messageIds });
     } catch (error) {
       if (abortOn?.(error)) throw error;
+      unread.add(chatId);
       moduleLogger.warn('Failed to read chat while importing the disguise ledger', {
         chatId,
         error: getErrorMessage(error),
       });
     }
   }
-  return landed;
+  return { landed, unread };
 }
 
-/** The stores already on this instance; none when they cannot be read. */
-export async function loadLocalMountPointIds(): Promise<ReadonlySet<string>> {
+/** The stores already on this instance; null when they cannot be read, which is not "none". */
+export async function loadLocalMountPointIds(): Promise<ReadonlySet<string> | null> {
   try {
     return new Set((await getRepositories().docMountPoints.findAll()).map((mp) => mp.id));
   } catch (error) {
-    moduleLogger.warn('Could not read local stores for the disguise ledger; unmapped source stores are cleared', {
+    moduleLogger.warn('Could not read local stores for the disguise ledger; unmapped source stores are kept', {
       error: getErrorMessage(error),
     });
-    return new Set();
+    return null;
   }
 }
 
@@ -215,7 +217,7 @@ export async function importDisguiseTimeline(
   idMaps: IdMappingState,
   repos: RepositoryContainer,
   warnings: string[],
-  options: TimelineImportOptions & { localMountPointIds?: ReadonlySet<string> } = {},
+  options: TimelineImportOptions & { localMountPointIds?: ReadonlySet<string> | null } = {},
 ): Promise<number> {
   if (incoming.length === 0) return 0;
   const globalRepos = getRepositories();
@@ -226,9 +228,10 @@ export async function importDisguiseTimeline(
     const chatId = typeof sourceChatId === 'string' ? idMaps.chats.get(sourceChatId) : undefined;
     if (chatId) destinationChatIds.add(chatId);
   }
-  const landed = await loadLandedChats(repos, destinationChatIds, options.abortOn);
+  const { landed, unread } = await loadLandedChats(repos, destinationChatIds, options.abortOn);
 
-  const localMountPointIds = options.localMountPointIds ?? await loadLocalMountPointIds();
+  // Null was read too, by a caller that must not read again here.
+  const localMountPointIds = options.localMountPointIds === undefined ? await loadLocalMountPointIds() : options.localMountPointIds;
 
   const result = remapDisguiseTimelineRows(incoming, {
     chatIds: idMaps.chats,
@@ -240,6 +243,13 @@ export async function importDisguiseTimeline(
     remapMessageId: (sourceChatId, messageId) => remapImportedMessageId(idMaps, sourceChatId, messageId),
     mintId: () => randomUUID(),
   });
+  const leftOut = unread.size === 0 ? 0 : incoming.filter((raw) => {
+    const chatId = idMaps.chats.get((raw as { chatId?: string } | null)?.chatId ?? '');
+    return chatId !== undefined && unread.has(chatId);
+  }).length;
+  if (leftOut > 0) {
+    warnings.push(`Left out ${leftOut} disguise-ledger row(s): the imported chat they belong to could not be read back.`);
+  }
   if (result.droppedInvalid > 0) {
     warnings.push(`Dropped ${result.droppedInvalid} malformed disguise-ledger row(s).`);
   }

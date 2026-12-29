@@ -51,12 +51,12 @@ function makeOptions(conflictStrategy: ImportOptions['conflictStrategy']): Impor
 }
 
 describe('importGroups', () => {
-  const findById = jest.fn()
+  const findByIdRaw = jest.fn()
   const create = jest.fn<(data: { name: string }) => Promise<{ id: string; name: string }>>()
   const del = jest.fn()
   const update = jest.fn()
   // Only the `groups` repo is exercised by importGroups.
-  const repos = { groups: { findById, create, delete: del, update } } as never
+  const repos = { groups: { findByIdRaw, create, delete: del, update } } as never
 
   beforeEach(() => {
     jest.clearAllMocks()
@@ -64,7 +64,7 @@ describe('importGroups', () => {
   })
 
   it('creates a new group, strips id/timestamps/officialMountPointId, and maps old→new id', async () => {
-    findById.mockResolvedValue(null)
+    findByIdRaw.mockResolvedValue(null)
     const idMaps = emptyIdMaps()
     const warnings: string[] = []
 
@@ -83,7 +83,7 @@ describe('importGroups', () => {
   })
 
   it('skip strategy: an existing group is skipped and maps to itself (no create)', async () => {
-    findById.mockResolvedValue(makeGroup())
+    findByIdRaw.mockResolvedValue(makeGroup())
     const idMaps = emptyIdMaps()
     const counts = await importGroups([makeGroup()], makeOptions('skip'), idMaps, repos, [])
 
@@ -93,7 +93,7 @@ describe('importGroups', () => {
   })
 
   it('duplicate strategy: an existing group is recreated under a new id with a suffixed name', async () => {
-    findById.mockResolvedValue(makeGroup())
+    findByIdRaw.mockResolvedValue(makeGroup())
     const idMaps = emptyIdMaps()
     const counts = await importGroups([makeGroup()], makeOptions('duplicate'), idMaps, repos, [])
 
@@ -106,7 +106,7 @@ describe('importGroups', () => {
   })
 
   it('overwrite strategy: the existing group is updated in place and keeps its id (#188)', async () => {
-    findById.mockResolvedValue(makeGroup())
+    findByIdRaw.mockResolvedValue(makeGroup())
     const idMaps = emptyIdMaps()
     const counts = await importGroups([makeGroup({ description: 'Rewritten' })], makeOptions('overwrite'), idMaps, repos, [])
 
@@ -120,7 +120,7 @@ describe('importGroups', () => {
   })
 
   it('records a warning (and does not throw) when create fails', async () => {
-    findById.mockResolvedValue(null)
+    findByIdRaw.mockResolvedValue(null)
     create.mockRejectedValue(new Error('store provisioning failed'))
     const warnings: string[] = []
 

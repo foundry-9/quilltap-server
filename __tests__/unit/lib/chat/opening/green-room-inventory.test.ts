@@ -41,6 +41,7 @@ import { resolveInventoryLocation, type InventoryLocation } from '@/lib/inventor
 import { createInventoryItem } from '@/lib/inventory/item-mutations'
 import { applyInventoryDefaults } from '@/lib/inventory/apply-defaults'
 import { greenRoomCandidates } from '@/lib/chat/opening/green-room/inventory'
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
 import type { InventoryCreateBody, ResolvedInventoryItem } from '@/lib/schemas/inventory.types'
 
 const mockChoose = chooseLLMInventory as jest.Mock
@@ -116,6 +117,25 @@ describe('the Green Room inventory pass', () => {
 
     await applyInventoryDefaults(repos(), 'chat-1', ['c-viv'], { source: 'chat-start', userId: 'user-1', choose: CHOOSE })
     expect(carried('chat-1', 'c-viv')).toEqual([])
+  })
+
+  it('records nothing when what was chosen cannot be read at that moment', async () => {
+    const viv = await loc('character', 'c-viv')
+    const fan = await createInventoryItem(repos(), viv, body({ name: 'fan' }))
+    addChat('chat-1', ['c-viv'])
+    const broken = fakeRepositories()
+    broken.failReads('characters', 'findByIdRaw')
+    const container = getFakeRepos() as any
+    const during = { ...container, characters: { ...container.characters } }
+    // The row is read for the choice, and not afterwards.
+    mockChoose.mockImplementation(async () => {
+      during.characters.findByIdRaw = broken.mocks.characters.findByIdRaw
+      return { success: true, result: { ids: [fan.id] } }
+    })
+
+    await applyInventoryDefaults(during, 'chat-1', ['c-viv'], { source: 'chat-start', userId: 'user-1', choose: CHOOSE })
+    expect(mockChoose).toHaveBeenCalledTimes(1)
+    expect(carried('chat-1', 'c-viv')).toBeUndefined()
   })
 
   it('wins over a continuation copy', async () => {

@@ -37,6 +37,7 @@ import { createItemImagesRoute, type ItemImagesKind } from '@/lib/mount-index/it
 import { saveImageToAlbum } from '@/lib/photos/save-image-to-album'
 import { itemImagesRoute, type ItemImagesRoute } from '@/lib/api/contract/families/item-images'
 import { pictureIdOf, toWardrobeImageSummary } from '@/lib/wardrobe/item-images'
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
 
 type Home = { item: { id: string; title: string; imageFileId: string | null } }
 type Handler = (req: Request, ctx: unknown, params: unknown) => Promise<Response>
@@ -164,6 +165,18 @@ describe.each(['wardrobe', 'inventory'] as const)('createItemImagesRoute (%s)', 
     const route = createItemImagesRoute(kind) as unknown as Record<'GET' | 'POST', Handler>
     const body = await (await route.GET(get('scope=general'), ctx, params)).json()
     expect(body.current).toBe(name === 'wardrobe' ? 'f-old' : null)
+  })
+
+  it('lists the pictures, none of them current, when the older ids cannot be read', async () => {
+    const kind = kindFor(name)
+    kind.mocks.resolveHome.mockResolvedValueOnce({ item: { id: 'item-1', title: 'Opera coat', imageFileId: 'retired-row' } })
+    const broken = fakeRepositories()
+    broken.failReads('docMountLinkAliases', 'findLinkIdsByLegacyFileIds')
+    const route = createItemImagesRoute(kind) as unknown as Record<'GET' | 'POST', Handler>
+    const during = { ...ctx, repos: { ...ctx.repos, docMountLinkAliases: broken.container.docMountLinkAliases } }
+    const body = await (await route.GET(get('scope=general'), during, params)).json()
+    expect(body.current).toBeNull()
+    expect(body.images.length).toBeGreaterThan(0)
   })
 
   it('400s a non-general scope without an id, and 404s an item not in the container in the kind’s words', async () => {

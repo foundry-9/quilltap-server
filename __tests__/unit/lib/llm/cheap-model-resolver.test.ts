@@ -11,6 +11,8 @@ import {
 } from '@/lib/llm/cheap-model-resolver'
 import { getCheapModelConfig } from '@/lib/plugins/provider-registry'
 import { getRepositories } from '@/lib/repositories/factory'
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 
 jest.mock('@/lib/plugins/provider-registry', () => ({
   getCheapModelConfig: jest.fn(),
@@ -80,4 +82,13 @@ describe('cheap-model resolver', () => {
     await expect(refreshCheapModel(profile)).resolves.toBeNull()
     expect(findApiKey).not.toHaveBeenCalled()
   })
+})
+
+it('keeps the model it knows when the key cannot be read, and asks again at the next call (5.1, S1.P23)', async () => {
+  await refreshCheapModel(profile)
+  const broken = fakeRepositories()
+  broken.failReads('connections', 'findApiKeyById')
+  jest.mocked(getRepositories).mockReturnValue(broken.container)
+  await withStrictRepositoryFailures(() => refreshCheapModel(profile))
+  expect(getResolvedCheapModel(profile)).toBe('claude-haiku-newest')
 })

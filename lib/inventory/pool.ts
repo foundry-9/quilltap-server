@@ -31,7 +31,7 @@ import { readInventoryRecords } from '@/lib/inventory/vault-readers';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { InventoryOrigin, InventoryRecord, ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 import { findRecordsAnywhere } from '@/lib/inventory/dependents';
-import { generalTierMounts, readTiers, shadowLayers, type TierSpec, type UnreadMount } from '@/lib/mount-index/item-tiers';
+import { CHAT_PROJECT_UNREAD, generalTierMounts, readTierRow, readTiers, shadowLayers, type TierSpec, type UnreadMount } from '@/lib/mount-index/item-tiers';
 import { GENERAL_INVENTORY_ORIGIN, type InventoryLocation } from '@/lib/inventory/location';
 import { resolveItem, type InventoryRecordWithOrigin } from '@/lib/inventory/resolve';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -184,7 +184,7 @@ async function projectNameOf(
 ): Promise<string> {
   if (!projectId || !repos.projects) return 'Project';
   try {
-    return (await repos.projects.findById(projectId))?.name || 'Project';
+    return (await repos.projects.findByIdRaw(projectId))?.name || 'Project';
   } catch (error) {
     logger.warn('[InventoryPool] Project name lookup failed', {
       projectId,
@@ -197,7 +197,10 @@ async function projectNameOf(
 
 /**
  * Load a character's Inventory pool: own vault, groups, the project tier
- * (from `chatId` or `projectId`) and General. Each tier fails soft.
+ * (from `chatId` or `projectId`) and General. Each tier fails soft. A store, the
+ * character's row, the chat's row or the General setting that cannot be read is
+ * named in `unreadMounts`; a failed lookup of a group's or a project's stores
+ * is not, because the resolvers answer no stores for it.
  */
 export async function loadInventoryPool(
   repos: Pick<RepositoryContainer, 'characters' | 'chats'> & Partial<Pick<RepositoryContainer, 'projects'>>,
@@ -205,19 +208,19 @@ export async function loadInventoryPool(
 ): Promise<InventoryPool> {
   const { characterId } = opts;
   let projectId = opts.projectId ?? null;
-  if (!projectId && opts.chatId) {
-    try {
-      projectId = (await repos.chats.findById(opts.chatId))?.projectId ?? null;
-    } catch (error) {
-      logger.warn('[InventoryPool] Project lookup for chat failed', {
-        chatId: opts.chatId,
-        context: 'inventory',
-        error: getErrorMessage(error),
-      });
-    }
+  const unreadRows: UnreadInventoryMount[] = [];
+  const { chatId } = opts;
+  if (!projectId && chatId) {
+    const chat = await readTierRow('inventory', CHAT_PROJECT_UNREAD, () => repos.chats.findById(chatId));
+    projectId = chat.row?.projectId ?? null;
+    unreadRows.push(...chat.unread);
   }
 
-  const character = await repos.characters.findByIdRaw(characterId);
+  // The own tier is keyed by the character's id while its store is not known,
+  // as the Wardrobe's is.
+  const own = await readTierRow('inventory', characterId, () => repos.characters.findByIdRaw(characterId));
+  unreadRows.push(...own.unread);
+  const character = own.row;
   const ownMountPointId = character?.characterDocumentMountPointId ?? null;
   const [groups, projectMountPointIds, generalTier, projectName] = await Promise.all([
     groupMountsFor(characterId),
@@ -244,15 +247,15 @@ export async function loadInventoryPool(
     inventoryTier(generalTier.mountPointIds, () => GENERAL_INVENTORY_ORIGIN),
   ]);
   const [readOwn, group, project, general] = read.layers;
-  const own: InventoryRecordWithOrigin[] = ownPreread ?? readOwn;
-  const unread = [...read.unread, ...generalTier.unread];
+  const ownRecords: InventoryRecordWithOrigin[] = ownPreread ?? readOwn;
+  const unread = [...unreadRows, ...read.unread, ...generalTier.unread];
   const consulted = ownPreread && ownMountPointId ? [ownMountPointId, ...read.consulted] : read.consulted;
-  const layers = { own, group, project, general };
+  const layers = { own: ownRecords, group, project, general };
   const pool = buildInventoryPool(
     characterId,
     { groupMountPointIds: Array.from(groupOriginByMount.keys()), projectMountPointIds },
     layers,
-    await fetchExternalParents([own, group, project, general]),
+    await fetchExternalParents([ownRecords, group, project, general]),
     unread,
     consulted,
   );
@@ -260,7 +263,7 @@ export async function loadInventoryPool(
     characterId,
     chatId: opts.chatId ?? null,
     projectId,
-    ownCount: own.length,
+    ownCount: ownRecords.length,
     groupCount: group.length,
     projectCount: project.length,
     generalCount: general.length,

@@ -113,8 +113,8 @@ describe('importFiles — library_file records', () => {
     repos = {
       // No `files` repository: the import neither reads nor writes a row (refactor 4.17 Phase 11).
       chats: { findById: jest.fn().mockResolvedValue(null), getMessages: jest.fn().mockResolvedValue([]) },
-      characters: { findById: jest.fn().mockResolvedValue(null) },
-      projects: { findById: jest.fn().mockResolvedValue(null) },
+      characters: { findByIdRaw: jest.fn().mockResolvedValue(null) },
+      projects: { findByIdRaw: jest.fn().mockResolvedValue(null) },
       docMountFileLinks: {
         findByIdWithContent: jest.fn().mockResolvedValue(null),
         // No stored file holds the bundle's bytes unless a test says so (#659).
@@ -364,8 +364,8 @@ describe('importFiles — content already stored here (#659)', () => {
     warnings = []
     repos = {
       chats: { findById: jest.fn().mockResolvedValue(null), getMessages: jest.fn().mockResolvedValue([]) },
-      characters: { findById: jest.fn().mockResolvedValue(null) },
-      projects: { findById: jest.fn().mockResolvedValue(null) },
+      characters: { findByIdRaw: jest.fn().mockResolvedValue(null) },
+      projects: { findByIdRaw: jest.fn().mockResolvedValue(null) },
       docMountFileLinks: {
         findByIdWithContent: jest.fn().mockResolvedValue(null),
         findBySha256: jest.fn().mockImplementation(async (sha: string) => (sha === SHA ? [held] : [])),

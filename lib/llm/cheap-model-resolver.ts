@@ -14,6 +14,7 @@
  * each process keeps its own cache.
  */
 
+import { isUnreadableError } from '@/lib/database/repository-errors'
 import { logger } from '@/lib/logger'
 import { getCheapModelConfig } from '@/lib/plugins/provider-registry'
 import { getRepositories } from '@/lib/repositories/factory'
@@ -57,7 +58,8 @@ function isFresh(entry: CacheEntry, now: number): boolean {
 /**
  * Look the provider's cheap model up now (deduplicated per cache key) and
  * cache the result. Resolves to null when the provider declares no resolver,
- * the profile has no usable key, or the lookup fails.
+ * the profile has no usable key, or the lookup fails. When the key itself cannot
+ * be read the provider was not asked: what is known stands, and nothing is kept.
  */
 export function refreshCheapModel(profile: ProfileForResolution): Promise<string | null> {
   const key = cacheKey(profile)
@@ -80,6 +82,16 @@ export function refreshCheapModel(profile: ProfileForResolution): Promise<string
         model = (await resolver(apiKey, profile.baseUrl ?? undefined)) || null
       }
     } catch (error) {
+      if (isUnreadableError(error)) {
+        const known = state.entries.get(key)?.model ?? null
+        logger.warn('[CheapModel] Could not read the API key to look the cheap model up with; keeping what is known', {
+          context: 'cheap-model-resolver',
+          provider: profile.provider,
+          known,
+          error: getErrorMessage(error),
+        })
+        return known
+      }
       logger.warn('[CheapModel] Cheap-model lookup failed', {
         context: 'cheap-model-resolver',
         provider: profile.provider,

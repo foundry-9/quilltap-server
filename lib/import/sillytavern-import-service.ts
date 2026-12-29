@@ -9,7 +9,7 @@ import { logger } from '@/lib/logger'
 import { generateContextSummaryAsync } from '@/lib/chat/context-summary'
 import { enqueueMemoryExtractionBatch, ensureProcessorRunning } from '@/lib/background-jobs'
 import { enqueueWholeChatCatchups } from '@/lib/background-jobs/maintenance/fold-catchup'
-import type { ChatMetadata, ChatParticipantBase, Character, MessageEvent } from '@/lib/schemas/types'
+import type { ChatEvent, ChatMetadata, ChatParticipantBase, Character, MessageEvent, Tag } from '@/lib/schemas/types'
 import { listExtractionTurns, loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript'
 import type { SpeakerMapping } from '@/lib/sillytavern/multi-char-parser'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
@@ -17,6 +17,7 @@ import { enrichWithDefaultImage } from '@/lib/api/middleware/enrichment'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { replayTranscript, type ReplayReport } from '@/lib/chat/lines/replay-transcript'
 import { TranscriptInsertError } from '@/lib/database/repositories/chats-transcript.ops'
+import { readOr } from '@/lib/database/repositories/read-or'
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { getErrorMessage } from '@/lib/error-utils'
 import { queueImportedChatRenders } from './queue-chat-renders'
@@ -231,6 +232,52 @@ function deletedMeanwhile(chatId: string): Error {
 // Multi-Character Import
 // ============================================================================
 
+/** Who drives the seat of a mapping. A persona is always the user's, whatever the mapping says or leaves out. */
+function controllerOf(mapping: SpeakerMapping): 'llm' | 'user' {
+  const isPersona = mapping.mappingType === 'existing_persona' || mapping.mappingType === 'create_persona'
+  return isPersona ? 'user' : (mapping.controlledBy || 'llm')
+}
+
+/**
+ * The characters here that the mappings name, by id. Everything about the
+ * mappings that refuses an import is settled in this function, before the
+ * first new character is made: a refusal after that would leave it behind,
+ * and each further try would make another.
+ *
+ * @throws when one of them is gone or cannot be read, and when no seat would
+ *   be AI-controlled
+ */
+async function charactersOfMappings(
+  mappings: readonly SpeakerMapping[],
+  repos: RepositoryContainer
+): Promise<Map<string, Character>> {
+  const here = new Map<string, Character>()
+  let hasLLMCharacter = false
+  for (const mapping of mappings) {
+    const { mappingType, entityName } = mapping
+    if (mappingType === 'existing_character' || mappingType === 'existing_persona') {
+      const entityId = mapping.entityId!
+      // The first speaker mapped to a character says who drives the seat.
+      if (here.has(entityId)) continue
+      const character = await repos.characters.findById(entityId)
+      if (!character) {
+        throw new Error(mappingType === 'existing_persona'
+          ? `Character (from persona import) not found: ${entityName}`
+          : `Character not found: ${entityName}`)
+      }
+      here.set(entityId, character)
+    } else if (mappingType !== 'create_character' && mappingType !== 'create_persona') {
+      continue
+    }
+    if (controllerOf(mapping) === 'llm') hasLLMCharacter = true
+  }
+  if (!hasLLMCharacter) {
+    throw new Error('At least one AI-controlled character must be mapped')
+  }
+  importLogger.debug('Settled who the speakers of an import are', { mappings: mappings.length, charactersHere: here.size })
+  return here
+}
+
 /**
  * Import a SillyTavern chat with multi-character speaker mappings
  */
@@ -253,6 +300,14 @@ export async function importMultiCharacterChat(
     mappingCount: mappings.length,
     messageCount: chatData.messages.length,
   })
+
+  // Whatever can refuse the import comes before a mapping makes a character
+  const defaultProfile = await repos.connections.findById(defaultConnectionProfileId)
+  if (!defaultProfile) {
+    throw new Error('Default connection profile not found')
+  }
+  const charactersHere = await charactersOfMappings(mappings, repos)
+  const roleplayTemplateId = await importedChatRoleplayTemplateId(repos)
 
   // Build speaker name -> entity mapping
   const speakerToEntity = new Map<
@@ -288,15 +343,10 @@ export async function importMultiCharacterChat(
 
     let entityId: string
     let connectionProfileId: string | undefined
-    // A persona is always the user's, whatever the mapping says or leaves out.
-    const isPersona = mapping.mappingType === 'existing_persona' || mapping.mappingType === 'create_persona'
-    const controlledBy = isPersona ? 'user' : (mapping.controlledBy || 'llm')
+    const controlledBy = controllerOf(mapping)
 
     if (mapping.mappingType === 'existing_character') {
-      const character = await repos.characters.findById(mapping.entityId!)
-      if (!character) {
-        throw new Error(`Character not found: ${mapping.entityName}`)
-      }
+      const character = charactersHere.get(mapping.entityId!)!
       entityId = character.id
       // Only set connection profile for LLM-controlled characters
       if (controlledBy === 'llm') {
@@ -340,10 +390,7 @@ export async function importMultiCharacterChat(
       })
     } else if (mapping.mappingType === 'existing_persona') {
       // Legacy: persona mappings should be treated as user-controlled characters
-      const character = await repos.characters.findById(mapping.entityId!)
-      if (!character) {
-        throw new Error(`Character (from persona import) not found: ${mapping.entityName}`)
-      }
+      const character = charactersHere.get(mapping.entityId!)!
       entityId = character.id
       // Personas are always user-controlled, so no connection profile needed
 
@@ -413,18 +460,6 @@ export async function importMultiCharacterChat(
       createdAt: startedAt,
       updatedAt: now,
     })
-  }
-
-  // Verify we have at least one LLM-controlled character
-  const hasLLMCharacter = participants.some(p => p.type === 'CHARACTER' && p.controlledBy === 'llm')
-  if (!hasLLMCharacter) {
-    throw new Error('At least one AI-controlled character must be mapped')
-  }
-
-  // Verify default connection profile
-  const defaultProfile = await repos.connections.findById(defaultConnectionProfileId)
-  if (!defaultProfile) {
-    throw new Error('Default connection profile not found')
   }
 
   if (defaultProfile.tags) {
@@ -516,7 +551,7 @@ export async function importMultiCharacterChat(
   const created = await repos.chats.create({
     participants,
     title: chatTitle,
-    roleplayTemplateId: await importedChatRoleplayTemplateId(repos),
+    roleplayTemplateId,
     sillyTavernMetadata: chatMetadata,
     tags: Array.from(tagIds),
     messageCount: rows.length,
@@ -540,6 +575,9 @@ export async function importMultiCharacterChat(
     skippedCount,
   })
 
+  // From here on the import is saved: a read that fails costs what it was for,
+  // and does not report the chat as one that was not imported.
+
   // Trigger title generation if requested
   if (triggerTitleGeneration) {
     await triggerTitleGenerationAsync(userId, chat.id, participants, repos)
@@ -551,13 +589,14 @@ export async function importMultiCharacterChat(
     memoryJobCount = await queueMemoryExtractionJobs(
       chat.id,
       participants,
-      repos
+      rows
     )
   }
 
   // Build response
   const result = await buildImportResponse(
     chat,
+    rows,
     participants,
     repos,
     createdEntities,
@@ -681,8 +720,8 @@ export async function importLegacyChat(
   // Build response
   const result = await buildLegacyImportResponse(
     chat,
+    rows,
     character,
-    profile,
     repos
   )
 
@@ -704,12 +743,15 @@ async function triggerTitleGenerationAsync(
   )
   if (!firstCharacterParticipant?.connectionProfileId) return
 
-  const connectionProfile = await repos.connections.findById(
-    firstCharacterParticipant.connectionProfileId
-  )
-  if (!connectionProfile) return
+  const { connectionProfileId } = firstCharacterParticipant
+  const profiles = await readOr(null, async () => ({
+    own: await repos.connections.findById(connectionProfileId),
+    all: await repos.connections.findAll(),
+    settings: await getInstanceSettings(),
+  }), 'the imported chat keeps the title it was given')
+  if (!profiles?.own) return
 
-  const chatSettings = await getInstanceSettings()
+  const chatSettings = profiles.settings
   const cheapLLMSettings = chatSettings?.cheapLLMSettings || {
     strategy: 'PROVIDER_CHEAPEST' as const,
     userDefinedProfileId: null,
@@ -718,15 +760,13 @@ async function triggerTitleGenerationAsync(
     allowCheapFallback: false,
   }
 
-  const allProfiles = await repos.connections.findAll()
-
   importLogger.info('Triggering title generation', { chatId })
   generateContextSummaryAsync({
     userId,
     chatId,
-    connectionProfile,
+    connectionProfile: profiles.own,
     cheapLLMSettings,
-    availableProfiles: allProfiles,
+    availableProfiles: profiles.all,
     forceRegenerate: true,
   })
 }
@@ -734,7 +774,7 @@ async function triggerTitleGenerationAsync(
 async function queueMemoryExtractionJobs(
   chatId: string,
   participants: ChatParticipantBase[],
-  repos: RepositoryContainer
+  rows: MessageEvent[]
 ): Promise<number> {
   // Pull the connection-profile from any character participant so the
   // per-turn handler has a cheap-LLM target. The first character with a
@@ -746,7 +786,7 @@ async function queueMemoryExtractionJobs(
     return 0
   }
 
-  const allImportedMessages = await loadChatMessageEvents(chatId)
+  const allImportedMessages = await readOr(rows, () => loadChatMessageEvents(chatId), 'the lines are taken as they were put in')
   const turns = listExtractionTurns(allImportedMessages, null)
 
   if (turns.length === 0) return 0
@@ -771,18 +811,34 @@ async function queueMemoryExtractionJobs(
   return jobIds.length
 }
 
+/** The lines of an imported chat, for the answer: as stored, or as they were put in when they cannot be read back. */
+function importedLines(chatId: string, rows: MessageEvent[], repos: RepositoryContainer): Promise<ChatEvent[]> {
+  return readOr<ChatEvent[]>(rows, () => repos.chats.getMessages(chatId), 'the answer has the lines as they were put in')
+}
+
+/** Every tag, for the names of an imported chat's. */
+function tagsForAnswer(repos: RepositoryContainer): Promise<Tag[]> {
+  return readOr<Tag[]>([], () => repos.tags.findAll(), 'the answer goes without the names of the tags')
+}
+
+/** A character's picture, for the answer. */
+function pictureForAnswer(imageId: string | null | undefined, repos: RepositoryContainer) {
+  return readOr(null, () => enrichWithDefaultImage(imageId, repos), 'the answer goes without the portrait')
+}
+
 async function buildImportResponse(
   chat: { id: string; title: string; tags: string[]; sillyTavernMetadata?: Record<string, unknown> | null; createdAt: string; updatedAt: string },
+  rows: MessageEvent[],
   participants: ChatParticipantBase[],
   repos: RepositoryContainer,
   createdEntities: { characters: Character[] },
   triggerTitleGeneration?: boolean,
   memoryJobCount?: number
 ): Promise<ImportResult> {
-  const allMessages = await repos.chats.getMessages(chat.id)
+  const allMessages = await importedLines(chat.id, rows, repos)
   const messageEvents = allMessages.filter(m => m.type === 'message')
 
-  const allTags = await repos.tags.findAll()
+  const allTags = await tagsForAnswer(repos)
   const chatTagsData = allTags
     .filter(tag => chat.tags.includes(tag.id))
     .map(tag => ({
@@ -800,8 +856,9 @@ async function buildImportResponse(
   const enrichedParticipants = await Promise.all(
     participants.map(async p => {
       if (p.type === 'CHARACTER' && p.characterId) {
-        const character = await repos.characters.findById(p.characterId)
-        const defaultImage = await enrichWithDefaultImage(character?.defaultImageId, repos)
+        const { characterId } = p
+        const character = await readOr(null, () => repos.characters.findById(characterId), 'the answer goes without the character of a seat')
+        const defaultImage = await pictureForAnswer(character?.defaultImageId, repos)
         return {
           ...p,
           character: character ? { ...character, defaultImage } : null,
@@ -843,16 +900,16 @@ async function buildImportResponse(
 
 async function buildLegacyImportResponse(
   chat: { id: string; title: string; tags: string[]; sillyTavernMetadata?: Record<string, unknown> | null; createdAt: string; updatedAt: string; participants: ChatParticipantBase[] },
+  rows: MessageEvent[],
   character: Character,
-  profile: { id: string; name: string; provider: string; modelName: string },
   repos: RepositoryContainer
 ): Promise<ImportResult> {
-  const messages = await repos.chats.getMessages(chat.id)
+  const messages = await importedLines(chat.id, rows, repos)
   const messageEvents = messages.filter(m => m.type === 'message')
 
-  const defaultImage = await enrichWithDefaultImage(character.defaultImageId, repos)
+  const defaultImage = await pictureForAnswer(character.defaultImageId, repos)
 
-  const allTags = await repos.tags.findAll()
+  const allTags = await tagsForAnswer(repos)
   const chatTagsData = allTags
     .filter(tag => chat.tags.includes(tag.id))
     .map(tag => ({

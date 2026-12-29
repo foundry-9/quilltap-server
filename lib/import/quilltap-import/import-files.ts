@@ -111,7 +111,8 @@ async function remapLinkedTo(
       resolvedChatIds.push(id);
       continue;
     }
-    if ((await repos.characters.findById(id)) || (await repos.projects.findById(id))) {
+    // Raw rows: one whose store cannot be read is here all the same.
+    if ((await repos.characters.findByIdRaw(id)) || (await repos.projects.findByIdRaw(id))) {
       kept.push(id);
       continue;
     }
@@ -329,7 +330,7 @@ async function projectHere(
   if (!file.projectId) return null;
   const mapped = idMaps.projects.get(file.projectId);
   if (mapped) return mapped;
-  if (await repos.projects.findById(file.projectId)) return file.projectId;
+  if (await repos.projects.findByIdRaw(file.projectId)) return file.projectId;
   warnings.push(`File "${file.fileName}" belonged to a project that is not here; it was filed in Quilltap Uploads instead.`);
   moduleLogger.debug('A project file\'s project is not here; filing it in Uploads', { bundleId: file.bundleId, projectId: file.projectId });
   return null;

@@ -19,6 +19,7 @@
  * @module llm/local-reachability
  */
 
+import { isUnreadableError } from '@/lib/database/repository-errors'
 import { logger } from '@/lib/logger'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { getDefaultBaseUrl } from '@/lib/plugins/provider-validation'
@@ -64,7 +65,8 @@ function isFresh(entry: CacheEntry, now: number): boolean {
 /**
  * Ask the profile's server now (deduplicated per cache key) and cache the
  * answer. Resolves to false for a provider that is not local, and when the
- * server does not answer or the check throws.
+ * server does not answer or the check throws. When the key cannot be read the
+ * server was not asked: the last answer stands, and nothing is kept.
  */
 export function refreshLocalReachability(profile: ProfileForProbe): Promise<boolean> {
   if (!isLocalProvider(profile.provider)) return Promise.resolve(false)
@@ -82,6 +84,16 @@ export function refreshLocalReachability(profile: ProfileForProbe): Promise<bool
       const baseUrl = profile.baseUrl || getDefaultBaseUrl(profile.provider)
       reachable = await providerRegistry.validateApiKey(profile.provider, apiKey, baseUrl)
     } catch (error) {
+      if (isUnreadableError(error)) {
+        const known = state.entries.get(key)?.reachable ?? false
+        logger.warn('[LocalReachability] Could not read the API key to check a local server with; keeping what is known', {
+          context: 'local-reachability',
+          provider: profile.provider,
+          known,
+          error: getErrorMessage(error),
+        })
+        return known
+      }
       logger.debug('[LocalReachability] Local server check failed', {
         context: 'local-reachability',
         provider: profile.provider,

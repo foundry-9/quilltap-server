@@ -174,7 +174,7 @@ async function preflightPreserveIds(
     {
       kind: 'character',
       ids: (data.characters ?? []).map((character) => character.id),
-      exists: async (id) => Boolean(await repos.characters.findById(id)),
+      exists: async (id) => Boolean(await repos.characters.findByIdRaw(id)),
       skippable: async (id) => id === skipTarget?.targetCharacterId,
     },
     {
@@ -205,12 +205,12 @@ async function preflightPreserveIds(
     {
       kind: 'project',
       ids: (data.projects ?? []).map((project) => project.id),
-      exists: async (id) => Boolean(await repos.projects.findById(id)),
+      exists: async (id) => Boolean(await repos.projects.findByIdRaw(id)),
     },
     {
       kind: 'group',
       ids: (data.groups ?? []).map((group) => group.id),
-      exists: async (id) => Boolean(await repos.groups.findById(id)),
+      exists: async (id) => Boolean(await repos.groups.findByIdRaw(id)),
     },
     {
       kind: 'chat',
@@ -743,7 +743,8 @@ async function executeImportStrict(
         _memberCharacterIds?: string[];
         _linkedStoreMountPointIds?: string[];
       }>;
-      const localCharacter = async (id: string) => ((await repos.characters.findById(id)) ? id : undefined);
+      // The raw row: a character whose vault cannot be read is here all the same.
+      const localCharacter = async (id: string) => ((await repos.characters.findByIdRaw(id)) ? id : undefined);
       const localStore = async (id: string) => ((await globalRepos.docMountPoints.findById(id)) ? id : undefined);
 
       for (const groupExport of groupsData) {

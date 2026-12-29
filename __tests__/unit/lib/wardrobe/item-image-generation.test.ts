@@ -10,6 +10,8 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
 import { getRepositories } from '@/lib/repositories/factory'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
 
 jest.mock('@/lib/instance-settings', () => ({
   ...(jest.requireActual('@/lib/instance-settings') as object),
@@ -345,6 +347,22 @@ describe('generateWardrobeItemImage', () => {
     const result = await generateWardrobeItemImage(repos, { userId: 'user-1', home: makeHome() as any, containerId: 'char-1' })
     expect(result.subject).toBe('catalogue')
     expect(result.prompt).not.toContain('Lady Agatha')
+  })
+
+  // The database does not answer (refactor 5.1, S1.P23): in the strict scope the
+  // real read throws, as it will everywhere once the repositories do.
+  it.each([
+    ['chats', 'with the default Concierge settings in place of the chat\'s'],
+    ['characters', 'without its wearer'],
+  ] as const)('draws nothing when %s cannot be read, and not a picture %s', async (repo, _without) => {
+    const broken = fakeRepositories()
+    broken.failReads(repo, 'findById')
+    repos[repo] = broken.mocks[repo]
+    const draw = withStrictRepositoryFailures(() => generateWardrobeItemImage(repos, {
+      userId: 'user-1', home: makeHome() as any, containerId: 'char-1', chatId: 'chat-1',
+    }))
+    await expect(draw).rejects.toMatchObject({ code: 'READ_FAILED' })
+    expect(mockFailover).not.toHaveBeenCalled()
   })
 
   it('draws a shared (general) item as a catalogue shot without looking up a character', async () => {

@@ -30,12 +30,13 @@
  */
 
 import { randomUUID } from 'crypto';
+import { getErrorMessage } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { isComposite, type WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import { collectContainerComponents } from '@/lib/wardrobe/expand-composites';
 import { WardrobeItemNotInLocationError } from '@/lib/wardrobe/folders';
-import { carryItemImages } from '@/lib/wardrobe/item-images';
+import { carryItemImages, cleanupItemImages } from '@/lib/wardrobe/item-images';
 import { createItem, moveItemsToFolder } from '@/lib/wardrobe/item-mutations';
 import type { WardrobeLocation } from '@/lib/wardrobe/location';
 import { nextCopyTitle } from '@/lib/mount-index/item-rules';
@@ -122,39 +123,53 @@ export async function fileItemsToFolder(
   const mountPointId = await location.writableMountPointId();
   const now = new Date().toISOString();
 
-  // Components first, so an outfit's references resolve the moment it lands.
+  // Every item's pictures are carried before the first copy lands. When a step
+  // fails, what this request made is taken back, so a second try makes no second set.
+  const carriedFor: string[] = [];
   const copies = new Map<string, WardrobeItem>();
-  for (const original of toCopy) {
-    const title = nextCopyTitle(original.title, takenTitles);
-    takenTitles.push(title);
-    const id = idMap.get(original.id) as string;
-    const { fileIdMap } = await carryItemImages(repos, {
-      mode: 'copy',
-      sourceItemId: original.id,
-      destinationItemId: id,
-      destinationMountPointId: mountPointId,
-      userId,
-    });
-    const stored = await createItem(
-      location,
-      {
-        ...original,
-        title,
-        folder: target,
-        componentItemIds: remap(original.componentItemIds),
-      },
-      {
-        preserve: {
-          id,
-          createdAt: now,
-          updatedAt: now,
-          archivedAt: original.archivedAt ?? null,
-          imageFileId: original.imageFileId ? fileIdMap.get(original.imageFileId) ?? null : null,
-          migratedFromClothingRecordId: original.migratedFromClothingRecordId ?? null,
+  try {
+    const imageIdMaps = new Map<string, Map<string, string>>();
+    for (const original of toCopy) {
+      const id = idMap.get(original.id) as string;
+      carriedFor.push(id);
+      const { fileIdMap } = await carryItemImages(repos, {
+        mode: 'copy',
+        sourceItemId: original.id,
+        destinationItemId: id,
+        destinationMountPointId: mountPointId,
+        userId,
+      });
+      imageIdMaps.set(original.id, fileIdMap);
+    }
+
+    // Components first, so an outfit's references resolve the moment it lands.
+    for (const original of toCopy) {
+      const title = nextCopyTitle(original.title, takenTitles);
+      takenTitles.push(title);
+      const stored = await createItem(
+        location,
+        {
+          ...original,
+          title,
+          folder: target,
+          componentItemIds: remap(original.componentItemIds),
         },
-      },
-    );
-    copies.set(original.id, stored);
+        {
+          preserve: {
+            id: idMap.get(original.id) as string,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: original.archivedAt ?? null,
+            imageFileId: original.imageFileId ? imageIdMaps.get(original.id)?.get(original.imageFileId) ?? null : null,
+            migratedFromClothingRecordId: original.migratedFromClothingRecordId ?? null,
+          },
+        },
+      );
+      copies.set(original.id, stored);
+    }
+  } catch (error) {
+    await takeBack(repos, location, Array.from(copies.values(), ({ id }) => id), carriedFor, error);
+    throw error;
   }
 
   let items: WardrobeItem[];
@@ -176,6 +191,34 @@ export async function fileItemsToFolder(
 
   logFiled(location, action, componentMode, target, uniqueIds.length, components.length);
   return { items, componentsCarried: components.length };
+}
+
+/** Remove the copies a request that stopped part-way had landed, and the pictures it had carried. Never throws. */
+async function takeBack(
+  repos: RepositoryContainer,
+  location: WardrobeLocation,
+  landedIds: string[],
+  carriedFor: readonly string[],
+  cause: unknown,
+): Promise<void> {
+  const meta = { scope: location.scope, mountPointId: location.mountPointId, context: 'wardrobe' };
+  logger.warn('[FolderFiling] A copy stopped part-way; taking back what it made', {
+    ...meta,
+    landedIds,
+    carriedFor: carriedFor.length,
+    error: getErrorMessage(cause),
+  });
+  if (landedIds.length > 0) {
+    try {
+      await location.delete(landedIds);
+    } catch (error) {
+      // The copies stay, so their pictures do too.
+      logger.error('[FolderFiling] Could not take back the copies that had landed', { ...meta, landedIds, error: getErrorMessage(error) });
+      const landed = new Set(landedIds);
+      carriedFor = carriedFor.filter((id) => !landed.has(id));
+    }
+  }
+  for (const id of carriedFor) await cleanupItemImages(repos, id, '[FolderFiling]', meta);
 }
 
 function logFiled(

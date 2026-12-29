@@ -20,6 +20,7 @@
  * @module lib/wardrobe/gallery-images
  */
 
+import { readOr } from '@/lib/database/repositories/read-or';
 import { logger } from '@/lib/logger';
 import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { findUncensoredImages } from '@/lib/photos/uncensored-images';
@@ -121,11 +122,11 @@ export async function listWardrobeGalleryImages(
   const uncensored = await findUncensoredImages(repos, listed.map(({ picture }) => picture.link.sha256));
   // An item's current pick, as the picture link it names (a retired row id
   // through its alias).
-  const currentRefs = await resolvePictureRefs(
+  const currentRefs = await readOr(new Map<string, string>(), () => resolvePictureRefs(
     repos,
     items.map((item) => item.imageFileId),
     new Set(pictures.keys()),
-  );
+  ), 'a current picture named by a retired id is not marked');
 
   const entries: WardrobeGalleryImageEntry[] = [];
   for (const { picture, item } of listed) {
@@ -149,7 +150,7 @@ export async function listWardrobeGalleryImages(
       scope: item.origin.scope,
       locationLabel: wardrobeOriginLabel(item.origin) ?? OWN_WARDROBE_LABEL,
       itemArchived: !!item.archivedAt,
-      isCurrentItemImage: !!item.imageFileId && currentRefs.get(item.imageFileId) === pictureId,
+      isCurrentItemImage: !!item.imageFileId && (item.imageFileId === pictureId || currentRefs.get(item.imageFileId) === pictureId),
       generationModeration: uncensored.get(link.sha256) ?? null,
     });
   }

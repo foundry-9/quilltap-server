@@ -8,7 +8,6 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import type { Character } from '@/lib/schemas/types';
 import type { QuilltapExport, ExportedCharacter } from '@/lib/export/types';
 import { getExportData, type ImportPreview, type ImportPreviewEntity } from './types';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
@@ -108,16 +107,17 @@ async function previewImportStrict(
     const results: ImportPreviewEntity[] = [];
     let conflicts = 0;
 
-    // Pre-fetch all existing characters for name matching
-    const existingCharacters = await repos.characters.findAll();
-    const existingByName = new Map<string, Character>();
+    // Pre-fetch all existing characters for name matching. The rows, here and
+    // below: whether something is here does not depend on its store.
+    const existingCharacters = await repos.characters.findAllRaw();
+    const existingByName = new Map<string, { id: string }>();
     for (const char of existingCharacters) {
       existingByName.set(char.name.toLowerCase(), char);
     }
 
     for (const item of items) {
       // First check by ID (same instance re-import)
-      const existingById = await repos.characters.findById(item.id);
+      const existingById = await repos.characters.findByIdRaw(item.id);
       if (existingById) {
         conflicts++;
         results.push({ id: item.id, name: item.name, exists: true });
@@ -186,12 +186,12 @@ async function previewImportStrict(
       ),
       checkExists(
         data.projects,
-        (id) => repos.projects.findById(id),
+        (id) => repos.projects.findByIdRaw(id),
         'projects'
       ),
       checkExists(
         data.groups,
-        (id) => repos.groups.findById(id),
+        (id) => repos.groups.findByIdRaw(id),
         'groups'
       ),
     ]);

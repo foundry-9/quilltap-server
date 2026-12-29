@@ -37,6 +37,8 @@ import { InventoryTitleCheckUnavailableError, InventoryTitleShadowError } from '
 import { normalizeTitle } from '@/lib/inventory/title-lint'
 import { resolveInventoryRef } from '@/lib/inventory/refs'
 import type { InventoryCreateBody, InventoryRecord } from '@/lib/schemas/inventory.types'
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 
 const TAPE = "Friday's Yellow Tape Measure"
 
@@ -223,6 +225,22 @@ describe('the leaving direction', () => {
 })
 
 describe('fail closed', () => {
+  it('a store that could not be looked up is not said to be missing (5.1, S1.P23)', async () => {
+    const failing = fakeRepositories()
+    failing.failReads('docMountPoints', 'findById')
+    const { docMountPoints } = getFakeRepos() as any
+    const real = docMountPoints.findById
+    docMountPoints.findById = failing.mocks.docMountPoints.findById
+    try {
+      const error = await refusalOf(withStrictRepositoryFailures(async () =>
+        createInventoryItem(repos(), await loc('character', 'c-friday'), body({ name: 'key', title: 'Brass Key' }))))
+      expect(error).toBeInstanceOf(InventoryTitleCheckUnavailableError)
+      expect(error.message).not.toContain('no such store')
+    } finally {
+      docMountPoints.findById = real
+    }
+  })
+
   it('harness 1: a pool pointed at a store that does not exist refuses, naming it', async () => {
     state.groupMounts.set('c-friday', [{ group: { id: 'g-1', name: 'The Covenant' }, mountPointIds: ['mp-nowhere'] }])
     state.missingMounts.add('mp-nowhere')

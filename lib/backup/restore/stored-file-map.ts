@@ -259,7 +259,8 @@ async function applyCarriedRowFacts(
   const projectIds = Array.from(new Set(rows.map((row) => row.facts.projectId).filter((id): id is string => !!id)));
   const projectsHere = new Set<string>();
   for (const projectId of projectIds) {
-    if (await repos.projects.findById(projectId)) projectsHere.add(projectId);
+    // The raw row: a project whose store did not come back is here all the same.
+    if (await repos.projects.findByIdRaw(projectId)) projectsHere.add(projectId);
   }
 
   const sources: FileRowFactsSource[] = rows.map((row) => ({

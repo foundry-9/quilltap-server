@@ -117,8 +117,8 @@ describe('importFiles', () => {
 
     repos = {
       chats: { findById: jest.fn().mockResolvedValue(null), getMessages: jest.fn().mockResolvedValue([]) },
-      characters: { findById: jest.fn().mockResolvedValue(null) },
-      projects: { findById: jest.fn().mockResolvedValue(null) },
+      characters: { findByIdRaw: jest.fn().mockResolvedValue(null) },
+      projects: { findByIdRaw: jest.fn().mockResolvedValue(null) },
       // An older file record is looked up through its alias (none here).
       docMountLinkAliases: { findLinkIdByLegacyFileId: jest.fn().mockResolvedValue(null) },
       docMountFileLinks: { findByIdWithContent: jest.fn().mockResolvedValue(null) },

@@ -182,7 +182,7 @@ export async function importProjects(
       incomingId: project.id,
       strategy: options.conflictStrategy,
       preserveIds: options.preserveIds,
-      findExisting: () => repos.projects.findById(project.id),
+      findExisting: () => repos.projects.findByIdRaw(project.id),
       create: ({ id, duplicate }) => repos.projects.create(
         duplicate ? { ...projectData, name: `${projectData.name} (imported)` } : projectData,
         id ? { id } : undefined
@@ -228,7 +228,7 @@ export async function importGroups(
       incomingId: group.id,
       strategy: options.conflictStrategy,
       preserveIds: options.preserveIds,
-      findExisting: () => repos.groups.findById(group.id),
+      findExisting: () => repos.groups.findByIdRaw(group.id),
       create: ({ id, duplicate }) => repos.groups.create(
         duplicate ? { ...groupData, name: `${groupData.name} (imported)` } : groupData,
         id ? { id } : undefined

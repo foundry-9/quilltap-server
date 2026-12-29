@@ -12,11 +12,14 @@
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
+import { fakeRepositories } from '../../../helpers/fake-repositories'
 import { makeItemPictureRepos, type FakePicture } from '../../../helpers/item-picture-repos'
 
-jest.mock('@/lib/logger', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}))
+jest.mock('@/lib/logger', () => {
+  const logger: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+  logger.child = () => logger
+  return { logger }
+})
 
 jest.mock('@/lib/instance-settings', () => ({
   getGeneralMountPointId: jest.fn(async () => 'general-mount'),
@@ -610,5 +613,43 @@ describe('link meta beside the link (refactor 4.17 Phase 7)', () => {
       }),
       subjects: [ITEM_ID],
     }))
+  })
+})
+
+// A read of the database that fails (refactor 5.1, S1.P23). Each of these runs
+// the real repository method over a connection that answers nothing.
+describe('when what is filed for an item cannot be read', () => {
+  const failing = (repo: 'docMountLinkMeta' | 'docMountFileLinks' | 'docMountLinkAliases', method: string) => {
+    const broken = fakeRepositories()
+    broken.failReads(repo, method as never)
+    repos[repo][method] = (broken.mocks[repo] as any)[method]
+  }
+  const move = () => carryItemImages(repos, {
+    mode: 'move', sourceItemId: ITEM_ID, destinationItemId: ITEM_ID, destinationMountPointId: 'vault-dest', userId: 'user-1',
+  })
+
+  it.each([
+    ['what each picture is filed for', 'docMountLinkMeta', 'findSubjectsByLinkIds'],
+    ['the list of pictures', 'docMountLinkMeta', 'findLinksBySubjects'],
+    ['the pictures themselves', 'docMountFileLinks', 'findByIdsWithContent'],
+    ['what says that they are pictures', 'docMountLinkMeta', 'findByLinkIds'],
+    ['the older ids of a picture', 'docMountLinkAliases', 'findLegacyFileIdsByLinkId'],
+  ] as const)('a move stops before it writes anything: %s', async (_what, repo, method) => {
+    failing(repo, method)
+    await expect(move()).rejects.toMatchObject({ code: 'READ_FAILED' })
+    expect(mockWriteImage).not.toHaveBeenCalled()
+  })
+
+  it('a delete of the current picture takes nothing when the older id the item holds cannot be looked up', async () => {
+    failing('docMountLinkAliases', 'findLinkIdsByLegacyFileIds')
+    const home = makeHome('file-a')
+    await expect(deleteWardrobeItemImage(repos, home as never, 'link-c')).rejects.toMatchObject({ code: 'READ_FAILED' })
+    expect(mockDeleteLink).not.toHaveBeenCalled()
+    expect(home.update).not.toHaveBeenCalled()
+  })
+
+  it('a picture of the item is not refused as one of another item', async () => {
+    failing('docMountLinkMeta', 'findLinksBySubjects')
+    await expect(assertItemImageChoice(repos, ITEM_ID, 'link-a')).rejects.toMatchObject({ code: 'READ_FAILED' })
   })
 })

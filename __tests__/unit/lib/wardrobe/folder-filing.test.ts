@@ -11,8 +11,10 @@ jest.mock('@/lib/logger', () => ({
 }));
 
 const mockCarryItemImages = jest.fn();
+const mockCleanupItemImages = jest.fn(async (..._args: unknown[]) => undefined);
 jest.mock('@/lib/wardrobe/item-images', () => ({
   carryItemImages: (...args: unknown[]) => mockCarryItemImages(...args),
+  cleanupItemImages: (...args: unknown[]) => mockCleanupItemImages(...args),
 }));
 
 jest.mock('@/lib/wardrobe/pool', () => ({ loadWearablePool: jest.fn() }));
@@ -68,6 +70,7 @@ function makeLocation() {
     characterId: CHAR_ID as string | null,
     readItems: jest.fn(async () => ITEMS),
     create: jest.fn(async (i: WardrobeItem) => i),
+    delete: jest.fn(async (ids: readonly string[]) => [...ids]),
     writableMountPointId: jest.fn(async () => 'vault-1'),
     resolveFolder: jest.fn(async (requested: string) => resolveWardrobeFolder(['Formal'], requested)),
     updateMany: jest.fn(async (patches: Array<{ id: string; patch: Partial<WardrobeItem> }>) =>
@@ -78,6 +81,7 @@ function makeLocation() {
 
 beforeEach(() => {
   mockCarryItemImages.mockReset();
+  mockCleanupItemImages.mockClear();
   mockCarryItemImages.mockImplementation(async (_repos: unknown, args: { sourceItemId: string }) => ({
     fileIdMap: new Map(args.sourceItemId === 'shirt' ? [['img-shirt', 'img-shirt-copy']] : []),
     pendingMove: { repoints: [] },
@@ -207,5 +211,33 @@ describe('fileItemsToFolder', () => {
       }),
     ).rejects.toBeInstanceOf(WardrobeItemNotInLocationError);
     expect(location.create).not.toHaveBeenCalled();
+  });
+
+  describe('a copy that stops part-way leaves nothing, so that a second try makes no second set', () => {
+    const copyAll = (location: ReturnType<typeof makeLocation>) => fileItemsToFolder({} as never, 'user-1', location as never, {
+      action: 'copy', itemIds: ['shirt', 'trousers'], folder: 'Formal',
+    });
+    /** The ids the pictures were carried for, and those they were dropped for again. */
+    const carriedFor = () => mockCarryItemImages.mock.calls.map(([, args]) => (args as { destinationItemId: string }).destinationItemId);
+    const droppedFor = () => mockCleanupItemImages.mock.calls.map(([, id]) => id);
+
+    it('when the pictures of the second item cannot be read', async () => {
+      const location = makeLocation();
+      mockCarryItemImages
+        .mockResolvedValueOnce({ fileIdMap: new Map(), pendingMove: { repoints: [] } })
+        .mockRejectedValueOnce(new Error('disk I/O error'));
+      await expect(copyAll(location)).rejects.toThrow('disk I/O error');
+      expect(location.create).not.toHaveBeenCalled();
+      expect(carriedFor()).toHaveLength(2);
+      expect(droppedFor()).toEqual(carriedFor());
+    });
+
+    it('when the second item cannot be written', async () => {
+      const location = makeLocation();
+      location.create.mockImplementationOnce(async (i: WardrobeItem) => i).mockRejectedValueOnce(new Error('disk full'));
+      await expect(copyAll(location)).rejects.toThrow('disk full');
+      expect(location.delete).toHaveBeenCalledWith([carriedFor()[0]]);
+      expect(droppedFor()).toEqual(carriedFor());
+    });
   });
 });

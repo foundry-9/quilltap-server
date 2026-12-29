@@ -131,6 +131,7 @@ export interface MockPromptTemplatesRepository {
 
 export interface MockProjectsRepository {
   findById: jest.Mock<(id: string) => Promise<Project | null>>;
+  findByIdRaw: jest.Mock<(id: string) => Promise<Project | null>>;
   findAll: jest.Mock<() => Promise<Project[]>>;
   create: jest.Mock<(data: Partial<Project>) => Promise<Project>>;
   update: jest.Mock<(id: string, data: Partial<Project>) => Promise<Project | null>>;
@@ -383,8 +384,11 @@ export function createMockPromptTemplatesRepository(): MockPromptTemplatesReposi
  * Create a mock projects repository
  */
 export function createMockProjectsRepository(): MockProjectsRepository {
+  const findById = jest.fn<(id: string) => Promise<Project | null>>().mockResolvedValue(null);
   return {
-    findById: jest.fn<(id: string) => Promise<Project | null>>().mockResolvedValue(null),
+    findById,
+    // The row follows the entity, as in the characters mock.
+    findByIdRaw: jest.fn<(id: string) => Promise<Project | null>>().mockImplementation((id: string) => findById(id)),
     findAll: jest.fn<() => Promise<Project[]>>().mockResolvedValue([]),
     create: jest.fn<(data: Partial<Project>) => Promise<Project>>(),
     update: jest.fn<(id: string, data: Partial<Project>) => Promise<Project | null>>().mockResolvedValue(null),

@@ -90,7 +90,7 @@ export interface ChatSidecarScope {
   replacing: boolean;
   /** Read before a transaction opens; each is worked out here when absent. */
   wardrobeItemIds?: ReadonlyMap<string, string>;
-  localMountPointIds?: ReadonlySet<string>;
+  localMountPointIds?: ReadonlySet<string> | null;
 }
 
 /** A row that cannot be read as what it claims to be. */

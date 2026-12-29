@@ -63,6 +63,7 @@
  */
 
 import { foldItemName } from '@/lib/mount-index/item-rules';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { logger } from '@/lib/logger';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type { InventoryRecord, ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
@@ -156,11 +157,7 @@ async function takeCensus(opts: TitleLintOptions): Promise<ToolGateKeyCensus> {
 }
 
 async function mountName(mountPointId: string): Promise<string | null> {
-  try {
-    return (await getRepositories().docMountPoints.findById(mountPointId))?.name ?? null;
-  } catch {
-    return null;
-  }
+  return (await getRepositories().docMountPoints.findById(mountPointId))?.name ?? null;
 }
 
 const storeLabel = (id: string, name: string | null) => (name ? `store "${name}"` : `store ${id}`);
@@ -203,11 +200,19 @@ async function read(repos: Repos, location: InventoryLocation, opts: TitleLintOp
   if (pool) {
     const failed = new Set(pool.unreadMounts.map((u) => u.mountPointId));
     for (const { mountPointId, error } of pool.unreadMounts) {
-      unread.push({ pool: `the inventory in ${storeLabel(mountPointId, await mountName(mountPointId))}`, reason: error });
+      const name = await readOr(null, () => mountName(mountPointId), 'the store is named by its id');
+      unread.push({ pool: `the inventory in ${storeLabel(mountPointId, name)}`, reason: error });
     }
     for (const mountPointId of new Set(pool.consultedMounts)) {
       if (failed.has(mountPointId)) continue;
-      const name = await mountName(mountPointId);
+      let name: string | null;
+      try {
+        name = await mountName(mountPointId);
+      } catch (error) {
+        logger.warn('[InventoryTitleLint] Could not tell whether a store is there', { mountPointId, error: getErrorMessage(error) });
+        unread.push({ pool: `the inventory in store ${mountPointId}`, reason: publicErrorMessage(error) });
+        continue;
+      }
       if (name === null) {
         unread.push({ pool: `the inventory in store ${mountPointId}`, reason: 'no such store; an empty read from it is not an answer' });
       } else {

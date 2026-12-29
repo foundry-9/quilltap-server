@@ -102,7 +102,7 @@ What a character carries is tracked per chat, as outfits are. When you open the 
 - **Unequip** beside a carried item puts it down. An item with no description is labeled "silent".
 - The kits within reach show their **all**, **some** or **none** state, with **Equip** and **Unequip** for the whole kit.
 - **Take up…** opens a picker of everything within reach that is not already carried, with pictures.
-- **Reset to defaults** asks for confirmation, then discards this chat's choices for this character and carries exactly the items marked **Equipped by default**.
+- **Reset to defaults** asks for confirmation, then discards this chat's choices for this character and carries exactly the items marked **Equipped by default**. If Quilltap cannot read the character's record, or one of the inventories it finds within reach, at that moment, you see an error and nothing changes. Try again.
 
 Each row in the list also has **Equip** (or **Unequip**). Archetypes and archived items cannot be carried. Use the **Equipped only** checkbox to show only what is carried.
 

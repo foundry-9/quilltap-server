@@ -39,6 +39,7 @@ import { createContextParamsHandler, withActionDispatch } from '@/lib/api/middle
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
 import { badRequest, conflict, created, errorResponse, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { validateImageFile } from '@/lib/images';
 import { convertToWebP } from '@/lib/files/webp-conversion';
@@ -196,7 +197,8 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
     // row's `files.id`, reported here as the link that row's alias names.
     let current = wanted && ids.has(wanted) ? wanted : null;
     if (wanted && !current) {
-      current = (await resolvePictureRefs(ctx.repos, [wanted], ids)).get(wanted) ?? null;
+      const refs = await readOr(new Map<string, string>(), () => resolvePictureRefs(ctx.repos, [wanted], ids), 'the current picture is not marked');
+      current = refs.get(wanted) ?? null;
       logger.debug(`${logTag} Current picture not named by a listed link id`, metaOf(itemId, found, { wanted, current }));
     }
     logger.debug(`${logTag} Listed item images`, metaOf(itemId, found, { count: images.length, current }));

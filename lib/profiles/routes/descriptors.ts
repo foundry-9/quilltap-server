@@ -36,6 +36,7 @@ import { API } from '@/lib/api/contract';
 import { autoConfigureSchema, testConnectionSchema, testMessageSchema, addTagSchema, removeTagSchema } from '@/lib/api/contract/schemas/connection-profiles';
 import { reindexBodySchema } from '@/lib/api/contract/schemas/embedding-profiles';
 import { badRequest, created, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { logger } from '@/lib/logger';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -886,7 +887,8 @@ export const imageProfileKind: ProfileKindDescriptor<ImageProfile, ImageProfileC
     const sortByCharacter = requestUrl(req).searchParams.get('sortByCharacter');
     if (!sortByCharacter) return rows;
 
-    const character = await repos.characters.findById(sortByCharacter);
+    // The tags are on the row; a vault that cannot be read does not matter here.
+    const character = await readOr(null, () => repos.characters.findByIdRaw(sortByCharacter), 'the profiles keep their usual order');
     const characterTagIds = new Set(character?.tags || []);
     const matching = (profile: EnrichedProfileRow<ImageProfile>) =>
       profile.tags.filter((t) => t !== null && characterTagIds.has(t.tagId));
@@ -1317,7 +1319,7 @@ export const embeddingProfileKind: ProfileKindDescriptor<EmbeddingProfile, Embed
       rows.map(async (profile) => {
         let vocabularyStats = null;
         if (profile.provider === 'BUILTIN') {
-          const vocab = await repos.tfidfVocabularies.findByProfileId(profile.id);
+          const vocab = await readOr(null, () => repos.tfidfVocabularies.findByProfileId(profile.id), 'the row goes without its vocabulary figures');
           if (vocab) {
             vocabularyStats = {
               vocabularySize: vocab.vocabularySize,

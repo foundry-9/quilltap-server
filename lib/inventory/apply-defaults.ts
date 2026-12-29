@@ -21,6 +21,11 @@
  *
  * Defaults apply only at arrival; a chat whose operator has changed things
  * is not revisited. {@link resetInventoryToDefaults} is the by-hand remedy.
+ * While a tier cannot be read, an arrival that would carry nothing records no
+ * entry (so the next arrival tries again) and a reset is refused: what the
+ * tier holds is not known, and "unread" is never "gone".
+ * A group or project whose stores could not be looked up is not yet among the
+ * unread tiers (`lib/mount-index/tiered-mount-pool.ts` answers no stores).
  *
  * Never throws: a failure for one character is logged and the rest go on.
  *
@@ -41,7 +46,10 @@ import {
   type EquipResult,
 } from '@/lib/inventory/equip';
 import { equippedIdsOf, hasEquippedEntry } from '@/lib/inventory/equipped-set';
-import { loadInventoryPool } from '@/lib/inventory/pool';
+import { loadInventoryPool, type InventoryPool } from '@/lib/inventory/pool';
+import { loggedUnreadable } from '@/lib/database/log-unreadable';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { RepositoryReadError } from '@/lib/database/repository-errors';
 import { chooseArrivalInventory, type InventoryGreenRoomOptions } from '@/lib/chat/opening/green-room/inventory';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -56,28 +64,56 @@ export interface ApplyInventoryDefaultsOptions {
   choose?: InventoryGreenRoomOptions;
 }
 
+function poolFor(repos: RepositoryContainer, chat: EquipChat, characterId: string): Promise<InventoryPool> {
+  return loadInventoryPool(repos, { characterId, chatId: chat.id, projectId: chat.projectId ?? null });
+}
+
+/**
+ * Record that a character arrived with nothing, so that a later re-seat does
+ * not apply the defaults again. Not while a tier is unread: it may hold what
+ * they should have carried, and an entry is never revisited.
+ */
+async function recordEmptyHanded(
+  repos: RepositoryContainer,
+  chat: EquipChat,
+  characterId: string,
+  pool: InventoryPool,
+): Promise<void> {
+  if (pool.unreadMounts.length > 0) {
+    logger.warn('[InventoryArrival] A tier was unread; not recording that nothing is carried', {
+      chatId: chat.id,
+      characterId,
+      unreadMounts: pool.unreadMounts.map((mount) => mount.mountPointId),
+      context: 'inventory',
+    });
+    return;
+  }
+  await writeCarriedSet(repos, chat.id, characterId, []);
+}
+
 /**
  * Equip a character's defaults — every reachable object flagged
  * `equippedByDefault` that is not an archetype (kits included; equip expands
- * them) — leniently and silently. The caller holds the chat's lock, so the
- * pool read here is the one equip plans against. Records an empty entry when
- * nothing was carried, so a later re-seat does not apply defaults again.
+ * them) — leniently and silently. The caller holds the chat's lock and read
+ * `pool` under it, so it is the one equip plans against. `startOver` puts them
+ * in the place of what is carried.
  */
 async function equipDefaults(
   repos: RepositoryContainer,
   chat: EquipChat,
   characterId: string,
   userId: string,
+  pool: InventoryPool,
+  startOver = false,
 ): Promise<EquipResult | null> {
-  const pool = await loadInventoryPool(repos, { characterId, chatId: chat.id, projectId: chat.projectId ?? null });
   const ids = pool
     .resolved()
     .filter((item) => item.equippedByDefault && !item.isArchetype)
     .map((item) => item.id);
   const result = ids.length > 0
-    ? await equipItemsHoldingLock(repos, chat, characterId, ids, inventoryChangeContext(userId, 'operator', { announce: false }), { lenient: true, pool })
+    ? await equipItemsHoldingLock(repos, chat, characterId, ids, inventoryChangeContext(userId, 'operator', { announce: false }), { lenient: true, pool, startOver })
     : null;
-  if (!result || result.equipped.length === 0) await writeCarriedSet(repos, chat.id, characterId, []);
+  if (!result || result.equipped.length === 0) await recordEmptyHanded(repos, chat, characterId, pool);
   return result;
 }
 
@@ -85,8 +121,9 @@ async function equipDefaults(
  * Equip what the Green Room chose — leniently (an object over its cap is
  * dropped, one that can no longer be carried is skipped) and silently, as the
  * character's own choice, so the project roster still holds. Records an empty
- * entry for an empty-handed choice. Returns false when the equip failed, so
- * the caller falls back to the defaults. The caller holds the chat's lock.
+ * entry for an empty-handed choice. Returns false when the equip failed, or
+ * nothing chosen could be carried while a tier was unread, so the caller falls
+ * back to the defaults. The caller holds the chat's lock.
  */
 async function equipGreenRoomPicks(
   repos: RepositoryContainer,
@@ -96,10 +133,22 @@ async function equipGreenRoomPicks(
   opts: ApplyInventoryDefaultsOptions,
 ): Promise<boolean> {
   try {
+    const pool = await poolFor(repos, chat, characterId);
     const result = ids.length > 0
-      ? await equipItemsHoldingLock(repos, chat, characterId, ids, inventoryChangeContext(opts.userId, 'character', { announce: false }), { lenient: true })
+      ? await equipItemsHoldingLock(repos, chat, characterId, ids, inventoryChangeContext(opts.userId, 'character', { announce: false }), { lenient: true, pool })
       : null;
-    if (!result || result.equipped.length === 0) await writeCarriedSet(repos, chat.id, characterId, []);
+    if (!result || result.equipped.length === 0) {
+      if (ids.length > 0 && pool.unreadMounts.length > 0) {
+        logger.warn('[InventoryArrival] A tier was unread, and nothing of the Green Room\'s choice was found; applying the defaults', {
+          chatId: chat.id,
+          characterId,
+          chosen: ids,
+          context: 'inventory',
+        });
+        return false;
+      }
+      await recordEmptyHanded(repos, chat, characterId, pool);
+    }
     logger.debug('[InventoryArrival] Equipped the Green Room\'s choice', {
       op: 'arrival',
       chatId: chat.id,
@@ -228,7 +277,7 @@ async function arriveUnderLock(
     });
     return;
   }
-  const result = await equipDefaults(repos, current, characterId, opts.userId);
+  const result = await equipDefaults(repos, current, characterId, opts.userId, await poolFor(repos, current, characterId));
   logger.debug('[InventoryArrival] Applied arrival defaults', {
     op: 'arrival',
     chatId,
@@ -242,9 +291,15 @@ async function arriveUnderLock(
 }
 
 /**
- * Clear a character's entry and apply the defaults again — the operator's
+ * Put a character's defaults in the place of what they carry — the operator's
  * *Reset to defaults*. Silent, as arrival is: it restores the starting state
  * rather than making a gesture. Returns the ids now carried.
+ *
+ * The set is replaced by one write, planned whole before it, so a reset that
+ * fails at any step leaves what was carried.
+ *
+ * @throws {RepositoryReadError} while the pool names a tier it could not read
+ *   (`unreadMounts`)
  */
 export async function resetInventoryToDefaults(
   repos: RepositoryContainer,
@@ -252,9 +307,11 @@ export async function resetInventoryToDefaults(
   characterId: string,
   userId: string,
 ): Promise<string[]> {
-  // The clear, the defaults and the trailing write are one critical section,
-  // so an equip cannot land between them and be rewound.
-  return withChatInventoryLock(chat.id, () => resetUnderLock(repos, chat, characterId, userId));
+  // The reads and the write are one critical section, so an equip cannot land
+  // between them and be rewound. In the strict scope a write that the database
+  // did not do throws; `setEquippedInventory` answers false for it otherwise.
+  return withChatInventoryLock(chat.id, () =>
+    withStrictRepositoryFailures(() => resetUnderLock(repos, chat, characterId, userId)));
 }
 
 async function resetUnderLock(
@@ -263,16 +320,28 @@ async function resetUnderLock(
   characterId: string,
   userId: string,
 ): Promise<string[]> {
-  await writeCarriedSet(repos, chat.id, characterId, null);
-  const fresh = (await loadEquipChat(repos, chat.id)) ?? chat;
-  await equipDefaults(repos, fresh, characterId, userId);
-  const after = (await loadEquipChat(repos, chat.id)) ?? fresh;
+  const current = await loadEquipChat(repos, chat.id);
+  if (!current) {
+    logger.debug('[InventoryArrival] The chat has gone; nothing to reset', { chatId: chat.id, characterId, context: 'inventory' });
+    return [];
+  }
+  const pool = await poolFor(repos, current, characterId);
+  const [unread] = pool.unreadMounts;
+  if (unread) {
+    throw loggedUnreadable(
+      new RepositoryReadError('inventory', 'Error reading what a character can carry', { cause: unread.error }),
+      '[InventoryArrival] Not resetting to defaults: a tier could not be read',
+      { chatId: chat.id, characterId, unreadMounts: pool.unreadMounts.map((mount) => mount.mountPointId), context: 'inventory' },
+    );
+  }
+  const result = await equipDefaults(repos, current, characterId, userId, pool, true);
+  const equipped = (result?.equipped ?? []).map((item) => item.id).sort();
   logger.debug('[InventoryArrival] Reset to defaults', {
     op: 'reset-defaults',
     chatId: chat.id,
     characterId,
-    equipped: equippedIdsOf(after, characterId),
+    equipped,
     context: 'inventory',
   });
-  return equippedIdsOf(after, characterId);
+  return equipped;
 }

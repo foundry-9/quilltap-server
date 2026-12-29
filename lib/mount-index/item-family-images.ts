@@ -269,9 +269,10 @@ export function createItemImages<
     const images = await list(repos, home.record.id);
     const target = await findPictureByRef(repos, images, fileId);
     if (!target) throw new ForeignWardrobeImageError(home.record.id, fileId);
+    // A tombstone refuses, and what will be current is settled, before anything goes.
     await home.location.writableMountPointId();
-    await removeImageFile(home.record.id, target, imagesFolder);
     const { current, changed } = await currentAfterRemoval(repos, images, target, home.record.imageFileId ?? null);
+    await removeImageFile(home.record.id, target, imagesFolder);
     const parentId = config.parentOf?.(home.item);
     if (changed && current === null && parentId && config.inheritPicture) {
       await config.inheritPicture(home.location, home.record.id);

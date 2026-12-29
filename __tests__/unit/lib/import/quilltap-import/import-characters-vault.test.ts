@@ -73,8 +73,8 @@ function installRepos(existing: Record<string, unknown> | null) {
   const create = jest.fn(async () => ({ id: 'new-char', name: 'Ada' }));
   userRepos = {
     characters: {
-      findAll: jest.fn(async () => (existing ? [existing] : [])),
-      findById: jest.fn(async (id: string) =>
+      findAllRaw: jest.fn(async () => (existing ? [existing] : [])),
+      findByIdRaw: jest.fn(async (id: string) =>
         existing && (existing as { id: string }).id === id ? existing : null
       ),
       create,

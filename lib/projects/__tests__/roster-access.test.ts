@@ -124,13 +124,13 @@ describe('shared wardrobe', () => {
     mockWorld();
     const off = await resolveProjectTierForChat(getRepositories(), 'chat-1', OFF_ROSTER);
     const on = await resolveProjectTierForChat(getRepositories(), 'chat-1', ON_ROSTER);
-    expect(off).toEqual([]);
-    expect(on).toEqual([PROJECT_STORE.id]);
+    expect(off.mountPointIds).toEqual([]);
+    expect(on.mountPointIds).toEqual([PROJECT_STORE.id]);
   });
 
   it('lets the operator dress any character from the project wardrobe', async () => {
     mockWorld();
     const tiers = await resolveProjectTierForChat(getRepositories(), 'chat-1', OFF_ROSTER, { operator: true });
-    expect(tiers).toEqual([PROJECT_STORE.id]);
+    expect(tiers.mountPointIds).toEqual([PROJECT_STORE.id]);
   });
 });
