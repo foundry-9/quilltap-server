@@ -344,6 +344,7 @@ describe('Cascade Delete Utilities', () => {
 
       const docMountFileLinksRepo = {
         findByIdWithContent: jest.fn().mockResolvedValue(null),
+        findByIdsWithContent: jest.fn().mockResolvedValue([]),
       }
 
       mockGetRepositories.mockReturnValue({
@@ -366,7 +367,10 @@ describe('Cascade Delete Utilities', () => {
           findByIdRaw: jest.fn().mockResolvedValue({ ...character, avatarOverrides: [{ chatId: 'chat-9', imageId: 'disk-shared' }] }),
           findPictureUsers: jest.fn().mockResolvedValue([]),
         },
-        docMountFileLinks: { findByIdWithContent: jest.fn().mockResolvedValue(null) },
+        docMountFileLinks: {
+          findByIdWithContent: jest.fn().mockResolvedValue(null),
+          findByIdsWithContent: jest.fn().mockResolvedValue([]),
+        },
         docMountBlobs: { findById: jest.fn().mockResolvedValue(null) },
       } as any)
 
@@ -413,7 +417,7 @@ describe('Cascade Delete Utilities', () => {
       const result = await findExclusiveImagesForChats(['chat-1'])
 
       expect(result).toEqual([])
-      expect(findSubjectsByLinkIdsOrThrow).toHaveBeenCalledWith([])
+      expect(findSubjectsByLinkIdsOrThrow).not.toHaveBeenCalled()
     })
   })
 
@@ -572,7 +576,7 @@ describe('Cascade Delete Utilities', () => {
       const charsRepo = {
         findByIdRaw: jest.fn().mockResolvedValue(character),
         findPictureUsers: jest.fn().mockResolvedValue([]),
-        delete: jest.fn().mockResolvedValue(undefined),
+        delete: jest.fn().mockResolvedValue(true),
       }
 
       const memoriesRepo = {
@@ -617,7 +621,7 @@ describe('Cascade Delete Utilities', () => {
       const charsRepo = {
         findByIdRaw: jest.fn().mockResolvedValue(character),
         findPictureUsers: jest.fn().mockResolvedValue([]),
-        delete: jest.fn().mockResolvedValue(undefined),
+        delete: jest.fn().mockResolvedValue(true),
       }
 
       const memoriesRepo = {
@@ -651,6 +655,7 @@ describe('Cascade Delete Utilities', () => {
           findPictureUsers: jest.fn().mockResolvedValue([]),
           delete: jest.fn().mockImplementation(async () => {
             order?.push('delete-character')
+            return true
           }),
         },
         chats: {

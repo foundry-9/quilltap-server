@@ -21,7 +21,7 @@
     "lib/backup/restore/restore.ts": 42,
     "lib/backup/restore/stored-file-map.ts": 4,
     "lib/brahma-console/writing-context.ts": 2,
-    "lib/cascade-delete.ts": 4,
+    "lib/cascade-delete.ts": 2,
     "lib/characters/archive-service.ts": 5,
     "lib/characters/vault/health.ts": 1,
     "lib/characters/vault/hydrate.ts": 2,

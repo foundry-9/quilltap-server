@@ -52,7 +52,6 @@ import { readOr } from '@/lib/database/repositories/read-or';
 const HYDRATED_ACTIONS = [
   'export',
   'chats',
-  'cascade-preview',
   'default-partner',
   'get-tags',
   'stats',
@@ -67,15 +66,9 @@ export async function handleGet(
 ): Promise<ApiResponse> {
   const { repos } = ctx;
 
-  // Existence first, from the row: the vault-health report must answer for a
-  // character whose vault is broken, which a hydrated read refuses with a 503.
-  const row = await repos.characters.findByIdRaw(id);
-  if (!exists(row)) {
-    return notFound('Character');
-  }
-
-  // Every other answer needs the hydrated character, loaded only when asked.
   const hydrated = async () => {
+    const row = await repos.characters.findByIdRaw(id);
+    if (!exists(row)) return null;
     const character = await repos.characters.findById(id);
     return exists(character) ? hydratedGetHandlers(req, ctx, id, character) : null;
   };
@@ -90,12 +83,41 @@ export async function handleGet(
     API['/api/v1/characters/[id]'].GET,
     {
       ...(Object.fromEntries(HYDRATED_ACTIONS.map((a) => [a, viaHydrated(a)])) as Record<HydratedAction, () => Promise<ApiResponse>>),
-      // Which keystones are present, which parse, and why not — from the row
-      // and the file list, never the hydrated character.
-      'vault-health': async () => Response.json({ health: await inspectCharacterVault(row) }),
+      'cascade-preview': () => handleCascadePreview(id),
+      'vault-health': async () => {
+        const row = await repos.characters.findByIdRaw(id);
+        return exists(row)
+          ? Response.json({ health: await inspectCharacterVault(row) })
+          : notFound('Character');
+      },
     },
     viaHydrated(null),
   );
+}
+
+async function handleCascadePreview(id: string): Promise<ApiResponse> {
+  try {
+    const preview = await getCascadeDeletePreview(id);
+    if (!preview) return notFound('Character');
+    return Response.json({
+      characterId: preview.characterId,
+      characterName: preview.characterName,
+      exclusiveChats: preview.exclusiveChats.map(c => ({
+        id: c.chat.id,
+        title: c.chat.title,
+        messageCount: c.messageCount,
+        lastMessageAt: c.chat.lastMessageAt,
+      })),
+      exclusiveCharacterImageCount: preview.exclusiveCharacterImages.length,
+      exclusiveChatImageCount: preview.exclusiveChatImages.length,
+      totalExclusiveImageCount:
+        preview.exclusiveCharacterImages.length + preview.exclusiveChatImages.length,
+      memoryCount: preview.memoryCount,
+    });
+  } catch (error) {
+    logger.error('[Characters v1] Error generating cascade delete preview', { characterId: id }, toError(error));
+    return serverError('Failed to generate preview');
+  }
 }
 
 function hydratedGetHandlers(
@@ -332,35 +354,6 @@ function hydratedGetHandlers(
       } catch (error) {
         logger.error('[Characters v1] Error fetching character chats', { characterId: id }, toError(error));
         return serverError('Failed to fetch chats');
-      }
-    },
-
-    'cascade-preview': async () => {
-      try {
-        const preview = await getCascadeDeletePreview(id);
-
-        if (!preview) {
-          return serverError('Failed to generate preview');
-        }
-
-        return Response.json({
-          characterId: preview.characterId,
-          characterName: preview.characterName,
-          exclusiveChats: preview.exclusiveChats.map(c => ({
-            id: c.chat.id,
-            title: c.chat.title,
-            messageCount: c.messageCount,
-            lastMessageAt: c.chat.lastMessageAt,
-          })),
-          exclusiveCharacterImageCount: preview.exclusiveCharacterImages.length,
-          exclusiveChatImageCount: preview.exclusiveChatImages.length,
-          totalExclusiveImageCount:
-            preview.exclusiveCharacterImages.length + preview.exclusiveChatImages.length,
-          memoryCount: preview.memoryCount,
-        });
-      } catch (error) {
-        logger.error('[Characters v1] Error generating cascade delete preview', { characterId: id }, toError(error));
-        return serverError('Failed to generate preview');
       }
     },
 

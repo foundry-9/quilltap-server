@@ -9,8 +9,9 @@ import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { retireMemories } from '@/lib/memory/retire'
 import { memoryIndex } from '@/lib/memory/index-store'
-import { resolveStoredFile, resolveStoredFiles } from '@/lib/files/stored-file-ref'
+import { resolveStoredFiles } from '@/lib/files/stored-file-ref'
 import { deleteStoredFile } from '@/lib/files/delete-stored-file'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import type { ChatMetadata } from '@/lib/schemas/types'
 import { getErrorMessage, toError } from '@/lib/error-utils'
 
@@ -19,15 +20,13 @@ import { getErrorMessage, toError } from '@/lib/error-utils'
  * delete door, `deleteStoredFile` (refactor 4.17 Phase 8 part 2), which takes
  * the link where it now is (a link moved since it was written is deleted in
  * its new store), its meta, subjects and aliases, and the content when no
- * other link holds it. The cascade's own preview is the confirmation, so the
- * file is taken out of what still names it first (`dissociate`: the character
- * being deleted, the messages of the chats being deleted). An id that names
- * no link names nothing (refactor 4.17 Phase 11: no `files` row is left to
- * fall back to).
+ * other link holds it. This is called after the owning rows have gone. The
+ * delete door must still refuse a file named by any remaining character or
+ * message, including one added after the preview.
  */
 export async function deleteFileCompletely(linkId: string): Promise<boolean> {
   const repos = getRepositories()
-  const result = await deleteStoredFile(linkId, { dissociate: true }, repos)
+  const result = await deleteStoredFile(linkId, {}, repos)
   logger.debug('[CascadeDelete] Stored file delete through the door', { context: { linkId, status: result.status } })
   return result.status === 'deleted'
 }
@@ -111,59 +110,81 @@ export async function findExclusiveChatsForCharacter(
  *
  * @throws when what else uses the images cannot be read
  */
+async function unsharedPictureLinks(
+  linkIds: readonly string[],
+  removedChats: ReadonlySet<string>,
+  removedCharacter?: string
+): Promise<Set<string>> {
+  if (linkIds.length === 0) return new Set()
+  const repos = getRepositories()
+  return withStrictRepositoryFailures(async () => {
+    const subjects = await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(linkIds)
+    const chats = repos.chats as typeof repos.chats & {
+      findAttachmentUses?: (ids: readonly string[]) => Promise<Array<{ fileId: string; chatId: string }>>
+      findShownPictures?: (ids: readonly string[]) => Promise<Array<{ fileId: string; chatId: string | null }>>
+    }
+    const attachments = chats.findAttachmentUses ? await chats.findAttachmentUses(linkIds) : []
+    const shown = chats.findShownPictures ? await chats.findShownPictures(linkIds) : []
+    const characters = await repos.characters.findPictureUsers(linkIds, removedCharacter)
+    const shared = new Set(characters.map(use => use.linkId))
+    for (const use of attachments) {
+      if (!removedChats.has(use.chatId)) shared.add(use.fileId)
+    }
+    for (const use of shown) {
+      if (use.chatId === null || !removedChats.has(use.chatId)) shared.add(use.fileId)
+    }
+    const projects = repos.projects && typeof repos.projects.findAll === 'function'
+      ? await repos.projects.findAll()
+      : []
+    for (const project of projects) {
+      for (const projectLinkId of [project.storyBackgroundImageId, project.staticBackgroundImageId]) {
+        if (typeof projectLinkId === 'string' && linkIds.includes(projectLinkId)) shared.add(projectLinkId)
+      }
+    }
+    return new Set(linkIds.filter(linkId =>
+      !shared.has(linkId) &&
+      !(subjects.get(linkId) ?? []).some(id => id !== removedCharacter && !removedChats.has(id))
+    ))
+  })
+}
+
+async function findCharacterForDelete(characterId: string): Promise<{ id: string; name: string; pictureIds: string[] } | null> {
+  const repos = getRepositories()
+  const characters = repos.characters as typeof repos.characters & {
+    findForDelete?: (id: string) => Promise<{ id: string; name: string; pictureIds: string[] } | null>
+    findByIdRaw?: (id: string) => Promise<{ id: string; name: string; defaultImageId?: string | null; avatarOverrides?: unknown } | null>
+  }
+  if (characters.findForDelete) return characters.findForDelete(characterId)
+  const row = await characters.findByIdRaw?.(characterId)
+  if (!row) return null
+  const pictureIds = new Set<string>()
+  if (row.defaultImageId) pictureIds.add(row.defaultImageId)
+  if (Array.isArray(row.avatarOverrides)) {
+    for (const override of row.avatarOverrides) {
+      if (override && typeof override === 'object' && typeof (override as { imageId?: unknown }).imageId === 'string') {
+        pictureIds.add((override as { imageId: string }).imageId)
+      }
+    }
+  }
+  return { id: row.id, name: row.name, pictureIds: [...pictureIds] }
+}
+
 export async function findExclusiveImagesForCharacter(
   characterId: string
 ): Promise<ExclusiveCharacterImage[]> {
   const repos = getRepositories()
-  // Raw row: cascade delete/preview only reads DB columns (name, defaultImageId,
-  // avatarOverrides) and must work even if the vault is broken — findById would
-  // throw CharacterVaultUnavailableError.
-  const character = await repos.characters.findByIdRaw(characterId)
-
-  if (!character) {
-    return []
-  }
-
+  const character = await findCharacterForDelete(characterId)
+  if (!character || character.pictureIds.length === 0) return []
+  const files = await resolveStoredFiles(character.pictureIds, repos)
+  const eligible = await unsharedPictureLinks(
+    [...new Set([...files.values()].map(file => file.linkId))],
+    new Set(),
+    characterId
+  )
   const exclusiveImages: ExclusiveCharacterImage[] = []
-  const seenIds = new Set<string>()
-
-  // Candidate ids: the character's defaultImageId plus every avatarOverride.
-  const candidateIds = new Set<string>()
-  if (character.defaultImageId) {
-    candidateIds.add(character.defaultImageId)
+  for (const [id, file] of files) {
+    if (eligible.delete(file.linkId)) exclusiveImages.push({ id, linkId: file.linkId, characterId })
   }
-  for (const override of character.avatarOverrides || []) {
-    if (override.imageId) {
-      candidateIds.add(override.imageId)
-    }
-  }
-
-  for (const id of candidateIds) {
-    const resolved = await resolveStoredFile(id, repos)
-    if (!resolved) continue
-    if (seenIds.has(resolved.linkId)) continue
-
-    // What it is filed for is its link's subjects (refactor 4.17 Phase 8; was
-    // `files.linkedTo`): only this character, or nothing (an album keep
-    // carries no subjects).
-    const subjects = (await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow([resolved.linkId])).get(resolved.linkId) ?? []
-    const isExclusive = subjects.length === 0 ||
-      (subjects.length === 1 && subjects[0] === characterId)
-    logger.debug('[CascadeDelete] Character image exclusivity from its subjects', {
-      context: { characterId, linkId: resolved.linkId, subjects: subjects.length, isExclusive },
-    })
-    if (!isExclusive) continue
-
-    const users = await repos.characters.findPictureUsers([resolved.linkId])
-    if (users.some(use => use.characterId !== characterId)) continue
-
-    seenIds.add(resolved.linkId)
-    exclusiveImages.push({ id, linkId: resolved.linkId, characterId })
-  }
-
-  logger.debug('[CascadeDelete] Exclusive character images found', {
-    context: { characterId, candidates: candidateIds.size, exclusive: exclusiveImages.length },
-  })
   return exclusiveImages
 }
 
@@ -186,9 +207,6 @@ export async function findExclusiveImagesForChats(
   }
 
   const repos = getRepositories()
-  const exclusiveImages: ExclusiveChatImage[] = []
-  const chatIdSet = new Set(chatIds)
-
   // Collect all attachment ids from messages in these chats
   const imageIdsInChats = new Set<string>()
 
@@ -203,34 +221,20 @@ export async function findExclusiveImagesForChats(
     }
   }
 
-  if (imageIdsInChats.size === 0) {
-    return []
-  }
-
   const attachmentIds = Array.from(imageIdsInChats)
-  // One candidate per stored file: the links the attachments name.
-  const linkIds = Array.from((await resolveStoredFiles(attachmentIds, repos)).values(), (r) => r.linkId)
-  const subjectsByLink = await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(linkIds)
-  logger.debug('[CascadeDelete] Chat image candidates read', {
-    context: { chats: chatIds.length, attachments: attachmentIds.length, linked: subjectsByLink.size, candidates: linkIds.length },
-  })
-
-  // Used as a character default or override: asked once for them all.
-  const usedByCharacter = new Set((await repos.characters.findPictureUsers(linkIds)).map(use => use.linkId))
-
-  for (const linkId of linkIds) {
-    // Linked to an entity that is not being deleted: not exclusive.
-    const subjects = subjectsByLink.get(linkId) ?? []
-    if (subjects.some(entityId => !chatIdSet.has(entityId))) {
-      continue
-    }
-
-    if (usedByCharacter.has(linkId)) continue
-
-    exclusiveImages.push({ id: linkId, linkId })
-  }
-
-  return exclusiveImages
+  // Message attachments and direct chat displays are both candidates. A chat
+  // background or avatar may be the only reference to a stored picture.
+  const attachmentFiles = await resolveStoredFiles(attachmentIds, repos)
+  const shownRefs = 'findShownPicturesInChats' in repos.chats
+    ? await repos.chats.findShownPicturesInChats(chatIds)
+    : []
+  const shownFiles = await resolveStoredFiles(shownRefs.map(({ fileId }) => fileId), repos)
+  const linkIds = [...new Set([
+    ...Array.from(attachmentFiles.values(), (r) => r.linkId),
+    ...Array.from(shownFiles.values(), (r) => r.linkId),
+  ])]
+  const eligible = await unsharedPictureLinks([...new Set(linkIds)], new Set(chatIds))
+  return Array.from(eligible, linkId => ({ id: linkId, linkId }))
 }
 
 /**
@@ -255,10 +259,7 @@ export async function getCascadeDeletePreview(
   characterId: string
 ): Promise<CascadeDeletePreview | null> {
   const repos = getRepositories()
-  // Raw row: cascade delete/preview only reads DB columns (name, defaultImageId,
-  // avatarOverrides) and must work even if the vault is broken — findById would
-  // throw CharacterVaultUnavailableError.
-  const character = await repos.characters.findByIdRaw(characterId)
+  const character = await findCharacterForDelete(characterId)
 
   if (!character) {
     return null
@@ -300,16 +301,7 @@ export async function executeCascadeDelete(
   deletedMemories: number
 }> {
   const repos = getRepositories()
-  // Raw row: cascade delete/preview only reads DB columns (name, defaultImageId,
-  // avatarOverrides) and must work even if the vault is broken — findById would
-  // throw CharacterVaultUnavailableError.
-  const character = await repos.characters.findByIdRaw(characterId)
-
-  if (!character) {
-    return { success: false, deletedChats: 0, deletedImages: 0, deletedMemories: 0 }
-  }
-
-  let deletedChats = 0
+  const removedChats = new Set<string>()
   let deletedImages = 0
   let deletedMemories = 0
 
@@ -319,41 +311,12 @@ export async function executeCascadeDelete(
     return { success: false, deletedChats: 0, deletedImages: 0, deletedMemories: 0 }
   }
 
-  // Delete exclusive chats if requested
   if (options.deleteExclusiveChats) {
-    // First delete exclusive chat images if requested
-    if (options.deleteExclusiveImages) {
-      for (const image of preview.exclusiveChatImages) {
-        try {
-          if (await deleteFileCompletely(image.id)) deletedImages++
-        } catch (err) {
-          logger.error(`Failed to delete chat image ${image.id}`, { context: { imageId: image.id } }, toError(err))
-        }
-      }
-    }
-
-    // Then delete the chats
     for (const { chat } of preview.exclusiveChats) {
       try {
-        await repos.chats.delete(chat.id)
-        deletedChats++
+        if (await repos.chats.delete(chat.id, { discardAttachments: false })) removedChats.add(chat.id)
       } catch (err) {
         logger.error(`Failed to delete chat ${chat.id}`, { context: { chatId: chat.id } }, toError(err))
-      }
-    }
-  }
-
-  // Delete exclusive character images if requested
-  if (options.deleteExclusiveImages) {
-    for (const image of preview.exclusiveCharacterImages) {
-      try {
-        // By its link, through the door: the character is going, so its
-        // portrait pointers go with it rather than refusing the delete.
-        if (await deleteFileCompletely(image.linkId)) {
-          deletedImages++
-        }
-      } catch (err) {
-        logger.error(`Failed to delete character image ${image.id}`, { context: { imageId: image.id } }, toError(err))
       }
     }
   }
@@ -420,8 +383,25 @@ export async function executeCascadeDelete(
     logger.error(`Failed to drop outfit history for character ${characterId}`, { context: { characterId } }, toError(err))
   }
 
-  // Finally delete the character
-  await repos.characters.delete(characterId)
+  const success = await repos.characters.delete(characterId)
+  if (success && options.deleteExclusiveImages) {
+    const candidates = [
+      ...preview.exclusiveCharacterImages,
+      ...(options.deleteExclusiveChats ? preview.exclusiveChatImages : []),
+    ].map(image => image.linkId)
+    // A chat that failed to delete or a reference added while deleting the
+    // owners still protects its file. A failed read leaves the files alone.
+    const eligible = await exclusiveImagesOrNone(characterId, async () => {
+      return [...await unsharedPictureLinks([...new Set(candidates)], removedChats, characterId)]
+    })
+    for (const linkId of eligible) {
+      try {
+        if (await deleteFileCompletely(linkId)) deletedImages++
+      } catch (err) {
+        logger.error(`Failed to delete image ${linkId}`, { context: { linkId } }, toError(err))
+      }
+    }
+  }
 
-  return { success: true, deletedChats, deletedImages, deletedMemories }
+  return { success, deletedChats: removedChats.size, deletedImages, deletedMemories }
 }

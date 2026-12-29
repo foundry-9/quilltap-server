@@ -127,7 +127,7 @@
     "lib/background-jobs/maintenance/sweep-orphaned-thumbnails.ts": 1,
     "lib/background-jobs/maintenance/sweep-unsent-console-uploads.ts": 2,
     "lib/background-jobs/regenerate-all-sweep.ts": 1,
-    "lib/cascade-delete.ts": 2,
+    "lib/cascade-delete.ts": 1,
     "lib/database/repositories/background-jobs.repository.ts": 1,
     "lib/database/repositories/base.repository.ts": 3,
     "lib/database/repositories/character-plugin-data.repository.ts": 2,
