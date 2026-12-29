@@ -47,6 +47,7 @@ import type { StorytellerTurnContext } from '@/lib/storyteller/types'
 import type { ToolEffect } from '@/lib/tools/effects'
 import { resolveChatSetting } from '@/lib/settings/chat-ladder'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isUnreadableError } from '@/lib/database/repository-errors'
 
 const logger = createServiceLogger('MessageFinalizer')
 
@@ -598,7 +599,7 @@ async function closePersistedReply({
   const { usage } = done
   await repos.chats.update(chatId, { updatedAt: new Date().toISOString() })
 
-  const turnInfo = await calculateNextSpeaker(
+  const turnInfo = await readNextSpeaker(
     repos,
     chatId,
     chat,
@@ -924,6 +925,24 @@ export async function saveAssistantMessage(
   }
 
   return assistantMessageId
+}
+
+/**
+ * {@link calculateNextSpeaker} for a reply that is saved: a failed read must not
+ * report the turn as failed, or it is asked for again. The floor is named as
+ * nobody's and the turn as not over; the chain's end queues its memories.
+ */
+async function readNextSpeaker(...args: Parameters<typeof calculateNextSpeaker>): Promise<NextSpeakerInfo> {
+  try {
+    return await calculateNextSpeaker(...args)
+  } catch (error) {
+    if (!isUnreadableError(error)) throw error
+    logger.warn('[MessageFinalizer] Could not read who speaks next; the reply stands', {
+      chatId: args[1],
+      error: getErrorMessage(error),
+    })
+    return { nextSpeakerId: null, reason: 'unreadable', cycleComplete: false, isUsersTurn: false }
+  }
 }
 
 /**

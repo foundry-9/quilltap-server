@@ -66,8 +66,9 @@ import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
 import { currentTurnStopSignal, isCurrentTurnStopped, runWithTurnControl } from '@/lib/chat/turn-control'
 import { isCurrentRunStopped, runDetached, RunStoppedError } from '@/lib/process/stoppable-runs'
-import { loadSpeakerNames } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names'
 import { replayStoredHistory } from '@/lib/services/console-engine/replayed-history'
+import { readOr } from '@/lib/database/repositories/read-or'
 import { NO_HELP_PROFILE_MESSAGE, resolveHelpParticipantProfile } from './help-profile'
 
 const logger = createServiceLogger('HelpChatOrchestrator')
@@ -145,10 +146,10 @@ export async function handleHelpChatMessage(
 
           if (isMultiCharacter && i > 0) {
             // Send turn start event for subsequent characters
-            const charData = await repos.characters.findById(participant.characterId)
+            const name = nameInForce(await loadSpeakerNames(chat), participant.id)
             safeEnqueue(controller, encodeTurnStartEvent(encoder, {
               participantId: participant.id,
-              characterName: charData?.name || 'Unknown',
+              characterName: name || 'Unknown',
               chainDepth: i,
             }))
           }
@@ -264,17 +265,16 @@ async function processHelpResponse(
   const apiKey = keyResolution.apiKey
 
   // Get user character identity (from user profile)
-  const userSettings = await repos.users.findById(userId)
+  const userSettings = await readOr(null, () => repos.users.findById(userId), 'the reply is written without the name of the operator')
   const userCharacter = userSettings ? { name: userSettings.name || 'User', description: '' } : null
 
   // Get other character names for multi-character context
-  const otherCharacterNames: string[] = []
-  for (const p of allParticipants) {
-    if (p.id !== participant.id) {
-      const otherChar = await repos.characters.findById(p.characterId)
-      if (otherChar) otherCharacterNames.push(otherChar.name)
-    }
-  }
+  // (by the names of the seats, which need no vault)
+  const seatNames = chat.participants.length > 1 ? await loadSpeakerNames(chat) : undefined
+  const otherCharacterNames = allParticipants
+    .filter(p => p.id !== participant.id)
+    .map(p => seatNames && nameInForce(seatNames, p.id))
+    .filter((name): name is string => !!name)
 
   // Build tools — agent mode always enabled for help chats, help tools always enabled
   const { tools, modelSupportsNativeTools, offer: toolOffer } = await buildTools({
@@ -333,9 +333,7 @@ async function processHelpResponse(
   // an earlier turn's tool results as text, and no message without words.
   // With several characters in the chat, from this one's seat.
   const messages = await repos.chats.getMessages(chatId)
-  const seat = chat.participants.length > 1
-    ? { participantId: participant.id, names: await loadSpeakerNames(chat) }
-    : undefined
+  const seat = seatNames ? { participantId: participant.id, names: seatNames } : undefined
 
   let conversationMessages: ThreadedMessage[] = [
     { role: 'system', content: systemPrompt },

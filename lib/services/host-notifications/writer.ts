@@ -37,6 +37,7 @@ import {
   renderPublicIdentityFacts,
 } from '@/lib/characters/public-identity';
 import type { OutwardCharacter } from '@/lib/characters/outward';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 /**
  * Replace `{{char}}` and `{{user}}` template tokens in a character-derived
@@ -266,7 +267,7 @@ export async function postHostAddAnnouncement(
   params: HostAddAnnouncement,
 ): Promise<MessageEvent | null> {
   const repos = getRepositories();
-  const chat = await repos.chats.findById(params.chatId);
+  const chat = await readOr(null, () => repos.chats.findById(params.chatId), 'the welcome goes without the name of the operator');
   const userCharacterName = chat
     ? await resolveUserCharacterName(chat)
     : null;
@@ -788,7 +789,7 @@ export async function postHostJoinScenarioAnnouncement(
 ): Promise<MessageEvent | null> {
   if (!params.joinScenario || params.joinScenario.trim().length === 0) return null;
   const repos = getRepositories();
-  const chat = await repos.chats.findById(params.chatId);
+  const chat = await readOr(null, () => repos.chats.findById(params.chatId), 'the scene is set without the name of the operator');
   const userCharacterName = chat
     ? await resolveUserCharacterName(chat)
     : null;

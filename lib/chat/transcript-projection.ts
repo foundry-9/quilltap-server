@@ -24,6 +24,7 @@
  */
 
 import { getCharacterDetail } from '@/lib/services/chat-enrichment.service';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { renderMarkdownToHtml, canPreRenderMessage } from '@/lib/services/markdown-renderer.service';
 import { logger } from '@/lib/logger';
 import { findLinkByContentId, resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref';
@@ -76,7 +77,8 @@ export async function projectChatTranscript(
   let dialogueDetection: DialogueDetection | null | undefined;
 
   if (chatMetadata.roleplayTemplateId) {
-    const template = await repos.roleplayTemplates.findById(chatMetadata.roleplayTemplateId);
+    const { roleplayTemplateId } = chatMetadata;
+    const template = await readOr(null, () => repos.roleplayTemplates.findById(roleplayTemplateId), 'the transcript is shown without the colors of its template');
     if (template) {
       renderingPatterns = template.renderingPatterns;
       dialogueDetection = template.dialogueDetection;

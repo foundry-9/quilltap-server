@@ -19,6 +19,7 @@ import type { ChatMetadata } from '@/lib/schemas/types'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import type { ConciergeState } from '@/lib/concierge/chat-override'
 import { applyConciergeFlip } from '@/lib/services/dangerous-content/manual-flip'
+import { readOr } from '@/lib/database/repositories/read-or'
 
 /** The chat's stored Concierge columns, as the create response carries them. */
 export type ConciergeColumns = Pick<ChatMetadata, 'conciergeMode' | 'conciergeModeSetBy' | 'conciergeModeReason'>
@@ -83,7 +84,8 @@ export async function applyRequestedConciergeState(
     changed: result.changed,
   })
   if (!result.changed) return asCreated
-  const fresh = await repos.chats.findById(chat.id)
+  // The state is applied by now, and a chat half cast would not be opened for want of this read.
+  const fresh = await readOr(null, () => repos.chats.findById(chat.id), 'the new chat is answered with the state it was made with')
   return fresh
     ? {
         conciergeMode: fresh.conciergeMode ?? null,

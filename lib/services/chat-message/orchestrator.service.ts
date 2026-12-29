@@ -118,6 +118,8 @@ import { processCharacterTemplates } from '@/lib/templates/processor'
 import { DOC_REFERENCE_READ_TOOL } from '@/lib/chat/context/doc-references-section'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
+import { readOr } from '@/lib/database/repositories/read-or'
+import { isUnreadableError } from '@/lib/database/repository-errors'
 import { publicErrorMessage } from '@/lib/public-error-text'
 import { isCurrentRunStopped } from '@/lib/process/stoppable-runs'
 
@@ -252,7 +254,7 @@ export async function handleSendMessage(
     // no ceiling, and the floor returns to the operator.
     const storytellerSingleTurn = options.continueMode === true
       && options.neverPauseForUser !== true
-      && (await repos.chats.findById(chatId))?.turnMode === 'storyteller'
+      && await holdsForStoryteller(repos, chatId)
 
     const chain = await executeTurnChain({
       repos,
@@ -299,6 +301,25 @@ export async function handleSendMessage(
       })
     }
   })
+}
+
+/**
+ * Whether the floor returns to the operator after the one turn just run. Asked
+ * of the chat as it is now. When it cannot be read, or has gone, it does: the
+ * reply is saved, and a chain in Storyteller mode would speak uninvited.
+ */
+async function holdsForStoryteller(repos: ReturnType<typeof getRepositories>, chatId: string): Promise<boolean> {
+  try {
+    const chat = await repos.chats.findById(chatId)
+    return !chat || chat.turnMode === 'storyteller'
+  } catch (error) {
+    if (!isUnreadableError(error)) throw error
+    logger.warn('[Orchestrator] Could not read whether the chat is in Storyteller mode; no chain follows', {
+      chatId,
+      error: getErrorMessage(error),
+    })
+    return true
+  }
 }
 
 /**
@@ -670,7 +691,10 @@ async function processMessage(
   const userCharacter = { name: resolvedIdentity.name, description: resolvedIdentity.description }
 
   const chatSettings = await getInstanceSettings()
-  const project = chat.projectId ? await repos.projects.findById(chat.projectId) : null
+  const { projectId } = chat
+  const project = projectId
+    ? await readOr(null, () => repos.projects.findById(projectId), 'the turn goes on without the settings and the briefing of its project')
+    : null
 
   // The opener with a scripted first message says it, templated, instead of
   // asking the model — posted through the finalizer's own tail so the two
@@ -767,7 +791,9 @@ async function processMessage(
   }
 
   const roleplayTemplate = await getRoleplayTemplate(repos, chat)
-  const imageProfile = imageProfileId ? await repos.imageProfiles.findById(imageProfileId) : null
+  const imageProfile = imageProfileId
+    ? await readOr(null, () => repos.imageProfiles.findById(imageProfileId), 'the turn goes on without its picture tool')
+    : null
   const participantCharacters = isMultiCharacter
     ? (await loadAllParticipantData(repos, chat, character)).participantCharacters
     : new Map()

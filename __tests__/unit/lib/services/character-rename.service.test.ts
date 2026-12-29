@@ -27,6 +27,8 @@ import {
   createMockMessage,
 } from '../fixtures/test-factories'
 import { clockByHand, slowRowsInEachTest } from '../../../helpers/slow-rows'
+import { useFakeRepositories } from '../../../helpers/fake-repositories'
+import { withStrictRepositoryFailures as strictly } from '@/lib/database/repositories/strict-failures'
 
 jest.mock('@/lib/background-jobs/queue-service', () => ({
   enqueueConversationRender: jest.fn(),
@@ -489,5 +491,39 @@ describe('runCharacterRename — case sensitivity', () => {
 
     // name 'Voss' (1) + description 'Voss' only, not 'voss' (1) = 2
     expect(result.summary.characterFields).toBe(2)
+  })
+})
+
+describe('runCharacterRename — a read that fails half-way (S1.P20)', () => {
+  // `strictly` makes the finders throw that S1.P25 and S1.P26 have yet to flip.
+  it('says what was not changed and goes on with the rest', async () => {
+    const character = createMockCharacter({ name: 'Daciana' })
+    const memory = createMockMemory({ content: 'Daciana lit the lamp.', summary: '', keywords: [] })
+    const fake = useFakeRepositories({
+      characters: {
+        findById: async () => character,
+        // Its own fields are written; every read made again after that fails.
+        update: async (_id, patch) => {
+          fake.failReads('memories', 'findByCharacterId')
+          fake.failReads('chats', 'findById')
+          return { ...character, ...patch } as never
+        },
+      },
+      memories: { findByCharacterId: async () => [memory] },
+      chats: {
+        findByCharacterId: async () => [createMockChat({ id: 'chat-1', title: 'Daciana at the mill' })],
+        getMessages: async () => [createMockMessage({ role: 'USER', content: 'Daciana, the lamp!' })] as never,
+        replaceInMessages: replaceInMessagesMock,
+      },
+    })
+
+    const result = await strictly(() => runCharacterRename(character, renameDaciana({ dryRun: false }), 'user-1', fake.container))
+
+    expect(fake.mocks.characters.update).toHaveBeenCalled()
+    expect(replaceInMessagesMock).toHaveBeenCalled()
+    expect(result.errors).toEqual([
+      expect.stringContaining('memories could not be read again'),
+      expect.stringContaining('title of chat chat-1 could not be read again'),
+    ])
   })
 })

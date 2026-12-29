@@ -97,6 +97,11 @@ export type {
 // Character Enrichment
 // ============================================================================
 
+/** A character's picture for a card; the placeholder stands in for one that cannot be read. */
+function portraitOf(imageId: string, repos: Repos): Promise<StoredFileImage | null> {
+  return readOr(null, () => resolveStoredFileImage(imageId, repos), 'the character is shown without a picture')
+}
+
 /**
  * Get enriched character info for list/summary view (includes tags).
  *
@@ -112,7 +117,7 @@ export async function getCharacterSummary(
 ): Promise<EnrichedCharacterSummary | null> {
   const character = preloaded
     ? preloaded.characters.get(characterId) ?? null
-    : await repos.characters.findById(characterId)
+    : await readOr(null, () => repos.characters.findById(characterId), 'the seat is listed without its character')
   if (!character) {
     return null
   }
@@ -125,7 +130,7 @@ export async function getCharacterSummary(
         defaultImage = { id: character.defaultImageId, filepath: resolved.url, url: null }
       }
     } else {
-      const resolved = await resolveStoredFileImage(character.defaultImageId, repos)
+      const resolved = await portraitOf(character.defaultImageId, repos)
       if (resolved) {
         defaultImage = { id: resolved.id, filepath: resolved.url, url: null }
       }
@@ -155,7 +160,8 @@ export async function getCharacterDetail(
   repos: Repos,
   chatId?: string,
 ): Promise<EnrichedCharacterDetail | null> {
-  const character = await repos.characters.findById(characterId)
+  // One vault that cannot be read costs the page that seat's card, not the chat.
+  const character = await readOr(null, () => repos.characters.findById(characterId), 'the seat is shown without its character')
   if (!character) {
 
     return null
@@ -171,7 +177,7 @@ export async function getCharacterDetail(
   if (chatId && character.avatarOverrides?.length) {
     const override = character.avatarOverrides.find(o => o.chatId === chatId)
     if (override) {
-      const resolved = await resolveStoredFileImage(override.imageId, repos)
+      const resolved = await portraitOf(override.imageId, repos)
       if (resolved) {
         const overrideImage: EnrichedImage = { id: resolved.id, filepath: resolved.url, url: null }
         return {
@@ -192,7 +198,7 @@ export async function getCharacterDetail(
 
   let defaultImage: EnrichedImage | null = null
   if (character.defaultImageId) {
-    const resolved = await resolveStoredFileImage(character.defaultImageId, repos)
+    const resolved = await portraitOf(character.defaultImageId, repos)
     if (resolved) {
       defaultImage = { id: resolved.id, filepath: resolved.url, url: null }
     }
@@ -229,7 +235,7 @@ export async function getConnectionProfile(
   profileId: string,
   repos: Repos
 ): Promise<EnrichedConnectionProfile | null> {
-  const profile = await repos.connections.findById(profileId)
+  const profile = await readOr(null, () => repos.connections.findById(profileId), 'the seat is shown without its connection profile')
   if (!profile) {
 
     return null
@@ -237,7 +243,8 @@ export async function getConnectionProfile(
 
   let apiKeyInfo: EnrichedConnectionProfile['apiKey'] = null
   if (profile.apiKeyId) {
-    const apiKey = await repos.connections.findApiKeyById(profile.apiKeyId)
+    const { apiKeyId } = profile
+    const apiKey = await readOr(null, () => repos.connections.findApiKeyById(apiKeyId), 'the profile is shown without its API key')
     if (apiKey) {
       apiKeyInfo = { id: apiKey.id, provider: apiKey.provider, label: apiKey.label }
     }
@@ -260,7 +267,7 @@ export async function getImageProfile(
   profileId: string,
   repos: Repos
 ): Promise<EnrichedImageProfile | null> {
-  const imgProfile = await repos.imageProfiles.findById(profileId)
+  const imgProfile = await readOr(null, () => repos.imageProfiles.findById(profileId), 'the seat is shown without its image profile')
   if (!imgProfile) {
 
     return null
@@ -356,7 +363,8 @@ export async function enrichTags(
     return []
   }
 
-  // Use batched query instead of N+1 individual queries
+  // Use batched query instead of N+1 individual queries. Not a `readOr`: a
+  // chat's own tags decide whether it is hidden from the list.
   const tags = await repos.tags.findByIds(tagIds)
 
   // Map to enriched format, preserving order from input tagIds
@@ -396,10 +404,11 @@ export async function enrichChatForList(
     : await readOr(0, () => repos.chats.getMessageCount(chat.id), 'the chat is listed without its number of messages')
 
   let project: EnrichedProject | null = null
-  if (chat.projectId) {
+  const { projectId, storyBackgroundImageId } = chat
+  if (projectId) {
     const projectData = preloaded
-      ? preloaded.projects.get(chat.projectId) ?? null
-      : await repos.projects.findById(chat.projectId)
+      ? preloaded.projects.get(projectId) ?? null
+      : await readOr(null, () => repos.projects.findById(projectId), 'the chat is listed without its project')
     if (projectData) {
       project = {
         id: projectData.id,
@@ -410,14 +419,14 @@ export async function enrichChatForList(
   }
 
   let storyBackground: EnrichedStoryBackground | null = null
-  if (chat.storyBackgroundImageId) {
+  if (storyBackgroundImageId) {
     // A link id; anything else names no stored file and shows no backdrop.
     const bg = preloaded
-      ? preloaded.storedFiles.get(chat.storyBackgroundImageId) ?? null
-      : await resolveStoredFileImage(chat.storyBackgroundImageId, repos)
+      ? preloaded.storedFiles.get(storyBackgroundImageId) ?? null
+      : await readOr(null, () => resolveStoredFileImage(storyBackgroundImageId, repos), 'the chat is listed without its backdrop')
     if (bg) {
       storyBackground = {
-        id: chat.storyBackgroundImageId,
+        id: storyBackgroundImageId,
         filepath: bg.fileUrl,
       }
     }
@@ -435,14 +444,12 @@ export async function enrichChatForList(
   // per-chat reads when the single-chat path calls in without preload.
   const memoryCount = preloaded
     ? preloaded.memoryCounts.get(chat.id) ?? 0
-    : await repos.memories.countByChatId(chat.id)
+    : await readOr(0, () => repos.memories.countByChatId(chat.id), 'the chat is listed without its number of memories')
 
-  let chunkStats: { total: number; embedded: number } | undefined
-  if (preloaded) {
-    chunkStats = preloaded.conversationChunkCounts.get(chat.id)
-  } else {
-    chunkStats = (await repos.conversationChunks.countByChatIds([chat.id])).get(chat.id)
-  }
+  const chunkCounts = preloaded
+    ? preloaded.conversationChunkCounts
+    : await readOr(new Map<string, { total: number; embedded: number }>(), () => repos.conversationChunks.countByChatIds([chat.id]), 'the chat is listed without its search status')
+  const chunkStats = chunkCounts.get(chat.id)
   const scriptoriumStatus = deriveScriptoriumStatus(chunkStats)
 
   return {
@@ -496,6 +503,9 @@ export async function enrichChatsForList(
     }
   }
 
+  // Not a `readOr`: the characters' tags, like the chat's own (`enrichTags`),
+  // decide which chats are hidden, so the list fails when they cannot be read.
+  // One broken vault is left out.
   const characters = characterIds.size > 0
     ? await repos.characters.findByIds(Array.from(characterIds))
     : []
@@ -509,13 +519,15 @@ export async function enrichChatsForList(
   const chatIds = sortedChats.map((c) => c.id)
 
   const [storedFiles, projects, memoryCounts, conversationChunkCounts, messageCounts] = await Promise.all([
-    resolveStoredFileImages(Array.from(storedFileIds), repos),
-    projectIds.size > 0 ? repos.projects.findByIds(Array.from(projectIds)) : Promise.resolve([] as Project[]),
+    readOr(new Map<string, StoredFileImage>(), () => resolveStoredFileImages(Array.from(storedFileIds), repos), 'the chats are listed without their pictures'),
+    projectIds.size > 0
+      ? readOr([] as Project[], () => repos.projects.findByIds(Array.from(projectIds)), 'the chats are listed without their projects')
+      : Promise.resolve([] as Project[]),
     chatIds.length > 0
-      ? repos.memories.countByChatIds(chatIds)
+      ? readOr(new Map<string, number>(), () => repos.memories.countByChatIds(chatIds), 'the chats are listed without their numbers of memories')
       : Promise.resolve(new Map<string, number>()),
     chatIds.length > 0
-      ? repos.conversationChunks.countByChatIds(chatIds)
+      ? readOr(new Map<string, { total: number; embedded: number }>(), () => repos.conversationChunks.countByChatIds(chatIds), 'the chats are listed without their search status')
       : Promise.resolve(new Map<string, { total: number; embedded: number }>()),
     chatIds.length > 0
       ? readOr(new Map<string, number>(), () => repos.chats.countMessagesByChatIds(chatIds), 'the chats are listed without their numbers of messages')

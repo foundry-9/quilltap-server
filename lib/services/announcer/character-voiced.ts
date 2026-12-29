@@ -29,6 +29,7 @@ import type { Character, ConnectionProfile } from '@/lib/schemas/types'
 import { selectionFromProfile } from '@/lib/llm/cheap-llm'
 import type { LLMMessage } from '@/lib/llm/base'
 import { buildSystemPrompt } from '@/lib/chat/context/system-prompt-builder'
+import { readOr } from '@/lib/database/repositories/read-or'
 import {
   executeVoiceRewrite,
   formatNameList,
@@ -84,7 +85,7 @@ async function buildRoster(
 
   const rosterEntries = await Promise.all(
     rosterParticipants.map(async p => {
-      const character = await repos.characters.findById(p.characterId)
+      const character = await readOr(null, () => repos.characters.findById(p.characterId), 'the roster lists one of those present without a name')
       const name = character?.name?.trim() || 'Someone'
       return `- ${name} (${p.status})`
     }),

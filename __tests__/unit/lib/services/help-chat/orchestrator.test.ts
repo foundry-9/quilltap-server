@@ -23,6 +23,7 @@ import { checkShouldUseTextBlockTools } from '@/lib/services/chat-message/pseudo
 import { resolveAllHelpContentForUrl } from '@/lib/help-chat/context-resolver'
 import { buildHelpChatSystemPrompt } from '@/lib/help-chat/system-prompt-builder'
 
+import { CharacterVaultUnavailableError } from '@/lib/characters/vault/layout'
 import { currentTurnStopSignal, stopActiveTurns } from '@/lib/chat/turn-control'
 import { allowRunsAfterUnlock, currentRunStopSignal, RunStoppedError, stopRunsForLock } from '@/lib/process/stoppable-runs'
 import { wordlessAssistantTurns } from '../../../../helpers/wordless-assistant-turns'
@@ -808,6 +809,26 @@ describe('handleHelpChatMessage', () => {
       }
       return sent
     }
+
+    it('answers for the first one when the vault of the second cannot be read (S1.P20)', async () => {
+      const [first] = makeHelpChat().participants
+      repos.chats.findById.mockResolvedValue(makeHelpChat({
+        participants: [first, { ...first, id: 'p2', characterId: 'char-2', displayOrder: 1 }],
+      }))
+      repos.characters.findById.mockImplementation(async (id: string) => {
+        if (id === 'char-2') throw new CharacterVaultUnavailableError(id, 'vault-2', 'properties.json missing')
+        return baseCharacter
+      })
+      mockStreamMessage.mockImplementation((async function* () {
+        yield { content: 'Under Appearance.', rawResponse: { choices: [{ finish_reason: 'stop' }] } }
+      }) as never)
+      const text = await drainStream(await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', { content: 'Where are the themes?' }))
+      expect(repos.chats.addMessage.mock.calls.map(([, m]: any[]) => m.content)).toEqual(['Where are the themes?', 'Under Appearance.'])
+      // The second one's own turn starts, and says why it failed.
+      expect(text).toContain('[TURN_START]')
+      expect(text).toContain('char-2 has no usable vault')
+      expect(text).toContain('[CHAIN_COMPLETE]')
+    })
 
     it("sends the second one the first one's answer as a user message under her name", async () => {
       const [first, second] = await askBoth(['Where are the themes?'], ['Under Appearance.', 'As she says.'])

@@ -1493,3 +1493,47 @@ Left for later rows:
 - The reads before these writes still have their fallback. A message, or a file's link, that cannot be read is still a 404 or "not there": S1.P24 for the stores and S1.P25 for the messages.
 - `announceTranscriptChange` keeps its fallback, the last one in a write of `chats-messages.ops.ts`: S1.P13.
 - The two Courier actions and the danger-flag override (`server/routes/v1/chats/[id]/messages/[messageId]/route.ts`) and `recordProposalDecision` do not look at a null, so they report success for a line deleted meanwhile.
+
+### S1.P20 — 2026-12-29
+
+The row closes no ledger item, so nothing was struck. All 372 soft calls in the nine directories were read, by the method of §1, with every catch around them. Most stay plain reads, for which a throw is right. 40 new `readOr` calls in 19 files say what may go missing, and the directories are on the ratchet's `swept` list. No existing test was changed; three test files gained a case.
+
+The method had to be widened. `characters.findById` and `projects.findById` answer null for a failed query, but throw for a damaged store, because the overlay runs outside the guard. So a bare read of one for a name was a fault already, and one damaged `properties.json` is enough to show it. These were reproduced and are fixed (S1.P19 and S1.P22 landed first, and had mended some of them):
+
+- **A chat with one damaged vault did not open** (#1439), and the answer to a change of its cast failed (`chat-enrichment.service.ts`). The seat is answered with `character: null`, for which `ParticipantCard` draws no card; the strip shows "Unknown", and the turn of such a seat still fails.
+- **The chat's document picker and album list** open since S1.P19, but showed a damaged vault under the store's name (`handleAccessibleStores`, `handleGetPhotoAlbums`). They read the name from the row now, inside the `readOr` that was there. The other GET actions of a chat were run against a damaged vault, project store and group store, and answered.
+- **The offer of a scene close failed** (#1439) for one damaged group store (`scopesOnOffer`). The name is read raw, so the group stays on offer, as a project with a damaged store does: the close writes to the store, which is there.
+- **A project whose store cannot be read ended every turn of its chats** (#1440) (`processMessage`), and cost the opening briefing the general store and the Lantern its notice. A damaged vault of the operator's own character ended the turn too (`resolveUserIdentity`); the steps after it would have taken the operator for the one other character they play, so the seat's name is asked instead, which needs no vault. In a help chat, one character's vault kept the other from answering.
+- **The scene named a disguised seat by its own name** (#1441) when the character could not be read (`outwardSceneOverlay`): the ledger has the face, and is now asked first. When the room cannot be read at all, the scene is left out and the stored one no longer stands.
+- **An answer to a disguise's letter was refused as "no such recipient"** (#1442) when the disguise ledger could not be read (`disguiseNamed`, `address.ts`). In the same file, an answer to a letter addressed to a disguise is no longer signed with the wearer's own name when that letter cannot be read. **Compose Mail** still refuses the recipient, because it asks `loadDisguiseLedger` first (S1.P8).
+- **Storyteller mode chained on** (#1443) after a nudge when the chat could not be read (`handleSendMessage`).
+
+Prepared for the flips, and tested in the strict scope:
+
+- The reads after a reply is written or saved: `shouldChainNext`, `endsTurnsRound`, the finalizer's next speaker, the transcript an answer is checked against. They log and end the chain, or skip the check. These are catches of `isUnreadableError` and not `readOr`, because the answer decides something.
+- A scene close whose embedding profile cannot be read queues the memories. It said that no profile is set.
+- `resolveSceneStretch` and the two cost breakdowns no longer turn a failure into "gone" or zero.
+- A character rename says which memories or titles could not be read again, and goes on.
+- A store that cannot be read costs Prospero's list that store and not the list.
+
+When the chat named with a picture cannot be read, only the ordinary describer is asked (`getUncensoredImageDescriptionProfile`).
+
+Departures:
+
+- `enrichChatsForList` reads its characters plainly, and `enrichTags` the chats' own tags. Both kinds of tags decide which chats are hidden, so the list fails when either cannot be read.
+- `prepareScenePicture` is as S1.P16 left it. The row had made the picture without a character whose vault cannot be read. The rule is now that no picture is made without guidance that could not be read, and such a character's depiction guidelines are part of it. A test of this row holds that the picture is refused.
+- Step 13 of `story-background.ts`, which reads the project after the picture is stored, needed nothing: S1.P22 has given it a `readOr`.
+- When the chat cannot be read back after its Concierge state is applied at casting (`applyRequestedConciergeState`), the answer gives the state it was made with. The page reads the chat again.
+- `lib/disguises/ledger-loader.ts`, `vault-privacy.ts` and `lib/characters/outward/cast.ts` were left as they are: S1.P8 owns their catches.
+
+What the change does to an ordinary request: nothing. A chat, project or character that can be read is read as before.
+
+Left for later rows:
+
+- Private findings: see .claude/plans/.
+- S1.P26: in `server/routes/v1/chats/[id]/helpers.ts` the seat's character is read with `findById` for the Host's announcement. With a damaged vault a change of status is saved and answered with an error, and a removal is refused, because it reads the name first. `skipUserTurn` (`actions/turn.ts`) refuses the skip of such a seat. A seat with `character: null` has no card, so it cannot be silenced or removed from the drawer.
+- S1.P8: once `loadDisguiseLedger` throws, `outwardSceneOverlay` leaves the scene out, which its test already covers.
+- S1.P25: `disguiseTimeline`'s reads throw the driver's error and not a `RepositoryReadError`, so a route answers a 500 for them and `readOr` does not cover them.
+- S1.P27: `resolveBrahmaConnectionProfileForProject` and `settingProfile` have to be read again when the connection finders throw. With the LLM logs away, `assessMessageEditImpact` will fail for want of one count.
+- S1.P7: in `fileClose`, a failure in `moveSweepCursorsPast` or after it is reported as a failed close, though the close is stored.
+- Rows that landed while this one waited passed these on to it, and they are still open: the read of the chat in `seatArrivals` after the seat is saved (S1.P15); `loadProjectCandidates` and `filterForCollage` in `lib/dynamic-backgrounds`, and `findProjectHoldings` in `lib/chat-files.ts` (S1.P19); the whole read of a project or group for its name in `resolveStandingFacts` and `lib/disguises/pool.ts`, and the lookup of a letter's address in the hydrated list (S1.P22); an outfit described without the garments of an unread tier (S1.P17). `enrichSavedSeat` in `handlers/put.ts` can go now that the enrichment goes on without a detail (S1.P18). No row has these.

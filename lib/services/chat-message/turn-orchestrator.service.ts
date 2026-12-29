@@ -25,6 +25,7 @@ import {
 } from './streaming.service'
 import { triggerTurnMemoryExtraction } from './memory-trigger.service'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isUnreadableError } from '@/lib/database/repository-errors'
 
 /**
  * Guards on a multi-character chain: how many turns it may run and for how
@@ -68,7 +69,24 @@ export interface ChainGuards {
   neverPauseForUser?: boolean
 }
 
-export async function shouldChainNext(
+/**
+ * Whether the chain goes on, and with whom. It is asked once a reply is saved,
+ * so a failed read ends the chain there and does not fail the turn.
+ */
+export async function shouldChainNext(...args: Parameters<typeof decideChain>): Promise<ChainDecision> {
+  try {
+    return await decideChain(...args)
+  } catch (error) {
+    if (!isUnreadableError(error)) throw error
+    logger.warn('[TurnOrchestrator] Could not read the chat to choose the next speaker; the chain ends', {
+      chatId: args[1],
+      error: getErrorMessage(error),
+    })
+    return { chain: false, reason: 'error' }
+  }
+}
+
+async function decideChain(
   repos: ReturnType<typeof getRepositories>,
   chatId: string,
   userParticipantId: string | null,
@@ -623,8 +641,15 @@ async function endsTurnsRound(
   result: ProcessMessageResult,
 ): Promise<boolean> {
   if (!result.closedCycle) return false
-  const fresh = await repos.chats.findById(chatId)
-  return fresh?.turnMode === 'turns' && fresh.isPaused !== true
+  try {
+    const fresh = await repos.chats.findById(chatId)
+    return fresh?.turnMode === 'turns' && fresh.isPaused !== true
+  } catch (error) {
+    if (!isUnreadableError(error)) throw error
+    // `shouldChainNext` reads the same row next, and ends the chain if it still cannot be read.
+    logger.warn('[TurnOrchestrator] Could not read whether the round is over', { chatId, error: getErrorMessage(error) })
+    return false
+  }
 }
 
 /**

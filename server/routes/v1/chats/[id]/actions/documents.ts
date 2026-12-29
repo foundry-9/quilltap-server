@@ -283,7 +283,7 @@ export async function handleAccessibleStores(
         if (seen.has(mountPointId)) continue;
         const mp = await repos.docMountPoints.findById(mountPointId);
         if (!mp) continue;
-        const character = await readOr(null, () => repos.characters.findById(characterId), 'the vault is listed without the name of its character');
+        const character = await readOr(null, () => repos.characters.findByIdRaw(characterId), 'the vault is listed without the name of its character');
         stores.push(storeOptionFor(mp, 'character', {
           owner: { id: characterId, name: character?.name },
         }));

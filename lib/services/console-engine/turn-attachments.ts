@@ -22,6 +22,7 @@ import { loadChatFilesForLLM } from '@/lib/chat-files'
 import { prepareTurnAttachments } from '@/lib/services/chat-message/context-builder.service'
 import { consoleAttachmentUri } from '@/lib/console-engine/attachments'
 import { getErrorMessage } from '@/lib/error-utils'
+import { readOr } from '@/lib/database/repositories/read-or'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { getRepositories } from '@/lib/repositories/factory'
 
@@ -70,7 +71,7 @@ export async function loadConsoleTurnAttachments(args: {
       })
 
       const addressLines: string[] = []
-      const links = await args.repos.docMountFileLinks.findByIdsWithContent(ids)
+      const links = await readOr([], () => args.repos.docMountFileLinks.findByIdsWithContent(ids), 'the files go without their addresses')
       for (const id of ids) {
         const link = links.find(l => l.id === id)
         if (!link) continue

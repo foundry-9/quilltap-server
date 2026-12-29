@@ -11,6 +11,7 @@
 import { getRepositories } from '@/lib/repositories/factory'
 import { enrichWithDefaultImage } from '@/lib/api/middleware'
 import { enrichChatsForList, cleanEnrichedChats } from '@/lib/services/chat-enrichment.service'
+import { readOr } from '@/lib/database/repositories/read-or'
 import { summaryExcerpt } from '@/lib/chat/summary-excerpt'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -74,7 +75,8 @@ async function computeCharacterGroups(
   if (characterIds.length === 0) return byCharacter
 
   const wanted = new Set(characterIds)
-  const memberships = (await repos.groupCharacterMembers.findAll()).filter((m) => wanted.has(m.characterId))
+  const memberships = (await readOr([], () => repos.groupCharacterMembers.findAll(), 'the portraits go without group badges'))
+    .filter((m) => wanted.has(m.characterId))
   const groupIds = [...new Set(memberships.map((m) => m.groupId))]
 
   let badges = new Map<string, GroupBadge>()
@@ -142,7 +144,7 @@ export async function getHomeData(
 ): Promise<HomeData> {
   const { userId, fallbackName } = opts
 
-  const user = userId ? await repos.users.findById(userId) : null
+  const user = userId ? await readOr(null, () => repos.users.findById(userId), 'the greeting goes without a name') : null
 
   // Fetch data in parallel for the homepage sections
   const [allChatsRaw, allProjects, allCharacters] = await Promise.all([

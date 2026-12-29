@@ -169,10 +169,7 @@ export async function postLanternImageNotification(params: PostParams): Promise<
         });
         return;
       }
-      const project = chat.projectId
-        ? await repos.projects.findById(chat.projectId)
-        : null;
-      enabled = isLanternImageAlertEnabled(chat, project);
+      enabled = await readLanternImageAlert(chat);
     }
 
     if (!enabled) {

@@ -181,7 +181,7 @@ export async function seatArrivals(
 
   const arrivals = await Promise.all(seats.map(async (seat) => {
     const participant = presentSeatFor(chat, seat.characterId)
-    const character = await repos.characters.findById(seat.characterId).catch(() => null)
+    const character = await readOr(null, () => repos.characters.findById(seat.characterId), 'the seat arrives without its character sheet')
     return { seat, participant, character }
   }))
 

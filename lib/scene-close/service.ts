@@ -50,6 +50,7 @@ import { SceneCloseError, closeEndIndex, loadChatLedgerView, stretchThrough, typ
 import { witnessesOfRange } from '@/lib/memory/extraction/window'
 import { holdersKeepingEpisodes } from './pass'
 import { compareTitles } from '@/lib/utils/title-sort'
+import { isUnreadableError } from '@/lib/database/repository-errors'
 import { isEmptyDraftAnswer } from '@/lib/history/draft'
 
 export { SceneCloseError } from './stretch'
@@ -93,7 +94,8 @@ export async function scopesOnOffer(view: ChatLedgerView, stretchWitnessIds: rea
   }
   const groups: ScopeOnOffer[] = []
   for (const groupId of groupIds) {
-    const group = await repos.groups.findById(groupId)
+    // Raw: only the name is wanted, and a damaged group store must not cost the close every scope.
+    const group = await repos.groups.findByIdRaw(groupId)
     if (!group) continue
     const history = await repos.histories.findByOwner('group', groupId)
     const store = await resolveHistoryOwnerStore('group', groupId)
@@ -665,8 +667,19 @@ export async function fileClose(chatId: string, input: FileCloseInput): Promise<
   // ── The witnesses' memories, in the job child ───────────────────────────
   let memoriesQueued = false
   let memoryNote: string | null = null
-  const embedding = await repos.embeddingProfiles.findDefault().catch(() => null)
-  if (!embedding) {
+  // The close is made, so a profile that cannot be read is not one that is not
+  // set: the job is queued, and asks again when it runs.
+  let embeddingMissing = false
+  try {
+    embeddingMissing = !(await repos.embeddingProfiles.findDefault())
+  } catch (error) {
+    if (!isUnreadableError(error)) throw error
+    moduleLogger.warn('Could not read the embedding profile at a close; its memories are queued all the same', {
+      sceneCloseId: close.id,
+      error: getErrorMessage(error),
+    })
+  }
+  if (embeddingMissing) {
     memoryNote = 'No embedding profile is set, so no memory could be written for the witnesses.'
   } else if (record.some(i => i.witnessCharacterIds.length > 0)) {
     await enqueueMemoryExtraction({

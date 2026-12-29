@@ -31,7 +31,7 @@
 import { logger } from '@/lib/logger';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { Character } from '@/lib/schemas/character.types';
-import type { ChatEvent, Memory, MessageEvent } from '@/lib/schemas/types';
+import type { ChatEvent, ChatMetadata, Memory, MessageEvent } from '@/lib/schemas/types';
 import { planMemoryRewrite } from '@/lib/search-replace/memory-plan';
 import { embeddingStopNote, rewriteMemories } from '@/lib/search-replace/memory-rewrite';
 import {
@@ -51,6 +51,7 @@ import {
   type TextRewriteHit,
 } from '@/lib/search-replace/character-plan';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isUnreadableError } from '@/lib/database/repository-errors';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { forEachRow } from '@/lib/utils/for-each-row';
 
@@ -336,7 +337,16 @@ export async function runCharacterRename(
       // over a fresh read so a later pass starts from the earlier one's text.
       if (memoriesToChange > 0) {
         for (const matcher of matchers) {
-          const current = await repos.memories.findByCharacterId(characterId);
+          let current: Memory[];
+          try {
+            current = await repos.memories.findByCharacterId(characterId);
+          } catch (error) {
+            // Part of the rename is written by now: the rest goes on, and the answer says what did not.
+            if (!isUnreadableError(error)) throw error;
+            logger.error('[CharacterRename] The memories could not be read again', { characterId, error: getErrorMessage(error) });
+            errors.push('The memories could not be read again, so those not yet changed were left as they are');
+            break;
+          }
           const run = await rewriteMemories(current, matcher, userId, (event) => {
             if (event.kind === 'embedding-failed') {
               errors.push(`Memory ${event.memory.id} left unchanged: its new text could not be embedded (${event.message})`);
@@ -364,7 +374,14 @@ export async function runCharacterRename(
       await forEachRow(chatUpdates, async ({ chatId, titleMatched, messagesToChange }) => {
         if (titleMatched) {
           // Read again: the chat may have been renamed or deleted since the scan.
-          const currentChat = await repos.chats.findById(chatId);
+          let currentChat: ChatMetadata | null = null;
+          try {
+            currentChat = await repos.chats.findById(chatId);
+          } catch (error) {
+            if (!isUnreadableError(error)) throw error;
+            logger.error('[CharacterRename] A chat could not be read again', { characterId, chatId, error: getErrorMessage(error) });
+            errors.push(`The title of chat ${chatId} could not be read again, so it was left as it is`);
+          }
           const title = rewriteText(currentChat?.title, matchers, 'chat.title', `Chat: ${currentChat?.title}`, []);
           if (typeof title.value === 'string' && title.occurrences > 0) {
             if ((await repos.chats.update(chatId, { title: title.value })) === null) {

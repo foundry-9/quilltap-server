@@ -49,7 +49,7 @@ export async function handleGetPhotoAlbums(
       if (!vault) continue;
       if (seenMountIds.has(vault.mountPointId)) continue;
 
-      const character = await readOr(null, () => repos.characters.findById(characterId), 'the album is listed under the name of its store');
+      const character = await readOr(null, () => repos.characters.findByIdRaw(characterId), 'the album is listed under the name of its store');
       const displayName = character?.name ?? vault.mountPointName;
       options.push({
         mountPointId: vault.mountPointId,
@@ -123,6 +123,7 @@ export async function handleGetPhotoAlbums(
       defaultOption.isDefault = true;
     }
 
+    logger.debug('[Chats v1] Resolved photo albums', { chatId, total: options.length });
     return Response.json({ albums: options });
   } catch (error) {
     logger.error('[Chats v1] Failed to resolve photo albums', { chatId }, toError(error));

@@ -142,7 +142,7 @@
     "lib/services/chat-message/turn-orchestrator.service.ts": 1,
     "lib/services/console-engine/picture-gate.ts": 1,
     "lib/services/console-engine/turn-attachments.ts": 1,
-    "lib/services/help-chat/orchestrator.service.ts": 3,
+    "lib/services/help-chat/orchestrator.service.ts": 1,
     "lib/services/prospero-notifications/writer.ts": 3,
     "lib/services/scene-picture/prepare.ts": 1,
     "lib/startup/rekey-project-roleplay-template-pointers.ts": 1,

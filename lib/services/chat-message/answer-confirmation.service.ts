@@ -36,6 +36,7 @@ import { resolveChatSetting } from '@/lib/settings/chat-ladder'
 import type { ToolMessage } from './types'
 import { getErrorMessage } from '@/lib/error-utils'
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
+import { readOr } from '@/lib/database/repositories/read-or'
 
 const logger = createServiceLogger('AnswerConfirmation')
 
@@ -528,8 +529,9 @@ export async function maybeConfirmAnswer(opts: MaybeConfirmAnswerOptions): Promi
   if (characterParticipant.status === 'silent') return null
 
   // The project is read only when the chat leaves the choice to it.
-  const project = !chat.answerConfirmationOverride && chat.projectId
-    ? await repos.projects.findById(chat.projectId).catch(() => null)
+  const { projectId } = chat
+  const project = !chat.answerConfirmationOverride && projectId
+    ? await readOr(null, () => repos.projects.findById(projectId), 'the instance setting says whether the answer is checked')
     : null
   const gate = resolveChatSetting('answerConfirmation', {
     chat,
@@ -539,7 +541,11 @@ export async function maybeConfirmAnswer(opts: MaybeConfirmAnswerOptions): Promi
   logger.debug('Answer confirmation gate resolved', { chatId, active: gate.value, source: gate.source })
   if (!gate.value) return null
 
-  const priorMessages = await repos.chats.getMessages(chatId)
+  // The reply is written and not yet saved, so a transcript that cannot be read
+  // costs the check and never the reply. Without it the check is not made: what
+  // the character was told would be missing, and true lines judged unsupported.
+  const priorMessages = await readOr(null, () => repos.chats.getMessages(chatId), 'the answer is kept without a check')
+  if (!priorMessages) return { confirmed: null }
   const priorEvents = priorMessages.filter(
     (m): m is typeof m & { type: 'message' } => m.type === 'message'
   ) as unknown as MessageEvent[]

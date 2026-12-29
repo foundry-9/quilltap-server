@@ -19,6 +19,7 @@ import {
   type DisguiseChange,
 } from '@/lib/services/host-notifications/disguise-announcements'
 import { releaseHeldMail } from '@/lib/post-office/held-mail'
+import { readOr } from '@/lib/database/repositories/read-or'
 import type { DisguiseLedger, Wearing } from './ledger'
 import type { WearRoom } from './wear-room'
 
@@ -28,7 +29,9 @@ const CONTEXT = 'disguises'
 export async function recompileIfOperatorSeat(room: WearRoom, bindsUser: boolean): Promise<void> {
   if (!bindsUser) return
   try {
-    const fresh = (await room.repos.chats.findById(room.chat.id)) ?? room.chat
+    // Every seat is compiled anew, so the seats as the change found them will do:
+    // left alone, the old stacks would go on naming the old face.
+    const fresh = (await readOr(null, () => room.repos.chats.findById(room.chat.id), 'the prompts are compiled for the seats as they were')) ?? room.chat
     await compileAllIdentityStacks(fresh)
     logger.debug('[Disguises] Recompiled identity stacks after the operator\'s seat changed face', { context: CONTEXT, chatId: room.chat.id })
   } catch (error) {

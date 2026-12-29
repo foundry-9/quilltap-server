@@ -38,6 +38,7 @@ import type {
   PictureRoute,
 } from '@/lib/console-engine/picture-consent'
 import { getErrorMessage } from '@/lib/error-utils'
+import { readOr } from '@/lib/database/repositories/read-or'
 import { resolveConsoleConnectionProfile } from './engine'
 import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from './persona'
 
@@ -208,7 +209,7 @@ export async function gateConsolePictures<Plan extends ConsoleTurnPlanBase>(
     let failedName = route.describer.name
     if (attemptedId !== route.describer.profileId) {
       // The order moved between the check and the call; name the one asked.
-      const attempted = await repos.connections.findById(attemptedId)
+      const attempted = await readOr(null, () => repos.connections.findById(attemptedId), 'the refusal names the describer that was offered')
       if (attempted) failedName = pictureDescriberOf(attempted, profile).name
     }
     logger.info('Picture gate: the describer could not describe a picture; nothing sent', {

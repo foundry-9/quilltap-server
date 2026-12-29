@@ -741,6 +741,28 @@ describe('lib/chat/file-attachment-fallback', () => {
     expect(result.processingMetadata?.usedUncensoredFallback).not.toBe(true)
   })
 
+  it('asks only the ordinary describer when the chat cannot be read', async () => {
+    const fallbackProfile: ConnectionProfile = { ...baseProfile, id: '77777777-7777-7777-7777-777777777777', name: 'Honest describer', provider: 'OPENROUTER' }
+    jest.mocked(getInstanceSettings).mockResolvedValue({
+      imageDescriptionProfileId: baseProfile.id,
+      conciergeSettings: { enabled: true, uncensoredVisionProfileId: fallbackProfile.id },
+    } as never)
+    // What the finder answers for a failed read, and for a chat that has gone.
+    mockRepos.chats.findById.mockResolvedValue(null)
+    mockRepos.connections.findById.mockImplementation(async (id: string) => id === baseProfile.id ? baseProfile : fallbackProfile)
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
+    mockProfileSupportsMimeType.mockReturnValue(true)
+    const sendMessage = jest.fn().mockResolvedValue({
+      content: 'A small fluffy kitten with large amber eyes, framed vertically.', finishReason: 'stop',
+      usage: { promptTokens: 38, completionTokens: 683, totalTokens: 721 },
+    })
+    mockCreateLLMProvider.mockReturnValue({ sendMessage } as any)
+
+    await generateImageDescription(mockFileAttachment, mockRepos, TEST_USER_ID, { chatId: 'chat-1' })
+
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+  })
+
   it('rejects a description when the plugin reported the attachment as dropped', async () => {
     jest.mocked(getInstanceSettings).mockResolvedValue({
       imageDescriptionProfileId: baseProfile.id,

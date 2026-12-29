@@ -19,6 +19,7 @@
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
+import { readOr } from '@/lib/database/repositories/read-or'
 import { publicErrorMessage } from '@/lib/public-error-text'
 import { parseStoredSceneState, type SceneState } from '@/lib/schemas/chat.types'
 import { hashEquippedSlots, hasEquippedItems } from '@/lib/wardrobe/outfit-hash'
@@ -105,8 +106,10 @@ export async function buildTurnSceneState(input: TurnSceneStateInput): Promise<T
  * dropped, so a change shows on the next turn without a second writer of
  * `sceneState`. Where the face is the one the scene was written under, an
  * entry whose stored name or body differs from the cast's is re-dressed and
- * its action stands; otherwise the stored entry stands untouched. Never
- * throws: on any failure the stored scene stands.
+ * its action stands; otherwise the stored entry stands untouched. A disguised
+ * seat needs only the ledger for that, not its character. Never throws: when
+ * the room cannot be read the scene is left out (null), because the stored one
+ * may name a seat by the face it has since hidden.
  */
 /** Whether two readings of a seat's wearing are the same face (both none, or the same wearing). */
 function sameWearing(a: Wearing | null, b: Wearing | null): boolean {
@@ -122,7 +125,7 @@ async function outwardSceneOverlay(
   try {
     const wanted = [...new Set(scene.characters.map(c => c.characterId).filter((id): id is string => !!id))]
     if (wanted.length === 0) return scene
-    const rows: Character[] = await getRepositories().characters.findByIds(wanted)
+    const rows: Character[] = await readOr([], () => getRepositories().characters.findByIds(wanted), 'the scene names a disguised seat from the ledger alone')
     const real = new Map(rows.map(c => [c.id, c]))
     const cast = await loadOutwardCast(chat, ROOM_VIEWER, { characters: real, charactersOnly: true })
     const ledger = cast.ledger
@@ -134,7 +137,7 @@ async function outwardSceneOverlay(
     const characters = scene.characters.map(entry => {
       const character = real.get(entry.characterId)
       const outward = outwardByCharacterId.get(entry.characterId)
-      if (!character || !outward) return entry
+      if (!outward) return entry
       const outwardAppearance = pickPhysicalDescription(outward.physicalDescription, 'scene')
       const seatId = seatIdByCharacterId.get(entry.characterId)
       if (seatId && !sameWearing(ledger.wearingAt(seatId, scene.updatedAt), ledger.currentWearing(seatId))) {
@@ -147,11 +150,11 @@ async function outwardSceneOverlay(
       }
       const next = { ...entry }
       let changed = false
-      if (outward.name !== character.name) {
+      if (outward.name !== (character?.name ?? entry.characterName)) {
         next.characterName = outward.name
         changed = true
       }
-      if (outwardAppearance !== pickPhysicalDescription(character.physicalDescription, 'scene')) {
+      if (outwardAppearance !== (character ? pickPhysicalDescription(character.physicalDescription, 'scene') : entry.appearance)) {
         next.appearance = outwardAppearance || null
         changed = true
       }
@@ -167,11 +170,11 @@ async function outwardSceneOverlay(
     })
     return overlaid > 0 ? { ...scene, characters } : scene
   } catch (error) {
-    logger.warn('[CommonplaceWhisper] Failed to overlay the room cast on the scene state', {
+    logger.warn('[CommonplaceWhisper] Failed to overlay the room cast on the scene state; the scene is left out', {
       chatId: chat.id,
       error: getErrorMessage(error),
     })
-    return scene
+    return null
   }
 }
 

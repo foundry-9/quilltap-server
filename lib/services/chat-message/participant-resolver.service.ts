@@ -28,6 +28,7 @@ import type {
 } from '@/lib/schemas/types'
 import { isParticipantPresent } from '@/lib/schemas/chat.types'
 import { CharacterArchivedError } from '@/lib/database/repositories/characters.repository'
+import { readOr } from '@/lib/database/repositories/read-or'
 
 const logger = createServiceLogger('ParticipantResolverService')
 
@@ -356,11 +357,14 @@ export async function getRoleplayTemplate(
     return null
   }
 
-  const roleplayTemplate = await repos.roleplayTemplates.findById(chat.roleplayTemplateId)
+  const { roleplayTemplateId } = chat
+  const roleplayTemplate = await readOr(
+    null, () => repos.roleplayTemplates.findById(roleplayTemplateId), 'the turn goes on without its roleplay template',
+  )
   if (!roleplayTemplate) {
-    logger.debug('Chat points at a roleplay template that no longer exists', {
+    logger.debug('Chat points at a roleplay template that is not there, or cannot be read', {
       chatId: chat.id,
-      roleplayTemplateId: chat.roleplayTemplateId,
+      roleplayTemplateId,
     })
     return null
   }

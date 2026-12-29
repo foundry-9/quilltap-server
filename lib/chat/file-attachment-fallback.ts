@@ -16,7 +16,7 @@ import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import { getErrorMessage } from '@/lib/error-utils'
 import { damagedVisionChoice, resolveVisionProfile, sendVisionRequest } from '@/lib/llm/vision-request'
 
-import type { ConnectionProfile } from '@/lib/schemas/types'
+import type { ChatMetadata, ConnectionProfile } from '@/lib/schemas/types'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
@@ -24,6 +24,7 @@ import { resolveSamplingParams } from '@/lib/llm/sampling-params'
 import type { FileAttachment } from '@/lib/llm/base'
 import { logger } from '@/lib/logger'
 import { getInstanceSettings } from '@/lib/instance-settings'
+import { readOr } from '@/lib/database/repositories/read-or'
 
 /**
  * Hard ceiling on a single vision-description call. Uncensored describers can
@@ -65,7 +66,14 @@ async function getUncensoredImageDescriptionProfile(
   // With a chat in hand its state decides (Locked and exempt chats have an
   // empty desk); without one — a file described outside any chat — only the
   // global on-duty switch does.
-  const chat = chatId ? await repos.chats.findById(chatId).catch(() => null) : null
+  const chat: ChatMetadata | null = chatId
+    ? await readOr(null, () => repos.chats.findById(chatId), 'only the ordinary describer is asked')
+    : null
+  if (chatId && !chat) {
+    // The chat's state decides, and there is none to ask.
+    logger.debug('Only the ordinary describer is asked: the chat is gone or cannot be read', { chatId })
+    return null
+  }
   const policy = resolveConciergeSettings(chatSettings, chat)
   const id = policy.desk.visionProfileId
   if (!id) {

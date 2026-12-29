@@ -42,6 +42,7 @@ import { runWithStorytellerRoundId } from './round-context';
 import type { StorytellerBidCallOutcome, StorytellerTurnContext } from './types';
 import { DomainError, type RefusalStatus } from '@/lib/domain-error';
 import { getErrorMessage } from '@/lib/error-utils';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 const CONTEXT = 'storyteller.round';
 
@@ -224,7 +225,7 @@ export async function openStorytellerRound(params: {
       timeoutMs,
     });
   }
-  return (await repos.storytellerRounds.findById(round.id)) ?? round;
+  return (await readOr(null, () => repos.storytellerRounds.findById(round.id), 'the board is shown as it was opened')) ?? round;
 }
 
 /** "Ask anyway": one late bid for a seat that was kept quiet (or failed). */

@@ -21,6 +21,7 @@ import { formatDocStoreUri, formatScopedUri, formatSelfUri } from '@/lib/doc-edi
 import type { ChatEvent, MessageEvent } from '@/lib/schemas/types';
 import { drainWindowSkips, type WindowSkip } from '@/lib/llm/window-skips';
 import { processSingleton } from '@/lib/utils/process-singleton';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 export interface ProsperoConnectionProfileChangeAnnouncement {
   chatId: string;
@@ -160,14 +161,15 @@ export interface ProsperoProjectContext {
 /**
  * Fetch the project plus its linked document stores into a single context
  * object suitable for `postProsperoContextAnnouncement`. Returns null
- * when the project does not exist; returns an empty `documentStores` array
+ * when the project does not exist or cannot be read, so that the general store
+ * is still announced; returns an empty `documentStores` array
  * when nothing is linked or the mount index lookup fails.
  */
 export async function loadProsperoProjectContext(
   projectId: string,
 ): Promise<ProsperoProjectContext | null> {
   const repos = getRepositories();
-  const project = await repos.projects.findById(projectId);
+  const project = await readOr(null, () => repos.projects.findById(projectId), 'the briefing goes without the project');
   if (!project) return null;
 
   const documentStores = await loadLinkedDocumentStores(
@@ -197,7 +199,7 @@ async function loadLinkedDocumentStores(
 
     const stores: ProsperoDocumentStoreInfo[] = [];
     for (const link of links) {
-      const mp = await repos.docMountPoints.findById(link.mountPointId);
+      const mp = await readOr(null, () => repos.docMountPoints.findById(link.mountPointId), 'the briefing leaves out one store');
       if (!mp) continue;
       stores.push({
         id: mp.id,
@@ -517,7 +519,7 @@ export async function loadProsperoGroupStores(
     const repos = getRepositories();
     const stores: ProsperoDocumentStoreInfo[] = [];
     for (const id of ids) {
-      const mp = await repos.docMountPoints.findById(id);
+      const mp = await readOr(null, () => repos.docMountPoints.findById(id), 'the briefing leaves out one store');
       if (!mp || !mp.enabled) continue;
       stores.push({
         id: mp.id,

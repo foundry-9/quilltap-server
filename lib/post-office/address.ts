@@ -50,16 +50,16 @@ export type MailRecipient =
 
 type SenderRow = Pick<CharacterRow, 'id' | 'name' | 'characterDocumentMountPointId'>;
 
-/** The letter being answered, read from the sender's own postbox. */
+/**
+ * The letter being answered, read from the sender's own postbox. Null when it is
+ * not there. A failed read throws: the reply to a letter addressed to a disguise
+ * would be signed with the wearer's own name.
+ */
 async function originalLetter(sender: SenderRow, inReplyTo: string | null | undefined) {
   if (!inReplyTo || !sender.characterDocumentMountPointId) return null;
   const path = resolveMailPath(inReplyTo);
   if (!path) return null;
-  try {
-    return await readLetter(sender.characterDocumentMountPointId, path);
-  } catch {
-    return null;
-  }
+  return readLetter(sender.characterDocumentMountPointId, path);
 }
 
 /**
@@ -95,16 +95,15 @@ export async function postalIdentityFor(
   return { name: sender.name, postalId: sender.id, disguiseId: null };
 }
 
-/** Whether an id is a disguise's: some ledger row names it. */
+/**
+ * Whether an id is a disguise's: some ledger row names it. A failed read throws,
+ * here and in {@link resolveMailRecipient}: it is not "no such recipient".
+ */
 async function disguiseNamed(id: string): Promise<{ disguiseId: string; disguiseName: string } | null> {
   if (!id) return null;
-  try {
-    const rows = await getRepositories().disguiseTimeline.findByDisguiseId(id);
-    const named = [...rows].reverse().find(r => r.disguiseName);
-    return named ? { disguiseId: id, disguiseName: named.disguiseName! } : null;
-  } catch {
-    return null;
-  }
+  const rows = await getRepositories().disguiseTimeline.findByDisguiseId(id);
+  const named = [...rows].reverse().find(r => r.disguiseName);
+  return named ? { disguiseId: id, disguiseName: named.disguiseName! } : null;
 }
 
 /** The present seat in a chat wearing a disguise, and its character. */
@@ -171,7 +170,7 @@ export async function resolveMailRecipient(
   const wanted = foldItemName(token.trim());
   if (!wanted) return null;
   const repos = getRepositories();
-  const chats = await repos.chats.findByCharacterId(ctx.sender.id).catch(() => []);
+  const chats = await repos.chats.findByCharacterId(ctx.sender.id);
   const chatIds = chats.map(c => c.id);
   if (chatIds.length === 0) return null;
   const rows = await repos.disguiseTimeline.findByChatIds(chatIds);

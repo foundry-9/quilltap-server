@@ -13,6 +13,8 @@ import type { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadataBase } from '@/lib/schemas/types'
 import { isParticipantPresent, operatorSpeaksWithoutSeat } from '@/lib/schemas/chat.types'
 import { loadUserBinding, speakingAsSeat } from '@/lib/characters/outward'
+import { nameOfSeatNow } from '@/lib/chat/speaker-names'
+import { readOr } from '@/lib/database/repositories/read-or'
 
 const logger = createServiceLogger('UserIdentityResolver')
 
@@ -50,10 +52,9 @@ export async function resolveUserIdentity(
 
   if (userControlledParticipant?.characterId) {
     // Name and description as the room is told of them (the outward door).
-    const character = await repos.characters.findById(userControlledParticipant.characterId)
-    const binding = character
-      ? await loadUserBinding(chat, { speakingAs, characters: [character], charactersOnly: true })
-      : null
+    const { characterId } = userControlledParticipant
+    const character = await readOr(null, () => repos.characters.findById(characterId), 'the operator is told of by name, without a description')
+    const binding = await loadUserBinding(chat, { speakingAs, characters: character ? [character] : [], charactersOnly: true })
     if (binding) {
       return {
         name: binding.name,
@@ -62,10 +63,17 @@ export async function resolveUserIdentity(
         source: 'chat-participant',
       }
     }
+    // A vault that cannot be read hides the description and not the name. The
+    // steps below would take the operator for somebody else.
+    const name = character ? undefined : await nameOfSeatNow(chat, userControlledParticipant.id)
+    if (name) {
+      logger.debug('Operator identity resolved by the name of the seat alone', { chatId: chat.id, characterId })
+      return { name, description: '', characterId, source: 'chat-participant' }
+    }
   }
 
   // Step 2: Check if exactly one user-controlled character exists system-wide
-  const userControlledCharacters = await repos.characters.findUserControlled()
+  const userControlledCharacters = await readOr([], () => repos.characters.findUserControlled(), 'the operator is told of by the name on the profile')
 
   if (userControlledCharacters.length === 1) {
     const character = userControlledCharacters[0]
@@ -78,7 +86,7 @@ export async function resolveUserIdentity(
   }
 
   // Step 3: Fall back to user profile name
-  const userProfile = await repos.users.findById(userId)
+  const userProfile = await readOr(null, () => repos.users.findById(userId), 'the operator is called User')
   if (userProfile?.name) {
     return {
       name: userProfile.name,

@@ -6,6 +6,7 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { isUnreadableError } from '@/lib/database/repository-errors';
 import { Provider } from '@/lib/schemas/types';
 import {
   ModelPricing,
@@ -261,6 +262,8 @@ export async function getChatCostBreakdown(
       priceSource,
     };
   } catch (error) {
+    // What could not be read is not a chat that cost nothing.
+    if (isUnreadableError(error)) throw error;
     logger.error('Failed to get chat cost breakdown', { chatId }, error as Error);
     return {
       totalTokens: 0,
@@ -359,6 +362,8 @@ export async function getDetailedChatCostBreakdown(
       systemEventBreakdown,
     };
   } catch (error) {
+    // What could not be read is not a chat that cost nothing.
+    if (isUnreadableError(error)) throw error;
     logger.error('Failed to get detailed chat cost breakdown', { chatId }, error as Error);
     return {
       totalTokens: 0,
