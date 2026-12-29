@@ -247,6 +247,8 @@ const ALLOWED: Readonly<Record<string, string>> = {
     'server only: the child buffers commitEquippedOutfit whole, so its body runs when the parent applies it',
   'lib/disguises/arrival.ts#applyDisguiseSelections':
     'server only: reached by casting, by a merge and by the participants route; an opening passes chat-start, which skips it, and a scheduled start opens the room in the parent (startScheduledAutonomousRun)',
+  'lib/file-storage/wardrobe-image-bridge.ts#deleteWardrobeItemImageLink':
+    'server only: it throws in the child (refuseInJobChild) before it reads or writes',
   'lib/files/dissociate-stored-file.ts#clear':
     'server only: every caller of the stored-file delete is a route, a cascade or a folder delete with `recursive`, which no tool or job asks for',
   'lib/files/dissociate-stored-file.ts#dissociateStoredFile':

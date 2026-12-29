@@ -231,6 +231,72 @@ describe('deleting lines', () => {
   });
 });
 
+/** What the driver answers for one statement; every other one works. */
+function refuse(sql: RegExp) {
+  const prepare = mockDb.prepare.bind(mockDb);
+  jest.spyOn(mockDb, 'prepare').mockImplementation(((text: string) => {
+    if (sql.test(text)) throw sqliteError('SQLITE_FULL');
+    return prepare(text);
+  }) as never);
+}
+
+const SCOPES: Array<[string, <T>(work: () => Promise<T>) => Promise<T>]> = [
+  ['as every caller does', (work) => work()],
+  ['inside an import, where failures are strict', withStrictRepositoryFailures],
+];
+
+describe('a write of lines that fails (refactor 5.1, S1.P12)', () => {
+  it('is an error for an edit, and changes nothing', async () => {
+    await seed(2);
+    const before = stored();
+    refuse(/^\s*UPDATE "chat_messages"/);
+
+    await expect(chats.updateMessage(chatId, lineId(1), { content: 'Anew' })).rejects.toMatchObject({ code: 'SQLITE_FULL' });
+
+    expect(stored()).toEqual(before);
+    expect(publishRealtime).not.toHaveBeenCalledWith('chats', chatId);
+  });
+
+  it('is an error for a delete, and changes nothing', async () => {
+    await seed(2);
+    const before = stored();
+    refuse(/^\s*DELETE FROM "chat_messages"/);
+
+    await expect(chats.deleteMessagesByIds(chatId, [lineId(1)])).rejects.toMatchObject({ code: 'SQLITE_FULL' });
+
+    expect(lines()).toBe(2);
+    expect(stored()).toEqual(before);
+    expect(publishRealtime).not.toHaveBeenCalledWith('chats', chatId);
+  });
+
+  it('answers null and 0 for a line that is not there', async () => {
+    await seed(1);
+
+    await expect(chats.updateMessage(chatId, lineId(9), { content: 'Anew' })).resolves.toBeNull();
+    await expect(chats.deleteMessagesByIds(chatId, [lineId(9)])).resolves.toBe(0);
+  });
+
+  it.each(SCOPES)('is not said of a delete that stands when the counters after it cannot be stored, %s', async (_how, scope) => {
+    await seed(3);
+    const before = stored();
+    refuse(/^\s*UPDATE "chats" SET(?![\s\S]*transcriptVersion)/);
+
+    await expect(scope(() => chats.deleteMessagesByIds(chatId, [lineId(3)]))).resolves.toBe(1);
+
+    expect(lines()).toBe(2);
+    expect(stored()).toEqual({ ...before, transcriptVersion: before.transcriptVersion + 1 });
+    expect(publishRealtime).toHaveBeenCalledWith('chats', chatId);
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('counters'), expect.objectContaining({ chatId }));
+  });
+
+  it.each(SCOPES)('is not said of an edit that stands when the change after it cannot be announced, %s', async (_how, scope) => {
+    await seed(1);
+    refuse(/^\s*UPDATE "chats"/);
+
+    await expect(scope(() => chats.updateMessage(chatId, lineId(1), { content: 'Anew' }))).resolves.toMatchObject({ content: 'Anew' });
+  });
+});
+
 describe('VISIBLE_MESSAGE_FILTER', () => {
   // `context-summary` is a retired type that old rows still have.
   const types = [...ChatEventSchema.options.map((option) => option.shape.type.value), 'context-summary'];

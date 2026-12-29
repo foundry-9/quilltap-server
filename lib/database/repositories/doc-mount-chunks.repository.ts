@@ -82,6 +82,7 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
       ).get(id) as { mountPointId: string } | undefined)?.mountPointId ?? null,
       'Error finding a chunk\'s mount point before deleting it',
       { id },
+      'rethrow',
     );
     const deleted = await this._delete(id);
     if (deleted && mountPointId) {
@@ -301,7 +302,7 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
    * vectors are gone so the document can't surface in semantic retrieval.
    * Returns the number of chunks whose embedding was cleared (already-NULL
    * rows are not recounted). Invalidates the mount-chunk cache when it
-   * actually clears anything.
+   * actually clears anything. Throws when they could not be cleared.
    */
   async clearEmbeddingsByLinkId(linkId: string): Promise<number> {
     return this.withRawDb(
@@ -321,7 +322,8 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
         return res.changes;
       },
       'Error clearing embeddings by link ID',
-      { linkId }
+      { linkId },
+      'write',
     );
   }
 

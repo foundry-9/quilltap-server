@@ -536,12 +536,18 @@ export async function importDocumentStores(
         blob.extractionStatus !== undefined ||
         blob.extractionError !== undefined;
       if (hasExtractionMetadata) {
-        await globalRepos.docMountBlobs.updateExtractedText(created.id, {
-          extractedText: blob.extractedText ?? null,
-          extractedTextSha256: blob.extractedTextSha256 ?? null,
-          extractionStatus: blob.extractionStatus ?? 'none',
-          extractionError: blob.extractionError ?? null,
-        }, created.linkId);
+        try {
+          await globalRepos.docMountBlobs.updateExtractedText(created.id, {
+            extractedText: blob.extractedText ?? null,
+            extractedTextSha256: blob.extractedTextSha256 ?? null,
+            extractionStatus: blob.extractionStatus ?? 'none',
+            extractionError: blob.extractionError ?? null,
+          }, created.linkId);
+        } catch (error) {
+          // The file itself is in.
+          moduleLogger.warn('The extracted text of an imported file was left out', { linkId: created.linkId, error: getErrorMessage(error) });
+          warnings.push(`Imported "${blob.relativePath}" without the text that was read from it: ${publicErrorMessage(error)}`);
+        }
       }
       counts.blobs++;
     } catch (error) {

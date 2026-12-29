@@ -216,7 +216,9 @@ async function textOfBlob(data: Buffer, blobType: ReturnType<typeof detectBlobFi
  * lives: `storeMountFile` calls it on ingest and the startup backfill
  * (`lib/mount-index/backfill-upload-blob-text.ts`) on uploads that predate it.
  * Does not chunk or embed — callers run `reindexSingleFile` after. Never
- * throws; a failed conversion is recorded as `failed` and returns false.
+ * throws; a failed conversion is recorded as `failed` and returns false. An
+ * outcome that cannot be recorded is logged, and the link keeps the state it
+ * has: the file is stored, and start-up reads an upload never extracted again.
  * Nothing is recorded, of text or of failure, when the link holds other bytes by
  * the time the conversion ends.
  *
@@ -257,8 +259,11 @@ export async function extractBlobText(args: {
       extractionStatus: text === null ? 'failed' : 'converted',
       extractionError: error,
       conversion: { status: text === null ? 'skipped' : 'converted', error, plainTextLength: text?.length ?? null },
-    }, name.id);
-    logger.debug(written ? 'extractBlobText: recorded the outcome' : 'extractBlobText: outcome not recorded; the link no longer holds these bytes, or the write failed', {
+    }, name.id).catch((err: unknown) => {
+      logger.warn('extractBlobText: the outcome could not be recorded', { ...where, blobType, error: getErrorMessage(err) });
+      return false;
+    });
+    logger.debug(written ? 'extractBlobText: recorded the outcome' : 'extractBlobText: outcome not recorded', {
       ...where, blobType, textLength: text?.length ?? null, hardLink: name.id !== linkId,
     });
     stored ||= written && text !== null;

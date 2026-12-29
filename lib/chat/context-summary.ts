@@ -900,8 +900,9 @@ export function storeFoldedSummaryOnHost(fold: FoldedSummary): Promise<StoreFold
     // Sweep prior Librarian summary whispers from older generations, then
     // post the fresh one. Whispers from the new generation are left
     // untouched. Legacy unanchored whispers are identified by content prefix.
+    // The summary is stored by now, so the room is told of it in any case.
+    await trySweepSummaryWhispers(chatId, newGeneration, events)
     try {
-      await sweepSummaryWhispers(chatId, newGeneration, events)
       await postLibrarianSummaryAnnouncement({
         chatId,
         summary,
@@ -1074,6 +1075,20 @@ async function sweepSummaryWhispers(chatId: string, generation: number, events?:
   logger.info('[Context Summary] Swept prior broadcast summary whispers', { chatId, removed, generation })
 }
 
+/** {@link sweepSummaryWhispers} for a caller that goes on without it. Never throws. */
+async function trySweepSummaryWhispers(chatId: string, generation: number, events?: readonly ChatEvent[]): Promise<void> {
+  try {
+    await sweepSummaryWhispers(chatId, generation, events)
+  } catch (error) {
+    // The next fold sweeps it.
+    logger.warn('[Context Summary] Could not take the old summary whisper out of the chat', {
+      chatId,
+      generation,
+      error: getErrorMessage(error),
+    })
+  }
+}
+
 /**
  * Take the copies of a withdrawn summary out of the participants' vaults.
  * Nothing else would: a chat that gets no new reply, or is now too short to
@@ -1160,15 +1175,7 @@ async function withdrawUnderLock(
     resetFullRebuildTurn: options.resetFullRebuildTurn,
   })
 
-  try {
-    await sweepSummaryWhispers(chatId, newGeneration)
-  } catch (error) {
-    // The next fold sweeps it.
-    logger.warn('[Context Summary] Could not take the old summary whisper out of the chat', {
-      chatId,
-      error: getErrorMessage(error),
-    })
-  }
+  await trySweepSummaryWhispers(chatId, newGeneration)
   await removeSummaryCopiesFromVaults(chat)
   return newGeneration
 }

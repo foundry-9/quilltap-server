@@ -143,11 +143,19 @@ export async function finishExtractionJob(
   if (opts.debugMessageId && result.debugLogs.length > 0) {
     try {
       // The turn's recall record (written by the finalizer) stays; this job's
-      // lines replace any earlier extraction's.
+      // lines replace any earlier extraction's. A line the transcript leaves
+      // out (deleted, or its row is damaged) gets none: the write is buffered,
+      // and one the parent cannot make fails the job with its memories.
       const message = (await ctx.messages()).find(m => m.id === opts.debugMessageId);
-      await getRepositories().chats.updateMessage(chatId, opts.debugMessageId, {
-        debugMemoryLogs: withRecallLines(message?.debugMemoryLogs, result.debugLogs),
-      });
+      if (message) {
+        await getRepositories().chats.updateMessage(chatId, opts.debugMessageId, {
+          debugMemoryLogs: withRecallLines(message.debugMemoryLogs, result.debugLogs),
+        });
+      } else {
+        logger.debug('[MemoryExtraction] The transcript does not hold the line the debug logs go on; left out', {
+          jobId: job.id, chatId, messageId: opts.debugMessageId,
+        });
+      }
     } catch (e) {
       logger.warn('[MemoryExtraction] Failed to store debug logs', {
         jobId: job.id,

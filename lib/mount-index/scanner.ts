@@ -1344,14 +1344,22 @@ export async function scanMountPoint(
         continue;
       }
       if (await staysClosedUnindexed(mountPoint, existing)) continue;
-      const removed = await removeMountFile(mountPoint.id, existing.relativePath, {
-        unless: async () => {
-          const onDisk = await isListedOnDiskNow(mountPoint, existing.relativePath);
-          if (onDisk) keptOnDisk++;
-          return onDisk;
-        },
-      });
-      if (removed) result.filesDeleted++;
+      try {
+        const removed = await removeMountFile(mountPoint.id, existing.relativePath, {
+          unless: async () => {
+            const onDisk = await isListedOnDiskNow(mountPoint, existing.relativePath);
+            if (onDisk) keptOnDisk++;
+            return onDisk;
+          },
+        });
+        if (removed) result.filesDeleted++;
+      } catch (error) {
+        // It stays until a scan can delete it, and holds up no other entry.
+        logger.warn('Scan could not remove a file that is gone from the index', {
+          mountPointId: mountPoint.id, relativePath: existing.relativePath, error: getErrorMessage(error),
+        });
+        result.errors.push(`${existing.relativePath}: ${publicErrorMessage(error)}`);
+      }
     }
     if (keptOnDisk > 0) {
       logger.debug('Scan kept indexed files its walk had missed', {

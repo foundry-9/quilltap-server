@@ -20,7 +20,7 @@
  *
  * A read that fails throws (`safeQuery` without a fallback): null and `[]` mean
  * that it was made and found nothing. A caller that may go on without the
- * answer uses `readOr`.
+ * answer uses `readOr`. A write that fails throws too (`safeWrite`).
  *
  * Nothing here deletes. A blob leaves with its link, through the link
  * repository's `removeLinkTx` (`deleteWithGC`, or the document core's
@@ -34,7 +34,7 @@ import { pathEquals, toldError } from './doc-mount-link-projection';
 import { LIKE_ESCAPE_CHAR, escapeLikeLiteral } from './like-escape';
 import { getRepositories } from '@/lib/repositories/locator';
 import { getErrorMessage } from '@/lib/error-utils';
-import { safeQuery } from './safe-query';
+import { safeQuery, safeWrite } from './safe-query';
 import { parseStored } from './stored-row';
 
 /**
@@ -94,6 +94,9 @@ const BLOB_WITH_LINK_COLUMNS = `
   l.extractedText, l.extractedTextSha256, l.extractionStatus, l.extractionError,
   l.lastModified`;
 const BLOB_WITH_LINK_FROM = 'FROM doc_mount_file_links l JOIN doc_mount_blobs b ON b.fileId = l.fileId';
+
+/** One link, by its id, while it holds the blob with the second id: a link can come to hold another file. */
+const WHERE_LINK_HOLDS_BLOB = `WHERE id = ? AND fileId = (SELECT fileId FROM "${TABLE}" WHERE id = ?)`;
 
 /** Columns the link repository's raw insert and every reader depend on. */
 const REQUIRED_COLUMNS = ['id', 'fileId', 'sha256', 'sizeBytes', 'storedMimeType', 'data', 'createdAt', 'updatedAt'];
@@ -473,94 +476,73 @@ export class DocMountBlobsRepository {
    *
    * Answers the joined view with the new caption, from a read made before the
    * write: nothing after the write can make a saved caption look unsaved. Null,
-   * with nothing written, when the link does not hold this blob or a read or the
-   * write failed, which is logged.
+   * with nothing written, when the link is gone or holds another file by now.
+   *
+   * @throws when the blob could not be read or the caption not written.
    */
   async updateDescription(
     id: string,
     description: string,
     linkId: string
   ): Promise<DocMountBlobWithLink | null> {
-    try {
-      const db = this.db();
-      const now = new Date().toISOString();
-
+    return safeWrite(async () => {
       const blob = await this.findByLinkId(linkId);
       if (blob?.id !== id) return null;
 
-      const { changes } = db.prepare(
+      const now = new Date().toISOString();
+      const { changes } = this.db().prepare(
         `UPDATE doc_mount_file_links
          SET description = ?, descriptionUpdatedAt = ?, updatedAt = ?
-         WHERE id = ? AND fileId = ?`
-      ).run(description, now, now, linkId, blob.fileId);
+         ${WHERE_LINK_HOLDS_BLOB}`
+      ).run(description, now, now, linkId, id);
       if (changes === 0) {
         logger.debug('The link holds another file by now; its caption was not written', { id, linkId });
         return null;
       }
 
+      logger.debug('Wrote the caption of a blob', { id, linkId });
       return { ...blob, description, descriptionUpdatedAt: now };
-    } catch (error) {
-      logger.warn('Failed to update blob description', {
-        id,
-        error: getErrorMessage(error),
-      });
-      return null;
-    }
+    }, 'Failed to update blob description', { id, linkId });
   }
 
   /**
-   * Update the extracted-text / extraction-status fields on one link to a
-   * blob row. Same per-link semantics as updateDescription, `linkId`
+   * Store extracted plaintext + status on the link that holds this blob at a
+   * given location. Link-scoped, like {@link updateDescription}, `updatedAt`
    * included: the extracted text of a shared blob belongs to a location,
    * not to the bytes.
    *
    * False, with nothing written, when the link no longer holds this blob: a
    * conversion takes long, and a file can be replaced under its id meanwhile.
-   * False too when the write failed, which is logged. Nothing is read after the
-   * write, so text that was stored is never reported as not stored.
+   * One statement, so text that was stored is never reported as not stored.
+   *
+   * @throws when the text could not be written.
    */
   async updateExtractedText(
     id: string,
     input: UpdateExtractedTextInput,
     linkId: string
   ): Promise<boolean> {
-    try {
-      const db = this.db();
-      const now = new Date().toISOString();
-
-      const blob = await this.findById(id);
-      if (!blob) return false;
-
+    return safeWrite(async () => {
       const { conversion } = input;
-      const { changes } = db.prepare(
+      const { changes } = this.db().prepare(
         `UPDATE doc_mount_file_links SET
            extractedText = ?, extractedTextSha256 = ?,
            extractionStatus = ?, extractionError = ?,
            ${conversion ? 'conversionStatus = ?, conversionError = ?, plainTextLength = ?, chunkCount = 0,' : ''}
            updatedAt = ?
-         WHERE id = ? AND fileId = ?`
+         ${WHERE_LINK_HOLDS_BLOB}`
       ).run(
         input.extractedText,
         input.extractedTextSha256,
         input.extractionStatus,
         input.extractionError ?? null,
         ...(conversion ? [conversion.status, conversion.error, conversion.plainTextLength] : []),
-        now,
+        new Date().toISOString(),
         linkId,
-        blob.fileId
-      );
-      if (changes === 0) {
-        logger.debug('The link holds another file by now; its extracted text was not written', { id, linkId });
-        return false;
-      }
-
-      return true;
-    } catch (error) {
-      logger.warn('Failed to update blob extracted text', {
         id,
-        error: getErrorMessage(error),
-      });
-      return false;
-    }
+      );
+      logger.debug(changes > 0 ? 'Wrote the extracted text of a blob' : 'The link holds another file by now; its extracted text was not written', { id, linkId });
+      return changes > 0;
+    }, 'Failed to update blob extracted text', { id, linkId });
   }
 }

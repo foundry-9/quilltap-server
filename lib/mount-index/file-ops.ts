@@ -1054,7 +1054,12 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
         mountPointId: destMount.id, sourcePath: sourceRel, destPath: destRel,
       });
     } else if (sourceLinkId && destLink) {
-      await getRepositories().docMountFileLinks.bindLinkGroup(sourceLinkId, destLink.id);
+      await getRepositories().docMountFileLinks.bindLinkGroup(sourceLinkId, destLink.id).catch((err: unknown) => {
+        // The hard link is on disk and stands; only the index does not know of it.
+        logger.warn('fs link created, but its link group could not be recorded', {
+          sourceLinkId, destLinkId: destLink.id, destMountPointId: destMount.id, destPath: destRel, error: getErrorMessage(err),
+        });
+      });
     } else {
       logger.warn('fs link created but could not be bound into a link group', {
         sourceMountPointId: sourceMount.id,

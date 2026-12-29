@@ -358,6 +358,7 @@ async function reconcileMessageAttachments(
   for (const chatId of chatIds) {
     try {
       const events = await repos.chats.getMessages(chatId);
+      const failures: unknown[] = [];
       for (const event of events) {
         if (event.type !== 'message') continue;
         const message = event as MessageEvent;
@@ -371,8 +372,17 @@ async function reconcileMessageAttachments(
             before.get(i) === entry.fileId ? entry : { ...entry, downloadUrl: storedFileUrl(entry.fileId) },
           );
         }
-        await repos.chats.updateMessage(chatId, message.id, patch);
-        rewritten++;
+        try {
+          await repos.chats.updateMessage(chatId, message.id, patch);
+          rewritten++;
+        } catch (error) {
+          failures.push(error);
+          moduleLogger.warn('Failed to reconcile the attachments of a message', { chatId, messageId: message.id, error: getErrorMessage(error) });
+        }
+      }
+      if (failures.length > 0) {
+        const messages = failures.length === 1 ? '1 message' : `${failures.length} messages`;
+        warnings.push(`Failed to reconcile the attachments of ${messages} of an imported chat: ${publicErrorMessage(failures[0])}`);
       }
     } catch (error) {
       warnings.push(`Failed to reconcile the attachments of an imported chat's messages: ${publicErrorMessage(error)}`);

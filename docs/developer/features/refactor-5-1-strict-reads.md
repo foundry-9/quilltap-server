@@ -100,10 +100,10 @@ All are traced.
 | L007 | medium | A scene close whose entry could not be filed still reports success | `lib/scene-close/service.ts` `fileClose` | S1.P7 |
 | L008 (#1203) | medium | The stale-chat sweep can delete a character's portrait after a failed read | `lib/background-jobs/maintenance/collapse-stale-chat-assets.ts` `isCharacterReferenced` | S1.P2 |
 | L009 | medium | A background job is marked completed although one of its writes failed | `lib/background-jobs/host/job-dispatcher.ts` `applyPartition` | S1.P13 |
-| L010 | medium | A message edit that failed to save is answered "Message not found" | `chats-messages.ops.ts` `updateMessage` | S1.P12 |
+| L010 (#1434) | medium | A message edit that failed to save is answered "Message not found" | `chats-messages.ops.ts` `updateMessage` | S1.P12 |
 | L011 (#1204) | medium | Pictures used by a character with an unreadable vault are judged unused | `lib/files/get-file-associations.ts` `getFileAssociations` | S1.P2 |
 | L012 (#1172) | medium | A memory digest is deleted because its surviving members could not be read | `lib/memory/retire.ts` `digestsWithLivingMember` | S1.P3 |
-| L013 | medium | A document delete that failed in a database store is reported and announced as done | `doc-mount-file-links.repository.ts` `deleteWithGC`; `database-store.ts` `deleteDatabaseDocument` | S1.P12 |
+| L013 (#1435) | medium | A document delete that failed in a database store is reported and announced as done | `doc-mount-file-links.repository.ts` `deleteWithGC`; `database-store.ts` `deleteDatabaseDocument` | S1.P12 |
 | L014 (#1205) | medium | A failed read of a file's uses lets the file be deleted as unused | `lib/files/get-file-associations.ts` `getFileAssociations` | S1.P2 |
 | L015 (#1351) | medium | Edits to a row that cannot be read or no longer validates are lost, and often reported as saved | `base.repository.ts` `_update`; `store-backed.repository.ts` `update`, `_update` | S1.P11 |
 | L016 | medium | An unreadable store row gives a project or group a second, empty official store | `lib/mount-index/ensure-official-store.ts` `ensureOfficialStore` | S1.P4 |
@@ -1451,3 +1451,45 @@ Left for later rows:
 - S1.P20 (`lib/chat-files.ts`): `projectOwnStoreId` (`lib/projects/project-file-stats.ts`) answers null for a failed lookup, which suits its file counts. `findProjectHoldings` decides by it whether a chat attachment repeats a file of the project, and offers no conflict then. The strict form is `readProjectOwnStoreId`, which S14.P14 made for the export of stored files; until the finders throw it needs a strict scope around it, as the export has.
 - S1.P24: `documentHiddenFromCharacters`, `folderHasContents` and the checks for a free path and a held upload are right once the finders throw, and not before.
 - No row has these. The page of a project or group does not show the `unread` of its linked stores, and the `#` menu says that stores went unsearched only when it has nothing to list. A picture woven into a chat's prose, or a portrait, that cannot be read is left out of `listChatGallery` in the strict form too. `saveToCharacterGallery` and `saveToUserGallery` write the chunks of the picture's text after the picture is filed, so a failure there reports a saved picture as failed (by reading, not reproduced). `readStoredFileBytes` answers null for a file that is gone and for one that could not be read (S1.P23's entry).
+
+### S1.P12 — 2026-12-29
+
+L010 and L013 were reproduced and are fixed. Nothing was struck.
+
+Landed as planned: every write the phase names throws when it fails (`safeWrite`, or `withRawDb` in the mode `'write'`). `deleteDatabaseDocument` emits and answers true only when a link went, or when the job child has buffered the delete. The callers were read. The message routes answer 500 for a failed save, and 404 for a null. The re-list in `archive-service.ts` stays, with its comment corrected. The ratchet's counts went down in five places, and `doc-mount-file-links` has no fallback left in a write.
+
+Beyond the plan, in the same class:
+
+- What follows a write of lines is not part of its answer, for an edit as for a delete (`afterLinesWritten`). A delete whose counters could not be stored had answered 0.
+- `updateDescription` and `updateExtractedText` answered null and false for a failed write, and now throw. The update itself asks whether the link still holds the blob. The caption's answer still comes from a read made before the write (S1.P16), and a failure of that read throws as well.
+- `deleteWardrobeItemImageLink` announced a delete that had not been made. It now goes by the same rule as `deleteDatabaseDocument`.
+- `copyDatabaseFile` takes its copy back when it cannot be made a hard link. Otherwise the error would leave a file in the way of the next try.
+
+Where a caller now catches, because the failure is not its own:
+
+- A bulk re-attribution goes on with the other lines, and throws the first failure when no line moved.
+- `extractBlobText` never throws, as before: the file is stored.
+- A hard link on disk stands when its group cannot be recorded, with a warning, as it already did when an index entry was missing.
+- A deconversion is done when only the sweep of the database copies failed. The daily pass sweeps again.
+- The import keeps a file whose extracted text could not be stored, and warns. When the attachments of one message cannot be updated, it goes on with the other messages of the chat and warns once for the chat.
+- A summary fold posts the new summary's whisper although the old one could not be swept (`trySweepSummaryWhispers`, which a withdrawal uses too). The next fold sweeps what stayed.
+- A scan goes on when the entry of a file that is gone cannot be deleted. It names the entry in its errors, as it does for a file that it could not index, and finishes. The folder watcher does the same for the files of a folder that left, with a warning in the log. The entry stays until a later scan can delete it.
+- `finishExtractionJob` writes its debug lines only on a line the transcript holds. The write is buffered, and for a damaged line it would now fail the job, its memories with it, at every try.
+
+Where stopping is the safe answer: a conversion of a folder store into the database is refused when the entry of a file that is gone cannot be deleted. It still goes through the other files, and then leaves the store folder-backed with that file among its errors, as for any file it could not account for. The prune of an archived character's vault ends at the first failed delete and reports an incomplete prune.
+
+Departures:
+
+- The test of the failing update does not use a trigger that aborts it. That is a constraint error, which S1.P9 already lets through any fallback, so the test would have passed before the fix. The database is locked by another connection instead (`__tests__/helpers/locked-database.ts`), or a statement is refused with the driver's own error.
+- A message that does not fit its schema with the changes made to it is an `InvalidRowError`, whether the patch or the stored row is at fault. S1.P9 chose that.
+- `deleteWardrobeItemImageLink` now branches on what the delete answers, so the fence on what a buffered write returns has one more allowance: the function refuses to run in the job child. That fence does not see a repository or an answer that is destructured, nor a variable assigned after it is declared, so both deletes hold the answer in a `const` of their own. The allowance for `deleteDatabaseDocument` is still needed.
+- `deleteMessagesByIds` no longer reads the chat before it stores the counters: `update` answers null for a chat that has gone, and throws for one it cannot read, which is logged. S1.P11 had left that soft read to this row. `addMessage` still has its own.
+- `docMountChunks.delete` already threw when the delete failed. What it hid was the failed read before it, after which the store's cached chunks stayed.
+
+What the change does to an ordinary request: nothing, unless a write fails. In a job, a failed write of these now rolls its partition back and fails the job, or drops the store changes of an autonomous turn with a notice, where the rest of the batch used to commit.
+
+Left for later rows:
+
+- The reads before these writes still have their fallback. A message, or a file's link, that cannot be read is still a 404 or "not there": S1.P24 for the stores and S1.P25 for the messages.
+- `announceTranscriptChange` keeps its fallback, the last one in a write of `chats-messages.ops.ts`: S1.P13.
+- The two Courier actions and the danger-flag override (`server/routes/v1/chats/[id]/messages/[messageId]/route.ts`) and `recordProposalDecision` do not look at a null, so they report success for a line deleted meanwhile.

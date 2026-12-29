@@ -255,6 +255,22 @@ describe('import — a bundle whose attachments arrive as link ids', () => {
     }
   });
 
+  it('goes on with the other messages of a chat when one cannot be saved, and warns (S1.P12)', async () => {
+    const messages = ['msg-1', 'msg-2', 'msg-3'].map((id) => ({
+      type: 'message', id, role: 'USER', content: 'A picture.', attachments: ['src-link-reminted'],
+    }));
+    const { repos, updateMessage } = makeRepos({ id: CHAT, participants: [], tags: [] }, messages, null);
+    updateMessage.mockRejectedValueOnce(new Error('database is locked'));
+    const idMaps = writtenIdMaps();
+    idMaps.storedFiles.set('src-link-reminted', 'link-reminted');
+    const warnings: string[] = [];
+
+    await reconcileRelationships(repos as never, idMaps, warnings);
+
+    expect((updateMessage.mock.calls as unknown[][]).map((call) => call[1])).toEqual(['msg-1', 'msg-2', 'msg-3']);
+    expect(warnings).toEqual([expect.stringMatching(/attachments of 1 message of an imported chat/)]);
+  });
+
   it('reads no message when the bundle mapped no stored file', async () => {
     const { repos, updateMessage } = makeRepos({ id: CHAT, participants: [], tags: [] }, [], null);
     await reconcileRelationships(repos as never, writtenIdMaps(), []);

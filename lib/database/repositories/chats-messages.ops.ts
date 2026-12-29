@@ -71,12 +71,24 @@ export class ChatMessagesOps {
   }
 
   /**
+   * Work that follows a write of lines, and is no part of its answer. The lines
+   * are written by the time this runs, so a failure here must not report them as
+   * failed, which would have the caller write them a second time. It is logged
+   * as an error, and `otherwise` is the answer.
+   */
+  private async afterLinesWritten<T>(chatId: string, failed: string, otherwise: T, work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      logger.error(failed, { chatId, error: getErrorMessage(error) });
+      return otherwise;
+    }
+  }
+
+  /**
    * One stored counter for the chat row, read again after its lines changed.
-   *
-   * The lines are written by the time this runs. A read that fails must
-   * neither store "none" nor report the write as failed, which would have the
-   * caller make it a second time. So the counter is left out of the update and
-   * keeps the value it had; the next line written or deleted puts it right.
+   * When it cannot be read it is left out of the update, never stored as "none",
+   * and keeps the value it had; the next line written or deleted puts it right.
    *
    * @param read Must throw when it cannot read.
    */
@@ -85,16 +97,9 @@ export class ChatMessagesOps {
     counter: K,
     read: () => Promise<ChatMetadata[K]>,
   ): Promise<Partial<ChatMetadata>> {
-    try {
-      return { [counter]: await read() } as Partial<ChatMetadata>;
-    } catch (error) {
-      logger.error('A stored chat counter could not be brought up to date and was left as it was', {
-        chatId,
-        counter,
-        error: getErrorMessage(error),
-      });
-      return {};
-    }
+    return this.afterLinesWritten<Partial<ChatMetadata>>(
+      chatId, `A stored chat counter (${counter}) could not be brought up to date and was left as it was`, {},
+      async () => ({ [counter]: await read() }));
   }
 
   /**
@@ -345,10 +350,14 @@ export class ChatMessagesOps {
   }
 
   /**
-   * Update a specific message in a chat
+   * Update a specific message in a chat. Null when the chat has no such message.
+   *
+   * @throws when it could not be saved, or when the message with its changes
+   *   does not fit the schema (an `InvalidRowError`); nothing is then written.
+   *   Once it is saved, an announcement that fails is logged and not thrown.
    */
   async updateMessage(chatId: string, messageId: string, updates: Partial<ChatEvent>): Promise<ChatEvent | null> {
-    return safeQuery(async () => {
+    return safeWrite(async () => {
       const messagesCollection = await this.ctx.getMessagesCollection();
       const existingMessage = await messagesCollection.findOne({ id: messageId, chatId } as QueryFilter);
       if (!existingMessage) {
@@ -366,9 +375,11 @@ export class ChatMessagesOps {
       // An edited row is a transcript change: swipes, regenerate, a typo fix
       // and a danger reclassification all land here, and an open tab must be
       // told to look again.
-      await this.announceTranscriptChange(chatId);
+      await this.afterLinesWritten(chatId, 'A message was updated, but the change could not be announced', undefined,
+        () => this.announceTranscriptChange(chatId));
+      logger.debug('Chat message updated', { chatId, messageId, fields: Object.keys(updates) });
       return validated;
-    }, 'Failed to update message in chat', { chatId, messageId }, null);
+    }, 'Failed to update message in chat', { chatId, messageId });
   }
 
   /**
@@ -571,11 +582,15 @@ export class ChatMessagesOps {
    * {@link moveCursorsOffDoomedMessages}). A waiting extraction job of a turn
    * that loses its opener is told where the turn's lines went (#1130;
    * {@link noteTurnsJoinedByDeletion}).
+   *
+   * @throws when they could not be deleted; nothing has then gone. Once they
+   *   have, counters that cannot be brought up to date are logged and do not
+   *   change the answer, and the change is announced all the same.
    */
   async deleteMessagesByIds(chatId: string, messageIds: string[]): Promise<number> {
     if (messageIds.length === 0) return 0;
 
-    return safeQuery(async () => {
+    return safeWrite(async () => {
       // Opens the database before the raw write.
       await this.ctx.getMessagesCollection();
       const list = sqlInList(messageIds);
@@ -589,27 +604,26 @@ export class ChatMessagesOps {
       });
 
       if (removed > 0) {
-        const chat = await this.ctx.findById(chatId);
-        const updateData: Record<string, unknown> = {};
-        if (chat) {
+        await this.afterLinesWritten(chatId, 'Messages were deleted, but the counters of their chat could not be stored', undefined, async () => {
           // Deleting the newest character-authored message must walk
           // `lastMessageAt` *backwards*, not leave it pointing at a row that no
           // longer exists — recompute from what survives.
-          Object.assign(
-            updateData,
-            await this.counterUpdate(chatId, 'messageCount', () => this.countVisibleMessages(chatId)),
-            await this.counterUpdate(chatId, 'lastMessageAt', () =>
-              withStrictRepositoryFailures(() => this.getLastPlayedMessageAt(chatId))),
-          );
-        }
+          const counters: Partial<ChatMetadata> = {
+            ...(await this.counterUpdate(chatId, 'messageCount', () => this.countVisibleMessages(chatId))),
+            ...(await this.counterUpdate(chatId, 'lastMessageAt', () =>
+              withStrictRepositoryFailures(() => this.getLastPlayedMessageAt(chatId)))),
+          };
+          if (Object.keys(counters).length > 0) await this.ctx.update(chatId, counters);
+        });
         // A swept Commonplace whisper is a transcript change too — the reason
         // the version counter beats a `since=<timestamp>` cursor, which cannot
         // see a deletion at all.
-        await this.commitTranscriptChange(chatId, chat, updateData);
+        await this.afterLinesWritten(chatId, 'Messages were deleted, but the change could not be announced', undefined,
+          () => this.announceTranscriptChange(chatId));
         logger.info('Messages deleted from chat', { chatId, removed, requested: messageIds.length });
       }
 
       return removed;
-    }, 'Failed to delete messages from chat', { chatId, count: messageIds.length }, 0);
+    }, 'Failed to delete messages from chat', { chatId, count: messageIds.length });
   }
 }

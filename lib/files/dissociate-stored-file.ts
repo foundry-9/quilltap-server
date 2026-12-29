@@ -187,7 +187,7 @@ export async function dissociateStoredFile(
       if (updated) {
         result.messagesUpdated++;
       } else if (updated === null) {
-        logger.warn('A message still names a stored file that was deleted: its update failed, or it has gone', {
+        logger.debug('A message that named a deleted stored file has gone as well', {
           context: LOG_CONTEXT, chatId, messageId, linkId: input.linkId,
         });
       }

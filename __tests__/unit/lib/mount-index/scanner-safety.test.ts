@@ -256,6 +256,28 @@ describe('scanMountPoint — a folder that is not there', () => {
   });
 });
 
+describe('scanMountPoint — an entry that cannot be deleted (S1.P12)', () => {
+  it('says so, and goes on to the other stale entries and to its end', async () => {
+    const index = makeIndex(
+      [
+        { relativePath: 'stuck.md', content: 'stuck' },
+        { relativePath: 'gone.md', content: 'gone' },
+      ],
+      folderRows(['old']),
+    );
+    index.repos.docMountFileLinks.deleteWithGC.mockRejectedValueOnce(new Error('database disk image is malformed'));
+
+    const result = await scanMountPoint(store(root));
+
+    expect(index.links.map(l => l.relativePath)).toEqual(['stuck.md']);
+    expect(result.filesDeleted).toBe(1);
+    expect(result.foldersPruned).toBe(1);
+    expect(result.errors).toEqual([expect.stringMatching(/^stuck\.md: /)]);
+    expect(index.repos.docMountPoints.updateLastScanned).toHaveBeenCalled();
+    expect(index.status.scan).not.toBe('error');
+  });
+});
+
 describe('scanMountPoint — a directory that cannot be read', () => {
   // Root reads everything; the permission bits mean nothing to it.
   const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;

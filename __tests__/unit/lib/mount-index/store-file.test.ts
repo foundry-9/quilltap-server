@@ -447,6 +447,18 @@ describe('storeMountFile — binary blobs', () => {
     expect(reindexMock).not.toHaveBeenCalled();
   });
 
+  it('stores the file, and does not index it, when its text could not be recorded (S1.P12)', async () => {
+    transcodeMock.mockResolvedValue({
+      data: Buffer.from('old'), storedMimeType: 'text/markdown', sizeBytes: 3, sha256: 'sha-old',
+    });
+    repos.docMountBlobs.updateExtractedText.mockRejectedValue(new Error('database is locked'));
+    await expect(storeMountFile({
+      mountPointId: MOUNT_ID, relativePath: 'a.md', data: Buffer.from('old'),
+      treatNativeTextAsDocument: false, collisionStrategy: 'overwrite',
+    })).resolves.toBeTruthy();
+    expect(reindexMock).not.toHaveBeenCalled();
+  });
+
   it('extractText=false leaves an uploaded .md blob unextracted', async () => {
     transcodeMock.mockResolvedValue({
       data: Buffer.from('x'), storedMimeType: 'text/markdown', sizeBytes: 1, sha256: 'sha-x',

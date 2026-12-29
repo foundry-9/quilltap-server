@@ -793,7 +793,11 @@ export async function deconvertStoreToFilesystem(
     const adopted = await adoptDiskAsSource(updated);
     const scanResult = await scanMountPoint(updated);
     const embeddingJobsEnqueued = await enqueueEmbeddingJobsForMountPoint(id);
-    const payloadsCollected = await repos.docMountFileLinks.sweepOrphanedFiles();
+    // The store is on disk by now. What this cannot release, the daily sweep does.
+    const payloadsCollected = await repos.docMountFileLinks.sweepOrphanedFiles().catch((err: unknown) => {
+      logger.warn('Deconvert could not release the database copies of the files', { mountPointId: id, error: getErrorMessage(err) });
+      return null;
+    });
 
     await repos.docMountPoints.updateConversionStatus(id, 'idle');
     // Live edits on disk now flow back into the index.

@@ -1829,6 +1829,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * for the group's Markdown names ({@link closeGroupMembersByText}).
    *
    * @returns the group id both links now carry, or null if either link is gone
+   * @throws when the write failed; neither link has then changed
    */
   async bindLinkGroup(sourceLinkId: string, destLinkId: string): Promise<string | null> {
     return this.withRawDb(
@@ -1859,7 +1860,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         return groupId;
       },
       'Error binding hard-link group',
-      { sourceLinkId, destLinkId }
+      { sourceLinkId, destLinkId },
+      'write',
     );
   }
 
@@ -1930,7 +1932,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * (so it reads exactly as before), and the next write through it forks a
    * row of its own, as an ungrouped dedup share does. A group left with one
    * member is dissolved, as `deleteWithGC` does. Returns the group the link
-   * left, or null when it was in none (or is gone).
+   * left, or null when it was in none (or is gone). Throws when it could not be
+   * taken out.
    */
   async clearLinkGroup(linkId: string): Promise<{ groupId: string | null; dissolved: boolean }> {
     return this.withRawDb(
@@ -1943,6 +1946,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       },
       'Error clearing hard-link group',
       { linkId },
+      'write',
     );
   }
 
@@ -1959,7 +1963,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * `updatedAt` is the row's own audit column and always moves to now — it is
    * not the file's mtime.
    *
-   * Returns false when no such link exists (or nothing was asked for).
+   * Returns false when no such link exists (or nothing was asked for), and
+   * throws when they could not be set.
    */
   async setLinkTimestamps(
     linkId: string,
@@ -1989,7 +1994,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         return result.changes > 0;
       },
       'Error setting file link timestamps',
-      { linkId }
+      { linkId },
+      'write',
     );
   }
 
@@ -2189,14 +2195,16 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    *
    * Returns the fileId of the deleted link (so callers can react), and a
    * boolean indicating whether the underlying file was garbage-collected.
+   * A null fileId means that there was no such link. A delete that fails throws,
+   * and nothing has then gone; a buffered one fails the batch it is replayed in.
    *
    * `origin` changes nothing here; see {@link RemovedFileOrigin}.
    *
    * With `onlyIf`, a link that holds other bytes or another caption by now, or is
    * at another path or in another store, is kept and the answer is `changed`,
    * checked inside the delete's transaction. It is an answer
-   * and not an error, so a delete buffered in the job child cannot fail its
-   * batch. A delete that fails then throws, since the caller has to know.
+   * and not an error, so a delete that is refused cannot fail the batch of the
+   * job that buffered it.
    */
   async deleteWithGC(linkId: string, origin?: RemovedFileOrigin, { onlyIf }: { onlyIf?: ReadOfLinkAt } = {}): Promise<DeletedLink> {
     return this.withRawDb<DeletedLink>(
@@ -2222,7 +2230,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       },
       'Error deleting file link with GC',
       { linkId },
-      onlyIf ? 'write' : 'fallback',
+      'write',
     );
   }
 
@@ -3055,7 +3063,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   /**
    * Reconciliation sweep: delete any doc_mount_files row that has no
    * surviving links. Run on demand from the scan runner or the CLI when we
-   * suspect a writer bypassed deleteWithGC.
+   * suspect a writer bypassed deleteWithGC. Throws when it failed: 0 is "none
+   * found".
    */
   async sweepOrphanedFiles(): Promise<number> {
     return this.withRawDb(
@@ -3079,7 +3088,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         return swept;
       },
       'Error sweeping orphaned files',
-      {}
+      {},
+      'write',
     );
   }
 
@@ -3098,7 +3108,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    *
    * The same pass re-files any chunk filed under a store its link is not in
    * (`chunksRefiled`): `moveLink` keeps the two in step now, and this heals
-   * the rows a move made before it left behind.
+   * the rows a move made before it left behind. Throws when it failed; the
+   * zeros mean that nothing was found.
    */
   async sweepOrphanedStoreChildren(): Promise<OrphanedStoreChildrenSwept> {
     return this.withRawDb(
@@ -3123,7 +3134,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         return swept;
       },
       'Error sweeping orphaned store children',
-      {}
+      {},
+      'write',
     );
   }
 

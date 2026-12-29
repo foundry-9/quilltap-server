@@ -35,6 +35,7 @@ import { retireMemories } from '@/lib/memory/retire';
 import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags';
 import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary';
 import { triggerConversationRender } from '@/lib/services/chat-message/memory-trigger.service';
+import { sqliteError } from '@/__tests__/helpers/sqlite-fault';
 
 const CHAT_ID = '11111111-1111-4111-8111-111111111111';
 const SOURCE = '22222222-2222-4222-8222-222222222222';
@@ -55,12 +56,14 @@ function makeReq(body: unknown) {
   return { json: async () => body } as never;
 }
 
-function makeCtx(messages: unknown[], failIds: string[] = []) {
+/** `goneIds`: lines deleted meanwhile. `failIds`: lines whose save the database refuses. */
+function makeCtx(messages: unknown[], goneIds: string[] = [], failIds: string[] = []) {
   const chats = {
     getMessages: jest.fn(async () => messages),
-    updateMessage: jest.fn(async (_chatId: string, id: string, updates: Record<string, unknown>) =>
-      failIds.includes(id) ? null : { ...(messages.find((m) => (m as { id: string }).id === id) as object), ...updates }
-    ),
+    updateMessage: jest.fn(async (_chatId: string, id: string, updates: Record<string, unknown>) => {
+      if (failIds.includes(id)) throw sqliteError('SQLITE_BUSY');
+      return goneIds.includes(id) ? null : { ...(messages.find((m) => (m as { id: string }).id === id) as object), ...updates };
+    }),
     update: jest.fn(async () => undefined),
     addMessage: jest.fn(),
   };
@@ -102,9 +105,12 @@ describe('handleBulkReattribute', () => {
     expect(retireMemories).toHaveBeenCalledWith(['mem-1'], { reason: 'message-reattribution' });
   });
 
-  it('leaves every other row in place when one update fails', async () => {
+  it.each([
+    ['one line has gone', ['m2'], []],
+    ['one line cannot be saved', [], ['m2']],
+  ])('moves every other line when %s', async (_what, gone, failing) => {
     const messages = [msg('m1', SOURCE), msg('m2', SOURCE), msg('m3', SOURCE)];
-    const { ctx, chats } = makeCtx(messages, ['m2']);
+    const { ctx, chats } = makeCtx(messages, gone, failing);
 
     const res = await handleBulkReattribute(
       makeReq({ sourceParticipantId: SOURCE, targetParticipantId: TARGET, roleFilter: 'both' }),
@@ -116,6 +122,16 @@ describe('handleBulkReattribute', () => {
 
     expect(chats.updateMessage).toHaveBeenCalledTimes(3);
     expect(body.messagesUpdated).toBe(2);
+  });
+
+  it('is an error when no line could be saved', async () => {
+    const { ctx, chats } = makeCtx([msg('m1', SOURCE), msg('m2', SOURCE)], ['m1'], ['m2']);
+
+    await expect(handleBulkReattribute(
+      makeReq({ sourceParticipantId: SOURCE, targetParticipantId: TARGET, roleFilter: 'both' }), CHAT_ID, makeChat(), ctx,
+    )).rejects.toMatchObject({ code: 'SQLITE_BUSY' });
+
+    expect(chats.update).not.toHaveBeenCalled();
   });
 
   describe('the running summary (#918)', () => {

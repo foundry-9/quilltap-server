@@ -376,7 +376,8 @@ async function handleUnlink(
  * One closed to characters may have to stay (`keepRenamedFilesClosed`), and the
  * look for that takes time, in which a file can come back (a sync client, a git
  * checkout). Its own event may have been handled by then, so the disk is asked
- * again just before an entry goes, as a scan asks it.
+ * again just before an entry goes, as a scan asks it. An entry that cannot be
+ * deleted is left to the next scan and holds up no other.
  */
 async function dropGoneFiles<T extends Parameters<typeof staysClosedUnindexed>[1] & { id: string; source: string }>(
   watcher: MountWatcher,
@@ -394,9 +395,15 @@ async function dropGoneFiles<T extends Parameters<typeof staysClosedUnindexed>[1
       logger.debug('Mount watcher kept the entry of a closed file', { mountPointId: mountPoint.id, relativePath: entry.relativePath });
       continue;
     }
-    if (await removeMountFile(mountPoint.id, entry.relativePath, {
-      unless: () => isListedOnDiskNow(mountPoint, entry.relativePath),
-    })) dropped.push(entry);
+    try {
+      if (await removeMountFile(mountPoint.id, entry.relativePath, {
+        unless: () => isListedOnDiskNow(mountPoint, entry.relativePath),
+      })) dropped.push(entry);
+    } catch (error) {
+      logger.warn('Mount watcher could not remove a file that is gone from the index', {
+        mountPointId: mountPoint.id, relativePath: entry.relativePath, error: getErrorMessage(error),
+      });
+    }
   }
   return dropped;
 }

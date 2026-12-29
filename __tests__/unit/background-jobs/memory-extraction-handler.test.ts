@@ -257,6 +257,16 @@ describe('handleMemoryExtraction (per-turn)', () => {
     });
   });
 
+  // The write fails the whole job when the parent cannot make it, memories
+  // included, and the transcript leaves out a line whose row is damaged.
+  it('leaves the debug logs out when the transcript does not hold the line they go on', async () => {
+    mockRunTurn.mockResolvedValue(passResult({ sourceMessageId: 'damaged-msg', debugLogs: ['log entry'] }));
+
+    await handleMemoryExtraction(buildJob() as any);
+
+    expect(repositories.chats.updateMessage).not.toHaveBeenCalled();
+  });
+
   it('books the cheap-LLM tokens against the unit of work profile', async () => {
     mockRunTurn.mockResolvedValue(passResult({
       usage: { promptTokens: 100, completionTokens: 50, totalTokens: 150 },

@@ -217,8 +217,9 @@ defineFence({
     'lib/files/delete-stored-file.ts#deleteStoreFileAtPath': { matches: 1, reason: 'hands on the options it was given, `watchRemoval` with them' },
     'lib/documents/core/delete.ts#deleteDocument': { matches: 3, reason: 'the document core\'s own delete; its callers close' },
     'lib/documents/operator-doc-http.ts#deleteDocumentResponse': { matches: 1, reason: 'answers the two Document Mode delete routes, which ask around it' },
-    'lib/mount-index/database-store.ts#deleteDatabaseDocument': { matches: 3, reason: 'the store\'s own delete; its callers close' },
+    'lib/mount-index/database-store.ts#deleteDatabaseDocument': { matches: 1, reason: 'the store\'s own delete; its callers close' },
     'lib/mount-index/database-store.ts#deleteDatabaseDocumentIfExists': { matches: 1, reason: 'the store\'s own delete; its callers close' },
+    'lib/mount-index/database-store.ts#copyDatabaseFile': { matches: 1, reason: 'takes back the copy it has just made when it cannot be made a hard link' },
     'lib/mount-index/file-ops.ts#deleteAtDest': { matches: 1, reason: 'the store\'s own delete; the callers of `deleteFile` close' },
     'lib/mount-index/file-ops.ts#deleteAtSource': { matches: 1, reason: 'the source of a move, whose documents follow it' },
     // The index follows what has happened to the file.

@@ -209,6 +209,8 @@ To change a term in every chat, and in memories, characters and documents too, u
 3. Under **Which messages?**, choose **AI responses only**, **User messages only** or **All messages**. The **Re-attribute from:** menu also offers **Unassigned (You)** when the chat holds messages you wrote as yourself rather than as a character. It covers only those: Staff messages, announcements and tool results are never moved.
 4. Confirm.
 
+If some of the messages cannot be saved, the others are still moved, and the message at the end tells you how many. If none can be saved, you see an error.
+
 Memories linked to the changed messages are deleted, except keystones, episodes, memories drawn from a longer stretch of the chat (if saved by version 5.0.1 or later) and the memories of a closed scene. A message tells you how many were deleted.
 
 If the chat's running summary (the short account of earlier messages that long chats rely on) already covered any of the changed messages, the summary is discarded, because it credits the old speaker. See the **What happens to the chat's summary when a message changes** section of this page.
@@ -220,6 +222,8 @@ In the **Organize** drawer, **Export** downloads the chat as a SillyTavern-forma
 ## If something goes wrong
 
 **I cannot edit a message.** Its icons are greyed out while it is being regenerated, so wait for that to finish. A collapsed staff announcement must be expanded first by clicking it. On the Call Board, click the notice to open it (see [Chats](chats.md)). A pending Courier hand-off is answered by pasting, not editing (see [The Courier](the-courier.md)).
+
+**An edit or a re-attribution could not be saved.** Quilltap shows an error, and the message stays as it was. Try again in a moment. If you were re-attributing the message, the memories drawn from it may already have been removed.
 
 **Regenerating gives almost the same reply.** The model's temperature may be low (temperature controls how varied a model's wording is). Raise it in the connection profile (see [Connection Profiles](connection-profiles.md)), or edit your previous message to give the character more direction.
 

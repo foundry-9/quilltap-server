@@ -19,7 +19,7 @@
 import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { sha256OfString } from '@/lib/utils/sha256';
-import type { DeletedLink, ReadOfLink, RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import type { DeletedLink, ReadOfLink, ReadOfLinkAt, RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { getRepositories } from '@/lib/repositories/locator';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { DocMountFile, DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
@@ -468,7 +468,9 @@ export async function writeDatabaseDocument(
 // ============================================================================
 
 /**
- * Delete the file at a path. False when nothing is there.
+ * Delete the file at a path. False when nothing is there, or when it went while
+ * this looked; nothing is announced then. A delete that fails throws, and
+ * announces nothing either.
  *
  * `onlyIf` is for a move that has copied the file somewhere else: the delete is
  * of that link, as it was read, and answers `'changed'` with nothing deleted
@@ -507,16 +509,17 @@ export async function deleteDatabaseDocument(
   }
 
   const afterLint = await lintInventoryChange({ kind: 'delete', mountPointId, relativePath: rel });
-  if (opts) {
-    const { fileId, descriptionUpdatedAt } = opts.onlyIf;
-    // Undefined in the job child, whose delete is only buffered.
-    const deleted: DeletedLink | undefined =
-      await repos.docMountFileLinks.deleteWithGC(link.id, origin, {
-        onlyIf: { fileId, descriptionUpdatedAt, mountPointId, relativePath: rel },
-      });
-    if (deleted?.changed) return 'changed';
-    if (deleted && deleted.fileId === null) return false;
-  } else await (origin ? repos.docMountFileLinks.deleteWithGC(link.id, origin) : repos.docMountFileLinks.deleteWithGC(link.id));
+  const read = opts?.onlyIf;
+  const rest: [RemovedFileOrigin?, { onlyIf: ReadOfLinkAt }?] = read
+    ? [origin, { onlyIf: { fileId: read.fileId, descriptionUpdatedAt: read.descriptionUpdatedAt, mountPointId, relativePath: rel } }]
+    : origin ? [origin] : [];
+  // Undefined in the job child, whose delete is only buffered: it counts as made.
+  const deleted: DeletedLink | undefined = await repos.docMountFileLinks.deleteWithGC(link.id, ...rest);
+  if (deleted?.changed) return 'changed';
+  if (deleted?.fileId === null) {
+    logger.debug('The file to delete had gone by the time it was deleted', { mountPointId, relativePath: rel, linkId: link.id });
+    return false;
+  }
 
   emitDocumentDeleted({ mountPointId, relativePath: rel });
   afterLint();
@@ -791,7 +794,21 @@ export async function copyDatabaseFile(
     throw new DatabaseStoreError(`Source file disappeared: ${fromRel}`, 'NOT_FOUND');
   }
   if (opts.bindGroup) {
-    await repos.docMountFileLinks.bindLinkGroup(file.link.id, linkId);
+    try {
+      await repos.docMountFileLinks.bindLinkGroup(file.link.id, linkId);
+    } catch (error) {
+      // What was made is a copy and no hard link. Left there, it would hold the
+      // path against the next try.
+      logger.warn('A copy could not be made a hard link; taking it away again', {
+        sourceLinkId: file.link.id, linkId, toMountPointId: to.mountPointId, toRelativePath: toRel, error: getErrorMessage(error),
+      });
+      await repos.docMountFileLinks.deleteWithGC(linkId).catch((undoError: unknown) => {
+        logger.error('The copy could not be taken away; it stays as a file of its own', {
+          linkId, toMountPointId: to.mountPointId, toRelativePath: toRel, error: getErrorMessage(undoError),
+        });
+      });
+      throw error;
+    }
   }
 
   // Chunks are per link, and the new link has none: without this the file was

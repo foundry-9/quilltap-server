@@ -157,7 +157,7 @@ function primeRepos(messages: Row[], over: AnyRecord = {}) {
       findByIdRaw: jest.fn(async (id: string) => (CHARS[id] ? { id, name: CHARS[id] } : null)),
     },
   })
-  return { update }
+  return { update, chats: mockRepos().chats as Record<string, jest.Mock> }
 }
 
 function options(): never {
@@ -205,6 +205,17 @@ it('keeps whispers out of the summary, the post to the room and every vault copy
   const stored = (update.mock.calls as unknown[][])[0][1] as { summaryAnchorMessageIds: string[]; lastSummaryTurn: number }
   expect(stored.summaryAnchorMessageIds).toEqual(turns(5).map(m => m.id))
   expect(stored.lastSummaryTurn).toBe(5)
+})
+
+it('posts the new summary although the old whisper could not be swept (S1.P12)', async () => {
+  const old = row('s-old', 'ASSISTANT', '[Summary] Earlier.', { systemSender: 'librarian', participantId: null })
+  const { chats } = primeRepos([...turns(10), old])
+  chats.deleteMessagesByIds.mockRejectedValue(new Error('database is locked'))
+
+  expect((await generateContextSummary(options())).success).toBe(true)
+
+  expect(chats.deleteMessagesByIds).toHaveBeenCalledWith('chat-1', ['s-old'])
+  expect(postLibrarianSummaryAnnouncement).toHaveBeenCalledTimes(1)
 })
 
 it('gives no vault copy to a character who joined without the history, and takes away an old one (#1024)', async () => {

@@ -996,9 +996,9 @@ async function deleteOwnMemories(characterId: string, bundled: BundledIds): Prom
  * Only links the bundle carries are candidates (#675): a link written into
  * the vault after the bundle's snapshot survives.
  *
- * Honesty check: after the loop the surviving links are re-listed; any doomed
- * link still present (deleteWithGC swallows backend errors into a no-op)
- * fails the step so the caller reports "prune incomplete".
+ * A delete that fails throws, ends the loop and fails the step, so the caller
+ * reports "prune incomplete". The surviving links are listed again after it all
+ * the same: a doomed link that is still there, whatever the reason, fails it too.
  */
 async function pruneVault(characterId: string, bundled: BundledIds): Promise<boolean> {
   const globalRepos = getRepositories();

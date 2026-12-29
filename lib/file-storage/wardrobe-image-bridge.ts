@@ -188,7 +188,7 @@ export async function writeWardrobeItemImage(
 /**
  * Remove one picture's link from a mount. `deleteWithGC` drops the blob only
  * when this was its last link — an imported photograph shared with sibling
- * pieces survives. Returns whether a link was found.
+ * pieces survives. Returns whether a link went; throws when the delete failed.
  */
 export async function deleteWardrobeItemImageLink(
   mountPointId: string,
@@ -210,7 +210,13 @@ export async function deleteWardrobeItemImageLink(
     return false;
   }
 
-  const { fileGC } = await repos.docMountFileLinks.deleteWithGC(link.id);
+  const deleted = await repos.docMountFileLinks.deleteWithGC(link.id);
+  if (deleted.fileId === null) {
+    logger.debug('[WardrobeImageBridge] The link had gone by the time it was deleted', {
+      context: LOG_CONTEXT, mountPointId, relativePath, linkId: link.id,
+    });
+    return false;
+  }
   emitDocumentDeleted({ mountPointId, relativePath });
   refreshStatsInBackground(repos, mountPointId, 'an item picture deleted');
 
@@ -218,7 +224,7 @@ export async function deleteWardrobeItemImageLink(
     context: LOG_CONTEXT,
     mountPointId,
     relativePath,
-    blobCollected: fileGC,
+    blobCollected: deleted.fileGC,
   });
   return true;
 }

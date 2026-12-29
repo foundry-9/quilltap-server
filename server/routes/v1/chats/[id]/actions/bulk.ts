@@ -109,21 +109,27 @@ export async function handleBulkReattribute(
   // never a clear-and-replay of the whole transcript (#164), which ran
   // addMessage's per-message bookkeeping over the history and lost every row
   // after a failed insert. A row that fails to update is logged and left as
-  // it was; every other row stays in place.
+  // it was; every other row stays in place. The answer counts the rows that
+  // moved, and when none did because of a failure it is that failure.
   const movedIds: string[] = [];
+  const failures: unknown[] = [];
   for (const msg of affectedMessages) {
-    const updated = await repos.chats.updateMessage(chatId, msg.id, {
-      participantId: targetParticipantId,
-    });
-    if (updated) {
-      movedIds.push(msg.id);
-    } else {
+    try {
+      const updated = await repos.chats.updateMessage(chatId, msg.id, {
+        participantId: targetParticipantId,
+      });
+      if (updated) movedIds.push(msg.id);
+      else logger.debug('[Chats v1] Bulk re-attribute: a message has gone meanwhile', { chatId, messageId: msg.id });
+    } catch (error) {
+      failures.push(error);
       logger.warn('[Chats v1] Bulk re-attribute could not update a message', {
         chatId,
         messageId: msg.id,
+        error: getErrorMessage(error),
       });
     }
   }
+  if (movedIds.length === 0 && failures.length > 0) throw failures[0];
 
   // Update chat's updatedAt timestamp
   await repos.chats.update(chatId, {});
@@ -150,6 +156,7 @@ export async function handleBulkReattribute(
     targetParticipantId,
     roleFilter,
     messagesUpdated,
+    messagesFailed: failures.length,
     memoriesDeleted,
   });
 

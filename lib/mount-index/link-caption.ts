@@ -68,8 +68,8 @@ export async function captionTargetOf(
  * {@link captionTargetOf} found. Answers the blob as it now is; null for an SVG kept as a document,
  * which has no blob to show.
  *
- * @throws Error when the caption was not stored. The blob repository logs a
- * failed write and answers null, and a caller must not report that as saved.
+ * @throws when the caption was not stored: the write failed, or the link has
+ * gone or holds another file by now, for which the repositories answer null.
  */
 export async function writeCaption(
   target: CaptionTarget,

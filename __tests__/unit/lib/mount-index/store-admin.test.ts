@@ -31,6 +31,7 @@ import { detachMountPoint, refreshMountPoint, WatcherStillWorkingError } from '@
 import { deleteStoreCascade, StoreBusyError } from '@/lib/mount-index/delete-store-cascade';
 import { MountPointNameTakenError } from '@/lib/database/repositories/doc-mount-points.repository';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { sqliteError } from '@/__tests__/helpers/sqlite-fault';
 
 jest.mock('@/lib/logging/create-logger', () => {
   const quiet = () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() });
@@ -682,6 +683,19 @@ describe('deconvertStoreToFilesystem', () => {
     ]);
     expect(result.mountPoint).toMatchObject({ mountType: 'filesystem', basePath: '/out', conversionStatus: 'idle' });
     expect(result.deconvertResult.filesWritten).toBe(2);
+  });
+
+  it('is done although the database copy could not be released: the daily sweep does it', async () => {
+    const repos = makeRepos(makeStore());
+    jest.mocked(writeStoreToDirectory).mockResolvedValue(
+      { mountPointId: 'mp-1', filesWritten: 2, foldersWritten: 0, blobsWritten: 0, bytesWritten: 9, errors: [] });
+    jest.mocked(adoptDiskAsSource).mockResolvedValue({ linksAdopted: 2, linksLeft: 0, linksKeptInDatabase: 0 });
+    jest.mocked(scanMountPoint).mockResolvedValue({ ...okScan });
+    repos.docMountFileLinks.sweepOrphanedFiles.mockRejectedValue(sqliteError('SQLITE_BUSY'));
+
+    const result = await deconvertStoreToFilesystem('mp-1', '/out');
+
+    expect(result.mountPoint).toMatchObject({ mountType: 'filesystem', conversionStatus: 'idle' });
   });
 
   it('refuses a store that is being scanned, a disabled one, and one already converting', async () => {
