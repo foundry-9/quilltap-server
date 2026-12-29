@@ -594,6 +594,16 @@ These are cases that rows already landed left behind, found by their own reports
 
 **Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
 
+### S3.P27 Cases left by S3.P6
+
+Flags: B. Closes L390. Needs S3.P6.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. **L390** (a fault; its test fails first, and it gets an issue). From S3.P6. Two faults. (1) The wear-stats row schema refuses a row the table allows: make wearerCharacterId accept null (stored NULL reads as null), check the code that reads it for a missing wearer, and check the export, the import and the restore carry such a row. (2) The class: a column the table lets be NULL whose row schema refuses null loses the row on every soft read. Extend the registry-against-snapshot test that S3.P6 added so that, for every table in the registry, a column the snapshot allows to be NULL is accepted as null by the row schema, or is listed with a reason; fix or list what it finds. S14.P? and S1.P26 make a backup and a strict read report a row that does not validate; say in section 9 which of them this depends on, and do not wait for them. Tests that must fail first, on real SQLite: a wear row with no wearer is returned by findAll and is in the backup's wardrobe-wear list; the new registry check fails on wardrobe_wear_stats before the schema is mended.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
 ## 7. Tests and gates
 
 - A test that reads, decides and writes uses real SQLite: `startRealInstance` for anything that crosses repositories, an in-memory database built from the snapshot for the table layer.

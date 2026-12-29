@@ -654,6 +654,30 @@ These are cases that rows already landed left behind, found by their own reports
 
 **Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
 
+### S4.P33 Cases left by S4.P2
+
+Flags: none. Needs S4.P2.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. From S4.P2. Find out whether a result the job child has already sent can be lost when the child is stopped for a hold (withJobsSuspended, drainChild and the stop of the child in lib/background-jobs/host/). Write an integration test with the real child or its stand-in: the child sends a result and is told to stop in the same tick; the job must end completed with its writes applied, or the comment on drainChild is wrong and must say what is dropped and why that is safe (the job is retried, and its writes were never applied). If a result can be lost while its writes are applied in part, that is a fault: give it a failing test and mend it here.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
+### S4.P34 Cases left by S4.P28
+
+Flags: B. Closes L401. Needs S4.P28.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. **L401** (a fault; its test fails first, and it gets an issue). From S4.P28. In lib/system-tools/tasks-queue.ts, getJobTypeName keeps a Record<string, string> that falls back to the raw type, so the Tasks Queue card shows codes for every type it leaves out: EMBEDDING_REAPPLY_PROFILE, WARDROBE_ITEM_IMAGE_GENERATION, WARDROBE_OUTFIT_ANNOUNCEMENT, MEMORY_MAINTENANCE, MEMORY_REGENERATE_CHAT, MEMORY_REGENERATE_ALL, AUTONOMOUS_ROOM_TURN, AUTONOMOUS_ROOM_SCHEDULE_TICK, CARINA_MEMORY_EXTRACTION, ESTABLISHED_FACT_MEMORIES, CHARACTER_HEADSHOULDERS_BACKFILL and REGENERATE_CONVERSATION_SUMMARIES. Make it a total Record<BackgroundJobType, string>, as job-lanes.ts and activity-kinds.ts are, so that a type without a name is a type error, and give each a readable name. In the same file estimateTokensForJob falls to a default of 500 tokens for unlisted types; list the ones that call no chat model (for example ESTABLISHED_FACT_MEMORIES and EMBEDDING_REAPPLY_PROFILE) with the zero cases. Test that must fail first, beside __tests__/unit/lib/system-tools/tasks-queue-claim-order.test.ts: for every value of BackgroundJobTypeEnum the listed job's typeName is not the raw type.
+
+2. From S4.P28. In help/system-tasks-queue.md, section 'When a task times out', widen the second bullet of the closing list so that it also covers the unmasking job, whose error reads 'The memory of an unmasking was not saved for N of M characters: ...' (lib/background-jobs/handlers/disguise-reveal-memories.ts): for example, 'An error that says new memories could not be embedded, or that the memory of an unmasking was not saved because embedding failed, is about your embedding provider.' Keep the reason in the sentence, because that job also reports a failed read or admission with the same opening words. Plain voice, following docs/developer/rules/help-docs.md. If S4.P14 has landed, check first what the page and the error now say. No test beyond the help checks.
+
+3. From S4.P28. In docs/developer/BACKGROUND_JOBS_CHILD.md, 'Priority lanes', change the end of the `conversation` row from 'Carina and established-fact memories' to 'Carina, established-fact and unmasking memories': DISGUISE_REVEAL_MEMORIES is in that lane (lib/background-jobs/job-lanes.ts). If S4.P9 has already rewritten the table, check that the type is named there. No test.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
 ## 7. Tests and gates
 
 | Gate | Phase | Fails on |

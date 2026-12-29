@@ -575,6 +575,18 @@ These are cases that rows already landed left behind, found by their own reports
 
 **Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
 
+**S17.P39 — Cases left by S17.P36.** Flags: none. Needs S17.P36.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. From S17.P36. In definedProperties() of scripts/check-css-vars.mjs, run stripComments (already imported from __tests__/helpers/source-tree.ts) over each TypeScript source before collecting the quoted '--name' literals, as the CSS side already does with stripCssComments. Today a name quoted only in a comment counts as defined. A read-only comparison found one such CSS name that no stylesheet declares: --color-red-500, from the doc comment on Tailwind defaults in lib/themes/snapshot/themes.ts (--spacing is there too, but it is in TAILWIND_BUILTINS). The other names that drop out are command-line flags, and nothing in web/src or themes uses --color-red-500, so no live violation is expected. Test first, in the check-css-vars cases of __tests__/unit/web-gates/markup-gates.test.ts: a file planted with --also that uses var(--color-red-500) with no fallback must fail the lint; on HEAD it passes. Better, let the collecting step take text, so that the test plants the comment itself and does not rest on that one in lib. S17.P37 item 2 is about this script but is already settled, so no remaining row holds this.
+
+2. From S17.P36. In the Gate hygiene row of the gates table in docs/developer/rules/workflow.md (line 116), split the clause so that it says what the gate checks: no test, and no script under scripts/ or web/scripts/, removes comments by itself (...); no test runs `git grep`. Rule 3 of __tests__/unit/architecture/gate-hygiene.test.ts reads only FILES (tests and shared helpers), while scripts/check-conflict-markers.mjs and scripts/check-migration-labels.mjs both run git grep, and rightly: one looks for conflict markers in any text, the other searches a release tag. Docs only, no test.
+
+3. From S17.P36. renderAlike in lib/themes/color/index.ts collapses white space everywhere, quoted strings included, and splitColors does it again to its text parts (also around commas). Its only production caller is compareSnapshots in lib/themes/snapshot/themes.ts, used by scripts/theme-snapshot.ts and theme-snapshot.test.ts, so the snapshot guard passes a change such as "Harbor Sans" to "Harbor Sans", the very kind of change S17.P36 fixed in normaliseValue. Make the comparison keep quoted strings whole: use normaliseValue from lib/themes/snapshot/var-substitute.ts (it imports nothing) for the outer normalising, and have splitColors copy a quoted string as text without collapsing it or reading colour names in it. Check the other callers of splitColors. Test first, in __tests__/unit/lib/themes/color.test.ts: renderAlike of two font lists that differ only in the spaces inside a quoted name must be false; on HEAD it is true. The recorded theme snapshots must still compare as unchanged. Nothing a person sees or saves is affected.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
 ## 7. Tests and gates
 
 | File | Phase | Fails on |

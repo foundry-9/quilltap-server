@@ -607,6 +607,16 @@ These are cases that rows already landed left behind, found by their own reports
 
 **Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
 
+**S13.P33 — Cases left by S13.P29.** Flags: none. Needs S13.P29.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. From S13.P29. In __tests__/unit/lib/process/event-loop-delay.test.ts, the L315 case ('keeps a short sleep apart from the longest pause...') expects a 600 ms spin to become `longest`, but the record is a process singleton that earlier cases also write. If a loaded machine makes one of the 10,100 ms jumps in 'writes the count when the ten seconds are over' count as work (about 100 ms of CPU in that interval), `longest` stays at about 10 s with operations ['import'] and the case fails. Start each case from an empty record: in beforeEach, set `measured`, `longest` and `longestWait` of processSingleton('process.heldLoopReports', ...) (lib/utils/process-singleton.ts) back to false, null and null on the same object, since the module keeps a reference to it. Then the case's comparison with `before` can expect null. Prove it by seeding `longest` with a 10 s hold ahead of the L315 case: it must fail without the reset and pass with it. Test only; no change to lib/.
+
+2. From S13.P29. trackPostCommit in lib/background-jobs/host/job-dispatcher.ts opens its mark after nextEventLoopTurn(), as the rule in docs/developer/rules/platform.md asks ('Mark the work and not the wait for its turn'), but no test holds it. Add a case to lib/background-jobs/host/__tests__/job-dispatcher-open-operations.test.ts: hold back nextEventLoopTurn (from lib/database/connection-turn.ts), or look synchronously in the turn in which the hook is queued, and assert that no 'after a job: ...' label is open until the turn arrives, and that it is open when the hook runs. Prove it by moving the wait inside the mark, runOperation(label, () => nextEventLoopTurn().then(start)): the new case must fail. Test only.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
 ## 7. Tests and gates
 
 | Gate | Phase | Fails on |

@@ -9,7 +9,7 @@ The brief: a second, deeper refactor of the API and repository layers, and of th
 1. **33 read-only audit lanes** on 2026-12-28, each over one area of the backend: repositories, jobs, the API, chats, document stores, tools, transfer, start-up, the CLI, tests and more.
 2. **A second reader for every lane**, told to refute its bug candidates. Of 433 candidates returned, 406 were confirmed, 16 were refuted and 11 could not be proven.
 3. **One ledger.** Reports of the same defect were merged. The ledger holds 304 distinct bugs: 36 high, 155 medium and 113 low.
-4. **Eighteen decisions from the owner**, listed [below](#decisions). Every other choice is in the spec that makes it, in its §8, with the phase it must be overruled before.
+4. **Nineteen decisions from the owner**, listed [below](#decisions). Every other choice is in the spec that makes it, in its §8, with the phase it must be overruled before.
 5. **A cross-check of the seventeen specs** against each other. Overlaps, missing needs and contradictions were settled, and the specs were edited to match.
 
 **All of the bugs were found by reading.** So each one gets a failing test before its fix. If that test passes on `HEAD`, the item is struck and the spec says so. When the test proves the bug, an issue is filed, and the row that fixes it closes it. An item marked private is never filed. Until then a bug is known by its ledger id, `L001` to `L304`.
@@ -91,6 +91,7 @@ Asked of the owner on 2026-12-28. They bind every spec.
 | D16 | 2026-12-28 | May rows be built in parallel? | Yes, wherever they can be. Rows are built side by side in lanes (separate clones of the repository, not worktrees) and land on `main` one at a time, with the whole gate on `main` for every batch of six. | all |
 | D17 | 2026-12-28 | How is a high-risk row (`!`) cleared? | It lands after two separate readers, one of whom asks only what the change can break, and the full gate. The owner reviews afterwards from a list; nothing is pushed, so any row can be reverted first. This replaces the wait in D15. | all |
 | D18 | 2026-12-28 | When does a migration (`M`) need the owner? | Not before it is built or landed. Each is run first on the scratch instance and on a copy of a large instance, with row counts before and after, and then lands. The owner gets the table of results before next starting one of their own instances on this code. This replaces the waits in D2 and D15. | all |
+| D19 | 2026-12-28 | May a store that every instance must have be deconverted? | No. The built-in stores (Quilltap General, Quilltap Uploads and Lantern Backgrounds) cannot be turned into a folder-backed store. Their files can be copied out with the CLI, but nothing converts such a store and removes the original. | S9 |
 
 ### Choices the specs made that the owner is most likely to want a say in
 
@@ -155,7 +156,7 @@ Each is in its spec's §8 with its reason. Each stands unless it is overruled be
 **S9, Document stores: the index and its schema**
 
 - A text file whose opening settings block (the part between the --- lines) is never ended, or does not end within its first 64 KiB, is hidden from characters and flagged with a warning, so a text or YAML file that merely starts with --- is hidden too until its first line is changed. *(before S9.P13)*
-- A character's vault, and a project's or group's own store, can no longer be converted into a folder on disk; Quilltap General still can. *(before S9.P3)*
+- A character's vault, and a project's or group's own store, can no longer be converted into a folder on disk, and nor can a store that every instance must have (D19): Quilltap General since S9.P25, Quilltap Uploads and Lantern Backgrounds with S9.P24. *(before S9.P3)*
 - When another program puts a file where an uploaded file already is, Quilltap keeps both and tells you to rename one, instead of letting the new file replace the upload. *(before S9.P2)*
 - Index entries whose file or store no longer exists are moved to a holding table inside the encrypted database, which is not included in backups and is emptied only by Delete All Data or a full replace restore. *(before S9.P17)*
 

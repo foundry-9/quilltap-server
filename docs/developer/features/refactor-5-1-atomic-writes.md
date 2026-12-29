@@ -733,6 +733,20 @@ These are cases that rows already landed left behind, found by their own reports
 
 **Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
 
+### S2.P27 Cases left by S2.P24
+
+Flags: B. Closes L392. Needs S2.P24.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. **L392** (a fault; its test fails first, and it gets an issue). From S2.P24. Let a list say that it is partial. Add an optional note to `ToolFieldChoices` (lib/tools/operator-form/types.ts, and the API contract's schema if it names the fields) that is shown beside a list that is not empty. In `groupChoices` (lib/tools/operator-form/resolve.ts) set it when `incomplete` is true and some groups loaded: one of the character's groups could not be read, and its name can be typed. Draw it in web/src/app/surfaces/salon-tools/choice-field.ts through the `note` computed, together with the `truncated` text when both apply; today `emptyNote` is drawn only when nothing is listed. Tests that must fail first: in operator-form-state-paths.integration.test.ts, a character in two groups of which one cannot be read gets the other as an option and the note; and a Vitest case that the choice field shows the note beside a list with options. Check the CHANGELOG sentence 'Its list of groups does the same' against the result.
+
+2. From S2.P24. In docs/developer/API.md (the `?action=run-tool-choices` bullet) and in the module header of lib/tools/operator-form/resolve.ts, both of which say that a list that cannot be read is left out so the field stays a text box, add the exception: for `state`, a tier or group list that could not be read comes back as an open list whose `emptyNote` says so. Docs and comment only, no test.
+
+3. From S2.P24. In docs/developer/rules/tools-and-consoles.md, the paragraph 'What Run Tool offers for a parameter is one table and one resolver', reword the last sentence ('An empty list says "none" only when the read succeeded'): state it as the rule for any new or changed list, say that `state`'s paths and groups keep it today, and that the other lists follow with S1.P21. If S1.P21 has landed first, check every list and leave the general sentence if it is then true. Do it with S2.P27 item 2. Docs only, no test.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
 ## 7. Tests and gates
 
 | Test | Phase | Fails when |

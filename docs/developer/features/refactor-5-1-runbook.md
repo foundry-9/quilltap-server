@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 56 of 506 rows have landed; the last is S17.P36 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 58 of 518 rows have landed; the last is S4.P28 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -768,9 +768,9 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
-| S1.P29 | Cases left by S1.P3 | S1.P3 | B |  | L305, L306 |  |
+| S1.P29 | Cases left by S1.P3 | S1.P3 | B |  | #1246 (L305), #1247 (L306) | 2026-12-28 |
 | S2.P24 | Cases left by S2.P22 | S2.P22 | B |  | #1239 (L307) | 2026-12-28 |
-| S4.P28 | Cases left by S4.P3, S4.P27, S4.P2 | S4.P3, S4.P27, S4.P2 | B |  | L308 |  |
+| S4.P28 | Cases left by S4.P3, S4.P27, S4.P2 | S4.P3, S4.P27, S4.P2 | B |  | #1249 (L308) | 2026-12-28 |
 | S4.P29 | Cases left by S4.P3 | S4.P3 |  |  |  |  |
 | S3.P24 | Cases left by S3.P1 | S3.P1 |  |  |  |  |
 | S8.P33 | Cases left by S8.P2, S8.P3 | S8.P2, S8.P3 | B |  | #1242 (L309), #1243 (L310) | 2026-12-28 |
@@ -811,6 +811,18 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S3.P26 | Cases left by S3.P5, S3.P3, S3.P6 | S3.P5, S3.P3, S3.P6 | B |  | L388 |  |
 | S4.P32 | Cases left by S4.P1 | S4.P1 |  |  |  |  |
 | S2.P26 | Cases left by S2.P1 | S2.P1 |  |  |  |  |
+| S8.P36 | Cases left by S8.P4 | S8.P4 | B |  | L389 |  |
+| S3.P27 | Cases left by S3.P6 | S3.P6 | B |  | L390 |  |
+| S4.P33 | Cases left by S4.P2 | S4.P2 |  |  |  |  |
+| S9.P26 | Cases left by S9.P25 | S9.P25 | B |  | L391 |  |
+| S2.P27 | Cases left by S2.P24 | S2.P24 | B |  | L392 |  |
+| S10.P28 | Cases left by S10.P26 | S10.P26 | B |  | L393, L394 |  |
+| S17.P39 | Cases left by S17.P36 | S17.P36 |  |  |  |  |
+| S13.P33 | Cases left by S13.P29 | S13.P29 |  |  |  |  |
+| S8.P37 | Cases left by S8.P33 | S8.P33 | B |  | L395, L396, L397, L398 |  |
+| S8.P38 | Cases left by S8.P33 | S8.P33 |  |  |  |  |
+| S1.P32 | Cases left by S1.P29 | S1.P29 | B |  | L399, L400 |  |
+| S4.P34 | Cases left by S4.P28 | S4.P28 | B |  | L401 |  |
 
 ## 5. Stops for the owner
 
@@ -983,18 +995,26 @@ The second row to arrive finds the work partly done. Each brief names the ones t
 
 A deferred live pass goes here, with its row, what to check and what is ready for it.
 
-- **S4.P2** — On the scratch instance, with jobs running and waiting, restore a backup with **Replace Existing Data**. Check that the Tasks Queue holds none of the old jobs afterwards, that no message or memory from before appears in the restored chats, and that a new job runs. Do the same with **Delete All Data**. The integration test covers both with a stand-in for the job child.
-- **S3.P1** — On the scratch instance, run several background jobs at once and make one fail while its results are saved. Check that each of the others runs once, that the failed one is tried again, and that nothing stays marked as running afterwards. The integration test covers this with a stand-in for the job child.
-- **S13.P1** — The first by-hand pass of the spec's section 7 was not run. On the scratch instance, time the character list, the home page, the Console, the delete dialog, a search, a post in the longest chat, and deleting a character with many memories. The before-numbers can still be taken from the commit before this row landed (a7f0ce02c).
-- **S8.P4** — On the scratch instance, replace a picture that two chats show. Check that both chats show the new one.
-- **S13.P13** — No pass of its own is required, but on the next scratch-instance pass check that a slow action writes an "Event loop held" line naming its route or run, and that a new Almanack shows "Longest Pause of the Server".
-- **S7.P11** — On the scratch instance, keep a chat open in one tab, overwrite it by a `.qtap` import and then by a **Replace** restore from another window, and check that the first tab shows the replaced chat and the next line posted.
+**Done on 2026-12-28**, on throwaway copies of the scratch instance and of a large instance, with no provider plugin loaded and every outbound connection refused (none was attempted):
+
+- **S4.P2** — Passed. A restore with **Replace Existing Data** over about 2,350 waiting and 12 running jobs left only a new job in the queue, took away the lines and the memory added after the backup, and a new job then ran. **Delete All Data** over about 2,470 waiting jobs left every counted table empty, and it stayed empty after a new job. Not covered: a running job whose own result adds a message or a memory, which needs a model.
+- **S3.P1** — Passed in part. With about 2,400 jobs at a limit of twelve and two made to fail, no job completed twice, both failing jobs were tried again and nothing stayed marked as running. A failure while results are being saved could not be staged on a running server; that case rests on the integration test.
+- **S13.P1** — Passed. On the copy of the large instance, before the row against after it, two runs each (medians): the character list 660 ms to 33 ms, the export picker's characters 1,272 ms to 21 ms, its chats 3,416 ms to 94 ms, a character's page 79 ms to 10 ms. The home page, the Console, the delete dialog and search, which the row does not touch, were unchanged.
+- **S8.P4** — Passed in part. The file keeps its id and every chat that shows it gets the new bytes. A fault was found beside it and has a follow-up row (S8.P36): a picture pinned to a chat is served by its path with a one-hour cache and no validator, so a browser can go on showing the old picture.
+- **S13.P13** — Passed. A backup, a restore and Delete All Data each wrote an "Event loop held" line naming the request and the run, and a new Almanack shows "Longest Pause of the Server".
+- **S7.P11** — Passed. A chat held open in a browser tab, never reloaded, showed the replaced transcript after an overwriting `.qtap` import and again after a **Replace** restore, and showed the next line posted each time.
+
+Two more faults came out of these passes, each with a follow-up row: a backup leaves out wear records that have no wearer and reports itself complete (S3.P27), and a result the job child sends just before it is stopped may not be read (S4.P33, to be confirmed).
+
+**Still waiting:**
+
 - **S13.P29** — No pass is required, but on the next scratch-instance pass search for a very common word and check that **Messages** reads `100+` and the end of its list says there are more.
 
 ## 8. Log
 
 Decisions made or changed during the run, rows struck or added, and stage reports. Newest first.
 
+- 2026-12-28 — The second lane run was stopped after 52 minutes, with eight rows landed, because the machine's processors were the limit: with ten lanes each running the whole unit and integration suites for every row, every step took about twice as long as in the first run, and ten lanes landed no more than eight had. A lane's gate now runs lint, both type checks and a test step that runs the suites depending on the files the row changes, every test that reads source files and the architecture tests; the whole suites run on `main` for every batch, which is now their first run over a row. The work of the seven rows that were under way was kept and is carried on. The six deferred live passes were run on instance copies (§7). D19 was taken (a store every instance must have cannot be deconverted). Three follow-up rows were added for faults the live passes found, and 9 more for the cases the eight landed rows and their readers left.
 - 2026-12-28 — An independent audit read the 41 commits of the first lane run and confirmed 87 findings: one high, 22 medium and 64 low (six more were refuted). About one row in four had passed its second reader and still broke something beside it: a new error that a screen draws as "nothing found", a pair changed on one side only, a sibling tool or screen left behind. Two things change. Every row now has two readers side by side: the ordinary one, and one whose only question is what the change breaks for code and people that worked before it (a flagged row already had its risk reader). And the coordinator's notes for a row are read from a private file when the row starts, so a case found while a run is going still reaches the rows that have not started. The second lane run was stopped ten minutes in, with nothing landed, so that its rows start with the 189 notes drawn from the first run's leftovers. 37 follow-up rows were added for the cases no later row owns (the table at the end of §4), with 78 new ledger items; the audit's high finding is among them and goes first.
 - 2026-12-28 — The first lane run started 48 rows in eight lanes and landed 41 of them in three and a quarter hours, closing 51 issues; 50 of the 463 rows have now landed. The gate on `main` ran eight times and was red once, when two rows that had each passed alone disagreed over a test table; it was mended forward. Since then a lane starts from the last state of `main` that passed the whole gate, and a row counts as landed for the rows that need it only once it has passed that gate. Seven rows stopped, each with one defect its second reader still held open after a single rework round; their work is kept and the next run carries each on, in any lane, with up to three rework rounds. The next run uses ten lanes, and a migration row is proven inside the run, one at a time, on copies of the scratch instance and of a large instance before it lands. Six follow-up rows were added for cases the first landed rows left (the table at the end of §4), with six new ledger items, L305 to L310.
 - 2026-12-28 — The owner's fourth card: D17 (a high-risk row lands after two readers and is reviewed afterwards) and D18 (a migration is proven on the scratch instance and on a copy of a large instance, then lands). The 46 flagged rows had stood in front of 251 of the 454 rows then left.
