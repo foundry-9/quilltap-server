@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 88 of 543 rows have landed; the last is S4.P7 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 94 of 543 rows have landed; the last is S12.P41 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -277,14 +277,14 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S5.P1 | An unreadable body is a 400 |  | B |  | L083, L087, L088 | |
 | S5.P3 | A failure says what failed |  | B |  | L091, L092 | |
 | S5.P4 | Key import goes through the key store |  | B |  | L086 | |
-| S5.P6 | Stored bytes are always checked for freshness |  | B | deferrable | L084 | |
+| S5.P6 | Stored bytes are always checked for freshness |  | B | deferrable | #1318 (L084) | 2026-12-28 |
 | S5.P35 | A loopback-bound server answers only to the addresses it was told about |  | B |  |  | |
 | S4.P1 | A merged request keeps what it asked for |  | B |  | #1218 (L068), #1219 (L071) | 2026-12-28 |
 | S4.P4 | Confirmed text is tried again | S4.P3 | B |  | L065 | |
 | S4.P5 | Status sets with names | S5.P2 | B |  | #1232 (L076) | 2026-12-28 |
 | S4.P6 | A verdict whose switch failed is applied later |  | B |  | L077 | |
 | S4.P7 | What was paid for is recorded, and the buffer is sealed | S4.P3 | B |  | #1316 (L062), #1317 (L072) | 2026-12-28 |
-| S4.P8 | The staged-file path goes |  |  |  |  | |
+| S4.P8 | The staged-file path goes |  |  |  |  | 2026-12-28 |
 | S17.P6 | Lists of compliant files become searches | S17.P5, S5.P6 |  |  |  | |
 | S17.P8 | Stale allowances, second half | S17.P5 | C |  |  | |
 | S11.P3 | A project or group is deleted whole |  | B |  | L202, L209, L216, L217 | |
@@ -330,7 +330,7 @@ One vocabulary for failure, writes that say so, an update that writes the named 
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
 | S3.P3 | The filter layer refuses what it would answer wrongly |  |  |  |  | 2026-12-28 |
-| S1.P9 | One vocabulary for failure | S1.P1, S3.P3, S17.P11 | B |  |  | |
+| S1.P9 | One vocabulary for failure | S1.P1, S3.P3, S17.P11 | B |  |  | 2026-12-28 |
 | S1.P10 | Every row, and what was skipped | S1.P9 |  |  |  | |
 | S14.P13 | A backup names every gap | S14.P12, S1.P10 | B | deferrable | L265 | |
 | S14.P14 | An export is whole or it fails | S14.P12, S1.P1, S1.P9, S1.P10 | B | deferrable | L264, L269 | |
@@ -798,15 +798,15 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S10.P27 | Cases left by S10.P2, S10.P1 | S10.P2, S10.P1 | B |  | #1293 (L367), #1294 (L368), #1295 (L369) | 2026-12-28 |
 | S17.P38 | Cases left by S17.P11, S17.P5, S17.P10, S17.P3 | S17.P11, S17.P5, S17.P10, S17.P3 |  |  |  | 2026-12-28 |
 | S13.P31 | Cases left by S13.P6, S13.P3, S13.P1, S13.P13 | S13.P6, S13.P3, S13.P1, S13.P13 | B |  | L370, L371, L372 |  |
-| S13.P32 | Cases left by S13.P13 | S13.P13 |  |  |  |  |
+| S13.P32 | Cases left by S13.P13 | S13.P13 |  |  |  | 2026-12-28 |
 | S14.P29 | Cases left by S14.P1, S14.P3, S14.P2 | S14.P1, S14.P3, S14.P2 | B |  | #1299 (L373), #1300 (L374) | 2026-12-28 |
 | S15.P20 | Cases left by S15.P2, S15.P1 | S15.P2, S15.P1 | B |  | L375 |  |
-| S12.P41 | Cases left by S12.P2, S12.P36, S12.P4, S12.P1, S12.P5 | S12.P2, S12.P36, S12.P4, S12.P1, S12.P5 | B |  | L376, L377, L378, L379 |  |
+| S12.P41 | Cases left by S12.P2, S12.P36, S12.P4, S12.P1, S12.P5 | S12.P2, S12.P36, S12.P4, S12.P1, S12.P5 | B |  | #1319 (L376), #1320 (L377), #1321 (L378), #1322 (L379) | 2026-12-28 |
 | S8.P35 | Cases left by S8.P4, S8.P1 | S8.P4, S8.P1 | B |  | L380, L381, L382 |  |
 | S9.P25 | Cases left by S9.P3 | S9.P3 | B |  | #1238 (L383) | 2026-12-28 |
 | S1.P31 | Cases left by S1.P2, S1.P5 | S1.P2, S1.P5 | B |  | L384, L385 |  |
 | S11.P27 | Cases left by S11.P12 | S11.P12 | B |  | L386 |  |
-| S7.P35 | Cases left by S7.P11 | S7.P11 |  |  |  |  |
+| S7.P35 | Cases left by S7.P11 | S7.P11 |  |  |  | 2026-12-28 |
 | S6.P27 | Cases left by S6.P3 | S6.P3 | B |  | L387 |  |
 | S3.P26 | Cases left by S3.P5, S3.P3, S3.P6 | S3.P5, S3.P3, S3.P6 | B |  | L388 |  |
 | S4.P32 | Cases left by S4.P1 | S4.P1 |  |  |  |  |
@@ -1034,6 +1034,7 @@ Two more faults came out of these passes, each with a follow-up row: a backup le
 **Still waiting:**
 
 - **S13.P29** — No pass is required, but on the next scratch-instance pass search for a very common word and check that **Messages** reads `100+` and the end of its list says there are more.
+- **S5.P6** — On the scratch instance, replace a picture in the Library under the same name, reload the page, and check that the tile, the viewer and the download all give the new picture.
 
 ## 8. Log
 
