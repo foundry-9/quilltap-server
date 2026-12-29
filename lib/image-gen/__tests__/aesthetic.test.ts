@@ -33,6 +33,7 @@ jest.mock('@/lib/mount-index/database-store', () => ({
 
 // ── Imports (after mocks) ─────────────────────────────────────────────────────
 import { getGeneralMountPointId } from '@/lib/instance-settings';
+import { readError } from '@/__tests__/helpers/sqlite-fault';
 import { writeDatabaseDocument, deleteDatabaseDocument } from '@/lib/mount-index/database-store';
 
 // ── Fixtures / helpers ────────────────────────────────────────────────────────
@@ -105,6 +106,13 @@ describe('resolveAesthetic', () => {
       projectOfficialMountPointId: PROJECT_MOUNT,
     });
     expect(result).toBe('GLOBAL scene');
+  });
+
+  it('goes on with the project tier, or none, when General cannot be looked up', async () => {
+    jest.mocked(getGeneralMountPointId).mockRejectedValue(readError('instance_settings'));
+    setRepos(makeRepos({ [PROJECT_MOUNT]: { [LANTERN_AESTHETICS_FILENAME]: 'PROJECT scene' } }));
+    expect(await resolveAesthetic({ kind: 'lantern', projectOfficialMountPointId: PROJECT_MOUNT })).toBe('PROJECT scene');
+    expect(await resolveAesthetic({ kind: 'aurora', projectOfficialMountPointId: PROJECT_MOUNT })).toBeNull();
   });
 
   it('returns null when neither tier has the file', async () => {

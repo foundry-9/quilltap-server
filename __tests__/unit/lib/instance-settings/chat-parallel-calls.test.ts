@@ -49,14 +49,9 @@ describe('chatParallelCalls instance setting', () => {
     await expect(getChatParallelCallsSettings()).resolves.toEqual({ maxParallelCalls: 1 })
   })
 
-  it.each([0, 17, 2.5, 'four'])('falls back to the default on an invalid stored value (%p)', async (bad) => {
+  it.each([0, 17, 2.5, 'four'])('rejects an invalid stored value (%p)', async (bad) => {
     mockRawQuery.mockResolvedValue([{ value: JSON.stringify({ maxParallelCalls: bad }) }] as never)
-    await expect(getChatParallelCallsSettings()).resolves.toEqual({ maxParallelCalls: 4 })
-  })
-
-  it('falls back to the default when the read throws', async () => {
-    mockRawQuery.mockRejectedValue(new Error('db down'))
-    await expect(getChatParallelCallsSettings()).resolves.toEqual({ maxParallelCalls: 4 })
+    await expect(getChatParallelCallsSettings()).rejects.toMatchObject({ code: 'INVALID_ROW', id: 'chatParallelCalls' })
   })
 
   describe('setChatParallelCallsSettings', () => {

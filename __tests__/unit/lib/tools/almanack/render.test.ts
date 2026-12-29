@@ -67,6 +67,18 @@ describe('renderAlmanackMarkdown', () => {
     expect(md).toContain('- **Chats eligible for the next sweep**: could not be counted')
   })
 
+  it('says so for each setting that could not be read, and prints nothing in its place (S1.P14)', () => {
+    const fixture = makeAlmanackFixture()
+    const md = renderAlmanackMarkdown({
+      ...fixture,
+      instanceSettings: { ...fixture.instanceSettings, unreadSettings: ['history', 'characterGeneration', 'lastMaintenanceSweepAt'] },
+    })
+    for (const label of ['Running history', 'Calls made at once', 'Last maintenance sweep']) {
+      expect(md).toContain(`- **${label}**: could not be read\n`)
+    }
+    expect(md).not.toContain('- **Memory recall**: could not be read')
+  })
+
   it('says plainly when the content-problems check found nothing', () => {
     const md = renderAlmanackMarkdown(
       makeAlmanackFixture({ contentProblems: { checked: true, problems: [], failedChecks: [] } }),

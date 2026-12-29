@@ -17,6 +17,7 @@ import {
   sceneCloseSchema,
   sceneCloseStandingSchema,
 } from '@/lib/api/contract/schemas/history';
+import { HistorySettingsDamagedError } from '@/lib/history/route';
 import {
   SceneCloseError,
   dismissBefore,
@@ -31,6 +32,7 @@ import { logger } from '@/lib/logger';
 
 function refusal(error: unknown): ApiResponse | null {
   if (error instanceof SceneCloseError) return errorResponse(error.message, error.status);
+  if (error instanceof HistorySettingsDamagedError) return errorResponse(error.message, 409);
   return null;
 }
 

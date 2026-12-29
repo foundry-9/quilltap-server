@@ -15,7 +15,7 @@
 import { createContextHandler } from '@/lib/api/middleware';
 import { successResponse, badRequest, serverError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
-import { getGeneralMountPointIdOrThrow } from '@/lib/instance-settings';
+import { getGeneralMountPointId } from '@/lib/instance-settings';
 import {
   parseAestheticKind,
   aestheticContentSchema,
@@ -28,9 +28,9 @@ export const GET = createContextHandler(async (req: Request) => {
   if (!kind) {
     return badRequest('Query param "kind" must be "lantern" or "aurora"');
   }
-  // A failed read throws (a 500 from the middleware), as the file's own read
+  // A failed read throws, for the middleware to answer, as the file's own read
   // does: an editor opened empty would save over the stored text.
-  const mountId = await getGeneralMountPointIdOrThrow();
+  const mountId = await getGeneralMountPointId();
   if (!mountId) {
     // Quilltap General store not provisioned yet — nothing to show.
     logger.debug('[System v1] No General store yet; default image aesthetic is empty', { kind });
@@ -45,7 +45,7 @@ export const PUT = createContextHandler(async (req: Request) => {
   if (!kind) {
     return badRequest('Query param "kind" must be "lantern" or "aurora"');
   }
-  const mountId = await getGeneralMountPointIdOrThrow();
+  const mountId = await getGeneralMountPointId();
   if (!mountId) {
     return serverError('Quilltap General document store is not available');
   }

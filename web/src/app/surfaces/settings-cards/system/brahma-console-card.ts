@@ -41,7 +41,7 @@ import { injectInstanceSetting } from '../shared/instance-setting';
           A generous budget only helps a Console that is making headway. Should it fall to asking the same question twice over, Quilltap notices the engine chasing its own tail and calls a halt regardless of this figure &mdash; so raising the ceiling never lets a truly stuck search run on and on.
         </ng-container>
       </qt-instance-number-setting>
-      @if (!engine.isLoading()) {
+      @if (engine.data()) {
         <div class="space-y-2">
           <label for="brahma-inline-profile" class="qt-text-label block">
             Engine for <code>&#64;Brahma</code> in the Salon

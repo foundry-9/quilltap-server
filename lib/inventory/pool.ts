@@ -25,14 +25,13 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { groupMountsFor, groupOriginMap } from '@/lib/mount-index/reach';
 import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool';
 import { readInventoryRecords } from '@/lib/inventory/vault-readers';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { InventoryOrigin, InventoryRecord, ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 import { findRecordsAnywhere } from '@/lib/inventory/dependents';
-import { readTiers, shadowLayers, type TierSpec, type UnreadMount } from '@/lib/mount-index/item-tiers';
+import { generalTierMounts, readTiers, shadowLayers, type TierSpec, type UnreadMount } from '@/lib/mount-index/item-tiers';
 import { GENERAL_INVENTORY_ORIGIN, type InventoryLocation } from '@/lib/inventory/location';
 import { resolveItem, type InventoryRecordWithOrigin } from '@/lib/inventory/resolve';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -220,10 +219,10 @@ export async function loadInventoryPool(
 
   const character = await repos.characters.findByIdRaw(characterId);
   const ownMountPointId = character?.characterDocumentMountPointId ?? null;
-  const [groups, projectMountPointIds, generalMountPointId, projectName] = await Promise.all([
+  const [groups, projectMountPointIds, generalTier, projectName] = await Promise.all([
     groupMountsFor(characterId),
     resolveProjectMountPointIds(projectId),
-    getGeneralMountPointId(),
+    generalTierMounts('inventory'),
     projectNameOf(repos, projectId),
   ]);
   const groupOriginByMount: Map<string, InventoryOrigin> = groupOriginMap(groups);
@@ -242,11 +241,11 @@ export async function loadInventoryPool(
     inventoryTier(!ownPreread && ownMountPointId ? [ownMountPointId] : [], () => ownOrigin),
     inventoryTier(Array.from(groupOriginByMount.keys()), (mp) => groupOriginByMount.get(mp) as InventoryOrigin),
     inventoryTier(projectMountPointIds.filter((mp) => mp !== ownMountPointId), () => projectOrigin),
-    inventoryTier(generalMountPointId ? [generalMountPointId] : [], () => GENERAL_INVENTORY_ORIGIN),
+    inventoryTier(generalTier.mountPointIds, () => GENERAL_INVENTORY_ORIGIN),
   ]);
   const [readOwn, group, project, general] = read.layers;
   const own: InventoryRecordWithOrigin[] = ownPreread ?? readOwn;
-  const unread = read.unread;
+  const unread = [...read.unread, ...generalTier.unread];
   const consulted = ownPreread && ownMountPointId ? [ownMountPointId, ...read.consulted] : read.consulted;
   const layers = { own, group, project, general };
   const pool = buildInventoryPool(
@@ -292,13 +291,13 @@ export async function loadPoolForLocation(
     origin: location.origin,
     mountPointId: location.mountPointId,
   }));
-  const generalMountPointId = location.scope === 'general' ? null : await getGeneralMountPointId();
-  const generalTier = await readTiers('inventory', [
-    inventoryTier(generalMountPointId ? [generalMountPointId] : [], () => GENERAL_INVENTORY_ORIGIN),
+  const generalTier = location.scope === 'general' ? { mountPointIds: [], unread: [] } : await generalTierMounts('inventory');
+  const read = await readTiers('inventory', [
+    inventoryTier(generalTier.mountPointIds, () => GENERAL_INVENTORY_ORIGIN),
   ]);
-  const [general] = generalTier.layers;
-  const unread = generalTier.unread;
-  const consulted = [location.mountPointId, ...generalTier.consulted];
+  const [general] = read.layers;
+  const unread = [...read.unread, ...generalTier.unread];
+  const consulted = [location.mountPointId, ...read.consulted];
   const empty: InventoryRecordWithOrigin[] = [];
   return buildInventoryPool(
     null,

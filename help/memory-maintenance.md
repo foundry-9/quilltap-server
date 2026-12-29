@@ -212,6 +212,10 @@ The **Repair Missing Embeddings** card (below the **Advanced** divider) shows ho
 
 **A character is over the cap but nothing is archived.** The cap counts only automatic notes in active use. Open **Run maintenance...** and look at the dry run. After a demotion that barely helped, automatic demotion rests for an hour.
 
+**A memory card shows an error and no controls.** Quilltap could not read the saved setting, so it does not show you the default in its place. Close the page and open it again. If the error stays, restart Quilltap.
+
+**A memory card says the saved value was damaged.** The card shows the parts of the setting that Quilltap could keep. Until you save it, Quilltap extracts no new memories and does no maintenance, for any character, because it will not archive or delete by a setting it cannot read. Click **Save as shown** beside the message to keep what you see. The Extraction Grain and Maintenance cards each hold two settings that are saved separately, so changing another control on the card may not repair the damaged one. Quilltap also refuses to regenerate memories until the setting is saved, and removes none. To form the memories that were missed in the meantime, run **Re-extract Memories** for those chats (see [Regenerate the Commonplace Book](memory-regenerate.md)).
+
 **I lost a memory.** Archived memories are still in the character's list under **Archived**. Only **Retire old archive notes**, with a retention window set, deletes anything automatically, and only notes a digest already replaced.
 
 **Digests are poor.** Choose a more capable model under **Consolidation particulars**. If you delete a poor digest, the notes it replaced become candidates for consolidation again on the next round. Regenerate Memories does not remove a digest that still has source notes behind it (see [Regenerate the Commonplace Book](memory-regenerate.md)).

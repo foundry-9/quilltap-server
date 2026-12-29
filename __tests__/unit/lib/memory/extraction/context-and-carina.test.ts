@@ -76,6 +76,7 @@ jest.mock('@/lib/instance-settings', () => ({
 
 import { getRepositories } from '@/lib/repositories/factory'
 import { getChatParallelCallsSettings, getInstanceSettings } from '@/lib/instance-settings'
+import { readError } from '@/__tests__/helpers/sqlite-fault'
 import { createCallGate } from '@/lib/utils/call-gate'
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
 import { admitCandidate } from '@/lib/memory/admission'
@@ -228,6 +229,13 @@ describe('the gate a unit of work makes its model calls through', () => {
     jest.mocked(getChatParallelCallsSettings).mockResolvedValueOnce({ maxParallelCalls: 3 })
     const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
     expect(ctx.modelCalls.limit).toBe(3)
+  })
+
+  it('is as wide as the default when that setting cannot be read (S1.P14)', async () => {
+    prime(THREE_SEAT_CHAT, TURN_MESSAGES)
+    jest.mocked(getChatParallelCallsSettings).mockRejectedValueOnce(readError('instance_settings'))
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1' })
+    expect(ctx.modelCalls.limit).toBe(4)
   })
 
   it('is one lane for a rebuild of history, whatever the setting: the queue already runs those side by side', async () => {

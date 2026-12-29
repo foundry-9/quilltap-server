@@ -40,6 +40,7 @@ import {
 } from '@/lib/background-jobs/queue-service'
 import { ensureProcessorRunning } from '@/lib/background-jobs/processor'
 import { resolveChatExtractionProfileId } from '@/lib/memory/extraction'
+import { resolveMemorySettings } from '@/lib/memory/settings'
 import { isAutonomousTurnAnchor, listExtractionTurns, type ExtractionTurnLocator } from './turn-transcript'
 import { liveSwipeVariantIds, withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { logger } from '@/lib/logger'
@@ -245,6 +246,9 @@ export interface RegenerateEditedMemoriesResult {
  *
  * A regenerate with no profile to extract on retires nothing: the operator
  * keeps the old memories rather than losing them for nothing.
+ *
+ * @throws with nothing retired when a memory setting cannot be read or is
+ *   damaged: the job would fail on it (an established fact's reads none)
  */
 export async function regenerateEditedMessageMemories(
   chat: Pick<ChatMetadata, 'id' | 'participants' | 'chatType'>,
@@ -267,6 +271,8 @@ export async function regenerateEditedMessageMemories(
     logger.warn('[MessageEdit] No connection profile to regenerate memories; keeping the old ones', { chatId: chat.id, messageId: target.id })
     return { memoriesRetired: 0, jobId: null }
   }
+
+  if (source.kind !== 'established-fact') await resolveMemorySettings()
 
   const memoryIds = await findSourcedMemoryIds(source)
   const report = memoryIds.length > 0

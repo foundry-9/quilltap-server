@@ -21,8 +21,12 @@ jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
 import { addCharacter, getFakeRepos, objectsIn, putDoc, resetStore, state } from '@/__tests__/helpers/inventory-fake-store'
 import { resolveInventoryLocation, type InventoryLocation } from '@/lib/inventory/location'
 import { createInventoryItem } from '@/lib/inventory/item-mutations'
-import { loadInventoryPool } from '@/lib/inventory/pool'
+import { heldForUnreadTiers } from '@/lib/inventory/equipped-set'
+import { loadInventoryPool, loadPoolForLocation } from '@/lib/inventory/pool'
+import { rawQuery } from '@/lib/database/manager'
+import { getGeneralMountPointId } from '@/lib/instance-settings'
 import type { InventoryCreateBody } from '@/lib/schemas/inventory.types'
+import { sqliteError } from '@/__tests__/helpers/sqlite-fault'
 
 const repos = () => getFakeRepos() as never
 const body = (fields: Partial<InventoryCreateBody>): InventoryCreateBody =>
@@ -85,4 +89,40 @@ it('lists consulted stores in tier order, not read-settlement order (#155)', asy
 
   // Own, then the group tier (strongest first, as the kernel reads every tier), then project, then General.
   expect(pool.consultedMounts).toEqual(['mp-c-viv', 'mp-covenant', 'mp-dangling', 'mp-project', 'mp-general'])
+})
+
+// Where General is, is a setting. One that could not be read used to be "no
+// General store", so what a character carried from there was pruned (5.1, S1.P14).
+describe('when the setting that names Quilltap General cannot be read', () => {
+  /** The real reader, over a query that meets a lock. */
+  const realReadFails = () => {
+    jest.mocked(rawQuery).mockRejectedValueOnce(sqliteError('SQLITE_BUSY') as never)
+    jest.mocked(getGeneralMountPointId).mockImplementationOnce(jest.requireActual('@/lib/instance-settings').getGeneralMountPointId)
+  }
+
+  it('counts General as unread, and keeps what the character carries from it', async () => {
+    const general = (await resolveInventoryLocation('general', null, repos())) as InventoryLocation
+    const lamp = await createInventoryItem(repos(), general, body({ name: 'storm lamp' }))
+    const vault = (await resolveInventoryLocation('character', 'c-viv', repos())) as InventoryLocation
+    const own = await createInventoryItem(repos(), vault, body({ name: 'compass' }))
+    realReadFails()
+
+    const pool = await loadInventoryPool(repos(), { characterId: 'c-viv' })
+
+    expect(pool.get(own.id)?.name).toBe('compass')
+    expect(pool.unreadMounts).toEqual([expect.objectContaining({ mountPointId: 'Quilltap General' })])
+    expect(heldForUnreadTiers({ id: 'chat-1', equippedInventory: { 'c-viv': [lamp.id, own.id] } }, 'c-viv', pool)).toEqual([lamp.id])
+  })
+
+  it('counts General as unread for a shared shelf too', async () => {
+    const project = (await resolveInventoryLocation('project', 'project-1', repos())) as InventoryLocation
+    realReadFails()
+    const pool = await loadPoolForLocation(repos(), project)
+    expect(pool.unreadMounts).toHaveLength(1)
+  })
+
+  it('lets a mistake in our own code through', async () => {
+    jest.mocked(getGeneralMountPointId).mockRejectedValueOnce(new TypeError('not a function'))
+    await expect(loadInventoryPool(repos(), { characterId: 'c-viv' })).rejects.toThrow('not a function')
+  })
 })

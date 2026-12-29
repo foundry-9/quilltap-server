@@ -14,6 +14,7 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import { getInstanceSettingsOrThrow } from '@/lib/instance-settings';
 import { readConciergeSettings } from '@/lib/concierge/resolver';
+import { resolveMemorySettings } from '@/lib/memory/settings';
 import { logger } from '@/lib/logger';
 import { UNFINISHED } from '@/lib/schemas/job-status-sets';
 import { enqueueMemoryRegenerateAll, type MemoryRegenerateAllPayload } from './queue-service';
@@ -53,10 +54,13 @@ async function chooseProfiles(): Promise<MemoryRegenerateAllPayload> {
  * milliseconds however many memories there are.
  *
  * @throws NoProfileToRegenerateWithError with nothing cleared
+ * @throws InvalidSettingError when a memory setting is damaged, with nothing cleared
  * @throws whatever a failed read of the settings or the profiles threw, with nothing cleared
  */
 export async function startRegenerateAll(): Promise<{ jobId: string; isNew: boolean; cleared: number }> {
   const payload = await chooseProfiles();
+  // The read every job of the sweep makes: what would stop them stops this.
+  await resolveMemorySettings();
   logger.debug('[MemoryRegenerateAll] Profiles chosen; clearing the earlier sweep', { ...payload });
 
   // A handler still running finishes its call, but its row is gone, so the

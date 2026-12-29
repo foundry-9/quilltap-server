@@ -39,7 +39,9 @@ import { createRateLimiter, type RateLimiter } from './rate-limit'
 import type { DryRunBook } from '../admission/dry-run-book'
 import { liveCursorStore, memoryCursorStore, type CursorStore } from './cursors'
 import { STATED_PARTICULARS_KEYWORD } from './parse'
+import { readOr } from '@/lib/database/repositories/read-or'
 import { getChatParallelCallsSettings, getInstanceSettings } from '@/lib/instance-settings'
+import { ChatParallelCallsSettingsSchema } from '@/lib/schemas/settings.types'
 import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
 import { warnIfParallelCallsOnLocal } from '@/lib/llm/local-parallel-calls'
 
@@ -280,7 +282,7 @@ export async function buildExtractionContext(
     repos.connections.findAll(),
     resolveMemorySettings(),
     refreshMemoryTimeZone(),
-    opts.modelCalls ? null : getChatParallelCallsSettings(),
+    opts.modelCalls ? null : readOr(ChatParallelCallsSettingsSchema.parse({}), getChatParallelCallsSettings, 'memories are extracted at the default number of calls at once'),
   ])
   const modelCalls = opts.modelCalls
     ?? createCallGate(opts.backfill ? 1 : parallelCalls?.maxParallelCalls ?? 1)

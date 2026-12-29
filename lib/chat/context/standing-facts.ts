@@ -24,7 +24,9 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory'
+import { readOr } from '@/lib/database/repositories/read-or'
 import { getHistorySettings } from '@/lib/instance-settings'
+import { HistorySettingsSchema } from '@/lib/schemas/settings.types'
 import { HISTORY_STANDING_PATH } from '@/lib/history/entry'
 import { readHistoryDocument, resolveHistoryStore } from '@/lib/history/store'
 import { splitFrontmatter } from '@/lib/history/standing'
@@ -184,7 +186,11 @@ export async function resolveStandingFactsSection(options: {
   try {
     const sources = await resolveStandingFacts(options)
     if (sources.length === 0) return null
-    const { standingFactsCapWords } = await getHistorySettings()
+    const { standingFactsCapWords } = await readOr(
+      HistorySettingsSchema.parse({}),
+      getHistorySettings,
+      'the standing facts are cut at the default ceiling',
+    )
     const { section, truncated } = renderStandingFactsSection(sources, standingFactsCapWords * STANDING_FACTS_CEILING_CAPS)
     if (truncated) {
       logger.warn('[StandingFacts] Standing facts exceed the section ceiling; cut short', {

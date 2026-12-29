@@ -194,15 +194,15 @@ describe("the default aesthetic when the General store's id cannot be read", () 
 
   it('GET answers an error, not an empty editor', async () => {
     const res = await getDefault(new Request(`${BASE}/system/image-aesthetics?kind=lantern`));
-    expect(await res.json()).not.toHaveProperty('content');
-    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ code: 'READ_FAILED', error: expect.any(String) });
+    expect(res.status).toBe(503);
   });
 
   it('PUT answers an error and does not say that there is no store', async () => {
     const res = await putDefault(new Request(`${BASE}/system/image-aesthetics?kind=lantern`, {
       method: 'PUT', body: JSON.stringify({ content: '' }),
     }));
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(503);
     expect((await res.json()).error).not.toContain('not available');
     expect(db.prepare('SELECT content FROM doc_mount_documents').all()).toEqual([{ content: STORED }]);
   });

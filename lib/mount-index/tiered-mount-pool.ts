@@ -397,8 +397,8 @@ export async function resolveTieredMountPool(
   let globalMountPointId: string | null = null;
   try {
     globalMountPointId = await getGeneralMountPointId();
-  } catch {
-    /* general mount not provisioned yet */
+  } catch (error) {
+    logger.warn('Quilltap General lookup failed; its tier is dropped', { error: errMsg(error) });
   }
 
   // 5. Canonical dedup of the scoped tiers (character > group > project > global).

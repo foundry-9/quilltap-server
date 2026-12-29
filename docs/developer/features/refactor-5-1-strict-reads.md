@@ -999,3 +999,42 @@ Left for later rows:
 - `set-active-speaker` answers a 500 for the null of its second write, which there is also a seat the operator no longer speaks for. The renames and the other settings of the consoles and help chats, a profile's PUT, a prompt template's PUT and the PUT of an API key answer a 500 for a row that has gone. None reports a success: S5.P8.
 - The delete of a prompt or roleplay template answers "not there" for one it could not read: S1.P27.
 - A row that is deleted between an update's read and its write is still answered as updated: S2.P5.
+
+### S1.P14 — 2026-12-29
+
+The row closes no ledger item, so nothing was struck. Its tests failed before the change: every getter over a real table, the `GET` of the five memory settings documents, the item pools, the clean-up, the regenerate job, the Almanack and the cards.
+
+Landed as planned: `readSetting` throws a `RepositoryReadError` and `readJsonSetting` an `InvalidSettingError`; `readSettingOrThrow`, `readJsonSettingOrThrow` and `getGeneralMountPointIdOrThrow` are folded into the plain names; the store pointers, the state markers and the console-upload ledger throw; the memory settings' `GET` reads with `readSettingForEdit`, which now takes their five keys.
+
+Departures:
+
+- `InvalidSettingError` extends `InvalidRowError`, as `UnreadableColumnError` does, and not `UnreadableError` directly. The 500 arm, `isRefusedBySchema` and `publicErrorMessage` then know it without a word about settings: the table is `instance_settings` and the id is the key.
+- `getDataRetentionSettingsOrThrow` went here and not with S1.P15: once `getDataRetentionSettings` throws, the two are the same.
+- `maxConcurrentJobs` throws on a failed read, and the dispatcher keeps the cap it has. A stored value that is no number still reads as the default, with a warning. It is no JSON setting, and its card has no repair to offer.
+- `getBuiltInStoreIdOrThrow` and `getStoredTimeZoneOrThrow` keep their names. Neither has a soft twin.
+- `listPortableInstanceSettings` throws too. It answered an empty list for a failed read, and an export of nothing looked like a good one.
+- `resolveInstanceStore` has lost its catch, which turned a failed read of the pointer into "no such store".
+
+The callers of `getGeneralMountPointId` were read. In most of them the throw is right: a route or a tool then says that a read failed, and an export, a restore, a sweep or a start-up step stops or is tried again. The others:
+
+- The Wardrobe, Inventory and Atlas pools ask `generalTierMounts`, which notes General as an unread source under its name. The pool was silent about it, so the Inventory took what a character carried from General for gone and pruned it. S1.P17 replaces the note with its `UnreadTier`.
+- `resolveTieredMountPool` and `resolveCastPool` still drop the tier, each with a warning, until S1.P17 gives them `unread`.
+- `readOr`: the dressing instructions of a nearer tier are used without General's, and a picture is drawn without the instance-wide aesthetic. The second keeps `resolveAesthetic` as documented until S1.P16 makes all of it throw: today its caller in the image tool would drop the mandatory depiction guidelines as well.
+
+Readers that go on with a default, each through `readOr`: the number of calls at once (the tool calls, the fold, the extraction, the three character generators), the recall settings of a turn, the ceiling of the standing facts and the word cap on the history card. The extraction is on the list of `read-or-chokepoint.test.ts`, because `lib/memory/` may not opt out otherwise. The catches that were there already (Taboo, web search, the two consoles, Recent History, the chat's setting ladder) were read and stay.
+
+Beyond the plan:
+
+- Nothing is removed for a job to write again while that job could not run. `buildExtractionContext` reads the five memory settings together, so since this row one damaged setting stops every extraction. `handleMemoryRegenerateChat`, `startRegenerateAll`, `reextract-memories` and `regenerateEditedMessageMemories` now make the same read, `resolveMemorySettings()`, before they retire a memory or delete a waiting job. The two regenerate buttons answer a `409` that names the cards; an edit is saved and keeps the old memories. The job's own check stays, for damage that comes after the press.
+- `readDraftingSettings` (`lib/history/route.ts`) is the read of the `history` setting for a draft. Before this row a damaged value drafted on the defaults, so on the chat's own model and not the chosen one, which may be a local model. It is not taken with `readOr`: a damaged value is a `HistorySettingsDamagedError`, and the draft of a scene close, a standing-facts proposal and **Sweep now** answer it as a `409` that names the Running Histories card. The daily sweep's job fails before it files anything, and its cursors stay.
+- The Almanack lists the settings it could not read, and prints that in place of a default.
+- The cards. `injectMemorySettingsDocument` has `ready`, `damaged` and `saveAsShown`; a memory card draws no control until its setting has been read. `InstanceNumberSetting` draws no field then either. S1.P30 let it take an entry equal to the default it showed; that case is gone with the field. The engine pickers of the Brahma Console, Calliope and Running History cards wait for the setting as well, and the dial beside them says why. The row therefore has the flag W too.
+
+What the throws do to an ordinary request: nothing while the settings can be read. While one of the five memory settings is damaged, extraction and maintenance fail for every character, because `resolveMemorySettings` reads the five together; the card says so, and regenerating is refused. While the `history` setting is damaged, nothing is drafted for a history or a scene close, the Recent History list is left out of an opening recap, and the History card shows the default word cap; the Running Histories card says that the value was damaged, and saving any of its fields repairs it. While the Log's window is damaged, the LLM logs are not pruned either.
+
+Left for later rows:
+
+- No row has this yet: removing a scene close whose stretch the episode bookmark has passed queues one job for the stretch's episodes (`removeLatestClose`, `lib/scene-close/service.ts`). When that job uses up its attempts, for example while a memory setting is damaged, nothing queues it again, and only a re-extract of the chat writes the episodes.
+- S1.P16: `resolveAesthetic`, and the catch around it and the depiction guidelines in `image-generation-handler.ts`.
+- S1.P17: `unread` for the two mount pools, and the catch in `createSharedTierLoader`, which now meets only mistakes in our own code.
+- S10.P13: `resolveGeneralStoreMount` still answers null for a failed read, so `doc_list_files` with the `general` scope lists nothing and does not say why.

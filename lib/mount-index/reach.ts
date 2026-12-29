@@ -42,7 +42,7 @@
  * @module mount-index/reach
  */
 
-import { getGeneralMountPointId, getGeneralMountPointIdOrThrow } from '@/lib/instance-settings';
+import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { logger } from '@/lib/logger';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
@@ -591,7 +591,8 @@ export async function classifyMount(
 /**
  * {@link classifyMount} for a caller that does something to a store because it
  * belongs to no one (a conversion re-files a folder whose name would otherwise
- * be an owner's, #1164). Each of the reads above answers null when it fails, so
+ * be an owner's, #1164). Above, only the read of General's id throws; the
+ * others answer null when they fail, so
  * there "could not read" is "no owner"; here a failed read throws, and null
  * means that every read was made and found nothing.
  *
@@ -602,7 +603,7 @@ export async function classifyMountOrThrow(
   repos: Pick<RepositoryContainer, 'characters' | 'projects' | 'groups'> = getRepositories(),
 ): Promise<MountOwnerInfo | null> {
   return classify(mountPointId, {
-    general: getGeneralMountPointIdOrThrow,
+    general: getGeneralMountPointId,
     character: (id) => repos.characters.findByStorePointerRawOrThrow(id),
     project: (id) => repos.projects.findByStorePointerRawOrThrow(id),
     group: (id) => repos.groups.findByStorePointerRawOrThrow(id),

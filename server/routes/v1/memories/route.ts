@@ -40,6 +40,7 @@ import { searchMemories } from '@/lib/memory/recall/search';
 import { generateMissingEmbeddings, rebuildVectorIndex, enqueueMissingEmbeddings } from '@/lib/memory/index-store/backfill';
 import { admitCandidate, admissionInserted, updateMemory } from '@/lib/memory/admission';
 import { retireChatMemories } from '@/lib/memory/retire';
+import { damagedMemorySettingRefusal } from '@/lib/memory/settings';
 import { repairMemoryGraph } from '@/lib/memory/repair';
 import {
   runMaintenance,
@@ -56,15 +57,11 @@ import { scheduleRefit } from '@/lib/embedding/embedding-job-scheduler';
 import { enqueueMemoryMaintenance, enqueueMemoryMaintenanceForUser } from '@/lib/background-jobs/queue-service';
 import { NoProfileToRegenerateWithError, startRegenerateAll } from '@/lib/background-jobs/regenerate-all-sweep';
 import {
-  getMemoryMaintenanceSettings,
+  readSettingForEdit,
   setMemoryMaintenanceSettings,
-  getMemoryExtractionLimits,
   setMemoryExtractionLimits,
-  getMemoryRecallSettings,
   setMemoryRecallSettings,
-  getMemoryConsolidationSettings,
   setMemoryConsolidationSettings,
-  getMemoryExtractionModeSettings,
   setMemoryExtractionModeSettings,
 } from '@/lib/instance-settings';
 import { patchSchemaOf } from '@/lib/schemas/patch-schema';
@@ -816,15 +813,24 @@ async function handleRepair(
 }
 
 
-
-
+/**
+ * One memory settings document, for its card. A read that failed is thrown, for
+ * the middleware's 503. A damaged value comes as a save would keep it, with
+ * `damaged: true` beside it.
+ */
+async function memorySettingsForCard(
+  key: 'memoryMaintenance' | 'memoryExtractionLimits' | 'memoryRecall' | 'memoryConsolidation' | 'memoryExtractionMode',
+): Promise<ApiResponse> {
+  const { value, damaged } = await readSettingForEdit(key);
+  logger.debug('[Memories API] Memory settings read for their card', { key, damaged });
+  return successResponse({ success: true, settings: value, ...(damaged ? { damaged: true } : {}) });
+}
 
 async function handleReadMaintenanceConfig(
   _req: Request,
   _ctx: { user: { id: string }; repos: any }
 ) {
-  const settings = await getMemoryMaintenanceSettings();
-  return successResponse({ success: true, settings });
+  return memorySettingsForCard('memoryMaintenance');
 }
 
 /** The per-character caps with the changed ones laid over them; null takes one away. */
@@ -874,8 +880,7 @@ async function handleReadExtractionLimitsConfig(
   _req: Request,
   _ctx: { user: { id: string }; repos: any }
 ) {
-  const memoryExtractionLimits = await getMemoryExtractionLimits();
-  return Response.json({ success: true, settings: memoryExtractionLimits });
+  return memorySettingsForCard('memoryExtractionLimits');
 }
 
 async function handleWriteExtractionLimitsConfig(
@@ -902,8 +907,7 @@ async function handleReadRecallConfig(
   _req: Request,
   _ctx: { user: { id: string }; repos: any }
 ) {
-  const memoryRecall = await getMemoryRecallSettings();
-  return Response.json({ success: true, settings: memoryRecall });
+  return memorySettingsForCard('memoryRecall');
 }
 
 async function handleWriteRecallConfig(
@@ -928,8 +932,7 @@ async function handleWriteRecallConfig(
 }
 
 async function handleReadConsolidationConfig() {
-  const settings = await getMemoryConsolidationSettings();
-  return successResponse({ success: true, settings });
+  return memorySettingsForCard('memoryConsolidation');
 }
 
 async function handleWriteConsolidationConfig(req: Request) {
@@ -947,8 +950,7 @@ async function handleWriteConsolidationConfig(req: Request) {
 }
 
 async function handleReadExtractionModeConfig() {
-  const settings = await getMemoryExtractionModeSettings();
-  return successResponse({ success: true, settings });
+  return memorySettingsForCard('memoryExtractionMode');
 }
 
 async function handleWriteExtractionModeConfig(req: Request) {
@@ -1214,6 +1216,8 @@ async function handleRegenerateAll(): Promise<ApiResponse> {
     started = await startRegenerateAll();
   } catch (error) {
     if (error instanceof NoProfileToRegenerateWithError) return badRequest(error.message);
+    const refusal = damagedMemorySettingRefusal(error);
+    if (refusal) return errorResponse(refusal, 409);
     throw error;
   }
   const { jobId, isNew, cleared } = started;

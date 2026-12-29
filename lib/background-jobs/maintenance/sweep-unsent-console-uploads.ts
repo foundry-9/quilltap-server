@@ -77,7 +77,7 @@ async function reasonToKeep(
  * Delete the console uploads that were never sent. A failure on one upload
  * leaves it for the next pass and does not stop the others.
  *
- * @throws when the messages or the stored files cannot be read; nothing is
+ * @throws when the ledger, the messages or the stored files cannot be read; nothing is
  *   deleted then
  */
 export async function sweepUnsentConsoleUploads(now: number = Date.now()): Promise<UnsentConsoleUploadSweepResult> {

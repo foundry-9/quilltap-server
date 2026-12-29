@@ -75,6 +75,7 @@ Open the Settings page and find the **Running Histories** card in the Context & 
 
 - **Nothing was filed.** Most days hold nothing the rubric calls significant, and an empty answer is normal. Check that **Sweep daily** is ticked, that the chats are not newer than two hours, and that the rubric says what you want recorded. **Sweep now** runs a sweep at once.
 - **The card says the store cannot take a write.** The project's or group's document store is turned off or is being converted. Turn it back on in the Scriptorium.
+- **Quilltap says the Running Histories settings are damaged.** Quilltap cannot tell which model you chose, so it drafts nothing: **Sweep now** and the draft for closing a scene are refused, and the daily sweep files nothing. What it has not read stays unread until a later sweep. Open the **Running Histories** card, which shows what could be kept of the settings. Enter one of its numbers again, even the one shown, to save them, and check the **Drafting profile**. Until then, characters are given their standing facts as usual, but no Recent History list, and the word limit shown on a **History** card is the default.
 - **An entry recorded something wrong.** Open it and correct it, or delete it.
 - **The standing facts grew too long.** Edit `standing.md` in the Scriptorium and shorten it.
 

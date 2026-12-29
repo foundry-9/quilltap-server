@@ -20,6 +20,7 @@
 import { getLastCharacterVaultBackfill } from '@/lib/startup/backfill-character-vaults';
 import { CHARACTER_VAULT_ANCHOR_PATH, CHARACTER_METADATA_JSON_PATH } from '@/lib/characters/vault/layout';
 import { logger } from '@/lib/logger';
+import { readOr } from '@/lib/database/repositories/read-or';
 import {
   getGeneralMountPointId,
   getLanternBackgroundsMountPointId,
@@ -70,7 +71,7 @@ interface MountOwnership {
 }
 
 async function collectMountOwnership(userId: string): Promise<MountOwnership> {
-  const [characterRows, projectRows, groupRows, generalId, uploadsId, lanternId] =
+  const [characterRows, projectRows, groupRows, [generalId, uploadsId, lanternId]] =
     await Promise.all([
       mainRows<{ id: string }>(
         `SELECT "characterDocumentMountPointId" AS id FROM "characters"
@@ -88,9 +89,11 @@ async function collectMountOwnership(userId: string): Promise<MountOwnership> {
         [],
         'scriptorium.groupStoreIds',
       ),
-      getGeneralMountPointId(),
-      getUserUploadsMountPointId(),
-      getLanternBackgroundsMountPointId(),
+      readOr<[string | null, string | null, string | null]>(
+        [null, null, null],
+        () => Promise.all([getGeneralMountPointId(), getUserUploadsMountPointId(), getLanternBackgroundsMountPointId()]),
+        'the report counts the built-in stores among the others',
+      ),
     ]);
 
   return {

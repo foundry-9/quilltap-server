@@ -14,6 +14,7 @@ import { getBuiltInStoreIdOrThrow } from '@/lib/instance-settings';
 import { getRepositories } from '@/lib/repositories/factory';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { convertWrittenSvgBlobs } from '@/lib/mount-index/svg-blob-conversion';
+import { readError } from '@/__tests__/helpers/sqlite-fault';
 
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
@@ -203,7 +204,7 @@ describe('resolveInstanceStore', () => {
     expect(await resolveInstanceStore(async () => 'mp-up', 'Quilltap Uploads')).toEqual({ mountPointId: 'mp-up' });
   });
 
-  it('answers null when unset, missing, folder-backed, or unreadable', async () => {
+  it('answers null when unset, missing or folder-backed', async () => {
     const repos = makeRepos();
     expect(await resolveInstanceStore(async () => null, 'X')).toBeNull();
 
@@ -212,8 +213,12 @@ describe('resolveInstanceStore', () => {
 
     repos.docMountPoints.findById.mockResolvedValue({ id: 'mp-fs', mountType: 'filesystem' });
     expect(await resolveInstanceStore(async () => 'mp-fs', 'X')).toBeNull();
+  });
 
-    expect(await resolveInstanceStore(async () => { throw new Error('settings unreadable'); }, 'X')).toBeNull();
+  it('rejects when the setting cannot be read: that is not "no such store" (5.1, S1.P14)', async () => {
+    makeRepos();
+    await expect(resolveInstanceStore(async () => { throw readError('instance_settings'); }, 'X'))
+      .rejects.toMatchObject({ code: 'READ_FAILED' });
   });
 });
 

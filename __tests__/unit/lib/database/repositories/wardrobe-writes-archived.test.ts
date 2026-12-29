@@ -19,7 +19,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 }));
 
 jest.mock('@/lib/instance-settings', () => ({
-  getGeneralMountPointIdOrThrow: jest.fn(() => Promise.resolve(null)),
+  getGeneralMountPointId: jest.fn(() => Promise.resolve(null)),
 }));
 
 jest.mock('@/lib/wardrobe/expand-composites', () => ({

@@ -19,10 +19,10 @@ type Document = Record<string, unknown>;
  * It commits on blur or Enter. An entry left blank, out of bounds or not a
  * number goes back without comment (the bounds are in the copy; a blank is
  * never a 0); an unchanged one is tidied ("30.7" to "30") and nothing is sent,
- * unless the number on show is not known to be what is stored: the GET said
- * `damaged`, or gave no answer; then it is saved, as a changed one is. A
+ * unless the GET said `damaged`; then it is saved, as a changed one is. A
  * refused save shows the server's sentence inline and as a toast, then the
- * entry goes back.
+ * entry goes back. While the GET has given no answer there is no field, only
+ * why: the default would pass for what is stored.
  *
  * Projected: `[intro]`, the paragraph above; `[footnote]`, the small print
  * beneath. A warning for the value in the field is a template passed as
@@ -46,6 +46,8 @@ type Document = Record<string, unknown>;
   template: `
     @if (query.isLoading()) {
       <p class="qt-text-small qt-text-muted">{{ loadingText() }}</p>
+    } @else if (query.data() === undefined) {
+      <p class="qt-text-small qt-text-destructive">{{ error() }}</p>
     } @else {
       <div class="space-y-4">
         <p class="qt-text-small qt-text-muted"><ng-content select="[intro]" /></p>
@@ -133,8 +135,6 @@ export class InstanceNumberSetting {
   protected readonly storedText = computed(() => String(this.stored()));
   /** What is stored is damaged, and what is shown is the server's repair of it. */
   protected readonly damaged = computed(() => this.query.data()?.['damaged'] === true);
-  /** Whether the number on show is the one that is stored. */
-  private readonly known = computed(() => this.query.data() !== undefined && !this.damaged());
 
   protected readonly saving = injectMutation(() => ({
     mutationFn: (value: number) =>
@@ -183,7 +183,7 @@ export class InstanceNumberSetting {
   protected commit(): void {
     const value = Math.floor(this.entered());
     const max = this.max();
-    const nothingNew = this.draft() === null || (value === this.stored() && this.known());
+    const nothingNew = this.draft() === null || (value === this.stored() && !this.damaged());
     if (nothingNew || !Number.isFinite(value) || value < this.min() || (max !== undefined && value > max)) {
       this.draft.set(null);
       return;

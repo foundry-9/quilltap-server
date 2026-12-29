@@ -23,7 +23,6 @@
 import { randomUUID } from 'node:crypto'
 import { getRepositories } from '@/lib/repositories/factory'
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
-import { getHistorySettings } from '@/lib/instance-settings'
 import { parseFrontmatter, serializeFrontmatter } from '@/lib/doc-edit/markdown-parser'
 import { DocumentConflictError } from '@/lib/documents/core'
 import type { LLMMessage } from '@/lib/llm/base'
@@ -34,7 +33,7 @@ import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { HISTORY_STANDING_PATH, blankStandingDocument } from './entry'
 import { readHistoryDocument, replaceHistoryDocument, resolveHistoryStore } from './store'
-import { resolveHistoryRoute } from './route'
+import { readDraftingSettings, resolveHistoryRoute } from './route'
 
 const moduleLogger = logger.child({ module: 'history.standing' })
 
@@ -119,7 +118,7 @@ export async function draftStandingProposal(input: {
   if (input.facts.length === 0) return null
   const [{ content, mtime }, settings, route] = await Promise.all([
     input.mountPointId ? readStandingFacts(input.mountPointId) : Promise.resolve({ content: '', mtime: null }),
-    getHistorySettings(),
+    readDraftingSettings(),
     resolveHistoryRoute(input.chat),
   ])
   if (!route) {

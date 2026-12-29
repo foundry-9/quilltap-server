@@ -23,7 +23,8 @@
  *
  * Nothing is removed on a doubt. Only a chat with no row at all leaves orphan
  * memories to wipe; one that is stored and cannot be read, or whose transcript
- * cannot, fails the job before the first write.
+ * cannot, fails the job before the first write. So does a memory setting that
+ * cannot be used, because every rebuild job would fail on it.
  */
 
 import { BackgroundJob, MessageEvent } from '@/lib/schemas/types';
@@ -31,7 +32,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { retireChatMemories } from '@/lib/memory/retire';
 import { listExtractionTurns, loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript';
 import { planMemoryRebuild } from '@/lib/scene-close/regenerate';
-import { getMemoryExtractionModeSettings } from '@/lib/instance-settings';
+import { resolveMemorySettings } from '@/lib/memory/settings';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { enqueueMemoryExtraction } from '../queue-service';
 import { logger } from '@/lib/logger';
@@ -85,6 +86,10 @@ export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<vo
     );
   }
 
+  // The read every rebuild job makes, before anything is removed: one that
+  // stops them (a failed read, any memory setting damaged) stops the wipe.
+  const { mode } = (await resolveMemorySettings()).extraction;
+
   // What the wipe spares and what is rebuilt both come from these reads, so a
   // failed one must not pass for "nothing there".
   const { messages, plan } = await withStrictRepositoryFailures(async () => {
@@ -134,7 +139,6 @@ export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<vo
     );
   }
 
-  const mode = await getMemoryExtractionModeSettings();
   const catchups: Array<'other-fold' | 'episode-fold'> =
     mode.otherPass === 'turn' ? ['episode-fold'] : ['other-fold', 'episode-fold'];
   for (const pass of catchups) {

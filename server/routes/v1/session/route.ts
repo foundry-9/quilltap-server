@@ -8,6 +8,7 @@
 
 import { createContextHandler } from '@/lib/api/middleware';
 import { successResponse } from '@/lib/api/responses';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { getOrCreateWorkspaceScopeId } from '@/lib/instance-settings';
 
 /**
@@ -22,6 +23,10 @@ export const GET = createContextHandler(async (_request, { session }) => {
   return successResponse({
     user: session.user,
     expires: session.expires,
-    instanceId: await getOrCreateWorkspaceScopeId(),
+    instanceId: await readOr(
+      null,
+      getOrCreateWorkspaceScopeId,
+      'the browser keeps its tabs under the unscoped key',
+    ),
   });
 });

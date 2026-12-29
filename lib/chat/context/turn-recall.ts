@@ -16,7 +16,9 @@
 import { assembleRecall, emptyRecallBundle, type PreRecall, type RecallBundle } from '@/lib/memory/recall/assemble'
 import { stripToolArtifacts } from '@/lib/memory/cheap-llm-tasks'
 import type { UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks'
+import { readOr } from '@/lib/database/repositories/read-or'
 import { getMemoryRecallSettings } from '@/lib/instance-settings'
+import { MemoryRecallSettingsSchema } from '@/lib/schemas/settings.types'
 import { getErrorMessage } from '@/lib/error-utils'
 import { publicErrorMessage } from '@/lib/public-error-text'
 import { loadSpeakerNames, type SpeakerNames } from '@/lib/chat/speaker-names'
@@ -270,7 +272,7 @@ export async function assembleTurnRecall(input: TurnRecallInput): Promise<Recall
     present,
     interCharacterSubjects,
     currentStateTokens: input.currentStateTokens,
-    recallSettings: await getMemoryRecallSettings(),
+    recallSettings: await readOr(MemoryRecallSettingsSchema.parse({}), getMemoryRecallSettings, 'the turn recalls by the default recall settings'),
     recentWindow: input.recentWindow,
     distill,
     preRecall: input.preRecall,

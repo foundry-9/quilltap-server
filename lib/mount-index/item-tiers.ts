@@ -13,6 +13,8 @@
  * @module lib/mount-index/item-tiers
  */
 
+import { isUnreadableError } from '@/lib/database/repository-errors';
+import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -24,6 +26,29 @@ export type ItemFamilyKind = 'wardrobe' | 'inventory' | 'atlas' | 'disguises';
 export interface UnreadMount {
   mountPointId: string;
   error: string;
+}
+
+/** What stands for Quilltap General in `unread` while the setting that holds its id cannot be read. */
+export const GENERAL_ID_UNREAD = 'Quilltap General';
+
+/**
+ * Quilltap General as the mounts of a {@link TierSpec}: none before it is made.
+ * A setting that cannot be read is an unread source, for the caller to join to
+ * {@link TierReads.unread}: what the pool cannot resolve may live there.
+ */
+export async function generalTierMounts(kind: ItemFamilyKind): Promise<{ mountPointIds: string[]; unread: UnreadMount[] }> {
+  try {
+    const id = await getGeneralMountPointId();
+    return { mountPointIds: id ? [id] : [], unread: [] };
+  } catch (error) {
+    if (!isUnreadableError(error)) throw error;
+    logger.warn('[ItemStore] Could not read which store Quilltap General is; its tier is unread', {
+      kind,
+      context: kind,
+      error: getErrorMessage(error),
+    });
+    return { mountPointIds: [], unread: [{ mountPointId: GENERAL_ID_UNREAD, error: publicErrorMessage(error) }] };
+  }
 }
 
 /** One tier of a reach: its mounts strongest first, and how to read one. */

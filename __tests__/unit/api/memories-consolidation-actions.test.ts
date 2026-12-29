@@ -67,13 +67,10 @@ let storedMode: any
 jest.mock('@/lib/instance-settings', () => ({
   getMemoryExtractionConcurrency: jest.fn(),
   setMemoryExtractionConcurrency: jest.fn(),
-  getMemoryExtractionLimits: jest.fn(),
+  readSettingForEdit: jest.fn(async (key: string) => ({ value: key === 'memoryConsolidation' ? storedConsolidation : storedMode, damaged: false })),
   setMemoryExtractionLimits: jest.fn(),
-  getMemoryRecallSettings: jest.fn(),
   setMemoryRecallSettings: jest.fn(),
-  getMemoryConsolidationSettings: jest.fn(async () => storedConsolidation),
   setMemoryConsolidationSettings: jest.fn(async (patch: any) => { storedConsolidation = { ...storedConsolidation, ...patch }; return storedConsolidation }),
-  getMemoryExtractionModeSettings: jest.fn(async () => storedMode),
   setMemoryExtractionModeSettings: jest.fn(async (patch: any) => { storedMode = { ...storedMode, ...patch }; return storedMode }),
 }))
 

@@ -32,7 +32,9 @@ import { applyAutoTitle } from '@/lib/chat/auto-title'
 import { createSingleFlight } from '@/lib/utils/single-flight'
 import { isScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary'
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
+import { readOr } from '@/lib/database/repositories/read-or'
 import { getChatParallelCallsSettings, getInstanceSettings } from '@/lib/instance-settings'
+import { ChatParallelCallsSettingsSchema } from '@/lib/schemas/settings.types'
 import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
 import { getErrorMessage } from '@/lib/error-utils'
 import { runDetached } from '@/lib/process/stoppable-runs'
@@ -709,7 +711,8 @@ async function runContextSummaryFold(
     // model calls are made together through one gate, at most
     // `chatParallelCalls.maxParallelCalls` at a time. An autonomous room waits
     // on all of it before its next turn, which is what this saves.
-    const modelCalls = createCallGate((await getChatParallelCallsSettings()).maxParallelCalls)
+    const { maxParallelCalls } = await readOr(ChatParallelCallsSettingsSchema.parse({}), getChatParallelCallsSettings, 'the fold goes on at the default number of calls at once')
+    const modelCalls = createCallGate(maxParallelCalls)
     warnIfParallelCallsOnLocal(cheapLLM, modelCalls.limit, 'summary fold', { chatId })
     const foldTranscript = allChatMessages.filter(
       (m): m is MessageEvent => m.type === 'message',

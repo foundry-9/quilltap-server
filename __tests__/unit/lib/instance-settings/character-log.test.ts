@@ -52,19 +52,9 @@ describe('characterLog instance setting', () => {
       await expect(getCharacterLogSettings()).resolves.toEqual({ retentionDays: 90 })
     })
 
-    it('falls back to keeping every line on unparseable JSON', async () => {
-      mockRawQuery.mockResolvedValue([{ value: 'not json' }] as never)
-      await expect(getCharacterLogSettings()).resolves.toEqual({ retentionDays: 0 })
-    })
-
-    it('falls back to keeping every line on an out-of-range value', async () => {
+    it('rejects an out-of-range stored value', async () => {
       mockRawQuery.mockResolvedValue([{ value: JSON.stringify({ retentionDays: 5000 }) }] as never)
-      await expect(getCharacterLogSettings()).resolves.toEqual({ retentionDays: 0 })
-    })
-
-    it('falls back to keeping every line when the read throws', async () => {
-      mockRawQuery.mockRejectedValue(new Error('db down'))
-      await expect(getCharacterLogSettings()).resolves.toEqual({ retentionDays: 0 })
+      await expect(getCharacterLogSettings()).rejects.toMatchObject({ code: 'INVALID_ROW', id: 'characterLog' })
     })
   })
 

@@ -53,5 +53,5 @@ it('answers a default of its own when nothing was stored', async () => {
 it('rejects when the row cannot be read', async () => {
   table.store('history', { recentEntries: 3 })
   table.failNextReads(1)
-  await expect(readSettingForEdit('history')).rejects.toMatchObject({ code: 'SQLITE_IOERR_READ' })
+  await expect(readSettingForEdit('history')).rejects.toMatchObject({ code: 'READ_FAILED' })
 })

@@ -63,6 +63,7 @@ const { getGeneralMountPointId } = require('@/lib/instance-settings');
 const { rosterGatedProjectId } = require('@/lib/projects/roster-access');
 
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
+import { readError } from '@/__tests__/helpers/sqlite-fault';
 import type { WardrobeItemWithOrigin, WardrobeOrigin } from '@/lib/wardrobe/wardrobe-container';
 
 const mockOverlay = getOverlaidWardrobeItems as jest.Mock;
@@ -527,6 +528,18 @@ describe('loadWearablePool — degradation', () => {
     const pool = await load([]);
 
     expect(pool.wearable().map((i) => i.id)).toEqual(['sash']);
+  });
+});
+
+describe('when the setting that names Quilltap General cannot be read (5.1, S1.P14)', () => {
+  it('counts General as unread, and keeps the project tier', async () => {
+    mockGeneralId.mockRejectedValue(readError('instance_settings'));
+    serveMounts({ 'mp-ok': [item('p-only', 'project')] });
+
+    const pool = await load(['mp-ok']);
+
+    expect(pool.wearable().map((i) => i.id)).toEqual(['p-only']);
+    expect(pool.unread).toEqual([expect.objectContaining({ mountPointId: 'Quilltap General' })]);
   });
 });
 

@@ -15,6 +15,7 @@ import { createLLMProvider } from '@/lib/llm';
 import { isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
+import { readError } from '@/__tests__/helpers/sqlite-fault';
 import { createMockCharacter } from '../fixtures/test-factories';
 import { streamingProvider } from '@/__tests__/helpers/cheap-llm-stream';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
@@ -136,8 +137,9 @@ describe('runCharacterOptimizer — parallel suggestion passes', () => {
     jest.mocked(providerRegistry.isInitialized).mockReturnValue(true);
   });
 
-  async function run(maxParallelCalls: number) {
-    jest.mocked(getCharacterGenerationSettings).mockResolvedValue({ maxParallelCalls });
+  async function run(maxParallelCalls: number | null) {
+    if (maxParallelCalls === null) jest.mocked(getCharacterGenerationSettings).mockRejectedValue(readError('instance_settings'));
+    else jest.mocked(getCharacterGenerationSettings).mockResolvedValue({ maxParallelCalls });
     const events: OptimizerProgressEvent[] = [];
     await runCharacterOptimizer(CHARACTER_ID, PROFILE_ID, USER_ID, makeRepos(), (e) => events.push(e), {
       useMemories: false,
@@ -160,6 +162,11 @@ describe('runCharacterOptimizer — parallel suggestion passes', () => {
     const events = await run(4);
     expect(done(events)).not.toHaveProperty('failedPasses');
     expect(events.some((e) => e.failure !== undefined)).toBe(false);
+  });
+
+  it('goes on at the default cap when the setting cannot be read (S1.P14)', async () => {
+    await run(null);
+    expect(peak).toBe(4);
   });
 
   it('runs strictly one at a time at a cap of 1', async () => {

@@ -78,6 +78,25 @@ function keepWhatParses(schema: z.ZodType, value: unknown, defaults: unknown, pa
   return NOTHING;
 }
 
+/** What can be kept of a stored text, and the names of what cannot. */
+function sift(schema: z.ZodType, defaults: unknown, raw: string): { kept: unknown; badFields: string[] } {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    // The parser's message quotes the text, so it goes no further.
+    return { kept: NOTHING, badFields: ['(not JSON)'] };
+  }
+  const badFields = new Set<string>();
+  const kept = keepWhatParses(schema, value, defaults, '', badFields);
+  return { kept, badFields: [...badFields] };
+}
+
+/** The names of the fields of a stored text that its schema refuses; never what they hold. */
+export function badFieldsOf(schema: z.ZodType, defaults: unknown, raw: string): string[] {
+  return sift(schema, defaults, raw).badFields;
+}
+
 /**
  * The value of setting `key` to change, from its stored text: the value itself
  * when its schema accepts it, otherwise what {@link keepWhatParses} keeps, and
@@ -86,20 +105,12 @@ function keepWhatParses(schema: z.ZodType, value: unknown, defaults: unknown, pa
  * contents: the log is a file people share.
  */
 export function salvageSetting<T>(key: string, schema: z.ZodType<T>, defaults: T, raw: string): T {
-  const badFields = new Set<string>();
-  let value: unknown = NOTHING;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    // The parser's message quotes the text, so it is not logged.
-    badFields.add('(not JSON)');
-  }
-  const kept = value === NOTHING ? NOTHING : keepWhatParses(schema, value, defaults, '', badFields);
-  if (badFields.size > 0) {
+  const { kept, badFields } = sift(schema, defaults, raw);
+  if (badFields.length > 0) {
     logger.warn('[InstanceSettings] A stored setting is damaged; keeping its good fields', {
       key,
       storedLength: raw.length,
-      badFields: [...badFields],
+      badFields,
       keptAny: kept !== NOTHING,
     });
   }

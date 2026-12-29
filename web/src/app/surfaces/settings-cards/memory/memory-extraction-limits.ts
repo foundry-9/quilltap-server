@@ -5,6 +5,7 @@ import { queryKeys } from '@/lib/query/keys';
 import { type MemoryExtractionLimits as LimitSettings } from '@/lib/schemas/settings.types';
 
 import { CONTROLLED } from '../shared/controlled';
+import { DamagedSettingNotice } from '../shared/damaged-setting-notice';
 import { injectMemorySettingsDocument } from './memory-settings-document';
 import { NumberSpecField, type NumberSpec } from './number-spec-field';
 
@@ -24,14 +25,19 @@ const FIELDS: readonly (NumberSpec & { key: LimitKey })[] = [
 @Component({
   selector: 'qt-memory-extraction-limits',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CONTROLLED, NumberSpecField],
+  imports: [CONTROLLED, DamagedSettingNotice, NumberSpecField],
   host: { class: 'block' },
   template: `
     @if (limits.loading()) {
       <p class="qt-text-small qt-text-muted">Loading extraction limits&hellip;</p>
+    } @else if (!limits.ready()) {
+      <p class="qt-text-small qt-text-destructive">{{ limits.error() }}</p>
     } @else {
       <div class="space-y-3">
         <h3 class="qt-text-label">Rate limits</h3>
+        @if (limits.damaged()) {
+          <qt-damaged-setting-notice [saving]="limits.saving()" (save)="limits.saveAsShown()">Until then, no new memories are taken down, and the maintenance rounds stand idle.</qt-damaged-setting-notice>
+        }
         <label class="flex items-start gap-3 qt-body">
           <input
             type="checkbox"

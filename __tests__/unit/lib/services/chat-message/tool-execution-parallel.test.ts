@@ -8,6 +8,7 @@
 import { processToolCalls } from '@/lib/services/chat-message/tool-execution.service'
 import { executeToolCallWithContext, type ToolExecutionContext } from '@/lib/chat/tool-executor'
 import { getChatParallelCallsSettings } from '@/lib/instance-settings'
+import { readError } from '@/__tests__/helpers/sqlite-fault'
 import { parseFrame } from '@/lib/chat/stream-frames'
 import { applyToolCallFrame, EMPTY_AGENT_TOOL_CALL_STATE } from '@/lib/chat/tool-call-fold'
 
@@ -124,6 +125,17 @@ describe('processToolCalls — calls that only read run together', () => {
     exec.release('search_web:d')
     await run
     expect(exec.peak()).toBe(2)
+  })
+
+  it('still runs them when the setting cannot be read (S1.P14)', async () => {
+    mockSettings.mockRejectedValue(readError('instance_settings'))
+    mockExecute.mockImplementation(async (toolCall) => ({ toolName: toolCall.name, success: true, result: { ok: true } }) as never)
+    const { controller } = sink()
+    const result = await processToolCalls(
+      ['a', 'b'].map(q => ({ name: 'search_web', arguments: { q } })),
+      context, controller, encoder,
+    )
+    expect(result.toolMessages).toHaveLength(2)
   })
 
   it('runs them one at a time when the setting is 1', async () => {

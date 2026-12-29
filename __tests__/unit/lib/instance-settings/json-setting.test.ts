@@ -48,19 +48,14 @@ describe('JSON instance settings (shared reader/writer)', () => {
     expect(logger.warn).not.toHaveBeenCalled()
   })
 
-  it('names the setting key in the parse-failure warning', async () => {
-    mockRawQuery.mockResolvedValue([{ value: '{not json' }] as never)
-    await expect(getDataRetentionSettings()).resolves.toEqual({ staleChatDays: 30 })
-    expect(logger.warn).toHaveBeenCalledWith(
-      '[InstanceSettings] dataRetention failed to parse — using defaults',
-      expect.objectContaining({ error: expect.any(String) }),
-    )
-  })
-
-  it('falls back to the defaults when the stored JSON fails validation', async () => {
+  it('logs a damaged value once, by its key and its bad fields', async () => {
     mockRawQuery.mockResolvedValue([{ value: JSON.stringify({ staleChatDays: 'soon' }) }] as never)
-    await expect(getDataRetentionSettings()).resolves.toEqual({ staleChatDays: 30 })
-    expect(logger.warn).toHaveBeenCalledTimes(1)
+    await expect(getDataRetentionSettings()).rejects.toMatchObject({ code: 'INVALID_ROW', id: 'dataRetention' })
+    expect(logger.error).toHaveBeenCalledTimes(1)
+    expect(logger.error).toHaveBeenCalledWith(
+      '[InstanceSettings] A stored setting is damaged',
+      expect.objectContaining({ key: 'dataRetention', badFields: ['staleChatDays'] }),
+    )
   })
 
   describe('the setters', () => {

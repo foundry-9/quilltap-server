@@ -23,7 +23,9 @@ import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
 import { estimateTokens } from '@/lib/tokens/token-counter';
 import { logger } from '@/lib/logger';
 import { sortBySalience } from '@/lib/memory/scoring';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
+import { CharacterGenerationSettingsSchema } from '@/lib/schemas/settings.types';
 import { mapLimited } from '@/lib/utils/map-limited';
 import { parseLLMJson } from '@/lib/llm/llm-json';
 import {
@@ -1388,7 +1390,11 @@ export async function runCharacterOptimizer(
     // provider's prompt cache, so the passes read it rather than racing to
     // write it. Suggestions are gathered in the fixed pass order, whichever
     // pass answered first.
-    const { maxParallelCalls } = await getCharacterGenerationSettings();
+    const { maxParallelCalls } = await readOr(
+      CharacterGenerationSettingsSchema.parse({}),
+      getCharacterGenerationSettings,
+      'the run goes on at the default number of calls at once',
+    );
     logger.debug('[CharacterOptimizer] Running suggestion passes', {
       characterId,
       passCount: totalSubSteps,

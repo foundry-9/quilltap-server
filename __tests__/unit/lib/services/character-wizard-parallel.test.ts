@@ -20,6 +20,7 @@ import { createLLMProvider } from '@/lib/llm';
 import { isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
+import { readError } from '@/__tests__/helpers/sqlite-fault';
 import { streamingProvider } from '@/__tests__/helpers/cheap-llm-stream';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 
@@ -106,8 +107,9 @@ describe('the AI Wizard — parallel field calls', () => {
     jest.mocked(providerRegistry.isInitialized).mockReturnValue(true);
   });
 
-  async function runStreaming(maxParallelCalls: number, fields: string[] = ['name', ...FIELDS]) {
-    jest.mocked(getCharacterGenerationSettings).mockResolvedValue({ maxParallelCalls });
+  async function runStreaming(maxParallelCalls: number | null, fields: string[] = ['name', ...FIELDS]) {
+    if (maxParallelCalls === null) jest.mocked(getCharacterGenerationSettings).mockRejectedValue(readError('instance_settings'));
+    else jest.mocked(getCharacterGenerationSettings).mockResolvedValue({ maxParallelCalls });
     const events: WizardProgressEvent[] = [];
     await runCharacterWizardStreaming(makeRequest(fields), USER_ID, makeRepos(), (e) => events.push(e));
     return events;
@@ -123,6 +125,11 @@ describe('the AI Wizard — parallel field calls', () => {
     expect(nameCompany).toEqual([1, 1]);
     expect(peak).toBe(4);
     expect(calls).toBe(1 + FIELD_CALLS);
+  });
+
+  it('goes on at the default cap when the setting cannot be read (S1.P14)', async () => {
+    await runStreaming(null);
+    expect(peak).toBe(4);
   });
 
   it('runs strictly one at a time at a cap of 1', async () => {

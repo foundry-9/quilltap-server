@@ -24,7 +24,7 @@
 import { requestUrl } from '@/lib/api/request-url';
 import { summaryReaders } from '@/lib/chat/context/seat-reach';
 import { logger } from '@/lib/logger';
-import { badRequest, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { badRequest, errorResponse, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { enqueueMemoryExtractionBatch, enqueueMemoryRegenerateChat, ensureProcessorRunning } from '@/lib/background-jobs';
 import {
   buildExtractionContext,
@@ -34,13 +34,14 @@ import {
   runExtractionDryRun,
   toExtractedCandidate,
 } from '@/lib/memory/extraction';
+import { damagedMemorySettingRefusal, resolveMemorySettings } from '@/lib/memory/settings';
 import { listExtractionTurns, loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript';
 import { planMemoryRebuild } from '@/lib/scene-close/regenerate';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { enqueueWholeChatCatchups } from '@/lib/background-jobs/maintenance/fold-catchup';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
-import { toError } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 import { runStoppable, throwIfRunStopped } from '@/lib/process/stoppable-runs';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
@@ -97,8 +98,8 @@ async function prepareExtraction(
  * Wipe a chat's extracted memories and rebuild them (#242).
  *
  * Everything that can refuse is checked here, in the request, before the wipe
- * is queued: a missing extraction profile or a chat with no turns is a 400 and
- * no memory is touched. The wipe and the re-enqueue then happen together in
+ * is queued: a missing extraction profile or a chat with no turns is a 400, a
+ * damaged memory setting a 409, and no memory is touched. The wipe and the re-enqueue then happen together in
  * MEMORY_REGENERATE_CHAT, so a delete can never land without its rebuild.
  */
 export async function handleReextractMemories(
@@ -109,6 +110,14 @@ export async function handleReextractMemories(
 ): Promise<ApiResponse> {
   const prepared = await prepareExtraction(chatId, chat, ctx);
   if (!prepared.ok) return prepared.response;
+  try {
+    await resolveMemorySettings();
+  } catch (error) {
+    const refusal = damagedMemorySettingRefusal(error);
+    if (!refusal) throw error;
+    logger.warn('[Chats v1] A memory setting is damaged; nothing re-extracted', { chatId, error: getErrorMessage(error) });
+    return errorResponse(refusal, 409);
+  }
 
   const jobId = await enqueueMemoryRegenerateChat({
     chatId,

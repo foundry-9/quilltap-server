@@ -8,6 +8,7 @@
  * @module lib/tools/almanack/types
  */
 
+import type { InstanceSettingKey } from '@/lib/instance-settings/keys';
 import type { UsageTally } from '@/lib/llm/profile-usage';
 import type { HeldLoopRecord } from '@/lib/process/event-loop-delay';
 
@@ -460,6 +461,8 @@ export interface FeatureConfigInfo {
 }
 
 export interface InstanceSettingsInfo {
+  /** The settings that could not be read, or are damaged: what stands for them below is not theirs. */
+  unreadSettings: InstanceSettingKey[];
   /** Null when the setting could not be read; the sweeps then do nothing. */
   staleChatDays: number | null;
   /** Null when `staleChatDays` is, or when the count failed. */

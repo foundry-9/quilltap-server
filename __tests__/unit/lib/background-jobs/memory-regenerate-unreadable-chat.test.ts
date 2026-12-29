@@ -83,7 +83,7 @@ jest.mock('@/lib/memory/admission', () => ({
   admissionInserted: jest.fn(() => false),
 }));
 jest.mock('@/lib/instance-settings', () => ({
-  getMemoryExtractionModeSettings: jest.fn(async () => ({ otherPass: 'turn' })),
+  ...jest.requireActual('../../../helpers/memory-setting-getters').memorySettingGetters(),
 }));
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }));
 
@@ -94,12 +94,15 @@ import { retireChatMemories, retireMemories } from '@/lib/memory/retire';
 import { removeLatestClose } from '@/lib/scene-close/service';
 import { runSceneClosePass } from '@/lib/scene-close/pass';
 import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/origin-keywords';
+import { getMemoryExtractionModeSettings } from '@/lib/instance-settings';
 import { logger } from '@/lib/logger';
 import { ensureCollection } from '@/lib/database/manager';
 import { createRepositories } from '@/lib/database/repositories';
 import { getRepositories } from '@/lib/repositories/factory';
 import { ChatMessageRowSchema } from '@/lib/schemas/chat-message-row.types';
 import { registerTextCodecFunction } from '@/lib/database/backends/sqlite/text-codec-function';
+import { damageMemorySetting, MEMORY_SETTING_NAMES } from '../../../helpers/memory-setting-getters';
+import { readError } from '../../../helpers/sqlite-fault';
 
 // The jest moduleNameMapper mocks bare `better-sqlite3`; require the real
 // binding by absolute path so this suite runs actual SQL.
@@ -250,6 +253,27 @@ describe('regenerating one chat', () => {
 
     await expect(regenerate(chatId)).rejects.toThrow(/could not be read/);
     expect(memoryCount()).toBe(1);
+  });
+
+  it('removes nothing when the extraction setting cannot be read (S1.P14)', async () => {
+    const chatId = await newChat();
+    await remember(chatId);
+    jest.mocked(getMemoryExtractionModeSettings).mockRejectedValueOnce(readError('instance_settings'));
+
+    await expect(regenerate(chatId)).rejects.toMatchObject({ code: 'READ_FAILED' });
+    expect(memoryCount()).toBe(1);
+    expect(enqueueMemoryExtraction).not.toHaveBeenCalled();
+  });
+
+  // Every rebuild job reads the five together, so any one of them stops it.
+  it.each(MEMORY_SETTING_NAMES)('removes nothing when %s is damaged (S1.P14)', async (setting) => {
+    const chatId = await newChat();
+    await remember(chatId);
+    damageMemorySetting(setting);
+
+    await expect(regenerate(chatId)).rejects.toMatchObject({ name: 'InvalidSettingError', key: setting });
+    expect(memoryCount()).toBe(1);
+    expect(enqueueMemoryExtraction).not.toHaveBeenCalled();
   });
 
   it('removes nothing when the transcript cannot be read', async () => {

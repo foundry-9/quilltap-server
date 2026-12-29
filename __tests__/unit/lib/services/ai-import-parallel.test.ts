@@ -13,6 +13,7 @@ import { createLLMProvider } from '@/lib/llm';
 import { isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
+import { readError } from '@/__tests__/helpers/sqlite-fault';
 import { streamingProvider } from '@/__tests__/helpers/cheap-llm-stream';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 
@@ -86,8 +87,9 @@ describe('runAIImportStreaming — parallel content steps', () => {
     jest.mocked(providerRegistry.isInitialized).mockReturnValue(true);
   });
 
-  async function run(maxParallelCalls: number) {
-    jest.mocked(getCharacterGenerationSettings).mockResolvedValue({ maxParallelCalls });
+  async function run(maxParallelCalls: number | null) {
+    if (maxParallelCalls === null) jest.mocked(getCharacterGenerationSettings).mockRejectedValue(readError('instance_settings'));
+    else jest.mocked(getCharacterGenerationSettings).mockResolvedValue({ maxParallelCalls });
     const events: AIImportProgressEvent[] = [];
     await runAIImportStreaming(
       {
@@ -112,6 +114,11 @@ describe('runAIImportStreaming — parallel content steps', () => {
     expect(basicsCompany).toEqual([1, 1]);
     expect(peak).toBe(4);
     expect(calls).toBe(1 + CONTENT_STEPS.length);
+  });
+
+  it('goes on at the default cap when the setting cannot be read (S1.P14)', async () => {
+    await run(null);
+    expect(peak).toBe(4);
   });
 
   it('runs strictly one at a time at a cap of 1', async () => {

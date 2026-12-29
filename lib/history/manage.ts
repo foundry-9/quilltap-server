@@ -9,7 +9,9 @@
 
 import { getRepositories } from '@/lib/repositories/factory'
 import { enqueueHistorySweep, isHistorySweepInFlight } from '@/lib/background-jobs/queue-service'
+import { readOr } from '@/lib/database/repositories/read-or'
 import { getHistorySettings } from '@/lib/instance-settings'
+import { HistorySettingsSchema } from '@/lib/schemas/settings.types'
 import { publishRealtime } from '@/lib/realtime/bus'
 import type { History, HistoryFiling, HistoryOwnerKind } from '@/lib/schemas/history.types'
 import { logger } from '@/lib/logger'
@@ -23,6 +25,7 @@ import {
   resolveHistoryOwnerStore,
 } from './store'
 import { countWords, readStandingFacts } from './standing'
+import { readDraftingSettings } from './route'
 import type { HistoryFilingView, HistoryView } from './view-types'
 
 const moduleLogger = logger.child({ module: 'history.manage' })
@@ -51,7 +54,7 @@ export async function readHistoryView(ownerKind: 'project' | 'group', ownerId: s
   const repos = getRepositories()
   await ownerName(ownerKind, ownerId)
   const history = await repos.histories.findByOwner(ownerKind, ownerId)
-  const settings = await getHistorySettings()
+  const settings = await readOr(HistorySettingsSchema.parse({}), getHistorySettings, 'the card shows the default word cap')
   if (!history) {
     return {
       history: null,
@@ -170,6 +173,8 @@ export async function sweepHistoryNow(ownerKind: 'project' | 'group', ownerId: s
   if (await isHistorySweepInFlight(history.id)) {
     return { queued: false, reason: 'A sweep is already queued or running.' }
   }
+  // The sweep's first question; a job queued without an answer only fails.
+  await readDraftingSettings()
   await enqueueHistorySweep({ historyId: history.id, ignoreWait: true })
   moduleLogger.info('Sweep now queued', { historyId: history.id })
   publishRealtime('histories')

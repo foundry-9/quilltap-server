@@ -75,7 +75,9 @@ defineFence({
   ],
   sees: ['lib/memory/retire.ts', 'lib/instance-settings/index.ts'],
   find: (file) => callsIn(file).map((call) => hit(file, call)),
-  allowed: {},
+  allowed: {
+    'lib/memory/extraction/context.ts': { matches: 1, reason: 'how many model calls are made at once: it decides nothing about what is read or kept, and without it every extraction would fail over a dial' },
+  },
   catches: ["const chat = await readOr(null, () => repos.chats.findById(id), 'the sweep goes on without it')"],
   passes: ['const chat = await repos.chats.findById(id)'],
 })

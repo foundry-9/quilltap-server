@@ -25,6 +25,8 @@ import type { Database as DatabaseType } from 'better-sqlite3';
 import type { z } from 'zod';
 import { rawQuery } from '@/lib/database/manager';
 import { sqlInList } from '@/lib/database/backends/sqlite/in-list';
+import { loggedUnreadable } from '@/lib/database/log-unreadable';
+import { safeQuery } from '@/lib/database/repositories/safe-query';
 import { getErrorMessage } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
 import { patchSchemaOf } from '@/lib/schemas/patch-schema';
@@ -56,7 +58,8 @@ import {
 } from './preference-rows';
 import { isPortableInstanceSettingKey } from './portable';
 import { publishSettingsChanged } from './realtime';
-import { salvageSetting } from './salvage';
+import { InvalidSettingError } from './errors';
+import { badFieldsOf, salvageSetting } from './salvage';
 import {
   BrahmaConsoleSettingsSchema,
   type BrahmaConsoleSettings,
@@ -140,31 +143,17 @@ const UPSERT_SETTING =
   'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ' +
   'ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"';
 
-async function readSetting(key: string): Promise<string | null> {
-  try {
-    const rows = (await rawQuery<Array<{ value: string }>>(
-      SELECT_SETTING,
-      [key],
-    )) ?? [];
-    return rows[0]?.value ?? null;
-  } catch (error) {
-    logger.warn('[InstanceSettings] Failed to read setting', {
-      key,
-      error: getErrorMessage(error),
-    });
-    return null;
-  }
-}
-
 /**
- * {@link readSetting} for a caller that decides something on the answer: a read
- * that failed throws, and null means only that the key was never written.
+ * One key's stored text; null only when the key was never written.
+ *
+ * @throws RepositoryReadError when the row could not be read
  */
-async function readSettingOrThrow(key: string): Promise<string | null> {
-  const rows = (await rawQuery<Array<{ value: string }>>(
-    SELECT_SETTING,
-    [key],
-  )) ?? [];
+async function readSetting(key: string): Promise<string | null> {
+  const rows = await safeQuery(
+    async () => (await rawQuery<Array<{ value: string }>>(SELECT_SETTING, [key])) ?? [],
+    `Could not read the setting "${key}"`,
+    { collection: 'instance_settings', key },
+  );
   return rows[0]?.value ?? null;
 }
 
@@ -174,11 +163,24 @@ async function writeSetting(key: string, value: string): Promise<void> {
   if (classOfInstanceSettingKey(key) !== 'state') publishSettingsChanged([key]);
 }
 
+/** A stored text as its schema reads it; null when it is damaged. */
+function parseStoredSetting<T>(schema: z.ZodType<T>, raw: string): { value: T } | null {
+  try {
+    const parsed = schema.safeParse(JSON.parse(raw));
+    return parsed.success ? { value: parsed.data } : null;
+  } catch {
+    // Not JSON. The parser's message quotes the text, so it is not logged.
+    return null;
+  }
+}
+
 /**
- * Read a JSON-encoded setting and validate it against `schema`. Returns
- * `defaults` when the row has never been written, and — with a warning —
- * when the stored value fails to parse or validate, so a corrupted row
- * degrades to the documented default rather than taking the caller down.
+ * Read a JSON-encoded setting and validate it against `schema`. `defaults` is
+ * the answer only when the key was never written. A caller that may go on
+ * without the setting says so: `readOr(XSchema.parse({}), getX, 'why')`.
+ *
+ * @throws RepositoryReadError when the row could not be read
+ * @throws InvalidSettingError when the stored value does not parse or validate
  */
 async function readJsonSetting<T>(
   key: string,
@@ -186,45 +188,19 @@ async function readJsonSetting<T>(
   defaults: T,
 ): Promise<T> {
   const raw = await readSetting(key);
+  logger.debug('[InstanceSettings] Read a setting', { key, stored: raw !== null });
   if (raw === null) return defaults;
-  try {
-    return schema.parse(JSON.parse(raw));
-  } catch (error) {
-    logger.warn(`[InstanceSettings] ${key} failed to parse — using defaults`, {
-      error: getErrorMessage(error),
-    });
-    return defaults;
-  }
+  const parsed = parseStoredSetting(schema, raw);
+  if (parsed) return parsed.value;
+  const badFields = badFieldsOf(schema, defaults, raw);
+  throw loggedUnreadable(
+    new InvalidSettingError(key, raw.length, badFields),
+    '[InstanceSettings] A stored setting is damaged',
+    { key, storedLength: raw.length, badFields },
+  );
 }
 
-/**
- * {@link readJsonSetting} for a caller that decides something on the answer:
- * `defaults` only when the key was never written. A failed read throws, and so
- * does a stored value that does not parse or validate.
- */
-async function readJsonSettingOrThrow<T>(
-  key: string,
-  schema: z.ZodType<T>,
-  defaults: T,
-): Promise<T> {
-  let raw: string | null;
-  try {
-    raw = await readSettingOrThrow(key);
-  } catch (error) {
-    logger.error('[InstanceSettings] Failed to read a setting', { key, error: getErrorMessage(error) });
-    throw error;
-  }
-  logger.debug('[InstanceSettings] Read a setting strictly', { key, stored: raw !== null });
-  if (raw === null) return defaults;
-  try {
-    return schema.parse(JSON.parse(raw));
-  } catch (error) {
-    logger.error('[InstanceSettings] A required setting is damaged', { key, error: getErrorMessage(error) });
-    throw new Error(`The saved setting "${key}" is damaged and cannot be read`);
-  }
-}
-
-/** The settings that a route built by `createInstanceSettingHandlers` serves to its card. */
+/** The settings that have a card of their own. */
 interface EditableSettings {
   dataRetention: DataRetentionSettings;
   brahmaConsole: BrahmaConsoleSettings;
@@ -235,6 +211,11 @@ interface EditableSettings {
   chatParallelCalls: ChatParallelCallsSettings;
   webSearch: WebSearchSettings;
   characterLog: CharacterLogSettings;
+  memoryExtractionLimits: MemoryExtractionLimits;
+  memoryRecall: MemoryRecallSettings;
+  memoryConsolidation: MemoryConsolidationSettings;
+  memoryExtractionMode: MemoryExtractionModeSettings;
+  memoryMaintenance: MemoryMaintenanceSettings;
 }
 
 /** A setting as its card shows it. */
@@ -255,17 +236,11 @@ export async function readSettingForEdit<K extends keyof EditableSettings>(
 ): Promise<SettingForEdit<EditableSettings[K]>> {
   const schema = INSTANCE_SETTING_KEYS[key].schema as z.ZodType<EditableSettings[K]>;
   const defaults = INSTANCE_SETTING_KEYS[key].default as EditableSettings[K];
-  const raw = await readSettingOrThrow(key);
+  const raw = await readSetting(key);
   if (raw === null) return { value: structuredClone(defaults), damaged: false };
-  let stored: ReturnType<typeof schema.safeParse> | null;
-  try {
-    stored = schema.safeParse(JSON.parse(raw));
-  } catch {
-    // Not JSON. The parser's message quotes the text, so it is not logged.
-    stored = null;
-  }
-  logger.debug('[InstanceSettings] Read a setting for its card', { key, damaged: !stored?.success });
-  if (stored?.success) return { value: stored.data, damaged: false };
+  const stored = parseStoredSetting(schema, raw);
+  logger.debug('[InstanceSettings] Read a setting for its card', { key, damaged: stored === null });
+  if (stored) return { value: stored.value, damaged: false };
   return { value: salvageSetting(key, schema, defaults, raw), damaged: true };
 }
 
@@ -351,15 +326,24 @@ function changeJsonSetting<T extends object>(
 /**
  * Read the per-instance global background-job concurrency cap — the maximum
  * number of jobs of any type the dispatcher runs at once. Returns the
- * documented default (4) when the setting hasn't been written yet; clamped to
- * the supported 1–32 range. The dispatcher re-reads this each claim cycle, so a
- * change takes effect within ~2 s without a restart.
+ * documented default (4) when the setting hasn't been written yet, and when
+ * what is stored is no such number; clamped to the supported 1–32 range. The
+ * dispatcher re-reads this each claim cycle, so a change takes effect within
+ * ~2 s without a restart.
+ *
+ * @throws when the setting could not be read: the dispatcher keeps the cap it has
  */
 export async function getMaxConcurrentJobs(): Promise<number> {
   const raw = await readSetting(KEY_MAX_CONCURRENT_JOBS);
   if (raw === null) return DEFAULT_MAX_CONCURRENT_JOBS;
   const parsed = Math.floor(Number(raw));
-  if (!Number.isFinite(parsed) || parsed < 1) return DEFAULT_MAX_CONCURRENT_JOBS;
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    logger.warn('[InstanceSettings] The stored job cap is no number of jobs; using the default', {
+      key: KEY_MAX_CONCURRENT_JOBS,
+      storedLength: raw.length,
+    });
+    return DEFAULT_MAX_CONCURRENT_JOBS;
+  }
   return Math.max(1, Math.min(32, parsed));
 }
 
@@ -486,21 +470,12 @@ export async function setMemoryMaintenanceSettings(
 /**
  * Read the per-instance data-retention settings (the stale-chat window that
  * governs the daily maintenance sweep's cache collapse and image collapse).
- * Returns the documented default (30 days) when the setting hasn't been
- * written yet, and when it cannot be read: a sweep reads it with
- * {@link getDataRetentionSettingsOrThrow}.
+ * Returns the documented default (30 days) only when nothing was ever saved.
+ *
+ * @throws when the setting cannot be read or is damaged: the sweeps delete by it
  */
 export async function getDataRetentionSettings(): Promise<DataRetentionSettings> {
   return readJsonSetting(KEY_DATA_RETENTION, DataRetentionSettingsSchema, DEFAULT_DATA_RETENTION_SETTINGS);
-}
-
-/**
- * {@link getDataRetentionSettings} for a caller that deletes by the window: a
- * failed read and a damaged stored value throw. The default is the answer only
- * when nothing was ever saved.
- */
-export async function getDataRetentionSettingsOrThrow(): Promise<DataRetentionSettings> {
-  return readJsonSettingOrThrow(KEY_DATA_RETENTION, DataRetentionSettingsSchema, DEFAULT_DATA_RETENTION_SETTINGS);
 }
 
 /** Persist the data-retention settings; returns exactly what was stored. */
@@ -515,8 +490,9 @@ export async function setDataRetentionSettings(
  * how many days a Log line is kept, 0 = every line. Returns the default
  * (keep every line) when the setting hasn't been written yet. Read by the
  * daily cleanup scheduler (`runScheduledCleanup`), and by the cleanup job
- * (`LLM_LOG_CLEANUP`). A failed read or a damaged value also answers the
- * default, which deletes nothing.
+ * (`LLM_LOG_CLEANUP`).
+ *
+ * @throws when the setting cannot be read or is damaged: the clean-up then deletes nothing
  */
 export async function getCharacterLogSettings(): Promise<CharacterLogSettings> {
   const settings = await readJsonSetting(
@@ -713,7 +689,9 @@ export async function setTabooSettings(change: SettingChange<TabooSettings>): Pr
  * Read the Lantern Backgrounds mount-point id. The provisioning migration
  * writes this on first boot; runtime callers (the Lantern bridge) read it
  * to find where to land generated story backgrounds when no project context
- * is available.
+ * is available. Null only when it was never written.
+ *
+ * @throws when the setting could not be read
  */
 export async function getLanternBackgroundsMountPointId(): Promise<string | null> {
   return readSetting(KEY_LANTERN_BACKGROUNDS_MOUNT_POINT_ID);
@@ -725,6 +703,9 @@ export async function getLanternBackgroundsMountPointId(): Promise<string | null
  * this on first boot; runtime callers (the user-uploads bridge) read it to
  * find where to land project-less file uploads, image pastes, shell-tool
  * copies, capabilities reports, and restored project-less backup files.
+ * Null only when it was never written.
+ *
+ * @throws when the setting could not be read
  */
 export async function getUserUploadsMountPointId(): Promise<string | null> {
   return readSetting(KEY_USER_UPLOADS_MOUNT_POINT_ID);
@@ -735,15 +716,13 @@ export async function getUserUploadsMountPointId(): Promise<string | null> {
  * Read the Quilltap General mount-point id. The provisioning migration writes
  * this on first boot; runtime callers (`lib/scenarios/location.ts`)
  * read it to find the instance-wide store that houses general chat-starter
- * scenarios offered alongside project and character scenarios.
+ * scenarios offered alongside project and character scenarios. Null only when
+ * it was never written: "no General store" is never a failed read.
+ *
+ * @throws when the setting could not be read
  */
 export async function getGeneralMountPointId(): Promise<string | null> {
   return readSetting(KEY_GENERAL_MOUNT_POINT_ID);
-}
-
-/** {@link getGeneralMountPointId}, throwing when the setting could not be read. */
-export async function getGeneralMountPointIdOrThrow(): Promise<string | null> {
-  return readSettingOrThrow(KEY_GENERAL_MOUNT_POINT_ID);
 }
 
 /**
@@ -753,7 +732,7 @@ export async function getGeneralMountPointIdOrThrow(): Promise<string | null> {
  * for a restore, which writes a backup's zone only where there is no row.
  */
 export async function getStoredTimeZoneOrThrow(): Promise<{ timeZone: string | null } | null> {
-  const value = await readSettingOrThrow('timezone');
+  const value = await readSetting('timezone');
   if (value === null) return null;
   return { timeZone: assembleInstanceSettings([{ key: 'timezone', value }]).timezone ?? null };
 }
@@ -770,7 +749,7 @@ export type BuiltInStorePointerKey =
  * @throws when the setting could not be read
  */
 export async function getBuiltInStoreIdOrThrow(key: BuiltInStorePointerKey): Promise<string | null> {
-  return readSettingOrThrow(key);
+  return readSetting(key);
 }
 
 /**
@@ -800,6 +779,8 @@ export async function setBuiltInStorePointer(key: BuiltInStorePointerKey, storeI
  * persists this timestamp here instead and reads it back at boot to decide
  * whether to skip the dev-restart-friendly startup tick. Instance-scoped and
  * internal: not user-facing, not part of any `.qtap`/SillyTavern export.
+ *
+ * @throws when the setting could not be read
  */
 export async function getLastMaintenanceSweepAt(): Promise<Date | null> {
   const raw = await readSetting(KEY_LAST_MAINTENANCE_SWEEP_AT);
@@ -822,6 +803,8 @@ export async function setLastMaintenanceSweepAt(when: Date = new Date()): Promis
  * has finished: true once a full pass found nothing left to file or rewrite.
  * A stored value the key's schema refuses reads as not finished, so the step
  * runs again rather than being skipped on a guess.
+ *
+ * @throws when the marker could not be read
  */
 export async function isFileReferenceRetargetDone(): Promise<boolean> {
   const raw = await readSetting(KEY_FILE_REFERENCE_RETARGET);
@@ -854,6 +837,8 @@ export async function markFileReferenceRetargetDone(): Promise<void> {
  * row (so a file the user deletes after it was recovered stays deleted), and
  * `drop-files-table-v1` no longer waits on one. A stored value the key's
  * schema refuses reads as not done.
+ *
+ * @throws when the marker could not be read
  */
 export async function isFileReferenceSweepArchiveDone(): Promise<boolean> {
   const raw = await readSetting(KEY_FILE_REFERENCE_SWEEP_ARCHIVE);
@@ -886,6 +871,8 @@ export async function markFileReferenceSweepArchiveDone(): Promise<void> {
  * each other's tabs (#663). Minted on the first read in the parent and kept;
  * the job child and a failed write answer null (the browser then uses the
  * unscoped key, as before).
+ *
+ * @throws when the setting could not be read; none is minted then
  */
 export async function getOrCreateWorkspaceScopeId(): Promise<string | null> {
   const existing = await readSetting(KEY_WORKSPACE_SCOPE_ID);
@@ -908,8 +895,10 @@ export async function getOrCreateWorkspaceScopeId(): Promise<string | null> {
 
 /**
  * The files the consoles' composers uploaded that the daily maintenance has
- * not settled yet, by link id (#1055). An unreadable ledger reads as empty:
- * a file with no mark is never swept.
+ * not settled yet, by link id (#1055).
+ *
+ * @throws when the ledger cannot be read or is damaged: the sweep then does
+ *   nothing. The next upload mends a damaged one (`patchJsonSetting`)
  */
 export async function getConsoleUploads(): Promise<ConsoleUploads> {
   return readJsonSetting(KEY_CONSOLE_UPLOADS, ConsoleUploadsSchema, {});
@@ -947,9 +936,11 @@ export async function forgetConsoleUploads(linkIds: readonly string[]): Promise<
 
 /**
  * Read the version guard's tripwire (`highest_app_version`): the highest
- * Quilltap version that has opened this database, or null when never written
- * or unreadable. Written by `lib/startup/version-guard.ts`, which runs before
- * the backend exists; read here for the Almanack.
+ * Quilltap version that has opened this database, or null when never written.
+ * Written by `lib/startup/version-guard.ts`, which runs before the backend
+ * exists; read here for the Almanack.
+ *
+ * @throws when the setting could not be read
  */
 export async function getHighestAppVersion(): Promise<string | null> {
   const version = await readSetting(KEY_HIGHEST_APP_VERSION);
@@ -966,30 +957,26 @@ export async function getHighestAppVersion(): Promise<string | null> {
  * does not name never do. The export writer, its entity picker and the
  * System Tools picker all list from here.
  *
- * Returns [] when the table is missing (very old databases predating the
- * instance_settings provisioning migration), matching `dumpInstanceSettings`
- * in the backup service.
+ * @throws when the table cannot be read: an export of nothing would pass for
+ *   an instance with nothing to export
  */
 export async function listPortableInstanceSettings(): Promise<
   Array<{ key: string; value: string }>
 > {
-  try {
-    const rows =
+  const rows = await safeQuery(
+    async () =>
       (await rawQuery<Array<{ key: string; value: string }>>(
         'SELECT "key", "value" FROM "instance_settings" ORDER BY "key"',
-      )) ?? [];
-    const portable = rows.filter((row) => isPortableInstanceSettingKey(row.key));
-    logger.debug('[InstanceSettings] Listed the portable instance settings', {
-      stored: rows.length,
-      portable: portable.length,
-    });
-    return portable;
-  } catch (error) {
-    logger.warn('[InstanceSettings] Failed to list settings for export', {
-      error: getErrorMessage(error),
-    });
-    return [];
-  }
+      )) ?? [],
+    'Could not list the settings for an export',
+    { collection: 'instance_settings' },
+  );
+  const portable = rows.filter((row) => isPortableInstanceSettingKey(row.key));
+  logger.debug('[InstanceSettings] Listed the portable instance settings', {
+    stored: rows.length,
+    portable: portable.length,
+  });
+  return portable;
 }
 
 /**
@@ -1186,6 +1173,7 @@ export {
   classOfInstanceSettingKey,
   defaultInstanceSettings,
 } from './keys';
+export { InvalidSettingError } from './errors';
 export { isPortableInstanceSettingKey } from './portable';
 export type {
   ConsoleUploadEntry,

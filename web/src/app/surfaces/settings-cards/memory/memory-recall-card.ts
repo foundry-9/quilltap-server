@@ -6,6 +6,7 @@ import { type MemoryRecallSettings } from '@/lib/schemas/settings.types';
 
 import { BoxedToggle } from '../shared/boxed-toggle';
 import { CONTROLLED } from '../shared/controlled';
+import { DamagedSettingNotice } from '../shared/damaged-setting-notice';
 import { fieldId } from '../shared/field-id';
 import { injectMemorySettingsDocument } from './memory-settings-document';
 
@@ -32,16 +33,22 @@ const SCOPE_POLICIES: readonly { value: MemoryRecallSettings['scopePolicy']; lab
 @Component({
   selector: 'qt-memory-recall-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BoxedToggle, CONTROLLED],
+  imports: [BoxedToggle, CONTROLLED, DamagedSettingNotice],
   host: { class: 'block' },
   template: `
     @if (recall.loading()) {
       <p class="qt-text-small qt-text-muted">Loading recall settings&hellip;</p>
+    } @else if (!recall.ready()) {
+      <p class="qt-text-small qt-text-destructive">{{ recall.error() }}</p>
     } @else {
       <div class="space-y-4">
         <p class="qt-text-small qt-text-muted">
           When a character files away something true only inside a particular project or story, that memory shouldn&rsquo;t come wandering into an unrelated conversation. This setting decides what becomes of such a memory when it tries to surface in a chat belonging to a different project.
         </p>
+
+        @if (recall.damaged()) {
+          <qt-damaged-setting-notice [saving]="recall.saving()" (save)="recall.saveAsShown()">Until then, characters recall by the default settings, no new memories are taken down, and the maintenance rounds stand idle.</qt-damaged-setting-notice>
+        }
 
         <div>
           <label class="qt-text-label block mb-2" [attr.for]="id">Cross-project memories:</label>

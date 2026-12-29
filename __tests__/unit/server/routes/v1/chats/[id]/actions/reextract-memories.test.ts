@@ -17,6 +17,10 @@ jest.mock('@/lib/logger', () => {
   return { logger };
 });
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('../../../../../../../helpers/memory-setting-getters').memorySettingGetters(),
+}));
+
 jest.mock('@/lib/background-jobs', () => ({
   enqueueMemoryExtractionBatch: jest.fn(),
   enqueueMemoryRegenerateChat: jest.fn(async () => 'job-1'),
@@ -45,6 +49,7 @@ import { enqueueMemoryRegenerateChat, ensureProcessorRunning } from '@/lib/backg
 import { resolveChatExtractionProfileId } from '@/lib/memory/extraction';
 import { loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript';
 import { retireChatMemories } from '@/lib/memory/retire';
+import { damageMemorySetting, MEMORY_SETTING_NAMES } from '../../../../../../../helpers/memory-setting-getters';
 
 const enqueueRegenerate = enqueueMemoryRegenerateChat as jest.Mock;
 const resolveProfile = resolveChatExtractionProfileId as jest.Mock;
@@ -88,6 +93,18 @@ describe('reextract-memories', () => {
     expect(res.status).toBe(400);
     expect(enqueueRegenerate).not.toHaveBeenCalled();
     expect(retire).not.toHaveBeenCalled();
+  });
+
+  it.each(MEMORY_SETTING_NAMES)('refuses with 409 and queues nothing while %s is damaged (S1.P14)', async (setting) => {
+    resolveProfile.mockResolvedValue(PROFILE_ID);
+    loadMessages.mockResolvedValue(MESSAGES);
+    damageMemorySetting(setting);
+
+    const res = await handleReextractMemories(req, CHAT_ID, chat, ctx);
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain('Context & Memory');
+    expect(enqueueRegenerate).not.toHaveBeenCalled();
   });
 
   it('queues one wipe-and-rebuild job with the resolved profile', async () => {

@@ -16,12 +16,14 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
 const mockLenientSettings = jest.fn()
 const mockStrictSettings = jest.fn()
 jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('../../helpers/memory-setting-getters').memorySettingGetters(),
   getInstanceSettings: () => mockLenientSettings(),
   getInstanceSettingsOrThrow: () => mockStrictSettings(),
 }))
 
 import { UNFINISHED } from '@/lib/schemas/job-status-sets'
 import { defaultInstanceSettings } from '@/lib/instance-settings/keys'
+import { damageMemorySetting, MEMORY_SETTING_NAMES } from '../../helpers/memory-setting-getters'
 import { POST } from '@/server/routes/v1/memories/route'
 
 const profile = (id: string, over: Record<string, unknown> = {}) =>
@@ -78,6 +80,15 @@ it('clears nothing when the settings that choose the profile cannot be read', as
   expect(steps).toEqual([])
   expect(mockEnqueueSweep).not.toHaveBeenCalled()
   expect(res.status).toBe(500)
+})
+
+// Every job of the sweep reads the five together, so any one of them stops it.
+it.each(MEMORY_SETTING_NAMES)('refuses, clearing nothing, while %s is damaged, and names the cards', async (setting) => {
+  damageMemorySetting(setting)
+  const res = await press()
+  expect(steps).toEqual([])
+  expect(res.status).toBe(409)
+  expect((await res.json()).error).toContain('Context & Memory')
 })
 
 it('clears the earlier jobs, a closed scene\'s excepted, and then enqueues the sweep', async () => {

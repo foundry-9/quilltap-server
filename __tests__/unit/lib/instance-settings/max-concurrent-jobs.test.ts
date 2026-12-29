@@ -21,6 +21,7 @@ jest.mock('@/lib/database/manager', () => ({
 
 import { rawQuery } from '@/lib/database/manager'
 import { getMaxConcurrentJobs, setMaxConcurrentJobs } from '@/lib/instance-settings'
+import { sqliteError } from '../../../helpers/sqlite-fault'
 
 const mockRawQuery = jest.mocked(rawQuery)
 
@@ -55,9 +56,9 @@ describe('maxConcurrentJobs instance setting', () => {
       await expect(getMaxConcurrentJobs()).resolves.toBe(4)
     })
 
-    it('returns the default when the read throws', async () => {
-      mockRawQuery.mockRejectedValue(new Error('db down'))
-      await expect(getMaxConcurrentJobs()).resolves.toBe(4)
+    it('rejects when the read fails, so the dispatcher keeps the cap it has', async () => {
+      mockRawQuery.mockRejectedValue(sqliteError('SQLITE_BUSY'))
+      await expect(getMaxConcurrentJobs()).rejects.toMatchObject({ code: 'READ_FAILED' })
     })
   })
 

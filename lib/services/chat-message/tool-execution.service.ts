@@ -16,7 +16,9 @@ import { encodeStatusEvent, safeEnqueue } from './streaming.service'
 import { encodeFrame } from '@/lib/chat/stream-frames'
 import { planToolCallSteps } from '@/lib/tools/parallel-calls'
 import { unreadableCallMessage, type UnreadableCallForm } from '@/lib/tools/unreadable-call'
+import { readOr } from '@/lib/database/repositories/read-or'
 import { getChatParallelCallsSettings } from '@/lib/instance-settings'
+import { ChatParallelCallsSettingsSchema } from '@/lib/schemas/settings.types'
 import { mapLimited } from '@/lib/utils/map-limited'
 import { getErrorMessage } from '@/lib/error-utils'
 
@@ -172,7 +174,7 @@ export async function processToolCalls(
   })
   // The cap is read once per response, and only when something could use it.
   const limit = steps.some(step => step.parallel)
-    ? (await getChatParallelCallsSettings()).maxParallelCalls
+    ? (await readOr(ChatParallelCallsSettingsSchema.parse({}), getChatParallelCallsSettings, 'the tool calls run at the default number at once')).maxParallelCalls
     : 1
 
   const outcomes = new Array<ToolCallOutcome | undefined>(toolCalls.length)

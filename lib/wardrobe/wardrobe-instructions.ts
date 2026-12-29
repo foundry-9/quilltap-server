@@ -16,6 +16,7 @@
 import { logger } from '@/lib/logger';
 import { readVaultFile } from '@/lib/characters/vault/readers';
 import { CHARACTER_WARDROBE_FOLDER, WARDROBE_INSTRUCTIONS_PATH } from '@/lib/mount-index/character-vault';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import {
   writeDatabaseDocument,
@@ -58,7 +59,11 @@ export async function resolveWardrobeInstructions(opts: {
     participantMountPointIds: [],
     groupMountPointIds: [...opts.groupMountPointIds],
     projectMountPointIds: [...opts.projectMountPointIds],
-    globalMountPointId: await getGeneralMountPointId(),
+    globalMountPointId: await readOr(
+      null,
+      getGeneralMountPointId,
+      'the nearer dressing instructions are used without the general ones',
+    ),
   }).map(({ tier, mountPointId }) => ({
     tier: (tier === 'global' ? 'general' : tier) as WardrobeInstructionsTier,
     mountPointId,

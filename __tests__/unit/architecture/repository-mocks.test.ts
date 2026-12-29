@@ -54,6 +54,8 @@ const UNDER_TEST = 'the subject is the repository itself, on primitives that the
 
 /** A failure on what looks like a read and is none of the container's: file, target, how many, and why. */
 const UNTRACED_ALLOWED: Readonly<Record<string, readonly [count: number, why: string]>> = {
+  '__tests__/helpers/memory-setting-getters.ts: instanceSettings[getter]':
+    [1, 'a reader of lib/instance-settings, which is not in the container'],
   "__tests__/integration/lib/background-jobs/blob-write-over-pending-change.integration.test.ts: jest.spyOn(DocMountFileLinksRepository.prototype as never, 'queryJoined' as never)":
     [1, 'the real repository on a real database, whose own query fails for the length of one host call'],
   "__tests__/unit/lib/database/repositories/chat-documents-realtime-hints.test.ts: jest.spyOn(repo, 'findById')": [1, UNDER_TEST],

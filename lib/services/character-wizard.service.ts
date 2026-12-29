@@ -22,7 +22,9 @@ import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { sendLoggedLLMMessage } from '@/lib/llm/logged-send';
 import { extractFileContent } from '@/lib/services/file-content-extractor';
 import { logger } from '@/lib/logger';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
+import { CharacterGenerationSettingsSchema } from '@/lib/schemas/settings.types';
 import { mapLimited } from '@/lib/utils/map-limited';
 import { parseLLMJson } from '@/lib/llm/llm-json';
 import { isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason';
@@ -1180,7 +1182,11 @@ export async function runCharacterWizardStreaming(
         profileParams(primaryProfile),
         primaryProfile.id
       );
-    const { maxParallelCalls } = await getCharacterGenerationSettings();
+    const { maxParallelCalls } = await readOr(
+      CharacterGenerationSettingsSchema.parse({}),
+      getCharacterGenerationSettings,
+      'the run goes on at the default number of calls at once',
+    );
     await generateWizardFields(
       request.fieldsToGenerate,
       callField,

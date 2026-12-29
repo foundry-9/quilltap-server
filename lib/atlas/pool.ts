@@ -19,11 +19,10 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { castGroupMounts, groupMountsFor, groupOriginMap } from '@/lib/mount-index/reach';
 import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool';
 import { readAtlasRecords } from '@/lib/atlas/vault-readers';
-import { readTiers, shadowLayers, type TierSpec, type UnreadMount } from '@/lib/mount-index/item-tiers';
+import { generalTierMounts, readTiers, shadowLayers, type TierSpec, type UnreadMount } from '@/lib/mount-index/item-tiers';
 import { foldItemName } from '@/lib/mount-index/item-rules';
 import { GENERAL_ATLAS_ORIGIN, type AtlasLocation } from '@/lib/atlas/location';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
@@ -129,11 +128,11 @@ export async function loadAtlasPool(
 ): Promise<AtlasPool> {
   const { characterId } = opts;
   const projectId = opts.projectId ?? null;
-  const [own, groups, projectMounts, generalMountPointId, projectTag] = await Promise.all([
+  const [own, groups, projectMounts, generalTier, projectTag] = await Promise.all([
     ownTierOf(repos, characterId),
     groupMountsFor(characterId),
     resolveProjectMountPointIds(projectId),
-    getGeneralMountPointId(),
+    generalTierMounts('atlas'),
     projectOrigin(repos, projectId),
   ]);
   const groupOrigins = groupOriginMap(groups);
@@ -142,14 +141,14 @@ export async function loadAtlasPool(
     atlasTier(own ? [own.mountPointId] : [], () => (own as { origin: AtlasOrigin }).origin, open),
     atlasTier(Array.from(groupOrigins.keys()), (mp) => groupOrigins.get(mp) as AtlasOrigin, open),
     atlasTier(projectMounts.filter((mp) => mp !== own?.mountPointId), () => projectTag, open),
-    atlasTier(generalMountPointId ? [generalMountPointId] : [], () => GENERAL_ATLAS_ORIGIN, open),
+    atlasTier(generalTier.mountPointIds, () => GENERAL_ATLAS_ORIGIN, open),
   ]);
   const [ownLayer, groupLayer, projectLayer, generalLayer] = read.layers;
-  const pool = shadowAtlasLayers(read.layers, read.unread);
+  const pool = shadowAtlasLayers(read.layers, [...read.unread, ...generalTier.unread]);
   logger.debug('[AtlasPool] Loaded atlas pool', {
     characterId,
     projectId,
-    tiersRead: { own: !!own, groups: groupOrigins.size, project: projectMounts.length, general: !!generalMountPointId },
+    tiersRead: { own: !!own, groups: groupOrigins.size, project: projectMounts.length, general: generalTier.mountPointIds.length > 0 },
     ownCount: ownLayer.length,
     groupCount: groupLayer.length,
     projectCount: projectLayer.length,
@@ -204,10 +203,10 @@ export async function loadAtlasViewFor(
   const owns = await Promise.all(opts.characterIds.map((id) => ownTierOf(repos, id)));
   const ownTiers = owns.filter((own): own is { mountPointId: string; origin: AtlasOrigin } => own !== null);
   const ownMounts = new Set(ownTiers.map((own) => own.mountPointId));
-  const [groupMounts, projectMounts, generalMountPointId, projectTag, groupsByCharacter] = await Promise.all([
+  const [groupMounts, projectMounts, generalTier, projectTag, groupsByCharacter] = await Promise.all([
     opts.characterIds.length > 0 ? castGroupMounts(opts.characterIds) : Promise.resolve([] as string[]),
     resolveProjectMountPointIds(projectId),
-    getGeneralMountPointId(),
+    generalTierMounts('atlas'),
     projectOrigin(repos, projectId),
     Promise.all(opts.characterIds.map((id) => groupMountsFor(id))),
   ]);
@@ -218,9 +217,9 @@ export async function loadAtlasViewFor(
     ...ownTiers.map((own) => atlasTier([own.mountPointId], () => own.origin)),
     atlasTier(groupOnly, (mp) => groupOrigins.get(mp) ?? { scope: 'group', id: null, name: 'Group' }),
     atlasTier(projectOnly, () => projectTag),
-    atlasTier(generalMountPointId ? [generalMountPointId] : [], () => GENERAL_ATLAS_ORIGIN),
+    atlasTier(generalTier.mountPointIds, () => GENERAL_ATLAS_ORIGIN),
   ]);
-  const view = shadowAtlasLayers(read.layers, read.unread);
+  const view = shadowAtlasLayers(read.layers, [...read.unread, ...generalTier.unread]);
   logger.debug('[AtlasPool] Loaded cast atlas view', {
     chatId: opts.chatId ?? null,
     projectId,
@@ -250,21 +249,21 @@ export async function loadAtlasPoolForLocation(
     records.filter((r) => !r.archivedAt).map((r) => ({ ...r, origin, mountPointId }));
   if (location.characterId) {
     const groups = groupOriginMap(await groupMountsFor(location.characterId));
-    const generalMountPointId = await getGeneralMountPointId();
+    const generalTier = await generalTierMounts('atlas');
     const [own, shared] = await Promise.all([
       location.readEntries(false).then((records) => tag(records, location.origin, location.mountPointId)),
       readTiers('atlas', [
         atlasTier(Array.from(groups.keys()), (mp) => groups.get(mp) as AtlasOrigin),
-        atlasTier(generalMountPointId ? [generalMountPointId] : [], () => GENERAL_ATLAS_ORIGIN),
+        atlasTier(generalTier.mountPointIds, () => GENERAL_ATLAS_ORIGIN),
       ]),
     ]);
     return [own, ...shared.layers].flat().filter((entry) => !entry.archivedAt);
   }
   const own = tag(await location.readEntries(false), location.origin, location.mountPointId);
   if (location.scope === 'general') return own;
-  const generalMountPointId = await getGeneralMountPointId();
+  const generalTier = await generalTierMounts('atlas');
   const general = (
-    await readTiers('atlas', [atlasTier(generalMountPointId ? [generalMountPointId] : [], () => GENERAL_ATLAS_ORIGIN)])
+    await readTiers('atlas', [atlasTier(generalTier.mountPointIds, () => GENERAL_ATLAS_ORIGIN)])
   ).layers[0];
   return [...own, ...general.filter((entry) => !entry.archivedAt)];
 }

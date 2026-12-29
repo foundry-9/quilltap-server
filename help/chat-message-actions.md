@@ -77,6 +77,8 @@ There is one more exception. Memories drawn from a longer stretch and saved befo
 
 If no connection profile is available to draw new memories with, the notice says so and the old memories stay as written.
 
+If Quilltap says **Saved, but the memories could not be regenerated**, your edit is saved. One possible cause is a damaged memory setting: a card under **Context & Memory** in Settings then says so, and the old memories stay (see [Memory Maintenance](memory-maintenance.md)).
+
 ## Delete a message
 
 1. Click the **trash** icon under the message.

@@ -91,6 +91,7 @@ import { applyAutoTitle } from '@/lib/chat/auto-title'
 import { buildExtractionContext, runFoldPass } from '@/lib/memory/extraction'
 import { createContextSummaryEvent } from '@/lib/services/system-events.service'
 import { getChatParallelCallsSettings } from '@/lib/instance-settings'
+import { readError } from '@/__tests__/helpers/sqlite-fault'
 
 const mockRepos = getRepositories as jest.Mock
 const mockFold = foldChatSummary as jest.Mock
@@ -208,6 +209,13 @@ describe('the work after a summary fold runs together', () => {
     expect(gate.limit).toBe(2)
     // Both passes run on the one context that holds that gate.
     expect(mockPass.mock.calls[0][0]).toBe(mockPass.mock.calls[1][0])
+  })
+
+  it('runs both passes when the setting cannot be read: the summary is written by then (S1.P14)', async () => {
+    mockSettings.mockRejectedValue(readError('instance_settings'))
+    await generateContextSummary(options())
+    expect(mockPass).toHaveBeenCalledTimes(2)
+    expect(mockContext.mock.calls[0][2].modelCalls.limit).toBe(4)
   })
 
   /** A pass (mocked whole here) that makes one model call through the context's gate. */

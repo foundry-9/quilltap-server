@@ -45,24 +45,14 @@ describe('brahmaConsole instance setting', () => {
       await expect(getBrahmaConsoleSettings()).resolves.toEqual({ maxAgentTurns: 120 })
     })
 
-    it('falls back to defaults on unparseable JSON', async () => {
-      mockRawQuery.mockResolvedValue([{ value: 'not json' }] as never)
-      await expect(getBrahmaConsoleSettings()).resolves.toEqual({ maxAgentTurns: 10 })
-    })
-
     it('returns a stored budget above the old 200 cap', async () => {
       mockRawQuery.mockResolvedValue([{ value: JSON.stringify({ maxAgentTurns: 1000 }) }] as never)
       await expect(getBrahmaConsoleSettings()).resolves.toEqual({ maxAgentTurns: 1000 })
     })
 
-    it('falls back to defaults on out-of-range values', async () => {
+    it('rejects an out-of-range stored value', async () => {
       mockRawQuery.mockResolvedValue([{ value: JSON.stringify({ maxAgentTurns: 0 }) }] as never)
-      await expect(getBrahmaConsoleSettings()).resolves.toEqual({ maxAgentTurns: 10 })
-    })
-
-    it('returns defaults when the read throws', async () => {
-      mockRawQuery.mockRejectedValue(new Error('db down'))
-      await expect(getBrahmaConsoleSettings()).resolves.toEqual({ maxAgentTurns: 10 })
+      await expect(getBrahmaConsoleSettings()).rejects.toMatchObject({ code: 'INVALID_ROW', id: 'brahmaConsole' })
     })
   })
 

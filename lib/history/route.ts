@@ -12,13 +12,14 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory'
-import { getInstanceSettings, getHistorySettings } from '@/lib/instance-settings'
+import { InvalidSettingError, getInstanceSettings, getHistorySettings } from '@/lib/instance-settings'
 import { selectionFromProfile, resolveUncensoredCheapLLMSelection, type CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { resolveMaxTokens } from '@/lib/llm/model-context-data'
 import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { pickExtractionConnectionProfileId } from '@/lib/memory/extraction/context'
 import type { UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks/types'
+import type { HistorySettings } from '@/lib/schemas/settings.types'
 import type { ChatMetadata, ConnectionProfile } from '@/lib/schemas/types'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -30,10 +31,39 @@ export interface HistoryRoute {
   profile: ConnectionProfile
 }
 
+/** The saved Running Histories setting is damaged, so nobody can say which model drafts. Nothing was drafted. */
+export class HistorySettingsDamagedError extends Error {
+  constructor() {
+    super(
+      'The saved Running Histories settings are damaged, so Quilltap cannot tell which model should draft. '
+      + 'Open the Running Histories card under Context & Memory in Settings, enter one of its numbers again to save it, and check the drafting profile.',
+    )
+    this.name = 'HistorySettingsDamagedError'
+  }
+}
+
+/**
+ * The running-history settings for a draft. No default stands in for them:
+ * `profileId` may name a model on the operator's own machine, and the default
+ * would send the chat to another.
+ *
+ * @throws HistorySettingsDamagedError when the stored value is damaged
+ * @throws RepositoryReadError when it cannot be read
+ */
+export async function readDraftingSettings(): Promise<HistorySettings> {
+  try {
+    return await getHistorySettings()
+  } catch (error) {
+    if (!(error instanceof InvalidSettingError)) throw error
+    logger.warn('[History] The running-history settings are damaged; nothing is drafted', { badFields: error.issues })
+    throw new HistorySettingsDamagedError()
+  }
+}
+
 /** The connection profile that drafts for a chat, or null when none can. */
 export async function resolveHistoryProfile(chat: ChatMetadata | null): Promise<ConnectionProfile | null> {
   const repos = getRepositories()
-  const settings = await getHistorySettings()
+  const settings = await readDraftingSettings()
   if (settings.profileId) {
     const chosen = await repos.connections.findById(settings.profileId)
     if (chosen) return chosen

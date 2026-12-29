@@ -28,6 +28,8 @@ const DAMAGED = [
 let stored: Map<string, string>;
 /** How many of the next reads of the preferences fail. */
 let failures: number;
+/** A key whose own read fails. */
+let unreadableKey: string | null;
 const llmLogs = { cleanupOldLogs: jest.fn() };
 const logEntries = { cleanupOldEntries: jest.fn() };
 
@@ -45,6 +47,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   stored = new Map([[SETTING, YEAR]]);
   failures = 0;
+  unreadableKey = null;
   jest.mocked(enqueueLLMLogCleanup).mockResolvedValue('job-cleanup');
   jest.mocked(getRepositories).mockReturnValue({ llmLogs, logEntries } as never);
   jest.mocked(rawQuery).mockImplementation((async (sql: string, params: string[] = []) => {
@@ -55,6 +58,7 @@ beforeEach(() => {
       }
       return [...stored].map(([key, value]) => ({ key, value }));
     }
+    if (params[0] === unreadableKey) throw sqliteError('SQLITE_BUSY');
     const value = stored.get(params[0]);
     return value === undefined ? [] : [{ value }];
   }) as never);
@@ -88,6 +92,29 @@ describe('the scheduler', () => {
     await runScheduledCleanup();
     await runQueued();
     expect(llmLogs.cleanupOldLogs).toHaveBeenCalledWith(30);
+  });
+});
+
+// The Log's own window: its default deletes nothing, but the LLM logs must not
+// go on alone while the clean-up reports success (S1.P14).
+describe.each([
+  ['cannot be read', null],
+  ['is damaged', '{"retentionDays":"a while"}'],
+])('the characters\' Log window %s', (_what, value) => {
+  beforeEach(() => {
+    if (value === null) unreadableKey = 'characterLog';
+    else stored.set('characterLog', value);
+  });
+
+  it('queues nothing', async () => {
+    await expect(runScheduledCleanup()).rejects.toMatchObject({ unreadable: true });
+    expect(enqueueLLMLogCleanup).not.toHaveBeenCalled();
+  });
+
+  it('fails the job, which deletes nothing', async () => {
+    await expect(handleLLMLogCleanup(job({}))).rejects.toMatchObject({ unreadable: true });
+    expect(llmLogs.cleanupOldLogs).not.toHaveBeenCalled();
+    expect(logEntries.cleanupOldEntries).not.toHaveBeenCalled();
   });
 });
 

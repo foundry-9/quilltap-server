@@ -18,7 +18,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getGeneralMountPointId, getGeneralMountPointIdOrThrow } from '@/lib/instance-settings';
+import { getGeneralMountPointId } from '@/lib/instance-settings';
 // The store modules below reach the repositories through the locator, which
 // needs the factory loaded wherever this module is.
 import '@/lib/repositories/factory';
@@ -86,7 +86,7 @@ export async function readGeneralState(): Promise<Record<string, unknown>> {
 export async function readGeneralStateTier(): Promise<GeneralStateTier> {
   let mountPointId: string | null;
   try {
-    mountPointId = await getGeneralMountPointIdOrThrow();
+    mountPointId = await getGeneralMountPointId();
   } catch (error) {
     logger.warn("[GeneralState] The General store's id could not be read; defaulting to {}", {
       error: getErrorMessage(error),
@@ -136,7 +136,7 @@ export async function readGeneralStateTier(): Promise<GeneralStateTier> {
  * "fine".
  */
 export async function readGeneralStateUnreadable(): Promise<UnreadableStateJson | null> {
-  const mountPointId = await getGeneralMountPointIdOrThrow();
+  const mountPointId = await getGeneralMountPointId();
   if (!mountPointId) return null;
   const content = await readDatabaseDocumentIfExists(mountPointId, GENERAL_STATE_JSON_PATH);
   const unreadable = findUnreadableStateJson(content);
@@ -161,7 +161,7 @@ export async function readGeneralStateForEditor(): Promise<{
   unreadable: UnreadableStateJson | null;
 }> {
   return withStrictRepositoryFailures(async () => {
-    const mountPointId = await getGeneralMountPointIdOrThrow();
+    const mountPointId = await getGeneralMountPointId();
     const content = mountPointId
       ? await readDatabaseDocumentIfExists(mountPointId, GENERAL_STATE_JSON_PATH)
       : null;
@@ -184,7 +184,7 @@ export async function readGeneralStateForEditor(): Promise<{
  * path (#1033).
  */
 export async function writeGeneralState(state: Record<string, unknown>): Promise<void> {
-  const mountPointId = await getGeneralMountPointIdOrThrow();
+  const mountPointId = await getGeneralMountPointId();
   if (!mountPointId) {
     throw new Error('Quilltap General mount has not been provisioned yet');
   }

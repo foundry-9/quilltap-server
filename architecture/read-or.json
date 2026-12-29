@@ -1,6 +1,22 @@
 {
   "$comment": "How many readOr calls (lib/database/repositories/read-or.ts) each file makes: reads whose failure the caller shows as an empty answer. Read by __tests__/unit/lib/database/read-or-chokepoint.test.ts. A new call raises its file's number here, so it shows in the diff.",
   "calls": {
-    "lib/services/chat-enrichment.service.ts": 2
+    "lib/chat/context-summary.ts": 1,
+    "lib/chat/context/standing-facts.ts": 1,
+    "lib/chat/context/turn-recall.ts": 1,
+    "lib/history/manage.ts": 1,
+    "lib/image-gen/aesthetic.ts": 1,
+    "lib/memory/extraction/context.ts": 1,
+    "lib/services/ai-import.service.ts": 1,
+    "lib/services/character-optimizer.service.ts": 1,
+    "lib/services/character-wizard.service.ts": 1,
+    "lib/services/chat-enrichment.service.ts": 2,
+    "lib/services/chat-message/pre-compute.service.ts": 1,
+    "lib/services/chat-message/tool-execution.service.ts": 1,
+    "lib/tools/almanack/phase1-premises.ts": 1,
+    "lib/tools/almanack/phase3-ledgers.ts": 1,
+    "lib/tools/almanack/phase4-scriptorium.ts": 1,
+    "lib/wardrobe/wardrobe-instructions.ts": 1,
+    "server/routes/v1/session/route.ts": 1
   }
 }

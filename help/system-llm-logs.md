@@ -83,7 +83,7 @@ Open **Settings**, choose **Data & Maintenance**, and open the **LLM Logging** c
 - **Enable Logging**. On by default. When it is off, nothing new is recorded and the Inspector button disappears. An [autonomous room](autonomous-rooms.md) with a token or spending limit, and every autonomous room while a daily token budget is set, pauses until logging is on again, because those limits are counted from the logs.
 - **Keep LLM logs for**. 30 days by default, and greyed out while logging is off. LLM logs older than this are deleted automatically. Enter 0 to keep them forever, or any number up to 365 (higher numbers are set to 365). The value is saved when you leave the field or press Enter. An empty or non-numeric entry is ignored and the old value returns.
 
-The automatic cleanup of LLM logs runs only while logging is on and **Keep LLM logs for** is above 0. It uses the number that is saved when it runs. If your logging settings cannot be read or are damaged, nothing is deleted, from the LLM logs or from the Log, and Quilltap tries again the next day.
+The automatic cleanup of LLM logs runs only while logging is on and **Keep LLM logs for** is above 0. It uses the number that is saved when it runs. If your logging settings, or the setting for how long the Log keeps its lines, cannot be read or are damaged, nothing is deleted, from the LLM logs or from the Log, and Quilltap tries again the next day.
 
 This setting does not apply to [the Log](the-log.md), the characters' shared book, even though it is kept in the same database file. The Log has its own setting, **Keep Log lines for** on **The Log** card in the **Context & Memory** group, and keeps every line by default.
 

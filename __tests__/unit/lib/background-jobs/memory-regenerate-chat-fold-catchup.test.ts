@@ -13,7 +13,9 @@ jest.mock('@/lib/memory/retire', () => ({
   retireChatMemories: jest.fn(async () => ({ retired: 3, spared: 0, vectorsRemoved: 3 })),
 }))
 jest.mock('@/lib/background-jobs/queue-service', () => ({ enqueueMemoryExtraction: jest.fn(async () => 'job') }))
-jest.mock('@/lib/instance-settings', () => ({ getMemoryExtractionModeSettings: jest.fn() }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('../../../helpers/memory-setting-getters').memorySettingGetters(),
+}))
 jest.mock('@/lib/logger', () => {
   // The handler reaches modules that take a child logger as they load.
   const logger: Record<string, jest.Mock> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }

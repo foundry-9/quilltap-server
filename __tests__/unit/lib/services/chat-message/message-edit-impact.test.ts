@@ -25,12 +25,16 @@ import { resolveChatExtractionProfileId } from '@/lib/memory/extraction'
 import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/extraction/parse'
 import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags'
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
+import { damageMemorySetting, MEMORY_SETTING_NAMES } from '../../../../helpers/memory-setting-getters'
 
 jest.mock('@/lib/logger', () => ({
   logger: {
     debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),
     child: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
   },
+}))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('../../../../helpers/memory-setting-getters').memorySettingGetters(),
 }))
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/memory/retire', () => ({ retireMemories: jest.fn() }))
@@ -284,6 +288,13 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
     expect(mockRetire).not.toHaveBeenCalled()
     expect(mockEnqueueTurn).not.toHaveBeenCalled()
     expect(result).toEqual({ memoriesRetired: 0, jobId: null })
+  })
+
+  it.each(MEMORY_SETTING_NAMES)('keeps the old memories, and says why, while %s is damaged (S1.P14)', async (setting) => {
+    damageMemorySetting(setting)
+    await expect(regenerateEditedMessageMemories(chat(), messages, u1)).rejects.toMatchObject({ name: 'InvalidSettingError', key: setting })
+    expect(mockRetire).not.toHaveBeenCalled()
+    expect(mockEnqueueTurn).not.toHaveBeenCalled()
   })
 
   describe('retireTurnMemoriesBeforeReread (#1009)', () => {

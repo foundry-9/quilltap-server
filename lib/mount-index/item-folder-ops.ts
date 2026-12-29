@@ -19,7 +19,7 @@
 import { logger } from '@/lib/logger';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { getRepositories } from '@/lib/repositories/locator';
-import { getGeneralMountPointIdOrThrow } from '@/lib/instance-settings';
+import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import {
@@ -117,7 +117,7 @@ export async function resolveVaultFolderMount(
   characterId: string | null | undefined,
 ): Promise<VaultFolderMount | null> {
   if (characterId == null) {
-    const mountPointId = await getGeneralMountPointIdOrThrow();
+    const mountPointId = await getGeneralMountPointId();
     if (!mountPointId) return null;
     const store = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
     if (!store) {

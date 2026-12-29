@@ -5,6 +5,7 @@ import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import { type MemoryConsolidationSettings, type MemoryMaintenanceSettings } from '@/lib/schemas/settings.types';
 
+import { DamagedSettingNotice } from '../shared/damaged-setting-notice';
 import { SettingsCardPart } from '../shared/settings-card-part';
 import { MemoryCapSettings, type CharacterCount } from './memory-cap-settings';
 import { MemoryConsolidationParticulars } from './memory-consolidation-particulars';
@@ -29,7 +30,7 @@ interface CountRow {
 @Component({
   selector: 'qt-memory-maintenance-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MemoryCapSettings, MemoryConsolidationParticulars, MemoryMaintenanceLedger, MemoryPhaseSwitches, SettingsCardPart],
+  imports: [DamagedSettingNotice, MemoryCapSettings, MemoryConsolidationParticulars, MemoryMaintenanceLedger, MemoryPhaseSwitches, SettingsCardPart],
   host: { class: 'block' },
   template: `
     @if (maintenance.loading() || consolidation.loading() || counts.isLoading()) {
@@ -40,22 +41,31 @@ interface CountRow {
           One round of the household staff tends each character&rsquo;s memories, in a fixed order: repetitions are folded together, related notes are consolidated into digests, anything over the cap goes to the archive, and superseded archive notes past their retention are let go. Archived notes are not lost: they stay on the shelf, still guard against repeats, and return to active duty if the world asks for them again.
         </p>
 
-        <section class="space-y-3">
-          <h3 class="qt-text-label">Automatic rounds</h3>
-          <qt-memory-phase-switches [maintenance]="maintenance" [consolidation]="consolidation" />
-        </section>
+        @if (maintenance.damaged()) {
+          <qt-damaged-setting-notice [saving]="maintenance.saving()" (save)="maintenance.saveAsShown()">Until then, no new memories are taken down, and the maintenance rounds stand idle.</qt-damaged-setting-notice>
+        }
+        @if (consolidation.damaged()) {
+          <qt-damaged-setting-notice [saving]="consolidation.saving()" (save)="consolidation.saveAsShown()">Until then, no new memories are taken down, and the maintenance rounds stand idle.</qt-damaged-setting-notice>
+        }
 
-        <section class="space-y-3 pt-4 border-t qt-border-default">
-          <h3 class="qt-text-label">The cap</h3>
-          <p class="qt-text-small qt-text-muted">
-            Only extracted notes in active service count. Maintenance calls when a character reaches nine-tenths of it.
-          </p>
-          <qt-memory-cap-settings [maintenance]="maintenance" [characters]="characters()" />
-        </section>
+        @if (maintenance.ready() && consolidation.ready()) {
+          <section class="space-y-3">
+            <h3 class="qt-text-label">Automatic rounds</h3>
+            <qt-memory-phase-switches [maintenance]="maintenance" [consolidation]="consolidation" />
+          </section>
 
-        <section class="space-y-3 pt-4 border-t qt-border-default">
-          <qt-memory-consolidation-particulars [consolidation]="consolidation" />
-        </section>
+          <section class="space-y-3 pt-4 border-t qt-border-default">
+            <h3 class="qt-text-label">The cap</h3>
+            <p class="qt-text-small qt-text-muted">
+              Only extracted notes in active service count. Maintenance calls when a character reaches nine-tenths of it.
+            </p>
+            <qt-memory-cap-settings [maintenance]="maintenance" [characters]="characters()" />
+          </section>
+
+          <section class="space-y-3 pt-4 border-t qt-border-default">
+            <qt-memory-consolidation-particulars [consolidation]="consolidation" />
+          </section>
+        }
 
         <section class="space-y-3 pt-4 border-t qt-border-default">
           <h3 class="qt-text-label">Run now</h3>
@@ -72,7 +82,10 @@ interface CountRow {
           <qt-memory-maintenance-ledger [characters]="characters()" />
         </section>
 
-        @if (maintenance.error() ?? consolidation.error(); as message) {
+        @if (maintenance.error(); as message) {
+          <p class="qt-text-small qt-text-destructive">{{ message }}</p>
+        }
+        @if (consolidation.error(); as message) {
           <p class="qt-text-small qt-text-destructive">{{ message }}</p>
         }
 

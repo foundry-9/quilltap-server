@@ -320,6 +320,16 @@ describe('collectInstanceSettings', () => {
     });
   });
 
+  it('names each setting that could not be read, and still gives the others (S1.P14)', async () => {
+    const store = db.prepare('INSERT INTO "instance_settings" VALUES (?, ?)');
+    store.run('history', '{"recentEntries":"all"}');
+    store.run('taboo', '{"phrases":');
+    store.run('brahmaConsole', '{"maxAgentTurns":44}');
+    const info = await collectInstanceSettings(USER);
+    expect(info.unreadSettings.sort()).toEqual(['history', 'taboo']);
+    expect(info).toMatchObject({ staleChatDays: 30, maxConcurrentJobs: 7, brahmaConsole: { maxAgentTurns: 44 } });
+  });
+
   it('L347: says that the chats could not be counted when their query fails, and does not say 0', async () => {
     db.exec('DROP TABLE "chats"');
     expect(await collectInstanceSettings(USER)).toMatchObject({

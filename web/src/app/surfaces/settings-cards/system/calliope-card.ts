@@ -19,7 +19,7 @@ import { injectInstanceSetting } from '../shared/instance-setting';
   host: { class: 'block' },
   template: `
     <div class="space-y-6">
-      @if (!engine.isLoading()) {
+      @if (engine.data()) {
         <div class="space-y-2">
           <label for="calliope-engine" class="qt-text-label block">Calliope&rsquo;s engine</label>
           <p class="qt-text-small qt-text-muted">

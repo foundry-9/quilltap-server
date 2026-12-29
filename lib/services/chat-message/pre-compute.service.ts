@@ -39,7 +39,9 @@ import { searchRecall } from '@/lib/memory/recall/search'
 import { buildTurnRecallContext } from '@/lib/memory/recall/tags'
 import { PROACTIVE_RECALL_POOL_SIZE, type PreRecall } from '@/lib/memory/recall/assemble'
 import type { RecallTrace } from '@/lib/memory/recall/types'
+import { readOr } from '@/lib/database/repositories/read-or'
 import { getMemoryRecallSettings } from '@/lib/instance-settings'
+import { MemoryRecallSettingsSchema } from '@/lib/schemas/settings.types'
 import { resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 
@@ -333,7 +335,7 @@ async function proactiveRecallTask(
   // The same per-turn recall context the fallback head builds (see
   // lib/memory/recall/tags.ts): scope gating, temporal weighting, context
   // steering, participant boost, anti-repetition and the fresh-event boost.
-  const recallSettings = await getMemoryRecallSettings()
+  const recallSettings = await readOr(MemoryRecallSettingsSchema.parse({}), getMemoryRecallSettings, 'the turn recalls by the default recall settings')
   const recallContext = buildTurnRecallContext({
     chat,
     characterId: character.id,

@@ -39,7 +39,6 @@ jest.mock('@/lib/logging/create-logger', () => {
 
 jest.mock('@/lib/instance-settings', () => ({
   getGeneralMountPointId: jest.fn(async () => 'mp-generalMountPointId'),
-  getGeneralMountPointIdOrThrow: jest.fn(async () => 'mp-generalMountPointId'),
   getBuiltInStoreIdOrThrow: jest.fn(async (pointer: string) => `mp-${pointer}`),
 }));
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }));

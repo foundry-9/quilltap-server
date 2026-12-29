@@ -24,7 +24,9 @@ import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { extractFileContent } from '@/lib/services/file-content-extractor';
 import { sendLoggedLLMMessage } from '@/lib/llm/logged-send';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { getCharacterGenerationSettings } from '@/lib/instance-settings';
+import { CharacterGenerationSettingsSchema } from '@/lib/schemas/settings.types';
 import { mapLimited } from '@/lib/utils/map-limited';
 import { validateQtapExport } from '@/lib/validation/qtap-schema-validator';
 import {
@@ -1349,7 +1351,11 @@ export async function runAIImportStreaming(
       }
     });
 
-    const { maxParallelCalls } = await getCharacterGenerationSettings();
+    const { maxParallelCalls } = await readOr(
+      CharacterGenerationSettingsSchema.parse({}),
+      getCharacterGenerationSettings,
+      'the run goes on at the default number of calls at once',
+    );
     logger.debug('[AIImport] Running content steps', {
       stepCount: contentSteps.length,
       maxParallelCalls,

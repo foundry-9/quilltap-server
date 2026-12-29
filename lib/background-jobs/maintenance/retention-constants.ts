@@ -13,7 +13,7 @@
  * they are never cold-tiered, regardless of this window.
  */
 
-import { getDataRetentionSettingsOrThrow } from '@/lib/instance-settings';
+import { getDataRetentionSettings } from '@/lib/instance-settings';
 
 export * from './retention-windows';
 
@@ -29,5 +29,5 @@ export * from './retention-windows';
  * the next day.
  */
 export async function resolveStaleChatDays(): Promise<number> {
-  return (await getDataRetentionSettingsOrThrow()).staleChatDays;
+  return (await getDataRetentionSettings()).staleChatDays;
 }

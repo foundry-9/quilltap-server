@@ -33,6 +33,8 @@ import { addCharacter, getFakeRepos, resetStore, state } from '@/__tests__/helpe
 import { resolveAtlasLocation, type AtlasLocation } from '@/lib/atlas/location'
 import { createAtlasEntry, updateAtlasEntry } from '@/lib/atlas/item-mutations'
 import { loadAtlasPool, loadCastAtlasView, shadowAtlasLayers } from '@/lib/atlas/pool'
+import { getGeneralMountPointId } from '@/lib/instance-settings'
+import { readError } from '@/__tests__/helpers/sqlite-fault'
 
 const repos = () => getFakeRepos() as never
 const at = async (scope: 'character' | 'group' | 'project' | 'general', id: string | null) =>
@@ -110,4 +112,18 @@ it('remembers a tier it failed to read, and keeps the rest', async () => {
   const pool = await loadAtlasPool(repos(), { characterId: 'c-a', projectId: 'project-1' })
   expect(pool.entries.map((e) => e.knowledge)).toEqual(['general'])
   expect(pool.unread).toEqual([{ mountPointId: 'mp-project', error: 'disk on fire' }])
+})
+
+it('counts General as unread when the setting that names it cannot be read (5.1, S1.P14)', async () => {
+  await make(await at('character', 'c-a'), 'Convertible', 'agatha')
+  const chat = { id: 'chat-1', projectId: null, participants: [{ characterId: 'c-a', status: 'active' as const }] }
+  for (const load of [
+    () => loadAtlasPool(repos(), { characterId: 'c-a' }),
+    () => loadCastAtlasView(repos(), { chat }),
+  ]) {
+    jest.mocked(getGeneralMountPointId).mockRejectedValueOnce(readError('instance_settings'))
+    const pool = await load()
+    expect(pool.entries.map((e) => e.knowledge)).toEqual(['agatha'])
+    expect(pool.unread).toEqual([expect.objectContaining({ mountPointId: 'Quilltap General' })])
+  }
 })

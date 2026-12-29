@@ -31,11 +31,11 @@ jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
   enqueueEmbeddingJobsForMountPoint: jest.fn(async () => 0),
 }));
 jest.mock('@/lib/mount-index/realtime', () => ({ publishMountChange: jest.fn() }));
-jest.mock('@/lib/instance-settings', () => ({ getGeneralMountPointId: jest.fn(), getGeneralMountPointIdOrThrow: jest.fn() }));
+jest.mock('@/lib/instance-settings', () => ({ getGeneralMountPointId: jest.fn() }));
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getGeneralMountPointId, getGeneralMountPointIdOrThrow } from '@/lib/instance-settings';
+import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { DocMountFilesRepository } from '@/lib/database/repositories/doc-mount-files.repository';
 import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount-folders.repository';
@@ -128,7 +128,7 @@ beforeEach(async () => {
   await links.findByMountPointId('seed');
 
   jest.mocked(getGeneralMountPointId).mockResolvedValue(STORE);
-  jest.mocked(getGeneralMountPointIdOrThrow).mockResolvedValue(STORE);
+  jest.mocked(getGeneralMountPointId).mockResolvedValue(STORE);
   jest.mocked(getRepositories).mockReturnValue({
     docMountPoints: {
       findById: jest.fn(async (id: string) =>

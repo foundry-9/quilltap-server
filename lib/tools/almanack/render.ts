@@ -23,6 +23,7 @@
  * @module lib/tools/almanack/render
  */
 
+import type { InstanceSettingKey } from '@/lib/instance-settings/keys';
 import { tallyTokens } from '@/lib/llm/profile-usage';
 import { formatBytes } from '@/lib/utils/format-bytes';
 import { ALMANACK_TITLE } from './phases';
@@ -767,29 +768,42 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
     }`,
   );
   push(`- **Chats eligible for the next sweep**: ${chatsEligibleForNextSweep ?? 'could not be counted'}`);
-  push(`- **Max concurrent background jobs**: ${data.instanceSettings.maxConcurrentJobs}`);
-  push(
-    `- **Memory recall**: scope policy \`${data.instanceSettings.memoryRecall.scopePolicy}\`, ` +
+  /** One line of the list, or that what it is about could not be read: never a default in its place. */
+  const setting = (label: string, keys: readonly InstanceSettingKey[], text: string) => {
+    const unread = keys.some(key => data.instanceSettings.unreadSettings.includes(key));
+    push(`- **${label}**: ${unread ? 'could not be read' : text}`);
+  };
+  setting('Max concurrent background jobs', ['maxConcurrentJobs'], `${data.instanceSettings.maxConcurrentJobs}`);
+  setting(
+    'Memory recall',
+    ['memoryRecall'],
+    `scope policy \`${data.instanceSettings.memoryRecall.scopePolicy}\`, ` +
       `related-memory expansion ${yesNo(data.instanceSettings.memoryRecall.expandRelated)}, ` +
       `past-conversation search every turn ${yesNo(data.instanceSettings.memoryRecall.perTurnConversationSummaries)}`,
   );
-  push(`- **Memory extraction pass for other characters**: \`${data.instanceSettings.memoryExtractionMode.otherPass}\``);
-  push(
-    `- **Memory extraction limits**: ${yesNo(data.instanceSettings.memoryExtractionLimits.enabled)} ` +
+  setting('Memory extraction pass for other characters', ['memoryExtractionMode'], `\`${data.instanceSettings.memoryExtractionMode.otherPass}\``);
+  setting(
+    'Memory extraction limits',
+    ['memoryExtractionLimits'],
+    `${yesNo(data.instanceSettings.memoryExtractionLimits.enabled)} ` +
       `(max ${data.instanceSettings.memoryExtractionLimits.maxPerHour}/hour, ` +
       `soft start ${data.instanceSettings.memoryExtractionLimits.softStartFraction}, ` +
       `floor ${data.instanceSettings.memoryExtractionLimits.softFloor})`,
   );
-  push(
-    `- **Memory maintenance**: ${yesNo(data.instanceSettings.memoryMaintenance.enabled)} ` +
+  setting(
+    'Memory maintenance',
+    ['memoryMaintenance'],
+    `${yesNo(data.instanceSettings.memoryMaintenance.enabled)} ` +
       `(per-character cap ${data.instanceSettings.memoryMaintenance.perCharacterCap}, ` +
       `${data.instanceSettings.memoryMaintenance.capOverrides} override(s); ` +
       `fold near-duplicates ${onOff(data.instanceSettings.memoryMaintenance.phases.foldNearDuplicates)}, ` +
       `demote ${onOff(data.instanceSettings.memoryMaintenance.phases.demote)}, ` +
       `retire ${onOff(data.instanceSettings.memoryMaintenance.phases.retire)})`,
   );
-  push(
-    `- **Memory consolidation**: ${yesNo(data.instanceSettings.memoryConsolidation.enabled)} ` +
+  setting(
+    'Memory consolidation',
+    ['memoryConsolidation'],
+    `${yesNo(data.instanceSettings.memoryConsolidation.enabled)} ` +
       `(model ${data.instanceSettings.memoryConsolidation.profilePinned ? 'pinned' : 'the cheap LLM'}, ` +
       `starts at ${data.instanceSettings.memoryConsolidation.watermark} memories, ` +
       `memories mature after ${data.instanceSettings.memoryConsolidation.matureAfterDays} days, ` +
@@ -799,47 +813,63 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
           : `${data.instanceSettings.memoryConsolidation.coldRetentionDays} days`
       })`,
   );
-  push(
-    `- **Brahma Console**: up to ${data.instanceSettings.brahmaConsole.maxAgentTurns} agent turns, ` +
+  setting(
+    'Brahma Console',
+    ['brahmaConsole'],
+    `up to ${data.instanceSettings.brahmaConsole.maxAgentTurns} agent turns, ` +
       `inline-query model ${data.instanceSettings.brahmaConsole.inlineProfileSet ? 'pinned' : 'not set'}`,
   );
-  push(
-    `- **Calliope's assistant**: up to ${data.instanceSettings.calliope.maxAgentTurns} agent turns, ` +
+  setting(
+    "Calliope's assistant",
+    ['calliope'],
+    `up to ${data.instanceSettings.calliope.maxAgentTurns} agent turns, ` +
       `model ${data.instanceSettings.calliope.profilePinned ? 'pinned' : 'not set'}`,
   );
-  push(
-    `- **Running history**: drafting model ${
+  setting(
+    'Running history',
+    ['history'],
+    `drafting model ${
       data.instanceSettings.history.profilePinned ? 'pinned' : "each chat's own"
     }, standing facts capped at ${data.instanceSettings.history.standingFactsCapWords} words, ` +
       (data.instanceSettings.history.recentEntries === 0
         ? 'Recent History off'
         : `${data.instanceSettings.history.recentEntries} entries in Recent History`),
   );
-  push(
-    `- **Calls made at once**: ${data.instanceSettings.chatParallelCalls} in a chat, ` +
+  setting(
+    'Calls made at once',
+    ['chatParallelCalls', 'characterGeneration'],
+    `${data.instanceSettings.chatParallelCalls} in a chat, ` +
       `${data.instanceSettings.characterGenerationParallelCalls} by the character generators`,
   );
-  push(
-    `- **Web search provider**: ${
+  setting(
+    'Web search provider',
+    ['webSearch'],
+    `${
       data.instanceSettings.webSearchProvider
         ? `\`${data.instanceSettings.webSearchProvider}\``
         : 'automatic (the first one ready)'
     }`,
   );
-  push(
-    `- **Log retention**: ${
+  setting(
+    'Log retention',
+    ['characterLog'],
+    `${
       data.instanceSettings.characterLogRetentionDays === 0
         ? 'every line kept'
         : `${data.instanceSettings.characterLogRetentionDays} days`
     }`,
   );
-  push(
-    `- **Taboo phrases**: ${data.instanceSettings.tabooPhrases} _(a count; the phrases are never printed)_`,
+  setting(
+    'Taboo phrases',
+    ['taboo'],
+    `${data.instanceSettings.tabooPhrases} _(a count; the phrases are never printed)_`,
   );
-  push(
-    `- **Last maintenance sweep**: ${formatDateTime(data.instanceSettings.lastMaintenanceSweepAt)}`,
-    '',
+  setting(
+    'Last maintenance sweep',
+    ['lastMaintenanceSweepAt'],
+    `${formatDateTime(data.instanceSettings.lastMaintenanceSweepAt)}`,
   );
+  push('');
 
   push('### Background Jobs', '');
   push('**By status**', '');

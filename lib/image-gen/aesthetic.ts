@@ -25,6 +25,7 @@ import { z } from 'zod';
 import { requestUrl } from '@/lib/api/request-url';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import {
   writeDatabaseDocument,
@@ -201,7 +202,11 @@ export async function resolveAesthetic(
   }
 
   // Global tier fallback.
-  const generalMountId = await getGeneralMountPointId();
+  const generalMountId = await readOr(
+    null,
+    getGeneralMountPointId,
+    'the picture is drawn without the instance-wide aesthetic',
+  );
   if (generalMountId) {
     const hit = await readStoreFileInternal(generalMountId, filename, maxChars);
     if (hit) {

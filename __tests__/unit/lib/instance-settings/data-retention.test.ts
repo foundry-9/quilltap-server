@@ -47,20 +47,7 @@ describe('dataRetention instance setting', () => {
       await expect(getDataRetentionSettings()).resolves.toEqual({ staleChatDays: 90 })
     })
 
-    it('falls back to defaults on unparseable JSON', async () => {
-      mockRawQuery.mockResolvedValue([{ value: 'not json' }] as never)
-      await expect(getDataRetentionSettings()).resolves.toEqual({ staleChatDays: 30 })
-    })
-
-    it('falls back to defaults on out-of-range values', async () => {
-      mockRawQuery.mockResolvedValue([{ value: JSON.stringify({ staleChatDays: 0 }) }] as never)
-      await expect(getDataRetentionSettings()).resolves.toEqual({ staleChatDays: 30 })
-    })
-
-    it('returns defaults when the read throws', async () => {
-      mockRawQuery.mockRejectedValue(new Error('db down'))
-      await expect(getDataRetentionSettings()).resolves.toEqual({ staleChatDays: 30 })
-    })
+    // A damaged value and a failed read: `readers-throw.test.ts`.
   })
 
   describe('setDataRetentionSettings', () => {

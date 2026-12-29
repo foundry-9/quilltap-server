@@ -456,6 +456,7 @@ export function makeAlmanackFixture(
       uncensoredVisionProfileConfigured: false,
     },
     instanceSettings: {
+      unreadSettings: [],
       staleChatDays: 30,
       chatsEligibleForNextSweep: 14,
       maxConcurrentJobs: 4,

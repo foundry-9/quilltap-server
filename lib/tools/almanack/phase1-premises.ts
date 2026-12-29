@@ -31,6 +31,7 @@ import {
 } from '@/lib/database/backends/sqlite/physical-backup';
 import { getErrorMessage } from '@/lib/error-utils';
 import { mainRows } from './db';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { getHighestAppVersion } from '@/lib/instance-settings';
 import type {
   BackupInfo,
@@ -111,7 +112,7 @@ export async function collectDatabaseSecurity(): Promise<DatabaseSecurityInfo> {
 
   // The version guard's tripwire, stored in instance_settings. The old report
   // declared this field and then always rendered null.
-  const highestAppVersion = await getHighestAppVersion();
+  const highestAppVersion = await readOr(null, getHighestAppVersion, 'the report leaves the highest version out');
 
   return {
     passphraseProtected,

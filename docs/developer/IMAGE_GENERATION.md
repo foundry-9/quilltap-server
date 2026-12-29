@@ -808,7 +808,7 @@ Two aesthetic domains, two files, resolved **independently** and **project-overr
 | `lantern-aesthetics.md` | general / scene / background look | story backgrounds, ad-hoc images |
 | `aurora-aesthetics.md` | how people and outfits are depicted | avatars; figures in backgrounds/ad-hoc images |
 
-`resolveAesthetic({ kind, projectOfficialMountPointId })` reads the project **official** store (`project.officialMountPointId`, looked up soft via `findByIdRaw`) first, then the **Quilltap General** store (`getGeneralMountPointId()`), then null. A whitespace-only file counts as absent so an empty project override falls through to global. Every read fails soft — image generation never breaks on an unreadable guidance file. Aesthetics are capped at 4 KB.
+`resolveAesthetic({ kind, projectOfficialMountPointId })` reads the project **official** store (`project.officialMountPointId`, looked up soft via `findByIdRaw`) first, then the **Quilltap General** store (`getGeneralMountPointId()`, in a `readOr`), then null. A whitespace-only file counts as absent so an empty project override falls through to global. Every read fails soft — image generation never breaks on an unreadable guidance file. Aesthetics are capped at 4 KB.
 
 **The Ariel Clause** (`resolveDepictionGuidelines(characters)`): for **story backgrounds and ad-hoc images only**, each depicted character's own vault root (`character.characterDocumentMountPointId`) is checked for `depiction-guidelines.md`. Present files are passed to the prompt generator as **mandatory, additive, per-character** constraints, attributed by name, capped at 2 KB each, and logged at `info` when applied. They override the general aesthetic on conflict and are never dropped. Not tiered (own vault only); **avatars are exempt**.
 

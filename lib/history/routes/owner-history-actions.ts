@@ -22,6 +22,7 @@ import {
   sweepHistoryNow,
   updateHistorySweep,
 } from '@/lib/history/manage';
+import { HistorySettingsDamagedError } from '@/lib/history/route';
 import { acceptStandingProposal, discardStandingProposal } from '@/lib/history/standing';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { logger } from '@/lib/logger';
@@ -30,6 +31,7 @@ type OwnerKind = 'project' | 'group';
 
 function refusal(error: unknown): ApiResponse | null {
   if (error instanceof HistoryActionError) return errorResponse(error.message, error.status);
+  if (error instanceof HistorySettingsDamagedError) return errorResponse(error.message, 409);
   return null;
 }
 

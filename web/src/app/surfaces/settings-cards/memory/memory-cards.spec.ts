@@ -1,3 +1,5 @@
+import { type Type } from '@angular/core';
+
 import { laySettingsOver } from '@/lib/settings/chat-settings-row';
 
 import { clearBody } from '../../../testing/dom';
@@ -186,6 +188,49 @@ it('the Extraction Grain card takes a blank for no change, and a typed 0 for 0',
   type(control('Per-turn importance floor'), '0');
   blur(control('Per-turn importance floor'));
   await until(() => expect(posted(requests, 'extraction-mode-config')).toEqual([{ perTurnOtherFloor: 0 }]));
+});
+
+describe('a memory settings document', () => {
+  const DOCUMENTS = ['maintenance-config', 'consolidation-config', 'recall-config', 'extraction-mode-config', 'extraction-limits-config'];
+  const CARDS = [
+    ['Maintenance', MemoryMaintenanceCard, ['maintenance settings', 'consolidation settings']],
+    ['Recall', MemoryRecallCard, ['recall settings']],
+    ['Extraction Grain', MemoryExtractionGrainCard, ['extraction settings', 'extraction limits']],
+  ] as const;
+  const around = {
+    [`GET ${BASE}character-memory-counts`]: { characters: [] },
+    [`GET ${BASE}maintenance-status`]: { ledger: [] },
+  };
+
+  it.each(CARDS)('is not shown as its defaults when it cannot be read: the %s card (S1.P14)', async (_name, card, nouns) => {
+    const { element, until } = await mountSettings(card as Type<unknown>, {
+      providers: [SPOKEN],
+      routes: { ...around, ...Object.fromEntries(DOCUMENTS.map((action) => [`GET ${BASE}${action}`, () => jsonResponse({ error: 'The archives declined to open.' }, 503)])) },
+    });
+    for (const noun of nouns) await until(() => expect(element.textContent).toContain(`Failed to load ${noun}`));
+    expect(element.querySelectorAll('input, select')).toHaveLength(0);
+  });
+
+  it('that was damaged says so, and is saved as shown', async () => {
+    let damaged = true;
+    const settings = { scopePolicy: 'exclude', expandRelated: false, perTurnConversationSummaries: false };
+    const { element, requests, until } = await mountSettings(MemoryRecallCard, {
+      providers: [SPOKEN],
+      routes: {
+        [`GET ${BASE}recall-config`]: () => ({ settings, ...(damaged ? { damaged } : {}) }),
+        [`POST ${BASE}recall-config`]: () => {
+          damaged = false;
+          return { settings };
+        },
+      },
+    });
+    await until(() => expect(element.querySelector('[role="status"]')?.textContent ?? '').toContain('damaged'));
+    button('Save as shown', element).click();
+    // No field is sent: the server keeps what it could salvage, which is what is shown.
+    await until(() => expect(posted(requests, 'recall-config')).toEqual([{}]));
+    await until(() => expect(element.querySelector('[role="status"]')).toBeNull());
+    expect(control<HTMLSelectElement>('Cross-project memories:').value).toBe('exclude');
+  });
 });
 
 describe('the background jobs', () => {

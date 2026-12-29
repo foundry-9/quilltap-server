@@ -27,6 +27,7 @@ import type {
   MemoryMaintenanceSettings,
   MemoryRecallSettings,
 } from '@/lib/schemas/settings.types'
+import { InvalidSettingError } from '@/lib/instance-settings/errors'
 import { logger } from '@/lib/logger'
 import { ADMISSION_THRESHOLDS, ADMISSION_THRESHOLDS_TFIDF, MEMORY_SETTING_DEFAULTS, type AdmissionThresholds } from './settings-defaults'
 import { DEFAULT_RECALL_TUNING } from './recall/tags'
@@ -83,8 +84,23 @@ function withCapFor(maintenance: MemoryMaintenanceSettings): ResolvedMemoryMaint
 }
 
 /**
+ * What to tell a person whose rebuild of memories {@link resolveMemorySettings}
+ * refused over a damaged setting, or null when `error` is something else.
+ */
+export function damagedMemorySettingRefusal(error: unknown): string | null {
+  if (!(error instanceof InvalidSettingError)) return null
+  return 'A saved memory setting is damaged, so nothing could write these memories again, and none were removed. '
+    + 'Open the memory cards under Context & Memory in Settings, save the one that says so, and try again.'
+}
+
+/**
  * Every memory knob, typed, with defaults filled. The memory settings are
  * instance-wide.
+ *
+ * @throws when any of the five documents cannot be read or is damaged: what is
+ *   folded, archived and deleted goes by them, so none stands on a default.
+ *   Every extraction job makes this read, so whatever removes memories for a
+ *   job to write again makes it first
  */
 export async function resolveMemorySettings(): Promise<MemorySettings> {
   const [limits, mode, recall, consolidation, maintenance] = await Promise.all([

@@ -22,14 +22,13 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { groupMountsFor, groupOriginMap } from '@/lib/mount-index/reach';
 import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool';
 import { rosterGatedProjectId } from '@/lib/projects/roster-access';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import { matchWearableTitle } from '@/lib/wardrobe/wearable-ref';
-import { readTiers, shadowLayers, type TierSpec, type UnreadMount } from '@/lib/mount-index/item-tiers';
+import { generalTierMounts, readTiers, shadowLayers, type TierSpec, type UnreadMount } from '@/lib/mount-index/item-tiers';
 import {
   GENERAL_WARDROBE_ORIGIN,
   type WardrobeItemWithOrigin,
@@ -132,13 +131,13 @@ export async function loadSharedTiers(
   projectMountPointIds: readonly string[],
   projectOrigin?: WardrobeOrigin,
 ): Promise<SharedTierItems> {
-  const generalMountPointId = await getGeneralMountPointId();
+  const generalTier = await generalTierMounts('wardrobe');
   const read = await readTiers('wardrobe', [
-    wardrobeTier(repos, generalMountPointId ? [generalMountPointId] : [], () => GENERAL_WARDROBE_ORIGIN),
+    wardrobeTier(repos, generalTier.mountPointIds, () => GENERAL_WARDROBE_ORIGIN),
     wardrobeTier(repos, projectMountPointIds, () => projectOrigin ?? { scope: 'project', id: null, name: 'Project' }),
   ]);
   const [general, project] = read.layers;
-  return { general, project, unread: read.unread };
+  return { general, project, unread: [...read.unread, ...generalTier.unread] };
 }
 
 /**

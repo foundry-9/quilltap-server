@@ -54,26 +54,16 @@ describe('taboo instance setting', () => {
       })
     })
 
-    it('falls back to an empty list on unparseable JSON', async () => {
-      mockRawQuery.mockResolvedValue([{ value: 'not json' }] as never)
-      await expect(getTabooSettings()).resolves.toEqual({ phrases: [] })
-    })
-
-    it('falls back to an empty list when the stored shape is wrong', async () => {
+    it('rejects when the stored shape is wrong', async () => {
       mockRawQuery.mockResolvedValue([{ value: JSON.stringify({ phrases: 'nope' }) }] as never)
-      await expect(getTabooSettings()).resolves.toEqual({ phrases: [] })
+      await expect(getTabooSettings()).rejects.toMatchObject({ code: 'INVALID_ROW', id: 'taboo' })
     })
 
-    it('falls back to an empty list when a stored phrase is out of range', async () => {
+    it('rejects when a stored phrase is out of range', async () => {
       mockRawQuery.mockResolvedValue([
         { value: JSON.stringify({ phrases: ['x'.repeat(201)] }) },
       ] as never)
-      await expect(getTabooSettings()).resolves.toEqual({ phrases: [] })
-    })
-
-    it('returns an empty list when the read throws', async () => {
-      mockRawQuery.mockRejectedValue(new Error('db down'))
-      await expect(getTabooSettings()).resolves.toEqual({ phrases: [] })
+      await expect(getTabooSettings()).rejects.toMatchObject({ code: 'INVALID_ROW', id: 'taboo' })
     })
   })
 

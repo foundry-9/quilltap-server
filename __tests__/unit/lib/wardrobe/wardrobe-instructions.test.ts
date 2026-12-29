@@ -65,6 +65,7 @@ import {
   writeWardrobeInstructionsFile,
 } from '@/lib/wardrobe/wardrobe-instructions';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store';
+import { readError } from '@/__tests__/helpers/sqlite-fault';
 
 const PATH = 'Wardrobe/instructions.md';
 
@@ -137,6 +138,17 @@ describe('resolveWardrobeInstructions', () => {
     });
     expect(result).toBeNull();
     expect(readVaultTextFileMock).not.toHaveBeenCalled();
+  });
+
+  it('still answers the nearer instructions when General cannot be looked up (S1.P14)', async () => {
+    getGeneralMountPointIdMock.mockRejectedValue(readError('instance_settings'));
+    filesByMount({ 'm-char': 'You wear tweed.' });
+    const result = await resolveWardrobeInstructions({
+      characterMountPointId: 'm-char',
+      groupMountPointIds: [],
+      projectMountPointIds: [],
+    });
+    expect(result?.tier).toBe('character');
   });
 
   it('probes multi-mount tiers deduped and in the tier order given — never sorted by id', async () => {

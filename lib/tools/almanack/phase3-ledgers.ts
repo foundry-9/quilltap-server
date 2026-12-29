@@ -15,9 +15,9 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import {
-  getDataRetentionSettings,
   getMaxConcurrentJobs,
   getMemoryExtractionLimits,
   getMemoryRecallSettings,
@@ -34,9 +34,12 @@ import {
   getWebSearchSettings,
   getLastMaintenanceSweepAt,
   getInstanceSettings,
+  type InstanceSettingKey,
 } from '@/lib/instance-settings';
 import {
   AutonomousRoomSettingsSchema,
+  BrahmaConsoleSettingsSchema,
+  CalliopeSettingsSchema,
   CharacterGenerationSettingsSchema,
   CharacterLogSettingsSchema,
   ChatParallelCallsSettingsSchema,
@@ -44,8 +47,12 @@ import {
   DEFAULT_CALLIOPE_MAX_AGENT_TURNS,
   HistorySettingsSchema,
   MemoryConsolidationSettingsSchema,
+  MemoryExtractionLimitsSchema,
   MemoryExtractionModeSettingsSchema,
   MemoryMaintenanceSettingsSchema,
+  MemoryRecallSettingsSchema,
+  TabooSettingsSchema,
+  WebSearchSettingsSchema,
 } from '@/lib/schemas/settings.types';
 import { resolveStaleChatDays, retentionCutoff } from '@/lib/background-jobs/maintenance/retention-constants';
 import { isStale } from '@/lib/background-jobs/maintenance/collapse-stale-chat-assets';
@@ -252,6 +259,7 @@ export function defaultInstanceSettings(): InstanceSettingsInfo {
   const maintenance = MemoryMaintenanceSettingsSchema.parse({});
   const history = HistorySettingsSchema.parse({});
   return {
+    unreadSettings: [],
     staleChatDays: 30,
     chatsEligibleForNextSweep: null,
     maxConcurrentJobs: 4,
@@ -1219,8 +1227,15 @@ export async function collectFeatureConfig(): Promise<FeatureConfigInfo> {
  * and the number the sweep acts on can never disagree.
  */
 export async function collectInstanceSettings(userId: string): Promise<InstanceSettingsInfo> {
+  const unreadSettings: InstanceSettingKey[] = [];
+  /** A setting as stored; `standIn`, and its key on the list, when it cannot be read. */
+  const shown = async <T>(key: InstanceSettingKey, standIn: T, read: () => Promise<T>): Promise<T> => {
+    const found = await readOr(null, async () => ({ value: await read() }), 'the report says that the setting could not be read');
+    if (found) return found.value;
+    unreadSettings.push(key);
+    return standIn;
+  };
   const [
-    retention,
     staleChatDays,
     maxConcurrentJobs,
     recall,
@@ -1238,30 +1253,28 @@ export async function collectInstanceSettings(userId: string): Promise<InstanceS
     webSearch,
     characterLog,
   ] = await Promise.all([
-      getDataRetentionSettings(),
       // The sweeps do nothing without their window, so the report says that it
       // could not be read, and still gives the settings beside it.
       resolveStaleChatDays().catch((error) => {
         moduleLogger.warn('The stale-chat window could not be read', { error: getErrorMessage(error) });
         return null;
       }),
-      getMaxConcurrentJobs(),
-      getMemoryRecallSettings(),
-      getMemoryExtractionLimits(),
-      getMemoryMaintenanceSettings(),
-      getLastMaintenanceSweepAt(),
-      getMemoryConsolidationSettings(),
-      getMemoryExtractionModeSettings(),
-      getBrahmaConsoleSettings(),
-      getCalliopeSettings(),
-      getTabooSettings(),
-      getHistorySettings(),
-      getCharacterGenerationSettings(),
-      getChatParallelCallsSettings(),
-      getWebSearchSettings(),
-      getCharacterLogSettings(),
+      shown('maxConcurrentJobs', 0, getMaxConcurrentJobs),
+      shown('memoryRecall', MemoryRecallSettingsSchema.parse({}), getMemoryRecallSettings),
+      shown('memoryExtractionLimits', MemoryExtractionLimitsSchema.parse({}), getMemoryExtractionLimits),
+      shown('memoryMaintenance', MemoryMaintenanceSettingsSchema.parse({}), getMemoryMaintenanceSettings),
+      shown('lastMaintenanceSweepAt', null, getLastMaintenanceSweepAt),
+      shown('memoryConsolidation', MemoryConsolidationSettingsSchema.parse({}), getMemoryConsolidationSettings),
+      shown('memoryExtractionMode', MemoryExtractionModeSettingsSchema.parse({}), getMemoryExtractionModeSettings),
+      shown('brahmaConsole', BrahmaConsoleSettingsSchema.parse({}), getBrahmaConsoleSettings),
+      shown('calliope', CalliopeSettingsSchema.parse({}), getCalliopeSettings),
+      shown('taboo', TabooSettingsSchema.parse({}), getTabooSettings),
+      shown('history', HistorySettingsSchema.parse({}), getHistorySettings),
+      shown('characterGeneration', CharacterGenerationSettingsSchema.parse({}), getCharacterGenerationSettings),
+      shown('chatParallelCalls', ChatParallelCallsSettingsSchema.parse({}), getChatParallelCallsSettings),
+      shown('webSearch', WebSearchSettingsSchema.parse({}), getWebSearchSettings),
+      shown('characterLog', CharacterLogSettingsSchema.parse({}), getCharacterLogSettings),
     ]);
-  void retention; // resolveStaleChatDays already folds it in
 
   let eligible: number | null = null;
   try {
@@ -1288,6 +1301,7 @@ export async function collectInstanceSettings(userId: string): Promise<InstanceS
   }
 
   return {
+    unreadSettings,
     staleChatDays,
     chatsEligibleForNextSweep: eligible,
     maxConcurrentJobs,

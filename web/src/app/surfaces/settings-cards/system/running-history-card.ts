@@ -28,7 +28,7 @@ interface ProfileRow {
   host: { class: 'block' },
   template: `
     <div class="space-y-6">
-      @if (!engine.isLoading()) {
+      @if (engine.data()) {
         <div class="space-y-2">
           <label for="history-engine" class="qt-text-label block">Drafting profile</label>
           <p class="qt-text-small qt-text-muted">

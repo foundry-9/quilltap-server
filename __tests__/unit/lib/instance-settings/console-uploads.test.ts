@@ -69,9 +69,11 @@ describe('the console upload ledger', () => {
     expect(table.text('consoleUploads')).toBe(before)
   })
 
-  it('reads an unreadable ledger as empty, so its files are kept', async () => {
+  it('rejects for a damaged ledger, which the next upload mends', async () => {
     table.storeText('consoleUploads', '{not json')
-    await expect(getConsoleUploads()).resolves.toEqual({})
+    await expect(getConsoleUploads()).rejects.toMatchObject({ code: 'INVALID_ROW', id: 'consoleUploads' })
+    await recordConsoleUpload('a', entry('a.png'))
+    await expect(getConsoleUploads()).resolves.toEqual({ a: entry('a.png') })
   })
 
   it('is written by the parent only', async () => {

@@ -23,6 +23,7 @@ jest.mock('@/lib/logger', () => ({
 import { listPortableInstanceSettings, isPortableInstanceSettingKey } from '@/lib/instance-settings'
 import { PREFERENCE_KEYS, SETTING_KEYS, STATE_KEYS } from '@/lib/instance-settings/keys'
 import { rawQuery } from '@/lib/database/manager'
+import { sqliteError } from '../../../helpers/sqlite-fault'
 
 describe('listPortableInstanceSettings', () => {
   beforeEach(() => {
@@ -87,10 +88,9 @@ describe('listPortableInstanceSettings', () => {
     expect(isPortableInstanceSettingKey('someKeyNoReleaseDeclared')).toBe(false)
   })
 
-  it('returns [] rather than throwing when the table is missing', async () => {
-    // Very old databases predate the instance_settings provisioning migration.
-    ;(rawQuery as jest.Mock).mockRejectedValue(new Error('no such table: instance_settings'))
+  it('rejects when the table cannot be read: an empty export would pass for a good one', async () => {
+    ;(rawQuery as jest.Mock).mockRejectedValue(sqliteError('SQLITE_BUSY'))
 
-    await expect(listPortableInstanceSettings()).resolves.toEqual([])
+    await expect(listPortableInstanceSettings()).rejects.toMatchObject({ code: 'READ_FAILED' })
   })
 })

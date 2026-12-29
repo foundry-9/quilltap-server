@@ -82,15 +82,12 @@ describe('a numeric dial on an instance setting', () => {
     await until(() => expect(element.textContent).not.toContain('damaged'));
   });
 
-  it('L348: sends an entry equal to the default it shows when the setting could not be loaded', async () => {
-    const { requests, until } = await mounted(DataRetentionCard, {
+  it('says that the setting could not be loaded, and offers no field over the default (S1.P14)', async () => {
+    const { element, until } = await mounted(DataRetentionCard, {
       [`GET ${URL}`]: () => jsonResponse({ error: 'Failed to fetch data-retention settings' }, 500),
-      [`PUT ${URL}`]: ({ body }: RecordedRequest) => body,
     });
-    await until(() => expect(days().value).toBe('30'));
-    type(days(), '30');
-    blur(days());
-    await until(() => expect(sent(requests, 'PUT', URL)).toEqual([{ staleChatDays: 30 }]));
+    await until(() => expect(element.textContent).toContain('Failed to fetch data-retention settings'));
+    expect(days()).toBeNull();
   });
 
   it('sends nothing for an entry equal to a healthy value', async () => {
@@ -467,6 +464,21 @@ describe('the cards that name an engine', () => {
     clearBody();
     const history = await mounted(RunningHistoryCard, { 'GET /api/v1/connection-profiles': PROFILES, 'GET /api/v1/settings/history': {} });
     await history.until(() => expect(history.element.querySelectorAll('input[type="number"]')).toHaveLength(2));
+  });
+});
+
+describe('the cards that name an engine, when the setting cannot be read (S1.P14)', () => {
+  it.each([
+    ['Brahma’s', BrahmaConsoleCard, 'brahma-console'],
+    ['Calliope’s', CalliopeCard, 'calliope'],
+    ['the running histories’', RunningHistoryCard, 'history'],
+  ] as const)('%s offers no engine and no dial, and says why', async (_whose, card, setting) => {
+    const { element, until } = await mounted(card as Type<unknown>, {
+      'GET /api/v1/connection-profiles': { profiles: [{ id: 'p', name: 'Prim', provider: 'OPENAI', modelName: 'm', isDefault: true }] },
+      [`GET /api/v1/settings/${setting}`]: () => jsonResponse({ error: `The ${setting} drawer is stuck.` }, 500),
+    });
+    await until(() => expect(element.textContent).toContain(`The ${setting} drawer is stuck.`));
+    expect(element.querySelectorAll('select, input')).toHaveLength(0);
   });
 });
 
