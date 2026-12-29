@@ -32,6 +32,10 @@
  * (`lib/background-jobs/maintenance/retention-windows.ts`, from the core
  * bundle), and `status` reads the stale-chat window from the instance's
  * `dataRetention` setting with the server's `staleChatDaysFromSetting`.
+ *
+ * `maintenance run` does not record a sweep time (`lastMaintenanceSweepAt`),
+ * because it runs only part of the server's daily pass, so the server still
+ * does its own full pass.
  */
 
 const fs = require('fs');
@@ -77,6 +81,10 @@ function openFailure(err) {
   return new CliError('DB_OPEN_FAILED', `Cannot open the database: ${err.message}`);
 }
 
+function isMissingDatabase(err) {
+  return err instanceof CliError && err.code === 'NOT_FOUND';
+}
+
 function readLastSweep(mainDb) {
   try {
     const row = mainDb
@@ -106,22 +114,24 @@ function readStaleChatDays(mainDb) {
 }
 
 function countOrphanedFiles(dataDir, pepper) {
+  let mounts;
   try {
-    const mounts = openMountIndexDb(dataDir, pepper, { readonly: true });
-    try {
-      const row = mounts
-        .prepare(
-          'SELECT COUNT(*) AS n FROM doc_mount_files ' +
-            'WHERE id NOT IN (SELECT DISTINCT fileId FROM doc_mount_file_links)'
-        )
-        .get();
-      return row ? row.n : 0;
-    } finally {
-      mounts.close();
+    mounts = openMountIndexDb(dataDir, pepper, { readonly: true });
+    if (!hasTable(mounts, 'doc_mount_files') || !hasTable(mounts, 'doc_mount_file_links')) {
+      return { count: 0, error: null };
     }
-  } catch {
-    // Mount-index DB absent on this instance — nothing to count.
-    return null;
+    const row = mounts
+      .prepare(
+        'SELECT COUNT(*) AS n FROM doc_mount_files ' +
+          'WHERE id NOT IN (SELECT DISTINCT fileId FROM doc_mount_file_links)'
+      )
+      .get();
+    return { count: row ? row.n : 0, error: null };
+  } catch (err) {
+    if (isMissingDatabase(err)) return { count: null, error: null };
+    return { count: null, error: err };
+  } finally {
+    if (mounts) try { mounts.close(); } catch {}
   }
 }
 
@@ -323,7 +333,14 @@ async function handleStatus(flags) {
     mainDb.close();
   }
 
-  const orphanedFiles = countOrphanedFiles(resolved.dataDir, pepper);
+  const { count: orphanedFiles, error: orphanedFilesError } = countOrphanedFiles(resolved.dataDir, pepper);
+  const o = out();
+  if (orphanedFilesError) {
+    o.warn(
+      'MOUNT_INDEX_UNREADABLE',
+      `The orphaned mount-index files could not be counted: ${orphanedFilesError.message}`
+    );
+  }
 
   const data = {
     lastMaintenanceSweepAt: lastSweep,
@@ -339,15 +356,17 @@ async function handleStatus(flags) {
       'Stale-chat asset collapse and conversation re-renders run on the server tick, not the CLI. ' +
       'staleChats and conversationChunksToRerender are informational.',
   };
-  const o = out();
   if (!o.json) {
     o.line(`Last maintenance sweep:        ${lastSweep || '(never)'}`);
     o.line(`Reapable COMPLETED jobs:       ${reapableCompleted}  (older than ${COMPLETED_JOB_RETENTION_DAYS}d)`);
     o.line(`Reapable DEAD jobs:            ${reapableDead}  (older than ${DEAD_JOB_RETENTION_DAYS}d)`);
     o.line(`Closed terminal sessions:      ${closedTerminals}  (older than ${CLOSED_TERMINAL_RETENTION_DAYS}d)`);
-    o.line(
-      `Orphaned mount-index files:    ${orphanedFiles === null ? '(no mount-index db)' : orphanedFiles}`
-    );
+    const orphanedLabel = orphanedFilesError
+      ? '(could not be read)'
+      : orphanedFiles === null
+        ? '(no mount-index db)'
+        : orphanedFiles;
+    o.line(`Orphaned mount-index files:    ${orphanedLabel}`);
     o.line(`Stale chats:                   ${staleChats}  (no activity for ${staleChatDays}d)`);
     o.line(`Orphaned conversation chunks:  ${orphanedConversationChunks === null ? '(no table)' : orphanedConversationChunks}  (their chat is gone)`);
     const dead = deadEmbeddingStatusRows;
@@ -408,7 +427,8 @@ function sweepOrphanedMountFiles(mountsDb) {
 /**
  * `data`: `{ completedJobs, deadJobs, terminalRows, terminalTranscripts,
  * orphanedFiles, orphanedConversationChunks, deadEmbeddingStatusRows }`,
- * what the sweep removed.
+ * what the sweep removed. A failed sweep of orphaned mount-index files is an
+ * error whose `details` is this summary with `orphanedFiles: null`.
  */
 async function handleRun(flags) {
   const ctx = flags.ctx;
@@ -447,6 +467,7 @@ async function handleRun(flags) {
 
   let mainDb;
   let mountsDb;
+  let orphanSweepFailure = null;
   try {
     mainDb = openMainDb(resolved.dataDir, pepper, { readonly: false });
 
@@ -516,12 +537,24 @@ async function handleRun(flags) {
     }
 
     // 3. Orphaned mount-index files (belt-and-suspenders). Mount-index DB may
-    //    be absent on older instances — skip gracefully.
+    //    be absent on older instances — skip gracefully; any other failure is
+    //    recorded so the rest of the run finishes and exits with an error.
     try {
       mountsDb = openMountIndexDb(resolved.dataDir, pepper, { readonly: false });
       summary.orphanedFiles = sweepOrphanedMountFiles(mountsDb);
-    } catch {
-      summary.orphanedFiles = 0;
+    } catch (err) {
+      if (isMissingDatabase(err)) {
+        summary.orphanedFiles = 0;
+      } else {
+        summary.orphanedFiles = null;
+        const message = `The orphaned mount-index files could not be swept: ${err.message}`;
+        orphanSweepFailure = message;
+        out().warn('MOUNT_INDEX_UNREADABLE', message, { text: false });
+        if (mountsDb) {
+          try { mountsDb.close(); } catch {}
+          mountsDb = undefined;
+        }
+      }
     }
 
     // 4. Conversation chunks whose chat is gone, then the embedding status
@@ -537,14 +570,6 @@ async function handleRun(flags) {
     const statusRes = statusTx();
     summary.orphanedConversationChunks = statusRes.orphans;
     summary.deadEmbeddingStatusRows = statusRes.dead;
-
-    // Record the sweep time so the server's startup short-circuit honors it.
-    mainDb
-      .prepare(
-        'INSERT INTO "instance_settings" ("key", "value") VALUES (?, ?) ' +
-          'ON CONFLICT("key") DO UPDATE SET "value" = excluded."value"'
-      )
-      .run(LAST_SWEEP_KEY, new Date().toISOString());
   } catch (err) {
     if (mountsDb) try { mountsDb.close(); } catch {}
     if (mainDb) try { mainDb.close(); } catch {}
@@ -558,16 +583,25 @@ async function handleRun(flags) {
 
   const o = out();
   if (!o.json) {
-    o.line('Maintenance run complete:');
+    o.line(
+      orphanSweepFailure
+        ? 'Maintenance run finished, but one sweep failed:'
+        : 'Maintenance run complete:'
+    );
     o.line(`  Reaped COMPLETED jobs:       ${summary.completedJobs}`);
     o.line(`  Reaped DEAD jobs:            ${summary.deadJobs}`);
     o.line(`  Reaped terminal sessions:    ${summary.terminalRows}`);
     o.line(`  Removed transcript files:    ${summary.terminalTranscripts}`);
-    o.line(`  Swept orphaned mount files:  ${summary.orphanedFiles}`);
+    o.line(
+      `  Swept orphaned mount files:  ${summary.orphanedFiles === null ? '(failed)' : summary.orphanedFiles}`
+    );
     o.line(`  Removed orphaned chunks:     ${summary.orphanedConversationChunks}`);
     o.line(`  Removed dead status rows:    ${summary.deadEmbeddingStatusRows}`);
     o.line('');
     o.line('(Stale-chat asset collapse and conversation re-renders run on the server tick, not here.)');
+  }
+  if (orphanSweepFailure) {
+    throw new CliError('ERROR', orphanSweepFailure, { details: summary });
   }
   return summary;
 }

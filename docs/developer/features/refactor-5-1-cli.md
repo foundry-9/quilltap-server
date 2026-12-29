@@ -95,11 +95,11 @@ The five differ from the server's in small ways too: how dead embedding records 
 | Id | Severity | Fault | Site | Evidence | Phase |
 |---|---|---|---|---|---|
 | L292 | medium | A CLI store preview misses an existing file typed in another letter case, and `--force` then replaces it | `DC` `resolveLsTarget`, `previewPath`, `planDestination` | traced; the comparison was run in a scratch database | S16.P1 |
-| L293 | medium | `maintenance run` stamps the sweep as done after 5 of 16 sweeps, so the server skips its own | `MC` `handleRun` | traced | S16.P2 |
+| L293 (#1428) | medium | `maintenance run` stamps the sweep as done after 5 of 16 sweeps, so the server skips its own | `MC` `handleRun` | traced | S16.P2 |
 | L294 | medium | `db backup` beside a live server locks out its reads for the whole file copy | `DB` `backupOneDb` | traced; the lock was run in a scratch database | S16.P4 |
 | L295 | low | `db sql --dry-run` leaves cascaded deletes out of its row count | `packages/quilltap/lib/db-raw.js` `previewStatement`, `execute` | traced; the count was run in a scratch database | S16.P3 |
 | L296 | low | The CLI maintenance preview's counts are not what the run removes | `MC` `judgeDeadStatusRows`, `handleStatus` | traced | S16.P13 |
-| L297 | low | `maintenance run` reports zero orphaned files when that sweep failed | `MC` `handleRun`, `countOrphanedFiles` | traced | S16.P2 |
+| L297 (#1429) | low | `maintenance run` reports zero orphaned files when that sweep failed | `MC` `handleRun`, `countOrphanedFiles` | traced | S16.P2 |
 | L298 | low | `stores read` does not clean its path or fold its case, so an existing file is "not found" | `DC` `handleRead`, `readRaw`, `readRendered` | traced | S16.P1 |
 | L299 | low | A CLI store preview shows a path as free when a file on disk there is not yet indexed | `DC` `previewPath`; server `file-ops.ts` `isAtPath` | traced | S16.P17 |
 | L300 | low | The CLI's store listings treat `_` and `%` in a folder name as wildcards | `DC` `handleFiles`, `resolveLsTarget`, `fetchLsRows`, `handleLs`, `buildFolderTree` | traced; the match was run in a scratch database | S16.P1 |
@@ -575,3 +575,9 @@ For later rows:
 
 - **S16.P7:** the two copies that stay, `LINK_SOURCE_SQL` and the scan in `graph-integrity.js`, are not on the list, because their comments name no file of the server. The list then ends empty and not with two entries, unless S16.P7 names the files in those comments when it adds the parity test. The gate sees only a comment that both says it copies and names a server file. `TEXT_FILE_TYPES`, `JOB_STATUSES`, `JOB_END_STATUSES` and the optimize steps are in §5.7's table and have no such comment. Two more copies have none either and are not in that table: the ambiguous-name check in `DC` (`loadAmbiguousMountNames`), which mirrors the server's `countByName`, and the logger's levels in `logs-commands.js` (`LEVELS`).
 - **Every row that removes SQL from the CLI** lowers its module's number in `architecture/cli-sql.json` in the same commit.
+
+**S16.P2, 2026-12-29. A run leaves the sweep time alone, and a failed sweep says so.** L293 and L297 are closed. `handleRun` no longer writes `lastMaintenanceSweepAt`, so only `runScheduledMaintenance` does. In `MC` only a mount-index file that is not there (`NOT_FOUND`) counts as "none" (`isMissingDatabase`). Any other failure to open or sweep it leaves `orphanedFiles: null` and adds the warning `MOUNT_INDEX_UNREADABLE`; the other sweeps finish, and the command exits 1 with the summary in `error.details`. `countOrphanedFiles` answers a count and an error, so `status`, which is also the preview of a run, warns and prints `(could not be read)`. `maintenance-run.integration.test.js` holds both. `MC` now has 28 statements in `architecture/cli-sql.json`, 9 of them changing.
+
+- **After a failed sweep, the status rows of document chunks are left alone**, because the mount index that would judge them has just failed.
+- **A mount index without its tables holds no orphans.** `status` now answers 0 for it, as a run does.
+- The server's own pass still reports zeros for a sweep that failed (§4). S16.P9 has it.

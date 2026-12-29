@@ -11,7 +11,7 @@
     "packages/quilltap/lib/docs-commands.js": 52,
     "packages/quilltap/lib/graph-integrity.js": 7,
     "packages/quilltap/lib/jobs-commands.js": 4,
-    "packages/quilltap/lib/maintenance-commands.js": 29,
+    "packages/quilltap/lib/maintenance-commands.js": 28,
     "packages/quilltap/lib/memories-commands.js": 17,
     "packages/quilltap/lib/memory-diff-command.js": 1,
     "packages/quilltap/lib/migrations-commands.js": 1,
@@ -20,6 +20,6 @@
     "packages/quilltap/lib/status-commands.js": 2
   },
   "changingSql": {
-    "packages/quilltap/lib/maintenance-commands.js": 10
+    "packages/quilltap/lib/maintenance-commands.js": 9
   }
 }
