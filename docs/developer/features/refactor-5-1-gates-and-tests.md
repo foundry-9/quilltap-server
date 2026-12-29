@@ -95,7 +95,7 @@ All are traced, not run.
 | Id | Severity | Title | Site | Phase |
 |---|---|---|---|---|
 | L301 (#1190) | medium | Four of the tests that guard shared rules cannot see about 1,000 lines of the code they check | `delete-path-chokepoint.test.ts`, `containment-chokepoint.test.ts`, `store-ref-chokepoint.test.ts`: `code`; `deletes-close-open-documents.test.ts`: `codeOf` | S17.P1 |
-| L302 | low | The test that deletes close open documents compares counts, not pairs | `deletes-close-open-documents.test.ts`: `closesEach`, `watchesEach`, `followsEach` | S17.P2 |
+| L302 (#1356) | low | The test that deletes close open documents compares counts, not pairs | `deletes-close-open-documents.test.ts`: `closesEach`, `watchesEach`, `followsEach` | S17.P2 |
 | L303 (#1230) | low | The test on using a job write's return value misses wrapped writes and all code outside two folders | `job-write-return-chokepoint.test.ts`: `ROOTS`, `writeCallName` | S17.P3 |
 | L304 | low | Nothing refuses direct use of the raw repository container outside the factory | `repository-locator.test.ts` | S17.P4 |
 | L313 (#1248) | low | A theme value with a comment marker inside a quoted string is shown with that part missing | `lib/themes/snapshot/var-substitute.ts`: `normaliseValue` | S17.P36 |
@@ -790,3 +790,16 @@ Departures from the plan:
 - **Colour names in a string or an unquoted address are no longer read as colours,** so `"red"` and `"#ff0000"` differ, as do `url(red.png)` and `url(#f00.png)`.
 
 Left: a property quoted only in a spec file under `web/` still counts as defined in `check-css-vars.mjs`. Leaving specs out needs the check to know the bound form `[style.--name]` first, because `--qt-glyph-mask` and `--qt-code-editor-marker-line` are seen only through their specs. An HTML comment inside a template still counts as markup in `check-theme-hooks.ts`, because neither stripper knows that form; with those taken out as well, the gate finds nothing today.
+
+**S17.P2 — Each delete closes its own document (2026-12-28).** Landed: `deletes-close-open-documents.test.ts` reads the syntax tree and pairs, call by call, as two fences (`defineFence`): each delete with a closing of its own, each move with a sweep of its own. Its line in `architecture/gate-hygiene.json` is gone. The exceptions are by `file#function`, 28 for deletes and 4 for moves, each with the number of calls it covers. The three planted cases of L302 (the bare form, through `watchRemoval`, and for a move) passed the gate on HEAD, so nothing is struck. As §4 said, no live delete or move lacks its partner, and no production code changed.
+
+Departures from the plan:
+
+- **A partner must also run with the call it serves.** One in another branch does not count, nor one outside a loop for the calls inside it, nor a sweep behind a `return`. `folder-ops.ts` shows why: it moves, sweeps and returns for a database-backed store, and sweeps again further down for a folder, so without the first sweep the second would have been taken for it.
+- **What `beforeDocumentDelete` or `watchRemoval` answered must be called after the delete.** Asking closes nothing by itself.
+- **Only a function that takes `watchRemoval` can carry it.** In the arguments of `deleteDocument` it would be ignored, so it does not count there, and neither does `watchRemoval: undefined`.
+- **Two names are added,** `deleteDocumentResponse` and `renameDocumentResponse`. They are exceptions because the Document Mode routes that call them close and sweep around them. Nothing checked those routes before.
+- **A function is found by any name the file gives it,** and when it is handed on without being called (`ids.map(deleteStoredFile)`). A function of the file's own that calls a sweep and moves nothing counts as a sweep (`sweepOpenDocuments` in `folder-ops.ts`).
+- **The separate test for `syncMountPoint` is part of the delete fence.**
+
+What the test cannot see: whether a closing or a sweep is given the path that the call deletes or moves, and whether an early `return` between the two is one on which nothing was deleted or moved.

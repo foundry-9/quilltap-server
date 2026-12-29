@@ -108,7 +108,6 @@
     "__tests__/unit/plugins/sdk-host-services-contract.test.ts",
     "__tests__/unit/plugins/z-ai-vision-attachments.test.ts",
     "__tests__/unit/scripts/standalone-tree.test.ts",
-    "__tests__/unit/server/deletes-close-open-documents.test.ts",
     "__tests__/unit/server/http/pages.test.ts",
     "__tests__/unit/server/load-env.test.ts",
     "__tests__/unit/server/main-request-path.test.ts",

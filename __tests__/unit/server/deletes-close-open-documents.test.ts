@@ -1,186 +1,342 @@
 /**
- * A file deleted for the operator is closed wherever it is open (#1151). The
- * delete door (`lib/files/delete-stored-file.ts`) may not import `lib/services`,
- * so whoever calls it for a route hands it `closingOpenDocuments`. This holds
- * every caller to that, and every caller of a move to the counterpart: the open
- * documents follow the file (#1152).
+ * A file deleted for the operator is closed wherever it is open (#1151), and one
+ * that moves takes its open documents along (#1152). The delete door
+ * (`lib/files/delete-stored-file.ts`) may not import `lib/services`, so whoever
+ * calls it for a route hands it `closingOpenDocuments` as `watchRemoval`.
+ *
+ * Each delete has a closing of its own and each move a sweep of its own (refactor
+ * 5.1, S17.P2): a file with two closings and two deletes may still have a delete
+ * that closes nothing. The pairs are read from the syntax tree, one function at a
+ * time. What a closing or a sweep is told to look for is not compared with what
+ * the call deletes or moves.
  */
 
-import { readSourceFiles, stripComments } from '../../helpers/source-tree';
+import ts from 'typescript';
 
-/** Callers that delete with no `watchRemoval`, and why. */
-const EXEMPT: Record<string, string> = {
-  'lib/cascade-delete.ts': 'the chats and characters that used the pictures are being deleted with them',
-  'lib/themes/drafts/store.ts': 'a theme draft is edited in the Atelier, not in Document Mode',
-  'lib/tools/handlers/doc-edit/file-management-handlers.ts': 'doc_delete_folder deletes empty folders only',
-};
+import { defineFence, enclosingFunction, hitAt, type FenceFile, type Hit } from '../../helpers/fence';
 
-/** An import of a function that deletes stored files. A type alone is not one. */
-const IMPORTS_DELETE = [
-  /import (?!type)[^;]*\b(?:deleteStoredFiles?|deleteStoreFileAtPath)\b[^;]*from '(?:@\/lib\/files|\.)\/delete-stored-file'/,
-  /import\('@\/lib\/files\/delete-stored-file'\)/,
-  /import (?!type)[^;]*\bdeleteFolder\b[^;]*from '(?:@\/lib\/mount-index|\.)\/folder-ops'/,
-  /import (?!type)[^;]*\bremoveFrom(?:User|Character)Gallery\b[^;]*from '@\/lib\/photos\/[\w-]+'/,
-  /import (?!type)[^;]*\bdeleteAvatarRoll\b[^;]*from '@\/lib\/photos\/[\w-]+'/,
-];
+// ─── What counts ─────────────────────────────────────────────────────────────
 
-/** A static import of what deletes one file in a store beneath that door, or a dynamic one of `deleteFile`. */
-const IMPORTS_LOWER_DELETE = [
-  /import (?!type)[^;]*?\b(?:deleteDatabaseDocument(?:IfExists)?|deleteDocument)\b[^;]*?from '[^']*\/(?:database-store|core)'/,
-  /import (?!type)[^;]*?\bdeleteFile\b[^;]*?from '[^']*\/file-ops'/,
-  /\bdeleteFile\b[^;]*import\('@\/lib\/mount-index\/file-ops'\)/,
-];
+/** Functions that delete stored files and take a `watchRemoval`. A sync takes one for the deletes it carries. */
+const TAKES_WATCH: ReadonlySet<string> = new Set([
+  'deleteStoredFile', 'deleteStoredFiles', 'deleteStoreFileAtPath', 'deleteFolder',
+  'removeFromUserGallery', 'removeFromCharacterGallery', 'deleteAvatarRoll', 'syncMountPoint',
+]);
 
-/** The modules those are in, loaded when they are needed, by name or by a loader of the file's own (`documentCore()`). */
-const LOADS_THE_CORE = /import\('[^']*\/(?:documents\/core|mount-index\/database-store)'\)/;
+/** Those, what deletes one file in a store beneath them, and the index's own delete. */
+const DELETES: ReadonlySet<string> = new Set([
+  ...TAKES_WATCH, 'deleteDatabaseDocument', 'deleteDatabaseDocumentIfExists', 'deleteDocument', 'deleteDocumentResponse',
+  'deleteFile', 'deleteWithGC',
+]);
 
-/** A call of one of them (not of a function of the file's own that has the name). */
-const LOWER_DELETE = /(?<!function |\.)\b(?:deleteDatabaseDocument(?:IfExists)?|deleteDocument|deleteFile)\(/g;
+/** Functions that move a file or a folder in a store. */
+const MOVES: ReadonlySet<string> = new Set([
+  'moveDatabaseFile', 'moveDatabaseDocument', 'moveDatabaseFolder', 'renameDocument', 'renameDocumentResponse',
+]);
 
-/** The code without its comments and imports: a name that is only imported closes nothing. */
-const codeOf = (text: string): string => stripComments(text).replace(/^import [^;]*?from '[^']*';?$/gm, '');
+/** What has the open documents follow a move. */
+const SWEEPS: ReadonlySet<string> = new Set([
+  'sweepChatDocumentsAfterMove', 'sweepChatDocumentsAfterFolderMove', 'followMovedFiles', 'followMovedFolder',
+]);
 
-const deletesBeneath = (text: string): boolean => IMPORTS_LOWER_DELETE.some((one) => one.test(text))
-  || (LOADS_THE_CORE.test(text) && (codeOf(text).match(LOWER_DELETE) ?? []).length > 0);
+/** Asked before a delete; each answers what closes the documents once the file has gone. */
+const ASKED_BEFORE: ReadonlySet<string> = new Set(['beforeDocumentDelete', 'watchRemoval']);
 
-/** What a caller of those does, to close the documents open on the file: once for each delete. */
-const CLOSES = /\b(?:beforeDocumentDelete|deleteClosingDocuments)\(|\bwatchRemoval(?:\?\.\(|\s*[:,}])/g;
-const closesEach = (text: string, deletes: RegExp): boolean => {
-  const code = codeOf(text);
-  const closings = (code.match(CLOSES) ?? []).length;
-  return closings > 0 && closings >= (code.match(deletes) ?? []).length;
-};
+// ─── The syntax tree ─────────────────────────────────────────────────────────
+
+const holds = (outer: ts.Node, inner: ts.Node): boolean => outer.getStart() <= inner.getStart() && inner.end <= outer.end;
+
+function descendants(root: ts.Node): ts.Node[] {
+  const found: ts.Node[] = [];
+  const visit = (node: ts.Node): void => { found.push(node); ts.forEachChild(node, visit); };
+  ts.forEachChild(root, visit);
+  return found;
+}
+
+/** The function a node runs in. A callback is one of its own: it may run later, many times, or never. */
+function ownerOf(node: ts.Node): ts.Node {
+  let at = node.parent;
+  while (at.parent && !ts.isFunctionLike(at)) at = at.parent;
+  return at;
+}
+
+/** The nodes above `from`, up to but without the first that also holds `other`. */
+function wayUpTo(from: ts.Node, other: ts.Node): ts.Node[] {
+  const way: ts.Node[] = [from];
+  for (let at = from.parent; at && !holds(at, other); at = at.parent) way.push(at);
+  return way;
+}
+
+const isLoop = (node: ts.Node): boolean => ts.isIterationStatement(node, false);
+
+/** Does `node` run only sometimes when the statement it is part of runs? The arm of a branch, or a `catch`. */
+function isOptional(node: ts.Node): boolean {
+  const { parent } = node;
+  if (ts.isIfStatement(parent)) return node !== parent.expression;
+  if (ts.isConditionalExpression(parent)) return node !== parent.condition;
+  if (ts.isBinaryExpression(parent)) {
+    return node === parent.right
+      && [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(parent.operatorToken.kind);
+  }
+  return ts.isCaseOrDefaultClause(node) || ts.isCatchClause(node);
+}
+
+/** Does this block end by leaving, so that what stands after it does not run? */
+function leaves(node: ts.Node): boolean {
+  const last = ts.isBlock(node) || ts.isCaseOrDefaultClause(node) ? node.statements[node.statements.length - 1] : undefined;
+  return last !== undefined
+    && (ts.isReturnStatement(last) || ts.isThrowStatement(last) || ts.isContinueStatement(last) || ts.isBreakStatement(last));
+}
+
+/** Does `also` run once for each time `call` does, as far as the branches and loops around the two say? */
+const runsWith = (also: ts.Node, call: ts.Node): boolean =>
+  ownerOf(also) === ownerOf(call)
+  && !wayUpTo(also, call).some((node) => isLoop(node) || isOptional(node))
+  && !wayUpTo(call, also).some(isLoop);
+
+interface Use {
+  /** The call, or the place where the function is handed on without one. */
+  node: ts.Node;
+  name: string;
+}
+
+/** Is this name written as a value, and not declared, imported, exported, a key or part of a type? */
+function isValue(id: ts.Identifier): boolean {
+  const { parent } = id;
+  if (ts.isShorthandPropertyAssignment(parent)) return true;
+  if (ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent) || ts.isTypeQueryNode(parent) || ts.isQualifiedName(parent)) return false;
+  if (ts.isBindingElement(parent)) return parent.initializer === id;
+  return !('name' in parent && parent.name === id);
+}
+
+/** Is this a module: imported whole, or awaited (`const core = await documentCore()`)? */
+function moduleTest(nodes: readonly ts.Node[]): (on: ts.Expression) => boolean {
+  const named = new Set(nodes.flatMap((node) => {
+    if (ts.isNamespaceImport(node)) return [node.name.text];
+    return ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && ts.isAwaitExpression(node.initializer) ? [node.name.text] : [];
+  }));
+  return (on) => (ts.isIdentifier(on) ? named.has(on.text) : ts.isParenthesizedExpression(on) && ts.isAwaitExpression(on.expression));
+}
 
 /**
- * A call of a function that deletes stored files (not of a function of the file's
- * own that has the name). A sync is counted with them: it takes a `watchRemoval`
- * of its own, which would otherwise stand in for one that a delete has lost.
+ * Every use of the functions named, under whatever name the file gives them:
+ * called, called on the module they are in, or handed on as a value. A name that
+ * the file gives to a function of its own, and does not export, is another
+ * function. So is a method of that name on any other object, except the index's
+ * `deleteWithGC`, which is always one.
  */
-const DOOR_DELETE = /(?<!function |\.)\b(?:deleteStoredFiles?|deleteStoreFileAtPath|deleteFolder|removeFrom(?:User|Character)Gallery|deleteAvatarRoll|syncMountPoint)\(/g;
+function usesOf(file: FenceFile, names: ReadonlySet<string>): Use[] {
+  if (![...names].some((name) => file.code.includes(name))) return [];
+  const nodes = descendants(file.ast());
+  const known = new Map([...names].map((name) => [name, name]));
+  for (const node of nodes) {
+    if ((ts.isImportSpecifier(node) || ts.isBindingElement(node)) && node.propertyName && ts.isIdentifier(node.name)) {
+      const from = node.propertyName.getText();
+      if (names.has(from)) known.set(node.name.text, from);
+    }
+    if (ts.isFunctionDeclaration(node) && node.name && names.has(node.name.text)
+      && !node.modifiers?.some((one) => one.kind === ts.SyntaxKind.ExportKeyword)) known.delete(node.name.text);
+  }
+  const isModule = moduleTest(nodes);
+  const uses: Use[] = [];
+  for (const node of nodes) {
+    if (!ts.isIdentifier(node)) continue;
+    const { parent } = node;
+    if (ts.isPropertyAccessExpression(parent) && parent.name === node) {
+      const call = ts.isCallExpression(parent.parent) && parent.parent.expression === parent ? parent.parent : undefined;
+      if (names.has(node.text) && (node.text === 'deleteWithGC' || (call && isModule(parent.expression)))) uses.push({ node: call ?? parent, name: node.text });
+      continue;
+    }
+    const name = known.get(node.text);
+    if (name === undefined) continue;
+    if (ts.isCallExpression(parent) && parent.expression === node) uses.push({ node: parent, name });
+    else if (isValue(node)) uses.push({ node, name });
+  }
+  return uses;
+}
 
-/** A `watchRemoval` handed on or asked for: once for each delete. A name in a comment or an import closes nothing. */
-const WATCHES = /\bwatchRemoval(?:\?\.\(|\s*[:,})])/g;
-const watchesEach = (text: string): boolean => {
-  const code = codeOf(text);
-  const watches = (code.match(WATCHES) ?? []).length;
-  return watches > 0 && watches >= (code.match(DOOR_DELETE) ?? []).length;
-};
+const callsOf = (file: FenceFile, names: ReadonlySet<string>): ts.CallExpression[] =>
+  usesOf(file, names).map(({ node }) => node).filter(ts.isCallExpression);
 
-it('passes watchRemoval at every delete of a stored file', () => {
-  const callers = readSourceFiles({ roots: ['lib', 'server'], extensions: ['.ts'] })
-    .filter(({ text }) => IMPORTS_DELETE.some((one) => one.test(text)));
-  expect(callers.length).toBeGreaterThan(10);
-  expect(callers.filter(({ rel, text }) => !(rel in EXEMPT) && !watchesEach(text)).map(({ rel }) => rel)).toEqual([]);
-  // An exemption that names no caller any more goes.
-  expect(Object.keys(EXEMPT).filter((rel) => !callers.some((caller) => caller.rel === rel))).toEqual([]);
+/** The uses that no partner is left for, as hits. A partner serves one use; the nearest is asked first. */
+function unpaired(file: FenceFile, uses: readonly Use[], partners: readonly ts.CallExpression[], serves: (partner: ts.CallExpression, use: Use) => boolean): Hit[] {
+  const taken = new Set<ts.CallExpression>();
+  const distance = (partner: ts.Node, use: Use): number => Math.abs(partner.getStart() - use.node.getStart());
+  return uses.filter((use) => {
+    const partner = partners.filter((one) => !taken.has(one) && serves(one, use)).sort((a, b) => distance(a, use) - distance(b, use))[0];
+    if (partner) taken.add(partner);
+    return !partner;
+  }).map(({ node }) => ({ ...hitAt(file, node.getStart(), node.getWidth()), within: enclosingFunction(file, node.getStart()) }));
+}
+
+// ─── Deletes ─────────────────────────────────────────────────────────────────
+
+/** Is `watchRemoval` in an object among the call's own arguments? `undefined` in its place closes nothing. */
+function carriesWatch({ node, name }: Use): boolean {
+  return TAKES_WATCH.has(name) && ts.isCallExpression(node) && node.arguments.some((argument) =>
+    ts.isObjectLiteralExpression(argument) && argument.properties.some((part) =>
+      part.name?.getText() === 'watchRemoval'
+      && !(ts.isPropertyAssignment(part) && ['undefined', 'null'].includes(part.initializer.getText()))));
+}
+
+/** Is the delete what this `deleteClosingDocuments` was given to run, once? */
+function runsInside(wrapper: ts.CallExpression, { node }: Use): boolean {
+  const callback = ownerOf(node);
+  return wrapper.arguments.some((argument) => argument === callback)
+    && !wayUpTo(node, wrapper).slice(0, wayUpTo(node, wrapper).indexOf(callback)).some(isLoop);
+}
+
+/** Was this asked before the delete, and is what it answered called afterwards? */
+function closesAfter(asked: ts.CallExpression, { node }: Use): boolean {
+  if (asked.end > node.getStart() || !runsWith(asked, node)) return false;
+  let at: ts.Node = asked;
+  while (at.parent && !ts.isVariableDeclaration(at) && !ts.isStatement(at)) at = at.parent;
+  if (!ts.isVariableDeclaration(at)) return false;
+  const answered = new Set((ts.isIdentifier(at.name) ? [at.name] : descendants(at.name).filter(ts.isIdentifier)).map((id) => id.text));
+  return descendants(ownerOf(node)).some((after) =>
+    ts.isCallExpression(after) && after.getStart() >= node.end && ts.isIdentifier(after.expression) && answered.has(after.expression.text));
+}
+
+function deletesThatCloseNothing(file: FenceFile): Hit[] {
+  const deletes = usesOf(file, DELETES).filter((use) => !carriesWatch(use));
+  if (deletes.length === 0) return [];
+  const wrappers = new Set(callsOf(file, new Set(['deleteClosingDocuments'])));
+  return unpaired(file, deletes, [...wrappers, ...callsOf(file, ASKED_BEFORE)],
+    (partner, use) => (wrappers.has(partner) ? runsInside(partner, use) : closesAfter(partner, use)));
+}
+
+defineFence({
+  name: 'a delete that leaves its document open',
+  door: '`watchRemoval: closingOpenDocuments()` in the delete\'s own arguments, `deleteClosingDocuments` around it, or `beforeDocumentDelete` before it and its `closeDocuments` after',
+  roots: ['lib', 'server'],
+  exclude: ['lib/database/repositories'],
+  sees: ['lib/characters/vault/items.ts', 'lib/mount-index/sync/apply-store.ts', 'server/routes/v1/files/[id]/actions/delete.ts'],
+  find: deletesThatCloseNothing,
+  allowed: {
+    // The doors themselves; each caller of them is looked at here.
+    'lib/files/delete-stored-file.ts#deleteStoreFileAtPath': { matches: 1, reason: 'hands on the options it was given, `watchRemoval` with them' },
+    'lib/documents/core/delete.ts#deleteDocument': { matches: 3, reason: 'the document core\'s own delete; its callers close' },
+    'lib/documents/operator-doc-http.ts#deleteDocumentResponse': { matches: 1, reason: 'answers the two Document Mode delete routes, which ask around it' },
+    'lib/mount-index/database-store.ts#deleteDatabaseDocument': { matches: 3, reason: 'the store\'s own delete; its callers close' },
+    'lib/mount-index/database-store.ts#deleteDatabaseDocumentIfExists': { matches: 1, reason: 'the store\'s own delete; its callers close' },
+    'lib/mount-index/file-ops.ts#deleteAtDest': { matches: 1, reason: 'the store\'s own delete; the callers of `deleteFile` close' },
+    'lib/mount-index/file-ops.ts#deleteAtSource': { matches: 1, reason: 'the source of a move, whose documents follow it' },
+    // The index follows what has happened to the file.
+    'lib/mount-index/folder-store-index.ts#undoArrival': { matches: 1, reason: 'the entry of a path that no file was put at' },
+    'lib/mount-index/folder-store-index.ts#removeUpload': { matches: 2, reason: 'the index half of a delete or a move; whoever asked for it closes' },
+    'lib/mount-index/folder-store-index.ts#settleWrittenPlace': { matches: 1, reason: 'a second entry of a file that is still there' },
+    'lib/mount-index/folder-store-index.ts#moveFileLink': { matches: 1, reason: 'a second entry of the file that has just moved there' },
+    'lib/mount-index/scanner.ts#recordIndexedFile': { matches: 1, reason: 'takes back the entry it has just made when the chunks fail' },
+    'lib/mount-index/scanner.ts#keepUnindexedFileClosed': { matches: 1, reason: 'the entry of a file that is still on disk' },
+    'lib/mount-index/scanner.ts#removeMountFile': { matches: 1, reason: 'the index follows what another program did on disk' },
+    'lib/mount-index/conversion.ts#convertMountPointToDatabase': { matches: 1, reason: 'the entry of a file that had gone from disk when its store was converted' },
+    // Files that nobody keeps open, or that go with what they belong to.
+    'lib/cascade-delete.ts#deleteFileCompletely': { matches: 1, reason: 'the chats and characters that used the pictures are being deleted with them' },
+    'lib/background-jobs/maintenance/collapse-stale-chat-assets.ts#deleteCandidate': { matches: 1, reason: 'generated pictures of a chat nobody has used for a while' },
+    'lib/characters/archive-service.ts#pruneVault': { matches: 1, reason: 'generated pictures of a character that is being archived' },
+    'lib/console-engine/attachments.ts#discardConsoleAttachment': { matches: 1, reason: 'a file attached to a Console message that is discarded with it' },
+    'lib/file-storage/commonplace-digest-vault-bridge.ts#mirrorFiles': { matches: 1, reason: 'Quilltap\'s own mirror of a memory digest that is empty now' },
+    'lib/file-storage/conversation-summary-vault-bridge.ts#removeSummaryFile': { matches: 1, reason: 'Quilltap\'s own summary of a conversation, replaced or withdrawn with it' },
+    'lib/file-storage/wardrobe-image-bridge.ts#deleteWardrobeItemImageLink': { matches: 1, reason: 'a picture of an item, dropped on the item\'s own page' },
+    'lib/mount-index/folder-ops.ts#copyFolder': { matches: 1, reason: 'copies that a folder copy made and takes back when it fails' },
+    'lib/startup/migrate-vault-physical-files.ts#migrateVaultPhysicalFiles': { matches: 1, reason: 'files of an older version, removed at start-up' },
+    'lib/themes/drafts/store.ts#deleteDraftFile': { matches: 1, reason: 'a theme draft is edited in the Atelier, not in Document Mode' },
+    'lib/themes/drafts/store.ts#deleteDraftFolder': { matches: 1, reason: 'a theme draft is edited in the Atelier, not in Document Mode' },
+    'lib/tools/handlers/doc-edit/file-management-handlers.ts#handleDeleteFolder': { matches: 1, reason: 'doc_delete_folder deletes empty folders only' },
+    'lib/wardrobe/vault-sync.ts#projectVaultWardrobe': { matches: 1, reason: 'a wardrobe file of an older version, once its items have files of their own' },
+  },
+  catches: [
+    // One delete closed twice beside one closed by none (L302), in the bare form and through `watchRemoval`.
+    `async function f() { const { closeDocuments } = await beforeDocumentDelete(a, o); await deleteClosingDocuments(a, () => deleteDatabaseDocument(id, at)); await closeDocuments(); await deleteDatabaseDocument(id, other) }`,
+    `async function f() { const after = await watchRemoval?.(a); await deleteStoredFile(a, { watchRemoval }); await after?.(); await deleteStoreFileAtPath(store, at) }`,
+    // The word in a comment, and the name only imported.
+    `async function f() { /* watchRemoval, closes the documents */ await deleteStoredFile(file) }`,
+    `import { deleteClosingDocuments } from '@/lib/documents/core'\nexport const f = () => deleteDatabaseDocument(id, at)`,
+    // A second delete (#1155), and one beside a sync.
+    `async function f() { await deleteStoredFile(a, { watchRemoval }); await deleteStoreFileAtPath(store, at) }`,
+    `async function f() { await syncMountPoint(store, body, { watchRemoval }); await deleteStoreFileAtPath(store, at) }`,
+    `async function f() { await deleteClosingDocuments(a, () => deleteDatabaseDocument(id, at)); await deleteDatabaseDocument(id, other) }`,
+    `async function f() { await deleteClosingDocuments(a, async () => { await deleteDocument(b); return deleteDocument(a) }) }`,
+    // One closing for many deletes, or for a delete elsewhere.
+    `async function f() { await deleteClosingDocuments(a, async () => { for (const b of all) await deleteDocument(b); return true }) }`,
+    `async function f() { const { closeDocuments } = await beforeDocumentDelete(a, o); for (const b of all) await deleteDocument(b); await closeDocuments() }`,
+    `async function f() { const { closeDocuments } = await beforeDocumentDelete(a, o); await closeDocuments() }\nasync function g() { await deleteDocument(b) }`,
+    `async function f() { if (x) { const { closeDocuments } = await beforeDocumentDelete(a, o); await closeDocuments() } else { await deleteDocument(a) } }`,
+    // Asked, and what it answered never called.
+    `async function f() { const { hiddenFromCharacters } = await beforeDocumentDelete(a, o); await deleteDocument(a); return hiddenFromCharacters }`,
+    // Nothing handed on, or handed to a function that does not take it.
+    `async function f() { await deleteStoredFile(a, { watchRemoval: undefined }) }`,
+    `async function f() { await deleteDocument(a, { watchRemoval }) }`,
+    `async function f() { await syncMountPoint(store, body) }`,
+    `async function f(repos) { await repos.docMountFileLinks.deleteWithGC(id) }`,
+    // Loaded when needed, under another name, on the module, or not called here.
+    `async function f() { const { deleteDatabaseDocument: drop } = await import('@/lib/mount-index/database-store'); await drop(id, at) }`,
+    `import { deleteDocument as drop } from '@/lib/documents/core'\nexport const f = () => drop(at)`,
+    `async function f() { const core = await documentCore(); await core.deleteDocument(at) }`,
+    `const f = (ids) => Promise.all(ids.map(deleteStoredFile))`,
+    `import { deleteStoredFile } from '@/lib/files/delete-stored-file'\nexport const door = { remove: deleteStoredFile }`,
+  ],
+  passes: [
+    `async function f() { await deleteStoredFile(a, { watchRemoval: closingOpenDocuments() }) }`,
+    `async function f() { await deleteStoredFile(a, { watchRemoval }); await deleteFolder({ ...at, watchRemoval: closing }) }`,
+    `async function f() { await deleteClosingDocuments(a, () => deleteDatabaseDocument(id, at)); await deleteClosingDocuments(b, async () => (await deleteDocument(b)) === 'deleted') }`,
+    `async function f() { const { hiddenFromCharacters, closeDocuments } = await beforeDocumentDelete(a, o); if ((await deleteDocument(a)) !== 'deleted') return null; await closeDocuments() }`,
+    `async function f() { for (const a of all) { const after = await watchRemoval?.(a); await deleteFile(a); await after?.() } }`,
+    `async function deleteFile(path) { await fs.unlink(path) }\nexport const f = () => deleteFile(tmp)`,
+    `const f = (location, body) => (body.deleteFile ? location.deleteFolder(folder) : null)`,
+    `import { deleteStoredFile } from '@/lib/files/delete-stored-file'\nlet outcome: Awaited<ReturnType<typeof deleteStoredFile>>`,
+  ],
 });
 
-it.each([
-  ['the word in a comment only', "import { deleteStoredFile } from '@/lib/files/delete-stored-file';\n// watchRemoval, closes the documents\nawait deleteStoredFile(file);", false],
-  ['a second delete that hands nothing on (#1155)', "await deleteStoredFile(a, { watchRemoval });\nawait deleteStoreFileAtPath(store, at);", false],
-  ['a delete that hands it on', "await deleteStoredFile(a, { watchRemoval: closingOpenDocuments() });", true],
-  ['a delete that hands nothing on, beside a sync that does', "await syncMountPoint(store, body, { watchRemoval });\nawait deleteStoreFileAtPath(store, at);", false],
-  ['a second delete between a glob in a string and a later comment', "await deleteStoredFile(a, { watchRemoval });\nconst TOOLS = 'Tools/*.tool.json';\nawait deleteStoreFileAtPath(store, at);\n/* a later comment */", false],
-  ['two deletes that both do', "await deleteStoredFile(a, { watchRemoval });\nawait deleteFolder({ ...at, watchRemoval: closing });", true],
-])('sees through %s', (_what, text, watches) => {
-  expect(watchesEach(text)).toBe(watches);
-});
+// ─── Moves ───────────────────────────────────────────────────────────────────
 
-/** Callers that close nothing, and why. */
-const LOWER_EXEMPT: Record<string, string> = {
-  'lib/background-jobs/maintenance/collapse-stale-chat-assets.ts': 'generated pictures of a chat nobody has used for a while',
-  'lib/console-engine/attachments.ts': 'a file attached to a Console message that is discarded with it',
-  'lib/documents/core/delete.ts': 'the document core\'s own delete; its callers close',
-  'lib/documents/operator-doc-http.ts': 'answers the two Document Mode delete routes, which ask beforeDocumentDelete around it',
-  'lib/file-storage/commonplace-digest-vault-bridge.ts': 'Quilltap\'s own mirror of a memory digest that is empty now',
-  'lib/file-storage/conversation-summary-vault-bridge.ts': 'Quilltap\'s own summary of a conversation, replaced or withdrawn with it',
-  'lib/mount-index/file-ops.ts': 'the store\'s own delete, and the source of a move, whose documents follow it',
-  'lib/mount-index/folder-ops.ts': 'copies that a folder copy made and takes back when it fails',
-  'lib/startup/migrate-vault-physical-files.ts': 'files of an older version, removed at start-up',
-  'lib/themes/drafts/store.ts': 'a theme draft is edited in the Atelier, not in Document Mode',
-  'lib/wardrobe/vault-sync.ts': 'a wardrobe file of an older version, once its items have files of their own',
-};
+/** Functions of the file's own that sweep and do not move: a call of one is a sweep. */
+function ownSweeps(file: FenceFile): Set<string> {
+  const sweeps = callsOf(file, SWEEPS);
+  const moves = usesOf(file, MOVES);
+  return new Set(file.ast().statements.filter(ts.isFunctionDeclaration)
+    .filter((own) => own.name && sweeps.some((sweep) => holds(own, sweep)) && !moves.some(({ node }) => holds(own, node)))
+    .map((own) => own.name!.text));
+}
 
-it('closes the open documents at every delete beneath the stored-file door, or says why not', () => {
-  const callers = readSourceFiles({ roots: ['lib', 'server'], extensions: ['.ts'] })
-    .filter(({ rel, text }) => !rel.includes('__tests__') && deletesBeneath(text));
-  expect(callers.length).toBeGreaterThan(10);
-  // Loaded when needed, by a loader of its own.
-  expect(callers.map(({ rel }) => rel)).toContain('lib/characters/vault/items.ts');
-  expect(callers.filter(({ rel, text }) => !(rel in LOWER_EXEMPT) && !closesEach(text, LOWER_DELETE)).map(({ rel }) => rel)).toEqual([]);
-  expect(Object.keys(LOWER_EXEMPT).filter((rel) => !callers.some((caller) => caller.rel === rel))).toEqual([]);
-});
+function movesThatNothingFollows(file: FenceFile): Hit[] {
+  const moves = usesOf(file, MOVES);
+  if (moves.length === 0) return [];
+  const own = ownSweeps(file);
+  const ownCalls = descendants(file.ast()).filter(ts.isCallExpression)
+    .filter((call) => ts.isIdentifier(call.expression) && own.has(call.expression.text));
+  return unpaired(file, moves, [...callsOf(file, SWEEPS), ...ownCalls], (sweep, { node }) =>
+    sweep.getStart() >= node.end && runsWith(sweep, node) && !wayUpTo(node, sweep).some(leaves));
+}
 
-it.each([
-  ['a dynamic import', "const { deleteDatabaseDocument } = await import('@/lib/mount-index/database-store');\nawait deleteDatabaseDocument(id, at);", false],
-  ['a loader of its own', "const core = () => import('@/lib/documents/core');\nconst { deleteDocument } = await core();\nawait deleteDocument(at);", false],
-  ['a name that is only imported', "import { deleteClosingDocuments } from '@/lib/documents/core';\nimport { deleteDatabaseDocument } from '@/lib/mount-index/database-store';\nawait deleteDatabaseDocument(id, at);", false],
-  ['a second delete that closes nothing', "import { deleteDatabaseDocument } from '@/lib/mount-index/database-store';\nawait deleteClosingDocuments(a, () => deleteDatabaseDocument(id, at));\nawait deleteDatabaseDocument(id, other);", false],
-  ['a second delete between a glob in a string and a later comment', "import { deleteDatabaseDocument } from '@/lib/mount-index/database-store';\nawait deleteClosingDocuments(a, () => deleteDatabaseDocument(id, at));\nconst TOOLS = 'Tools/*.tool.json';\nawait deleteDatabaseDocument(id, other);\n/* a later comment */", false],
-  ['a delete that closes', "import { deleteDatabaseDocument } from '@/lib/mount-index/database-store';\nawait deleteClosingDocuments(a, () => deleteDatabaseDocument(id, at));", true],
-])('sees through %s', (_what, text, closes) => {
-  expect(deletesBeneath(text)).toBe(true);
-  expect(closesEach(text, LOWER_DELETE)).toBe(closes);
-});
-
-/** Callers of the index's own delete that close nothing, and why. */
-const ENTRY_EXEMPT: Record<string, string> = {
-  'lib/mount-index/database-store.ts': 'the store\'s own delete; its callers close',
-  'lib/mount-index/folder-store-index.ts': 'the index half of a change on disk; whoever deleted the file closes',
-  'lib/mount-index/scanner.ts': 'the index follows what another program did on disk',
-  'lib/mount-index/conversion.ts': 'the entry of a file that had gone from disk when its store was converted',
-  'lib/file-storage/wardrobe-image-bridge.ts': 'a picture of an item, dropped on the item\'s own page',
-  'lib/characters/archive-service.ts': 'generated pictures of a character that is being archived',
-};
-
-it('closes the open documents at every delete of an index entry, or says why not', () => {
-  const callers = readSourceFiles({ roots: ['lib', 'server'], extensions: ['.ts'] })
-    .filter(({ rel, text }) => !rel.includes('__tests__') && !rel.startsWith('lib/database/repositories/') && codeOf(text).includes('.deleteWithGC('));
-  expect(callers.map(({ rel }) => rel)).toContain('lib/mount-index/sync/apply-store.ts');
-  expect(callers.filter(({ rel, text }) => !(rel in ENTRY_EXEMPT) && !closesEach(text, /\.deleteWithGC\(/g)).map(({ rel }) => rel)).toEqual([]);
-  expect(Object.keys(ENTRY_EXEMPT).filter((rel) => !callers.some((caller) => caller.rel === rel))).toEqual([]);
-});
-
-/** What closes nothing by itself: its callers in the server hand it what does. */
-it('passes watchRemoval to every sync a route runs', () => {
-  const callers = readSourceFiles({ roots: ['lib', 'server'], extensions: ['.ts'] })
-    .filter(({ rel, text }) => !rel.includes('__tests__') && rel !== 'lib/mount-index/sync/index.ts' && codeOf(text).includes('syncMountPoint('));
-  expect(callers.length).toBeGreaterThan(0);
-  for (const { text } of callers) expect(codeOf(text)).toMatch(/syncMountPoint\([^;]*watchRemoval/);
-});
-
-/** A call of a function that moves a file or a folder in a store, under its own name. */
-const MOVE = /(?<!function |\.)\b(?:moveDatabaseFile|moveDatabaseDocument|moveDatabaseFolder|renameDocument)\(/g;
-
-/** What a caller of those does, so that the open documents follow: once for each move. */
-const FOLLOWS = /(?<!function )\b(?:sweepChatDocumentsAfter(?:Folder)?Move|followMovedFiles|followMovedFolder)\(/g;
-const followsEach = (text: string): boolean => {
-  const code = codeOf(text);
-  return (code.match(FOLLOWS) ?? []).length >= (code.match(MOVE) ?? []).length;
-};
-
-/** Callers that sweep nothing, and why. */
-const MOVE_EXEMPT: Record<string, string> = {
-  'lib/mount-index/database-store.ts': 'the store\'s own moves; their callers sweep',
-  'lib/documents/core/move.ts': 'the document core\'s own rename; its callers sweep',
-  'lib/documents/operator-doc-http.ts': 'answers the two Document Mode rename routes, which sweep after it',
-};
-
-it('has the open documents follow every move in a store, or says why not', () => {
-  const callers = readSourceFiles({ roots: ['lib', 'server'], extensions: ['.ts'] })
-    .filter(({ text }) => (codeOf(text).match(MOVE) ?? []).length > 0);
-  expect(callers.map(({ rel }) => rel)).toEqual(expect.arrayContaining([
-    'lib/scenarios/location.ts', 'lib/mount-index/item-folder-ops.ts', 'lib/mount-index/vault-projection.ts', 'lib/characters/vault/items.ts',
-  ]));
-  expect(callers.filter(({ rel, text }) => !(rel in MOVE_EXEMPT) && !followsEach(text)).map(({ rel }) => rel)).toEqual([]);
-  expect(Object.keys(MOVE_EXEMPT).filter((rel) => !callers.some((caller) => caller.rel === rel))).toEqual([]);
-});
-
-it.each([
-  ['a move that sweeps nothing', "import { sweepChatDocumentsAfterMove } from '@/lib/documents/core';\nawait moveDatabaseDocument(id, a, b);", false],
-  ['a second move that sweeps nothing', 'await moveDatabaseDocument(id, a, b);\nawait sweepChatDocumentsAfterMove(at);\nawait moveDatabaseFolder(id, c, d);', false],
-  ['a second move between a glob in a string and a later comment', "await moveDatabaseDocument(id, a, b);\nawait sweepChatDocumentsAfterMove(at);\nconst TOOLS = 'Tools/*.tool.json';\nawait moveDatabaseFolder(id, c, d);\n/* a later comment */", false],
-  ['a move that sweeps', 'await moveDatabaseFolder(id, a, b);\nawait sweepChatDocumentsAfterFolderMove(at);', true],
-])('sees through %s', (_what, text, follows) => {
-  expect(followsEach(text)).toBe(follows);
+defineFence({
+  name: 'a move that leaves its open documents behind',
+  door: '`sweepChatDocumentsAfterMove`, `sweepChatDocumentsAfterFolderMove`, `followMovedFiles` or `followMovedFolder` after the move, in the same function',
+  roots: ['lib', 'server'],
+  sees: ['lib/scenarios/location.ts', 'lib/mount-index/item-folder-ops.ts', 'lib/mount-index/vault-projection.ts', 'lib/characters/vault/items.ts'],
+  find: movesThatNothingFollows,
+  allowed: {
+    'lib/mount-index/database-store.ts#moveDatabaseDocument': { matches: 1, reason: 'the store\'s own move; its callers sweep' },
+    'lib/mount-index/file-ops.ts#moveFileUnpublished': { matches: 1, reason: 'the first half of `moveFile`, which sweeps after it' },
+    'lib/documents/core/move.ts#renameDocument': { matches: 1, reason: 'the document core\'s own rename; its callers sweep' },
+    'lib/documents/operator-doc-http.ts#renameDocumentResponse': { matches: 1, reason: 'answers the two Document Mode rename routes, which sweep after it' },
+  },
+  catches: [
+    // One move swept twice beside one swept by none (L302).
+    `async function f() { await moveDatabaseDocument(id, a, b); await followMovedFiles(id, [a]); await sweepChatDocumentsAfterMove(at); await moveDatabaseFolder(id, c, d) }`,
+    `import { sweepChatDocumentsAfterMove } from '@/lib/documents/core'\nexport const f = () => moveDatabaseDocument(id, a, b)`,
+    `async function f() { await moveDatabaseDocument(id, a, b); await moveDatabaseFolder(id, c, d); await sweepChatDocumentsAfterMove(at) }`,
+    `async function f() { await sweepChatDocumentsAfterMove(at); await moveDatabaseDocument(id, a, b) }`,
+    // The sweep does not run after this move, or not for each.
+    `async function f() { if (db) { await moveDatabaseFolder(id, a, b); return } await sweepChatDocumentsAfterFolderMove(at) }`,
+    `async function f() { if (db) { await moveDatabaseFolder(id, a, b) } else { await sweepChatDocumentsAfterFolderMove(at) } }`,
+    `async function f() { for (const a of all) await renameDocument(a, b); await sweepChatDocumentsAfterMove(at) }`,
+    `async function f() { await renameDocument(a, b) }\nasync function g() { await sweepChatDocumentsAfterMove(at) }`,
+  ],
+  passes: [
+    `async function f() { await moveDatabaseFolder(id, a, b); await sweepChatDocumentsAfterFolderMove(at) }`,
+    `async function f() { try { await moveDatabaseFolder(id, a, b) } catch (e) { throw known(e) } await followMovedFolder(id, a, b) }`,
+    `async function f() { const moved = await renameDocument(a, b); if (!moved.ok) throw new Error('taken'); await sweepChatDocumentsAfterMove(at) }`,
+    `async function f() { await moveDatabaseFolder(id, a, b); await sweepOwn(a, b) }\nasync function sweepOwn(a, b) { await sweepChatDocumentsAfterFolderMove({ a, b }) }`,
+  ],
 });
