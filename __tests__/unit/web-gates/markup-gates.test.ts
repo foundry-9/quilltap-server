@@ -147,6 +147,13 @@ describe('theme hooks in Angular markup', () => {
       expect(run.output).toContain('is no longer in the markup')
     })
   })
+
+  it('the gate takes a hook for written where a template writes it, and not where a comment names it', () => {
+    const missing = 'catalogued hook `qt-dialog-body` is no longer in the markup'
+    const run = (text: string) => withPlantedFiles({ 'planted.ts': text }, (root) => runGate('scripts/check-theme-hooks.ts', ['--web-root', root]).output)
+    expect(run(component('<div class="qt-dialog-body"></div>'))).not.toContain(missing)
+    expect(run(`// draws a \`qt-dialog-body\`\n/* class="qt-dialog-body" */\n${component('<p>nothing</p>')}`)).toContain(missing)
+  })
 })
 
 describe('qt-* classes and CSS variables in Angular markup', () => {
@@ -223,6 +230,34 @@ describe('qt-* classes and CSS variables in Angular markup', () => {
         expect(run('good.css').status).toBe(0)
       },
     )
+  })
+
+  it.each([
+    ['code', 'names.ts', "document.body.style.setProperty('--qt-planted-name', '1px')\n", "// sets '--qt-planted-name'\n/* and `--qt-planted-name` */\n"],
+    ['a stylesheet', 'names.css', '.a { --qt-planted-name: 1px }\n', '/* .a { --qt-planted-name: 1px } */\n'],
+  ])('check-css-vars takes a property for defined where %s sets it, and not where a comment names it', (_what, name, sets, mentions) => {
+    const uses = component('<div style="width: var(--qt-planted-name)"></div>')
+    const run = (text: string) =>
+      withPlantedFiles({ [name]: text, 'uses.ts': uses }, (root) =>
+        runGate('scripts/check-css-vars.mjs', ['--also', path.join(root, name), '--also', path.join(root, 'uses.ts')]),
+      )
+    expect(run(sets).status).toBe(0)
+    const bad = run(mentions)
+    expect(bad.status).toBe(1)
+    expect(bad.output).toContain('uses.ts:5  --qt-planted-name (undefined, no fallback)')
+  })
+
+  it('check-qt-classes takes a class for defined where a stylesheet has a rule for it, and not where a comment names it', () => {
+    const uses = component('<div class="qt-planted-name"></div>')
+    const run = (css: string) =>
+      withPlantedFiles({ 'names.css': css, 'uses.ts': uses }, (root) =>
+        runGate('scripts/check-qt-classes.mjs', ['--also', path.join(root, 'names.css'), '--also', path.join(root, 'uses.ts')]),
+      )
+    expect(run('.qt-planted-name { color: red }\n').status).toBe(0)
+    const bad = run('/* `.qt-planted-name` has no rule of its own. */\n')
+    expect(bad.status).toBe(1)
+    expect(bad.output).toContain('qt-planted-name')
+    expect(bad.output).toContain('uses.ts:5')
   })
 
   it('check-css-vars still blanks the comments of code', () => {

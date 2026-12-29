@@ -11,13 +11,16 @@
 export class InvalidValue extends Error {}
 
 /**
- * What a comment marker or white space may stand in without being one: a quoted
- * string, an escaped character, an address with no quotes. Then a run of
- * comments and white space, the only part a normalised value changes. A quote
- * that is never closed matches nothing here and is a plain character.
+ * A part of a value that is copied as it stands, so that nothing inside it is a
+ * comment, white space or a colour: a quoted string, an escaped character, an
+ * address with no quotes. A quote that is never closed matches nothing here and
+ * is a plain character. Matches ignore case.
  */
-const LITERAL_OR_GAP =
-  /"[^"\\]*(?:\\[\s\S][^"\\]*)*"|'[^'\\]*(?:\\[\s\S][^'\\]*)*'|\\[\s\S]|\burl\(\s*[^\s"')][^)]*\)|(?:\s|\/\*[\s\S]*?\*\/)+/gi;
+export const CSS_LITERAL =
+  /"[^"\\]*(?:\\[\s\S][^"\\]*)*"|'[^'\\]*(?:\\[\s\S][^'\\]*)*'|\\[\s\S]|\burl\(\s*[^\s"')][^)]*\)/i;
+
+/** A literal, or a run of comments and white space: the only part a normalised value changes. */
+const LITERAL_OR_GAP = new RegExp(`${CSS_LITERAL.source}|(?:\\s|\\/\\*[\\s\\S]*?\\*\\/)+`, 'gi');
 
 /**
  * Normalise whitespace and drop comments, as the snapshot stores values. A

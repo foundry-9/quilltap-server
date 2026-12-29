@@ -18,6 +18,8 @@
  * @module themes/color
  */
 
+import { CSS_LITERAL, normaliseValue } from '../snapshot/var-substitute';
+
 /** sRGB channels and alpha, each 0..1, not premultiplied. */
 export interface Rgba {
   r: number;
@@ -303,13 +305,26 @@ export function sameColor(a: Rgba, b: Rgba): boolean {
   return Math.abs(a.r - b.r) <= step && Math.abs(a.g - b.g) <= step && Math.abs(a.b - b.b) <= step;
 }
 
+/** A literal at the position the search is set to. */
+const LITERAL_HERE = new RegExp(CSS_LITERAL.source, 'iy');
+
+/** White space, with the comma it surrounds, at the position the search is set to. */
+const GAP_HERE = /\s*,\s*|\s+/y;
+
+function matchAt(pattern: RegExp, text: string, at: number): string | null {
+  pattern.lastIndex = at;
+  return pattern.exec(text)?.[0] ?? null;
+}
+
 /** A value broken into literal text and the colour expressions inside it. */
 export type ValuePart = { text: string } | { color: Rgba; source: string };
 
 /**
  * Split a CSS value into text and colour parts: each top-level-or-nested
  * colour function, hex literal or named colour becomes a colour part when it
- * evaluates; everything else stays text (whitespace collapsed).
+ * evaluates; everything else stays text (whitespace collapsed). A quoted
+ * string, an escaped character and an address with no quotes are text as they
+ * stand: their spaces are kept, and a colour's name in them is no colour.
  */
 export function splitColors(value: string): ValuePart[] {
   const parts: ValuePart[] = [];
@@ -320,6 +335,18 @@ export function splitColors(value: string): ValuePart[] {
   };
   let i = 0;
   while (i < value.length) {
+    const literal = matchAt(LITERAL_HERE, value, i);
+    if (literal !== null) {
+      text += literal;
+      i += literal.length;
+      continue;
+    }
+    const gap = matchAt(GAP_HERE, value, i);
+    if (gap !== null) {
+      text += gap.includes(',') ? ', ' : ' ';
+      i += gap.length;
+      continue;
+    }
     const rest = value.slice(i);
     const fn = /^([a-z-]+)\(/i.exec(rest);
     const prev = value[i - 1] ?? '';
@@ -368,20 +395,23 @@ export function splitColors(value: string): ValuePart[] {
     i++;
   }
   flushText();
-  return parts.map((p) => ('text' in p ? { text: p.text.replace(/\s+/g, ' ').replace(/\s*,\s*/g, ', ') } : p));
+  return parts;
 }
 
 /**
  * Do two resolved values render alike? True when they are the same text, or
  * when they split into the same text with the same colours in the same places
  * (same 8-bit RGBA). `hsl(152 60% 38% / 0.08)` and
- * `color-mix(in srgb, hsl(152 60% 38%) 8%, transparent)` render alike.
+ * `color-mix(in srgb, hsl(152 60% 38%) 8%, transparent)` render alike. White
+ * space and comments count for nothing, except inside a quoted string, which
+ * must be the same character for character.
  */
 export function renderAlike(a: string, b: string): boolean {
-  const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
-  if (norm(a) === norm(b)) return true;
-  const pa = splitColors(norm(a));
-  const pb = splitColors(norm(b));
+  const na = normaliseValue(a);
+  const nb = normaliseValue(b);
+  if (na === nb) return true;
+  const pa = splitColors(na);
+  const pb = splitColors(nb);
   if (pa.length !== pb.length) return false;
   return pa.every((p, i) => {
     const q = pb[i];

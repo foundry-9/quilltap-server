@@ -51,6 +51,39 @@ describe('renderAlike', () => {
     expect(renderAlike('1.25rem', '1.5rem')).toBe(false);
   });
 
+  it.each([
+    ['the spaces inside a quoted name', '"Harbor Sans", serif', '"Harbor  Sans", serif'],
+    ['the spaces around a comma inside a string', '"a,b" 1px', '"a , b" 1px'],
+    ['a space made a tab inside a string', '"a b"', '"a\tb"'],
+    ['a colour name inside a string', '"red"', '"#ff0000"'],
+    ['the case of a colour name inside a string', "'Navy', serif", "'navy', serif"],
+    ['a colour name in an address with no quotes', 'url(red.png)', 'url(#f00.png)'],
+    ['the spaces after an escaped quote', String.raw`"a\" b"`, String.raw`"a\"  b"`],
+  ])('notices a change of %s', (_what, a, b) => {
+    expect(renderAlike(a, b)).toBe(false)
+    expect(renderAlike(a, a)).toBe(true)
+  })
+
+  it('still ignores white space and spellings of a colour beside a string', () => {
+    expect(renderAlike(' "Harbor  Sans" ,\n  serif ', '"Harbor  Sans", serif')).toBe(true)
+    expect(renderAlike('"red"  1px   #f00', '"red" 1px red')).toBe(true)
+    expect(renderAlike('0 1px black , 0 2px red', '0 1px #000, 0 2px #f00')).toBe(true)
+  })
+
+  it('takes a quote that is never closed for a plain character', () => {
+    expect(renderAlike('"a  red', '"a #f00')).toBe(true)
+    expect(renderAlike('', ' ')).toBe(true)
+  })
+
+  it('compares a value with many strings in good time', () => {
+    const long = '"Harbor  Sans", '.repeat(2000)
+    expect(renderAlike(`${long}red`, `${long}#f00`)).toBe(true)
+  })
+
+  it('keeps a quoted string whole in the text of a split', () => {
+    expect(splitColors('"Red  ,  Blue"   ,red')).toEqual([{ text: '"Red  ,  Blue", ' }, expect.objectContaining({ source: 'red' })])
+  })
+
   it('splits values into text and colours', () => {
     const parts = splitColors('0 0 8px color-mix(in srgb, red 50%, transparent), inset 0 0 0 1px #000');
     expect(parts.filter((p) => 'color' in p)).toHaveLength(2);

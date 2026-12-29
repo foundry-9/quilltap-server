@@ -36,7 +36,8 @@
  * `[qtShortcut]`), and is an element or attribute name, not a class: rule 3
  * leaves alone every name some Angular selector declares.
  * `--also <file>` (repeatable) reads one more file as if it were
- * markup; the gate's self-test plants a violation with it.
+ * markup, or as one of the app's stylesheets when its name ends in `.css`; the
+ * gate's self-test plants a violation with it.
  *
  * SCOPE. Rules 1 and 2 cover the four *utility* families — `qt-bg-`,
  * `qt-text-`, `qt-border-`, `qt-shadow-` — plus any `qt-*` token carrying a
@@ -56,6 +57,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { stripCssComments } from '../__tests__/helpers/source-tree.ts'
 import { HOOK_CATALOGUE } from '../lib/themes/hooks/index.ts'
 import { catalogueClassNames } from '../lib/themes/hooks/lint.ts'
 import { allElements, readAngularFile } from '../web/scripts/lib/templates.ts'
@@ -133,7 +135,7 @@ const HIGHLIGHT = /::highlight\((qt-[a-z0-9-]+)\)/g
  */
 const MARKUP_ROOTS = ['web/src', 'lib/editor/lexical/theme.ts', 'lib/ui/diagrams']
 
-/** `--also <file>`: extra files read as markup, by absolute or working-directory path. */
+/** `--also <file>`: extra files, read as markup or as a stylesheet, by absolute or working-directory path. */
 function alsoFiles() {
   const out = []
   for (let i = 2; i < process.argv.length; i++) {
@@ -142,11 +144,11 @@ function alsoFiles() {
   return out
 }
 
-/** The files of `list` as `{ label, source }`, then the `--also` files. */
+/** The files of `list` as `{ label, source }`, then the `--also` files that are markup. */
 function withAlso(list) {
   return [
     ...list.map((file) => ({ label: file, source: readFileSync(path.join(REPO_ROOT, file), 'utf8') })),
-    ...alsoFiles().map((file) => ({ label: file, source: readFileSync(file, 'utf8') })),
+    ...alsoFiles().filter((file) => !file.endsWith('.css')).map((file) => ({ label: file, source: readFileSync(file, 'utf8') })),
   ]
 }
 
@@ -160,8 +162,10 @@ function tracked(globs) {
 /** Every `qt-*` class the app's own stylesheets define. */
 function definedClasses() {
   const defined = new Set()
-  for (const file of tracked(['*.css']).filter((f) => f.startsWith('web/src/'))) {
-    const css = readFileSync(path.join(REPO_ROOT, file), 'utf8')
+  const sheets = tracked(['*.css']).filter((f) => f.startsWith('web/src/'))
+  for (const file of [...sheets, ...alsoFiles().filter((f) => f.endsWith('.css'))]) {
+    // A class that only a comment names has no rule.
+    const css = stripCssComments(readFileSync(path.resolve(REPO_ROOT, file), 'utf8'))
     for (const match of css.matchAll(SELECTOR)) {
       defined.add(match[1].replaceAll('\\', ''))
     }

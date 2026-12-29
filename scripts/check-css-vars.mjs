@@ -25,8 +25,9 @@
  * template's `style` or `[style.x]`, and Tailwind arbitrary values such as
  * `accent-[var(--x)]`, which is how `var(--muted)` and `var(--primary)` left
  * swatches blank and checkboxes unthemed (#270). `--also <file>` (repeatable)
- * reads one more file as if it were one of those, a stylesheet when its name
- * ends in `.css`; the gate's self-test plants a violation with it.
+ * reads one more file as if it were one of those, for what it defines and for
+ * what it uses, a stylesheet when its name ends in `.css`; the gate's self-test
+ * plants a violation with it.
  *
  * Comments are left out, by the strippers the tests use
  * (`__tests__/helpers/source-tree.ts`): a marker inside a string, such as
@@ -72,14 +73,17 @@ function tracked(args) {
     .filter((f) => existsSync(path.join(REPO_ROOT, f)))
 }
 
-function definedProperties() {
+/** A property named as a whole string literal in code. */
+const QUOTED_PROPERTY = /['"`](--[A-Za-z0-9_-]+)['"`]/g
+
+function definedProperties(also) {
   const defined = new Set(TAILWIND_BUILTINS)
 
   const cssSources = tracked(['*.css']).filter(
     (f) => f.startsWith('web/src/') || f.startsWith('themes/'),
   )
-  for (const file of cssSources) {
-    const css = stripCssComments(readFileSync(path.join(REPO_ROOT, file), 'utf8'))
+  for (const file of [...cssSources, ...also.filter((f) => f.endsWith('.css'))]) {
+    const css = stripCssComments(readFileSync(path.resolve(REPO_ROOT, file), 'utf8'))
     for (const m of css.matchAll(/(--[A-Za-z0-9_-]+)\s*:/g)) defined.add(m[1])
   }
 
@@ -88,9 +92,11 @@ function definedProperties() {
   const tsSources = tracked(['*.ts']).filter(
     (f) => !/^(packages|plugins|node_modules|scripts)\//.test(f) && !f.includes('__tests__'),
   )
-  for (const file of tsSources) {
-    const src = readFileSync(path.join(REPO_ROOT, file), 'utf8')
-    for (const m of src.matchAll(/['"`](--[A-Za-z0-9_-]+)['"`]/g)) defined.add(m[1])
+  for (const file of [...tsSources, ...also.filter((f) => !f.endsWith('.css'))]) {
+    const src = readFileSync(path.resolve(REPO_ROOT, file), 'utf8')
+    // A name quoted only in a comment is set by nothing. Few files quote one, so only those are stripped.
+    if (src.search(QUOTED_PROPERTY) === -1) continue
+    for (const m of stripComments(src).matchAll(QUOTED_PROPERTY)) defined.add(m[1])
     // Template-built names (`--theme-${key}`) are covered by the CSS side:
     // every such family is also declared with defaults in web/src/styles/.
   }
@@ -196,15 +202,16 @@ function problemsIn(file, defined) {
 }
 
 function main() {
-  const defined = definedProperties()
+  const also = []
+  for (let i = 2; i < process.argv.length; i++) {
+    if (process.argv[i] === '--also' && process.argv[i + 1]) also.push(path.resolve(process.argv[++i]))
+  }
+  const defined = definedProperties(also)
 
   // Inline styles and Tailwind arbitrary values in templates
   // (`[style.color]="'var(--x)'"`, `accent-[var(--x)]`) are just as invisible
   // when they name nothing (#270).
-  const files = [...tracked(['web/src/*.css']), ...tracked(['web/src/*.ts']).filter((f) => !/\.spec\.ts$/.test(f))]
-  for (let i = 2; i < process.argv.length; i++) {
-    if (process.argv[i] === '--also' && process.argv[i + 1]) files.push(path.resolve(process.argv[++i]))
-  }
+  const files = [...tracked(['web/src/*.css']), ...tracked(['web/src/*.ts']).filter((f) => !/\.spec\.ts$/.test(f)), ...also]
   const problems = files.flatMap((file) => problemsIn(file, defined).map(({ line, message }) => `${file}:${line}  ${message}`))
 
   if (problems.length > 0) {

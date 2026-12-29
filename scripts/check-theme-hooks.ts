@@ -4,7 +4,8 @@
  * Fails on:
  *  1. a malformed catalogue (`lib/themes/hooks/`);
  *  2. a catalogued hook, state class or variant attribute no longer in the
- *     markup (`web/src/`, and `lib/ui/`, where a shared helper chooses a class);
+ *     markup (`web/src/`, and `lib/ui/`, where a shared helper chooses a class;
+ *     a name in a comment of the code does not count);
  *  3. a literal variant value in that markup that the catalogue does not list,
  *     however the template writes it, and a hook the catalogue removed
  *     (`web/scripts/lib/theme-hooks.ts`);
@@ -20,6 +21,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { stripComments } from '../__tests__/helpers/source-tree'
 import { HOOK_CATALOGUE } from '../lib/themes/hooks'
 import { renderThemeHooksDoc, THEME_HOOKS_DOC_PATH } from '../lib/themes/hooks/doc'
 import { lintCatalogue, lintMarkup, lintThemeSelectors, type SourceFile } from '../lib/themes/hooks/lint'
@@ -45,9 +47,11 @@ function sharedFiles(): SourceFile[] {
 }
 
 const webFiles = webSourceFiles(root)
+// A hook that only a comment of the code names is written by nothing. The lines stay where they were.
+const written = [...webFiles, ...sharedFiles()].map((file) => ({ ...file, content: stripComments(file.content) }))
 const failures = [
   ...lintCatalogue(HOOK_CATALOGUE),
-  ...lintMarkup(HOOK_CATALOGUE, [...webFiles, ...sharedFiles()]),
+  ...lintMarkup(HOOK_CATALOGUE, written),
 ]
 // The template reader sees bindings the text rule cannot; a plain attribute is seen by both, and said once.
 const said = new Set(failures.map((issue) => `${issue.file}:${issue.line} ${issue.message}`))
