@@ -21,6 +21,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { sha256OfString } from '@/lib/utils/sha256';
 import type { DeletedLink, ReadOfLink, RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { getRepositories } from '@/lib/repositories/locator';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { DocMountFile, DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import {
   emitDocumentDeleted,
@@ -30,7 +31,7 @@ import {
 import { detectNativeText, isExtractableBlobPath, isValidUtf8, normaliseRelativePath as normaliseSharedRelativePath, svgFitsAsTextDocument } from './path-utils';
 import { isSvgFilePath } from './text-file-types';
 import { reindexAfterDatabaseWrite } from './post-write-reindex';
-import { isInsideStoreFolder, sameStorePath } from './store-path-fold';
+import { foldStorePath, isInsideStoreFolder, sameStorePath } from './store-path-fold';
 import { inventoryWritesAreLinted, isTitleLintFolder, isTitleLintPath } from '@/lib/inventory/lint-scope';
 import type { InventoryDocumentChange } from '@/lib/inventory/title-lint-documents';
 import { guardStoreWriteById } from './store-write-guard';
@@ -1016,6 +1017,14 @@ export async function moveDatabaseFolder(
 
   const afterLint = await lintInventoryChange({ kind: 'move-folder', mountPointId, fromPath: sourceFolder.path, toPath: toRel });
 
+  // Both lists are read before the first write, and strictly: one that failed
+  // later would leave the files behind at their old paths, in a folder that
+  // had moved. The first write is the destination's parent, below.
+  const [allFolders, links] = await withStrictRepositoryFailures(() => Promise.all([
+    repos.docMountFolders.findByMountPointId(mountPointId),
+    repos.docMountFileLinks.findByMountPointId(mountPointId),
+  ]));
+
   // Ensure parent of destination exists. Its id and path come from the ensure,
   // never from a second lookup: a parent the job child has just made is only
   // buffered, and the folder was left at the root of the store (#1110).
@@ -1032,6 +1041,14 @@ export async function moveDatabaseFolder(
 
   const movedDocuments: Array<{ oldPath: string; newPath: string }> = [];
 
+  // The rows keep their ids, so the lists also say which folder each file is in
+  // at its new path.
+  const inside = allFolders.filter((folder) => folder.id !== sourceFolder.id && isInsideStoreFolder(folder.path, sourceFolder.path));
+  const folderIdAt = new Map([
+    [foldStorePath(canonicalToRel), sourceFolder.id],
+    ...inside.map((folder): [string, string] => [foldStorePath(rebase(folder.path)), folder.id]),
+  ]);
+
   // Update the source folder row itself
   await repos.docMountFolders.update(sourceFolder.id, {
     parentId: destParent?.id ?? null,
@@ -1040,14 +1057,8 @@ export async function moveDatabaseFolder(
   });
 
   // Update all descendant folder paths
-  const allFolders = await repos.docMountFolders.findByMountPointId(mountPointId);
-  for (const folder of allFolders) {
-    if (folder.id === sourceFolder.id) continue;
-    if (isInsideStoreFolder(folder.path, sourceFolder.path)) {
-      await repos.docMountFolders.update(folder.id, {
-        path: rebase(folder.path),
-      });
-    }
+  for (const folder of inside) {
+    await repos.docMountFolders.update(folder.id, { path: rebase(folder.path) });
   }
 
   // Walk every link in the mount and move it when it falls inside the
@@ -1056,21 +1067,14 @@ export async function moveDatabaseFolder(
   // don't know where they appear. `moveLink` is the one way a link moves: it
   // re-derives the link's policy from the new path, so a folder carried into
   // `Disguises/` closes its files and one carried out re-opens them.
-  const links = await repos.docMountFileLinks.findByMountPointId(mountPointId);
   for (const link of links) {
     if (isInsideStoreFolder(link.relativePath, sourceFolder.path)) {
       const newPath = rebase(link.relativePath);
-      const newFolderPath = path.dirname(newPath);
-      let newFolderId: string | null = null;
-      if (newFolderPath !== '.') {
-        const newFolder = await repos.docMountFolders.findByMountPointAndPath(mountPointId, newFolderPath);
-        if (newFolder) newFolderId = newFolder.id;
-      }
       await repos.docMountFileLinks.moveLink(link.id, {
         mountPointId,
         relativePath: newPath,
         fileName: path.basename(newPath),
-        folderId: newFolderId,
+        folderId: folderIdAt.get(foldStorePath(path.dirname(newPath))) ?? null,
       });
       logger.debug('Moved a link with its folder', { mountPointId, linkId: link.id, fromPath: link.relativePath, toPath: newPath });
       // Documents (text content) track their old path in event payloads.

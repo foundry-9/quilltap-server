@@ -14,6 +14,7 @@ jest.mock('@/lib/logger', () => {
 
 import { randomUUID } from 'crypto'
 import { dissociateCharacters, dissociateStoredFile } from '@/lib/files/dissociate-stored-file'
+import { readError } from '../../../helpers/sqlite-fault'
 import { characterRows } from '../../../helpers/character-rows'
 import { useFakeRepositories } from '../../../helpers/fake-repositories'
 
@@ -84,6 +85,28 @@ it('goes on to the next character when one cannot be updated', async () => {
 
   expect(repos.characters.update).toHaveBeenCalledWith('char-2', { avatarOverrides: [{ chatId: 'chat-2', imageId: 'link-keep' }] })
   expect(result).toEqual({ portraitsCleared: 0, overridesCleared: 1 })
+})
+
+it('goes on to the next character when one cannot be read back: the file has gone', async () => {
+  const both = (await makeRepos().characters.findPictureUsers(['link-1'])).flatMap((use) => [
+    { ...use, usage: 'default' }, { ...use, usage: 'override' },
+  ])
+  const repos = makeRepos()
+  repos.characters.findPictureUsers.mockResolvedValue(both)
+  repos.characters.update.mockImplementation(async (id: string) => {
+    if (id === 'char-1') throw new Error('the vault is not readable')
+    return { id }
+  })
+  const read = repos.characters.findByIdRaw.getMockImplementation()!
+  repos.characters.findByIdRaw.mockImplementation(async (id: string) => {
+    if (id === 'char-1') throw readError('characters')
+    return read(id)
+  })
+
+  const result = await dissociateStoredFile({ linkId: 'link-1', refIds: ['link-1'], fileName: 'map.webp', uses: [] }, asRepos(repos))
+
+  // char-1's portrait may have been cleared before its answer failed; that is not claimed.
+  expect(result).toMatchObject({ portraitsCleared: 1, overridesCleared: 1, subjectsRemoved: 1 })
 })
 
 it('leaves the characters alone when the caller has already seen to them', async () => {

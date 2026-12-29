@@ -64,6 +64,7 @@ export async function readProjectOwnStoreId(projectId: string, repos: StoreRepos
 /**
  * {@link readProjectOwnStoreId} for a count or a listing: null when the lookup
  * fails too (logged; the files filed for the project by subject still count).
+ * A chat upload asks it as well, to look for the file it would repeat.
  */
 export async function projectOwnStoreId(projectId: string, repos: StoreRepos): Promise<string | null> {
   try {

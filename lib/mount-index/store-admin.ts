@@ -21,6 +21,7 @@ import { runDetached } from '@/lib/process/stoppable-runs';
 import { scaffoldCharacterMount } from '@/lib/characters/vault/scaffold';
 import { MountPointNameTakenError } from '@/lib/database/repositories/doc-mount-points.repository';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { readOr } from '@/lib/database/repositories/read-or';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { backfillUploadBlobText } from './backfill-upload-blob-text';
 import { checkBasePathAvailability } from './base-path-availability';
@@ -655,7 +656,7 @@ export async function convertStoreToDatabase(
     // database nothing says which folder the link led to.
     const linkedAlbum = await linkedAlbumFolder(mountPoint, { strict: true });
     const convertResult = await convertMountPointToDatabase(mountPoint);
-    stillThere(await repos.docMountPoints.update(id, { mountType: 'database', basePath: '' }), 'The store');
+    const converted = stillThere(await repos.docMountPoints.update(id, { mountType: 'database', basePath: '' }), 'The store');
     // None can have started while the store was marked as converting. Asked
     // again because one left on the old folder would cost documents.
     await detachMountPoint(id).catch((err) => {
@@ -676,7 +677,7 @@ export async function convertStoreToDatabase(
     });
 
     return {
-      mountPoint: await repos.docMountPoints.findById(id),
+      mountPoint: await readOr({ ...converted, conversionStatus: 'idle' as const }, () => repos.docMountPoints.findById(id), 'the store is converted; the answer has its row from before the last step'),
       convertResult,
       previousBasePath: mountPoint.basePath,
     };
@@ -814,7 +815,7 @@ export async function deconvertStoreToFilesystem(
     });
 
     return {
-      mountPoint: (await repos.docMountPoints.findById(id)) ?? updated,
+      mountPoint: (await readOr({ ...updated, conversionStatus: 'idle' as const }, () => repos.docMountPoints.findById(id), 'the store is converted; the answer has its row from before the scan')) ?? updated,
       deconvertResult,
       scanResult,
     };

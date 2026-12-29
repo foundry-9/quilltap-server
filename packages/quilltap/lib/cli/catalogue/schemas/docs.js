@@ -148,6 +148,9 @@ const grepSemantic = {
     query: str,
     embeddingModel: strOrNull,
     embeddingDimensions: intOrNull,
+    // Only when something could not be read, and so was not searched.
+    unreadStores: int,
+    vaultsUnread: { type: 'boolean' },
   },
 };
 

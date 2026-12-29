@@ -14,6 +14,7 @@ import { injectQuery } from '@tanstack/angular-query';
 import { isSameQueryInProgress, type DocReferenceCandidate } from '@/lib/doc-references/search';
 import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
+import type { StoresNotSearched } from '@/lib/schemas/search.types';
 import type { TextReplacementRule } from '@/lib/schemas/text-replacement.types';
 import type { SmartTypographyOptions } from '@/lib/smart-typography/engine';
 import { EMPTY_COMPILED, compileRules, type CompiledRules } from '@/lib/text-replacement/rules';
@@ -66,7 +67,7 @@ export function injectDocReferences(): () => DocReferenceSource | null {
     return {
       queryKey: queryKeys.mountPoints.fileSearch(term, limit),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
-        apiFetch<{ results?: DocReferenceCandidate[] }>(
+        apiFetch<{ results?: DocReferenceCandidate[] } & StoresNotSearched>(
           `/api/v1/mount-points?action=search-files&q=${encodeURIComponent(term)}&limit=${limit}`,
           { signal },
         ),
@@ -74,7 +75,7 @@ export function injectDocReferences(): () => DocReferenceSource | null {
       staleTime: FILE_SEARCH_STALE_MS,
       // The last list stays up while the next one loads, but only a list for
       // the same query still being typed.
-      placeholderData: (previous: { results?: DocReferenceCandidate[] } | undefined, previousQuery: { queryKey: readonly unknown[] } | undefined) =>
+      placeholderData: (previous: ({ results?: DocReferenceCandidate[] } & StoresNotSearched) | undefined, previousQuery: { queryKey: readonly unknown[] } | undefined) =>
         isSameQueryInProgress(previousQuery?.queryKey[2], term) ? previous : undefined,
     };
   });
@@ -85,6 +86,7 @@ export function injectDocReferences(): () => DocReferenceSource | null {
     isFetching: () => query.isFetching(),
     isPrevious: () => query.isPlaceholderData(),
     isError: () => query.isError(),
+    isIncomplete: () => !!(query.data()?.unreadStores || query.data()?.vaultsUnread),
   };
   return () => ((settings.data()?.composerDocReferences ?? true) ? source : null);
 }

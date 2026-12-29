@@ -978,8 +978,8 @@ Routes: [`mount-points`](#mount-points). Store kinds: `filesystem` (a host direc
 
 #### Searching
 
-- `GET /api/v1/mount-points?action=search-files` matches a case-insensitive substring of the file name or relative path; it never searches content. `limit` is 1–50 (default 20); a missing `q` or out-of-range `limit` is a `400`. Every enabled store is searched, character vaults included, except archived characters' vaults (if those can't be told apart, no vault is searched). Documents marked `character_read: false` are listed. Results rank exact name, then name prefix, then name substring, then path substring, with ties to the shorter path and then alphabetically; `limit` applies after ranking. Each result's `uri` follows `docStoreUriFor` (the store name, or its UUID when the name is ambiguous or reserved), and the composer writes it as `#[relativePath](uri)`. Search: `lib/mount-index/document-file-search.ts`.
-- `POST /api/v1/mount-points?action=semantic-search` embeds the query with the default embedding profile at interactive priority; an embedding failure is `400` with `code: "EMBEDDING_FAILED"`. `top` defaults to 20 (max 500) and `threshold` to 0.5. It is the operator's search, so documents flagged `character_read: false` are included; per-character retrieval keeps the filter.
+- `GET /api/v1/mount-points?action=search-files` matches a case-insensitive substring of the file name or relative path; it never searches content. `limit` is 1–50 (default 20); a missing `q` or out-of-range `limit` is a `400`. Every enabled store is searched, character vaults included, except archived characters' vaults (if those can't be told apart, no vault is searched, and the answer has `vaultsUnread: true`). `unreadStores` counts the enabled stores left out because their rows could not be read; it is absent when there are none. Documents marked `character_read: false` are listed. Results rank exact name, then name prefix, then name substring, then path substring, with ties to the shorter path and then alphabetically; `limit` applies after ranking. Each result's `uri` follows `docStoreUriFor` (the store name, or its UUID when the name is ambiguous or reserved), and the composer writes it as `#[relativePath](uri)`. Search: `lib/mount-index/document-file-search.ts`.
+- `POST /api/v1/mount-points?action=semantic-search` embeds the query with the default embedding profile at interactive priority; an embedding failure is `400` with `code: "EMBEDDING_FAILED"`. `top` defaults to 20 (max 500) and `threshold` to 0.5. It is the operator's search, so documents flagged `character_read: false` are included; per-character retrieval keeps the filter. With neither `mountPointIds` nor `projectId` it covers the stores that `?action=search-files` does, and has the same `unreadStores` and `vaultsUnread` when some could not be read.
 
 #### Store administration and refusal codes
 
@@ -1103,7 +1103,7 @@ With a `version`, exactly that version is installed, an older one included. With
 
 #### Linked stores
 
-`/api/v1/projects/[id]/mount-points` and `/api/v1/groups/[id]/mount-points` are one factory, `createOwnerMountLinkRoutes` (`lib/mount-index/owner-mount-links-routes.ts`). `GET` answers `{ mountPoints, officialMountPointId }`; `officialMountPointId` is the owner's own store (or `null`), which the folder browser opens. Unlinking a store that is not linked is `400`.
+`/api/v1/projects/[id]/mount-points` and `/api/v1/groups/[id]/mount-points` are one factory, `createOwnerMountLinkRoutes` (`lib/mount-index/owner-mount-links-routes.ts`). `GET` answers `{ mountPoints, officialMountPointId }`, with `unread`, the ids of the linked stores whose rows could not be read, when there are any; `officialMountPointId` is the owner's own store (or `null`), which the folder browser opens. Unlinking a store that is not linked is `400`.
 
 #### Wardrobe
 
@@ -1456,7 +1456,7 @@ Built-in tools come from `BUILT_IN_TOOL_PICKER` (`lib/tools/tool-picker.ts`): ev
 
 #### Global search
 
-`GET /api/v1/ui/search` is the ⌘K search bar. The response is `SearchResponse` (`lib/schemas/search.types.ts`), returned unwrapped (no `{ data }` envelope): `{ query, groups, totalCount, countsByType }`.
+`GET /api/v1/ui/search` is the ⌘K search bar. The response is `SearchResponse` (`lib/schemas/search.types.ts`), returned unwrapped (no `{ data }` envelope): `{ query, groups, totalCount, countsByType }`. When documents were searched and some could not be, it also has `unreadStores` (how many enabled stores could not be read) or `vaultsUnread: true` (no character's vault was searched, because the archived ones could not be told apart).
 
 - `q` needs at least 2 characters (`400` otherwise). `types` is comma-separated from `chats`, `characters`, `documents`, `tags`, `messages`, `memories`; unknown names are ignored and an empty list searches all. `perType` defaults to 5, clamped to 1–50. `offset` is allowed only when exactly one type is searched; otherwise any `offset` is `400`.
 - `groups` has one entry per type with at least one match, in the fixed order above (`ALL_SEARCH_TYPES`). Each group's `results` hold at most `perType` from `offset`; `total` counts every match of that type and `hasMore` says more follow. `totalCount` and `countsByType` count the whole match set.

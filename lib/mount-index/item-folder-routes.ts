@@ -336,7 +336,7 @@ export function itemRoutePreamble<P, L extends ItemFolderLocation>(
       return { ok: true, location: null };
     }
     if (scope !== 'character' && id) {
-      const owner = scope === 'project' ? await ctx.repos.projects.findById(id) : await ctx.repos.groups.findById(id);
+      const owner = scope === 'project' ? await ctx.repos.projects.findByIdRaw(id) : await ctx.repos.groups.findByIdRaw(id);
       if (owner) {
         logger.debug(`${logTag} No store yet; nothing to read`, { [logIdKey]: id, scope, context: noun });
         return { ok: true, location: null };

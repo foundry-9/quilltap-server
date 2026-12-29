@@ -34,6 +34,8 @@ import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service';
 import type { getRepositories } from '@/lib/database/repositories';
+import { readOr } from '@/lib/database/repositories/read-or';
+import { refreshStatsInBackground } from '@/lib/mount-index/refresh-stats';
 import {
   buildKeptImageMarkdown,
   buildSlugAndFilename,
@@ -46,7 +48,7 @@ import { albumPictureFor, findPhotoLinkerByHashes, runAlbumSave, withAlbumPath }
 import { albumPathTester, isInAlbum, searchAlbums } from './album-places';
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
 import type { DocMountPoint, GenerationModeration } from '@/lib/schemas/mount-index.types';
-import { findUncensoredImages, withGenerationModeration } from './uncensored-images';
+import { findUncensoredBadges, withGenerationModeration } from './uncensored-images';
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
 import { getErrorMessage } from '@/lib/error-utils'
 import { deleteStoredFile, type WatchRemoval } from '@/lib/files/delete-stored-file';
@@ -118,7 +120,7 @@ export interface UserGalleryEntry {
   /** Reverse-index summary: every hard link to these bytes. */
   linkSummary: PhotoLinkSummary;
   /**
-   * Set when an uncensored profile drew these bytes (`findUncensoredImages`,
+   * Set when an uncensored profile drew these bytes (`findUncensoredBadges`,
    * by sha256); null otherwise. Drives the gallery's Uncensored badge.
    */
   generationModeration?: GenerationModeration | null;
@@ -208,7 +210,7 @@ export async function saveToUserGallery(
     // photos/ folder. Use the link summary helper to find any existing entry.
     const existingInGallery = await findPhotoLinkerByHashes(
       picture.knownHashes,
-      l => l.mountPointId === target.mountPointId && l.isPhotoAlbum,
+      target.mountPointId,
       repos
     );
     if (existingInGallery) {
@@ -250,7 +252,7 @@ export async function saveToUserGallery(
 
   invalidateMountPoint(target.mountPointId);
   emitDocumentWritten({ mountPointId: target.mountPointId, relativePath });
-  repos.docMountPoints.refreshStats(target.mountPointId).catch(() => { /* best-effort */ });
+  refreshStatsInBackground(repos, target.mountPointId, 'a picture saved to My Photos');
   enqueueEmbeddingJobsForMountPoint(target.mountPointId).catch(err => {
     logger.warn('Failed to enqueue embedding after saveToUserGallery', {
       mountPointId: target.mountPointId,
@@ -268,7 +270,7 @@ export async function saveToUserGallery(
     userId,
   });
 
-  const mp = await repos.docMountPoints.findById(target.mountPointId);
+  const mp = await readOr(null, () => repos.docMountPoints.findById(target.mountPointId), 'the picture is saved; its store goes by its usual name');
   return {
     linkId: link.id,
     mountPointId: target.mountPointId,
@@ -554,7 +556,8 @@ export async function removeFromUserGallery(
   }
   if (result.status === 'not-found') return { deleted: false, fileGC: false };
   invalidateMountPoint(link.mountPointId);
-  const fileGC = (await repos.docMountFileLinks.findByFileId(link.fileId)).length === 0;
+  const left = await readOr(null, () => repos.docMountFileLinks.count({ fileId: link.fileId }), 'the picture is out of the gallery; whether its bytes went is not claimed');
+  const fileGC = left === 0;
   return { deleted: true, fileGC };
 }
 
@@ -581,7 +584,7 @@ export async function getUserGalleryEntry(
   if (!(await isUserGalleryLink(link, repos))) return null;
   const meta = parseKeptImageFrontmatter(link.extractedText ?? null);
   const linkSummary = await getPhotoLinkSummaryBySha256(link.sha256, repos);
-  const uncensored = await findUncensoredImages(repos, [link.sha256]);
+  const uncensored = await findUncensoredBadges(repos, [link.sha256]);
   return {
     generationModeration: uncensored.get(link.sha256) ?? null,
     linkId: link.id,

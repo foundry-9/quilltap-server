@@ -21,6 +21,7 @@ import {
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveTieredMountPool, flattenTierPool } from '@/lib/mount-index/tiered-mount-pool';
+import { fakeRepositories } from '../../../__tests__/helpers/fake-repositories';
 
 jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
   resolveTieredMountPool: jest.fn(),
@@ -108,11 +109,11 @@ describe('resolveSelfVaultMountPointId', () => {
     await expect(resolveSelfVaultMountPointId('c1')).resolves.toBeNull();
   });
 
-  it('swallows a repo error and returns null', async () => {
-    jest.mocked(getRepositories).mockReturnValue({
-      characters: { findByIdRaw: jest.fn().mockRejectedValue(new Error('boom')) },
-    } as never);
-    await expect(resolveSelfVaultMountPointId('c1')).resolves.toBeNull();
+  it('rejects when the character cannot be read: that is not "she has no vault"', async () => {
+    const repos = fakeRepositories();
+    repos.failReads('characters', 'findByIdRaw');
+    jest.mocked(getRepositories).mockReturnValue(repos.container);
+    await expect(resolveSelfVaultMountPointId('c1')).rejects.toMatchObject({ code: 'READ_FAILED' });
   });
 });
 

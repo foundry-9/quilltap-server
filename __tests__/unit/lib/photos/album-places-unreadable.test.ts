@@ -10,6 +10,7 @@ import os from 'os'
 import path from 'path'
 
 import { isInAlbum, linkedAlbumFolder } from '@/lib/photos/album-places'
+import { findPhotoLinkerByHashes } from '@/lib/photos/album-picture'
 import { getPhotoLinkSummaryBySha256, readPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary'
 import { failDiskReadsOf } from '../../../helpers/disk-fault'
 import { fakeRepositories } from '../../../helpers/fake-repositories'
@@ -72,6 +73,17 @@ describe('the album summary a delete is decided by', () => {
   ])('says a store %s has it in no album, without a throw', async (_what, arrange) => {
     await arrange()
     expect(await inAlbum()).toEqual([false])
+  })
+})
+
+describe('"is it in this album already?", which a save asks', () => {
+  const already = () => findPhotoLinkerByHashes(['sha-1'], 'mp-shelf', repos())
+
+  it('is refused when the album folder cannot be read: "no" would file a second copy', async () => {
+    await fs.symlink('pictures', photos())
+    expect(await already()).toMatchObject({ linkId: 'link-1' })
+    failDiskReadsOf(photos())
+    await expect(already()).rejects.toMatchObject({ code: 'EIO' })
   })
 })
 

@@ -89,9 +89,11 @@ export interface SearchVaultConversationSummariesOptions {
 /**
  * Semantically search a character's vault conversation summaries. Returns at
  * most `limit` conversations, best-scoring first, one entry per conversation.
- * Degrades gracefully to `[]` on any failure (no vault, dead embedding
- * provider, unreadable files) — recall is best-effort and must never break a
- * turn or a fold.
+ * Answers `[]` when there is no vault, and when the embedding provider or the
+ * chunk search fails.
+ *
+ * @throws when the character's row or the vault's cannot be read. Recall is
+ *   best-effort and must never break a turn or a fold, so the caller catches.
  */
 export async function searchVaultConversationSummaries(
   options: SearchVaultConversationSummariesOptions,
@@ -102,7 +104,7 @@ export async function searchVaultConversationSummaries(
   const trimmedQuery = query?.trim()
   if (!trimmedQuery) return []
 
-  // Resolve the character's vault mount point (returns null on a broken vault).
+  // Resolve the character's vault mount point (null when there is none).
   const vault = await getCharacterVaultStore(characterId)
   if (!vault) return []
 

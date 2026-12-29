@@ -327,7 +327,7 @@ describe('the summary of a conversation', () => {
       await withdraw(chat);
       broken.mockRestore();
 
-      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('character vault store'), expect.objectContaining({ characterId }));
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Failed to remove conversation summary'), expect.objectContaining({ characterId }));
     }, 240_000);
 
     it('says so when the copy cannot be deleted', async () => {

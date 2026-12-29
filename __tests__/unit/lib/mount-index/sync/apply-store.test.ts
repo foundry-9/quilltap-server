@@ -34,7 +34,7 @@ describe('apply-store', () => {
       findByMountPointAndPath: jest.fn().mockResolvedValue(null),
       findById: jest.fn(),
       linkDocumentContent: jest.fn().mockResolvedValue(undefined),
-      linkBlobContent: jest.fn().mockResolvedValue({ link: { id: 'link-1' }, blobId: 'blob-1', retiredSiblings: [] }),
+      linkBlobContent: jest.fn().mockResolvedValue({ link: { id: 'link-1', sha256: 'sha-stored' }, blobId: 'blob-1', retiredSiblings: [] }),
       setLinkTimestamps: jest.fn().mockResolvedValue(undefined),
       deleteWithGC: jest.fn().mockResolvedValue({ fileId: 'f1', fileGC: true }),
     };
@@ -102,11 +102,9 @@ describe('apply-store', () => {
 
     it('writes a bitmap verbatim as a blob (no transcoding), skips reindex, and returns the stored sha', async () => {
       const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
-      links.findByMountPointAndPath.mockResolvedValue({ sha256: 'stored-sha' });
-
       const sha = await writeStoreFile(MP, 'img/pic.PNG', bytes, {});
 
-      expect(sha).toBe('stored-sha');
+      expect(sha).toBe('sha-stored');
       const arg = links.linkBlobContent.mock.calls[0][0];
       expect(arg).toMatchObject({
         mountPointId: MP,
@@ -161,9 +159,9 @@ describe('apply-store', () => {
       );
     });
 
-    it('returns an empty string when the written link cannot be re-read', async () => {
-      links.findByMountPointAndPath.mockResolvedValue(null);
-      expect(await writeStoreFile(MP, 'a.bin', Buffer.from('x'), {})).toBe('');
+    it('takes the stored sha from the write, and reads nothing again', async () => {
+      expect(await writeStoreFile(MP, 'a.bin', Buffer.from('x'), {})).toBe('sha-stored');
+      expect(links.findByMountPointAndPath).not.toHaveBeenCalled();
     });
   });
 

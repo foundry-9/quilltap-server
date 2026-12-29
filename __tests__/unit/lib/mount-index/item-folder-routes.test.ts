@@ -187,8 +187,8 @@ function preambleCtx(owners: { project?: unknown; group?: unknown } = {}) {
   return {
     user: { id: 'user-1' },
     repos: {
-      projects: { findById: jest.fn(async () => owners.project ?? null) },
-      groups: { findById: jest.fn(async () => owners.group ?? null) },
+      projects: { findByIdRaw: jest.fn(async () => owners.project ?? null) },
+      groups: { findByIdRaw: jest.fn(async () => owners.group ?? null) },
     },
   } as any;
 }

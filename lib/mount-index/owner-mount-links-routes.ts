@@ -8,7 +8,8 @@
  * same shapes:
  *
  * - `GET`    → `{ mountPoints, officialMountPointId }` (links whose store has
- *   since been deleted are skipped)
+ *   since been deleted are skipped), with `unread`, the ids of the linked
+ *   stores that could not be read, when there are any
  * - `POST`   `{ mountPointId }` → `201 { link, mountPoint }`
  * - `DELETE` `?mountPointId=` → `{ message }`; 400 when no such link exists.
  *   The JSON body `{ mountPointId }` that DELETE used to take is still read
@@ -23,6 +24,7 @@
 import { requestUrl } from '@/lib/api/request-url';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { readJsonBody } from '@/lib/api/request-body';
+import { readEach } from '@/lib/database/repositories/read-each';
 import { badRequest, created, notFound, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { linkMountPointSchema } from '@/lib/api/contract/schemas/item-families';
@@ -69,16 +71,16 @@ export function createOwnerMountLinkRoutes(config: MountLinkOwnerConfig) {
       if (!owner) return notFound(label);
 
       const mountPointIds = await config.links(repos).findMountPointIds(id);
-      const mountPoints = (
-        await Promise.all(mountPointIds.map((mountPointId) => repos.docMountPoints.findById(mountPointId)))
-      ).filter((mp): mp is NonNullable<typeof mp> => mp !== null);
+      const read = await readEach(mountPointIds, (mountPointId) => repos.docMountPoints.findById(mountPointId));
+      const mountPoints = [...read.rows.values()];
+      const unread = read.unread.map(({ key }) => key);
 
       // The owner's own store, so a browser opens the store the owner reads
       // and writes rather than guessing among its linked ones.
       const officialMountPointId = owner.officialMountPointId ?? null;
-      log.debug('Listed linked mount points', { ownerId: id, count: mountPoints.length, officialMountPointId });
+      log.debug('Listed linked mount points', { ownerId: id, count: mountPoints.length, unread: unread.length, officialMountPointId });
 
-      return successResponse({ mountPoints, officialMountPointId });
+      return successResponse({ mountPoints, officialMountPointId, ...(unread.length > 0 ? { unread } : {}) });
     }
   );
 

@@ -44,11 +44,11 @@ export async function handleGetPhotoAlbums(
     for (const participant of chat.participants) {
       if (participant.type !== 'CHARACTER' || !participant.characterId) continue;
       if (participant.status === 'removed') continue;
-      const vault = await getCharacterVaultStore(participant.characterId);
+      const { characterId } = participant;
+      const vault = await readOr(null, () => getCharacterVaultStore(characterId), 'the album of one participant is left out');
       if (!vault) continue;
       if (seenMountIds.has(vault.mountPointId)) continue;
 
-      const { characterId } = participant;
       const character = await readOr(null, () => repos.characters.findById(characterId), 'the album is listed under the name of its store');
       const displayName = character?.name ?? vault.mountPointName;
       options.push({

@@ -1,4 +1,5 @@
 import {
+  findRollsForCharacter,
   listAvatarRolls,
   saveAvatarRollToAlbum,
   setAvatarRollAsPortrait,
@@ -10,6 +11,7 @@ import { saveToCharacterGallery } from '@/lib/photos/character-gallery-service'
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache'
 import { readStoredFileBytes } from '@/lib/files/stored-file-ref'
 import { deleteStoredFile } from '@/lib/files/delete-stored-file'
+import { fakeRepositories } from '../../../helpers/fake-repositories'
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -130,9 +132,11 @@ function makeRepos(opts: {
   subjects?: Record<string, string[]>
 } = {}) {
   const rolls = opts.rolls ?? []
+  const subjectsOf = async (ids: string[]) =>
+    new Map(Object.entries(opts.subjects ?? {}).filter(([id]) => ids.includes(id)))
   const repos: any = {
     characters: {
-      findById: jest.fn().mockResolvedValue({
+      findByIdRaw: jest.fn().mockResolvedValue({
         id: CHARACTER_ID,
         name: 'Mirabel',
         defaultImageId: null,
@@ -149,15 +153,14 @@ function makeRepos(opts: {
         rolls.map(r => r.meta).filter(m => (m.tags as string[]).includes(tag))),
       findByLinkIds: jest.fn(async (ids: string[]) =>
         new Map(rolls.filter(r => ids.includes(r.meta.linkId)).map(r => [r.meta.linkId, r.meta]))),
-      findSubjectsByLinkIds: jest.fn(async (ids: string[]) =>
-        new Map(Object.entries(opts.subjects ?? {}).filter(([id]) => ids.includes(id)))),
+      findSubjectsByLinkIdsOrThrow: jest.fn(subjectsOf),
       findModerationBySha256s: jest.fn().mockResolvedValue([]),
       upsertLinkMeta: jest.fn().mockResolvedValue(undefined),
     },
     docMountFileLinks: {
       deleteWithGC: jest.fn().mockResolvedValue({ fileId: 'f-1', fileGC: true }),
       // Which links still hold the bytes once the roll has gone (none: the blob went too).
-      findByFileId: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
       findByIdsWithContent: jest.fn(async (ids: string[]) =>
         rolls.map(r => r.link).filter(l => ids.includes(l.id) && !(opts.goneLinks ?? []).includes(l.id))),
     },
@@ -210,6 +213,17 @@ describe('listAvatarRolls', () => {
 
     expect(repos.disguiseTimeline.findDisguiseIdsWornBy).toHaveBeenCalledWith(CHARACTER_ID)
     expect(result.entries.map(e => e.linkId)).toEqual(['own-face'])
+  })
+
+  it('fails when it cannot be read what the pictures are filed for: one may show a disguise', async () => {
+    const meta = { ...makeMeta({ linkId: 'disguised-face' }) }
+    const repos = fakeRepositories({
+      docMountLinkMeta: { findByTag: async () => [meta] as never },
+      disguiseTimeline: { findDisguiseIdsWornBy: async () => ['disguise-1'] },
+    })
+    repos.failReads('docMountLinkMeta', 'findSubjectsByLinkIds', 'findSubjectsByLinkIdsOrThrow')
+
+    await expect(findRollsForCharacter(CHARACTER_ID, repos.container)).rejects.toMatchObject({ code: 'READ_FAILED' })
   })
 
   it('reports the album link when the bytes are already kept, and the roll link otherwise', async () => {
@@ -276,7 +290,7 @@ describe('listAvatarRolls', () => {
 
   it('flags the portrait through the album link, not just the roll link', async () => {
     const repos = makeRepos({ rolls: [roll()] })
-    repos.characters.findById.mockResolvedValue({
+    repos.characters.findByIdRaw.mockResolvedValue({
       id: CHARACTER_ID,
       name: 'Mirabel',
       defaultImageId: 'link-album-1',
@@ -509,7 +523,7 @@ describe('deleteAvatarRoll', () => {
       linkers: [makeLinker(), ALBUM_LINKER],
     } as any)
     // The album copy still holds the bytes.
-    repos.docMountFileLinks.findByFileId.mockResolvedValue([ALBUM_LINK])
+    repos.docMountFileLinks.count.mockResolvedValue(1)
 
     const result = await deleteAvatarRoll({
       characterId: CHARACTER_ID,
@@ -526,7 +540,7 @@ describe('deleteAvatarRoll', () => {
   it('leaves the album link alone when it is the roll’s own link, and it stops being a roll', async () => {
     const albumRoll = { meta: makeMeta({ linkId: 'link-album-1' }), link: ALBUM_LINK }
     const repos = makeRepos({ rolls: [albumRoll] })
-    repos.characters.findById.mockResolvedValue({
+    repos.characters.findByIdRaw.mockResolvedValue({
       id: CHARACTER_ID,
       name: 'Mirabel',
       defaultImageId: 'link-album-1',

@@ -24,6 +24,7 @@ import {
   DOCUMENT_FILE_SEARCH_DEFAULT_LIMIT,
   DOCUMENT_FILE_SEARCH_MAX_LIMIT,
 } from '@/lib/mount-index/document-file-search';
+import { resolveSearchableStores, storesNotSearched } from '@/lib/mount-index/searchable-stores';
 import { getUserUploadsMountPointId } from '@/lib/instance-settings';
 import { settleStrayFiles, StrayFilesNotReadyError, surveyStrayFiles } from '@/lib/files/stray-files';
 import {
@@ -131,14 +132,15 @@ async function handleSearchFiles(req: Request): Promise<ApiResponse> {
   const { q, limit, mountPointIds } = parsed.data;
 
   try {
-    const results = await searchDocumentFiles(q, { limit, mountPointIds });
+    const { results, ...notSearched } = await searchDocumentFiles(q, { limit, mountPointIds });
     logger.debug('[Mount Points v1] Searched files by name and path', {
       queryLength: q.length,
       limit,
       mountPointIds: mountPointIds?.length ?? null,
       results: results.length,
+      ...notSearched,
     });
-    return successResponse({ results });
+    return successResponse({ results, ...notSearched });
   } catch (error) {
     logger.error('[Mount Points v1] Error searching files by name', {}, toError(error));
     return serverError('Failed to search files');
@@ -193,9 +195,14 @@ async function handleSemanticSearch(req: Request) {
   const embedding = await generateEmbeddingForUser(query, undefined, { priority: 'interactive' });
 
   try {
+    // No scope is a search of everything, which says what it could not read.
+    const everything = mountPointIds || projectId ? null : await resolveSearchableStores();
+    const notSearched = everything ? storesNotSearched(everything) : {};
+    const scope = projectId && !mountPointIds
+      ? { projectId }
+      : { mountPointIds: mountPointIds ?? (everything?.stores ?? []).map((store) => store.id) };
     const results = await searchDocumentChunks(embedding.embedding, {
-      mountPointIds,
-      projectId,
+      ...scope,
       pathPrefix,
       limit: top,
       minScore: threshold,
@@ -205,12 +212,18 @@ async function handleSemanticSearch(req: Request) {
       // (knowledge injector, search tool, etc.) keep the default filtering.
       includeBlocked: true,
     });
+    logger.debug('[Mount Points v1] Searched documents by meaning', {
+      scope: everything ? 'everything' : Object.keys(scope)[0],
+      results: results.length,
+      ...notSearched,
+    });
     return successResponse({
       results,
       count: results.length,
       query,
       embeddingModel: embedding.model,
       embeddingDimensions: embedding.dimensions,
+      ...notSearched,
     });
   } catch (err) {
     if (err instanceof EmbeddingDimensionMismatchError) {

@@ -50,6 +50,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { scanMountPoint } from '@/lib/mount-index/scanner'
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler'
 import { startupProgress } from '@/lib/startup/progress'
+import { enabledStores } from '../../../helpers/enabled-stores'
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockScanMountPoint = scanMountPoint as jest.MockedFunction<typeof scanMountPoint>
@@ -98,7 +99,7 @@ function makeRepos(mountPoints: ReturnType<typeof makeMountPoint>[]) {
   return {
     rows,
     docMountPoints: {
-      findEnabled: jest.fn().mockResolvedValue(mountPoints),
+      ...enabledStores(jest.fn().mockResolvedValue(mountPoints)),
       findById: jest.fn(async (id: string) => (rows.has(id) ? { ...rows.get(id)! } : null)),
       beginScan: jest.fn(async (id: string) => {
         const row = rows.get(id)

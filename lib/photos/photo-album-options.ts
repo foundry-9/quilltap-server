@@ -34,7 +34,8 @@ const KIND_ORDER: Record<PhotoAlbumKind, number> = {
  * Archived characters' vaults are left out: a tombstone's vault is still live
  * and writable, and a save into it would be an edit the archive guards exist
  * to prevent. Character vaults are labelled with their character's name;
- * a project's official store is `project`; Quilltap General is `general` and
+ * a project's official store is `project` (asked of the raw rows, so a store
+ * that is broken keeps its heading); Quilltap General is `general` and
  * is the default. Sorted by kind, then name.
  */
 export async function listAllPhotoAlbumOptions(
@@ -45,7 +46,7 @@ export async function listAllPhotoAlbumOptions(
     getArchivedCharacterVaultMountPointIds(),
     getGeneralMountPointId(),
     repos.characters.findAllRaw(),
-    repos.projects.findAll(),
+    repos.projects.findAllRaw(),
   ]);
 
   const archived = new Set(archivedVaultIds);

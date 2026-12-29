@@ -16,6 +16,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/locator';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { scaffoldCharacterMount } from '@/lib/characters/vault/scaffold';
 import { CHARACTER_VAULT_KEYSTONES } from '@/lib/characters/vault/layout';
 import {
@@ -104,9 +105,11 @@ async function linkCharacterToVault(characterId: string, mountPointId: string): 
  * Reads the raw character rows deliberately: the overlay read path mounts each
  * character's vault, which is precisely what a pruned vault can't serve, and
  * all we need is the `archivedAt` / `characterDocumentMountPointId` columns.
+ *
+ * @throws when the characters cannot be read: "none is archived" would open them all
  */
 export async function getArchivedCharacterVaultMountPointIds(): Promise<string[]> {
-  const characters = await getRepositories().characters.findAllRaw();
+  const characters = await withStrictRepositoryFailures(() => getRepositories().characters.findAllRaw());
   const ids = characters
     .filter((c) => c.archivedAt && c.characterDocumentMountPointId)
     .map((c) => c.characterDocumentMountPointId as string);

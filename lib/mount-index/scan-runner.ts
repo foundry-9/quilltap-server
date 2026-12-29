@@ -12,6 +12,7 @@
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
+import { readEach } from '@/lib/database/repositories/read-each';
 import { scanMountPoint, emptyScanResult, ScanResult } from './scanner';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -39,6 +40,10 @@ export interface ScanAllOptions {
  *  2. Run the scanner (walk, hash, convert, chunk, persist) under the claim
  *  3. Enqueue embedding jobs for any new chunks
  *
+ * A store whose row cannot be read is not scanned; its result says why. One
+ * that was damaged when the list was read is named by the 'database' pass (or
+ * by a scan of everything), never by the 'filesystem' one as well.
+ *
  * @returns Array of ScanResult, one per mount point attempted
  */
 export async function scanAllMountPoints(options: ScanAllOptions = {}): Promise<ScanResult[]> {
@@ -46,7 +51,17 @@ export async function scanAllMountPoints(options: ScanAllOptions = {}): Promise<
   const repos = getRepositories();
   const results: ScanResult[] = [];
 
-  const enabled = await repos.docMountPoints.findEnabled();
+  const { stores: enabled, unread: damaged } = await repos.docMountPoints.findEnabledWithUnread();
+  // A damaged row does not say what backs its store, so of the two passes the
+  // database one, which runs first, names it.
+  if (damaged.length > 0 && only !== 'filesystem') {
+    const { unread } = await readEach(damaged, (id) => repos.docMountPoints.findById(id));
+    for (const { key, error } of unread) results.push(emptyScanResult(key, [publicErrorMessage(error)]));
+    logger.debug('Stores were not scanned because their rows could not be read', {
+      only: only ?? 'all',
+      mountPointIds: unread.map(({ key }) => key),
+    });
+  }
   const mountPoints = only
     ? enabled.filter(mp => (mp.mountType === 'database') === (only === 'database'))
     : enabled;
@@ -80,7 +95,12 @@ export async function scanAllMountPoints(options: ScanAllOptions = {}): Promise<
     // have been converted, disabled, deleted or claimed since. Read it again
     // and claim it, as an operator's scan does, so a store converted mid-run
     // is never walked as the folder it used to be.
-    const current = await repos.docMountPoints.findById(mountPoint.id);
+    const { rows, unread } = await readEach([mountPoint.id], (id) => repos.docMountPoints.findById(id));
+    if (unread.length > 0) {
+      results.push(emptyScanResult(mountPoint.id, [publicErrorMessage(unread[0].error)]));
+      continue;
+    }
+    const current = rows.get(mountPoint.id);
     const skip = !current
       ? 'deleted'
       : !current.enabled
@@ -102,7 +122,6 @@ export async function scanAllMountPoints(options: ScanAllOptions = {}): Promise<
       logger.debug('Boot scan skipped a store another operation holds', {
         mountPointId: current.id,
         name: current.name,
-        scanStatus: (await repos.docMountPoints.findById(current.id))?.scanStatus,
       });
       continue;
     }
@@ -125,7 +144,9 @@ export async function scanAllMountPoints(options: ScanAllOptions = {}): Promise<
       results.push(emptyScanResult(mountPoint.id, [publicErrorMessage(error)]));
       // The scanner settles the claim on every path it handles; a throw it
       // did not handle must not leave the store marked as scanning.
-      await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', publicErrorMessage(error)).catch(() => undefined);
+      await repos.docMountPoints.updateScanStatus(mountPoint.id, 'error', publicErrorMessage(error)).catch((statusError: unknown) => {
+        logger.warn('A store whose scan failed could not be marked so', { mountPointId: mountPoint.id, error: getErrorMessage(statusError) });
+      });
     }
   }
 

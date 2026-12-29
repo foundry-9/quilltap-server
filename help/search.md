@@ -107,6 +107,7 @@ Clicking a **Document** result opens it in Document Mode. Where it opens depends
 - Character vaults (the document store Quilltap keeps for each character) are searched, but archived characters' vaults are not.
 - Documents marked as hidden from characters (`character_read: false` in the file's frontmatter) are still found by you.
 - Up to 100 documents are listed. When more match, the count reads `100+`; type more words to narrow the search.
+- If Quilltap cannot read a store, or cannot tell which character vaults belong to archived characters, a line under the results says what was not searched. The document you want may be there. Quilltap's log has the reason.
 
 ## How message search treats your words
 

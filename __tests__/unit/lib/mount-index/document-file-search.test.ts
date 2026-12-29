@@ -123,13 +123,13 @@ describe('searchDocumentFiles — scope', () => {
 
   it('finds nothing for an empty query, and asks nothing', async () => {
     const repos = makeRepos()
-    expect(await searchDocumentFiles('   ')).toEqual([])
+    expect(await searchDocumentFiles('   ')).toEqual({ results: [] })
     expect(repos.docMountPoints.findEnabled).not.toHaveBeenCalled()
   })
 
   it('finds nothing when no store is in scope', async () => {
     const repos = makeRepos({ stores: [] })
-    expect(await searchDocumentFiles('scen')).toEqual([])
+    expect(await searchDocumentFiles('scen')).toEqual({ results: [] })
     expect(repos.docMountFileLinks.searchFilesRanked).not.toHaveBeenCalled()
   })
 })
@@ -159,7 +159,7 @@ describe('searchDocumentFiles — results', () => {
       ],
     })
 
-    const results = await searchDocumentFiles('scen')
+    const { results } = await searchDocumentFiles('scen')
 
     expect(results).toEqual([
       {
@@ -189,7 +189,7 @@ describe('searchDocumentFiles — results', () => {
       matches: [match({ mountPointId: 'mp-2', relativePath: 'a.md', fileName: 'a.md' })],
     })
 
-    const [result] = await searchDocumentFiles('a')
+    const { results: [result] } = await searchDocumentFiles('a')
 
     expect(result.uri).toBe('qtap://mp-2/a.md')
   })

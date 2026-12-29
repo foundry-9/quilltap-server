@@ -17,7 +17,6 @@ import {
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getChunksForMountPoints } from './mount-chunk-cache'
-import { resolveSearchableStores } from './searchable-stores'
 import { policyOfFileChangedSince } from './unindexed-file-policy'
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types'
 
@@ -36,11 +35,16 @@ export interface DocumentSearchResult {
   score: number
 }
 
+/**
+ * Which stores to search: these, or those linked to a project. There is no
+ * default. A search of everything asks `resolveSearchableStores` itself, so that
+ * its answer can say which stores could not be read.
+ */
+export type DocumentSearchScope =
+  | { mountPointIds: string[]; projectId?: undefined }
+  | { projectId: string; mountPointIds?: undefined }
+
 export interface DocumentSearchOptions {
-  /** Scope to a specific project's linked mount points */
-  projectId?: string
-  /** Scope to specific mount point IDs */
-  mountPointIds?: string[]
   /** Maximum results to return */
   limit?: number
   /** Minimum cosine similarity score */
@@ -87,36 +91,20 @@ export interface DocumentSearchOptions {
 /**
  * Search document mount chunks by semantic similarity.
  *
- * Optionally scoped to a project's linked mount points or specific mount point IDs.
  * Loads embedded chunks, computes cosine similarity against the query embedding,
  * and returns ranked results with file metadata.
  */
 export async function searchDocumentChunks(
   queryEmbedding: Float32Array,
-  options: DocumentSearchOptions = {}
+  options: DocumentSearchOptions & DocumentSearchScope
 ): Promise<DocumentSearchResult[]> {
   const repos = getRepositories()
   const limit = options.limit || 10
   // `??`, not `||`: a caller that asks for a threshold of 0 means "no floor".
   const minScore = options.minScore ?? 0.3
 
-  // Determine which mount point IDs to search
-  let mountPointIds: string[] | undefined = options.mountPointIds
-
-  if (!mountPointIds && options.projectId) {
-    // Look up mount points linked to this project
-    const links = await repos.projectDocMountLinks.findByProjectId(options.projectId)
-    mountPointIds = links.map(l => l.mountPointId)
-
-    if (mountPointIds.length === 0) {
-      return []
-    }
-  }
-
-  if (!mountPointIds) {
-    // No scope given: everything the other whole-library searches cover.
-    mountPointIds = (await resolveSearchableStores()).stores.map(mp => mp.id)
-  }
+  const mountPointIds = options.mountPointIds
+    ?? (await repos.projectDocMountLinks.findByProjectId(options.projectId)).map(l => l.mountPointId)
 
   if (mountPointIds.length === 0) {
     return []

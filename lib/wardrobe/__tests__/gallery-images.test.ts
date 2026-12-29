@@ -138,6 +138,18 @@ describe('listWardrobeGalleryImages', () => {
     expect(new Map(entries.map((e) => [e.fileId, e.isCurrentItemImage]))).toEqual(new Map([['link-own', false], ['link-hat', true]]))
   })
 
+  it('lists the pictures without the Uncensored badge when the verdicts cannot be read', async () => {
+    const own = item('i-own', 'Velvet Coat', { scope: 'character', id: CHAR, name: '' })
+    mockLoadPool.mockResolvedValue({ byId: new Map([[own.id, own]]) })
+    const repos = makeRepos({ id: CHAR, name: 'Ada' }, [file('link-own', ['i-own'])])
+    const broken = fakeRepositories()
+    broken.failReads('docMountLinkMeta', 'findModerationBySha256s')
+    repos.docMountLinkMeta.findModerationBySha256s = broken.container.docMountLinkMeta.findModerationBySha256s
+
+    const { entries } = await listWardrobeGalleryImages(repos, CHAR)
+    expect(entries.map((e) => [e.fileId, e.generationModeration])).toEqual([['link-own', null]])
+  })
+
   it('shows a picture filed for two reachable items once', async () => {
     const a = item('i-a', 'Coat', { scope: 'character', id: CHAR, name: '' })
     const b = item('i-b', 'Hat', { scope: 'character', id: CHAR, name: '' })

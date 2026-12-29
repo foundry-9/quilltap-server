@@ -7,6 +7,7 @@ import type { SlashCommandContext, SlashCustomToolRef } from '@/lib/editor/slash
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import type { ComposerAction, SlashBuiltInToolSource, SlashCustomToolSource } from '@/lib/slash-commands';
+import type { StoresNotSearched } from '@/lib/schemas/search.types';
 import { requestRngPendingResult, type RngRequestArgs } from '@/lib/ui/salon/rng-request';
 import { runBuiltInTool } from '@/lib/ui/salon/run-tool-request';
 
@@ -23,7 +24,7 @@ export function injectDocReferenceSource(): DocReferenceSource {
     return {
       queryKey: queryKeys.mountPoints.fileSearch(term, limit),
       queryFn: ({ signal: abort }: { signal: AbortSignal }) =>
-        apiFetch<{ results?: DocReferenceCandidate[] }>(
+        apiFetch<{ results?: DocReferenceCandidate[] } & StoresNotSearched>(
           `/api/v1/mount-points?action=search-files&q=${encodeURIComponent(term)}&limit=${limit}`,
           { signal: abort },
         ),
@@ -31,7 +32,7 @@ export function injectDocReferenceSource(): DocReferenceSource {
       staleTime: 15_000,
       // The last list stays while the next loads, but only for the query still being typed.
       placeholderData: (
-        previous: { results?: DocReferenceCandidate[] } | undefined,
+        previous: ({ results?: DocReferenceCandidate[] } & StoresNotSearched) | undefined,
         previousQuery: { queryKey: readonly unknown[] } | undefined,
       ) => (isSameQueryInProgress(previousQuery?.queryKey[2], term) ? previous : undefined),
     };
@@ -43,6 +44,7 @@ export function injectDocReferenceSource(): DocReferenceSource {
     isFetching: () => query.isFetching(),
     isPrevious: () => query.isPlaceholderData(),
     isError: () => query.isError(),
+    isIncomplete: () => !!(query.data()?.unreadStores || query.data()?.vaultsUnread),
   };
 }
 

@@ -133,8 +133,16 @@ export interface SearchGroup {
   capped?: true
 }
 
+/** What a search of the document stores leaves out because it could not be read. */
+export interface StoresNotSearched {
+  /** How many enabled stores have a row that could not be read. */
+  unreadStores?: number
+  /** Set when no character's vault was searched, because the archived characters could not be told apart. */
+  vaultsUnread?: true
+}
+
 /** `GET /api/v1/ui/search`. */
-export interface SearchResponse {
+export interface SearchResponse extends StoresNotSearched {
   query: string
   /** Types with at least one match, in {@link ALL_SEARCH_TYPES} order. */
   groups: SearchGroup[]

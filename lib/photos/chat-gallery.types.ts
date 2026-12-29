@@ -62,7 +62,7 @@ export interface ChatGalleryEntry {
   /** How many albums already hold these bytes. */
   linkSummary?: PhotoLinkSummary;
   /**
-   * Set when an uncensored profile drew these bytes (`findUncensoredImages`,
+   * Set when an uncensored profile drew these bytes (`findUncensoredBadges`,
    * by sha256); null otherwise. Drives the gallery's Uncensored badge.
    */
   generationModeration?: GenerationModeration | null;

@@ -40,6 +40,7 @@
  */
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { extractBlobText } from '@/lib/mount-index/store-file';
 import { EXTRACTABLE_BLOB_EXTENSIONS } from '@/lib/mount-index/path-utils';
 import { reindexDatabaseStoreFile } from '@/lib/doc-edit/reindex-file';
@@ -94,7 +95,8 @@ async function chunkPictureText(link: { id: string; mountPointId: string; relati
 
 /** Whether the store is switched on now: the worklists were read before the first file. */
 async function isSwitchedOn(mountPointId: string): Promise<boolean> {
-  const on = (await getRepositories().docMountPoints.findById(mountPointId))?.enabled === true;
+  const store = await readOr(null, () => getRepositories().docMountPoints.findById(mountPointId), 'the uploads of this store wait for the next pass');
+  const on = store?.enabled === true;
   if (!on) logger.debug('Backfill left a store that is switched off or gone', { mountPointId });
   return on;
 }

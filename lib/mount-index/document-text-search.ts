@@ -22,7 +22,8 @@
 
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
-import { resolveSearchableStores } from './searchable-stores'
+import type { StoresNotSearched } from '@/lib/schemas/search.types'
+import { resolveSearchableStores, storesNotSearched } from './searchable-stores'
 
 const logger = createServiceLogger('DocumentTextSearch')
 
@@ -98,12 +99,13 @@ function buildContentSnippet(
  * File-name / path hits shadow content hits for the same document — one result
  * per document, best match wins — and results are ranked by match priority then
  * recency. `totalCount` is the number of distinct documents matched (bounded by
- * the scan cap); `results` is that list sliced to `limit`.
+ * the scan cap); `results` is that list sliced to `limit`. What the
+ * search does not cover because it could not be read is said beside them.
  */
 export async function searchDocumentText(
   query: string,
   opts: DocumentTextSearchOptions = {}
-): Promise<{ results: DocumentTextSearchResult[]; totalCount: number }> {
+): Promise<{ results: DocumentTextSearchResult[]; totalCount: number } & StoresNotSearched> {
   const startedAt = Date.now()
   const limit = opts.limit ?? DEFAULT_LIMIT
   const trimmed = query.trim()
@@ -114,15 +116,18 @@ export async function searchDocumentText(
   const repos = getRepositories()
   // Every enabled store but the vaults of archived characters (and the
   // caller's own exclusions); fails closed.
-  const { stores, enabledCount, excludedCount } = await resolveSearchableStores({
+  const searchable = await resolveSearchableStores({
     exclude: opts.excludeMountPointIds,
   })
+  const { stores, enabledCount, excludedCount } = searchable
+  const notSearched = storesNotSearched(searchable)
   if (stores.length === 0) {
     logger.debug('Document text search found no stores in scope', {
       enabled: enabledCount,
       excluded: excludedCount,
+      ...notSearched,
     })
-    return { results: [], totalCount: 0 }
+    return { results: [], totalCount: 0, ...notSearched }
   }
 
   const mountPointIds = stores.map((mp) => mp.id)
@@ -197,6 +202,7 @@ export async function searchDocumentText(
     queryLength: trimmed.length,
     stores: stores.length,
     storesExcluded: excludedCount,
+    ...notSearched,
     nameHits: nameHits.length,
     contentHits: contentHits.length,
     documents: merged.length,
@@ -204,5 +210,5 @@ export async function searchDocumentText(
     elapsedMs: Date.now() - startedAt,
   })
 
-  return { results: merged.slice(0, limit), totalCount: merged.length }
+  return { results: merged.slice(0, limit), totalCount: merged.length, ...notSearched }
 }

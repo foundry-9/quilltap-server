@@ -32,7 +32,7 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 import { convertToWebP } from '@/lib/files/webp-conversion';
 import { makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { NoPicturesError, storeEachPicture } from '@/lib/image-gen/store-each';
-import { findUncensoredImages } from '@/lib/photos/uncensored-images';
+import { findUncensoredBadges } from '@/lib/photos/uncensored-images';
 import { generateImageWithConciergeFailover } from '@/lib/services/dangerous-content/image-failover';
 import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
 import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
@@ -131,7 +131,7 @@ export const GET = createContextHandler(async (request, { user, repos }) => {
     const characterIds = new Set(allCharacters.map(c => c.id));
 
     // The gallery's Uncensored badge: asked by content hash, like every gallery.
-    const uncensored = await findUncensoredImages(repos, images.map(({ link }) => link.sha256));
+    const uncensored = await findUncensoredBadges(repos, images.map(({ link }) => link.sha256));
     // An imported picture's caption says where it came from.
     const captions = storedFileCaptions(images.map(({ link }) => link));
     logger.debug('[Images v1] Listing stored pictures by their links', { images: images.length, tagId });

@@ -9,7 +9,8 @@
  * brought back.
  *
  * The rule fails closed. If the archived vaults cannot be told apart, no
- * character vault is searched at all; ordinary stores still are.
+ * character vault is searched at all; ordinary stores still are. Whoever asks
+ * hands on what was left out (`search-says-what-it-left-out.test.ts`).
  *
  * @module mount-index/searchable-stores
  */
@@ -18,6 +19,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getArchivedCharacterVaultMountPointIds } from './character-vault';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import type { StoresNotSearched } from '@/lib/schemas/search.types';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:SearchableStores');
@@ -42,6 +44,14 @@ export interface SearchableStores {
    * could not be read, when there are any: the search does not cover them.
    */
   unread?: string[];
+}
+
+/** What the search does not cover because it could not be read, as an answer says it: empty when it covers all. */
+export function storesNotSearched({ unread, vaultsUnread }: Pick<SearchableStores, 'unread' | 'vaultsUnread'>): StoresNotSearched {
+  return {
+    ...(unread ? { unreadStores: unread.length } : {}),
+    ...(vaultsUnread ? { vaultsUnread } : {}),
+  };
 }
 
 export async function resolveSearchableStores(

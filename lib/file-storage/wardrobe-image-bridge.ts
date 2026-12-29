@@ -37,6 +37,7 @@ import path from 'path';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { emitDocumentDeleted } from '@/lib/mount-index/db-store-events';
+import { refreshStatsInBackground } from '@/lib/mount-index/refresh-stats';
 import { sanitizeLeafName } from './bridge-path-helpers';
 import { writeStoreBlob } from './store-blob';
 import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
@@ -211,7 +212,7 @@ export async function deleteWardrobeItemImageLink(
 
   const { fileGC } = await repos.docMountFileLinks.deleteWithGC(link.id);
   emitDocumentDeleted({ mountPointId, relativePath });
-  repos.docMountPoints.refreshStats(mountPointId).catch(() => { /* best-effort */ });
+  refreshStatsInBackground(repos, mountPointId, 'an item picture deleted');
 
   logger.debug('[WardrobeImageBridge] Deleted wardrobe item image link', {
     context: LOG_CONTEXT,

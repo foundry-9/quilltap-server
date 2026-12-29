@@ -59,7 +59,7 @@ export async function getPhotoLinkSummaryBySha256(
 /**
  * {@link getPhotoLinkSummaryBySha256} for a caller that decides by it (the
  * stale-chat sweep, before it deletes): the summary names every link, or this
- * throws.
+ * throws. With `onlyIn` it names, and asks about, the links in that store alone.
  *
  * @throws when the links or their stores cannot be read, a store that holds
  *   one is there and its row does not validate, or the disk does not say where
@@ -67,9 +67,10 @@ export async function getPhotoLinkSummaryBySha256(
  */
 export async function readPhotoLinkSummaryBySha256(
   sha256: string,
-  repos: ReturnType<typeof getRepositories> = getRepositories()
+  repos: ReturnType<typeof getRepositories> = getRepositories(),
+  { onlyIn }: { onlyIn?: string } = {},
 ): Promise<PhotoLinkSummary> {
-  return withStrictRepositoryFailures(() => resolveLinkSummary(sha256, repos, { strict: true, onNoStore: async (mountPointId) => {
+  return withStrictRepositoryFailures(() => resolveLinkSummary(sha256, repos, { strict: true, onlyIn, onNoStore: async (mountPointId) => {
     const existing = await repos.docMountPoints.findExistingIds([mountPointId]);
     if (existing?.has(mountPointId) === false) return;
     throw new Error(`Store ${mountPointId} holds the picture and could not be read`);
@@ -83,18 +84,19 @@ export async function readPhotoLinkSummaryBySha256(
 async function resolveLinkSummary(
   sha256: string,
   repos: ReturnType<typeof getRepositories>,
-  { strict, onNoStore }: { strict: boolean; onNoStore: (mountPointId: string) => Promise<void> },
+  { strict, onlyIn, onNoStore }: { strict: boolean; onlyIn?: string; onNoStore: (mountPointId: string) => Promise<void> },
 ): Promise<PhotoLinkSummary> {
   if (!sha256) return EMPTY_SUMMARY;
 
   // By the hash and not by one content row: the same bytes have a row for each
   // place they are kept (on disk, in the database) and each kind.
-  const links = await repos.docMountFileLinks.findBySha256(sha256);
+  const links = (await repos.docMountFileLinks.findBySha256(sha256)).filter((link) => onlyIn === undefined || link.mountPointId === onlyIn);
   logger.debug('[photo-link-summary] Links to these bytes', {
     sha256,
     links: links.length,
     contentRows: new Set(links.map((link) => link.fileId)).size,
     strict,
+    onlyIn,
   });
   if (links.length === 0) return EMPTY_SUMMARY;
 

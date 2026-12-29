@@ -183,14 +183,14 @@ export async function writeStoreBlob(input: WriteStoreBlobInput): Promise<Stored
  * Lantern Backgrounds) from the setting that names it. Null when the setting
  * is unset, the store is gone, or it is not database-backed.
  *
- * @throws when the setting could not be read
+ * @throws when the setting or the store could not be read
  */
 export async function resolveInstanceStore(
   getMountPointId: () => Promise<string | null | undefined>,
   label: string,
 ): Promise<{ mountPointId: string } | null> {
   const id = await getMountPointId();
-  const mp = id ? await getRepositories().docMountPoints.findById(id) : null;
+  const mp = id ? await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(id)) : null;
   if (mp?.mountType === 'database') return { mountPointId: mp.id };
   logger.debug('No built-in store in the database to answer with', { context: LOG_CONTEXT, label, id, found: !!mp });
   return null;

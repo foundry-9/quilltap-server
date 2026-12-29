@@ -1,9 +1,7 @@
 /**
  * The project half of the store bridges (`lib/file-storage/project-store-bridge.ts`).
  *
- *   - a failed lookup of the project's store is logged, not swallowed: callers
- *     then report "no linked database-backed document store", which the log
- *     has to be able to explain;
+ *   - a failed lookup of the project's store is not "it has none";
  *   - the folder a file goes into is a store path (`normaliseRelativePath`),
  *     with each of its names made safe as a leaf name is.
  */
@@ -11,7 +9,7 @@
 import { getProjectDocumentStore, resolveProjectUploadTarget, writeProjectFileToMountStore } from '@/lib/file-storage/project-store-bridge';
 import { getRepositories } from '@/lib/repositories/factory';
 import { writeStoreBlob } from '@/lib/file-storage/store-blob';
-import { logger } from '@/lib/logger';
+import { fakeRepositories } from '../../../helpers/fake-repositories';
 
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
@@ -43,18 +41,12 @@ describe('getProjectDocumentStore', () => {
   it('finds the store the project names', async () => {
     await expect(getProjectDocumentStore('p-1')).resolves.toEqual({ mountPointId: STORE.id, mountPointName: STORE.name });
   });
+  it('rejects when the project cannot be read: that is not "it has no store"', async () => {
+    const repos = fakeRepositories();
+    repos.failReads('projects', 'findByIdRaw');
+    jest.mocked(getRepositories).mockReturnValue(repos.container);
 
-  it('logs a failed lookup before answering null', async () => {
-    jest.mocked(getRepositories).mockReturnValue({
-      projects: { findByIdRaw: jest.fn(async () => { throw new Error('mount index offline'); }) },
-    } as never);
-
-    await expect(getProjectDocumentStore('p-1')).resolves.toBeNull();
-
-    expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringContaining('project'),
-      expect.objectContaining({ projectId: 'p-1', error: 'mount index offline' }),
-    );
+    await expect(getProjectDocumentStore('p-1')).rejects.toMatchObject({ code: 'READ_FAILED' });
   });
 });
 

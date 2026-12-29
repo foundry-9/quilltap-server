@@ -1306,7 +1306,11 @@ export async function scanMountPoint(
           await repos.docMountFileLinks.update(existing.id, {
             conversionStatus: 'failed',
             conversionError: publicErrorMessage(fileError),
-          }).catch(() => {});
+          }).catch((markError: unknown) => {
+            logger.warn('A file that could not be scanned could not be marked so', {
+              mountPointId: mountPoint.id, relativePath, error: getErrorMessage(markError),
+            });
+          });
         }
       }
     }

@@ -20,6 +20,7 @@
 import { logger } from '@/lib/logger';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
 import type { RepositoryContainer } from '@/lib/database/repositories';
+import { readOr } from '@/lib/database/repositories/read-or';
 import type { ChatMetadata } from '@/lib/schemas/chat.types';
 import type { SaveImageAttribution } from './save-image-to-album';
 
@@ -46,9 +47,10 @@ export async function resolveSaveAttribution(
   // Is the chosen album a participant's own vault?
   for (const participant of chat.participants ?? []) {
     if (participant.type !== 'CHARACTER' || !participant.characterId) continue;
-    const vault = await getCharacterVaultStore(participant.characterId);
+    const { characterId } = participant;
+    const vault = await readOr(null, () => getCharacterVaultStore(characterId), 'the picture is saved under the operator as its keeper');
     if (!vault || vault.mountPointId !== mountPointId) continue;
-    const character = await repos.characters.findById(participant.characterId);
+    const character = await readOr(null, () => repos.characters.findByIdRaw(characterId), 'the picture is saved under the name of the vault');
     const attribution: SaveImageAttribution = {
       name: character?.name ?? vault.mountPointName,
       id: participant.characterId,
@@ -72,7 +74,8 @@ export async function resolveSaveAttribution(
   const fallbackParticipant = chat.participants?.find((p) => p.controlledBy === 'user');
   const userParticipant = activeParticipant ?? fallbackParticipant;
   if (userParticipant?.characterId) {
-    const character = await repos.characters.findById(userParticipant.characterId);
+    const { characterId } = userParticipant;
+    const character = await readOr(null, () => repos.characters.findByIdRaw(characterId), 'the picture is saved under the account name');
     if (character?.name) {
       userPersonaName = character.name;
       userPersonaId = character.id;

@@ -18,6 +18,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { locateEntry, PathOutsideBaseError, resolveInsideDetailed } from '@/lib/paths/resolve-inside';
 import { getFilesDir } from '@/lib/paths';
 import { readEach } from '@/lib/database/repositories/read-each';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { projectRosterAdmits, PROJECT_ROSTER_REFUSAL } from '@/lib/projects/roster-access';
@@ -50,7 +51,6 @@ import { foldDiskPath } from '@/lib/mount-index/same-disk-file';
 import { findHeldUpload } from '@/lib/mount-index/indexed-place';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
-import { getErrorMessage } from '@/lib/error-utils';
 import { isTextFilePath } from '@/lib/mount-index/text-file-types';
 
 const logger = createServiceLogger('DocEdit:PathResolver');
@@ -70,36 +70,30 @@ export const SELF_VAULT_TOKEN = 'self';
 /**
  * Resolve the acting character's own vault mount-point ID via the DB link
  * (`characters.characterDocumentMountPointId`). Returns null when there is no
- * character context, the character has no vault, or the lookup fails. Uses the
+ * character context or the character has no vault. Uses the
  * overlay-free raw read because we only need the pointer and it must survive a
  * broken vault overlay. Shared by the path resolver and the list/grep/blob tool
  * handlers so the reserved self-token names the same store everywhere.
+ *
+ * @throws when the character cannot be read: "no vault" would leave her own
+ *   vault's core unguarded, and `self` naming nothing
  */
 export async function resolveSelfVaultMountPointId(
   characterId: string | undefined | null
 ): Promise<string | null> {
   if (!characterId) return null;
-  try {
-    const repos = getRepositories();
-    const acting = await repos.characters.findByIdRaw(characterId);
-    // Archived characters keep a live vault (§4.2a prunes in place rather than
-    // deleting), so the old "tombstone has no pointer → tools degrade" safety
-    // no longer happens on its own. Refuse explicitly: an archived character
-    // is read-only and must not reach its own vault through doc_edit or the
-    // list/grep/blob handlers. Returning null degrades with the same
-    // no-vault sentence those tools have always produced.
-    if (acting?.archivedAt) {
-      logger.debug('Refusing self-vault resolution for archived character', { characterId });
-      return null;
-    }
-    return acting?.characterDocumentMountPointId ?? null;
-  } catch (error) {
-    logger.warn('Failed to resolve self-vault mount point id', {
-      characterId,
-      error: getErrorMessage(error),
-    });
+  const acting = await withStrictRepositoryFailures(() => getRepositories().characters.findByIdRaw(characterId));
+  // Archived characters keep a live vault (§4.2a prunes in place rather than
+  // deleting), so the old "tombstone has no pointer → tools degrade" safety
+  // no longer happens on its own. Refuse explicitly: an archived character
+  // is read-only and must not reach its own vault through doc_edit or the
+  // list/grep/blob handlers. Returning null degrades with the same
+  // no-vault sentence those tools have always produced.
+  if (acting?.archivedAt) {
+    logger.debug('Refusing self-vault resolution for archived character', { characterId });
     return null;
   }
+  return acting?.characterDocumentMountPointId ?? null;
 }
 
 /**
@@ -713,7 +707,8 @@ async function resolveDocumentStorePath(
   if (context.characterId && needle === SELF_VAULT_TOKEN) {
     const ownVaultId = await resolveSelfVaultMountPointId(context.characterId);
     if (ownVaultId && accessibleIds.includes(ownVaultId)) {
-      mountPoint = await repos.docMountPoints.findById(ownVaultId);
+      // Strictly: a row that cannot be read is not "she has no vault".
+      mountPoint = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(ownVaultId));
     }
     if (!mountPoint) {
       logger.warn('Self-token resolution failed: no accessible vault for character', {

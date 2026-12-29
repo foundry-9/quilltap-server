@@ -445,7 +445,7 @@ describe('database-store folder operations', () => {
         mountPointId: MOUNT_ID,
         relativePath: 'new/note.md',
         fileName: 'note.md',
-        folderId: null,
+        folderId: sourceFolder.id,
       });
       expect(repos.docMountFileLinks.update).not.toHaveBeenCalled();
 

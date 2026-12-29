@@ -23,7 +23,7 @@
 import { readOr } from '@/lib/database/repositories/read-or';
 import { logger } from '@/lib/logger';
 import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
-import { findUncensoredImages } from '@/lib/photos/uncensored-images';
+import { findUncensoredBadges } from '@/lib/photos/uncensored-images';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { findStoredFilesBySubjects, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { loadWearablePool } from '@/lib/wardrobe/pool';
@@ -66,7 +66,7 @@ export interface WardrobeGalleryImageEntry {
   /** True when this is the item's chosen picture (`imageFileId`). */
   isCurrentItemImage: boolean;
   /**
-   * Set when an uncensored profile drew these bytes (`findUncensoredImages`,
+   * Set when an uncensored profile drew these bytes (`findUncensoredBadges`,
    * by sha256); null otherwise. Drives the gallery's Uncensored badge.
    */
   generationModeration?: GenerationModeration | null;
@@ -120,7 +120,7 @@ export async function listWardrobeGalleryImages(
   }
 
   const listed = Array.from(pictures.values());
-  const uncensored = await findUncensoredImages(repos, listed.map(({ picture }) => picture.link.sha256));
+  const uncensored = await findUncensoredBadges(repos, listed.map(({ picture }) => picture.link.sha256));
   // An item's current pick, as the picture link it names (a retired row id
   // through its alias).
   const currentRefs = await readOr(new Map<string, string>(), () => resolvePictureRefs(

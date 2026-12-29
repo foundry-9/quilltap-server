@@ -53,6 +53,8 @@ export const DOC_REFERENCE_TAG = 'doc-reference-commit'
 
 const LISTBOX_ID = 'qt-doc-reference-typeahead-listbox'
 const EMPTY_LABEL = 'No such document upon the shelves'
+/** Nothing matched in the stores that could be searched, and some could not be. */
+const PARTLY_EMPTY_LABEL = 'No such document upon the shelves that could be read; some could not'
 const LOADING_LABEL = 'Consulting the catalogue…'
 const ERROR_LABEL = 'The catalogue could not be reached'
 
@@ -84,6 +86,8 @@ export interface DocReferenceSource {
   /** The list in `results` is the one before: the term last asked for has no answer yet. */
   isPrevious: () => boolean
   isError: () => boolean
+  /** Some stores could not be read, so the list in `results` does not cover them. */
+  isIncomplete: () => boolean
 }
 
 export interface DocRefTypeaheadOptions {
@@ -221,7 +225,11 @@ export function docRefTypeaheadPlugin(options: DocRefTypeaheadOptions): EditorPl
         label: candidate.relativePath,
         detail: candidate.mountPointName,
       }),
-      emptyLabel: () => (loading() ? LOADING_LABEL : options.source()?.isError() ? ERROR_LABEL : EMPTY_LABEL),
+      emptyLabel: () => {
+        if (loading()) return LOADING_LABEL
+        if (options.source()?.isError()) return ERROR_LABEL
+        return options.source()?.isIncomplete() ? PARTLY_EMPTY_LABEL : EMPTY_LABEL
+      },
       onSelectOption,
       onQueryChange: setQuery,
       commandPriority: COMMAND_PRIORITY_CRITICAL,

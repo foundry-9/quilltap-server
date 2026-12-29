@@ -422,7 +422,7 @@ export async function listAllEnabledStores(
 
   const [mounts, characters] = await Promise.all([
     repos.docMountPoints.findEnabled(),
-    repos.characters.findAll(),
+    repos.characters.findAllRaw(),
   ]);
   // Reverse-map character vaults to their owning character for labelling.
   const vaultOwner = new Map<string, { id: string; name: string }>();

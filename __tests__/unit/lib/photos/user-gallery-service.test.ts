@@ -33,6 +33,7 @@ jest.mock('@/lib/photos/chunk-extracted-text', () => ({
 
 jest.mock('@/lib/photos/photo-link-summary', () => ({
   getPhotoLinkSummaryBySha256: jest.fn(),
+  readPhotoLinkSummaryBySha256: jest.fn(),
 }));
 
 jest.mock('@/lib/mount-index/document-search', () => ({
@@ -60,7 +61,7 @@ import {
   removeFromUserGallery,
 } from '@/lib/photos/user-gallery-service';
 import { requireUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
-import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
+import { getPhotoLinkSummaryBySha256, readPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { deleteStoredFile } from '@/lib/files/delete-stored-file';
@@ -69,6 +70,7 @@ const mockDeleteStoredFile = deleteStoredFile as jest.MockedFunction<typeof dele
 
 const mockGetStore = requireUserUploadsStore as jest.MockedFunction<typeof requireUserUploadsStore>;
 const mockLinkSummary = getPhotoLinkSummaryBySha256 as jest.MockedFunction<typeof getPhotoLinkSummaryBySha256>;
+const mockAlbumCheck = jest.mocked(readPhotoLinkSummaryBySha256);
 const mockResolve = resolveStoredFile as jest.Mock;
 const mockReadBytes = readStoredFileBytes as jest.Mock;
 
@@ -89,6 +91,7 @@ function buildRepos() {
     // part 2).
     docMountLinkMeta: {
       findByLinkIds: jest.fn().mockResolvedValue(new Map()),
+      findModerationBySha256s: jest.fn().mockResolvedValue([]),
     },
     chats: {
       findById: jest.fn(),
@@ -98,7 +101,7 @@ function buildRepos() {
       findByIdWithContent: jest.fn(),
       linkBlobContent: jest.fn(),
       deleteWithGC: jest.fn(),
-      findByFileId: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
     },
     docMountPoints: {
       findById: jest.fn(),
@@ -162,7 +165,7 @@ describe('saveToUserGallery', () => {
     mockResolve.mockResolvedValue({ linkId: 'link-file-1', via: 'link', link: HELD_LINK });
     repos.docMountLinkMeta.findByLinkIds.mockResolvedValue(new Map([['link-file-1', baseMeta]]));
     mockReadBytes.mockResolvedValue({ bytes: BYTES });
-    mockLinkSummary.mockResolvedValue({
+    mockAlbumCheck.mockResolvedValue({
       count: 1,
       linkers: [{
         linkId: 'link-existing',
@@ -185,15 +188,15 @@ describe('saveToUserGallery', () => {
 
     // The re-save guard must key off the hash of the actual bytes, not the
     // FileEntry's upload-time input hash (which can diverge across a transcode).
-    expect(mockLinkSummary).toHaveBeenCalledWith(BYTES_SHA, expect.anything());
-    expect(mockLinkSummary).not.toHaveBeenCalledWith(SHA, expect.anything());
+    expect(mockAlbumCheck).toHaveBeenCalledWith(BYTES_SHA, expect.anything(), { onlyIn: 'mp-uploads' });
+    expect(mockAlbumCheck).not.toHaveBeenCalledWith(SHA, expect.anything(), expect.anything());
   });
 
   it('saves a new image — links blob, chunks the markdown, returns metadata', async () => {
     const repos = buildRepos();
     mockResolve.mockResolvedValue({ linkId: 'link-file-1', via: 'link', link: HELD_LINK });
     repos.docMountLinkMeta.findByLinkIds.mockResolvedValue(new Map([['link-file-1', baseMeta]]));
-    mockLinkSummary.mockResolvedValue({ count: 0, linkers: [] });
+    mockAlbumCheck.mockResolvedValue({ count: 0, linkers: [] });
     mockReadBytes.mockResolvedValue({ bytes: BYTES });
     repos.docMountFileLinks.linkBlobContent.mockResolvedValue({
       link: { id: 'new-link', mountPointId: 'mp-uploads', relativePath: 'photos/x.png', sha256: BYTES_SHA },
@@ -254,7 +257,7 @@ describe('saveToUserGallery from an album link (#260)', () => {
   function primeLinkSave(repos: ReturnType<typeof buildRepos>) {
     mockResolve.mockResolvedValue({ linkId: 'album-link', via: 'link', link: ALBUM_LINK });
     mockReadBytes.mockResolvedValue({ bytes: BYTES });
-    mockLinkSummary.mockResolvedValue({ count: 1, linkers: [] });
+    mockAlbumCheck.mockResolvedValue({ count: 1, linkers: [] });
     repos.docMountFileLinks.linkBlobContent.mockResolvedValue({
       link: { id: 'new-link', mountPointId: 'mp-uploads', relativePath: 'photos/x.png', sha256: BYTES_SHA },
       file: { id: 'new-file' },
@@ -418,7 +421,7 @@ describe('removeFromUserGallery', () => {
       status: 'deleted', linkId: 'l-project', mountPointId: 'mp-project', relativePath: 'photos/x.png', dissociated: false,
     });
     // Another link still holds the bytes.
-    repos.docMountFileLinks.findByFileId.mockResolvedValue([{ id: 'l-other' }]);
+    repos.docMountFileLinks.count.mockResolvedValue(1);
 
     const result = await removeFromUserGallery({ linkId: 'l-project', userId: 'user-1', repos: repos as any });
     expect(result).toEqual({ deleted: true, fileGC: false });

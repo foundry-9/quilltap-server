@@ -21,7 +21,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { checkBasePathAvailability } from '@/lib/mount-index/base-path-availability';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { diskPathOf, leadsNowhere } from '@/lib/mount-index/indexed-place';
-import { searchDocumentChunks } from '@/lib/mount-index/document-search';
+import { searchDocumentChunks, type DocumentSearchOptions } from '@/lib/mount-index/document-search';
 import { isInsideStoreFolder, sameStorePath } from '@/lib/mount-index/store-path-fold';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { isPhotosRelativePath, PHOTOS_FOLDER } from './photos-paths';
@@ -83,7 +83,7 @@ export async function isInAlbum(
 /** `searchDocumentChunks` over the albums of these stores, wherever each is filed. */
 export async function searchAlbums(
   embedding: Parameters<typeof searchDocumentChunks>[0],
-  { mountPointIds, ...options }: Omit<NonNullable<Parameters<typeof searchDocumentChunks>[1]>, 'mountPointIds' | 'pathPrefix'> & { mountPointIds: string[] },
+  { mountPointIds, ...options }: Omit<DocumentSearchOptions, 'pathPrefix'> & { mountPointIds: string[] },
   repos: Pick<ReturnType<typeof getRepositories>, 'docMountPoints'> = getRepositories(),
 ): Promise<Awaited<ReturnType<typeof searchDocumentChunks>>> {
   const hits = [...await searchDocumentChunks(embedding, { ...options, mountPointIds, pathPrefix: `${PHOTOS_FOLDER}/` })];

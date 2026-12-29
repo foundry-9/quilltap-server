@@ -20,7 +20,8 @@
 import { logger } from '@/lib/logger';
 import { UNCENSORED_GENERATION_MODERATIONS, type GenerationModeration } from '@/lib/schemas/mount-index.types';
 import type { DocMountLinkMetaRepository } from '@/lib/database/repositories/doc-mount-link-meta.repository';
-import { getErrorMessage } from '@/lib/error-utils';
+import { readOr } from '@/lib/database/repositories/read-or';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 
 const log = logger.child({ module: 'photos.uncensored-images' });
 
@@ -31,8 +32,10 @@ export interface UncensoredImagesRepos {
 
 /**
  * sha256 → the uncensored `generationModeration` recorded for those bytes.
- * Hashes with no uncensored record are absent. Never throws: a failed read
- * leaves every picture unbadged rather than breaking the gallery.
+ * Hashes with no uncensored record are absent.
+ *
+ * @throws when the records cannot be read, for a caller that decides by them
+ *   whether a picture is shown. A gallery's badge is {@link findUncensoredBadges}.
  */
 export async function findUncensoredImages(
   repos: UncensoredImagesRepos,
@@ -41,21 +44,23 @@ export async function findUncensoredImages(
   const hashes = Array.from(new Set(Array.from(sha256s).filter((s): s is string => !!s)));
   const out = new Map<string, GenerationModeration>();
   if (hashes.length === 0) return out;
-  try {
-    const rows = await repos.docMountLinkMeta.findModerationBySha256s(hashes, UNCENSORED_GENERATION_MODERATIONS);
-    for (const row of rows) {
-      if (row.generationModeration && !out.has(row.sha256)) {
-        out.set(row.sha256, row.generationModeration as GenerationModeration);
-      }
+  const rows = await withStrictRepositoryFailures(() =>
+    repos.docMountLinkMeta.findModerationBySha256s(hashes, UNCENSORED_GENERATION_MODERATIONS));
+  for (const row of rows) {
+    if (row.generationModeration && !out.has(row.sha256)) {
+      out.set(row.sha256, row.generationModeration as GenerationModeration);
     }
-    log.debug('Resolved uncensored gallery pictures', { asked: hashes.length, uncensored: out.size });
-  } catch (error) {
-    log.warn('Could not read uncensored records for gallery pictures; showing none', {
-      asked: hashes.length,
-      error: getErrorMessage(error),
-    });
   }
+  log.debug('Resolved uncensored gallery pictures', { asked: hashes.length, uncensored: out.size });
   return out;
+}
+
+/** {@link findUncensoredImages} for a gallery's badges: a failed read leaves every picture without one. */
+export function findUncensoredBadges(
+  repos: UncensoredImagesRepos,
+  sha256s: Iterable<string | null | undefined>,
+): Promise<Map<string, GenerationModeration>> {
+  return readOr(new Map(), () => findUncensoredImages(repos, sha256s), 'the pictures are shown without the Uncensored badge');
 }
 
 /**
@@ -66,7 +71,7 @@ export async function withGenerationModeration<T extends { sha256?: string | nul
   repos: UncensoredImagesRepos,
   entries: T[],
 ): Promise<Array<T & { generationModeration: GenerationModeration | null }>> {
-  const found = await findUncensoredImages(repos, entries.map((e) => e.sha256));
+  const found = await findUncensoredBadges(repos, entries.map((e) => e.sha256));
   return entries.map((e) => ({
     ...e,
     generationModeration: (e.sha256 && found.get(e.sha256)) || null,

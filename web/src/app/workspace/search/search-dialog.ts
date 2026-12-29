@@ -19,7 +19,7 @@ import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import { ALL_SEARCH_TYPES } from '@/lib/schemas/search.types';
 import type { SearchGroup, SearchResponse, SearchResult, SearchType } from '@/lib/schemas/search.types';
-import { matchCount, resultListHasOptions, searchUrl } from '@/lib/ui/search';
+import { matchCount, notSearchedNote, resultListHasOptions, searchUrl } from '@/lib/ui/search';
 
 import { Icon } from '../../ui/icon';
 import { Modal, ModalTitle } from '../../ui/modal';
@@ -176,6 +176,10 @@ const NO_GROUPS: SearchGroup[] = [];
         }
       </div>
 
+      @if (notSearched(); as note) {
+        <p role="status" class="px-4 py-2 border-t qt-border-default qt-text-xs">{{ note }}</p>
+      }
+
       <!-- Footer with keyboard shortcuts -->
       <div class="px-4 py-2 border-t qt-border-default qt-bg-muted qt-text-xs flex justify-between">
         <span>
@@ -289,6 +293,11 @@ export class SearchDialog {
     () => resultListHasOptions(this.conversationResults()?.matches.length ?? 0, this.groups().length),
   );
   private readonly countsByType = computed<CountsByType>(() => this.pages()?.[0]?.countsByType ?? EMPTY_COUNTS);
+  /** What the search left out because it could not be read, in a line; each page says it afresh. */
+  protected readonly notSearched = computed(() => {
+    const latest = this.pages()?.at(-1);
+    return latest && this.hasSearched() ? notSearchedNote(latest) : null;
+  });
   protected readonly hasMore = computed(() => this.search.hasNextPage());
   protected readonly isLoading = computed(() => this.hasSearched() && this.search.isPending());
   protected readonly isLoadingMore = computed(() => this.search.isFetchingNextPage());

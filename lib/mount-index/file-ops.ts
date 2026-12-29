@@ -47,6 +47,7 @@ import { constants as fsConstants, promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { AtomicWriteChecksumError, writeFileAtomic } from '@/lib/files/atomic-write';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
@@ -1038,15 +1039,16 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     // is needed here — but the index doesn't know the two paths are the same
     // file, and a write through one would leave the other's row (sha, size,
     // chunks) stale. Record the group so the sibling gets re-indexed.
-    const destLink = await getRepositories().docMountFileLinks.findByMountPointAndPath(
-      destMount.id,
-      destIndexedAt
+    // The link is on disk by now, and a scan finds out that the two are one file.
+    const entryAt = (mountPointId: string, relativePath: string) => readOr(
+      null,
+      () => getRepositories().docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath),
+      'the hard link is made; its group waits for the next scan',
     );
+    const destLink = await entryAt(destMount.id, destIndexedAt);
     // Looked up again: indexing a source reached through a symbolic link moves
     // or drops the entry it was found by.
-    const sourceLinkId = (
-      await getRepositories().docMountFileLinks.findByMountPointAndPath(sourceMount.id, sourceIndexedAt)
-    )?.id;
+    const sourceLinkId = (await entryAt(sourceMount.id, sourceIndexedAt))?.id;
     if (sourceLinkId && sourceLinkId === destLink?.id) {
       logger.debug('A hard link to a symbolic link leads to the file already indexed; no group to bind', {
         mountPointId: destMount.id, sourcePath: sourceRel, destPath: destRel,
@@ -1661,9 +1663,10 @@ async function deleteFileUnpublished(input: {
   const outcome = await deleteAtDest(mp, rel);
   // Verify the path is actually gone. After `upload-only`, a file seen at the
   // path is another one, which was never this delete's to remove.
-  const stillThere = outcome === 'upload-only'
+  // An index that does not answer now is no sign that the delete failed.
+  const stillThere = await readOr(false, async () => outcome === 'upload-only'
     ? (await getRepositories().docMountFileLinks.findByMountPointAndPath(mp.id, rel)) !== null
-    : await isThereToDelete(mp, rel);
+    : isThereToDelete(mp, rel), 'the file is deleted; that its path is free was not checked');
   if (stillThere) {
     throw new FileOpError(
       `Path still present after delete: ${rel}`,
@@ -1702,7 +1705,7 @@ export async function copyFile(opts: CopyOpts): Promise<FileOpResult> {
  * this module.
  */
 async function sweepOpenDocumentsAfterMove(result: FileOpResult, before: OpenBeforeMove): Promise<void> {
-  const from = await getRepositories().docMountPoints.findById(result.sourceMountPointId);
+  const from = await readOr(null, () => getRepositories().docMountPoints.findById(result.sourceMountPointId), 'the file is moved; its old store goes by its id');
   const crossStore = result.sourceMountPointId !== result.destMountPointId;
   const { sweepChatDocumentsAfterMove } = await import('@/lib/documents/core');
   const swept = await sweepChatDocumentsAfterMove({

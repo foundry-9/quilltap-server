@@ -30,7 +30,7 @@ import {
 } from './bridge-path-helpers';
 import { writeStoreBlob, type StoredBlob } from './store-blob';
 import { linkMetaWriteOf } from './link-meta-write';
-import { getErrorMessage } from '@/lib/error-utils';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 
 interface ProjectStoreTarget {
   mountPointId: string;
@@ -105,25 +105,18 @@ export async function resolveProjectUploadTarget(projectId: string): Promise<Pro
 /**
  * The project's own database-backed document store, if it has one that can be
  * used: {@link resolveProjectUploadTarget}'s store, or null when the upload
- * would be refused or the lookup failed.
+ * would be refused.
+ *
+ * @throws when the project or one of its stores cannot be read: an upload that
+ *   looks here for the file it replaces would be filed beside it
  */
 export async function getProjectDocumentStore(
   projectId: string | null | undefined
 ): Promise<ProjectStoreTarget | null> {
   if (!projectId) return null;
 
-  try {
-    const resolved = await resolveProjectUploadTarget(projectId);
-    return resolved.ok ? resolved.target : null;
-  } catch (error) {
-    // A failed read is not "the project has no store": say so in the log, so
-    // the caller's "no linked database-backed document store" can be traced.
-    logger.warn('Failed to resolve the project\'s document store', {
-      projectId,
-      error: getErrorMessage(error),
-    });
-    return null;
-  }
+  const resolved = await withStrictRepositoryFailures(() => resolveProjectUploadTarget(projectId));
+  return resolved.ok ? resolved.target : null;
 }
 
 interface WriteProjectFileInput extends LinkMetaWrite {

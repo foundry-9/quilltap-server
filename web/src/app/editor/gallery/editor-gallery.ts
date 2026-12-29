@@ -189,6 +189,7 @@ export class EditorGallery {
     isFetching: () => false,
     isPrevious: () => false,
     isError: () => false,
+    isIncomplete: () => false,
   }
 
   protected readonly plugins = hostPlugins({

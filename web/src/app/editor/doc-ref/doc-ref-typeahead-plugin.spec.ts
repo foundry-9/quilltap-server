@@ -46,7 +46,7 @@ describe('docRefTypeaheadPlugin', () => {
     clearBody()
   })
 
-  function mount(options: { catalogue?: Catalogue } = {}): TypeaheadHarness {
+  function mount(options: { catalogue?: Catalogue; incomplete?: boolean } = {}): TypeaheadHarness {
     const catalogue = options.catalogue ?? 'answers'
     const term = signal('')
     searches = []
@@ -66,6 +66,7 @@ describe('docRefTypeaheadPlugin', () => {
       isFetching: () => (catalogue === 'never' || (catalogue === 'slow' && answered() !== term())) && term().length > 0,
       isPrevious: () => catalogue === 'slow' && answered() !== '' && answered() !== term(),
       isError: () => catalogue === 'fails' && term().length > 0,
+      isIncomplete: () => options.incomplete === true,
     }
     harness = mountTypeaheadEditor((injector) => [docRefTypeaheadPlugin({ source: () => (setting() ? source : null), injector })])
     return harness
@@ -155,6 +156,12 @@ describe('docRefTypeaheadPlugin', () => {
       await h.settle()
 
       expect(searches).toEqual([['scen', 12]])
+    })
+
+    it('does not say that a document is not there when some stores could not be read', async () => {
+      const h = mount({ incomplete: true })
+      await openMenu(h, '#zzz')
+      expect(menuMessage(h)).toBe('No such document upon the shelves that could be read; some could not')
     })
 
     it('says so when nothing matches, and lets Enter through', async () => {

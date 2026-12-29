@@ -22,6 +22,7 @@ import {
 // handler tests that mock the barrel — never drag in native conversion deps.
 import { parseQtapUri } from '@/lib/doc-edit/qtap-uri';
 import { readEach } from '@/lib/database/repositories/read-each';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import { nameOfSeatNow, seatIdForCharacter } from '@/lib/chat/speaker-names';
@@ -611,7 +612,8 @@ export async function managedFieldNoteFor(
   if (!file) return '';
   const guidance = managedFieldGuidance(file);
   if (!guidance) return '';
-  const ownVaultId = await resolveSelfVaultMountPointId(context.characterId);
+  // The document is read or written by now: a note that cannot be made does not undo that.
+  const ownVaultId = await readOr(null, () => resolveSelfVaultMountPointId(context.characterId), 'the note on what this file is for is left out');
   if (!ownVaultId || ownVaultId !== resolved.mountPointId) return '';
   logger.debug('Appending managed-field guidance to a doc-tool result', {
     characterId: context.characterId,

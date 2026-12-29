@@ -8,7 +8,7 @@ import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridg
 
 const getVault = getCharacterVaultStore as jest.Mock
 const chars: Record<string, any> = {}
-const repos = { characters: { findById: jest.fn(async (id: string) => chars[id] ?? null) } } as any
+const repos = { characters: { findByIdRaw: jest.fn(async (id: string) => chars[id] ?? null) } } as any
 
 function chat(over: any = {}): any {
   return { id: 'chat-1', participants: [], ...over }
@@ -155,7 +155,7 @@ describe('operator attribution', () => {
       { id: 'u', name: 'Op' },
       repos,
     )
-    expect(repos.characters.findById).not.toHaveBeenCalled()
+    expect(repos.characters.findByIdRaw).not.toHaveBeenCalled()
     expect(r).toEqual({ name: 'Op', id: 'u', role: 'user' })
   })
 

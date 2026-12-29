@@ -50,6 +50,7 @@ jest.mock('@/lib/photos/chunk-extracted-text', () => ({
 
 jest.mock('@/lib/photos/photo-link-summary', () => ({
   getPhotoLinkSummaryBySha256: jest.fn().mockResolvedValue({ sha256: 'x', linkers: [] }),
+  readPhotoLinkSummaryBySha256: jest.fn().mockResolvedValue({ sha256: 'x', linkers: [] }),
 }))
 
 jest.mock('@/lib/mount-index/read-file', () => ({
@@ -70,7 +71,7 @@ const mockResolveUniqueRelativePath = resolveUniqueRelativePath as jest.Mock
 function makeRepos() {
   return {
     characters: {
-      findById: jest.fn().mockResolvedValue({ id: 'char-1', name: 'Friday' }),
+      findByIdRaw: jest.fn().mockResolvedValue({ id: 'char-1', name: 'Friday' }),
     },
     docMountFileLinks: {
       findByIdWithContent: jest.fn(),

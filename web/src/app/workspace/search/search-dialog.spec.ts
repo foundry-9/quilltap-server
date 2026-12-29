@@ -171,6 +171,16 @@ describe('qt-search-dialog', () => {
     expect(requests).toHaveLength(0);
   });
 
+  it('says which documents it could not search', async () => {
+    const url = `GET ${searchUrl('lamp', [...ALL_SEARCH_TYPES], 0)}`;
+    await start({ [url]: { ...PREVIEW, unreadStores: 2, vaultsUnread: true } }, (h) => h.open.set(true));
+    await type('lamp');
+    expect(document.querySelector('[role="dialog"] [role="status"]')?.textContent?.trim()).toBe(
+      '2 document stores could not be read, and their shelves went unsearched. '
+      + "The characters' vaults could not be told apart, and none of them was searched.",
+    );
+  });
+
   it('opens as a palette named Search, with the box, the filters, the hint and the key legend', async () => {
     await start({}, (h) => h.open.set(true));
     const shell = dialog() as HTMLElement;

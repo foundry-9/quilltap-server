@@ -45,9 +45,9 @@ import { sanitizeLeafName } from './bridge-path-helpers';
 import { writeStoreBlob, type StoredBlob } from './store-blob';
 import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
 import { linkMetaWriteOf } from './link-meta-write';
-import { strictRepositoryFailuresActive } from '@/lib/database/repositories/strict-failures';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { refreshStatsInBackground } from '@/lib/mount-index/refresh-stats';
 import { isJobChild } from '@/lib/process/runtime';
-import { getErrorMessage } from '@/lib/error-utils';
 
 interface CharacterVaultTarget {
   mountPointId: string;
@@ -68,17 +68,16 @@ const HISTORY_FOLDER = 'images/history';
  * still finds a sound vault. The bridge has no caller identity of its own (one
  * user per instance), so the owner check is the character row's own user.
  *
- * A lookup that fails answers null too, except inside
- * `withStrictRepositoryFailures`, where null means only "no such vault".
+ * Null means only "no such vault": its reads run in the strict scope.
  *
- * @throws in the strict scope, when the character or the vault cannot be read
+ * @throws when the character or the vault cannot be read
  */
 export async function getCharacterVaultStore(
   characterId: string | null | undefined
 ): Promise<CharacterVaultTarget | null> {
   if (!characterId) return null;
 
-  try {
+  return withStrictRepositoryFailures(async () => {
     const repos = getRepositories();
     const row = await repos.characters.findByIdRaw(characterId);
     if (!row) return null;
@@ -102,15 +101,7 @@ export async function getCharacterVaultStore(
     }
 
     return { mountPointId: mp.id, mountPointName: mp.name };
-  } catch (error) {
-    logger.warn('Failed to resolve character vault store', {
-      context: 'file-storage.character-vault-bridge',
-      characterId,
-      error: getErrorMessage(error),
-    });
-    if (strictRepositoryFailuresActive()) throw error;
-    return null;
-  }
+  });
 }
 
 interface WriteAvatarInput extends LinkMetaWrite {
@@ -201,7 +192,7 @@ export async function writeCharacterAvatarToVault(
     });
 
     emitDocumentWritten({ mountPointId: target.mountPointId, relativePath });
-    repos.docMountPoints.refreshStats(target.mountPointId).catch(() => { /* best-effort */ });
+    refreshStatsInBackground(repos, target.mountPointId, 'a main avatar');
 
     return {
       storageKey: buildMountBlobStorageKey(target.mountPointId, blobId),

@@ -34,6 +34,7 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { readOr } from '@/lib/database/repositories/read-or';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { refreshStatsInBackground } from './refresh-stats';
 import type { GroupSibling, MtimeConflict, PathGone, PathTaken } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import type { RefiledAs } from '@/lib/database/repositories/doc-mount-link-meta.repository';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
@@ -496,7 +497,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       closedAs: input.closedAs,
     });
     // Written through a symbolic link, the file's entry is under its own path.
-    const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, fsResult.indexedPath);
+    const link = await readOr(null, () => repos.docMountFileLinks.findByMountPointAndPath(mp.id, fsResult.indexedPath), 'the file is stored; the answer leaves out its ids');
     return {
       mountPointId: mp.id,
       relativePath: rel,
@@ -598,7 +599,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       });
     });
 
-    const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, storedAt);
+    const link = await readOr(null, () => repos.docMountFileLinks.findByMountPointAndPath(mp.id, storedAt), 'the document is stored; the answer leaves out its ids');
     const sizeBytes = Buffer.byteLength(text, 'utf-8');
     // The link says what the store holds: text written over a picture with an
     // album record leaves it a picture (`linkDocumentContent`).
@@ -783,7 +784,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
         });
       }));
   } else {
-    repos.docMountPoints.refreshStats(mp.id).catch(() => { /* best-effort */ });
+    refreshStatsInBackground(repos, mp.id, 'a file stored');
   }
 
   return {

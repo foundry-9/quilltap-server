@@ -29,6 +29,8 @@ import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import type { getRepositories } from '@/lib/database/repositories';
+import { readOr } from '@/lib/database/repositories/read-or';
+import { refreshStatsInBackground } from '@/lib/mount-index/refresh-stats';
 import {
   buildKeptImageMarkdown,
   buildSlugAndFilename,
@@ -81,7 +83,7 @@ export interface CharacterGalleryEntry {
   /** Reverse-index summary: every hard link to these bytes. */
   linkSummary: PhotoLinkSummary;
   /**
-   * Set when an uncensored profile drew these bytes (`findUncensoredImages`,
+   * Set when an uncensored profile drew these bytes (`findUncensoredBadges`,
    * by sha256); null otherwise. Drives the gallery's Uncensored badge.
    */
   generationModeration?: GenerationModeration | null;
@@ -113,7 +115,7 @@ export async function saveToCharacterGallery(
 ): Promise<SaveToCharacterGalleryOutput> {
   const { characterId, data, filename, mimeType, caption, tags, repos } = input;
 
-  const character = await repos.characters.findById(characterId);
+  const character = await repos.characters.findByIdRaw(characterId);
   if (!character) {
     throw new Error(`Character not found: ${characterId}`);
   }
@@ -162,7 +164,7 @@ export async function saveToCharacterGallery(
     // character's photos/ folder.
     const existingInVault = await findPhotoLinkerByHashes(
       picture.knownHashes,
-      l => l.mountPointId === vault.mountPointId && l.isPhotoAlbum,
+      vault.mountPointId,
       repos
     );
     if (existingInVault) {
@@ -204,7 +206,7 @@ export async function saveToCharacterGallery(
 
   invalidateMountPoint(vault.mountPointId);
   emitDocumentWritten({ mountPointId: vault.mountPointId, relativePath });
-  repos.docMountPoints.refreshStats(vault.mountPointId).catch(() => { /* best-effort */ });
+  refreshStatsInBackground(repos, vault.mountPointId, "a picture saved to a character's album");
   enqueueEmbeddingJobsForMountPoint(vault.mountPointId).catch(err => {
     logger.warn('Failed to enqueue embedding after saveToCharacterGallery', {
       mountPointId: vault.mountPointId,
@@ -243,7 +245,7 @@ export async function listCharacterGallery(
 ): Promise<ListCharacterGalleryOutput> {
   const { characterId, limit, offset, repos } = input;
 
-  const character = await repos.characters.findById(characterId);
+  const character = await repos.characters.findByIdRaw(characterId);
   if (!character) {
     throw new Error(`Character not found: ${characterId}`);
   }
@@ -322,7 +324,7 @@ export async function removeFromCharacterGallery(
 ): Promise<{ deleted: boolean; fileGC: boolean; inUse?: FileAssociation }> {
   const { characterId, linkId, repos } = input;
 
-  const character = await repos.characters.findById(characterId);
+  const character = await repos.characters.findByIdRaw(characterId);
   if (!character) {
     throw new Error(`Character not found: ${characterId}`);
   }
@@ -345,7 +347,8 @@ export async function removeFromCharacterGallery(
   if (result.status === 'not-found') {
     return { deleted: false, fileGC: false };
   }
-  const fileGC = (await repos.docMountFileLinks.findByFileId(link.fileId)).length === 0;
+  const left = await readOr(null, () => repos.docMountFileLinks.count({ fileId: link.fileId }), 'the picture is out of the album; whether its bytes went is not claimed');
+  const fileGC = left === 0;
   invalidateMountPoint(vault.mountPointId);
 
   logger.info('Removed image from character gallery', {

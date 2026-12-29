@@ -204,7 +204,7 @@ With a roleplay template that leaves narration unmarked and puts dialogue in dou
 
 **The `#` menu opens when I only wanted a hash sign.** Press Escape, or turn off **Document references**. Escape keeps what you typed.
 
-**The `#` menu does not list my document.** Only file names and paths are searched, so type part of the name, not words from inside the document. The document's store must be enabled in the Scriptorium. The private stores of archived characters are not listed.
+**The `#` menu does not list my document.** Only file names and paths are searched, so type part of the name, not words from inside the document. The document's store must be enabled in the Scriptorium. The private stores of archived characters are not listed. If the menu says that some shelves could not be read, a store is damaged or unavailable, and the document may be in it. Quilltap's log has the reason.
 
 **A chip says Missing document.** The document was deleted, moved or renamed after you made the reference. Remove the chip and make a new one with `#`. Renaming the document's store does not cause this, unless its old name was then given to another store.
 

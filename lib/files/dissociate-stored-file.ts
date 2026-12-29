@@ -63,8 +63,8 @@ export interface DissociateStoredFileResult {
 /**
  * Clear every portrait (`defaultImageId`) and per-chat avatar override that
  * names one of these ids. One character lookup in all, however many ids: it
- * scans the whole table. A character that cannot be updated is logged and
- * passed over, and so is a lookup that fails: the files have already gone.
+ * scans the whole table. A character that cannot be read or updated is logged
+ * and passed over, and so is a lookup that fails: the files have already gone.
  */
 export async function dissociateCharacters(
   ids: readonly string[],
@@ -84,6 +84,16 @@ export async function dissociateCharacters(
     });
   };
 
+  /** The row as it stands, or null, logged, when it cannot be read. */
+  const readRow = async (field: string, characterId: string): Promise<CharacterRow | null> => {
+    try {
+      return await repos.characters.findByIdRaw(characterId);
+    } catch (error) {
+      failed(field, characterId, error);
+      return null;
+    }
+  };
+
   /** Make one change, and say whether the row has it. */
   const clear = async (field: string, characterId: string, patch: CharacterUpdate, isClear: (row: CharacterRow) => boolean): Promise<boolean> => {
     let refusal: unknown = null;
@@ -94,7 +104,7 @@ export async function dissociateCharacters(
     }
     // An update answers with the whole character, so with an unreadable vault
     // it throws after the column was written. The row says which it was.
-    const row = await repos.characters.findByIdRaw(characterId);
+    const row = await readRow(field, characterId);
     if (row && isClear(row)) return true;
     failed(field, characterId, refusal);
     return false;
@@ -117,7 +127,7 @@ export async function dissociateCharacters(
 
   for (const characterId of using('override')) {
     // Read now, not with the lookup: the list is written back whole.
-    const row = await repos.characters.findByIdRaw(characterId);
+    const row = await readRow('an avatar override', characterId);
     if (!row) {
       failed('an avatar override', characterId, null);
       continue;

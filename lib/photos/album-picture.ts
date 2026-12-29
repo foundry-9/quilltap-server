@@ -23,7 +23,7 @@ import { writeAtFreePath } from '@/lib/mount-index/unique-path-reservation';
 import type { PathTaken } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import type { getRepositories } from '@/lib/database/repositories';
-import { getPhotoLinkSummaryBySha256, type PhotoLinker } from './photo-link-summary';
+import { readPhotoLinkSummaryBySha256, type PhotoLinker } from './photo-link-summary';
 import { buildPhotosRelativePath, PHOTOS_FOLDER } from './photos-paths';
 
 export interface AlbumPicture {
@@ -88,18 +88,23 @@ export async function withAlbumPath<T extends object>(
 }
 
 /**
- * The first link to any of these hashes that `matches`, or null: "does this
- * album hold the picture already?", for a picture an album may hold under
- * more than one hash (`AlbumPicture.knownHashes`).
+ * The link by which a store's album holds one of these hashes, or null: "does
+ * this album hold the picture already?", for a picture an album may hold under
+ * more than one hash (`AlbumPicture.knownHashes`). Only that store is asked
+ * about, so another one that is damaged or away does not refuse the save.
+ *
+ * @throws when it could not be read: "no" would file a second copy
  */
 export async function findPhotoLinkerByHashes(
   hashes: readonly string[],
-  matches: (linker: PhotoLinker) => boolean,
+  mountPointId: string,
   repos: ReturnType<typeof getRepositories>
 ): Promise<PhotoLinker | null> {
   for (const sha256 of hashes) {
-    const found = (await getPhotoLinkSummaryBySha256(sha256, repos)).linkers.find(matches);
+    const { linkers } = await readPhotoLinkSummaryBySha256(sha256, repos, { onlyIn: mountPointId });
+    const found = linkers.find((linker) => linker.isPhotoAlbum);
     if (found) return found;
   }
+  logger.debug('Album save: the album does not hold the picture yet', { context: 'photos.album-picture', mountPointId });
   return null;
 }

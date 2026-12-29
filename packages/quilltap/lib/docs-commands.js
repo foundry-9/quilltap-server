@@ -2441,6 +2441,19 @@ function printColumnar(headers, rows) {
 // grep — substring search inside extracted text
 // ----------------------------------------------------------------------------
 
+/** Say which stores a search of everything left out because the server could not read them. */
+function warnNotSearched({ unreadStores, vaultsUnread }) {
+  if (unreadStores) {
+    out().warn('STORES_NOT_SEARCHED', unreadStores === 1
+      ? '1 document store could not be read and was not searched.'
+      : `${unreadStores} document stores could not be read and were not searched.`);
+  }
+  if (vaultsUnread) {
+    out().warn('STORES_NOT_SEARCHED',
+      'The archived characters could not be told apart, so no character vault was searched.');
+  }
+}
+
 async function handleSemanticGrep(flags, query) {
   let mountPointIds;
   if (flags.mount && flags.mount !== 'all') {
@@ -2483,6 +2496,7 @@ async function handleSemanticGrep(flags, query) {
     throw httpError(res.status, payload, { action: 'semantic-search' });
   }
 
+  warnNotSearched(payload || {});
   // The server's answer as it came.
   if (out().json) return payload;
 

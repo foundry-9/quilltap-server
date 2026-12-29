@@ -90,6 +90,8 @@ describe('qt-search-bar', () => {
     document.removeEventListener('click', stay);
   };
 
+  const status = () => element.querySelector('[role="status"]')?.textContent?.trim();
+
   const start = async (routes: Record<string, RouteAnswer> = {}) => {
     vi.useFakeTimers();
     const routed = routedFetch(routes);
@@ -141,6 +143,14 @@ describe('qt-search-bar', () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it('says which documents it could not search, also when nothing was found', async () => {
+    await start({ [INLINE('lamp')]: { ...NOTHING, unreadStores: 1 }, [INLINE('oil')]: LAMP });
+    await type('lamp');
+    expect(status()).toBe('One document store could not be read, and its shelves went unsearched.');
+    await type('oil');
+    expect(status()).toBeUndefined();
   });
 
   it('draws the box for a wide window and a button for a narrow one', async () => {

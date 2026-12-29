@@ -8,6 +8,7 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory';
+import { getErrorMessage } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
 
 /**
@@ -34,7 +35,8 @@ export async function getInheritedTags(
   for (const entityId of linkedEntityIds) {
     try {
       // Try character
-      const character = await repos.characters.findById(entityId);
+      // The tags are on the row: a character with a broken vault still gives them.
+      const character = await repos.characters.findByIdRaw(entityId);
       if (character) {
         character.tags?.forEach(tag => allTags.add(tag));
         checkedEntities.push(`character:${entityId}`);
@@ -75,6 +77,9 @@ export async function getInheritedTags(
 
       // Entity not found in any repository - might be a message ID or other non-taggable entity
     } catch (error) {
+      logger.warn('A file goes without the tags of something it is linked to, which could not be read', {
+        context: 'files.tag-inheritance', entityId, error: getErrorMessage(error),
+      });
     }
   }
 

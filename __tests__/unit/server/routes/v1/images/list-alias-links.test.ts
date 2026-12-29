@@ -15,7 +15,7 @@ import { listExportableLibraryFiles } from '@/lib/export/library-files'
 import { storedFileCaptions } from '@/lib/files/stored-file-caption'
 import { createMockRepositoryContainer, setupAuthMocks } from '@/__tests__/unit/lib/fixtures/mock-repositories'
 
-jest.mock('@/lib/photos/uncensored-images', () => ({ findUncensoredImages: jest.fn(async () => new Map([['sha-link-tool', 'uncensored']])) }))
+jest.mock('@/lib/photos/uncensored-images', () => ({ findUncensoredBadges: jest.fn(async () => new Map([['sha-link-tool', 'uncensored']])) }))
 jest.mock('@/lib/export/library-files', () => ({ listExportableLibraryFiles: jest.fn() }))
 jest.mock('@/lib/files/stored-file-caption', () => ({ storedFileCaptions: jest.fn() }))
 

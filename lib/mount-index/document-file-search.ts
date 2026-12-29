@@ -25,7 +25,8 @@
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { buildDocStoreUriResolver } from '@/lib/doc-edit/uri-producers'
-import { resolveSearchableStores } from './searchable-stores'
+import type { StoresNotSearched } from '@/lib/schemas/search.types'
+import { resolveSearchableStores, storesNotSearched } from './searchable-stores'
 
 const logger = createServiceLogger('DocumentFileSearch')
 
@@ -57,15 +58,15 @@ export interface DocumentFileSearchOptions {
 
 /**
  * Find documents whose file name or path contains `query`, best match first.
- * An empty query finds nothing.
+ * An empty query finds nothing. What could not be read is said beside the results.
  */
 export async function searchDocumentFiles(
   query: string,
   opts: DocumentFileSearchOptions = {}
-): Promise<DocumentFileSearchResult[]> {
+): Promise<{ results: DocumentFileSearchResult[] } & StoresNotSearched> {
   const startedAt = Date.now()
   const trimmed = query.trim()
-  if (trimmed.length === 0) return []
+  if (trimmed.length === 0) return { results: [] }
 
   const limit = Math.max(
     1,
@@ -75,16 +76,19 @@ export async function searchDocumentFiles(
   const repos = getRepositories()
   // Every enabled store but the vaults of archived characters, narrowed to
   // the stores asked for; fails closed, as the search bar does.
-  const { stores, enabledCount, excludedCount } = await resolveSearchableStores({
+  const searchable = await resolveSearchableStores({
     only: opts.mountPointIds,
   })
+  const { stores, enabledCount, excludedCount } = searchable
+  const notSearched = storesNotSearched(searchable)
   if (stores.length === 0) {
     logger.debug('Document file search found no stores in scope', {
       enabled: enabledCount,
       excluded: excludedCount,
       requested: opts.mountPointIds?.length ?? null,
+      ...notSearched,
     })
-    return []
+    return { results: [], ...notSearched }
   }
 
   const matches = await repos.docMountFileLinks.searchFilesRanked(
@@ -118,11 +122,12 @@ export async function searchDocumentFiles(
     queryLength: trimmed.length,
     stores: stores.length,
     storesExcluded: excludedCount,
+    ...notSearched,
     matches: matches.length,
     returned: results.length,
     limit,
     elapsedMs: Date.now() - startedAt,
   })
 
-  return results
+  return { results, ...notSearched }
 }

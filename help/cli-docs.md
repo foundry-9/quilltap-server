@@ -116,6 +116,8 @@ quilltap stores grep --semantic --mount notes --top 5 "what did we decide about 
 
 The tool sends your query to the running server, which turns it into an embedding with the embedding profile you configured and returns the passages that are closest in meaning, with a score between 0 and 1. The options are `--top N` (default 20), `--threshold 0..1` (the lowest score to show, default 0.5) and `--mount`. Use a higher threshold for fewer, closer matches and a lower one when you are not sure what you are looking for.
 
+A search of all stores leaves out the private stores of archived characters. If the server cannot read a store, or cannot tell which characters are archived, a warning says what was not searched. The passage you want may be there. Quilltap's log has the reason.
+
 If you changed to an embedding model with a different size since the files were indexed, the search stops with a "dimension" error. Run `quilltap stores reindex` and `quilltap stores embed` for the store, or switch back to the earlier embedding profile. If no embedding provider is set up, it tells you to set one up in Settings. If the provider cannot be reached or refuses the request, the search stops and shows the provider's reason.
 
 ## Writing and changing files

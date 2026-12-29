@@ -38,6 +38,7 @@ import { logger } from '@/lib/logger';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import type { getRepositories } from '@/lib/database/repositories';
+import { readOr } from '@/lib/database/repositories/read-or';
 import type { DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
 import { getPhotoLinkSummaryBySha256 } from './photo-link-summary';
 import { isPhotosRelativePath } from './photos-paths';
@@ -111,7 +112,7 @@ export interface AvatarRollEntry {
   /** How many of the character's chats are currently displaying this plate. */
   usedInChatCount: number;
   /**
-   * Set when an uncensored profile drew these bytes (`findUncensoredImages`,
+   * Set when an uncensored profile drew these bytes (`findUncensoredBadges`,
    * by sha256); null otherwise. Drives the gallery's Uncensored badge.
    */
   generationModeration?: GenerationModeration | null;
@@ -142,7 +143,7 @@ export async function listAvatarRolls(
 ): Promise<ListAvatarRollsOutput> {
   const { characterId, limit, offset, repos } = input;
 
-  const character = await repos.characters.findById(characterId);
+  const character = await repos.characters.findByIdRaw(characterId);
   if (!character) {
     throw new Error(`Character not found: ${characterId}`);
   }
@@ -361,7 +362,8 @@ export async function deleteAvatarRoll(
     if (result.status === 'not-found') {
       return { deleted: false, blobRemoved: false, chatsScrubbed: 0, keptInAlbum: !!albumLink };
     }
-    const blobRemoved = (await repos.docMountFileLinks.findByFileId(roll.link.fileId)).length === 0;
+    const left = await readOr(null, () => repos.docMountFileLinks.count({ fileId: roll.link.fileId }), 'the roll is deleted; whether its bytes went is not claimed');
+    const blobRemoved = left === 0;
     invalidateMountPoint(rollLink.mountPointId);
     logger.info('[AvatarRolls] Roll deleted', {
       context: LOG_CONTEXT,
@@ -396,6 +398,9 @@ export async function deleteAvatarRoll(
  * cache and by nothing else, so it is the membership test; the tag scopes it
  * to one character. A picture drawn while the character wore a disguise is
  * filed for the disguise's id (one of its subjects) and is left out.
+ *
+ * @throws when it cannot be read what the pictures are filed for: a disguised
+ *   one would be listed as the character's own
  */
 export async function findRollsForCharacter(
   characterId: string,
@@ -408,7 +413,7 @@ export async function findRollsForCharacter(
   const keyed = tagged.filter(isRollMeta);
   const worn = new Set(wornDisguiseIds);
   const subjects = worn.size > 0 && keyed.length > 0
-    ? await repos.docMountLinkMeta.findSubjectsByLinkIds(keyed.map(meta => meta.linkId))
+    ? await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(keyed.map(meta => meta.linkId))
     : new Map<string, string[]>();
   const own = keyed.filter(meta => !(subjects.get(meta.linkId) ?? []).some(id => worn.has(id)));
   const metaById = new Map(own.map(meta => [meta.linkId, meta]));

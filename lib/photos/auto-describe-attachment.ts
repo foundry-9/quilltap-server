@@ -36,6 +36,7 @@ import { sha256OfString } from './keep-image-markdown';
 import { isStoredSvgDocument } from '@/lib/mount-index/path-utils';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import type { getRepositories } from '@/lib/database/repositories';
+import { readOr } from '@/lib/database/repositories/read-or';
 import type { FileAttachment } from '@/lib/llm/base';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -163,12 +164,13 @@ export async function autoDescribeChatImageAttachment(
   // An SVG kept as a document and a blob of the same bytes have content rows
   // of their own, and the lookup by hash finds one of them: the described
   // file's own row is always asked too.
-  const sameBytes = await repos.docMountFiles.findBySha256(link.sha256);
+  const sameBytes = await readOr(null, () => repos.docMountFiles.findBySha256(link.sha256), 'the description goes to one kind of copy only');
   const contentIds = new Set([link.fileId, ...(sameBytes ? [sameBytes.id] : [])]);
   let linksUpdated = 0;
   const touchedMountPoints = new Set<string>();
   for (const contentId of contentIds) {
-    const links = await repos.docMountFileLinks.findByFileId(contentId);
+    // The description is paid for by now, and its caller uses it either way.
+    const links = await readOr([], () => repos.docMountFileLinks.findByFileId(contentId), 'the description is answered and not stored');
     const extractedTextSha256 = sha256OfString(description);
     const now = new Date().toISOString();
     for (const link of links) {

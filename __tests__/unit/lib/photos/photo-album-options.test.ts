@@ -39,7 +39,7 @@ function repos(mountPoints: Array<{ id: string; name: string; storeType?: string
         },
       ]),
     },
-    projects: { findAll: jest.fn(async () => [{ id: 'proj-1', officialMountPointId: 'mp-project' }]) },
+    projects: { findAllRaw: jest.fn(async () => [{ id: 'proj-1', officialMountPointId: 'mp-project' }]) },
   } as never
 }
 

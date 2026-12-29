@@ -4,7 +4,9 @@
  * of the link meta (refactor 4.17 Phase 8).
  */
 
+import { fakeRepositories } from '../../../helpers/fake-repositories'
 import {
+  findUncensoredBadges,
   findUncensoredImages,
   withGenerationModeration,
 } from '@/lib/photos/uncensored-images'
@@ -45,9 +47,11 @@ describe('findUncensoredImages', () => {
     expect(r.docMountLinkMeta.findModerationBySha256s).not.toHaveBeenCalled()
   })
 
-  it('never throws: a failed read badges nothing', async () => {
-    const r = { docMountLinkMeta: { findModerationBySha256s: jest.fn(async () => { throw new Error('db gone') }) } }
-    expect((await findUncensoredImages(r as never, [A])).size).toBe(0)
+  it('a failed read badges nothing, and is told to whoever decides by the record', async () => {
+    const r = fakeRepositories()
+    r.failReads('docMountLinkMeta', 'findModerationBySha256s')
+    await expect(findUncensoredImages(r.container, [A])).rejects.toMatchObject({ code: 'READ_FAILED' })
+    expect((await findUncensoredBadges(r.container, [A])).size).toBe(0)
   })
 })
 

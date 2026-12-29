@@ -611,7 +611,7 @@ async function passCurrentAvatars(
     if (resolved.sha256 && collector.hasSha(resolved.sha256)) continue;
 
     // The stored file behind the reference, with its meta.
-    const [record] = await findStoredFilesByLinkIds([resolved.linkId], repos).catch(() => []);
+    const [record] = await readOr([], () => findStoredFilesByLinkIds([resolved.linkId], repos), 'a portrait is listed without its size and date');
     const filename =
       (record ? storedFileNameOf(record.link) : null) ??
       (resolved.relativePath ? path.posix.basename(resolved.relativePath) : null) ??
@@ -864,7 +864,7 @@ async function addFileReference(
     collector.noteMessage(fileId, messageId);
     return false;
   }
-  const resolved = await resolveStoredFile(fileId, repos, { fromText: true }).catch(() => null);
+  const resolved = await readOr(null, () => resolveStoredFile(fileId, repos, { fromText: true }), 'a picture woven into the prose is left out');
   if (!resolved) {
     log.debug('Inline image reference names no stored file', { fileId });
     return false;
@@ -879,7 +879,7 @@ async function addFileReference(
     log.debug('Inline image reference names a stored file that is not an image', { fileId, mimeType });
     return false;
   }
-  const meta = (await repos.docMountLinkMeta.findByLinkIds([resolved.linkId]).catch(() => null))
+  const meta = (await readOr(null, () => repos.docMountLinkMeta.findByLinkIds([resolved.linkId]), 'a picture is listed without its dimensions'))
     ?.get(resolved.linkId) ?? null;
   log.debug('Inline image reference resolved to a stored file', {
     fileId,

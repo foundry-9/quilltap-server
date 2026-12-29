@@ -161,8 +161,7 @@ export async function writeStoreFile(
     }
   }
 
-  const written = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
-  return written?.sha256 ?? '';
+  return link.sha256;
 }
 
 /** Read a store file's bytes back out — text from documents, binaries from blobs. */

@@ -97,7 +97,7 @@ export async function filterForCollage<T extends CollageCandidate>(
     const moderation = moderationOf(file);
     if (moderation === 'moderated') return true;
     if (moderation != null) {
-      // An uncensored record on this very picture (its sha256 lookup failed soft).
+      // An uncensored record on this very picture (made since the lookup).
       byRecord += 1;
       return false;
     }

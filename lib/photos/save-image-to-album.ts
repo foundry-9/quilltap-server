@@ -24,6 +24,7 @@ import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { refreshStatsInBackground } from '@/lib/mount-index/refresh-stats';
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
@@ -344,7 +345,7 @@ export async function saveImageToAlbum(
       error: getErrorMessage(err),
     });
   });
-  repos.docMountPoints.refreshStats(mountPointId).catch(() => { /* best-effort */ });
+  refreshStatsInBackground(repos, mountPointId, 'a picture saved to an album');
 
   logger.info('[saveImageToAlbum] saved', {
     sourceLinkId: resolved.linkId,

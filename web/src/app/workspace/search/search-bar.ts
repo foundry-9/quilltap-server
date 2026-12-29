@@ -27,7 +27,7 @@ import { ConversationMatches } from './conversation-matches';
 import { ResultNavigationCombobox, mintListboxId, resultNavigation } from './result-navigation';
 import { SearchDialog } from './search-dialog';
 import { SearchResults } from './search-results';
-import { resultListHasOptions } from '@/lib/ui/search';
+import { notSearchedNote, resultListHasOptions } from '@/lib/ui/search';
 
 const NO_GROUPS: SearchGroup[] = [];
 
@@ -115,6 +115,9 @@ const NO_GROUPS: SearchGroup[] = [];
               <div class="p-4 text-center qt-text-small">Type at least 2 characters to search</div>
             }
           </div>
+          @if (notSearched(); as note) {
+            <p role="status" class="px-3 py-2 border-t qt-border-default qt-text-xs">{{ note }}</p>
+          }
           @if (groups().length > 0) {
             <div class="px-3 py-2 border-t qt-border-default qt-bg-muted">
               <button (click)="openDialog(query(), undefined)" class="text-xs qt-text-brand hover:underline">
@@ -199,6 +202,12 @@ export class SearchBar {
   protected readonly groups = computed(() =>
     this.hasSearched() ? (this.search.data()?.groups ?? NO_GROUPS) : NO_GROUPS,
   );
+
+  /** What the search left out because it could not be read, in a line. */
+  protected readonly notSearched = computed(() => {
+    const answer = this.search.data();
+    return answer && this.hasSearched() ? notSearchedNote(answer) : null;
+  });
 
   /** Whether the list holds an option: it is a listbox only then (an empty one has no valid children). */
   protected readonly hasOptions = computed(

@@ -9,7 +9,7 @@
  */
 
 import { SEARCH_PER_TYPE_PAGE, SEARCH_PER_TYPE_PREVIEW } from '@/lib/schemas/search.types'
-import type { SearchGroup, SearchType } from '@/lib/schemas/search.types'
+import type { SearchGroup, SearchType, StoresNotSearched } from '@/lib/schemas/search.types'
 
 // Type icons for display
 export const TYPE_ICONS: Record<SearchType, string> = {
@@ -75,6 +75,18 @@ export function isModifiedClick(
 /** How many matched, as text: `100+` when more matched than were read. */
 export function matchCount(group: Pick<SearchGroup, 'total' | 'capped'>): string {
   return group.capped ? `${group.total}+` : String(group.total)
+}
+
+/** What to say beside results that leave some documents out; null when none are. */
+export function notSearchedNote({ unreadStores, vaultsUnread }: StoresNotSearched): string | null {
+  const said: string[] = []
+  if (unreadStores) {
+    said.push(unreadStores === 1
+      ? 'One document store could not be read, and its shelves went unsearched.'
+      : `${unreadStores} document stores could not be read, and their shelves went unsearched.`)
+  }
+  if (vaultsUnread) said.push("The characters' vaults could not be told apart, and none of them was searched.")
+  return said.length > 0 ? said.join(' ') : null
 }
 
 /** Whether a result list holds an option. */

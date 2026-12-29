@@ -27,7 +27,7 @@ import {
   serverError,
   successResponse,
 } from '@/lib/api/responses';
-import type { SearchGroup, SearchResponse, SearchResult, SearchType, MatchPriority } from '@/lib/schemas/search.types';
+import type { SearchGroup, SearchResponse, SearchResult, SearchType, StoresNotSearched, MatchPriority } from '@/lib/schemas/search.types';
 import {
   ALL_SEARCH_TYPES,
   SEARCH_PER_TYPE_MAX,
@@ -151,6 +151,7 @@ export const GET = createContextHandler(async (req, context) => {
     let memoryPage: { results: SearchResult[]; total: number } = { results: [], total: 0 };
     /** The types of which more matched than were read. */
     const cappedTypes = new Set<SearchType>();
+    let notSearched: StoresNotSearched = {};
     const lowerQuery = query.toLowerCase();
 
     // Search characters (if requested). Only this type reads whole characters,
@@ -306,9 +307,10 @@ export const GET = createContextHandler(async (req, context) => {
 
     // Search documents across every enabled document store (if requested)
     if (requestedTypes.includes('documents')) {
-      const { results: documentMatches, totalCount: documentsFound } = await searchDocumentText(query, {
+      const { results: documentMatches, totalCount: documentsFound, ...leftOut } = await searchDocumentText(query, {
         limit: DOCUMENT_SEARCH_LIMIT,
       });
+      notSearched = leftOut;
       if (documentsFound > documentMatches.length) cappedTypes.add('documents');
 
       for (const doc of documentMatches) {
@@ -409,9 +411,10 @@ export const GET = createContextHandler(async (req, context) => {
       returnedCount: groups.reduce((n, g) => n + g.results.length, 0),
       countsByType,
       cappedTypes: [...cappedTypes],
+      ...notSearched,
     });
 
-    const response: SearchResponse = { query, groups, totalCount, countsByType };
+    const response: SearchResponse = { query, groups, totalCount, countsByType, ...notSearched };
     return successResponse(response);
   } catch (error) {
     logger.error(

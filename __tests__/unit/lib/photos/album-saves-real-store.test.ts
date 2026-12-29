@@ -57,7 +57,7 @@ beforeEach(async () => {
   ;(globalThis as any).__quilltapMountIndexDatabase = db
   ;(globalThis as any).__quilltapMountIndexDegraded = false
   repos = {
-    characters: { findById: async () => ({ id: 'c', name: 'Olive' }) },
+    characters: { findByIdRaw: async () => ({ id: 'c', name: 'Olive' }) },
     docMountFileLinks: new DocMountFileLinksRepository(),
     docMountFiles: new DocMountFilesRepository(),
     docMountFolders: new DocMountFoldersRepository(),
