@@ -314,7 +314,9 @@ describe('the summary of a conversation', () => {
       broken.mockRestore();
 
       expect(await summaries()).toEqual(['A Quiet Tea.md']);
-      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Failed to remove'), expect.objectContaining({ chatId: chat }));
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Failed to remove'), expect.objectContaining({
+        chatId: chat, error: expect.stringMatching(/^1 file\(s\) .*disk I\/O error/),
+      }));
     }, 240_000);
 
     it('says so when the vault cannot be looked up', async () => {

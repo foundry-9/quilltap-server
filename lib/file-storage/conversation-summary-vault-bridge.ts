@@ -392,14 +392,14 @@ export async function removeConversationSummariesFromVaults(
 
       const { removed, failures } = await oneChangePerVault(target.mountPointId, async () => {
         let count = 0;
-        const failed: string[] = [];
+        const failed: unknown[] = [];
         for (const path of await listSummaryPaths(target.mountPointId)) {
           try {
             if (!(await isSummaryOf(target.mountPointId, path, input.chatId))) continue;
             if (await removeSummaryFile(target.mountPointId, path, input.chatId)) count += 1;
           } catch (error) {
             // One file that cannot be read must not keep the copy in another.
-            failed.push(getErrorMessage(error));
+            failed.push(error);
           }
         }
         return { removed: count, failures: failed };
@@ -414,7 +414,7 @@ export async function removeConversationSummariesFromVaults(
           removed,
         });
       }
-      if (failures.length > 0) throw new Error(`${failures.length} file(s) could not be read or removed; the first: ${failures[0]}`);
+      if (failures.length > 0) throw new Error(`${failures.length} file(s) could not be read or removed; the first: ${getErrorMessage(failures[0])}`);
     } catch (error) {
       logger.warn('Failed to remove conversation summary from a character vault', {
         context: 'file-storage.conversation-summary-vault-bridge',
