@@ -17,6 +17,8 @@
  *      finalized message, so the orchestrator must short-circuit; this
  *      service surfaces that via the `earlyReturn` field on its result.
  *
+ * Neither starts once prose has been shown: the text is kept, with the reason.
+ *
  * The pre-stream "Sending to..." status, the streaming/responding status
  * gate that flips on the first content chunk live here. Mutations: `streaming.fullResponse`,
  * `streaming.usage`, `streaming.cacheUsage`, `streaming.attachmentResults`,
@@ -366,14 +368,20 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
       }
     }
   } catch (streamingError) {
+    // What replaces a reply (the text-tool retry, the request-limit recovery)
+    // writes its own words and not these, so it runs only while no prose has
+    // been shown. Otherwise the text is kept below, with the reason after it.
+    const proseShown = streaming.fullResponse.trim().length > 0
+
     // The provider refused native tools (Ollama's "does not support tools",
     // some Gemini 3 variants). Remember it for the route, so its next turn
     // sends text tools first, and hand the turn back to the orchestrator to
     // rebuild with text tools: their instructions belong in the system prompt,
     // which only `buildMessageContext` writes. Never re-sent with no tools.
     if (isToolUnsupportedError(streamingError) && resolvedToolMode === 'native' && actualTools.length > 0) {
-      logger.warn('Provider refused native tools; retrying the turn with text tools', {
+      logger.warn('Provider refused native tools; text tools are used from here on', {
         chatId,
+        retryingTurn: !proseShown,
         provider: streaming.effectiveProfile.provider,
         model: streaming.effectiveProfile.modelName,
         toolCount: actualTools.length,
@@ -384,18 +392,29 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
         modelName: streaming.effectiveProfile.modelName,
         baseUrl: streaming.effectiveProfile.baseUrl,
       })
-      safeEnqueue(controller, encodeStatusEvent(encoder, {
-        stage: 'sending',
-        message: `Retrying with text tools for ${character.name}...`,
-        characterName: character.name,
-        characterId: character.id,
-      }))
-      return { retryWithTextTools: true }
+      if (!proseShown) {
+        safeEnqueue(controller, encodeStatusEvent(encoder, {
+          stage: 'sending',
+          message: `Retrying with text tools for ${character.name}...`,
+          characterName: character.name,
+          characterId: character.id,
+        }))
+        return { retryWithTextTools: true }
+      }
     }
     // Request-limit recovery: token-limit / PDF-page-cap / etc. attemptRequestLimitRecovery
     // produces a fully-finalized assistant message on success, so the
     // orchestrator must short-circuit via earlyReturn.
-    if (isRecoverableRequestError(streamingError)) {
+    const recoverable = isRecoverableRequestError(streamingError)
+    if (recoverable && proseShown) {
+      logger.info('Recoverable request error after text was shown; keeping the text instead', {
+        chatId,
+        provider: streaming.effectiveProfile.provider,
+        model: streaming.effectiveProfile.modelName,
+        partialLength: streaming.fullResponse.length,
+        error: getErrorMessage(streamingError),
+      })
+    } else if (recoverable) {
       logger.info('Recoverable request error detected, attempting recovery', {
         chatId,
         provider: streaming.effectiveProfile.provider,

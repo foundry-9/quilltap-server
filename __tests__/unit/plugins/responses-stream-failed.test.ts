@@ -7,8 +7,8 @@
  *
  * The recorded `response-error` fixtures in
  * `__tests__/fixtures/plugins/responses-stream/` hold the same for the case
- * the parity test replays; this file adds a failure after some text, and a
- * failed response that carries no error object.
+ * the parity test replays; this file adds a failure after some text, a failed
+ * response that carries no error object, and an `error` event.
  */
 
 jest.mock('openai', () => {
@@ -51,6 +51,19 @@ function serve(events: unknown[], response: unknown): void {
           : JSON.parse(JSON.stringify(response))
       ),
     },
+    models: { list: jest.fn() },
+  }))
+}
+
+/**
+ * The same for a stream request, but through the real SDK's reader: each event
+ * is one `data:` line, with no `event:` line to name it.
+ */
+function serveUnnamedEvents(events: unknown[]): void {
+  const { Stream } = jest.requireActual('openai/core/streaming') as typeof import('openai/core/streaming')
+  const body = events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('')
+  ;(OpenAI as unknown as jest.Mock).mockImplementation(() => ({
+    responses: { create: jest.fn(async () => Stream.fromSSEResponse(new Response(body), new AbortController())) },
     models: { list: jest.fn() },
   }))
 }
@@ -100,5 +113,19 @@ describe.each(PROVIDERS)('%s', (_key, label, make, model) => {
 
     expect(chunks).toEqual([])
     expect(error?.message).toBe(`${label} API error: the response failed`)
+  })
+  it.each([
+    ['its message', { code: 'server_error', message: 'The lamps went out.' }, 'The lamps went out.'],
+    ['a plain sentence when it gives no message', { code: null, message: '' }, 'the response failed'],
+  ])('throws on an error event that no SSE event name announces (L335): %s', async (_what, given, words) => {
+    serveUnnamedEvents([
+      { type: 'response.output_text.delta', sequence_number: 1, item_id: 'msg_1', output_index: 0, content_index: 0, delta: 'The room is ' },
+      { type: 'error', ...given, param: null, sequence_number: 2 },
+    ])
+
+    const { chunks, error } = await drain(make(), { model, messages })
+
+    expect(chunks).toEqual([{ content: 'The room is ', done: false }])
+    expect(error?.message).toBe(`${label} API error: ${words}`)
   })
 })

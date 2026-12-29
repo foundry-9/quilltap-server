@@ -168,9 +168,11 @@ function saysAnotherKind(error: unknown): boolean {
 }
 
 /**
- * Patterns that indicate a token limit error across different providers
+ * Patterns that indicate a token limit error across different providers.
+ * Exported for the test that holds the OpenRouter plugin's own list to this one
+ * (`openrouter-text-provider.test.ts`): a pattern added here needs a wording there.
  */
-const TOKEN_LIMIT_ERROR_PATTERNS = [
+export const TOKEN_LIMIT_ERROR_PATTERNS: readonly RegExp[] = [
   // OpenAI patterns
   /context_length_exceeded/i,
   /maximum context length/i,
@@ -239,9 +241,10 @@ export function parseTokenLimitError(error: unknown): {
 }
 
 /**
- * Patterns that indicate content limit errors (PDF pages, image size, etc.)
+ * Patterns that indicate content limit errors (PDF pages, image size, etc.).
+ * Exported for the same test as {@link TOKEN_LIMIT_ERROR_PATTERNS}.
  */
-const CONTENT_LIMIT_ERROR_PATTERNS: Array<{ pattern: RegExp; type: ContentLimitType }> = [
+export const CONTENT_LIMIT_ERROR_PATTERNS: ReadonlyArray<{ pattern: RegExp; type: ContentLimitType }> = [
   // PDF page limits
   { pattern: /maximum of (\d+) PDF pages?/i, type: 'pdf_pages' },
   { pattern: /PDF.*?(\d+).*?pages?.*?maximum/i, type: 'pdf_pages' },

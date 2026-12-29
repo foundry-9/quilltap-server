@@ -584,15 +584,16 @@ export class OpenAIProvider implements TextProvider {
 
   /**
    * The error for a response the provider failed, streamed or not: its
-   * `error.message`, worded as the non-streamed path always has.
+   * `error.message`, worded as the non-streamed path always has. An `error`
+   * event of a stream holds the same two fields itself.
    */
-  private failedResponseError(response: ResponsesResponse, context: string): Error {
+  private failedResponseError(error: { code?: string | null; message?: string } | null | undefined, context: string): Error {
     logger.error('Responses API returned error', {
       context,
-      code: response.error?.code,
-      message: response.error?.message,
+      code: error?.code,
+      message: error?.message,
     });
-    return new Error(`OpenAI API error: ${response.error?.message ?? 'the response failed'}`);
+    return new Error(`OpenAI API error: ${error?.message || 'the response failed'}`);
   }
 
   async sendMessage(params: LLMParams, apiKey: string): Promise<LLMResponse> {
@@ -614,7 +615,7 @@ export class OpenAIProvider implements TextProvider {
     const response = await this.createResponse(client, requestParams);
 
     if (response.error) {
-      throw this.failedResponseError(response, 'OpenAIProvider.sendMessage');
+      throw this.failedResponseError(response.error, 'OpenAIProvider.sendMessage');
     }
 
     return this.buildLLMResponse(response, attachmentResults);
@@ -650,7 +651,11 @@ export class OpenAIProvider implements TextProvider {
       } else if (event.type === 'response.failed') {
         // The provider failed the response mid-stream: the same error the
         // non-streamed path throws, never an empty done chunk (#542).
-        throw this.failedResponseError(event.response, 'OpenAIProvider.streamMessage');
+        throw this.failedResponseError(event.response.error, 'OpenAIProvider.streamMessage');
+      } else if (event.type === 'error') {
+        // The SDK throws an event whose SSE name is `error`, and hands over one
+        // that only its own `type` names (L335).
+        throw this.failedResponseError(event, 'OpenAIProvider.streamMessage');
       } else if (event.type === 'response.completed' || event.type === 'response.incomplete') {
         // An incomplete response (`incomplete_details.reason: 'content_filter'`)
         // ends the stream too, and its reason is the one the host needs.

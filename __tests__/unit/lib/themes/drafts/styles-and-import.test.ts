@@ -412,13 +412,18 @@ describe('import', () => {
     // The folders these imports make, and no other: the system's temporary
     // folder is shared, and another suite may import a theme meanwhile.
     const mkdtemp = jest.spyOn(fs, 'mkdtemp');
-    const archive = path.join(work, 'v2-sample.qtap-theme');
-    await packThemeDirectory(FIXTURE, archive);
-    await importDraft(await upload(archive));
-    await importDraft({ fileName: 'junk.qtap-theme', bytes: Buffer.from('not a zip') }).catch(() => undefined);
-    const calls = mkdtemp.mock.calls.map(([prefix]) => path.basename(String(prefix)));
-    const made = await Promise.all(mkdtemp.mock.results.map((result) => result.value as Promise<string>));
-    mkdtemp.mockRestore();
+    let calls: string[];
+    let made: string[];
+    try {
+      const archive = path.join(work, 'v2-sample.qtap-theme');
+      await packThemeDirectory(FIXTURE, archive);
+      await importDraft(await upload(archive));
+      await importDraft({ fileName: 'junk.qtap-theme', bytes: Buffer.from('not a zip') }).catch(() => undefined);
+      calls = mkdtemp.mock.calls.map(([prefix]) => path.basename(String(prefix)));
+      made = await Promise.all(mkdtemp.mock.results.map((result) => result.value as Promise<string>));
+    } finally {
+      mkdtemp.mockRestore();
+    }
     expect(calls.filter((prefix) => prefix === 'qtap-theme-import-')).toHaveLength(2);
     expect(made.filter((dir) => existsSync(dir))).toEqual([]);
   });

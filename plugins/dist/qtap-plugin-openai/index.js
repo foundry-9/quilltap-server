@@ -629,15 +629,16 @@ var OpenAIProvider = class {
   }
   /**
    * The error for a response the provider failed, streamed or not: its
-   * `error.message`, worded as the non-streamed path always has.
+   * `error.message`, worded as the non-streamed path always has. An `error`
+   * event of a stream holds the same two fields itself.
    */
-  failedResponseError(response, context) {
+  failedResponseError(error, context) {
     logger.error("Responses API returned error", {
       context,
-      code: response.error?.code,
-      message: response.error?.message
+      code: error?.code,
+      message: error?.message
     });
-    return new Error(`OpenAI API error: ${response.error?.message ?? "the response failed"}`);
+    return new Error(`OpenAI API error: ${error?.message || "the response failed"}`);
   }
   async sendMessage(params, apiKey) {
     const client = (0, import_openai_compatible.openAIClient)({ apiKey, baseURL: openAIBaseUrl(), call: { requestTimeoutMs: params.requestTimeoutMs } });
@@ -649,7 +650,7 @@ var OpenAIProvider = class {
     };
     const response = await this.createResponse(client, requestParams);
     if (response.error) {
-      throw this.failedResponseError(response, "OpenAIProvider.sendMessage");
+      throw this.failedResponseError(response.error, "OpenAIProvider.sendMessage");
     }
     return this.buildLLMResponse(response, attachmentResults);
   }
@@ -674,7 +675,9 @@ var OpenAIProvider = class {
         streamReasoning += event.delta;
         yield { content: "", done: false, reasoningContent: streamReasoning };
       } else if (event.type === "response.failed") {
-        throw this.failedResponseError(event.response, "OpenAIProvider.streamMessage");
+        throw this.failedResponseError(event.response.error, "OpenAIProvider.streamMessage");
+      } else if (event.type === "error") {
+        throw this.failedResponseError(event, "OpenAIProvider.streamMessage");
       } else if (event.type === "response.completed" || event.type === "response.incomplete") {
         finalResponse = event.response;
       }

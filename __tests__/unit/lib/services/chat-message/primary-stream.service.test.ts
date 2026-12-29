@@ -673,6 +673,58 @@ describe('primary-stream.service', () => {
     })
   })
 
+  // What replaces a reply may run only while none of it has been shown: it would save its own words, not these.
+  describe('runPrimaryStream — a request error after text was shown', () => {
+    const breakOff = (text: string) => {
+      nextStreamMessageScripts = [[{ content: text }]]
+      nextStreamMessageBehaviours = ['throw']
+      nextStreamMessageErrors = [new Error('The response exceeded the output token limit')]
+    }
+
+    it('keeps the text with its reason, and does not start the request-limit recovery', async () => {
+      mockIsRecoverableRequestError.mockReturnValue(true)
+      mockAttemptRequestLimitRecovery.mockResolvedValue({ success: true, messageId: 'apology', isStaticFallback: false })
+      breakOff('The lamp gutters, and')
+      const streaming = makeStreaming()
+      const opts = makeBaseOpts({
+        streaming,
+        preservePartialOnError: makePreservePartialOnError({
+          repos: {} as any,
+          chatId: 'chat-1',
+          character: { id: 'char-1', name: 'Alice', aliases: [] } as any,
+          characterParticipant: { id: 'cp-1' },
+          streaming,
+          preGeneratedAssistantMessageId: 'pre-msg-1',
+        }),
+      })
+
+      await expect(runPrimaryStream(opts as any)).rejects.toThrow('output token limit')
+
+      expect(mockAttemptRequestLimitRecovery).not.toHaveBeenCalled()
+      expect(mockSaveAssistantMessage).toHaveBeenCalledTimes(1)
+      expect((mockSaveAssistantMessage.mock.calls[0] as unknown[])[4]).toBe(
+        'The lamp gutters, and\n\n{{OOC: stream ended abruptly (The response exceeded the output token limit)}}',
+      )
+    })
+
+    it('still recovers when only blank text had come', async () => {
+      mockIsRecoverableRequestError.mockReturnValue(true)
+      mockAttemptRequestLimitRecovery.mockResolvedValue({ success: true, messageId: 'apology', isStaticFallback: false })
+      breakOff('\n')
+      const result = await runPrimaryStream(makeBaseOpts() as any)
+      expect(result.earlyReturn?.messageId).toBe('apology')
+    })
+
+    it('records a refusal of native tools, and does not write a second reply after the first', async () => {
+      mockIsToolUnsupportedError.mockReturnValue(true)
+      breakOff('The lamp gutters, and')
+      const opts = makeBaseOpts({ resolvedToolMode: 'native' })
+      await expect(runPrimaryStream(opts as any)).rejects.toThrow('output token limit')
+      expect(mockRecordNativeToolRefusal).toHaveBeenCalledTimes(1)
+      expect(opts.preservePartialOnError).toHaveBeenCalledTimes(1)
+    })
+  })
+
   describe('runPrimaryStream — generic error', () => {
     it('preserves + re-throws for non-tool-unsupported, non-recoverable errors', async () => {
       nextStreamMessageScripts = [[{ content: 'mid-' }]]
