@@ -175,6 +175,7 @@ describe('a long transcript', () => {
     const statements: string[] = [];
     jest.spyOn(real, 'prepare').mockImplementation(((sql: string) => { statements.push(sql); return prepare(sql); }) as never);
     published.length = 0;
+    const before = Date.now();
 
     const report = await replayTranscript(chats(), id, lines(LONG), ARCHIVE);
 
@@ -183,7 +184,7 @@ describe('a long transcript', () => {
     expect(statements.filter((sql) => /^\s*UPDATE "chats"/i.test(sql))).toHaveLength(1);
     expect(published).toEqual([`chats:${id}`]);
     expect(await chats().findById(id)).toMatchObject({ messageCount: LONG, lastMessageAt: at(0, (LONG - 1) * 1000), updatedAt: at(3) });
-    expect(await chats().getTranscriptVersion(id)).toBe(1);
+    expect(await chats().getTranscriptVersion(id)).toBeGreaterThan(before);
   });
 
   it('keeps a line posted, and a turn order changed, while it goes in', async () => {
@@ -228,15 +229,33 @@ describe('a long transcript', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
-  it('stops once, and leaves no line behind, when the chat is deleted while it goes in', async () => {
+  it('stops, says that the chat is gone and leaves no line behind, when the chat is deleted while it goes in', async () => {
     const id = await emptyChat('The Demolished Gallery');
     const finished = whileFilling(id, LONG, () => chats().delete(id));
     const warnings: string[] = [];
-    await replayWhatLands(chats(), { id, title: 'The Demolished Gallery' }, lines(LONG), ARCHIVE, 'restore', warnings);
+    // It throws, so that a caller cannot go on as if the chat were here; the caller's insert policy says it once.
+    await expect(replayWhatLands(chats(), { id, title: 'The Demolished Gallery' }, lines(LONG), ARCHIVE, 'restore', warnings))
+      .rejects.toMatchObject({ name: 'TranscriptInsertError', stage: 'lines', chatGone: true });
     await finished();
-    expect(warnings).toEqual([expect.stringContaining('The Demolished Gallery')]);
+    expect(warnings).toEqual([]);
     expect(rowsOf(id)).toEqual([]);
     expect(rowOf(id)).toBeUndefined();
+  });
+
+  it.each([
+    ['', () => {}, 'chat-row'],
+    [', also when a batch failed before that', () => { failInsert(5); }, 'lines'],
+  ] as const)('says that the chat is gone when it is deleted while it is being counted%s', async (_also, before, stage) => {
+    const id = await emptyChat('The Uncounted Gallery');
+    before();
+    const real: (chatId: string) => Promise<string | null> = chats().getLastPlayedMessageAt.bind(chats());
+    jest.spyOn(chats(), 'getLastPlayedMessageAt').mockImplementationOnce(async (chatId): Promise<string | null> => {
+      await chats().delete(id);
+      return real(chatId);
+    });
+    await expect(replayWhatLands(chats(), { id, title: 'The Uncounted Gallery' }, lines(10), ARCHIVE, 'import', []))
+      .rejects.toMatchObject({ stage, chatGone: true });
+    expect(rowsOf(id)).toEqual([]);
   });
 
   it('keeps the batches before one that fails, and the import names the chat', async () => {
@@ -252,7 +271,7 @@ describe('a long transcript', () => {
     const copy = (await chats().findAll()).find((chat) => chat.title === 'The Flooded Gallery (imported)')!;
     expect(rowsOf(copy.id)).toHaveLength(ROWS_PER_TRANSCRIPT_BATCH);
     expect(copy).toMatchObject({ messageCount: ROWS_PER_TRANSCRIPT_BATCH, lastMessageAt: at(0, (ROWS_PER_TRANSCRIPT_BATCH - 1) * 1000) });
-    expect(await chats().getTranscriptVersion(copy.id)).toBe(1);
+    expect(await chats().getTranscriptVersion(copy.id)).toBeGreaterThan(0);
   });
 
   it('puts the old chat back when an overwrite fails at any line', async () => {
@@ -321,11 +340,13 @@ describe('the dates', () => {
     const id = await emptyChat('An Unread Room', { lastMessageAt: at(9) });
     jest.spyOn(chats(), 'getLastPlayedMessageAt').mockRejectedValue(sqliteError('SQLITE_IOERR_READ'));
     const warnings: string[] = [];
-    const report = await replayWhatLands(chats(), { id, title: 'An Unread Room' }, lines(3), { ...ARCHIVE, versionFloor: 40 }, 'import', warnings);
+    // A window can hold a version above the clock, when the clock was set back.
+    const versionFloor = Date.now() + DAY;
+    const report = await replayWhatLands(chats(), { id, title: 'An Unread Room' }, lines(3), { ...ARCHIVE, versionFloor }, 'import', warnings);
     expect(report.messages).toBe(3);
     expect(warnings).toEqual([expect.stringContaining('last-activity date and message count of chat "An Unread Room"')]);
     expect(await chats().findById(id)).toMatchObject({ messageCount: 3, lastMessageAt: at(9), updatedAt: at(3) });
-    expect(await chats().getTranscriptVersion(id)).toBe(41);
+    expect(await chats().getTranscriptVersion(id)).toBe(versionFloor + 1);
   });
 
   it('are the archive\'s for a chat with no lines at all', async () => {

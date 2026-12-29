@@ -74,6 +74,11 @@ export async function replayTranscript(
  * {@link replayTranscript} for a chat that stays, whatever becomes of its
  * lines: what landed is kept, and what did not is said in `warnings`, by the
  * chat's title.
+ *
+ * @throws {TranscriptInsertError} when the chat was deleted meanwhile
+ *   (`chatGone`). It does not stay then: the caller must not count it, map its
+ *   id or write anything else for it. Nothing is added to `warnings`, because
+ *   the insert policy both callers create a chat under says it, once.
  */
 export async function replayWhatLands(
   chats: ReplayingChats,
@@ -89,6 +94,15 @@ export async function replayWhatLands(
     report = await replayTranscript(chats, chat.id, rows, options);
   } catch (error) {
     if (!(error instanceof TranscriptInsertError)) throw error;
+    if (error.chatGone) {
+      moduleLogger.warn('A chat was deleted while its transcript went in; nothing more is written for it', {
+        chatId: chat.id,
+        verb,
+        landed: error.report.landed.length,
+        rows: rows.length,
+      });
+      throw error;
+    }
     failure = error;
     report = error.report;
   }

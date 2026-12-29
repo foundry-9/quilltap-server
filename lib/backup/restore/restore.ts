@@ -88,6 +88,7 @@ import { insertUnderPolicy, OutcomeTally, type InsertOutcome } from '../insert-p
 import { archivedRotationOf } from '../chat-rotation';
 import { replayWhatLands } from '@/lib/chat/lines/replay-transcript';
 import { assertReplaceKeepsNothingUnread } from '../unread-parts';
+import { withoutRowsOfAbsentChats } from './absent-chats';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
 import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store-claims';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
@@ -440,7 +441,8 @@ async function restoreArchive(
       // row (#454). A system event (what a background task spent) goes in
       // beside the messages and is not counted as one (#989). The server gets
       // a turn meanwhile, so the chat can be opened, and a line posted to it,
-      // before the last one is in.
+      // before the last one is in. If it is deleted meanwhile this throws, so
+      // that it is neither counted nor taken for a chat that came back.
       const replay = await replayWhatLands(
         repos.chats,
         { id: createdChat.id, title: chat.title },
@@ -457,6 +459,9 @@ async function restoreArchive(
       systemEventsRestored += replay.landed.length - replay.messages;
     });
   }
+  // The rows attached to a chat come much later; those of one that is not here
+  // are left out now.
+  if (chatTally.failed > 0) data = await withoutRowsOfAbsentChats(data, repos.chats);
   moduleLogger.debug('Restored chat transcripts', { messages: messagesRestored, systemEvents: systemEventsRestored });
 
   // 9. Memories

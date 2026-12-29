@@ -11,6 +11,8 @@
  * (e) The New Chat dialog reads through TanStack Query, never a raw fetch.
  * (f) A test of the chats collection route mocks at most five modules; the
  *     cases it used to drive through `handleCreate` live with their modules.
+ * (g) Casting never runs or awaits an opening: the opening waits for the
+ *     casting to end (`castings.ts`), so each would wait for the other.
  */
 
 import { readSourceFiles, stripComments } from '../../../../helpers/source-tree'
@@ -68,5 +70,14 @@ describe('the opening\'s chokepoints', () => {
       .map(({ rel, text }) => ({ name: rel.split('/').pop()!, mocks: (text.match(/^jest\.mock\(/gm) ?? []).length }))
       .filter(({ mocks }) => mocks > 5)
     expect(heavy).toEqual([])
+  })
+
+  it('(g) casting holds the opening, and never waits for one', () => {
+    expect(callers('whileCasting').filter((rel) => rel !== 'lib/chat/opening/castings.ts')).toEqual(['lib/chat/opening/cast.ts'])
+    for (const name of ['runOpening', 'waitForOpening', 'waitForCasting']) {
+      expect(callers(name)).not.toEqual([])
+      expect(callers(name)).not.toContain('lib/chat/opening/cast.ts')
+      expect(callers(name)).not.toContain('lib/chat/apply-chat-continuation.ts')
+    }
   })
 })

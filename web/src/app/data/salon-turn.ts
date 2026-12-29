@@ -7,7 +7,7 @@
 
 import type { ChatMemoryCountResponse } from '@/lib/api/contract/responses/memories';
 import type { MessageDeletedResponse, MessageDeleteResponse } from '@/lib/api/contract/responses/messages';
-import { apiFetch } from '@/lib/query/fetcher';
+import { ApiFetchError, apiFetch } from '@/lib/query/fetcher';
 import type { MessageEditImpact } from '@/lib/schemas/message-edit-impact.types';
 import type { StorytellerOrder } from '@/lib/schemas/storyteller.types';
 import type { Chat, Message } from '@/lib/ui/salon/types';
@@ -22,7 +22,7 @@ const json = (body: unknown): RequestInit => ({
 export async function readSalonChat(chatId: string): Promise<Chat> {
   await fetch(`/api/v1/chats/${chatId}?action=visit`, { method: 'POST' }).catch(() => undefined);
   const res = await fetch(`/api/v1/chats/${chatId}`, { cache: 'no-store' });
-  if (!res.ok) throw new Error('Failed to fetch chat');
+  if (!res.ok) throw new ApiFetchError('Failed to fetch chat', res.status);
   return ((await res.json()) as { chat: Chat }).chat;
 }
 
@@ -38,12 +38,13 @@ export interface TranscriptRead {
   offSceneCharacters?: Chat['offSceneCharacters'];
 }
 
-/** The conditional re-read of a transcript; null when the server refused. */
-export async function readTranscript(chatId: string, knownVersion: number | null): Promise<TranscriptRead | null> {
+/** The conditional re-read of a transcript; `'gone'` when there is no such chat, null when the server refused for another reason. */
+export async function readTranscript(chatId: string, knownVersion: number | null): Promise<TranscriptRead | 'gone' | null> {
   const known = knownVersion === null ? '' : `&knownVersion=${knownVersion}`;
   const res = await fetch(`/api/v1/messages?chatId=${encodeURIComponent(chatId)}&action=transcript${known}`, {
     cache: 'no-store',
   });
+  if (res.status === 404) return 'gone';
   return res.ok ? ((await res.json()) as TranscriptRead) : null;
 }
 

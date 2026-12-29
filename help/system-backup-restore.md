@@ -71,7 +71,7 @@ Restoring changes your data, so make a fresh backup of the current state first i
 4. Click **Next**. Quilltap uploads the file (the button shows the progress) and then analyzes it.
 5. Check the preview. It shows counts of characters, chats, messages, tags and memories, and lists any plugins the backup carries. If anything was left out when the backup was made, the preview lists that too. Read it before you choose **Replace Existing Data**, which removes what the backup does not contain. If the backup could not read part of the data it was made from, **Replace Existing Data** also asks you to accept that loss.
 6. Click **Next**, then choose a restore mode (see below).
-7. Click **Start Restore**. The dialog shows **Restoring...**. Keep the browser tab open until it finishes.
+7. Click **Start Restore**. The dialog shows **Restoring...**. Keep the browser tab open until it finishes. A long chat can appear in your chat list before all of its messages are in, so wait for the restore to finish before you open it or write in it.
 8. When the summary appears, read any warnings, then click **Done** (or close the dialog). The page reloads with the restored data.
 
 Archives that contain symbolic links, or an unreasonable number of entries or amount of data, are refused.
@@ -157,7 +157,7 @@ Check that the file is a Quilltap backup `.zip` and is not damaged or only partl
 Nothing has been deleted. Wait a minute and click **Start Restore** again. If the message comes back, restart Quilltap, then choose the file again.
 
 **Characters or chats are missing after a restore.**
-Look at the warnings in the restore summary. If a chat came back without all of its messages, a warning names the chat and says how many are in. If you used **Import as New Data**, the items are added as new copies rather than replacing existing ones.
+Look at the warnings in the restore summary. If a chat came back without all of its messages, a warning names the chat and says how many are in. A chat that was deleted while the restore was putting its messages in is not restored, and a warning names it. If you used **Import as New Data**, the items are added as new copies rather than replacing existing ones.
 
 **Models do not work after a restore.**
 API keys are not in backups. Open your connection profiles and enter each key again.

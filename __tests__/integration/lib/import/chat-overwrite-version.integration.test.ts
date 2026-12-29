@@ -1,6 +1,7 @@
 /**
  * A chat made again under the id it had goes on from the transcript version it
- * had (refactor 5.1, S7.P11, L116). An open Salon tab hands the server the
+ * had (refactor 5.1, S7.P11, L116), also when it was deleted before the restore
+ * that brings it back, and nothing here says what it was (S7.P33, L356). An open Salon tab hands the server the
  * version it last saw and drops an answer with a lower one, so a chat that an
  * import or a restore replaced must never start its count again. A real
  * instance and the real transcript route.
@@ -38,7 +39,9 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getServerSession } from '@/lib/auth/session';
 import { createBackup } from '@/lib/backup/backup-service';
+import { deleteAllUserData } from '@/lib/backup/restore/delete-service';
 import { restore } from '@/lib/backup/restore/restore';
+import { withJobsSuspended } from '@/lib/background-jobs/suspension';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { strictRepositoryFailuresActive } from '@/lib/database/repositories/strict-failures';
 import { streamExportRecords } from '@/lib/export/ndjson-writer';
@@ -162,9 +165,11 @@ describe('L116: a chat a Replace restore brought back', () => {
     }
   }, 240_000);
 
-  it('is restored all the same when the versions cannot be read', async () => {
+  it('is restored all the same when the versions cannot be read, and still has a higher one', async () => {
     const { id } = await openChat('The Illegible Ledger', 0);
     const { zipPath } = await createBackup(SINGLE_USER_ID);
+    for (let n = 0; n < 4; n++) await say(id, `Said since the backup, ${n}.`);
+    const seen = await chats().getTranscriptVersion(id);
     const real = getRawDatabase()!;
     const prepare = real.prepare.bind(real);
     let asked = 0;
@@ -175,9 +180,37 @@ describe('L116: a chat a Replace restore brought back', () => {
     try {
       await restore(zipPath, { mode: 'replace' });
       expect(asked).toBe(1);
-      expect(wordsOf(await readAsTab(id, 0))).toEqual(['The first line.', 'The second line.']);
+      const answer = await readAsTab(id, seen);
+      expect(wordsOf(answer)).toEqual(['The first line.', 'The second line.']);
+      expect(answer.version).toBeGreaterThan(seen);
     } finally {
       failing.mockRestore();
+      fs.rmSync(zipPath, { force: true });
+    }
+  }, 240_000);
+});
+
+describe('L356: a chat deleted first, and brought back by a Replace restore later', () => {
+  it.each<[string, (id: string) => Promise<unknown>]>([
+    ['the chat was deleted', (id) => chats().delete(id)],
+    ['all data was deleted', () => withJobsSuspended('delete-data', () => deleteAllUserData())],
+  ])('has a higher version than a tab still holds, each time: %s', async (_how, remove) => {
+    const { id } = await openChat('The Resurrected Ledger', 0);
+    const { zipPath } = await createBackup(SINGLE_USER_ID);
+    try {
+      for (let time = 0; time < 2; time++) {
+        for (let n = 0; n < 4; n++) await say(id, `Said since the backup, ${n}.`);
+        const seen = await chats().getTranscriptVersion(id);
+        await remove(id);
+        expect(await chats().findById(id)).toBeNull();
+        await restore(zipPath, { mode: 'replace' });
+        const answer = await readAsTab(id, seen);
+        expect(answer.version).toBeGreaterThan(seen);
+        expect(wordsOf(answer)).toEqual(['The first line.', 'The second line.']);
+      }
+      // A tab that holds the very number the count would start again at is not told that nothing changed.
+      expect((await readAsTab(id, 1)).unchanged).toBe(false);
+    } finally {
       fs.rmSync(zipPath, { force: true });
     }
   }, 240_000);

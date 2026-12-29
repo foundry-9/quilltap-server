@@ -46,6 +46,7 @@ import {
   type ConciergeColumns,
 } from './concierge'
 import type { CreateChatInput, CreateParticipantInput } from './schema'
+import { whileCasting } from './castings'
 import type { OpeningPlan } from './run'
 import { getInstanceSettings } from '@/lib/instance-settings'
 
@@ -287,6 +288,29 @@ export async function castChat(
     } : {}),
   })
 
+  // An opening asked for from here on waits until this has ended.
+  const conciergeColumns = await whileCasting(chat.id, () => settleCastChat(repos, chat, input, userId))
+
+  logger.info('[Casting] Chat cast; awaiting its opening', {
+    chatId: chat.id,
+    chatType: input.chatType ?? 'salon',
+    seats: participants.length,
+    continuationFromChatId: input.continuationFromChatId ?? null,
+    explicitOutfits: input.outfitSelections?.length ?? 0,
+  })
+  return { ok: true, chat: { ...chat, ...conciergeColumns } }
+}
+
+/**
+ * What a created chat needs before it may be opened: its opening plan, the
+ * Concierge's state, a continuation's history and the chosen disguises.
+ */
+async function settleCastChat(
+  repos: RepositoryContainer,
+  chat: ChatMetadata,
+  input: CreateChatInput,
+  userId: string,
+): Promise<ConciergeColumns> {
   // The opening is the Salon's to start; until then the chat is "not yet opened".
   const plan: OpeningPlan = {
     outfitSelections: input.outfitSelections,
@@ -324,15 +348,7 @@ export async function castChat(
   // continuation has carried its travelling seats' over), dated before any
   // message, so every Staff line and the identity stacks meet the disguise.
   await castDisguises(repos, chat, input)
-
-  logger.info('[Casting] Chat cast; awaiting its opening', {
-    chatId: chat.id,
-    chatType: input.chatType ?? 'salon',
-    seats: participants.length,
-    continuationFromChatId: input.continuationFromChatId ?? null,
-    explicitOutfits: input.outfitSelections?.length ?? 0,
-  })
-  return { ok: true, chat: { ...chat, ...conciergeColumns } }
+  return conciergeColumns
 }
 
 /**

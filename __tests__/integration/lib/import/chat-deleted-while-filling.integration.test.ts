@@ -1,0 +1,149 @@
+/**
+ * A chat deleted while an import or a restore is putting its lines in (refactor
+ * 5.1, S7.P33, L354). The replay door stopped at the next batch, but its
+ * callers went on: they counted the chat as brought in, wrote its attached rows
+ * for a chat that was gone, and pointed its memories at it. A real instance.
+ */
+
+// A chat that is imported or restored is queued for search: no real job child runs it.
+jest.mock('@/lib/background-jobs/processor', () => ({ ensureProcessorRunning: jest.fn() }));
+
+import fs from 'fs';
+
+import '../../../helpers/real-instance-mocks';
+import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { createBackup } from '@/lib/backup/backup-service';
+import { restore } from '@/lib/backup/restore/restore';
+import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
+import { ROWS_PER_TRANSCRIPT_BATCH } from '@/lib/database/repositories/chats-transcript.ops';
+import { streamExportRecords } from '@/lib/export/ndjson-writer';
+import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
+import { executeImport } from '@/lib/import/quilltap-import-service';
+import { getRepositories } from '@/lib/repositories/factory';
+
+const LONG = ROWS_PER_TRANSCRIPT_BATCH + 100;
+const TITLE = 'The Demolished Gallery';
+/** Every table whose rows belong to one chat. */
+const ATTACHED = [
+  'chat_messages', 'chat_documents', 'chat_informs', 'chat_scene_closes', 'chat_disguise_timeline',
+  'chat_wardrobe_history', 'chat_avatar_timeline', 'conversation_annotations', 'conversation_chunks',
+  'history_sweep_cursors', 'memory_extraction_cursors',
+];
+
+let instance: RealInstance | undefined;
+const repos = () => getRepositories();
+const db = () => getRawDatabase()!;
+
+/** The rows, table by table, that name a chat which is not here. */
+const strays = () => Object.fromEntries(ATTACHED.flatMap((table) => {
+  const { n } = db().prepare(`SELECT COUNT(*) AS n FROM "${table}" WHERE "chatId" NOT IN (SELECT "id" FROM "chats")`).get() as { n: number };
+  return n > 0 ? [[table, n]] : [];
+}));
+
+/** A chat of `count` lines with an open document, an annotation and an extraction cursor. */
+async function chatWithRows(title: string, count: number) {
+  const { id } = await repos().chats.create({ title } as never);
+  const ids: string[] = [];
+  const start = Date.now() - 86_400_000;
+  for (let n = 0; n < count; n++) {
+    ids.push(crypto.randomUUID());
+    await repos().chats.addMessage(id, {
+      id: ids[n], type: 'message', role: n % 2 ? 'ASSISTANT' : 'USER', content: `Line ${n}`, attachments: [],
+      createdAt: new Date(start + n * 1000).toISOString(),
+    } as never);
+  }
+  await repos().chatDocuments.create({ chatId: id, filePath: 'notes/plan.md', scope: 'project', isActive: true } as never);
+  await repos().conversationAnnotations.create({
+    chatId: id, messageIndex: 1, sourceMessageId: ids[1], characterName: 'Hesper', content: 'He was lying.',
+  } as never);
+  await repos().memoryExtractionCursors.setCursor(id, 'turn' as never, ids[count - 1]);
+  return { id, ids };
+}
+
+/** Take a chat out before the test begins, with the open documents its delete leaves behind (no foreign key takes them). */
+async function clear(id: string) {
+  await repos().chatDocuments.deleteByChatId(id);
+  await repos().chats.delete(id);
+}
+
+/** Delete the chat of this title on the first turn that finds some of its lines in and some not. */
+function deleteWhileFilling() {
+  const filling = db().prepare(
+    'SELECT c.id AS id, COUNT(*) AS n FROM chats c JOIN chat_messages m ON m.chatId = c.id WHERE c.title = ? GROUP BY c.id',
+  );
+  let deleted: Promise<boolean> | undefined;
+  let stopped = false;
+  const look = () => {
+    if (stopped || deleted) return;
+    const row = filling.get(TITLE) as { id: string; n: number } | undefined;
+    if (row && row.n < LONG) deleted = repos().chats.delete(row.id);
+    else setImmediate(look);
+  };
+  return {
+    watch: () => setImmediate(look),
+    done: async () => { stopped = true; expect(deleted).toBeDefined(); expect(await deleted).toBe(true); },
+  };
+}
+
+/** The warnings, without the one an instance with no embedding profile always gives. */
+const about = (warnings: string[]) => warnings.filter((warning) => !/embedding/i.test(warning));
+
+const exportOf = async (ids: string[]): Promise<any> => assembleExportFromStream((async function* () {
+  const selection = { type: 'chats', scope: 'selected', selectedIds: ids, includeMemories: false } as any;
+  for await (const record of streamExportRecords(selection)) yield JSON.parse(JSON.stringify(record));
+})() as any);
+
+beforeAll(async () => { instance = await startRealInstance('chat-deleted-while-filling', { template: true }); }, 240_000);
+beforeEach(async () => { for (const chat of await repos().chats.findAll()) await clear(chat.id); });
+afterAll(async () => { await instance?.stop(); });
+
+describe('L354: a chat deleted while its lines go in', () => {
+  it('is not imported: one warning names it, nothing is written for it, and its memory names no chat', async () => {
+    const holder = (await repos().characters.create({ name: 'Hesper' } as never)).id;
+    const gone = await chatWithRows(TITLE, LONG);
+    const stays = await chatWithRows('The Standing Gallery', 2);
+    const file = await exportOf([gone.id, stays.id]);
+    const now = new Date().toISOString();
+    file.data.memories = [{
+      id: crypto.randomUUID(), characterId: holder, content: 'The gallery had a skylight.', summary: 'A skylight.',
+      keywords: [], tags: [], importance: 0.5, source: 'AUTO', chatId: gone.id, sourceMessageId: gone.ids[1], createdAt: now, updatedAt: now,
+    }];
+    for (const { id } of [gone, stays]) await clear(id);
+
+    const demolition = deleteWhileFilling();
+    demolition.watch();
+    const result = await executeImport(SINGLE_USER_ID, file, {
+      conflictStrategy: 'duplicate', includeMemories: true, includeRelatedEntities: false,
+    } as any);
+    await demolition.done();
+
+    expect(strays()).toEqual({});
+    expect(about(result.warnings)).toEqual([expect.stringMatching(/The Demolished Gallery.*deleted while/)]);
+    expect(result).toMatchObject({
+      success: true, imported: { chats: 1, messages: 2, chatDocuments: 1, conversationAnnotations: 1, memories: 1 },
+    });
+    expect(db().prepare('SELECT chatId, sourceMessageId FROM memories WHERE characterId = ?').all(holder))
+      .toEqual([{ chatId: null, sourceMessageId: null }]);
+  }, 240_000);
+
+  it('is not restored: one warning names it, and nothing is written for it', async () => {
+    await chatWithRows(TITLE, LONG);
+    const stays = await chatWithRows('The Standing Gallery', 2);
+    const { zipPath } = await createBackup(SINGLE_USER_ID);
+    let summary;
+    try {
+      const demolition = deleteWhileFilling();
+      demolition.watch();
+      summary = await restore(zipPath, { mode: 'replace' });
+      await demolition.done();
+    } finally {
+      fs.rmSync(zipPath, { force: true });
+    }
+
+    expect(strays()).toEqual({});
+    expect(about(summary.warnings)).toEqual([expect.stringMatching(/The Demolished Gallery.*deleted while/)]);
+    expect(summary).toMatchObject({ chats: 1, messages: 2, chatDocuments: 1, conversationAnnotations: 1 });
+    expect((await repos().chatDocuments.findByChatId(stays.id))).toHaveLength(1);
+  }, 240_000);
+});

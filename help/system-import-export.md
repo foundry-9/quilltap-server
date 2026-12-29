@@ -176,6 +176,7 @@ Check that you selected at least one item and that the disk has room. Exports ar
 - A file edited by hand or written by other tools may hold a record in the wrong shape. That record is named in the warnings and skipped, and the rest imports. The same goes for a document, stored file or folder whose path is missing or points outside its document store. If a whole import fails because of one such item, update Quilltap.
 - If an import declines to start with a message about identifiers already in use, nothing was written. Nothing needs to be undone.
 - If the messages of a new chat cannot all be saved, the chat keeps the ones that were, and a warning names it and says how many are in. Delete that chat, then import the file again.
+- A chat that you delete while the import is still putting its messages in is not imported. A warning names it. Import the file again if you want the chat after all.
 - If an import stops partway, what it had already brought in stays. The warnings name the chats it had not replaced yet, which are unchanged, and any new chat that arrived without some of its attached records, such as open documents or outfit history. Fix the reported problem, delete any new chat the warnings name as incomplete (a second import makes another copy of it; a copy's title ends in "(imported)", so your original keeps its plain title), and import the file again.
 
 **The import warns that it could not read something.**

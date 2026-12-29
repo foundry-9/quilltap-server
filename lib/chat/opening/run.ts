@@ -20,7 +20,8 @@
  *
  * One opening per chat at a time, in this process: a second caller waits for
  * the first and finds the chat opened. A send made meanwhile waits too
- * (`waitForOpening`).
+ * (`waitForOpening`). And no chat is opened while it is still being cast: the
+ * opening waits for the end of its casting first (`castings.ts`).
  *
  * Server-only. Parent-process only: it writes.
  *
@@ -39,6 +40,7 @@ import { isCurrentRunStopped } from '@/lib/process/stoppable-runs'
 import { publishRealtime } from '@/lib/realtime/bus'
 import { createSingleFlight } from '@/lib/utils/single-flight'
 import { compileAllIdentityStacks } from '@/lib/services/system-prompt-compiler/compiler'
+import { waitForCasting } from './castings'
 import { inertNarrator, type GreenRoomNarrator } from './narrator'
 import { seatArrivals } from './arrival'
 import { postHostScenarioOpening, postHostUserCharacterOpening, postProsperoOpening } from './staff'
@@ -216,8 +218,9 @@ function readPlan(raw: unknown): OpeningPlan {
 
 const openings = createSingleFlight<void>('chat.openings')
 
-/** Wait for this chat's opening, if one is running in this process. */
+/** Wait for this chat's casting, and then for its opening, if either is running in this process. */
 export async function waitForOpening(chatId: string): Promise<void> {
+  await waitForCasting(chatId)
   const running = openings.peek(chatId)
   if (!running) return
   logger.debug('[Opening] Waiting for the chat to finish opening', { chatId })
@@ -234,16 +237,20 @@ export interface RunOpeningInput {
 }
 
 /**
- * Open a chat: walk the phases not yet done. A chat already opened is left
- * alone; a second caller while one runs waits for it. Never throws for a
- * phase's failure — every phase fails soft and the opening goes on.
+ * Open a chat: wait until it is cast, then walk the phases not yet done. A
+ * chat already opened is left alone; a second caller while one runs waits for
+ * it. Never throws for a phase's failure — every phase fails soft and the
+ * opening goes on.
  */
 export async function runOpening(input: RunOpeningInput): Promise<void> {
   if (openings.peek(input.chatId)) {
     await waitForOpening(input.chatId)
     return
   }
-  await openings.run(input.chatId, () => walkPhases(input))
+  await openings.run(input.chatId, async () => {
+    await waitForCasting(input.chatId)
+    await walkPhases(input)
+  })
 }
 
 async function walkPhases(input: RunOpeningInput): Promise<void> {

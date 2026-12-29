@@ -41,8 +41,9 @@ export interface TranscriptInsertOptions {
   rotation: TranscriptRotation | null;
   /**
    * The transcript version of the chat this one takes the place of, under the
-   * same id. The chat goes on from it: an open window drops an answer whose
-   * version is lower than the one it holds.
+   * same id, where it is known. The chat goes on from it, or from the clock if
+   * that is higher ({@link ChatTranscriptOps.settleChatRow}): an open window
+   * drops an answer whose version is lower than the one it holds.
    */
   versionFloor?: number;
 }
@@ -70,6 +71,9 @@ export interface TranscriptInsertReport {
  * `lines`: some rows are missing; the batches named in `report` are in.
  * `chat-row`: every row that could go in is in, but the chat's dates and its
  * message count could not be brought up to date.
+ *
+ * Whichever it was, `chatGone` says that the chat was deleted meanwhile:
+ * nothing is left of it, and nothing more may be written for it.
  */
 export class TranscriptInsertError extends Error {
   constructor(
@@ -79,6 +83,10 @@ export class TranscriptInsertError extends Error {
   ) {
     super(getErrorMessage(cause), { cause });
     this.name = 'TranscriptInsertError';
+  }
+
+  get chatGone(): boolean {
+    return this.cause instanceof ChatGone;
   }
 }
 
@@ -92,7 +100,7 @@ interface EncodedRow {
 /** The chat was deleted while its lines were going in. */
 class ChatGone extends Error {
   constructor() {
-    super('the chat was deleted meanwhile');
+    super('it was deleted while its messages were being put in');
     this.name = 'ChatGone';
   }
 }
@@ -190,6 +198,10 @@ export class ChatTranscriptOps {
         inTransaction,
         failed: failure !== undefined,
       });
+      // The chat's deletion says more than whatever failed before it.
+      if (rowFailure instanceof ChatGone) {
+        throw new TranscriptInsertError(failure === undefined ? 'chat-row' : 'lines', report, rowFailure);
+      }
       if (failure !== undefined) {
         if (rowFailure !== undefined) {
           logger.error('The chat row could not be brought up to date after a transcript that was cut short', {
@@ -282,6 +294,12 @@ export class ChatTranscriptOps {
    * "Could not read" is neither "no lines" nor "nobody spoke": what cannot be
    * read is left as the chat was created with, the rest is written, and then
    * this throws. The version rises in any case, because lines are in.
+   *
+   * The version is never below the clock in milliseconds. The chat may have
+   * been here before under this id and been deleted, and then nothing in the
+   * instance says how far it had counted, but a window still open on it knows.
+   * A count of writes cannot outrun the clock, which also puts a second return
+   * of the same chat above the first.
    */
   private async settleChatRow(chatId: string, options: TranscriptInsertOptions): Promise<void> {
     const now = this.ctx.getCurrentTimestamp();
@@ -302,16 +320,16 @@ export class ChatTranscriptOps {
     };
 
     const fields = Object.keys(set);
-    // Above the floor and above what this row has reached by itself: a line
-    // posted while the old ones went in has raised it already.
+    // Above the floor, the clock and what this row has reached by itself: a
+    // line posted while the old ones went in has raised it already.
     const { changes } = requireMainDb('Transcript insert')
       .prepare(
         `UPDATE "chats"
             SET ${fields.map((field) => `"${field}" = ?`).join(', ')},
-                "transcriptVersion" = MAX(COALESCE("transcriptVersion", 0), ?) + 1
+                "transcriptVersion" = MAX(COALESCE("transcriptVersion", 0), ?, ?) + 1
           WHERE "id" = ?`,
       )
-      .run(...Object.values(set), options.versionFloor ?? 0, chatId);
+      .run(...Object.values(set), options.versionFloor ?? 0, Date.now(), chatId);
     if (changes === 0) throw new ChatGone();
     // The bus delivers it a moment later, after a caller's transaction has ended.
     publishRealtime('chats', chatId);

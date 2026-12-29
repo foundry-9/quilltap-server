@@ -1,6 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 
 import { getErrorMessage } from '@/lib/error-utils';
+import { ApiFetchError } from '@/lib/query/fetcher';
 import { isProvisionalMessage, reconcileTranscript } from '@/lib/ui/salon/transcript-reconcile';
 import type { Chat, Message, SwipeState } from '@/lib/ui/salon/types';
 
@@ -126,6 +127,7 @@ export class SalonChatData {
       this.runPendingSweep();
     } catch (err) {
       this.lastReadOk = false;
+      if (err instanceof ApiFetchError && err.status === 404) this.forgetVersion();
       this.error.set(getErrorMessage(err, 'An error occurred'));
     } finally {
       this.loading.set(false);
@@ -215,6 +217,15 @@ export class SalonChatData {
     return typeof version === 'number' && this.version !== null && version < this.version;
   }
 
+  /**
+   * The chat is gone. A restore can bring it back under the same id with a
+   * transcript that counts from a lower number, so the next read that comes
+   * back is applied whole, whatever its version.
+   */
+  private forgetVersion(): void {
+    this.version = null;
+  }
+
   private sweep(): void {
     this.sweepPending = false;
     this.messages.update((rows) => (rows.some(isProvisionalMessage) ? rows.filter((m) => !isProvisionalMessage(m)) : rows));
@@ -247,6 +258,10 @@ export class SalonChatData {
     try {
       const data = await readTranscript(this.chatId, this.version);
       if (!data) return;
+      if (data === 'gone') {
+        this.forgetVersion();
+        return;
+      }
       this.lastReadOk = true;
       if (data.runOpen !== undefined) this.runOpen.set(data.runOpen);
       this.showTitle(data.title, read, changes);

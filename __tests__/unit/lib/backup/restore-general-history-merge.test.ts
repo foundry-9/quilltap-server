@@ -145,6 +145,8 @@ describe('restore — histories (new-account mode)', () => {
       }),
       historyFilings: methodStub({ create: filingsCreate }),
       historySweepCursors: methodStub({ setCursor }),
+      // The cursor's chat is here, whatever the stand-in made of its transcript.
+      chats: methodStub({ findExistingIds: jest.fn(async (ids: string[]) => new Set(ids)) }),
     });
     (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, repoStub({})));
   });

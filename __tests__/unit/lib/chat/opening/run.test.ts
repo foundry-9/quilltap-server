@@ -25,7 +25,8 @@ jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
 const stopped = { value: false }
 jest.mock('@/lib/chat/turn-control', () => ({ isCurrentTurnStopped: () => stopped.value }))
 
-import { OPENING_PHASES, reconcileStaleOpeningsAtStartup, runOpening } from '@/lib/chat/opening/run'
+import { whileCasting } from '@/lib/chat/opening/castings'
+import { OPENING_PHASES, reconcileStaleOpeningsAtStartup, runOpening, waitForOpening } from '@/lib/chat/opening/run'
 import { allowRunsAfterUnlock, runStoppable, stopRunsForLock } from '@/lib/process/stoppable-runs'
 import { seatArrivals } from '@/lib/chat/opening/arrival'
 import { startAutonomousRoomManually } from '@/lib/services/chat-message/autonomous-room.service'
@@ -168,6 +169,42 @@ describe('the walk', () => {
     release()
     await Promise.all([first, second])
     expect(greet).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a chat that is still being cast', () => {
+  const turn = () => new Promise((r) => setImmediate(r))
+
+  it.each([
+    ['well', (end: { resolve: () => void }) => end.resolve(), 'fulfilled'],
+    ['badly', (end: { reject: (e: Error) => void }) => end.reject(new Error('no')), 'rejected'],
+  ] as const)('is opened when its casting has ended %s, and a send waits as well', async (_how, finish, status) => {
+    const repos = makeRepos()
+    const end = {} as { resolve: () => void; reject: (e: Error) => void }
+    const casting = whileCasting(CHAT, () => new Promise<void>((resolve, reject) => Object.assign(end, { resolve, reject })))
+    const outcome = Promise.allSettled([casting])
+    const opening = runOpening({ repos: repos as never, chatId: CHAT, userId: 'u1', trigger: 'open' })
+    let sendGoesOn = false
+    const send = waitForOpening(CHAT).then(() => { sendGoesOn = true })
+    await turn()
+    // Not even the state is read: it may still be on its way to 'pending'.
+    expect(repos.chats.getOpeningState).not.toHaveBeenCalled()
+    expect(sendGoesOn).toBe(false)
+
+    finish(end as never)
+    await Promise.all([opening, send])
+    expect(repos.chats.setOpeningState).toHaveBeenLastCalledWith(CHAT, 'done', undefined, null)
+    expect((await outcome)[0].status).toBe(status)
+  })
+
+  it('does not hold the opening of another chat', async () => {
+    let end!: () => void
+    const casting = whileCasting('chat-2', () => new Promise<void>((resolve) => { end = resolve }))
+    const repos = makeRepos()
+    await runOpening({ repos: repos as never, chatId: CHAT, userId: 'u1', trigger: 'open' })
+    expect(repos.chats.setOpeningState).toHaveBeenLastCalledWith(CHAT, 'done', undefined, null)
+    end()
+    await casting
   })
 })
 

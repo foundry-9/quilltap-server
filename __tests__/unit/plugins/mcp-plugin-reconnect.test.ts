@@ -45,6 +45,8 @@ interface ServerOptions {
   tools?: string[]
   /** What a call does before it answers; `drop` cuts the connection */
   onCall?: (name: string, drop: () => void) => Promise<void> | void
+  /** What the list of tools waits for before it is answered */
+  onList?: () => Promise<void>
   sse?: boolean
 }
 
@@ -57,9 +59,10 @@ async function startServer(options: ServerOptions = {}): Promise<TestServer> {
 
   const newMcp = () => {
     const mcp = new Server({ name: 'library', version: '1.0.0' }, { capabilities: { tools: {} } })
-    mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: tools.map((name) => ({ name, description: name, inputSchema: { type: 'object' as const } })),
-    }))
+    mcp.setRequestHandler(ListToolsRequestSchema, async () => {
+      await options.onList?.()
+      return { tools: tools.map((name) => ({ name, description: name, inputSchema: { type: 'object' as const } })) }
+    })
     mcp.setRequestHandler(CallToolRequestSchema, async (request) => {
       self.calls.push(request.params.name)
       await options.onCall?.(request.params.name, () => lastCallResponse?.destroy())
@@ -429,11 +432,18 @@ describe('MCP servers that come and go', () => {
     })
 
     it('gives tool discovery its own limit', async () => {
-      const server = await startServer()
-      const client = new MCPClient({ ...entry, url: `http://127.0.0.1:${server.port}/mcp` }, { discoveryTimeoutMs: 1 })
-      await client.connect()
-      await expect(client.discoverTools()).rejects.toThrow('timed out')
-      expect(client.getState()).toMatchObject({ status: 'error', reconnectAttempts: 1 })
+      // The list never comes while the test looks, so only the limit can end the wait.
+      let release = () => {}
+      const held = new Promise<void>((resolve) => (release = resolve))
+      const server = await startServer({ onList: () => held })
+      const client = new MCPClient({ ...entry, url: `http://127.0.0.1:${server.port}/mcp` }, { discoveryTimeoutMs: 50 })
+      try {
+        await client.connect()
+        await expect(client.discoverTools()).rejects.toThrow('timed out')
+        expect(client.getState()).toMatchObject({ status: 'error', reconnectAttempts: 1 })
+      } finally {
+        release()
+      }
     })
   })
 })

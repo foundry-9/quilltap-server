@@ -82,14 +82,15 @@ async function endLiveShells(): Promise<void> {
 
 /**
  * Note each chat's transcript version in `into`. An instance too damaged to say
- * must still be restorable, so a failed read is logged and costs the windows
- * with a chat open a reload.
+ * must still be restorable, so a failed read is logged and the restore goes on:
+ * the replay door puts a chat above the clock as well, and a window holds a
+ * higher version than that only when the clock was set back.
  */
 function noteTranscriptVersions(into: Map<string, number>): void {
   try {
     for (const [chatId, version] of readTranscriptVersions()) into.set(chatId, version);
   } catch (error) {
-    moduleLogger.warn('Could not read the chats\' transcript versions before the wipe; a window with one open needs a reload', {
+    moduleLogger.warn('Could not read the chats\' transcript versions before the wipe; the restored chats count on from the clock alone', {
       error: getErrorMessage(error),
     });
   }

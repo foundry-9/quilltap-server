@@ -336,6 +336,8 @@ Quilltap then:
 
 The old chat is not deleted. The new chat becomes the main thread.
 
+A long conversation can appear in your chat list before all of its messages are copied, so wait for the copy to finish before you open it there or write in it. If you do open it early, Quilltap waits for the copy before it dresses the cast and sets the scene.
+
 To continue as an autonomous room instead, choose **Autonomous room** under **Your Part in the Proceedings** before you press **Continue**. Your characters are handed to the AI, and the room's settings appear under **More options**. An autonomous room needs at least two characters. Continuing an autonomous room opens the dialog with **Autonomous room** already chosen.
 
 ## Merging another conversation in

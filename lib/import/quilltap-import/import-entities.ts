@@ -300,7 +300,9 @@ function transcriptRefusal(chat: ChatMetadata & { messages: ChatEvent[] }, idMap
  * too for a chat that is new here, which keeps the lines that are in. When the
  * chat is `replacing` one it throws, as does a transcript none of whose
  * messages landed, so that the caller's transaction puts the old transcript
- * back (#1020).
+ * back (#1020). It throws as well when the chat was deleted meanwhile, so that
+ * the insert policy takes it for a chat that did not come in: it is not
+ * counted, its id is not mapped, and no attached row or cursor follows it.
  */
 async function addImportedMessages(
   newChatId: string,

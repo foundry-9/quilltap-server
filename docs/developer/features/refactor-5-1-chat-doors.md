@@ -1,6 +1,6 @@
 # Refactor 5.1 — Chat doors: lines, seats, turns and the chat row
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32 and S7.P11 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32, S7.P11 and S7.P33 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
 
 Names, not line numbers, say where things are. Find each site by name before editing.
 
@@ -125,6 +125,10 @@ Facts the design rests on, checked on HEAD:
 | L155 | low | Cancelling a parked Courier turn leaves the character's turn spent | `messages/[messageId]/route.ts` `handleCancelExternalTurn` | traced | S7.P24 |
 | L156 | low | Two other ways of removing a character skip the rules and clean-up of removal, and one way back skips the arrival | `server/routes/v1/chats/[id]/helpers.ts` `handleParticipantUpdate`, `processChatUpdates` | traced | S7.P20 |
 | L157 | low | A pasted Courier reply forms no memories when the seat's profile has been deleted | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
+| L353 (#1272) | low | A chat opened while Continue Elsewhere is still copying its messages gets its opening in the middle of them | `lib/chat/opening/cast.ts` `castChat`; `lib/chat/opening/run.ts` `runOpening` | reproduced | S7.P33 |
+| L354 (#1273) | low | A chat deleted while an import is filling it is still reported as imported, and the import goes on writing for it | `lib/import/quilltap-import/import-entities.ts` `importChats`; `lib/backup/restore/restore.ts` | reproduced | S7.P33 |
+| L355 (#1274) | low | A tab still open on a deleted chat stays on the old messages after a restore brings that chat back | `web/src/app/surfaces/salon/chat-data.ts` `SalonChatData` | reproduced | S7.P33 |
+| L356 (#1275) | low | A chat left open in a tab stops updating after the chat is deleted and a later Replace restore brings it back | `lib/database/repositories/chats-transcript.ops.ts` `settleChatRow` | reproduced | S7.P33 |
 
 ### Further candidates, not verified
 
@@ -281,7 +285,8 @@ interface ReplayReport { landed: string[]; refused: Array<{ id: string; reason: 
 - `messageCount` is one `COUNT` with `VISIBLE_MESSAGE_FILTER`, the SQL twin of `countsAsVisibleMessage`, which S13.P3 puts in `lib/chat/chat-activity.ts` with the test that holds the two equal.
 - `lastMessageAt` is the newest character-authored row's own date for an archive, and now for Continue Elsewhere.
 - No turn arithmetic runs. The archived rotation is written as given, with ids that name no seat dropped (`archivedRotationOf` keeps that part). It goes in with the first batch, so a turn taken while a long replay is still going is not undone at its end.
-- `transcriptVersion` is set to `versionFloor + 1`, or 1, and the change is announced once, after the commit.
+- `transcriptVersion` is set to `MAX(own, versionFloor, now in milliseconds) + 1`, and the change is announced once, after the commit. The clock stands in for the version of a chat that was deleted before it came back, which nothing here knows any more.
+- A chat deleted meanwhile stops the door with a `TranscriptInsertError` whose `chatGone` is true. The caller then takes the chat for one that did not come in.
 
 `addMessage` counts with the same SQL from S13.P3 on, so an ordinary turn no longer reads the whole transcript for each row. S7.P32 then lets the present replay loops yield, which ends the freeze before this door is built. What is left for the door is the count, the chat row and the announcement repeated for every row.
 
@@ -780,4 +785,21 @@ Live checks on the scratch instance: P11 (restore a backup with a long chat whil
 - `DatabaseCollection.encodeInsert` is new: the statement `insertOne` runs, not run, for a caller with a synchronous transaction of its own. S3.P17's `insertTranscriptSync` can use it. `MESSAGES_PER_TURN` moved to `lib/utils/sleep.ts`, so that the repository can read it without a new upward import; `message-plan.ts` hands it on.
 - `replay-yields.integration.test.ts` now watches the table, because two of its five callers no longer call `addMessage`.
 - `settleReplayedChat` is left for the SillyTavern paths until S7.P12, which also adds the gate.
+- Items struck: none.
+
+**S7.P33, 2026-12-28. Cases left by S7.P32 and S7.P11.** All four items failed before the fix and are closed.
+
+- **L353.** `castChat` does everything after the row's creation inside `whileCasting` (`lib/chat/opening/castings.ts`), and `runOpening` waits for that to end before it reads the opening state. Before, the staff rows landed from the 51st row on, and an ad-hoc room was `running` with part of its history in.
+- **Departure: the registration is in a file of its own**, not beside `openings` in `run.ts`. `cast.ts` had only a type from `run.ts`, and would otherwise load the whole opening. `opening-chokepoints.test.ts` (g) holds that casting never runs or awaits an opening.
+- **Added: `waitForOpening` waits for the casting too.** A send asks it before it reads the opening state, and that state still says `done` in the moment between the row's creation and `'pending'`.
+- **L354.** `TranscriptInsertError.chatGone` says that the chat was deleted. It is set at both stages, and also when a batch had failed for another reason before the deletion was noticed.
+- **Departure: `replayWhatLands` throws in that case**; the plan had it report `gone: true`. Both callers create the chat under `insertUnderPolicy`, which turns the throw into exactly what is wanted: one warning that names the chat, no count and no mapped id. A flag could be overlooked by the next caller.
+- **In a restore, the later rows are left out by asking which chats are here** (`withoutRowsOfAbsentChats`, `lib/backup/restore/absent-chats.ts`), once, when a chat of the backup did not come in. So a chat that was refused for another reason no longer leaves its open documents behind either, nor a warning for each of its rows. The kinds of row are held equal to `ID_FIELDS` by a test.
+- An import points the memories of such a chat at no chat, or at the chat of the same id that is here. A restore keeps the id on the memory, as `ID_FIELDS` has it.
+- **L355.** A 404 to either read makes `SalonChatData` forget its version, and any other failure keeps it. `readTranscript` answers `'gone'` for it, and `readSalonChat` throws an `ApiFetchError`, which carries the status.
+- **L356.** The version is never below the clock. No reader relies on a small first version; two tests did, and now compare. L355 is still needed: the clock is the server's, and it can be set back.
+- **Point 5.** The MCP discovery test holds the answer to `tools/list` until it ends. With the `timeout` taken out of the `listTools` call it fails, as it should.
+- **Point 6.** `help/system-backup-restore.md` and `help/chats.md` say that a long chat can be in the list before all of its messages are.
+- Left for S11.P25: a chat deleted after its own lines are in, while the import or restore goes on with other things, is still counted, and its attached rows are still tried. The key that phase adds to `chat_documents` refuses the last kind that can be stored.
+- Left for S7.P12: Continue Elsewhere copies by `addMessage` and does not notice that its new chat was deleted. With the door it can stop at `chatGone`.
 - Items struck: none.
