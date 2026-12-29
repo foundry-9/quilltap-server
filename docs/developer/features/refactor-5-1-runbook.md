@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 94 of 543 rows have landed; the last is S12.P41 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 100 of 543 rows have landed; the last is S5.P1 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -274,7 +274,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S2.P1 | A settings patch door |  | B |  | #1231 (L037) | 2026-12-28 |
 | S2.P2 | A door for changing one store file; the mailbox and the shared wardrobe move | S10.P2 | B |  | L047, L052 | |
 | S2.P3 | Scenario updates change what they name | S2.P2 | B W |  | L045, L051 | |
-| S5.P1 | An unreadable body is a 400 |  | B |  | L083, L087, L088 | |
+| S5.P1 | An unreadable body is a 400 |  | B |  | #1327 (L083), #1328 (L087), #1329 (L088) | 2026-12-28 |
 | S5.P3 | A failure says what failed |  | B |  | L091, L092 | |
 | S5.P4 | Key import goes through the key store |  | B |  | L086 | |
 | S5.P6 | Stored bytes are always checked for freshness |  | B | deferrable | #1318 (L084) | 2026-12-28 |
@@ -352,7 +352,7 @@ The table registry, the table layer and one unit of work; the primitives S2 buil
 | S3.P4 | One door for the two async transactions; the unused operators go | S3.P1, S3.P3 | B |  |  | |
 | S3.P5 | The table registry |  | n |  |  | 2026-12-28 |
 | S3.P6 | The registry is checked against the snapshot | S3.P5 | n |  |  | 2026-12-28 |
-| S3.P7 | Codecs come from the registry | S3.P5, S3.P6 |  |  |  | |
+| S3.P7 | Codecs come from the registry | S3.P5, S3.P6 |  |  |  | 2026-12-28 |
 | S3.P8 | The migration for the indexes only use created |  | M | deferrable |  | |
 | S11.P25 | No line without its chat | S11.P2 | B M ! | deferrable |  | |
 | S3.P9 | No table is made on the main database at run time | S3.P7, S3.P8 |  | deferrable |  | |
@@ -804,7 +804,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S12.P41 | Cases left by S12.P2, S12.P36, S12.P4, S12.P1, S12.P5 | S12.P2, S12.P36, S12.P4, S12.P1, S12.P5 | B |  | #1319 (L376), #1320 (L377), #1321 (L378), #1322 (L379) | 2026-12-28 |
 | S8.P35 | Cases left by S8.P4, S8.P1 | S8.P4, S8.P1 | B |  | L380, L381, L382 |  |
 | S9.P25 | Cases left by S9.P3 | S9.P3 | B |  | #1238 (L383) | 2026-12-28 |
-| S1.P31 | Cases left by S1.P2, S1.P5 | S1.P2, S1.P5 | B |  | L384, L385 |  |
+| S1.P31 | Cases left by S1.P2, S1.P5 | S1.P2, S1.P5 | B |  | #1325 (L384), #1326 (L385) | 2026-12-28 |
 | S11.P27 | Cases left by S11.P12 | S11.P12 | B |  | L386 |  |
 | S7.P35 | Cases left by S7.P11 | S7.P11 |  |  |  | 2026-12-28 |
 | S6.P27 | Cases left by S6.P3 | S6.P3 | B |  | L387 |  |
@@ -817,8 +817,8 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S9.P26 | Cases left by S9.P25 | S9.P25 | B |  | L391 |  |
 | S2.P27 | Cases left by S2.P24 | S2.P24 | B |  | L392 |  |
 | S10.P28 | Cases left by S10.P26 | S10.P26 | B |  | L393, L394 |  |
-| S17.P39 | Cases left by S17.P36 | S17.P36 |  |  |  |  |
-| S13.P33 | Cases left by S13.P29 | S13.P29 |  |  |  |  |
+| S17.P39 | Cases left by S17.P36 | S17.P36 |  |  |  | 2026-12-28 |
+| S13.P33 | Cases left by S13.P29 | S13.P29 |  |  |  | 2026-12-28 |
 | S8.P37 | Cases left by S8.P33 | S8.P33 | B |  | L395, L396, L397, L398 |  |
 | S8.P38 | Cases left by S8.P33 | S8.P33 |  |  |  |  |
 | S1.P32 | Cases left by S1.P29 | S1.P29 | B |  | L399, L400 |  |
@@ -840,7 +840,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S3.P28 | Cases left by S3.P24 | S3.P24 |  |  |  |  |
 | S17.P41 | Cases left by S17.P37, S17.P38 | S17.P37, S17.P38 |  |  |  |  |
 | S11.P28 | Cases left by S11.P26 | S11.P26 | B |  | L427, L428, L429, L430 |  |
-| S7.P36 | Cases left by S7.P33 | S7.P33 |  |  |  |  |
+| S7.P36 | Cases left by S7.P33 | S7.P33 |  |  |  | 2026-12-28 |
 | S10.P30 | Cases left by S10.P27 | S10.P27 |  |  |  |  |
 | S12.P44 | Cases left by S12.P38, S12.P39 | S12.P38, S12.P39 | B |  | L431, L432, L433 |  |
 | S9.P28 | Cases left by S9.P24 | S9.P24 | B |  | L434 |  |
