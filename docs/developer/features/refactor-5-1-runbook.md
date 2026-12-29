@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 116 of 543 rows have landed; the last is S5.P7 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 119 of 543 rows have landed; the last is S4.P4 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -280,7 +280,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S5.P6 | Stored bytes are always checked for freshness |  | B | deferrable | #1318 (L084) | 2026-12-28 |
 | S5.P35 | A loopback-bound server answers only to the addresses it was told about |  | B |  |  | |
 | S4.P1 | A merged request keeps what it asked for |  | B |  | #1218 (L068), #1219 (L071) | 2026-12-28 |
-| S4.P4 | Confirmed text is tried again | S4.P3 | B |  | L065 | |
+| S4.P4 | Confirmed text is tried again | S4.P3 | B |  | #1358 (L065) | 2026-12-29 |
 | S4.P5 | Status sets with names | S5.P2 | B |  | #1232 (L076) | 2026-12-28 |
 | S4.P6 | A verdict whose switch failed is applied later |  | B |  | L077 | |
 | S4.P7 | What was paid for is recorded, and the buffer is sealed | S4.P3 | B |  | #1316 (L062), #1317 (L072) | 2026-12-28 |
@@ -305,7 +305,7 @@ The remaining faults in import, in heavy reads and in start-up, and two CLI rows
 | S14.P6 | Skip leaves a group and its links alone |  | B |  | L277 | |
 | S14.P7 | Tags are matched by name |  | B |  | L273 | |
 | S14.P10 | A copied inform can be withdrawn |  | B |  | L278 | |
-| S14.P12 | Logs are read to the end, and a chat's memories once |  | B |  | L272, L276 | |
+| S14.P12 | Logs are read to the end, and a chat's memories once |  | B |  | #1359 (L272), #1360 (L276) | 2026-12-29 |
 | S13.P2 | A digest is found by one scan |  | B |  | L258 | |
 | S13.P11 | memories?messageId= is retired |  | B |  | L262 | |
 | S13.P12 | The LLM log list has pages |  | B W |  | L263 | |
@@ -334,7 +334,7 @@ One vocabulary for failure, writes that say so, an update that writes the named 
 | S1.P10 | Every row, and what was skipped | S1.P9 |  |  |  | |
 | S14.P13 | A backup names every gap | S14.P12, S1.P10 | B | deferrable | L265 | |
 | S14.P14 | An export is whole or it fails | S14.P12, S1.P1, S1.P9, S1.P10 | B | deferrable | L264, L269 | |
-| S1.P11 | An update that cannot be made says so | S1.P9 | B ! |  | L015 | |
+| S1.P11 | An update that cannot be made says so | S1.P9 | B ! |  | #1351 (L015) | 2026-12-29 |
 | S2.P4 | The base update writes the named columns | S1.P11 | B ! |  | L041 | |
 | S1.P12 | Message and store-file writes throw | S1.P9 | B |  | L010, L013 | |
 | S1.P13 | No write hides its failure, and a job sees it | S1.P11, S1.P12, S4.P7 | B ! | deferrable | L009 | |
