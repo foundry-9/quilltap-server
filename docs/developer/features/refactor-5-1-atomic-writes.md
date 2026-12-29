@@ -702,6 +702,34 @@ These are cases that rows already landed left behind, found by their own reports
 
 **Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
 
+### S2.P25 Cases left by S2.P1
+
+Flags: B. Closes L365, L366. Needs S2.P1.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. **L365** (a fault; its test fails first, and it gets an issue). From S2.P1. Send only the changed cap. In lib/api/contract/schemas/memories.ts (maintenanceConfigSchema) let perCharacterCapOverrides carry changed keys, a number to set and null to remove, and in handleWriteMaintenanceConfig (server/routes/v1/memories/route.ts) lay them over current.perCharacterCapOverrides inside the function given to setMemoryMaintenanceSettings, as `phases` already is. In MemoryCapSettings.commitOverride post only the one character's key. Update API.md through its generator, and strike the last sentence of the S2.P1 outcome in the spec. Tests that must fail first: a route test on the real in-memory settings table where a cap for A is stored, a POST naming only B is sent, and both remain, and a null removes only its own key; and a Vitest case in memory-cards.spec.ts where a card showing an empty map posts only the character that was edited, and clearing one posts null for it.
+
+2. **L366** (a fault; its test fails first, and it gets an issue). From S2.P1. Make PUT /api/v1/settings/chat take part of a nested preference object and merge it inside the door. In ChatSettingsPutSchema make the nested objects patches with no defaults filled in (patchSchemaOf, conciergeSettings and its inner display and preScreen included; patchSchemaOf itself strips defaults one level deep only), and have updateChatSettings call updateInstanceSettings with a function that lays the sent fields over `current`; maps and arrays inside an object are still replaced whole. The debug log in updateChatSettings reads conciergeSettings.preScreen.enabled and must stand a partial object. In web/src/app/surfaces/settings-cards/shared/chat-settings-edits.ts have merge() and concierge() send only the changed fields, keeping the optimistic cache write whole (injectChatSettingsMutation in web/src/app/data/chat-settings.ts lays the patch over the cached row one level deep, so a partial object would blank the rest). Do the same for every other writer that sends a whole object: web/src/app/surfaces/settings-cards/system/auto-lock-card.ts; web/src/app/surfaces/settings-cards/chat/core-whisper-card.ts; answerMemoryQuestion in web/src/app/surfaces/salon/message-actions.ts, which sends memoryCascadePreferences with a guessed onSwipeRegenerate of DELETE_MEMORIES when the settings are not loaded, and should send only onMessageDelete; and the quick setup's cheapLLMSettings (lib/ui/first-run/wizard-api.ts, lib/ui/first-run/save-configuration.ts, web/src/app/startup/first-run/quick-setup.ts). Then grep putChatSettings and injectChatSettingsMutation for any other. A whole object must still be accepted. Correct the comments that say cards send whole objects, in the route and in lib/instance-settings/realtime.ts (S2.P25 item 4). Tests that must fail first, on a real in-memory settings table: two PUTs that each send a different field of one nested object both stand; the same for a field inside conciergeSettings.preScreen; a PUT of one field over a stored object with one damaged field keeps the other good fields; a Vitest case that a card's switch sends only its own field while the cached object stays whole; and one that remembering a delete answer in the Salon sends onMessageDelete alone.
+
+3. From S2.P1. In lib/tools/legacy/__tests__/text-block-parser.test.ts, replace the 2,000 ms wall-clock limit in 'reads a very long reply full of openings without stalling' with a check that does not depend on the load: for instance compare processor time (process.cpuUsage) at size n and 4n and refuse worse than the expected growth, or use smaller inputs with a wide limit. Show that the new check still fails when findUnfinishedTextBlock is given a pattern that backtracks badly. If the measurement shows findUnfinishedTextBlock itself growing quadratically on these inputs, say so and bound it.
+
+4. From S2.P1. Land with S2.P25 item 2. Rewrite the second paragraph of the module comment in lib/instance-settings/realtime.ts to say what is true then: a card sends the fields it changed and the door merges them, while a list or map saved whole (the Taboo phrases) can still be written from an old copy, so every window must be told to read again. Keep the #1064 reference.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
+### S2.P26 Cases left by S2.P1
+
+Flags: none. Needs S2.P1.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. From S2.P1. In the Fixes entry 'Saving part of a setting no longer resets the rest of it' in docs/CHANGELOG.md, limit the claim to saves that send only the changed field: the memory settings, the other instance settings and the theme. Say that a card which sends a whole object or list still starts from what it shows. If S1.P15 and the per-character caps fix (S2.P25 item 1) have both landed first, check the sentence against the code and narrow only what is still untrue. Docs only, no test.
+
+2. From S2.P1. In docs/developer/rules/data-and-jobs.md, in the rule 'A change to part of a setting is made on the stored value, inside the write', add a clause after 'are changed only by patchJsonSetting': two writers replace a value whole and do not use the door, setMaxConcurrentJobs (a single number) and writeImportedInstanceSetting (an import), and the WRITERS list in settings-store-chokepoint.test.ts allows them by name. Docs only, no test.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
 ## 7. Tests and gates
 
 | Test | Phase | Fails when |

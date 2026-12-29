@@ -774,6 +774,43 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S4.P29 | Cases left by S4.P3 | S4.P3 |  |  |  |  |
 | S3.P24 | Cases left by S3.P1 | S3.P1 |  |  |  |  |
 | S8.P33 | Cases left by S8.P2, S8.P3 | S8.P2, S8.P3 | B |  | L309, L310 |  |
+| S10.P26 | Cases left by S10.P1 | S10.P1 | B |  | L311, L312 |  |
+| S17.P36 | Cases left by S17.P1, S17.P11 | S17.P1, S17.P11 | B |  | L313 |  |
+| S17.P37 | Cases left by S17.P1, S17.P5, S17.P10 | S17.P1, S17.P5, S17.P10 |  |  |  |  |
+| S13.P29 | Cases left by S13.P6, S13.P13 | S13.P6, S13.P13 | B |  | L314, L315 |  |
+| S13.P30 | Cases left by S13.P13, S13.P3 | S13.P13, S13.P3 |  |  |  |  |
+| S14.P28 | Cases left by S14.P1, S14.P2, S14.P3 | S14.P1, S14.P2, S14.P3 | B |  | L316, L317, L318, L319 |  |
+| S15.P19 | Cases left by S15.P1, S15.P2 | S15.P1, S15.P2 | B |  | L320, L321, L322 |  |
+| S12.P38 | Cases left by S12.P1, S12.P2 | S12.P1, S12.P2 | B |  | L323, L324, L325, L326, L327, L328 |  |
+| S12.P39 | Cases left by S12.P2, S12.P4, S12.P5 | S12.P2, S12.P4, S12.P5 | B |  | L329, L330, L331, L332, L333, L334 |  |
+| S12.P40 | Cases left by S12.P5, S12.P2 | S12.P5, S12.P2 | B |  | L335, L336 |  |
+| S8.P34 | Cases left by S8.P4, S8.P1 | S8.P4, S8.P1 | B |  | L337, L338, L339, L340, L341 |  |
+| S9.P24 | Cases left by S9.P3 | S9.P3 | B |  | L342, L343, L344 |  |
+| S1.P30 | Cases left by S1.P2, S1.P5 | S1.P2, S1.P5 | B |  | L345, L346, L347, L348 |  |
+| S11.P26 | Cases left by S11.P12, S11.P6 | S11.P12, S11.P6 | B |  | L349, L350, L351, L352 |  |
+| S7.P33 | Cases left by S7.P32, S7.P11 | S7.P32, S7.P11 | B |  | L353, L354, L355, L356 |  |
+| S7.P34 | Cases left by S7.P11 | S7.P11 |  |  |  |  |
+| S6.P26 | Cases left by S6.P3 | S6.P3 | B |  | L357, L358, L359 |  |
+| S3.P25 | Cases left by S3.P5, S3.P6 | S3.P5, S3.P6 | B |  | L360 |  |
+| S4.P30 | Cases left by S4.P1, S4.P5 | S4.P1, S4.P5 | B |  | L361, L362, L363, L364 |  |
+| S4.P31 | Cases left by S4.P5 | S4.P5 |  |  |  |  |
+| S2.P25 | Cases left by S2.P1 | S2.P1 | B |  | L365, L366 |  |
+| S10.P27 | Cases left by S10.P2, S10.P1 | S10.P2, S10.P1 | B |  | L367, L368, L369 |  |
+| S17.P38 | Cases left by S17.P11, S17.P5, S17.P10, S17.P3 | S17.P11, S17.P5, S17.P10, S17.P3 |  |  |  |  |
+| S13.P31 | Cases left by S13.P6, S13.P3, S13.P1, S13.P13 | S13.P6, S13.P3, S13.P1, S13.P13 | B |  | L370, L371, L372 |  |
+| S13.P32 | Cases left by S13.P13 | S13.P13 |  |  |  |  |
+| S14.P29 | Cases left by S14.P1, S14.P3, S14.P2 | S14.P1, S14.P3, S14.P2 | B |  | L373, L374 |  |
+| S15.P20 | Cases left by S15.P2, S15.P1 | S15.P2, S15.P1 | B |  | L375 |  |
+| S12.P41 | Cases left by S12.P2, S12.P36, S12.P4, S12.P1, S12.P5 | S12.P2, S12.P36, S12.P4, S12.P1, S12.P5 | B |  | L376, L377, L378, L379 |  |
+| S8.P35 | Cases left by S8.P4, S8.P1 | S8.P4, S8.P1 | B |  | L380, L381, L382 |  |
+| S9.P25 | Cases left by S9.P3 | S9.P3 | B |  | L383 |  |
+| S1.P31 | Cases left by S1.P2, S1.P5 | S1.P2, S1.P5 | B |  | L384, L385 |  |
+| S11.P27 | Cases left by S11.P12 | S11.P12 | B |  | L386 |  |
+| S7.P35 | Cases left by S7.P11 | S7.P11 |  |  |  |  |
+| S6.P27 | Cases left by S6.P3 | S6.P3 | B |  | L387 |  |
+| S3.P26 | Cases left by S3.P5, S3.P3, S3.P6 | S3.P5, S3.P3, S3.P6 | B |  | L388 |  |
+| S4.P32 | Cases left by S4.P1 | S4.P1 |  |  |  |  |
+| S2.P26 | Cases left by S2.P1 | S2.P1 |  |  |  |  |
 
 ## 5. Stops for the owner
 
@@ -957,6 +994,7 @@ A deferred live pass goes here, with its row, what to check and what is ready fo
 
 Decisions made or changed during the run, rows struck or added, and stage reports. Newest first.
 
+- 2026-12-28 — An independent audit read the 41 commits of the first lane run and confirmed 87 findings: one high, 22 medium and 64 low (six more were refuted). About one row in four had passed its second reader and still broke something beside it: a new error that a screen draws as "nothing found", a pair changed on one side only, a sibling tool or screen left behind. Two things change. Every row now has two readers side by side: the ordinary one, and one whose only question is what the change breaks for code and people that worked before it (a flagged row already had its risk reader). And the coordinator's notes for a row are read from a private file when the row starts, so a case found while a run is going still reaches the rows that have not started. The second lane run was stopped ten minutes in, with nothing landed, so that its rows start with the 189 notes drawn from the first run's leftovers. 37 follow-up rows were added for the cases no later row owns (the table at the end of §4), with 78 new ledger items; the audit's high finding is among them and goes first.
 - 2026-12-28 — The first lane run started 48 rows in eight lanes and landed 41 of them in three and a quarter hours, closing 51 issues; 50 of the 463 rows have now landed. The gate on `main` ran eight times and was red once, when two rows that had each passed alone disagreed over a test table; it was mended forward. Since then a lane starts from the last state of `main` that passed the whole gate, and a row counts as landed for the rows that need it only once it has passed that gate. Seven rows stopped, each with one defect its second reader still held open after a single rework round; their work is kept and the next run carries each on, in any lane, with up to three rework rounds. The next run uses ten lanes, and a migration row is proven inside the run, one at a time, on copies of the scratch instance and of a large instance before it lands. Six follow-up rows were added for cases the first landed rows left (the table at the end of §4), with six new ledger items, L305 to L310.
 - 2026-12-28 — The owner's fourth card: D17 (a high-risk row lands after two readers and is reviewed afterwards) and D18 (a migration is proven on the scratch instance and on a copy of a large instance, then lands). The 46 flagged rows had stood in front of 251 of the 454 rows then left.
 - 2026-12-28 — Lanes (D16). Nine rows had landed at about nineteen minutes each, and the owner asked that whatever can run in parallel does. Rows are now built in eight lanes (plain clones outside the checkout, not worktrees) and land on `main` one at a time, with the gate on `main` after every six. Stages 1 to 3 no longer hold back a ready row of a later stage; the Needs column still binds. The audit no longer waits for a stage to end. The command's Lanes section has the rules.

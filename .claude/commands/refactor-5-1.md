@@ -133,16 +133,17 @@ On 2026-12-28, with nine rows landed at about nineteen minutes a row, the owner 
 
 **How a row runs.** Steps 1 to 3 of [an unattended stretch](#an-unattended-stretch) happen inside the lane, with these differences:
 
-- The implementer first resets the lane to the newest `main`. It edits only its own spec file, adds one line to the CHANGELOG and changes no other line of it, and never edits the runbook.
+- The implementer first resets the lane to the newest state of `main` that has passed the whole gate, and reads the coordinator's notes for the row (a private file per row, which a triage may add to while a run is going). It edits only its own spec file, adds one line to the CHANGELOG and changes no other line of it, and never edits the runbook.
+- Two readers go through the diff side by side: the ordinary second reader, and one whose only question is what the change breaks for callers, screens and siblings that worked before it. Up to three rework rounds follow; from the second, the implementer is told to close the class with a gate.
 - The committer runs the whole gate in the lane, files the row's bugs, and makes one commit on the lane branch: no version bump, no runbook edit. A red gate goes back to an implementer once, with the gate's output.
 - **Landing.** One step at a time on `main`: the lane's commit is cherry-picked. If it does not apply, nothing on `main` changes; the lane rebases the row onto `main`, resolves the conflict so that both changes stand, runs the whole gate again and offers the row again (twice at most).
 - **The gate on `main`.** After every six rows, and at the end of a run, the whole gate runs on `main`. On green, one `docs:` commit writes those rows' runbook cells, the Status line and any deferred live passes, and bumps the version. On red, one fix-forward attempt is allowed (a `fix:` commit naming the rows); if that does not settle it, nothing more lands and the coordinator takes over.
 
-**What runs together.** A row starts when every row it needs is on `main`. Only one row of a spec is in flight at a time, since rows of one spec share its file and most of their code. Among the rows that are ready, the urgent stages (1, then 2, then 3) go first, then the row with the longest chain of rows waiting on it.
+**What runs together.** A row starts when every row it needs is on `main` and has passed the gate there. Only one row of a spec is in flight at a time, since rows of one spec share its file and most of their code. Among the rows that are ready, the urgent stages (1, then 2, then 3) go first, then the row with the longest chain of rows waiting on it.
 
 **A row that stops** (a decision, a spec that is wrong about the code, a security finding, checks failed twice) does not stop the others. Its unfinished work is kept under `refactor-5-1/blocked/<row>`, the rows that need it wait, and the coordinator settles it. A row that stopped only because its second reader still held a defect open is carried on by the next run: any lane brings the kept commit onto the newest green state of `main` and goes on from the reader's open defects.
 
-**Flagged rows** (`M` and `!`) follow [Stops for the human](#stops-for-the-human). A flagged row gets a second, separate reader whose only question is what the change can break.
+**Flagged rows** (`M` and `!`) follow [Stops for the human](#stops-for-the-human). For a flagged row the second of its two readers is the risk reader, who also asks what is left when a destructive step stops halfway and what a migration does to rows an older version wrote.
 
 **The audit.** It no longer waits for a stage to end. As rows land, the coordinator checks `git log` against the queue (one commit per row, plus the records commits), reads the diffs of rows flagged `!` or `M` and a sample of the others, has an independent reader go through every other diff, and reruns the gate. A defect found in the audit is a follow-up row.
 
