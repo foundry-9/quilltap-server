@@ -17,7 +17,8 @@ import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
  * a filesystem store goes through the store's own delete (`deleteFile`), which
  * drops its index row as well as the file: the folder watcher used to be the
  * only thing that did, so a store with no watcher running kept a row for a
- * file that was gone. A path outside any store is unlinked. `not-a-file`
+ * file that was gone. A path outside any store is unlinked. A symbolic link is
+ * deleted as the link, one that leads nowhere included. `not-a-file`
  * means a folder sits there. With the store's own folder away nothing can be
  * said to be missing, and it is a `FileOpError('CONFLICT')` instead
  * ({@link assertMissingNotUnreachable}).
@@ -48,7 +49,15 @@ export async function deleteDocument(
   // An upload whose bytes the store keeps in the database has nothing on disk;
   // the store's own delete takes its link row away (#1131).
   const upload = existing === null ? await uploadedFileAt(resolved) : null;
-  if (existing === null && !upload) {
+  // A broken link has nothing behind it, and is itself what is deleted.
+  const isBrokenLink = existing === null && !upload && resolved.entryPath !== undefined;
+  if (isBrokenLink) {
+    logger.debug('deleteDocument: the path is a symbolic link that leads nowhere; deleting the link', {
+      mountPointId: resolved.mountPointId,
+      relativePath: resolved.relativePath,
+    });
+  }
+  if (existing === null && !upload && !isBrokenLink) {
     await assertMissingNotUnreachable(resolved);
     return 'not-found';
   }

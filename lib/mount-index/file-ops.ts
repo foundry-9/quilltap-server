@@ -55,11 +55,13 @@ import type { OpenBeforeMove, SweepLookups } from '@/lib/documents/core';
 import { beforeNameLeaves, changeFolderStoreIndex, closeBeforeArrival, settleWrittenPlace } from './folder-store-index';
 import {
   assertNoUploadAbove, assertNoUploadAlong, findFileEntry, findUploadApartFromDisk, findUploadHoldingPath, indexedEntryPathAt, indexedEntryPathOf, indexedPlaceOf, nameOnDisk,
+  leadsNowhere,
 } from './indexed-place';
+import { locateEntry } from '@/lib/paths/resolve-inside';
 import { processMountFile } from './scanner';
 import { publishMountChange } from './realtime';
 import { FileOpError } from './file-op-error';
-import { isAsSeen, isPathHeld, isSameEntryInAnotherCase, moveFileOnDisk, seeOnDisk, sourceChanged, sourceGone, unlinkUnchanged, type SeenOnDisk } from './move-file-on-disk';
+import { entryIsThere, isAsSeen, isPathHeld, isSameEntryInAnotherCase, moveFileOnDisk, seeOnDisk, sourceChanged, sourceGone, unlinkUnchanged, type SeenOnDisk } from './move-file-on-disk';
 import { detectNativeText, normaliseRelativePath } from './path-utils';
 import { sameStorePath } from './store-path-fold';
 import { assertNameSuitsContent, copyDatabaseFile, deleteDatabaseDocument, moveDatabaseFile } from './database-store';
@@ -1604,6 +1606,45 @@ export interface DeleteResult {
   path: string;
 }
 
+/**
+ * Whether there is something at a path for a delete to remove: an index entry,
+ * or an entry on disk. A symbolic link counts though it leads nowhere, because
+ * the delete is of the link. {@link isAtPath} asks what a link leads to. A path
+ * whose folder leaves the store, or leads round in a circle, holds nothing.
+ *
+ * @throws FileOpError('INVALID_PATH') for a link that may not be deleted: it
+ *   leads out of the store or round in a circle, or is itself outside the store
+ */
+async function isThereToDelete(mp: DocMountPoint, relativePath: string): Promise<boolean> {
+  if (await getRepositories().docMountFileLinks.findByMountPointAndPath(mp.id, relativePath)) return true;
+  if (!isFilesystemMount(mp) || !mp.basePath) return false;
+  try {
+    resolveFsAbsolute(mp, relativePath);
+  } catch (err) {
+    if (!(err instanceof FileOpError) || (await isLinkInStore(mp, relativePath))) throw err;
+    logger.debug('A path to delete is in a folder that leads nowhere in the store; nothing is there', { mountPointId: mp.id, relativePath });
+    return false;
+  }
+  const onDisk = await entryIsThere(await resolveFsEntry(mp, relativePath)).catch(async (err: unknown) => {
+    // A store's folder that may not be read is the CONFLICT that says so.
+    if (!(err instanceof FileOpError)) await assertStoreFolderReachable(mp, relativePath);
+    throw err;
+  });
+  logger.debug('No index entry is at a path to delete; asked the disk', { mountPointId: mp.id, relativePath, onDisk });
+  return onDisk;
+}
+
+/** Whether the store's folder itself holds an entry at a path that leads nowhere in the store: only a link does that. */
+async function isLinkInStore(mp: DocMountPoint, relativePath: string): Promise<boolean> {
+  try {
+    const { entryPath, inside } = await locateEntry(mp.basePath, path.join(mp.basePath, relativePath));
+    return inside && (await entryIsThere(entryPath));
+  } catch (err) {
+    if (!leadsNowhere(err)) throw err;
+    return false;
+  }
+}
+
 async function deleteFileUnpublished(input: {
   mountPointId: string;
   relativePath: string;
@@ -1611,7 +1652,7 @@ async function deleteFileUnpublished(input: {
   const mp = await loadMount(input.mountPointId);
   const rel = normaliseRelativePath(input.relativePath);
   guardStoreWrite(mp, 'delete', { door: 'file-ops.deleteFile', relativePath: rel });
-  const existed = await isAtPath(mp, rel);
+  const existed = await isThereToDelete(mp, rel);
   if (!existed) {
     // With the store's folder away, everything in it reads as missing (#1148).
     if (isFilesystemMount(mp)) await assertStoreFolderReachable(mp, rel);
@@ -1622,7 +1663,7 @@ async function deleteFileUnpublished(input: {
   // path is another one, which was never this delete's to remove.
   const stillThere = outcome === 'upload-only'
     ? (await getRepositories().docMountFileLinks.findByMountPointAndPath(mp.id, rel)) !== null
-    : await isAtPath(mp, rel);
+    : await isThereToDelete(mp, rel);
   if (stillThere) {
     throw new FileOpError(
       `Path still present after delete: ${rel}`,

@@ -33,6 +33,7 @@ import { processMountFile, scanMountPoint } from '@/lib/mount-index/scanner';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler';
 import { deleteStoredFile, deleteStoreFileAtPath } from '@/lib/files/delete-stored-file';
+import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { contentHiddenFromCharacters, documentHiddenFromCharacters } from '@/lib/services/librarian-notifications/writer';
 
 const TEXT = '# The quay\n\nLanterns hang along the quay until the last boat is in.\n';
@@ -822,6 +823,118 @@ const canLinkSymbolically = process.platform !== 'win32';
     expect(await names('drafts')).toEqual([]);
     expect(await read('kept/quay.md')).toBe(TEXT);
     expect(await indexedQuay()).toEqual(before);
+  });
+
+  describe('that leads to nothing', () => {
+    const operator = { userId: 'user-1', operatorOverride: true } as never;
+    const target = (relativePath: string) => ({ mountPointId: shelf, relativePath });
+
+    beforeEach(async () => {
+      await fs.symlink('kept', inShelf('alias'));
+      await fs.symlink('../kept/gone.md', inShelf('drafts/broken.md'));
+    });
+
+    it.each([
+      ['the store\'s delete', async (from: string) => { expect(await deleteFile(target(from))).toMatchObject({ deleted: true }); }],
+      ['the store browser', async (from: string) => { expect(await deleteStoreFileAtPath(shelf, from)).toMatchObject({ status: 'deleted-unindexed' }); }],
+      ['the document core', async (from: string) => { expect(await deleteDocument(await at(from))).toBe('deleted'); }],
+      ['doc_delete_file', async (from: string) => {
+        expect(await executeDocEditTool('doc_delete_file', { scope: 'document_store', mount_point: shelf, path: from }, operator))
+          .toMatchObject({ success: true });
+      }],
+    ])('is deleted by %s, and a file can then be made there', async (_door, remove) => {
+      await remove('drafts/broken.md');
+      expect(await names('drafts')).toEqual(['quay.md']);
+      expect(await createDocument(await at('drafts/broken.md'), 'new')).toMatchObject({ created: true });
+      expect(await read('drafts/broken.md')).toBe('new');
+      expect(await isLink('drafts/broken.md')).toBe(false);
+      expect(await names('kept')).toEqual(['quay.md']);
+
+      // Named through a linked folder, and leading below a file.
+      await fs.symlink('quay.md/below.md', inShelf('kept/astray.md'));
+      await remove('alias/astray.md');
+      expect(await names('kept')).toEqual(['quay.md']);
+      expect(await isLink('alias')).toBe(true);
+      expect(await indexedQuay()).toEqual(before);
+    });
+
+    it('is deleted without the upload at the place it leads to', async () => {
+      await storeMountFile({ ...target('kept/gone.md'), data: Buffer.from('uploaded'), assetStorage: 'database' });
+      const held = (await links().findByMountPointAndPath(shelf, 'kept/gone.md'))!;
+      expect(held.source).toBe('database');
+      for (const remove of [
+        async () => expect(await deleteDocument(await at('drafts/broken.md'))).toBe('deleted'),
+        async () => expect(await deleteStoreFileAtPath(shelf, 'drafts/broken.md')).toMatchObject({ status: 'deleted-unindexed' }),
+      ]) {
+        await remove();
+        expect(await isThere('drafts/broken.md')).toBe(false);
+        expect(await links().findByMountPointAndPath(shelf, 'kept/gone.md')).toMatchObject({ id: held.id });
+        await fs.symlink('../kept/gone.md', inShelf('drafts/broken.md'));
+      }
+    });
+
+    it('is deleted from a project\'s legacy directory, which is in no store', async () => {
+      const resolved = await at('drafts/broken.md');
+      expect(await deleteDocument({ ...resolved, scope: 'project', mountPointId: undefined, mountType: undefined })).toBe('deleted');
+      expect(await isThere('drafts/broken.md')).toBe(false);
+    });
+
+    it('closes the document that was open by it, for its file is nowhere', async () => {
+      const { chatDocuments } = getRepositories();
+      const open = async (filePath: string) => (await chatDocuments.openDocument(randomUUID(), {
+        filePath, scope: 'document_store', mountPoint: shelf, displayTitle: path.basename(filePath),
+      })).id;
+      const byBroken = await open('drafts/broken.md');
+      const byWhole = await open('drafts/quay.md');
+
+      expect(await deleteStoreFileAtPath(shelf, 'drafts/broken.md', { watchRemoval: closingOpenDocuments() }))
+        .toMatchObject({ status: 'deleted-unindexed' });
+      expect(await chatDocuments.findById(byBroken)).toMatchObject({ filePath: 'drafts/broken.md', isActive: false });
+      await deleteStoreFileAtPath(shelf, 'drafts/quay.md', { watchRemoval: closingOpenDocuments() });
+      expect(await chatDocuments.findById(byWhole)).toMatchObject({ filePath: 'kept/quay.md', isActive: true });
+    });
+
+    it('is still refused when its text leads out of the store, or it is itself outside, and the refusal says so', async () => {
+      await fs.symlink('../../annex/gone.md', inShelf('drafts/out.md'));
+      await fs.symlink(inShelf('kept/gone.md'), path.join(annexDir, 'back.md'));
+      await fs.symlink(annexDir, inShelf('annex'));
+      await fs.symlink('loop.md', inShelf('drafts/loop.md'));
+
+      await expect(deleteFile(target('drafts/loop.md'))).rejects.toMatchObject({ code: 'INVALID_PATH', message: expect.stringContaining('circle') });
+      expect(await isLink('drafts/loop.md')).toBe(true);
+      for (const nothing of ['drafts/loop.md/none.md', 'annex/none.md']) {
+        expect(await deleteFile(target(nothing))).toMatchObject({ deleted: false });
+      }
+      await expect(at('drafts/out.md')).rejects.toMatchObject({ code: 'TRAVERSAL_ATTEMPT' });
+      await expect(deleteFile(target('drafts/out.md'))).rejects.toMatchObject({ code: 'INVALID_PATH' });
+      const outside = { code: 'INVALID_PATH', message: expect.stringContaining('outside the store') };
+      await expect(deleteFile(target('annex/back.md'))).rejects.toMatchObject(outside);
+      await expect(deleteDocument(await at('annex/back.md'))).rejects.toMatchObject(outside);
+
+      expect(await isLink('drafts/out.md')).toBe(true);
+      expect(await fs.readdir(annexDir)).toEqual(['back.md']);
+    });
+
+    it('is told from a path with nothing at it, and from one the disk could not be asked about', async () => {
+      for (const nothing of ['drafts/none.md', 'none/none.md', 'kept/quay.md/none.md']) {
+        expect(await deleteFile(target(nothing))).toMatchObject({ deleted: false });
+        expect(await deleteDocument(await at(nothing))).toBe('not-found');
+      }
+      const denied = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      const real = fs.lstat;
+      const lstat = jest.spyOn(fs, 'lstat').mockImplementation((async (file: string, ...rest: never[]) => {
+        if (String(file).endsWith('broken.md')) throw denied;
+        return real(file, ...rest);
+      }) as never);
+      const access = jest.spyOn(fs, 'access').mockRejectedValue(denied);
+      try {
+        await expect(deleteFile(target('drafts/broken.md'))).rejects.toThrow('EACCES');
+      } finally {
+        lstat.mockRestore();
+        access.mockRestore();
+      }
+      expect(await isLink('drafts/broken.md')).toBe(true);
+    });
   });
 
   it('is refused when it points outside the store', async () => {

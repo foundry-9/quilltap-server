@@ -490,8 +490,13 @@ export async function isPathHeld(absolutePath: string): Promise<boolean> {
   );
 }
 
-/** An `lstat` that finds nothing says `ENOENT`, or `ENOTDIR` below a file. */
-async function entryIsThere(absolutePath: string): Promise<boolean> {
+/**
+ * Whether a directory entry is at a path, a broken symbolic link included. An
+ * `lstat` that finds nothing says `ENOENT`, or `ENOTDIR` below a file; any
+ * other error is thrown. For whether a new file can go there, ask
+ * {@link isPathHeld}.
+ */
+export async function entryIsThere(absolutePath: string): Promise<boolean> {
   try {
     await fs.lstat(absolutePath);
     return true;

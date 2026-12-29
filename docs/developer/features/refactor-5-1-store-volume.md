@@ -1,6 +1,6 @@
 # Refactor 5.1 — Document stores: one interface, one path type (S8)
 
-**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P1, S8.P2, S8.P3, S8.P4, S8.P5, S8.P6, S8.P33 and S8.P34 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P1, S8.P2, S8.P3, S8.P4, S8.P5, S8.P6, S8.P8, S8.P33 and S8.P34 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
 
 Line numbers drift. Find each site by file and symbol before editing.
 
@@ -97,7 +97,7 @@ Counts are matching lines from `rg` over the `.ts` files in `lib/` and `server/`
 | L167 (#1194) | medium | "Replace" in the chat upload takes the file away from the other chats that used it | `lib/chat-files.ts` `uploadChatFile` | traced | S8.P4 |
 | L168 (#1195) | medium | Replacing a file by upload orphans everything that referred to it | `lib/files/overwrite-utils.ts` `findAndPrepareOverwrite`, `removeReplacedStoredFile` | traced | S8.P4 |
 | L169 (#1237) | low | In an autonomous room, a folder differing only in accented case is taken for one the job already used | `folder-paths.ts` `ensureFolder` | traced | S8.P1 |
-| L170 | low | A broken symbolic link holds its path in a folder store and cannot be deleted | `file-ops.ts` `isAtPath`, `deleteFileUnpublished`; `lib/documents/core/delete.ts` `deleteDocument` | traced | S8.P8 |
+| L170 (#1348) | low | A broken symbolic link holds its path in a folder store and cannot be deleted | `file-ops.ts` `isAtPath`, `deleteFileUnpublished`; `lib/documents/core/delete.ts` `deleteDocument` | traced | S8.P8 |
 | L171 | low | Three album saves never check whether the store may be written | `lib/photos/save-image-to-album.ts`, `user-gallery-service.ts`, `character-gallery-service.ts` | traced | S8.P9 |
 | L172 | low | A hard link can be reported when only an independent copy was made | `database-store.ts` `copyDatabaseFile`; `file-ops.ts` `linkFileUnpublished` | traced | S8.P10 |
 | L309 (#1242) | medium | Filing or discarding stray files deletes one that was saved again in the meantime | `lib/files/stray-files.ts` `fileIntoUploads`, `discardFile` | traced | S8.P33 |
@@ -1026,3 +1026,21 @@ Departures and additions:
 What the guard does to an ordinary request: a store without such a pair syncs as before. With one, that path, and everything beneath it for folders, waits until one of the two is renamed. That includes the one that used to be synced. The record of the last run is kept meanwhile.
 
 Left as it is: on a disk that tells letter case apart, a new file from `Lore/` in the store still makes a second folder beside `lore/` on disk. The next run reports the two as a conflict.
+
+### S8.P8 — 2026-12-28
+
+L170 was reproduced and is fixed at every door that deletes a file by its path: `deleteFile`, `deleteStoreFileAtPath`, `deleteDocument` and `doc_delete_file`. A path in a project's legacy directory, which is in no store, is covered too. Nothing was struck.
+
+Departures and additions:
+
+- **The delete asks `entryIsThere`, not `isPathHeld`.** Both ask `lstat`. `isPathHeld` is for a place to put a file: for a path below a file it throws "The destination cannot be made", where a delete has to say that nothing is there.
+- **A link that may not be deleted now says so.** One whose text leads out of the store, or goes round in a circle, was answered as "nothing there" by the store's delete, since the refusal was caught with everything else. So was a broken link in a linked folder outside the store. Each is now `INVALID_PATH`. A path whose folder leaves the store or goes round in a circle still holds nothing (404).
+- **A disk that could not be asked is an error**, and no longer "nothing there".
+- An upload at the place a broken link leads to stays when the link is deleted. A document open by the broken link is closed.
+- `deleteStoreFileAtPath` needed no change of its own: it finds no entry for the link and uses the store's delete.
+
+Left as they are:
+
+- A link that goes round in a circle cannot be deleted from Quilltap, because the path resolvers cannot say whether it stays in the store. `lookAt` can (S8.P25).
+- A broken link still cannot be moved or renamed: the answer is that the source is missing (S8.P26).
+- `destExists` still asks what a link leads to. A write or copy without `force` is refused by the write itself. With `force`, a write to a broken link makes the file the link names, where one to a whole link replaces the link, and a copy is refused with the advice to use `--force` (S8.P19).

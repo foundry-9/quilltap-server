@@ -327,8 +327,8 @@ export type DeleteStoreFileAtPathResult =
  * the path goes through {@link deleteStoredFile}, so it gains the association
  * check. A file named through a linked folder has its link under its own path
  * (`findFileEntry`, #1135). A file the index does not hold (a folder-backed
- * store's file the scan has not reached) is deleted by the store's own delete,
- * as before.
+ * store's file the scan has not reached, or a symbolic link, broken or not) is
+ * deleted by the store's own delete.
  *
  * The path is normalised first, as the store's delete does: `./a.webp` must
  * find `a.webp`'s link, not miss it and be deleted unchecked. A path that
