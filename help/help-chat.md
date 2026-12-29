@@ -42,7 +42,7 @@ The **Ask** tab starts a conversation with a help character. It is a chat, but a
 ### Start a Help Chat
 
 1. Click **Ask**.
-2. Under **Help Characters**, click the characters you want to answer. You can pick one or several. The first time, Quilltap selects the first eligible character for you, and it remembers your choice in this browser.
+2. Under **Help Characters**, click the characters you want to answer. You can pick one or several. When you pick several, they answer in turn, and each sees what the ones before it said. The first time, Quilltap selects the first eligible character for you, and it remembers your choice in this browser.
 3. Type your question in the box that says "What would you like help with?" and send it.
 
 To start another conversation later, click the **+** button in the dialog's header while a help chat is open.

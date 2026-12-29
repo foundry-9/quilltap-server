@@ -24,36 +24,11 @@ import {
   createPluginLogger,
   downloadImage,
   ModerationRejectionError,
-  toModerationRejection,
 } from '@quilltap/plugin-sdk/runtime';
-import { failureInAnswer, REFUSAL_PATTERNS } from './api-error';
+import { failureInAnswer, failureOfResponse, isRefusal } from './api-error';
 import { OPENROUTER_API_BASE, listOpenRouterModels, openRouterHeaders } from './openrouter-api';
 
 const logger = createPluginLogger('qtap-plugin-openrouter');
-
-/** Whether an HTTP error body from OpenRouter states a content refusal. */
-export function isOpenRouterRefusalBody(body: string): boolean {
-  const lowered = body.toLowerCase();
-  return REFUSAL_PATTERNS.some((p) => lowered.includes(p));
-}
-
-/**
- * The error for a non-2xx answer: a `ModerationRejectionError` when its body
- * states a content refusal, else a plain error with the same message.
- */
-function httpError(status: number, body: string): Error {
-  const message = `OpenRouter API error: ${status} - ${body}`;
-  const rejection = toModerationRejection(
-    { message, status },
-    {
-      pluginName: 'qtap-plugin-openrouter',
-      providerName: 'OpenRouter',
-      phrases: REFUSAL_PATTERNS,
-      defaultReason: 'content refusal',
-    },
-  );
-  return rejection instanceof Error ? rejection : new Error(message);
-}
 
 /**
  * Static fallback list of known image-capable models.
@@ -191,20 +166,20 @@ export class OpenRouterImageProvider implements ImageProvider {
       let response = await post(body);
 
       if (!response.ok) {
-        const errorText = await response.text();
+        const failure = await failureOfResponse(response);
         const firstStatus = response.status;
         const mayBeImageOnly = known === undefined && modalities.length === 2
           && response.status >= 400 && response.status < 500 && response.status !== 401 && response.status !== 429
-          && !isOpenRouterRefusalBody(errorText);
+          && !isRefusal(failure);
         if (!mayBeImageOnly) {
           logger.error('OpenRouter image generation API error', {
             context: 'OpenRouterImageProvider.generateImage',
             status: response.status,
-            error: errorText,
+            error: failure.message,
             model,
             modalities,
           });
-          throw httpError(response.status, errorText);
+          throw failure;
         }
 
         // Expected for a model whose outputs this process has not learned yet:
@@ -213,19 +188,19 @@ export class OpenRouterImageProvider implements ImageProvider {
           context: 'OpenRouterImageProvider.generateImage',
           model,
           firstStatus,
-          firstError: errorText,
+          firstError: failure.message,
         });
         response = await post({ ...body, modalities: ['image'] });
         if (!response.ok) {
-          const retryText = await response.text();
+          const retryFailure = await failureOfResponse(response);
           logger.error('OpenRouter image generation API error (image output only)', {
             context: 'OpenRouterImageProvider.generateImage',
             status: response.status,
-            error: retryText,
+            error: retryFailure.message,
             model,
           });
           // The first answer explains the failure better unless the retry was refused.
-          throw isOpenRouterRefusalBody(retryText) ? httpError(response.status, retryText) : httpError(firstStatus, errorText);
+          throw isRefusal(retryFailure) ? retryFailure : failure;
         }
         outputsByModel.set(model, ['image']);
         logger.debug('Remembered OpenRouter model as image-only', {

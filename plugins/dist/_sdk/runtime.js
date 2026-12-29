@@ -432,18 +432,19 @@ var ModerationRejectionError = class extends Error {
 };
 
 // packages/plugin-sdk/src/runtime/providers/embedding-client.ts
-function codeForStatus(status) {
-  if (status === 401 || status === 403) return import_plugin_sdk6.PLUGIN_ERROR_CODES.AUTH;
-  if (status === 429) return import_plugin_sdk6.PLUGIN_ERROR_CODES.RATE_LIMIT;
-  if (status === 404) return import_plugin_sdk6.PLUGIN_ERROR_CODES.MODEL_NOT_FOUND;
-  return void 0;
-}
 function noAnswerReason(error) {
   if (!(error instanceof Error)) return String(error);
   const cause = error.cause;
   if (!cause || typeof cause !== "object") return error.message;
   const details = [cause.code, cause.message].filter((part) => typeof part === "string" && part !== "");
   return details.length > 0 ? `${error.message} (${details.join(": ")})` : error.message;
+}
+function errorInAnswer(error) {
+  const { message, code } = typeof error === "object" && error ? error : { message: error };
+  return {
+    reason: typeof message === "string" && message.trim() || "the service reported an error and gave no details",
+    status: /^\d{3}$/.test(String(code)) ? Number(code) : void 0
+  };
 }
 function retryAfterMs(response) {
   const header = response.headers.get("retry-after");
@@ -481,16 +482,27 @@ function createOpenAIStyleEmbeddingProvider(config) {
       log.error(`${providerName} ${what} failed`, { context, error: reason });
       throw pluginError(import_plugin_sdk6.PLUGIN_ERROR_CODES.NETWORK, `${providerName} ${what} failed: ${reason}`, { cause: error });
     }
+    const fail = (reason, status) => {
+      log.error(`${providerName} ${what} failed`, { context, status: response.status, reportedStatus: status, error: reason });
+      const message = `${providerName} ${what} failed: ${reason}`;
+      const code = status === void 0 ? void 0 : errorCodeForStatus(status);
+      if (!code) return new Error(message);
+      return pluginError(code, message, code === import_plugin_sdk6.PLUGIN_ERROR_CODES.RATE_LIMIT ? { retryAfterMs: retryAfterMs(response) } : {});
+    };
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
-      const reason = body.error?.message || response.statusText;
-      log.error(`${providerName} ${what} failed`, { context, status: response.status, error: reason });
-      const message = `${providerName} ${what} failed: ${reason}`;
-      const code = codeForStatus(response.status);
-      if (!code) throw new Error(message);
-      throw pluginError(code, message, code === import_plugin_sdk6.PLUGIN_ERROR_CODES.RATE_LIMIT ? { retryAfterMs: retryAfterMs(response) } : {});
+      throw fail(body.error?.message || response.statusText, response.status);
     }
-    return await response.json();
+    const answer = await response.json();
+    if (answer?.error) {
+      const { reason, status } = errorInAnswer(answer.error);
+      throw fail(reason, status);
+    }
+    if (!Array.isArray(answer?.data)) throw fail("the answer held no embeddings");
+    if (Array.isArray(input) && answer.data.length !== input.length) {
+      throw fail(`${input.length} texts were sent and ${answer.data.length} embeddings came back`);
+    }
+    return answer;
   }
   function result(embedding, model, answer) {
     assertFiniteEmbedding(embedding, providerName);
@@ -504,11 +516,11 @@ function createOpenAIStyleEmbeddingProvider(config) {
   const provider = {
     async generateEmbedding(text, model, apiKey, options) {
       const answer = await embed(text, model, apiKey, options, "embedding");
-      return result(answer.data?.[0]?.embedding, model, answer);
+      return result(answer.data[0]?.embedding, model, answer);
     },
     async generateBatchEmbeddings(texts, model, apiKey, options) {
       const answer = await embed(texts, model, apiKey, options, "batch embedding");
-      return (answer.data ?? []).map((item) => result(item.embedding, model, answer));
+      return answer.data.map((item) => result(item.embedding, model, answer));
     }
   };
   const listing = config.listModels;

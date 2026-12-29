@@ -210,7 +210,7 @@ describe('an HTTP error', () => {
 
     await expect(
       createOpenRouterEmbeddingProvider().generateEmbedding('hello', 'openai/text-embedding-3-small', KEY),
-    ).rejects.toThrow('No embedding returned from OpenRouter')
+    ).rejects.toThrow('OpenRouter embedding failed: odd')
     await expect(new OpenRouterImageProvider().getAvailableModels(KEY)).rejects.toThrow(
       'OpenRouter /models response had no data array',
     )

@@ -24,7 +24,7 @@ import type {
   TokenUsage,
   CacheUsage,
 } from '@quilltap/plugin-sdk';
-import { failureInAnswer } from './api-error';
+import { failureInAnswer, failureOfResponse } from './api-error';
 import { applyClaudeCacheBreakpoints } from './cache-breakpoints';
 import { OPENROUTER_API_BASE, listOpenRouterModels, openRouterHeaders } from './openrouter-api';
 import {
@@ -477,13 +477,13 @@ export class OpenRouterProvider implements TextProvider {
     }
 
     if (!response.ok) {
-      const errorText = await response.text();
+      const failure = await failureOfResponse(response);
       logger.error('OpenRouter API error', {
         context: 'OpenRouterProvider.sendViaChatCompletions',
         status: response.status,
-        error: errorText,
+        error: failure.message,
       });
-      throw new Error(`OpenRouter API error: ${response.status} - ${errorText}`);
+      throw failure;
     }
 
     const data = await response.json();
@@ -581,13 +581,13 @@ export class OpenRouterProvider implements TextProvider {
       );
 
       if (!response.ok) {
-        const errorText = await response.text();
+        const failure = await failureOfResponse(response);
         logger.error('OpenRouter API error', {
           context: 'OpenRouterProvider.streamViaChatCompletions',
           status: response.status,
-          error: errorText,
+          error: failure.message,
         });
-        throw new Error(`OpenRouter API error: ${response.status} - ${errorText}`);
+        throw failure;
       }
 
       const reader = response.body?.getReader();

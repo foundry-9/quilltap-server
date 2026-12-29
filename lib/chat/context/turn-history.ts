@@ -20,13 +20,27 @@ import {
   filterWhisperMessages,
   type MessageWithParticipant,
 } from './message-attribution'
+import { createServiceLogger } from '@/lib/logging/create-logger'
 import { selectRecentMessages, type SelectableMessage } from './message-selector'
 import { buildIdentityReinforcement } from './system-prompt-builder'
 import type { Character, ChatParticipantBase, Provider } from '@/lib/schemas/types'
 import type { ContextMessage } from '../context-manager'
 import type { SpeakerNames } from '@/lib/chat/speaker-name-book'
 
+const logger = createServiceLogger('TurnHistory')
+
 type HistoryRow = { role: string; content: string; id?: string; thoughtSignature?: string | null }
+
+/**
+ * A stored reply with no words: a silent tool step, a Courier turn nobody has
+ * answered, a reply edited down to nothing. It is never sent to a model, because
+ * a provider refuses a request that holds an empty assistant message, and so
+ * would refuse every later turn of the chat. An operator's row with no words is
+ * not one: its files are hung on it.
+ */
+export function isSilentReply(row: { role?: string; content?: string | null }): boolean {
+  return row.role?.toUpperCase() === 'ASSISTANT' && !row.content?.trim()
+}
 
 /** The cast of a multi-character chat, as history selection needs it. */
 export interface HistoryCast {
@@ -57,7 +71,8 @@ export interface TurnHistoryRowsInput {
 /**
  * Every history row that may ride this turn, oldest first, before packing:
  * from the responder's vantage in a multi-character chat, from the compression
- * window on, without rows the running summary absorbed. What packing sends is
+ * window on, without replies that have no words ({@link isSilentReply}) or rows
+ * the running summary absorbed. What packing sends is
  * always a suffix of this — which is what lets the scene note's room be
  * measured over these rows before the packing is done.
  */
@@ -109,9 +124,26 @@ export function packTurnHistory(rows: SelectableMessage[], input: PackTurnHistor
   return { messages: selected.messages, tokens: selected.tokenCount, truncated: selected.truncated }
 }
 
+/**
+ * The rows from the compression window on, without silent replies. In that
+ * order, because the window is an index into the rows as they are stored.
+ */
+function spokenFrom<T extends { role: string; content: string }>(rows: ReadonlyArray<T>, windowStart: number): T[] {
+  const inWindow = rows.slice(windowStart)
+  const spoken = inWindow.filter(row => !isSilentReply(row))
+  if (spoken.length < inWindow.length) {
+    logger.debug('Left replies with no words out of the history sent', {
+      silentReplies: inWindow.length - spoken.length,
+      rows: inWindow.length,
+      windowStart,
+    })
+  }
+  return spoken
+}
+
 /** A single-character chat's history: the rows as given, from the window on. */
 function ownHistory(existingMessages: ReadonlyArray<HistoryRow>, windowStart: number): SelectableMessage[] {
-  return existingMessages.slice(windowStart).map(msg => ({
+  return spokenFrom(existingMessages, windowStart).map(msg => ({
     role: msg.role,
     content: msg.content,
     id: msg.id,
@@ -139,7 +171,8 @@ export function seatHistory(cast: HistoryCast): MessageWithParticipant[] {
  */
 function castHistory(cast: HistoryCast, windowStart: number): SelectableMessage[] {
   const { respondingParticipant, speakerNames } = cast
-  return attributeMessagesForCharacter(seatHistory(cast).slice(windowStart), respondingParticipant.id, speakerNames)
+  // Before attribution, which makes another seat's reply a user message.
+  return attributeMessagesForCharacter(spokenFrom(seatHistory(cast), windowStart), respondingParticipant.id, speakerNames)
     .map(msg => ({
       role: msg.role,
       content: msg.content,

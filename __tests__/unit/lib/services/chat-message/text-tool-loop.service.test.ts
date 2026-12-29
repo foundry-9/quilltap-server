@@ -735,4 +735,43 @@ describe('text-tool-loop.service', () => {
       expect(opts.streaming.fullResponse).toBe('She looks it up.\n\nShe waits.')
     })
   })
+
+  // Too little of the call is there to be read as one, so nothing is reported;
+  // the scrap was saved as the character's last words (L330).
+  describe('a reply cut off before the object of a Simple JSON call began', () => {
+    const ended = (finish_reason: string | null) => ({ choices: [{ finish_reason }] })
+
+    /** The text passes of a Salon turn over a Simple JSON reply. */
+    async function saved(fullResponse: string, finishReason: string | null): Promise<string> {
+      const { runTurnTextToolPasses } = require('@/lib/services/chat-message/turn-tools.service') as typeof import('@/lib/services/chat-message/turn-tools.service')
+      const opts = makeBaseOpts({ streaming: makeStreaming({ fullResponse, rawResponse: ended(finishReason) }) })
+      await runTurnTextToolPasses({
+        ...opts, resolvedToolMode: 'simple-json', useTextBlockTools: true, actualTools: [], useNativeWebSearch: false,
+      } as any)
+      return opts.streaming.fullResponse
+    }
+
+    it.each(['<tool_ca', '<to', '<function_call', '<TOOL_CALL ', '<tool_call>', '<tool_call>\n'])(
+      'is saved without the scrap %j, and as it was written when it finished',
+      async (scrap) => {
+        await expect(saved(`She leans in. ${scrap}`, 'length')).resolves.toBe('She leans in.')
+        await expect(saved(`She leans in. ${scrap}`, 'stop')).resolves.toContain(scrap.trim())
+        await expect(saved(`She leans in. ${scrap}`, null)).resolves.toContain(scrap.trim())
+        expect(streamMessageCalls).toHaveLength(0)
+        expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each(['Is 3 <', 'Is a <t', 'He wrote <table', 'He wrote <b', 'Ring the <toll', 'A <tool of brass'])(
+      'keeps prose that only looks like one: %s',
+      async (text) => {
+        await expect(saved(text, 'length')).resolves.toBe(text)
+      },
+    )
+
+    it('loses the scrap from a continuation too', async () => {
+      nextStreamMessageChunks = [{ content: 'She waits. <tool_ca' }, { done: true, rawResponse: ended('length') }]
+      await expect(saved('She rolls. <tool_call>{"name":"rng","arguments":{"type":"d6"}}', 'stop')).resolves.toBe('She rolls.\n\nShe waits.')
+    })
+  })
 })

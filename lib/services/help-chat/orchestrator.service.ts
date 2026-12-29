@@ -67,6 +67,7 @@ import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
 import { currentTurnStopSignal, isCurrentTurnStopped, runWithTurnControl } from '@/lib/chat/turn-control'
 import { isCurrentRunStopped, runDetached, RunStoppedError } from '@/lib/process/stoppable-runs'
+import { loadSpeakerNames } from '@/lib/chat/speaker-names'
 import { replayStoredHistory } from '@/lib/services/console-engine/replayed-history'
 import { NO_HELP_PROFILE_MESSAGE, resolveHelpParticipantProfile } from './help-profile'
 
@@ -331,11 +332,15 @@ async function processHelpResponse(
 
   // The whole transcript, uncompressed, replayed as the consoles replay theirs:
   // an earlier turn's tool results as text, and no message without words.
+  // With several characters in the chat, from this one's seat.
   const messages = await repos.chats.getMessages(chatId)
+  const seat = chat.participants.length > 1
+    ? { participantId: participant.id, names: await loadSpeakerNames(chat) }
+    : undefined
 
   let conversationMessages: ThreadedMessage[] = [
     { role: 'system', content: systemPrompt },
-    ...replayStoredHistory(messages, connectionProfile).map(({ role, content }) => ({ role, content })),
+    ...replayStoredHistory(messages, connectionProfile, seat).map(({ role, content }) => ({ role, content })),
   ]
 
   // Effective tools: native tools only when supported and not in text-block mode

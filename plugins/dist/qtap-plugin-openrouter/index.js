@@ -59,12 +59,14 @@ function describe(error) {
   const upstream = textOf(error.metadata?.provider_name);
   return `${message} (${upstream ? `${upstream}: ` : ""}${raw})`;
 }
-function errorFromWire(wire) {
+function errorFromWire(wire, http) {
   const error = wire && typeof wire === "object" ? wire : { message: wire };
   const code = typeof error.code === "string" || typeof error.code === "number" ? String(error.code) : "";
-  const status = /^\d{3}$/.test(code) ? Number(code) : void 0;
+  const ownStatus = /^\d{3}$/.test(code) ? Number(code) : void 0;
+  const status = ownStatus ?? http?.status;
   const detail = describe(error);
-  const message = `OpenRouter API error: ${code ? `${code} - ` : ""}${detail}`;
+  const label = [ownStatus === void 0 ? http?.status : void 0, code].filter(Boolean).join(" ");
+  const message = `OpenRouter API error: ${label ? `${label} - ` : ""}${detail}`;
   const reasons = error.metadata?.reasons;
   if (Array.isArray(reasons) && reasons.length > 0) {
     return new import_runtime.ModerationRejectionError(message, status, reasons.map(String).join(", "), PLUGIN_NAME);
@@ -82,13 +84,17 @@ function errorFromWire(wire) {
   if (rejection instanceof Error) return rejection;
   if (status !== void 0) {
     const known = status === 408 || status >= 500 ? import_plugin_sdk.PLUGIN_ERROR_CODES.NETWORK : (0, import_runtime.errorCodeForStatus)(status);
-    return known ? (0, import_runtime.pluginError)(known, message) : new Error(message);
+    if (!known) return new Error(message);
+    return (0, import_runtime.pluginError)(known, message, known === import_plugin_sdk.PLUGIN_ERROR_CODES.RATE_LIMIT ? { retryAfterMs: http?.retryAfterMs } : {});
   }
   if (RATE_LIMIT_CODES.has(code)) return (0, import_runtime.pluginError)(import_plugin_sdk.PLUGIN_ERROR_CODES.RATE_LIMIT, message);
   if (UPSTREAM_FAULT_CODES.has(code) || !code && !textOf(error.message)) {
     return (0, import_runtime.pluginError)(import_plugin_sdk.PLUGIN_ERROR_CODES.NETWORK, message);
   }
   return new Error(message);
+}
+function isRefusal(failure) {
+  return failure.code === import_plugin_sdk.PLUGIN_ERROR_CODES.MODERATION_REJECTED;
 }
 function failureInAnswer(answer, context) {
   if (!answer || typeof answer !== "object") return null;
@@ -101,6 +107,25 @@ function failureInAnswer(answer, context) {
     context,
     code: failure.code,
     finishReason: choice?.finish_reason
+  });
+  return failure;
+}
+async function failureOfResponse(response) {
+  const body = await response.text();
+  let wire;
+  try {
+    wire = JSON.parse(body)?.error;
+  } catch {
+  }
+  const failure = errorFromWire(wire || body, {
+    status: response.status,
+    retryAfterMs: (0, import_runtime.retryAfterMsFrom)(response.headers)
+  });
+  logger.debug("Read an OpenRouter HTTP error", {
+    context: "failureOfResponse",
+    status: response.status,
+    code: failure.code,
+    hadErrorObject: !!wire
   });
   return failure;
 }
@@ -510,13 +535,13 @@ var OpenRouterProvider = class {
       throw error;
     }
     if (!response.ok) {
-      const errorText = await response.text();
+      const failure2 = await failureOfResponse(response);
       logger3.error("OpenRouter API error", {
         context: "OpenRouterProvider.sendViaChatCompletions",
         status: response.status,
-        error: errorText
+        error: failure2.message
       });
-      throw new Error(`OpenRouter API error: ${response.status} - ${errorText}`);
+      throw failure2;
     }
     const data = await response.json();
     const failure = failureInAnswer(data, "OpenRouterProvider.sendViaChatCompletions");
@@ -588,13 +613,13 @@ var OpenRouterProvider = class {
         })
       );
       if (!response.ok) {
-        const errorText = await response.text();
+        const failure = await failureOfResponse(response);
         logger3.error("OpenRouter API error", {
           context: "OpenRouterProvider.streamViaChatCompletions",
           status: response.status,
-          error: errorText
+          error: failure.message
         });
-        throw new Error(`OpenRouter API error: ${response.status} - ${errorText}`);
+        throw failure;
       }
       const reader = response.body?.getReader();
       if (!reader) {
@@ -831,23 +856,6 @@ function createOpenRouterEmbeddingProvider() {
 // plugins/dist/qtap-plugin-openrouter/image-provider.ts
 var import_runtime6 = require("@quilltap/plugin-sdk/runtime");
 var logger5 = (0, import_runtime6.createPluginLogger)("qtap-plugin-openrouter");
-function isOpenRouterRefusalBody(body) {
-  const lowered = body.toLowerCase();
-  return REFUSAL_PATTERNS.some((p) => lowered.includes(p));
-}
-function httpError(status, body) {
-  const message = `OpenRouter API error: ${status} - ${body}`;
-  const rejection = (0, import_runtime6.toModerationRejection)(
-    { message, status },
-    {
-      pluginName: "qtap-plugin-openrouter",
-      providerName: "OpenRouter",
-      phrases: REFUSAL_PATTERNS,
-      defaultReason: "content refusal"
-    }
-  );
-  return rejection instanceof Error ? rejection : new Error(message);
-}
 var FALLBACK_IMAGE_MODELS = [
   "google/gemini-2.5-flash-preview-native-image",
   "google/gemini-3-pro-image-preview",
@@ -941,35 +949,35 @@ Use a ${params.style} artistic style.`;
     try {
       let response = await post(body);
       if (!response.ok) {
-        const errorText = await response.text();
+        const failure2 = await failureOfResponse(response);
         const firstStatus = response.status;
-        const mayBeImageOnly = known === void 0 && modalities.length === 2 && response.status >= 400 && response.status < 500 && response.status !== 401 && response.status !== 429 && !isOpenRouterRefusalBody(errorText);
+        const mayBeImageOnly = known === void 0 && modalities.length === 2 && response.status >= 400 && response.status < 500 && response.status !== 401 && response.status !== 429 && !isRefusal(failure2);
         if (!mayBeImageOnly) {
           logger5.error("OpenRouter image generation API error", {
             context: "OpenRouterImageProvider.generateImage",
             status: response.status,
-            error: errorText,
+            error: failure2.message,
             model,
             modalities
           });
-          throw httpError(response.status, errorText);
+          throw failure2;
         }
         logger5.debug("Retrying OpenRouter image generation with image output only", {
           context: "OpenRouterImageProvider.generateImage",
           model,
           firstStatus,
-          firstError: errorText
+          firstError: failure2.message
         });
         response = await post({ ...body, modalities: ["image"] });
         if (!response.ok) {
-          const retryText = await response.text();
+          const retryFailure = await failureOfResponse(response);
           logger5.error("OpenRouter image generation API error (image output only)", {
             context: "OpenRouterImageProvider.generateImage",
             status: response.status,
-            error: retryText,
+            error: retryFailure.message,
             model
           });
-          throw isOpenRouterRefusalBody(retryText) ? httpError(response.status, retryText) : httpError(firstStatus, errorText);
+          throw isRefusal(retryFailure) ? retryFailure : failure2;
         }
         outputsByModel.set(model, ["image"]);
         logger5.debug("Remembered OpenRouter model as image-only", {

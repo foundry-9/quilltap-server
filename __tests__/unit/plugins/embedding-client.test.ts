@@ -164,6 +164,55 @@ describe('refusals carry the contract’s codes and the provider’s message', (
   });
 });
 
+describe('an answer of 200 that holds no usable vectors is a failure (refactor 5.1, S12.P39)', () => {
+  type Failure = Error & { code?: string; retryAfterMs?: number };
+  const failureOf = (call: Promise<unknown>) => call.then(() => undefined, (e: unknown) => e as Failure);
+  const single = () => failureOf(client().generateEmbedding('x', 'm', 'k'));
+  const batch = (texts = ['x', 'y']) => failureOf(client().generateBatchEmbeddings!(texts, 'm', 'k'));
+
+  it.each<[string, unknown, string | undefined, string]>([
+    ['a rate limit', { code: 429, message: 'Rate limited' }, PLUGIN_ERROR_CODES.RATE_LIMIT, 'Rate limited'],
+    ['a status sent as text', { code: '401', message: 'No such key' }, PLUGIN_ERROR_CODES.AUTH, 'No such key'],
+    ['a code in words', { code: 'server_error', message: 'Upstream fell over' }, undefined, 'Upstream fell over'],
+    ['an error that is only text', 'Upstream fell over', undefined, 'Upstream fell over'],
+    ['an error with no words', { code: 500 }, undefined, 'the service reported an error and gave no details'],
+  ])('%s in the body: thrown with its words and its code', async (_what, error, code, words) => {
+    answer = () => json(200, { error });
+    const one = await single();
+    expect(one?.message).toBe(`Acme embedding failed: ${words}`);
+    expect(one?.code).toBe(code);
+    const many = await batch();
+    expect(many?.message).toBe(`Acme batch embedding failed: ${words}`);
+    expect(many?.code).toBe(code);
+  });
+
+  it('reads Retry-After beside such a rate limit', async () => {
+    answer = () => json(200, { error: { code: 429, message: 'Rate limited' } }, { 'retry-after': '7' });
+    expect((await batch())?.retryAfterMs).toBe(7000);
+  });
+
+  it.each<[string, unknown]>([['an empty object', {}], ['null', null], ['data that is no list', { data: 'none' }]])(
+    '%s: says that the answer held no embeddings',
+    async (_what, body) => {
+      answer = () => json(200, body);
+      expect((await single())?.message).toBe('Acme embedding failed: the answer held no embeddings');
+      expect((await batch())?.message).toBe('Acme batch embedding failed: the answer held no embeddings');
+    },
+  );
+
+  it.each([[1], [3]])('refuses a batch of two answered with %i vectors, which would be filed under the wrong texts', async (count) => {
+    answer = () => json(200, { data: Array.from({ length: count }, () => ({ embedding: [1, 2] })) });
+    expect((await batch())?.message).toBe(`Acme batch embedding failed: 2 texts were sent and ${count} embeddings came back`);
+  });
+
+  it('takes a null error for no error, and an empty batch for an empty answer', async () => {
+    answer = () => json(200, { error: null, data: [{ embedding: [1, 2] }] });
+    await expect(client().generateEmbedding('x', 'm', 'k')).resolves.toMatchObject({ embedding: [1, 2] });
+    answer = () => json(200, { data: [] });
+    await expect(client().generateBatchEmbeddings!([], 'm', 'k')).resolves.toEqual([]);
+  });
+});
+
 describe('model listing', () => {
   it('has no listing unless given one', () => {
     expect(client().getAvailableModels).toBeUndefined();

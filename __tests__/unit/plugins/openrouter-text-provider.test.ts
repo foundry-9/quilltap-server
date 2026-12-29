@@ -710,3 +710,107 @@ describe('OpenRouterProvider: an error in a 200 answer is an error', () => {
     expect(await sent({ error: null, choices: [{ message: { content: 'Whole.' }, finish_reason: 'stop' }] })).toBeUndefined()
   })
 })
+
+// ---------------------------------------------------------------------------
+// An HTTP error status
+// ---------------------------------------------------------------------------
+
+describe('OpenRouterProvider: an HTTP error status is read like an error in the answer (S12.P39)', () => {
+  const provider = new OpenRouterProvider()
+  const originalFetch = global.fetch
+  const params = { model: 'openai/gpt-4o', messages: [{ role: 'user', content: 'hi' }] } as unknown as LLMParams
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  type Failure = Error & { code?: string; statusCode?: number; retryAfterMs?: number }
+
+  /** What the non-streaming call and the stream each throw. */
+  async function failures(status: number, body: unknown, headers: Record<string, string> = {}): Promise<Failure[]> {
+    const text = typeof body === 'string' ? body : JSON.stringify(body)
+    global.fetch = jest.fn(async () => new Response(text, { status, headers })) as unknown as typeof fetch
+    const answered = await provider.sendMessage(params, 'sk-test').then(() => undefined, (error) => error)
+    let streamed: unknown
+    try {
+      for await (const _chunk of provider.streamMessage(params, 'sk-test')) { /* nothing is expected */ }
+    } catch (error) {
+      streamed = error
+    }
+    return [answered, streamed] as Failure[]
+  }
+
+  it("a prompt OpenRouter's own moderation blocked reaches the Concierge, and is not quoted", async () => {
+    const logged: unknown[] = []
+    for (const level of ['debug', 'info', 'warn', 'error'] as const) {
+      jest.spyOn(console, level).mockImplementation((...args: unknown[]) => { logged.push(...args) })
+    }
+    for (const code of [403, undefined]) {
+      const error = {
+        ...(code ? { code } : {}),
+        message: 'Your chosen model requires review and your input was flagged',
+        metadata: { reasons: ['violence'], flagged_input: 'a private line', provider_name: 'OpenAI' },
+      }
+      for (const failure of await failures(403, { error })) {
+        expect(failure.code).toBe('MODERATION_REJECTED')
+        expect(failure.statusCode).toBe(403)
+        expect(classifyFallbackTrigger(failure)).toBe('moderation-refusal')
+        expect(failure.message).toBe(
+          'OpenRouter API error: 403 - Your chosen model requires review and your input was flagged',
+        )
+      }
+    }
+    jest.restoreAllMocks()
+    expect(logged.join('\n')).toContain('OpenRouter API error')
+    expect(logged.join('\n')).not.toContain('a private line')
+  })
+
+  it.each<[string, number, unknown, string | undefined, string | null]>([
+    ['a plain 403', 403, { error: { code: 403, message: 'Key limit reached' } }, 'AUTH', 'auth'],
+    ['a 401 whose body gives no code', 401, { error: { message: 'User not found' } }, 'AUTH', 'auth'],
+    ['a 502', 502, { error: { code: 502, message: 'Provider returned error' } }, 'NETWORK', 'network'],
+    ['a 503 that is a page', 503, '<html>Service down</html>', 'NETWORK', 'network'],
+    ['a 500 with nothing in it', 500, '', 'NETWORK', 'network'],
+    ['an empty account', 402, { error: { code: 402, message: 'Insufficient credits' } }, undefined, 'rate-limit'],
+    ['a malformed request', 400, { error: { code: 400, message: 'Bad field' } }, undefined, null],
+  ])('%s keeps its status and its kind', async (_what, status, body, code, trigger) => {
+    for (const failure of await failures(status, body)) {
+      expect(failure).toBeInstanceOf(Error)
+      expect(failure.code).toBe(code)
+      expect(classifyFallbackTrigger(failure)).toBe(trigger)
+      expect(failure.message.startsWith(`OpenRouter API error: ${status} - `)).toBe(true)
+    }
+  })
+
+  it('keeps the status beside a code in words', async () => {
+    for (const failure of await failures(400, { error: { code: 'context_length_exceeded', message: 'Too much' } })) {
+      expect(failure.message).toBe('OpenRouter API error: 400 context_length_exceeded - Too much')
+      expect(isTokenLimitError(failure)).toBe(true)
+    }
+    for (const failure of await failures(401, { error: { code: 'invalid_api_key', message: 'No' } })) {
+      expect(failure.code).toBe('AUTH')
+    }
+  })
+
+  it('keeps the words of a body that is not JSON', async () => {
+    for (const failure of await failures(503, 'upstream connect error')) {
+      expect(failure.message).toBe('OpenRouter API error: 503 - upstream connect error')
+    }
+  })
+
+  it('a rate limit says how long to wait', async () => {
+    for (const failure of await failures(429, { error: { code: 429, message: 'Slow down' } }, { 'retry-after': '7' })) {
+      expect(failure.code).toBe('RATE_LIMIT')
+      expect(failure.retryAfterMs).toBe(7000)
+    }
+  })
+
+  it('a prompt that is too long still reaches the too-long recovery', async () => {
+    const error = {
+      code: 400,
+      message: 'Provider returned error',
+      metadata: { raw: "This model's maximum context length is 8192 tokens" },
+    }
+    for (const failure of await failures(400, { error })) expect(isTokenLimitError(failure)).toBe(true)
+  })
+})

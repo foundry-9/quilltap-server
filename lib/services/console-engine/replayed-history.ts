@@ -11,8 +11,12 @@
  * @module lib/services/console-engine/replayed-history
  */
 
+import { attributeMessagesForCharacter } from '@/lib/chat/context/message-attribution'
+import { isSilentReply } from '@/lib/chat/context/turn-history'
+import type { SpeakerNames } from '@/lib/chat/speaker-name-book'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { resolveToolResultVerbatimTurns } from '@/lib/llm/connection-profile-utils'
+import { buildNamePrefixedContent } from '@/lib/llm/message-formatter'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import { buildConversationMessages } from '@/lib/services/chat-message/context-builder.service'
 
@@ -26,28 +30,51 @@ export interface ReplayedMessage {
   id?: string
 }
 
+/** Whose turn it is, in a chat where several characters answer. */
+export interface ReplayingSeat {
+  participantId: string
+  /** Every seat's names by time (`loadSpeakerNames`). */
+  names: SpeakerNames
+}
+
 /**
  * The stored rows of a conversation, as messages for a model. Built by the
  * Salon's own `buildConversationMessages`: each stored tool result becomes a
  * `[Tool Result: …]` user message, shortened to a note once it is older than
  * the profile's `toolResultVerbatimTurns`. An assistant row with no text is
  * left out; it is kept in the transcript for the tool cards only.
+ *
+ * With one voice in the chat every assistant row is the model's own. With more,
+ * pass the answering `seat`: only its rows are, and another character's become
+ * user messages that begin with that character's name, by the Salon's own
+ * attribution. Otherwise the model takes them for its own words, and a request
+ * that ends with one is refused by some models.
  */
 export function replayStoredHistory(
   rows: Parameters<typeof buildConversationMessages>[0],
   connectionProfile: Pick<ConnectionProfile, 'toolResultVerbatimTurns'>,
+  seat?: ReplayingSeat,
 ): ReplayedMessage[] {
-  const { conversationMessages } = buildConversationMessages(
+  const { conversationMessages, messagesWithParticipants } = buildConversationMessages(
     rows,
-    false,
+    seat !== undefined,
     resolveToolResultVerbatimTurns(connectionProfile),
   )
-  const spoken = conversationMessages.filter((m) => m.role !== 'ASSISTANT' || !!m.content?.trim())
+  const spoken = (messagesWithParticipants ?? conversationMessages).filter((m) => !isSilentReply(m))
   logger.debug('Stored history replayed for a model', {
     rows: rows.length,
     sent: spoken.length,
     silentAssistantRows: conversationMessages.length - spoken.length,
+    seat: seat?.participantId,
   })
+  if (seat) {
+    return attributeMessagesForCharacter(spoken, seat.participantId, seat.names).map((m) => {
+      if (m.role === 'assistant') return { role: 'assistant', content: m.content, id: m.id }
+      // A seat whose character cannot be read still has to be told from the operator.
+      const name = m.name ?? (m.participantId ? 'Character' : undefined)
+      return { role: 'user', content: name ? buildNamePrefixedContent(name, m.content) : m.content, id: m.id }
+    })
+  }
   return spoken.map((m) => ({
     role: m.role === 'ASSISTANT' ? 'assistant' : 'user',
     content: m.content,

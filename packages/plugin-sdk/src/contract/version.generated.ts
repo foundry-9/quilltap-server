@@ -7,4 +7,4 @@
  */
 
 /** The version of `@quilltap/plugin-sdk`. */
-export const SDK_VERSION = '1.2.2';
+export const SDK_VERSION = '1.2.3';

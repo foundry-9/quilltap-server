@@ -10,10 +10,8 @@ import { extractFinishReason, isTruncatedFinishReason } from '@/lib/llm/extract-
 import { toOpenAIImageModerationError } from '@/plugins/dist/qtap-plugin-openai/image-provider'
 import { toGrokImageModerationError } from '@/plugins/dist/qtap-plugin-grok/image-provider'
 import { toZaiImageModerationError } from '@/plugins/dist/qtap-plugin-z-ai/image-provider'
-import {
-  OpenRouterImageProvider,
-  isOpenRouterRefusalBody,
-} from '@/plugins/dist/qtap-plugin-openrouter/image-provider'
+import { failureOfResponse, isRefusal } from '@/plugins/dist/qtap-plugin-openrouter/api-error'
+import { OpenRouterImageProvider } from '@/plugins/dist/qtap-plugin-openrouter/image-provider'
 import { OpenRouterProvider } from '@/plugins/dist/qtap-plugin-openrouter/provider'
 import { GoogleImagenProvider } from '@/plugins/dist/qtap-plugin-google/image-provider'
 import { OpenAIProvider } from '@/plugins/dist/qtap-plugin-openai/provider'
@@ -90,9 +88,10 @@ describe('Z.AI image refusals', () => {
 })
 
 describe('OpenRouter image refusals', () => {
-  it('recognises a refusal body, and not a generic one', () => {
-    expect(isOpenRouterRefusalBody('{"error":{"message":"Request blocked by safety filters"}}')).toBe(true)
-    expect(isOpenRouterRefusalBody('{"error":{"message":"Please try a different prompt"}}')).toBe(false)
+  it('recognises a refusal body, and not a generic one', async () => {
+    const refused = async (message: string) => isRefusal(await failureOfResponse(jsonResponse(400, { error: { message } })))
+    await expect(refused('Request blocked by safety filters')).resolves.toBe(true)
+    await expect(refused('Please try a different prompt')).resolves.toBe(false)
   })
 
   it('reads a model that answered in words as a refusal', async () => {

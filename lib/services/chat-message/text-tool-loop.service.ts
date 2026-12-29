@@ -72,7 +72,8 @@ export interface TextToolStrategy {
   /** The call a cut-off reply was still writing, for a protocol whose text shows
    * one. Asked only about a reply that was cut off. */
   parseUnfinished?: (response: string) => ParsedTextToolCall[]
-  /** Removes that call from the reply; {@link strip} takes out the whole ones. */
+  /** Removes that call, or what little there is of one, from the reply;
+   * {@link strip} takes out the whole ones. */
   stripUnfinished?: (response: string) => string
   /** Formats a single tool result for inclusion in the continuation slate as
    * a synthetic `user`-role message. Each strategy frames results in the
@@ -164,7 +165,22 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
   if (!streaming.fullResponse) return
   const provider = streaming.effectiveProfile.provider
   const first = readTextCalls(strategy, streaming.fullResponse, streaming.rawResponse, provider)
-  if (!first.found) return
+  if (!first.found) {
+    // Too little of a call may be there to be one, such as half its opening tag.
+    // It is still no part of the reply.
+    const kept = first.cutOff && strategy.stripUnfinished
+      ? strategy.stripUnfinished(streaming.fullResponse)
+      : streaming.fullResponse
+    if (kept !== streaming.fullResponse) {
+      logger.debug('Took the start of a tool call out of a cut-off reply', {
+        chatId,
+        strategy: strategy.name,
+        removed: streaming.fullResponse.length - kept.length,
+      })
+      streaming.fullResponse = kept
+    }
+    return
+  }
 
   // Raw (un-stripped) response from each stream pass — the primary stream
   // first, then each continuation. Stripped and joined at the end into the

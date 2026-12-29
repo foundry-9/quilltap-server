@@ -391,15 +391,30 @@ export function stripSimpleJsonMarkers(response: string): string {
 
 const ANY_OPENING_TAG = new RegExp(`<(?:${OPENING_TAG_ALIASES.join('|')})\\s*>`, 'i')
 
+/** The fewest letters of a tag's name that count as one begun, so that `<` and `<t` stay prose. */
+const MIN_BEGUN_TAG_LETTERS = 2
+
+/** The text without an opening or closing tag that it ends inside of (`<tool_ca`). */
+function withoutBegunTag(text: string): string {
+  const begun = /<\/?([a-z_]+)(\s*)$/i.exec(text)
+  if (!begun || begun[1].length < MIN_BEGUN_TAG_LETTERS) return text
+  const name = begun[1].toLowerCase()
+  // White space can follow only a whole name.
+  const isTag = OPENING_TAG_ALIASES.some((tag) => (begun[2] ? tag === name : tag.startsWith(name)))
+  return isTag ? text.slice(0, begun.index).trimEnd() : text
+}
+
 /**
  * A cut-off reply without its calls, the one it was still writing included:
  * once the whole calls are out, everything from the first opening tag that is
  * left. What follows such a tag may be half a call in any shape, so it is not
- * inspected. Ask only about a reply that was cut off, as for a text block.
+ * inspected. A tag that is itself cut goes too. Ask only about a reply that was
+ * cut off, as for a text block.
  */
 export function stripUnfinishedSimpleJson(response: string): string {
-  if (!ANY_OPENING_TAG.test(response)) return response
-  const stripped = stripSimpleJsonMarkers(response)
+  const text = withoutBegunTag(response)
+  if (!ANY_OPENING_TAG.test(text)) return text
+  const stripped = stripSimpleJsonMarkers(text)
   const open = stripped.search(ANY_OPENING_TAG)
   return open === -1 ? stripped : stripped.slice(0, open).trimEnd()
 }

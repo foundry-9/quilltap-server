@@ -6,6 +6,7 @@ import {
   parseSimpleJsonCalls,
   convertSimpleJsonToToolCallRequest,
   stripSimpleJsonMarkers,
+  stripUnfinishedSimpleJson,
   hasSimpleJsonMarkers,
   mapSimpleJsonToolName,
   escapeXmlAttribute,
@@ -395,5 +396,35 @@ describe('escapeXmlAttribute', () => {
 describe('SIMPLE_JSON_STOP_SEQUENCES', () => {
   it('exports the canonical stop sequence', () => {
     expect(SIMPLE_JSON_STOP_SEQUENCES).toEqual(['</tool_call>'])
+  })
+})
+
+describe('stripUnfinishedSimpleJson, asked about a cut-off reply', () => {
+  it.each([
+    ['a tag cut short', 'She nods. <tool_ca'],
+    ['a tag with nothing after it', 'She nods. <tool_call>'],
+    ['half an object', 'She nods. <tool_call>{"name":"whisper","arguments":{"message":"Meet me'],
+    ['a whole call and a second tag cut short', 'She nods. <tool_call>{"name":"rng","arguments":{}}</tool_call> <tool'],
+    ['a whole call whose closing tag was cut short', 'She nods. <tool_call>{"name":"rng","arguments":{}}</tool_ca'],
+  ])('takes out %s', (_label, response) => {
+    expect(stripUnfinishedSimpleJson(response)).toBe('She nods.')
+  })
+
+  it.each(['', 'She nods.', 'Is 3 < 4', 'Is a <', 'He wrote <code'])('leaves %j as it is', (response) => {
+    expect(stripUnfinishedSimpleJson(response)).toBe(response)
+  })
+
+  it.each([
+    ['a code fence', 'She nods. <tool_call>\n```json\n'],
+    ['the start of an array', 'She nods. <tool_call>['],
+    ['half an object in an array', 'She nods. <tool_call>[{"name":"whisper","arguments":{"message":"Meet me'],
+    ['half an object in a code fence', 'She nods. <tool_call>```json\n{"name":"whisper","arguments":{"message":"Meet me'],
+  ])('takes out a tag followed by %s', (_label, response) => {
+    expect(stripUnfinishedSimpleJson(response)).toBe('She nods.')
+  })
+
+  // The words may be half a call in a shape no tier reads (S12.P38).
+  it('takes out whatever follows a whole tag', () => {
+    expect(stripUnfinishedSimpleJson('She nods. <tool_call>whisper: Meet me at the')).toBe('She nods.')
   })
 })

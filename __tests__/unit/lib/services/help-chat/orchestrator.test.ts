@@ -37,7 +37,13 @@ jest.mock('@/lib/plugins/provider-validation', () => ({
 }))
 
 jest.mock('@/lib/llm/message-formatter', () => ({
+  ...jest.requireActual('@/lib/llm/message-formatter'),
   stripCharacterNamePrefix: jest.fn((text: string) => text),
+}))
+
+jest.mock('@/lib/chat/speaker-names', () => ({
+  ...jest.requireActual('@/lib/chat/speaker-names'),
+  loadSpeakerNames: jest.fn(async () => new Map([['p1', 'Harriet'], ['p2', 'Ottoline']])),
 }))
 
 // streamMessage is an async generator — yield one chunk then return
@@ -728,6 +734,66 @@ describe('handleHelpChatMessage', () => {
       const { messages } = mockStreamMessage.mock.calls[3][0] as { messages: Array<Record<string, unknown>> }
       expect(messages.at(-1)!.content).toContain('You have already called the same tool')
       expect(messages.filter((sent) => !String(sent.content ?? '').trim() && !sent.toolCalls)).toEqual([])
+    })
+  })
+
+  // ─── 11b: Two characters in one chat ────────────────────────────────────────
+
+  describe('two help characters in one chat (S12.P39)', () => {
+    type Sent = Array<{ role: string; content: string }>
+
+    /** Asks the questions in turn; the messages of each request, in the order sent. */
+    async function askBoth(questions: string[], replies: string[]): Promise<Sent[]> {
+      const [first] = makeHelpChat().participants
+      repos.chats.findById.mockResolvedValue(makeHelpChat({
+        participants: [first, { ...first, id: 'p2', characterId: 'char-2', displayOrder: 1 }],
+      }))
+      repos.characters.findById.mockImplementation(async (id: string) =>
+        id === 'char-2' ? { ...baseCharacter, id, name: 'Ottoline' } : baseCharacter)
+      const stored: unknown[] = []
+      repos.chats.addMessage.mockImplementation(async (_chatId: string, message: unknown) => { stored.push(message) })
+      repos.chats.getMessages.mockImplementation(async () => [...stored])
+
+      const sent: Sent[] = []
+      for (const reply of replies) {
+        mockStreamMessage.mockImplementationOnce(((options: { messages: Sent }) => {
+          sent.push(options.messages.map(({ role, content }) => ({ role, content })))
+          return (async function* () { yield { content: reply, rawResponse: { choices: [{ finish_reason: 'stop' }] } } })()
+        }) as never)
+      }
+      for (const content of questions) {
+        await drainStream(await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', { content }))
+      }
+      return sent
+    }
+
+    it("sends the second one the first one's answer as a user message under her name", async () => {
+      const [first, second] = await askBoth(['Where are the themes?'], ['Under Appearance.', 'As she says.'])
+      expect(first.slice(1)).toEqual([{ role: 'user', content: 'Where are the themes?' }])
+      expect(second.slice(1)).toEqual([
+        { role: 'user', content: 'Where are the themes?' },
+        { role: 'user', content: '[Harriet] Under Appearance.' },
+      ])
+    })
+
+    it('keeps the own earlier answers of each as assistant messages on a second question', async () => {
+      const sent = await askBoth(
+        ['Where are the themes?', 'And the fonts?'],
+        ['Under Appearance.', 'As she says.', 'There too.', 'Quite.'],
+      )
+      expect(sent[2].slice(1)).toEqual([
+        { role: 'user', content: 'Where are the themes?' },
+        { role: 'assistant', content: 'Under Appearance.' },
+        { role: 'user', content: '[Ottoline] As she says.' },
+        { role: 'user', content: 'And the fonts?' },
+      ])
+      expect(sent[3].slice(1)).toEqual([
+        { role: 'user', content: 'Where are the themes?' },
+        { role: 'user', content: '[Harriet] Under Appearance.' },
+        { role: 'assistant', content: 'As she says.' },
+        { role: 'user', content: 'And the fonts?' },
+        { role: 'user', content: '[Harriet] There too.' },
+      ])
     })
   })
 

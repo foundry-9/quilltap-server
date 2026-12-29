@@ -37,7 +37,7 @@
         "hasSignal": true
       }
     ],
-    "error": "OpenRouter API error: 429 - {\"error\":{\"message\":\"Rate limit exceeded\",\"code\":429}}",
+    "error": "OpenRouter API error: 429 - Rate limit exceeded",
     "chunks": []
   },
   "send": {

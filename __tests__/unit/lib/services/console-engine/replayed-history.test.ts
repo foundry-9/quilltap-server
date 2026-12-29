@@ -32,6 +32,26 @@ describe('replayStoredHistory', () => {
     ])
   })
 
+  it("reads a chat of several characters from one seat: the others' rows are user messages under their names", () => {
+    const by = (participantId: string, id: string, role: string, content: string) => ({ ...row(id, role, content), participantId })
+    const rows = [
+      row('u1', 'USER', 'Who trims the lamps?'),
+      by('p1', 'a1', 'ASSISTANT', ''),
+      toolRow('t1', 'Percival does.'),
+      by('p1', 'a2', 'ASSISTANT', 'Percival.'),
+      by('p2', 'a3', 'ASSISTANT', 'As she says.'),
+      by('p-gone', 'a4', 'ASSISTANT', 'I once did.'),
+    ]
+    const names = new Map([['p1', 'Harriet'], ['p2', 'Ottoline']])
+    expect(replayStoredHistory(rows, { toolResultVerbatimTurns: 0 }, { participantId: 'p2', names })).toEqual([
+      { role: 'user', content: 'Who trims the lamps?', id: 'u1' },
+      { role: 'user', content: '[Tool Result: help_search]\nPercival does.', id: 't1' },
+      { role: 'user', content: '[Harriet] Percival.', id: 'a2' },
+      { role: 'assistant', content: 'As she says.', id: 'a3' },
+      { role: 'user', content: '[Character] I once did.', id: 'a4' },
+    ])
+  })
+
   it('leaves out events, system rows and a tool row that cannot be read', () => {
     const rows = [{ type: 'context-summary', id: 'e1' }, row('s1', 'SYSTEM', 'Hush.'), row('t1', 'TOOL', 'not JSON')]
     expect(replayStoredHistory(rows, { toolResultVerbatimTurns: 0 })).toEqual([])

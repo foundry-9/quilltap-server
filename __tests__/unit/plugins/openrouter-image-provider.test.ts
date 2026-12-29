@@ -317,6 +317,24 @@ describe('OpenRouterImageProvider', () => {
     }
   })
 
+  it.each([
+    ['the first answer', [403]],
+    ['the answer to the retry', [400, 403]],
+  ])("takes a prompt OpenRouter's own moderation blocked for a refusal, in %s, and does not quote it (S12.P39)", async (_what, statuses) => {
+    const moderated = {
+      error: { code: 403, message: 'Your input was flagged', metadata: { reasons: ['violence'], flagged_input: 'a private line' } },
+    }
+    for (const status of statuses) {
+      const body = status === 403 ? moderated : { error: { code: status, message: 'Unsupported modality' } }
+      fetchMock.mockResolvedValueOnce({ ok: false, status, text: async () => JSON.stringify(body) })
+    }
+    await expect(provider.generateImage({ prompt: 'a brass kettle', model: 'vendor/unknown' }, apiKey)).rejects.toMatchObject({
+      code: 'MODERATION_REJECTED',
+      message: 'OpenRouter API error: 403 - Your input was flagged',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(statuses.length)
+  })
+
   it('returns the built-in model list when no API key is provided', async () => {
     const models = await provider.getAvailableModels()
 

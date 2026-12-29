@@ -98,6 +98,43 @@ describe('turnHistoryRows', () => {
   })
 })
 
+// A provider refuses a request that holds an empty assistant message, so one
+// silent reply in a chat failed every later turn (refactor 5.1, S12.P39).
+describe('turnHistoryRows and a reply with no words', () => {
+  const said: Array<[string, string, string]> = [
+    ['m1', 'USER', 'Is the lamp lit?'],
+    ['m2', 'ASSISTANT', ''],
+    ['m3', 'USER', ''],
+    ['m4', 'ASSISTANT', 'It is.'],
+    ['m5', 'USER', 'And the other?'],
+    ['m6', 'ASSISTANT', ' \n '],
+    ['m7', 'ASSISTANT', 'Not yet.'],
+  ]
+  const rows = said.map(([id, role, content]) => ({ id, role, content }))
+  const silentCast: HistoryCast = {
+    ...cast,
+    messagesWithParticipants: rows.map(m => ({
+      ...m,
+      participantId: m.role === 'USER' ? charlieSeat.id : fridaySeat.id,
+      createdAt: timestamp,
+    })),
+  }
+  // The same rows as the other character reads them: her replies are its user messages.
+  const otherSeat = seat('p-percival', 'char-percival', 'llm')
+  const listening: HistoryCast = { ...silentCast, respondingParticipant: otherSeat }
+
+  it.each([['one character', undefined], ['her own seat', silentCast], ['another seat', listening]])(
+    'leaves it out, and keeps every other row in order: %s',
+    (_what, seats) => {
+      const input = { ...base, existingMessages: rows, cast: seats }
+      // m3 is the operator's: its picture is hung on it.
+      expect(turnHistoryRows(input).map(m => m.id)).toEqual(['m1', 'm3', 'm4', 'm5', 'm7'])
+      // The window counts the rows as stored.
+      expect(turnHistoryRows({ ...input, windowStart: 3 }).map(m => m.id)).toEqual(['m4', 'm5', 'm7'])
+    },
+  )
+})
+
 // #959: the help said an absent character sees a different history. Only the
 // history cut and whispers narrow what a seat reads; presence does not.
 describe('seatHistory and absence', () => {

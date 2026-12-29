@@ -7,7 +7,10 @@
  * the `embedding` budget (model lists by `modelList`), and every vector is
  * checked for NaN and Infinity before it is handed back. A refusal is an
  * error with one of the contract's codes: 401 and 403 `AUTH`, 429
- * `RATE_LIMIT`, 404 `MODEL_NOT_FOUND`, no answer at all `NETWORK`.
+ * `RATE_LIMIT`, 404 `MODEL_NOT_FOUND`, no answer at all `NETWORK`. A 200 whose
+ * body holds an `error`, no list of vectors, or another number of vectors than
+ * the texts sent is a failure too, with the service's own words where it gave
+ * any.
  *
  * `fetch`-based; nothing here imports a third-party package.
  *
@@ -19,9 +22,8 @@ import {
   type EmbeddingOptions,
   type EmbeddingProvider,
   type EmbeddingResult,
-  type PluginErrorCode,
 } from '@quilltap/plugin-sdk';
-import { pluginError } from '../errors';
+import { errorCodeForStatus, pluginError } from '../errors';
 import { createPluginLogger } from '../logging/plugin-logger';
 import { getQuilltapUserAgent } from '../version';
 import { callSignal } from './call-budget';
@@ -54,16 +56,8 @@ export interface OpenAIStyleEmbeddingConfig {
 }
 
 interface EmbeddingsAnswer {
-  data?: Array<{ embedding?: unknown }>;
+  data: Array<{ embedding?: unknown }>;
   usage?: { prompt_tokens?: number; total_tokens?: number };
-}
-
-/** The contract's code for an HTTP refusal, when it has one. */
-function codeForStatus(status: number): PluginErrorCode | undefined {
-  if (status === 401 || status === 403) return PLUGIN_ERROR_CODES.AUTH;
-  if (status === 429) return PLUGIN_ERROR_CODES.RATE_LIMIT;
-  if (status === 404) return PLUGIN_ERROR_CODES.MODEL_NOT_FOUND;
-  return undefined;
 }
 
 /**
@@ -78,6 +72,18 @@ function noAnswerReason(error: unknown): string {
   // An AggregateError (every address refused) has a code and an empty message.
   const details = [cause.code, cause.message].filter((part): part is string => typeof part === 'string' && part !== '');
   return details.length > 0 ? `${error.message} (${details.join(': ')})` : error.message;
+}
+
+/** What a gateway reported in the body of a 200: its words, and a status it gave as `code`. */
+function errorInAnswer(error: unknown): { reason: string; status?: number } {
+  const { message, code } = (typeof error === 'object' && error ? error : { message: error }) as {
+    message?: unknown;
+    code?: unknown;
+  };
+  return {
+    reason: (typeof message === 'string' && message.trim()) || 'the service reported an error and gave no details',
+    status: /^\d{3}$/.test(String(code)) ? Number(code) : undefined,
+  };
 }
 
 /** Seconds or an HTTP date in `Retry-After`, as milliseconds. */
@@ -130,17 +136,31 @@ export function createOpenAIStyleEmbeddingProvider(config: OpenAIStyleEmbeddingC
       throw pluginError(PLUGIN_ERROR_CODES.NETWORK, `${providerName} ${what} failed: ${reason}`, { cause: error });
     }
 
+    const fail = (reason: string, status?: number): Error => {
+      log.error(`${providerName} ${what} failed`, { context, status: response.status, reportedStatus: status, error: reason });
+      const message = `${providerName} ${what} failed: ${reason}`;
+      const code = status === undefined ? undefined : errorCodeForStatus(status);
+      if (!code) return new Error(message);
+      return pluginError(code, message, code === PLUGIN_ERROR_CODES.RATE_LIMIT ? { retryAfterMs: retryAfterMs(response) } : {});
+    };
+
     if (!response.ok) {
       const body = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
-      const reason = body.error?.message || response.statusText;
-      log.error(`${providerName} ${what} failed`, { context, status: response.status, error: reason });
-      const message = `${providerName} ${what} failed: ${reason}`;
-      const code = codeForStatus(response.status);
-      if (!code) throw new Error(message);
-      throw pluginError(code, message, code === PLUGIN_ERROR_CODES.RATE_LIMIT ? { retryAfterMs: retryAfterMs(response) } : {});
+      throw fail(body.error?.message || response.statusText, response.status);
     }
 
-    return (await response.json()) as EmbeddingsAnswer;
+    // A gateway can answer 200 and report the failure in the body.
+    const answer = (await response.json()) as (Partial<EmbeddingsAnswer> & { error?: unknown }) | null;
+    if (answer?.error) {
+      const { reason, status } = errorInAnswer(answer.error);
+      throw fail(reason, status);
+    }
+    if (!Array.isArray(answer?.data)) throw fail('the answer held no embeddings');
+    // The caller pairs vectors with texts by position.
+    if (Array.isArray(input) && answer.data.length !== input.length) {
+      throw fail(`${input.length} texts were sent and ${answer.data.length} embeddings came back`);
+    }
+    return answer as EmbeddingsAnswer;
   }
 
   function result(embedding: unknown, model: string, answer: EmbeddingsAnswer): EmbeddingResult {
@@ -158,12 +178,12 @@ export function createOpenAIStyleEmbeddingProvider(config: OpenAIStyleEmbeddingC
   const provider: EmbeddingProvider = {
     async generateEmbedding(text, model, apiKey, options) {
       const answer = await embed(text, model, apiKey, options, 'embedding');
-      return result(answer.data?.[0]?.embedding, model, answer);
+      return result(answer.data[0]?.embedding, model, answer);
     },
 
     async generateBatchEmbeddings(texts, model, apiKey, options) {
       const answer = await embed(texts, model, apiKey, options, 'batch embedding');
-      return (answer.data ?? []).map((item) => result(item.embedding, model, answer));
+      return answer.data.map((item) => result(item.embedding, model, answer));
     },
   };
 
