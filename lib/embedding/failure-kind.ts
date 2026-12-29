@@ -12,11 +12,12 @@ import { getErrorMessage } from '@/lib/error-utils'
 
 /**
  *  - `permanent`: the same text will fail again (too long, empty, or a model
- *    that answers it with no usable vector).
+ *    that answers it with NaN or infinite numbers).
  *  - `not-set-up`: nothing can be embedded until the operator, or the first
  *    vocabulary fit, has set embedding up (no profile, no key, unfitted).
  *  - `passing`: anything else (a timeout, a refused connection, a failed
- *    read). The same text may well be embedded later.
+ *    read, or a 200 answer that holds no embedding, such as a gateway's error
+ *    body). The same text may well be embedded later.
  */
 export type EmbeddingFailureKind = 'permanent' | 'not-set-up' | 'passing'
 

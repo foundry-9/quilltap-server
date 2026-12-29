@@ -114,6 +114,7 @@
 
 #### Internal
 
+- `failure-kind.test.ts` now holds that "No embedding returned from ..." is a passing embedding failure, because a `200` answer without any data gives it too. The descriptions of the failure kinds, and of what extraction calls to admit a memory, now match the code. No behavior changed.
 - A held event loop is now also reported by name when it was held by applying a background job's writes, by the work that follows, by answering the job process, by a folder watcher, by the follow-up to changes in a database store, by a periodic WAL checkpoint or by the plugin update check.
 - `table-registry.test.ts` compares the table registry (`lib/database/tables/`) with the three databases the bootstrap snapshot creates. It fails when a table or a column is in one and not in the other, so a new column needs its migration, the rebuilt snapshot and the schema in one change.
 - A new gate, `replace-order.test.ts`, fails when a function deletes from a repository or a store and then writes to the same one. In the import's insert policy, how an overwrite replaces a row is now one option, `overwrite`, which takes no removal without its transaction.

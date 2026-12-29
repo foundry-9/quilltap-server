@@ -191,9 +191,9 @@ flowchart TD
         P4 --> PARSE
     end
 
-    subgraph Gate["Admission (admitCandidate)"]
+    subgraph Gate["Admission (prepareCandidate for the whole window, then admitPreparedCandidate)"]
         PARSE --> CAND["For each MemoryCandidate:<br/>name-presence + episodic anchor safety nets<br/><i>admission/prepare.ts</i>"]
-        CAND --> EMB["Embed (one retry; failure → reject, nothing written)<br/><i>caller's process — the job child for extraction</i>"]
+        CAND --> EMB["Embed (one retry). Permanent or not set up: that candidate is dropped.<br/>Passing: nothing from the window is admitted<br/>(a last attempt keeps what was embedded)<br/><i>caller's process — the job child for extraction</i>"]
         EMB --> RPC["admitMemory host-RPC → parent<br/><i>admitPrepared, admission/admit.ts</i>"]
         RPC --> SIM["gatherNeighbours: top 5 live rows, both tiers;<br/>superseded members → their digest<br/><i>admission/neighbours.ts</i>"]
         SIM --> THRESH{"decideAdmission (pure)<br/>closest eligible neighbour?"}

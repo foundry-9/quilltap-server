@@ -1,6 +1,6 @@
 # Refactor 5.1: Jobs — where they run and how they commit
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27, S4.P2, S4.P3, S4.P1, S4.P5 and S4.P28 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27, S4.P2, S4.P3, S4.P1, S4.P5, S4.P28 and S4.P29 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
 
 Line counts were measured on HEAD and will drift. Find each site by file and symbol before editing.
 
@@ -728,6 +728,14 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 22. **The two store-backed updates left in the child become host calls; their handlers stay there** (before P18). Each makes one write after a long model call, which is the shape the child is for.
 
 ## 9. Outcome
+
+### S4.P29 — 2026-12-28
+
+Both items landed as written. They correct descriptions; no behaviour changed, so there was no fault to reproduce, nothing was struck and no issue was filed.
+
+**1, an answer that holds no embedding.** The comment of `EmbeddingFailureKind` and `rules/memory.md` now say that `permanent` covers NaN or infinite numbers, and that an answer without an embedding is `passing`. `failure-kind.test.ts` has the case. It passed before the change, as it should: it is a regression test that keeps the message from being made permanent. The SDK is untouched. Its OpenAI-style client, Ollama and llama.cpp all give this message for a 200 answer without data.
+
+**2, what runs in `admitPass`.** `rules/memory.md` now names `admitPreparedCandidate`. Every other place in the docs and the code that names `admitCandidate` was read. One more described extraction by it, and is corrected here though the item did not name it: the memory extraction chart in `SYSTEM_FLOWCHARTS.md` (section 3). Its admission box now names `prepareCandidate` for the whole window and then `admitPreparedCandidate`, and its embedding step says what each kind of failure costs. `instance-bridge.md`, the spec of a feature not yet built, also says that extraction "enters through `admitCandidate`". It uses the name for the door as a whole, of which the two functions are the halves, so it is left. The remaining mentions are of the door itself or of callers that do use it: a scene close, an established fact and a memory written by hand.
 
 ### S4.P28 — 2026-12-28
 

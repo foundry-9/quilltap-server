@@ -40,6 +40,9 @@ it.each([
   'NanoGPT API error: 503 down for maintenance',
   '401 Incorrect API key provided',
   'database is locked',
+  // Not permanent: a 200 answer that holds no data gives this too, such as a
+  // gateway's error body, and "permanent" would drop a turn's memories in an outage.
+  'No embedding returned from Ollama',
   '',
 ])('passing: %s', (message) => {
   expect(embeddingFailureKind(new Error(message))).toBe('passing')
