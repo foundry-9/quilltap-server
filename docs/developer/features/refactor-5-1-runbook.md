@@ -341,7 +341,7 @@ One vocabulary for failure, writes that say so, an update that writes the named 
 | S1.P14 | Settings keys and store pointers throw | S1.P5, S1.P9, S2.P1 | B |  |  | 2026-12-29 |
 | S1.P15 | Preferences throw | S1.P14 | B |  |  | |
 | S1.P16 | Vault documents and blobs throw | S1.P9 | B |  | #1372 (L005), #1373 (L006), #1374 (L022), #1375 (L025) | 2026-12-29 |
-| S1.P17 | Reach says what it could not read | S1.P14, S1.P16 | B | deferrable | L021 | |
+| S1.P17 | Reach says what it could not read | S1.P14, S1.P16 | B | deferrable | #1409 (L021) | 2026-12-29 |
 
 ### Stage 8: the database layer
 
@@ -1036,6 +1036,7 @@ Two more faults came out of these passes, each with a follow-up row: a backup le
 - **S13.P29** — No pass is required, but on the next scratch-instance pass search for a very common word and check that **Messages** reads `100+` and the end of its list says there are more.
 - **S5.P6** — On the scratch instance, replace a picture in the Library under the same name, reload the page, and check that the tile, the viewer and the download all give the new picture.
 - **S13.P7** — Run `quilltap recall-replay` on the scratch instance over the same turns, at the commit before this row and after it; the delivered memories should be the same, or each difference explained in section 9.
+- **S1.P17** — A pass on the scratch instance is still owed: a chat turn, an autonomous turn, a document edit and delete, a settings save, and a start with the mount index moved aside.
 
 ## 8. Log
 
