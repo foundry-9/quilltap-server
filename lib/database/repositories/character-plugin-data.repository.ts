@@ -96,6 +96,15 @@ export class CharacterPluginDataRepository extends AbstractBaseRepository<Charac
   }
 
   /**
+   * Every plugin's data for a character, and the ones that had to be left out.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfCharacter(characterId: string): Promise<EveryRow<CharacterPluginData>> {
+    return this.readEveryWhere({ characterId } as TypedQueryFilter<CharacterPluginData>);
+  }
+
+  /**
    * Find plugin data for a specific character and plugin combination
    * @param characterId The character ID
    * @param pluginName The plugin name

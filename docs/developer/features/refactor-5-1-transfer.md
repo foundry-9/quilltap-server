@@ -84,12 +84,12 @@ All were traced in the code and confirmed by a second reading. None was run.
 
 | Id | Severity | Item | Site | Evidence | Phase |
 |---|---|---|---|---|---|
-| L264 | high | A store export finishes with documents, uploads or folders missing after a failed read | `lib/export/ndjson-writer.ts` `streamOneStore` | traced | P14 |
+| L264 (#1416) | high | A store export finishes with documents, uploads or folders missing after a failed read | `lib/export/ndjson-writer.ts` `streamOneStore` | traced | P14 |
 | L265 | high | A backup that could not read some chats, transcripts or memories says it is whole, and a Replace restore then loses them | `lib/backup/backup-service.ts` `collectUserData` | traced | P13 |
 | L266 (#1187) | high | Waking an archived character strips its memories' chat, project and dates | `lib/import/quilltap-import/import-entities.ts` `importMemories`, called by the wake in `lib/characters/archive-service.ts` with `preserveIds` | traced | P1 |
 | L267 (#1196) | high | Characters in an imported SillyTavern chat cannot read the imported conversation | `lib/import/sillytavern-import-service.ts` `importMultiCharacterChat`, `importLegacyChat` | traced | P2. P17 mends the chats already here |
 | L268 (#1208) | medium | Imported chats are all dated to the moment of the import | `import-entities.ts` `importChats`; both SillyTavern paths | traced | P3 |
-| L269 | medium | An export can contain a chat with no messages and no warning | `ndjson-writer.ts` `streamChats` | traced | P14 |
+| L269 (#1417) | medium | An export can contain a chat with no messages and no warning | `ndjson-writer.ts` `streamChats` | traced | P14 |
 | L270 | medium | A SillyTavern import that fails leaves new characters and half a chat, and a retry makes them again | `sillytavern-import-service.ts` `importMultiCharacterChat` | traced | P4 |
 | L271 | medium | An imported or duplicated autonomous room starts running on its own | `importChats`; `restore` in new-account mode; read by `handleAutonomousRoomScheduleTick` and `healWedgedRuns` | traced | P5 |
 | L272 (#1359) | medium | A chats export reads every character's whole memory table once per chat | `ndjson-writer.ts` `streamChats` | traced | P12 |
@@ -993,3 +993,28 @@ Closes L272 and L276. Their tests failed before the fix. Nothing was struck.
 - `skipped` is a number. S1.P10's `EveryRow` lists the rows; P13 changes it with the rest.
 
 **Left.** For P14: a read of a chat's memories that fails still answers none, so the export finishes without them, and a memory that does not validate is counted by the picker and the preview and is not written. For P13: The Log (`logEntries.findAllEntries`), in the same database, is still empty without a word when that database is not open. All logs are still held in memory at once (P26). Importing such a chats file where the holder is not here skips each of its memories with a warning, as before.
+
+### S14.P14 — 2026-12-29
+
+Closes L264 and L269. Their tests failed before the fix. Nothing was struck.
+
+**What landed.** The rule of both: an answer that could not be read, or that left rows out, is never passed on as all there is.
+
+- `streamExportRecords` runs every step in the strict scope, and the catches that went on are gone. `readOr` has the two hints of §5.2. Before, a store lost its folders, its project links or an upload, a character lost its memories, plugin data, wear ledger or whole vault, a chat any of its rows, and every list of Export All answered nothing.
+- `lib/export/left-out.ts` counts the damaged rows (`LeftOut`), and has their words. The footer's `omitted` reaches the manifest, the import's warnings, and `verifyArchiveBundle`, which refuses. The repositories the export reads have a `readEvery…` for a part of their table.
+- Export All of characters failed as a whole on one vault whose `properties.json` does not parse. It now leaves that character out and counts it.
+- Gate: `export-reads-chokepoint.test.ts`, on catches and on list finders that drop rows. Tests: `export-unreadable.integration.test.ts`, which damages each table in turn, `left-out.test.ts`, and a case in `archive-service.test.ts`.
+
+**Departures.**
+
+- For a store, failed reads of the documents, the list of uploads and the link meta already failed the export (S1.P16 and earlier). Those three cases are kept as regression tests.
+- The gate reads all of `lib/export/`. The preview's sizes of the vaults keep their catch, since they are only shown.
+- A selected row that is itself damaged fails the export, as one whose store cannot be read does. §5.2 named only the store.
+- A name beside an id (a tag, a seat, a roster entry, what a setting points at) is left off without being counted when its row is damaged, because the id travels. When its read fails, the export fails.
+- The cursors of a chat are read strictly too. Backups still go by the lenient helper (`loadBundleCursors`), which is P13's to judge.
+- A `files` export asked which project a file belongs to with a lookup that answered none when it failed, and skipped a project whose store cannot be read. The file then landed in Quilltap Uploads. It now uses the bare rows and `readProjectOwnStoreId`, which throws.
+- A stored file whose bytes are not there still travels as its record (`_bytesMissing`). `readStoredFileBytes` has an option to tell that from a read that failed.
+- Held mail is read for the exported disguises only (`readEveryOfDisguises`), so that a damaged letter for another disguise does not stop an archive.
+- The cases of the older suites that mocked a rejected read and expected the export to go on are gone. The integration suite has them the other way round.
+
+**Left.** The picker and the preview still answer from the ordinary finders: a failed read shows an empty list until the strict read is the default (S1.P24 to S1.P28), and their counts of memories include damaged ones. The export dialog does not say that something was left out; only the file and its import do.

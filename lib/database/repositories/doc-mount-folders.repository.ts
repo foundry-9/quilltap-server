@@ -13,6 +13,7 @@ import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
 import { DocMountFolder } from '@/lib/schemas/mount-index.types';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
+import type { EveryRow } from './every-row';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { ensureFolderNocaseUniqueIndex, ensureFolderPathUniqueIndex } from './mount-index-case-repair';
@@ -162,6 +163,15 @@ export class DocMountFoldersRepository extends AbstractDedicatedDbRepository<Doc
       { mountPointId, parentId },
       []
     );
+  }
+
+  /**
+   * Every folder of a store, and the ones that had to be left out.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfMountPoint(mountPointId: string): Promise<EveryRow<DocMountFolder>> {
+    return this.readEveryWhere({ mountPointId } as TypedQueryFilter<DocMountFolder>);
   }
 
   /**

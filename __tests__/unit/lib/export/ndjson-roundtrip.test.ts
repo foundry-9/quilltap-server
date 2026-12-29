@@ -67,6 +67,7 @@ import { createNdjsonStream } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { getRepositories } from '@/lib/repositories/factory';
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
+import { everyRow } from '../../../helpers/every-row';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { getPlugin } from '@/lib/plugins/registry';
 import { listPortableInstanceSettings } from '@/lib/instance-settings';
@@ -140,22 +141,28 @@ describe('NDJSON export → import round-trip', () => {
       chats: {
         findById: jest.fn(async (id: string) => (id === chatId ? chat : null)),
         findAll: jest.fn(async () => [chat]),
-        getMessages: jest.fn(async () => [message]),
+        readEveryEvent: jest.fn(async () => everyRow([message])),
       },
       characters: {
         findById: jest.fn(async () => null),
         findAll: jest.fn(async () => []),
       },
       tags: { findById: jest.fn(async () => null), findAll: jest.fn(async () => []) },
-      memories: { findByCharacterId: jest.fn(async () => []) },
+      memories: { readEveryOfCharacter: jest.fn(async () => everyRow([])) },
     };
 
     const globalRepos = {
+      memoryExtractionCursors: { findByChatId: jest.fn(async () => ({})) },
+      chatSceneCloses: { readEveryOfChat: jest.fn(async () => everyRow()) },
+      wardrobeHistory: { findByChatId: jest.fn(async () => []) },
+      avatarTimeline: { findByChatId: jest.fn(async () => []) },
+      disguiseTimeline: { readEveryOfChat: jest.fn(async () => everyRow()) },
+      chatInforms: { readEveryOfChat: jest.fn(async () => everyRow()) },
       conversationAnnotations: {
-        findByChatId: jest.fn(async (id: string) => (id === chatId ? [annotation] : [])),
+        readEveryOfChat: jest.fn(async (id: string) => everyRow(id === chatId ? [annotation] : [])),
       },
       chatDocuments: {
-        findByChatId: jest.fn(async (id: string) => (id === chatId ? [chatDocument] : [])),
+        readEveryOfChat: jest.fn(async (id: string) => everyRow(id === chatId ? [chatDocument] : [])),
       },
     };
 
@@ -238,11 +245,11 @@ describe('NDJSON export — memory embeddings', () => {
         findAll: jest.fn(async () => [character]),
       },
       tags: { findById: jest.fn(async () => null) },
-      memories: { findByCharacterId: jest.fn(async () => [memory]) },
+      memories: { readEveryOfCharacter: jest.fn(async () => everyRow([memory])) },
     };
     const globalRepos = {
       wardrobe: { findByCharacterId: jest.fn(async () => []) },
-      characterPluginData: { getPluginDataMap: jest.fn(async () => ({})) },
+      characterPluginData: { readEveryOfCharacter: jest.fn(async () => everyRow([])) },
     };
 
     (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
@@ -362,10 +369,10 @@ describe('NDJSON export → import round-trip — groups and document stores', (
     const userRepos = {
       groups: { findById: jest.fn(async () => group), findAll: jest.fn(async () => [group]) },
       groupCharacterMembers: {
-        findByGroupId: jest.fn(async () => [{ characterId: 'char-a' }, { characterId: 'char-b' }]),
+        readEveryOfGroup: jest.fn(async () => everyRow([{ characterId: 'char-a' }, { characterId: 'char-b' }])),
       },
       groupDocMountLinks: {
-        findByGroupId: jest.fn(async () => [{ mountPointId: 'mp-1' }]),
+        readEveryOfOwner: jest.fn(async () => everyRow([{ mountPointId: 'mp-1' }])),
       },
       characters: {
         findByIdRaw: jest.fn(async (id: string) => ({ id, name: id === 'char-a' ? 'Bertie' : 'Jeeves' })),
@@ -420,9 +427,13 @@ describe('NDJSON export → import round-trip — groups and document stores', (
         findAll: jest.fn(async () => [mountPoint]),
       },
       docMountFolders: {
-        findByMountPointId: jest.fn(async () => [
+        readEveryOfMountPoint: jest.fn(async () => everyRow([
           { mountPointId: 'mp-1', parentId: null, name: 'Notes', path: 'Notes' },
-        ]),
+        ])),
+      },
+      docMountLinkMeta: {
+        readEveryOfLinks: jest.fn(async () => everyRow()),
+        findSubjectsByLinkIdsOrThrow: jest.fn(async () => new Map()),
       },
       docMountFileLinks: { findByIdsWithContentOrThrow: jest.fn(async () => []) },
       docMountDocuments: {
@@ -458,7 +469,7 @@ describe('NDJSON export → import round-trip — groups and document stores', (
         readData: jest.fn(async () => blobBytes),
       },
       projectDocMountLinks: {
-        findByMountPointId: jest.fn(async () => [{ projectId: 'proj-1', mountPointId: 'mp-1' }]),
+        readEveryOfMountPoint: jest.fn(async () => everyRow([{ projectId: 'proj-1', mountPointId: 'mp-1' }])),
       },
     };
 
@@ -508,7 +519,7 @@ describe('NDJSON export → import round-trip — store link meta (refactor 4.17
     };
     (getRepositories as jest.Mock).mockReturnValue({
       docMountPoints: { findById: jest.fn(async () => mountPoint), findAll: jest.fn(async () => [mountPoint]) },
-      docMountFolders: { findByMountPointId: jest.fn(async () => []) },
+      docMountFolders: { readEveryOfMountPoint: jest.fn(async () => everyRow([])) },
       docMountFileLinks: { findByIdsWithContentOrThrow: jest.fn(async () => []) },
       docMountDocuments: {
         findByMountPointId: jest.fn(async () => [{
@@ -527,10 +538,10 @@ describe('NDJSON export → import round-trip — store link meta (refactor 4.17
       },
       docMountLinkMeta: {
         // The document has none; the portrait has meta and two subjects.
-        findByLinkIdsOrThrow: jest.fn(async () => new Map([['link-portrait', meta]])),
+        readEveryOfLinks: jest.fn(async () => everyRow([meta])),
         findSubjectsByLinkIdsOrThrow: jest.fn(async () => new Map([['link-portrait', ['char-ada', 'chat-1']]])),
       },
-      projectDocMountLinks: { findByMountPointId: jest.fn(async () => []) },
+      projectDocMountLinks: { readEveryOfMountPoint: jest.fn(async () => everyRow([])) },
     });
 
     const text = await readAllText(
@@ -557,13 +568,6 @@ describe('NDJSON export → import round-trip — store link meta (refactor 4.17
       subjects: ['char-ada', 'chat-1'],
     }]);
     expect(result.manifest.counts.documentStoreLinkMeta).toBe(1);
-
-    // When the meta cannot be read, the export fails instead of finishing without it.
-    const repos = (getRepositories as jest.Mock).mock.results[0].value;
-    repos.docMountLinkMeta.findByLinkIdsOrThrow.mockRejectedValue(new Error('mount index unavailable'));
-    await expect(readAllText(
-      createNdjsonStream({ type: 'document-stores', scope: 'selected', selectedIds: ['mp-vault'] })
-    )).rejects.toThrow('could not be read: mount index unavailable');
   });
 });
 
@@ -614,17 +618,17 @@ describe('NDJSON export → import round-trip — new export types', () => {
 
     (getRepositories as jest.Mock).mockReturnValue({
       docMountPoints: {
-        findAllOrThrow: jest.fn(async () => [{ id: 'mp-uploads', storeType: 'documents' }]),
+        readEvery: jest.fn(async () => everyRow([{ id: 'mp-uploads', storeType: 'documents' }])),
         findById: jest.fn(async () => ({ id: 'mp-uploads', storeType: 'documents' })),
       },
       docMountLinkMeta: {
-        findInMountPointsOrThrow: jest.fn(async () => links.map((l) => ({ mountPointId: 'mp-uploads', meta: meta(l.id) }))),
+        readEveryInMountPoints: jest.fn(async () => everyRow(links.map((l) => meta(l.id)))),
         findSubjectsByLinkIdsOrThrow: jest.fn(async () => new Map([['link-1', ['chat-1']]])),
       },
       docMountFileLinks: {
         findByIdsWithContentOrThrow: jest.fn(async (ids: string[]) => links.filter((l) => ids.includes(l.id))),
       },
-      projects: { findAll: jest.fn(async () => []) },
+      projects: { readEveryRaw: jest.fn(async () => everyRow()) },
     });
     (readStoredFileBytes as jest.Mock).mockResolvedValue({
       bytes, mimeType: 'image/webp', sha256: 'c'.repeat(64), sizeBytes: size, fileType: 'blob',
@@ -715,7 +719,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
     (getRepositories as jest.Mock).mockReturnValue({
       promptTemplates: {
         findById: jest.fn(async (id: string) => (id === 'pt-1' ? mine : builtIn)),
-        findAll: jest.fn(async () => [mine, builtIn]),
+        readEvery: jest.fn(async () => everyRow([mine, builtIn])),
       },
     });
 
@@ -746,7 +750,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
     };
 
     (getRepositories as jest.Mock).mockReturnValue({
-      providerModels: { findAll: jest.fn(async () => [model]) },
+      providerModels: { readEvery: jest.fn(async () => everyRow([model])) },
     });
 
     const text = await readAllText(
@@ -775,7 +779,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
     };
 
     (getRepositories as jest.Mock).mockReturnValue({
-      pluginConfigs: { findAll: jest.fn(async () => [config]) },
+      pluginConfigs: { readEvery: jest.fn(async () => everyRow([config])) },
     });
     (getPlugin as jest.Mock).mockReturnValue({
       manifest: {
@@ -827,7 +831,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
     };
 
     (getRepositories as jest.Mock).mockReturnValue({
-      pluginConfigs: { findAll: jest.fn(async () => [config]) },
+      pluginConfigs: { readEvery: jest.fn(async () => everyRow([config])) },
     });
     (getPlugin as jest.Mock).mockReturnValue({
       manifest: {
@@ -862,7 +866,7 @@ describe('NDJSON export → import round-trip — new export types', () => {
     };
 
     (getRepositories as jest.Mock).mockReturnValue({
-      pluginConfigs: { findAll: jest.fn(async () => [config]) },
+      pluginConfigs: { readEvery: jest.fn(async () => everyRow([config])) },
     });
     // Plugin not installed here — we cannot tell which keys are sensitive.
     (getPlugin as jest.Mock).mockReturnValue(null);

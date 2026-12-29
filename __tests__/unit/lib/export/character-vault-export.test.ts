@@ -48,7 +48,7 @@ import { createNdjsonStream } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { getRepositories } from '@/lib/repositories/factory';
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
-import { readError } from '../../../helpers/sqlite-fault';
+import { everyRow } from '../../../helpers/every-row';
 
 /** Raw bytes per blob chunk in the writer. Must stay a multiple of 3. */
 const BLOB_CHUNK_BYTES = 3 * 1024 * 1024;
@@ -124,12 +124,12 @@ function installRepos(options: {
     },
     chats: { findById: jest.fn(async () => null), findAll: jest.fn(async () => []) },
     tags: { findById: jest.fn(async () => null), findAll: jest.fn(async () => []) },
-    memories: { findByCharacterId: jest.fn(async () => []) },
+    memories: { readEveryOfCharacter: jest.fn(async () => everyRow([])) },
   };
 
   const globalRepos = {
     wardrobe: { findByCharacterId: jest.fn(async () => []) },
-    characterPluginData: { getPluginDataMap: jest.fn(async () => ({})) },
+    characterPluginData: { readEveryOfCharacter: jest.fn(async () => everyRow([])) },
     docMountPoints: {
       findById: jest.fn(async (id: string) =>
         options.mountPointMissing || id !== MOUNT_ID
@@ -147,10 +147,10 @@ function installRepos(options: {
       ),
     },
     docMountFolders: {
-      findByMountPointId: jest.fn(async () => [
+      readEveryOfMountPoint: jest.fn(async () => everyRow([
         { mountPointId: MOUNT_ID, parentId: null, name: 'Mail', path: '/Mail' },
         { mountPointId: MOUNT_ID, parentId: null, name: 'photos', path: '/photos' },
-      ]),
+      ])),
     },
     docMountFileLinks: { findByIdsWithContentOrThrow: jest.fn(async () => []) },
     docMountDocuments: {
@@ -210,18 +210,18 @@ function installRepos(options: {
     },
     // The avatar is a stored file: its link has meta (refactor 4.17 §5.5).
     docMountLinkMeta: {
-      findByLinkIdsOrThrow: jest.fn(async () => new Map([[AVATAR_LINK_ID, {
+      readEveryOfLinks: jest.fn(async () => everyRow([{
         linkId: AVATAR_LINK_ID, category: 'AVATAR', source: 'GENERATED', width: 512, height: 512,
         generationPrompt: 'a studious portrait', generationModel: null, generationRevisedPrompt: null,
         generationKey: 'roll-1', generationModeration: null, tags: [CHARACTER_ID],
         createdAt: '2026-12-12T10:00:00.000Z', updatedAt: '2026-12-12T10:00:00.000Z',
-      }]])),
+      }])),
       findSubjectsByLinkIdsOrThrow: jest.fn(async () => new Map([[AVATAR_LINK_ID, [CHARACTER_ID]]])),
     },
     projectDocMountLinks: {
-      findByMountPointId: jest.fn(async () => [
+      readEveryOfMountPoint: jest.fn(async () => everyRow([
         { projectId: 'project-1', mountPointId: MOUNT_ID },
-      ]),
+      ])),
     },
   };
 
@@ -272,21 +272,6 @@ describe('characters export — the vault travels with the character', () => {
 
     const documents = records.filter((r) => r.kind === 'doc_mount_document');
     expect(documents.map((d) => d.data.linkId)).toEqual(['link-props', 'link-letter']);
-  });
-
-  it('leaves out the one photograph whose bytes cannot be read, and carries those after it', async () => {
-    const { globalRepos } = installRepos({ blobBytes: 64 });
-    const [photo] = await globalRepos.docMountBlobs.listByMountPoint();
-    const named = (name: string) => ({ ...photo, id: `blob-${name}`, linkId: `link-${name}`, fileId: `file-${name}`, sha256: `sha-${name}`, relativePath: `photos/${name}.webp` });
-    (globalRepos.docMountBlobs.listByMountPoint as jest.Mock).mockResolvedValue(['first', 'damaged', 'last'].map(named));
-    (globalRepos.docMountBlobs.readData as jest.Mock).mockImplementation(async (id) => {
-      if (id === 'blob-damaged') throw readError('doc_mount_blobs', 'SQLITE_CORRUPT');
-      return Buffer.alloc(64, 7);
-    });
-
-    const blobs = (await exportCharacter()).filter((r) => r.kind === 'doc_mount_blob');
-
-    expect(blobs.map((r) => r.data.relativePath)).toEqual(['photos/first.webp', 'photos/last.webp']);
   });
 
   it('omits project links — a character vault has none', async () => {
@@ -354,13 +339,6 @@ describe('characters export — the vault travels with the character', () => {
       meta: expect.objectContaining({ category: 'AVATAR', source: 'GENERATED', generationKey: 'roll-1', tags: [CHARACTER_ID] }),
       subjects: [CHARACTER_ID],
     }]);
-  });
-
-  it('fails rather than finishing without the vault\'s meta when the meta cannot be read', async () => {
-    const { globalRepos } = installRepos({ blobBytes: 64 });
-    (globalRepos.docMountLinkMeta.findByLinkIdsOrThrow as jest.Mock).mockRejectedValue(new Error('mount index unavailable'));
-
-    await expect(exportCharacter()).rejects.toThrow('mount index unavailable');
   });
 
   it('reports the vault in the manifest counts', async () => {

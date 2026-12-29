@@ -59,6 +59,7 @@ import {
   isEncryptedArchive,
   resolveArchivePassphrase,
 } from '@/lib/characters/archive-crypto';
+import { describeOmitted } from '@/lib/export/left-out';
 import { createNdjsonStream } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { readNdjsonLines } from '@/lib/import/ndjson-reader';
@@ -701,7 +702,8 @@ async function createArchiveBundle(
 /**
  * The hard gate before anything is deleted (parent §11.1).
  *
- * Checks three things, in the order they'd betray a problem:
+ * Checks four things, in the order they'd betray a problem:
+ *   - nothing was too damaged to go into the bundle (`omitted`);
  *   - the bundle carries the character and every one of its memories;
  *   - it carries the vault — mount point, text documents and blobs — matching
  *     what the live store actually holds;
@@ -717,6 +719,12 @@ async function verifyArchiveBundle(
 ): Promise<void> {
   const { manifest, data } = bundle.exportData;
   const counts = manifest?.counts ?? {};
+
+  // The prune would delete what the bundle lacks, or strand it.
+  if (manifest?.omitted?.length) {
+    logger.warn('Archive refused: something was too damaged to pack', { characterId: expected.characterId, omitted: manifest.omitted });
+    throw new ArchiveVerificationError(`some of the character was too damaged to pack: ${manifest.omitted.map(describeOmitted).join(', ')}`);
+  }
 
   const parsed = data && 'characters' in data ? data : null;
   const characters = parsed?.characters ?? [];

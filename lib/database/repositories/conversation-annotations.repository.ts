@@ -13,6 +13,7 @@ import {
   ConversationAnnotationInput,
 } from '@/lib/schemas/types';
 import { AbstractBaseRepository } from './base.repository';
+import type { EveryRow } from './every-row';
 import { TypedQueryFilter } from '../interfaces';
 import { logger } from '@/lib/logger';
 import { conversationAnnotations } from '../tables/chats';
@@ -32,6 +33,15 @@ export class ConversationAnnotationsRepository extends AbstractBaseRepository<Co
   // ============================================================================
   // Custom query methods
   // ============================================================================
+
+  /**
+   * Every annotation of a chat, and the ones that had to be left out.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfChat(chatId: string): Promise<EveryRow<ConversationAnnotation>> {
+    return this.readEveryWhere({ chatId } as TypedQueryFilter<ConversationAnnotation>);
+  }
 
   /**
    * Find all annotations for a chat

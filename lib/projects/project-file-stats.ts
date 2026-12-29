@@ -28,7 +28,7 @@ import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { findStoredFilesBySubjects } from '@/lib/files/stored-file-records'
 import { resolveProjectStore } from '@/lib/mount-index/reach'
-import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge'
+import { resolveProjectUploadTarget } from '@/lib/file-storage/project-store-bridge'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 
 const LOG_CONTEXT = 'projects.project-file-stats'
@@ -45,21 +45,29 @@ type Repos = Pick<
   'docMountLinkMeta' | 'docMountFileLinks' | 'characters' | 'projects' | 'groups' | 'docMountPoints'
 >
 
+type StoreRepos = Pick<RepositoryContainer, 'characters' | 'projects' | 'groups' | 'docMountPoints'>
+
 /**
  * The project's own store, enabled or not and whatever backs it: its official
- * store, else the store an upload to it would go to. Null when it has none or
- * the lookup fails (logged; the files filed for it by subject still count). The `files` export asks it
- * too, to say which project a stored file was filed for.
+ * store, else the store an upload to it would go to. Null when it has none; a
+ * lookup that fails throws. The `files` export asks it, to say which project a
+ * stored file was filed for.
  */
-export async function projectOwnStoreId(
-  projectId: string,
-  repos: Pick<RepositoryContainer, 'characters' | 'projects' | 'groups' | 'docMountPoints'>,
-): Promise<string | null> {
+export async function readProjectOwnStoreId(projectId: string, repos: StoreRepos): Promise<string | null> {
+  const official = await resolveProjectStore(projectId, { requireEnabled: false, context: 'project-file-stats' }, repos)
+  if (official.store) return official.store.id
+  if (official.mountPointId) return official.mountPointId
+  const upload = await resolveProjectUploadTarget(projectId)
+  return upload.ok ? upload.target.mountPointId : null
+}
+
+/**
+ * {@link readProjectOwnStoreId} for a count or a listing: null when the lookup
+ * fails too (logged; the files filed for the project by subject still count).
+ */
+export async function projectOwnStoreId(projectId: string, repos: StoreRepos): Promise<string | null> {
   try {
-    const official = await resolveProjectStore(projectId, { requireEnabled: false, context: 'project-file-stats' }, repos)
-    if (official.store) return official.store.id
-    if (official.mountPointId) return official.mountPointId
-    return (await getProjectDocumentStore(projectId))?.mountPointId ?? null
+    return await readProjectOwnStoreId(projectId, repos)
   } catch (error) {
     logger.warn('Could not resolve a project\'s own store; counting the files filed for it by subject only', {
       context: LOG_CONTEXT,

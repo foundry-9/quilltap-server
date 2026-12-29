@@ -9,10 +9,10 @@
 
 import { findProjectFileStats } from '@/lib/projects/project-file-stats'
 import { resolveProjectStore } from '@/lib/mount-index/reach'
-import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge'
+import { resolveProjectUploadTarget } from '@/lib/file-storage/project-store-bridge'
 
 jest.mock('@/lib/mount-index/reach', () => ({ resolveProjectStore: jest.fn() }))
-jest.mock('@/lib/file-storage/project-store-bridge', () => ({ getProjectDocumentStore: jest.fn() }))
+jest.mock('@/lib/file-storage/project-store-bridge', () => ({ resolveProjectUploadTarget: jest.fn() }))
 
 /** A link filed for a project by subject; `meta: false` for a link with no meta. */
 type Filed = { linkId: string; projectId: string; updatedAt: string; meta?: boolean }
@@ -53,8 +53,8 @@ function stores(byProject: Record<string, { id: string; enabled?: boolean; mount
 
 beforeEach(() => {
   jest.mocked(resolveProjectStore).mockReset()
-  jest.mocked(getProjectDocumentStore).mockReset()
-  jest.mocked(getProjectDocumentStore).mockResolvedValue(null)
+  jest.mocked(resolveProjectUploadTarget).mockReset()
+  jest.mocked(resolveProjectUploadTarget).mockResolvedValue({ ok: false, reason: 'none' })
 })
 
 describe('findProjectFileStats', () => {
@@ -102,7 +102,7 @@ describe('findProjectFileStats', () => {
 
   it('a project that names no store falls back to the store an upload would go to', async () => {
     stores({})
-    jest.mocked(getProjectDocumentStore).mockResolvedValue({ mountPointId: 'store-picked', mountPointName: 'Files' })
+    jest.mocked(resolveProjectUploadTarget).mockResolvedValue({ ok: true, target: { mountPointId: 'store-picked', mountPointName: 'Files' } })
     const r = repos([], [{ mountPointId: 'store-picked', linkId: 'link-1', updatedAt: '2026-06-01T00:00:00.000Z' }])
     expect((await findProjectFileStats(['p1'], r)).get('p1')?.count).toBe(1)
   })

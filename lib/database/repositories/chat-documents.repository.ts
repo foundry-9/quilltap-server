@@ -15,6 +15,7 @@ import {
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { getRawDatabase } from '../backends/sqlite/client';
 import { AbstractBaseRepository } from './base.repository';
+import type { EveryRow } from './every-row';
 import { logger } from '@/lib/logger';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { publishRealtime } from '@/lib/realtime/bus';
@@ -234,6 +235,15 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
       { chatId },
       []
     );
+  }
+
+  /**
+   * Every document a chat has had open, and the ones that had to be left out.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfChat(chatId: string): Promise<EveryRow<ChatDocument>> {
+    return this.readEveryWhere({ chatId } as TypedQueryFilter<ChatDocument>);
   }
 
   /**

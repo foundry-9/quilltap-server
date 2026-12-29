@@ -21,6 +21,7 @@ import { normalizeProfileName } from '@/lib/profiles/names';
 import { parseJsonOr } from '@/lib/utils/safe-json';
 import { instanceSettingIdOccurrences } from '@/lib/instance-settings/portable';
 import type { InstanceSettingIdKind } from '@/lib/instance-settings/keys';
+import { unlessDamaged } from './left-out';
 import type { InstanceSettingRef } from './types';
 
 const moduleLogger = logger.child({ module: 'export:instance-setting-names' });
@@ -131,7 +132,7 @@ export async function instanceSettingRefs(
   const value = parseJsonOr<unknown>(rawValue, undefined);
   const refs: InstanceSettingRef[] = [];
   for (const occurrence of instanceSettingIdOccurrences(key, value)) {
-    const name = await names.nameOf(occurrence.kind, occurrence.id);
+    const name = await unlessDamaged(() => names.nameOf(occurrence.kind, occurrence.id));
     if (name === null) {
       moduleLogger.debug('An id inside an exported setting names nothing on this instance', {
         key,

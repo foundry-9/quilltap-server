@@ -66,7 +66,7 @@ export class HeldMailRepository {
   }
 
   /**
-   * Every held letter, and the ones that had to be left out (backup, export).
+   * Every held letter, and the ones that had to be left out (backup).
    *
    * @throws RepositoryReadError
    */
@@ -76,6 +76,24 @@ export class HeldMailRepository {
       log.debug('Read every held letter', { rows: every.rows.length, skipped: every.skipped.length });
       return every;
     }, 'Error reading every held letter', { collection: HELD_MAIL_TABLE });
+  }
+
+  /**
+   * The letters waiting for any of these disguises, and the ones that had to be
+   * left out (export). A damaged letter for another disguise is not counted.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfDisguises(disguiseIds: readonly string[]): Promise<EveryRow<HeldMailRow>> {
+    if (disguiseIds.length === 0) return { rows: [], skipped: [] };
+    return safeQuery(async () => {
+      const list = sqlInList(disguiseIds);
+      const every = lettersOf(await rawQuery<unknown[]>(
+        `SELECT * FROM "${HELD_MAIL_TABLE}" WHERE "disguiseId" IN ${list.sql} ORDER BY "disguiseId", "sentAt" ASC`, list.params,
+      ));
+      log.debug('Read every letter held for some disguises', { disguises: disguiseIds.length, rows: every.rows.length, skipped: every.skipped.length });
+      return every;
+    }, 'Error reading the letters held for some disguises', { collection: HELD_MAIL_TABLE });
   }
 
   /** Restore and import: rows as given, ids preserved. A failing row is logged and skipped. */

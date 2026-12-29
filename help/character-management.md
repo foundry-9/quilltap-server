@@ -99,6 +99,8 @@ The Characters page hides archived characters. Click **Show Archived** to see th
 2. Click **⋯** in the header and choose **Archive…**.
 3. Read the dialog, which lists what is packed and what stays. Click **Archive**, or **Leave Them Be** to cancel.
 
+If something that belongs in the bundle is damaged and cannot be packed, such as a memory, Quilltap refuses to archive the character and the message says what. Nothing is deleted, and the character stays active.
+
 The bundle is saved as a file named `character-archive.qtap` inside the `files/` folder of your Quilltap data directory. It is an ordinary file record, so it also shows on the Files page.
 
 ### Wake a Character With Rehydrate

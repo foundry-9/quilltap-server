@@ -25,6 +25,7 @@
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
 import { AbstractDedicatedDbRepository, type DedicatedTableDefinition } from './dedicated-db.repository';
+import type { EveryRow } from './every-row';
 import { BaseEntity, TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { isUniqueConstraintError } from '../sqlite-errors';
@@ -136,6 +137,24 @@ export abstract class OwnerDocMountLinksRepository<
       { [this.ownerKey]: ownerId },
       []
     );
+  }
+
+  /**
+   * Every link an owner has, and the ones that had to be left out.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfOwner(ownerId: string): Promise<EveryRow<T>> {
+    return this.readEveryWhere(this.ownerFilter(ownerId));
+  }
+
+  /**
+   * Every link that points at a store, and the ones that had to be left out.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfMountPoint(mountPointId: string): Promise<EveryRow<T>> {
+    return this.readEveryWhere({ mountPointId } as TypedQueryFilter<T>);
   }
 
   /** Every link that points at a store. */

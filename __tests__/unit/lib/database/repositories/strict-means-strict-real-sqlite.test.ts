@@ -78,7 +78,6 @@ const STRICT_ARGS: Record<string, unknown[]> = {
   findByIdsWithContentOrThrow: [[ID]],
   findByLinkIdsOrThrow: [[ID]],
   findSubjectsByLinkIdsOrThrow: [[ID]],
-  findInMountPointsOrThrow: [[ID]],
 };
 
 type RepositoryRead = [repo: string, method: string, args: unknown[], empty: unknown];
@@ -105,6 +104,8 @@ const THROWING_READS: RepositoryRead[] = [
   ['docMountDocuments', 'findManyByMountPointsInFolder', [[ID], 'Wardrobe', '.md'], []],
   ['docMountDocuments', 'findManyInFolderContaining', ['Inventory', '.json', ['bow']], []],
   ['docMountDocuments', 'findByMountPointId', [ID], []],
+  ['docMountLinkMeta', 'readEveryOfLinks', [[ID]], { rows: [], skipped: [] }],
+  ['docMountLinkMeta', 'readEveryInMountPoints', [[ID]], { rows: [], skipped: [] }],
 ];
 
 /** Every read of the other repositories that hold a raw connection of their own, with what each answers when it finds nothing. */
@@ -321,8 +322,8 @@ describe('a read inside withStrictRepositoryFailures', () => {
     const missing = ['docMountLinkMeta', 'docMountLinkAliases'].flatMap((key) =>
       Object.getOwnPropertyNames(Object.getPrototypeOf(repos[key]))
         .filter((name) => /^(find|list|read)/.test(name) && !name.endsWith('OrThrow'))
-        // It has no fallback to suspend: it throws in or out of the scope.
-        .filter((name) => name !== 'findAllWithLiveLink')
+        // They have no fallback to suspend: they throw in or out of the scope.
+        .filter((name) => name !== 'findAllWithLiveLink' && !name.startsWith('readEvery'))
         .filter((name) => !SCOPED_READS.some(([repo, method]) => repo === key && method === name))
         .map((name) => `${key}.${name}`));
     expect(missing).toEqual([]);

@@ -52,6 +52,7 @@ import { createNdjsonStream } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { getRepositories } from '@/lib/repositories/factory';
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
+import { everyRow } from '../../../helpers/every-row';
 
 async function readAllText(stream: ReadableStream<Uint8Array>): Promise<string> {
   const reader = stream.getReader();
@@ -139,20 +140,25 @@ describe('NDJSON export — chat_inform records', () => {
       chats: {
         findById: jest.fn(async (id: string) => (id === chatId ? chat : null)),
         findAll: jest.fn(async () => [chat]),
-        getMessages: jest.fn(async () => [message]),
+        readEveryEvent: jest.fn(async () => everyRow([message])),
       },
       characters: { findById: jest.fn(async () => null), findAll: jest.fn(async () => []) },
       tags: { findById: jest.fn(async () => null), findAll: jest.fn(async () => []) },
-      memories: { findByCharacterId: jest.fn(async () => []) },
+      memories: { readEveryOfCharacter: jest.fn(async () => everyRow([])) },
     };
 
     const globalRepos = {
+      memoryExtractionCursors: { findByChatId: jest.fn(async () => ({})) },
+      chatSceneCloses: { readEveryOfChat: jest.fn(async () => everyRow()) },
+      wardrobeHistory: { findByChatId: jest.fn(async () => []) },
+      avatarTimeline: { findByChatId: jest.fn(async () => []) },
+      disguiseTimeline: { readEveryOfChat: jest.fn(async () => everyRow()) },
       conversationAnnotations: {
-        findByChatId: jest.fn(async (id: string) => (id === chatId ? [annotation] : [])),
+        readEveryOfChat: jest.fn(async (id: string) => everyRow(id === chatId ? [annotation] : [])),
       },
-      chatDocuments: { findByChatId: jest.fn(async () => []) },
+      chatDocuments: { readEveryOfChat: jest.fn(async () => everyRow([])) },
       chatInforms: {
-        findByChatId: jest.fn(async (id: string) => (id === chatId ? informs : [])),
+        readEveryOfChat: jest.fn(async (id: string) => everyRow(id === chatId ? informs : [])),
       },
     };
 
@@ -226,21 +232,5 @@ describe('NDJSON export — chat_inform records', () => {
     const result = await assembleExportFromStream(toRecords(text));
     const data = result.data as { chatInforms?: unknown[] };
     expect(data.chatInforms).toBeUndefined();
-  });
-
-  it('does not abandon the chat when the informs read throws', async () => {
-    const { globalRepos } = primeRepos([]);
-    (globalRepos.chatInforms.findByChatId as jest.Mock).mockRejectedValue(
-      new Error('chat_informs is missing')
-    );
-
-    const result = await assembleExportFromStream(toRecords(await exportText()));
-    const data = result.data as {
-      chats: Array<{ id: string }>;
-      conversationAnnotations?: unknown[];
-    };
-    // The chat and everything after the informs still make it out.
-    expect(data.chats).toHaveLength(1);
-    expect(data.conversationAnnotations).toHaveLength(1);
   });
 });

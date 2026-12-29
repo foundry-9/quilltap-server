@@ -162,7 +162,7 @@ A `.qtap` file is newline-delimited JSON. Each line is one independent record, s
 
 - The first line is a header with the format name, version and a manifest.
 - Each following line is one record: a character, a memory, a message and so on. Large attachments are split across several lines and joined on import.
-- The last line is a footer with record counts. A file missing its footer is reported as truncated and is not imported halfway.
+- The last line is a footer with record counts, and with a count of anything that was too damaged to export. A file missing its footer is reported as truncated and is not imported halfway.
 - Records refer to each other by ID, and Quilltap remaps those IDs on import.
 - Versions 4.3 and later write this format. A newer file may be refused by an older Quilltap.
 
@@ -170,6 +170,14 @@ A `.qtap` file is newline-delimited JSON. Each line is one independent record, s
 
 **Export failed.**
 Check that you selected at least one item and that the disk has room. Exports are written record by record, so even characters with tens of thousands of memories export. The server log shows the specific error.
+
+An export also fails when Quilltap cannot read something that belongs in it, so that you never get a file with a part missing. No file is saved. Try again. If it keeps failing, restart Quilltap, and if that does not help, restore from a backup.
+
+**An import warns that something was "too damaged to export".**
+The missing records were already damaged in the Quilltap that made the file. For example, `"Harbour Lights": 1 message was too damaged to export, and is not in this file.` means that one message of that chat could not be used, and the rest of the chat was exported. The export itself does not show this, so look at the warnings when you import. If you have the original Quilltap, a backup of it from before the damage may still hold the records.
+
+- With **Export All**, a whole item that is damaged, or a character, project or group whose document store cannot be read, is left out and counted in the same way.
+- An item that you chose yourself with **Select Specific** is never left out like this. If it cannot be read, the export fails.
 
 **Import failed or was refused.**
 - Check that it is a valid `.qtap` file and has not been cut short. Messages such as "NDJSON export truncated" or "it ends before its __footer__ record" mean the file is incomplete. Get a fresh copy.

@@ -22,6 +22,7 @@ import type {
   QuilltapExport,
   QuilltapExportManifest,
   QuilltapExportCounts,
+  OmittedRecords,
   QtapRecord,
   ExportedCharacter,
   ExportedChat,
@@ -41,6 +42,7 @@ import type {
   SanitizedImageProfile,
   SanitizedEmbeddingProfile,
 } from '@/lib/export/types';
+import { readOmitted } from '@/lib/export/left-out';
 import type {
   Tag,
   Memory,
@@ -132,6 +134,7 @@ export async function assembleExportFromStream(
 ): Promise<QuilltapExport> {
   let manifest: QuilltapExportManifest | null = null;
   let footerCounts: QuilltapExportCounts | null = null;
+  let omitted: OmittedRecords[] = [];
 
   const tags: Tag[] = [];
   const connectionProfiles: SanitizedConnectionProfile[] = [];
@@ -220,6 +223,7 @@ export async function assembleExportFromStream(
       case '__footer__': {
         const footer = record as QtapRecord & { kind: '__footer__' };
         footerCounts = footer.counts;
+        omitted = readOmitted(footer.omitted);
         break;
       }
 
@@ -612,7 +616,7 @@ export async function assembleExportFromStream(
   });
 
   return {
-    manifest: { ...manifest, counts },
+    manifest: { ...manifest, counts, ...(omitted.length > 0 && { omitted }) },
     data,
   };
 }

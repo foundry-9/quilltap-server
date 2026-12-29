@@ -224,6 +224,20 @@ export class ChatDisguiseTimelineRepository {
   }
 
   /**
+   * Every seat's ledger in one chat, each seat's in order, and the rows that had
+   * to be left out (export).
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfChat(chatId: string): Promise<EveryRow<ChatDisguiseTimelineRow>> {
+    return safeQuery(async () => {
+      const every = rowsOf(await rawQuery<RawRow[]>(`SELECT * FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" WHERE "chatId" = ? ${ORDER}`, [chatId]));
+      log.debug('Read every disguise ledger row of a chat', { chatId, rows: every.rows.length, skipped: every.skipped.length });
+      return every;
+    }, 'Error reading a chat\'s disguise ledger rows', { collection: CHAT_DISGUISE_TIMELINE_TABLE, chatId });
+  }
+
+  /**
    * Every row, and the ones that had to be left out (backup).
    *
    * @throws RepositoryReadError

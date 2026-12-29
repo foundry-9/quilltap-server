@@ -343,7 +343,24 @@
           "const": true,
           "description": "Present from 5.1 on: each pluginData value is the value the plugin saved. Without it, an older build wrote the file, and a value may be a string that holds JSON."
         },
-        "counts": { "$ref": "#/$defs/ExportCounts" }
+        "counts": { "$ref": "#/$defs/ExportCounts" },
+        "omitted": { "$ref": "#/$defs/OmittedRecords" }
+      }
+    },
+
+    "OmittedRecords": {
+      "type": "array",
+      "minItems": 1,
+      "description": "What the export left out because it was too damaged to read (5.1 on). A streaming file carries it in its footer, and the reader puts it on the manifest. An import shows one warning for each entry. Absent when nothing was left out, and from an older file, which does not say.",
+      "items": {
+        "type": "object",
+        "required": ["kind", "count"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "type": "string", "description": "The kind of the missing records, as in the streaming format, or group_member or group_store_link for a part of a group's record." },
+          "count": { "type": "integer", "minimum": 1 },
+          "of": { "type": "string", "description": "The title or name of the chat, character, document store or group they belong to. Absent for a whole item." }
+        }
       }
     },
 

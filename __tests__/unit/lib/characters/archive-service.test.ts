@@ -492,6 +492,19 @@ describe('archiveCharacter — bundle verification', () => {
     await expect(archiveCharacter('user-1', CHARACTER_ID)).rejects.toThrow(/footer count/);
   });
 
+  it('refuses, and prunes nothing, when the bundle says that something was left out of it', async () => {
+    const { archiveCharacter } = setup();
+    const bundle = consistentBundle();
+    mockAssembleExportFromStream.mockResolvedValue({
+      ...bundle, manifest: { ...bundle.manifest, omitted: [{ kind: 'memory', count: 2, of: 'Ottoline' }] },
+    } as never);
+
+    await expect(archiveCharacter('user-1', CHARACTER_ID)).rejects.toThrow(/2 memories/);
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mockDeleteWithGC).not.toHaveBeenCalled();
+    expect(mockRetireMemories).not.toHaveBeenCalled();
+  });
+
   it('refuses when the bundle holds the wrong character', async () => {
     const { archiveCharacter } = setup();
     mockAssembleExportFromStream.mockResolvedValue(

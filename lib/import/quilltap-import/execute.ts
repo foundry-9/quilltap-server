@@ -55,6 +55,7 @@ import {
   importPluginConfigs,
   importInstanceSettings,
 } from './import-configuration';
+import { omittedWarning, readOmitted } from '@/lib/export/left-out';
 import { assertExportManifest } from './manifest';
 import { reconcileRelationships } from './reconcile';
 import { queueImportedChatRenders } from '../queue-chat-renders';
@@ -473,7 +474,8 @@ async function executeImportStrict(
 
   const repos = getRepositories();
   const globalRepos = getRepositories();
-  const warnings: string[] = [];
+  const warnings: string[] = readOmitted(exportData.manifest.omitted).map(omittedWarning);
+  if (warnings.length > 0) moduleLogger.info('The file says that damaged rows were left out of it', { entries: warnings.length });
 
   // Initialize ID mapping state
   const idMaps: IdMappingState = createIdMappingState();

@@ -6,6 +6,7 @@
  */
 
 import type { BundleCursorFields } from '@/lib/memory/extraction/cursor-bundle.types';
+import type { OmittedRecords } from './left-out';
 import type {
   Character,
   ChatMetadata,
@@ -171,7 +172,15 @@ export interface QuilltapExportManifest {
   characterPluginDataDecoded?: true;
   /** Counts of exported entities for validation and progress tracking */
   counts: QuilltapExportCounts;
+  /**
+   * What the export had to leave out because it was damaged (5.1 on), from the
+   * footer. Absent from an older file, which says nothing of it, and when
+   * nothing was left out.
+   */
+  omitted?: OmittedRecords[];
 }
+
+export type { OmittedRecords };
 
 // ============================================================================
 // EXPORTED ENTITY TYPES WITH METADATA
@@ -865,6 +874,8 @@ export interface QtapNdjsonEnvelope {
 export interface QtapNdjsonFooter {
   kind: '__footer__';
   counts: QuilltapExportCounts;
+  /** What was too damaged to export. Absent when nothing was. */
+  omitted?: OmittedRecords[];
 }
 
 // One tagged record per line. `data` carries the entity payload; parent refs

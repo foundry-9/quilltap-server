@@ -28,6 +28,7 @@ import {
   type PendingInformBatch,
 } from '@/lib/schemas/chat-inform.types';
 import { AbstractBaseRepository } from './base.repository';
+import type { EveryRow } from './every-row';
 import { logger } from '@/lib/logger';
 import { TypedQueryFilter } from '../interfaces';
 import { chatInforms } from '../tables/chats';
@@ -141,6 +142,15 @@ export class ChatInformsRepository extends AbstractBaseRepository<ChatInform> {
       { chatId },
       []
     );
+  }
+
+  /**
+   * Every inform of a chat, consumed ones too, and the ones that had to be left out.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfChat(chatId: string): Promise<EveryRow<ChatInform>> {
+    return this.readEveryWhere({ chatId } as TypedQueryFilter<ChatInform>);
   }
 
   /** Every row for a chat, consumed included — export and backup read this. */

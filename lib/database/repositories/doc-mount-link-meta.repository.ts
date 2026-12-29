@@ -52,6 +52,8 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { parseJsonOr } from '@/lib/utils/safe-json';
 import { safeQuery } from './safe-query';
+import { keepSound } from './stored-row';
+import type { EveryRow } from './every-row';
 import {
   DocMountLinkMetaSchema,
   DocMountLinkSubjectSchema,
@@ -98,6 +100,13 @@ function parseMetaRow(raw: RawMetaRow): DocMountLinkMeta | null {
   }
   return parsed.data;
 }
+
+/** The rows that validate, and the ones left out, each by the id of its link: a meta row has none of its own. */
+const metaOf = (raw: readonly RawMetaRow[]): EveryRow<DocMountLinkMeta> =>
+  keepSound(META, raw.map((row) => ({ ...row, id: row.linkId })), (row) => {
+    const { tags, ...rest } = row as RawMetaRow;
+    return DocMountLinkMetaSchema.parse({ ...rest, tags: typeof tags === 'string' ? parseJsonOr<unknown>(tags, []) : (tags ?? []) });
+  });
 
 /** What an upload that replaces a stored file files it for. */
 export interface RefiledAs {
@@ -267,6 +276,23 @@ export class DocMountLinkMetaRepository {
     const unique = Array.from(new Set(linkIds.filter(Boolean)));
     if (unique.length === 0) return new Map();
     return safeQuery(() => this.selectByLinkIds(unique), 'Link meta lookup failed (strict)', { context: LOG_CONTEXT, requested: unique.length });
+  }
+
+  /**
+   * The meta of these links, and the rows that had to be left out, by link id
+   * (an export, which counts them).
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfLinks(linkIds: readonly string[]): Promise<EveryRow<DocMountLinkMeta>> {
+    const unique = Array.from(new Set(linkIds.filter(Boolean)));
+    if (unique.length === 0) return { rows: [], skipped: [] };
+    return safeQuery(async () => {
+      const list = sqlInList(unique);
+      const every = metaOf(this.db().prepare(`SELECT * FROM "${META}" WHERE "linkId" IN ${list.sql}`).all(...list.params) as RawMetaRow[]);
+      logger.debug('Read every link meta row of some links', { context: LOG_CONTEXT, requested: unique.length, rows: every.rows.length, skipped: every.skipped.length });
+      return every;
+    }, 'Error reading every link meta row of some links', { context: LOG_CONTEXT, collection: META, requested: unique.length });
   }
 
   /** The query behind both; whatever it throws is theirs to answer for. */
@@ -486,27 +512,37 @@ export class DocMountLinkMetaRepository {
   ): Promise<Array<{ mountPointId: string; meta: DocMountLinkMeta }>> {
     const unique = Array.from(new Set(mountPointIds.filter(Boolean)));
     if (unique.length === 0) return [];
-    return safeQuery(() => this.selectInMountPoints(unique), 'Link meta lookup by store failed', { context: LOG_CONTEXT, stores: unique.length }, []);
+    return safeQuery(async () => {
+      const out: Array<{ mountPointId: string; meta: DocMountLinkMeta }> = [];
+      for (const { __mountPointId, ...raw } of this.selectInMountPoints(unique)) {
+        const meta = parseMetaRow(raw);
+        if (meta) out.push({ mountPointId: __mountPointId, meta });
+      }
+      logger.debug('Read link meta by store', { context: LOG_CONTEXT, stores: unique.length, found: out.length });
+      return out;
+    }, 'Link meta lookup by store failed', { context: LOG_CONTEXT, stores: unique.length }, []);
   }
 
   /**
-   * {@link findInMountPoints}, or a throw when the tables cannot be read (an
-   * export, which must not finish with files missing).
+   * The meta of every link in the given stores, and the rows that had to be
+   * left out, by link id (an export, which must not finish with files missing).
    *
-   * @throws whatever the read threw
+   * @throws RepositoryReadError
    */
-  async findInMountPointsOrThrow(
-    mountPointIds: readonly string[],
-  ): Promise<Array<{ mountPointId: string; meta: DocMountLinkMeta }>> {
+  async readEveryInMountPoints(mountPointIds: readonly string[]): Promise<EveryRow<DocMountLinkMeta>> {
     const unique = Array.from(new Set(mountPointIds.filter(Boolean)));
-    if (unique.length === 0) return [];
-    return safeQuery(() => this.selectInMountPoints(unique), 'Link meta lookup by store failed (strict)', { context: LOG_CONTEXT, stores: unique.length });
+    if (unique.length === 0) return { rows: [], skipped: [] };
+    return safeQuery(async () => {
+      const every = metaOf(this.selectInMountPoints(unique));
+      logger.debug('Read every link meta row of some stores', { context: LOG_CONTEXT, stores: unique.length, rows: every.rows.length, skipped: every.skipped.length });
+      return every;
+    }, 'Error reading every link meta row of some stores', { context: LOG_CONTEXT, collection: META, stores: unique.length });
   }
 
-  /** The query behind both; whatever it throws is theirs to answer for. */
-  private async selectInMountPoints(unique: readonly string[]): Promise<Array<{ mountPointId: string; meta: DocMountLinkMeta }>> {
+  /** The stored meta rows of every live link in these stores, newest first, each with its store. */
+  private selectInMountPoints(unique: readonly string[]): Array<RawMetaRow & { __mountPointId: string }> {
     const list = sqlInList(unique);
-    const rows = this.db()
+    return this.db()
       .prepare(
         `SELECT m.*, l."mountPointId" AS "__mountPointId" FROM "${META}" m
            JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
@@ -514,13 +550,6 @@ export class DocMountLinkMetaRepository {
           ORDER BY m."createdAt" DESC, m."linkId"`,
       )
       .all(...list.params) as Array<RawMetaRow & { __mountPointId: string }>;
-    const out: Array<{ mountPointId: string; meta: DocMountLinkMeta }> = [];
-    for (const { __mountPointId, ...raw } of rows) {
-      const meta = parseMetaRow(raw);
-      if (meta) out.push({ mountPointId: __mountPointId, meta });
-    }
-    logger.debug('Read link meta by store', { context: LOG_CONTEXT, stores: unique.length, found: out.length });
-    return out;
   }
 
   /**

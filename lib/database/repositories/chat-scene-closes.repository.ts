@@ -14,6 +14,7 @@ import {
   type ChatSceneClose,
 } from '@/lib/schemas/history.types'
 import { AbstractBaseRepository } from './base.repository'
+import type { EveryRow } from './every-row'
 import { logger } from '@/lib/logger'
 import type { TypedQueryFilter } from '../interfaces'
 import { chatSceneCloses } from '../tables/chats'
@@ -32,6 +33,15 @@ export class ChatSceneClosesRepository extends AbstractBaseRepository<ChatSceneC
     const rows = await this.findByFilterOrThrow({ chatId } as TypedQueryFilter<ChatSceneClose>)
     logger.debug('[SceneCloses] Read a chat\'s closes', { chatId, count: rows.length })
     return rows.sort((a, b) => a.seq - b.seq)
+  }
+
+  /**
+   * A chat's closes in `seq` order, and the ones that had to be left out.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfChat(chatId: string): Promise<EveryRow<ChatSceneClose>> {
+    return this.readEveryWhere({ chatId } as TypedQueryFilter<ChatSceneClose>, { sort: { seq: 1 } })
   }
 
   /** A chat's latest close, or null. */

@@ -19,7 +19,7 @@ jest.mock('@/lib/instance-settings', () => ({
 }));
 
 jest.mock('@/lib/projects/project-file-stats', () => ({
-  projectOwnStoreId: jest.fn(async (projectId: string) => (projectId === 'proj-1' ? 'mp-project' : null)),
+  readProjectOwnStoreId: jest.fn(async (projectId: string) => (projectId === 'proj-1' ? 'mp-project' : null)),
 }));
 
 import {
@@ -65,23 +65,23 @@ const LINKS = [
 function makeRepos() {
   return {
     docMountPoints: {
-      findAllOrThrow: jest.fn(async () => ['mp-uploads', 'mp-project', 'mp-vault', 'mp-lantern'].map((id) => ({ id }))),
+      readEvery: jest.fn(async () => ({ rows: ['mp-uploads', 'mp-project', 'mp-vault', 'mp-lantern'].map((id) => ({ id })), skipped: [] })),
       findById: jest.fn(async (id: string) => ({ id, storeType: id === 'mp-vault' ? 'character' : 'documents' })),
     },
     docMountLinkMeta: {
-      findInMountPointsOrThrow: jest.fn(async () => [
-        { mountPointId: 'mp-uploads', meta: meta('link-upload', '2026-12-12T10:03:00.000Z') },
-        { mountPointId: 'mp-project', meta: meta('link-project', '2026-12-12T10:01:00.000Z', 'DOCUMENT') },
-        { mountPointId: 'mp-vault', meta: meta('link-vault', '2026-12-12T10:02:00.000Z', 'AVATAR') },
-        { mountPointId: 'mp-lantern', meta: meta('link-lantern', '2026-12-12T10:04:00.000Z') },
-        { mountPointId: 'mp-uploads', meta: meta('link-archived', '2026-12-12T10:05:00.000Z', 'EXPORT') },
-      ]),
+      readEveryInMountPoints: jest.fn(async () => ({ skipped: [], rows: [
+        meta('link-upload', '2026-12-12T10:03:00.000Z'),
+        meta('link-project', '2026-12-12T10:01:00.000Z', 'DOCUMENT'),
+        meta('link-vault', '2026-12-12T10:02:00.000Z', 'AVATAR'),
+        meta('link-lantern', '2026-12-12T10:04:00.000Z'),
+        meta('link-archived', '2026-12-12T10:05:00.000Z', 'EXPORT'),
+      ] })),
       findSubjectsByLinkIdsOrThrow: jest.fn(async () => new Map([['link-upload', ['chat-1', 'msg-1']]])),
     },
     docMountFileLinks: {
       findByIdsWithContentOrThrow: jest.fn(async (ids: string[]) => LINKS.filter((l) => ids.includes(l.id))),
     },
-    projects: { findAll: jest.fn(async () => [{ id: 'proj-1' }, { id: 'proj-2' }]) },
+    projects: { readEveryRaw: jest.fn(async () => ({ rows: [{ id: 'proj-1' }, { id: 'proj-2' }], skipped: [] })) },
     characters: {},
     groups: {},
   };
@@ -100,9 +100,9 @@ describe('listExportableLibraryFiles', () => {
 
   it('carries a re-filed file\'s recorded folder in its meta', async () => {
     const repos = makeRepos();
-    repos.docMountLinkMeta.findInMountPointsOrThrow.mockResolvedValue([
-      { mountPointId: 'mp-uploads', meta: { ...meta('link-upload'), refiledFromFolder: '/story-backgrounds/' } },
-    ] as never);
+    repos.docMountLinkMeta.readEveryInMountPoints.mockResolvedValue({
+      rows: [{ ...meta('link-upload'), refiledFromFolder: '/story-backgrounds/' }], skipped: [],
+    } as never);
     const [entry] = await listExportableLibraryFiles(repos as never);
     const record = libraryFileRecord(entry, await loadLibraryFileContext([entry], repos as never), 'image/webp');
     expect(record.meta.refiledFromFolder).toBe('/story-backgrounds/');
@@ -110,8 +110,8 @@ describe('listExportableLibraryFiles', () => {
 
   it('fails rather than listing nothing when the stores, meta or links cannot be read', async () => {
     for (const fail of [
-      (r: ReturnType<typeof makeRepos>) => r.docMountPoints.findAllOrThrow.mockRejectedValue(new Error('stores unreadable')),
-      (r: ReturnType<typeof makeRepos>) => r.docMountLinkMeta.findInMountPointsOrThrow.mockRejectedValue(new Error('meta unreadable')),
+      (r: ReturnType<typeof makeRepos>) => r.docMountPoints.readEvery.mockRejectedValue(new Error('stores unreadable')),
+      (r: ReturnType<typeof makeRepos>) => r.docMountLinkMeta.readEveryInMountPoints.mockRejectedValue(new Error('meta unreadable')),
       (r: ReturnType<typeof makeRepos>) => r.docMountFileLinks.findByIdsWithContentOrThrow.mockRejectedValue(new Error('links unreadable')),
     ]) {
       const repos = makeRepos();

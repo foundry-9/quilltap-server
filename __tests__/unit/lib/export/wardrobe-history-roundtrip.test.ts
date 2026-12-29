@@ -45,6 +45,7 @@ import { createNdjsonStream } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { getRepositories } from '@/lib/repositories/factory';
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
+import { everyRow } from '../../../helpers/every-row';
 import { remapWardrobeHistoryRows } from '@/lib/import/quilltap-import/import-wardrobe-history';
 import { hashEquippedSlots } from '@/lib/wardrobe/outfit-hash';
 
@@ -116,16 +117,20 @@ describe('NDJSON export — wardrobe_history records', () => {
       chats: {
         findById: jest.fn(async (id: string) => (id === CHAT_ID ? chat : null)),
         findAll: jest.fn(async () => [chat]),
-        getMessages: jest.fn(async () => [createMockMessage({ role: 'USER', content: 'Hello' })]),
+        readEveryEvent: jest.fn(async () => everyRow([createMockMessage({ role: 'USER', content: 'Hello' })])),
       },
       characters: { findById: jest.fn(async () => null), findAll: jest.fn(async () => []) },
       tags: { findById: jest.fn(async () => null), findAll: jest.fn(async () => []) },
-      memories: { findByCharacterId: jest.fn(async () => []) },
+      memories: { readEveryOfCharacter: jest.fn(async () => everyRow([])) },
     };
     const globalRepos = {
-      conversationAnnotations: { findByChatId: jest.fn(async () => []) },
-      chatDocuments: { findByChatId: jest.fn(async () => []) },
-      chatInforms: { findByChatId: jest.fn(async () => []) },
+      memoryExtractionCursors: { findByChatId: jest.fn(async () => ({})) },
+      chatSceneCloses: { readEveryOfChat: jest.fn(async () => everyRow()) },
+      avatarTimeline: { findByChatId: jest.fn(async () => []) },
+      disguiseTimeline: { readEveryOfChat: jest.fn(async () => everyRow()) },
+      conversationAnnotations: { readEveryOfChat: jest.fn(async () => everyRow([])) },
+      chatDocuments: { readEveryOfChat: jest.fn(async () => everyRow([])) },
+      chatInforms: { readEveryOfChat: jest.fn(async () => everyRow([])) },
       wardrobeHistory: { findByChatId: jest.fn(async (id: string) => (id === CHAT_ID ? history : [])) },
     };
     (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));

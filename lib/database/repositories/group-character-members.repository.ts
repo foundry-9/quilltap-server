@@ -19,6 +19,7 @@
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { GroupCharacterMember } from '@/lib/schemas/mount-index.types';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
+import type { EveryRow } from './every-row';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { logger } from '@/lib/logger';
@@ -84,6 +85,15 @@ export class GroupCharacterMembersRepository extends AbstractDedicatedDbReposito
   // ============================================================================
   // Custom query methods
   // ============================================================================
+
+  /**
+   * Every membership of a group, and the ones that had to be left out.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfGroup(groupId: string): Promise<EveryRow<GroupCharacterMember>> {
+    return this.readEveryWhere({ groupId } as TypedQueryFilter<GroupCharacterMember>);
+  }
 
   /**
    * Find all memberships for a group.

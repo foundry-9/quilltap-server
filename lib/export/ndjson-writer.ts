@@ -6,9 +6,14 @@
  * as it's loaded from its repository, and large blob bytes are split into
  * 3 MB chunks (~4 MB once base64-encoded) so even a multi-gigabyte document
  * store exports without hitting string-length ceilings.
+ *
+ * An export is whole or it fails: a read that fails ends the stream with its
+ * error, and a row that is there and damaged is left out and counted in the
+ * footer (`left-out.ts`). So no `catch` here goes on, and a list whose finder
+ * leaves damaged rows out is read with its `readEvery…`.
  */
 
-import { loadBundleCursors, withBundleCursorFields } from '@/lib/memory/extraction/cursor-bundle';
+import { withBundleCursorFields } from '@/lib/memory/extraction/cursor-bundle';
 import { logger as baseLogger } from '@/lib/logger';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import packageJson from '@/package.json';
@@ -27,9 +32,7 @@ import type {
   SanitizedEmbeddingProfile,
   ExportedWardrobeItem,
 } from './types';
-import type { Memory } from '@/lib/schemas/types';
-import type { WardrobeWearStatsRow } from '@/lib/schemas/wardrobe-wear.types';
-import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
+import type { Character, Memory } from '@/lib/schemas/types';
 import { isTextDocumentFileType, type DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
 import { readStoredFileBytes } from '@/lib/files/stored-file-ref';
 import { findProjectFileStats } from '@/lib/projects/project-file-stats';
@@ -37,16 +40,18 @@ import { docStoreExportExclusion } from './excluded-files';
 import { exportedClosedFlags } from './closed-flags';
 import {
   exportedLinkMeta,
-  listExportableLibraryFiles,
   libraryFileRecord,
   loadLibraryFileContext,
+  readExportableLibraryFiles,
 } from './library-files';
+import { chosenOf, LeftOut, refuseDamaged, unlessDamaged } from './left-out';
 import { redactPluginConfigSecrets } from '@/lib/plugins/config-secrets';
 import { listPortableInstanceSettings } from '@/lib/instance-settings';
 import { createInstanceSettingNameIndex, instanceSettingRefs } from './instance-setting-names';
 import { isWardrobeItemDocumentPath, wardrobeItemIdForDocument } from '@/lib/wardrobe/vault-parsers';
 import { isDisguiseDocumentPath, parseDisguiseFile } from '@/lib/disguises/vault-readers';
-import { isUnreadableError } from '@/lib/database/repository-errors';
+import { readOr } from '@/lib/database/repositories/read-or';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { recordedRowRepairs } from '@/lib/backup/row-repairs';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
@@ -105,12 +110,8 @@ async function resolveTagNames(
   if (!tagIds || tagIds.length === 0) return [];
   const names: string[] = [];
   for (const tagId of tagIds) {
-    try {
-      const tag = await repos.tags.findById(tagId);
-      if (tag) names.push(tag.name);
-    } catch {
-      // swallow — tag not found is non-fatal
-    }
+    const tag = await unlessDamaged(() => repos.tags.findById(tagId));
+    if (tag) names.push(tag.name);
   }
   return names;
 }
@@ -120,12 +121,11 @@ async function resolveApiKeyLabel(
   apiKeyId?: string | null
 ): Promise<string | undefined> {
   if (!apiKeyId) return undefined;
-  try {
-    const apiKey = await repos.connections.findApiKeyById(apiKeyId);
-    return apiKey?.label;
-  } catch {
-    return undefined;
-  }
+  return readOr<string | undefined>(
+    undefined,
+    async () => (await repos.connections.findApiKeyById(apiKeyId))?.label,
+    'the profile travels without the name of its API key',
+  );
 }
 
 function sanitizeProfile<T extends { apiKeyId?: string | null }>(
@@ -189,17 +189,34 @@ function bump(counts: QuilltapExportCounts, key: keyof QuilltapExportCounts, del
   counts[key] = (counts[key] ?? 0) + delta;
 }
 
+/** What every part of one export shares. */
+interface ExportRun {
+  counts: QuilltapExportCounts;
+  /** What was too damaged to export. */
+  leftOut: LeftOut;
+  /** Ids of every wardrobe item the export carries, for the wear-ledger tail. */
+  wardrobeItemIds: Set<string>;
+  /** Ids of every disguise the export carries, for the held-mail tail. */
+  disguiseIds: Set<string>;
+}
+
 // ============================================================================
 // PER-ENTITY ASYNC GENERATORS
 // ============================================================================
 
+/** A character with its vault laid over it. The vault's own row is asked for too, while the character can still be left out whole. */
+async function readCharacterForExport(repos: RepositoryContainer, id: string): Promise<Character | null> {
+  const character = await repos.characters.findById(id);
+  if (character?.characterDocumentMountPointId) await repos.docMountPoints.findById(character.characterDocumentMountPointId);
+  return character;
+}
+
 async function* streamCharacters(
   ids: string[],
   includeMemories: boolean,
-  counts: QuilltapExportCounts,
-  wardrobeItemIds: Set<string>,
-  disguiseIds: Set<string>
+  run: ExportRun
 ): AsyncGenerator<QtapRecord> {
+  const { counts, leftOut, wardrobeItemIds } = run;
   const repos = getRepositories();
   const globalRepos = getRepositories();
 
@@ -208,7 +225,7 @@ async function* streamCharacters(
     // manifesto, personality, etc.) land in the export. The raw lookup would
     // skip the overlay and emit the empty DB columns left behind by the 4.6
     // cutover, producing a hollow record.
-    const character = await repos.characters.findById(id);
+    const character = await leftOut.one('character', () => readCharacterForExport(repos, id));
     if (!character) continue;
 
     const tagNames = await resolveTagNames(repos, character.tags);
@@ -224,48 +241,28 @@ async function* streamCharacters(
 
     // Wardrobe items — one record each. Read through the overlay: post-cutover
     // the character vault is the authoritative store, not the wardrobe_items table.
-    try {
-      // Archived garments too: the vault carries their documents and picture
-      // blobs regardless, and an archived item's record is what lets the
-      // importer re-mint its pictures and keep its ledger rows.
-      const wardrobeItems = await globalRepos.wardrobe.findByCharacterId(id, true);
-      for (const item of wardrobeItems) {
-        // `origin` is a read-time annotation the list endpoints attach; the
-        // repository never sets it, and it must never ride into a bundle.
-        const { origin: _origin, ...rest } = item as typeof item & { origin?: unknown };
-        // The item's pictures ride in the vault below (Wardrobe/images/<itemId>/),
-        // each blob followed by its link's meta: `_imageFiles` is no longer
-        // written (refactor 4.17 Phase 10), and `imageFileId` names a vault link.
-        const data: ExportedWardrobeItem = rest;
-        yield { kind: 'wardrobe_item', characterId: id, data };
-        // Character-owned items only: a shared item the overlay might surface
-        // here is not this bundle's to carry, nor is its wear ledger.
-        if (data.characterId) wardrobeItemIds.add(data.id);
-      }
-    } catch (error) {
-      logger.warn('Failed to load wardrobe items for character export', {
-        characterId: id,
-        error: getErrorMessage(error),
-      });
+    // Archived garments too: the vault carries their documents and picture
+    // blobs regardless, and an archived item's record is what lets the
+    // importer re-mint its pictures and keep its ledger rows.
+    const wardrobeItems = await globalRepos.wardrobe.findByCharacterId(id, true);
+    for (const item of wardrobeItems) {
+      // `origin` is a read-time annotation the list endpoints attach; the
+      // repository never sets it, and it must never ride into a bundle.
+      const { origin: _origin, ...rest } = item as typeof item & { origin?: unknown };
+      // The item's pictures ride in the vault below (Wardrobe/images/<itemId>/),
+      // each blob followed by its link's meta: `_imageFiles` is no longer
+      // written (refactor 4.17 Phase 10), and `imageFileId` names a vault link.
+      const data: ExportedWardrobeItem = rest;
+      yield { kind: 'wardrobe_item', characterId: id, data };
+      // Character-owned items only: a shared item the overlay might surface
+      // here is not this bundle's to carry, nor is its wear ledger.
+      if (data.characterId) wardrobeItemIds.add(data.id);
     }
 
     // Plugin data — one record per plugin.
-    try {
-      const pluginData = await globalRepos.characterPluginData.getPluginDataMap(id);
-      const pluginNames = Object.keys(pluginData);
-      for (const pluginName of pluginNames) {
-        yield {
-          kind: 'character_plugin_data',
-          characterId: id,
-          pluginName,
-          data: pluginData[pluginName],
-        };
-      }
-    } catch (error) {
-      logger.warn('Failed to load plugin data for character export', {
-        characterId: id,
-        error: getErrorMessage(error),
-      });
+    const pluginData = await globalRepos.characterPluginData.readEveryOfCharacter(id);
+    for (const { pluginName, data } of leftOut.rows('character_plugin_data', pluginData, character.name)) {
+      yield { kind: 'character_plugin_data', characterId: id, pluginName, data };
     }
 
     // The character's vault travels with the character (WP A2). Without it a
@@ -279,39 +276,17 @@ async function* streamCharacters(
     // for readability. `skipProjectLinks` because a character vault never has
     // any — the flag just keeps the bundle clean.
     if (character.characterDocumentMountPointId) {
-      try {
-        yield* streamOneStore(globalRepos, character.characterDocumentMountPointId, counts, {
-          skipProjectLinks: true,
-          wardrobeItemIds,
-          disguiseIds,
-        });
-      } catch (error) {
-        // Without its meta the vault's pictures would arrive as plain files:
-        // the export fails instead of finishing short.
-        if (error instanceof StoreLinkMetaReadError) throw error;
-        logger.warn('Failed to export character vault', {
-          characterId: id,
-          mountPointId: character.characterDocumentMountPointId,
-          error: getErrorMessage(error),
-        });
-      }
+      yield* streamOneStore(globalRepos, character.characterDocumentMountPointId, run, { skipProjectLinks: true });
     }
 
     // Memories for this character — emitted right after, so the importer
     // can remap characterId from idMap without buffering.
     if (includeMemories) {
-      try {
-        const memories = await repos.memories.findByCharacterId(id);
-        for (const memory of memories) {
-          // Embeddings never travel (see stripEmbedding).
-          yield { kind: 'memory', data: stripEmbedding(memory) };
-          bump(counts, 'memories');
-        }
-      } catch (error) {
-        logger.warn('Failed to load memories for character export', {
-          characterId: id,
-          error: getErrorMessage(error),
-        });
+      const memories = await repos.memories.readEveryOfCharacter(id);
+      for (const memory of leftOut.rows('memory', memories, character.name)) {
+        // Embeddings never travel (see stripEmbedding).
+        yield { kind: 'memory', data: stripEmbedding(memory) };
+        bump(counts, 'memories');
       }
     }
   }
@@ -320,16 +295,19 @@ async function* streamCharacters(
 async function* streamChats(
   ids: string[],
   includeMemories: boolean,
-  counts: QuilltapExportCounts
+  { counts, leftOut }: ExportRun
 ): AsyncGenerator<QtapRecord> {
   const repos = getRepositories();
 
   // The fold passes' cursors for every exported chat, in one read.
-  const bundleCursors = ids.length > 1 ? await loadBundleCursors() : null;
+  const cursors = ids.length === 1
+    ? new Map([[ids[0], await repos.memoryExtractionCursors.findByChatId(ids[0])]])
+    : await repos.memoryExtractionCursors.findAllByChat();
 
   for (const id of ids) {
-    const chat = await repos.chats.findById(id);
+    const chat = await leftOut.one('chat', () => repos.chats.findById(id));
     if (!chat) continue;
+    const of = chat.title;
 
     const tagNames = await resolveTagNames(repos, chat.tags);
 
@@ -339,7 +317,8 @@ async function* streamChats(
         if (p.type === 'CHARACTER' && p.characterId) {
           // The bare row: a name needs no vault, so one that cannot be read
           // does not stop the chat.
-          const char = await repos.characters.findByIdRaw(p.characterId);
+          const characterId = p.characterId;
+          const char = await unlessDamaged(() => repos.characters.findByIdRaw(characterId));
           characterName = char?.name;
         }
         return { participantId: p.id, characterName, type: p.type };
@@ -360,7 +339,7 @@ async function* streamChats(
     } = chat;
     // The fold passes' cursors ride on the chat under their legacy field names.
     const chatRecord: Omit<ExportedChat, 'messages'> = {
-      ...(await withBundleCursorFields(chatForExport, bundleCursors)),
+      ...(await withBundleCursorFields(chatForExport, cursors)),
       ...(tagNames.length > 0 && { _tagNames: tagNames }),
       ...(participantInfo.length > 0 && { _participantInfo: participantInfo }),
     };
@@ -369,137 +348,83 @@ async function* streamChats(
 
     // Stream the transcript one row at a time: messages, and the system events
     // among them (what each background task spent), which are not counted.
-    try {
-      const events = await repos.chats.getMessages(id);
-      let systemEvents = 0;
-      for (const event of events) {
-        yield { kind: 'chat_message', chatId: id, data: event };
-        if (event.type === 'message') bump(counts, 'messages');
-        else systemEvents++;
-      }
-      logger.debug('Exported chat transcript', { chatId: id, rows: events.length, systemEvents });
-    } catch (error) {
-      logger.warn('Failed to load chat messages for export', {
-        chatId: id,
-        error: getErrorMessage(error),
-      });
+    const events = leftOut.rows('chat_message', await repos.chats.readEveryEvent(id), of);
+    let systemEvents = 0;
+    for (const event of events) {
+      yield { kind: 'chat_message', chatId: id, data: event };
+      if (event.type === 'message') bump(counts, 'messages');
+      else systemEvents++;
     }
+    logger.debug('Exported chat transcript', { chatId: id, rows: events.length, systemEvents });
 
     // Inform rows come straight after the messages — before the annotations —
     // because `recordMessageId` and `consumedByMessageId` point at message IDs
     // the reader has only just seen. Consumed rows ride along on purpose: the
     // row a past turn consumed is what makes a swipe of that turn honest once
     // the chat lands in another instance.
-    try {
-      const informs = await getRepositories().chatInforms.findByChatId(id);
-      for (const inform of informs) {
-        yield { kind: 'chat_inform', chatId: id, data: inform };
-        bump(counts, 'chatInforms');
-      }
-      logger.debug('Exported chat informs', { chatId: id, count: informs.length });
-    } catch (error) {
-      logger.warn('Failed to load chat informs for export', {
-        chatId: id,
-        error: getErrorMessage(error),
-      });
+    const informs = leftOut.rows('chat_inform', await repos.chatInforms.readEveryOfChat(id), of);
+    for (const row of informs) {
+      yield { kind: 'chat_inform', chatId: id, data: row };
+      bump(counts, 'chatInforms');
     }
+    logger.debug('Exported chat informs', { chatId: id, count: informs.length });
 
     // Scene closes, after the messages their ranges point at. The histories,
     // sweep cursors and filings stay behind: they belong to this instance.
-    try {
-      const closes = await getRepositories().chatSceneCloses.findByChatId(id);
-      for (const close of closes) {
-        yield { kind: 'chat_scene_close', chatId: id, data: close };
-        bump(counts, 'chatSceneCloses');
-      }
-      logger.debug('Exported scene closes', { chatId: id, count: closes.length });
-    } catch (error) {
-      logger.warn('Failed to load scene closes for export', {
-        chatId: id,
-        error: getErrorMessage(error),
-      });
+    const closes = leftOut.rows('chat_scene_close', await repos.chatSceneCloses.readEveryOfChat(id), of);
+    for (const row of closes) {
+      yield { kind: 'chat_scene_close', chatId: id, data: row };
+      bump(counts, 'chatSceneCloses');
     }
+    logger.debug('Exported scene closes', { chatId: id, count: closes.length });
 
     // Every character's outfit timeline in this chat, cursor included.
-    try {
-      const historyRows = await getRepositories().wardrobeHistory.findByChatId(id);
-      for (const row of historyRows) {
-        yield { kind: 'wardrobe_history', chatId: id, data: row };
-        bump(counts, 'wardrobeHistory');
-      }
-      logger.debug('Exported outfit history', { chatId: id, count: historyRows.length });
-    } catch (error) {
-      logger.warn('Failed to load outfit history for export', {
-        chatId: id,
-        error: getErrorMessage(error),
-      });
+    const historyRows = await repos.wardrobeHistory.findByChatId(id);
+    for (const row of historyRows) {
+      yield { kind: 'wardrobe_history', chatId: id, data: row };
+      bump(counts, 'wardrobeHistory');
     }
+    logger.debug('Exported outfit history', { chatId: id, count: historyRows.length });
 
     // Every character's dated avatars in this chat.
-    try {
-      const timelineRows = await getRepositories().avatarTimeline.findByChatId(id);
-      for (const row of timelineRows) {
-        yield { kind: 'avatar_timeline', chatId: id, data: row };
-        bump(counts, 'avatarTimeline');
-      }
-      logger.debug('Exported avatar timeline', { chatId: id, count: timelineRows.length });
-    } catch (error) {
-      logger.warn('Failed to load avatar timeline for export', {
-        chatId: id,
-        error: getErrorMessage(error),
-      });
+    const timelineRows = await repos.avatarTimeline.findByChatId(id);
+    for (const row of timelineRows) {
+      yield { kind: 'avatar_timeline', chatId: id, data: row };
+      bump(counts, 'avatarTimeline');
     }
+    logger.debug('Exported avatar timeline', { chatId: id, count: timelineRows.length });
 
     // Every seat's disguise ledger in this chat. After the messages: a row's
     // `hostMessageId` names the Host post the change made.
-    try {
-      const ledgerRows = await getRepositories().disguiseTimeline.findByChatId(id);
-      for (const row of ledgerRows) {
-        yield { kind: 'disguise_timeline', chatId: id, data: row };
-        bump(counts, 'disguiseTimeline');
-      }
-      logger.debug('Exported disguise ledger', { chatId: id, count: ledgerRows.length });
-    } catch (error) {
-      logger.warn('Failed to load disguise ledger for export', {
-        chatId: id,
-        error: getErrorMessage(error),
-      });
+    const ledgerRows = leftOut.rows('disguise_timeline', await repos.disguiseTimeline.readEveryOfChat(id), of);
+    for (const row of ledgerRows) {
+      yield { kind: 'disguise_timeline', chatId: id, data: row };
+      bump(counts, 'disguiseTimeline');
     }
+    logger.debug('Exported disguise ledger', { chatId: id, count: ledgerRows.length });
 
     // Conversation annotations and chat documents come after the messages so
     // importers can resolve sourceMessageId / chatId against IDs they have
     // already seen in this same stream.
-    try {
-      const annotations = await getRepositories().conversationAnnotations.findByChatId(id);
-      for (const annotation of annotations) {
-        yield { kind: 'conversation_annotation', chatId: id, data: annotation };
-        bump(counts, 'conversationAnnotations');
-      }
-    } catch (error) {
-      logger.warn('Failed to load conversation annotations for export', {
-        chatId: id,
-        error: getErrorMessage(error),
-      });
+    const annotations = leftOut.rows('conversation_annotation', await repos.conversationAnnotations.readEveryOfChat(id), of);
+    for (const row of annotations) {
+      yield { kind: 'conversation_annotation', chatId: id, data: row };
+      bump(counts, 'conversationAnnotations');
     }
+    logger.debug('Exported conversation annotations', { chatId: id, count: annotations.length });
 
-    try {
-      const chatDocs = await getRepositories().chatDocuments.findByChatId(id);
-      for (const cd of chatDocs) {
-        yield { kind: 'chat_document', chatId: id, data: cd };
-        bump(counts, 'chatDocuments');
-      }
-    } catch (error) {
-      logger.warn('Failed to load chat documents for export', {
-        chatId: id,
-        error: getErrorMessage(error),
-      });
+    const chatDocs = leftOut.rows('chat_document', await repos.chatDocuments.readEveryOfChat(id), of);
+    for (const row of chatDocs) {
+      yield { kind: 'chat_document', chatId: id, data: row };
+      bump(counts, 'chatDocuments');
     }
+    logger.debug('Exported chat documents', { chatId: id, count: chatDocs.length });
 
     // Memories scoped to this chat, asked for by the chat and not through the
     // characters: a holder that is gone, or whose vault cannot be read, does not
     // hide them, and the preview and the picker count them the same way.
     if (includeMemories) {
-      const memories = await repos.memories.findByChatId(id);
+      const memories = leftOut.rows('memory', await repos.memories.readEveryOfChat(id), of);
       for (const memory of memories) {
         // Embeddings never travel (see stripEmbedding).
         yield { kind: 'memory', data: stripEmbedding(memory) };
@@ -512,13 +437,13 @@ async function* streamChats(
 
 async function* streamRoleplayTemplates(
   ids: string[],
-  counts: QuilltapExportCounts
+  { counts, leftOut }: ExportRun
 ): AsyncGenerator<QtapRecord> {
   const repos = getRepositories();
   const globalRepos = getRepositories();
 
   for (const id of ids) {
-    const template = await globalRepos.roleplayTemplates.findById(id);
+    const template = await leftOut.one('roleplay_template', () => globalRepos.roleplayTemplates.findById(id));
     if (!template || template.isBuiltIn) continue;
     const tagNames = await resolveTagNames(repos, template.tags);
     const data: ExportedRoleplayTemplate = {
@@ -532,11 +457,11 @@ async function* streamRoleplayTemplates(
 
 async function* streamConnectionProfiles(
   ids: string[],
-  counts: QuilltapExportCounts
+  { counts, leftOut }: ExportRun
 ): AsyncGenerator<QtapRecord> {
   const repos = getRepositories();
   for (const id of ids) {
-    const profile = await repos.connections.findById(id);
+    const profile = await leftOut.one('connection_profile', () => repos.connections.findById(id));
     if (!profile) continue;
     const label = await resolveApiKeyLabel(repos, profile.apiKeyId);
     yield {
@@ -549,11 +474,11 @@ async function* streamConnectionProfiles(
 
 async function* streamImageProfiles(
   ids: string[],
-  counts: QuilltapExportCounts
+  { counts, leftOut }: ExportRun
 ): AsyncGenerator<QtapRecord> {
   const repos = getRepositories();
   for (const id of ids) {
-    const profile = await repos.imageProfiles.findById(id);
+    const profile = await leftOut.one('image_profile', () => repos.imageProfiles.findById(id));
     if (!profile) continue;
     const label = await resolveApiKeyLabel(repos, profile.apiKeyId);
     yield {
@@ -566,11 +491,11 @@ async function* streamImageProfiles(
 
 async function* streamEmbeddingProfiles(
   ids: string[],
-  counts: QuilltapExportCounts
+  { counts, leftOut }: ExportRun
 ): AsyncGenerator<QtapRecord> {
   const repos = getRepositories();
   for (const id of ids) {
-    const profile = await repos.embeddingProfiles.findById(id);
+    const profile = await leftOut.one('embedding_profile', () => repos.embeddingProfiles.findById(id));
     if (!profile) continue;
     const label = await resolveApiKeyLabel(repos, profile.apiKeyId);
     yield {
@@ -583,11 +508,11 @@ async function* streamEmbeddingProfiles(
 
 async function* streamTags(
   ids: string[],
-  counts: QuilltapExportCounts
+  { counts, leftOut }: ExportRun
 ): AsyncGenerator<QtapRecord> {
   const repos = getRepositories();
   for (const id of ids) {
-    const tag = await repos.tags.findById(id);
+    const tag = await leftOut.one('tag', () => repos.tags.findById(id));
     if (!tag) continue;
     yield { kind: 'tag', data: tag };
     bump(counts, 'tags');
@@ -596,16 +521,16 @@ async function* streamTags(
 
 async function* streamProjects(
   ids: string[],
-  counts: QuilltapExportCounts
+  { counts, leftOut }: ExportRun
 ): AsyncGenerator<QtapRecord> {
   const repos = getRepositories();
   for (const id of ids) {
-    const project = await repos.projects.findById(id);
+    const project = await leftOut.one('project', () => repos.projects.findById(id));
     if (!project) continue;
 
     const characterRosterNames: string[] = [];
     for (const characterId of project.characterRoster ?? []) {
-      const character = await repos.characters.findByIdRaw(characterId);
+      const character = await unlessDamaged(() => repos.characters.findByIdRaw(characterId));
       if (character) characterRosterNames.push(character.name);
     }
 
@@ -614,12 +539,11 @@ async function* streamProjects(
 
     // The files filed for the project, as its info card counts them
     // (informational; never a reason to fail the export).
-    let fileCount = 0;
-    try {
-      fileCount = (await findProjectFileStats([id], repos)).get(id)?.count ?? 0;
-    } catch (error) {
-      logger.warn('Could not count a project\'s files for export', { projectId: id, error: getErrorMessage(error) });
-    }
+    const fileCount = await readOr(
+      0,
+      async () => (await findProjectFileStats([id], repos)).get(id)?.count ?? 0,
+      'the project travels without the number of its files',
+    );
 
     const data: ExportedProject = {
       ...project,
@@ -634,41 +558,24 @@ async function* streamProjects(
 
 async function* streamGroups(
   ids: string[],
-  counts: QuilltapExportCounts
+  { counts, leftOut }: ExportRun
 ): AsyncGenerator<QtapRecord> {
   const repos = getRepositories();
   for (const id of ids) {
-    const group = await repos.groups.findById(id);
+    const group = await leftOut.one('group', () => repos.groups.findById(id));
     if (!group) continue;
 
     const memberCharacterIds: string[] = [];
     const memberNames: string[] = [];
-    try {
-      const members = await repos.groupCharacterMembers.findByGroupId(id);
-      for (const member of members) {
-        memberCharacterIds.push(member.characterId);
-        const character = await repos.characters.findByIdRaw(member.characterId);
-        if (character) memberNames.push(character.name);
-      }
-    } catch (error) {
-      logger.warn('Failed to load group members for export', {
-        groupId: id,
-        error: getErrorMessage(error),
-      });
+    for (const member of leftOut.rows('group_member', await repos.groupCharacterMembers.readEveryOfGroup(id), group.name)) {
+      memberCharacterIds.push(member.characterId);
+      const character = await unlessDamaged(() => repos.characters.findByIdRaw(member.characterId));
+      if (character) memberNames.push(character.name);
     }
 
-    const linkedStoreMountPointIds: string[] = [];
-    try {
-      const links = await repos.groupDocMountLinks.findByGroupId(id);
-      for (const link of links) {
-        linkedStoreMountPointIds.push(link.mountPointId);
-      }
-    } catch (error) {
-      logger.warn('Failed to load group linked stores for export', {
-        groupId: id,
-        error: getErrorMessage(error),
-      });
-    }
+    const linkedStoreMountPointIds = leftOut
+      .rows('group_store_link', await repos.groupDocMountLinks.readEveryOfOwner(id), group.name)
+      .map((link) => link.mountPointId);
 
     const data: ExportedGroup = {
       ...group,
@@ -682,45 +589,21 @@ async function* streamGroups(
 }
 
 /**
- * A store's link meta could not be read. Thrown through every catch that
- * would otherwise let the export finish without it (a character's vault).
- */
-export class StoreLinkMetaReadError extends Error {
-  constructor(mountPointId: string, cause: unknown) {
-    super(`The file details of document store ${mountPointId} could not be read: ${getErrorMessage(cause)}`);
-    this.name = 'StoreLinkMetaReadError';
-    this.cause = cause;
-  }
-}
-
-/**
  * The meta and subjects of a store's links, read once per store, so each link
  * record can be followed by its `doc_mount_link_meta` record. A link's caption
- * is its own description. Strict: a read that fails throws, so the export
- * fails rather than finishing without the store's meta.
+ * is its own description.
  */
 async function loadStoreLinkMeta(
-  repos: ReturnType<typeof getRepositories>,
-  mountPointId: string,
+  repos: RepositoryContainer,
+  store: { id: string; name: string },
   linkIds: readonly string[],
+  leftOut: LeftOut,
 ): Promise<{ meta: Map<string, DocMountLinkMeta>; subjects: Map<string, string[]> }> {
-  if (linkIds.length === 0) return { meta: new Map(), subjects: new Map() };
-  let meta: Map<string, DocMountLinkMeta>;
-  let subjects: Map<string, string[]>;
-  try {
-    [meta, subjects] = await Promise.all([
-      repos.docMountLinkMeta.findByLinkIdsOrThrow(linkIds),
-      repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(linkIds),
-    ]);
-  } catch (error) {
-    logger.error('Could not read the link meta of a store for export; failing the export', {
-      mountPointId,
-      error: getErrorMessage(error),
-    });
-    throw new StoreLinkMetaReadError(mountPointId, error);
-  }
+  const rows = leftOut.rows('doc_mount_link_meta', await repos.docMountLinkMeta.readEveryOfLinks(linkIds), store.name);
+  const meta = new Map(rows.map((row) => [row.linkId, row]));
+  const subjects = await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(linkIds);
   logger.debug('Read the link meta of a store for export', {
-    mountPointId,
+    mountPointId: store.id,
     links: linkIds.length,
     withMeta: meta.size,
   });
@@ -747,21 +630,20 @@ async function loadStoreLinkMeta(
  * @param opts.skipProjectLinks omit `project_doc_mount_link` records. Character
  * vaults never carry project links, so the characters path passes this to keep
  * bundles clean.
- * @param opts.wardrobeItemIds collector for the ids of the wardrobe items this
- * store carries (`Wardrobe/*.md` documents), so the export can emit their
- * wear-ledger rows once every store has been streamed.
- * @param opts.disguiseIds collector for the ids of the disguises this store
- * carries (`Disguises/*.md` documents), so the export can emit the mail held
- * for them once every store has been streamed.
+ *
+ * The run's `wardrobeItemIds` and `disguiseIds` collect the ids of the wardrobe
+ * items and the disguises this store carries (`Wardrobe/*.md`,
+ * `Disguises/*.md`), so the export can emit their wear-ledger rows and the mail
+ * held for them once every store has been streamed.
  */
 async function* streamOneStore(
   repos: ReturnType<typeof getRepositories>,
   mountPointId: string,
-  counts: QuilltapExportCounts,
-  opts?: { skipProjectLinks?: boolean; wardrobeItemIds?: Set<string>; disguiseIds?: Set<string> }
+  { counts, leftOut, wardrobeItemIds, disguiseIds }: ExportRun,
+  opts?: { skipProjectLinks?: boolean }
 ): AsyncGenerator<QtapRecord> {
   {
-    const mp = await repos.docMountPoints.findById(mountPointId);
+    const mp = await leftOut.one('doc_mount_point', () => repos.docMountPoints.findById(mountPointId));
     if (!mp) return;
 
     yield {
@@ -790,9 +672,10 @@ async function* streamOneStore(
     const blobMetas = await repos.docMountBlobs.listByMountPoint(mp.id);
     const linkMeta = await loadStoreLinkMeta(
       repos,
-      mp.id,
+      mp,
       [...docs.map((d) => d.linkId), ...blobMetas.map((b) => b.linkId)]
         .filter((linkId): linkId is string => typeof linkId === 'string' && linkId.length > 0),
+      leftOut,
     );
     // A Markdown file's own text says what closes it. Of any other file only its
     // link does, so a failed read here must not pass for "open".
@@ -817,7 +700,7 @@ async function* streamOneStore(
 
     if (mp.mountType === 'database') {
       // Emit folder rows before documents so import can resolve folderId FKs
-      const folders = await repos.docMountFolders.findByMountPointId(mp.id);
+      const folders = leftOut.rows('doc_mount_folder', await repos.docMountFolders.readEveryOfMountPoint(mp.id), mp.name);
       // Sort by path length to ensure parents before children
       const sortedFolders = folders.sort((a, b) => a.path.length - b.path.length);
       for (const folder of sortedFolders) {
@@ -884,12 +767,12 @@ async function* streamOneStore(
         bump(counts, 'documentStoreDocuments');
         const docMeta = metaRecordFor(d.linkId);
         if (docMeta) yield docMeta;
-        if (opts?.wardrobeItemIds && isWardrobeItemDocumentPath(d.relativePath)) {
-          opts.wardrobeItemIds.add(wardrobeItemIdForDocument(d));
+        if (isWardrobeItemDocumentPath(d.relativePath)) {
+          wardrobeItemIds.add(wardrobeItemIdForDocument(d));
         }
-        if (opts?.disguiseIds && isDisguiseDocumentPath(d.relativePath)) {
+        if (isDisguiseDocumentPath(d.relativePath)) {
           const disguise = parseDisguiseFile(d, { quiet: true });
-          if (disguise) opts.disguiseIds.add(disguise.id);
+          if (disguise) disguiseIds.add(disguise.id);
         }
       }
     }
@@ -899,19 +782,11 @@ async function* streamOneStore(
         excluded++;
         continue;
       }
-      let data: Buffer | null;
-      try {
-        data = await repos.docMountBlobs.readData(meta.id);
-      } catch (error) {
-        // One damaged upload must not take the ones after it out of the file.
-        // Archiving compares the counts, and refuses a bundle that is short.
-        if (!isUnreadableError(error)) throw error;
-        logger.warn('An upload could not be read and was left out of the export', {
-          mountPointId: meta.mountPointId, relativePath: meta.relativePath, error: getErrorMessage(error),
-        });
+      const data = await repos.docMountBlobs.readData(meta.id);
+      if (!data) {
+        logger.debug('An upload has gone since the export listed it', { mountPointId: meta.mountPointId, blobId: meta.id });
         continue;
       }
-      if (!data) continue;
 
       const chunkCount = chunkCountFor(data);
 
@@ -957,7 +832,7 @@ async function* streamOneStore(
     }
 
     if (!opts?.skipProjectLinks) {
-      const links = await repos.projectDocMountLinks.findByMountPointId(mp.id);
+      const links = leftOut.rows('project_doc_mount_link', await repos.projectDocMountLinks.readEveryOfMountPoint(mp.id), mp.name);
       for (const link of links) {
         yield {
           kind: 'project_doc_mount_link',
@@ -971,15 +846,13 @@ async function* streamOneStore(
 
 async function* streamDocumentStores(
   ids: string[],
-  counts: QuilltapExportCounts,
-  wardrobeItemIds: Set<string>,
-  disguiseIds: Set<string>
+  run: ExportRun
 ): AsyncGenerator<QtapRecord> {
   // Document stores are instance-scoped — use global repos on purpose.
   const repos = getRepositories();
 
   for (const id of ids) {
-    yield* streamOneStore(repos, id, counts, { wardrobeItemIds, disguiseIds });
+    yield* streamOneStore(repos, id, run);
   }
 }
 
@@ -989,23 +862,11 @@ async function* streamDocumentStores(
  * `Wardrobe/` folder alike. Emitted last, after every entity record, so the
  * importer has every item, character and chat in hand before it remaps a row.
  * The ledger is keyed by item id with no FK, so rows for an item are found by
- * id alone; a failure here costs the tally, never the export.
+ * id alone.
  */
-async function* streamWardrobeWear(
-  wardrobeItemIds: Set<string>,
-  counts: QuilltapExportCounts
-): AsyncGenerator<QtapRecord> {
+async function* streamWardrobeWear({ wardrobeItemIds, counts }: ExportRun): AsyncGenerator<QtapRecord> {
   if (wardrobeItemIds.size === 0) return;
-  let rows: WardrobeWearStatsRow[] = [];
-  try {
-    rows = await getRepositories().wardrobeWear.findRowsForItems(Array.from(wardrobeItemIds));
-  } catch (error) {
-    logger.warn('Failed to load wardrobe wear ledger for export', {
-      itemCount: wardrobeItemIds.size,
-      error: getErrorMessage(error),
-    });
-    return;
-  }
+  const rows = await getRepositories().wardrobeWear.findRowsForItems(Array.from(wardrobeItemIds));
   for (const row of rows) {
     yield { kind: 'wardrobe_wear', data: row };
     bump(counts, 'wardrobeWear');
@@ -1024,24 +885,11 @@ async function* streamWardrobeWear(
  * disguises it is addressed to, exactly as the wear ledger follows its
  * wardrobe items, and is emitted last for the same reason: the importer has
  * every character in hand before it remaps a sender. A chats export carries
- * no stores and so no held mail. A failure here costs the tally, never the
- * export.
+ * no stores and so no held mail.
  */
-async function* streamHeldMail(
-  disguiseIds: Set<string>,
-  counts: QuilltapExportCounts
-): AsyncGenerator<QtapRecord> {
+async function* streamHeldMail({ disguiseIds, counts, leftOut }: ExportRun): AsyncGenerator<QtapRecord> {
   if (disguiseIds.size === 0) return;
-  let rows: HeldMailRow[] = [];
-  try {
-    rows = (await getRepositories().heldMail.readEvery()).rows.filter((row) => disguiseIds.has(row.disguiseId));
-  } catch (error) {
-    logger.warn('Failed to load held mail for export', {
-      disguiseCount: disguiseIds.size,
-      error: getErrorMessage(error),
-    });
-    return;
-  }
+  const rows = leftOut.rows('held_mail', await getRepositories().heldMail.readEveryOfDisguises(Array.from(disguiseIds)));
   for (const row of rows) {
     yield { kind: 'held_mail', data: row };
     bump(counts, 'heldMail');
@@ -1060,23 +908,28 @@ async function* streamHeldMail(
  * reads a `files` row but the caption fallback in `loadLibraryFileContext`,
  * so the export stays whole once rows are no longer written. `file` and
  * `folder` records are no longer written; the importer still reads both.
+ *
+ * A file whose bytes are not there travels as its record alone, which says so.
+ * One whose bytes cannot be read fails the export.
  */
 async function* streamFiles(
   ids: string[],
-  counts: QuilltapExportCounts
+  { counts, leftOut }: ExportRun
 ): AsyncGenerator<QtapRecord> {
   const repos = getRepositories();
-  const entries = await listExportableLibraryFiles(repos, ids);
+  const { entries, damaged } = await readExportableLibraryFiles(repos, ids);
+  refuseDamaged('doc_mount_link_meta', damaged);
   const context = await loadLibraryFileContext(entries, repos);
   let bytesMissing = 0;
 
   for (const entry of entries) {
-    const read = await readStoredFileBytes(entry.link);
+    // Wrapped, so that "left out" and "its bytes are not there" stay apart.
+    const answer = await leftOut.one('library_file', async () => ({ read: await readStoredFileBytes(entry.link, { unreadable: 'throw' }) }));
+    if (!answer) continue;
+    const { read } = answer;
     if (!read) {
       bytesMissing++;
-      logger.warn('Failed to read stored file bytes for export — exporting its record only', {
-        linkId: entry.link.id,
-      });
+      logger.warn('The bytes of a stored file are not there; exporting its record only', { linkId: entry.link.id });
     }
     const record = libraryFileRecord(entry, context, read?.mimeType ?? null);
     yield { kind: 'library_file', data: record };
@@ -1100,11 +953,11 @@ async function* streamFiles(
 
 async function* streamPromptTemplates(
   ids: string[],
-  counts: QuilltapExportCounts
+  { counts, leftOut }: ExportRun
 ): AsyncGenerator<QtapRecord> {
   const globalRepos = getRepositories();
   for (const id of ids) {
-    const template = await globalRepos.promptTemplates.findById(id);
+    const template = await leftOut.one('prompt_template', () => globalRepos.promptTemplates.findById(id));
     // Built-ins are seeded from `prompts/` on every instance — they never
     // travel, exactly as with roleplay templates.
     if (!template || template.isBuiltIn) continue;
@@ -1115,14 +968,11 @@ async function* streamPromptTemplates(
 
 async function* streamProviderModels(
   ids: string[],
-  counts: QuilltapExportCounts
+  { counts }: ExportRun
 ): AsyncGenerator<QtapRecord> {
   // The model catalogue is instance-global, not user-scoped.
-  const globalRepos = getRepositories();
-  const idSet = new Set(ids);
-  const models = await globalRepos.providerModels.findAll();
-  for (const model of models) {
-    if (!idSet.has(model.id)) continue;
+  const every = await getRepositories().providerModels.readEvery();
+  for (const model of chosenOf('provider_models', every, ids)) {
     yield { kind: 'provider_model', data: model };
     bump(counts, 'providerModels');
   }
@@ -1130,15 +980,10 @@ async function* streamProviderModels(
 
 async function* streamPluginConfigs(
   ids: string[],
-  counts: QuilltapExportCounts
+  { counts }: ExportRun
 ): AsyncGenerator<QtapRecord> {
-  const globalRepos = getRepositories();
-  const idSet = new Set(ids);
-  const configs = await globalRepos.pluginConfigs.findAll();
-
-  for (const config of configs) {
-    if (!idSet.has(config.id)) continue;
-
+  const every = await getRepositories().pluginConfigs.readEvery();
+  for (const config of chosenOf('plugin_configs', every, ids)) {
     // Redaction is mandatory: secret config keys (password-typed or marked
     // `secret`) never travel in a portable .qtap.
     const { config: safeConfig, redactedKeys } = redactPluginConfigSecrets(
@@ -1161,7 +1006,7 @@ async function* streamPluginConfigs(
 
 async function* streamInstanceSettings(
   ids: string[],
-  counts: QuilltapExportCounts
+  { counts }: ExportRun
 ): AsyncGenerator<QtapRecord> {
   const idSet = new Set(ids);
   // Which keys travel is the registry's call (listPortableInstanceSettings);
@@ -1184,50 +1029,52 @@ async function* streamInstanceSettings(
 
 /**
  * Resolve the list of entity IDs to export based on scope + type, without
- * materializing any of the heavy payload. Returns an array of IDs only.
+ * materializing any of the heavy payload. Returns an array of IDs only. A row
+ * of "all" that is damaged is counted here, because no id leads to it.
  */
 async function resolveExportIds(
-  options: ExportOptions
+  options: ExportOptions,
+  leftOut: LeftOut
 ): Promise<string[]> {
   if (options.scope === 'selected') return options.selectedIds ?? [];
 
   const repos = getRepositories();
-  const globalRepos = getRepositories();
+  const idsOf = <T extends { id: string }>(rows: readonly T[]): string[] => rows.map((row) => row.id);
 
   switch (options.type) {
     case 'characters':
-      return (await repos.characters.findAll()).map((c) => c.id);
+      // The bare rows, of these and of projects and groups: the streamer reads
+      // each one's store, and counts the one whose store cannot be used.
+      return idsOf(leftOut.rows('character', await repos.characters.readEveryRaw()));
     case 'chats':
-      return (await repos.chats.findAll()).map((c) => c.id);
+      return idsOf(leftOut.rows('chat', await repos.chats.readEvery()));
     case 'roleplay-templates':
-      return (await globalRepos.roleplayTemplates.findAll())
-        .filter((t) => !t.isBuiltIn)
-        .map((t) => t.id);
+      return idsOf(leftOut.rows('roleplay_template', await repos.roleplayTemplates.readEvery()).filter((t) => !t.isBuiltIn));
     case 'connection-profiles':
-      return (await repos.connections.findAll()).map((p) => p.id);
+      return idsOf(leftOut.rows('connection_profile', await repos.connections.readEvery()));
     case 'image-profiles':
-      return (await repos.imageProfiles.findAll()).map((p) => p.id);
+      return idsOf(leftOut.rows('image_profile', await repos.imageProfiles.readEvery()));
     case 'embedding-profiles':
-      return (await repos.embeddingProfiles.findAll()).map((p) => p.id);
+      return idsOf(leftOut.rows('embedding_profile', await repos.embeddingProfiles.readEvery()));
     case 'tags':
-      return (await repos.tags.findAll()).map((t) => t.id);
+      return idsOf(leftOut.rows('tag', await repos.tags.readEvery()));
     case 'projects':
-      return (await repos.projects.findAll()).map((p) => p.id);
+      return idsOf(leftOut.rows('project', await repos.projects.readEveryRaw()));
     case 'groups':
-      return (await repos.groups.findAll()).map((g) => g.id);
+      return idsOf(leftOut.rows('group', await repos.groups.readEveryRaw()));
     case 'document-stores':
-      return (await globalRepos.docMountPoints.findAll()).map((s) => s.id);
-    case 'files':
+      return idsOf(leftOut.rows('doc_mount_point', await repos.docMountPoints.readEvery()));
+    case 'files': {
       // Stored files by link id (refactor 4.17 Phase 10), not `files` rows.
-      return (await listExportableLibraryFiles(repos)).map((entry) => entry.link.id);
+      const { entries, damaged } = await readExportableLibraryFiles(repos);
+      return leftOut.rows('library_file', { rows: entries, skipped: damaged }).map((entry) => entry.link.id);
+    }
     case 'prompt-templates':
-      return (await globalRepos.promptTemplates.findAll())
-        .filter((t) => !t.isBuiltIn)
-        .map((t) => t.id);
+      return idsOf(leftOut.rows('prompt_template', await repos.promptTemplates.readEvery()).filter((t) => !t.isBuiltIn));
     case 'provider-models':
-      return (await globalRepos.providerModels.findAll()).map((m) => m.id);
+      return idsOf(leftOut.rows('provider_model', await repos.providerModels.readEvery()));
     case 'plugin-configs':
-      return (await globalRepos.pluginConfigs.findAll()).map((c) => c.id);
+      return idsOf(leftOut.rows('plugin_config', await repos.pluginConfigs.readEvery()));
     case 'instance-settings':
       // Keyed by setting key rather than a UUID — the table has no id column.
       return (await listPortableInstanceSettings()).map((s) => s.key);
@@ -1238,18 +1085,42 @@ async function resolveExportIds(
 
 /**
  * Async generator over every line of the streaming export, envelope first,
- * footer last.
+ * footer last. It throws when something could not be read; what had been
+ * yielded by then is not an export.
  */
 export async function* streamExportRecords(
   options: ExportOptions
 ): AsyncGenerator<QtapRecord> {
+  yield* inStrictScope(exportRecords(options));
+}
+
+/**
+ * `records`, with every step of it run where a repository read that fails
+ * throws. The scope is entered at each `next()`, because the body of a
+ * generator runs in the scope of whoever asks for the next record.
+ */
+async function* inStrictScope<T>(records: AsyncGenerator<T>): AsyncGenerator<T> {
+  try {
+    for (;;) {
+      const { value, done } = await withStrictRepositoryFailures(() => records.next());
+      if (done) return;
+      yield value;
+    }
+  } finally {
+    await records.return(undefined);
+  }
+}
+
+async function* exportRecords(options: ExportOptions): AsyncGenerator<QtapRecord> {
   logger.info('Creating NDJSON export', {
     type: options.type,
     scope: options.scope,
   });
 
   const counts: QuilltapExportCounts = {};
-  const ids = await resolveExportIds(options);
+  const leftOut = new LeftOut(options.scope);
+  const run: ExportRun = { counts, leftOut, wardrobeItemIds: new Set(), disguiseIds: new Set() };
+  const ids = await resolveExportIds(options, leftOut);
 
   // Envelope with an empty counts object — footer carries the authoritative
   // counts once we've actually emitted every record.
@@ -1261,69 +1132,67 @@ export async function* streamExportRecords(
   };
 
   const includeMemories = options.includeMemories ?? false;
-  /** Ids of every wardrobe item the export carries, for the wear-ledger tail. */
-  const wardrobeItemIds = new Set<string>();
-  /** Ids of every disguise the export carries, for the held-mail tail. */
-  const disguiseIds = new Set<string>();
 
   switch (options.type) {
     case 'characters':
-      yield* streamCharacters(ids, includeMemories, counts, wardrobeItemIds, disguiseIds);
+      yield* streamCharacters(ids, includeMemories, run);
       break;
     case 'chats':
-      yield* streamChats(ids, includeMemories, counts);
+      yield* streamChats(ids, includeMemories, run);
       break;
     case 'roleplay-templates':
-      yield* streamRoleplayTemplates(ids, counts);
+      yield* streamRoleplayTemplates(ids, run);
       break;
     case 'connection-profiles':
-      yield* streamConnectionProfiles(ids, counts);
+      yield* streamConnectionProfiles(ids, run);
       break;
     case 'image-profiles':
-      yield* streamImageProfiles(ids, counts);
+      yield* streamImageProfiles(ids, run);
       break;
     case 'embedding-profiles':
-      yield* streamEmbeddingProfiles(ids, counts);
+      yield* streamEmbeddingProfiles(ids, run);
       break;
     case 'tags':
-      yield* streamTags(ids, counts);
+      yield* streamTags(ids, run);
       break;
     case 'projects':
-      yield* streamProjects(ids, counts);
+      yield* streamProjects(ids, run);
       break;
     case 'groups':
-      yield* streamGroups(ids, counts);
+      yield* streamGroups(ids, run);
       break;
     case 'document-stores':
-      yield* streamDocumentStores(ids, counts, wardrobeItemIds, disguiseIds);
+      yield* streamDocumentStores(ids, run);
       break;
     case 'files':
-      yield* streamFiles(ids, counts);
+      yield* streamFiles(ids, run);
       break;
     case 'prompt-templates':
-      yield* streamPromptTemplates(ids, counts);
+      yield* streamPromptTemplates(ids, run);
       break;
     case 'provider-models':
-      yield* streamProviderModels(ids, counts);
+      yield* streamProviderModels(ids, run);
       break;
     case 'plugin-configs':
-      yield* streamPluginConfigs(ids, counts);
+      yield* streamPluginConfigs(ids, run);
       break;
     case 'instance-settings':
-      yield* streamInstanceSettings(ids, counts);
+      yield* streamInstanceSettings(ids, run);
       break;
     default:
       throw new Error(`Unknown export type: ${options.type}`);
   }
 
-  yield* streamWardrobeWear(wardrobeItemIds, counts);
-  yield* streamHeldMail(disguiseIds, counts);
+  yield* streamWardrobeWear(run);
+  yield* streamHeldMail(run);
 
-  yield { kind: '__footer__', counts };
+  const omitted = leftOut.list();
+  yield { kind: '__footer__', counts, ...(omitted && { omitted }) };
 
   logger.info('NDJSON export stream complete', {
     type: options.type,
     counts,
+    ...(omitted && { omitted }),
   });
 }
 

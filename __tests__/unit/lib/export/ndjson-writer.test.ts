@@ -45,6 +45,7 @@ import {
 } from '@/lib/export/ndjson-writer';
 import { getRepositories } from '@/lib/repositories/factory';
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
+import { everyRow } from '../../../helpers/every-row';
 
 // ============================================================================
 // REPO SHAPES
@@ -58,11 +59,11 @@ interface WriterUserRepos {
     findById: jest.Mock;
     findAll: jest.Mock;
     findByIdRaw: jest.Mock;
-    findAllRaw: jest.Mock;
+    readEveryRaw: jest.Mock;
   };
-  chats: { findById: jest.Mock; findAll: jest.Mock; getMessages: jest.Mock };
+  chats: { findById: jest.Mock };
   tags: { findById: jest.Mock; findAll: jest.Mock };
-  memories: { findByCharacterId: jest.Mock };
+  memories: { readEveryOfCharacter: jest.Mock };
   connections: {
     findById: jest.Mock;
     findAll: jest.Mock;
@@ -75,15 +76,15 @@ interface WriterUserRepos {
 
 interface WriterGlobalRepos {
   wardrobe: { findByCharacterId: jest.Mock };
-  characterPluginData: { getPluginDataMap: jest.Mock };
+  characterPluginData: { readEveryOfCharacter: jest.Mock };
   roleplayTemplates: { findById: jest.Mock; findAll: jest.Mock };
   docMountPoints: { findById: jest.Mock; findAll: jest.Mock };
-  docMountFolders: { findByMountPointId: jest.Mock };
+  docMountFolders: { readEveryOfMountPoint: jest.Mock };
   docMountFileLinks: { findByIdsWithContentOrThrow: jest.Mock };
   docMountDocuments: { findByMountPointId: jest.Mock };
   docMountBlobs: { listByMountPoint: jest.Mock; readData: jest.Mock };
-  docMountLinkMeta: { findByLinkIdsOrThrow: jest.Mock; findSubjectsByLinkIdsOrThrow: jest.Mock };
-  projectDocMountLinks: { findByMountPointId: jest.Mock };
+  docMountLinkMeta: { readEveryOfLinks: jest.Mock; findSubjectsByLinkIdsOrThrow: jest.Mock };
+  projectDocMountLinks: { readEveryOfMountPoint: jest.Mock };
   wardrobeWear: { findRowsForItems: jest.Mock };
 }
 
@@ -94,26 +95,22 @@ function makeUserRepos(): WriterUserRepos {
       const findAll = jest.fn<() => Promise<unknown[]>>().mockResolvedValue([]);
       // Raw variants delegate to the non-raw mocks so existing test setups
       // that configure findById / findAll automatically apply to findByIdRaw
-      // and findAllRaw as well.
+      // and readEveryRaw as well.
       const findByIdRaw = jest.fn<(id: unknown) => Promise<unknown>>()
         .mockImplementation((id: unknown) => (findById as unknown as (id: unknown) => Promise<unknown>)(id));
-      const findAllRaw = jest.fn<() => Promise<unknown[]>>()
-        .mockImplementation(() => (findAll as unknown as () => Promise<unknown[]>)());
-      return { findById, findAll, findByIdRaw, findAllRaw };
+      const readEveryRaw = jest.fn<() => Promise<unknown>>()
+        .mockImplementation(async () => everyRow(await (findAll as unknown as () => Promise<unknown[]>)()));
+      return { findById, findAll, findByIdRaw, readEveryRaw };
     })(),
     chats: {
       findById: jest.fn<() => Promise<unknown>>().mockResolvedValue(null),
-      findAll: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([]),
-      getMessages: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([]),
     },
     tags: {
       findById: jest.fn<() => Promise<unknown>>().mockResolvedValue(null),
       findAll: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([]),
     },
     memories: {
-      findByCharacterId: jest
-        .fn<() => Promise<unknown[]>>()
-        .mockResolvedValue([]),
+      readEveryOfCharacter: jest.fn<() => Promise<unknown>>().mockResolvedValue(everyRow()),
     },
     connections: {
       findById: jest.fn<() => Promise<unknown>>().mockResolvedValue(null),
@@ -145,9 +142,7 @@ function makeGlobalRepos(): WriterGlobalRepos {
         .mockResolvedValue([]),
     },
     characterPluginData: {
-      getPluginDataMap: jest
-        .fn<() => Promise<Record<string, unknown>>>()
-        .mockResolvedValue({}),
+      readEveryOfCharacter: jest.fn<() => Promise<unknown>>().mockResolvedValue(everyRow()),
     },
     roleplayTemplates: {
       findById: jest.fn<() => Promise<unknown>>().mockResolvedValue(null),
@@ -158,9 +153,7 @@ function makeGlobalRepos(): WriterGlobalRepos {
       findAll: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([]),
     },
     docMountFolders: {
-      findByMountPointId: jest
-        .fn<() => Promise<unknown[]>>()
-        .mockResolvedValue([]),
+      readEveryOfMountPoint: jest.fn<() => Promise<unknown>>().mockResolvedValue(everyRow()),
     },
     docMountFileLinks: { findByIdsWithContentOrThrow: jest.fn(async () => []) },
     docMountDocuments: {
@@ -178,13 +171,11 @@ function makeGlobalRepos(): WriterGlobalRepos {
     },
     // No link in these stores has meta.
     docMountLinkMeta: {
-      findByLinkIdsOrThrow: jest.fn<() => Promise<Map<string, unknown>>>().mockResolvedValue(new Map()),
+      readEveryOfLinks: jest.fn<() => Promise<unknown>>().mockResolvedValue(everyRow()),
       findSubjectsByLinkIdsOrThrow: jest.fn<() => Promise<Map<string, string[]>>>().mockResolvedValue(new Map()),
     },
     projectDocMountLinks: {
-      findByMountPointId: jest
-        .fn<() => Promise<unknown[]>>()
-        .mockResolvedValue([]),
+      readEveryOfMountPoint: jest.fn<() => Promise<unknown>>().mockResolvedValue(everyRow()),
     },
     wardrobeWear: {
       findRowsForItems: jest
@@ -345,7 +336,7 @@ describe('ndjson-writer', () => {
       userRepos.characters.findById.mockImplementation(async (id: unknown) =>
         id === character.id ? character : null
       );
-      userRepos.memories.findByCharacterId.mockResolvedValue([mem1, mem2]);
+      userRepos.memories.readEveryOfCharacter.mockResolvedValue(everyRow([mem1, mem2]));
 
       const records = (await drain(
         streamExportRecords({
@@ -590,26 +581,6 @@ describe('ndjson-writer', () => {
       expect(records.some((r) => r.kind === 'wardrobe_wear')).toBe(false);
     });
 
-    it('still finishes the export when the ledger cannot be read', async () => {
-      const storeId = generateId();
-      globalRepos.docMountPoints.findById.mockResolvedValue(mountPoint(storeId));
-      globalRepos.docMountDocuments.findByMountPointId.mockResolvedValue([
-        wardrobeDoc(storeId, 'Wardrobe/Scarf.md', SCARF_ID),
-      ]);
-      globalRepos.wardrobeWear.findRowsForItems.mockRejectedValue(new Error('ledger busy') as never);
-
-      const records = (await drain(
-        streamExportRecords({
-          type: 'document-stores',
-          scope: 'selected',
-          selectedIds: [storeId],
-        })
-      )) as unknown as Array<Record<string, unknown>>;
-
-      expect(records[records.length - 1].kind).toBe('__footer__');
-      expect(records.some((r) => r.kind === 'wardrobe_wear')).toBe(false);
-    });
-
     it('round-trips through the stream reader into data.wardrobeWear', async () => {
       const storeId = generateId();
       globalRepos.docMountPoints.findById.mockResolvedValue(mountPoint(storeId));
@@ -758,7 +729,6 @@ describe('ndjson-writer', () => {
       globalRepos.docMountDocuments.findByMountPointId.mockResolvedValue([]);
       globalRepos.docMountBlobs.listByMountPoint.mockResolvedValue([blobMeta]);
       globalRepos.docMountBlobs.readData.mockResolvedValue(fakeData);
-      globalRepos.projectDocMountLinks.findByMountPointId.mockResolvedValue([]);
 
       const records = (await drain(
         streamExportRecords({
@@ -844,7 +814,6 @@ describe('ndjson-writer', () => {
       globalRepos.docMountDocuments.findByMountPointId.mockResolvedValue([]);
       globalRepos.docMountBlobs.listByMountPoint.mockResolvedValue([blobMeta]);
       globalRepos.docMountBlobs.readData.mockResolvedValue(realData);
-      globalRepos.projectDocMountLinks.findByMountPointId.mockResolvedValue([]);
 
       const records = (await drain(
         streamExportRecords({
@@ -917,12 +886,12 @@ describe('ndjson-writer', () => {
 
     function seed(storeId: string) {
       globalRepos.docMountPoints.findById.mockResolvedValue(store(storeId));
-      globalRepos.docMountFolders.findByMountPointId.mockResolvedValue([
+      globalRepos.docMountFolders.readEveryOfMountPoint.mockResolvedValue(everyRow([
         folder(storeId, 'Notes'),
         folder(storeId, 'Themes'),
         folder(storeId, 'Themes/my-theme'),
         folder(storeId, 'Themes/my-theme/images'),
-      ]);
+      ]));
       globalRepos.docMountDocuments.findByMountPointId.mockResolvedValue([
         doc(storeId, 'Notes/plan.json'),
         doc(storeId, 'Themes/my-theme/theme.json'),

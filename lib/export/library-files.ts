@@ -28,8 +28,10 @@ import {
   getLanternBackgroundsMountPointId,
   getUserUploadsMountPointId,
 } from '@/lib/instance-settings';
-import { projectOwnStoreId } from '@/lib/projects/project-file-stats';
+import { readProjectOwnStoreId } from '@/lib/projects/project-file-stats';
+import { skippedIds, type SkippedRow } from '@/lib/database/repositories/every-row';
 import { exportedClosedFlags } from './closed-flags';
+import { unlessDamaged } from './left-out';
 import type { ExportedLibraryFile, ExportedLinkMeta, LibraryFileStoreKind } from './types';
 
 const logger = baseLogger.child({ module: 'export:library-files' });
@@ -93,17 +95,31 @@ export function exportedLinkMeta(meta: DocMountLinkMeta): ExportedLinkMeta {
  * With `ids`, only those link ids.
  *
  * Reads strictly: a store, meta or link read that fails throws, so an export
- * fails rather than finishing with files missing.
+ * fails rather than finishing with files missing. A file whose meta is damaged
+ * is not listed; {@link readExportableLibraryFiles} says which those are.
  */
 export async function listExportableLibraryFiles(
   repos: Repos,
   ids?: readonly string[],
 ): Promise<LibraryFileEntry[]> {
-  const stores = await repos.docMountPoints.findAllOrThrow();
-  const withMeta = await repos.docMountLinkMeta.findInMountPointsOrThrow(stores.map((store) => store.id));
+  return (await readExportableLibraryFiles(repos, ids)).entries;
+}
+
+/**
+ * {@link listExportableLibraryFiles}, with the meta rows (of `ids`, when given)
+ * that are there and damaged, by link id.
+ */
+export async function readExportableLibraryFiles(
+  repos: Repos,
+  ids?: readonly string[],
+): Promise<{ entries: LibraryFileEntry[]; damaged: SkippedRow[] }> {
+  const every = await repos.docMountPoints.readEvery();
+  // A store whose own row is damaged still has its files, and they are not left out unseen.
+  const stores = [...every.rows.map((store) => store.id), ...skippedIds(every.skipped)];
+  const { rows: withMeta, skipped } = await repos.docMountLinkMeta.readEveryInMountPoints(stores);
   const wanted = ids ? new Set(ids) : null;
   const metaByLink = new Map<string, DocMountLinkMeta>();
-  for (const { meta } of withMeta) {
+  for (const meta of withMeta) {
     if (!wanted || wanted.has(meta.linkId)) metaByLink.set(meta.linkId, meta);
   }
   const links = metaByLink.size > 0
@@ -117,13 +133,15 @@ export async function listExportableLibraryFiles(
   entries.sort((a, b) =>
     String(a.meta.createdAt).localeCompare(String(b.meta.createdAt)) || a.link.id.localeCompare(b.link.id),
   );
+  const damaged = skipped.filter(({ id }) => !wanted || (id !== null && wanted.has(id)));
   logger.debug('Listed the stored files a files export may carry', {
     stores: stores.length,
     withMeta: withMeta.length,
     requested: ids?.length ?? null,
     listed: entries.length,
+    damaged: damaged.length,
   });
-  return entries;
+  return { entries, damaged };
 }
 
 /** The name a person knows a stored file by. */
@@ -156,15 +174,16 @@ export async function loadLibraryFileContext(
   const storeIds = new Set(entries.map((entry) => entry.link.mountPointId));
   for (const storeId of storeIds) {
     if (storeKinds.has(storeId)) continue;
-    const store = await repos.docMountPoints.findById(storeId);
+    const store = await unlessDamaged(() => repos.docMountPoints.findById(storeId));
     if (store?.storeType === 'character') storeKinds.set(storeId, 'character-vault');
   }
 
   // Which project each store is the own store of: a failed read throws, as a
   // file exported without its project would land in Quilltap Uploads.
   const projectByStore = new Map<string, string>();
-  const projects = await repos.projects.findAll();
-  const owned = await Promise.all(projects.map((project) => projectOwnStoreId(project.id, repos)));
+  // The bare rows: a project whose store cannot be used still says which it is.
+  const projects = (await repos.projects.readEveryRaw()).rows;
+  const owned = await Promise.all(projects.map((project) => unlessDamaged(() => readProjectOwnStoreId(project.id, repos))));
   projects.forEach((project, i) => {
     const storeId = owned[i];
     if (storeId && storeIds.has(storeId) && !projectByStore.has(storeId)) {

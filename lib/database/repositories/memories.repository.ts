@@ -2316,6 +2316,15 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   }
 
   /**
+   * Every memory of a chat, whoever holds it, and the ones that had to be left out.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfChat(chatId: string): Promise<EveryRow<Memory>> {
+    return this.readEveryWhere({ chatId } as TypedQueryFilter<Memory>);
+  }
+
+  /**
    * Find every distinct characterId that owns at least one memory. A read that
    * fails throws: every caller walks the memories by this list, and would take
    * an empty one for an instance without any.

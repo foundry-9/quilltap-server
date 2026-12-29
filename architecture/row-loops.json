@@ -46,7 +46,7 @@
     "lib/embedding/builtin-refit-policy.ts": 1,
     "lib/embedding/prune-embedding-status.ts": 3,
     "lib/export/library-files.ts": 1,
-    "lib/export/ndjson-writer.ts": 30,
+    "lib/export/ndjson-writer.ts": 29,
     "lib/export/quilltap-export-service.ts": 11,
     "lib/file-storage/conversation-summary-vault-bridge.ts": 2,
     "lib/file-storage/project-store-bridge.ts": 1,

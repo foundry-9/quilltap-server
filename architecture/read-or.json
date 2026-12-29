@@ -9,6 +9,7 @@
     "lib/chat/context/knowledge-injector.ts": 1,
     "lib/chat/context/standing-facts.ts": 1,
     "lib/chat/context/turn-recall.ts": 1,
+    "lib/export/ndjson-writer.ts": 2,
     "lib/history/manage.ts": 3,
     "lib/import/sillytavern-import-service.ts": 6,
     "lib/inventory/title-lint.ts": 1,
