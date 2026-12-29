@@ -201,14 +201,12 @@ defineFence({
       matches: 1,
     },
   },
-  // These four predate the fence; each goes when its method moves to `upsertByKey`, and the list only shrinks.
+  // These three predate the fence; each goes when its method moves to `upsertByKey`, and the list only shrinks.
   baseline: {
     // Method `upsert`
     'lib/database/repositories/conversation-chunks.repository.ts': 1,
     // Method `upsertStatus`
     'lib/database/repositories/embedding-status.repository.ts': 1,
-    // Method `link`
-    'lib/database/repositories/owner-doc-mount-links.repository.ts': 1,
     // Method `findOrCreateByName`
     'lib/database/repositories/tags.repository.ts': 1,
   },
