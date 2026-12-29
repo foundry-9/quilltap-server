@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 144 of 543 rows have landed; the last is S1.P15 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 145 of 543 rows have landed; the last is S1.P19 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -376,7 +376,7 @@ The sweeps by directory, then the switch by repository group, then the fallbacks
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
 | S1.P18 | Sweep: server/routes and lib/api | S1.P9 | n |  | #1366 (S1.P18-chat-update-reported-failed), #1367 (S1.P18-courier-reply-reported-failed), #1368 (S1.P18-custom-tool-character-missing), #1369 (S1.P18-impersonation-reported-failed), #1370 (S1.P18-project-store-fails-lists), #1371 (S1.P18-scenario-clears-scene) | 2026-12-29 |
-| S1.P19 | Sweep: mount index, documents, files and photos | S1.P9, S1.P17 | n |  |  | |
+| S1.P19 | Sweep: mount index, documents, files and photos | S1.P9, S1.P17 | n |  | #1418 (S1.P19-album-second-copy), #1419 (S1.P19-rolls-show-a-disguise), #1420 (S1.P19-folder-move-leaves-files), #1421 (S1.P19-collage-shows-uncensored), #1422 (S1.P19-upload-beside-the-old-file), #1423 (S1.P19-self-names-no-vault), #1424 (S1.P19-broken-vault-hides-albums), #1425 (S1.P19-search-shows-archived-vaults), #1426 (S1.P19-search-silent-about-a-store), #1427 (S1.P19-scan-passes-over-a-store) | 2026-12-29 |
 | S1.P20 | Sweep: chat, services, characters and the turn | S1.P9 | n |  |  | |
 | S1.P21 | Sweep: tools, consoles, research and search | S1.P9 | n |  | #1393 (S1.P21-run-tool-form-none), #1394 (S1.P21-lookups-none-found), #1395 (S1.P21-search-tool-sources), #1396 (S1.P21-document-tools-damaged-store), #1397 (S1.P21-help-stays-empty), #1398 (S1.P21-search-replace-unread), #1399 (S1.P21-broken-vault-spoils-tools) | 2026-12-29 |
 | S1.P22 | Sweep: background jobs, memory, embedding, history and start-up | S1.P9 | n |  | #1387 (S1.P22-history-left-behind), #1388 (S1.P22-room-start-reported-failed), #1389 (S1.P22-clothes-not-announced), #1390 (S1.P22-backdrop-paid-and-dropped), #1391 (S1.P22-history-hidden-by-store) | 2026-12-29 |
