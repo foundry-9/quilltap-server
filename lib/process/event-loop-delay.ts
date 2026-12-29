@@ -122,7 +122,10 @@ export interface HeldLoopRecord {
   longest: HeldLoop | null
   /**
    * The longest hold in which it hardly ran, when under a minute. Apart from
-   * `longest`, so that a short sleep neither passes for work nor hides it.
+   * `longest`, so that a short sleep does not usually pass for work or hide it.
+   * The 1% CPU rule is a guess, though: a sleep of a few seconds in which the
+   * process used some tens of milliseconds of CPU, before it or on waking, is
+   * still recorded as `longest`.
    */
   longestWait: HeldLoop | null
 }

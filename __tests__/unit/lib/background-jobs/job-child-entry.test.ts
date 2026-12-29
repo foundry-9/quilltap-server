@@ -50,3 +50,11 @@ describe('the stop signals sent to the whole process group', () => {
     expect(source).toMatch(/for \(const signal of \['SIGINT', 'SIGTERM', 'SIGHUP'\] as const\) \{\n\s*process\.on\(signal,/)
   })
 })
+
+describe('the reports of a held event loop', () => {
+  it('start in the job child too, at debug only', () => {
+    const source = fs.readFileSync(path.join(process.cwd(), 'lib/background-jobs/child/child-entry.ts'), 'utf8')
+    // A statement at the top level of the file, so not one that is commented out.
+    expect(source).toMatch(/^startHeldLoopReports\(\{ warnMs: Infinity \}\);$/m)
+  })
+})

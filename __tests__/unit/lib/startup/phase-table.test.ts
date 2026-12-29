@@ -271,6 +271,19 @@ describe('the start-up orders the table holds', () => {
       expect(check).toBeLessThan(at(id))
     }
   })
+
+  it('reports a held event loop from before the first scheduler until the server shuts down', () => {
+    const source = phaseSource('schedulers-and-watchers')
+    // Each call is matched as a statement on its own line, so one that is commented out does not count.
+    const started = /^ *const (\w+) = startHeldLoopReports\(\);$/m.exec(source)
+    expect(started).not.toBeNull()
+    const firstScheduler = /^ *scheduleCleanup\(\);$/m.exec(source)
+    expect(firstScheduler).not.toBeNull()
+    expect(started!.index).toBeLessThan(firstScheduler!.index)
+    // The stop it returned, and no other, is what the shutdown calls.
+    const drained = /^ *registerShutdownDrain\('held event loop reports', async \(\) => (\w+)\(\)\);$/m.exec(source)
+    expect(drained?.[1]).toBe(started![1])
+  })
 })
 
 // ─── The runner ──────────────────────────────────────────────────────────────
