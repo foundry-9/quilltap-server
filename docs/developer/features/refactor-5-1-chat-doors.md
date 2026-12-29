@@ -1,6 +1,6 @@
 # Refactor 5.1 — Chat doors: lines, seats, turns and the chat row
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32, S7.P11, S7.P33, S7.P34 and S7.P12 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32, S7.P11, S7.P33, S7.P34, S7.P12 and S7.P35 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
 
 Names, not line numbers, say where things are. Find each site by name before editing.
 
@@ -840,3 +840,9 @@ Live checks on the scratch instance: P11 (restore a backup with a long chat whil
 - **Departure: the render of a continued chat is queued by casting**, after the chosen disguises, not by `applyChatContinuation`, because the render names the speakers. It uses `queueImportedChatRenders`.
 - `replay-yields.integration.test.ts` now allows one batch between two turns for every caller; the two it held to 50 rows no longer add line by line.
 - Items struck: none.
+
+**S7.P35, 2026-12-28. Cases left by S7.P11.** Words only. `help/system-import-export.md` tells a save that failed partway (one warning with the count; delete the chat and import again) from a message that is damaged in the file (left out again by a second import). There, and in the paragraph on **Overwrite existing entities**, it says that records with nothing in them share one warning with a count (`withoutEmptyRows`) and that any other message left out gets its own. The sentences S7.P34 wrote in `help/system-backup-restore.md` agree with `refusedRowWarnings` and `replayWhatLands`, and are unchanged.
+
+- **Departure: a taken ID is named only where it can happen.** A new chat from a `.qtap` file gets fresh message IDs (`remintChatMessageIds`), so the item on a new chat speaks of damaged messages only. An import that replaces a chat keeps the file's IDs, as a restore does, so the paragraph on overwriting names both.
+- **Departure: the S7.P11 line of the CHANGELOG is not edited in the lane.** Lanes only add lines to that file. The corrected text of that line and of S7.P34's line is in the row's report, to be applied on `main` when the row lands.
+- Items struck: none; the row closes none.

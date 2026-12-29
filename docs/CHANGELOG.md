@@ -231,6 +231,7 @@
 
 #### Documentation
 
+- The import help page now tells a chat whose messages could not all be saved from a message that is damaged in the `.qtap` file. Deleting the chat and importing the file again is the advice for the first only, because a damaged message is left out again. It also says that records with nothing in them share one warning with a count, while any other message left out gets its own.
 - The 5.1 runbook records the third lane run (eighteen rows, and a halt on a test that depended on timing) and more follow-up rows. The run command says what happens to a timing-only failure of the gate on `main`, how a halted run's finished rows are landed, and the new order among ready rows.
 - The backup help page now says which warnings to expect when a chat comes back without all of its messages. The one warning that says how many messages are in is for messages that could not be written. A message that is damaged, or whose ID is already in use, is left out with a warning of its own and no count. This also holds for a new chat from a `.qtap` file.
 - The 5.1 runbook records the six live checks run on instance copies, a nineteenth decision (a store every instance must have cannot be deconverted) and three more follow-up rows. The run command describes the lighter test step of a lane's gate.
