@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 76 of 543 rows have landed; the last is S3.P25 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 82 of 543 rows have landed; the last is S2.P25 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -119,7 +119,7 @@ The high-severity faults that need nothing built and stop for nobody, with one r
 | S10.P1 | A section edit keeps its lines |  | B |  | #1189 (L186) | 2026-12-28 |
 | S12.P1 | A refused document tool call does not run |  | B |  | #1185 (L218) | 2026-12-28 |
 | S12.P2 | No tool call from a cut-off reply runs, in any protocol |  | B |  | #1200 (L223), #1201 (L229), #1202 (L248) | 2026-12-28 |
-| S12.P37 | Extraction does not mark a half-read stretch as read |  | B |  | L219 | |
+| S12.P37 | Extraction does not mark a half-read stretch as read |  | B |  | #1305 (L219) | 2026-12-28 |
 | S12.P36 | A room whose use cannot be counted is paused |  | B |  | #1212 (L221) | 2026-12-28 |
 | S12.P4 | The help chat replays its history as the consoles do, and runs calls beside its answer |  | B |  | #1216 (L222), #1217 (L242) | 2026-12-28 |
 | S14.P1 | A woken character's memories keep their chat, project and dates |  | B |  | #1187 (L266) | 2026-12-28 |
@@ -160,14 +160,14 @@ The other high faults that can be fixed now, held out of stage 1 because they ca
 | S13.P4 | A chat's pictures are listed in one query and deleted in batches | S1.P2, S6.P3, S11.P1 | B |  | L252, L254 | |
 | S12.P5 | OpenRouter errors are errors, and Ollama always closes its stream |  | B P |  | #1223 (L220) | 2026-12-28 |
 | S15.P2 | One source list for the server and the CLI |  | B C |  | #1207 (L282) | 2026-12-28 |
-| S11.P2 | A chat delete is one transaction |  | B |  | L200, L211 | |
+| S11.P2 | A chat delete is one transaction |  | B |  | #1301 (L200), #1302 (L211) | 2026-12-28 |
 | S11.P12 | The wipe is a table | S4.P2 | B ! |  | #1210 (L201) | 2026-12-28 |
 | S13.P3 | Posting a line counts in SQL |  | B |  | #1211 (L259) | 2026-12-28 |
 | S7.P32 | The replay loops let the server breathe | S13.P3 | B |  |  | 2026-12-28 |
 | S14.P3 | An imported chat keeps its dates and can be searched |  | B |  | #1208 (L268), #1209 (L280) | 2026-12-28 |
 | S7.P11 | The replay door, for restore and .qtap import | S7.P32, S13.P3, S14.P3 | B ! | deferrable | #1228 (L116) | 2026-12-28 |
 | S7.P12 | The replay door, for SillyTavern and Continue Elsewhere | S7.P11, S14.P3 | B |  | L114 | |
-| S14.P15 | A repair says whether a restore must run it |  | B |  | L281 | |
+| S14.P15 | A repair says whether a restore must run it |  | B |  | #1306 (L281) | 2026-12-28 |
 | S14.P17 | SillyTavern chats that are already here | S14.P2, S14.P3, S14.P15 | B M C | deferrable |  | |
 
 ### Stage 4a: fixes in place: document stores and their index
@@ -177,7 +177,7 @@ Medium and low faults in document stores and their index. S11.P6 comes first, so
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
 | S11.P6 | Remove and atomically are one option |  | B |  | #1229 (L203) | 2026-12-28 |
-| S8.P5 | The portrait and the summary | S8.P4, S11.P6 | B |  |  | |
+| S8.P5 | The portrait and the summary | S8.P4, S11.P6 | B |  |  | 2026-12-28 |
 | S8.P1 | Which files are in a folder |  | B |  | #1236 (L160), #1237 (L169) | 2026-12-28 |
 | S8.P6 | Sync names twins in the store |  | B |  | L165 | |
 | S8.P7 | One path is a file or a folder | S8.P1 | B |  | L161 | |
@@ -790,11 +790,11 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S11.P26 | Cases left by S11.P12, S11.P6 | S11.P12, S11.P6 | B |  | #1289 (L349), #1290 (L350), #1291 (L351), #1292 (L352) | 2026-12-28 |
 | S7.P33 | Cases left by S7.P32, S7.P11 | S7.P32, S7.P11 | B |  | #1272 (L353), #1273 (L354), #1274 (L355), #1275 (L356) | 2026-12-28 |
 | S7.P34 | Cases left by S7.P11 | S7.P11 |  |  |  | 2026-12-28 |
-| S6.P26 | Cases left by S6.P3 | S6.P3 | B |  | L357, L358, L359 |  |
+| S6.P26 | Cases left by S6.P3 | S6.P3 | B |  | #1303 (L357), L358, #1304 (L359) | 2026-12-28 |
 | S3.P25 | Cases left by S3.P5, S3.P6 | S3.P5, S3.P6 | B |  | #1298 (L360) | 2026-12-28 |
 | S4.P30 | Cases left by S4.P1, S4.P5 | S4.P1, S4.P5 | B |  | #1285 (L361), #1286 (L362), #1287 (L363), #1288 (L364) | 2026-12-28 |
 | S4.P31 | Cases left by S4.P5 | S4.P5 |  |  |  |  |
-| S2.P25 | Cases left by S2.P1 | S2.P1 | B |  | L365, L366 |  |
+| S2.P25 | Cases left by S2.P1 | S2.P1 | B |  | #1296 (L365), #1297 (L366) | 2026-12-28 |
 | S10.P27 | Cases left by S10.P2, S10.P1 | S10.P2, S10.P1 | B |  | #1293 (L367), #1294 (L368), #1295 (L369) | 2026-12-28 |
 | S17.P38 | Cases left by S17.P11, S17.P5, S17.P10, S17.P3 | S17.P11, S17.P5, S17.P10, S17.P3 |  |  |  | 2026-12-28 |
 | S13.P31 | Cases left by S13.P6, S13.P3, S13.P1, S13.P13 | S13.P6, S13.P3, S13.P1, S13.P13 | B |  | L370, L371, L372 |  |
