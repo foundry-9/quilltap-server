@@ -3,9 +3,9 @@
  *
  * Runs `runMaintenance` for one character in the forked child: fold
  * near-duplicates → consolidate → demote → retire → mirror, each skippable by
- * settings. Demotion and retirement buffer and commit with the job; the
- * near-duplicate fold and consolidation commit in the parent over host-RPC,
- * which writes the `Commonplace/` mirror from the committed rows (bug 208).
+ * settings. Every phase's writes commit in the parent over host-RPC, whatever
+ * becomes of the job, and the parent writes the `Commonplace/` mirror from the
+ * committed rows (bug 208).
  * The other effects wait for the job's commit: the dispatcher's hooks
  * invalidate the frozen archives, publish `memories` and record the summary
  * this handler hands back (`setJobResult`) in the parent's ledger.
@@ -32,12 +32,10 @@ import { getErrorMessage } from '@/lib/error-utils';
 export const MAINTENANCE_JOB_TIME_BUDGET_MS = 7 * 60 * 1000;
 
 /**
- * Test flag: fail the job after every phase has planned and buffered its
- * writes, so the batch never commits. Honoured only outside production
- * (`NODE_ENV !== 'production'`): a stray variable in a deployment is ignored,
- * with a warning, rather than failing every run. Note that the near-duplicate
- * fold and consolidation have already committed in the parent by then; only
- * the job's own batch is lost.
+ * Test flag: fail the job after every phase has run. Honoured only outside
+ * production (`NODE_ENV !== 'production'`): a stray variable in a deployment is
+ * ignored, with a warning, rather than failing every run. Every phase's writes
+ * have already committed in the parent by then; only the job's summary is lost.
  */
 export const MAINTENANCE_FAIL_AFTER_PLAN_ENV = 'QUILLTAP_TEST_MAINTENANCE_FAIL_AFTER_PLAN';
 

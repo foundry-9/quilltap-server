@@ -1,6 +1,7 @@
 /**
  * Phase 3 — demote, and Phase 4 — retire (memory refactor §3.9). Both pure
- * planners over the run's corpus; `run.ts` issues the writes.
+ * planners over the run's corpus. `apply-tiers.ts` makes the writes, and asks
+ * the same rules again of the rows as they then stand.
  *
  * **Demote.** The cap applies to **demotable** rows only — hot AUTO rows; MANUAL
  * rows and digests are never demoted and never counted (bug 210, decision 3).
@@ -10,13 +11,13 @@
  * never-persisted knobs are gone (decision 7).
  *
  * **Retire.** Cold, superseded AUTO rows whose `supersededAt` (when they went
- * cold under a digest, bug 225) is older than `coldRetentionDays` →
- * `retireMemories(…, { reason: 'retention' })`, which never takes a digest with
- * its last member.
+ * cold under a digest, bug 225) is older than `coldRetentionDays` are deleted,
+ * under the reason `retention`, which never takes a digest with its last member.
  *
  * @module memory/maintenance/demote
  */
 
+import type { StoredTierRow } from '@/lib/database/repositories/memories.repository'
 import type { Memory } from '@/lib/schemas/types'
 import { protection } from '../scoring'
 import { tierOf } from './corpus'
@@ -24,7 +25,10 @@ import type { DemotePhaseReport } from './types'
 
 const DAY_MS = 86_400_000
 
-/** The rows the cap measures and may demote: hot AUTO rows. */
+/**
+ * The rows the cap measures and may demote: hot AUTO rows. The write asks it
+ * again in SQL (`MemoriesRepository.updateTierWhereDemotable`); the two change together.
+ */
 export function isDemotable(memory: Memory): boolean {
   return tierOf(memory) === 'hot' && memory.source === 'AUTO' && !memory.keystone
 }
@@ -56,15 +60,19 @@ export function planDemotion(rows: readonly Memory[], cap: number, nowMs: number
   return report
 }
 
-/** Cold, superseded AUTO rows past the retention window, by `supersededAt`. */
+/** The columns the retention rule reads, of a validated row or of one as stored. */
+type RetentionFields = Pick<StoredTierRow, 'updatedAt'> &
+  { [K in 'tier' | 'source' | 'supersededById' | 'supersededAt']?: StoredTierRow[K] }
+
+/** A cold, superseded AUTO row past the retention window, by `supersededAt`. */
+export function isExpired(row: RetentionFields, retentionDays: number, nowMs: number): boolean {
+  if (row.tier !== 'cold' || !row.supersededById || row.source !== 'AUTO') return false
+  // Rows superseded before the column existed were backfilled from updatedAt.
+  const at = Date.parse(row.supersededAt ?? row.updatedAt)
+  return Number.isFinite(at) && at < nowMs - retentionDays * DAY_MS
+}
+
+/** The rows retention would delete ({@link isExpired}). */
 export function planRetention(rows: readonly Memory[], retentionDays: number, nowMs: number): string[] {
-  const cutoffMs = nowMs - retentionDays * DAY_MS
-  return rows
-    .filter((m) => {
-      if (tierOf(m) !== 'cold' || !m.supersededById || m.source !== 'AUTO') return false
-      // Rows superseded before the column existed were backfilled from updatedAt.
-      const at = Date.parse(m.supersededAt ?? m.updatedAt)
-      return Number.isFinite(at) && at < cutoffMs
-    })
-    .map((m) => m.id)
+  return rows.filter((m) => isExpired(m, retentionDays, nowMs)).map((m) => m.id)
 }

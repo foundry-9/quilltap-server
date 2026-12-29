@@ -102,8 +102,8 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 | L076 (#1232) | low | Regenerate all memories leaves jobs that wait for a retry | `server/routes/v1/memories/route.ts` `handleRegenerateAll` | traced | P5 |
 | L077 | low | A chat judged dangerous whose switch to Unmoderated fails is never switched | `job-dispatcher.ts` `runClassifierSwitchChecks`; `classifier-switch.ts` | traced | P6 |
 | L078 (#1378) | low | An extraction running when Regenerate all is pressed can leave memories beside the rebuilt ones | `server/routes/v1/memories/route.ts`; `host-rpc-dispatcher.ts` | traced | P12 |
-| L079 | low | Maintenance can send a new keystone or a freshly reinforced memory cold | `lib/memory/maintenance/run.ts`, the demote phase | traced | P21 |
-| L080 | low | Retention can delete a memory promoted back to hot during the run | `lib/memory/maintenance/run.ts`, the retire phase | traced | P21 |
+| L079 (#1385) | low | Maintenance can send a new keystone or a freshly reinforced memory cold | `lib/memory/maintenance/run.ts`, the demote phase | traced | P21 |
+| L080 (#1386) | low | Retention can delete a memory promoted back to hot during the run | `lib/memory/maintenance/run.ts`, the retire phase | traced | P21 |
 | L081 | low | A failed job leaves the child's memory index holding changes that were never saved | `lib/memory/index-store/memory-index.ts` | traced | P22 |
 | L082 | low | In one job, a document can be read back as another whose name differs only in an accented letter's case | `child-repositories-proxy.ts` `documentKey` | traced | P17 |
 
@@ -746,6 +746,28 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 22. **The two store-backed updates left in the child become host calls; their handlers stay there** (before P18). Each makes one write after a long model call, which is the shape the child is for.
 
 ## 9. Outcome
+
+### S4.P21 — 2026-12-29
+
+L079 and L080 were reproduced, for a run in the job child and for one in the server, and are fixed. Nothing was struck.
+
+Landed as §5.10 in `lib/memory/maintenance/apply-tiers.ts`, with the host calls `demoteUnderCap` and `retireExpired`. A maintenance job buffers no write any more. The job child reaches them through `callParent`, so the layer baseline does not grow.
+
+Departures:
+
+- **The plan sends each row's count, and the demotion no `plannedAt`.** "Reinforced after `plannedAt`" cannot be read from the row: admission sets `lastReinforcedAt` to the date of the line the observation came from, which for a live turn too may lie before the run. The count only grows, and the run's own folds are in the copy it plans from. `retireExpired` keeps `plannedAt`, as the moment its window is measured from.
+- **The demotion is one statement** (`updateTierWhereDemotable`, through the new `memoryIndex.demote`) and not a read followed by a write. A hand edit does not take the admission lock, so a keystone could have been marked between the two. The retirement reads again and then calls `retireMemories`.
+- **The cases on changed rows are in an integration test**, `maintenance-tiers.integration.test.ts`: the rule is in SQL, which `run-maintenance.test.ts` mocks. That file has the report's numbers.
+- A demotion whose write failed was reported as done, because `updateTierBulk` answers 0 for it. It now fails the run.
+- The fence on owed Commonplace files sees the two new methods.
+
+What the check does to other requests: a row it leaves alone stays hot, so the character can be over the cap by that many until the next run, which plans afresh. The report counts what moved. A job that fails keeps the work its phases did. It is not retried (`maxAttempts` is 1, since a rerun pays for the consolidation calls again), so the next run plans from there. A demotion that fails also ends the run before its retire phase.
+
+Left:
+
+- **A keystone marked in the moment of the demotion.** `updateMemory` reads the tier, counts the subject's keystones and then writes. A demotion between the read and the write leaves a cold keystone. The gap is a few milliseconds.
+- **A memory whose importance is raised by hand during a run** can still be archived: the check asks for the kind of row and its count, not for the score again.
+- **`scrubDigestLinks` sends the members of a deleted digest cold from a list read earlier**, and in the job child that write waits for the end of the job. One promoted in between goes cold again. P25 takes these writes out of the child.
 
 ### S4.P12 — 2026-12-29
 

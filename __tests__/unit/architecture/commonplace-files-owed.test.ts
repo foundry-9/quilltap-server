@@ -11,7 +11,7 @@
 import { defineFence, enclosingFunction, hitAt, type FenceFile, type Hit } from '../../helpers/fence'
 
 const WRITE =
-  /\b(?:memories|memoryIndex)\s*\.\s*(?:create|update|updateForCharacter|restoreStrippedFields|bulkDeleteUnsafe|incrementReinforcement|appendReinforcementFootnotes|upsert|setTier)\s*\(/g
+  /\b(?:memories|memoryIndex)\s*\.\s*(?:create|update|updateForCharacter|restoreStrippedFields|bulkDeleteUnsafe|incrementReinforcement|appendReinforcementFootnotes|upsert|setTier|demote|updateTierWhereDemotable)\s*\(/g
 const OWES = /\bowe\s*\(/g
 
 /** The writes in a function that never says what it leaves owed. */
@@ -46,10 +46,11 @@ defineFence({
     'lib/memory/admission/apply.ts#raiseImportance': { matches: 1, reason: 'called by applyAction alone, whose caller owes' },
     'lib/memory/index-store/memory-index.ts#upsert': { matches: 2, reason: 'the index itself: what goes in beside a vector is its caller\'s' },
     // Never a digest.
+    'lib/memory/index-store/memory-index.ts#demote': { matches: 1, reason: 'the statement takes extracted rows only' },
+    'lib/memory/maintenance/apply-tiers.ts#demoteUnderCapOnHost': { matches: 1, reason: 'a demotion, which never takes a digest' },
     'lib/memory/admission/apply.ts#insertRow': { matches: 1, reason: 'a new memory from a chat or a person, never a digest' },
     'lib/memory/admission/staleness-writes.ts#supersedeStaleMemoriesOnHost':
       { matches: 1, reason: 'extracted rows only: staleMoveSkipReason refuses a digest' },
-    'lib/memory/maintenance/run.ts#runMaintenance': { matches: 1, reason: 'a demotion, which never takes a digest' },
     'lib/memory/retire.ts#scrubDigestLinks': { matches: 1, reason: 'members left behind by a digest, cold already' },
     // A digest perhaps, and nothing its file says.
     'lib/memory/retire.ts#scrubDanglingMemoryLinks': { matches: 1, reason: 'cuts a link and writes each row the tier it has' },

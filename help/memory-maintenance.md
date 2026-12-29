@@ -40,6 +40,11 @@ A maintenance round runs the steps below in this order. A step that is switched 
 4. **Retire old archive notes.** Archived notes that a digest replaced, and that have been archived longer than your retention window, are deleted. This only happens if you set a window.
 5. **Refresh the Commonplace files.** The copies of its digests in the character's vault (the document store Quilltap keeps for that character) are rewritten for any digest the round changed.
 
+A round can take several minutes, so it looks at each note again just before it archives or deletes it:
+
+- **Step 3** leaves a note active if you made it a keystone, or a chat brought it up again, since the round began. The character can then stay slightly over the cap until the next round.
+- **Step 4** deletes a note only if it is still archived and still replaced at that moment. Bringing up a note that a digest has absorbed strengthens the digest and does not save the note. A note that was archived because a newer memory contradicted it does return to active use when a chat states it again, and is then kept.
+
 Because consolidation comes before the cap, the cap only counts what is left after related notes are combined. Hand-written notes, digests and keystones are never folded, demoted or deleted by any of this. Archived notes are never folded.
 
 ## When maintenance runs

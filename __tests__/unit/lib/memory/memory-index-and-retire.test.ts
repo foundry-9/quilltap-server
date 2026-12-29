@@ -519,6 +519,14 @@ describe('chokepoint grep-tests', () => {
 
   it('only index-store moves memories between tiers', () => {
     expect(filesMatching(/memories\.updateTierBulk\(/)).toEqual(['lib/memory/index-store/memory-index.ts'])
+    expect(filesMatching(/memories\.updateTierWhereDemotable\(/)).toEqual(['lib/memory/index-store/memory-index.ts'])
+  })
+
+  it('maintenance demotes and retires by rule, through apply-tiers.ts, and not from the copy it planned from', () => {
+    expect(filesMatching(/memoryIndex\.demote\(/)).toEqual(['lib/memory/maintenance/apply-tiers.ts'])
+    expect(filesMatching(/retireMemories\([^)]*reason: 'retention'/)).toEqual(['lib/memory/maintenance/apply-tiers.ts'])
+    const writers = filesMatching(/memoryIndex\.setTier\(|\bretireMemories\(/).filter((rel) => rel.startsWith('lib/memory/maintenance/'))
+    expect(writers).toEqual(['lib/memory/maintenance/apply-tiers.ts', 'lib/memory/maintenance/fold-near-duplicates.ts'])
   })
 
   it('only index-store writes an embedding through updateForCharacter', () => {

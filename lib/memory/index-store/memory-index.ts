@@ -35,6 +35,7 @@
  */
 
 import type { Memory, MemoryTier } from '@/lib/schemas/types'
+import type { PlannedTierRow } from '@/lib/database/repositories/memories.repository'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import {
@@ -109,6 +110,12 @@ export interface MemoryIndex {
     tier: MemoryTier,
     extra?: Partial<Pick<Memory, 'supersededById' | 'consolidatedAt'>>,
   ): Promise<number>
+  /**
+   * Send cold those of the planned rows that the cap may still demote as they
+   * stand (`updateTierWhereDemotable`). Answers the ids that moved. Parent only:
+   * the answer is the write's own.
+   */
+  demote(characterId: string, planned: readonly PlannedTierRow[]): Promise<string[]>
   remove(characterId: string, ids: readonly string[]): Promise<number>
   reload(characterId: string): void
   reloadAll(): void
@@ -253,6 +260,17 @@ class ProcessMemoryIndex implements MemoryIndex {
       changed,
     })
     return changed
+  }
+
+  async demote(characterId: string, planned: readonly PlannedTierRow[]): Promise<string[]> {
+    if (planned.length === 0) return []
+    const moved = await getRepositories().memories.updateTierWhereDemotable(characterId, planned)
+    await withLoadedStore(characterId, 'demote', (store) => {
+      store.setTier(moved, 'cold')
+      return moved.length
+    })
+    log.debug('Demoted memories through the index', { characterId, planned: planned.length, moved: moved.length })
+    return moved
   }
 
   async remove(characterId: string, ids: readonly string[]): Promise<number> {

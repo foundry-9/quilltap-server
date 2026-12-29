@@ -82,6 +82,23 @@ export interface StoredChatMemory extends Pick<
   relatedMemoryIds: string[] | null;
 }
 
+/** A row a maintenance plan picked, and how often its memory had been counted when the plan read it. */
+export interface PlannedTierRow {
+  id: string;
+  reinforcementCount: number;
+}
+
+/** What the tier rules ask of a row, as stored and not validated. */
+export interface StoredTierRow {
+  id: string;
+  tier: string | null;
+  source: string | null;
+  supersededById: string | null;
+  supersededAt: string | null;
+  updatedAt: string;
+  reinforcementCount: number | null;
+}
+
 /** Which of a character's memories a search by words may match. */
 export interface MemoryContentScope {
   hotOnly: boolean;
@@ -1647,6 +1664,62 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
       'Error moving memories between tiers',
       { characterId, tier, count: memoryIds.length },
       0,
+    );
+  }
+
+  /**
+   * Send cold those of `planned` that the cap may still demote: hot, extracted
+   * (AUTO), no keystone, and not counted again since the plan read them. One
+   * statement checks and writes, so nothing can change a row in between. It
+   * is `isDemotable` (`lib/memory/maintenance/demote.ts`) in SQL; the two
+   * change together. Returns the ids that moved, and throws when it fails.
+   *
+   * Called only by `memoryIndex.demote`; a test greps for any other caller.
+   */
+  async updateTierWhereDemotable(characterId: string, planned: readonly PlannedTierRow[]): Promise<string[]> {
+    return this.safeWrite(
+      async () => {
+        if (planned.length === 0) return [];
+        const moved = runAtomicallyOnMainDb('Memory demotion', (db) => db.prepare(
+          `UPDATE "memories" SET "tier" = 'cold', "updatedAt" = ?
+             FROM json_each(?) AS "planned"
+            WHERE "memories"."id" = json_extract("planned"."value", '$.id')
+              AND "memories"."characterId" = ?
+              AND "memories"."source" = 'AUTO'
+              AND COALESCE("memories"."keystone", 0) = 0
+              AND ${HOT_TIER_SQL}
+              AND COALESCE("memories"."reinforcementCount", 1) <= json_extract("planned"."value", '$.reinforcementCount')
+          RETURNING "id"`,
+        ).all(this.getCurrentTimestamp(), JSON.stringify(planned), characterId) as Array<{ id: string }>);
+        logger.debug('Demoted memories under the cap', { characterId, planned: planned.length, moved: moved.length });
+        return moved.map((row) => row.id);
+      },
+      'Error demoting memories under the cap',
+      { characterId, count: planned.length },
+    );
+  }
+
+  /**
+   * What the tier rules ask of a character's rows, read raw: for a write that
+   * checks its plan against the rows as they stand. Ids with no row are left
+   * out. No fallback: a failed read is not "no such rows".
+   */
+  async findTierRowsByIds(characterId: string, ids: readonly string[]): Promise<StoredTierRow[]> {
+    return this.safeQuery(
+      async () => {
+        if (ids.length === 0) return [];
+        const list = sqlInList(ids);
+        const rows = await rawQuery<StoredTierRow[]>(
+          `SELECT id, tier, source, supersededById, supersededAt, updatedAt, reinforcementCount
+             FROM memories
+            WHERE id IN ${list.sql} AND characterId = ?`,
+          [...list.params, characterId],
+        );
+        logger.debug('Read the tiers of memories as stored', { characterId, asked: ids.length, found: rows.length });
+        return rows;
+      },
+      'Error reading the tiers of memories',
+      { characterId, count: ids.length },
     );
   }
 

@@ -204,6 +204,10 @@ export interface ChildShutdownAckMessage {
  *   - `applyConsolidation` — maintenance's consolidation writes
  *     (`applyConsolidationPlan`): the child plans and embeds, the parent
  *     re-reads and writes each cluster as deltas under admission's lock (A9)
+ *   - `demoteUnderCap`, `retireExpired` — maintenance's demotions and its
+ *     retention deletes (`lib/memory/maintenance/apply-tiers.ts`): the child
+ *     plans, the parent asks the same rule of the rows as they stand and acts
+ *     on those that still fit it; the ids come back. Also `callParent`
  *   - `editMemory` — a character's `edit_memory` call (`editMemoryOnHost`):
  *     the hand-edit chokepoint publishes realtime hints and invalidates the
  *     parent's archive cache, so it runs in the parent
@@ -265,6 +269,8 @@ export interface ChildHostRpcRequestMessage {
     | 'foldNearDuplicates'
     | 'reapplyEmbeddingProfile'
     | 'applyConsolidation'
+    | 'demoteUnderCap'
+    | 'retireExpired'
     | 'editMemory'
     | 'supersedeStaleMemories'
     | 'releaseHeldMail'

@@ -44,7 +44,8 @@
  * never interleave on one row. `applyConsolidation` is the same rule for the
  * consolidation phase: the parent re-reads each cluster's rows under the lock
  * and writes counts, links and members as deltas (A9), then rewrites the
- * `Commonplace/` vault files of the digests it wrote.
+ * `Commonplace/` vault files of the digests it wrote. `demoteUnderCap` and
+ * `retireExpired` are the same rule for the demote and retire phases.
  * `reapplyEmbeddingProfile` is the `EMBEDDING_REAPPLY_PROFILE` job's whole
  * rewrite: every stored vector is truncated in place, with a backup before and
  * a vacuum after, which only the writer's own connections may do (#430).
@@ -269,6 +270,18 @@ async function runMethod(
         filesWritten: mirrored,
       });
       return applied;
+    }
+    case 'demoteUnderCap': {
+      const { demoteUnderCapOnHost } = await import('@/lib/memory/maintenance/apply-tiers');
+      const request = args[0] as Parameters<typeof demoteUnderCapOnHost>[0];
+      log.debug('Host RPC: demoting what is over the cap', { characterId: request.characterId, planned: request.rows.length });
+      return demoteUnderCapOnHost(request);
+    }
+    case 'retireExpired': {
+      const { retireExpiredOnHost } = await import('@/lib/memory/maintenance/apply-tiers');
+      const request = args[0] as Parameters<typeof retireExpiredOnHost>[0];
+      log.debug('Host RPC: retiring what is past retention', { characterId: request.characterId, planned: request.rows.length });
+      return retireExpiredOnHost(request);
     }
     case 'editMemory': {
       const { editMemoryOnHost } = await import('@/lib/memory/admission/update-memory');

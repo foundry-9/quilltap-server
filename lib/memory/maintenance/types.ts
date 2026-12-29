@@ -105,7 +105,7 @@ export interface DemotePhaseReport {
   excess: number
   demoted: number
   demotedIds: string[]
-  /** Protection score of the last row demoted (the highest that went). */
+  /** Protection score, as planned, of the last row demoted (the highest that went). */
   highestScoreDemoted: number | null
 }
 

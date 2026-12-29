@@ -7,11 +7,12 @@
  * planning against the corpus as the earlier ones left it. A dry run plans
  * every phase the same way and writes nothing (invariant 10).
  *
- * **Where the writes land.** In the job child (the `MEMORY_MAINTENANCE`
- * handler) the demotion and retirement writes buffer and commit with the job;
- * the near-duplicate fold and consolidation go to the parent over host-RPC,
- * under admission's lock. In the parent (a manual run from the Memories API) every
- * write lands as it is made.
+ * **Where the writes land.** In the parent, at once, under admission's lock:
+ * from the job child (the `MEMORY_MAINTENANCE` handler) each phase asks for its
+ * writes over host-RPC. Each checks the rows again first, since the corpus was
+ * read minutes earlier (`apply-tiers.ts` for demotion and retirement). A job
+ * that fails keeps what its phases did. It has one attempt, so the next run
+ * plans from there.
  *
  * **All effects after commit.** In the child this run announces nothing: the
  * dispatcher's commit hook invalidates the frozen archives, publishes
@@ -29,15 +30,15 @@ import { characterManagedDefaults } from '@/lib/schemas/character.types'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
 import { publishRealtime } from '@/lib/realtime/bus'
-import { memoryIndex } from '../index-store'
-import { retireMemories } from '../retire'
 import { invalidateFrozenArchive } from '../recall/archive'
 import { mirrorCommonplaceForSubjects } from '../commonplace-mirror'
 import { resolveMemorySettings, type MemorySettings } from '../settings'
 import { admissionThresholdsForProvider } from '../settings-defaults'
+import { protection } from '../scoring'
 import { MaintenanceCorpus } from './corpus'
 import { applyFoldsToCorpus, foldNearDuplicateGroups, planNearDuplicateFolds } from './fold-near-duplicates'
 import { runConsolidatePhase } from './consolidate'
+import { demoteUnderCap, retireExpired } from './apply-tiers'
 import { planDemotion, planRetention } from './demote'
 import { recordMaintenanceOutcome } from './ledger'
 import {
@@ -255,6 +256,10 @@ export async function runMaintenance(
     ? await MaintenanceCorpus.load(characterId)
     : new MaintenanceCorpus(characterId)
 
+  /** What a write needs of the rows a phase planned: enough to tell that one was counted again since. */
+  const plannedRows = (ids: readonly string[]) =>
+    ids.map((id) => ({ id, reinforcementCount: corpus.get(id)?.reinforcementCount ?? 1 }))
+
   const timed = async (phase: MaintenancePhase, body: () => Promise<void>): Promise<void> => {
     const skip = plan.get(phase) ?? null
     if (skip) {
@@ -329,7 +334,18 @@ export async function runMaintenance(
     const cap = request.settings?.cap ?? settings.maintenance.capFor(characterId)
     const demotion = planDemotion(corpus.all(), cap, nowMs)
     if (!dryRun && demotion.demotedIds.length > 0) {
-      await memoryIndex.setTier(characterId, demotion.demotedIds, 'cold')
+      const planned = demotion.demoted
+      demotion.demotedIds = await demoteUnderCap({ characterId, rows: plannedRows(demotion.demotedIds) })
+      demotion.demoted = demotion.demotedIds.length
+      if (demotion.demoted < planned) {
+        const last = corpus.get(demotion.demotedIds.at(-1) ?? '')
+        demotion.highestScoreDemoted = last ? protection(last, { nowMs }).score : null
+        log.info('Some memories over the cap were left: they changed since the run read them', {
+          characterId,
+          planned,
+          demoted: demotion.demoted,
+        })
+      }
     }
     for (const id of demotion.demotedIds) corpus.patch(id, { tier: 'cold' })
     report.demote = demotion
@@ -349,8 +365,7 @@ export async function runMaintenance(
     const expired = planRetention(corpus.all(), retentionDays, nowMs)
     let retiredIds = expired
     if (!dryRun && expired.length > 0) {
-      // Retention never takes a digest with its last member.
-      retiredIds = (await retireMemories(expired, { reason: 'retention' })).retiredIds
+      retiredIds = await retireExpired({ characterId, rows: plannedRows(expired), retentionDays, plannedAt: now.toISOString() })
     }
     corpus.remove(retiredIds)
     report.retire = { retentionDays, retired: retiredIds.length, retiredIds }

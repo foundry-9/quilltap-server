@@ -18,11 +18,10 @@ jest.mock('@/lib/logger', () => {
 })
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/memory/settings', () => ({ resolveMemorySettings: jest.fn() }))
-jest.mock('@/lib/memory/index-store', () => ({
-  memoryIndex: { setTier: jest.fn(async (_c: string, ids: string[]) => ids.length) },
-}))
-jest.mock('@/lib/memory/retire', () => ({
-  retireMemories: jest.fn(async (ids: string[]) => ({ retired: ids.length, retiredIds: ids })),
+// The writes, which check the rows again: maintenance-tiers.integration.test.ts.
+jest.mock('@/lib/memory/maintenance/apply-tiers', () => ({
+  demoteUnderCap: jest.fn(async ({ rows }: { rows: Array<{ id: string }> }) => rows.map((r) => r.id)),
+  retireExpired: jest.fn(async ({ rows }: { rows: Array<{ id: string }> }) => rows.map((r) => r.id)),
 }))
 jest.mock('@/lib/memory/commonplace-mirror', () => ({ mirrorCommonplaceForSubjects: jest.fn(async () => 1) }))
 jest.mock('@/lib/memory/recall/archive', () => ({ invalidateFrozenArchive: jest.fn() }))
@@ -41,8 +40,7 @@ import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import type { Memory } from '@/lib/schemas/types'
 import { getRepositories } from '@/lib/repositories/factory'
 import { resolveMemorySettings } from '@/lib/memory/settings'
-import { memoryIndex } from '@/lib/memory/index-store'
-import { retireMemories } from '@/lib/memory/retire'
+import { demoteUnderCap, retireExpired } from '@/lib/memory/maintenance/apply-tiers'
 import { mirrorCommonplaceForSubjects } from '@/lib/memory/commonplace-mirror'
 import { invalidateFrozenArchive } from '@/lib/memory/recall/archive'
 import { recordMaintenanceOutcome } from '@/lib/memory/maintenance/ledger'
@@ -243,7 +241,25 @@ describe('demote: the cap measures demotable rows only (bug 210, decision 3)', (
       .map((m) => m.id)
     expect(report.demote!.demotedIds).toEqual(expected)
     expect(expected).toEqual(['weak', 'soft'])
-    expect(memoryIndex.setTier).toHaveBeenCalledWith(HOLDER, ['weak', 'soft'], 'cold')
+    expect(demoteUnderCap).toHaveBeenCalledWith({
+      characterId: HOLDER,
+      rows: [{ id: 'weak', reinforcementCount: 1 }, { id: 'soft', reinforcementCount: 1 }],
+    })
+  })
+
+  it('reports what went, not what was planned, when rows changed since the read (L079)', async () => {
+    corpus = overCap()
+    const planned = planDemotion(corpus, 3, NOW.getTime())
+    jest.mocked(demoteUnderCap).mockResolvedValueOnce(['weak'])
+    const some = await runMaintenance({ characterId: HOLDER, reason: 'manual', phases: ['demote'] }, { now: NOW })
+    expect(some.demote).toMatchObject({ excess: 2, demoted: 1, demotedIds: ['weak'] })
+    expect(some.demote!.highestScoreDemoted).toBeLessThan(planned.highestScoreDemoted!)
+
+    jest.mocked(invalidateFrozenArchive).mockClear()
+    jest.mocked(demoteUnderCap).mockResolvedValueOnce([])
+    const none = await runMaintenance({ characterId: HOLDER, reason: 'manual', phases: ['demote'] }, { now: NOW })
+    expect(none.demote).toMatchObject({ demoted: 0, demotedIds: [], highestScoreDemoted: null })
+    expect(invalidateFrozenArchive).not.toHaveBeenCalled()
   })
 
   it('does nothing when the demotable rows fit, however many protected rows there are', () => {
@@ -276,7 +292,12 @@ describe('retire: by supersededAt, AUTO only (bug 225)', () => {
       mem('manual', { tier: 'cold', source: 'MANUAL', supersededById: 'd', supersededAt: iso(400) }),
     ]
     const report = await runMaintenance({ characterId: HOLDER, reason: 'manual', phases: ['retire'] }, { now: NOW })
-    expect(retireMemories).toHaveBeenCalledWith(['expired'], { reason: 'retention' })
+    expect(retireExpired).toHaveBeenCalledWith({
+      characterId: HOLDER,
+      rows: [{ id: 'expired', reinforcementCount: 1 }],
+      retentionDays: 30,
+      plannedAt: NOW.toISOString(),
+    })
     expect(report.retire).toEqual({ retentionDays: 30, retired: 1, retiredIds: ['expired'] })
   })
 })
@@ -410,8 +431,8 @@ describe('dry run equals live (invariant 10)', () => {
 
     corpus = base.map((m) => ({ ...m }))
     const dry = await runMaintenance({ characterId: HOLDER, reason: 'manual', dryRun: true }, { now: NOW })
-    expect(memoryIndex.setTier).not.toHaveBeenCalled()
-    expect(retireMemories).not.toHaveBeenCalled()
+    expect(demoteUnderCap).not.toHaveBeenCalled()
+    expect(retireExpired).not.toHaveBeenCalled()
     expect(foldNearDuplicateGroups).not.toHaveBeenCalled()
     expect(invalidateFrozenArchive).not.toHaveBeenCalled()
     expect(recordMaintenanceOutcome).not.toHaveBeenCalled()
