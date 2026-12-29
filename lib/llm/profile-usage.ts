@@ -61,7 +61,7 @@ export const PROFILE_USAGE_COUNTER_FIELDS = {
 type CounterField =
   (typeof PROFILE_USAGE_COUNTER_FIELDS)[UsageCategory][keyof UsageTally]
 
-/** Every counter column, for the repository's patch-only list. */
+/** Every counter column. */
 export const PROFILE_USAGE_COUNTER_FIELD_NAMES: readonly CounterField[] = (
   Object.values(PROFILE_USAGE_COUNTER_FIELDS) as Array<Record<keyof UsageTally, CounterField>>
 ).flatMap((fields) => Object.values(fields))

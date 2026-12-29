@@ -523,7 +523,7 @@ export async function processChatUpdates(
   // `?action=update-participant` (the room-conversion gate and `seatArrival`
   // live there); the PUT body no longer carries them (#687).
 
-  // Turn mode (rotation / storyteller). Patch-only: its own setter. Leaving
+  // Turn mode (rotation / storyteller) has its own setter. Leaving
   // storyteller mode closes whatever round was still open.
   if (validatedData.turnMode) {
     const before = updatedChat.turnMode ?? 'rotation';

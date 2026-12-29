@@ -197,9 +197,8 @@ export const chatUpdateRequestSchema = z.strictObject({
    */
   conciergeState: ConciergeModeSchema.optional(),
   /**
-   * Turn mode: 'rotation', 'turns' or 'storyteller'. Patch-only on the chat row, so it
-   * is written through `ChatsRepository.setTurnMode`, never the whole-row
-   * update; leaving storyteller mode closes any open round.
+   * Turn mode: 'rotation', 'turns' or 'storyteller'. Written through
+   * `ChatsRepository.setTurnMode`; leaving storyteller mode closes any open round.
    */
   turnMode: ChatTurnModeSchema.optional(),
 });

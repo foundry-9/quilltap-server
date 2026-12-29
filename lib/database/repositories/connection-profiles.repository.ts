@@ -16,12 +16,11 @@ import { CreateOptions } from './base.repository';
 import { DefaultableProfileRepository } from './defaultable-profile.repository';
 import { TypedQueryFilter, UpdateSpec } from '../interfaces';
 import { getCollection, ensureCollection } from '../manager';
-import { parseMerged, parseStored } from './stored-row';
+import { namedColumns, parseMerged, parseStored } from './stored-row';
 import { acceptsSamplingParameters } from '@/lib/plugins/provider-validation';
 import { withoutSamplingParameters } from '@/lib/llm/sampling-params';
 import {
   counterIncrementsFor,
-  PROFILE_USAGE_COUNTER_FIELD_NAMES,
   type UsageTally,
 } from '@/lib/llm/profile-usage';
 import type { UsageCategory } from '@/lib/schemas/llm-log.types';
@@ -173,16 +172,6 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
   // ============================================================================
   // USAGE COUNTERS
   // ============================================================================
-
-  /**
-   * The usage counters are patch-only: a whole-row `update` (the profile
-   * editor's save, an auto-configure) rebuilds the row from a snapshot, and
-   * would otherwise write back counts that calls made in the meantime had
-   * already raised.
-   */
-  protected override patchOnlyFields(): readonly string[] {
-    return PROFILE_USAGE_COUNTER_FIELD_NAMES;
-  }
 
   /**
    * Add one call to a profile's chat or automatic ledger, atomically (`$inc`).
@@ -361,7 +350,7 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
     data: Partial<ApiKey>
   ): Promise<{ key: ApiKey; matched: boolean } | null> {
     // The rule of the base's `_update`, on this table: a strict, unvalidated
-    // read, and a merged row that must be valid.
+    // read, a merged row that must be valid, and a write of what is named.
     const collection = await this.getApiKeysCollection();
     const existing = await this.safeQuery(() => collection.findOne({ id }), 'Error reading the API key to update', { keyId: id });
     if (!existing) {
@@ -382,7 +371,7 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
 
     const result = await collection.updateOne(
       { id },
-      { $set: validated } as UpdateSpec<ApiKey>
+      { $set: { ...namedColumns(validated, data), updatedAt: now } } as UpdateSpec<ApiKey>
     );
 
     logger.info('API key updated successfully', {

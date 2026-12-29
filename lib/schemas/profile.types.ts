@@ -231,8 +231,7 @@ export const ConnectionProfileSchema = z.object({
   // automatic work). One call is one provider request. Prompt tokens are the
   // uncached input; cache reads and cache writes are counted on their own.
   // Written only by `accountLLMCall` (lib/services/usage-accounting.service.ts)
-  // through `ConnectionProfilesRepository.incrementUsage`, and patch-only, so
-  // a whole-row update can never carry a stale copy back. The field list is
+  // through `ConnectionProfilesRepository.incrementUsage`. The field list is
   // `PROFILE_USAGE_COUNTER_FIELDS` (lib/llm/profile-usage.ts).
   chatCallCount: z.number().int().nonnegative().default(0),
   chatPromptTokens: z.number().int().nonnegative().default(0),

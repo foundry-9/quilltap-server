@@ -117,7 +117,7 @@ What already works and stays:
 | L038 | medium | A briefly invalid garment file is removed from every outfit for good | `lib/wardrobe/vault-parsers.ts`, `resolveAndCheckComponentItems` | traced | S2.P16 |
 | L039 | medium | World-change facts are lost when the standing proposal is settled while a history sweep is drafting | `lib/history/sweep.ts`, `runHistorySweep`; `lib/history/standing.ts`, `planStandingProposal` | traced | S2.P6 |
 | L040 | medium | A stretch closed or dismissed while a history sweep runs is filed by the sweep as well | `lib/history/sweep.ts`, `runHistorySweep` | traced | S2.P6 |
-| L041 | medium | A character or project save can undo a change made during its store writes | `lib/database/repositories/store-backed.repository.ts`, `update` | traced, unproven: no wait that lets another request in was found | S2.P4 |
+| L041 | medium | A character or project save can undo a change made during its store writes | `lib/database/repositories/store-backed.repository.ts`, `update` | struck: its test passes. No wait that lets another request in was found | S2.P4 |
 | L042 | medium | An autonomous turn's clothes or inventory change undoes the person's change to the same character | `lib/wardrobe/outfit-displacement.ts`, `applyDisplacement`; `lib/inventory/equip.ts`, `writeCarriedSet` | traced | S2.P11 |
 | L043 | medium | The head-and-shoulders backfill puts back the physical description it read before its model call | `lib/background-jobs/handlers/character-headshoulders-backfill.ts` | traced; the job is queued once per database | S2.P10 |
 | L044 | medium | Auto-Configure overwrites profile edits made while it runs, and applies results for a model no longer selected | `lib/profiles/routes/descriptors.ts`, `handleAutoConfigureProfile` | traced | S2.P6 |
@@ -916,3 +916,32 @@ Departures:
 What changes for an API caller: a nested field left out of the `PUT` keeps its stored value, where it used to go back to its default; a cap left out of `perCharacterCapOverrides` stays, where it used to be removed. `null` clears either. Two saves of the same field: the last one stands. No request is dropped or refused that was not before.
 
 Left for later rows: a list saved whole, the Taboo phrases, can still be written from an old copy; the `settings` hint makes that window short.
+
+### S2.P4 — 2026-12-29
+
+L041 is struck: its test passes on HEAD. A chat avatar set from a `setImmediate` while a character is saved lands after the save, because nothing on the save's path waits for anything but the synchronous driver. The two writes do undo each other when one chain of code starts both without waiting (`Promise.all`), or when a real wait is put between the read and the write; tests for both failed on HEAD and pass now. A search for `Promise.all` over the chat, character, project and group writers found no caller that does the first; work started and not waited for was not searched. So the phase lands as a change of default.
+
+Landed as planned:
+
+- `_update` writes what the patch names, from the validated row, and `updatedAt`. `patchOnlyFields`, its overrides and the constants that only fed them are gone.
+- `patchApiKey` and `updateMessage` use the same function, `namedColumns` in `stored-row.ts`.
+- The comments on the six hidden chat columns give the reason that is left: they do not travel, and are not part of the chat other code is given.
+- `named-column-updates.integration.test.ts` walks the repository container. Another writer changes every column the update does not name, just before the update's own write. The 44 repositories on the base class run it twice, naming the first column and then the last. The document stores passed before, since they had listed every column; the other 43 failed. Eight repositories without the base class are listed with how they change a row, and the suite fails when one of them gains it.
+- The case left by S8.P4: a file replaced while `docMountFileLinks.update(id, { plainTextLength })` runs keeps its new content.
+
+Beyond the plan, in the same class:
+
+- An update of a chat that names no `updatedAt` leaves the column out. It wrote back the date it had read, which could undo the date of a message that arrived meanwhile. The hook `updatedAtAfter` became the flag `updatesMoveDate`, since the write has to know as well. An update that then names nothing writes nothing: this is what the five `chats.update(id, {})` calls do until S7.P13.
+- The candidate of §4.2 about a damaged JSON column is reproduced and fixed for a column the update does not name: a list whose text does not parse is no longer replaced by its default. Reading such a row still answers the default.
+
+Departures:
+
+- The characterization suite is not in a commit of its own, because a lane does not commit. It is the walk's third case, "leaves every column it does not name as it was, to the byte", which passed before the change for every repository.
+- `toPersistedRow` runs on the whole validated row and the named columns are picked from its result, not the other way round: the plugin-data codec cannot encode a row without its `data`.
+- Four overrides of `patchOnlyFields` went, not three: plugin data had gained one. The store-backed repository had no `_update` left to delete, and the roleplay template line had gone, both with S1.P11.
+- `updateMessage` still answers null for a failed read and for a message that does not validate. Only its write changed.
+- The test rows are made from the schemas by `__tests__/helpers/schema-values.ts`.
+
+What it does to an ordinary request: nothing is refused or dropped. Two updates that name different fields both stand; for the same field the last write stands. Only a repository that hands `_update` the row it read could have saved a field by changing it on that row without naming it. Three hand it one, and none changes it.
+
+Left for later rows: a patch that names a field and holds an old value of it still stores that value. S2.P5 to S2.P13 give those columns their doors.

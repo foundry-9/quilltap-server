@@ -18,7 +18,7 @@ import type { ChatOpsContext } from './chats-ops-context';
 import { rawQuery } from '../manager';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { safeQuery, safeWrite } from './safe-query';
-import { parseStored } from './stored-row';
+import { namedColumns, parseStored } from './stored-row';
 import { withStrictRepositoryFailures } from './strict-failures';
 import { runAtomicallyOnMainDb } from './main-db';
 import { moveCursorsOffDoomedMessages, noteTurnsJoinedByDeletion } from './memory-extraction-cursors.repository';
@@ -100,13 +100,13 @@ export class ChatMessagesOps {
    * and the change would never reach the display.
    *
    * **The bump is a raw `$inc`, and the column is deliberately absent from
-   * `ChatMetadataSchema`.** Both halves of that matter. Every repository update
-   * rewrites the *whole* validated row from a snapshot it read moments earlier,
-   * so a counter carried in the schema could be rewound by any concurrent
-   * chat-row write — two messages landing together would leave the counter
-   * where a tab that read in between already thinks it is, and the second
-   * message would never appear. Zod strips what it does not declare, so no
-   * `update` can touch this column. The one other writer, `insertTranscript`
+   * `ChatMetadataSchema`.** Both halves of that matter. A value read and then
+   * written could be one another message had already raised: two messages
+   * landing together would leave the counter where a tab that read in between
+   * already thinks it is, and the second message would never appear. And the
+   * counter is this instance's own: in the schema it would travel in exports
+   * and backups, and any `update` could name it. Zod strips what it does not
+   * declare, so none can. The one other writer, `insertTranscript`
    * (`chats-transcript.ops.ts`), only raises it too: past the version of the
    * chat that a replayed one takes the place of.
    * Read it back with `ChatsRepository.getTranscriptVersion`.
@@ -342,10 +342,11 @@ export class ChatMessagesOps {
       const updatedMessage = { ...existingMessage, ...updates };
       const validated = parseStored('chat_messages', updatedMessage, (stored) => ChatEventSchema.parse(stored));
 
-      await messagesCollection.updateOne(
-        { id: messageId } as QueryFilter,
-        { $set: validated }
-      );
+      const columns = namedColumns(validated, updates);
+      logger.debug('Writing the named columns of a message', { chatId, messageId, columns: Object.keys(columns) });
+      if (Object.keys(columns).length > 0) {
+        await messagesCollection.updateOne({ id: messageId } as QueryFilter, { $set: columns });
+      }
       // An edited row is a transcript change: swipes, regenerate, a typo fix
       // and a danger reclassification all land here, and an open tab must be
       // told to look again.

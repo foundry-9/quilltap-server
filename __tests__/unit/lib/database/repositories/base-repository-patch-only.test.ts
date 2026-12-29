@@ -1,11 +1,10 @@
 /**
- * `AbstractBaseRepository._update` and `patchOnlyFields()` — a whole-row
- * update rebuilds the row from a snapshot it read a moment earlier, so any
- * field it writes back can rewind a newer value written in between. A
- * patch-only field is left out of the `$set` unless the patch names it.
+ * `AbstractBaseRepository._update` writes the columns its patch names, and
+ * `updatedAt`. It reads the row to validate it, and any other column it wrote
+ * back could rewind a newer value stored since that read. Every repository is
+ * held to it on real tables by `named-column-updates.integration.test.ts`.
  *
- * The chats table relies on this for its Concierge state columns
- * (`ChatsRepository.patchOnlyFields`), which is what the second half checks.
+ * The second half is two `ChatsRepository` writers of a single column.
  */
 
 import { z } from 'zod'
@@ -19,8 +18,6 @@ jest.mock('@/lib/logger', () => {
 import { AbstractBaseRepository } from '@/lib/database/repositories/base.repository'
 import { defineTable } from '@/lib/database/tables'
 import { ChatsRepository } from '@/lib/database/repositories/chats.repository'
-import { ConnectionProfilesRepository } from '@/lib/database/repositories/connection-profiles.repository'
-import { PROFILE_USAGE_COUNTER_FIELD_NAMES } from '@/lib/llm/profile-usage'
 
 const RowSchema = z.object({
   id: z.string(),
@@ -56,14 +53,13 @@ function fakeCollection(initial: Row) {
 }
 
 class RowsRepository extends AbstractBaseRepository<Row> {
-  constructor(private readonly collection: ReturnType<typeof fakeCollection>, private readonly patchOnly: string[]) {
+  protected override readonly updatesMoveDate: boolean
+  constructor(private readonly collection: ReturnType<typeof fakeCollection>, { movesDate = true } = {}) {
     super(defineTable({ name: 'rows', database: 'main', schema: RowSchema }))
+    this.updatesMoveDate = movesDate
   }
   protected override async getCollection() {
     return this.collection as never
-  }
-  protected override patchOnlyFields(): readonly string[] {
-    return this.patchOnly
   }
   async create(): Promise<Row> { throw new Error('unused') }
   async update(id: string, data: Partial<Row>) { return this._update(id, data) }
@@ -72,64 +68,44 @@ class RowsRepository extends AbstractBaseRepository<Row> {
 
 const ROW: Row = { id: 'r1', title: 'Before', mode: 'moderated', createdAt: 't0', updatedAt: 't0' }
 
-describe('AbstractBaseRepository._update — patch-only fields', () => {
-  it('without patch-only fields, a stale snapshot rewinds a newer value (the hazard)', async () => {
+describe('AbstractBaseRepository._update — the named columns', () => {
+  it('leaves a field the patch does not name out of the write, so a newer value stands', async () => {
     const coll = fakeCollection(ROW)
-    const repo = new RowsRepository(coll, [])
-    coll.interleave = () => { (coll.stored as Record<string, unknown>).mode = 'locked' }
-    await repo.update('r1', { title: 'After' })
-    expect(coll.stored.mode).toBe('moderated')
-  })
-
-  it('leaves a patch-only field out of the $set when the patch does not name it', async () => {
-    const coll = fakeCollection(ROW)
-    const repo = new RowsRepository(coll, ['mode'])
+    const repo = new RowsRepository(coll)
     coll.interleave = () => { (coll.stored as Record<string, unknown>).mode = 'locked' }
     const result = await repo.update('r1', { title: 'After' })
-    expect(coll.sets[0]).not.toHaveProperty('mode')
+    expect(coll.sets).toEqual([{ title: 'After', updatedAt: expect.any(String) }])
     expect(coll.stored).toMatchObject({ title: 'After', mode: 'locked' })
-    // The returned entity is still the full validated row.
+    // The answer is still the whole validated row, as it was read.
     expect(result).toMatchObject({ title: 'After', mode: 'moderated' })
   })
 
-  it('writes a patch-only field when the patch names it', async () => {
+  it('writes a field the patch names, and clears one it names with no value', async () => {
     const coll = fakeCollection(ROW)
-    const repo = new RowsRepository(coll, ['mode'])
+    const repo = new RowsRepository(coll)
     await repo.update('r1', { mode: 'unmoderated' })
-    expect(coll.sets[0]).toMatchObject({ mode: 'unmoderated' })
-    expect(coll.stored.mode).toBe('unmoderated')
+    await repo.update('r1', { mode: undefined })
+    expect(coll.sets.map((set) => set.mode)).toEqual(['unmoderated', null])
   })
-})
 
-describe('ChatsRepository — the Concierge state, the carried Inventory, the turn mode, the running summary and the usage totals are patch-only', () => {
-  it('declares the Concierge trio, equippedInventory, turnMode, the running summary (#1102) and the usage totals', () => {
-    const repo = new ChatsRepository() as unknown as { patchOnlyFields(): readonly string[] }
-    expect([...repo.patchOnlyFields()].sort()).toEqual([
-      'compactionGeneration',
-      'conciergeMode',
-      'conciergeModeReason',
-      'conciergeModeSetBy',
-      'contextSummary',
-      'equippedInventory',
-      'estimatedCostUSD',
-      'lastFullRebuildTurn',
-      'lastSummaryTurn',
-      'priceSource',
-      'summaryAnchorMessageIds',
-      'totalCacheReadTokens',
-      'totalCacheWriteTokens',
-      'totalCompletionTokens',
-      'totalPromptTokens',
-      'turnMode',
-    ])
+  it('never writes the id, the creation date or a key the schema does not know', async () => {
+    const coll = fakeCollection(ROW)
+    await new RowsRepository(coll).update('r1', { id: 'r2', createdAt: 't9', lanterns: 4 } as never)
+    expect(coll.sets).toEqual([{ updatedAt: expect.any(String) }])
   })
-})
 
-describe('ConnectionProfilesRepository — the usage ledgers are patch-only', () => {
-  it('declares every counter column', () => {
-    const repo = new ConnectionProfilesRepository() as unknown as { patchOnlyFields(): readonly string[] }
-    expect([...repo.patchOnlyFields()].sort()).toEqual([...PROFILE_USAGE_COUNTER_FIELD_NAMES].sort())
-    expect(repo.patchOnlyFields()).toHaveLength(10)
+  it('leaves the date of a table that keeps its own out of the write, unless it is named', async () => {
+    const coll = fakeCollection(ROW)
+    const repo = new RowsRepository(coll, { movesDate: false })
+    coll.interleave = () => { (coll.stored as Record<string, unknown>).updatedAt = 't5' }
+    await repo.update('r1', { title: 'After' })
+    expect(coll.sets).toEqual([{ title: 'After' }])
+    expect(coll.stored.updatedAt).toBe('t5')
+    await repo.update('r1', { updatedAt: 't6' })
+    expect(coll.stored.updatedAt).toBe('t6')
+    // Nothing named is nothing written.
+    await repo.update('r1', {})
+    expect(coll.sets).toHaveLength(2)
   })
 })
 

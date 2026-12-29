@@ -13,7 +13,7 @@ import { logger } from '@/lib/logger';
 import { safeQuery as standaloneSafeQuery, safeWrite as standaloneSafeWrite } from './safe-query';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isUniqueConstraintError } from '../sqlite-errors';
-import { parseMerged, parseStored } from './stored-row';
+import { namedColumns, parseMerged, parseStored } from './stored-row';
 import type { TableDefinition } from '../tables/define-table';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 
@@ -246,14 +246,26 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
       ...patch,
       id: stored.id, // Preserve ID
       createdAt: stored.createdAt, // Preserve creation timestamp
-      updatedAt: 'updatedAt' in patch ? (patch as Record<string, unknown>).updatedAt : this.updatedAtAfter(stored),
+      updatedAt: 'updatedAt' in patch ? (patch as Record<string, unknown>).updatedAt : this.updatesMoveDate ? this.getCurrentTimestamp() : stored.updatedAt,
     };
     return parseMerged(this.collectionName, { stored, patch, merged }, (row) => this.parseEntity(row));
   }
 
-  /** The `updatedAt` an update writes when its patch names none: now, unless a table keeps its own date. */
-  protected updatedAtAfter(_stored: T): string {
-    return this.getCurrentTimestamp();
+  /**
+   * Whether an update that names no `updatedAt` writes the present time there.
+   * A table whose date means something else says no, and the column is then
+   * left out of the write.
+   */
+  protected readonly updatesMoveDate: boolean = true;
+
+  /**
+   * The columns an update writes: what the patch names, taken from the
+   * validated row (`namedColumns` in `./stored-row`), and `updatedAt`.
+   */
+  protected namedColumns(validated: T, patch: Partial<T>): Record<string, unknown> {
+    const columns = namedColumns(this.toPersistedRow(validated), patch);
+    if (this.updatesMoveDate) columns.updatedAt = validated.updatedAt;
+    return columns;
   }
 
   /**
@@ -634,19 +646,6 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
   }
 
   /**
-   * Fields a whole-row `_update` writes only when the caller's patch names
-   * them. `_update` rebuilds the row from a snapshot it read a moment earlier,
-   * so any schema field it writes back can rewind a newer value written
-   * between that read and its own write. A field listed here is left out of
-   * the `$set` unless the patch sets it, so an unrelated update (a title, a
-   * counter) can never carry a stale copy of it back over a newer one.
-   * Default: none.
-   */
-  protected patchOnlyFields(): readonly string[] {
-    return [];
-  }
-
-  /**
    * Create entity (default implementation)
    */
   protected async _create(
@@ -686,6 +685,10 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    * damaged field lands, and any other patch to a damaged row throws and
    * writes nothing. Null only when there is no such row.
    *
+   * Only the columns the patch names are written ({@link namedColumns}), so
+   * what another writer stored since the read stands. The answer is the whole
+   * validated row, whose other fields are as they were read.
+   *
    * @param known The row, when the caller has just read it with {@link readForUpdate}
    * @throws RepositoryReadError, InvalidRowError, or the schema's `ZodError`
    *   for the patch
@@ -702,21 +705,13 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
       }
 
       const validated = this.mergeForUpdate(existing, data);
-      const collection = await this.getCollection();
-
-      // Leave out the patch-only fields the caller did not name, so this
-      // write cannot rewind them from the snapshot read above.
-      let toSet: Record<string, unknown> = this.toPersistedRow(validated) as unknown as Record<string, unknown>;
-      const skipped = this.patchOnlyFields().filter((field) => !(field in data));
-      if (skipped.length > 0) {
-        toSet = { ...toSet };
-        for (const field of skipped) delete toSet[field];
+      const columns = this.namedColumns(validated, data);
+      const names = Object.keys(columns);
+      logger.debug('Writing the named columns of a row', { collection: this.collectionName, id, columns: names });
+      if (names.length > 0) {
+        const collection = await this.getCollection();
+        await collection.updateOne({ id } as TypedQueryFilter<T>, { $set: columns } as UpdateSpec<T>);
       }
-
-      await collection.updateOne(
-        { id } as TypedQueryFilter<T>,
-        { $set: toSet } as UpdateSpec<T>
-      );
       return validated;
     }, this.updateErrorMessage(), { id });
   }

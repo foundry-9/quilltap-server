@@ -70,6 +70,24 @@ export function parseMerged<T>(collection: string, { stored, patch, merged }: Ro
   }
 }
 
+/**
+ * The columns an update of a stored row writes: those its patch names, with the
+ * values of the validated row, so that a schema's transforms and defaults apply
+ * to them. Any other column may have a newer value than the row the update
+ * read, and must not be written back. A field named with no value is cleared.
+ * The id and the creation date are never written, nor is a key that validation
+ * dropped.
+ *
+ * @param validated The merged row, as {@link parseMerged} answers it, in its stored form
+ */
+export function namedColumns(validated: object, patch: object): Record<string, unknown> {
+  const columns: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(validated)) {
+    if (field in patch && field !== 'id' && field !== 'createdAt') columns[field] = value ?? null;
+  }
+  return columns;
+}
+
 function isSound(stored: object, parse: (row: unknown) => unknown): boolean {
   try {
     parse(stored);

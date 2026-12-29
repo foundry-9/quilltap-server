@@ -6,8 +6,7 @@
  * (`lib/services/usage-accounting.service.ts`), one call at a time, with
  * atomic `$inc`s — never read-then-set, which in the job child (reads see the
  * real row, writes are buffered) let every call but the last in a job vanish
- * from the cost. The columns are patch-only on the chats table
- * (`CHAT_USAGE_AGGREGATE_FIELDS`), so a whole-row update cannot rewind them.
+ * from the cost.
  *
  * Tokens and cost are two writes on purpose: the tokens land the moment the
  * call is accounted, the cost after its pricing lookup, so a slow or failed
@@ -20,16 +19,6 @@ import { logger } from '@/lib/logger';
 import { ChatOpsContext } from './chats-ops-context';
 import { safeQuery } from './safe-query';
 import type { UsageTally } from '@/lib/llm/profile-usage';
-
-/** The chat columns the usage accounting owns. */
-export const CHAT_USAGE_AGGREGATE_FIELDS: readonly string[] = [
-  'totalPromptTokens',
-  'totalCompletionTokens',
-  'totalCacheReadTokens',
-  'totalCacheWriteTokens',
-  'estimatedCostUSD',
-  'priceSource',
-];
 
 export class ChatTokenTrackingOps {
   constructor(private readonly ctx: ChatOpsContext) {}

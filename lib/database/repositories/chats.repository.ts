@@ -46,7 +46,7 @@ import { WARDROBE_SLOT_TYPES, normalizeEquippedSlots } from '@/lib/schemas/wardr
 import type { ChatOpsContext, ChatMessageRow } from './chats-ops-context';
 import { ChatParticipantsOps, type SetParticipantStatusOptions } from './chats-participants.ops';
 import { ChatImpersonationOps } from './chats-impersonation.ops';
-import { ChatTokenTrackingOps, CHAT_USAGE_AGGREGATE_FIELDS } from './chats-tokens.ops';
+import { ChatTokenTrackingOps } from './chats-tokens.ops';
 import type { UsageTally } from '@/lib/llm/profile-usage';
 import { ChatMessageRowSchema } from '@/lib/schemas/chat-message-row.types';
 import { ChatMessagesOps, type AttachmentUse } from './chats-messages.ops';
@@ -64,36 +64,16 @@ import { publishRealtime } from '@/lib/realtime/bus';
 import { chatMessages, chats } from '../tables/chats';
 
 /**
- * The chat's Concierge state columns — patch-only on this table (see
- * `ChatsRepository.patchOnlyFields`).
- */
-const CONCIERGE_MODE_FIELDS: readonly string[] = ['conciergeMode', 'conciergeModeSetBy', 'conciergeModeReason'];
-
-/**
- * The chat's carried Inventory — patch-only on this table, written solely by
+ * The chat's carried Inventory, written solely by
  * `ChatsRepository.setEquippedInventory`.
  */
 const EQUIPPED_INVENTORY_FIELD = 'equippedInventory';
 
 /**
- * The chat's turn mode ('rotation' | 'turns' | 'storyteller') — patch-only on this
- * table, written solely by `ChatsRepository.setTurnMode`.
+ * The chat's turn mode ('rotation' | 'turns' | 'storyteller'), written solely by
+ * `ChatsRepository.setTurnMode`.
  */
 const TURN_MODE_FIELD = 'turnMode';
-
-/**
- * The running summary and what goes with it. Written only by
- * `lib/chat/context-summary.ts`, one writer at a time per chat; patch-only, so
- * that an unrelated update which read the row before a withdrawal cannot put
- * the withdrawn summary back (#1102).
- */
-const RUNNING_SUMMARY_FIELDS: readonly string[] = [
-  'contextSummary',
-  'compactionGeneration',
-  'lastSummaryTurn',
-  'summaryAnchorMessageIds',
-  'lastFullRebuildTurn',
-];
 
 /** How far a chat's opening has got (`lib/chat/opening/run.ts`). */
 export type OpeningState = 'pending' | 'running' | 'done';
@@ -433,10 +413,8 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return updated;
   }
 
-  /** A chat's date is its last message's: an update that names none keeps the stored one. */
-  protected override updatedAtAfter(stored: ChatMetadata): string {
-    return stored.updatedAt;
-  }
+  /** A chat's date is its last message's: an update that names none leaves it alone. */
+  protected override readonly updatesMoveDate = false;
 
   /**
    * Turn an autonomous room into an ordinary chat, for good (#671): the only
@@ -764,21 +742,14 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   // ============================================================================
   //
   // `conciergeMode` / `conciergeModeSetBy` / `conciergeModeReason` live in the
-  // schema (they travel in exports and restores), but they are patch-only: a
-  // whole-row `update` that does not name them leaves them alone, so a
-  // concurrent title or telemetry write cannot rewind a newer Concierge state
-  // from its stale snapshot. The one sanctioned writer is `applyConciergeFlip`
+  // schema (they travel in exports and restores). The one sanctioned writer is
+  // `applyConciergeFlip`
   // (`lib/services/dangerous-content/manual-flip.ts`), through
   // `setConciergeMode` below.
 
-  protected override patchOnlyFields(): readonly string[] {
-    return [...CONCIERGE_MODE_FIELDS, EQUIPPED_INVENTORY_FIELD, TURN_MODE_FIELD, ...RUNNING_SUMMARY_FIELDS, ...CHAT_USAGE_AGGREGATE_FIELDS];
-  }
-
   /**
-   * Write a chat's turn mode. Patch-only: the one writer of `turnMode`, so a
-   * whole-row update elsewhere can never carry a stale copy back. 'rotation'
-   * is stored as NULL. Returns whether a row was written.
+   * Write a chat's turn mode: the one writer of `turnMode`. 'rotation' is
+   * stored as NULL. Returns whether a row was written.
    */
   async setTurnMode(chatId: string, mode: ChatTurnMode): Promise<boolean> {
     const stored = mode === 'rotation' ? null : mode;
@@ -884,9 +855,9 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   // `lib/chat/opening/run.ts`; `openingPlan` holds what casting asked of the
   // opening (the operator's outfit choices, a continuation's source chat) as
   // JSON until the opening finishes. Like the refusal ledger they are deliberately
-  // NOT declared in `ChatMetadataSchema`: a whole-row `update` can never carry
-  // a stale copy back, and neither travels in an export or a backup (a
-  // restored or imported chat reads as opened, the column's default). The one
+  // NOT declared in `ChatMetadataSchema`, so that none of them travels in an
+  // export or a backup (a restored or imported chat reads as opened, the
+  // column's default) or is part of the chat other code is given. The one
   // writer is `setOpeningState`, called only from `lib/chat/opening/` (a
   // grep-test holds it).
 
@@ -964,10 +935,10 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   //
   // `moderationRefusalCount` / `lastModerationRefusalAt` are deliberately NOT
   // declared in `ChatMetadataSchema`, for the reason `transcriptVersion` is not:
-  // every `update` rewrites the whole validated row from a snapshot read a
-  // moment earlier, so a counter inside the schema could be rewound by any
-  // concurrent chat-row write. Zod strips what it does not declare, so these
-  // three methods are the only things that touch the columns. The ledger's
+  // they are this instance's bookkeeping, and must not travel in an export or a
+  // backup or be part of the chat other code is given. Zod strips what it does
+  // not declare, so no `update` can name them, and these three methods are the
+  // only things that touch the columns. The ledger's
   // one writer above them is `recordModerationRefusal`
   // (`lib/services/dangerous-content/refusal-ledger.ts`).
 
@@ -1162,8 +1133,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   // ============================================================================
   //
   // `equippedInventory` is `{ [characterId]: string[] }` of Inventory object
-  // ids. Like the Concierge columns it is patch-only: a whole-row `update`
-  // never carries a stale copy back. `setEquippedInventory` is the one writer
+  // ids. `setEquippedInventory` is the one writer
   // (reached through `lib/inventory/equip.ts` and `apply-defaults.ts`).
 
   /** The chat's whole carried-objects map, `{}` when none is stored. */

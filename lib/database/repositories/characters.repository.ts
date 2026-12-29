@@ -630,8 +630,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
    * and never goes stale.
    *
    * Writes the one column. `row` was read before the vault writes that led
-   * here, so writing the whole merged row back could rewind a change made in
-   * between (a rename, `archivedAt`).
+   * here, and a change made in between (a rename, `archivedAt`) must stand.
    */
   private async syncDefaultPromptColumn(row: CharacterRow, prompts: CharacterSystemPrompt[]): Promise<void> {
     const defaultId = prompts.find((p) => p.isDefault)?.id ?? null;

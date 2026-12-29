@@ -1008,12 +1008,10 @@ export const ChatMetadataBaseSchema = z.object({
   lastTurnParticipantId: UUIDSchema.nullable().optional(),
   messageCount: z.number().default(0),
   // NOTE: the `chats` table also carries a `transcriptVersion` column, and it is
-  // deliberately NOT declared here. Every repository update rewrites the whole
-  // validated row from a snapshot it read moments earlier, so a counter inside
-  // this schema could be rewound by any concurrent chat-row write — which is
-  // precisely the "answered unchanged while a message is missing" failure the
-  // counter exists to prevent. Keeping it out of the schema means Zod strips it
-  // from every write, so the column is touched only by the atomic `$inc` in
+  // deliberately NOT declared here: a schema field travels in exports and
+  // backups and is part of the chat all other code is given, and this counter is
+  // the instance's own. It also means that Zod strips it from every update, so
+  // the column is touched only by the atomic `$inc` in
   // `ChatMessagesOps.announceTranscriptChange` and by `insertTranscript`, which
   // raises it past the version of a chat it takes the place of. Read it with
   // `ChatsRepository.getTranscriptVersion`. See DDL.md and
@@ -1045,9 +1043,8 @@ export const ChatMetadataBaseSchema = z.object({
   /**
    * Turn mode: 'rotation' (NULL), 'turns' (the chain stops when the round
    * closes) or 'storyteller' — each operator post opens a
-   * round of bids. Independent of `isPaused`. **Patch-only**: written only by
-   * `ChatsRepository.setTurnMode`, so a whole-row update cannot carry a stale
-   * copy back.
+   * round of bids. Independent of `isPaused`. Written only by
+   * `ChatsRepository.setTurnMode`.
    */
   turnMode: ChatTurnModeSchema.nullable().optional(),
   /**
@@ -1130,8 +1127,7 @@ export const ChatMetadataBaseSchema = z.object({
    * Estimated total cost in USD for this chat: every call made for it (turns,
    * tool round-trips, memory, titles, summaries, the classifier…), cache reads
    * and writes priced at their own rates. The token totals and this figure are
-   * written only by `accountLLMCall` (lib/services/usage-accounting.service.ts)
-   * and are patch-only on the chats table.
+   * written only by `accountLLMCall` (lib/services/usage-accounting.service.ts).
    */
   estimatedCostUSD: z.number().nullable().optional(),
   /** Source of pricing data for cost estimate */
@@ -1232,7 +1228,7 @@ export const ChatMetadataBaseSchema = z.object({
 
   /**
    * Inventory objects carried per character in this chat: `{ [characterId]: string[] }`
-   * of object ids (`EquippedInventorySchema`). Patch-only — written solely by
+   * of object ids (`EquippedInventorySchema`). Written solely by
    * `ChatsRepository.setEquippedInventory`.
    */
   equippedInventory: JsonSchema.nullable().optional(),

@@ -15,7 +15,7 @@ import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
 import { withoutDiskPaths } from '@/lib/public-error-text';
 import { registerStoreDiskRoot } from '@/lib/paths/disk-roots';
-import { DocMountPoint, DocMountPointSchema } from '@/lib/schemas/mount-index.types';
+import { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
@@ -162,17 +162,6 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
   // ============================================================================
   // Abstract method implementations
   // ============================================================================
-
-  /**
-   * Every write here sets the columns its patch names and no others. `_update`
-   * rebuilds the row from a snapshot read a moment earlier, and the row is many
-   * writers' at once: a rename, a scan's or a conversion's claim, the switch of
-   * kind at a conversion's end, and the recount after each change. None may
-   * carry its old copy of another's column back.
-   */
-  protected override patchOnlyFields(): readonly string[] {
-    return Object.keys(DocMountPointSchema.shape).filter((field) => field !== 'updatedAt');
-  }
 
   /**
    * Create a store. Refuses a name another store already holds, ignoring case

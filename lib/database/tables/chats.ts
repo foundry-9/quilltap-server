@@ -23,8 +23,8 @@ export const chats = defineTable({
   schema: ChatMetadataBaseSchema,
   extraColumns: [
     'userId',
-    // Kept out of the schema so that a whole-row update cannot rewind them,
-    // and so that they do not travel in an export or a backup.
+    // Kept out of the schema so that they do not travel in an export or a
+    // backup, and are not part of the chat a caller is given.
     'transcriptVersion', 'moderationRefusalCount', 'lastModerationRefusalAt',
     'openingState', 'openingPhase', 'openingPlan',
   ],

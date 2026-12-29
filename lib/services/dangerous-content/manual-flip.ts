@@ -16,8 +16,8 @@
  * `conciergeOverride` is never written: it is legacy, kept only so an old row
  * can be derived.
  *
- * The state is written through `ChatsRepository.setConciergeMode`, never a
- * whole-row `update`. The Concierge's own moves are a compare-and-set against
+ * The state is written through `ChatsRepository.setConciergeMode`, never
+ * `update`. The Concierge's own moves are a compare-and-set against
  * the state he decided on, so a decision made on a snapshot (a classifier run
  * that took seconds, a refusal check that awaited settings) can never
  * overwrite a state the operator chose meanwhile; when the set misses, nothing

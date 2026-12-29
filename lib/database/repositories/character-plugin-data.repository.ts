@@ -33,11 +33,6 @@ export class CharacterPluginDataRepository extends AbstractBaseRepository<Charac
     return { ...validated, data: encodePluginData(validated.data) };
   }
 
-  /** An update that does not name `data` leaves the stored text alone. */
-  protected override patchOnlyFields(): readonly string[] {
-    return ['data'];
-  }
-
   protected override async readForUpdate(id: string): Promise<CharacterPluginData | null> {
     const stored = await super.readForUpdate(id);
     return stored ? this.decoded(stored) : null;
