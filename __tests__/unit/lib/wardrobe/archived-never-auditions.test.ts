@@ -25,7 +25,7 @@ jest.mock('@/lib/logger', () => ({
 // The real wearable pool runs; only the tier resolution it leans on is stubbed.
 jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
   resolveGroupMountsForCharacter: jest.fn(),
-  resolveProjectMountPointIds: jest.fn().mockResolvedValue([]),
+  resolveProjectMountPointIds: jest.fn().mockResolvedValue({ mountPointIds: [], unread: [] }),
 }))
 jest.mock('@/lib/instance-settings', () => ({
   getGeneralMountPointId: jest.fn().mockResolvedValue('general-mp'),
@@ -51,7 +51,7 @@ const mockResolve = resolveEquippedOutfitForCharacter as jest.MockedFunction<
 const mockGroupMounts = resolveGroupMountsForCharacter as jest.MockedFunction<
   typeof resolveGroupMountsForCharacter
 >
-const GROUP_TIER = [{ group: { id: 'grp-1', name: 'The Drones' }, mountPointIds: ['mp-group'] }]
+const GROUP_TIER = { groups: [{ group: { id: 'grp-1', name: 'The Drones' }, mountPointIds: ['mp-group'] }], unread: [] }
 
 const CHAR_ID = 'c1c1c1c1-0000-0000-0000-000000000001'
 
@@ -144,7 +144,7 @@ const EMPTY_SLOTS = { top: [], bottom: [], footwear: [], accessories: [], hair: 
 beforeEach(() => {
   jest.clearAllMocks()
   clock = 0
-  mockGroupMounts.mockResolvedValue([])
+  mockGroupMounts.mockResolvedValue({ groups: [], unread: [] })
   mockResolve.mockReturnValue(
     EMPTY_RESOLVED as unknown as ReturnType<typeof resolveEquippedOutfitForCharacter>,
   )
@@ -167,7 +167,7 @@ describe('llm_choose candidate pool — archived garments never audition', () =>
 
     await applyOutfitSelections(
       'chat-1', [{ characterId: CHAR_ID, mode: 'llm_choose' }], repos as never,
-      { userId: 'u1', projectMountPointIds: [] },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
     )
 
     expect(candidateIds()).toEqual(['own-live'])
@@ -181,7 +181,7 @@ describe('llm_choose candidate pool — archived garments never audition', () =>
 
     await applyOutfitSelections(
       'chat-1', [{ characterId: CHAR_ID, mode: 'llm_choose' }], repos as never,
-      { userId: 'u1', projectMountPointIds: ['mp-project'] },
+      { userId: 'u1', projectTier: { mountPointIds: ['mp-project'], unread: [] } },
     )
 
     expect(candidateIds().sort()).toEqual(['general-live', 'project-live'])
@@ -195,7 +195,7 @@ describe('llm_choose candidate pool — archived garments never audition', () =>
 
     await applyOutfitSelections(
       'chat-1', [{ characterId: CHAR_ID, mode: 'llm_choose' }], repos as never,
-      { userId: 'u1', projectMountPointIds: [] },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
     )
 
     expect(candidateIds()).toEqual(['group-live'])
@@ -212,7 +212,7 @@ describe('llm_choose candidate pool — archived garments never audition', () =>
 
     await applyOutfitSelections(
       'chat-1', [{ characterId: CHAR_ID, mode: 'llm_choose' }], repos as never,
-      { userId: 'u1', projectMountPointIds: ['mp-project'] },
+      { userId: 'u1', projectTier: { mountPointIds: ['mp-project'], unread: [] } },
     )
 
     // An empty pool short-circuits before the LLM is called at all.
@@ -263,7 +263,7 @@ describe('buildWearablePool — archived shadowing', () => {
 
     await applyOutfitSelections(
       'chat-1', [{ characterId: CHAR_ID, mode: 'llm_choose' }], repos as never,
-      { userId: 'u1', projectMountPointIds: [] },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
     )
 
     const items = mockChooseLLMOutfit.mock.calls[0]?.[4] as WardrobeItem[]

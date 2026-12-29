@@ -33,6 +33,7 @@ import {
 import { resolveInventoryLocation, type InventoryLocation } from '@/lib/inventory/location'
 import { createInventoryItem, deleteInventoryItem, instantiate, setInventoryItemArchived, updateInventoryItem } from '@/lib/inventory/item-mutations'
 import { loadInventoryPool } from '@/lib/inventory/pool'
+import { resolveGroupMountsForCharacter } from '@/lib/mount-index/tiered-mount-pool'
 import { InventoryTitleCheckUnavailableError, InventoryTitleShadowError } from '@/lib/inventory/errors'
 import { normalizeTitle } from '@/lib/inventory/title-lint'
 import { resolveInventoryRef } from '@/lib/inventory/refs'
@@ -267,6 +268,16 @@ describe('fail closed', () => {
     } finally {
       find.mockImplementation(original)
     }
+  })
+
+  it('a tier whose stores could not be listed refuses, naming the tier (5.1, S1.P17)', async () => {
+    jest.mocked(resolveGroupMountsForCharacter).mockResolvedValueOnce({
+      groups: [],
+      unread: [{ tier: 'group', ownerId: 'c-friday', error: 'the database is busy' }],
+    })
+    const error = await refusalOf(createInventoryItem(repos(), await loc('character', 'c-friday'), body({ name: 'key', title: 'Brass Key' })))
+    expect(error).toBeInstanceOf(InventoryTitleCheckUnavailableError)
+    expect(error.message).toContain("could not read the inventory in the groups' stores (the database is busy)")
   })
 
   it('harness 2: a tool file listed but gone on open refuses, naming the file and store', async () => {

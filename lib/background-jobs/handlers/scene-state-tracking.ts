@@ -239,7 +239,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
   // character's raw equipped slots so we can hash them for the concise-clothing
   // cache below (the wardrobe only changes on an explicit edit, so a matching
   // hash lets us reuse the cached summary instead of re-summarizing).
-  const projectMountPointIds = await resolveProjectMountPointIds(chat.projectId);
+  const projectTier = await resolveProjectMountPointIds(chat.projectId);
   const equippedSlotsByCharacterId = new Map<string, EquippedSlots | null>();
   const characterBaselines = await Promise.all(presentCharacters.map(async (char) => {
     let clothingDescription = '';
@@ -254,7 +254,7 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
           repos,
           char!.id,
           equippedSlots,
-          projectMountPointIds,
+          projectTier,
         );
       }
     } catch (error) {

@@ -24,6 +24,9 @@
  *     list, or as knowledge tiers with their literal-phrase boosts.
  *   - {@link classifyMount} — the reverse question: whose store is this mount?
  *
+ * Every walk answers `unread` beside its stores: the tiers it could not list
+ * (`unread-tier.ts`, with `requireWholeReach` for an act that needs them all).
+ *
  * Settled rules (Refactor 4.12, tier walk §5.1):
  *
  *   - The project tier is every linked store, the official store first.
@@ -54,6 +57,7 @@ import {
   type GroupMounts,
   type MountTier,
   type TieredMountPool,
+  type TierLists,
 } from '@/lib/mount-index/tiered-mount-pool';
 import {
   LITERAL_BOOST_CHARACTER,
@@ -61,6 +65,7 @@ import {
   LITERAL_BOOST_GROUP,
   LITERAL_BOOST_PROJECT,
 } from '@/lib/embedding/literal-boost';
+import { noMounts, readForTier, type TierMounts, type UnreadTier } from '@/lib/mount-index/unread-tier';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -355,26 +360,28 @@ export function groupOriginMap(groups: readonly GroupMounts[]): Map<string, Grou
 /**
  * The group stores a cast reaches: the groups named outright (in the order
  * given), then each character's groups in cast order, deduped, the first
- * claim kept. The caller decides who is in the cast. Fails soft per group.
+ * claim kept. The caller decides who is in the cast.
  */
 export async function castGroupMounts(
   characterIds: readonly string[],
   groupIds: readonly string[] = [],
-): Promise<string[]> {
-  const out: string[] = [];
+): Promise<TierMounts> {
+  const out = noMounts();
   const seen = new Set<string>();
-  const add = (ids: readonly string[]) => {
-    for (const id of ids) {
+  const add = ({ mountPointIds, unread }: TierMounts) => {
+    out.unread.push(...unread);
+    for (const id of mountPointIds) {
       if (seen.has(id)) continue;
       seen.add(id);
-      out.push(id);
+      out.mountPointIds.push(id);
     }
   };
   for (const groupId of new Set(groupIds.filter(Boolean))) {
     add(await resolveMountPointIdsForGroup(groupId));
   }
   for (const characterId of new Set(characterIds.filter(Boolean))) {
-    add((await groupMountsFor(characterId)).flatMap((g) => g.mountPointIds));
+    const { groups, unread } = await groupMountsFor(characterId);
+    add({ mountPointIds: groups.flatMap((g) => g.mountPointIds), unread });
   }
   return out;
 }
@@ -395,8 +402,8 @@ export interface CastPool extends TieredMountPool {
  * with `includeParticipants: true`.
  *
  * An archived character is a tombstone and contributes nothing (never
- * `ensureCharacterVault` one here). Any tier whose lookup fails drops out with
- * a `warn`; this never throws.
+ * `ensureCharacterVault` one here). A tier whose lookup fails is left out and
+ * named in `unread`; a cast member who cannot be read is an unread participant.
  */
 export async function resolveCastPool(opts: {
   userId: string;
@@ -411,42 +418,34 @@ export async function resolveCastPool(opts: {
   // 1. Live cast vaults. Raw reads: only the vault pointer, owner and archive flag.
   const liveCharacterIds: string[] = [];
   const vaults: Array<{ characterId: string; mountPointId: string }> = [];
+  const unread: UnreadTier[] = [];
   for (const characterId of castIds) {
-    try {
-      const character = await repos.characters.findByIdRaw(characterId);
-      if (!character) continue;
-      if (character.archivedAt) {
-        logger.debug('[Reach] Archived cast member contributes nothing to the pool', { characterId });
-        continue;
-      }
-      liveCharacterIds.push(characterId);
-      if (character.characterDocumentMountPointId) {
-        vaults.push({ characterId, mountPointId: character.characterDocumentMountPointId });
-      }
-    } catch (error) {
-      logger.warn('[Reach] Cast vault lookup failed; tier dropped for this character', {
-        characterId,
-        error: errMsg(error),
-      });
+    const character = await readForTier(unread, { tier: 'participant', ownerId: characterId }, () =>
+      repos.characters.findByIdRaw(characterId));
+    if (!character) continue;
+    if (character.archivedAt) {
+      logger.debug('[Reach] Archived cast member contributes nothing to the pool', { characterId });
+      continue;
+    }
+    liveCharacterIds.push(characterId);
+    if (character.characterDocumentMountPointId) {
+      vaults.push({ characterId, mountPointId: character.characterDocumentMountPointId });
     }
   }
 
   // 2–4. Group, project and General tiers.
-  const groupMountPointIds = await castGroupMounts(liveCharacterIds, opts.groupIds ?? []);
-  const projectMountPointIds = await resolveProjectMountPointIds(opts.projectId ?? null);
-  let globalMountPointId: string | null = null;
-  try {
-    globalMountPointId = await getGeneralMountPointId();
-  } catch (error) {
-    logger.warn('[Reach] Quilltap General lookup failed; global tier dropped', { error: errMsg(error) });
-  }
+  const group = await castGroupMounts(liveCharacterIds, opts.groupIds ?? []);
+  const project = await resolveProjectMountPointIds(opts.projectId ?? null);
+  unread.push(...group.unread, ...project.unread);
+  const globalMountPointId =
+    (await readForTier(unread, { tier: 'general', ownerId: null }, getGeneralMountPointId)) ?? null;
 
   // 5. Scoped-tier dedup, then the cast vaults excluded from every scoped
   //    tier so each mount classifies into exactly one bucket.
   const deduped = dedupeTierTriple({
     characterMountPointId: null,
-    groupMountPointIds,
-    projectMountPointIds,
+    groupMountPointIds: group.mountPointIds,
+    projectMountPointIds: project.mountPointIds,
     globalMountPointId,
   });
   const excluded = new Set<string>([
@@ -464,6 +463,7 @@ export async function resolveCastPool(opts: {
   const pool: CastPool = {
     ...deduped,
     participantMountPointIds: castVaults.map((v) => v.mountPointId),
+    unread,
     castVaults,
     liveCharacterIds,
   };
@@ -475,6 +475,7 @@ export async function resolveCastPool(opts: {
     groups: pool.groupMountPointIds.length,
     projects: pool.projectMountPointIds.length,
     hasGlobal: !!pool.globalMountPointId,
+    unread: pool.unread.length,
   });
   return pool;
 }
@@ -493,7 +494,7 @@ const TIER_ORDER: readonly MountTier[] = ['character', 'participant', 'group', '
  * weakest-first reverses this. Participants are left out unless asked for.
  */
 export function orderMounts(
-  pool: TieredMountPool,
+  pool: TierLists,
   opts: { includeParticipants?: boolean } = {},
 ): Array<{ tier: MountTier; mountPointId: string }> {
   const byTier: Record<MountTier, readonly string[]> = {
@@ -530,7 +531,7 @@ export interface KnowledgeBucket {
  * tier would be (there is no acting character).
  */
 export function bucketMounts(
-  pool: TieredMountPool,
+  pool: TierLists,
   opts: { scope?: 'all' | 'character' | 'group' | 'project'; participantsAsCharacter?: boolean } = {},
 ): KnowledgeBucket[] {
   const scope = opts.scope ?? 'all';

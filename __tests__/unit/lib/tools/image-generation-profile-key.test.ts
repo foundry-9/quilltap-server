@@ -34,7 +34,7 @@ jest.mock('@/lib/image-gen/aesthetic', () => ({
   getProjectOfficialMountPointId: jest.fn(async () => null),
 }))
 jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
-  resolveProjectMountPointIdsForChat: jest.fn(async () => []),
+  resolveProjectMountPointIdsForChat: jest.fn(async () => ({ mountPointIds: [], unread: [] })),
 }))
 jest.mock('@/lib/memory/cheap-llm-tasks', () => ({ craftImagePrompt: jest.fn() }))
 jest.mock('@/lib/file-storage/lantern-store-bridge', () => ({

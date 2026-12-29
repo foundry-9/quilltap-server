@@ -306,8 +306,11 @@ export function instanceSettingsModule() {
 
 export function tieredPoolModule() {
   return {
-    resolveGroupMountsForCharacter: jest.fn(async (characterId: string) => state.groupMounts.get(characterId) ?? []),
-    resolveProjectMountPointIds: jest.fn(async (projectId: string | null) => (projectId ? state.projectMounts.get(projectId) ?? [] : [])),
+    resolveGroupMountsForCharacter: jest.fn(async (characterId: string) => ({ groups: state.groupMounts.get(characterId) ?? [], unread: [] })),
+    resolveProjectMountPointIds: jest.fn(async (projectId: string | null) => ({
+      mountPointIds: projectId ? state.projectMounts.get(projectId) ?? [] : [],
+      unread: [],
+    })),
   };
 }
 

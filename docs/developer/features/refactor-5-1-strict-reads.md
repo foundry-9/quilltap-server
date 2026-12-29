@@ -111,7 +111,7 @@ All are traced.
 | L018 (#1224) | medium | A failed settings read makes the log cleanup delete LLM logs older than 30 days | `lib/instance-settings/index.ts` `getInstanceSettings`; `lib/background-jobs/scheduled-cleanup.ts` | S1.P5 |
 | L019 (#1225) | medium | The plugin settings form opens on defaults when the saved settings cannot be read | `server/routes/v1/plugins/[name]/route.ts` `handleGetConfig` | S1.P5 |
 | L020 (#1226) | medium | An unreadable stale-chat window falls back to 30 days, and the sweep deletes pictures by it | `lib/background-jobs/maintenance/retention-constants.ts` `resolveStaleChatDays` | S1.P5 |
-| L021 | medium | Wardrobe rollback treats items from a wardrobe it could not read as deleted | `lib/wardrobe/history/rollback.ts` `rollbackWardrobe`, `filterStaleItems` | S1.P17 |
+| L021 (#1409) | medium | Wardrobe rollback treats items from a wardrobe it could not read as deleted | `lib/wardrobe/history/rollback.ts` `rollbackWardrobe`, `filterStaleItems` | S1.P17 |
 | L022 (#1374) | low | A failed read of an aesthetic or depiction guidelines is taken for none | `lib/image-gen/aesthetic.ts` `readStoreFileInternal` | S1.P16 |
 | L023 (#1206) | low | Deleting a stored file counts a message as cleaned when its update failed | `lib/files/dissociate-stored-file.ts` `dissociateStoredFile` | S1.P2 |
 | L024 | low | A failed read during a scan deletes folder rows that still hold uploads | `lib/mount-index/scanner.ts` `pruneFolderRowsWithoutDirectory` | S1.P4 |
@@ -1317,3 +1317,39 @@ Left for later rows:
 - `getMessages` still logs a line for each message it leaves out: S1.P25. So does `hydrateRawRows` of the memories: S1.P26.
 - What a re-embedding left out is not queued again by itself, and only the log says so. No row has this.
 - Nothing refuses a new caller that decides by `findAll`. S13.P28 makes `readEvery()` the only way on the large tables.
+
+### S1.P17 — 2026-12-29
+
+L021 was reproduced and is fixed. Nothing was struck. The proof fails one read at a time with the driver's disk error on a real instance (`reach-that-cannot-be-read.integration.test.ts`): a membership, a group or project row, its links, the chat, the character, General's id. Before the change a rollback committed the outfit without the garments of the tier and called them missing.
+
+Landed as planned: the walks answer `TierMounts`, the four item pools and the cast pool carry `unread`, `readTiers` takes a tier's `unread` with its mounts, `requireWholeReach` throws a `ReachUnreadableError`, the catch in `createSharedTierLoader` is gone, and so are the notes of S1.P14 and S1.P23 (`GENERAL_ID_UNREAD`, `readTierRow` with `CHAT_PROJECT_UNREAD`): the pools read those rows through `readForTier`. **Reset to defaults** and an arrival's entry (S1.P23) go by the same `unreadMounts`, so they now hold back for a group's or a project's stores that could not be looked up, too. `rollbackWardrobe` answers `unverified`, the ids it put back without finding them.
+
+Who asks for the whole reach, and why:
+
+- the wardrobe's transfer, which takes the item from the nearest shelf that has it, and the Inventory's check of what a kit can reach (`groupLocationsForCharacter` in both, `projectLocations`);
+- a save of a composite with a piece that was not found (`requireComponentsRead`): the stored `types` are made from the pieces, so an unread one cost the outfit its slots;
+- `self_inventory` for groups and project stores, whose empty answer was "none";
+- the scenarios of a cast's groups, for the memberships only. A group whose row cannot be read is named in the route's `unread` and the others are listed. The file picker's group stores refuse nothing and carry `unread`, as `accessible-stores` does. Both first refused whenever anything was unread, which took the sound groups away for as long as one row was damaged.
+
+Departures:
+
+- The types, `readForTier` and `requireWholeReach` are in a module of their own, `lib/mount-index/unread-tier.ts`, and not in the two §5.8 names. Many suites replace `tiered-mount-pool` whole.
+- `UnreadTier` stands beside `UnreadMount` and does not replace it. A pool's `unread` holds both: a tier whose stores could not be listed, and a store whose files could not be read.
+- The Wardrobe reads the character's own tier inside `readForTier`. The vault overlay looks up the character's row with a soft finder and takes no row for an empty wardrobe, so a failed read of that row left L021 open for the nearest tier until the rework. A failed read of the vault's files is therefore named as the `character` tier too, and not as a store.
+- `readForTier` runs its read in the strict scope, because the repositories of groups, projects, characters and links are still soft (S1.P24, S1.P26). It is the one new entry of `strictScope`; S1.P28 takes it away.
+- A group whose links or row cannot be read keeps what the other read gave, as a project does. The unit test said that it was dropped, over a mock that threw where the real repository answers empty.
+- The project tier is passed as `TierMounts` to the wardrobe pool and everything between, where it was a list of ids. A list could not carry `unread`. That renamed a parameter in about fifteen files and their tests.
+- An error that is not about a read is thrown by the walks, as `generalTierMounts` did. A few test fakes lacked a method that the walk calls and passed because the failure was swallowed.
+- `resolveHistorySlots` marks an id `unread` and not `missing`. The dialog stages a return from those marks, so it would otherwise have shown the garment as left off.
+- `resolvePromptAtlas` (left by S1.P16) says when the Atlas was not read whole, and the prompt then goes to the crafter, which has the style notes. It is not refused: a look from the Atlas is no guideline.
+
+What the guards do to an ordinary request: nothing while the reads succeed. While a group's row is damaged, which does not pass by itself, `self_inventory` cannot list the groups of its members, a wardrobe item that is not in the character's own vault cannot be moved from that character's view, and titles in their Inventory are refused. The log names the group.
+
+Left for later rows:
+
+- S10.P11 and S10.P13: the document tools and `search` do not say that a tier was unread, and `doc_list_files` lists a group's store as an ordinary one. The same goes for the lists of Run Tool's form that come from them, and for the research of a custom tool with the reach of its chat, which only logs it. They name a store whose row is damaged (S1.P21), which is another `unread`, so the gate's list holds them by name.
+- S1.P20: what a character wears is described without the garments of an unread tier, in the announcements, the scene state and the turn's prompt; a character with nothing else on is described as unclothed. Avatars and scene pictures have the same gap.
+- A custom tool of a farther store is offered while a nearer tier that may switch it off is unread, and the roster's `incomplete` (S1.P21) is not set for a tier; the wardrobe tools answer "not found" for an item that may be in the unread tier. S1.P21 landed before this row, so no row has these.
+- S1.P23: the dressing instructions of a farther tier are used while a nearer one is unread (it already has `readVaultFile`); an outfit is put on without a piece that is unread, and a chat's opening outfit is chosen from what could be read.
+- The other readers of a character's own wardrobe (`findByCharacterId` in the character `GET`, the export's writer, the optimizer and the Brahma lookup) still get an empty list when the character's row cannot be read, and a transfer answers "not found": S1.P26, which makes that finder throw.
+- The Wardrobe dialog does not show `unverified`, and the document picker does not show `unread`. New Chat (`new-chat-store.ts`) and the Salon's scenario control (`chat-scenario-control.ts`) show neither the failed request for group scenarios nor its `unread`, and the file picker (`library-file-picker.ts`) shows neither for the group stores: the group's section is absent without a word. No row has these.

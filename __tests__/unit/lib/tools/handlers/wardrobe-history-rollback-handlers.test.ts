@@ -61,6 +61,7 @@ const ITEMS = new Map([
 const POOL = {
   characterId: CHAR,
   byId: ITEMS,
+  unread: [],
   get: (id: string) => ITEMS.get(id),
   getMany: (ids: string[]) => ids.map((id) => ITEMS.get(id)).filter(Boolean),
 }
@@ -98,6 +99,7 @@ describe('wardrobe_rollback handler', () => {
       restoredIndex: 2,
       slots: slots({ top: ['dress'] }),
       skipped: [{ itemId: 'coat', title: 'Greatcoat', reason: 'archived' }],
+      unverified: [],
     })
 
     const out = await executeWardrobeRollbackTool({ index: 2 }, CONTEXT)
@@ -117,6 +119,17 @@ describe('wardrobe_rollback handler', () => {
     const text = formatWardrobeRollbackResults(out)
     expect(text).toContain('Returned to outfit 2 (from 3).')
     expect(text).toContain('the Greatcoat could not be put back on: it has been archived.')
+  })
+
+  it('says which items went back on unseen while part of the wardrobe could not be read (5.1, L021)', async () => {
+    mockRollback.mockResolvedValue({
+      ok: true, previousIndex: 1, restoredIndex: 0, slots: slots({ top: ['livery'] }), skipped: [], unverified: ['livery'],
+    })
+    const out = await executeWardrobeRollbackTool({ index: 0 }, CONTEXT)
+    expect(out).toMatchObject({ success: true, skipped: [], unverified_item_ids: ['livery'] })
+    const text = formatWardrobeRollbackResults(out)
+    expect(text).toMatch(/could not be read just now.*livery/)
+    expect(text).not.toContain('no longer exists')
   })
 
   it('reports a refusal as an error', async () => {

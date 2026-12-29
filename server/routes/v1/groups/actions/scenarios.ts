@@ -13,6 +13,11 @@
  * responding-character-only and is resolved elsewhere (the tier resolver) — this
  * route must never feed into that path.
  *
+ * `unread` names the groups whose scenarios could not be read, and a character
+ * who could not be: `groupScenarios` may be missing theirs. Only memberships
+ * that cannot be read refuse the request, because nobody then knows which
+ * groups there are.
+ *
  * Static sibling of `/api/v1/groups/[id]` — the router matches the static
  * `scenarios` segment ahead of the dynamic `[id]`.
  */
@@ -24,8 +29,10 @@ import { successResponse } from '@/lib/api/responses';
 import { readIncludeArchived } from '@/lib/api/query-params';
 import { resolveScenarioLocation } from '@/lib/scenarios/location';
 import { groupMountsFor } from '@/lib/mount-index/reach';
+import { readForTier, requireWholeReach, type UnreadTier } from '@/lib/mount-index/unread-tier';
 import { compareTitles } from '@/lib/utils/title-sort';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 /** GET /api/v1/groups?action=scenarios&characterIds=… */
 export async function handleGroupScenarios(req: Request, { repos }: RequestContext) {
@@ -36,8 +43,9 @@ export async function handleGroupScenarios(req: Request, { repos }: RequestConte
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
 
+    const unread: UnreadTier[] = [];
     if (requestedIds.length === 0) {
-      return successResponse({ groupScenarios: [] });
+      return successResponse({ groupScenarios: [], unread });
     }
 
     // Only trust ids that name an existing character: resolving each id here
@@ -46,11 +54,11 @@ export async function handleGroupScenarios(req: Request, { repos }: RequestConte
     const characterIds: string[] = [];
     for (const id of requestedIds) {
       // The row is enough: an unreadable vault must not fail the whole list.
-      const character = await repos.characters.findByIdRaw(id);
+      const character = await readForTier(unread, { tier: 'character', ownerId: id }, () => repos.characters.findByIdRaw(id));
       if (character) characterIds.push(id);
     }
     if (characterIds.length === 0) {
-      return successResponse({ groupScenarios: [] });
+      return successResponse({ groupScenarios: [], unread });
     }
 
     // Collect the distinct set of groups that ANY supplied participant belongs
@@ -61,7 +69,12 @@ export async function handleGroupScenarios(req: Request, { repos }: RequestConte
     // `Scenarios/` folder is offered under its own name.
     const groupIds = new Set<string>();
     for (const characterId of characterIds) {
-      for (const { group } of await groupMountsFor(characterId, { includeEmpty: true })) groupIds.add(group.id);
+      const reach = await groupMountsFor(characterId, { includeEmpty: true });
+      // The memberships are the entry that names the character. An entry that
+      // names a group is no reason to refuse: its id is known, and whether its
+      // scenarios can be read shows below.
+      requireWholeReach({ unread: reach.unread.filter(({ ownerId }) => ownerId === characterId) }, "list the groups' scenarios");
+      for (const { group } of reach.groups) groupIds.add(group.id);
     }
 
     const groupScenarios: Array<{
@@ -75,14 +88,15 @@ export async function handleGroupScenarios(req: Request, { repos }: RequestConte
     for (const groupId of groupIds) {
       try {
         // A read never provisions (#136): a group with no store yet has no scenarios.
-        const location = await resolveScenarioLocation('group', groupId, repos);
-        if (!location?.id) continue;
-
-        const { scenarios, warnings } = await location.list({ includeArchived });
-        if (scenarios.length === 0) continue;
+        const read = await readForTier(unread, { tier: 'group', ownerId: groupId }, async () => {
+          const location = await resolveScenarioLocation('group', groupId, repos);
+          return location && { location, ...(await location.list({ includeArchived })) };
+        });
+        if (!read || read.scenarios.length === 0) continue;
+        const { location, scenarios, warnings } = read;
 
         groupScenarios.push({
-          groupId: location.id,
+          groupId,
           groupName: location.ownerName,
           mountPointId: location.mountPointId,
           scenarios,
@@ -93,11 +107,18 @@ export async function handleGroupScenarios(req: Request, { repos }: RequestConte
           groupId,
           error: getErrorMessage(error),
         });
+        unread.push({ tier: 'group', ownerId: groupId, error: publicErrorMessage(error) });
       }
     }
 
     // Stable ordering by group name for a predictable menu.
     groupScenarios.sort((a, b) => compareTitles(a.groupName, b.groupName));
 
-    return successResponse({ groupScenarios });
+    logger.debug("[Groups v1] Listed the scenarios of a cast's groups", {
+      characterCount: characterIds.length,
+      groupCount: groupIds.size,
+      withScenarios: groupScenarios.length,
+      unread: unread.length,
+    });
+    return successResponse({ groupScenarios, unread });
 }

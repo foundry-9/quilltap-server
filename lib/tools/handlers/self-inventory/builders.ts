@@ -15,6 +15,7 @@ import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { groupMountsFor } from '@/lib/mount-index/reach';
 import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool';
+import { requireWholeReach } from '@/lib/mount-index/unread-tier';
 import { isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
 import {
   buildSystemPrompt,
@@ -218,13 +219,15 @@ interface ResolvedGroup {
 /**
  * Resolve the groups the character belongs to and each group's document
  * stores. Shared by `vault.groups`, `vaultAccess.groups`, and `context.groups`.
- * A group whose store is unavailable (throws) is skipped, not fatal.
+ * Memberships that cannot be read are an error, which the section reports: "you
+ * are in no groups" would be a false answer.
  */
 async function resolveMyGroups(characterId: string): Promise<ResolvedGroup[]> {
   // The shared group tier (`groupMountsFor`): a store linked to two of the
   // character's groups is credited to the first only. Groups with no stores
   // stay listed — this reports membership, not just reach.
-  const resolved: ResolvedGroup[] = (await groupMountsFor(characterId, { includeEmpty: true })).map(
+  const { groups } = requireWholeReach(await groupMountsFor(characterId, { includeEmpty: true }), 'list your groups');
+  const resolved: ResolvedGroup[] = groups.map(
     ({ group, mountPointIds }) => ({ groupId: group.id, groupName: group.name, mountPointIds }),
   );
 
@@ -1075,8 +1078,8 @@ async function buildContextProject(
   if (!project) return { available: true, present: false };
 
   // The project tier as every reach walk sees it: official store first, then
-  // every linked store (fails soft to none when the mount index is down).
-  const mountPointIds = await resolveProjectMountPointIds(projectId);
+  // every linked store.
+  const { mountPointIds } = requireWholeReach(await resolveProjectMountPointIds(projectId), "list the project's stores");
 
   const mountPoints = await resolveMountNames(mountPointIds);
   return { available: true, present: true, id: project.id, name: project.name, mountPoints };

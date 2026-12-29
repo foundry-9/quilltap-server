@@ -10,6 +10,7 @@
 
 // ── Subject ─────────────────────────────────────────────────────────────────
 import { resolveScenarioBuilderMountPool } from '../mount-pool'
+import { readError } from '@/__tests__/helpers/sqlite-fault'
 
 // ── Mocks ─────────────────────────────────────────────────────────────────
 import { getRepositories } from '@/lib/repositories/factory'
@@ -189,9 +190,9 @@ describe('resolveScenarioBuilderMountPool', () => {
     expect(pool.projectMountPointIds).toEqual([])
   })
 
-  it('does not throw and leaves globalMountPointId null when the general lookup throws', async () => {
+  it('goes on without Quilltap General when its id cannot be read, and says so', async () => {
     mockWorld({ characters: {} })
-    jest.mocked(getGeneralMountPointId).mockRejectedValue(new Error('not provisioned'))
+    jest.mocked(getGeneralMountPointId).mockRejectedValue(readError('instance_settings'))
 
     const pool = await resolveScenarioBuilderMountPool({
       userId: USER,
@@ -199,6 +200,7 @@ describe('resolveScenarioBuilderMountPool', () => {
     })
 
     expect(pool.globalMountPointId).toBeNull()
+    expect(pool.unread).toEqual([expect.objectContaining({ tier: 'general', ownerId: null })])
   })
 
   it('does not throw and leaves globalMountPointId null when the general lookup resolves null', async () => {

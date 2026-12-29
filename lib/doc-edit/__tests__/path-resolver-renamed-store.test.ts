@@ -78,6 +78,7 @@ function pool(ids: string[]): TieredMountPool {
     groupMountPointIds: [],
     projectMountPointIds: ids,
     globalMountPointId: null,
+    unread: [],
   };
 }
 

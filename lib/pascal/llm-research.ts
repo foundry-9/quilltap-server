@@ -176,6 +176,7 @@ export async function resolveConsultReach(
       characterId,
       opaque,
       peers: peers.length,
+      unread: pool.unread,
     });
     return { ok: true, mountPool: opaque ? { ...pool, characterMountPointId: null } : pool };
   }
@@ -197,6 +198,7 @@ export async function resolveConsultReach(
     context: CONTEXT,
     chatId: chat.id,
     cast: characterIds.length,
+    unread: pool.unread,
   });
   return { ok: true, mountPool: pool };
 }

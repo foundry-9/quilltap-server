@@ -25,6 +25,7 @@ import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
 import type { WardrobeLocation } from '@/lib/wardrobe/location'
 import { loadWearablePool } from '@/lib/wardrobe/pool'
+import { noMounts } from '@/lib/mount-index/unread-tier'
 import { GENERAL_WARDROBE_NAME } from '@/lib/wardrobe/wardrobe-container'
 import { readWardrobeInstructionsFile, resolveWardrobeInstructions } from '@/lib/wardrobe/wardrobe-instructions'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -159,7 +160,7 @@ export async function buildWardrobeDesignBrief(
   if (characterId) {
     try {
       // No chat, so no project tier: the character's own pieces and their groups'.
-      pool = await loadWearablePool(repos, characterId, [])
+      pool = await loadWearablePool(repos, characterId, noMounts())
     } catch (error) {
       moduleLogger.warn("[Wardrobe Design] The wearer's wider wardrobe could not be read", {
         error: getErrorMessage(error),

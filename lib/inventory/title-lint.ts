@@ -64,6 +64,7 @@
 
 import { foldItemName } from '@/lib/mount-index/item-rules';
 import { readOr } from '@/lib/database/repositories/read-or';
+import { unreadTierName } from '@/lib/mount-index/unread-tier';
 import { logger } from '@/lib/logger';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type { InventoryRecord, ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
@@ -198,8 +199,14 @@ async function read(repos: Repos, location: InventoryLocation, opts: TitleLintOp
     });
   }
   if (pool) {
-    const failed = new Set(pool.unreadMounts.map((u) => u.mountPointId));
-    for (const { mountPointId, error } of pool.unreadMounts) {
+    const failed = new Set<string>();
+    for (const source of pool.unreadMounts) {
+      if ('tier' in source) {
+        unread.push({ pool: `the inventory in ${unreadTierName(source)}`, reason: source.error });
+        continue;
+      }
+      const { mountPointId, error } = source;
+      failed.add(mountPointId);
       const name = await readOr(null, () => mountName(mountPointId), 'the store is named by its id');
       unread.push({ pool: `the inventory in ${storeLabel(mountPointId, name)}`, reason: error });
     }

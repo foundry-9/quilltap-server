@@ -29,6 +29,7 @@ import { everySpeakerName, loadSpeakerNames, speakerLabel } from '@/lib/chat/spe
 import { zonedDayBoundsIso } from '@/lib/memory/time/calendar'
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh'
 import { resolveOwnerStore, resolveProjectMountPointIds, type OwnerScope } from '@/lib/mount-index/reach'
+import { noMounts } from '@/lib/mount-index/unread-tier'
 import { buildDocStoreUriResolver } from '@/lib/doc-edit/uri-producers'
 import { loadWearablePool } from '@/lib/wardrobe/pool'
 import { resolveWardrobeLocation } from '@/lib/wardrobe/location'
@@ -356,7 +357,7 @@ export async function lookupProject(ref: string): Promise<ResearchOutcome<{ conv
   if (project && !project.allowAnyCharacter) {
     for (const id of project.characterRoster ?? []) roster.push(await memberLine(id))
   }
-  const storeIds = await resolveProjectMountPointIds(found.id)
+  const { mountPointIds: storeIds, unread } = await resolveProjectMountPointIds(found.id)
   const stores: string[] = []
   for (let i = 0; i < storeIds.length; i++) {
     stores.push(...(await storeLine(storeIds[i], i === 0 && storeIds[i] === found.officialMountPointId ? 'Official store' : 'Linked store')))
@@ -373,7 +374,8 @@ export async function lookupProject(ref: string): Promise<ResearchOutcome<{ conv
     project?.instructions ? `Instructions: ${clipLine(project.instructions.replace(/\s+/g, ' '), 1200)}` : `Instructions: ${absent}`,
     rosterLine,
     ...roster,
-    ...(stores.length ? stores : ['Stores: (none)']),
+    ...(unread.length > 0 ? ['Stores: they could not all be read just now, so any listed here may not be all of them.'] : []),
+    ...(stores.length || unread.length ? stores : ['Stores: (none)']),
     `Conversations: ${chats.length}${recent.length ? '; most recent:' : ''}`,
     ...recent,
   ]
@@ -484,7 +486,7 @@ export async function lookupWardrobe(q: LookupWardrobeQuery, ctx: { userId: stri
     }
   }
   const character = match.character
-  const pool = await loadWearablePool(repos, character.id, [], { operator: true })
+  const pool = await loadWearablePool(repos, character.id, noMounts(), { operator: true })
   const items = q.include_archived ? Array.from(pool.byId.values()) : pool.wearable()
 
   // Each origin's store, once.

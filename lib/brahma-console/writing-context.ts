@@ -180,7 +180,10 @@ export async function resolveConsoleContext(
     try {
       const project = await repos.projects.findByIdRaw(ref.id)
       if (!project) { markMissing(ref, 'not found'); continue }
-      const ids = await resolveProjectMountPointIds(project.id)
+      const { mountPointIds: ids, unread } = await resolveProjectMountPointIds(project.id)
+      if (unread.length > 0) {
+        logger.warn('Writing Assistant context: the stores of a project could not all be listed', { projectId: project.id, unread })
+      }
       const storeNames: string[] = []
       for (const id of ids) {
         if (listedStoreIds.has(id) || id === generalId) continue

@@ -220,7 +220,8 @@ describe('resolveProjectStore (#425)', () => {
 
 describe('the group tier', () => {
   it('is in membership order, the first group claiming a shared store', async () => {
-    const groupsOfAda = await groupMountsFor('ada')
+    const { groups: groupsOfAda, unread } = await groupMountsFor('ada')
+    expect(unread).toEqual([])
     expect(groupsOfAda).toEqual([
       { group: { id: 'first', name: 'First' }, mountPointIds: ['grp-first', 'grp-shared'] },
       { group: { id: 'second', name: 'Second' }, mountPointIds: ['grp-second'] },
@@ -233,18 +234,17 @@ describe('the group tier', () => {
   it('keeps a group with no stores of its own only when asked', async () => {
     groupLinks = { first: ['grp-x'], second: ['grp-x'] }
     groups.second = { ...groups.second, officialMountPointId: null }
-    expect((await groupMountsFor('ada')).map((g) => g.group.id)).toEqual(['first'])
-    expect((await groupMountsFor('ada', { includeEmpty: true })).map((g) => g.group.id)).toEqual(['first', 'second'])
+    expect((await groupMountsFor('ada')).groups.map((g) => g.group.id)).toEqual(['first'])
+    expect((await groupMountsFor('ada', { includeEmpty: true })).groups.map((g) => g.group.id)).toEqual(['first', 'second'])
   })
 })
 
 describe('a cast', () => {
   it('castGroupMounts: named groups first, then each character in cast order, deduped', async () => {
-    await expect(castGroupMounts(['bo', 'ada'], ['first'])).resolves.toEqual([
-      'grp-first',
-      'grp-shared',
-      'grp-second',
-    ])
+    await expect(castGroupMounts(['bo', 'ada'], ['first'])).resolves.toEqual({
+      mountPointIds: ['grp-first', 'grp-shared', 'grp-second'],
+      unread: [],
+    })
   })
 
   it("resolveCastPool: live cast vaults, the cast's groups, the project official-first, General", async () => {
@@ -273,6 +273,7 @@ describe('a pool, ordered', () => {
     groupMountPointIds: ['g-z', 'g-a'],
     projectMountPointIds: ['p-official', 'p-linked'],
     globalMountPointId: 'general',
+    unread: [],
   }
 
   it('orderMounts: tier by tier, the pool\'s own order inside a tier — never by id', () => {

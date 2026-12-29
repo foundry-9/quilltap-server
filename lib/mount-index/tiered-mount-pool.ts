@@ -26,6 +26,9 @@
  *     global-null) lives in one place (`resolveTieredMountPool`);
  *   - features can test mount membership uniformly (`flattenTierPool`).
  *
+ * A tier whose stores could not be listed is in the answer's `unread`
+ * (`unread-tier.ts`), so nobody takes it for an empty one.
+ *
  * @module mount-index/tiered-mount-pool
  */
 
@@ -33,10 +36,7 @@ import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { rosterGatedProjectId } from '@/lib/projects/roster-access';
-import { getErrorMessage } from '@/lib/error-utils';
-
-const errMsg = (error: unknown): string =>
-  getErrorMessage(error);
+import { noMounts, readForTier, type TierMounts, type UnreadTier } from '@/lib/mount-index/unread-tier';
 
 /** Which tier a given mount point belongs to within a resolved pool. */
 export type MountTier = 'character' | 'participant' | 'group' | 'project' | 'global';
@@ -99,14 +99,26 @@ export interface TierResolveOptions {
   includeParticipants?: boolean;
 }
 
-/** A resolved, deduped pool. Each mount appears in exactly one bucket. */
-export interface TieredMountPool {
+/** The stores of a reach by tier. Each mount appears in exactly one bucket. */
+export interface TierLists {
   characterMountPointId: string | null;
   participantMountPointIds: string[];
   groupMountPointIds: string[];
   projectMountPointIds: string[];
   globalMountPointId: string | null;
 }
+
+/** A resolved, deduped pool, and the tiers it could not list whole. */
+export interface TieredMountPool extends TierLists {
+  /** Empty when every tier was read. What is missing from the lists may be in one of these. */
+  unread: UnreadTier[];
+}
+
+/** A pool's project tier, for a reader that takes that tier alone. */
+export const projectTierOf = (pool: TieredMountPool): TierMounts => ({
+  mountPointIds: pool.projectMountPointIds,
+  unread: pool.unread.filter(({ tier }) => tier === 'project'),
+});
 
 /**
  * The scoped-tier subset that search/knowledge consumers care about. Excludes
@@ -133,7 +145,7 @@ export interface TierTriple {
  */
 export function dedupeTierTriple(
   triple: TierTriple,
-): Omit<TieredMountPool, 'participantMountPointIds'> {
+): Omit<TierLists, 'participantMountPointIds'> {
   const characterMountPointId = triple.characterMountPointId ?? null;
 
   // Group: closest after character. Drop any mount that equals the character
@@ -180,71 +192,67 @@ export function dedupeTierTriple(
  * Resolve just the project tier — the project's official store first, then
  * every other store linked to it, deduped. The one definition of the project
  * tier: every reach walk (the pools, the transfer probe, the picker, the
- * knowledge searches) reads it from here. Returns `[]` for a missing project
- * id; a failed lookup costs only the part that failed.
+ * knowledge searches) reads it from here. Empty for a missing project id; a
+ * failed lookup costs only the part that failed, and the tier is `unread`.
  */
 export async function resolveProjectMountPointIds(
   projectId: string | null | undefined,
-): Promise<string[]> {
-  if (!projectId) return [];
+): Promise<TierMounts> {
+  if (!projectId) return noMounts();
   const repos = getRepositories();
-  const ids: string[] = [];
-  try {
-    const project = await repos.projects.findByIdRaw(projectId);
-    if (project?.officialMountPointId) ids.push(project.officialMountPointId);
-  } catch (error) {
-    logger.warn('Project official store lookup failed', { projectId, error: errMsg(error) });
-  }
-  try {
-    const links = await repos.projectDocMountLinks.findByProjectId(projectId);
-    for (const link of links) {
-      if (!ids.includes(link.mountPointId)) ids.push(link.mountPointId);
-    }
-  } catch (error) {
-    logger.warn('Project mount lookup failed', { projectId, error: errMsg(error) });
-  }
-  return ids;
+  const unread: UnreadTier[] = [];
+  const of = { tier: 'project', ownerId: projectId } as const;
+  const project = await readForTier(unread, of, () => repos.projects.findByIdRaw(projectId));
+  const links = await readForTier(unread, of, () => repos.projectDocMountLinks.findByProjectId(projectId));
+  return { mountPointIds: officialThenLinked(project, links), unread };
 }
 
-/**
- * One group's name and stores. Throws on lookup failure — the public wrappers
- * below decide how to fail soft.
- */
-async function readGroupStores(
-  groupId: string,
-): Promise<{ name: string; mountPointIds: string[] }> {
-  const repos = getRepositories();
+/** An owner's stores: the official one first, then every linked one, each once. */
+function officialThenLinked(
+  owner: { officialMountPointId?: string | null } | null | undefined,
+  links: ReadonlyArray<{ mountPointId: string }> | undefined,
+): string[] {
   const ids = new Set<string>();
+  if (owner?.officialMountPointId) ids.add(owner.officialMountPointId);
+  for (const link of links ?? []) ids.add(link.mountPointId);
+  return [...ids];
+}
+
+/** One group's name and stores. A failed lookup costs only the part that failed. */
+async function readGroupStores(groupId: string): Promise<TierMounts & { name: string }> {
+  const repos = getRepositories();
+  const unread: UnreadTier[] = [];
+  const of = { tier: 'group', ownerId: groupId } as const;
   // findByIdRaw avoids a store read on this hot path — we only need the
   // group's name and officialMountPointId pointer, not its hydrated content.
-  const group = await repos.groups.findByIdRaw(groupId);
-  if (group?.officialMountPointId) ids.add(group.officialMountPointId);
-  const links = await repos.groupDocMountLinks.findByGroupId(groupId);
-  for (const link of links) ids.add(link.mountPointId);
-  return { name: group?.name ?? '', mountPointIds: [...ids] };
+  const group = await readForTier(unread, of, () => repos.groups.findByIdRaw(groupId));
+  const links = await readForTier(unread, of, () => repos.groupDocMountLinks.findByGroupId(groupId));
+  return { name: group?.name ?? '', mountPointIds: officialThenLinked(group, links), unread };
 }
 
 /**
  * One group's stores: its official store plus every store linked to it. For a
  * caller that holds a group rather than a member (the Scenario Builder launched
- * from a group's page). Returns `[]` on any lookup failure (fails soft).
+ * from a group's page). What could not be listed is in `unread`.
  */
 export async function resolveMountPointIdsForGroup(
   groupId: string | null | undefined,
-): Promise<string[]> {
-  if (!groupId) return [];
-  try {
-    return (await readGroupStores(groupId)).mountPointIds;
-  } catch (error) {
-    logger.warn('Group store lookup failed', { groupId, error: errMsg(error) });
-    return [];
-  }
+): Promise<TierMounts> {
+  if (!groupId) return noMounts();
+  const { mountPointIds, unread } = await readGroupStores(groupId);
+  return { mountPointIds, unread };
 }
 
 /** One group's share of a character's group tier. */
 export interface GroupMounts {
   group: { id: string; name: string };
   mountPointIds: string[];
+}
+
+/** A character's group tier, kept grouped, and what of it could not be listed. */
+export interface CharacterGroupMounts {
+  groups: GroupMounts[];
+  unread: UnreadTier[];
 }
 
 /**
@@ -258,41 +266,30 @@ export interface GroupMounts {
  * Callers that need to say *which* group a shared item hangs in (the wardrobe
  * dialog's origin chip) use this; everyone else uses the flat
  * {@link resolveGroupMountPointIdsForCharacter}, which is defined over this
- * function so the two orders cannot drift. Fails soft to `[]`; a single
- * group's lookup failure drops that group alone.
+ * function so the two orders cannot drift. Memberships that cannot be read
+ * (`ownerId` is the character) and a group whose stores cannot be listed
+ * (`ownerId` is the group) are in `unread`; the other groups are still here.
  */
 export async function resolveGroupMountsForCharacter(
   characterId: string | null | undefined,
   opts: { includeEmpty?: boolean } = {},
-): Promise<GroupMounts[]> {
-  if (!characterId) return [];
-  try {
-    const repos = getRepositories();
-    const memberships = await repos.groupCharacterMembers.findByCharacterId(characterId);
-    if (memberships.length === 0) return [];
-    const claimed = new Set<string>();
-    const result: GroupMounts[] = [];
-    for (const membership of memberships) {
-      let stores: { name: string; mountPointIds: string[] };
-      try {
-        stores = await readGroupStores(membership.groupId);
-      } catch (error) {
-        logger.warn('Group store lookup failed', {
-          groupId: membership.groupId,
-          error: errMsg(error),
-        });
-        continue;
-      }
-      const mountPointIds = stores.mountPointIds.filter((id) => !claimed.has(id));
-      for (const id of mountPointIds) claimed.add(id);
-      if (mountPointIds.length === 0 && !opts.includeEmpty) continue;
-      result.push({ group: { id: membership.groupId, name: stores.name }, mountPointIds });
-    }
-    return result;
-  } catch (error) {
-    logger.warn('Group mount lookup failed', { characterId, error: errMsg(error) });
-    return [];
+): Promise<CharacterGroupMounts> {
+  const unread: UnreadTier[] = [];
+  const groups: GroupMounts[] = [];
+  if (!characterId) return { groups, unread };
+  const repos = getRepositories();
+  const memberships = await readForTier(unread, { tier: 'group', ownerId: characterId }, () =>
+    repos.groupCharacterMembers.findByCharacterId(characterId));
+  const claimed = new Set<string>();
+  for (const { groupId } of memberships ?? []) {
+    const stores = await readGroupStores(groupId);
+    unread.push(...stores.unread);
+    const mountPointIds = stores.mountPointIds.filter((id) => !claimed.has(id));
+    for (const id of mountPointIds) claimed.add(id);
+    if (mountPointIds.length === 0 && !opts.includeEmpty) continue;
+    groups.push({ group: { id: groupId, name: stores.name }, mountPointIds });
   }
+  return { groups, unread };
 }
 
 /**
@@ -300,40 +297,34 @@ export async function resolveGroupMountsForCharacter(
  * store across all groups the given character is a member of. Keyed on the
  * RESPONDING character (never the chat): a character only ever sees its own
  * groups' stores. A cheap helper for callers that only need the group tier.
- * Returns `[]` for a missing character id or on any lookup failure (fails soft).
  */
 export async function resolveGroupMountPointIdsForCharacter(
   characterId: string | null | undefined,
-): Promise<string[]> {
-  const groups = await resolveGroupMountsForCharacter(characterId);
-  return groups.flatMap((g) => g.mountPointIds);
+): Promise<TierMounts> {
+  const { groups, unread } = await resolveGroupMountsForCharacter(characterId);
+  return { mountPointIds: groups.flatMap((g) => g.mountPointIds), unread };
 }
 
 /**
  * Resolve the project tier from a chat id — loads the chat, then its project's
  * linked stores. Convenience for callers (background jobs, tool handlers) that
- * hold a chat id but not a project id. Returns `[]` when the chat is project-less
- * or on lookup failure.
+ * hold a chat id but not a project id. Empty when the chat is project-less;
+ * `unread` when the chat cannot be read, because it may have a project.
  */
 export async function resolveProjectMountPointIdsForChat(
   chatId: string | null | undefined,
-): Promise<string[]> {
-  if (!chatId) return [];
-  try {
-    const repos = getRepositories();
-    const chat = await repos.chats.findById(chatId);
-    return resolveProjectMountPointIds(chat?.projectId ?? null);
-  } catch (error) {
-    logger.warn('Project mount lookup for chat failed', { chatId, error: errMsg(error) });
-    return [];
-  }
+): Promise<TierMounts> {
+  if (!chatId) return noMounts();
+  const unread: UnreadTier[] = [];
+  const chat = await readForTier(unread, { tier: 'project', ownerId: null }, () => getRepositories().chats.findById(chatId));
+  return unread.length > 0 ? { mountPointIds: [], unread } : resolveProjectMountPointIds(chat?.projectId ?? null);
 }
 
 /**
  * Resolve the tri-tier mount pool for a context. Does the DB lookups, applies
  * the optional ownership gate and participant inclusion, then dedups via
- * `dedupeTierTriple`. Degrades gracefully: any tier whose lookup fails (or
- * whose mount isn't provisioned) simply drops out rather than throwing.
+ * `dedupeTierTriple`. A tier whose mount isn't provisioned is empty; one whose
+ * lookup fails is left out and named in `unread`.
  */
 export async function resolveTieredMountPool(
   ctx: TierContext,
@@ -341,6 +332,7 @@ export async function resolveTieredMountPool(
 ): Promise<TieredMountPool> {
   const { requireOwnership = false, includeParticipants = false } = opts;
   const repos = getRepositories();
+  const unread: UnreadTier[] = [];
 
   // 1. Responding character's vault (optionally ownership-gated).
   //
@@ -350,68 +342,49 @@ export async function resolveTieredMountPool(
   //    a character with a broken vault file would lose reach to the vault
   //    that holds the file to repair.
   let characterMountPointId: string | null = null;
-  if (requireOwnership) {
-    if (ctx.characterId) {
-      try {
-        const character = await repos.characters.findByIdRaw(ctx.characterId);
-        if (character) {
-          characterMountPointId = character.characterDocumentMountPointId ?? null;
-        }
-      } catch (error) {
-        logger.warn('Character vault lookup failed', { error: errMsg(error) });
-      }
-    }
-  } else if (ctx.characterMountPointId) {
+  const { characterId } = ctx;
+  if (!requireOwnership && ctx.characterMountPointId) {
     characterMountPointId = ctx.characterMountPointId;
-  } else if (ctx.characterId) {
-    try {
-      const character = await repos.characters.findByIdRaw(ctx.characterId);
-      characterMountPointId = character?.characterDocumentMountPointId ?? null;
-    } catch (error) {
-      logger.warn('Character vault lookup failed', { error: errMsg(error) });
-    }
+  } else if (characterId) {
+    const character = await readForTier(unread, { tier: 'character', ownerId: characterId }, () =>
+      repos.characters.findByIdRaw(characterId));
+    characterMountPointId = character?.characterDocumentMountPointId ?? null;
   }
 
   // 2. Group stores — official + linked stores of every group the RESPONDING
   //    character belongs to. Per-character (keyed on ctx.characterId), never the
-  //    chat: a character never gains a co-participant's group stores. Fails soft.
-  const groupMountPointIds: string[] = ctx.characterId
-    ? await resolveGroupMountPointIdsForCharacter(ctx.characterId)
-    : [];
+  //    chat: a character never gains a co-participant's group stores.
+  const group = await resolveGroupMountPointIdsForCharacter(characterId);
+  unread.push(...group.unread);
 
   // 3. Project stores — official first, then every linked store. Under
   //    `roster: 'gated'` a character off the project's roster gets none.
   let projectId = ctx.projectId ?? null;
   if (projectId && opts.roster === 'gated') {
-    try {
-      projectId = (await rosterGatedProjectId(projectId, ctx.characterId ?? null)) ?? null;
-    } catch (error) {
-      // Not admitted while the roster is unknown; the other tiers stand.
-      logger.warn('Project roster lookup failed; the project tier is left out', { projectId, error: errMsg(error) });
-      projectId = null;
-    }
+    // A roster that cannot be read keeps the project closed, but its tier is
+    // not known to be empty.
+    const named = projectId;
+    projectId = (await readForTier(unread, { tier: 'project', ownerId: named }, () =>
+      rosterGatedProjectId(named, characterId ?? null))) ?? null;
     if (!projectId) {
       logger.debug('Character off project roster — project tier withheld', {
         projectId: ctx.projectId,
-        characterId: ctx.characterId ?? null,
+        characterId: characterId ?? null,
       });
     }
   }
-  const projectMountPointIds = await resolveProjectMountPointIds(projectId);
+  const project = await resolveProjectMountPointIds(projectId);
+  unread.push(...project.unread);
 
   // 4. Quilltap General singleton (null during the pre-provisioning window).
-  let globalMountPointId: string | null = null;
-  try {
-    globalMountPointId = await getGeneralMountPointId();
-  } catch (error) {
-    logger.warn('Quilltap General lookup failed; its tier is dropped', { error: errMsg(error) });
-  }
+  const globalMountPointId =
+    (await readForTier(unread, { tier: 'general', ownerId: null }, getGeneralMountPointId)) ?? null;
 
   // 5. Canonical dedup of the scoped tiers (character > group > project > global).
   const deduped = dedupeTierTriple({
     characterMountPointId,
-    groupMountPointIds,
-    projectMountPointIds,
+    groupMountPointIds: group.mountPointIds,
+    projectMountPointIds: project.mountPointIds,
     globalMountPointId,
   });
 
@@ -427,70 +400,60 @@ export async function resolveTieredMountPool(
       ...(deduped.globalMountPointId ? [deduped.globalMountPointId] : []),
     ]);
     const seen = new Set<string>();
-    for (const characterId of ctx.characterIds) {
-      if (!characterId) continue;
-      try {
-        const character = await repos.characters.findByIdRaw(characterId);
-        const mp = character?.characterDocumentMountPointId;
-        if (mp && !excluded.has(mp) && !seen.has(mp)) {
-          seen.add(mp);
-          participantMountPointIds.push(mp);
-        }
-      } catch (error) {
-        logger.warn('Participant vault lookup failed', {
-          characterId,
-          error: errMsg(error),
-        });
+    for (const participantId of ctx.characterIds) {
+      if (!participantId) continue;
+      const character = await readForTier(unread, { tier: 'participant', ownerId: participantId }, () =>
+        repos.characters.findByIdRaw(participantId));
+      const mp = character?.characterDocumentMountPointId;
+      if (mp && !excluded.has(mp) && !seen.has(mp)) {
+        seen.add(mp);
+        participantMountPointIds.push(mp);
       }
     }
   }
 
-  const pool: TieredMountPool = { ...deduped, participantMountPointIds };
+  const pool: TieredMountPool = { ...deduped, participantMountPointIds, unread };
   logger.debug('Resolved tiered mount pool', {
-    characterId: ctx.characterId ?? null,
+    characterId: characterId ?? null,
     hasCharacterVault: pool.characterMountPointId !== null,
     participants: pool.participantMountPointIds.length,
     groups: pool.groupMountPointIds.length,
     projects: pool.projectMountPointIds.length,
     hasGeneral: pool.globalMountPointId !== null,
+    unread: pool.unread.length,
   });
   return opts.enabled === 'require' ? dropDisabledMounts(pool) : pool;
 }
 
 /**
- * The pool without its disabled stores (General included). A mount that
- * cannot be read is treated as disabled: a store that cannot be looked up
- * cannot be offered.
+ * The pool without its disabled stores (General included). A store that cannot
+ * be looked up is left out as well, because it cannot be offered, and its tier
+ * is `unread`: it is not known to be disabled.
  */
 async function dropDisabledMounts(pool: TieredMountPool): Promise<TieredMountPool> {
   const repos = getRepositories();
-  const all = new Set<string>([
-    ...(pool.characterMountPointId ? [pool.characterMountPointId] : []),
-    ...pool.participantMountPointIds,
-    ...pool.groupMountPointIds,
-    ...pool.projectMountPointIds,
-    ...(pool.globalMountPointId ? [pool.globalMountPointId] : []),
-  ]);
-  const enabled = new Set<string>();
-  for (const id of all) {
-    try {
-      const mount = await repos.docMountPoints.findById(id);
-      if (mount?.enabled) enabled.add(id);
-    } catch (error) {
-      logger.warn('Mount lookup failed; store left out of the pool', { mountPointId: id, error: errMsg(error) });
+  const unread = [...pool.unread];
+  let disabled = 0;
+  const enabledOf = async (tier: UnreadTier['tier'], ids: readonly string[]): Promise<string[]> => {
+    const enabled: string[] = [];
+    for (const id of ids) {
+      const before = unread.length;
+      const mount = await readForTier(unread, { tier, ownerId: null }, () => repos.docMountPoints.findById(id));
+      if (mount?.enabled) enabled.push(id);
+      else if (unread.length === before) disabled++;
     }
-  }
-  const keep = (id: string | null) => (id && enabled.has(id) ? id : null);
-  const result: TieredMountPool = {
-    characterMountPointId: keep(pool.characterMountPointId),
-    participantMountPointIds: pool.participantMountPointIds.filter((id) => enabled.has(id)),
-    groupMountPointIds: pool.groupMountPointIds.filter((id) => enabled.has(id)),
-    projectMountPointIds: pool.projectMountPointIds.filter((id) => enabled.has(id)),
-    globalMountPointId: keep(pool.globalMountPointId),
+    return enabled;
   };
-  if (enabled.size < all.size) {
-    logger.debug('Disabled stores left out of the pool', { dropped: all.size - enabled.size });
-  }
+  const only = (id: string | null) => (id ? [id] : []);
+  const result: TieredMountPool = {
+    characterMountPointId: (await enabledOf('character', only(pool.characterMountPointId)))[0] ?? null,
+    participantMountPointIds: await enabledOf('participant', pool.participantMountPointIds),
+    groupMountPointIds: await enabledOf('group', pool.groupMountPointIds),
+    projectMountPointIds: await enabledOf('project', pool.projectMountPointIds),
+    globalMountPointId: (await enabledOf('general', only(pool.globalMountPointId)))[0] ?? null,
+    unread,
+  };
+  if (disabled > 0) logger.debug('Disabled stores left out of the pool', { dropped: disabled });
   return result;
 }
 
@@ -501,7 +464,7 @@ async function dropDisabledMounts(pool: TieredMountPool): Promise<TieredMountPoo
  * document path resolver wants it; search does not).
  */
 export function flattenTierPool(
-  pool: TieredMountPool,
+  pool: TierLists,
   opts: {
     scope?: 'all' | 'character' | 'group' | 'project';
     includeParticipants?: boolean;

@@ -6,7 +6,10 @@
  * 1. Resolve the target entry (default: one before the cursor).
  * 2. Filter stale items: an id that no longer resolves, or resolves archived,
  *    is left off — unless it is archived and *currently worn in that slot*,
- *    since leaving it where it is puts nothing on (bug 191 stays true).
+ *    since leaving it where it is puts nothing on (bug 191 stays true). While
+ *    part of the reach is unread, an id that does not resolve may live there,
+ *    so it goes back on and is reported as `unverified`: "unread" is never
+ *    "gone" (the Inventory's `heldForUnreadTiers` does the same).
  * 3. One `commitEquippedOutfit`, the `set_all` shape, so the wear ledger
  *    credits whatever goes back on.
  * 4. `notifyWardrobeChanged` with a cursor intent: the avatar refresh, Aurora's
@@ -55,6 +58,8 @@ export type RollbackOutcome =
       /** What was actually written (stale items removed). */
       slots: EquippedSlots;
       skipped: RollbackSkippedItem[];
+      /** Put back on although they were not found, because part of the reach could not be read. */
+      unverified: string[];
     }
   | {
       ok: false;
@@ -73,17 +78,23 @@ async function characterName(repos: RollbackRepos, characterId: string): Promise
 
 /**
  * Keep each id the pool can still put on; keep an archived id already worn in
- * the same slot; drop the rest into `skipped`. Pure; exported for tests.
+ * the same slot; keep an unknown id while the pool has unread sources, noted in
+ * `unverified`; drop the rest into `skipped`. Pure; exported for tests.
  */
 export function filterStaleItems(
   pool: WearablePool,
   target: EquippedSlots,
   live: EquippedSlots,
-): { slots: EquippedSlots; skipped: RollbackSkippedItem[] } {
+): { slots: EquippedSlots; skipped: RollbackSkippedItem[]; unverified: string[] } {
   const skipped = new Map<string, RollbackSkippedItem>();
+  const unverified = new Set<string>();
   const slots = bySlot((slot) =>
     (target[slot] ?? []).filter((itemId) => {
       const item = pool.get(itemId);
+      if (!item && pool.unread.length > 0) {
+        unverified.add(itemId);
+        return true;
+      }
       if (!item) {
         if (!skipped.has(itemId)) skipped.set(itemId, { itemId, title: null, reason: 'missing' });
         return false;
@@ -94,7 +105,7 @@ export function filterStaleItems(
       return false;
     }),
   );
-  return { slots, skipped: Array.from(skipped.values()) };
+  return { slots, skipped: Array.from(skipped.values()), unverified: Array.from(unverified) };
 }
 
 export async function rollbackWardrobe(
@@ -142,7 +153,7 @@ export async function rollbackWardrobe(
 
   const target = entries.find((entry) => entry.entryIndex === targetIndex)!;
   const live = (await repos.chats.getEquippedOutfitForCharacter(chatId, characterId)) ?? makeEmptyEquippedSlots();
-  const { slots, skipped } = filterStaleItems(pool, target.slots, live);
+  const { slots, skipped, unverified } = filterStaleItems(pool, target.slots, live);
 
   for (const item of skipped) {
     logger.info('Rollback left a stale item off', {
@@ -152,6 +163,17 @@ export async function rollbackWardrobe(
       targetIndex,
       itemId: item.itemId,
       reason: item.reason,
+    });
+  }
+
+  if (unverified.length > 0) {
+    logger.warn('Rollback put items back on without finding them; part of the wardrobe could not be read', {
+      context: sourceContext,
+      chatId,
+      characterId,
+      targetIndex,
+      itemIds: unverified,
+      unread: pool.unread,
     });
   }
 
@@ -177,8 +199,9 @@ export async function rollbackWardrobe(
     previousIndex: current.entryIndex,
     restoredIndex: targetIndex,
     skipped: skipped.length,
+    unverified: unverified.length,
     provenance: context.provenance.source,
   });
 
-  return { ok: true, previousIndex: current.entryIndex, restoredIndex: targetIndex, slots, skipped };
+  return { ok: true, previousIndex: current.entryIndex, restoredIndex: targetIndex, slots, skipped, unverified };
 }

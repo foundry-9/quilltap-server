@@ -46,6 +46,8 @@ export interface WardrobeRollbackToolOutput {
   current_state?: Record<WardrobeItemType, string[]>;
   coverage_summary?: string;
   skipped?: WardrobeRollbackSkippedItem[];
+  /** Ids put back on although part of the wardrobe could not be read, so they were not found. */
+  unverified_item_ids?: string[];
   error?: string;
 }
 

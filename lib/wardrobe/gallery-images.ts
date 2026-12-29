@@ -27,6 +27,7 @@ import { findUncensoredImages } from '@/lib/photos/uncensored-images';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { findStoredFilesBySubjects, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { loadWearablePool } from '@/lib/wardrobe/pool';
+import { noMounts } from '@/lib/mount-index/unread-tier';
 import {
   itemPictureOf,
   pictureIdOf,
@@ -97,7 +98,7 @@ export async function listWardrobeGalleryImages(
   }
 
   // No chat, so no project tier: pass it explicitly empty.
-  const pool = await loadWearablePool(repos, characterId, []);
+  const pool = await loadWearablePool(repos, characterId, noMounts());
   const items = Array.from(pool.byId.values());
   if (items.length === 0) return { entries: [], total: 0 };
 

@@ -27,7 +27,7 @@ jest.mock('@/lib/services/aurora-notifications/writer', () => ({
   postOpeningOutfitWhisper: jest.fn(async () => null),
 }))
 jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
-  resolveProjectMountPointIds: jest.fn(async () => []),
+  resolveProjectMountPointIds: jest.fn(async () => ({ mountPointIds: [], unread: [] })),
 }))
 jest.mock('@/lib/wardrobe/pool', () => ({
   loadWearablePool: jest.fn(async () => ({

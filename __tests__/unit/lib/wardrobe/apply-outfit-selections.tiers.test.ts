@@ -25,7 +25,7 @@ jest.mock('@/lib/logger', () => ({
 // The real wearable pool runs; only the tier resolution it leans on is stubbed.
 jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
   resolveGroupMountsForCharacter: jest.fn(),
-  resolveProjectMountPointIds: jest.fn().mockResolvedValue([]),
+  resolveProjectMountPointIds: jest.fn().mockResolvedValue({ mountPointIds: [], unread: [] }),
 }))
 jest.mock('@/lib/instance-settings', () => ({
   getGeneralMountPointId: jest.fn().mockResolvedValue('general-mp'),
@@ -160,7 +160,7 @@ const EMPTY_RESOLVED = {
 beforeEach(() => {
   jest.clearAllMocks()
   clock = 0
-  mockGroupMounts.mockResolvedValue([])
+  mockGroupMounts.mockResolvedValue({ groups: [], unread: [] })
   mockResolve.mockReturnValue(
     EMPTY_RESOLVED as unknown as ReturnType<typeof resolveEquippedOutfitForCharacter>,
   )
@@ -172,7 +172,7 @@ describe('applyOutfitSelections — shared wardrobe tiers', () => {
       'chat-1',
       [{ characterId: CHAR_ID, mode: 'default' }],
       repos as never,
-      { userId: 'u1', projectMountPointIds },
+      { userId: 'u1', projectTier: { mountPointIds: projectMountPointIds, unread: [] } },
     )
 
   it('equips a Quilltap General default when the character vault is empty', async () => {
@@ -279,7 +279,7 @@ describe('applyOutfitSelections — shared wardrobe tiers', () => {
 
       await applyOutfitSelections('chat-1', [{ characterId: CHAR_ID, mode }], repos as never, {
         userId: 'u1',
-        projectMountPointIds: [],
+        projectTier: { mountPointIds: [], unread: [] },
       })
 
       expect(equippedFor(setEquippedOutfit)).toEqual(NOTHING)
@@ -318,7 +318,7 @@ describe('applyOutfitSelections — shared wardrobe tiers', () => {
       'chat-1',
       [{ characterId: CHAR_ID, mode: 'llm_choose' }],
       repos as never,
-      { userId: 'u1', projectMountPointIds: [] },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
     )
 
     expect(mockChooseLLMOutfit).toHaveBeenCalledTimes(1)
@@ -345,7 +345,7 @@ describe('applyOutfitSelections — shared wardrobe tiers', () => {
       'chat-1',
       [{ characterId: CHAR_ID, mode: 'llm_choose' }],
       repos as never,
-      { userId: 'u1', projectMountPointIds: [] },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
     )
 
     expect(equippedFor(setEquippedOutfit)?.top).toEqual(['general-dress'])
@@ -370,7 +370,7 @@ describe('applyOutfitSelections — shared wardrobe tiers', () => {
       'chat-1',
       [{ characterId: CHAR_ID, mode: 'llm_choose' }],
       repos as never,
-      { userId: 'u1', projectMountPointIds: [] },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
     )
 
     expect(equippedFor(setEquippedOutfit)?.top).toEqual(['general-coat'])
@@ -380,9 +380,10 @@ describe('applyOutfitSelections — shared wardrobe tiers', () => {
   })
 
   it('equips a group default when the character vault and the batch tiers are empty', async () => {
-    mockGroupMounts.mockResolvedValue([
-      { group: { id: 'grp-1', name: 'The Drones' }, mountPointIds: ['grp-mount'] },
-    ])
+    mockGroupMounts.mockResolvedValue({
+      groups: [{ group: { id: 'grp-1', name: 'The Drones' }, mountPointIds: ['grp-mount'] }],
+      unread: [],
+    })
     const { repos, setEquippedOutfit, readSharedTiers } = makeRepos({
       own: [],
       mounts: { 'grp-mount': [item('house-livery', ['top'], { isDefault: true })] },
@@ -396,9 +397,10 @@ describe('applyOutfitSelections — shared wardrobe tiers', () => {
   })
 
   it('lets a group item shadow the project/general copy of the same id', async () => {
-    mockGroupMounts.mockResolvedValue([
-      { group: { id: 'grp-1', name: 'The Drones' }, mountPointIds: ['grp-mount'] },
-    ])
+    mockGroupMounts.mockResolvedValue({
+      groups: [{ group: { id: 'grp-1', name: 'The Drones' }, mountPointIds: ['grp-mount'] }],
+      unread: [],
+    })
     const groupLivery = item('livery', ['top'], { isDefault: true, title: 'group livery' })
     const { repos, setEquippedOutfit } = makeRepos({
       own: [],
@@ -432,7 +434,7 @@ describe('applyOutfitSelections — shared wardrobe tiers', () => {
       'chat-1',
       [{ characterId: CHAR_ID, mode: 'llm_choose' }],
       repos as never,
-      { userId: 'u1', projectMountPointIds: ['mp-a'], narrator: progress as never },
+      { userId: 'u1', projectTier: { mountPointIds: ['mp-a'], unread: [] }, narrator: progress as never },
     )
     const passed = mockChooseLLMOutfit.mock.calls[0][4] as Array<WardrobeItem & { origin: { scope: string; id: string | null } }>
     expect(passed).toHaveLength(1)
@@ -478,7 +480,7 @@ describe('applyOutfitSelections — shared wardrobe tiers', () => {
       'chat-1',
       [{ characterId: CHAR_ID, mode: 'llm_choose' }],
       repos as never,
-      { userId: 'u1', projectMountPointIds: ['mp-a', 'mp-b'], narrator: progress as never },
+      { userId: 'u1', projectTier: { mountPointIds: ['mp-a', 'mp-b'], unread: [] }, narrator: progress as never },
     )
 
     // One mount per read, strongest first (the item-store kernel's `readTiers`),
@@ -509,7 +511,7 @@ describe('applyOutfitSelections — shared wardrobe tiers', () => {
         { characterId: other, mode: 'default' },
       ],
       repos as never,
-      { userId: 'u1', projectMountPointIds: ['mp-a'] },
+      { userId: 'u1', projectTier: { mountPointIds: ['mp-a'], unread: [] } },
     )
 
     // General and the project stores: one read each for the whole batch.
@@ -521,11 +523,12 @@ describe('applyOutfitSelections — shared wardrobe tiers', () => {
 
   it('a batch shares project + General but gives each character only their own groups', async () => {
     const other = 'c1c1c1c1-0000-0000-0000-000000000002'
-    mockGroupMounts.mockImplementation(async (characterId) =>
-      characterId === CHAR_ID
+    mockGroupMounts.mockImplementation(async (characterId) => ({
+      groups: characterId === CHAR_ID
         ? [{ group: { id: 'grp-1', name: 'The Drones' }, mountPointIds: ['grp-drones'] }]
         : [{ group: { id: 'grp-2', name: 'The Aunts' }, mountPointIds: ['grp-aunts'] }],
-    )
+      unread: [],
+    }))
     const { repos, setEquippedOutfit, readSharedTiers } = makeRepos({
       own: { [CHAR_ID]: [], [other]: [] },
       mounts: {
@@ -543,7 +546,7 @@ describe('applyOutfitSelections — shared wardrobe tiers', () => {
         { characterId: other, mode: 'default' },
       ],
       repos as never,
-      { userId: 'u1', projectMountPointIds: ['mp-a'] },
+      { userId: 'u1', projectTier: { mountPointIds: ['mp-a'], unread: [] } },
     )
 
     const reads = readsOf(readSharedTiers)

@@ -24,8 +24,6 @@
  * While a tier cannot be read, an arrival that would carry nothing records no
  * entry (so the next arrival tries again) and a reset is refused: what the
  * tier holds is not known, and "unread" is never "gone".
- * A group or project whose stores could not be looked up is not yet among the
- * unread tiers (`lib/mount-index/tiered-mount-pool.ts` answers no stores).
  *
  * Never throws: a failure for one character is logged and the rest go on.
  *
@@ -83,7 +81,7 @@ async function recordEmptyHanded(
     logger.warn('[InventoryArrival] A tier was unread; not recording that nothing is carried', {
       chatId: chat.id,
       characterId,
-      unreadMounts: pool.unreadMounts.map((mount) => mount.mountPointId),
+      unread: pool.unreadMounts,
       context: 'inventory',
     });
     return;
@@ -331,7 +329,7 @@ async function resetUnderLock(
     throw loggedUnreadable(
       new RepositoryReadError('inventory', 'Error reading what a character can carry', { cause: unread.error }),
       '[InventoryArrival] Not resetting to defaults: a tier could not be read',
-      { chatId: chat.id, characterId, unreadMounts: pool.unreadMounts.map((mount) => mount.mountPointId), context: 'inventory' },
+      { chatId: chat.id, characterId, unread: pool.unreadMounts, context: 'inventory' },
     );
   }
   const result = await equipDefaults(repos, current, characterId, userId, pool, true);

@@ -37,6 +37,7 @@ import {
   getConciergeTrail,
 } from '@/lib/services/dangerous-content/image-failover';
 import { readGeneralWardrobe } from '@/lib/mount-index/general-wardrobe';
+import { noMounts } from '@/lib/mount-index/unread-tier';
 import { expandComposites } from '@/lib/wardrobe/expand-composites';
 import { componentGraph, loadWearablePool } from '@/lib/wardrobe/pool';
 import {
@@ -122,7 +123,7 @@ async function resolveComponentLeaves(
   if (home.scope === 'character' && home.characterId) {
     // Every tier the character can reach (group stores included), walked from
     // this outfit's parts only.
-    const pool = await loadWearablePool(repos, home.characterId, []);
+    const pool = await loadWearablePool(repos, home.characterId, noMounts());
     for (const [id, part] of componentGraph(pool, home.item.componentItemIds)) {
       if (!itemsById.has(id)) itemsById.set(id, part);
     }

@@ -9,7 +9,7 @@ jest.mock('@/lib/logging/create-logger', () => ({
 }))
 jest.mock('@/lib/mount-index/reach', () => ({
   ...jest.requireActual('@/lib/mount-index/reach'),
-  resolveProjectMountPointIds: jest.fn(async () => ['store-1', 'store-damaged']),
+  resolveProjectMountPointIds: jest.fn(async () => ({ mountPointIds: ['store-1', 'store-damaged'], unread: [] })),
 }))
 jest.mock('@/lib/atlas/location', () => ({ resolveAtlasLocation: jest.fn() }))
 jest.mock('../outline', () => ({

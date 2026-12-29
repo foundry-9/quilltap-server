@@ -126,7 +126,7 @@ describe('POST ?action=preview — wardrobe resolution', () => {
       },
     ]);
     // A read: no project tier, and nothing worn.
-    expect(mockLoadPool).toHaveBeenCalledWith(expect.anything(), 'char-imogen', [], expect.anything());
+    expect(mockLoadPool).toHaveBeenCalledWith(expect.anything(), 'char-imogen', { mountPointIds: [], unread: [] }, expect.anything());
     expect(mockWearItem).not.toHaveBeenCalled();
   });
 

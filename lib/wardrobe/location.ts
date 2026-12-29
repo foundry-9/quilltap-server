@@ -54,6 +54,7 @@ import {
 import type { ItemFolderLocation } from '@/lib/mount-index/item-folder-location';
 import type { ItemWriteGuard } from '@/lib/mount-index/item-store';
 import { groupMountsFor, groupOriginMap, resolveOwnerStore } from '@/lib/mount-index/reach';
+import { requireWholeReach } from '@/lib/mount-index/unread-tier';
 import { SHARED_WARDROBE_FOLDER } from '@/lib/mount-index/shared-wardrobe';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
@@ -248,10 +249,12 @@ async function resolve(
  * Every group store a character can wear from, as locations — one per mount,
  * each tagged with its group's origin, strongest first (membership order; the
  * first group to claim a shared store keeps it). The read probe the transfer
- * route uses.
+ * route uses, which takes the item from the nearest shelf that has it: groups
+ * that cannot be read whole are a `ReachUnreadableError`.
  */
 export async function groupLocationsForCharacter(characterId: string): Promise<WardrobeLocation[]> {
-  const origins = groupOriginMap(await groupMountsFor(characterId));
+  const { groups } = requireWholeReach(await groupMountsFor(characterId), "look through the shelves of the character's groups");
+  const origins = groupOriginMap(groups);
   return Array.from(origins, ([mountPointId, origin]) =>
     locationForMount({ mountPointId, scope: 'group', characterId: null }, origin.id, origin),
   );

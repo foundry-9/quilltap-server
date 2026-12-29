@@ -42,6 +42,7 @@ import {
   type InventoryRecordPatch,
 } from '@/lib/inventory/vault-writes';
 import { groupMountsFor, groupOriginMap, resolveOwnerStore } from '@/lib/mount-index/reach';
+import { requireWholeReach } from '@/lib/mount-index/unread-tier';
 import { cleanPatch, locationWriter, type ItemWriteGuard } from '@/lib/mount-index/item-store';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import {
@@ -198,10 +199,12 @@ async function resolve(
 /**
  * Every group store a character can reach, as locations — one per mount,
  * tagged with its group, strongest first (membership order; the first group
- * to claim a shared store keeps it).
+ * to claim a shared store keeps it). Whoever asks decides by the answer, so
+ * groups that cannot be read whole are a `ReachUnreadableError`.
  */
 export async function groupLocationsForCharacter(characterId: string): Promise<InventoryLocation[]> {
-  const origins = groupOriginMap(await groupMountsFor(characterId));
+  const { groups } = requireWholeReach(await groupMountsFor(characterId), "look through the shelves of the character's groups");
+  const origins = groupOriginMap(groups);
   return Array.from(origins, ([mountPointId, origin]) =>
     inventoryLocationForMount({ mountPointId, scope: 'group', characterId: null }, origin.id, origin),
   );

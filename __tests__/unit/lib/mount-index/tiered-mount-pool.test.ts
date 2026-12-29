@@ -49,6 +49,9 @@ const {
   resolveGroupMountsForCharacter,
 } = require('@/lib/mount-index/tiered-mount-pool') as typeof import('@/lib/mount-index/tiered-mount-pool')
 
+/** A tier that was read whole. */
+const whole = (...mountPointIds: string[]) => ({ mountPointIds, unread: [] })
+
 type PoolArgs = Parameters<typeof resolveTieredMountPoolWith>
 /** The walk with today's per-call defaults spelled out: roster open, disabled stores kept. */
 const resolveTieredMountPool = (ctx: PoolArgs[0], opts: Partial<PoolArgs[1]> = {}) =>
@@ -362,13 +365,6 @@ describe('tiered-mount-pool', () => {
       expect(pool.groupMountPointIds).toEqual(['g1-official'])
     })
 
-    it('fails soft when group membership lookup throws (drops the tier)', async () => {
-      mockFindMembersByCharacterId.mockRejectedValue(new Error('mount index degraded'))
-      const pool = await resolveTieredMountPool({ characterId: 'c1', characterMountPointId: 'char' })
-      expect(pool.groupMountPointIds).toEqual([])
-      expect(pool.characterMountPointId).toBe('char')
-    })
-
     it('does not resolve groups without a characterId', async () => {
       const pool = await resolveTieredMountPool({ characterMountPointId: 'char' })
       expect(pool.groupMountPointIds).toEqual([])
@@ -422,13 +418,13 @@ describe('tiered-mount-pool', () => {
 
   describe('resolveProjectMountPointIds', () => {
     it('returns [] for a missing project id', async () => {
-      expect(await resolveProjectMountPointIds(null)).toEqual([])
+      expect(await resolveProjectMountPointIds(null)).toEqual(whole())
       expect(mockFindProjectMountLinks).not.toHaveBeenCalled()
     })
 
     it('maps project links to mount ids', async () => {
       mockFindProjectMountLinks.mockResolvedValue([{ mountPointId: 'p1' }, { mountPointId: 'p2' }])
-      expect(await resolveProjectMountPointIds('proj1')).toEqual(['p1', 'p2'])
+      expect(await resolveProjectMountPointIds('proj1')).toEqual(whole('p1', 'p2'))
     })
   })
 
@@ -436,24 +432,24 @@ describe('tiered-mount-pool', () => {
     it('loads the chat then resolves its project tier', async () => {
       mockFindChatById.mockResolvedValue({ id: 'chat1', projectId: 'proj1' })
       mockFindProjectMountLinks.mockResolvedValue([{ mountPointId: 'p1' }])
-      expect(await resolveProjectMountPointIdsForChat('chat1')).toEqual(['p1'])
+      expect(await resolveProjectMountPointIdsForChat('chat1')).toEqual(whole('p1'))
     })
 
     it('returns [] for a project-less chat', async () => {
       mockFindChatById.mockResolvedValue({ id: 'chat1', projectId: null })
-      expect(await resolveProjectMountPointIdsForChat('chat1')).toEqual([])
+      expect(await resolveProjectMountPointIdsForChat('chat1')).toEqual(whole())
     })
   })
 
   describe('resolveGroupMountPointIdsForCharacter', () => {
     it('returns [] for a missing character id', async () => {
-      expect(await resolveGroupMountPointIdsForCharacter(null)).toEqual([])
+      expect(await resolveGroupMountPointIdsForCharacter(null)).toEqual(whole())
       expect(mockFindMembersByCharacterId).not.toHaveBeenCalled()
     })
 
     it('returns [] when the character belongs to no groups', async () => {
       mockFindMembersByCharacterId.mockResolvedValue([])
-      expect(await resolveGroupMountPointIdsForCharacter('c1')).toEqual([])
+      expect(await resolveGroupMountPointIdsForCharacter('c1')).toEqual(whole())
     })
 
     it('unions official + linked stores across memberships and dedups', async () => {
@@ -465,13 +461,8 @@ describe('tiered-mount-pool', () => {
       mockFindGroupLinks.mockImplementation(async (id: string) =>
         id === 'G1' ? [{ mountPointId: 'g1-linked' }] : [{ mountPointId: 'g2-linked' }],
       )
-      const ids = await resolveGroupMountPointIdsForCharacter('c1')
+      const { mountPointIds: ids } = await resolveGroupMountPointIdsForCharacter('c1')
       expect(ids.sort()).toEqual(['g1-linked', 'g2-linked', 'shared-official'].sort())
-    })
-
-    it('fails soft to [] when the membership lookup throws', async () => {
-      mockFindMembersByCharacterId.mockRejectedValue(new Error('degraded'))
-      expect(await resolveGroupMountPointIdsForCharacter('c1')).toEqual([])
     })
   })
 
@@ -491,7 +482,7 @@ describe('tiered-mount-pool', () => {
     })
 
     it('keeps each group with its name, official store first, linked after', async () => {
-      expect(await resolveGroupMountsForCharacter('c1')).toEqual([
+      expect((await resolveGroupMountsForCharacter('c1')).groups).toEqual([
         { group: { id: 'G1', name: 'The Sisters' }, mountPointIds: ['G1-official', 'shared-linked'] },
         // A store linked to both groups is credited to the first only.
         { group: { id: 'G2', name: 'The Regiment' }, mountPointIds: ['G2-official', 'g2-linked'] },
@@ -500,19 +491,9 @@ describe('tiered-mount-pool', () => {
 
     it('flattens to exactly the flat resolver, in the same order', async () => {
       const grouped = await resolveGroupMountsForCharacter('c1')
-      expect(await resolveGroupMountPointIdsForCharacter('c1')).toEqual(
-        grouped.flatMap((g) => g.mountPointIds),
+      expect((await resolveGroupMountPointIdsForCharacter('c1')).mountPointIds).toEqual(
+        grouped.groups.flatMap((g) => g.mountPointIds),
       )
-    })
-
-    it('drops a group whose lookup fails and keeps the rest', async () => {
-      mockFindGroupLinks.mockImplementation(async (id: string) => {
-        if (id === 'G1') throw new Error('store offline')
-        return [{ mountPointId: 'g2-linked' }]
-      })
-      expect(await resolveGroupMountsForCharacter('c1')).toEqual([
-        { group: { id: 'G2', name: 'The Regiment' }, mountPointIds: ['G2-official', 'g2-linked'] },
-      ])
     })
   })
 })

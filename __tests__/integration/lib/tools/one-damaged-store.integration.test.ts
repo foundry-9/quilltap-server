@@ -78,7 +78,7 @@ afterAll(async () => {
 
 const pool = (ids: string[]) => ({
   characterMountPointId: null, participantMountPointIds: [], groupMountPointIds: [],
-  projectMountPointIds: ids, globalMountPointId: null,
+  projectMountPointIds: ids, globalMountPointId: null, unread: [],
 });
 const reaching = (...ids: string[]) => ({ userId: 'user-1', chatId: '', characterId: 'char-mirela', mountPool: pool(ids) });
 

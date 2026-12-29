@@ -99,7 +99,7 @@ async function sceneFor(sceneUpdatedAt: string, wornAt: string): Promise<string>
     provider: 'OPENAI',
     targetParticipantId: 'seat-l',
     sceneTime: null,
-    projectMountPointIds: async () => [],
+    projectTier: async () => ({ mountPointIds: [], unread: [] }),
     warnings: [],
   })
   return built.content

@@ -316,13 +316,14 @@ export async function handleAccessibleStores(
       total: stores.length,
       hasProjectLibrary: projectLibrary !== null,
       hasGeneralLibrary: generalLibrary !== null,
+      unreadTiers: reach.unread.length,
       characterVaults: stores.filter(s => s.storeType === 'character').length,
       groupStores: stores.filter(s => s.isGroupStore).length,
       databaseStores: stores.filter(s => s.storeType === 'documents' && s.mountType === 'database' && !s.isGroupStore).length,
       filesystemStores: stores.filter(s => s.storeType === 'documents' && s.mountType !== 'database' && !s.isGroupStore).length,
     });
 
-    return successResponse({ stores, projectLibrary, generalLibrary });
+    return successResponse({ stores, projectLibrary, generalLibrary, unread: reach.unread });
   } catch (error) {
     logger.error('Failed to resolve accessible document stores', {
       chatId,

@@ -287,7 +287,15 @@ async function assembleGroupCoreFiles(
     // a store shared by two groups credited to the first. A store that is
     // also the character's own vault is read there, not here.
     const groups: Array<{ name: string; mountIds: string[] }> = [];
-    for (const { group, mountPointIds } of await groupMountsFor(characterId)) {
+    const reach = await groupMountsFor(characterId);
+    if (reach.unread.length > 0) {
+      logger.warn('[CoreWhisper] Group Core files may be left out: the groups could not all be read', {
+        context: LOG_CONTEXT,
+        characterId,
+        unread: reach.unread,
+      });
+    }
+    for (const { group, mountPointIds } of reach.groups) {
       const mountIds = mountPointIds.filter((id) => id !== characterMountPointId);
       if (mountIds.length > 0) groups.push({ name: group.name, mountIds });
     }

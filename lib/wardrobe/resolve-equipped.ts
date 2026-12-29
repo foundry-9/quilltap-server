@@ -32,6 +32,7 @@ import {
 } from '@/lib/wardrobe/outfit-description';
 import type { OutfitSlotValues } from '@/lib/wardrobe/outfit-description';
 import { componentGraph, loadWearablePool, type WearablePool } from '@/lib/wardrobe/pool';
+import { noMounts, type TierMounts } from '@/lib/mount-index/unread-tier';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import {
   WARDROBE_SLOT_TYPES,
@@ -155,9 +156,9 @@ export async function describeEquippedOutfitTitleOnly(
   repos: Pick<RepositoryContainer, 'wardrobe' | 'projects' | 'chats'>,
   characterId: string,
   equippedSlots: EquippedSlots,
-  projectMountPointIds: string[] | undefined,
+  projectTier: TierMounts | undefined,
 ): Promise<string> {
-  const pool = await loadWearablePool(repos, characterId, projectMountPointIds ?? []);
+  const pool = await loadWearablePool(repos, characterId, projectTier ?? noMounts());
   if (allEquippedItemIds(equippedSlots).length === 0 && pool.wearable().length === 0) {
     logger.debug('[describeEquippedOutfitTitleOnly] No wardrobe and nothing worn; clothing left unspecified', {
       characterId,

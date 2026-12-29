@@ -22,18 +22,25 @@ export interface HistorySlotItem {
   itemId: string;
   title: string | null;
   archived: boolean;
+  /** True when it is nowhere in the reach, and all of the reach was read. */
   missing: boolean;
+  /** Set when it was not found and part of the reach could not be read: it may be there. */
+  unread?: true;
 }
 
 export type HistorySlots = Record<WardrobeItemType, HistorySlotItem[]>;
 
-/** Resolve each stored id against the pool. Archived items still resolve; absent ones are `missing`. */
+/**
+ * Resolve each stored id against the pool. Archived items still resolve; absent
+ * ones are `missing`, or `unread` while the pool could not read all of the reach.
+ */
 export function resolveHistorySlots(pool: WearablePool, slots: EquippedSlots): HistorySlots {
   return bySlot((slot) =>
     (slots[slot] ?? []).map((itemId) => {
       const item = pool.get(itemId);
-      return item
-        ? { itemId, title: item.title, archived: Boolean(item.archivedAt), missing: false }
+      if (item) return { itemId, title: item.title, archived: Boolean(item.archivedAt), missing: false };
+      return pool.unread.length > 0
+        ? { itemId, title: null, archived: false, missing: false, unread: true as const }
         : { itemId, title: null, archived: false, missing: true };
     }),
   );
@@ -48,6 +55,7 @@ export function summarizeHistorySlots(resolved: HistorySlots): string {
   const values = bySlot((slot) =>
     resolved[slot].map((entry) => {
       if (entry.missing) return `${entry.itemId} (no longer exists)`;
+      if (entry.unread) return `${entry.itemId} (could not be read just now)`;
       return entry.archived ? `${entry.title} (archived)` : (entry.title ?? entry.itemId);
     }),
   );

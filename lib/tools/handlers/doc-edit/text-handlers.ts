@@ -1523,7 +1523,7 @@ async function listFiles(
   const groupMountIds = new Set(
     context.mountPool
       ? context.mountPool.groupMountPointIds
-      : await resolveGroupMountPointIdsForCharacter(context.characterId)
+      : (await resolveGroupMountPointIdsForCharacter(context.characterId)).mountPointIds
   );
 
   // List document store files. Translate the reserved self-token to the acting

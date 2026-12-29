@@ -266,14 +266,26 @@ describe('setItemArchived — idempotent (bug 188)', () => {
 describe('componentLookupFor', () => {
   it("is the character's whole wearable pool for a vault", async () => {
     const byId = new Map([['sash', item('sash', ['accessories'])]]);
-    mockLoadWearablePool.mockResolvedValue({ byId });
+    mockLoadWearablePool.mockResolvedValue({ byId, unread: [] });
     const repos = {} as never;
+    const projectTier = { mountPointIds: ['mp-1'], unread: [] };
 
-    const lookup = await componentLookupFor(repos, makeLocation() as never, ['mp-1']);
+    const lookup = await componentLookupFor(repos, makeLocation() as never, ['sash', 'gone'], projectTier);
 
     expect(lookup).toBe(byId);
-    expect(mockLoadWearablePool).toHaveBeenCalledWith(repos, CHAR_ID, ['mp-1']);
+    expect(mockLoadWearablePool).toHaveBeenCalledWith(repos, CHAR_ID, projectTier);
     expect(mockReadGeneralWardrobe).not.toHaveBeenCalled();
+  });
+
+  it('refuses while part of the reach is unread, but only when a named piece was not found (5.1, S1.P17)', async () => {
+    const byId = new Map([['sash', item('sash', ['accessories'])]]);
+    mockLoadWearablePool.mockResolvedValue({ byId, unread: [{ tier: 'group', ownerId: 'g1', error: 'locked' }] });
+
+    await expect(componentLookupFor({} as never, makeLocation() as never, ['sash'])).resolves.toBe(byId);
+    await expect(componentLookupFor({} as never, makeLocation() as never, ['sash', 'cape'])).rejects.toMatchObject({
+      name: 'ReachUnreadableError',
+      code: 'READ_FAILED',
+    });
   });
 
   it("is the store's own folder plus General for a shared tier, the folder winning", async () => {
@@ -285,7 +297,7 @@ describe('componentLookupFor', () => {
       readItems: jest.fn(async () => [item('hat', ['accessories'], { title: 'Group hat' }), item('cloak', ['top'])]),
     });
 
-    const lookup = await componentLookupFor({} as never, location as never);
+    const lookup = await componentLookupFor({} as never, location as never, []);
 
     expect(mockReadGeneralWardrobe).toHaveBeenCalledWith(true);
     expect(location.readItems).toHaveBeenCalledWith(true);
@@ -301,7 +313,7 @@ describe('componentLookupFor', () => {
       characterId: null,
       readItems: jest.fn(async () => [item('hat', ['accessories'])]),
     });
-    const lookup = await componentLookupFor({} as never, location as never);
+    const lookup = await componentLookupFor({} as never, location as never, []);
     expect(mockReadGeneralWardrobe).not.toHaveBeenCalled();
     expect(Array.from(lookup.keys())).toEqual(['hat']);
   });

@@ -21,6 +21,7 @@ import {
   transferWardrobeItem,
   wardrobeTransferRequestSchema,
 } from '@/lib/wardrobe/transfers'
+import { isUnreadableError } from '@/lib/database/repository-errors'
 import { toError } from '@/lib/error-utils'
 
 /**
@@ -51,8 +52,8 @@ export function handleWardrobeTransfer(mode: 'move' | 'copy') {
       if (error instanceof CharacterArchivedError) {
         return conflict('An archived character\'s wardrobe cannot be changed')
       }
-      // Any other refusal (a store that is gone, or being converted) has its own answer.
-      if (isDomainError(error)) throw error
+      // Any other refusal (a store that is gone, or being converted) has its own answer, and so has a read that failed.
+      if (isDomainError(error) || isUnreadableError(error)) throw error
       logger.error('[WardrobeTransfers v1] Failed to transfer item', {}, toError(error))
       return serverError('Failed to transfer wardrobe item')
     }

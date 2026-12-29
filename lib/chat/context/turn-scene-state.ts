@@ -27,6 +27,7 @@ import { formatCurrentSceneState, type SceneStateEmissionEntry } from './scene-s
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward'
 import { pickPhysicalDescription } from '@/lib/characters/physical-description'
 import type { Wearing } from '@/lib/disguises/ledger'
+import type { TierMounts } from '@/lib/mount-index/unread-tier'
 import type { Character } from '@/lib/schemas/character.types'
 import type { ChatMetadataBase, Provider } from '@/lib/schemas/types'
 
@@ -43,7 +44,7 @@ export interface TurnSceneStateInput {
   /** The Host's announced time, when time is announced this turn. */
   sceneTime: string | null
   /** The turn's project stores, for resolving wardrobe titles. */
-  projectMountPointIds: () => Promise<string[]>
+  projectTier: () => Promise<TierMounts>
   warnings: string[]
 }
 
@@ -62,7 +63,7 @@ export async function buildTurnSceneState(input: TurnSceneStateInput): Promise<T
 
   try {
     const scene = await outwardSceneOverlay(chat, parseStoredSceneState(chat.sceneState))
-    const liveClothing = await liveClothingOverrides(chat.id, scene, input.projectMountPointIds)
+    const liveClothing = await liveClothingOverrides(chat.id, scene, input.projectTier)
     const formatted = formatCurrentSceneState(
       scene,
       input.sceneTime,
@@ -188,7 +189,7 @@ async function outwardSceneOverlay(
 async function liveClothingOverrides(
   chatId: string,
   scene: SceneState | null,
-  projectMountPointIds: () => Promise<string[]>,
+  projectTier: () => Promise<TierMounts>,
 ): Promise<Map<string, string>> {
   const overrides = new Map<string, string>()
   if (!scene || scene.characters.length === 0) return overrides
@@ -206,7 +207,7 @@ async function liveClothingOverrides(
         repos,
         c.characterId,
         equippedSlots,
-        await projectMountPointIds(),
+        await projectTier(),
       )
       if (description) overrides.set(c.characterId, description)
     } catch (error) {

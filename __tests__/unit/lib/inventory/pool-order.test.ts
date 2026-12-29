@@ -110,7 +110,7 @@ describe('when the setting that names Quilltap General cannot be read', () => {
     const pool = await loadInventoryPool(repos(), { characterId: 'c-viv' })
 
     expect(pool.get(own.id)?.name).toBe('compass')
-    expect(pool.unreadMounts).toEqual([expect.objectContaining({ mountPointId: 'Quilltap General' })])
+    expect(pool.unreadMounts).toEqual([expect.objectContaining({ tier: 'general', ownerId: null })])
     expect(heldForUnreadTiers({ id: 'chat-1', equippedInventory: { 'c-viv': [lamp.id, own.id] } }, 'c-viv', pool)).toEqual([lamp.id])
   })
 

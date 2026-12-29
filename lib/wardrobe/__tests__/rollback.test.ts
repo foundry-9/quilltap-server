@@ -30,11 +30,15 @@ function slots(partial: Partial<EquippedSlots>): EquippedSlots {
   return { ...makeEmptyEquippedSlots(), ...partial }
 }
 
-function pool(items: Array<{ id: string; title: string; archivedAt?: string | null }>): WearablePool {
+function pool(
+  items: Array<{ id: string; title: string; archivedAt?: string | null }>,
+  unread: WearablePool['unread'] = [],
+): WearablePool {
   const byId = new Map(items.map((i) => [i.id, { ...i, types: ['top'], origin: 'character' }]))
   return {
     characterId: CHAR,
     byId,
+    unread,
     get: (id: string) => byId.get(id),
   } as unknown as WearablePool
 }
@@ -89,6 +93,7 @@ describe('rollbackWardrobe', () => {
       restoredIndex: 0,
       slots: slots({ top: ['dress'] }),
       skipped: [],
+      unverified: [],
     })
     expect(repos.wardrobeWear.commitEquippedOutfit).toHaveBeenCalledTimes(1)
     expect(repos.wardrobeWear.commitEquippedOutfit).toHaveBeenCalledWith({
@@ -151,6 +156,33 @@ describe('rollbackWardrobe', () => {
         { itemId: 'gone', title: null, reason: 'missing' },
       ],
     })
+  })
+
+  // Everything not found was called missing and left off, though it might hang
+  // in the tier that could not be read (5.1, L021).
+  it.each([
+    ['a tier could not be listed', { tier: 'project' as const, ownerId: 'manor', error: 'locked' }],
+    ['a store could not be read', { mountPointId: 'mp-project', error: 'disk on fire' }],
+  ])('puts back what it cannot find while %s, and does not call it missing', async (_what, unread) => {
+    const earlier = slots({ top: ['dress', 'coat'], accessories: ['livery'] })
+    const repos = makeRepos([row(0, earlier), row(1, slots({}), true)])
+    const outcome = await rollbackWardrobe(repos as never, {
+      chatId: CHAT,
+      pool: pool([{ id: 'dress', title: 'Green Dress' }, { id: 'coat', title: 'Greatcoat', archivedAt: '2026-10-01T00:00:00.000Z' }], [unread]),
+      index: 0,
+      context: CONTEXT,
+      source: 'ui',
+    })
+    expect(outcome).toMatchObject({
+      ok: true,
+      slots: slots({ top: ['dress'], accessories: ['livery'] }),
+      // What was found archived is known to be archived.
+      skipped: [{ itemId: 'coat', title: 'Greatcoat', reason: 'archived' }],
+      unverified: ['livery'],
+    })
+    expect(repos.wardrobeWear.commitEquippedOutfit).toHaveBeenCalledWith(
+      expect.objectContaining({ nextSlots: slots({ top: ['dress'], accessories: ['livery'] }) }),
+    )
   })
 
   it('keeps an archived item that is currently worn in the same slot', async () => {

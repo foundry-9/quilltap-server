@@ -23,6 +23,7 @@ import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { loadWearablePool, type WearablePool } from '@/lib/wardrobe/pool';
+import { noMounts } from '@/lib/mount-index/unread-tier';
 import { findInPool, resolveWearable, wardrobeItemNotFoundMessage } from '@/lib/wardrobe/wear-ops';
 import type { WardrobeItemWithOrigin } from '@/lib/wardrobe/wardrobe-container';
 import { isApplicableWardrobeEffect, type ResolvedEffect } from './custom-tools';
@@ -95,7 +96,7 @@ export async function resolveBenchWardrobe(
   let pool: WearablePool;
   try {
     // No project mounts and no chat: the lens has no project tier.
-    pool = await loadWearablePool(repos, characterId, [], { operator: true });
+    pool = await loadWearablePool(repos, characterId, noMounts(), { operator: true });
   } catch (error) {
     logger.warn('Workbench preview: wardrobe resolution skipped — the wardrobe could not be read', {
       context: CONTEXT,

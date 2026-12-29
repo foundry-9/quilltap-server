@@ -23,6 +23,7 @@ import { isUnreadableError } from '@/lib/database/repository-errors';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveTieredMountPool, type MountTier } from '@/lib/mount-index/tiered-mount-pool';
+import { unreadTierName } from '@/lib/mount-index/unread-tier';
 import { listToolsFolderFiles, orderedMounts } from './custom-tools';
 import { parsePresetFromPath } from './tool-presets';
 import { compareTitles } from '@/lib/utils/title-sort';
@@ -51,8 +52,11 @@ export interface ToolPresetPool {
   presets: ToolPreset[];
   /** Every enabled store on the walk, nearest first — the save destinations. */
   stores: ToolPresetStore[];
-  /** Stores whose `Tools/` folder could not be listed. Their presets are missing, not absent. */
-  unread: Array<ToolPresetStore & { reason: string }>;
+  /**
+   * Where presets may be missing: a store whose `Tools/` folder could not be
+   * listed, or a tier whose stores could not be (no `mountPointId`).
+   */
+  unread: Array<Omit<ToolPresetStore, 'mountPointId'> & { mountPointId: string | null; reason: string }>;
 }
 
 /** Whose walk, and for which tool. */
@@ -85,7 +89,12 @@ export async function resolveToolPresetPool(ctx: ToolPresetPoolContext): Promise
   const repos = getRepositories();
   const byName = new Map<string, ToolPreset>();
   const stores: ToolPresetStore[] = [];
-  const unread: ToolPresetPool['unread'] = [];
+  const unread: ToolPresetPool['unread'] = pool.unread.map((source) => ({
+    tier: source.tier === 'general' ? 'global' : source.tier,
+    mountPointId: null,
+    mountName: unreadTierName(source),
+    reason: source.error,
+  }));
 
   for (const { tier, mountPointId } of orderedMounts(pool)) {
     let mount: Awaited<ReturnType<typeof repos.docMountPoints.findById>>;

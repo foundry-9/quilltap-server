@@ -57,6 +57,7 @@ import { chooseLLMOutfit } from '@/lib/memory/cheap-llm-tasks/outfit-selection';
 import { resolveWardrobeInstructions } from '@/lib/wardrobe/wardrobe-instructions';
 import { resolveEquippedOutfitForCharacter } from '@/lib/wardrobe/resolve-equipped';
 import { createSharedTierLoader, loadWearablePool, type WearablePool } from '@/lib/wardrobe/pool';
+import { noMounts, type TierMounts } from '@/lib/mount-index/unread-tier';
 import { buildDefaultOutfitWithCredit } from '@/lib/wardrobe/default-outfit';
 import { filterByPronounGuidance } from '@/lib/wardrobe/pronoun-guidance';
 import { loadRecentOpenings } from '@/lib/wardrobe/recent-openings';
@@ -79,7 +80,7 @@ export interface OutfitSelectionContext {
    * Required rather than optional so a future call site that forgets it fails
    * to compile instead of silently dressing characters from one tier.
    */
-  projectMountPointIds: string[];
+  projectTier: TierMounts;
   scenarioText?: string | null;
   cheapLLMConfig?: CheapLLMConfig;
   /**
@@ -187,19 +188,19 @@ export async function applyOutfitSelections(
   repos: Repos,
   context?: OutfitSelectionContext,
 ): Promise<void> {
-  const projectMountPointIds = context?.projectMountPointIds ?? [];
+  const projectTier = context?.projectTier ?? noMounts();
 
   // The project + General tiers are the same for every character in this
   // batch: read them at most once, lazily — a batch of `manual`/`none`
   // selections never pays for a wardrobe read at all. Each character's pool
   // adds their own vault and their own groups, memoised so a character whose
   // `llm_choose` falls back to defaults doesn't re-read anything.
-  const sharedTiers = createSharedTierLoader(repos, projectMountPointIds);
+  const sharedTiers = createSharedTierLoader(repos, projectTier);
   const poolByCharacter = new Map<string, Promise<WearablePool>>();
   const getPool = (characterId: string): Promise<WearablePool> => {
     let pending = poolByCharacter.get(characterId);
     if (!pending) {
-      pending = loadWearablePool(repos, characterId, projectMountPointIds, {
+      pending = loadWearablePool(repos, characterId, projectTier, {
         sharedTiers: sharedTiers(),
       });
       poolByCharacter.set(characterId, pending);
@@ -359,7 +360,7 @@ export async function applyOutfitSelections(
                 const dressingInstructions = await resolveWardrobeInstructions({
                   characterMountPointId: character.characterDocumentMountPointId ?? null,
                   groupMountPointIds: pool.tiers.groupMountPointIds,
-                  projectMountPointIds,
+                  projectMountPointIds: pool.tiers.projectMountPointIds,
                 }).catch(() => null);
                 if (dressingInstructions) {
                   logger.debug('[applyOutfitSelections] Dressing instructions in play', {

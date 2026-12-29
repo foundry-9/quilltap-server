@@ -177,7 +177,7 @@ beforeEach(() => {
   aesthetic.resolveAesthetic.mockResolvedValue(null)
   aesthetic.resolveDepictionGuidelines.mockResolvedValue([])
   aesthetic.getProjectOfficialMountPointId.mockResolvedValue(null)
-  jest.requireMock('@/lib/mount-index/tiered-mount-pool').resolveProjectMountPointIdsForChat.mockResolvedValue([])
+  jest.requireMock('@/lib/mount-index/tiered-mount-pool').resolveProjectMountPointIdsForChat.mockResolvedValue({ mountPointIds: [], unread: [] })
   const tasks = jest.requireMock('@/lib/memory/cheap-llm-tasks')
   tasks.craftImagePrompt.mockResolvedValue({ success: false, error: 'down' })
   tasks.extractRoomConversation.mockReturnValue([])

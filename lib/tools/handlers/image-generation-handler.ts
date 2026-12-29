@@ -608,17 +608,21 @@ const PERSON_PLACEHOLDERS = new Set(['me', 'i', 'char', 'user']);
  * Atlas term and no character rewritten to the entry's canonical name, and
  * the things the prompt names that have a graphic prompt. The view is the
  * chat's cast view, or General without a chat. Never throws — a failure is no
- * reference, and the prompt is left as it was.
+ * reference, the prompt is left as it was, and `unread` says that the prompt
+ * may name a thing all the same.
  */
 async function resolvePromptAtlas(
   prompt: string,
   chatId?: string,
-): Promise<{ prompt: string; knownThings: KnownThing[] }> {
+): Promise<{ prompt: string; knownThings: KnownThing[]; unread: boolean }> {
   try {
     const repos = getRepositories();
-    const chat = chatId ? await repos.chats.findById(chatId) : null;
+    const chat = chatId
+      ? await readGuidance('the notes on the things the prompt names', () => repos.chats.findById(chatId), { chatId })
+      : null;
     const view = await loadImageAtlasView(repos, { chat, projectId: chat?.projectId ?? null, path: 'generate-image' });
-    if (view.entries.length === 0) return { prompt, knownThings: [] };
+    const unread = view.unread.length > 0;
+    if (view.entries.length === 0) return { prompt, knownThings: [], unread };
     const workspace = await repos.characters.findAll();
     const people = workspace.map(c => ({ name: c.name, aliases: c.aliases ?? [] }));
     // A picture is the room's: every seat's outward names are people's too.
@@ -647,13 +651,13 @@ async function resolvePromptAtlas(
         things: knownThings.map(t => t.name),
       });
     }
-    return { prompt: rewritten.names.length > 0 ? rewritten.prompt : prompt, knownThings };
+    return { prompt: rewritten.names.length > 0 ? rewritten.prompt : prompt, knownThings, unread };
   } catch (error) {
     logger.warn('[Image Generation] Could not read the Atlas for the prompt; continuing without it', {
       chatId,
       error: getErrorMessage(error),
     });
-    return { prompt, knownThings: [] };
+    return { prompt, knownThings: [], unread: true };
   }
 }
 
@@ -682,7 +686,13 @@ async function expandPromptWithDescriptions(
 
     // Parse and resolve placeholders
     const rawPlaceholders = parsePlaceholders(workingPrompt);
-    if (rawPlaceholders.length === 0 && knownThings.length === 0) {
+    // A prompt that names nothing goes out as typed. While the Atlas is unread
+    // nobody knows whether it does, so it goes to the crafter, which has the
+    // style notes a prompt that names a thing is owed.
+    if (atlas.unread) {
+      logger.debug('[Image Generation] The Atlas could not be read whole; the prompt goes to the crafter', { chatId });
+    }
+    if (rawPlaceholders.length === 0 && knownThings.length === 0 && !atlas.unread) {
       return {
         expandedPrompt: originalPrompt,
         wasExpanded: false,
@@ -1135,7 +1145,7 @@ async function resolveAppearances(
         // contain composite items; resolveEquippedOutfitForCharacter expands
         // composites and returns per-slot leaf items.
         const repos = getRepositories();
-        const projectMountPointIds = await resolveProjectMountPointIdsForChat(context.chatId);
+        const projectTier = await resolveProjectMountPointIdsForChat(context.chatId);
         const appearanceInputs: AppearanceResolutionInput[] = [];
         for (const p of resolvedPlaceholders.filter(p => p.entityId && p.descriptions?.length)) {
           let equippedWardrobeItems: Array<{ slot: string; title: string; description?: string | null; imagePrompt?: string | null }> | undefined;
@@ -1145,7 +1155,7 @@ async function resolveAppearances(
                 repos,
                 context.chatId,
                 p.entityId,
-                projectMountPointIds,
+                projectTier,
               );
             } catch (err) {
               logger.warn('[Image Generation] Failed to load equipped wardrobe items for character', {

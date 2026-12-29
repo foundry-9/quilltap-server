@@ -73,6 +73,7 @@ export async function executeWardrobeRollbackTool(
       current_state: currentState,
       coverage_summary: buildWardrobeCoverageSummaryFromState(pool, currentState),
       skipped: outcome.skipped.map((item) => ({ item_id: item.itemId, title: item.title, reason: item.reason })),
+      ...(outcome.unverified.length > 0 ? { unverified_item_ids: outcome.unverified } : {}),
     };
   } catch (error) {
     const message = publicErrorMessage(error);
@@ -98,6 +99,12 @@ export function formatWardrobeRollbackResults(output: WardrobeRollbackToolOutput
       item.reason === 'archived'
         ? `${name} could not be put back on: it has been archived.`
         : `${name} could not be put back on: it no longer exists.`,
+    );
+  }
+  const unverified = output.unverified_item_ids ?? [];
+  if (unverified.length > 0) {
+    lines.push(
+      `Part of the wardrobe could not be read just now. Put back on without being looked up, and so missing from the description below: ${unverified.join(', ')}.`,
     );
   }
   if (output.current_state) {

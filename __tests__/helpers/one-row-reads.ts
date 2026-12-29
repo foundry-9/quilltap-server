@@ -14,7 +14,8 @@ import ts from 'typescript'
 import { mayAnswerNull, nodesWhere, repositoryMethodCalled } from './repository-calls'
 import { REPO_ROOT } from './source-tree'
 
-const DOORS = new Set(['readEach', 'readOr'])
+/** `readForTier` (lib/mount-index/unread-tier.ts) names the tier in `unread` and answers undefined. */
+const DOORS = new Set(['readEach', 'readOr', 'readForTier'])
 
 /** Reads that answer what is stored without asking a schema: they fail when the database does, never for one row. */
 const NOT_VALIDATED = new Set([

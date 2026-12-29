@@ -216,6 +216,7 @@ async function searchScriptorium(
       groupMountPointIds: [],
       projectMountPointIds: [],
       globalMountPointId: null,
+      unread: [],
     }
     let ownsCharacter = false
     // Operator surface: the whole library is in scope (no character/project

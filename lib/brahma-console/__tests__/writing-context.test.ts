@@ -81,7 +81,7 @@ beforeEach(() => {
     }
     return null
   })
-  jest.mocked(resolveProjectMountPointIds).mockResolvedValue([PROJECT_STORE, VAULT_VIV])
+  jest.mocked(resolveProjectMountPointIds).mockResolvedValue({ mountPointIds: [PROJECT_STORE, VAULT_VIV], unread: [] })
 })
 
 describe('resolveConsoleContext', () => {

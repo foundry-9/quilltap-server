@@ -65,11 +65,13 @@ function ownPool(items: WardrobeItem[]) {
 
 const emptySlots = (): EquippedSlots => ({ top: [], bottom: [], footwear: [], accessories: [], hair: [] })
 
+const NO_PROJECT = { mountPointIds: [], unread: [] }
+
 describe('describeEquippedOutfitTitleOnly', () => {
   it('leaves clothing unspecified for a character with no wardrobe and nothing worn', async () => {
     jest.mocked(loadWearablePool).mockResolvedValue(ownPool([]))
 
-    const text = await describeEquippedOutfitTitleOnly(repos, CHAR_ID, emptySlots(), [])
+    const text = await describeEquippedOutfitTitleOnly(repos, CHAR_ID, emptySlots(), NO_PROJECT)
 
     expect(text).toBe('')
     expect(text).not.toMatch(/naked/)
@@ -78,7 +80,7 @@ describe('describeEquippedOutfitTitleOnly', () => {
   it('still says naked when a character with a wardrobe has been undressed', async () => {
     jest.mocked(loadWearablePool).mockResolvedValue(ownPool([makeItem('shirt', 'Linen shirt', ['top'])]))
 
-    const text = await describeEquippedOutfitTitleOnly(repos, CHAR_ID, emptySlots(), [])
+    const text = await describeEquippedOutfitTitleOnly(repos, CHAR_ID, emptySlots(), NO_PROJECT)
 
     expect(text).toMatch(/completely naked and unadorned/)
   })
@@ -86,7 +88,7 @@ describe('describeEquippedOutfitTitleOnly', () => {
   it('describes what is worn', async () => {
     jest.mocked(loadWearablePool).mockResolvedValue(ownPool([makeItem('shirt', 'Linen shirt', ['top'])]))
 
-    const text = await describeEquippedOutfitTitleOnly(repos, CHAR_ID, { ...emptySlots(), top: ['shirt'] }, [])
+    const text = await describeEquippedOutfitTitleOnly(repos, CHAR_ID, { ...emptySlots(), top: ['shirt'] }, NO_PROJECT)
 
     expect(text).toMatch(/Linen shirt/)
     expect(text).not.toMatch(/completely naked/)

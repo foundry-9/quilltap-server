@@ -369,7 +369,7 @@ export async function prepareScenePicture(input: ScenePictureInput): Promise<Sce
   // expanded via resolveEquippedOutfitForCharacter before flattening for
   // the appearance-resolution input.
   const appearanceInputs: AppearanceResolutionInput[] = [];
-  const projectMountPointIds = await resolveProjectMountPointIds(chat.projectId);
+  const projectTier = await resolveProjectMountPointIds(chat.projectId);
   for (const figure of figures) {
     // The outfit is the real character's (mechanics); the body is the room's view.
     let equippedWardrobeItems: Array<{ slot: string; title: string; description?: string | null; imagePrompt?: string | null }> | undefined;
@@ -378,7 +378,7 @@ export async function prepareScenePicture(input: ScenePictureInput): Promise<Sce
         repos,
         chatId,
         figure.characterId,
-        projectMountPointIds,
+        projectTier,
       );
     } catch (err) {
       logger.warn('[ScenePicture] Failed to load equipped wardrobe items for character', {

@@ -203,12 +203,14 @@ describe('wardrobe transfer route', () => {
       mountPointId: `${kind}-mount-${id}`,
     }))
     ;(ensureFolderPath as jest.Mock).mockResolvedValue('folder-1')
-    ;(resolveGroupMountsForCharacter as jest.Mock).mockResolvedValue([])
+    ;(resolveGroupMountsForCharacter as jest.Mock).mockResolvedValue({ groups: [], unread: [] })
     // The project tier: official store first, then any linked stores.
     ;(resolveProjectMountPointIds as jest.Mock).mockImplementation(async (id: string) => {
       const project = projects[id]
-      if (!project) return []
-      return [...(project.officialMountPointId ? [project.officialMountPointId] : []), ...(project.linked ?? [])]
+      const mountPointIds = project
+        ? [...(project.officialMountPointId ? [project.officialMountPointId] : []), ...(project.linked ?? [])]
+        : []
+      return { mountPointIds, unread: [] }
     })
     ;(resolveWardrobeMount as jest.Mock).mockImplementation(async (characterId: string) => {
       const character = characters[characterId]
@@ -489,10 +491,13 @@ describe('wardrobe transfer route', () => {
     }
 
     function wireGroups() {
-      ;(resolveGroupMountsForCharacter as jest.Mock).mockResolvedValue([
-        { group: { id: 'group-1', name: 'Main Cast' }, mountPointIds: ['group-mount-1'] },
-        { group: { id: 'group-2', name: 'Understudies' }, mountPointIds: ['group-mount-2'] },
-      ])
+      ;(resolveGroupMountsForCharacter as jest.Mock).mockResolvedValue({
+        groups: [
+          { group: { id: 'group-1', name: 'Main Cast' }, mountPointIds: ['group-mount-1'] },
+          { group: { id: 'group-2', name: 'Understudies' }, mountPointIds: ['group-mount-2'] },
+        ],
+        unread: [],
+      })
     }
 
     it('the vault wins over every shared tier', async () => {

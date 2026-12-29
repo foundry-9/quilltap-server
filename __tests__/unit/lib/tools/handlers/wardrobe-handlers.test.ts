@@ -120,8 +120,8 @@ describe('wardrobe tool handlers', () => {
     ownItems = []
     sharedByMount = {}
 
-    tieredMountPool.resolveGroupMountsForCharacter.mockResolvedValue([])
-    tieredMountPool.resolveProjectMountPointIds.mockResolvedValue([])
+    tieredMountPool.resolveGroupMountsForCharacter.mockResolvedValue({ groups: [], unread: [] })
+    tieredMountPool.resolveProjectMountPointIds.mockResolvedValue({ mountPointIds: [], unread: [] })
     getGeneralMountPointId.mockResolvedValue(GENERAL_MOUNT)
     mockMaybeQueueImage.mockResolvedValue(undefined)
     mockNotify.mockResolvedValue(undefined)
@@ -195,9 +195,10 @@ describe('wardrobe tool handlers', () => {
       // The whole point of the group tier: a garment hanging in a group's
       // `Wardrobe/` folder is wearable by every member without any of them
       // owning it.
-      tieredMountPool.resolveGroupMountsForCharacter.mockResolvedValueOnce([
-        { group: { id: 'grp-1', name: 'The Household' }, mountPointIds: ['grp-mount'] },
-      ])
+      tieredMountPool.resolveGroupMountsForCharacter.mockResolvedValueOnce({
+        groups: [{ group: { id: 'grp-1', name: 'The Household' }, mountPointIds: ['grp-mount'] }],
+        unread: [],
+      })
       sharedByMount['grp-mount'] = [makeWardrobeItem({ id: 'grp-item', title: 'House Livery', characterId: null })]
 
       const result = await executeWardrobeListTool({}, context)

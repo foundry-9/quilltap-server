@@ -91,6 +91,7 @@ describe('executeSearchScriptoriumTool — Scenario Builder mount pool', () => {
     groupMountPointIds: ['group-mp-1'],
     projectMountPointIds: ['project-mp-1'],
     globalMountPointId: 'global-mp',
+    unread: [],
   }
 
   it('searches documents over flattenTierPool(pool, { includeParticipants: true }) and never resolves a pool', async () => {

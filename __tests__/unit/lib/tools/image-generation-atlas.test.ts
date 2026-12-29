@@ -45,7 +45,7 @@ jest.mock('@/lib/image-gen/aesthetic', () => ({
   getProjectOfficialMountPointId: jest.fn(async () => null),
 }))
 jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
-  resolveProjectMountPointIdsForChat: jest.fn(async () => []),
+  resolveProjectMountPointIdsForChat: jest.fn(async () => ({ mountPointIds: [], unread: [] })),
 }))
 jest.mock('@/lib/memory/cheap-llm-tasks', () => ({ craftImagePrompt: jest.fn() }))
 jest.mock('@/lib/file-storage/lantern-store-bridge', () => ({
@@ -106,6 +106,7 @@ const entry = (name: string, aliases: string[], graphicPrompt: string) =>
 const VIEW = {
   entries: [entry('Convertible', ['lander', 'car'], "A 1930's roadster, silver."), entry('Lighthouse', [], 'A white tower.')],
   shadowedCount: 0,
+  unread: [],
 }
 
 function wire() {
@@ -147,6 +148,17 @@ it('sends a prompt that names nothing unchanged, and runs no crafter', async () 
   await executeImageGenerationTool({ prompt: 'a bowl of fruit' }, { userId: USER, profileId: HOUSE.id })
   expect(craftImagePrompt).not.toHaveBeenCalled()
   expect(sentPrompt(painter)).toBe('a bowl of fruit')
+})
+
+it('gives a prompt to the crafter, with the style notes, while the Atlas cannot be read', async () => {
+  // It may name a thing, and one that names a thing is never painted as typed.
+  const painter = wire()
+  ;(loadImageAtlasView as jest.Mock).mockResolvedValue({ entries: [], shadowedCount: 0, unread: [{ tier: 'general', ownerId: null, error: 'locked' }] })
+  ;(resolveAesthetic as jest.Mock).mockResolvedValue('Woodcut.')
+  ;(craftImagePrompt as jest.Mock).mockResolvedValue({ success: true, result: 'CRAFTED' })
+  await executeImageGenerationTool({ prompt: 'the convertible at dusk' }, { userId: USER, profileId: HOUSE.id })
+  expect((craftImagePrompt as jest.Mock).mock.calls[0][0]).toMatchObject({ sceneAesthetic: 'Woodcut.' })
+  expect(sentPrompt(painter)).toBe('CRAFTED')
 })
 
 it('turns {{Convertible}} into the name and, with the crafter failing, appends the look', async () => {

@@ -98,6 +98,7 @@ function emptyPool(overrides: Partial<TieredMountPool> = {}): TieredMountPool {
     groupMountPointIds: [],
     projectMountPointIds: [],
     globalMountPointId: null,
+    unread: [],
     ...overrides,
   };
 }

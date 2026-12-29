@@ -270,7 +270,7 @@ export function createWardrobeCollectionHandlers<
       projectId: search.get('projectId'),
       chatId: search.get('chatId'),
     });
-    const pool = await loadWearablePool(ctx.repos, characterId, project.mountPointIds, {
+    const pool = await loadWearablePool(ctx.repos, characterId, project, {
       ownOrigin: location.origin,
       projectOrigin: project.origin,
     });
@@ -316,7 +316,7 @@ export function createWardrobeCollectionHandlers<
     let stored: WardrobeItem;
     try {
       const lookup = (body.componentItemIds?.length ?? 0) > 0
-        ? await componentLookupFor(ctx.repos, location)
+        ? await componentLookupFor(ctx.repos, location, body.componentItemIds ?? [])
         : undefined;
       stored = await createItem(location, body, { lookup });
     } catch (error) {
@@ -441,7 +441,7 @@ export function createWardrobeCollectionHandlers<
       let stored: WardrobeItem;
       try {
         const lookup = (body.componentItemIds?.length ?? 0) > 0
-          ? await componentLookupFor(ctx.repos, location)
+          ? await componentLookupFor(ctx.repos, location, body.componentItemIds ?? [])
           : undefined;
         stored = await createItem(location, body, { lookup });
       } catch (error) {
@@ -524,9 +524,10 @@ export function createWardrobeItemHandlers<P extends Params & { itemId: string }
     let item: WardrobeItem | null;
     try {
       // Only a composite whose composition is being edited needs its parts.
-      const composite = (fields.componentItemIds ?? current.componentItemIds).length > 0;
+      const parts = fields.componentItemIds ?? current.componentItemIds;
+      const composite = parts.length > 0;
       const touchesComposition = fields.componentItemIds !== undefined || fields.types !== undefined;
-      const lookup = composite && touchesComposition ? await componentLookupFor(ctx.repos, location) : undefined;
+      const lookup = composite && touchesComposition ? await componentLookupFor(ctx.repos, location, parts) : undefined;
       item = await updateItem(location, current, { ...fields, archived }, { lookup });
     } catch (error) {
       return errorResponse(error);

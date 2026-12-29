@@ -50,7 +50,8 @@ import {
 } from '@/lib/wardrobe/folders';
 import type { WardrobeLocation } from '@/lib/wardrobe/location';
 import { moveItemsToFolderIn, type ItemFolderKind } from '@/lib/mount-index/item-folder-location';
-import { loadWearablePool } from '@/lib/wardrobe/pool';
+import { loadWearablePool, type WearablePool } from '@/lib/wardrobe/pool';
+import { noMounts, requireWholeReach, type TierMounts } from '@/lib/mount-index/unread-tier';
 import {
   applyPronounGuidanceChange,
   pronounGuidancePieces,
@@ -63,16 +64,17 @@ export type ComponentLookup = ReadonlyMap<string, WardrobeItem>;
 /**
  * The components a composite at `location` may gather: a character's whole
  * wearable pool (project tier included when the caller knows it), or for a
- * shared tier its own folder plus Quilltap General.
+ * shared tier its own folder plus Quilltap General. Pass the ids the composite
+ * will name: see {@link requireComponentsRead}.
  */
 export async function componentLookupFor(
   repos: RepositoryContainer,
   location: WardrobeLocation,
-  projectMountPointIds: readonly string[] = [],
+  componentItemIds: readonly string[],
+  projectTier: TierMounts = noMounts(),
 ): Promise<ComponentLookup> {
   if (location.characterId) {
-    const pool = await loadWearablePool(repos, location.characterId, projectMountPointIds);
-    return pool.byId;
+    return requireComponentsRead(await loadWearablePool(repos, location.characterId, projectTier), componentItemIds);
   }
   const map = new Map<string, WardrobeItem>();
   if (location.scope !== 'general') {
@@ -81,6 +83,23 @@ export async function componentLookupFor(
   }
   for (const item of await location.readItems(true)) map.set(item.id, item);
   return map;
+}
+
+/**
+ * The pool's items, or an error when a named component is not among them and
+ * part of the reach could not be read. A composite's stored `types` are made
+ * from its components, so one that is unread would cost the outfit its slots.
+ *
+ * @throws ReachUnreadableError
+ */
+export function requireComponentsRead(
+  pool: Pick<WearablePool, 'byId' | 'unread'>,
+  componentItemIds: readonly string[],
+): ComponentLookup {
+  if (componentItemIds.some((id) => !pool.byId.has(id))) {
+    requireWholeReach(pool, 'save the outfit with its pieces');
+  }
+  return pool.byId;
 }
 
 /** Split component ids into the items found and the ids that weren't. */

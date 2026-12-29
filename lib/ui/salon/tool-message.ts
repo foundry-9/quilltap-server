@@ -76,6 +76,11 @@ export function buildWardrobeActionSummary(toolData: ToolResult): { label: strin
       const name = item.title ?? item.item_id ?? 'An item'
       lines.push(`${name} could not be put back on (${item.reason === 'archived' ? 'archived' : 'no longer exists'}).`)
     }
+    const unverified = (result.unverified_item_ids as string[] | undefined) ?? []
+    if (unverified.length > 0) {
+      const what = unverified.length === 1 ? 'One item was' : `${unverified.length} items were`
+      lines.push(`${what} put back on without being found: part of the wardrobe could not be read just now.`)
+    }
     const coverageSummary = result.coverage_summary as string | undefined
     if (coverageSummary) lines.push(coverageSummary)
     return { label: 'Wardrobe', lines }

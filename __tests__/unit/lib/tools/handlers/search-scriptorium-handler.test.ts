@@ -74,7 +74,11 @@ describe('search-scriptorium-handler', () => {
         // The tiered mount pool reads the slim row.
         findByIdRaw: mockFindCharacterById,
       },
-      projects: { canCharacterParticipate: jest.fn().mockResolvedValue(true) },
+      projects: {
+        canCharacterParticipate: jest.fn().mockResolvedValue(true),
+        findByIdRaw: jest.fn().mockResolvedValue(null),
+      },
+      groupCharacterMembers: { findByCharacterId: jest.fn().mockResolvedValue([]) },
       projectDocMountLinks: {
         findByProjectId: mockFindProjectMountLinks,
       },
@@ -801,7 +805,11 @@ describe('search-scriptorium-handler — dated searches', () => {
     jest.clearAllMocks()
     mockGetRepositories.mockReturnValue({
       characters: { findById: mockFindCharacterById, findByIdRaw: mockFindCharacterById },
-      projects: { canCharacterParticipate: jest.fn<() => Promise<boolean>>().mockResolvedValue(true) },
+      projects: {
+        canCharacterParticipate: jest.fn<() => Promise<boolean>>().mockResolvedValue(true),
+        findByIdRaw: jest.fn<() => Promise<null>>().mockResolvedValue(null),
+      },
+      groupCharacterMembers: { findByCharacterId: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([]) },
       projectDocMountLinks: { findByProjectId: mockFindProjectMountLinks },
       memories: { findIdsInEventWindow: mockFindIdsInEventWindow },
       chats: { findByCharacterId: mockFindChatsByCharacterId, findAll: mockFindAllChats, findById: mockFindChatById },

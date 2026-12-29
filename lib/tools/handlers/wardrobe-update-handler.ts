@@ -18,7 +18,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import type { WardrobeUpdateToolInput, WardrobeUpdateToolOutput } from '../wardrobe-update-tool';
 import { validateWardrobeUpdateInput } from '../wardrobe-update-tool';
 import type { WardrobeItem, WardrobeItemType } from '@/lib/schemas/wardrobe.types';
-import { updateItem } from '@/lib/wardrobe/item-mutations';
+import { requireComponentsRead, updateItem } from '@/lib/wardrobe/item-mutations';
 import { resolveWardrobeLocation } from '@/lib/wardrobe/location';
 import { findInPool } from '@/lib/wardrobe/wear-ops';
 import {
@@ -112,8 +112,10 @@ export async function executeWardrobeUpdateTool(
     if (component_item_ids !== undefined) patch.componentItemIds = component_item_ids;
 
     const location = await resolveWardrobeLocation('character', context.characterId, repos);
+    const composes = component_item_ids !== undefined || types !== undefined;
+    const lookup = composes ? requireComponentsRead(pool, component_item_ids ?? item.componentItemIds) : pool.byId;
     const updated = location
-      ? await updateItem(location, item, patch, { lookup: pool.byId })
+      ? await updateItem(location, item, patch, { lookup })
       : null;
     if (!updated) {
       return buildWardrobeReadFailure(`Failed to update wardrobe item "${item.title}"`);

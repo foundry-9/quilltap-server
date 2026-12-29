@@ -44,6 +44,7 @@ function mockWorld(opts: { allowAnyCharacter?: boolean } = {}) {
   jest.mocked(getRepositories).mockReturnValue({
     characters: {
       findById: jest.fn().mockImplementation(async (id: string) => ({ id, characterDocumentMountPointId: null })),
+      findByIdRaw: jest.fn().mockImplementation(async (id: string) => ({ id, characterDocumentMountPointId: null })),
     },
     groupCharacterMembers: { findByCharacterId: jest.fn().mockResolvedValue([]) },
     groups: { findByIdRaw: jest.fn().mockResolvedValue(null) },
@@ -124,8 +125,8 @@ describe('shared wardrobe', () => {
     mockWorld();
     const off = await resolveProjectTierForChat(getRepositories(), 'chat-1', OFF_ROSTER);
     const on = await resolveProjectTierForChat(getRepositories(), 'chat-1', ON_ROSTER);
-    expect(off.mountPointIds).toEqual([]);
-    expect(on.mountPointIds).toEqual([PROJECT_STORE.id]);
+    expect(off).toEqual({ mountPointIds: [], unread: [] });
+    expect(on).toEqual({ mountPointIds: [PROJECT_STORE.id], unread: [] });
   });
 
   it('lets the operator dress any character from the project wardrobe', async () => {

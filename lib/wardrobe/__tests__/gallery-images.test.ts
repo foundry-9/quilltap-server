@@ -78,7 +78,7 @@ describe('listWardrobeGalleryImages', () => {
 
     const result = await listWardrobeGalleryImages(repos, CHAR)
 
-    expect(mockLoadPool).toHaveBeenCalledWith(repos, CHAR, [])
+    expect(mockLoadPool).toHaveBeenCalledWith(repos, CHAR, { mountPointIds: [], unread: [] })
     expect(repos.docMountLinkMeta.findLinksBySubjects).toHaveBeenCalledWith(['i-own', 'i-grp', 'i-gen'])
     expect(result.total).toBe(3)
     expect(result.entries.map((e) => e.fileId)).toEqual(['f-grp', 'f-gen', 'f-own'])

@@ -124,6 +124,6 @@ it('counts General as unread when the setting that names it cannot be read (5.1,
     jest.mocked(getGeneralMountPointId).mockRejectedValueOnce(readError('instance_settings'))
     const pool = await load()
     expect(pool.entries.map((e) => e.knowledge)).toEqual(['agatha'])
-    expect(pool.unread).toEqual([expect.objectContaining({ mountPointId: 'Quilltap General' })])
+    expect(pool.unread).toEqual([expect.objectContaining({ tier: 'general', ownerId: null })])
   }
 })

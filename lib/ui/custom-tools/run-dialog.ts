@@ -139,7 +139,7 @@ export interface ToolPresetPoolResponse {
   presets: Array<PresetStore & { name: string; path: string; shadows: PresetStore[] }>
   /** Every store on the walk, nearest first — where a preset may be filed. */
   stores: PresetStore[]
-  unread: Array<PresetStore & { reason: string }>
+  unread: Array<Omit<PresetStore, 'mountPointId'> & { mountPointId: string | null; reason: string }>
 }
 
 /** One row of the reference panel: a placeholder and what it stands for. */

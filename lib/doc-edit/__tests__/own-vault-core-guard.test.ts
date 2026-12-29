@@ -112,6 +112,7 @@ function mockWorld(opts: { transparency?: boolean } = {}) {
     },
     projects: {
       findById: jest.fn().mockResolvedValue({ id: 'proj-1', officialMountPointId: PROJECT_STORE.id }),
+      findByIdRaw: jest.fn().mockResolvedValue({ id: 'proj-1', officialMountPointId: PROJECT_STORE.id }),
       canCharacterParticipate: jest.fn().mockResolvedValue(true),
     },
     docMountPoints: {

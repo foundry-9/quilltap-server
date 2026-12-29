@@ -264,13 +264,14 @@ export async function handleWardrobeRollback(
 
     logger.info('[Chats v1] Wardrobe rolled back', {
       chatId, characterId, previousIndex: outcome.previousIndex, restoredIndex: outcome.restoredIndex,
-      skipped: outcome.skipped.length, context: 'wardrobe',
+      skipped: outcome.skipped.length, unverified: outcome.unverified.length, context: 'wardrobe',
     });
     return Response.json({
       equippedSlots: outcome.slots,
       previousIndex: outcome.previousIndex,
       restoredIndex: outcome.restoredIndex,
       skipped: outcome.skipped,
+      unverified: outcome.unverified,
     });
   } catch (error) {
     if (error instanceof z.ZodError) {

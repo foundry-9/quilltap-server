@@ -308,8 +308,8 @@ beforeEach(() => {
   );
   mockEnsureFolder.mockResolvedValue(undefined as never);
   mockReadGeneral.mockResolvedValue([] as never);
-  mockGroupMounts.mockResolvedValue([] as never);
-  mockProjectMounts.mockResolvedValue([]);
+  mockGroupMounts.mockResolvedValue({ groups: [], unread: [] });
+  mockProjectMounts.mockResolvedValue({ mountPointIds: [], unread: [] });
   mockLoadPool.mockResolvedValue({ byId: new Map() } as never);
   mockResolveMount.mockResolvedValue({ mountPointId: 'vault-1', scope: 'character', characterId: CHAR_ID });
 
@@ -492,11 +492,15 @@ describe('character collection GET ?shared=true — the merged pool', () => {
 
   beforeEach(() => {
     mockLoadPool.mockImplementation(jest.requireActual('@/lib/wardrobe/pool').loadWearablePool);
-    mockGroupMounts.mockResolvedValue([
-      { group: { id: 'group-1', name: 'The Drones Club' }, mountPointIds: ['gmount-1'] },
-    ] as never);
+    mockGroupMounts.mockResolvedValue({
+      groups: [{ group: { id: 'group-1', name: 'The Drones Club' }, mountPointIds: ['gmount-1'] }],
+      unread: [],
+    });
     // The project tier: the official store first, then every linked store.
-    mockProjectMounts.mockImplementation(async (projectId) => (projectId === PROJECT.id ? ['mount-1', 'linked-1'] : []));
+    mockProjectMounts.mockImplementation(async (projectId) => ({
+      mountPointIds: projectId === PROJECT.id ? ['mount-1', 'linked-1'] : [],
+      unread: [],
+    }));
   });
 
   it('ranks character > group > project > General, each item tagged with its tier and its wear', async () => {
@@ -701,7 +705,7 @@ describe('collection POST — create', () => {
       { id: CHAR_ID },
     );
 
-    expect(mockLoadPool).toHaveBeenCalledWith(expect.anything(), CHAR_ID, []);
+    expect(mockLoadPool).toHaveBeenCalledWith(expect.anything(), CHAR_ID, { mountPointIds: [], unread: [] });
     const stored = mockCreate.mock.calls[0][1] as { types: string[] };
     expect([...stored.types].sort()).toEqual(['footwear', 'top']);
   });

@@ -27,11 +27,12 @@
 import { logger } from '@/lib/logger';
 import { groupMountsFor, groupOriginMap } from '@/lib/mount-index/reach';
 import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool';
+import { noMounts, readForTier, type TierMounts, type UnreadTier } from '@/lib/mount-index/unread-tier';
 import { readInventoryRecords } from '@/lib/inventory/vault-readers';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { InventoryOrigin, InventoryRecord, ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 import { findRecordsAnywhere } from '@/lib/inventory/dependents';
-import { CHAT_PROJECT_UNREAD, generalTierMounts, readTierRow, readTiers, shadowLayers, type TierSpec, type UnreadMount } from '@/lib/mount-index/item-tiers';
+import { generalTierMounts, readTiers, shadowLayers, type TierSpec, type UnreadSource } from '@/lib/mount-index/item-tiers';
 import { GENERAL_INVENTORY_ORIGIN, type InventoryLocation } from '@/lib/inventory/location';
 import { resolveItem, type InventoryRecordWithOrigin } from '@/lib/inventory/resolve';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -41,8 +42,12 @@ export interface InventoryTierMounts {
   projectMountPointIds: string[];
 }
 
-/** A tier mount the pool could not read, and why. Fail-soft readers skip it; the title lint and equip refuse to guess on it. */
-export type UnreadInventoryMount = UnreadMount;
+/**
+ * What the pool could not read, and why: a store, or a tier whose stores could
+ * not be listed. Readers go on without it; the title lint and equip refuse to
+ * guess on it.
+ */
+export type UnreadInventoryMount = UnreadSource;
 
 export interface InventoryPool {
   /** The character whose reach this is; null for a shared tier's pool. */
@@ -50,7 +55,7 @@ export interface InventoryPool {
   tiers: InventoryTierMounts;
   /** Every mount this pool read (or tried to), so an empty pool still says where it looked. */
   consultedMounts: readonly string[];
-  /** Mounts whose records are missing from this pool because the read failed. */
+  /** Where this pool may be missing records because a read failed. */
   unreadMounts: readonly UnreadInventoryMount[];
   /** Every reachable record, archived included, shadowed by precedence. */
   byId: ReadonlyMap<string, InventoryRecordWithOrigin>;
@@ -134,11 +139,12 @@ export function buildInventoryPool(
 
 /** One tier of the pool: its mounts strongest first, each record tagged with its origin. */
 function inventoryTier(
-  mountPointIds: readonly string[],
+  { mountPointIds, unread }: TierMounts,
   originOf: (mountPointId: string) => InventoryOrigin,
 ): TierSpec<InventoryRecordWithOrigin> {
   return {
     mountPointIds,
+    unread,
     read: async (mountPointId) =>
       (await readInventoryRecords(mountPointId)).map((record) => ({ ...record, origin: originOf(mountPointId), mountPointId })),
   };
@@ -197,10 +203,8 @@ async function projectNameOf(
 
 /**
  * Load a character's Inventory pool: own vault, groups, the project tier
- * (from `chatId` or `projectId`) and General. Each tier fails soft. A store, the
- * character's row, the chat's row or the General setting that cannot be read is
- * named in `unreadMounts`; a failed lookup of a group's or a project's stores
- * is not, because the resolvers answer no stores for it.
+ * (from `chatId` or `projectId`) and General. A tier that cannot be read is
+ * in `unreadMounts`.
  */
 export async function loadInventoryPool(
   repos: Pick<RepositoryContainer, 'characters' | 'chats'> & Partial<Pick<RepositoryContainer, 'projects'>>,
@@ -208,27 +212,24 @@ export async function loadInventoryPool(
 ): Promise<InventoryPool> {
   const { characterId } = opts;
   let projectId = opts.projectId ?? null;
-  const unreadRows: UnreadInventoryMount[] = [];
   const { chatId } = opts;
+  const unreadProject: UnreadTier[] = [];
   if (!projectId && chatId) {
-    const chat = await readTierRow('inventory', CHAT_PROJECT_UNREAD, () => repos.chats.findById(chatId));
-    projectId = chat.row?.projectId ?? null;
-    unreadRows.push(...chat.unread);
+    const chat = await readForTier(unreadProject, { tier: 'project', ownerId: null }, () => repos.chats.findById(chatId));
+    projectId = chat?.projectId ?? null;
   }
 
-  // The own tier is keyed by the character's id while its store is not known,
-  // as the Wardrobe's is.
-  const own = await readTierRow('inventory', characterId, () => repos.characters.findByIdRaw(characterId));
-  unreadRows.push(...own.unread);
-  const character = own.row;
+  const unreadOwn: UnreadTier[] = [];
+  const character = await readForTier(unreadOwn, { tier: 'character', ownerId: characterId }, () =>
+    repos.characters.findByIdRaw(characterId));
   const ownMountPointId = character?.characterDocumentMountPointId ?? null;
-  const [groups, projectMountPointIds, generalTier, projectName] = await Promise.all([
+  const [groups, projectTier, generalTier, projectName] = await Promise.all([
     groupMountsFor(characterId),
     resolveProjectMountPointIds(projectId),
-    generalTierMounts('inventory'),
+    generalTierMounts(),
     projectNameOf(repos, projectId),
   ]);
-  const groupOriginByMount: Map<string, InventoryOrigin> = groupOriginMap(groups);
+  const groupOriginByMount: Map<string, InventoryOrigin> = groupOriginMap(groups.groups);
   const ownOrigin: InventoryOrigin = { scope: 'character', id: characterId, name: character?.name ?? '' };
   const projectOrigin: InventoryOrigin = { scope: 'project', id: projectId, name: projectName };
 
@@ -241,19 +242,31 @@ export async function loadInventoryPool(
     mountPointId: ownMountPointId ?? undefined,
   }));
   const read = await readTiers('inventory', [
-    inventoryTier(!ownPreread && ownMountPointId ? [ownMountPointId] : [], () => ownOrigin),
-    inventoryTier(Array.from(groupOriginByMount.keys()), (mp) => groupOriginByMount.get(mp) as InventoryOrigin),
-    inventoryTier(projectMountPointIds.filter((mp) => mp !== ownMountPointId), () => projectOrigin),
-    inventoryTier(generalTier.mountPointIds, () => GENERAL_INVENTORY_ORIGIN),
+    inventoryTier(
+      ownPreread ? noMounts() : { mountPointIds: ownMountPointId ? [ownMountPointId] : [], unread: unreadOwn },
+      () => ownOrigin,
+    ),
+    inventoryTier(
+      { mountPointIds: Array.from(groupOriginByMount.keys()), unread: groups.unread },
+      (mp) => groupOriginByMount.get(mp) as InventoryOrigin,
+    ),
+    inventoryTier(
+      {
+        mountPointIds: projectTier.mountPointIds.filter((mp) => mp !== ownMountPointId),
+        unread: [...unreadProject, ...projectTier.unread],
+      },
+      () => projectOrigin,
+    ),
+    inventoryTier(generalTier, () => GENERAL_INVENTORY_ORIGIN),
   ]);
   const [readOwn, group, project, general] = read.layers;
   const ownRecords: InventoryRecordWithOrigin[] = ownPreread ?? readOwn;
-  const unread = [...unreadRows, ...read.unread, ...generalTier.unread];
+  const { unread } = read;
   const consulted = ownPreread && ownMountPointId ? [ownMountPointId, ...read.consulted] : read.consulted;
   const layers = { own: ownRecords, group, project, general };
   const pool = buildInventoryPool(
     characterId,
-    { groupMountPointIds: Array.from(groupOriginByMount.keys()), projectMountPointIds },
+    { groupMountPointIds: Array.from(groupOriginByMount.keys()), projectMountPointIds: projectTier.mountPointIds },
     layers,
     await fetchExternalParents([ownRecords, group, project, general]),
     unread,
@@ -294,12 +307,12 @@ export async function loadPoolForLocation(
     origin: location.origin,
     mountPointId: location.mountPointId,
   }));
-  const generalTier = location.scope === 'general' ? { mountPointIds: [], unread: [] } : await generalTierMounts('inventory');
+  const generalTier = location.scope === 'general' ? noMounts() : await generalTierMounts();
   const read = await readTiers('inventory', [
-    inventoryTier(generalTier.mountPointIds, () => GENERAL_INVENTORY_ORIGIN),
+    inventoryTier(generalTier, () => GENERAL_INVENTORY_ORIGIN),
   ]);
   const [general] = read.layers;
-  const unread = [...read.unread, ...generalTier.unread];
+  const { unread } = read;
   const consulted = [location.mountPointId, ...read.consulted];
   const empty: InventoryRecordWithOrigin[] = [];
   return buildInventoryPool(

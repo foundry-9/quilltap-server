@@ -21,7 +21,7 @@ import { logger } from '@/lib/logger';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { groupMountsFor, groupOriginMap } from '@/lib/mount-index/reach';
 import { resolveTieredMountPool } from '@/lib/mount-index/tiered-mount-pool';
-import { readTiers, type TierSpec, type UnreadMount } from '@/lib/mount-index/item-tiers';
+import { readTiers, type TierSpec, type UnreadSource } from '@/lib/mount-index/item-tiers';
 import { scanDisguiseFolder } from '@/lib/disguises/vault-readers';
 import { GENERAL_DISGUISE_ORIGIN, type DisguiseLocation } from '@/lib/disguises/location';
 import { DISGUISES_FOLDER, type DisguiseOrigin, type DisguiseRecord, type DisguiseWithOrigin } from '@/lib/schemas/disguise.types';
@@ -34,8 +34,8 @@ export type PooledDisguise = DisguiseRecord & { origin: DisguiseOrigin; mountPoi
 export interface DisguisePool {
   /** Live disguises in tier order (own, groups, project, General); within a tier, strongest store first. Never shadowed. */
   disguises: readonly PooledDisguise[];
-  /** Stores whose disguises are missing because the read failed (a `warn` in the log). */
-  unread: readonly UnreadMount[];
+  /** What may be missing because a read failed (a `warn` in the log): a store's disguises, or a tier whose stores could not be listed. */
+  unread: readonly UnreadSource[];
 }
 
 /** One tier: its stores strongest first, each record tagged with its shelf and file. */
@@ -96,7 +96,7 @@ async function projectOrigin(
 /**
  * Load the disguises one character can be given: their own vault, their
  * groups' stores, the project's stores and General, archived dropped, not
- * shadowed. Each store fails soft.
+ * shadowed. What could not be read is in `unread`.
  */
 export async function loadDisguisePool(
   characterId: string,
@@ -110,7 +110,7 @@ export async function loadDisguisePool(
     characterOrigin(repos, characterId),
     projectOrigin(repos, projectId),
   ]);
-  const groupOrigins = groupOriginMap(groups);
+  const groupOrigins = groupOriginMap(groups.groups);
   const read = await readTiers('disguises', [
     disguiseTier(tiers.characterMountPointId ? [tiers.characterMountPointId] : [], () => ownTag),
     disguiseTier(tiers.groupMountPointIds, (mp) => groupOrigins.get(mp) ?? { scope: 'group', id: null, name: 'Group' }),
@@ -119,6 +119,7 @@ export async function loadDisguisePool(
   ]);
   const disguises = read.layers.flat().filter((disguise) => !disguise.archivedAt);
   const [own, group, project, general] = read.layers;
+  const unread = [...tiers.unread, ...read.unread];
   logger.debug('[DisguisePool] Loaded disguise pool', {
     characterId,
     projectId,
@@ -133,11 +134,11 @@ export async function loadDisguisePool(
     projectCount: project.length,
     generalCount: general.length,
     kept: disguises.length,
-    unread: read.unread.length,
+    unread: unread.length,
     op: 'pool',
     context: 'disguises',
   });
-  return { disguises, unread: read.unread };
+  return { disguises, unread };
 }
 
 /** Tag a shelf's record for the wire. */

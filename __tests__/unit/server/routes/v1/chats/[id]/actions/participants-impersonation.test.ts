@@ -55,7 +55,7 @@ jest.mock('@/lib/llm/cheap-llm', () => ({
 }))
 
 jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
-  resolveProjectMountPointIds: jest.fn(async () => []),
+  resolveProjectMountPointIds: jest.fn(async () => ({ mountPointIds: [], unread: [] })),
 }))
 
 jest.mock('@/lib/wardrobe/avatar-generation', () => ({

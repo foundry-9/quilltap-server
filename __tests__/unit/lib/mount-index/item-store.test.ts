@@ -68,7 +68,19 @@ describe('readTiers', () => {
       { mountPointIds: ['slow-broken'], read: slow },
       { mountPointIds: ['broken'], read },
     ])
-    expect(result.unread.map((u) => u.mountPointId)).toEqual(['slow-broken', 'broken'])
+    expect(result.unread).toEqual([
+      { mountPointId: 'slow-broken', error: 'late' },
+      expect.objectContaining({ mountPointId: 'broken' }),
+    ])
+  })
+
+  it('joins what a tier could not list with the mounts it could not read (5.1, S1.P17)', async () => {
+    const project = { tier: 'project' as const, ownerId: 'manor', error: 'locked' }
+    const result = await readTiers('wardrobe', [
+      { mountPointIds: ['broken'], read },
+      { mountPointIds: [], unread: [project], read },
+    ])
+    expect(result.unread).toEqual([expect.objectContaining({ mountPointId: 'broken' }), project])
   })
 })
 

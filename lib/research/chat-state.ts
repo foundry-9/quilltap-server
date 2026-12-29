@@ -26,6 +26,7 @@ import type { ChatMetadata } from '@/lib/schemas/types'
 import { isParticipantPresent, parseStoredSceneState } from '@/lib/schemas/chat.types'
 import { loadSpeakerNames } from '@/lib/chat/speaker-names'
 import { resolveProjectMountPointIds } from '@/lib/mount-index/reach'
+import type { TierMounts } from '@/lib/mount-index/unread-tier'
 import { loadEquippedSet } from '@/lib/inventory/equipped-set'
 import { inventoryDisplayName } from '@/lib/inventory/resolve'
 import { describeEquippedOutfitTitleOnly } from '@/lib/wardrobe/resolve-equipped'
@@ -71,7 +72,7 @@ async function seatBlock(
   chat: ChatMetadata,
   participant: ChatMetadata['participants'][number],
   name: string,
-  projectMountPointIds: string[],
+  projectTier: TierMounts,
   sceneAction: string | undefined,
 ): Promise<string> {
   const repos = getRepositories()
@@ -92,7 +93,7 @@ async function seatBlock(
 
   try {
     const slots = await repos.chats.getEquippedOutfitForCharacter(chat.id, participant.characterId)
-    const worn = slots ? (await describeEquippedOutfitTitleOnly(repos, participant.characterId, slots, projectMountPointIds)).trim() : ''
+    const worn = slots ? (await describeEquippedOutfitTitleOnly(repos, participant.characterId, slots, projectTier)).trim() : ''
     lines.push(`  Wearing (equipped in this chat): ${worn || 'nothing recorded'}`)
   } catch (error) {
     lines.push(`  Wearing: could not be read (${toolFailureText(error, 'lookup_chat_state')})`)
@@ -112,7 +113,7 @@ export async function lookupChatState(
   if ('error' in chat) return { ok: false, error: chat.error }
 
   const names = await loadSpeakerNames(chat)
-  const projectMountPointIds = await resolveProjectMountPointIds(chat.projectId ?? null)
+  const projectTier = await resolveProjectMountPointIds(chat.projectId ?? null)
   const scene = parseStoredSceneState(chat.sceneState)
   const actionByCharacter = new Map((scene?.characters ?? []).map((c) => [c.characterId, c.action ?? '']))
 
@@ -124,7 +125,7 @@ export async function lookupChatState(
     )
   const blocks: string[] = []
   for (const p of seats) {
-    blocks.push(await seatBlock(chat, p, names.get(p.id) ?? 'Unnamed character', projectMountPointIds, actionByCharacter.get(p.characterId)))
+    blocks.push(await seatBlock(chat, p, names.get(p.id) ?? 'Unnamed character', projectTier, actionByCharacter.get(p.characterId)))
   }
 
   const head = [

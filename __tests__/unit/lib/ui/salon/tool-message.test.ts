@@ -45,6 +45,10 @@ describe('buildWardrobeActionSummary', () => {
       'An item could not be put back on (no longer exists).',
       'Wearing boots.',
     ])
+    expect(lines('wardrobe_rollback', { restored_index: 0, unverified_item_ids: ['x-1', 'x-2'] })).toEqual([
+      'Returned to outfit 0.',
+      '2 items were put back on without being found: part of the wardrobe could not be read just now.',
+    ])
     expect(lines('wardrobe_rollback', {})).toBeUndefined()
   })
 

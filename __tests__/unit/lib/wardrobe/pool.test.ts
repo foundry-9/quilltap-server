@@ -134,19 +134,21 @@ beforeEach(() => {
   };
   serveOwn([]);
   serveMounts({});
-  mockGroups.mockResolvedValue([]);
-  mockProjectMounts.mockResolvedValue([]);
+  mockGroups.mockResolvedValue({ groups: [], unread: [] });
+  mockProjectMounts.mockResolvedValue({ mountPointIds: [], unread: [] });
   mockGeneralId.mockResolvedValue(GENERAL_MP);
   mockRoster.mockImplementation(async (projectId: string) => projectId);
 });
 
+const tier = (mountPointIds: string[]) => ({ mountPointIds, unread: [] });
+
 function load(projectMountPointIds?: string[], opts?: Parameters<typeof loadWearablePool>[3]) {
-  return loadWearablePool(repos as never, CHAR_ID, projectMountPointIds, opts);
+  return loadWearablePool(repos as never, CHAR_ID, projectMountPointIds && tier(projectMountPointIds), opts);
 }
 
 describe('loadWearablePool — precedence', () => {
   it('applies precedence character > group > project > general', async () => {
-    mockGroups.mockResolvedValue([{ group: { id: 'G1', name: 'The Guild' }, mountPointIds: ['grp-1'] }]);
+    mockGroups.mockResolvedValue({ groups: [{ group: { id: 'G1', name: 'The Guild' }, mountPointIds: ['grp-1'] }], unread: [] });
     serveMounts({
       [GENERAL_MP]: [item('shared', 'general'), item('g-only', 'general')],
       'grp-1': [item('shared', 'group'), item('grp-only', 'group')],
@@ -167,7 +169,7 @@ describe('loadWearablePool — precedence', () => {
   });
 
   it('tags each item with the tier that won it', async () => {
-    mockGroups.mockResolvedValue([{ group: { id: 'G1', name: 'The Guild' }, mountPointIds: ['grp-1'] }]);
+    mockGroups.mockResolvedValue({ groups: [{ group: { id: 'G1', name: 'The Guild' }, mountPointIds: ['grp-1'] }], unread: [] });
     serveMounts({ [GENERAL_MP]: [item('hat', 'general')], 'grp-1': [item('sash', 'group')] });
     serveOwn([item('coat', 'character')]);
 
@@ -181,7 +183,7 @@ describe('loadWearablePool — precedence', () => {
   });
 
   it('lets the character shadow a group item they hold their own copy of', async () => {
-    mockGroups.mockResolvedValue([{ group: { id: 'G1', name: 'G' }, mountPointIds: ['grp-1'] }]);
+    mockGroups.mockResolvedValue({ groups: [{ group: { id: 'G1', name: 'G' }, mountPointIds: ['grp-1'] }], unread: [] });
     serveMounts({ 'grp-1': [item('livery', 'group')] });
     serveOwn([item('livery', 'character', { characterId: CHAR_ID })]);
 
@@ -191,7 +193,7 @@ describe('loadWearablePool — precedence', () => {
   });
 
   it('offers the group tier even with no project in scope', async () => {
-    mockGroups.mockResolvedValue([{ group: { id: 'G1', name: 'G' }, mountPointIds: ['grp-1'] }]);
+    mockGroups.mockResolvedValue({ groups: [{ group: { id: 'G1', name: 'G' }, mountPointIds: ['grp-1'] }], unread: [] });
     serveMounts({ 'grp-1': [item('house-livery', 'group')] });
 
     const pool = await load([]);
@@ -212,10 +214,13 @@ describe('loadWearablePool — precedence', () => {
   });
 
   it('lets the first group win a collision between two groups (membership order; was: the last)', async () => {
-    mockGroups.mockResolvedValue([
-      { group: { id: 'G1', name: 'First' }, mountPointIds: ['grp-1'] },
-      { group: { id: 'G2', name: 'Second' }, mountPointIds: ['grp-2'] },
-    ]);
+    mockGroups.mockResolvedValue({
+      groups: [
+        { group: { id: 'G1', name: 'First' }, mountPointIds: ['grp-1'] },
+        { group: { id: 'G2', name: 'Second' }, mountPointIds: ['grp-2'] },
+      ],
+      unread: [],
+    });
     serveMounts({ 'grp-1': [item('sash', 'grp-1')], 'grp-2': [item('sash', 'grp-2')] });
 
     const pool = await load([]);
@@ -248,7 +253,7 @@ describe('loadWearablePool — archived items', () => {
   });
 
   it('an archived group copy does not hide the project item it shadows', async () => {
-    mockGroups.mockResolvedValue([{ group: { id: 'G1', name: 'G' }, mountPointIds: ['grp-1'] }]);
+    mockGroups.mockResolvedValue({ groups: [{ group: { id: 'G1', name: 'G' }, mountPointIds: ['grp-1'] }], unread: [] });
     serveMounts({
       'grp-1': [item('cloak', 'group', { archivedAt: ARCHIVED })],
       'mp-1': [item('cloak', 'project')],
@@ -357,7 +362,7 @@ describe('WearablePool lookups', () => {
 describe('loadWearablePool — project tier', () => {
   it('resolves the project tier from chatId behind the roster when none is passed', async () => {
     repos.chats.findById.mockResolvedValue({ id: 'chat-1', projectId: 'proj-1' });
-    mockProjectMounts.mockResolvedValue(['mp-1']);
+    mockProjectMounts.mockResolvedValue({ mountPointIds: ['mp-1'], unread: [] });
     serveMounts({ 'mp-1': [item('apron', 'project')] });
 
     const pool = await load(undefined, { chatId: 'chat-1' });
@@ -371,16 +376,16 @@ describe('loadWearablePool — project tier', () => {
     repos.chats.findById.mockResolvedValue({ id: 'chat-1', projectId: 'proj-1' });
     mockRoster.mockResolvedValue(undefined);
 
-    expect((await resolveProjectTierForChat(repos as never, 'chat-1', CHAR_ID)).mountPointIds).toEqual([]);
+    expect(await resolveProjectTierForChat(repos as never, 'chat-1', CHAR_ID)).toEqual(tier([]));
     expect(mockProjectMounts).not.toHaveBeenCalled();
   });
 
   it('the operator bypasses the roster', async () => {
     repos.chats.findById.mockResolvedValue({ id: 'chat-1', projectId: 'proj-1' });
     mockRoster.mockResolvedValue(undefined);
-    mockProjectMounts.mockResolvedValue(['mp-1']);
+    mockProjectMounts.mockResolvedValue({ mountPointIds: ['mp-1'], unread: [] });
 
-    expect((await resolveProjectTierForChat(repos as never, 'chat-1', CHAR_ID, { operator: true })).mountPointIds).toEqual(['mp-1']);
+    expect(await resolveProjectTierForChat(repos as never, 'chat-1', CHAR_ID, { operator: true })).toEqual(tier(['mp-1']));
     expect(mockRoster).not.toHaveBeenCalled();
   });
 
@@ -392,7 +397,7 @@ describe('loadWearablePool — project tier', () => {
     const pool = await load(undefined, { chatId: 'chat-1' });
 
     expect(pool.tiers.projectMountPointIds).toEqual([]);
-    expect(pool.unread).toEqual([expect.objectContaining({ mountPointId: "the chat's project" })]);
+    expect(pool.unread).toEqual([expect.objectContaining({ tier: 'project', ownerId: null })]);
   });
 
   it('an explicit (even empty) project tier skips the chat lookup', async () => {
@@ -404,13 +409,14 @@ describe('loadWearablePool — project tier', () => {
 describe('resolveOperatorProjectTier — the browser\'s project tier', () => {
   it('an explicit project wins: its stores in order, tagged with the project', async () => {
     repos.projects.findByIdRaw = jest.fn().mockResolvedValue({ id: 'proj-1', name: 'Blandings' });
-    mockProjectMounts.mockResolvedValue(['mp-official', 'mp-linked']);
+    mockProjectMounts.mockResolvedValue({ mountPointIds: ['mp-official', 'mp-linked'], unread: [] });
 
-    const tier = await resolveOperatorProjectTier(repos as never, { projectId: 'proj-1', chatId: 'chat-1' });
+    const found = await resolveOperatorProjectTier(repos as never, { projectId: 'proj-1', chatId: 'chat-1' });
 
-    expect(tier).toEqual({
+    expect(found).toEqual({
       projectId: 'proj-1',
       mountPointIds: ['mp-official', 'mp-linked'],
+      unread: [],
       origin: { scope: 'project', id: 'proj-1', name: 'Blandings' },
     });
     expect(repos.chats.findById).not.toHaveBeenCalled();
@@ -420,32 +426,36 @@ describe('resolveOperatorProjectTier — the browser\'s project tier', () => {
     repos.projects.findByIdRaw = jest.fn().mockResolvedValue({ id: 'proj-1', name: 'Blandings' });
     repos.chats.findById.mockResolvedValue({ id: 'chat-1', projectId: 'proj-1' });
     mockRoster.mockResolvedValue(undefined);
-    mockProjectMounts.mockResolvedValue(['mp-1']);
+    mockProjectMounts.mockResolvedValue({ mountPointIds: ['mp-1'], unread: [] });
 
-    const tier = await resolveOperatorProjectTier(repos as never, { chatId: 'chat-1' });
+    const found = await resolveOperatorProjectTier(repos as never, { chatId: 'chat-1' });
 
-    expect(tier.projectId).toBe('proj-1');
-    expect(tier.mountPointIds).toEqual(['mp-1']);
+    expect(found.projectId).toBe('proj-1');
+    expect(found.mountPointIds).toEqual(['mp-1']);
     expect(mockRoster).not.toHaveBeenCalled();
   });
 
-  it('no project, or a failed lookup, is no project tier', async () => {
+  it('no project is no project tier, and a failed lookup an unread one', async () => {
     expect(await resolveOperatorProjectTier(repos as never, {})).toEqual({
       projectId: null,
       mountPointIds: [],
+      unread: [],
       origin: undefined,
     });
     repos.chats.findById.mockRejectedValue(readError('chats'));
-    expect((await resolveOperatorProjectTier(repos as never, { chatId: 'chat-1' })).mountPointIds).toEqual([]);
+    expect(await resolveOperatorProjectTier(repos as never, { chatId: 'chat-1' })).toMatchObject({
+      mountPointIds: [],
+      unread: [{ tier: 'project', ownerId: null }],
+    });
   });
 
   it('a failed name lookup still answers the tier, named "Project"', async () => {
     repos.projects.findByIdRaw = jest.fn().mockRejectedValue(new Error('locked'));
-    mockProjectMounts.mockResolvedValue(['mp-1']);
+    mockProjectMounts.mockResolvedValue({ mountPointIds: ['mp-1'], unread: [] });
 
-    const tier = await resolveOperatorProjectTier(repos as never, { projectId: 'proj-1' });
+    const found = await resolveOperatorProjectTier(repos as never, { projectId: 'proj-1' });
 
-    expect(tier.origin).toEqual({ scope: 'project', id: 'proj-1', name: 'Project' });
+    expect(found.origin).toEqual({ scope: 'project', id: 'proj-1', name: 'Project' });
   });
 });
 
@@ -472,7 +482,7 @@ describe('loadWearablePool — I/O shape', () => {
 
   it('shares the character-independent tiers across a batch', async () => {
     serveMounts({ [GENERAL_MP]: [item('hat', 'general')], 'mp-1': [item('apron', 'project')] });
-    const loader = createSharedTierLoader(repos as never, ['mp-1']);
+    const loader = createSharedTierLoader(repos as never, tier(['mp-1']));
 
     const a = await load(['mp-1'], { sharedTiers: loader() });
     const b = await load(['mp-1'], { sharedTiers: loader() });
@@ -485,10 +495,11 @@ describe('loadWearablePool — I/O shape', () => {
   });
 
   it('loadCastPools reads the shared tiers once and each character sees only their own groups', async () => {
-    mockProjectMounts.mockResolvedValue(['mp-1']);
-    mockGroups.mockImplementation(async (characterId: string) =>
-      characterId === 'char-a' ? [{ group: { id: 'GA', name: 'A' }, mountPointIds: ['grp-a'] }] : [],
-    );
+    mockProjectMounts.mockResolvedValue({ mountPointIds: ['mp-1'], unread: [] });
+    mockGroups.mockImplementation(async (characterId: string) => ({
+      groups: characterId === 'char-a' ? [{ group: { id: 'GA', name: 'A' }, mountPointIds: ['grp-a'] }] : [],
+      unread: [],
+    }));
     serveMounts({
       [GENERAL_MP]: [item('hat', 'general')],
       'mp-1': [item('apron', 'project')],
@@ -513,7 +524,7 @@ describe('loadWearablePool — I/O shape', () => {
 
 describe('loadWearablePool — degradation', () => {
   it('skips a failing store and keeps the other tiers', async () => {
-    mockGroups.mockResolvedValue([{ group: { id: 'G1', name: 'G' }, mountPointIds: ['grp-broken'] }]);
+    mockGroups.mockResolvedValue({ groups: [{ group: { id: 'G1', name: 'G' }, mountPointIds: ['grp-broken'] }], unread: [] });
     serveMounts({
       [GENERAL_MP]: [item('g-only', 'general')],
       'grp-broken': new Error('store offline'),
@@ -536,7 +547,7 @@ describe('loadWearablePool — degradation', () => {
   });
 
   it('keeps the group tier from one store when a sibling store of the same group fails', async () => {
-    mockGroups.mockResolvedValue([{ group: { id: 'G1', name: 'G' }, mountPointIds: ['grp-broken', 'grp-ok'] }]);
+    mockGroups.mockResolvedValue({ groups: [{ group: { id: 'G1', name: 'G' }, mountPointIds: ['grp-broken', 'grp-ok'] }], unread: [] });
     serveMounts({ 'grp-broken': new Error('offline'), 'grp-ok': [item('sash', 'group')] });
 
     const pool = await load([]);
@@ -553,7 +564,7 @@ describe('when the setting that names Quilltap General cannot be read (5.1, S1.P
     const pool = await load(['mp-ok']);
 
     expect(pool.wearable().map((i) => i.id)).toEqual(['p-only']);
-    expect(pool.unread).toEqual([expect.objectContaining({ mountPointId: 'Quilltap General' })]);
+    expect(pool.unread).toEqual([expect.objectContaining({ tier: 'general', ownerId: null })]);
   });
 });
 

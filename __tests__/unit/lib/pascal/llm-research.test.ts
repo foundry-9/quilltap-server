@@ -114,6 +114,7 @@ const POOL = {
   groupMountPointIds: ['group-1'],
   projectMountPointIds: ['proj-store'],
   globalMountPointId: 'general',
+  unread: [] as Array<{ tier: 'project'; ownerId: null; error: string }>,
 }
 const CHAT = {
   id: 'chat-1',

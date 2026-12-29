@@ -3,8 +3,8 @@
  * docs/developer/rules/data-and-jobs.md). A single-row read throws for a row
  * that does not validate, so a loop of them gives up the sound rows with it,
  * and so does a loop that calls a helper with such a read in it. The door is
- * `readEach`. A `try` of its own inside the loop, or `readOr`, keeps the others
- * too; whether it then says what is missing is for the reader of the change,
+ * `readEach`. A `try` of its own inside the loop, `readOr`, or `readForTier` on a
+ * walk over the tiers, keeps the others too; whether it then says what is missing is for the reader of the change,
  * because a gate cannot tell. What the scan does not follow is in
  * `one-row-reads.ts`.
  *
@@ -73,6 +73,7 @@ defineFence({
     'const { rows, unread } = await readEach(ids, (id) => repos.groups.findByIdRaw(id))',
     'async function f() { for (const id of ids) { try { await repos.chats.findById(id) } catch (error) { unread.push(id) } } }',
     "async function f() { for (const id of ids) names.push(await readOr(null, () => repos.chats.findById(id), 'a label beside a row')) }",
+    "async function f() { for (const ownerId of ids) await readForTier(unread, { tier: 'group', ownerId }, () => repos.groups.findByIdRaw(ownerId)) }",
     'const chat = await repos.chats.findById(chatId)',
     'const rows = await repos.characters.findByIds(ids.map((id) => id))',
   ],

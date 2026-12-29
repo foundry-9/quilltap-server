@@ -43,6 +43,7 @@ import { normalizeWardrobeFolderPathOrRoot } from '@/lib/wardrobe/folders'
 import { collectContainerComponents } from '@/lib/wardrobe/expand-composites'
 import { createItemTransfer } from '@/lib/mount-index/item-transfer'
 import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool'
+import { requireWholeReach } from '@/lib/mount-index/unread-tier'
 import {
   WardrobeScopeSchema,
   groupLocationsForCharacter,
@@ -189,14 +190,16 @@ async function resolveSourceItem(
 /**
  * The project tier as locations: the official store (through the location, so
  * it carries the project's origin), then every other linked store, tagged
- * with the project too. Read-only — nothing is provisioned.
+ * with the project too. Read-only — nothing is provisioned. The nearest store
+ * that has the item is its source, so a project whose stores cannot be listed
+ * whole is a `ReachUnreadableError`.
  */
 async function projectLocations(
   projectId: string,
   repos: RepositoryContainer,
 ): Promise<WardrobeLocation[]> {
   const official = await resolveWardrobeLocation('project', projectId, repos)
-  const mountPointIds = await resolveProjectMountPointIds(projectId)
+  const { mountPointIds } = requireWholeReach(await resolveProjectMountPointIds(projectId), "look through the project's shelves")
   if (!official && mountPointIds.length === 0) return []
   const origin = official?.origin ?? {
     scope: 'project' as const,

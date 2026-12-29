@@ -51,6 +51,7 @@ import { applyOutfitSelections } from '@/lib/wardrobe/apply-outfit-selections'
 import { applyInventoryDefaults } from '@/lib/inventory/apply-defaults'
 import { buildCheapLLMConfig } from '@/lib/llm/cheap-llm'
 import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool'
+import type { TierMounts } from '@/lib/mount-index/unread-tier'
 import { compileIdentityStackForParticipant } from '@/lib/services/system-prompt-compiler/compiler'
 import { postHostAddAnnouncement } from '@/lib/services/host-notifications/writer'
 import { postOpeningOutfitWhisper } from '@/lib/services/aurora-notifications/writer'
@@ -174,7 +175,7 @@ export async function seatArrivals(
   const sourceChat = options.sourceChatId ? await repos.chats.findById(options.sourceChatId) : null
   const chatSettings = await getInstanceSettings()
   const cheapLLMConfig = buildCheapLLMConfig(chatSettings)
-  const projectMountPointIds = await resolveProjectMountPointIds(chat.projectId ?? null)
+  const projectTier = await resolveProjectMountPointIds(chat.projectId ?? null)
 
   const arrivals = await Promise.all(seats.map(async (seat) => {
     const participant = presentSeatFor(chat, seat.characterId)
@@ -197,7 +198,7 @@ export async function seatArrivals(
       })
       continue
     }
-    const disguiseOutfit = participant ? disguiseOutfitSelection(repos, ledger, participant.id, seat.characterId, projectMountPointIds) : null
+    const disguiseOutfit = participant ? disguiseOutfitSelection(repos, ledger, participant.id, seat.characterId, projectTier) : null
     const selection = seat.outfitSelection ?? (disguiseOutfit ? await disguiseOutfit : null) ?? {
       characterId: seat.characterId,
       mode: defaultOutfitMode({
@@ -218,7 +219,7 @@ export async function seatArrivals(
     try {
       await applyOutfitSelections(chatId, selections, repos, {
         userId: options.userId,
-        projectMountPointIds,
+        projectTier,
         scenarioText: chat.scenarioText ?? null,
         cheapLLMConfig,
         sourceChatId: options.sourceChatId ?? null,
@@ -302,7 +303,7 @@ export async function seatArrivals(
   for (const { seat, participant, character } of arrivals) {
     if (!character) continue
     const characterName = nameInForce(names, participant?.id) ?? character.name
-    await announceOpeningOutfit(repos, chat, character, characterName, projectMountPointIds)
+    await announceOpeningOutfit(repos, chat, character, characterName, projectTier)
     try {
       await refreshAvatarForOutfit(repos, { userId: options.userId, chatId, characterId: seat.characterId }, `[SeatArrival] ${options.source}`)
     } catch (error) {
@@ -364,14 +365,14 @@ async function disguiseOutfitSelection(
   ledger: DisguiseLedger,
   participantId: string,
   characterId: string,
-  projectMountPointIds: string[],
+  projectTier: TierMounts,
 ): Promise<OutfitSelection | null> {
   const wearing = ledger.currentWearing(participantId)
   if (!wearing || wearing.snapshot.outfit.length === 0) return null
   try {
     // The same pool a mid-chat put-on dresses from: the project's wardrobe
     // is in reach, so an outfit that names its garments is not skipped here.
-    const pool = await loadWearablePool(repos, characterId, projectMountPointIds)
+    const pool = await loadWearablePool(repos, characterId, projectTier)
     const { slots, skipped } = composeFittingFromRefs(pool, wearing.snapshot.outfit)
     if (skipped.length === wearing.snapshot.outfit.length) return null
     return { characterId, mode: 'manual', slots }
@@ -394,14 +395,14 @@ export async function announceOpeningOutfit(
   chat: ChatMetadataBase,
   character: Character,
   characterName: string,
-  projectMountPointIds: string[],
+  projectTier: TierMounts,
 ): Promise<void> {
   try {
     const equippedSlots = await repos.chats.getEquippedOutfitForCharacter(chat.id, character.id)
     if (!equippedSlots) return
 
     const equippedItemIds = allEquippedItemIds(equippedSlots).filter((id) => typeof id === 'string' && id.length > 0)
-    const pool = await loadWearablePool(repos, character.id, projectMountPointIds)
+    const pool = await loadWearablePool(repos, character.id, projectTier)
 
     // Nothing worn and nothing in reach to wear: the character has no wardrobe,
     // not an empty one. An announcement would render "completely naked and

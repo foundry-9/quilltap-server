@@ -57,6 +57,7 @@ function primePool(pool: Partial<{
   groupMountPointIds: string[]
   projectMountPointIds: string[]
   globalMountPointId: string | null
+  unread: Array<{ tier: string; ownerId: string | null; error: string }>
 }>) {
   mockResolvePool.mockResolvedValue({
     characterMountPointId: null,
@@ -64,6 +65,7 @@ function primePool(pool: Partial<{
     groupMountPointIds: [],
     projectMountPointIds: [],
     globalMountPointId: null,
+    unread: [],
     ...pool,
   })
 }
@@ -148,6 +150,17 @@ describe('resolveToolPresetPool', () => {
     const pool = await resolveToolPresetPool({ ...ctx, characterMountPointId: null })
 
     expect(pool.presets.map((p) => [p.name, p.tier])).toEqual([['house', 'global']])
+    expect(pool.stores.map((s) => s.mountPointId)).toEqual(['general'])
+  })
+
+  it('reports a tier whose stores could not be listed, by a name a person can read (5.1, S1.P17)', async () => {
+    primeMounts({ general: ['Tools/unlock.house.settings.json'] })
+    primePool({ globalMountPointId: 'general', unread: [{ tier: 'project', ownerId: 'p1', error: 'locked' }] })
+
+    const pool = await resolveToolPresetPool(ctx)
+
+    expect(pool.unread).toEqual([{ tier: 'project', mountPointId: null, mountName: "the project's stores", reason: 'locked' }])
+    expect(pool.presets.map((p) => p.name)).toEqual(['house'])
     expect(pool.stores.map((s) => s.mountPointId)).toEqual(['general'])
   })
 

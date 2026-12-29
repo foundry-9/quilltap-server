@@ -65,6 +65,7 @@ const castPool: TieredMountPool = {
   groupMountPointIds: [],
   projectMountPointIds: [],
   globalMountPointId: null,
+  unread: [],
 }
 
 beforeEach(() => {

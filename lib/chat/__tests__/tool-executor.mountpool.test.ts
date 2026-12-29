@@ -25,6 +25,7 @@ const emptyPool: TieredMountPool = {
   groupMountPointIds: [],
   projectMountPointIds: [],
   globalMountPointId: null,
+  unread: [],
 };
 
 const toolCall: ToolCallRequest = {

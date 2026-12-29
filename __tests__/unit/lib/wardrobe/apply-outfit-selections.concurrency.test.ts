@@ -34,8 +34,8 @@ jest.mock('@/lib/wardrobe/wardrobe-instructions', () => ({
 // The real wearable pool runs; only its tier resolution is stubbed. Quilltap
 // General is the one shared mount, and nobody belongs to a group.
 jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
-  resolveGroupMountsForCharacter: jest.fn().mockResolvedValue([]),
-  resolveProjectMountPointIds: jest.fn().mockResolvedValue([]),
+  resolveGroupMountsForCharacter: jest.fn().mockResolvedValue({ groups: [], unread: [] }),
+  resolveProjectMountPointIds: jest.fn().mockResolvedValue({ mountPointIds: [], unread: [] }),
 }))
 jest.mock('@/lib/instance-settings', () => ({
   getGeneralMountPointId: jest.fn().mockResolvedValue('general-mp'),
@@ -159,7 +159,7 @@ describe('applyOutfitSelections — concurrent resolve, serial commit', () => {
       'chat-1',
       ['a', 'b', 'c'].map((characterId) => ({ characterId, mode: 'llm_choose' as const })),
       repos as never,
-      { userId: 'u1', projectMountPointIds: [] },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
     )
 
     expect(peak).toBe(3)
@@ -193,7 +193,7 @@ describe('applyOutfitSelections — concurrent resolve, serial commit', () => {
       'chat-1',
       cast.map((characterId) => ({ characterId, mode: 'llm_choose' as const })),
       repos as never,
-      { userId: 'u1', projectMountPointIds: [] },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
     )
 
     expect(outcomes).toEqual(cast.map(() => 'barrier'))
@@ -207,7 +207,7 @@ describe('applyOutfitSelections — concurrent resolve, serial commit', () => {
       'chat-1',
       ['a', 'b', 'c'].map((characterId) => ({ characterId, mode: 'llm_choose' as const })),
       repos as never,
-      { userId: 'u1', projectMountPointIds: [] },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
     )
 
     expect(concurrentWrites()).toBe(1)
@@ -228,7 +228,7 @@ describe('applyOutfitSelections — concurrent resolve, serial commit', () => {
       'chat-1',
       ['a', 'b', 'c'].map((characterId) => ({ characterId, mode: 'llm_choose' as const })),
       repos as never,
-      { userId: 'u1', projectMountPointIds: [] },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
     )
 
     expect(writeOrder).toEqual(['a', 'b', 'c'])
@@ -244,7 +244,7 @@ describe('applyOutfitSelections — concurrent resolve, serial commit', () => {
       'chat-1',
       ['a', 'b', 'c'].map((characterId) => ({ characterId, mode: 'llm_choose' as const })),
       repos as never,
-      { userId: 'u1', projectMountPointIds: [] },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
     )
 
     // a and c wear their pick; b falls back to the shared default (the LLM
@@ -263,7 +263,7 @@ describe('applyOutfitSelections — deliberate nudity', () => {
       'chat-1',
       [{ characterId: 'a', mode: 'llm_choose' }],
       repos as never,
-      { userId: 'u1', projectMountPointIds: [] },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
     )
 
     expect(state.a).toEqual(EMPTY)
@@ -280,7 +280,7 @@ describe('applyOutfitSelections — deliberate nudity', () => {
       'chat-1',
       [{ characterId: 'a', mode: 'llm_choose' }],
       repos as never,
-      { userId: 'u1', projectMountPointIds: [] },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
     )
 
     expect((state.a as Record<string, string[]>).hair).toEqual(['braided-crown'])
@@ -295,7 +295,7 @@ describe('applyOutfitSelections — deliberate nudity', () => {
       'chat-1',
       [{ characterId: 'a', mode: 'llm_choose' }],
       repos as never,
-      { userId: 'u1', projectMountPointIds: [] },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
     )
 
     expect((state.a as Record<string, string[]>).top).toEqual(['house-coat'])
@@ -309,7 +309,7 @@ describe('applyOutfitSelections — deliberate nudity', () => {
       'chat-1',
       [{ characterId: 'a', mode: 'llm_choose' }],
       repos as never,
-      { userId: 'u1', projectMountPointIds: [] },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
     )
 
     expect((state.a as Record<string, string[]>).top).toEqual(['house-coat'])
@@ -332,7 +332,7 @@ describe('applyOutfitSelections — deliberate nudity', () => {
       'chat-1',
       [{ characterId: 'a', mode: 'llm_choose' }],
       repos as never,
-      { userId: 'u1', projectMountPointIds: [], narrator: progress as never },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] }, narrator: progress as never },
     )
 
     expect(progress.log).toHaveBeenCalledWith(
@@ -356,7 +356,7 @@ describe('applyOutfitSelections — LLM timeout', () => {
         'chat-1',
         [{ characterId: 'a', mode: 'llm_choose' }],
         repos as never,
-        { userId: 'u1', projectMountPointIds: [] },
+        { userId: 'u1', projectTier: { mountPointIds: [], unread: [] } },
       )
 
       await jest.advanceTimersByTimeAsync(61_000)

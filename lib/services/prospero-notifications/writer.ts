@@ -498,13 +498,21 @@ export async function postProsperoContextAnnouncement(
  * belongs to. Reuses the shared `resolveGroupMountPointIdsForCharacter` tier
  * resolver so membership/dedup stays identical to knowledge/search/path
  * resolution. Disabled stores are skipped (tools reject them; naming them only
- * confuses). Returns `[]` on no membership or any lookup failure.
+ * confuses). Returns `[]` on no membership. Stores that cannot be read are left
+ * out, and the log says so: the note adds to what a character is told.
  */
 export async function loadProsperoGroupStores(
   characterId: string,
 ): Promise<ProsperoDocumentStoreInfo[]> {
   try {
-    const ids = await resolveGroupMountPointIdsForCharacter(characterId);
+    const { mountPointIds: ids, unread } = await resolveGroupMountPointIdsForCharacter(characterId);
+    if (unread.length > 0) {
+      logger.warn('[ProsperoNotification] The note may leave out a group store: the groups could not all be read', {
+        context: 'prospero-notifications',
+        characterId,
+        unread,
+      });
+    }
     if (!ids.length) return [];
     const repos = getRepositories();
     const stores: ProsperoDocumentStoreInfo[] = [];

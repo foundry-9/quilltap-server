@@ -89,7 +89,7 @@ async function sceneWith(rows: ChatDisguiseTimelineRow[], maraEntryName: string,
     provider: 'OPENAI',
     targetParticipantId: 'seat-l',
     sceneTime: null,
-    projectMountPointIds: async () => [],
+    projectTier: async () => ({ mountPointIds: [], unread: [] }),
     warnings: [],
   })
   return built.content

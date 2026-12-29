@@ -126,6 +126,7 @@ export async function resolveOperatorDocPathInStore(
       groupMountPointIds: [],
       projectMountPointIds: [mountPointId],
       globalMountPointId: null,
+      unread: [],
     },
   });
 }

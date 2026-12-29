@@ -80,7 +80,7 @@ export function heldForUnreadTiers(
       chatId: chat.id,
       characterId,
       heldIds: held,
-      unreadMounts: pool.unreadMounts.map((mount) => mount.mountPointId),
+      unread: pool.unreadMounts,
       context: 'inventory',
     });
   }

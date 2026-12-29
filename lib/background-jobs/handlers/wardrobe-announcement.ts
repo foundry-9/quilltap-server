@@ -69,9 +69,9 @@ export async function handleWardrobeOutfitAnnouncement(job: BackgroundJob): Prom
     return;
   }
 
-  const projectMountPointIds = await resolveProjectMountPointIds(chat.projectId);
+  const projectTier = await resolveProjectMountPointIds(chat.projectId);
   const resolved = resolveEquippedOutfitForCharacter(
-    await loadWearablePool(repos, characterId, projectMountPointIds),
+    await loadWearablePool(repos, characterId, projectTier),
     slots,
   );
 

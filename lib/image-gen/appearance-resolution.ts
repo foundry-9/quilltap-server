@@ -16,6 +16,7 @@ import type { EquippedSlots } from '@/lib/schemas/wardrobe.types'
 import { describeOutfit, buildOutfitSlotValues } from '@/lib/wardrobe/outfit-description'
 import { resolveEquippedOutfitForCharacter } from '@/lib/wardrobe/resolve-equipped'
 import { loadWearablePool } from '@/lib/wardrobe/pool'
+import type { TierMounts } from '@/lib/mount-index/unread-tier'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import {
   resolveAppearance,
@@ -127,12 +128,12 @@ export async function equippedWardrobeItemsForAppearance(
   repos: EquippedWardrobeRepos,
   chatId: string,
   characterId: string,
-  projectMountPointIds: string[] | undefined,
+  projectTier: TierMounts | undefined,
 ): Promise<AppearanceResolutionInput['equippedWardrobeItems']> {
   const equippedSlots = await repos.chats.getEquippedOutfitForCharacter(chatId, characterId)
   if (!equippedSlots) return undefined
   const resolved = resolveEquippedOutfitForCharacter(
-    await loadWearablePool(repos, characterId, projectMountPointIds),
+    await loadWearablePool(repos, characterId, projectTier),
     equippedSlots,
   )
   const flat: Array<{ slot: string; title: string; description?: string | null; imagePrompt?: string | null }> = []

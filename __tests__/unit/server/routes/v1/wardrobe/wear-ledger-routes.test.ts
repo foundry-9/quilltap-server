@@ -50,7 +50,7 @@ jest.mock('@/lib/characters/archive-guard', () => ({
 }))
 
 jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
-  resolveGroupMountsForCharacter: jest.fn().mockResolvedValue([]),
+  resolveGroupMountsForCharacter: jest.fn().mockResolvedValue({ groups: [], unread: [] }),
 }))
 
 jest.mock('@/lib/instance-settings', () => ({

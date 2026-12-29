@@ -24,8 +24,8 @@ jest.mock('@/lib/wardrobe/resolve-equipped', () => ({
   resolveEquippedOutfitForCharacter: jest.fn(),
 }))
 jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
-  resolveGroupMountsForCharacter: jest.fn().mockResolvedValue([]),
-  resolveProjectMountPointIds: jest.fn().mockResolvedValue([]),
+  resolveGroupMountsForCharacter: jest.fn().mockResolvedValue({ groups: [], unread: [] }),
+  resolveProjectMountPointIds: jest.fn().mockResolvedValue({ mountPointIds: [], unread: [] }),
 }))
 jest.mock('@/lib/instance-settings', () => ({
   getGeneralMountPointId: jest.fn().mockResolvedValue(null),
@@ -117,7 +117,7 @@ describe('applyOutfitSelections — status-dialog emissions', () => {
       'chat-1',
       [{ characterId: 'c1', mode: 'llm_choose' }],
       repos as any,
-      { userId: 'u1', projectMountPointIds: [], narrator: progress },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] }, narrator: progress },
     )
 
     expect(progress.wardrobeStart).toHaveBeenCalledWith('c1', 'Bertie')
@@ -155,7 +155,7 @@ describe('applyOutfitSelections — status-dialog emissions', () => {
       'chat-1',
       [{ characterId: 'c1', mode: 'llm_choose' }],
       repos as any,
-      { userId: 'u1', projectMountPointIds: [], narrator: progress },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] }, narrator: progress },
     )
 
     expect(progress.wardrobeStart).toHaveBeenCalledWith('c1', 'Bertie')
@@ -172,7 +172,7 @@ describe('applyOutfitSelections — status-dialog emissions', () => {
       'chat-1',
       [{ characterId: 'c1', mode: 'default' }],
       repos as any,
-      { userId: 'u1', projectMountPointIds: [], narrator: progress },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] }, narrator: progress },
     )
 
     expect(progress.wardrobeStart).not.toHaveBeenCalled()
@@ -195,7 +195,7 @@ describe('applyOutfitSelections — status-dialog emissions', () => {
         },
       ],
       repos as any,
-      { userId: 'u1', projectMountPointIds: [], narrator: progress },
+      { userId: 'u1', projectTier: { mountPointIds: [], unread: [] }, narrator: progress },
     )
 
     expect(progress.wardrobeStart).not.toHaveBeenCalled()

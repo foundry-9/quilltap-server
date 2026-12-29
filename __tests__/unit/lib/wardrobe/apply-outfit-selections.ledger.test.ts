@@ -18,7 +18,7 @@ jest.mock('@/lib/logger', () => ({
 }))
 jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
   resolveGroupMountsForCharacter: jest.fn(),
-  resolveProjectMountPointIds: jest.fn().mockResolvedValue([]),
+  resolveProjectMountPointIds: jest.fn().mockResolvedValue({ mountPointIds: [], unread: [] }),
 }))
 jest.mock('@/lib/instance-settings', () => ({
   getGeneralMountPointId: jest.fn().mockResolvedValue(null),
@@ -98,11 +98,11 @@ function lastCommit(wardrobeWear: ReturnType<typeof ledgerOver>) {
   return wardrobeWear.commitEquippedOutfit.mock.calls.at(-1)?.[0]
 }
 
-const CTX = { userId: 'u1', projectMountPointIds: [] as string[] }
+const CTX = { userId: 'u1', projectTier: { mountPointIds: [] as string[], unread: [] } }
 
 beforeEach(() => {
   jest.clearAllMocks()
-  mockGroupMounts.mockResolvedValue([])
+  mockGroupMounts.mockResolvedValue({ groups: [], unread: [] })
   mockResolve.mockReturnValue({
     outfitValues: {},
     leafItemsBySlot: { top: [], bottom: [], footwear: [], accessories: [], hair: [] },

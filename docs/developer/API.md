@@ -491,8 +491,8 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 
 #### Document stores for the chat
 
-- `?action=accessible-stores` by default returns what the chat can reach: each present character's vault, the official and linked stores of those characters' groups (`isGroupStore: true`), and stores linked to the chat's project. `all=true` returns every enabled store, vaults labelled by owner. The project's official store (`projectLibrary`) and Quilltap General (`generalLibrary`) are always returned separately, each `null` when missing or disabled.
-- `?action=group-stores` covers only the groups of user-controlled characters, for the file picker's "Group Files" section.
+- `?action=accessible-stores` by default returns what the chat can reach: each present character's vault, the official and linked stores of those characters' groups (`isGroupStore: true`), and stores linked to the chat's project. `all=true` returns every enabled store, vaults labelled by owner. The project's official store (`projectLibrary`) and Quilltap General (`generalLibrary`) are always returned separately, each `null` when missing or disabled. `unread` names the tiers whose stores could not all be read (`{ tier, ownerId, error }`), so that `stores` may be missing some.
+- `?action=group-stores` covers only the groups of user-controlled characters, for the file picker's "Group Files" section. `unread` names what could not be read, as for `accessible-stores`, so that `stores` may be missing some.
 
 #### Wardrobe and outfits
 
@@ -501,8 +501,8 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 - `equip` modes: `wear` honors the item's `replace` flag (layer when off, replace when on); `replace` clears every slot the item covers first; `add_to_slot` appends; `remove_from_slot` removes the item, or clears the slot without `itemId`; `clear_slot`; `set_all` replaces everything atomically. `equip` is a deprecated alias for `wear`.
 - `set_all`'s `wornBundleIds` is a claim: unreachable ids are dropped, survivors are expanded server-side, and an outfit is credited only when at least one of its garments was newly put on.
 - Every mode commits through the wear ledger's chokepoint (`wardrobeWear.commitEquippedOutfit`) and records an `operator` entry in the outfit history.
-- `?action=wardrobe-history` is ascending by index; entry `0` is what the character arrived in, one entry is added per Aurora announcement, and `isCurrent` marks the one worn now. An id the pool no longer holds comes back `{ title: null, missing: true }`. `source` is `chat-start`, `participant-added`, `merge`, `operator`, `character`, `pascal` or `seeded`; `changedBy` is a ready-made label (e.g. "the operator, as Alice"). An empty record answers `{ currentIndex: null, entries: [] }`; `400` without `characterId`.
-- `wardrobe-rollback` is an operator change: one ledger commit, the avatar refresh and Aurora's announcement, with the history cursor moved to `index` (nothing appended). Archived or missing items are left off and reported in `skipped`, except an archived item already worn in the same slot. `400` when there is no history, `index` is out of range, or it is already current.
+- `?action=wardrobe-history` is ascending by index; entry `0` is what the character arrived in, one entry is added per Aurora announcement, and `isCurrent` marks the one worn now. An id the pool no longer holds comes back `{ title: null, missing: true }`, or `{ title: null, missing: false, unread: true }` while part of the wardrobe cannot be read. `source` is `chat-start`, `participant-added`, `merge`, `operator`, `character`, `pascal` or `seeded`; `changedBy` is a ready-made label (e.g. "the operator, as Alice"). An empty record answers `{ currentIndex: null, entries: [] }`; `400` without `characterId`.
+- `wardrobe-rollback` is an operator change: one ledger commit, the avatar refresh and Aurora's announcement, with the history cursor moved to `index` (nothing appended). Archived or missing items are left off and reported in `skipped`, except an archived item already worn in the same slot. While part of the wardrobe cannot be read, an item that was not found is put back on, and its id is in `unverified`. `400` when there is no history, `index` is out of range, or it is already current.
 
 #### Tools and automation
 
@@ -752,7 +752,7 @@ On `DELETE /api/v1/files/[id]`, `force=true` also means `dissociate=true`, and f
 
 #### Scenarios across groups
 
-`GET /api/v1/groups?action=scenarios` is the New Chat dialog's participant-union menu: for every group that any of the given prospective participants belongs to, it returns that group's scenarios grouped under the group's name. It is the one sanctioned exception to a group's per-responding-character isolation: scenarios are a chat-creation menu, not a per-turn access grant, so this route must never feed the per-turn tier resolver.
+`GET /api/v1/groups?action=scenarios` is the New Chat dialog's participant-union menu: for every group that any of the given prospective participants belongs to, it returns that group's scenarios grouped under the group's name. It is the one sanctioned exception to a group's per-responding-character isolation: scenarios are a chat-creation menu, not a per-turn access grant, so this route must never feed the per-turn tier resolver. `unread` (`{ tier, ownerId, error }`) names each group whose scenarios could not be read, and each character who could not be, so that `groupScenarios` may be missing theirs. When a character's memberships cannot be read, it is a `503` `READ_FAILED`.
 
 #### Stores and wardrobe
 

@@ -27,6 +27,7 @@ jest.mock('@/lib/mount-index/tiered-mount-pool', () => {
         groupMountPointIds: (fake.state.groupMounts.get(ctx.characterId) ?? []).flatMap((g: { mountPointIds: string[] }) => g.mountPointIds),
         projectMountPointIds: ctx.projectId ? fake.state.projectMounts.get(ctx.projectId) ?? [] : [],
         globalMountPointId: fake.GENERAL_MP,
+        unread: [],
       }
     }),
   }

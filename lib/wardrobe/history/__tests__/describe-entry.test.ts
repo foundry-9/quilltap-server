@@ -10,12 +10,13 @@ import {
 } from '@/lib/wardrobe/history/describe-entry'
 import { makeEmptyEquippedSlots } from '@/lib/schemas/wardrobe.types'
 import type { WearablePool } from '@/lib/wardrobe/pool'
+import { rollbackTargetSlots } from '@/lib/wardrobe/staged-live-outfits'
 
 const ITEMS = new Map<string, { id: string; title: string; archivedAt?: string }>([
   ['dress', { id: 'dress', title: 'Green Dress' }],
   ['coat', { id: 'coat', title: 'Greatcoat', archivedAt: '2026-10-01T00:00:00.000Z' }],
 ])
-const POOL = { get: (id: string) => ITEMS.get(id) } as unknown as WearablePool
+const POOL = { get: (id: string) => ITEMS.get(id), unread: [] } as unknown as WearablePool
 
 describe('describe-entry', () => {
   const slots = { ...makeEmptyEquippedSlots(), top: ['dress', 'coat'], accessories: ['gone'] }
@@ -27,6 +28,15 @@ describe('describe-entry', () => {
       { itemId: 'coat', title: 'Greatcoat', archived: true, missing: false },
     ])
     expect(resolved.accessories).toEqual([{ itemId: 'gone', title: null, archived: false, missing: true }])
+  })
+
+  it('does not call an id missing while part of the reach is unread (5.1, L021)', () => {
+    const pool = { ...POOL, unread: [{ tier: 'group', ownerId: 'g', error: 'locked' }] } as unknown as WearablePool
+    const resolved = resolveHistorySlots(pool, slots)
+    expect(resolved.accessories).toEqual([{ itemId: 'gone', title: null, archived: false, missing: false, unread: true }])
+    expect(summarizeHistorySlots(resolved)).toContain('gone (could not be read just now)')
+    // What the History tab stages from that entry keeps it on.
+    expect(rollbackTargetSlots(resolved, makeEmptyEquippedSlots()).accessories).toEqual(['gone'])
   })
 
   it('summarizes on one plain line, with no Markdown', () => {

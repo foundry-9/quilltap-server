@@ -192,7 +192,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   // hasn't been committed to the chat.
   const equippedSlots = payload.equippedSlotsOverride
     ?? await repos.chats.getEquippedOutfitForCharacter(payload.chatId, payload.characterId);
-  const avatarProjectMountPointIds = await resolveProjectMountPointIds(chat.projectId);
+  const avatarProjectTier = await resolveProjectMountPointIds(chat.projectId);
   // Aurora character aesthetic (people/outfit look), project-over-global. The
   // Ariel Clause (depiction-guidelines.md) deliberately does NOT apply to avatars.
   const characterAesthetic = await resolveAesthetic({
@@ -223,7 +223,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   });
   const { prompt, hasAppearance, leafCounts } = await buildCharacterAvatarPrompt(repos, figure, {
     equippedSlots,
-    projectMountPointIds: avatarProjectMountPointIds,
+    projectTier: avatarProjectTier,
     characterAesthetic,
     carrying,
   });

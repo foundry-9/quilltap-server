@@ -19,6 +19,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { buildAtlasMatcher, findNamedEntries, foldAtlasTerm, personTerms } from '@/lib/atlas/match';
 import { loadAtlasViewFor, loadCastAtlasView, type AtlasPool, type AtlasViewChat } from '@/lib/atlas/pool';
@@ -50,8 +51,8 @@ type ViewRepos = Pick<RepositoryContainer, 'characters'> & Partial<Pick<Reposito
 
 /**
  * The view a picture reads: the chat's cast view when there is a chat,
- * otherwise General plus the project's tier. Never throws: a failure is an
- * empty view.
+ * otherwise General plus the project's tier. Never throws: what cannot be read
+ * is in the view's `unread`.
  */
 export async function loadImageAtlasView(
   repos: ViewRepos,
@@ -67,7 +68,7 @@ export async function loadImageAtlasView(
       context: 'atlas',
       error: getErrorMessage(error),
     });
-    return { entries: [], shadowedCount: 0, unread: [] };
+    return { entries: [], shadowedCount: 0, unread: [{ tier: 'general', ownerId: null, error: publicErrorMessage(error) }] };
   }
 }
 

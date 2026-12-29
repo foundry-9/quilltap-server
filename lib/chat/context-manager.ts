@@ -43,7 +43,7 @@ import type { PreRecall } from '@/lib/memory/recall/assemble'
 import { deliverRecall } from '@/lib/memory/recall/deliver'
 import { RECALL_MIN_IMPORTANCE } from '@/lib/memory/scoring'
 import { getRepositories } from '@/lib/repositories/factory'
-import { resolveTieredMountPool } from '@/lib/mount-index/tiered-mount-pool'
+import { projectTierOf, resolveTieredMountPool } from '@/lib/mount-index/tiered-mount-pool'
 import { buildCommonplaceLLMContext } from '@/lib/services/commonplace-notifications/writer'
 import type { MailAlertsOwed } from '@/lib/post-office/mailbox'
 import { buildProgressionsSection } from '@/lib/progressions/prompt-section'
@@ -679,7 +679,7 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     provider,
     targetParticipantId: whisperTarget,
     sceneTime: announcedTime,
-    projectMountPointIds: async () => (await mountPool()).projectMountPointIds,
+    projectTier: async () => projectTierOf(await mountPool()),
     warnings,
   })
 

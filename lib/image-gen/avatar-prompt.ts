@@ -23,6 +23,7 @@ import {
 } from '@/lib/wardrobe/outfit-description';
 import { resolveEquippedOutfitForCharacter } from '@/lib/wardrobe/resolve-equipped';
 import { loadWearablePool } from '@/lib/wardrobe/pool';
+import { noMounts, type TierMounts } from '@/lib/mount-index/unread-tier';
 import type { DepictedFigure } from '@/lib/image-gen/depicted-figure';
 import { figureGenderNoun } from '@/lib/characters/pronoun-gender';
 import {
@@ -43,7 +44,7 @@ interface BuildPromptOptions {
    * memberships; Quilltap General and the character's vault are always in scope.
    * Omit when there is no project context.
    */
-  projectMountPointIds?: string[];
+  projectTier?: TierMounts;
   /**
    * Resolved Aurora character aesthetic (from `aurora-aesthetics.md`,
    * project-over-global). Avatars have no LLM rewrite step, so this is
@@ -182,7 +183,7 @@ export async function buildCharacterAvatarPrompt(
   options: BuildPromptOptions = {},
 ): Promise<BuildPromptResult> {
   const { equippedSlots } = options;
-  const projectMountPointIds = options.projectMountPointIds;
+  const projectTier = options.projectTier;
   const character = subject.outward;
 
   const leafCounts = bySlot(() => 0);
@@ -201,7 +202,7 @@ export async function buildCharacterAvatarPrompt(
     // include "top" still bubbles up into the rendered top.
     // No project context reads as no project tier — never a chat lookup.
     const resolved = resolveEquippedOutfitForCharacter(
-      await loadWearablePool(repos, subject.characterId, projectMountPointIds ?? []),
+      await loadWearablePool(repos, subject.characterId, projectTier ?? noMounts()),
       equippedSlots,
     );
     for (const slot of WARDROBE_SLOT_TYPES) {

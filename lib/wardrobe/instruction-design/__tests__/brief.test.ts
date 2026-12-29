@@ -92,7 +92,7 @@ describe('buildWardrobeDesignBrief — a character', () => {
       groupMountPointIds: ['group-mount'],
       projectMountPointIds: [],
     })
-    expect(jest.mocked(loadWearablePool).mock.calls[0].slice(1, 3)).toEqual(['owner-1', []])
+    expect(jest.mocked(loadWearablePool).mock.calls[0].slice(1, 3)).toEqual(['owner-1', { mountPointIds: [], unread: [] }])
   })
 
   it('numbers only live leaf pieces, newest first, and lists outfits by title alone', async () => {
