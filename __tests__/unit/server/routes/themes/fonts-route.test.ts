@@ -37,8 +37,8 @@ const router = createRouter([
 ]);
 
 /** Requests an address as the browser sends it, through the router that decodes it. */
-async function request(address: string) {
-  return router.handle(new Request(`http://localhost:3000/api/themes/fonts/${address}`));
+async function request(address: string, headers: Record<string, string> = {}) {
+  return router.handle(new Request(`http://localhost:3000/api/themes/fonts/${address}`, { headers }));
 }
 
 let fontSrc: string;
@@ -71,5 +71,27 @@ describe('GET /api/themes/fonts', () => {
 
   it('refuses a font the theme does not declare', async () => {
     expect((await request('bundle:v2-sample/fonts/OFL.txt')).status).toBe(404);
+  });
+
+  describe('how long a browser may keep it', () => {
+    const versionOf = () => encodeURIComponent(themeRegistry.get('v2-sample')!.version!);
+
+    it('for good, when the address names the version being served', async () => {
+      const res = await request(`bundle:v2-sample/${fontSrc}?v=${versionOf()}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    });
+
+    it.each([
+      ['no version', ''],
+      ['an empty version', '?v='],
+      ['a version that is not the one installed', '?v=99.0.0'],
+    ])('only until its next use, when the address names %s', async (_label, query) => {
+      const res = await request(`bundle:v2-sample/${fontSrc}${query}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('private, no-cache');
+      const again = await request(`bundle:v2-sample/${fontSrc}${query}`, { 'If-None-Match': res.headers.get('etag') ?? 'no tag was sent' });
+      expect(again.status).toBe(304);
+    });
   });
 });

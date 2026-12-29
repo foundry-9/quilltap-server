@@ -4,7 +4,7 @@
  * default (docs/developer/features/v5-0-server.md §5.5).
  */
 
-import { STORED_BYTES_CSP, storedBytesHeaders } from '@/lib/api/serve-stored-bytes'
+import { STORED_BYTES_CSP, serveStoredBytes } from '@/lib/api/serve-stored-bytes'
 import { PAGE_CONTENT_SECURITY_POLICY, SECURITY_HEADERS, withSecurityHeaders } from '@/server/http/security-headers'
 
 /** The seven static headers, then the page policy. */
@@ -44,8 +44,8 @@ describe('withSecurityHeaders', () => {
   })
 
   it('keeps a header the response set itself', () => {
-    const own = storedBytesHeaders({ mimeType: 'image/png', filename: 'a.png' })
-    const res = withSecurityHeaders(new Response('bytes', { headers: own }))
+    const own = serveStoredBytes(undefined, new Uint8Array([1]), { mimeType: 'image/png', filename: 'a.png' })
+    const res = withSecurityHeaders(own)
     expect(res.headers.get('content-security-policy')).toBe(STORED_BYTES_CSP)
     expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN')
   })

@@ -86,6 +86,7 @@ export async function GET(
     const requestedVersion = requestUrl(request).searchParams.get('v');
     if (!registryAnswers(theme?.version, requestedVersion)) {
       const draft = await serveDraftThemeFile({
+        request,
         themeId: pluginName.slice('bundle:'.length),
         file: relativeFontPath,
         kind: 'font',
@@ -150,11 +151,11 @@ export async function GET(
       logger.debug('Serving theme font', { context: 'GET /api/themes/fonts', themeId: theme.id, src: fontEntry.src });
       // Same-origin `@font-face` loads need no CORS header, and ignore the
       // `attachment` disposition non-inline types receive.
-      return serveStoredBytes(new Uint8Array(fontBuffer), {
+      return serveStoredBytes(request, new Uint8Array(fontBuffer), {
         mimeType,
         filename: path.basename(fontFilePath),
-        // Cache for 1 year (fonts don't change often)
-        cacheControl: 'public, max-age=31536000, immutable',
+        // The CSS names the theme's version (`?v=`); an address without it is checked on each use.
+        forever: { versionParam: 'v', version: theme.version },
       });
     } catch (readError) {
       logger.error(

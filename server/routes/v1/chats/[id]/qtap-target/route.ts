@@ -61,11 +61,10 @@ export const GET = createContextParamsHandler<Params>(
 
       const body = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
       logger.debug('[Chats v1] Streaming qtap target', { chatId, scope: parsed.data.scope, mimeType })
-      return serveStoredBytes(body, {
+      return serveStoredBytes(req, body, {
         mimeType,
         filename: resolved.relativePath.split('/').pop() || 'file',
         requested: dispositionFor(req),
-        cacheControl: 'private, max-age=3600',
       })
     } catch (error) {
       const code = error instanceof Error && 'code' in error ? (error as NodeJS.ErrnoException).code : undefined

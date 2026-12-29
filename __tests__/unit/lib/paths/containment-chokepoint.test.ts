@@ -33,6 +33,7 @@ const CONTAINMENT_SITES = [
 
 const STORED_BYTES_SITES = [
   'server/routes/v1/files/[id]/actions/download.ts',
+  'server/routes/v1/files/[id]/actions/thumbnail.ts',
   'server/routes/v1/mount-points/[id]/blobs/[...path]/route.ts',
   'server/routes/v1/mount-points/[id]/files/[...path]/route.ts',
   'server/routes/v1/chats/[id]/qtap-target/route.ts',

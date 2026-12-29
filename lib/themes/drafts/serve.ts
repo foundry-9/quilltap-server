@@ -6,8 +6,8 @@
  * the same URLs an installed bundle uses. The routes ask the registry first:
  * an installed theme answers when its version is the one asked for, or when
  * no version is given. Otherwise a draft of that id at that exact version
- * answers here — only from its served set, read from the store, and never
- * cached for long, since a draft's files change under the same URL.
+ * answers here — only from its served set, read from the store, and checked
+ * by the browser on each use, since a draft's files change under the same URL.
  *
  * @module lib/themes/drafts/serve
  */
@@ -32,6 +32,7 @@ export function registryAnswers(installedVersion: string | undefined, requestedV
  * registry, or a 404).
  */
 export async function serveDraftThemeFile(input: {
+  request: Request;
   themeId: string;
   file: string;
   kind: 'asset' | 'font';
@@ -63,10 +64,9 @@ export async function serveDraftThemeFile(input: {
   try {
     const data = await readDraftServedFile(themeId, file);
     logger.debug('Serving theme draft file', { themeId, kind, file, bytes: data.length });
-    return serveStoredBytes(new Uint8Array(data), {
+    return serveStoredBytes(input.request, new Uint8Array(data), {
       mimeType,
       filename: path.posix.basename(file),
-      cacheControl: 'no-cache',
     });
   } catch (error) {
     if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return null;

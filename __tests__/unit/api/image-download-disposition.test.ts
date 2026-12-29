@@ -163,7 +163,7 @@ describe('GET /api/v1/mount-points/[id]/blobs/[...path]', () => {
     const response = await fetchBlob('');
     expect(response.headers.get('Content-Disposition')).toBe(`inline; filename="${ASCII_NAME}"`);
     expect(response.headers.get('X-Blob-Sha256')).toBe('sha-1');
-    expect(response.headers.get('Cache-Control')).toBe('private, max-age=3600');
+    expect(response.headers.get('Cache-Control')).toBe('private, no-cache');
   });
 
   it('serves an attachment for ?download=1, with the same other headers', async () => {
@@ -172,6 +172,6 @@ describe('GET /api/v1/mount-points/[id]/blobs/[...path]', () => {
       `attachment; filename="${ASCII_NAME}"`,
     );
     expect(response.headers.get('X-Blob-Sha256')).toBe('sha-1');
-    expect(response.headers.get('Cache-Control')).toBe('private, max-age=3600');
+    expect(response.headers.get('Cache-Control')).toBe('private, no-cache');
   });
 });

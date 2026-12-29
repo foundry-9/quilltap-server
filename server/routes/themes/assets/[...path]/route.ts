@@ -93,6 +93,7 @@ export async function GET(
     const requestedVersion = requestUrl(request).searchParams.get('v');
     if (!registryAnswers(installed?.version, requestedVersion)) {
       const draft = await serveDraftThemeFile({
+        request,
         themeId: pluginName.slice('bundle:'.length),
         file: assetPathSegments.join('/'),
         kind: 'asset',
@@ -153,11 +154,11 @@ export async function GET(
       logger.debug('Serving theme asset', { context: 'GET /api/themes/assets', pluginName, relativeAssetPath });
       // SVG keeps image/svg+xml (CSS url() needs it) but is never inline: a
       // direct navigation downloads it, while CSS and <img> ignore disposition.
-      return serveStoredBytes(new Uint8Array(assetBuffer), {
+      return serveStoredBytes(request, new Uint8Array(assetBuffer), {
         mimeType,
         filename: path.basename(absoluteAssetPath),
-        // Cache for 1 year (theme assets don't change often)
-        cacheControl: 'public, max-age=31536000, immutable',
+        // The CSS names the theme's version (`?v=`); an address without it is checked on each use.
+        forever: { versionParam: 'v', version: theme.version },
       });
     } catch (readError) {
       logger.error(

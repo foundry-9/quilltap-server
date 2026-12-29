@@ -67,12 +67,10 @@ async function handleImage(request: Request, ctx: RequestContext) {
     return notFound('Collage');
   }
   if (!buffer) return notFound('Collage');
-  return serveStoredBytes(new Uint8Array(buffer), {
+  return serveStoredBytes(request, new Uint8Array(buffer), {
     mimeType: 'image/webp',
     filename: 'collage.webp',
     requested: 'inline',
-    // A URL names one seed and one pool; the browser may keep it a while.
-    cacheControl: 'private, max-age=3600',
   });
 }
 

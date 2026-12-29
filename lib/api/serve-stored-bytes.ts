@@ -1,6 +1,7 @@
 /**
- * Response headers for stored, user-supplied bytes — the one place a route
- * decides how a browser may treat a file it did not author.
+ * Response headers for stored, user-supplied bytes — the one place that
+ * decides how a browser may treat a file it did not author, and how long it
+ * may keep it.
  *
  * Rules:
  *   - Only an allowlist of passive types may be served `inline`: raster
@@ -16,6 +17,10 @@
  *     restrictive `Content-Security-Policy`: `sandbox; default-src 'none'`
  *     plus image and inline-style allowances. PDF omits `sandbox`, because
  *     browsers' built-in PDF viewers do not load inside a sandboxed document.
+ *   - The browser checks every use (`private, no-cache` with an `ETag`, and a
+ *     304 while the bytes are the same). Only an address that names the
+ *     version it serves (`forever`) may be kept without asking. No caller
+ *     writes a cache rule of its own.
  *
  * `Content-Disposition` only governs navigation: `<img>`, CSS `url()`,
  * `@font-face`, `<video>` and `fetch()` ignore it, so an `attachment` file
@@ -31,6 +36,7 @@
 import type { ApiResponse } from '@/lib/api/responses';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { logger as rootLogger } from '@/lib/logger';
+import { sha256OfBuffer } from '@/lib/utils/sha256';
 
 /** Debug logging, guarded: route tests often replace the logger with partial mocks. */
 function logDebug(message: string, context: Record<string, unknown>): void {
@@ -111,17 +117,30 @@ export function servedContentType(mimeType: string | null | undefined): string {
   return (mimeType ?? '').trim() || OCTET_STREAM;
 }
 
-export interface StoredBytesHeaderOptions {
+/** What the freshness rules read of a request; route tests pass less than a whole one. */
+type RequestLike = Pick<Request, 'url'> & { headers?: { get(name: string): string | null } };
+
+export interface StoredBytesOptions {
   /** The stored MIME type (caller-chosen, untrusted). */
   mimeType: string | null | undefined;
   /** Filename for `Content-Disposition`. */
   filename: string;
   /** What the request asked for (`dispositionFor(request)`); default `inline`. */
   requested?: 'inline' | 'attachment';
-  /** Byte length, sent as `Content-Length` when given. */
-  size?: number;
-  /** `Cache-Control` value; omitted when not given. */
-  cacheControl?: string;
+  /**
+   * The `ETag` ({@link storedBytesETag}) of a route that can answer a 304
+   * before it reads the bytes. Leave it out everywhere else: the door hashes
+   * the bytes it sends, which is right also for a file on disk that has
+   * changed since the index last saw it.
+   */
+  validator?: string;
+  /**
+   * For an address that names the version of what it serves (`?v=1.2.0`): the
+   * parameter, and the version these bytes belong to. The browser may keep
+   * them for good only when the request names that version; any other request
+   * has each use checked.
+   */
+  forever?: { versionParam: string; version: string | null | undefined };
   /** Additional headers (e.g. a content hash). May not override the rules above. */
   extra?: Record<string, string>;
 }
@@ -143,13 +162,28 @@ const RULE_HEADERS: ReadonlySet<string> = new Set([
   'content-security-policy',
   'content-length',
   'cache-control',
+  'etag',
 ]);
 
-/** Build the headers for stored bytes. */
-export function storedBytesHeaders(options: StoredBytesHeaderOptions): Record<string, string> {
+/** What a browser may do with the bytes as a page. */
+function pageRules(options: Pick<StoredBytesOptions, 'mimeType' | 'requested'>): Record<string, string> {
+  const inlinePdf =
+    baseMimeType(options.mimeType) === 'application/pdf' &&
+    servedDisposition(options.mimeType, options.requested) === 'inline';
+  return {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Content-Security-Policy': inlinePdf ? STORED_PDF_CSP : STORED_BYTES_CSP,
+  };
+}
+
+/** Build the headers for stored bytes. Private: how long a browser may keep them is not a caller's to say. */
+function storedBytesHeaders(
+  options: StoredBytesOptions,
+  sent: { size: number; etag: string; cacheControl: string }
+): Record<string, string> {
   const disposition = servedDisposition(options.mimeType, options.requested);
   const contentType = servedContentType(options.mimeType);
-  const isPdf = baseMimeType(options.mimeType) === 'application/pdf';
 
   if (disposition !== (options.requested ?? 'inline') || contentType !== (options.mimeType ?? '')) {
     logDebug('Stored bytes served with adjusted headers', {
@@ -166,29 +200,29 @@ export function storedBytesHeaders(options: StoredBytesHeaderOptions): Record<st
   }
   headers['Content-Type'] = contentType;
   headers['Content-Disposition'] = buildContentDisposition(options.filename || 'file', disposition);
-  headers['X-Content-Type-Options'] = 'nosniff';
-  headers['X-Frame-Options'] = 'SAMEORIGIN';
-  headers['Content-Security-Policy'] = isPdf && disposition === 'inline' ? STORED_PDF_CSP : STORED_BYTES_CSP;
-  if (options.size !== undefined) headers['Content-Length'] = String(options.size);
-  if (options.cacheControl) headers['Cache-Control'] = options.cacheControl;
+  Object.assign(headers, pageRules(options));
+  headers['Content-Length'] = String(sent.size);
+  headers['Cache-Control'] = sent.cacheControl;
+  headers['ETag'] = sent.etag;
   return headers;
 }
 
 /**
- * `Cache-Control` for stored bytes served by a stable id (`/api/v1/files/[id]`,
- * the storage-key proxy, thumbnails). The bytes under one id can change — an
- * overwrite upload keeps the fileId, and an edit on disk keeps the storage
- * key — so the browser must revalidate every use. It does so cheaply with
- * {@link storedBytesETag} and `If-None-Match` (answered 304 by
- * {@link notModifiedResponse}). Never `immutable` for these routes.
+ * `Cache-Control` for stored bytes. What lies at one address can change (an
+ * upload over a file, an edit, a save on disk), so the browser checks every
+ * use, which costs a 304 while the `ETag` still matches.
  */
-export const REVALIDATE_CACHE_CONTROL = 'private, no-cache';
+const REVALIDATE_CACHE_CONTROL = 'private, no-cache';
+
+/** `Cache-Control` for an address that names the version it was asked for (`forever`). */
+const FOREVER_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
 /**
  * A strong `ETag` for stored bytes, built from what identifies their content:
  * the row's sha256 plus anything else that changes the representation (the
  * size, a thumbnail edge). Returns `undefined` when there is no hash to build
- * it from, in which case the caller sends no `ETag` and never answers 304.
+ * it from, in which case the caller has nothing to answer a 304 by and
+ * {@link serveStoredBytes} makes the tag from the bytes.
  */
 export function storedBytesETag(
   sha256: string | null | undefined,
@@ -205,7 +239,7 @@ export function storedBytesETag(
  * for `If-None-Match`.
  */
 export function ifNoneMatchHits(
-  request: { headers: { get(name: string): string | null } } | null | undefined,
+  request: { headers?: { get(name: string): string | null } } | null | undefined,
   etag: string | undefined
 ): boolean {
   if (!etag || !request?.headers) return false;
@@ -219,23 +253,52 @@ export function ifNoneMatchHits(
   });
 }
 
-/** The 304 answer to a matching `If-None-Match`: no body, same validator and cache rule. */
-export function notModifiedResponse(etag: string, cacheControl: string = REVALIDATE_CACHE_CONTROL): ApiResponse {
+/**
+ * A 304 repeats the page rules of the answer it stands for: the browser lays
+ * its headers over the copy it kept, and the server's page defaults go on any
+ * answer that has none of its own.
+ */
+function notModified(
+  etag: string,
+  cacheControl: string,
+  options: Pick<StoredBytesOptions, 'mimeType' | 'requested'>
+): ApiResponse {
   logDebug('Stored bytes not modified; answering 304', { etag });
   return new Response(null, {
     status: 304,
-    headers: { ETag: etag, 'Cache-Control': cacheControl },
+    headers: { ...pageRules(options), ETag: etag, 'Cache-Control': cacheControl },
   });
 }
 
-/** A `Response` carrying stored bytes under {@link storedBytesHeaders}. */
-export function serveStoredBytes(
-  body: Uint8Array,
-  options: StoredBytesHeaderOptions & { status?: number }
+/** The 304 of a route that knows its `ETag` before it reads the bytes: no body, same validator and rules. */
+export function notModifiedResponse(
+  etag: string,
+  options: Pick<StoredBytesOptions, 'mimeType' | 'requested'>
 ): ApiResponse {
-  const { status, ...headerOptions } = options;
+  return notModified(etag, REVALIDATE_CACHE_CONTROL, options);
+}
+
+/** Whether the request names the version these bytes belong to. */
+function namesServedVersion(request: RequestLike | null | undefined, forever: StoredBytesOptions['forever']): boolean {
+  if (!forever?.version || !request) return false;
+  return new URL(request.url).searchParams.get(forever.versionParam) === forever.version;
+}
+
+/**
+ * The answer that carries stored bytes: the headers above, an `ETag`, and a
+ * 304 instead when the request's `If-None-Match` already names it.
+ */
+export function serveStoredBytes(
+  request: RequestLike | null | undefined,
+  body: Uint8Array,
+  options: StoredBytesOptions
+): ApiResponse {
+  const etag = options.validator ?? storedBytesETag(sha256OfBuffer(body), body.byteLength)!;
+  const cacheControl = namesServedVersion(request, options.forever) ? FOREVER_CACHE_CONTROL : REVALIDATE_CACHE_CONTROL;
+  if (ifNoneMatchHits(request, etag)) return notModified(etag, cacheControl, options);
+  logDebug('Serving stored bytes', { size: body.byteLength, etag, cacheControl });
   return new Response(body as unknown as BodyInit, {
-    status: status ?? 200,
-    headers: storedBytesHeaders({ size: body.byteLength, ...headerOptions }),
+    status: 200,
+    headers: storedBytesHeaders(options, { size: body.byteLength, etag, cacheControl }),
   });
 }

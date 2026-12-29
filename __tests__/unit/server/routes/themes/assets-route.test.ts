@@ -44,8 +44,8 @@ const router = createRouter([
 ]);
 
 /** Requests an address as the browser sends it, through the router that decodes it. */
-async function request(address: string) {
-  return router.handle(new Request(`http://localhost:3000/api/themes/assets/${address}`));
+async function request(address: string, headers: Record<string, string> = {}) {
+  return router.handle(new Request(`http://localhost:3000/api/themes/assets/${address}`, { headers }));
 }
 
 beforeAll(async () => {
@@ -96,5 +96,27 @@ describe('GET /api/themes/assets', () => {
     ['an escape sequence in the name itself', 'bundle:v2%252Dsample'],
   ])('decodes the theme name once: %s is an unknown theme', async (_label, name) => {
     expect((await request(`${name}/textures/paper.webp`)).status).toBe(404);
+  });
+
+  describe('how long a browser may keep it', () => {
+    const versionOf = () => encodeURIComponent(themeRegistry.get('v2-sample')!.version!);
+
+    it('for good, when the address names the version being served', async () => {
+      const res = await request(`bundle:v2-sample/textures/paper.webp?v=${versionOf()}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    });
+
+    it.each([
+      ['no version', ''],
+      ['an empty version', '?v='],
+      ['a version that is not the one installed', '?v=99.0.0'],
+    ])('only until its next use, when the address names %s', async (_label, query) => {
+      const res = await request(`bundle:v2-sample/textures/paper.webp${query}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('private, no-cache');
+      const again = await request(`bundle:v2-sample/textures/paper.webp${query}`, { 'If-None-Match': res.headers.get('etag') ?? 'no tag was sent' });
+      expect(again.status).toBe(304);
+    });
   });
 });

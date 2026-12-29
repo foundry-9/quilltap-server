@@ -3,9 +3,9 @@ import { FileContentMissingError } from '@/lib/file-storage/errors';
 import { logger } from '@/lib/logger';
 import { notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import { dispositionFor } from '@/lib/api/content-disposition';
+import { mimeForExtension } from '@/lib/mount-index/path-utils';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import {
-  REVALIDATE_CACHE_CONTROL,
   ifNoneMatchHits,
   notModifiedResponse,
   serveStoredBytes,
@@ -55,7 +55,7 @@ export async function handleDownloadFile(
       const linkEtag = storedBytesETag(link.sha256, link.fileSizeBytes);
       if (ifNoneMatchHits(request, linkEtag)) {
         logger.debug('[Files v1] Stored file bytes unchanged since the client cached them', { fileId, linkId: link.id, etag: linkEtag });
-        return notModifiedResponse(linkEtag!);
+        return notModifiedResponse(linkEtag!, { mimeType: mimeForExtension(link.fileName), requested: disposition });
       }
       const bytes = await readStoredFileBytes(link);
       if (!bytes) {
@@ -69,14 +69,13 @@ export async function handleDownloadFile(
         disposition,
         etag: linkEtag,
       });
-      return serveStoredBytes(new Uint8Array(bytes.bytes), {
+      return serveStoredBytes(request, new Uint8Array(bytes.bytes), {
         mimeType: bytes.mimeType,
         // The stored leaf: images are transcoded to WebP on the way in, so an
         // original name's extension can mismatch the bytes served.
         filename: link.fileName,
         requested: disposition,
-        cacheControl: REVALIDATE_CACHE_CONTROL,
-        extra: linkEtag ? { ETag: linkEtag } : undefined,
+        validator: linkEtag,
       });
     }
 
@@ -92,7 +91,7 @@ export async function handleDownloadFile(
     const etag = sidecar ? storedBytesETag(sidecar.sha256, sidecar.size, sidecar.updatedAt) : undefined;
     if (ifNoneMatchHits(request, etag)) {
       logger.debug('[Files v1] Archive bundle unchanged since the client cached it', { fileId, etag });
-      return notModifiedResponse(etag!);
+      return notModifiedResponse(etag!, { mimeType: sidecar?.mimeType || ARCHIVE_BUNDLE_MIME_TYPE, requested: disposition });
     }
     const bytes = await readArchiveBundleBytes(fileId);
     if (!bytes) {
@@ -110,12 +109,11 @@ export async function handleDownloadFile(
       disposition,
       etag,
     });
-    return serveStoredBytes(new Uint8Array(bytes), {
+    return serveStoredBytes(request, new Uint8Array(bytes), {
       mimeType: sidecar?.mimeType || ARCHIVE_BUNDLE_MIME_TYPE,
       filename: sidecar?.originalFilename || ARCHIVE_BUNDLE_FILENAME,
       requested: disposition,
-      cacheControl: REVALIDATE_CACHE_CONTROL,
-      extra: etag ? { ETag: etag } : undefined,
+      validator: etag,
     });
   } catch (error) {
     // The link outlived its bytes (a dangling avatar, a deleted mount point).

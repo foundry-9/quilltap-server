@@ -81,7 +81,7 @@ async function handleRead(req: Request, id: string, path: string[]): Promise<Api
     const wantsRaw = parsed.data.raw === true || accept.includes('application/octet-stream');
 
     if (wantsRaw) {
-      const { bytes, mimeType, sha256, sizeBytes } = await readMountFileBytes(id, relativePath);
+      const { bytes, mimeType, sha256 } = await readMountFileBytes(id, relativePath);
       // Buffer is already a Uint8Array; hand back a bounds-respecting view
       // (no copy). The Response honours byteOffset/byteLength, so a pooled
       // Buffer can't bleed neighbouring bytes. The cast satisfies the DOM
@@ -89,12 +89,10 @@ async function handleRead(req: Request, id: string, path: string[]): Promise<Api
       // ArrayBufferLike-generic view.
       const body = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       logger.debug('[Mount Points v1] Serving raw file bytes', { mountPointId: id, relativePath, mimeType });
-      return serveStoredBytes(body, {
+      return serveStoredBytes(req, body, {
         mimeType,
         filename: relativePath.split('/').pop() || 'file',
         requested: dispositionFor(req),
-        size: sizeBytes,
-        cacheControl: 'private, max-age=3600',
         extra: { 'X-File-Sha256': sha256 },
       });
     }

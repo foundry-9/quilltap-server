@@ -56,10 +56,11 @@ async function handleGetTokens(themeId: string): Promise<Response> {
   }));
 
   // Icon overrides resolve through the assets route (not the fonts route).
-  // The assets route serves with `Cache-Control: immutable`, so the URL must
-  // change when the theme changes — version the query string or browsers keep
-  // serving a prior release's glyph from cache. The compiled override rules
-  // (iconOverrides, lib/themes/engine/compile.ts) carry the same ?v= query.
+  // The query names the theme's version, which the assets route answers with
+  // `Cache-Control: immutable`: the browser keeps a glyph for as long as the
+  // theme is at that version. Without it each use is checked. The compiled
+  // override rules (iconOverrides, lib/themes/engine/compile.ts) carry the same
+  // ?v= query.
   const iconVersion = encodeURIComponent(theme.version || '0');
   const icons = themeRegistry.getIcons(themeId).map(icon => ({
     name: icon.name,

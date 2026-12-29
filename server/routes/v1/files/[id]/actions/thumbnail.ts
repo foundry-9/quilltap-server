@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { requestUrl } from '@/lib/api/request-url';
 import type { RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
@@ -11,9 +12,9 @@ import {
 import { mimeForExtension } from '@/lib/mount-index/path-utils';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import {
-  REVALIDATE_CACHE_CONTROL,
   ifNoneMatchHits,
   notModifiedResponse,
+  serveStoredBytes,
   storedBytesETag,
 } from '@/lib/api/serve-stored-bytes';
 import { toError } from '@/lib/error-utils';
@@ -80,19 +81,16 @@ export async function handleGetThumbnail(
     const etag = storedBytesETag(source.sha256, source.size, thumbnailETagQualifier(size));
     if (ifNoneMatchHits(request, etag)) {
       logger.debug('[Files v1] Thumbnail unchanged since the client cached it', { fileId, size, etag });
-      return notModifiedResponse(etag!);
+      return notModifiedResponse(etag!, { mimeType: 'image/webp' });
     }
 
     const { buffer } = await generateThumbnail({ id: link.id, sha256: source.sha256, read: source.read }, size);
 
     logger.debug('[Files v1] Serving thumbnail', { fileId, size, etag });
-    return new Response(new Uint8Array(buffer), {
-      headers: {
-        'Content-Type': 'image/webp',
-        'Content-Length': buffer.length.toString(),
-        'Cache-Control': REVALIDATE_CACHE_CONTROL,
-        ...(etag ? { ETag: etag } : {}),
-      },
+    return serveStoredBytes(request, new Uint8Array(buffer), {
+      mimeType: 'image/webp',
+      filename: `${path.parse(link.fileName).name}.webp`,
+      validator: etag,
     });
   } catch (error) {
     logger.error('[Files v1] Error generating thumbnail', { fileId }, toError(error));

@@ -1,6 +1,6 @@
 # Refactor 5.1 — The API layer: thin routes over shared operations
 
-**Status:** In progress. S5.P2 and S5.P5 have landed (§9). Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S5 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)). The request wrapper parses the body from the contract, one place turns errors into answers, a save says what it was made from, a create can be repeated safely, and a route handler holds parse, call and answer and nothing else.
+**Status:** In progress. S5.P2, S5.P5 and S5.P6 have landed (§9). Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S5 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)). The request wrapper parses the body from the contract, one place turns errors into answers, a save says what it was made from, a create can be repeated safely, and a route handler holds parse, call and answer and nothing else.
 
 Line numbers drift. Every site below is named by file and symbol. `R/` stands for `server/routes/v1/`.
 
@@ -101,7 +101,7 @@ A fact that limits several items: SQLite calls are synchronous here. Two request
 | Id | Severity | Title | Site | Basis | Phase |
 |---|---|---|---|---|---|
 | L083 | medium | A misspelled or unreadable memory maintenance or repair request runs for every character, for real | `R/memories/route.ts` `handleMaintain`, `handleRepair`, `maintainSchema`; `repairSchema` | traced | S5.P1 |
-| L084 | medium | The Library and qtap links can show and download a file's old version for up to an hour | `R/mount-points/[id]/files/[...path]/route.ts`, `R/mount-points/[id]/blobs/[...path]/route.ts`, `R/chats/[id]/qtap-target/route.ts` (GET); `serveStoredBytes` | traced | S5.P6 |
+| L084 (#1318) | medium | The Library and qtap links can show and download a file's old version for up to an hour | `R/mount-points/[id]/files/[...path]/route.ts`, `R/mount-points/[id]/blobs/[...path]/route.ts`, `R/chats/[id]/qtap-target/route.ts` (GET); `serveStoredBytes` | traced | S5.P6 |
 | L085 (#1220) | medium | Regenerate all memories clears the extraction queue before it can refuse | `R/memories/route.ts` `handleRegenerateAll` | traced | S5.P2 |
 | L086 | medium | API key import stores duplicates when existing keys cannot be read, and matches providers by exact text | `R/api-keys/route.ts` `handleImport`, `handleImportPreview` | traced | S5.P4 |
 | L087 | low | A malformed request is a server error in the import, text replacement and scenario routes | `R/characters/handlers/post.ts` `handleImport`; `R/chats/route.ts`; `R/settings/text-replacements/route.ts` and `[id]/route.ts`; `scenarioErrorResponse` in `lib/mount-index/scenario-item-route-factory.ts` | traced | S5.P1 |
@@ -138,7 +138,7 @@ Seen by the first reader only. The phase that touches the code writes the test f
 | "Chat not found" is 400, 404 or 500 depending on the action | `R/chats/[id]/actions/` | unverified | S5.P17 |
 | Standing facts typed in the scene-close dialog are not kept when `standing.md` changed meanwhile: the close is filed and only names the history | `lib/scene-close/service.ts`, the standing step; `web/src/app/surfaces/salon-keeping/scene-close-draft.ts` | unverified, seen while bringing this spec into line | S5.P32 |
 | Edited standing facts are dropped when the file changed since the proposal, and Accept without an edit writes a proposal that a sweep changed after the card was drawn | `acceptStandingProposal` in `lib/history/standing.ts`; `handleHistoryFiling` | unverified; the first half is from S2 §4.2 | S5.P32 |
-| Theme files of an installed plugin are sent as `immutable` with no version in their address | `resolveThemeAssetUrl` in `lib/themes/theme-registry.ts`; `server/routes/themes/assets/[...path]/route.ts` | unverified, seen while writing this spec | S5.P6 |
+| Theme files of an installed plugin are sent as `immutable` with no version in their address | `resolveThemeAssetUrl` in `lib/themes/theme-registry.ts`; `server/routes/themes/assets/[...path]/route.ts` | fixed in S5.P6 | S5.P6 |
 
 ## 5. Design
 
@@ -742,3 +742,21 @@ Left: the provider plugins, whose answer reaches `storeEachPicture` only after t
 - An entry is dropped without a count, so `failed` is too low: OpenRouter (`parseImageResponse`) skips an entry with no URL or with empty inline data, and Google's Imagen path filters out predictions with no bytes (Google has shut those models down).
 
 The follow-up: a plugin that drops an entry, or throws for one, hands over an entry with empty data instead, so that `storeEachPicture` counts it. When every entry is empty, a plugin that reads that as a refusal (OpenRouter, Imagen) must still throw it.
+
+### S5.P6 — 2026-12-28
+
+L084 was reproduced and is fixed, and so is the theme-file candidate of §4. Nothing was struck.
+
+Landed as planned: `serveStoredBytes(request, body, options)` owns `Cache-Control`, `ETag` and the 304, and no caller passes a cache rule. The files, blobs and `qtap-target` routes, the collage, the theme routes, theme drafts, `R/files/[id]` and its thumbnail all go through it. The gate is in `serve-stored-bytes.test.ts`.
+
+Departures:
+
+- `forever` also takes the version the bytes belong to, and the answer is `immutable` only when the request names that version. "The parameter is there" was not enough: the theme routes answer a request for another version with the installed files when no draft has it, and those would have been kept for good under the wrong version.
+- `size`, `status` and `cacheControl` are gone from the options, and `storedBytesHeaders` is private. The files route sent the size in the blob's row; `Content-Length` now always counts the bytes sent.
+- A 304 repeats the page rules (`nosniff`, framing, content policy) of the answer it stands for, so `notModifiedResponse` takes the type and the disposition. A browser lays a 304's headers over the copy it kept, and the server's page defaults would otherwise have gone onto it.
+- The gate searches `lib/` as well as `server/routes/`, because some answers are built there. It lists the 15 answers that may write the header (event streams, exports, JSON of the moment), each with its reason. A `max-age` is never allowed.
+
+Limits:
+
+- An `<img>` that is already on the page does not load again while its address stays the same. The Library's tile, row and viewer use the file's bare address, so a page that shows the old picture may keep it until it is reloaded. The server cannot change that; the client would have to put the file's version in the address.
+- A theme installed again under the same version number keeps its addresses, so the browser keeps its old files. A draft's install raises the version; a bundle file does not have to.

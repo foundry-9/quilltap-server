@@ -187,7 +187,7 @@ describe('GET qtap-target', () => {
     expect(readFile).not.toHaveBeenCalled();
     expect(res.headers.get('Content-Type')).toBe('image/webp');
     expect(res.headers.get('Content-Length')).toBe('4');
-    expect(res.headers.get('Cache-Control')).toBe('private, max-age=3600');
+    expect(res.headers.get('Cache-Control')).toBe('private, no-cache');
     expect(Array.from(new Uint8Array(await res.arrayBuffer()))).toEqual([1, 2, 3, 4]);
   });
 
@@ -204,6 +204,38 @@ describe('GET qtap-target', () => {
     expect(mimeFor).toHaveBeenCalledWith('art/plate.png');
     expect(res.headers.get('Content-Type')).toBe('image/jpeg');
     expect(res.headers.get('Content-Length')).toBe('2');
+  });
+
+  describe('freshness', () => {
+    const OLD = Buffer.from([1, 2, 3, 4]);
+    const NEW = Buffer.from([1, 2, 3, 5]);
+    const withTag = (tag: string | null) =>
+      new Request('http://localhost/api/v1/chats/chat-1/qtap-target?filePath=art%2Fplate.png', {
+        headers: { 'If-None-Match': tag ?? 'no tag was sent' },
+      }) as never;
+
+    it.each([
+      ['mount-backed', (bytes: Buffer) => {
+        resolvePath.mockResolvedValue(mountResolved());
+        readMountBytes.mockResolvedValue({ bytes, mimeType: 'image/png', sha256: 'row-hash' } as never);
+      }],
+      ['on-disk', (bytes: Buffer) => {
+        resolvePath.mockResolvedValue(diskResolved());
+        readFile.mockResolvedValue(bytes as never);
+      }],
+    ])('has each use of a %s file checked: a 304 while it is the same, then the new bytes', async (_source, hold) => {
+      hold(OLD);
+      const first = await GET(req({ filePath: 'art/plate.png' }), makeCtx(), PARAMS);
+      expect(first.headers.get('Cache-Control')).toBe('private, no-cache');
+      const tag = first.headers.get('ETag');
+      expect(tag).toMatch(/^"[^"]+"$/);
+      expect((await GET(withTag(tag), makeCtx(), PARAMS)).status).toBe(304);
+
+      hold(NEW);
+      const changed = await GET(withTag(tag), makeCtx(), PARAMS);
+      expect(changed.status).toBe(200);
+      expect(Buffer.from(await changed.arrayBuffer())).toEqual(NEW);
+    });
   });
 
   describe('error mapping', () => {

@@ -34,9 +34,9 @@ jest.mock('@/lib/api/serve-stored-bytes', () => {
   const actual = jest.requireActual('@/lib/api/serve-stored-bytes');
   return {
     ...actual,
-    serveStoredBytes: (data: Uint8Array, options: unknown) => {
+    serveStoredBytes: (request: Request, data: Uint8Array, options: unknown) => {
       mockServedBytes.push(data);
-      return actual.serveStoredBytes(data, options);
+      return actual.serveStoredBytes(request, data, options);
     },
   };
 });
@@ -276,20 +276,22 @@ describe('serving a draft', () => {
     fake.put('Themes/served/notes/secret.txt', 'not referenced');
   });
 
+  /** As a draft's CSS asks: with the version, which must not make its files kept for good. */
+  const request = new Request('http://localhost/api/themes/assets/bundle:served/x?v=0.2.0');
   const MIME = { '.woff2': 'font/woff2', '.webp': 'image/webp', '.txt': 'text/plain; charset=utf-8' };
 
-  it('round-trips a font byte for byte, uncached', async () => {
+  it('round-trips a font byte for byte, checked on each use', async () => {
     const res = await serveDraftThemeFile({
-      themeId: 'served', file: 'fonts/RethinkSans-latin-ext.woff2', kind: 'font', version: '0.2.0', mimeTypes: MIME,
+      request, themeId: 'served', file: 'fonts/RethinkSans-latin-ext.woff2', kind: 'font', version: '0.2.0', mimeTypes: MIME,
     });
     expect(res?.status).toBe(200);
-    expect(res?.headers.get('Cache-Control')).toBe('no-cache');
+    expect(res?.headers.get('Cache-Control')).toBe('private, no-cache');
     const original = await fs.readFile(path.join(FIXTURE, 'fonts/RethinkSans-latin-ext.woff2'));
     expect(Buffer.from(mockServedBytes[mockServedBytes.length - 1]).equals(original)).toBe(true);
   });
 
   it('serves a referenced asset', async () => {
-    const res = await serveDraftThemeFile({ themeId: 'served', file: 'textures/paper.webp', kind: 'asset', version: '0.2.0', mimeTypes: MIME });
+    const res = await serveDraftThemeFile({ request, themeId: 'served', file: 'textures/paper.webp', kind: 'asset', version: '0.2.0', mimeTypes: MIME });
     expect(res?.status).toBe(200);
   });
 
@@ -304,14 +306,14 @@ describe('serving a draft', () => {
     });
     expect(draft.images.some((i) => i.path.endsWith('.txt') || i.path.endsWith('.woff2'))).toBe(false);
     const res = await serveDraftThemeFile({
-      themeId: 'served', file: 'textures/unused.png', kind: 'asset', version: '0.2.0', mimeTypes: { ...MIME, '.png': 'image/png' },
+      request, themeId: 'served', file: 'textures/unused.png', kind: 'asset', version: '0.2.0', mimeTypes: { ...MIME, '.png': 'image/png' },
     });
     expect(res?.status).toBe(200);
   });
 
   it('serves nothing outside the served set, at another version, or for a font asked as an asset', async () => {
     const ask = (file: string, kind: 'asset' | 'font', version: string | null) =>
-      serveDraftThemeFile({ themeId: 'served', file, kind, version, mimeTypes: MIME });
+      serveDraftThemeFile({ request, themeId: 'served', file, kind, version, mimeTypes: MIME });
     expect(await ask('notes/secret.txt', 'asset', '0.2.0')).toBeNull();
     expect(await ask('theme.json', 'asset', '0.2.0')).toBeNull();
     expect(await ask('textures/paper.webp', 'asset', '0.1.0')).toBeNull();

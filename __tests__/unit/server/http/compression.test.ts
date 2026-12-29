@@ -7,7 +7,7 @@
 
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 
-import { storedBytesHeaders } from '@/lib/api/serve-stored-bytes'
+import { serveStoredBytes } from '@/lib/api/serve-stored-bytes'
 import { chooseEncoding, compressResponse } from '@/server/http/compression'
 
 const BIG = 'x'.repeat(4096)
@@ -118,8 +118,8 @@ describe('compressResponse', () => {
   })
 
   it('never compresses a stored-bytes response, even plain text', async () => {
-    const headers = storedBytesHeaders({ mimeType: 'text/plain', filename: 'notes.txt' })
-    const res = await compressResponse(req('gzip'), new Response(BIG, { headers }))
+    const stored = serveStoredBytes(req('gzip'), new TextEncoder().encode(BIG), { mimeType: 'text/plain', filename: 'notes.txt' })
+    const res = await compressResponse(req('gzip'), stored)
     expect(res.headers.get('content-encoding')).toBeNull()
     expect(await res.text()).toBe(BIG)
   })

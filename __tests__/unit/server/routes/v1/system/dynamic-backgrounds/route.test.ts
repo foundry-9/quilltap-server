@@ -66,8 +66,8 @@ function ctx(dynamicBackgrounds: Record<string, unknown> | undefined) {
 
 const ON = { enabled: true, allowUncensored: false, refreshMinutes: 3 }
 
-function get(query: string, c = ctx(ON)) {
-  return GET(new Request(`http://localhost/api/v1/system/dynamic-backgrounds?${query}`), c)
+function get(query: string, c = ctx(ON), headers: Record<string, string> = {}) {
+  return GET(new Request(`http://localhost/api/v1/system/dynamic-backgrounds?${query}`, { headers }), c)
 }
 
 beforeEach(() => {
@@ -150,6 +150,22 @@ describe('image', () => {
     expect(res.headers.get('content-disposition')).toMatch(/^inline/)
     await get('action=image&scope=home&seed=abc123')
     expect(compose).toHaveBeenCalledTimes(1)
+  })
+
+  it('has the browser check a collage it kept: a 304 while the draw is the same, a new one when the pool changed', async () => {
+    loadPool.mockResolvedValue(pool(4) as never)
+    compose.mockResolvedValue(Buffer.from('RIFF-one-WEBP'))
+    const first = await get('action=image&scope=home&seed=abc123')
+    expect(first.headers.get('cache-control')).toBe('private, no-cache')
+    const ifNoneMatch = { 'If-None-Match': first.headers.get('etag') ?? 'no tag was sent' }
+    expect((await get('action=image&scope=home&seed=abc123', ctx(ON), ifNoneMatch)).status).toBe(304)
+    expect(compose).toHaveBeenCalledTimes(1)
+
+    loadPool.mockResolvedValue(pool(5) as never)
+    compose.mockResolvedValue(Buffer.from('RIFF-two-WEBP'))
+    const changed = await get('action=image&scope=home&seed=abc123', ctx(ON), ifNoneMatch)
+    expect(changed.status).toBe(200)
+    expect(await changed.text()).toBe('RIFF-two-WEBP')
   })
 
   it('takes the uncensored rule from the stored settings, never the query', async () => {

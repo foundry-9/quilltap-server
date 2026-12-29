@@ -76,14 +76,13 @@ export const GET = createContextParamsHandler<Params>(
           relativePath,
           storedMimeType: meta.storedMimeType,
         });
-        return serveStoredBytes(body, {
+        return serveStoredBytes(req, body, {
           mimeType: meta.storedMimeType,
           // The stored basename, not originalFileName — images are transcoded
           // to WebP on upload, so the original name's extension can mismatch
           // the bytes actually served here.
           filename: relativePath.split('/').pop() || meta.originalFileName || 'file',
           requested: disposition,
-          cacheControl: 'private, max-age=3600',
           extra: { 'X-Blob-Sha256': meta.sha256 },
         });
       }
@@ -95,11 +94,10 @@ export const GET = createContextParamsHandler<Params>(
       const body = new Uint8Array(bytes.length);
       bytes.copy(body);
 
-      return serveStoredBytes(body, {
+      return serveStoredBytes(req, body, {
         mimeType: mimeForExtension(relativePath),
         filename: relativePath.split('/').pop() || 'document',
         requested: disposition,
-        cacheControl: 'private, max-age=3600',
         extra: { 'X-Blob-Sha256': doc.contentSha256 },
       });
     } catch (error) {
