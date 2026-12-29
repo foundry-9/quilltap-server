@@ -150,7 +150,7 @@ const refuse = (plan: TablePlan, column: string, why: string): QueryTranslationE
   new QueryTranslationError(`The filter on "${plan.table}"."${column}" ${why}`);
 
 /** A column by its full name: inside `json_each`, a bare one could be one of its own. */
-const nameOf = (plan: TablePlan, column: string): string => `"${plan.table}"."${column}"`;
+const nameOf = (plan: TablePlan, column: string): string => plan.sqlNameOf?.(column) ?? `"${plan.table}"."${column}"`;
 
 /** A JSON column's text; an empty string is read as nothing there, as the codec reads it. */
 const jsonText = (plan: TablePlan, column: string): string => `NULLIF(${nameOf(plan, column)}, '')`;
@@ -298,10 +298,11 @@ function columnConditions(scope: Scope, column: string, test: unknown): Conditio
   return [{ sql: `${nameOf(plan, column)} = ?`, params: [scalar(plan, column, test)] }];
 }
 
-function fragments(plan: TablePlan, value: unknown): Condition[] {
+/** `alone`: nothing else is in the filter, so the SQL needs no brackets of its own. */
+function fragments(plan: TablePlan, value: unknown, alone: boolean): Condition[] {
   const list = Array.isArray(value) ? value : [value];
   if (list.length === 0 || !list.every(isFragment)) throw refuse(plan, '$sql', 'needs what whereSql answers');
-  return list.map(({ text, params }) => ({ sql: `(${text})`, params: params.map((param) => toSqlScalar(param) as SqlValue) }));
+  return list.map(({ text, params }) => ({ sql: alone && list.length === 1 ? text : `(${text})`, params: params.map((param) => toSqlScalar(param) as SqlValue) }));
 }
 
 function conditionOf(scope: Scope, where: unknown): Condition {
@@ -309,7 +310,8 @@ function conditionOf(scope: Scope, where: unknown): Condition {
   if (!isObject(where)) {
     throw new QueryTranslationError(`A filter on "${plan.table}" is missing or is not an object; every row is {}`);
   }
-  const conditions = Object.entries(where).flatMap(([key, value]): Condition[] => {
+  const terms = Object.entries(where);
+  const conditions = terms.flatMap(([key, value]): Condition[] => {
     if (key === '$or') {
       const any = listOf(plan, key, key, value).map((branch) => conditionOf(scope, branch));
       if (any.length === 0) return [NO_ROW];
@@ -319,7 +321,7 @@ function conditionOf(scope: Scope, where: unknown): Condition {
         everyRow: any.some(({ everyRow }) => everyRow),
       }];
     }
-    if (key === '$sql') return fragments(plan, value);
+    if (key === '$sql') return fragments(plan, value, terms.length === 1);
     if (key.startsWith('$')) throw new QueryTranslationError(`${key} is not an operator a filter on "${plan.table}" can use this way`);
     return columnConditions(scope, key, value);
   });
@@ -350,6 +352,15 @@ export interface Statement {
   readonly sql: string;
   readonly params: readonly SqlValue[];
 }
+
+/**
+ * The condition of `where` alone, for the collection's filters, which are put
+ * together from such conditions (`./backends/sqlite/query-translator`).
+ */
+export const conditionStatement = (plan: TablePlan, where: unknown): Statement => {
+  const { sql, params } = conditionFor({ plan, inside: new Set(), damaged: 'fail' }, where);
+  return { sql, params };
+};
 
 export interface SelectShape {
   readonly orderBy?: Readonly<Record<string, 'asc' | 'desc' | undefined>>;
@@ -415,8 +426,21 @@ export function selectStatement(
   };
 }
 
+/**
+ * Select whole rows, for the collection: every column the table has on disk,
+ * whether or not a definition names it.
+ */
+export function selectAllStatement(plan: TablePlan, where: unknown, shape: SelectShape): Statement {
+  const { sql, params } = conditionStatement(plan, where);
+  const page = pageOf(plan, shape);
+  return {
+    sql: `SELECT * FROM "${plan.table}" WHERE ${sql}${orderOf(plan, shape.orderBy)}${page.sql}`,
+    params: [...params, ...page.params],
+  };
+}
+
 export function countStatement(plan: TablePlan, where: unknown): Statement {
-  const { sql, params } = conditionFor({ plan, inside: new Set(), damaged: 'fail' }, where);
+  const { sql, params } = conditionStatement(plan, where);
   return { sql: `SELECT COUNT(*) AS "count" FROM "${plan.table}" WHERE ${sql}`, params };
 }
 
@@ -426,22 +450,30 @@ export function insertSql(plan: TablePlan, columns: readonly string[]): string {
   return `INSERT INTO "${plan.table}" (${columns.map((column) => `"${column}"`).join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`;
 }
 
-/** Update the matching rows: `set` holds encoded values, `by` what is added to a counter. */
+/**
+ * Update the matching rows: `set` holds encoded values, `by` what is added to a
+ * counter, and `written` assignments that are SQL already.
+ */
 export function updateStatement(
   plan: TablePlan,
   where: unknown,
   set: ReadonlyMap<string, SqlValue>,
   by: ReadonlyMap<string, number> = new Map(),
+  written: readonly Statement[] = [],
 ): Statement {
   const condition = writeCondition(plan, where);
+  for (const column of by.keys()) {
+    if (set.has(column)) throw new QueryTranslationError(`"${plan.table}"."${column}" is both set and added to`);
+  }
   const terms = [
     ...[...set.keys()].map((column) => `"${column}" = ?`),
     // A counter that is NULL starts from 0.
     ...[...by.keys()].map((column) => `"${column}" = COALESCE("${column}", 0) + ?`),
+    ...written.map(({ sql }) => sql),
   ];
   return {
     sql: `UPDATE "${plan.table}" SET ${terms.join(', ')} WHERE ${condition.sql}`,
-    params: [...set.values(), ...by.values(), ...condition.params],
+    params: [...set.values(), ...by.values(), ...written.flatMap(({ params }) => params), ...condition.params],
   };
 }
 

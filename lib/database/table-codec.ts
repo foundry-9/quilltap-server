@@ -7,6 +7,10 @@
  * `UnreadableColumnError` of it. Writing refuses a value the column could not
  * give back, with a `QueryTranslationError`.
  *
+ * The collection (`./backends/sqlite/backend`) writes with the same codecs, and
+ * reads with {@link decodeRowLeniently} until its callers have moved to the
+ * table layer.
+ *
  * What is read as "nothing there" is NULL, and in a JSON column the empty
  * string and `null` as well, which older rows hold. A compressed column may
  * hold plain text, and a vector column JSON text: rows from before the codec.
@@ -15,6 +19,7 @@
  */
 
 import { processSingleton } from '@/lib/utils/process-singleton';
+import { parseJsonOr } from '@/lib/utils/safe-json';
 
 import {
   blobToEmbedding,
@@ -25,7 +30,7 @@ import {
 } from './backends/sqlite/json-columns';
 import { QueryTranslationError } from './query-translation-error';
 import type { TableDefinition } from './tables';
-import { blobToTextStrict, textToBlob } from './text-compression';
+import { blobToText, blobToTextStrict, textToBlob } from './text-compression';
 
 /** What a statement binds. */
 export type SqlValue = string | number | bigint | Buffer | null;
@@ -34,7 +39,7 @@ export type SqlValue = string | number | bigint | Buffer | null;
 export interface TablePlan {
   readonly table: string;
   /** Every column a statement may name, the extra ones included. */
-  readonly columns: ReadonlySet<string>;
+  readonly columns: Pick<ReadonlySet<string>, 'has'>;
   /** The columns of a row as it is read: the schema's. */
   readonly rowColumns: readonly string[];
   readonly json: ReadonlySet<string>;
@@ -44,6 +49,11 @@ export interface TablePlan {
   readonly compressed: ReadonlySet<string>;
   /** Columns whose schema takes null and not undefined: a NULL there reads as null. */
   readonly keepsNull: ReadonlySet<string>;
+  /**
+   * The SQL a filter tests for a column, when that is not the column's name
+   * with its table's: a path into a JSON column, in the collection's filters.
+   */
+  readonly sqlNameOf?: (column: string) => string;
 }
 
 const plans = processSingleton('database.tablePlans', () => new WeakMap<TableDefinition, TablePlan>());
@@ -114,6 +124,8 @@ function decodeVector(stored: unknown): Decoded {
 }
 
 function decode(plan: TablePlan, column: string, stored: unknown): Decoded {
+  // First, because a column may be compressed and JSON both: taken for JSON, its
+  // bytes would be refused as what they are and never decompressed.
   if (plan.compressed.has(column)) {
     let text: string;
     try {
@@ -151,6 +163,40 @@ export function decodeRow(
       row[column] = decoded.value === null && !plan.keepsNull.has(column) ? undefined : decoded.value;
     }
   }
+  return { row, faults };
+}
+
+/**
+ * What can still be made of a stored value that {@link decode} refuses: the
+ * text or the vector its bytes would be, nothing for text that is not JSON, and
+ * otherwise the value as it is, for the schema to refuse.
+ */
+function salvage(plan: TablePlan, column: string, stored: unknown): unknown {
+  if (plan.compressed.has(column)) {
+    const text = blobToText(stored);
+    return plan.json.has(column) ? parseJsonOr<unknown>(text, null) : text;
+  }
+  if (plan.blobs.has(column)) {
+    // A copy, because raw floats are read where the memory is aligned for them.
+    if (Buffer.isBuffer(stored)) return blobToEmbedding(Buffer.from(new Uint8Array(stored).buffer));
+    return typeof stored === 'string' ? parseLegacyEmbeddingText(stored) : stored;
+  }
+  if (plan.json.has(column)) return typeof stored === 'string' ? undefined : stored;
+  return plan.booleans.has(column) ? Boolean(stored) : stored;
+}
+
+/**
+ * {@link decodeRow} for the collection, over every column the row was read
+ * with. A damaged column is in `faults` and in `row` too, as {@link salvage}
+ * reads it, so the caller must say that it is damaged. It goes with the
+ * collection: new code reads through the table layer.
+ */
+export function decodeRowLeniently(
+  plan: TablePlan,
+  stored: Readonly<Record<string, unknown>>,
+): { row: Record<string, unknown>; faults: ColumnFault[] } {
+  const { row, faults } = decodeRow(plan, stored, Object.keys(stored));
+  for (const { column } of faults) row[column] = salvage(plan, column, stored[column]) ?? undefined;
   return { row, faults };
 }
 

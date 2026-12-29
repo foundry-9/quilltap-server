@@ -176,7 +176,29 @@ export function unitOfWork<DB extends RepositoryDbTarget, R>(
   work: (tx: UnitOfWork<DB>) => R & NotAPromise<R>,
 ): R {
   refuseWhereNothingMayBeWritten(target, who);
-  const db = connectionOf(target, who);
+  return runOn(connectionOf(target, who), target, who, work);
+}
+
+/**
+ * {@link unitOfWork} on a connection the caller was handed, for the collection,
+ * which is made on one. Everything else names its database.
+ */
+export function unitOfWorkOn<DB extends RepositoryDbTarget, R>(
+  db: DatabaseType,
+  target: DB,
+  who: string,
+  work: (tx: UnitOfWork<DB>) => R & NotAPromise<R>,
+): R {
+  refuseWhereNothingMayBeWritten(target, who);
+  return runOn(db, target, who, work);
+}
+
+function runOn<DB extends RepositoryDbTarget, R>(
+  db: DatabaseType,
+  target: DB,
+  who: string,
+  work: (tx: UnitOfWork<DB>) => R & NotAPromise<R>,
+): R {
   const state = stateOf(db);
   const outer = state.levels.at(-1);
   if (outer && !db.inTransaction) throw lostTransaction(outer.who);

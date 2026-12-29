@@ -51,8 +51,8 @@ lib/database/
 ├── tables/                 # The table registry: every table, its columns and their codecs
 ├── unit-of-work.ts         # unitOfWork: one synchronous transaction on any of the three databases
 ├── table.ts                # Table: typed synchronous reads and writes of one registered table
-├── table-sql.ts            # What a filter means, and the SQL of a Table
-├── table-codec.ts          # How a column is stored and strictly read back
+├── table-sql.ts            # What a filter means, and the SQL of a Table and of a collection
+├── table-codec.ts          # How a column is stored and read back: strictly for a Table, leniently for a collection
 ├── backends/
 │   └── sqlite/
 │       ├── index.ts
@@ -72,7 +72,7 @@ lib/database/
 │       ├── readonly-query-client.ts # Read-only connections for run_sql
 │       ├── physical-backup.ts    # Hot backups for all three databases
 │       ├── json-columns.ts       # JSON utilities
-│       └── query-translator.ts   # Query conversion
+│       └── query-translator.ts   # A collection's filters and updates in the terms of table-sql.ts
 └── repositories/
     ├── base.repository.ts          # Abstract base class (main database)
     └── dedicated-db.repository.ts  # Base for tables in the mount-index / LLM-logs databases
@@ -133,7 +133,7 @@ What a filter or an update may hold is checked before any SQL runs. A `QueryTran
 
 #### UnitOfWork and Table
 
-The synchronous layer that replaces the collection. No repository uses it yet; they move over in the 5.1 refactor ([spec](features/refactor-5-1-database-layer.md)).
+The synchronous layer that replaces the collection. The collection already builds its SQL and its rows with it. No repository uses a `Table` yet; they move over in the 5.1 refactor ([spec](features/refactor-5-1-database-layer.md)).
 
 ```typescript
 import { unitOfWork } from '@/lib/database/unit-of-work';
@@ -292,6 +292,8 @@ For data backup and restoration, see [Backup & Restore Guide](../BACKUP-RESTORE.
 How a column is stored is part of its table's definition in the registry, `lib/database/tables/` (`defineTable`): JSON, list and boolean columns are worked out from the row's schema, and `json`, `booleans`, `blob` and `compressed` name the ones the schema type cannot tell. A repository passes its definition to `super(...)`, with a wider schema for validation where the entity is wider than the row (`ProjectsRepository`, `GroupsRepository`). `SQLiteBackend.getCollection(name)`, a transaction's `getCollection` and `AbstractDedicatedDbRepository.getCollection` all make their collection from the definition (`collectionOf`, in `backend.ts`). Nothing is registered at run time, so the first read on a new backend decodes like any other. Asking the backend for a table that is not registered in the main database, or that has no row schema, throws a `QueryTranslationError`.
 
 A codec is never guessed: a boolean is not known by its name, and bytes in a column that declares none are not taken for an embedding. `table-registry.test.ts` fails on a column whose schema takes a list, an object or a boolean and that has no codec, but for the two whose repositories have one of their own ([data-and-jobs.md](rules/data-and-jobs.md)). `define-table.test.ts` fails on a collection made without a definition.
+
+A collection writes with the codecs of `table-codec.ts`, so a list or an object in a column that has no JSON codec is refused with a `QueryTranslationError`; it used to be stored as JSON text that nothing decoded. A NULL is read as `undefined`, except in a column whose schema refuses `undefined`, where it is `null`. A damaged column is still read as well as it can be, with one warning in the log for each such column of a read. A repository gets the strict reading when it moves to `Table`.
 
 ### JSON Columns
 

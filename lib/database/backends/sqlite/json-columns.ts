@@ -5,7 +5,6 @@
  * including serialization, querying, and array operations.
  */
 
-import { sqlInList } from './in-list';
 import { logger } from '@/lib/logger';
 
 // ============================================================================
@@ -38,7 +37,7 @@ export function toJson(value: unknown): string | null {
 /**
  * Determine if a field should be stored as JSON based on its type
  */
-export function shouldStoreAsJson(value: unknown): boolean {
+function shouldStoreAsJson(value: unknown): boolean {
   if (value === null || value === undefined) {
     return false;
   }
@@ -60,7 +59,7 @@ export function shouldStoreAsJson(value: unknown): boolean {
  * Prepare a value for SQLite storage
  * Converts arrays and objects to JSON strings
  */
-export function prepareForStorage(value: unknown): string | number | Buffer | null {
+function prepareForStorage(value: unknown): string | number | Buffer | null {
   if (value === undefined || value === null) {
     return null;
   }
@@ -98,43 +97,16 @@ export function prepareForStorage(value: unknown): string | number | Buffer | nu
 // SQL Generation for JSON Queries
 // ============================================================================
 
+/** A JSON column's text: an empty text is read as nothing there, where the JSON functions would fail. */
+const jsonTextOf = (column: string): string => `NULLIF("${column}", '')`;
+
 /**
  * Generate SQL for extracting a JSON value
  * @param column The column name containing JSON
  * @param path The JSON path (e.g., '$.name' or '$.address.city')
  */
 export function jsonExtract(column: string, path: string): string {
-  return `json_extract("${column}", '${path}')`;
-}
-
-/**
- * Generate SQL for checking if a JSON array contains a value
- * @param column The column name containing a JSON array
- * @param value The value to search for
- */
-export function jsonArrayContains(column: string, value: unknown): { sql: string; params: unknown[] } {
-  const jsonValue = typeof value === 'string' ? `"${value}"` : String(value);
-  return {
-    sql: `EXISTS (SELECT 1 FROM json_each("${column}") WHERE value = ?)`,
-    params: [typeof value === 'string' ? value : jsonValue],
-  };
-}
-
-/**
- * Generate SQL for checking if a JSON array contains any of the values
- * @param column The column name containing a JSON array
- * @param values The values to search for
- */
-export function jsonArrayContainsAny(column: string, values: unknown[]): { sql: string; params: unknown[] } {
-  if (values.length === 0) {
-    return { sql: '0', params: [] };
-  }
-
-  const list = sqlInList(values);
-  return {
-    sql: `EXISTS (SELECT 1 FROM json_each("${column}") WHERE value IN ${list.sql})`,
-    params: list.params,
-  };
+  return `json_extract(${jsonTextOf(column)}, '${path}')`;
 }
 
 /**
@@ -153,65 +125,8 @@ export function jsonArrayContainsLike(
   // character, or the backslashes are matched literally.
   const escape = options.escaped ? ` ESCAPE '\\'` : '';
   return {
-    sql: `EXISTS (SELECT 1 FROM json_each("${column}") WHERE value LIKE ?${escape})`,
+    sql: `EXISTS (SELECT 1 FROM json_each(${jsonTextOf(column)}) WHERE value LIKE ?${escape})`,
     params: [pattern],
-  };
-}
-
-/**
- * Generate SQL for checking if a JSON array of objects contains an object
- * with a nested field matching a value.
- * Used for queries like: participants.characterId = 'some-id'
- * where participants is an array of objects each having a characterId field.
- *
- * @param column The column name containing a JSON array of objects
- * @param nestedPath The JSON path within each array element (e.g., 'characterId' or 'address.city')
- * @param value The value to match. A null/undefined value matches an element
- *   whose nested field is null or absent (`IS NULL`, no bound parameter) —
- *   `= ?` bound to NULL never matches anything in SQL (#196).
- */
-export function jsonArrayObjectMatch(
-  column: string,
-  nestedPath: string,
-  value: unknown
-): { sql: string; params: unknown[] } {
-  // Use json_each to iterate array elements, then json_extract to get the nested field
-  const jsonPath = '$.' + nestedPath;
-  const fieldExpr = `json_extract(value, '${jsonPath}')`;
-  if (value === null || value === undefined) {
-    return {
-      sql: `EXISTS (SELECT 1 FROM json_each("${column}") WHERE ${fieldExpr} IS NULL)`,
-      params: [],
-    };
-  }
-  return {
-    sql: `EXISTS (SELECT 1 FROM json_each("${column}") WHERE ${fieldExpr} = ?)`,
-    params: [value],
-  };
-}
-
-/**
- * Generate SQL for checking if a JSON array of objects contains an object
- * with a nested field matching any of the values (IN query).
- *
- * @param column The column name containing a JSON array of objects
- * @param nestedPath The JSON path within each array element
- * @param values The values to match
- */
-export function jsonArrayObjectMatchAny(
-  column: string,
-  nestedPath: string,
-  values: unknown[]
-): { sql: string; params: unknown[] } {
-  if (values.length === 0) {
-    return { sql: '0', params: [] };
-  }
-
-  const jsonPath = '$.' + nestedPath;
-  const list = sqlInList(values);
-  return {
-    sql: `EXISTS (SELECT 1 FROM json_each("${column}") WHERE json_extract(value, '${jsonPath}') IN ${list.sql})`,
-    params: list.params,
   };
 }
 
@@ -231,8 +146,9 @@ export { embeddingToBlob, blobToEmbedding, hasQuantizedEmbeddingHeader, isQuanti
 // ============================================================================
 
 /**
- * Convert a document for SQLite storage
- * Handles all field types appropriately
+ * Convert a document for SQLite storage, for a caller that writes its own
+ * INSERT. A list or an object is stored as JSON because of its value; the
+ * collection and the table layer go by the column (`lib/database/table-codec.ts`).
  */
 export function documentToRow(
   document: Record<string, unknown>,

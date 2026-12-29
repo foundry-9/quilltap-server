@@ -435,11 +435,11 @@ A live proof is a pass on the scratch instance V4test. Every one named here may 
 
 ### S3.P11 — The old collection stands on the new SQL and codecs
 
-- **What:** `SQLiteCollection` keeps its interface but builds SQL and rows through `table-sql.ts` and `table-codec.ts`, so there is one implementation while callers convert. `insertMany` runs in a unit of work. It keeps its lenient decode. A repository gets the strict one when it converts to `Table` (P19 to P22).
+- **What:** `SQLiteCollection` keeps its interface but builds SQL and rows through `table-sql.ts` and `table-codec.ts`, so there is one implementation while callers convert. `insertMany` runs in a unit of work. It keeps its lenient decode. A repository gets the strict one when it converts to `Table` (P19 to P22). A NULL in the 13 columns whose schema refuses `undefined` is read as `null`, which S3.P10 left to this phase (§9).
 - **Needs:** S3.P7, S3.P10.
 - **Closes:** none.
-- **Tests:** the existing real-SQLite suites pass unedited.
-- **Flags:** n. **Size** medium, **risk** medium. **Live proof:** none.
+- **Tests:** the existing real-SQLite suites pass unedited, but for two. In `table-codecs.integration.test.ts`, the four cases that expected a NULL of the 13 columns to vanish expect `null`. `query-translator.test.ts` compares SQL text, and is put in the new terms. New: `collection-on-table-layer-real-sqlite.test.ts`, and `unattributed-wears-round-trip.integration.test.ts`, in which a backup keeps the wears that have no wearer or no chat, seen to fail first.
+- **Flags:** B (planned as n; §9). **Size** medium, **risk** medium. **Live proof:** none.
 
 ### S3.P12 — Raw transactions on the main database use the unit of work
 
@@ -823,3 +823,35 @@ Refused beyond the list in §5.2:
 The raw form of a vector holds four bytes for each number. The embedding codec drops what is left over without an error, so the table layer checks the length itself. The codec also reads a current-format vector that was cut off, or has bytes after its end, as raw floats, and a wrong length that divides by four passed that check. The table layer therefore refuses bytes that start with the current format's header (`hasQuantizedEmbeddingHeader`, beside the codec) and are not as long as the header says. Real raw floats start with those three bytes about once in eight million vectors, and `EMBEDDING_DIM_SQL` already goes by them. The collection still reads such bytes as floats, and keeps its lenient decode in S3.P11. A repository stops when it converts to `Table` (S3.P19 to S3.P22).
 
 For the rows that follow: S3.P4 calls `holdAfterCommit`. S3.P11 needs a lenient decode beside `decodeRow`, and has the insert's `undefined` and the NULL of the 13 columns to settle.
+
+### S3.P11 — 2026-12-29
+
+`SQLiteCollection` builds its SQL with `table-sql.ts` and stores its rows with `table-codec.ts`. `query-translator.ts` is now the step between: it says a `QueryFilter`, a sort and an `UpdateSpec` in the table layer's terms, and what the table layer has no word for (`$expr`, a dotted path, a `LIKE` pattern, the logical operators) as a condition in SQL. The phase closes no ledger item, and nothing was struck.
+
+Old and new were compared on real SQLite before the old one was deleted. Of 8,487 filters (every operator against every kind of column, and combinations), none that both answered gave different rows; the new refusals are listed below. 8,000 messages were stored byte for byte alike and read back equal, and neither the insert nor the read was slower.
+
+The two questions S3.P10 left:
+
+- **NULL in the 13 columns whose schema refuses `undefined`** is read as `null`, as in a `Table`. That was a fault with an effect, and not in the ledger. The backup reads the wear ledger with `findAll`, through the collection, so every row with no wearer or no chat failed its schema and was left out. Those rows hold the wears of deleted characters. Reproduced through a backup and a restore (`unattributed-wears-round-trip.integration.test.ts`). The other tables with such columns are read with raw SQL only.
+- **A key that holds `undefined` in an insert** still stores NULL. Leaving it to the column's default would change what is stored in about a hundred nullable columns that have one. A repository meets the other rule when it converts to `Table` (S3.P19 to S3.P22), and must name `null` where it means it.
+
+What the collection now refuses, each with a `QueryTranslationError`:
+
+- a list or an object for a column without a JSON codec, and any other value the column could not give back;
+- a comparison with a compressed or vector column, whose stored bytes are not its value, a search in one, and any path into a compressed column;
+- a sort on a JSON, list, compressed or vector column, which would order the rows by the stored form (no repository has one);
+- `null` with a range operator, and in a `$in` on a JSON column: both matched no row;
+- a path of more than one field in an object list, which no caller uses;
+- a column that one update both sets and adds to. This check moved from `table.ts` into `updateStatement`, so both have it.
+
+What it answers better: an offset without a limit was a syntax error, and a filter inside a list, or by a path into an object, failed on a row that holds an empty text there. A damaged list still fails such a filter. The table layer's select offers that row as a candidate, and under a lenient decode it would be a false match.
+
+The lenient decode is `decodeRowLeniently`: the strict one, and for what that refuses the reading the collection always gave. All damage is warned of, not only JSON, once for each column of a read.
+
+Departures:
+
+- The phase was planned as `n` and is `B`: how the 13 columns are read changes what a backup holds, which a user can notice. §6 now says so and names the edited suites.
+- `insertMany` uses `unitOfWorkOn`, a second export of `unit-of-work.ts` that takes the connection. A collection is made on one, and `unitOfWork` would look up its own. A fence keeps `unitOfWorkOn`, `decodeRowLeniently` and `selectAllStatement` to the collection. As a unit of work, `insertMany` is refused in the job child and in a dry scope. Repositories never get that far there: the proxies take the write first.
+- The operators nobody uses still work, because S3.P4 had not landed. `updateStatement` takes assignments that are already SQL, for `$push`, `$pull` and `$addToSet`; that argument goes with them.
+- Two suites were edited. `query-translator.test.ts` compares SQL text and called three functions that are gone; its cases are kept in the new terms. In `table-codecs.integration.test.ts`, four cases expected a NULL of the 13 columns to vanish. Every other suite passed unedited.
+- `documentToRow` stays in `json-columns.ts` for the one repository that writes its own INSERT, `text-replacement-rules`, whose rows are flat, and for four suites that seed with it. S3.P19 converts that repository and can delete it.

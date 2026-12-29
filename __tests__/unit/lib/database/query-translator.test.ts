@@ -1,6 +1,7 @@
 /**
  * Unit Tests for SQLite Query Translator
- * Tests lib/database/backends/sqlite/query-translator.ts
+ * Tests lib/database/backends/sqlite/query-translator.ts, which says a filter, a
+ * sort and an update in the terms of the table layer (lib/database/table-sql.ts)
  * v2.7-dev: Query Translation Utilities
  */
 
@@ -8,15 +9,10 @@ import path from 'path';
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 import {
   translateFilter,
-  translateSort,
-  translatePagination,
-  translateUpdate,
   buildSelectQuery,
   buildCountQuery,
   buildUpdateQuery,
   buildDeleteQuery,
-  TranslatedQuery,
-  TranslatedUpdate,
 } from '@/lib/database/backends/sqlite/query-translator';
 import { QueryTranslationError } from '@/lib/database/query-translation-error';
 import { TypedQueryFilter, QueryFilter, QueryOptions, UpdateSpec } from '@/lib/database/interfaces';
@@ -113,7 +109,7 @@ describe('SQLite Query Translator', () => {
 
       it('should match a null in $in with IS NULL', () => {
         expect(translateFilter({ status: { $in: ['a', null] } })).toEqual({
-          sql: '("status" IN (?) OR "status" IS NULL)',
+          sql: '("status" IS NULL OR "status" IN (?))',
           params: ['a'],
         });
         expect(translateFilter({ status: { $in: [null] } })).toEqual({ sql: '"status" IS NULL', params: [] });
@@ -137,7 +133,8 @@ describe('SQLite Query Translator', () => {
       it('should bind exactly the match parameters for a nested array-column $ne', () => {
         const arrayColumns = new Set(['participants']);
         const result = translateFilter({ 'participants.characterId': { $ne: 'c1' } }, new Set(), arrayColumns);
-        expect(result.params).toEqual(['c1']);
+        // The path into each item is bound as well as the value.
+        expect(result.params).toEqual(['$."characterId"', 'c1']);
       });
     });
 
@@ -445,13 +442,13 @@ describe('SQLite Query Translator', () => {
 
     describe('Array field querying', () => {
       it('should handle array value equality', () => {
-        const result = translateFilter({ tags: ['tag1'] });
+        const result = translateFilter({ tags: ['tag1'] }, new Set(['tags']));
         expect(result.sql).toContain('EXISTS');
         expect(result.sql).toContain('json_each');
       });
 
       it('should handle multiple array values', () => {
-        const result = translateFilter({ tags: ['tag1', 'tag2'] });
+        const result = translateFilter({ tags: ['tag1', 'tag2'] }, new Set(['tags']));
         expect(result.sql).toContain('EXISTS');
         expect(result.sql).toContain('AND');
       });
@@ -491,321 +488,77 @@ describe('SQLite Query Translator', () => {
   });
 
   // ============================================================================
-  // translateSort Tests
+  // Sort and pagination
   // ============================================================================
 
-  describe('translateSort', () => {
-    it('should return empty string for empty sort', () => {
-      const result = translateSort({});
-      expect(result).toBe('');
+  describe('sort and pagination', () => {
+    const tail = (options?: QueryOptions) => {
+      const { sql, params } = buildSelectQuery('t', {}, options);
+      return [sql.slice('SELECT * FROM "t" WHERE 1'.length), params];
+    };
+
+    it.each<[string, QueryOptions | undefined, string, unknown[]]>([
+      ['nothing asked', undefined, '', []],
+      ['an empty sort', { sort: {} }, '', []],
+      ['ascending, by number', { sort: { name: 1 } }, ' ORDER BY "name" ASC', []],
+      ['ascending, by word', { sort: { name: 'asc' } }, ' ORDER BY "name" ASC', []],
+      ['descending, by number', { sort: { name: -1 } }, ' ORDER BY "name" DESC', []],
+      ['descending, by word', { sort: { name: 'desc' } }, ' ORDER BY "name" DESC', []],
+      ['several fields, in their order', { sort: { status: 1, createdAt: 'desc' } }, ' ORDER BY "status" ASC, "createdAt" DESC', []],
+      ['a limit', { limit: 10 }, ' LIMIT ? OFFSET ?', [10, 0]],
+      ['an offset alone', { skip: 20 }, ' LIMIT ? OFFSET ?', [-1, 20]],
+      ['both', { limit: 1000000, skip: 5000000 }, ' LIMIT ? OFFSET ?', [1000000, 5000000]],
+      ['zero is no limit and no offset', { limit: 0, skip: 0 }, '', []],
+      ['nor is less than zero', { limit: -10, skip: -20 }, '', []],
+    ])('%s', (_what, options, sql, params) => {
+      expect(tail(options)).toEqual([sql, params]);
     });
 
-    it('should return empty string for undefined sort', () => {
-      const result = translateSort(undefined);
-      expect(result).toBe('');
-    });
-
-    it('should escape embedded double quotes in a sort field', () => {
-      const result = translateSort({ 'a" DESC, (SELECT 1) --': 1 });
-      expect(result).toBe('ORDER BY "a"" DESC, (SELECT 1) --" ASC');
-    });
-
-    it('should handle single field ascending with 1', () => {
-      const result = translateSort({ name: 1 });
-      expect(result).toBe('ORDER BY "name" ASC');
-    });
-
-    it('should handle single field ascending with "asc"', () => {
-      const result = translateSort({ name: 'asc' });
-      expect(result).toBe('ORDER BY "name" ASC');
-    });
-
-    it('should handle single field descending with -1', () => {
-      const result = translateSort({ name: -1 });
-      expect(result).toBe('ORDER BY "name" DESC');
-    });
-
-    it('should handle single field descending with "desc"', () => {
-      const result = translateSort({ name: 'desc' });
-      expect(result).toBe('ORDER BY "name" DESC');
-    });
-
-    it('should handle multiple fields', () => {
-      const result = translateSort({ status: 1, createdAt: -1 });
-      expect(result).toContain('ORDER BY');
-      expect(result).toContain('"status" ASC');
-      expect(result).toContain('"createdAt" DESC');
-      expect(result).toContain(',');
-    });
-
-    it('should handle multiple fields with mixed directions', () => {
-      const result = translateSort({
-        priority: 1,
-        createdAt: -1,
-        name: 'asc',
-        updatedAt: 'desc',
-      });
-      expect(result).toContain('ORDER BY');
-      expect(result).toContain('ASC');
-      expect(result).toContain('DESC');
+    it('refuses a sort field that is not a column, whatever is in its name', () => {
+      const columns = new Set(['name']);
+      expect(() => buildSelectQuery('t', {}, { sort: { 'a" DESC, (SELECT 1) --': 1 } }, { columns })).toThrow(QueryTranslationError);
     });
   });
 
   // ============================================================================
-  // translatePagination Tests
+  // Updates
   // ============================================================================
 
-  describe('translatePagination', () => {
-    it('should return empty string for no options', () => {
-      const result = translatePagination();
-      expect(result).toBe('');
+  describe('updates', () => {
+    const assigned = (update: UpdateSpec, json: string[] = []) => {
+      const { sql, params } = buildUpdateQuery('t', {}, update, { json: new Set(json) });
+      return { set: sql.slice('UPDATE "t" SET '.length, sql.lastIndexOf(' WHERE ')), params };
+    };
+
+    it.each<[string, UpdateSpec, string, unknown[]]>([
+      ['a plain object sets its fields', { name: 'new name', age: 30 }, '"name" = ?, "age" = ?', ['new name', 30]],
+      ['but not id and createdAt', { id: 'new-id', createdAt: '2026-01-01', name: 'test' }, '"name" = ?', ['test']],
+      ['booleans are 1 and 0', { active: true, archived: false }, '"active" = ?, "archived" = ?', [1, 0]],
+      ['undefined clears the column', { $set: { name: undefined } }, '"name" = ?', [null]],
+      ['$set', { $set: { name: 'new name', age: 30 } }, '"name" = ?, "age" = ?', ['new name', 30]],
+      ['$unset', { $unset: { email: true, phone: 1 } }, '"email" = ?, "phone" = ?', [null, null]],
+      ['$inc', { $inc: { count: 1, score: -5 } }, '"count" = COALESCE("count", 0) + ?, "score" = COALESCE("score", 0) + ?', [1, -5]],
+      ['$set, $inc and $unset together', { $inc: { count: 1 }, $set: { name: 'test' }, $unset: { email: true } },
+        '"name" = ?, "email" = ?, "count" = COALESCE("count", 0) + ?', ['test', null, 1]],
+    ])('%s', (_what, update, set, params) => {
+      expect(assigned(update)).toEqual({ set, params });
     });
 
-    it('should return empty string for empty options', () => {
-      const result = translatePagination({});
-      expect(result).toBe('');
+    it('stores a list and an object as JSON in a JSON column, and refuses them in another', () => {
+      const update = { tags: ['tag1', 'tag2'], metadata: { key: 'value' } };
+      expect(assigned(update, ['tags', 'metadata']).params).toEqual(['["tag1","tag2"]', '{"key":"value"}']);
+      expect(() => assigned(update, ['tags'])).toThrow(QueryTranslationError);
+      expect(() => assigned({ $set: update }, ['metadata'])).toThrow(QueryTranslationError);
     });
 
-    it('should handle limit only', () => {
-      const result = translatePagination({ limit: 10 });
-      expect(result).toBe('LIMIT 10');
+    it('refuses a column that is both set and added to', () => {
+      expect(() => assigned({ $set: { count: 1 }, $inc: { count: 1 } })).toThrow(/both set and added to/);
     });
 
-    it('should ignore limit of 0', () => {
-      const result = translatePagination({ limit: 0 });
-      expect(result).toBe('');
-    });
-
-    it('should ignore negative limit', () => {
-      const result = translatePagination({ limit: -10 });
-      expect(result).toBe('');
-    });
-
-    it('should handle skip only', () => {
-      const result = translatePagination({ skip: 20 });
-      expect(result).toBe('OFFSET 20');
-    });
-
-    it('should ignore skip of 0', () => {
-      const result = translatePagination({ skip: 0 });
-      expect(result).toBe('');
-    });
-
-    it('should ignore negative skip', () => {
-      const result = translatePagination({ skip: -20 });
-      expect(result).toBe('');
-    });
-
-    it('should handle both limit and skip', () => {
-      const result = translatePagination({ limit: 10, skip: 20 });
-      expect(result).toBe('LIMIT 10 OFFSET 20');
-    });
-
-    it('should handle large values', () => {
-      const result = translatePagination({ limit: 1000000, skip: 5000000 });
-      expect(result).toBe('LIMIT 1000000 OFFSET 5000000');
-    });
-  });
-
-  // ============================================================================
-  // translateUpdate Tests
-  // ============================================================================
-
-  describe('translateUpdate', () => {
-    describe('Plain object updates', () => {
-      it('should set all fields', () => {
-        const update: UpdateSpec = { name: 'new name', age: 30 };
-        const result = translateUpdate(update);
-        expect(result.setClauses).toHaveLength(2);
-        expect(result.setClauses).toContain('"name" = ?');
-        expect(result.setClauses).toContain('"age" = ?');
-        expect(result.params).toEqual(['new name', 30]);
-      });
-
-      it('should skip id field', () => {
-        const update: UpdateSpec = { id: 'new-id', name: 'test' };
-        const result = translateUpdate(update);
-        expect(result.setClauses).toHaveLength(1);
-        expect(result.setClauses).toContain('"name" = ?');
-        expect(result.params).toEqual(['test']);
-      });
-
-      it('should skip createdAt field', () => {
-        const update: UpdateSpec = { createdAt: '2026-01-01', name: 'test' };
-        const result = translateUpdate(update);
-        expect(result.setClauses).toHaveLength(1);
-        expect(result.setClauses).toContain('"name" = ?');
-        expect(result.params).toEqual(['test']);
-      });
-
-      it('should handle boolean fields', () => {
-        const update: UpdateSpec = { active: true, archived: false };
-        const result = translateUpdate(update);
-        expect(result.params).toEqual([1, 0]);
-      });
-
-      it('should handle array fields as JSON', () => {
-        const update: UpdateSpec = { tags: ['tag1', 'tag2'] };
-        const result = translateUpdate(update);
-        expect(result.setClauses).toContain('"tags" = ?');
-        expect(typeof result.params[0]).toBe('string');
-      });
-
-      it('should handle object fields as JSON', () => {
-        const update: UpdateSpec = { metadata: { key: 'value' } };
-        const result = translateUpdate(update);
-        expect(result.setClauses).toContain('"metadata" = ?');
-        expect(typeof result.params[0]).toBe('string');
-      });
-    });
-
-    describe('$set operator', () => {
-      it('should set specified fields', () => {
-        const update: UpdateSpec = { $set: { name: 'new name', age: 30 } };
-        const result = translateUpdate(update);
-        expect(result.setClauses).toHaveLength(2);
-        expect(result.params).toEqual(['new name', 30]);
-      });
-
-      it('should handle $set with JSON columns', () => {
-        const jsonColumns = new Set(['metadata']);
-        const update: UpdateSpec = { $set: { metadata: { key: 'value' } } };
-        const result = translateUpdate(update, jsonColumns);
-        expect(result.setClauses).toContain('"metadata" = ?');
-        expect(typeof result.params[0]).toBe('string');
-      });
-    });
-
-    describe('$unset operator', () => {
-      it('should unset specified fields', () => {
-        const update: UpdateSpec = { $unset: { email: true, phone: 1 } };
-        const result = translateUpdate(update);
-        expect(result.setClauses).toHaveLength(2);
-        expect(result.setClauses).toContain('"email" = NULL');
-        expect(result.setClauses).toContain('"phone" = NULL');
-        expect(result.params).toEqual([]);
-      });
-
-      it('should handle $unset with $set together', () => {
-        const update: UpdateSpec = {
-          $set: { name: 'test' },
-          $unset: { email: true },
-        };
-        const result = translateUpdate(update);
-        expect(result.setClauses).toHaveLength(2);
-        expect(result.setClauses).toContain('"name" = ?');
-        expect(result.setClauses).toContain('"email" = NULL');
-      });
-    });
-
-    describe('$inc operator', () => {
-      it('should increment numeric fields', () => {
-        const update: UpdateSpec = { $inc: { count: 1, score: 10 } };
-        const result = translateUpdate(update);
-        expect(result.setClauses).toHaveLength(2);
-        expect(result.setClauses[0]).toContain('"count" = COALESCE("count", 0) + ?');
-        expect(result.setClauses[1]).toContain('"score" = COALESCE("score", 0) + ?');
-        expect(result.params).toEqual([1, 10]);
-      });
-
-      it('should handle negative increment', () => {
-        const update: UpdateSpec = { $inc: { count: -5 } };
-        const result = translateUpdate(update);
-        expect(result.params).toEqual([-5]);
-      });
-    });
-
-    describe('$push operator', () => {
-      it('should append to array', () => {
-        const update: UpdateSpec = { $push: { tags: 'new-tag' } };
-        const result = translateUpdate(update);
-        expect(result.setClauses[0]).toContain('CASE');
-        expect(result.setClauses[0]).toContain('json_array');
-        expect(result.setClauses[0]).toContain('json_insert');
-        expect(result.params).toHaveLength(2);
-      });
-
-      it('should push object to array', () => {
-        const update: UpdateSpec = { $push: { items: { id: '123', name: 'test' } } };
-        const result = translateUpdate(update);
-        expect(result.setClauses[0]).toContain('CASE');
-        expect(result.params).toHaveLength(2);
-      });
-
-      it('should handle multiple $push operations', () => {
-        const update: UpdateSpec = {
-          $push: { tags: 'tag1', items: 'item1' },
-        };
-        const result = translateUpdate(update);
-        expect(result.setClauses).toHaveLength(2);
-      });
-    });
-
-    describe('$pull operator', () => {
-      it('should remove from array', () => {
-        const update: UpdateSpec = { $pull: { tags: 'tag1' } };
-        const result = translateUpdate(update);
-        expect(result.setClauses[0]).toContain('json_group_array');
-        expect(result.setClauses[0]).toContain('json_each');
-        expect(result.params).toEqual(['tag1']);
-      });
-
-      it('should pull object from array', () => {
-        const update: UpdateSpec = { $pull: { items: { id: '123' } } };
-        const result = translateUpdate(update);
-        expect(result.setClauses[0]).toContain('json_group_array');
-        expect(typeof result.params[0]).toBe('string');
-      });
-    });
-
-    describe('$addToSet operator', () => {
-      it('should add unique value to array', () => {
-        const update: UpdateSpec = { $addToSet: { tags: 'unique-tag' } };
-        const result = translateUpdate(update);
-        expect(result.setClauses[0]).toContain('CASE');
-        expect(result.setClauses[0]).toContain('EXISTS');
-        expect(result.params).toHaveLength(3);
-      });
-
-      it('should handle multiple $addToSet operations', () => {
-        const update: UpdateSpec = {
-          $addToSet: { tags: 'tag1', categories: 'cat1' },
-        };
-        const result = translateUpdate(update);
-        expect(result.setClauses).toHaveLength(2);
-      });
-    });
-
-    describe('Complex update combinations', () => {
-      it('should handle $set and $inc together', () => {
-        const update: UpdateSpec = {
-          $set: { name: 'test' },
-          $inc: { count: 1 },
-        };
-        const result = translateUpdate(update);
-        expect(result.setClauses).toHaveLength(2);
-        expect(result.params).toEqual(['test', 1]);
-      });
-
-      it('should handle $set, $inc, $unset together', () => {
-        const update: UpdateSpec = {
-          $set: { name: 'test' },
-          $inc: { count: 1 },
-          $unset: { email: true },
-        };
-        const result = translateUpdate(update);
-        expect(result.setClauses).toHaveLength(3);
-      });
-
-      it('should handle all array operators together', () => {
-        const update: UpdateSpec = {
-          $push: { tags: 'new' },
-          $pull: { tags: 'old' },
-          $addToSet: { categories: 'cat1' },
-        };
-        const result = translateUpdate(update);
-        expect(result.setClauses).toHaveLength(3);
-      });
+    it('$push, $pull and $addToSet change the stored list, after the columns that are set', () => {
+      const { set, params } = assigned({ $push: { tags: { id: '1' } }, $pull: { items: 'old' }, $addToSet: { categories: 'c' }, $set: { name: 'n' } });
+      expect(set).toMatch(/^"name" = \?, "tags" = CASE[^]*json_insert[^]*"items" = \(SELECT json_group_array[^]*"categories" = CASE[^]*NOT EXISTS/);
+      expect(params).toEqual(['n', { id: '1' }, '{"id":"1"}', 'old', 'c', 'c', '"c"']);
     });
   });
 
@@ -836,8 +589,8 @@ describe('SQLite Query Translator', () => {
         { status: 'active' },
         { limit: 10, skip: 20 }
       );
-      expect(result.sql).toContain('LIMIT 10');
-      expect(result.sql).toContain('OFFSET 20');
+      expect(result.sql).toContain('LIMIT ? OFFSET ?');
+      expect(result.params).toEqual(['active', 10, 20]);
     });
 
     it('should combine all clauses', () => {
@@ -873,14 +626,14 @@ describe('SQLite Query Translator', () => {
   describe('buildCountQuery', () => {
     it('should build COUNT query', () => {
       const result = buildCountQuery('users', { status: 'active' });
-      expect(result.sql).toContain('SELECT COUNT(*) as count FROM "users"');
+      expect(result.sql).toContain('SELECT COUNT(*) AS "count" FROM "users"');
       expect(result.sql).toContain('WHERE');
       expect(result.params).toEqual(['active']);
     });
 
     it('should handle empty filter', () => {
       const result = buildCountQuery('users', {});
-      expect(result.sql).toContain('SELECT COUNT(*) as count FROM "users"');
+      expect(result.sql).toContain('SELECT COUNT(*) AS "count" FROM "users"');
       expect(result.sql).toContain('WHERE 1');
     });
 
@@ -888,7 +641,7 @@ describe('SQLite Query Translator', () => {
       const result = buildCountQuery('users', {
         $or: [{ status: 'active' }, { status: 'pending' }],
       });
-      expect(result.sql).toContain('SELECT COUNT(*) as count');
+      expect(result.sql).toContain('SELECT COUNT(*) AS "count"');
       expect(result.sql).toContain('OR');
       expect(result.params).toEqual(['active', 'pending']);
     });
@@ -1211,7 +964,7 @@ describe('SQLite Query Translator', () => {
     afterEach(() => db.close());
 
     function ids(filter: QueryFilter, options?: QueryOptions): string[] {
-      const { sql, params } = buildSelectQuery('m', filter, options, json, new Set(), new Set(['id', 'content', 'keywords', 'rank']));
+      const { sql, params } = buildSelectQuery('m', filter, options, { json, columns: new Set(['id', 'content', 'keywords', 'rank']) });
       return (db.prepare(sql).all(...params) as { id: string }[]).map(r => r.id);
     }
 
@@ -1234,7 +987,6 @@ describe('SQLite Query Translator', () => {
 
     it('sorts on a real column and refuses one that is not', () => {
       expect(ids({}, { sort: { rank: -1 } })).toEqual(['darcy', 'under', 'dotless']);
-      // Unchecked, SQLite reads "nope" as a string literal and leaves the rows unsorted.
       expect(() => ids({}, { sort: { nope: 1 } })).toThrow(QueryTranslationError);
     });
 

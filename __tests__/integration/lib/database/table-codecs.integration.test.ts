@@ -15,6 +15,8 @@ import {
   closeDatabase, getCollection, getDatabase, initializeDatabase, resumeDatabase, suspendDatabase, withTransaction,
 } from '@/lib/database/manager';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
+import { planOf } from '@/lib/database/table-codec';
+import { rowTable } from '@/lib/database/tables';
 import { _resetRepositoriesForTesting, getRepositories } from '@/lib/repositories/factory';
 import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types';
 import type { ChatWardrobeHistoryRow } from '@/lib/schemas/chat-wardrobe-history.types';
@@ -170,8 +172,11 @@ it('reads a transcript although the index on its lines cannot be made', async ()
  * read here by the registry's codecs, and must be the row they read back.
  */
 describe('the codecs of a table that only raw SQL uses', () => {
-  /** A collection reads a NULL as a field that is not there. */
-  const withoutNulls = (row: object) => Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null));
+  /** A collection reads a NULL as a field that is not there, unless the row's schema refuses that. */
+  const asRead = (table: string, row: object) => {
+    const { keepsNull } = planOf(rowTable('main', table));
+    return Object.fromEntries(Object.entries(row).filter(([column, value]) => value !== null || keepsNull.has(column)));
+  };
   const decoded = async (table: string, id: string) =>
     Object.fromEntries(Object.entries(await readRow(table, id)).filter(([, value]) => value !== undefined));
 
@@ -182,7 +187,7 @@ describe('the codecs of a table that only raw SQL uses', () => {
     };
     await repos().heldMail.addHeld(letter);
     expect(await repos().heldMail.findAll()).toEqual([letter]);
-    expect(await decoded('held_mail', letter.id)).toEqual(withoutNulls(letter));
+    expect(await decoded('held_mail', letter.id)).toEqual(asRead('held_mail', letter));
   });
 
   it('chat_avatar_timeline: every column is plain', async () => {
@@ -191,7 +196,7 @@ describe('the codecs of a table that only raw SQL uses', () => {
     });
     const rows = await repos().avatarTimeline.findByChatId(chatId);
     expect(rows).toHaveLength(2);
-    for (const row of rows) expect(await decoded('chat_avatar_timeline', row.id)).toEqual(withoutNulls(row));
+    for (const row of rows) expect(await decoded('chat_avatar_timeline', row.id)).toEqual(asRead('chat_avatar_timeline', row));
   });
 
   it('chat_wardrobe_history: slots is JSON and isCurrent a boolean', async () => {
@@ -203,7 +208,7 @@ describe('the codecs of a table that only raw SQL uses', () => {
     await repos().wardrobeHistory.upsertRows([entry(0, false), entry(1, true)]);
     const rows = await repos().wardrobeHistory.findByChatId(chatId);
     expect(rows.map((row) => [row.isCurrent, row.slots.top.length])).toEqual([[false, 1], [true, 1]]);
-    for (const row of rows) expect(await decoded('chat_wardrobe_history', row.id)).toEqual(withoutNulls(row));
+    for (const row of rows) expect(await decoded('chat_wardrobe_history', row.id)).toEqual(asRead('chat_wardrobe_history', row));
   });
 
   it('chat_disguise_timeline: snapshot and knownTo are JSON, a word as well as a list', async () => {
@@ -221,6 +226,6 @@ describe('the codecs of a table that only raw SQL uses', () => {
     await repos().disguiseTimeline.record(entry('off', 'everyone') as never);
     const rows = await repos().disguiseTimeline.findByChatId(chatId);
     expect(rows.map((row) => [row.knownTo, row.snapshot?.aliases])).toEqual([[['seat-2'], ['Wick']], ['everyone', undefined]]);
-    for (const row of rows) expect(await decoded('chat_disguise_timeline', row.id)).toEqual(withoutNulls(row));
+    for (const row of rows) expect(await decoded('chat_disguise_timeline', row.id)).toEqual(asRead('chat_disguise_timeline', row));
   });
 });

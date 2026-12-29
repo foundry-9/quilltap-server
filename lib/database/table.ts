@@ -168,9 +168,6 @@ export function openTable<D extends TableDefinition>(definition: D, connect: () 
   const update = (where: unknown, set: Values, by?: Values): number => {
     const values = encodeColumns(plan, set);
     const counters = countersOf(plan, by ?? {});
-    for (const column of counters.keys()) {
-      if (values.has(column)) throw new QueryTranslationError(`"${table}"."${column}" is both set and added to`);
-    }
     // Made first, so that a filter is refused whatever there is to write.
     const statement = updateStatement(plan, where, values, counters);
     // With nothing to write, the rows that match are still the answer.

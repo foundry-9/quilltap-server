@@ -58,8 +58,11 @@ export interface ComparisonCondition {
  * What the types let through and the translator refuses, with a
  * `QueryTranslationError`: `undefined` at any depth, an empty list as a
  * value, a list or an object where one value belongs, an `$in` or `$nin`
- * without a list, a field that is not a column of the table, and `null`
- * against a field of an object list.
+ * without a list, a field that is not a column of the table, `null` against a
+ * field of an object list or beside `$gt`, `$gte`, `$lt` and `$lte`, and any
+ * test but one for null of a column that is stored compressed or as a vector,
+ * a path into a compressed column included.
+ * An update refuses a value its column could not give back.
  *
  * The default parameter (Record<string, unknown>) provides backward compatibility
  * so that unparameterized `QueryFilter` accepts any field name.
@@ -95,7 +98,7 @@ export interface SortSpec {
  * Query options for find operations
  */
 export interface QueryOptions {
-  /** Sort specification */
+  /** Sort specification. A column that is stored encoded (JSON, compressed, a vector) is refused. */
   sort?: SortSpec;
   /** Maximum number of results */
   limit?: number;

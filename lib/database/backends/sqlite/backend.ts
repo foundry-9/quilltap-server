@@ -55,14 +55,16 @@ import {
   buildCountQuery,
   buildUpdateQuery,
   buildDeleteQuery,
+  collectionPlan,
+  encodeDocument,
   type TableColumns,
 } from './query-translator';
+import type { RepositoryDbTarget } from '../../repositories/base.repository';
 import { QueryTranslationError } from '../../query-translation-error';
 import { DatabaseUnavailableError } from '../../repository-errors';
-import { documentToRow, blobToEmbedding } from './json-columns';
-import { parseJsonOr } from '@/lib/utils/safe-json';
-import { blobToText } from '@/lib/database/text-compression';
-import { parseLegacyEmbeddingText } from '@/lib/embedding/float32-conversion';
+import { decodeRowLeniently, planOf, type SqlValue, type TablePlan } from '../../table-codec';
+import { insertSql } from '../../table-sql';
+import { unitOfWorkOn } from '../../unit-of-work';
 import { logger } from '@/lib/logger';
 import { needsLegacyOwner, withLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { isJobChild } from '@/lib/process/runtime';
@@ -112,26 +114,42 @@ function liveColumns(db: DatabaseType, table: string): TableColumns {
 }
 
 /**
- * SQLite implementation of DatabaseCollection
+ * SQLite implementation of DatabaseCollection. Its SQL is the table layer's
+ * (`lib/database/table-sql.ts`, by way of `./query-translator`), and so are the
+ * stored forms of its columns (`lib/database/table-codec.ts`).
  */
 export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
   readonly name: string;
-  private db: DatabaseType;
-  private jsonColumns: Set<string>;
-  private arrayColumns: Set<string>;
-  private booleanColumns: Set<string>;
-  private blobColumns: Set<string>;
-  /** Large text/JSON columns stored brotli-compressed (lib/database/text-compression.ts). */
-  private compressedColumns: Set<string>;
+  private readonly db: DatabaseType;
+  /** The database `db` is of. */
+  private readonly database: RepositoryDbTarget;
+  /** How each column is stored. Its columns are asked of the live table, by {@link livePlan}. */
+  private readonly codecs: TablePlan;
 
-  constructor(db: DatabaseType, name: string, jsonColumns: string[] = [], arrayColumns: string[] = [], booleanColumns: string[] = [], blobColumns: string[] = [], compressedColumns: string[] = []) {
+  constructor(
+    db: DatabaseType, name: string,
+    jsonColumns: readonly string[] = [], arrayColumns: readonly string[] = [], booleanColumns: readonly string[] = [],
+    blobColumns: readonly string[] = [], compressedColumns: readonly string[] = [],
+    { database = 'main', keepsNull = new Set() }: { database?: RepositoryDbTarget; keepsNull?: ReadonlySet<string> } = {},
+  ) {
     this.db = db;
     this.name = name;
-    this.jsonColumns = new Set(jsonColumns);
-    this.arrayColumns = new Set(arrayColumns);
-    this.booleanColumns = new Set(booleanColumns);
-    this.blobColumns = new Set(blobColumns);
-    this.compressedColumns = new Set(compressedColumns);
+    this.database = database;
+    this.codecs = collectionPlan({
+      table: name,
+      // A list column is a JSON column, whether or not both lists name it.
+      json: new Set([...jsonColumns, ...arrayColumns]),
+      arrays: new Set(arrayColumns),
+      booleans: new Set(booleanColumns),
+      blobs: new Set(blobColumns),
+      compressed: new Set(compressedColumns),
+      keepsNull,
+    });
+  }
+
+  /** The plan for one statement. */
+  private livePlan(): TablePlan {
+    return { ...this.codecs, columns: liveColumns(this.db, this.name) };
   }
 
   // The synchronous bodies. A method that reads and then writes uses these and
@@ -139,20 +157,20 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
   // another chain change the row in between.
 
   private readOne(filter: QueryFilter, options?: QueryOptions): T | null {
-    const query = buildSelectQuery(this.name, filter, { ...options, limit: 1 }, this.jsonColumns, this.arrayColumns, liveColumns(this.db, this.name));
+    const query = buildSelectQuery(this.name, filter, { ...options, limit: 1 }, this.livePlan());
     const row = this.db.prepare(query.sql).get(...query.params) as Record<string, unknown> | undefined;
-    return row ? this.hydrateRow(row) : null;
+    return row ? this.hydrate([row])[0] : null;
   }
 
   /** The ids of the first `limit` matching rows, without reading the rows. */
   private readIds(filter: QueryFilter, limit: number): unknown[] {
-    const query = buildSelectIdsQuery(this.name, filter, limit, this.jsonColumns, this.arrayColumns, liveColumns(this.db, this.name));
+    const query = buildSelectIdsQuery(this.name, filter, limit, this.livePlan());
     return (this.db.prepare(query.sql).all(...query.params) as Array<{ id: unknown }>).map((row) => row.id);
   }
 
   /** Update every matching row; the number changed. */
   private runUpdate(filter: QueryFilter, update: UpdateSpec<T>): number {
-    const query = buildUpdateQuery(this.name, filter, update as UpdateSpec<unknown>, this.jsonColumns, this.arrayColumns, this.blobColumns, this.compressedColumns, liveColumns(this.db, this.name));
+    const query = buildUpdateQuery(this.name, filter, update as UpdateSpec<unknown>, this.livePlan());
     return this.db.prepare(query.sql).run(...query.params).changes;
   }
 
@@ -176,10 +194,10 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
    */
   async find(filter: TypedQueryFilter<T>, options?: QueryOptions): Promise<T[]> {
     try {
-      const query = buildSelectQuery(this.name, filter as QueryFilter, options, this.jsonColumns, this.arrayColumns, liveColumns(this.db, this.name));
+      const query = buildSelectQuery(this.name, filter as QueryFilter, options, this.livePlan());
       const rows = this.db.prepare(query.sql).all(...query.params) as Record<string, unknown>[];
 
-      return rows.map(row => this.hydrateRow(row));
+      return this.hydrate(rows);
     } catch (error) {
       logger.error('SQLite find error', {
         table: this.name,
@@ -193,15 +211,14 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
    * The statement that stores one document, encoded for this table and not run.
    */
   encodeInsert(document: T): { sql: string; params: unknown[] } {
-    // A legacy owner column no schema declares is filled here (lib/database/legacy-owner-columns.ts).
-    const owned = withLegacyOwner(document as Record<string, unknown>, this.name, needsLegacyOwner(this.db, this.name));
-    const row = documentToRow(owned, Array.from(this.jsonColumns), this.blobColumns, this.compressedColumns);
-    const columns = Object.keys(row);
-    const placeholders = columns.map(() => '?').join(', ');
-    return {
-      sql: `INSERT INTO "${this.name}" (${columns.map(c => `"${c}"`).join(', ')}) VALUES (${placeholders})`,
-      params: Object.values(row),
-    };
+    return this.insertOf(this.livePlan(), document, needsLegacyOwner(this.db, this.name));
+  }
+
+  /** The insert of one document. `stampOwner`: the table has the legacy owner column, which no schema declares. */
+  private insertOf(plan: TablePlan, document: T, stampOwner: boolean): { sql: string; params: SqlValue[] } {
+    // Filled here (lib/database/legacy-owner-columns.ts).
+    const row = encodeDocument(plan, withLegacyOwner(document as Record<string, unknown>, this.name, stampOwner));
+    return { sql: insertSql(plan, [...row.keys()]), params: [...row.values()] };
   }
 
   /**
@@ -234,33 +251,19 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     }
 
     try {
-      const insertedIds: string[] = [];
-      // A legacy owner column no schema declares is filled here (lib/database/legacy-owner-columns.ts).
       const stampOwner = needsLegacyOwner(this.db, this.name);
-
-      // One statement for each set of keys the rows have, and every value bound
-      // by its column's name: a row may lack an optional key another one has.
+      const plan = this.livePlan();
+      // One statement for each set of keys the rows have: a row may lack an
+      // optional key another one has.
       const statements = new Map<string, Statement>();
-      const insertRow = (row: Record<string, unknown>): void => {
-        const columns = Object.keys(row).sort();
-        const list = columns.map(c => `"${c}"`).join(', ');
-        let stmt = statements.get(list);
-        if (!stmt) {
-          stmt = this.db.prepare(`INSERT INTO "${this.name}" (${list}) VALUES (${columns.map(() => '?').join(', ')})`);
-          statements.set(list, stmt);
-        }
-        stmt.run(...columns.map(c => row[c]));
-      };
-
-      const insertAll = this.db.transaction((docs: T[]) => {
-        for (const document of docs) {
-          const doc = withLegacyOwner(document as Record<string, unknown>, this.name, stampOwner);
-          insertRow(documentToRow(doc, Array.from(this.jsonColumns), this.blobColumns, this.compressedColumns));
-          insertedIds.push(doc.id as string);
-        }
-      });
-
-      insertAll(documents);
+      const insertedIds = unitOfWorkOn(this.db, this.database, `Insert rows into ${this.name}`, () =>
+        documents.map((document) => {
+          const { sql, params } = this.insertOf(plan, document, stampOwner);
+          let statement = statements.get(sql);
+          if (!statement) statements.set(sql, (statement = this.db.prepare(sql)));
+          statement.run(...params);
+          return (document as Record<string, unknown>).id as string;
+        }));
       logger.debug('SQLite insertMany', { table: this.name, rows: insertedIds.length, keySets: statements.size });
       return { insertedIds, acknowledged: true };
     } catch (error) {
@@ -400,7 +403,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
    */
   async deleteMany(filter: TypedQueryFilter<T>): Promise<DeleteResult> {
     try {
-      const query = buildDeleteQuery(this.name, filter as QueryFilter, this.jsonColumns, this.arrayColumns, liveColumns(this.db, this.name));
+      const query = buildDeleteQuery(this.name, filter as QueryFilter, this.livePlan());
       const result = this.db.prepare(query.sql).run(...query.params);
 
       return {
@@ -421,7 +424,7 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
    */
   async countDocuments(filter?: TypedQueryFilter<T>): Promise<number> {
     try {
-      const query = buildCountQuery(this.name, (filter ?? {}) as QueryFilter, this.jsonColumns, this.arrayColumns, liveColumns(this.db, this.name));
+      const query = buildCountQuery(this.name, (filter ?? {}) as QueryFilter, this.livePlan());
 
       const result = this.db.prepare(query.sql).get(...query.params) as { count: number };
 
@@ -444,101 +447,25 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
   }
 
   /**
-   * Hydrate a row from SQLite to a document
-   * Converts:
-   * - JSON columns (stored as strings) back to objects/arrays
-   * - Integer booleans (0/1) back to true/false
-   * - null JSON objects to undefined (Zod .optional() expects undefined, not null)
-   * - null booleans to undefined (for .optional() boolean fields)
+   * The rows of one read as documents. A column that is damaged is read as well
+   * as it can be, and each such column is one warning, however many rows it is
+   * damaged in. A repository gets the strict reading when it moves to `Table`.
    */
-  private hydrateRow(row: Record<string, unknown>): T {
-    const result: Record<string, unknown> = {};
-
-    for (const [key, value] of Object.entries(row)) {
-      // Skip MongoDB _id field if somehow present
-      if (key === '_id') continue;
-
-      // Compressed text columns are decoded FIRST, before the JSON and BLOB
-      // branches can misread the bytes. Without this a compressed value would
-      // fall into the JSON-column branch below and, being a Buffer, be
-      // decoded as a Float32 embedding.
-      if (this.compressedColumns.has(key)) {
-        const text = blobToText(value);
-        if (text === null) {
-          result[key] = undefined;
-        } else if (this.jsonColumns.has(key)) {
-          const parsed = parseJsonOr<unknown>(text, null);
-          if (parsed === null && text !== '' && text !== 'null') {
-            logger.warn('Corrupted JSON in compressed column', {
-              table: this.name,
-              column: key,
-            });
-          }
-          result[key] = parsed === null ? undefined : parsed;
-        } else {
-          result[key] = text;
-        }
-        continue;
+  private hydrate(rows: ReadonlyArray<Record<string, unknown>>): T[] {
+    const damaged = new Map<string, { rows: number; firstId: unknown; why: string }>();
+    const documents = rows.map((stored) => {
+      const { row, faults } = decodeRowLeniently(this.codecs, stored);
+      for (const { column, why } of faults) {
+        const seen = damaged.get(column);
+        if (seen) seen.rows++;
+        else damaged.set(column, { rows: 1, firstId: stored.id, why });
       }
-
-      // BLOB columns: convert Buffer back to number[]
-      if (this.blobColumns.has(key)) {
-        if (Buffer.isBuffer(value)) {
-          result[key] = blobToEmbedding(value);
-        } else if (value === null) {
-          result[key] = undefined;
-        } else {
-          // Legacy: might still be JSON text during migration transition.
-          // Handles both the JSON-array shape and the index-keyed object shape
-          // left by JSON.stringify(Float32Array) on very old rows.
-          if (typeof value === 'string') {
-            result[key] = parseLegacyEmbeddingText(value);
-          } else {
-            result[key] = value;
-          }
-        }
-        continue;
-      }
-
-      // Parse JSON columns - null JSON values become undefined for Zod .optional() compatibility
-      if (this.jsonColumns.has(key)) {
-        if (value === null) {
-          result[key] = undefined;  // null JSON object → undefined for .optional() schemas
-        } else if (typeof value === 'string') {
-          // parseJsonOr handles corrupted/truncated JSON gracefully
-          // Returns null for empty strings or parse failures - convert to undefined for .optional() schemas
-          const parsed = parseJsonOr<unknown>(value, null);
-          if (parsed === null && value !== '' && value !== 'null') {
-            // Non-empty string that failed to parse - likely corrupted data
-            logger.warn('Corrupted JSON in column, using default', {
-              table: this.name,
-              column: key,
-              valueLength: value.length,
-            });
-          }
-          result[key] = parsed === null ? undefined : parsed;
-        } else {
-          result[key] = value;  // Not text, so not JSON: the schema refuses it
-        }
-      } else if (this.booleanColumns.has(key)) {
-        // Handle boolean columns - SQLite stores as INTEGER (0/1) or NULL
-        if (value === null) {
-          result[key] = undefined;  // null boolean → undefined for .optional() schemas
-        } else if (typeof value === 'number') {
-          result[key] = value === 1;
-        } else {
-          result[key] = Boolean(value);  // Fallback conversion
-        }
-      } else if (typeof value === 'number') {
-        result[key] = value;
-      } else {
-        // Convert null to undefined for Zod .optional() compatibility
-        // (.nullable().optional() also accepts undefined, so this is safe for all schemas)
-        result[key] = value === null ? undefined : value;
-      }
+      return row as T;
+    });
+    for (const [column, damage] of damaged) {
+      logger.warn('A stored column is damaged and was read as well as it can be', { table: this.name, column, ...damage });
     }
-
-    return result as T;
+    return documents;
   }
 
 }
@@ -548,9 +475,11 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
  * definition (`lib/database/tables/`). Every collection of the server is made
  * here.
  */
-export function collectionOf<T>(db: DatabaseType, { name, codecs }: TableDefinition): SQLiteCollection<T> {
+export function collectionOf<T>(db: DatabaseType, definition: TableDefinition): SQLiteCollection<T> {
+  const { name, database, codecs } = definition;
   return new SQLiteCollection<T>(
-    db, name, [...codecs.json], [...codecs.arrays], [...codecs.booleans], [...codecs.blobs], [...codecs.compressed],
+    db, name, codecs.json, codecs.arrays, codecs.booleans, codecs.blobs, codecs.compressed,
+    { database, keepsNull: planOf(definition).keepsNull },
   );
 }
 

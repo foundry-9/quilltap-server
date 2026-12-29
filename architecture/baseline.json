@@ -16,7 +16,6 @@
     {"from":"lib/characters/outward/index.ts","to":"lib/chat/speaker-names.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/characters/outward/seat-names.ts","to":"lib/chat/speaker-name-book.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/characters/outward/seat-names.ts","to":"lib/chat/speaker-names.ts","fromLayer":"domain","toLayer":"orchestration"},
-    {"from":"lib/database/backends/sqlite/backend.ts","to":"lib/embedding/float32-conversion.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/database/backends/sqlite/backend.ts","to":"lib/startup/instance-lock-conflict.ts","fromLayer":"data","toLayer":"orchestration"},
     {"from":"lib/database/backends/sqlite/json-columns.ts","to":"lib/embedding/float32-conversion.ts","fromLayer":"data","toLayer":"domain"},
     {"from":"lib/database/document-store-overlay.ts","to":"lib/mount-index/database-store.ts","fromLayer":"data","toLayer":"domain"},

@@ -57,12 +57,8 @@ export {
 // JSON column utilities
 export {
   toJson,
-  shouldStoreAsJson,
-  prepareForStorage,
   documentToRow,
   jsonExtract,
-  jsonArrayContains,
-  jsonArrayContainsAny,
   embeddingToBlob,
   blobToEmbedding,
 } from './json-columns';
@@ -86,9 +82,6 @@ export type {
 // Query translation
 export {
   translateFilter,
-  translateSort,
-  translatePagination,
-  translateUpdate,
   buildSelectQuery,
   buildCountQuery,
   buildUpdateQuery,
