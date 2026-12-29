@@ -14,7 +14,7 @@
  * turn comes around. The turn handler runs the turns from there.
  */
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { getRepositories } from '@/lib/repositories/factory';
 import { cancelJob, enqueueAutonomousRoomTurn, getPendingJobsForChat } from '@/lib/background-jobs/queue-service';
 import { beginAutonomousRun } from '@/lib/background-jobs/handlers/autonomous-run-start';
@@ -477,23 +477,61 @@ export async function updateAutonomousRoomSettings(
 }
 
 /**
+ * The run id that follows `runId` when a room's run is paused under a new one.
+ * It is derived and not random, so a pause that fails after the run's logs have
+ * been moved finds the same id, and the logs under it, when it is tried again.
+ * The chat is part of it: a room and its restored copy hold the same run id,
+ * and must not be given the same next one, because the sums go by run id alone.
+ */
+function nextRunId(chatId: string, runId: string): string {
+  const hex = createHash('sha256').update(`autonomous-run-after:${chatId}:${runId}`).digest('hex');
+  // The version (8, a custom UUID) and the variant go where a UUID keeps them.
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * Give the run of a room about to be paused a new id, and take its LLM logs
+ * along: its token and spending limits are counted from the logs by run id, and
+ * go on where they were after Resume. Logs that cannot be moved must not be
+ * lost to the count, so the run then keeps its id; a leftover turn job still
+ * finds the room paused.
+ */
+async function rotateRunId(chat: { id: string; currentRunId?: string | null }): Promise<string> {
+  if (!chat.currentRunId) return randomUUID();
+  const runId = nextRunId(chat.id, chat.currentRunId);
+  try {
+    const movedLogs = await getRepositories().llmLogs.updateRunIdForChat(chat.id, chat.currentRunId, runId);
+    logger.debug('Autonomous-room: the paused run goes on under a new run id', {
+      context: HANDLER, chatId: chat.id, previousRunId: chat.currentRunId, runId, movedLogs,
+    });
+    return runId;
+  } catch (error) {
+    logger.warn('Autonomous-room: could not move the LLM logs of a paused run; it keeps its run id', {
+      context: HANDLER, chatId: chat.id, runId: chat.currentRunId, error: getErrorMessage(error),
+    });
+    return chat.currentRunId;
+  }
+}
+
+/**
  * Build the chat patch that pauses an autonomous run but leaves it *resumable in
- * place*: a fresh `currentRunId` (so any zombie/retry turn job exits via the
- * stale-run guard), `runEndedAt` cleared, and `runPausedAt` anchored to the last
+ * place*: a new `currentRunId` (so any zombie/retry turn job exits via the
+ * stale-run guard) that the run's logged use has been moved to
+ * ({@link rotateRunId}), `runEndedAt` cleared, and `runPausedAt` anchored to the last
  * activity so a later resume excludes the outage from the wall-clock budget. The
  * cause is recorded in `runStateMessage`; the turn/token counters are
  * deliberately left untouched. Single source for both the startup reconcile and
  * the terminal-failure reconcile, so the resume contract can't drift between them.
  */
-function buildResumablePausePatch(
-  chat: { lastMessageAt?: string | null; runStartedAt?: string | null },
+async function buildResumablePausePatch(
+  chat: { id: string; currentRunId?: string | null; lastMessageAt?: string | null; runStartedAt?: string | null },
   runStateMessage: string,
   nowIso: string,
-): Partial<ChatMetadataBase> {
+): Promise<Partial<ChatMetadataBase>> {
   return {
     runState: 'paused',
     runStateMessage,
-    currentRunId: randomUUID(),
+    currentRunId: await rotateRunId(chat),
     runEndedAt: null,
     runPausedAt: chat.lastMessageAt ?? chat.runStartedAt ?? nowIso,
   } as unknown as Partial<ChatMetadataBase>;
@@ -537,7 +575,7 @@ export async function reconcileAutonomousRunsAtStartup(): Promise<{ reconciledCo
 
   const nowIso = new Date().toISOString();
   for (const chat of stuck) {
-    await repos.chats.update(chat.id, buildResumablePausePatch(chat, 'restart:interrupted', nowIso));
+    await repos.chats.update(chat.id, await buildResumablePausePatch(chat, 'restart:interrupted', nowIso));
     logger.info('Autonomous-room: reconciled stuck run at startup (paused, resumable)', {
       context: HANDLER,
       chatId: chat.id,
@@ -597,7 +635,7 @@ export async function reconcileFailedAutonomousTurn(
     if (chat.runState !== 'running' && chat.runState !== 'idle') return;
 
     const nowIso = new Date().toISOString();
-    await repos.chats.update(chatId, buildResumablePausePatch(chat, `turn_failed:${failureReason}`.slice(0, 500), nowIso));
+    await repos.chats.update(chatId, await buildResumablePausePatch(chat, `turn_failed:${failureReason}`.slice(0, 500), nowIso));
 
     logger.warn('Autonomous-room: turn job failed terminally; run paused (resumable)', {
       context: HANDLER,

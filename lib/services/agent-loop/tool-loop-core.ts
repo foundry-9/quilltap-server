@@ -58,7 +58,7 @@ import {
 import { normalizeToolCallSignature, type ResearchLoopGuard } from '@/lib/services/console-engine/loop-guard'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { endedWithoutFinishReason, extractFinishReason } from '@/lib/llm/extract-finish-reason'
-import { submitFinalResponseText } from './submit-final-response'
+import { submittedAnswer } from './submit-final-response'
 
 const logger = createServiceLogger('ToolLoopCore')
 
@@ -444,7 +444,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
       tc.name === 'submit_final_response' && (!tc.argumentsUnreadable || agentTurnCount >= maxAgentTurns)) ?? false
     if (isSubmitFinal && toolCallsToProcess) {
       const submitCall = toolCallsToProcess.find((tc) => tc.name === 'submit_final_response')
-      const finalContent = submitFinalResponseText(submitCall?.arguments?.response, currentResponse)
+      const finalContent = submittedAnswer(submitCall, currentResponse)
       if (finalContent && finalContent !== currentResponse) {
         hooks.onSubmitFinalContent?.(finalContent)
         currentResponse = finalContent

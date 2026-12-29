@@ -305,7 +305,6 @@ describe('a stand-in whose reply holds nothing but calls that will be refused', 
   it.each<[string, 'native' | 'simple-json' | 'text-block', string, Reply]>([
     ['half a Simple JSON call', 'simple-json', 'OPENAI', { text: HALF_JSON, raw: filtered }],
     ['half a text block', 'text-block', 'OPENAI', { text: HALF_BLOCK, raw: filtered }],
-    ['half a text block in a native turn', 'native', 'OPENAI', { text: HALF_BLOCK, raw: filtered }],
     ['a whole native call', 'native', 'OPENAI', { raw: openAI('content_filter', openAICall('{"message":"Meet me"}')) }],
     ['an Anthropic call cut short', 'native', 'ANTHROPIC', { raw: anthropic('refusal', {}) }],
     ['an Anthropic call nobody can read', 'native', 'ANTHROPIC', { raw: anthropic('tool_use', { input_unreadable: true }) }],
@@ -318,6 +317,17 @@ describe('a stand-in whose reply holds nothing but calls that will be refused', 
     expect(called()).toEqual(['p-primary', 'p-uncensored', 'p-understudy'])
     expect(recovery).toMatchObject({ recovered: true, uncensoredRetryAttempted: true, chainFallbackAttempted: true })
     expect(state.fullResponse).toBe('She nods.')
+  })
+
+  // A native turn was taught no text format, so its passes keep an open block as
+  // prose (L377), and a stand-in's reply is read by the same rule.
+  it('takes half a text block in a native turn for prose, as the text passes do', async () => {
+    const { state, recover } = setUp('native', 'OPENAI')
+    script({ text: HALF_BLOCK, raw: filtered })
+
+    expect((await recover()).recovered).toBe(true)
+    expect(called()).toEqual(['p-primary'])
+    expect(state.fullResponse).toBe(HALF_BLOCK)
   })
 
   it('leaves none of the refused text in front of the next stand-in\'s answer, and records each refusal', async () => {

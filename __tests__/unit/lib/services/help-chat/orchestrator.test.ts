@@ -576,6 +576,28 @@ describe('handleHelpChatMessage', () => {
       expect(saved).toContainEqual(['ASSISTANT', 'Under Appearance.'])
     })
 
+    it('keeps a final answer written as a text block as far as it got, on the last turn only (L376)', async () => {
+      mockCheckShouldUseTextBlockTools.mockReturnValueOnce(true)
+      const { output, saved, sent } = await run(...Array.from({ length: 10 }, () => (
+        { text: 'Here. [[submit_final_response response="The answer is', raw: cutOff() })))
+      // Text-block mode never reads native calls, so the ones queued are left.
+      mockDetectToolCalls.mockReset().mockReturnValue([])
+      expect(sent).toHaveLength(10)
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(saved.filter(([role, content]) => role === 'ASSISTANT' && content === 'The answer is')).toHaveLength(1)
+      expect(saved.at(-1)).toEqual(['ASSISTANT', 'The answer is'])
+      expect(output).toContain('[DONE]')
+    })
+
+    it('keeps prose longer than the part of the final answer that came, on the last turn (L376)', async () => {
+      mockCheckShouldUseTextBlockTools.mockReturnValueOnce(true)
+      const prose = 'The mill stands where the two rivers meet. '.repeat(20).trim()
+      const { saved } = await run(...Array.from({ length: 10 }, () => (
+        { text: `${prose} [[submit_final_response response="In sho`, raw: cutOff() })))
+      mockDetectToolCalls.mockReset().mockReturnValue([])
+      expect(saved.at(-1)).toEqual(['ASSISTANT', `${prose}\n\nIn sho`])
+    })
+
     it('writes out a final answer that arrives as an object', async () => {
       const calls = [{ name: 'submit_final_response', arguments: { response: { answer: 'Under Appearance.' } }, callId: 'c1' }]
       const { saved } = await run({ raw: { choices: [{ finish_reason: 'tool_calls' }] }, calls })
@@ -938,5 +960,27 @@ describe('handleHelpChatMessage', () => {
     const saved = repos.chats.addMessage.mock.calls.map(([, message]: any[]) => [message.role, message.content])
     expect(saved).toEqual([['USER', 'What is it?'], ['ASSISTANT', 'The Salon is']])
     expect(mockStreamMessage).toHaveBeenCalledTimes(1)
+  })
+
+  // Nobody asks again after a Stop, so it is a last turn too (L376).
+  const LONG_PROSE = 'The mill stands where the two rivers meet. '.repeat(20).trim()
+  it.each([
+    ['', 'The Salon is', 'The Salon is'],
+    [`${LONG_PROSE} `, 'In sho', `${LONG_PROSE}\n\nIn sho`],
+  ])('keeps what had arrived of a final answer written as a text block when the operator stops it, after %p', async (prose, part, kept) => {
+    mockBuildTools.mockResolvedValueOnce({ tools: [{ name: 'help_search' }], modelSupportsNativeTools: false } as never)
+    mockCheckShouldUseTextBlockTools.mockReturnValueOnce(true)
+    mockStreamMessage.mockImplementationOnce((async function* () {
+      yield { content: `${prose}[[submit_final_response response="${part}` }
+      const signal = currentTurnStopSignal()!
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()))
+    }) as never)
+    const drained = drainStream(await handleHelpChatMessage(repos as any, 'chat-1', 'user-1', { content: 'What is it?' }))
+    while (mockStreamMessage.mock.calls.length === 0) await new Promise((resolve) => setImmediate(resolve))
+    await new Promise((resolve) => setImmediate(resolve))
+    await stopActiveTurns('chat-1')
+    await drained
+    const saved = repos.chats.addMessage.mock.calls.map(([, message]: any[]) => [message.role, message.content])
+    expect(saved).toEqual([['USER', 'What is it?'], ['ASSISTANT', kept]])
   })
 })

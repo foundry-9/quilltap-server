@@ -397,6 +397,36 @@ describe('findUnfinishedTextBlock, the call a cut-off reply was still writing', 
     expect(stripUnfinishedTextBlock(response)).toMatch(/^She leans in\.( \[\[to="x")?$/)
   })
 
+  // The part of a final answer that arrived is all there is of it on a last turn (L376).
+  it.each([
+    ['an open value', '[[submit_final_response response="The answer is', 'The answer is'],
+    ['escaped quotes', '[[submit_final_response response="She said \\"nine\\" and le', 'She said "nine" and le'],
+    ['a cut in the middle of an escape', '[[submit_final_response response="She said \\', 'She said '],
+    ['quotes that are not escaped', '[[submit_final_response response="She said "nine" and le', 'She said "nine" and le'],
+    ['a value opened by an escaped quote', '[[submit_final_response response=\\"The answer is', 'The answer is'],
+    ['single quotes', "[[SUBMIT_FINAL_RESPONSE response='The \"Gull\" is", 'The "Gull" is'],
+    ['line breaks and a link', '[[submit_final_response response="East.\n\nSee [[Harbor]] and the', 'East.\n\nSee [[Harbor]] and the'],
+    ['another parameter before it', '[[submit_final_response confidence="0.9" response="The answer is', 'The answer is'],
+    ['a value that closed before the tag did', '[[submit_final_response response="Nine." /', 'Nine.'],
+    ['a value that closed before a parameter cut short', '[[submit_final_response response="Nine." conf', 'Nine.'],
+    ['a tag that closed and content that did not', '[[submit_final_response response="Nine."]]\n', 'Nine.'],
+  ])('reads a cut-off final answer up to the cut: %s', (_label, block, answer) => {
+    const response = `Here it is. ${block}`
+    expect(findUnfinishedTextBlock(response)).toEqual({
+      name: 'submit_final_response', startIndex: response.indexOf('[['), finalAnswer: answer,
+    })
+    expect(stripUnfinishedTextBlock(response)).toBe('Here it is.')
+  })
+
+  it.each([
+    ['a final answer of which nothing came', '[[submit_final_response response="'],
+    ['the message of a whisper', '[[whisper to="Ada" message="Meet me at'],
+    ['a parameter of that name on another tool', '[[whisper to="Ada" response="Meet me at'],
+  ])('hands over no text of %s', (_label, block) => {
+    expect(findUnfinishedTextBlock(block)).not.toBeNull()
+    expect(findUnfinishedTextBlock(block)?.finalAnswer).toBeUndefined()
+  })
+
   it('looks only after the last closed block, and leaves that block alone', () => {
     const response = '[[rng type="d6" /]] Then [[search]]harbor'
     expect(findUnfinishedTextBlock(response)).toEqual({ name: 'search', startIndex: response.indexOf('[[search') })

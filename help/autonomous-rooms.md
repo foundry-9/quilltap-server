@@ -48,7 +48,7 @@ A run ends when the first of its limits is reached. These live in the **Budget c
 
 Type a whole number above zero for turns, tokens and minutes, with or without separators: `1000000` and `1,000,000` are the same. The spend cap can also have cents, such as `2.50`, with a point before the cents. Anything else, such as `100k` or `0`, is refused. A note appears under the field when you leave it, and **Create Autonomous Room** (or **Save Changes**, when you edit a room) stays greyed out until you correct the entry or clear it. The reason is shown beside the button.
 
-**Max tokens**, the **Spend cap** and the daily token budget (described below) are counted from Quilltap's LLM logs, the record it keeps of each call to a model. They need **Enable Logging** to be on, as it is by default. If logging is off, a room with one of these limits pauses before its next turn, and no model is called. It also pauses if the logs cannot be read. A room limited only by turns or minutes runs with logging off. See [LLM Logs](system-llm-logs.md).
+**Max tokens**, the **Spend cap** and the daily token budget (described below) are counted from Quilltap's LLM logs, the record it keeps of each call to a model. They need **Enable Logging** to be on, as it is by default. If logging is off, a room with one of these limits pauses before its next turn, and no model is called. It also pauses if the logs cannot be read. A room limited only by turns or minutes runs with logging off. If Quilltap cannot read its own settings before a turn, every room pauses, because it cannot tell whether a daily budget is set. See [LLM Logs](system-llm-logs.md).
 
 When a per-run limit is reached the room's state becomes **Out of budget**. A new run can be started later (see the section on pausing and starting below).
 
@@ -93,7 +93,7 @@ You can use these controls at any time (see the later section on where they are)
 - **Start** begins a brand-new run with counts reset to zero. Use it for a room that is idle, stopped or out of budget.
 - **Stop** ends the run. A stopped room can be started again later with **Start**, from the management list, if it is still listed there.
 
-If Quilltap shuts down or crashes during a run, the room is set to **Paused** on the next startup, with its transcript and counts intact. Click **Resume** to carry on. The time Quilltap was down is not charged to any limit. A scheduled room left paused still begins a fresh run at its next scheduled time.
+If Quilltap shuts down or crashes during a run, the room is set to **Paused** on the next startup, with its transcript and counts intact. Click **Resume** to carry on. What the run had used before still counts toward its limits. The time Quilltap was down is not charged to any limit. A scheduled room left paused still begins a fresh run at its next scheduled time.
 
 If a turn fails, for example because the provider rejects your API key, is unreachable or answers with nothing, the room stops at once and is set to **Error**, with the reason beside its state. One failed turn is enough. Before a turn counts as failed, Quilltap has already tried again and called any fallback models you set up, so going on would only repeat the failure. Fix the cause, then click **Stop** and then **Start** to begin a new run.
 
@@ -227,6 +227,8 @@ Characters form memories from autonomous rooms like any other chat. Every memory
 **All my rooms paused at once.** The daily token budget was reached. It counts the tokens all your rooms used that day together. Raise or clear the budget in **Settings**, then click **Resume**, or wait for the next day. Scheduled rooms start a new run at their next scheduled time.
 
 **The room says its use could not be counted.** It has a token limit or a spend cap, or you have set a daily token budget, and Quilltap cannot count what the room has used. Usually LLM logging is off. Open **Settings**, choose **Data & Maintenance**, open the **LLM Logging** card and turn on **Enable Logging**. Or remove those limits: clear **Max tokens** and **Spend cap** with **Edit**, and clear **Daily token budget** in **Settings**. Then click **Resume**. The run goes on where it stopped. Turns a room took earlier while logging was off are not counted.
+
+If the Host says instead that the limits or the sums could not be read, Quilltap failed to read its settings or its logs. This can happen to a room with no limits too. Click **Resume** to try again, and restart Quilltap if the same notice comes back.
 
 **A character keeps getting refused.** Check the room's mode and the character's connection profile. See [the Concierge](the-concierge.md).
 

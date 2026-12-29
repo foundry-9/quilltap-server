@@ -207,6 +207,25 @@ describe('Stop', () => {
     expect(rows()).toEqual(['USER:How many?', 'ASSISTANT:Half'])
   })
 
+  const LONG_PROSE = 'The mill stands where the two rivers meet. '.repeat(20).trim()
+  // Nobody asks again after a Stop, so what arrived is all there is (L376).
+  it.each([
+    ['a final answer written as a text block, cut inside it', '[[submit_final_response response="There are tw', 'There are tw'],
+    ['a final answer whose block had closed', 'Here. [[submit_final_response response="Twelve." /]]', 'Twelve.'],
+    ['more prose than the answer it had begun to submit', `${LONG_PROSE} [[submit_final_response response="In sho`, `${LONG_PROSE}\n\nIn sho`],
+    ['prose it had begun to submit again', `${LONG_PROSE} [[submit_final_response response="The mi`, LONG_PROSE],
+    ['prose before another call', 'I look. [[search query="har', 'I look.'],
+  ])('keeps what had arrived in Text-block mode: %s', async (_label, said, kept) => {
+    speakUntilStopped([said])
+    const { rows, stream } = await ask({ ...DEFAULT_PROFILE, pseudoToolMode: 'text-block' })
+    const text = new Response(stream as never).text()
+    await until(() => jest.mocked(streamMessage).mock.calls.length === 1)
+    await tick()
+    await handleStopConversation('chat-1', 'test-console')
+    await text
+    expect(rows()).toEqual(['USER:How many?', `ASSISTANT:${kept}`])
+  })
+
   it('stores no reply and shows no error when nothing had streamed', async () => {
     speakUntilStopped([])
     const { rows, stream } = await ask()

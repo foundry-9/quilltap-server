@@ -40,3 +40,27 @@ export function submitFinalResponseText(value: unknown, fallback: string): strin
   }
   return fallback
 }
+
+const collapseSpaces = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
+/**
+ * The answer a loop keeps when it asks no more: what `submitCall` submits, or
+ * the `prose` around it. A whole submission replaces the prose. One that was
+ * cut off (`answerCutShort`) may be three words after a page the reader has
+ * already seen, so it replaces only prose shorter than itself. Longer prose
+ * stays, with the part that came after it, unless the prose already says it.
+ */
+export function submittedAnswer(
+  submitCall: { arguments: Record<string, unknown>; answerCutShort?: true } | undefined,
+  prose: string,
+): string {
+  const submitted = submitFinalResponseText(submitCall?.arguments.response, prose)
+  if (!submitCall?.answerCutShort || submitted.length > prose.length) return submitted
+  const repeatsProse = collapseSpaces(prose).includes(collapseSpaces(submitted))
+  logger.debug('The part of a final answer that came is shorter than the prose; keeping the prose', {
+    proseChars: prose.length,
+    submittedChars: submitted.length,
+    repeatsProse,
+  })
+  return repeatsProse ? prose : `${prose}\n\n${submitted}`
+}

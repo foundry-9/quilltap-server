@@ -339,6 +339,30 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   }
 
   /**
+   * Put the rows one room logged under a run id under another, because its run
+   * goes on under that id: both sums above find them there. Only that room's
+   * rows, and those that name no chat: the rows of a copy restored beside it,
+   * which holds the same run id, stay where they are. Both sums go by run id
+   * alone, so `toRunId` must belong to this room only. Moving twice moves nothing
+   * more. Returns how many rows moved. Throws when the logs cannot be written.
+   *
+   * For the parent process: the number is an answer the job child cannot give.
+   */
+  async updateRunIdForChat(chatId: string, fromRunId: string, toRunId: string): Promise<number> {
+    const moved = await this.withRawDb(
+      0,
+      (db) => db
+        .prepare(`UPDATE "llm_logs" SET "autonomousRunId" = ? WHERE "autonomousRunId" = ? AND ("chatId" = ? OR "chatId" IS NULL)`)
+        .run(toRunId, fromRunId, chatId).changes,
+      'Error moving a run\'s LLM logs to another run id',
+      { chatId, fromRunId, toRunId },
+      'write',
+    );
+    logger.debug('[LLMLogs] Moved a run\'s logs to another run id', { chatId, fromRunId, toRunId, moved });
+    return moved;
+  }
+
+  /**
    * Sum the recorded usage of the rows `where` admits, in SQLite. Only the
    * plain JSON columns `usage` and `cacheUsage` are read: the compressed
    * `request` and `response` hold the whole prompt and reply of every call, and

@@ -32,6 +32,7 @@ import {
   stripTextBlockMarkers,
   stripUnfinishedTextBlock,
 } from '@/lib/tools/legacy/text-block-parser'
+import { submittedAnswer } from '@/lib/services/agent-loop/submit-final-response'
 import { detectToolCallsInResponse } from './tool-execution.service'
 import type { StreamingState, ToolCallCutOff, ToolMessage, ToolProcessingResult } from './types'
 
@@ -46,6 +47,8 @@ export interface RequestedToolCall {
   callId?: string
   /** Its arguments were not valid JSON: it must be answered, and never run. */
   argumentsUnreadable?: true
+  /** A `submit_final_response` whose `response` stops where the reply did: `submittedAnswer` weighs it against the prose. */
+  answerCutShort?: true
 }
 
 /**
@@ -170,10 +173,36 @@ export function textToolCallCutOff(
   return closedBeforeFinishing(rawResponse, provider) || endsInsideCall() ? 'no-finish-reason' : null
 }
 
-/** The call a cut-off reply was still writing as a text block: none, or one. */
+/**
+ * The call a cut-off reply was still writing as a text block: none, or one. It
+ * has no arguments, except that a `submit_final_response` brings the answer as
+ * far as it got: on a loop's last turn that is the answer. With a turn left the
+ * call is refused like any other.
+ */
 export function unfinishedTextBlockCalls(response: string): RequestedToolCall[] {
   const unfinished = findUnfinishedTextBlock(response)
-  return unfinished ? [{ name: unfinished.name, arguments: {} }] : []
+  if (!unfinished) return []
+  const { name, finalAnswer } = unfinished
+  if (finalAnswer === undefined) return [{ name, arguments: {} }]
+  return [{ name, arguments: { response: finalAnswer }, answerCutShort: true }]
+}
+
+/**
+ * What is kept of a Text-block reply that was stopped: its final answer, by the
+ * same rule as on a loop's last turn (`submittedAnswer`), because nobody asks
+ * the model again after a stop either. The markers are taken out.
+ */
+export function keptOfStoppedTextBlockReply(response: string): string {
+  const calls: RequestedToolCall[] = [...parseTextBlockCalls(response).map(convertTextBlockToToolCallRequest), ...unfinishedTextBlockCalls(response)]
+  const submitted = calls.find((call) => call.name === 'submit_final_response')
+  const prose = stripTextBlockMarkers(stripUnfinishedTextBlock(response))
+  const kept = submittedAnswer(submitted, prose)
+  logger.debug('Read what to keep of a stopped text-block reply', {
+    chars: response.length,
+    kept: kept.length,
+    finalAnswer: submitted !== undefined,
+  })
+  return kept
 }
 
 /**

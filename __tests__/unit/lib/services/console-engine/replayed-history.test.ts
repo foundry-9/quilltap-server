@@ -4,6 +4,7 @@
  * the consoles and the help chat both go through it.
  */
 
+import { DEFAULT_TOOL_RESULT_VERBATIM_TURNS } from '@/lib/schemas/profile.types'
 import { replayStoredHistory } from '@/lib/services/console-engine/replayed-history'
 import { defineFence } from '../../../../helpers/fence'
 
@@ -50,6 +51,34 @@ describe('replayStoredHistory', () => {
       { role: 'assistant', content: 'As she says.', id: 'a3' },
       { role: 'user', content: '[Character] I once did.', id: 'a4' },
     ])
+  })
+
+  /** One question, answered after a tool step for each result; `said` is each step's prose. */
+  const answeredAfter = (question: number, results: string[], said = '') => [
+    row(`u${question}`, 'USER', `Question ${question}`),
+    ...results.flatMap((result, i) => [row(`s${question}-${i}`, 'ASSISTANT', said), toolRow(`t${question}-${i}`, result)]),
+    row(`a${question}`, 'ASSISTANT', `Answer ${question}`),
+  ]
+  const resultsSent = (rows: Parameters<typeof replayStoredHistory>[0]) =>
+    replayStoredHistory(rows, { toolResultVerbatimTurns: DEFAULT_TOOL_RESULT_VERBATIM_TURNS }).filter((m) => m.id?.startsWith('t')).map((m) => m.content)
+  const inFull = (result: string) => `[Tool Result: help_search]\n${result}`
+
+  // A silent step is no answer, so it must not make the results beside it older (L379).
+  it('sends every result of a question answered after three silent tool steps in full with the next question', () => {
+    const rows = [...answeredAfter(1, ['Percival does.', 'At dusk.', 'With shears.']), row('u2', 'USER', 'And why?')]
+    expect(resultsSent(rows)).toEqual(['Percival does.', 'At dusk.', 'With shears.'].map(inFull))
+  })
+
+  it('still shortens a result that is older than the limit in answers', () => {
+    const rows = [1, 2, 3].flatMap((n) => answeredAfter(n, [`Found ${n}`]))
+    const [oldest, ...rest] = resultsSent(rows)
+    expect(oldest).not.toContain('Found 1')
+    expect(rest).toEqual(['Found 2', 'Found 3'].map(inFull))
+  })
+
+  it('counts a tool step that carries prose as an answer', () => {
+    const [oldest] = resultsSent(answeredAfter(1, ['Percival does.', 'At dusk.', 'With shears.'], 'Let me look.'))
+    expect(oldest).not.toContain('Percival does.')
   })
 
   it('leaves out events, system rows and a tool row that cannot be read', () => {

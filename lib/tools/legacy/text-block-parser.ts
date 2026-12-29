@@ -299,6 +299,9 @@ const PARAMS = String.raw`(?:\s+\w+\s*=\s*(?:${paramValue('(?:')}))*`
 /** The closing tag of a content block. */
 const CLOSING_TAG = /\[\[\/(\w+)\]\]/g
 
+/** A quoted value as the model meant it, without the backslashes. One at the very end is half of an escape that was cut. */
+const unescapeValue = (value: string): string => value.replace(/\\(.|$)/g, '$1')
+
 /** Parse named parameters from a tag's attribute string. */
 function parseTagParams(attrString: string): Record<string, string> {
   const params: Record<string, string> = {}
@@ -306,8 +309,7 @@ function parseTagParams(attrString: string): Record<string, string> {
   let match
   while ((match = paramPattern.exec(attrString)) !== null) {
     const value = match[2] ?? match[3] ?? match[4]
-    // Unescape any remaining backslash-escaped characters
-    params[match[1]] = value ? value.replace(/\\(.)/g, '$1') : value
+    params[match[1]] = value ? unescapeValue(value) : value
   }
   return params
 }
@@ -548,6 +550,29 @@ const OPENING_TAG = new RegExp(String.raw`^\[\[\w+(${PARAMS})\s*\]\]`)
 const OPENING_TAG_IN_PARAMS = /^\[\[\w+\s+\w+\s*=/
 const OPENING_TAG_WITHOUT_PARAMS = /^\[\[\w+\s*(?:\w*|\/?\]?)$/
 
+/** The tool whose `response` is the answer itself, and not something to act on. */
+const FINAL_ANSWER_TOOL = 'submit_final_response'
+
+/** A tag's name and its parameters up to one that is not whole. */
+const TAG_START = new RegExp(String.raw`^\[\[\w+(${PARAMS})`)
+/** What may stand after a closed value in a tag that was cut off. Anything else, and its quote was one inside the value. */
+const AFTER_CLOSED_VALUE = /^(?:\s*(?:\/?\]?$|\/?\]\])|\s+\w*(?:$|\s*=))/
+/** The opening of the answer's value; what follows is the answer. */
+const FINAL_ANSWER_OPENING = /^\[\[\w+\s(?:[\s\S]*?\s)??response\s*=\s*(?:\\"|["'])/
+
+/**
+ * The text so far of the final answer that `tag`, the rest of a cut-off reply,
+ * was submitting; undefined when none of it came.
+ */
+function unfinishedFinalAnswer(tag: string): string | undefined {
+  const start = TAG_START.exec(tag)
+  const closed = start && AFTER_CLOSED_VALUE.test(tag.slice(start[0].length)) ? parseTagParams(start[1]).response : undefined
+  if (closed !== undefined) return closed || undefined
+  const opening = FINAL_ANSWER_OPENING.exec(tag)
+  if (!opening) return undefined
+  return unescapeValue(tag.slice(opening[0].length)) || undefined
+}
+
 /**
  * The call a reply was still writing when it ended: a marker opened after the
  * last closed block and never closed, or cut off inside its opening tag. Null
@@ -557,8 +582,14 @@ const OPENING_TAG_WITHOUT_PARAMS = /^\[\[\w+\s*(?:\w*|\/?\]?)$/
  * is something the model wrote, and everything after it is prose. A marker with
  * no parameters counts only under a tool's own name, so that a `[[wiki link]]`
  * or a loose alias such as `[[note]]` is not taken for a call.
+ *
+ * `finalAnswer` is what had arrived of the answer in a `submit_final_response`,
+ * for a caller that will not ask again. No other tool's half-written arguments
+ * are handed over: half an answer can be read, and half a call must not run.
  */
-export function findUnfinishedTextBlock(response: string): { name: string; startIndex: number } | null {
+export function findUnfinishedTextBlock(
+  response: string,
+): { name: string; startIndex: number; finalAnswer?: string } | null {
   const closed = parseTextBlockCalls(response)
   const from = closed.reduce((end, block) => Math.max(end, block.endIndex), 0)
   const tail = response.slice(from)
@@ -569,6 +600,9 @@ export function findUnfinishedTextBlock(response: string): { name: string; start
     const name = mapTextBlockToolName(match[1])
     const isToolName = TEXT_BLOCK_TOOL_NAMES.has(match[1].toLowerCase())
     const opening = OPENING_TAG.exec(rest)
+    // Read first: an answer may hold a `[[link]]`, whose end is not the tag's.
+    const finalAnswer = name === FINAL_ANSWER_TOOL ? unfinishedFinalAnswer(rest) : undefined
+    if (finalAnswer !== undefined) return { name, startIndex: from + match.index, finalAnswer }
     const unfinished = opening
       ? opening[1] !== '' || isToolName
       : lastTagEnd < match.index && (OPENING_TAG_IN_PARAMS.test(rest) || (isToolName && OPENING_TAG_WITHOUT_PARAMS.test(rest)))

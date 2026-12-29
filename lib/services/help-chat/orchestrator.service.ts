@@ -35,7 +35,7 @@ import {
   saveToolMessages,
   createToolContext,
 } from '@/lib/services/chat-message/tool-execution.service'
-import { allArgumentsUnreadable, cutOffToolResults, readRequestedTextBlockCalls, readRequestedToolCalls, type RequestedToolCall, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
+import { allArgumentsUnreadable, cutOffToolResults, keptOfStoppedTextBlockReply, readRequestedTextBlockCalls, readRequestedToolCalls, type RequestedToolCall, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
 import {
   buildAssistantToolCallMessage,
   buildToolResultMessages,
@@ -45,11 +45,9 @@ import {
   buildNativeToolSystemInstructions,
   checkShouldUseTextBlockTools,
   buildTextBlockSystemInstructions,
-  stripTextBlockMarkersFromResponse,
   determineTextBlockToolOptions,
 } from '@/lib/services/chat-message/pseudo-tool.service'
-import { stripUnfinishedTextBlock } from '@/lib/tools/legacy/text-block-parser'
-import { submitFinalResponseText } from '@/lib/services/agent-loop/submit-final-response'
+import { submittedAnswer } from '@/lib/services/agent-loop/submit-final-response'
 import {
   buildAgentModeInstructions,
   buildForceFinalMessage,
@@ -486,7 +484,7 @@ async function processHelpResponse(
 
     if (stopped) {
       fullResponse = useTextBlockTools
-        ? stripTextBlockMarkersFromResponse(stripUnfinishedTextBlock(currentResponse))
+        ? keptOfStoppedTextBlockReply(currentResponse)
         : currentResponse
       logger.info('Help chat reply stopped; keeping what streamed', {
         chatId,
@@ -547,7 +545,7 @@ async function processHelpResponse(
       const submitCall = toolCallsToProcess.find((tc) =>
         tc.name === 'submit_final_response'
       )
-      const finalContent = submitFinalResponseText(submitCall?.arguments?.response, currentResponse)
+      const finalContent = submittedAnswer(submitCall, currentResponse)
 
       // The calls sent beside it run first, and are saved, because the answer
       // may say what they did ("I have opened the page"). No reply follows, so

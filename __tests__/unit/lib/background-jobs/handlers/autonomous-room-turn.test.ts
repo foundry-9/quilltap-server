@@ -1023,24 +1023,39 @@ describe('handleAutonomousRoomTurn — a room whose use cannot be counted', () =
       ['a token limit', { budgetMaxTokens: 5_000 }, undefined],
       ['a spending limit', { budgetEstimatedSpendCapUSD: 1 }, undefined],
       ['a daily token budget', {}, 10_000],
-    ])('fails a room with %s, with no model called, while the logs database is degraded', async (_label, chat, dailyTokenBudget) => {
-      const { repos } = setUp(chat)
+    ])('pauses a room with %s, with no model called, while the logs database is degraded (L378)', async (_label, chat, dailyTokenBudget) => {
+      const { state, repos } = setUp({ ...chat, scheduleCron: '0 4 * * *' })
       repos.llmLogs = new LLMLogsRepository() as never
       settingsAre(settings({ dailyTokenBudget }) as never)
 
-      await expect(handleAutonomousRoomTurn(baseJob() as never)).rejects.toThrow('could not be counted')
-      expect(mockHandleSendMessage).not.toHaveBeenCalled()
+      await handleAutonomousRoomTurn(baseJob() as never)
+      expectHeld(state)
     })
 
-    it('fails when the settings, and with them the daily budget, cannot be read', async () => {
-      setUp()
+    it('pauses any room when the settings, and with them the daily budget, cannot be read (L378)', async () => {
+      const { state } = setUp({ budgetMaxTurns: 100, scheduleCron: '0 4 * * *' })
       // As the real ones do: the lenient reader answers defaults.
       mockGetInstanceSettings.mockResolvedValue(defaultInstanceSettings())
       mockGetInstanceSettingsOrThrow.mockRejectedValue(new Error('disk I/O error'))
 
-      await expect(handleAutonomousRoomTurn(baseJob() as never)).rejects.toThrow('disk I/O error')
-      expect(mockHandleSendMessage).not.toHaveBeenCalled()
+      await handleAutonomousRoomTurn(baseJob() as never)
+      expectHeld(state)
     })
+
+    /** Paused as it stood: resolved, so the pause is kept, and the same run goes on after Resume. */
+    function expectHeld(state: ReturnType<typeof createBufferedRepos>['state']): void {
+      expect(mockHandleSendMessage).not.toHaveBeenCalled()
+      expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+      expect(state.chatUpdates).toEqual([{
+        runState: 'paused',
+        runStateMessage: 'budget:usage_unreadable',
+        runPausedAt: expect.any(String),
+        scheduleNextRunAt: expect.any(String),
+      }])
+      expect(notices(state)).toHaveLength(1)
+      // Nobody spoke, so there is no last turn to speak of.
+      expect(notices(state)[0].content).not.toContain('last turn is saved')
+    }
   })
 
   describe('after the turn', () => {

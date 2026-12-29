@@ -264,6 +264,7 @@ describe('reconcileAutonomousRunsAtStartup', () => {
           updates.push({ id, patch: { ...patch } })
         }),
       },
+      llmLogs: { updateRunIdForChat: jest.fn(async () => 0) },
     }
     return { repos, updates }
   }

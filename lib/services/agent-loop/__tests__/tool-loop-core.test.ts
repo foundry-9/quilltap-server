@@ -391,6 +391,43 @@ describe('runToolLoopCore — a reply cut off at the output limit (#1082)', () =
     expect(result).toMatchObject({ response: 'As far as I got.', turns: 1, toolsExecuted: 0, finishReason: 'length' })
   })
 
+  describe('a final answer written as a text block, cut off inside it (L376)', () => {
+    const CUT_ANSWER = { text: 'Here it is. [[submit_final_response response="The answer is', raw: cutOff() }
+    const inTextBlocks = { modelSupportsNativeTools: false, useTextBlockTools: true }
+    // Text-block mode never reads native calls, so the ones queued are left.
+    afterEach(() => { jest.mocked(detectToolCallsInResponse).mockReset() })
+
+    it('is the answer, as far as it got, on the last turn', async () => {
+      replies(CUT_ANSWER)
+      const onSubmitFinalContent = jest.fn()
+      const result = await runToolLoopCore(baseOpts({ ...inTextBlocks, maxAgentTurns: 1, hooks: { onSubmitFinalContent } }))
+      expect(result).toMatchObject({ response: 'The answer is', turns: 1, toolsExecuted: 0, finishReason: 'length' })
+      expect(onSubmitFinalContent).toHaveBeenCalledWith('The answer is')
+      expect(processToolCalls).not.toHaveBeenCalled()
+    })
+
+    // A few words of a submission do not push out the answer already written.
+    it.each([
+      ['with the words after it', 'In sho', (prose: string) => `${prose}\n\nIn sho`],
+      ['alone, when the words only begin it again', 'The mi', (prose: string) => prose],
+    ])('keeps prose longer than the part that came, %s', async (_label, part, kept) => {
+      const prose = 'The mill stands where the two rivers meet. '.repeat(20).trim()
+      replies({ text: `${prose} [[submit_final_response response="${part}`, raw: cutOff() })
+      const result = await runToolLoopCore(baseOpts({ ...inTextBlocks, maxAgentTurns: 1 }))
+      expect(result).toMatchObject({ response: kept(prose), turns: 1, finishReason: 'length' })
+    })
+
+    it('is refused while a turn is left', async () => {
+      replies(CUT_ANSWER)
+      const onSubmitFinalContent = jest.fn()
+      const opts = baseOpts({ ...inTextBlocks, hooks: { onSubmitFinalContent } })
+      const result = await runToolLoopCore(opts)
+      expect(result).toMatchObject({ response: 'Answer.', turns: 2 })
+      expect(onSubmitFinalContent).not.toHaveBeenCalled()
+      expect(opts.messages.some((m) => m.content.includes('NOT executed'))).toBe(true)
+    })
+  })
+
   // A reply that finished, with a call whose arguments are not valid JSON (L327).
   describe('arguments that cannot be read, in a reply that finished', () => {
     const finished = (...toolCalls: unknown[]) => ({ choices: [{ finish_reason: 'tool_calls', message: { tool_calls: toolCalls } }] })

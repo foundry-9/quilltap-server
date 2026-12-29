@@ -243,7 +243,7 @@ If the provider rejects a reply request because the model does not support tools
 
 ## Keep tool results in full for (turns)
 
-Below **Tool format** is **Keep tool results in full for (turns)**, set to **3** by default. A tool result, such as a search or a document reading, can be long. After this many of the model's replies, Quilltap shrinks an old result to a one-line note (the tool name, what was asked, and a reminder that the model can ask again). This happens only in what is sent to the model. The full result stays in the transcript and in the Salon.
+Below **Tool format** is **Keep tool results in full for (turns)**, set to **3** by default. A tool result, such as a search or a document reading, can be long. After this many of the model's replies (in a help chat, the Brahma Console and Calliope, a step in which the model only used a tool and wrote nothing is not counted), Quilltap shrinks an old result to a one-line note (the tool name, what was asked, and a reminder that the model can ask again). This happens only in what is sent to the model. The full result stays in the transcript and in the Salon.
 
 Shrinking keeps long conversations cheaper. But it has a cost with providers that offer prompt caching (a discount for text that repeats exactly from the last request). Each shrink changes earlier history, so the cache is rebuilt from that point at a premium.
 
@@ -559,7 +559,7 @@ The AI Wizard, Summon from Lore and the Character Optimizer do not use such an a
 
 The provider reported an error after it had started the reply. Quilltap keeps the text that had arrived, without the tool calls that were written in it, and adds the provider's reason in brackets at the end, for example `{{OOC: stream ended abruptly (OpenRouter API error: 502 - Provider returned error)}}`. OOC means "out of character": the line is a note and not part of the story. No fallback is tried, because you have already seen part of the reply. Regenerate the reply to try again (see [Message Actions](chat-message-actions.md)).
 
-One thing can still be left in the text. If the character uses native tool calling and wrote an unfinished block in double square brackets, such as `[[whisper to="Ada"]]`, Quilltap keeps it, because it may be a link.
+One thing can still be left in the text. If the character uses native tool calling and wrote an unfinished block in double square brackets, such as `[[whisper to="Ada"]]`, Quilltap keeps it, because it may be a link. The same is true of a reply that reached its output limit.
 
 With OpenRouter this usually means that the company serving the model failed. If it keeps happening, try another model.
 

@@ -486,6 +486,8 @@ async function pauseUncountableRun(chatId: string, scheduleCron: string | null |
 
 const LOGGING_OFF_NOTICE =
   'The Host lays a hand upon the bell: this room has a limit on its tokens or its spending, and neither can be counted while LLM logging is off. The room is paused. Switch LLM logging on (Settings, Data & Maintenance), or remove the limits, the daily token budget among them, and then resume.';
+const COUNT_FAILED_BEFORE_TURN_NOTICE =
+  'The Host lays a hand upon the bell: the limits set upon this room, or the sums already spent against them, could not be read, so they cannot be kept. Nobody has been called upon to speak, and the room is paused. Resume when you please, and the reading will be tried again.';
 const COUNT_FAILED_NOTICE =
   'The Host lays a hand upon the bell: the tokens this room has used could not be counted, so its limits cannot be kept. The last turn is saved, and the room is paused. Resume when you please, and the count will be tried again.';
 
@@ -602,8 +604,20 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
 
   // 4. Pre-turn budget check
   //    Read strictly: the defaults a failed read would answer hold no daily
-  //    budget and say that logging is on.
-  const chatSettings = await getInstanceSettingsOrThrow({ require: ['autonomousRoomSettings'] });
+  //    budget and say that logging is on. A failure here or in the sums below
+  //    holds the run as it stands. Thrown, it would fail the job, and the room
+  //    would be paused as after a turn that could not be saved.
+  let chatSettings: Awaited<ReturnType<typeof getInstanceSettingsOrThrow>>;
+  try {
+    chatSettings = await getInstanceSettingsOrThrow({ require: ['autonomousRoomSettings'] });
+  } catch (error) {
+    // Whether a daily budget applies is not known, so no room goes on.
+    logger.error('Autonomous-room turn: the settings could not be read before the turn; pausing the room', {
+      context: HANDLER, chatId, runId, error: getErrorMessage(error),
+    });
+    await pauseUncountableRun(chatId, chat.scheduleCron, COUNT_FAILED_BEFORE_TURN_NOTICE);
+    return;
+  }
   const dailyTokenBudget = chatSettings.autonomousRoomSettings?.dailyTokenBudget ?? null;
   let dailyTokensSpent = 0;
   if (isLimitedByUse(chat, dailyTokenBudget)) {
@@ -624,13 +638,11 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
         context: HANDLER, chatId, runId, runTokens, dailyTokensSpent, dailyTokenBudget,
       });
     } catch (error) {
-      logger.error('Autonomous-room turn: use could not be counted before the turn; failing the job', {
+      logger.error('Autonomous-room turn: use could not be counted before the turn; pausing the room', {
         context: HANDLER, chatId, runId, error: getErrorMessage(error),
       });
-      throw new Error(
-        `the room's use could not be counted, so no model was called: ${getErrorMessage(error)}`,
-        { cause: error },
-      );
+      await pauseUncountableRun(chatId, chat.scheduleCron, COUNT_FAILED_BEFORE_TURN_NOTICE);
+      return;
     }
   }
 

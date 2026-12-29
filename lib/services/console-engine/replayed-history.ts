@@ -44,6 +44,11 @@ export interface ReplayingSeat {
  * the profile's `toolResultVerbatimTurns`. An assistant row with no text is
  * left out; it is kept in the transcript for the tool cards only.
  *
+ * It is left out before the results are aged, because their age is counted in
+ * assistant rows: a silent tool step is no answer, and one question that took
+ * three of them would shorten its own first result. A tool step that carries
+ * prose still counts as an answer.
+ *
  * With one voice in the chat every assistant row is the model's own. With more,
  * pass the answering `seat`: only its rows are, and another character's become
  * user messages that begin with that character's name, by the Salon's own
@@ -55,16 +60,17 @@ export function replayStoredHistory(
   connectionProfile: Pick<ConnectionProfile, 'toolResultVerbatimTurns'>,
   seat?: ReplayingSeat,
 ): ReplayedMessage[] {
+  const spokenRows = rows.filter((row) => !isSilentReply(row))
   const { conversationMessages, messagesWithParticipants } = buildConversationMessages(
-    rows,
+    spokenRows,
     seat !== undefined,
     resolveToolResultVerbatimTurns(connectionProfile),
   )
-  const spoken = (messagesWithParticipants ?? conversationMessages).filter((m) => !isSilentReply(m))
+  const spoken = messagesWithParticipants ?? conversationMessages
   logger.debug('Stored history replayed for a model', {
     rows: rows.length,
     sent: spoken.length,
-    silentAssistantRows: conversationMessages.length - spoken.length,
+    silentAssistantRows: rows.length - spokenRows.length,
     seat: seat?.participantId,
   })
   if (seat) {

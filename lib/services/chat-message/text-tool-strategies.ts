@@ -37,6 +37,10 @@ const formatBracketedToolResult = (toolName: string, content: string) => `[Tool 
  * The strategies of one turn: the provider's own markers (null when its plugin
  * recognises none), and the format the prompt taught. A native turn taught
  * none and gets Text-block, which some models write unasked.
+ *
+ * Only a turn that was taught a format has its half-written call reported and
+ * taken out of a reply that ended early. In a native turn `[[State]]` is a
+ * link, though a tool goes by that name, and what follows it is prose.
  */
 export function textToolStrategies(
   resolvedToolMode: TurnToolMode,
@@ -69,8 +73,9 @@ export function textToolStrategies(
         hasMarkers: hasTextBlockMarkers,
         parse: parseTextBlocksFromResponse,
         strip: stripTextBlockMarkersFromResponse,
-        parseUnfinished: unfinishedTextBlockCalls,
-        stripUnfinished: stripUnfinishedTextBlock,
+        ...(resolvedToolMode === 'text-block'
+          ? { parseUnfinished: unfinishedTextBlockCalls, stripUnfinished: stripUnfinishedTextBlock }
+          : {}),
         formatToolResult: formatBracketedToolResult,
       }
   return { providerMarkers, taught }
@@ -102,7 +107,8 @@ function beforeOpenProviderTag(text: string, hasMarkers: (text: string) => boole
  * been through may be given again.
  *
  * One thing is kept on purpose: in a native turn an open `[[…]]` block, since
- * the turn was taught no text format and `[[Harbor]]` in it is a link.
+ * the turn was taught no text format and `[[Harbor]]` in it is a link
+ * ({@link textToolStrategies}).
  */
 export function stripBrokenReplyMarkers(
   text: string,
@@ -119,9 +125,8 @@ export function stripBrokenReplyMarkers(
   const head = text.slice(0, turn.brokenFrom)
   const tail = text.slice(turn.brokenFrom)
 
-  const stripOpenBlock = turn.resolvedToolMode === 'native' ? undefined : taught.stripUnfinished
   let whole = withoutBlocks(head, taught)
-  let broken = withoutBlocks(stripOpenBlock?.(tail) ?? tail, taught)
+  let broken = withoutBlocks(taught.stripUnfinished?.(tail) ?? tail, taught)
   if (providerMarkers) {
     whole = withoutBlocks(whole, providerMarkers)
     broken = beforeOpenProviderTag(withoutBlocks(broken, providerMarkers), providerMarkers.hasMarkers)

@@ -44,6 +44,7 @@ function wireRepos(chat: AnyChat | null) {
   const update = jest.fn(async (_id: string, _patch: AnyChat) => undefined);
   jest.mocked(getRepositories).mockReturnValue({
     chats: { findById, update },
+    llmLogs: { updateRunIdForChat: jest.fn(async () => 0) },
   } as unknown as ReturnType<typeof getRepositories>);
   return { findById, update };
 }

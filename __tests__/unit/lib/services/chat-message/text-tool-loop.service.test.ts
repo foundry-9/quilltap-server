@@ -584,6 +584,24 @@ describe('text-tool-loop.service', () => {
       expect(mockProcessToolCalls).not.toHaveBeenCalled()
     })
 
+    // A native turn was taught no text format, so a tool's name in double
+    // brackets is a link, and what follows it is prose (L377).
+    it.each([
+      ['the output limit', 'length'],
+      ['a filter', 'content_filter'],
+      ['a server that gave no reason', null],
+    ])('keeps all the prose of a native reply that holds [[State]], ended by %s, and asks for nothing more', async (_label, reason) => {
+      const { runTurnTextToolPasses } = require('@/lib/services/chat-message/turn-tools.service') as typeof import('@/lib/services/chat-message/turn-tools.service')
+      const text = 'She opens the ledger at [[State]] and reads aloud. The harbor dues are three weeks behi'
+      const opts = makeBaseOpts({ streaming: makeStreaming({ fullResponse: text, rawResponse: ended(reason) }) })
+      await runTurnTextToolPasses({
+        ...opts, resolvedToolMode: 'native', useTextBlockTools: false, actualTools: [], useNativeWebSearch: false,
+      } as any)
+      expect(opts.streaming.fullResponse).toBe(text)
+      expect(opts.toolMessages).toEqual([])
+      expect(streamMessageCalls).toHaveLength(0)
+    })
+
     // With the rejections left in, the turn would close as one whose tools ran:
     // no other provider asked, and nobody told that this one had refused (L325).
     it.each([

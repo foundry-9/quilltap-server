@@ -26,7 +26,7 @@ const BUDGET_REASON: Record<string, string> = {
   spend: 'The run has reached its spending cap.',
   tokens_user_daily: 'Your daily token budget is spent; the room waits for tomorrow.',
   usage_unreadable:
-    'The room’s expenditure could not be counted, so it waits. See that LLM logging is switched on, or remove the limits on tokens and spending, then resume it.',
+    'The room’s limits, or what it has spent against them, could not be read, so it waits. If its tokens or its spending are limited, see that LLM logging is switched on, or remove those limits. Then resume it. Should it pause so again, restart Quilltap.',
 }
 
 /**
