@@ -55,7 +55,7 @@ import {
   moveItemsToFolderIn,
   type ItemFolderKind,
 } from '@/lib/mount-index/item-folder-location';
-import { findDependents, findRecordsAnywhere, type InventoryDependent } from '@/lib/inventory/dependents';
+import { findDependents, type InventoryDependent } from '@/lib/inventory/dependents';
 import {
   InventoryArchetypeInUseError,
   InventoryArchivedDependentsError,
@@ -432,9 +432,12 @@ async function dependentLocation(dependent: InventoryDependent): Promise<Invento
 /**
  * Detach every instance of an archetype, wherever it lives — one write per
  * mount. Refused (`ARCHIVED_DEPENDENTS`) when any instance lives in an
- * archived character's vault. Returns how many were baked.
+ * archived character's vault, and stopped by any read that fails. The caller
+ * passes the archetype it holds, so the values baked in never depend on finding
+ * it again. Returns how many were baked.
  */
-export async function detachAll(archetypeId: string): Promise<number> {
+export async function detachAll(archetype: InventoryRecord): Promise<number> {
+  const archetypeId = archetype.id;
   const meta = { itemId: archetypeId, op: 'detach-all' };
   const dependents = await findDependents(archetypeId);
   const archived = dependents.filter((d) => d.ownerArchived);
@@ -444,7 +447,6 @@ export async function detachAll(archetypeId: string): Promise<number> {
   }
   if (dependents.length === 0) return 0;
 
-  const archetype = (await findRecordsAnywhere([archetypeId])).get(archetypeId)?.record;
   const byMount = new Map<string, InventoryDependent[]>();
   for (const d of dependents) byMount.set(d.mountPointId, [...(byMount.get(d.mountPointId) ?? []), d]);
 
@@ -515,7 +517,7 @@ export async function deleteInventoryItem(
     const dependents = await findDependents(current.id);
     if (dependents.length > 0) {
       if (!opts.force) refuse(new InventoryArchetypeInUseError(dependents.length, holdersOf(dependents)), meta);
-      detached = await detachAll(current.id);
+      detached = await detachAll(current);
     }
   }
 

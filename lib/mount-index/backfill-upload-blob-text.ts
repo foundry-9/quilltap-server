@@ -127,7 +127,20 @@ async function runPass(onlyStore: string | undefined): Promise<UploadBlobTextBac
 
     for (const blob of worklist) {
       if (!(await isSwitchedOn(blob.mountPointId))) continue;
-      const data = await repos.docMountBlobs.readData(blob.id);
+      let data: Buffer | null = null;
+      try {
+        data = await repos.docMountBlobs.readData(blob.id);
+      } catch (err) {
+        // One damaged upload must not keep the rest from their text, at this
+        // start and at every later one.
+        logger.warn('Blob bytes could not be read; its text backfill waits for the next pass', {
+          mountPointId: blob.mountPointId,
+          relativePath: blob.relativePath,
+          error: getErrorMessage(err),
+        });
+        result.failed++;
+        continue;
+      }
       if (!data) {
         logger.warn('Blob bytes missing; skipping text backfill', {
           mountPointId: blob.mountPointId,

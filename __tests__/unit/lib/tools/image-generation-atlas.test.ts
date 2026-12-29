@@ -71,7 +71,7 @@ jest.mock('@/lib/services/concierge-notifications/writer', () => ({
 
 jest.mock('@/lib/image-gen/prompt-expansion', () => {
   const actual = jest.requireActual('@/lib/image-gen/prompt-expansion')
-  return { ...actual, parsePlaceholders: jest.fn(actual.parsePlaceholders) }
+  return { ...actual, parsePlaceholders: jest.fn(actual.parsePlaceholders), resolvePlaceholders: jest.fn(actual.resolvePlaceholders) }
 })
 jest.mock('@/lib/characters/outward', () => {
   const actual = jest.requireActual('@/lib/characters/outward')
@@ -88,8 +88,11 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { craftImagePrompt } from '@/lib/memory/cheap-llm-tasks'
 import { loadImageAtlasView } from '@/lib/atlas/image-reference'
-import { parsePlaceholders } from '@/lib/image-gen/prompt-expansion'
+import { parsePlaceholders, resolvePlaceholders } from '@/lib/image-gen/prompt-expansion'
 import { loadOutwardCast } from '@/lib/characters/outward'
+import { resolveAesthetic, resolveDepictionGuidelines } from '@/lib/image-gen/aesthetic'
+import { ImageGuidanceUnreadableError } from '@/lib/image-gen/guidance-error'
+import { readError } from '@/__tests__/helpers/sqlite-fault'
 
 const USER = 'user-1'
 const HOUSE = {
@@ -113,7 +116,7 @@ function wire() {
       findAll: jest.fn(async () => [{ id: 'cheap-1', provider: 'OPENAI', modelName: 'cheap' }]),
     },
     chats: { findById: jest.fn(async () => null), getMessages: jest.fn(async () => []) },
-    characters: { findById: jest.fn(async () => null), findAll: jest.fn(async () => [{ id: 'c', name: 'Agatha', aliases: [] }]) },
+    characters: { findById: jest.fn(async () => null), findByIds: jest.fn(async () => []), findAll: jest.fn(async () => [{ id: 'c', name: 'Agatha', aliases: [] }]) },
   })
   const painter = {
     generateImage: jest.fn(async () => ({ images: [{ b64Json: Buffer.from('png').toString('base64'), mimeType: 'image/png' }] })),
@@ -173,4 +176,35 @@ it('leaves {{Disguise}} a person when a seat\'s disguise shares a term with an A
   const parsed = (parsePlaceholders as jest.Mock).mock.calls.map(c => c[0])
   expect(parsed).not.toContain('Lighthouse at dusk')
   expect(sentPrompt(painter)).not.toContain('A white tower')
+})
+
+it('paints nothing when the style notes cannot be read, and says so in one sentence', async () => {
+  const painter = wire()
+  ;(resolveAesthetic as jest.Mock).mockRejectedValueOnce(
+    new ImageGuidanceUnreadableError("the project's style notes", { cause: readError('doc_mount_documents', 'SQLITE_IOERR') }),
+  )
+
+  const result = await executeImageGenerationTool({ prompt: 'the convertible at dusk' }, { userId: USER, profileId: HOUSE.id })
+
+  expect(painter.generateImage).not.toHaveBeenCalled()
+  expect(craftImagePrompt).not.toHaveBeenCalled()
+  expect(result).toMatchObject({ success: false, code: 'GUIDANCE_UNREADABLE', message: expect.stringContaining("the project's style notes could not be read") })
+  expect(JSON.stringify(result)).not.toContain('disk I/O error')
+})
+
+it('paints nothing when a figure\'s depiction guidelines cannot be read', async () => {
+  const painter = wire()
+  const repos = (getRepositories as jest.Mock)()
+  repos.characters.findById.mockResolvedValue({ id: 'c', name: 'Agatha', characterDocumentMountPointId: 'vault' })
+  ;(resolvePlaceholders as jest.Mock).mockResolvedValueOnce([
+    { placeholder: '{{Agatha}}', name: 'Agatha', type: 'character', entityId: 'c', outward: { knownCharacterId: 'c', name: 'Agatha' } },
+  ])
+  ;(resolveDepictionGuidelines as jest.Mock).mockRejectedValueOnce(
+    new ImageGuidanceUnreadableError("Agatha's depiction guidelines", { cause: readError('doc_mount_documents') }),
+  )
+
+  const result = await executeImageGenerationTool({ prompt: '{{Agatha}} at dusk' }, { userId: USER, profileId: HOUSE.id, chatId: 'chat-1' })
+
+  expect(painter.generateImage).not.toHaveBeenCalled()
+  expect(result).toMatchObject({ success: false, code: 'GUIDANCE_UNREADABLE', message: expect.stringContaining("Agatha's depiction guidelines") })
 })

@@ -224,7 +224,8 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
    * Which of `ids` name a row of this table, or `null` when this repository's
    * database cannot be read. As on the base repository: a caller that prunes
    * rows for owners that are gone (`pruneEmbeddingStatus`, #624) must treat
-   * `null` as "unknown" and delete nothing.
+   * `null` as "unknown" and delete nothing. A repository whose `readFailure` is
+   * `'throw'` throws instead.
    */
   override async findExistingIds(ids: readonly string[]): Promise<Set<string> | null> {
     if (ids.length === 0) return new Set();
@@ -258,7 +259,7 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
    *
    * Ensures the table and runs `fn` inside `safeQuery`: a thrown error is
    * logged under `errorMessage` and answered with `fallback` (`'fallback'`
-   * mode, the default) or thrown (`'rethrow'` mode, for a read whose own
+   * mode, the default while the repository's `readFailure` is) or thrown (`'rethrow'` mode, for a read whose own
    * caller must see the failure; `'write'` mode for a write, whose failure is
    * never renamed).
    *
@@ -271,7 +272,7 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
     fn: (db: DatabaseType) => R | Promise<R>,
     errorMessage: string,
     context: Record<string, unknown> = {},
-    mode: RawDbFailureMode = 'fallback',
+    mode: RawDbFailureMode = this.readFailure === 'throw' ? 'rethrow' : 'fallback',
   ): Promise<R> {
     let db: DatabaseType;
     try {

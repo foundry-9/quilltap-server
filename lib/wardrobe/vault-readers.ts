@@ -8,7 +8,7 @@ import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/locator';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import { slugifyWardrobeTitle, CHARACTER_WARDROBE_FOLDER } from '@/lib/mount-index/character-vault';
-import { readVaultFile } from '@/lib/characters/vault/readers';
+import { readDatabaseDocumentIfExists } from '@/lib/mount-index/database-store';
 import { chooseIdWinners } from '@/lib/mount-index/item-rules';
 import {
   CHARACTER_WARDROBE_JSON_PATH,
@@ -61,6 +61,8 @@ export function indexWardrobeItemsBySlug(items: readonly WardrobeItem[]): {
 /**
  * Read a character's vault wardrobe and return a validated snapshot, or null
  * if neither the new folder layout nor the legacy `wardrobe.json` is usable.
+ * Throws when either cannot be read: a write re-projects the folder from this
+ * answer and removes the legacy file, so an empty one would take the wardrobe.
  *
  * Read order:
  *   1. Every `.md` under `Wardrobe/`, at any depth (current format) — each
@@ -180,11 +182,7 @@ export async function readCharacterVaultWardrobe(
 
   // Folder empty (or missing) — fall through to legacy wardrobe.json so
   // pre-migration vaults still surface their items.
-  const legacyContent = await readVaultFile(
-    mountPointId,
-    CHARACTER_WARDROBE_JSON_PATH,
-    characterId,
-  );
+  const legacyContent = await readDatabaseDocumentIfExists(mountPointId, CHARACTER_WARDROBE_JSON_PATH);
   if (legacyContent === null) return null;
   return parseLegacyWardrobeJson(legacyContent, charId);
 }

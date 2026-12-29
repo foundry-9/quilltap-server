@@ -21,6 +21,7 @@ import { getGeneralMountPointId } from '@/lib/instance-settings';
 import {
   writeDatabaseDocument,
   deleteDatabaseDocumentIfExists,
+  readDatabaseDocumentIfExists,
 } from '@/lib/mount-index/database-store';
 import { deleteClosingDocuments } from '@/lib/documents/core';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
@@ -86,10 +87,11 @@ export async function resolveWardrobeInstructions(opts: {
 /**
  * Read one container's own `Wardrobe/instructions.md` (no cascade — the
  * cascade is an outfit-selection runtime concern; the editor shows each tier
- * its own file). Blank or missing both come back as null.
+ * its own file). Blank or missing both come back as null; a read that fails
+ * throws, because an editor opened empty would save over the text.
  */
 export async function readWardrobeInstructionsFile(mountPointId: string): Promise<string | null> {
-  const raw = await readVaultFile(mountPointId, WARDROBE_INSTRUCTIONS_PATH);
+  const raw = await readDatabaseDocumentIfExists(mountPointId, WARDROBE_INSTRUCTIONS_PATH);
   const content = raw?.trim() ?? '';
   return content.length > 0 ? content : null;
 }

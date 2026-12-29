@@ -106,6 +106,9 @@ The character has no document vault yet. Save any change on the character to cre
 **A field shows an error and a Retry button instead of the editor.**
 Quilltap could not read the saved text, for example because the server was restarting. Nothing has been lost: the saved text is unchanged, and the field cannot be edited until it has been read. Press **Retry**. This applies to the global fields, the project fields, and a character's depiction guidelines.
 
+**A picture was not made, and the message says that something could not be read, such as style notes, depiction guidelines or the particulars of those pictured.**
+Quilltap does not make a picture without instructions that it could not read, because the result could have the wrong style or break a character's rules. Nothing has been lost. Try again in a moment. Story backgrounds and chat avatars are tried again automatically, up to three times in all. A wardrobe picture that a character asked for is not; ask for it again.
+
 **The text seems cut off.**
 Long fields are shortened before they are used: about 4,000 characters for story backgrounds and `generate_image` pictures, and 600 characters for avatars and item pictures. Character depiction guidelines are shortened to about 2,000 characters.
 

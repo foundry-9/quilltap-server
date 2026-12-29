@@ -17,6 +17,7 @@ import {
 import type { RepositoryContainer } from '@/lib/database/repositories';
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/chat.types';
 import type { Character } from '@/lib/schemas/character.types';
+import { readError } from '../../../helpers/sqlite-fault';
 
 const CHAT_ID = 'chat-1';
 const CHAR_A = 'char-a';
@@ -894,6 +895,29 @@ describe('resolveMessageAttachmentEntries', () => {
 
     expect(resolved).toHaveLength(1);
     expect(resolved[0].id).toBe('link-b');
+  });
+
+  it('leaves out the one attachment that cannot be read, and lists those after it', async () => {
+    const link = (name: string) => ({
+      id: `link-${name}`, fileId: `mf-${name}`, mountPointId: MOUNT_STORE, relativePath: `${name}.webp`, fileName: `${name}.webp`, sha256: `sha-${name}`,
+    });
+    const repos = makeRepos({
+      links: ['a', 'b', 'c'].map(link),
+      blobs: ['a', 'b', 'c'].map((name) => ({ fileId: `mf-${name}`, storedMimeType: 'image/webp', sizeBytes: 1, sha256: `sha-${name}` })),
+    });
+    const findByLinkId = repos.docMountBlobs.findByLinkId as jest.Mock;
+    const read = findByLinkId.getMockImplementation()!;
+    findByLinkId.mockImplementation(async (id: string) => {
+      if (id === 'link-b') throw readError('doc_mount_blobs', 'SQLITE_CORRUPT');
+      return read(id);
+    });
+
+    const resolved = await resolveMessageAttachmentEntries(
+      [message({ id: 'm', attachments: ['link-a', 'link-b'] }), message({ id: 'n', attachments: ['link-c'] })],
+      repos,
+    );
+
+    expect(resolved.map((entry) => entry.id)).toEqual(['link-a', 'link-c']);
   });
 
   it('returns what it has when the walk throws', async () => {

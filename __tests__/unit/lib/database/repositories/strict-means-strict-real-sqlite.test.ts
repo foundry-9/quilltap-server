@@ -79,11 +79,12 @@ const STRICT_ARGS: Record<string, unknown[]> = {
   findByLinkIdsOrThrow: [[ID]],
   findSubjectsByLinkIdsOrThrow: [[ID]],
   findInMountPointsOrThrow: [[ID]],
-  findByMountPointAndPathOrThrow: [ID, 'notes/harbour.md'],
 };
 
-/** Every read of the repositories that hold a raw connection of their own, with what each answers when it finds nothing. */
-const SCOPED_READS: Array<[repo: string, method: string, args: unknown[], empty: unknown]> = [
+type RepositoryRead = [repo: string, method: string, args: unknown[], empty: unknown];
+
+/** The repositories whose reads throw under their plain names (S1.P16), with what each read answers when it finds nothing. */
+const THROWING_READS: RepositoryRead[] = [
   ['docMountBlobs', 'findById', [ID], null],
   ['docMountBlobs', 'findByFileId', [ID], null],
   ['docMountBlobs', 'readData', [ID], null],
@@ -93,6 +94,21 @@ const SCOPED_READS: Array<[repo: string, method: string, args: unknown[], empty:
   ['docMountBlobs', 'listByMountPoint', [ID], []],
   ['docMountBlobs', 'listByMountPoint', [ID, { folder: 'maps' }], []],
   ['docMountBlobs', 'listUnextractedByExtensions', [['.pdf']], []],
+  ['docMountDocuments', 'findById', [ID], null],
+  ['docMountDocuments', 'findAll', [], []],
+  ['docMountDocuments', 'findExistingIds', [[ID]], new Set()],
+  ['docMountDocuments', 'count', [], 0],
+  ['docMountDocuments', 'exists', [ID], false],
+  ['docMountDocuments', 'findByFileId', [ID], null],
+  ['docMountDocuments', 'findByMountPointAndPath', [ID, 'notes/harbour.md'], null],
+  ['docMountDocuments', 'findManyByMountPointsAndPath', [[ID], 'properties.json'], []],
+  ['docMountDocuments', 'findManyByMountPointsInFolder', [[ID], 'Wardrobe', '.md'], []],
+  ['docMountDocuments', 'findManyInFolderContaining', ['Inventory', '.json', ['bow']], []],
+  ['docMountDocuments', 'findByMountPointId', [ID], []],
+];
+
+/** Every read of the other repositories that hold a raw connection of their own, with what each answers when it finds nothing. */
+const SCOPED_READS: RepositoryRead[] = [
   ['docMountFileLinks', 'listTextWithoutChunks', [], []],
   ['docMountLinkMeta', 'findByLinkIds', [[ID]], new Map()],
   ['docMountLinkMeta', 'findByGenerationKey', ['key-1'], []],
@@ -278,10 +294,31 @@ describe('the ordinary finders over stored files', () => {
   });
 });
 
-describe('a read inside withStrictRepositoryFailures', () => {
-  it('covers every read of the three repositories', () => {
+describe('a repository whose reads throw', () => {
+  it.each(['docMountBlobs', 'docMountDocuments'])('%s has every read of its own listed', (key) => {
+    const missing = Object.getOwnPropertyNames(Object.getPrototypeOf(openAll()[key]))
+      .filter((name) => /^(find|list|readData)/.test(name))
+      .filter((name) => !THROWING_READS.some(([repo, method]) => repo === key && method === name));
+    expect(missing).toEqual([]);
+  });
+
+  it.each(THROWING_READS)('%s.%s answers empty for nothing, and rejects when it could not read', async (key, method, args, empty) => {
     const repos = openAll();
-    const missing = ['docMountBlobs', 'docMountLinkMeta', 'docMountLinkAliases'].flatMap((key) =>
+    await ensureStoreTables(repos);
+    const read = () => repos[key][method](...args);
+    await expect(read()).resolves.toEqual(empty);
+
+    dropEveryTable();
+
+    await expect(read()).rejects.toMatchObject({ code: 'READ_FAILED', message: expect.stringMatching(/no such table/) });
+    await expect(openNone()[key][method](...args)).rejects.toMatchObject({ code: 'READ_FAILED', message: expect.stringMatching(/not initialized/) });
+  });
+});
+
+describe('a read inside withStrictRepositoryFailures', () => {
+  it('covers every read of the two repositories', () => {
+    const repos = openAll();
+    const missing = ['docMountLinkMeta', 'docMountLinkAliases'].flatMap((key) =>
       Object.getOwnPropertyNames(Object.getPrototypeOf(repos[key]))
         .filter((name) => /^(find|list|read)/.test(name) && !name.endsWith('OrThrow'))
         // It has no fallback to suspend: it throws in or out of the scope.

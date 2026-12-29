@@ -13,11 +13,12 @@
  * then the Quilltap General singleton store. The Ariel Clause is NOT tiered —
  * it reads only the depicted character's own vault root.
  *
- * The reads image generation makes (`resolveAesthetic`,
- * `resolveDepictionGuidelines`) fail **soft**: a missing/unreadable guidance
- * file resolves to null/[]. Image generation must never break because a
- * guidance file couldn't be read. The editors' reads (`readStoreFile`,
- * `readAestheticForMount`, `readAesthetic`) **throw** when the read fails: an
+ * Null, `[]` and `''` mean that there is no guidance. A read that fails throws:
+ * for image generation (`resolveAesthetic`, `resolveDepictionGuidelines`,
+ * `getProjectOfficialMountPointId`) an `ImageGuidanceUnreadableError`, and the
+ * picture is not made, because the guidelines are mandatory and one tier's look
+ * must not stand in for another's; for the editors (`readStoreFile`,
+ * `readAestheticForMount`, `readAesthetic`) the read's own error, because an
  * editor opened empty over text that is still there would save over it (#1059).
  */
 
@@ -25,7 +26,6 @@ import { z } from 'zod';
 import { requestUrl } from '@/lib/api/request-url';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { readOr } from '@/lib/database/repositories/read-or';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import {
   writeDatabaseDocument,
@@ -35,6 +35,7 @@ import { assertFixedPathsFree } from '@/lib/mount-index/vault-projection';
 import { deleteClosingDocuments } from '@/lib/documents/core';
 import type { OutwardCharacter } from '@/lib/characters/outward';
 import { wearsOwnFace } from '@/lib/image-gen/depicted-figure';
+import { readGuidance } from '@/lib/image-gen/guidance-error';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('ImageGen:Aesthetic');
@@ -61,33 +62,29 @@ const DEFAULT_DEPICTION_MAX_CHARS = 2000;
 
 /**
  * Read a single named file from one store, trimmed and capped. Returns null
- * when the file is absent, empty/whitespace-only, or unreadable. Whitespace-only
- * is treated as absent so a hand-dropped empty file never suppresses the
- * fallback tier.
+ * when the file is absent or empty/whitespace-only. Whitespace-only is treated
+ * as absent so a hand-dropped empty file never suppresses the fallback tier.
+ *
+ * @param guidance what the file is to the person asking for the picture
+ * @throws ImageGuidanceUnreadableError when the read fails
  */
 async function readStoreFileInternal(
   mountPointId: string,
   filename: string,
   maxChars: number,
+  guidance: string,
 ): Promise<{ content: string; capped: boolean } | null> {
-  try {
-    const repos = getRepositories();
-    const doc = await repos.docMountDocuments.findByMountPointAndPath(mountPointId, filename);
-    if (!doc) return null;
-    const trimmed = (doc.content ?? '').trim();
-    if (!trimmed) return null;
-    if (trimmed.length > maxChars) {
-      return { content: trimmed.slice(0, maxChars), capped: true };
-    }
-    return { content: trimmed, capped: false };
-  } catch (err) {
-    logger.warn('Failed to read store file; treating as absent', {
-      mountPointId,
-      filename,
-      error: getErrorMessage(err),
-    });
-    return null;
+  const doc = await readGuidance(
+    guidance,
+    () => getRepositories().docMountDocuments.findByMountPointAndPath(mountPointId, filename),
+    { mountPointId, filename },
+  );
+  const trimmed = (doc?.content ?? '').trim();
+  if (!trimmed) return null;
+  if (trimmed.length > maxChars) {
+    return { content: trimmed.slice(0, maxChars), capped: true };
   }
+  return { content: trimmed, capped: false };
 }
 
 /**
@@ -103,7 +100,7 @@ export async function readStoreFile(
 ): Promise<string> {
   try {
     const repos = getRepositories();
-    const doc = await repos.docMountDocuments.findByMountPointAndPathOrThrow(mountPointId, filename);
+    const doc = await repos.docMountDocuments.findByMountPointAndPath(mountPointId, filename);
     logger.debug('Store file read for its editor', {
       mountPointId,
       filename,
@@ -150,25 +147,23 @@ export async function writeStoreFile(
 
 /**
  * The project's official document store mount id, or null. Reads the slim row
- * via `findByIdRaw` (no validating overlay — it can throw mid-transition) and
- * fails soft. Pass the active chat's `projectId`; a null/absent project yields
- * null (global-only resolution).
+ * via `findByIdRaw` (no validating overlay — it can throw mid-transition). Pass
+ * the active chat's `projectId`; a null/absent project yields null (global-only
+ * resolution).
+ *
+ * @throws ImageGuidanceUnreadableError when the project cannot be read: its look
+ *   overrides the general one, so "could not read" is not "has none"
  */
 export async function getProjectOfficialMountPointId(
   projectId?: string | null,
 ): Promise<string | null> {
   if (!projectId) return null;
-  try {
-    const repos = getRepositories();
-    const row = await repos.projects.findByIdRaw(projectId);
-    return row?.officialMountPointId ?? null;
-  } catch (err) {
-    logger.warn('Failed to read project official mount id; using global tier only', {
-      projectId,
-      error: getErrorMessage(err),
-    });
-    return null;
-  }
+  const row = await readGuidance(
+    "the project's style notes",
+    () => getRepositories().projects.findByIdRaw(projectId),
+    { projectId },
+  );
+  return row?.officialMountPointId ?? null;
 }
 
 // ============================================================================
@@ -184,7 +179,9 @@ interface ResolveAestheticArgs {
 
 /**
  * Resolve one aesthetic file. Project official store overrides Quilltap General;
- * returns null when neither tier has (non-empty) content. Never throws.
+ * returns null when neither tier has (non-empty) content.
+ *
+ * @throws ImageGuidanceUnreadableError when a tier it comes to cannot be read
  */
 export async function resolveAesthetic(
   args: ResolveAestheticArgs,
@@ -195,20 +192,16 @@ export async function resolveAesthetic(
 
   // Project tier first.
   if (args.projectOfficialMountPointId) {
-    const hit = await readStoreFileInternal(args.projectOfficialMountPointId, filename, maxChars);
+    const hit = await readStoreFileInternal(args.projectOfficialMountPointId, filename, maxChars, "the project's style notes");
     if (hit) {
       return hit.content;
     }
   }
 
   // Global tier fallback.
-  const generalMountId = await readOr(
-    null,
-    getGeneralMountPointId,
-    'the picture is drawn without the instance-wide aesthetic',
-  );
+  const generalMountId = await readGuidance('the general style notes', getGeneralMountPointId, { kind });
   if (generalMountId) {
-    const hit = await readStoreFileInternal(generalMountId, filename, maxChars);
+    const hit = await readStoreFileInternal(generalMountId, filename, maxChars, 'the general style notes');
     if (hit) {
       return hit.content;
     }
@@ -316,6 +309,8 @@ export interface DepictedSubject {
  * (a disguise) is skipped, and its vault is never opened.
  *
  * Reads only the character's own vault; unaffected by project/global tiers.
+ *
+ * @throws ImageGuidanceUnreadableError when one that applies cannot be read
  */
 export async function resolveDepictionGuidelines(
   subjects: DepictedSubject[],
@@ -341,6 +336,7 @@ export async function resolveDepictionGuidelines(
       character.characterDocumentMountPointId,
       DEPICTION_GUIDELINES_FILENAME,
       maxCharsEach,
+      `${subject.outward.name}'s depiction guidelines`,
     );
     if (!hit) {
       logger.debug('No depiction guidelines for character', {

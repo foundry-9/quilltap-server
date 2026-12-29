@@ -95,6 +95,9 @@ function figurePlaceholder(placeholder: string, figure: DepictedFigure): Placeho
  *   character calling `generate_image`, or the user's own seat for the Generate Image
  *   dialog. Without one, those placeholders take the chat's first character, at `warn`.
  * @returns Array of resolved placeholder info
+ * @throws when the seats' characters cannot be read, so that a seat is never
+ *   taken for one that holds nobody. The chat's own row and the workspace are
+ *   read as the scope has it: strictly under `readGuidance`.
  */
 export async function resolvePlaceholders(
   placeholders: Array<{ placeholder: string; name: string }>,
@@ -109,8 +112,13 @@ export async function resolvePlaceholders(
   if (chatId) {
     chat = await repos.chats.findById(chatId);
   }
-  // The room as it sees itself: one batched read of the seats' characters.
-  const cast: OutwardCast | null = chat ? await loadOutwardCast(chat, ROOM_VIEWER) : null;
+  // The room as it sees itself: one batched read of the seats' characters, made
+  // here because the cast's own read leaves out whom it could not read.
+  const seatedIds = [...new Set((chat?.participants ?? []).map(p => p.characterId).filter((id): id is string => !!id))];
+  const seatedCharacters = seatedIds.length > 0 ? await repos.characters.findByIds(seatedIds) : [];
+  const cast: OutwardCast | null = chat
+    ? await loadOutwardCast(chat, ROOM_VIEWER, { characters: seatedCharacters, charactersOnly: true })
+    : null;
 
   /** The seat's figure, when the seat holds a readable character. */
   const seatFigure = (participantId: string | null | undefined): DepictedFigure | null => {

@@ -6,7 +6,7 @@
  * Runs each route's exported GET through the real middleware, over the real
  * documents repository and a real in-memory mount index. A failure is made
  * where it happens in life: the query throws, or the database does not open.
- * Image generation's reads of the same files still treat both as "no file".
+ * Image generation's reads of the same files throw as well (S1.P16).
  */
 
 import path from 'path';
@@ -47,7 +47,7 @@ import {
   resolveAesthetic,
   resolveDepictionGuidelines,
 } from '@/lib/image-gen/aesthetic';
-import { sqliteError } from '../../../../helpers/sqlite-fault';
+import { databaseUnavailableError, sqliteError } from '../../../../helpers/sqlite-fault';
 
 // The bare name is mapped to a no-op mock; the absolute path is the real driver.
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
@@ -113,7 +113,7 @@ const failures = [
     breakRead: () => {
       const prepare = db.prepare.bind(db);
       jest.spyOn(db, 'prepare').mockImplementation(((sql: string) => {
-        if (sql.includes('FROM doc_mount_file_links')) throw new Error('disk I/O error');
+        if (sql.includes('FROM doc_mount_file_links')) throw sqliteError('SQLITE_IOERR');
         return prepare(sql);
       }) as never);
     },
@@ -122,7 +122,7 @@ const failures = [
     failure: 'the database cannot be opened',
     breakRead: () => {
       jest.mocked(requireMountIndexDb).mockImplementation(() => {
-        throw new Error('Mount index database is degraded');
+        throw databaseUnavailableError();
       });
     },
   },
@@ -181,7 +181,7 @@ describe.each(routes)('GET $name', ({ send, file }) => {
     storeDocument(file, STORED);
     breakRead();
     const res = await send();
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(503);
     expect(await res.json()).not.toHaveProperty('content');
   });
 });
@@ -216,14 +216,15 @@ it('GET the default aesthetic answers empty content while there is no General st
 });
 
 describe.each(failures)('image generation when $failure', ({ breakRead }) => {
-  it('treats an aesthetic as absent', async () => {
+  it('never takes an aesthetic for absent', async () => {
     storeDocument(LANTERN_AESTHETICS_FILENAME, STORED);
     expect(await resolveAesthetic({ kind: 'lantern' })).toBe(STORED);
     breakRead();
-    expect(await resolveAesthetic({ kind: 'lantern', projectOfficialMountPointId: 'mount-1' })).toBeNull();
+    await expect(resolveAesthetic({ kind: 'lantern', projectOfficialMountPointId: 'mount-1' }))
+      .rejects.toMatchObject({ name: 'ImageGuidanceUnreadableError' });
   });
 
-  it('skips the depiction guidelines', async () => {
+  it('never leaves out the depiction guidelines', async () => {
     storeDocument(DEPICTION_GUIDELINES_FILENAME, STORED);
     const subject = {
       character: { id: 'character-1', name: 'Sample Sitter', characterDocumentMountPointId: 'mount-1' },
@@ -231,6 +232,6 @@ describe.each(failures)('image generation when $failure', ({ breakRead }) => {
     };
     expect(await resolveDepictionGuidelines([subject])).toHaveLength(1);
     breakRead();
-    expect(await resolveDepictionGuidelines([subject])).toEqual([]);
+    await expect(resolveDepictionGuidelines([subject])).rejects.toMatchObject({ name: 'ImageGuidanceUnreadableError' });
   });
 });

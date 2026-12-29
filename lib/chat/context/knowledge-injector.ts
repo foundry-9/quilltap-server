@@ -46,6 +46,7 @@ import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { formatSelfUri, formatDocStoreUri } from '@/lib/doc-edit/qtap-uri';
 import { estimateTokens } from '@/lib/tokens/token-counter';
 import { getRepositories } from '@/lib/repositories/factory';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { logEmbeddingSearchDegraded } from '@/lib/embedding/search-degradation-log';
 import { ATLAS_RECALL_MIN_SCORE, ATLAS_RECALL_PATH_PREFIX, type AtlasRecallSource } from '@/lib/atlas/prompt-section';
@@ -279,9 +280,10 @@ export async function retrieveKnowledgeForTurn(
           // wrong granularity for recall.
           body = null;
         } else {
-          const doc = await repos.docMountDocuments.findByMountPointAndPath(
-            hit.mountPointId,
-            hit.relativePath,
+          const doc = await readOr(
+            null,
+            () => repos.docMountDocuments.findByMountPointAndPath(hit.mountPointId, hit.relativePath),
+            'the passage is offered as a pointer, without the text of its file',
           );
 
           if (doc) {

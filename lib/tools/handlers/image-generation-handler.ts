@@ -65,6 +65,7 @@ import {
   resolveDepictionGuidelines,
   getProjectOfficialMountPointId,
 } from '@/lib/image-gen/aesthetic';
+import { isImageGuidanceUnreadableError, readGuidance } from '@/lib/image-gen/guidance-error';
 import { appendKnownThings, loadImageAtlasView, personTerms, resolveAtlasImageReferences, resolveAtlasPlaceholders, type KnownThing } from '@/lib/atlas/image-reference';
 import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
 import { applyParameterOverrides } from '@/lib/image-gen/parameter-overrides';
@@ -688,11 +689,14 @@ async function expandPromptWithDescriptions(
       };
     }
 
+    // A read that fails anywhere from here to the crafter ends the picture
+    // (`readGuidance`): an unread figure would lose its guidelines, and a prompt
+    // sent as typed would go out with none of the guidance.
     const resolvedPlaceholders = rawPlaceholders.length > 0
-      ? await resolvePlaceholders(
-          rawPlaceholders,
-          chatId,
-          callingParticipantId
+      ? await readGuidance(
+          'the particulars of those pictured',
+          () => resolvePlaceholders(rawPlaceholders, chatId, callingParticipantId),
+          { chatId },
         )
       : [];
 
@@ -706,7 +710,11 @@ async function expandPromptWithDescriptions(
 
     // Get cheap LLM selection
     const repos = getRepositories();
-    const allProfiles = await repos.connections.findAll();
+    const allProfiles = await readGuidance(
+      'the particulars of the model that words the prompt',
+      () => repos.connections.findAll(),
+      { chatId },
+    );
 
     // Use the Concierge desk's image prompt crafter only when the prompt was
     // flagged as dangerous (or the chat routes direct)
@@ -746,42 +754,37 @@ async function expandPromptWithDescriptions(
 
     // Resolve default aesthetics (scene + figures, project-over-global) and the
     // Ariel Clause (per-character depiction guidelines) for the depicted
-    // characters. Fails soft — an ad-hoc image never breaks on a guidance read.
-    let sceneAesthetic: string | null = null;
-    let characterAesthetic: string | null = null;
+    // characters. Guidance that cannot be read ends the picture
+    // (`ImageGuidanceUnreadableError`); it is never crafted without.
+    const chat = chatId
+      ? await readGuidance("the project's style notes", () => repos.chats.findById(chatId), { chatId })
+      : null;
+    const projectOfficialMountPointId = await getProjectOfficialMountPointId(chat?.projectId);
+    const [sceneAesthetic, characterAesthetic] = await Promise.all([
+      resolveAesthetic({ kind: 'lantern', projectOfficialMountPointId }),
+      resolveAesthetic({ kind: 'aurora', projectOfficialMountPointId }),
+    ]);
     let depictionGuidelines: Array<{ characterName: string; content: string }> = [];
-    try {
-      let projectOfficialMountPointId: string | null = null;
-      if (chatId) {
-        const chat = await repos.chats.findById(chatId);
-        projectOfficialMountPointId = await getProjectOfficialMountPointId(chat?.projectId);
-      }
-      [sceneAesthetic, characterAesthetic] = await Promise.all([
-        resolveAesthetic({ kind: 'lantern', projectOfficialMountPointId }),
-        resolveAesthetic({ kind: 'aurora', projectOfficialMountPointId }),
-      ]);
-      // One subject per real character, with the face the picture shows it
-      // under; the vault is read only for a figure drawn as themself.
-      const outwardByEntity = new Map<string, NonNullable<(typeof resolvedPlaceholders)[number]['outward']>>();
-      for (const p of resolvedPlaceholders) {
-        if (p.entityId && p.outward && !outwardByEntity.has(p.entityId)) outwardByEntity.set(p.entityId, p.outward);
-      }
-      const entityIds = Array.from(outwardByEntity.keys());
-      if (entityIds.length > 0) {
-        const depicted = (await Promise.all(entityIds.map(id => repos.characters.findById(id))))
-          .filter((c): c is NonNullable<typeof c> => Boolean(c));
-        logger.debug('[Image Generation] Reading depiction guidelines for the depicted characters', {
-          chatId,
-          characterIds: depicted.map(c => c.id),
-        });
-        depictionGuidelines = await resolveDepictionGuidelines(
-          depicted.map(character => ({ character, outward: outwardByEntity.get(character.id)! })),
-        );
-      }
-    } catch (err) {
-      logger.warn('[Image Generation] Failed to resolve aesthetics; proceeding without', {
-        error: getErrorMessage(err),
+    // One subject per real character, with the face the picture shows it
+    // under; the vault is read only for a figure drawn as themself.
+    const outwardByEntity = new Map<string, NonNullable<(typeof resolvedPlaceholders)[number]['outward']>>();
+    for (const p of resolvedPlaceholders) {
+      if (p.entityId && p.outward && !outwardByEntity.has(p.entityId)) outwardByEntity.set(p.entityId, p.outward);
+    }
+    const entityIds = Array.from(outwardByEntity.keys());
+    if (entityIds.length > 0) {
+      const depicted = (await readGuidance(
+        'the depiction guidelines of those pictured',
+        () => Promise.all(entityIds.map(id => repos.characters.findById(id))),
+        { chatId, characterIds: entityIds },
+      )).filter((c): c is NonNullable<typeof c> => Boolean(c));
+      logger.debug('[Image Generation] Reading depiction guidelines for the depicted characters', {
+        chatId,
+        characterIds: depicted.map(c => c.id),
       });
+      depictionGuidelines = await resolveDepictionGuidelines(
+        depicted.map(character => ({ character, outward: outwardByEntity.get(character.id)! })),
+      );
     }
 
     const craftResult = await craftImagePrompt(
@@ -835,6 +838,7 @@ async function expandPromptWithDescriptions(
       wasExpanded: true,
     };
   } catch (error) {
+    if (isImageGuidanceUnreadableError(error)) throw error;
     logger.error('Prompt expansion failed:', {}, error as Error);
     // On error, return original prompt
     return {
@@ -1235,6 +1239,8 @@ async function expandPromptWithContext(
     );
     expandedPrompt = expandResult.expandedPrompt;
   } catch (error) {
+    // The guidance is not optional: no picture goes out without it.
+    if (isImageGuidanceUnreadableError(error)) throw error;
     // If expansion fails, just use the original prompt
     logger.warn('Prompt expansion failed, using original prompt:', { errorMessage: getErrorMessage(error) });
     expandedPrompt = toolInput.prompt;
@@ -1477,7 +1483,11 @@ async function runScenePictureGeneration(
   let brief = atlas.prompt;
   const rawPlaceholders = parsePlaceholders(brief);
   const resolved = rawPlaceholders.length > 0
-    ? await resolvePlaceholders(rawPlaceholders, context.chatId, context.callingParticipantId)
+    ? await readGuidance(
+        'the particulars of those pictured',
+        () => resolvePlaceholders(rawPlaceholders, context.chatId, context.callingParticipantId),
+        { chatId: context.chatId },
+      )
     : [];
   const pinnedIds: string[] = [];
   const briefFigures: string[] = [];
@@ -1761,7 +1771,16 @@ async function runImageGenerationTool(
       ...(error instanceof ImageGenerationError && (error.code === 'STORAGE_ERROR' || error.code === 'NO_PICTURES')
         ? { kind: FAILURE_KINDS_BY_CODE[error.code] }
         : {}),
+      // Its own sentence; the cause's words are the database's, for the log.
+      ...(isImageGuidanceUnreadableError(error) ? { detail: error.message } : {}),
     });
+
+    if (isImageGuidanceUnreadableError(error)) {
+      errorResponse.error = 'GUIDANCE_UNREADABLE';
+      errorResponse.code = 'GUIDANCE_UNREADABLE';
+      errorResponse.message = error.message;
+      return errorResponse;
+    }
 
     if (error instanceof ImageGenerationError) {
       errorResponse.error = error.code;

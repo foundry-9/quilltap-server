@@ -252,6 +252,7 @@ beforeEach(() => {
       findById: jest.fn().mockResolvedValue(null),
       findAll: jest.fn().mockResolvedValue([]),
     },
+    projects: { findByIdRaw: jest.fn().mockResolvedValue(null) },
     imageProfiles: {
       findById: jest.fn().mockResolvedValue({
         id: 'profile-1', apiKeyId: 'key-1', modelName: 'image-model',

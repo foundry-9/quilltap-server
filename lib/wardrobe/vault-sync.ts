@@ -72,10 +72,8 @@ export async function getOverlaidWardrobeItems(
   const vault = await readCharacterVaultWardrobe(mountPointId, characterId);
   if (!vault) {
     // Null means the Wardrobe folder holds no items and there is no legacy
-    // wardrobe.json — the ordinary state of a new character. A file that
-    // exists but cannot be read is already reported by the reader
-    // (`readVaultFile`) and a failed folder read throws, so this was an error
-    // logged on every turn for nothing.
+    // wardrobe.json — the ordinary state of a new character. A read that
+    // fails throws, so this was an error logged on every turn for nothing.
     logger.debug('getOverlaidWardrobeItems: character vault has no wardrobe items', {
       characterId,
       mountPointId,
@@ -105,8 +103,10 @@ export interface ProjectVaultWardrobeOptions {
   /**
    * Each item's current file, by id, from the same read
    * (`CharacterVaultWardrobe.pathById`): an item keeps its current name, so
-   * two items sharing a title never trade files. Omitted, it comes from the
-   * read that finds the duplicates (or that read is made for it).
+   * two items sharing a title never trade files. These files are also the only
+   * ones a projection may sweep or write over: a garment that the read did not
+   * see stays where it is. Omitted, it comes from the read that finds the
+   * duplicates (or that read is made for it).
    */
   pathById?: ReadonlyMap<string, string>;
 }
@@ -147,6 +147,7 @@ export async function projectVaultWardrobe(
     });
   }
 
+  const scannedPaths = new Set(pathById.values());
   await projectArrayIntoVaultFolder(
     mountPointId,
     CHARACTER_WARDROBE_FOLDER,
@@ -172,8 +173,16 @@ export async function projectVaultWardrobe(
       // Only item files are the wardrobe's to sweep: a note, or a file that
       // doesn't parse as an item, kept under `Wardrobe/` (at any depth) is
       // left exactly where the operator put it.
-      // A duplicate-id file is skipped by the reader and kept here.
-      ownsFile: (doc) => isWardrobeItemDocument(doc) && !duplicatePaths.has(doc.relativePath),
+      // A duplicate-id file is skipped by the reader and kept here, and so is
+      // a garment that is not in the read the items came from.
+      ownsFile: (doc) => {
+        if (!isWardrobeItemDocument(doc) || duplicatePaths.has(doc.relativePath)) return false;
+        if (scannedPaths.has(doc.relativePath)) return true;
+        logger.warn('Wardrobe projection leaving a garment alone that its scan did not see', {
+          characterId, mountPointId, relativePath: doc.relativePath, scanned: scannedPaths.size, context: 'wardrobe',
+        });
+        return false;
+      },
       // Two items sharing a title keep their own files on every write.
       currentPathOf: (item) => pathById.get(item.id),
     },

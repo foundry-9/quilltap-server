@@ -95,8 +95,8 @@ All are traced.
 | L002 (#1170) | high | The strict read of stored files answers "no such file" when the query fails | `doc-mount-file-links.repository.ts` `queryJoined`, `findByIdsWithContentOrThrow` | S1.P1 |
 | L003 | medium | One failed read leaves a store empty in semantic search until its next write | `lib/mount-index/mount-chunk-cache.ts` `loadMountPoint` | S1.P8 |
 | L004 | medium | A failed read of the disguises shows every disguised character as themselves | `lib/disguises/ledger-loader.ts` `loadDisguiseLedger` | S1.P8 |
-| L005 | medium | A failed wardrobe read followed by a create deletes every garment | `lib/wardrobe/vault-writes.ts` `scanMountItems` | S1.P16 |
-| L006 | medium | A failed read during a character or project save resets the other settings to defaults | `lib/mount-index/database-store.ts` `readDatabaseDocument` | S1.P16 |
+| L005 (#1372) | medium | A failed wardrobe read followed by a create deletes every garment | `lib/wardrobe/vault-writes.ts` `scanMountItems` | S1.P16 |
+| L006 (#1373) | medium | A failed read during a character or project save resets the other settings to defaults | `lib/mount-index/database-store.ts` `readDatabaseDocument` | S1.P16 |
 | L007 | medium | A scene close whose entry could not be filed still reports success | `lib/scene-close/service.ts` `fileClose` | S1.P7 |
 | L008 (#1203) | medium | The stale-chat sweep can delete a character's portrait after a failed read | `lib/background-jobs/maintenance/collapse-stale-chat-assets.ts` `isCharacterReferenced` | S1.P2 |
 | L009 | medium | A background job is marked completed although one of its writes failed | `lib/background-jobs/host/job-dispatcher.ts` `applyPartition` | S1.P13 |
@@ -112,10 +112,10 @@ All are traced.
 | L019 (#1225) | medium | The plugin settings form opens on defaults when the saved settings cannot be read | `server/routes/v1/plugins/[name]/route.ts` `handleGetConfig` | S1.P5 |
 | L020 (#1226) | medium | An unreadable stale-chat window falls back to 30 days, and the sweep deletes pictures by it | `lib/background-jobs/maintenance/retention-constants.ts` `resolveStaleChatDays` | S1.P5 |
 | L021 | medium | Wardrobe rollback treats items from a wardrobe it could not read as deleted | `lib/wardrobe/history/rollback.ts` `rollbackWardrobe`, `filterStaleItems` | S1.P17 |
-| L022 | low | A failed read of an aesthetic or depiction guidelines is taken for none | `lib/image-gen/aesthetic.ts` `readStoreFileInternal` | S1.P16 |
+| L022 (#1374) | low | A failed read of an aesthetic or depiction guidelines is taken for none | `lib/image-gen/aesthetic.ts` `readStoreFileInternal` | S1.P16 |
 | L023 (#1206) | low | Deleting a stored file counts a message as cleaned when its update failed | `lib/files/dissociate-stored-file.ts` `dissociateStoredFile` | S1.P2 |
 | L024 | low | A failed read during a scan deletes folder rows that still hold uploads | `lib/mount-index/scanner.ts` `pruneFolderRowsWithoutDirectory` | S1.P4 |
-| L025 | low | Force-deleting an inventory archetype can leave its objects empty or orphaned after a failed read | `lib/inventory/item-mutations.ts` `detachAll` | S1.P16 |
+| L025 (#1375) | low | Force-deleting an inventory archetype can leave its objects empty or orphaned after a failed read | `lib/inventory/item-mutations.ts` `detachAll` | S1.P16 |
 | L026 | low | A help page that cannot be read during a sync is deleted from the help index | `lib/help/help-doc-sync.ts` `syncHelpDocs`, `findMarkdownFiles` | S1.P6 |
 | L027 | low | A history sweep that cannot read its rubric files entries without it and moves on | `lib/history/store.ts` `readHistoryDocument` | S1.P6 |
 | L028 | low | A failed read of the help index is taken as empty, so the sync finishes without its retry | `lib/help/help-doc-sync.ts` `syncHelpDocs` | S1.P6 |
@@ -1078,3 +1078,45 @@ Left for later rows:
 - `GET /api/v1/chats/[id]` still answers 500 when the vault of one of the chat's characters cannot be read, because `enrichParticipantDetail` (`lib/services/chat-enrichment.service.ts`) reads the character whole. Such a chat cannot be opened in the Salon, so the acts above that now succeed there are reached only from a page loaded earlier. Letting it open means deciding what the Salon shows for a seat without a name: its participant card is drawn only for a seat that has a character. S1.P20 owns the service; when its enrichment goes on without a detail, `enrichSavedSeat` in `handlers/put.ts` can go.
 - `processChatUpdates` closes the open storyteller round after the turn mode is saved, and `abandonStorytellerRound` reads the rounds first. Once that read throws, the mode is saved and the round stays open, and a second try no longer sees the change of mode. S1.P20 has `lib/storyteller`.
 - An image request goes on with the default Concierge settings when the instance's settings cannot be read. S1.P15 decides what it requires.
+
+### S1.P16 — 2026-12-29
+
+L005, L006, L022 and L025 were reproduced and are fixed. Nothing was struck. Each test makes one statement fail with the driver's disk error between reads that succeed, on a real instance (`vault-reads-that-fail.integration.test.ts`).
+
+Landed as planned: every read of `docMountDocuments` and `docMountBlobs` throws under its plain name, and `findByMountPointAndPathOrThrow` is gone; the settings, the fact sheet and the store overlay refuse a save over a file they could not read; `scanMountItems` rejects; `detachAll` takes the archetype; the aesthetic reads throw, and the picture is not made. The outside calls were read. In four of them a throw was wrong:
+
+- the knowledge injector offers a passage as a pointer when its file's text cannot be read (`readOr`);
+- `storeMountFile` and the blob upload route read a record after the file is stored, only to put it in the answer (`readOr`): a failure there would have reported a stored file as a failed upload;
+- the start-up pass over uploads without text counts an upload it cannot read as failed and goes on. The throw would have ended the pass at the same damaged upload at every start.
+
+Beyond the plan, in the same class:
+
+- An older `wardrobe.json` that could not be read was "no wardrobe", and the projection then deleted the file. The wardrobe reader now reads it with a read that throws.
+- `findDependents` read the list of stores softly, and `mountOwnerResolver` the owner: an archived holder that could not be read was written to. Both throw. The moves and copies of kits, and the check before an archetype becomes an ordinary object, ask the same functions.
+- `resolveVaultFolderMount` reads the character in the strict scope, as it does General. A failed read was "no vault": a forced delete skipped that character's objects and removed the archetype.
+- `getProjectOfficialMountPointId` and the General store's id: a failed read of either sent a picture to another tier's look, or to none.
+- The reads that lead to the guidance. `generate_image` read the chat, the characters and the connection profiles softly, and a failed one gave a picture without the guidelines or the prompt as typed; `prepareScenePicture` left out a character it could not read. All go through `readGuidance`, which now runs its read in the strict scope. `resolvePlaceholders` reads the seats' characters itself, because `loadOutwardCast` catches that failure. The proof fails each read of a real instance in turn (`picture-guidance-unreadable.integration.test.ts`).
+- A write that was made is never reported as failed because of the read after it: `updateExtractedText` answers whether its UPDATE was made, and `updateDescription` answers from a read made before the write. The flip had turned such a read into a failed upload.
+- The wardrobe's folder operations keep their scan (`treeScans`), as the item-store kernel does. Without it, a folder rename read the shelf twice and swept a garment that arrived between the two reads.
+- One upload that cannot be read no longer takes the ones after it along: `streamOneStore` leaves out that upload with a warning, as it did before the flip, and `resolveMessageAttachmentEntries` catches for each attachment.
+- `readWardrobeInstructionsFile`, the read of the dressing-instructions editor, throws. The panel in the app still turns the error into "None on file" (S5.P30).
+
+Departures:
+
+- The second guard of the wardrobe is wider than planned. The plan had `projectVaultWardrobe` refuse when the scan is empty and the folder is not. It now owns only the files its scan read, as the other item families do, so a garment that arrived after the scan is not swept either, and the new item takes a free name beside it.
+- A failed guidance read is an error of its own, `ImageGuidanceUnreadableError`, with the code `READ_FAILED` and a sentence that names what was not read. `generate_image` answers `GUIDANCE_UNREADABLE`, and it is made wherever a read fails before the prompt is crafted. Its handler caught every failure twice on the way and painted the prompt as typed; both catches let this one through.
+- `withRawDb` takes its default mode from `readFailure`, so that `findExistingIds` of a repository on `'throw'` throws too.
+- The ratchet rises in three places: a strict scope each in `item-folder-ops.ts` and `guidance-error.ts`, and two strict names in `dependents.ts`. S1.P24, S1.P26 and S1.P28 take them away. `withStrictRepositoryFailures` around document reads elsewhere is now redundant and was left for S1.P28.
+- The tests of the wardrobe, the settings and the archetypes are in one integration suite and not in the four unit suites §6.2 names, whose stand-ins cannot fail as a database does. S2.P22's claim about `patchMetadata` is pinned in `side-effects-metadata-unreadable.integration.test.ts`.
+
+What the guards do to an ordinary request: nothing on a sound database. While the documents cannot be read, a list of characters, projects or groups is an error, where it was empty. A wardrobe picture that a character asked for has one attempt, so a failed read ends it.
+
+Left for later rows:
+
+- `resolveLinkSources` still catches a failed read of the store kinds, below every link read: S1.P24.
+- The character export catches a failure of the vault's documents and finishes without them, with a warning in the log: S14.P14. Before, it wrote the vault without its documents and logged only the read.
+- `readVaultFile` still answers null for a failed read to `resolveWardrobeInstructions` (the next tier's instructions are then used) and the memory canon (`canon.ts`): S1.P23 and S1.P22. The character `PUT` reads the old `humanoid` flag with it too, and S1.P18 left that call as it was: S1.P20, which has `lib/characters`.
+- A character or store export leaves out an upload whose bytes cannot be read and ends normally, with a warning in the log only: S14.P14. Archiving compares the counts and refuses.
+- When the Atlas cannot be read, `resolvePromptAtlas` answers "nothing named", so a `generate_image` prompt that names an Atlas entry and no character is painted as typed, without the style notes: S1.P17, which gives the pools `unread`.
+- `loadDisguiseLedger` answers "no disguise" for a failed read, so a picture can show a disguised character as themself: S1.P20.
+- An older `wardrobe.json` that can be read but does not parse is still taken for no wardrobe, and the next garment saved deletes it (by reading, not reproduced).

@@ -46,6 +46,7 @@ import { listPortableInstanceSettings } from '@/lib/instance-settings';
 import { createInstanceSettingNameIndex, instanceSettingRefs } from './instance-setting-names';
 import { isWardrobeItemDocumentPath, wardrobeItemIdForDocument } from '@/lib/wardrobe/vault-parsers';
 import { isDisguiseDocumentPath, parseDisguiseFile } from '@/lib/disguises/vault-readers';
+import { isUnreadableError } from '@/lib/database/repository-errors';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { recordedRowRepairs } from '@/lib/backup/row-repairs';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
@@ -898,7 +899,18 @@ async function* streamOneStore(
         excluded++;
         continue;
       }
-      const data = await repos.docMountBlobs.readData(meta.id);
+      let data: Buffer | null;
+      try {
+        data = await repos.docMountBlobs.readData(meta.id);
+      } catch (error) {
+        // One damaged upload must not take the ones after it out of the file.
+        // Archiving compares the counts, and refuses a bundle that is short.
+        if (!isUnreadableError(error)) throw error;
+        logger.warn('An upload could not be read and was left out of the export', {
+          mountPointId: meta.mountPointId, relativePath: meta.relativePath, error: getErrorMessage(error),
+        });
+        continue;
+      }
       if (!data) continue;
 
       const chunkCount = chunkCountFor(data);

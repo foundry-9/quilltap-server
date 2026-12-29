@@ -131,6 +131,19 @@ function chatParticipants(chat: FakeChat) {
   return chat.participants ?? [];
 }
 
+function allMounts() {
+  const mps = new Set<string>([GENERAL_MP, PROJECT_MP]);
+  for (const k of state.docs.keys()) mps.add(split(k).mp);
+  for (const c of state.characters.values()) if (c.characterDocumentMountPointId) mps.add(c.characterDocumentMountPointId);
+  return Array.from(mps).map((id) => ({ id, name: id }));
+}
+
+/** The owner of a store, by both names the repositories have for the read. */
+const byStorePointer = <T>(find: (mp: string) => T | undefined) => ({
+  findByStorePointerRaw: jest.fn(async (mp: string) => find(mp) ?? null),
+  findByStorePointerRawOrThrow: jest.fn(async (mp: string) => find(mp) ?? null),
+});
+
 export function repositories() {
   return {
     docMountDocuments: {
@@ -169,33 +182,27 @@ export function repositories() {
       ),
     },
     docMountPoints: {
-      findAll: jest.fn(async () => {
-        const mps = new Set<string>([GENERAL_MP, PROJECT_MP]);
-        for (const k of state.docs.keys()) mps.add(split(k).mp);
-        for (const c of state.characters.values()) if (c.characterDocumentMountPointId) mps.add(c.characterDocumentMountPointId);
-        return Array.from(mps).map((id) => ({ id, name: id }));
-      }),
+      findAll: jest.fn(async () => allMounts()),
+      findAllOrThrow: jest.fn(async () => allMounts()),
       findById: jest.fn(async (id: string) => (state.missingMounts.has(id) ? null : { id, name: id })),
     },
     characters: {
       findByIdRaw: jest.fn(async (id: string) => state.characters.get(id) ?? null),
       findById: jest.fn(async (id: string) => state.characters.get(id) ?? null),
-      findByStorePointerRaw: jest.fn(
-        async (mp: string) => Array.from(state.characters.values()).find((c) => c.characterDocumentMountPointId === mp) ?? null,
-      ),
+      ...byStorePointer((mp) => Array.from(state.characters.values()).find((c) => c.characterDocumentMountPointId === mp)),
     },
     projects: {
       findAll: jest.fn(async () => state.projects),
       findById: jest.fn(async (id: string) => state.projects.find((p) => p.id === id) ?? null),
       findByIdRaw: jest.fn(async (id: string) => state.projects.find((p) => p.id === id) ?? null),
-      findByStorePointerRaw: jest.fn(async (mp: string) => state.projects.find((p) => p.officialMountPointId === mp) ?? null),
+      ...byStorePointer((mp) => state.projects.find((p) => p.officialMountPointId === mp)),
       canCharacterParticipate: jest.fn(async (projectId: string, characterId: string) => !state.offRoster.get(projectId)?.has(characterId)),
     },
     groups: {
       findAll: jest.fn(async () => state.groups),
       findById: jest.fn(async (id: string) => state.groups.find((g) => g.id === id) ?? null),
       findByIdRaw: jest.fn(async (id: string) => state.groups.find((g) => g.id === id) ?? null),
-      findByStorePointerRaw: jest.fn(async (mp: string) => state.groups.find((g) => g.officialMountPointId === mp) ?? null),
+      ...byStorePointer((mp) => state.groups.find((g) => g.officialMountPointId === mp)),
     },
     chats: {
       findById: jest.fn(async (id: string) => {

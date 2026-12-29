@@ -15,7 +15,7 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { classifyMount } from '@/lib/mount-index/reach';
+import { classifyMountOrThrow } from '@/lib/mount-index/reach';
 import { INVENTORY_FOLDER, isInventoryItemDocumentPath } from '@/lib/inventory/folders';
 import { parseInventoryItemFile } from '@/lib/inventory/vault-readers';
 import type { InventoryRecord, InventoryScope } from '@/lib/schemas/inventory.types';
@@ -40,10 +40,10 @@ export interface InventoryDependent {
   ownerArchived: boolean;
 }
 
-/** Every Inventory record in every mount, unresolved. */
+/** Every Inventory record in every mount, unresolved. Throws when a store or its files cannot be listed. */
 async function readAllInventoryRecords(): Promise<MountedInventoryRecord[]> {
   const repos = getRepositories();
-  const mounts = await repos.docMountPoints.findAll();
+  const mounts = await repos.docMountPoints.findAllOrThrow();
   if (mounts.length === 0) return [];
   const docs = await repos.docMountDocuments.findManyByMountPointsInFolder(
     mounts.map((m) => m.id),
@@ -106,16 +106,18 @@ export type MountOwnerResolver = (mountPointId: string) => Promise<MountOwner>;
 
 /**
  * Who owns a mount — a character vault, a group or project store, or General
- * — memoised for one operation. A filter over the shared `classifyMount`
+ * — memoised for one operation. A filter over the shared classification
  * (`lib/mount-index/reach.ts`); any other store is `unknown`, named for the
- * mount itself.
+ * mount itself. An owner that cannot be read throws: a delete, a move and a
+ * bake go by the answer, and an archived holder taken for no owner would be
+ * written to.
  */
 export function mountOwnerResolver(): MountOwnerResolver {
   const repos = getRepositories();
   const owners = new Map<string, Promise<MountOwner>>();
 
   const describe = async (mountPointId: string): Promise<MountOwner> => {
-    const owner = await classifyMount(mountPointId, repos);
+    const owner = await classifyMountOrThrow(mountPointId, repos);
     if (owner) {
       return { scope: owner.scope, ownerId: owner.ownerId, ownerName: owner.ownerName, ownerArchived: owner.archived };
     }
@@ -193,7 +195,11 @@ export async function findKitsStrandedByMove(
   return out;
 }
 
-/** Every instance of `archetypeId`, in every mount, tagged with its holder. */
+/**
+ * Every instance of `archetypeId`, in every mount, tagged with its holder.
+ * Throws when any of it cannot be read: whether the archetype may go, or may
+ * stop being one, is decided by an empty answer.
+ */
 export async function findDependents(archetypeId: string): Promise<InventoryDependent[]> {
   const dependents = (await readAllInventoryRecords()).filter(({ record }) => record.parentId === archetypeId);
   const ownerOf = mountOwnerResolver();

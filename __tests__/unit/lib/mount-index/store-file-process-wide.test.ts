@@ -27,7 +27,7 @@ jest.mock('@/lib/repositories/factory', () => ({
       linkBlobContent: (args: unknown) => mockLinkBlobContent(args),
       update: async () => undefined,
     },
-    docMountBlobs: { updateExtractedText: async () => ({ id: 'blob-1' }) },
+    docMountBlobs: { updateExtractedText: async () => true },
   }),
 }));
 jest.mock('@/lib/file-storage/bridge-path-helpers', () => ({

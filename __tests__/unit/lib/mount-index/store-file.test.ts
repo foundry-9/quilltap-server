@@ -96,7 +96,7 @@ beforeEach(() => {
     docMountFolders: { findByMountPointAndPath: jest.fn().mockResolvedValue(null) },
     docMountChunks: { deleteByLinkId: jest.fn().mockResolvedValue(undefined) },
     docMountBlobs: {
-      updateExtractedText: jest.fn().mockResolvedValue({ id: 'blob-1' }),
+      updateExtractedText: jest.fn().mockResolvedValue(true),
       findByMountPointAndPath: jest.fn().mockResolvedValue({ id: 'blob-1' }),
       findByFileId: jest.fn().mockResolvedValue({ id: 'blob-1' }),
     },
@@ -438,7 +438,7 @@ describe('storeMountFile — binary blobs', () => {
       data: Buffer.from('old'), storedMimeType: 'text/markdown', sizeBytes: 3, sha256: 'sha-old',
     });
     // What the repository answers when the link holds another blob.
-    repos.docMountBlobs.updateExtractedText.mockResolvedValue(null);
+    repos.docMountBlobs.updateExtractedText.mockResolvedValue(false);
     await storeMountFile({
       mountPointId: MOUNT_ID, relativePath: 'a.md', data: Buffer.from('old'),
       treatNativeTextAsDocument: false, collisionStrategy: 'overwrite',

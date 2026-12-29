@@ -33,8 +33,8 @@ jest.mock('@/lib/mount-index/database-store', () => ({
 
 // ── Imports (after mocks) ─────────────────────────────────────────────────────
 import { getGeneralMountPointId } from '@/lib/instance-settings';
-import { readError } from '@/__tests__/helpers/sqlite-fault';
 import { writeDatabaseDocument, deleteDatabaseDocument } from '@/lib/mount-index/database-store';
+import { readError } from '@/__tests__/helpers/sqlite-fault';
 
 // ── Fixtures / helpers ────────────────────────────────────────────────────────
 
@@ -52,7 +52,6 @@ function makeRepos(docs: DocMap, projects: ProjectMap = {}, uploads: string[] = 
   return {
     docMountDocuments: {
       findByMountPointAndPath: jest.fn(read),
-      findByMountPointAndPathOrThrow: jest.fn(read),
     },
     docMountFileLinks: {
       findByMountPointAndPath: jest.fn(async (mountId: string, relPath: string) =>
@@ -108,11 +107,10 @@ describe('resolveAesthetic', () => {
     expect(result).toBe('GLOBAL scene');
   });
 
-  it('goes on with the project tier, or none, when General cannot be looked up', async () => {
+  it('answers the project\'s look without asking for General, which may then be unreadable', async () => {
     jest.mocked(getGeneralMountPointId).mockRejectedValue(readError('instance_settings'));
     setRepos(makeRepos({ [PROJECT_MOUNT]: { [LANTERN_AESTHETICS_FILENAME]: 'PROJECT scene' } }));
     expect(await resolveAesthetic({ kind: 'lantern', projectOfficialMountPointId: PROJECT_MOUNT })).toBe('PROJECT scene');
-    expect(await resolveAesthetic({ kind: 'aurora', projectOfficialMountPointId: PROJECT_MOUNT })).toBeNull();
   });
 
   it('returns null when neither tier has the file', async () => {
@@ -160,15 +158,34 @@ describe('resolveAesthetic', () => {
     expect(result).toBe('GLOBAL people');
   });
 
-  it('fails soft to null when the read throws', async () => {
-    const repos = makeRepos({});
-    repos.docMountDocuments.findByMountPointAndPath.mockRejectedValue(new Error('boom'));
-    setRepos(repos);
-    const result = await resolveAesthetic({
-      kind: 'lantern',
-      projectOfficialMountPointId: PROJECT_MOUNT,
+  it('rejects when the project\'s file cannot be read, and never answers the general look', async () => {
+    const repos = makeRepos({ [GENERAL_MOUNT]: { [LANTERN_AESTHETICS_FILENAME]: 'GLOBAL scene' } });
+    const read = repos.docMountDocuments.findByMountPointAndPath.getMockImplementation()!;
+    repos.docMountDocuments.findByMountPointAndPath.mockImplementation(async (mount, path) => {
+      if (mount === PROJECT_MOUNT) throw readError('doc_mount_documents');
+      return read(mount, path);
     });
-    expect(result).toBeNull();
+    setRepos(repos);
+    await expect(resolveAesthetic({ kind: 'lantern', projectOfficialMountPointId: PROJECT_MOUNT }))
+      .rejects.toMatchObject({ name: 'ImageGuidanceUnreadableError', code: 'READ_FAILED', guidance: "the project's style notes" });
+  });
+
+  it('rejects when the general file, or the General store\'s id, cannot be read', async () => {
+    const repos = makeRepos({});
+    repos.docMountDocuments.findByMountPointAndPath.mockRejectedValue(readError('doc_mount_documents'));
+    setRepos(repos);
+    await expect(resolveAesthetic({ kind: 'aurora' })).rejects.toMatchObject({ guidance: 'the general style notes' });
+
+    setRepos(makeRepos({}));
+    jest.mocked(getGeneralMountPointId).mockRejectedValue(readError('instance_settings'));
+    await expect(resolveAesthetic({ kind: 'aurora' })).rejects.toMatchObject({ guidance: 'the general style notes' });
+  });
+
+  it('throws a mistake in the code as it is', async () => {
+    const repos = makeRepos({});
+    repos.docMountDocuments.findByMountPointAndPath.mockRejectedValue(new TypeError('no such method'));
+    setRepos(repos);
+    await expect(resolveAesthetic({ kind: 'aurora' })).rejects.toBeInstanceOf(TypeError);
   });
 
   it('caps the content at maxChars', async () => {
@@ -197,7 +214,7 @@ describe('readAestheticForMount', () => {
 
   it('rejects when the read fails, never answering as if the file were absent (#1059)', async () => {
     const repos = makeRepos({});
-    repos.docMountDocuments.findByMountPointAndPathOrThrow.mockRejectedValue(new Error('disk I/O error'));
+    repos.docMountDocuments.findByMountPointAndPath.mockRejectedValue(readError('doc_mount_documents', 'SQLITE_IOERR'));
     setRepos(repos);
     await expect(readAestheticForMount(PROJECT_MOUNT, 'lantern')).rejects.toThrow('disk I/O error');
   });
@@ -283,21 +300,18 @@ describe('resolveDepictionGuidelines', () => {
     ]);
   });
 
-  it('fails soft (skips) when a vault read throws', async () => {
+  it('rejects, naming the figure, when a vault cannot be read', async () => {
     const repos = makeRepos({ 'vault-2': { [DEPICTION_GUIDELINES_FILENAME]: 'rule B' } });
-    repos.docMountDocuments.findByMountPointAndPath.mockImplementation(async (mountId: string) => {
-      if (mountId === 'vault-1') throw new Error('broken vault');
-      if (mountId === 'vault-2') return { content: 'rule B' };
-      return null;
+    const read = repos.docMountDocuments.findByMountPointAndPath.getMockImplementation()!;
+    repos.docMountDocuments.findByMountPointAndPath.mockImplementation(async (mount, path) => {
+      if (mount === 'vault-1') throw readError('doc_mount_documents');
+      return read(mount, path);
     });
     setRepos(repos);
-    const result = await resolveDepictionGuidelines([
-      self({ id: 'c1', name: 'Broken', characterDocumentMountPointId: 'vault-1' }),
+    await expect(resolveDepictionGuidelines([
+      self({ id: 'c1', name: 'Ariel', characterDocumentMountPointId: 'vault-1' }),
       self({ id: 'c2', name: 'Triton', characterDocumentMountPointId: 'vault-2' }),
-    ]);
-    expect(result).toEqual([
-      { characterId: 'c2', characterName: 'Triton', content: 'rule B' },
-    ]);
+    ])).rejects.toMatchObject({ name: 'ImageGuidanceUnreadableError', guidance: "Ariel's depiction guidelines" });
   });
 
   it('skips a figure drawn as somebody else without opening its vault', async () => {
@@ -325,6 +339,7 @@ describe('resolveDepictionGuidelines', () => {
 
 // ── getProjectOfficialMountPointId ────────────────────────────────────────────
 
+// A project that cannot be read: `vault-reads-that-fail.integration.test.ts`.
 describe('getProjectOfficialMountPointId', () => {
   it('returns the official mount id for a project', async () => {
     setRepos(makeRepos({}, { 'proj-1': 'mount-official' }));
@@ -335,12 +350,5 @@ describe('getProjectOfficialMountPointId', () => {
     setRepos(makeRepos({}, {}));
     expect(await getProjectOfficialMountPointId(null)).toBeNull();
     expect(await getProjectOfficialMountPointId(undefined)).toBeNull();
-  });
-
-  it('fails soft to null when the lookup throws', async () => {
-    const repos = makeRepos({}, {});
-    repos.projects.findByIdRaw.mockRejectedValue(new Error('overlay blew up'));
-    setRepos(repos);
-    expect(await getProjectOfficialMountPointId('proj-1')).toBeNull();
   });
 });

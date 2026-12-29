@@ -33,6 +33,7 @@ import { resolveCheapLLMSelectionForUser } from '@/lib/llm/cheap-llm-user-select
 import { logger } from '@/lib/logger';
 import { loadSpeakerNames } from '@/lib/chat/speaker-names';
 import { buildNameRoster, scanNames, type RosterPerson } from '@/lib/chat/name-roster';
+import { readGuidance } from '@/lib/image-gen/guidance-error';
 import { getErrorMessage } from '@/lib/error-utils';
 import {
   equippedWardrobeItemsForAppearance,
@@ -220,8 +221,12 @@ export async function prepareScenePicture(input: ScenePictureInput): Promise<Sce
   });
 
   // 4. Load character data for descriptions
-  const characters = await Promise.all(
-    characterIds.map(id => repos.characters.findById(id))
+  // One that cannot be read ends the picture: left out, they would be painted
+  // from the brief or the scene without their depiction guidelines.
+  const characters = await readGuidance(
+    'the particulars of those pictured',
+    () => Promise.all(characterIds.map(id => repos.characters.findById(id))),
+    { ...logContext, chatId },
   );
   const validCharacters = characters.filter((c): c is Character => c !== null);
 

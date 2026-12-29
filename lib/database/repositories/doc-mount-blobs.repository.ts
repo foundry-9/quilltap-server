@@ -18,8 +18,9 @@
  *   - Metadata-only reads (findByFileId, listByMountPoint) — cheap.
  *   - readData() — only when serving bytes to a client or tool.
  *
- * A read that fails is logged and answers its fallback (`safeQuery`), except
- * inside `withStrictRepositoryFailures`, where it throws.
+ * A read that fails throws (`safeQuery` without a fallback): null and `[]` mean
+ * that it was made and found nothing. A caller that may go on without the
+ * answer uses `readOr`.
  *
  * Nothing here deletes. A blob leaves with its link, through the link
  * repository's `removeLinkTx` (`deleteWithGC`, or the document core's
@@ -250,8 +251,7 @@ export class DocMountBlobsRepository {
         return row ? rowToMetadata(row) : null;
       },
       'Failed to find blob by id',
-      { id },
-      null,
+      { collection: TABLE, id },
     );
   }
 
@@ -265,8 +265,7 @@ export class DocMountBlobsRepository {
         return row ? rowToMetadata(row) : null;
       },
       'Failed to find blob by fileId',
-      { fileId },
-      null,
+      { collection: TABLE, fileId },
     );
   }
 
@@ -284,8 +283,7 @@ export class DocMountBlobsRepository {
         return row ? row.data : null;
       },
       'Failed to read blob data',
-      { id },
-      null,
+      { collection: TABLE, id },
     );
   }
 
@@ -298,8 +296,7 @@ export class DocMountBlobsRepository {
         return row ? row.data : null;
       },
       'Failed to read blob data by fileId',
-      { fileId },
-      null,
+      { collection: TABLE, fileId },
     );
   }
 
@@ -373,8 +370,7 @@ export class DocMountBlobsRepository {
         return row ? asRead(row) : null;
       },
       'Failed to find blob by path',
-      { mountPointId, relativePath },
-      null,
+      { collection: TABLE, mountPointId, relativePath },
     );
   }
 
@@ -391,8 +387,7 @@ export class DocMountBlobsRepository {
         return row ? asRead(row) : null;
       },
       'Failed to find blob by link id',
-      { linkId },
-      null,
+      { collection: TABLE, linkId },
     );
   }
 
@@ -428,8 +423,7 @@ export class DocMountBlobsRepository {
         return rows.map(asRead);
       },
       'Failed to list blobs by mount point',
-      { mountPointId },
-      [],
+      { collection: TABLE, mountPointId },
     );
   }
 
@@ -459,8 +453,7 @@ export class DocMountBlobsRepository {
         return rows.map(asRead);
       },
       'Failed to list unextracted blobs',
-      { extensions },
-      [],
+      { collection: TABLE, extensions },
     );
   }
 
@@ -477,6 +470,11 @@ export class DocMountBlobsRepository {
    * caption to an arbitrary one of the sharing locations (bug 157). Callers
    * that hold a path already hold the link — `findByMountPointAndPath`
    * returns `linkId` on the joined view.
+   *
+   * Answers the joined view with the new caption, from a read made before the
+   * write: nothing after the write can make a saved caption look unsaved. Null,
+   * with nothing written, when the link does not hold this blob or a read or the
+   * write failed, which is logged.
    */
   async updateDescription(
     id: string,
@@ -487,8 +485,8 @@ export class DocMountBlobsRepository {
       const db = this.db();
       const now = new Date().toISOString();
 
-      const blob = await this.findById(id);
-      if (!blob) return null;
+      const blob = await this.findByLinkId(linkId);
+      if (blob?.id !== id) return null;
 
       const { changes } = db.prepare(
         `UPDATE doc_mount_file_links
@@ -500,8 +498,7 @@ export class DocMountBlobsRepository {
         return null;
       }
 
-      // Return the joined view so callers can pick up the new metadata.
-      return this.findByLinkId(linkId);
+      return { ...blob, description, descriptionUpdatedAt: now };
     } catch (error) {
       logger.warn('Failed to update blob description', {
         id,
@@ -517,21 +514,22 @@ export class DocMountBlobsRepository {
    * included: the extracted text of a shared blob belongs to a location,
    * not to the bytes.
    *
-   * Null, with nothing written, when the link no longer holds this blob: a
+   * False, with nothing written, when the link no longer holds this blob: a
    * conversion takes long, and a file can be replaced under its id meanwhile.
-   * Null too when the write failed, which is logged.
+   * False too when the write failed, which is logged. Nothing is read after the
+   * write, so text that was stored is never reported as not stored.
    */
   async updateExtractedText(
     id: string,
     input: UpdateExtractedTextInput,
     linkId: string
-  ): Promise<DocMountBlobWithLink | null> {
+  ): Promise<boolean> {
     try {
       const db = this.db();
       const now = new Date().toISOString();
 
       const blob = await this.findById(id);
-      if (!blob) return null;
+      if (!blob) return false;
 
       const { conversion } = input;
       const { changes } = db.prepare(
@@ -553,16 +551,16 @@ export class DocMountBlobsRepository {
       );
       if (changes === 0) {
         logger.debug('The link holds another file by now; its extracted text was not written', { id, linkId });
-        return null;
+        return false;
       }
 
-      return this.findByLinkId(linkId);
+      return true;
     } catch (error) {
       logger.warn('Failed to update blob extracted text', {
         id,
         error: getErrorMessage(error),
       });
-      return null;
+      return false;
     }
   }
 }

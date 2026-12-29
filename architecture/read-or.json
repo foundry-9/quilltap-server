@@ -3,11 +3,12 @@
   "calls": {
     "lib/api/middleware/enrichment.ts": 2,
     "lib/chat/context-summary.ts": 1,
+    "lib/chat/context/knowledge-injector.ts": 1,
     "lib/chat/context/standing-facts.ts": 1,
     "lib/chat/context/turn-recall.ts": 1,
     "lib/history/manage.ts": 1,
-    "lib/image-gen/aesthetic.ts": 1,
     "lib/memory/extraction/context.ts": 1,
+    "lib/mount-index/store-file.ts": 1,
     "lib/services/ai-import.service.ts": 1,
     "lib/services/character-optimizer.service.ts": 1,
     "lib/services/character-wizard.service.ts": 1,

@@ -48,6 +48,7 @@ import { createNdjsonStream } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { getRepositories } from '@/lib/repositories/factory';
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks';
+import { readError } from '../../../helpers/sqlite-fault';
 
 /** Raw bytes per blob chunk in the writer. Must stay a multiple of 3. */
 const BLOB_CHUNK_BYTES = 3 * 1024 * 1024;
@@ -271,6 +272,21 @@ describe('characters export — the vault travels with the character', () => {
 
     const documents = records.filter((r) => r.kind === 'doc_mount_document');
     expect(documents.map((d) => d.data.linkId)).toEqual(['link-props', 'link-letter']);
+  });
+
+  it('leaves out the one photograph whose bytes cannot be read, and carries those after it', async () => {
+    const { globalRepos } = installRepos({ blobBytes: 64 });
+    const [photo] = await globalRepos.docMountBlobs.listByMountPoint();
+    const named = (name: string) => ({ ...photo, id: `blob-${name}`, linkId: `link-${name}`, fileId: `file-${name}`, sha256: `sha-${name}`, relativePath: `photos/${name}.webp` });
+    (globalRepos.docMountBlobs.listByMountPoint as jest.Mock).mockResolvedValue(['first', 'damaged', 'last'].map(named));
+    (globalRepos.docMountBlobs.readData as jest.Mock).mockImplementation(async (id) => {
+      if (id === 'blob-damaged') throw readError('doc_mount_blobs', 'SQLITE_CORRUPT');
+      return Buffer.alloc(64, 7);
+    });
+
+    const blobs = (await exportCharacter()).filter((r) => r.kind === 'doc_mount_blob');
+
+    expect(blobs.map((r) => r.data.relativePath)).toEqual(['photos/first.webp', 'photos/last.webp']);
   });
 
   it('omits project links — a character vault has none', async () => {

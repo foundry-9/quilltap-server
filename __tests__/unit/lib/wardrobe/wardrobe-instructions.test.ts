@@ -44,6 +44,7 @@ jest.mock('@/lib/mount-index/database-store', () => {
   }
   return {
     DatabaseStoreError,
+    readDatabaseDocumentIfExists: (...args: [string, string]) => readVaultTextFileMock(...args),
     writeDatabaseDocument: (...args: unknown[]) => writeDatabaseDocumentMock(...args),
     deleteDatabaseDocumentIfExists: (...args: unknown[]) => deleteDatabaseDocumentIfExistsMock(...args),
   };

@@ -32,6 +32,7 @@ import { createHash } from 'crypto';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { GroupSibling, MtimeConflict, PathGone, PathTaken } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import type { RefiledAs } from '@/lib/database/repositories/doc-mount-link-meta.repository';
@@ -248,7 +249,8 @@ export async function extractBlobText(args: {
     // Text and conversion status in one write, made only while the link still
     // holds this blob: the file can be replaced under its id during a conversion,
     // and the writer of the new bytes then derives their text.
-    const written = await docMountBlobs.updateExtractedText(blobId, {
+    // In a job the write is buffered and answers nothing yet; only `false` is a refusal.
+    const written = false !== await docMountBlobs.updateExtractedText(blobId, {
       extractedText: text,
       extractedTextSha256: text === null ? null : createHash('sha256').update(text, 'utf-8').digest('hex'),
       extractionStatus: text === null ? 'failed' : 'converted',
@@ -258,7 +260,7 @@ export async function extractBlobText(args: {
     logger.debug(written ? 'extractBlobText: recorded the outcome' : 'extractBlobText: outcome not recorded; the link no longer holds these bytes, or the write failed', {
       ...where, blobType, textLength: text?.length ?? null, hardLink: name.id !== linkId,
     });
-    stored ||= written !== null && text !== null;
+    stored ||= written && text !== null;
   }
   return stored;
 }
@@ -601,7 +603,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     // The link says what the store holds: text written over a picture with an
     // album record leaves it a picture (`linkDocumentContent`).
     const keptAsPicture = link?.fileType === 'blob';
-    const blobId = keptAsPicture ? (await repos.docMountBlobs.findByFileId(link.fileId))?.id : undefined;
+    const blobId = keptAsPicture ? (await readOr(null, () => repos.docMountBlobs.findByFileId(link.fileId), 'the file is stored; the answer leaves out its blob id'))?.id : undefined;
     if (keptAsPicture) {
       logger.debug('storeMountFile: the picture here has an album record; its bytes were replaced and it is still a blob', {
         mountPointId: mp.id,

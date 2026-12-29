@@ -129,7 +129,8 @@ export async function resolveVaultFolderMount(
     }
     return { mountPointId, scope: 'general', characterId: null };
   }
-  const character = await getRepositories().characters.findByIdRaw(characterId);
+  // Strict, as for General above: a character that could not be read has not lost its vault.
+  const character = await withStrictRepositoryFailures(() => getRepositories().characters.findByIdRaw(characterId));
   if (character?.archivedAt) {
     throw new CharacterArchivedError(characterId);
   }

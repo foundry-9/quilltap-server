@@ -10,6 +10,7 @@ jest.unmock('@/lib/embedding/vector-store');
 jest.unmock('@/lib/file-storage/character-vault-bridge');
 
 import '../../../helpers/real-instance-mocks';
+import { readError } from '../../../helpers/sqlite-fault';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
 import { strictRepositoryFailuresActive } from '@/lib/database/repositories/strict-failures';
@@ -17,6 +18,8 @@ import { deleteDatabaseDocument, readDatabaseDocumentIfExists, writeDatabaseDocu
 import type { DiscoveredCustomTool } from '@/lib/pascal/custom-tools';
 import { QtapCustomToolSchema } from '@/lib/pascal/custom-tool.types';
 import { runCustomTool } from '@/lib/pascal/run-service';
+import { CharacterVaultUnavailableError } from '@/lib/characters/vault/layout';
+import { CharacterMetadataUnreadableError } from '@/lib/database/repositories/characters.repository';
 
 const SHEET_PATH = 'metadata.json';
 const TYPO = '{\n  "faction": "Guild",\n  "clearance": 3,\n}';
@@ -151,4 +154,32 @@ it('writes to a sheet that is there, one that is empty, and one that is not ther
   await deleteDatabaseDocument(vaultId, SHEET_PATH);
   expect(await run(SET_TIRED)).toEqual(['metadata.tired']);
   expect(JSON.parse((await sheetText())!)).toEqual({ tired: true });
+});
+
+describe('the fact sheet card (`characters.patchMetadata`)', () => {
+  const patch = () => repos().characters.patchMetadata(characterId, { set: { tired: true }, unset: [] });
+
+  it('rejects when the lookup of the sheet fails, and the sheet is as it was', async () => {
+    const documents = repos().docMountDocuments;
+    const real = documents.findByMountPointAndPath.bind(documents);
+    const spy = jest.spyOn(documents, 'findByMountPointAndPath').mockImplementation(async (mount, path) => {
+      if (path === SHEET_PATH) throw readError('doc_mount_documents', 'SQLITE_IOERR');
+      return real(mount, path);
+    });
+    const outcome = patch();
+    await expect(outcome).rejects.toBeInstanceOf(CharacterVaultUnavailableError);
+    spy.mockRestore();
+    expect(await sheetText()).toBe(GOOD);
+  });
+
+  it('rejects over a sheet that does not parse, and leaves its text alone', async () => {
+    await writeDatabaseDocument(vaultId, SHEET_PATH, TYPO);
+    await expect(patch()).rejects.toBeInstanceOf(CharacterMetadataUnreadableError);
+    expect(await sheetText()).toBe(TYPO);
+  });
+
+  it('sets one key and keeps the others on a sound sheet', async () => {
+    await patch();
+    expect(JSON.parse((await sheetText())!)).toEqual({ faction: 'Guild', clearance: 3, tired: true });
+  });
 });

@@ -9,6 +9,10 @@
  * Path/mount lookups have moved to DocMountFileLinksRepository — consumers
  * that have a (mountPointId, relativePath) handle should resolve to a link
  * first and then call findByFileId here.
+ *
+ * Every read here throws when it fails (`readFailure`): null and `[]` mean that
+ * it was made and found nothing. A caller that may go on without the answer
+ * uses `readOr`.
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3';
@@ -77,6 +81,8 @@ function selectAtPath(db: DatabaseType, mountPointId: string, relativePath: stri
 }
 
 export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<DocMountDocument> {
+  protected override readonly readFailure = 'throw';
+
   constructor() {
     super(docMountDocuments, { acquireDb: requireMountIndexDb });
   }
@@ -98,6 +104,11 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
     ensureLinkGroupColumn(db);
   }
 
+  /** A read in raw SQL. A failure throws, that of opening the database included. */
+  private read<R>(fn: (db: DatabaseType) => R, errorMessage: string, context: Record<string, unknown>): Promise<R> {
+    return this.safeQuery(async () => fn(await this.ensureRawDb()), errorMessage, context);
+  }
+
   // ============================================================================
   // Content-addressable queries
   // ============================================================================
@@ -109,8 +120,7 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
     return this.safeQuery(
       async () => this.findOneByFilter({ fileId } as TypedQueryFilter<DocMountDocument>),
       'Error finding document by file ID',
-      { fileId },
-      null
+      { fileId }
     );
   }
 
@@ -126,40 +136,14 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
    *
    * Case-insensitive on relativePath (`pathEquals`, the store's NOCASE rule:
    * the vault-driven overlays depend on `manifesto.md` finding `Manifesto.md`).
-   *
-   * Null also when the read fails; a caller that must tell the two apart uses
-   * {@link findByMountPointAndPathOrThrow}.
    */
   async findByMountPointAndPath(
     mountPointId: string,
     relativePath: string
   ): Promise<DocMountDocumentWithLink | null> {
-    return this.withRawDb(
-      null,
+    return this.read(
       (db) => selectAtPath(db, mountPointId, relativePath),
       'Error finding document by mount point and path',
-      { mountPointId, relativePath }
-    );
-  }
-
-  /**
-   * {@link findByMountPointAndPath} without the fallback: null only when the
-   * store holds no document at the path. A query that fails throws, and so does
-   * a mount-index database that cannot be opened. For an editor, which would
-   * otherwise open empty and save over the stored text (#1059).
-   *
-   * Not for a job handler: the job child's read-your-writes overlay covers
-   * only the lenient read.
-   *
-   * @throws whatever opening the database or the query threw
-   */
-  async findByMountPointAndPathOrThrow(
-    mountPointId: string,
-    relativePath: string
-  ): Promise<DocMountDocumentWithLink | null> {
-    return this.safeQuery(
-      async () => selectAtPath(await this.ensureRawDb(), mountPointId, relativePath),
-      'Error finding document by mount point and path (strict)',
       { mountPointId, relativePath }
     );
   }
@@ -174,9 +158,8 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
     relativePath: string
   ): Promise<DocMountDocumentWithLink[]> {
     if (mountPointIds.length === 0) return [];
-    return this.withRawDb(
-      [],
-      async (db) => {
+    return this.read(
+      (db) => {
         const placeholders = mountPointIds.map(() => '?').join(',');
         return (db.prepare(
           `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
@@ -207,9 +190,8 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
   ): Promise<DocMountDocumentWithLink[]> {
     if (mountPointIds.length === 0) return [];
     const recursive = options.recursive === true;
-    return this.withRawDb(
-      [],
-      async (db) => {
+    return this.read(
+      (db) => {
         const placeholders = mountPointIds.map(() => '?').join(',');
         const rows = db.prepare(
           `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
@@ -241,9 +223,8 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
   ): Promise<DocMountDocumentWithLink[]> {
     const wanted = needles.filter((needle) => needle.length > 0);
     if (wanted.length === 0) return [];
-    return this.withRawDb(
-      [],
-      async (db) => {
+    return this.read(
+      (db) => {
         const contains = wanted.map(() => 'instr(d.content, ?) > 0').join(' OR ');
         const rows = db.prepare(
           `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
@@ -264,9 +245,8 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
    * relativePath, fileName, etc.
    */
   async findByMountPointId(mountPointId: string): Promise<DocMountDocumentWithLink[]> {
-    return this.withRawDb(
-      [],
-      async (db) => {
+    return this.read(
+      (db) => {
         return (db.prepare(
           `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
            WHERE l.mountPointId = ?`

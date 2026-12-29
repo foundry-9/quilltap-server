@@ -57,6 +57,7 @@ import {
 import { readGeneralWardrobe } from '@/lib/mount-index/general-wardrobe';
 import type { ItemWriteGuard } from '@/lib/mount-index/item-store';
 import { getErrorMessage } from '@/lib/error-utils';
+import { processSingleton } from '@/lib/utils/process-singleton';
 
 /** The four wardrobe tiers. */
 export type WardrobeMountScope = VaultFolderMountScope;
@@ -291,8 +292,9 @@ async function updateManyUnserialized(
   mount: WardrobeMount,
   source: WardrobePatchSource,
   opts: UpdateManyOptions = {},
+  scanned?: WardrobeMountScan,
 ): Promise<WardrobeItem[]> {
-  const scan = await scanMountItems(mount);
+  const scan = scanned ?? await scanMountItems(mount);
   const current = scan.items;
   let patches: readonly WardrobeItemPatch[];
   if (typeof source === 'function') {
@@ -360,6 +362,14 @@ async function updateManyUnserialized(
 // in `item-folder-ops.ts`)
 // ============================================================================
 
+/**
+ * The scan behind each item list the folder operations read, by that very
+ * array, as the item-store kernel keeps it: a folder operation reads, then
+ * writes what it read back on the same chain, and the write may sweep only what
+ * that read saw.
+ */
+const treeScans = processSingleton('wardrobe.treeScans', () => new WeakMap<readonly WardrobeItem[], WardrobeMountScan>());
+
 /** The wardrobe's folder tree, as the shared folder operations see it. */
 const WARDROBE_TREE: ItemFolderTree<WardrobeItem> = {
   rules: WARDROBE_FOLDER_RULES,
@@ -367,13 +377,18 @@ const WARDROBE_TREE: ItemFolderTree<WardrobeItem> = {
   context: 'wardrobe',
   isItemDocument: isWardrobeItemDocument,
   hasStableId: hasStableWardrobeItemId,
-  read: readMountItems,
-  reproject: (mount, items) =>
-    projectVaultWardrobe(mount.mountPointId, mount.characterId ?? mount.mountPointId, items),
-  refile: (mount, patches) =>
+  read: async (mount) => {
+    const scan = await scanMountItems(mount);
+    treeScans.set(scan.items, scan);
+    return scan.items;
+  },
+  reproject: async (mount, items) => projectScanned(mount, treeScans.get(items) ?? await scanMountItems(mount), items),
+  refile: (mount, patches, current) =>
     updateManyUnserialized(
       mount,
       patches.map(({ id, folder }) => ({ id, patch: { folder } })),
+      {},
+      treeScans.get(current),
     ),
   errors: {
     path: (message) => new WardrobeFolderPathError(message),

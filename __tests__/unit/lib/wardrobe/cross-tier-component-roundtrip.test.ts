@@ -61,7 +61,7 @@ jest.mock('@/lib/mount-index/database-store', () => ({
       throw err;
     }
   }),
-  readDatabaseDocument: jest.fn(async () => null),
+  readDatabaseDocumentIfExists: jest.fn(async () => null),
   DatabaseStoreError: class DatabaseStoreError extends Error {
     code: string;
     constructor(message: string, code: string) {

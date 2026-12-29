@@ -117,10 +117,9 @@ export interface MountAttachmentEntry {
  * Lifted out of the `/chats/[id]/files` route so the file listing and the
  * gallery cannot drift apart; the route still owns its own response shape.
  *
- * Best effort throughout: an id that resolves to nothing is skipped, and a
- * repository failure aborts the walk with a `warn` rather than failing the
- * request. An empty gallery is a worse answer than a short one, but a 500 is
- * worse than both.
+ * Best effort throughout: an id that resolves to nothing is skipped, and one
+ * that cannot be read is left out with a `warn`, alone, rather than failing the
+ * request or hiding the attachments after it.
  *
  * @param events The chat's events, as returned by `repos.chats.getMessages`.
  * @param repos Repository container.
@@ -135,11 +134,11 @@ export async function resolveMessageAttachmentEntries(
   const resolved: MountAttachmentEntry[] = [];
   const seen = new Set<string>();
 
-  try {
-    for (const event of events) {
-      if (event.type !== 'message') continue;
-      const ids = Array.isArray(event.attachments) ? event.attachments : [];
-      for (const attachmentId of ids) {
+  for (const event of events) {
+    if (event.type !== 'message') continue;
+    const ids = Array.isArray(event.attachments) ? event.attachments : [];
+    for (const attachmentId of ids) {
+      try {
         if (skipIds.has(attachmentId) || seen.has(attachmentId)) continue;
 
         // A link id, else the content id some older chats hold.
@@ -209,13 +208,14 @@ export async function resolveMessageAttachmentEntries(
           sha256: mountLink.sha256 ?? null,
         });
         seen.add(mountLink.id);
+      } catch (err) {
+        log.warn('An attachment could not be read and is left out of the list', {
+          attachmentId,
+          messageId: event.id,
+          error: getErrorMessage(err),
+        });
       }
     }
-  } catch (err) {
-    log.warn('Failed to enumerate mount-file attachments', {
-      error: getErrorMessage(err),
-      resolvedSoFar: resolved.length,
-    });
   }
 
   return resolved;
