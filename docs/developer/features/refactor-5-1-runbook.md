@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 145 of 543 rows have landed; the last is S1.P19 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 150 of 543 rows have landed; the last is S13.P2 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -137,10 +137,10 @@ One comment stripper, one helper for a fence and the gate over the gates; a chea
 | S17.P1 | One comment stripper |  | C |  | #1190 (L301) | 2026-12-28 |
 | S17.P2 | Each delete closes its own document | S17.P1 |  |  | #1356 (L302) | 2026-12-29 |
 | S17.P3 | The write-return gate covers what the child loads |  |  |  | #1230 (L303) | 2026-12-28 |
-| S17.P4 | One way to the container |  |  |  | L304 | |
+| S17.P4 | One way to the container |  |  |  | #1430 (L304) | 2026-12-29 |
 | S17.P5 | One helper for a fence, and the gate over the gates | S17.P1 |  |  |  | 2026-12-28 |
 | S17.P7 | Stale allowances, first half | S17.P5 |  |  |  | |
-| S17.P9 | Fences for the doors that have none | S17.P5 |  |  |  | |
+| S17.P9 | Fences for the doors that have none | S17.P5 |  |  |  | 2026-12-29 |
 | S17.P10 | A real instance from a template |  |  |  |  | 2026-12-28 |
 | S17.P11 | fakeRepositories |  |  |  |  | 2026-12-28 |
 | S17.P12 | The ratchet on repository mocks | S17.P11 |  |  |  | 2026-12-28 |
@@ -211,7 +211,7 @@ Medium and low faults in the document tools, in what they read, and in the CLI.
 | S11.P10 | A private fix |  | B C |  | L210 | |
 | S14.P11 | A restored disguise keeps its portrait |  | B |  | L279 | |
 | S16.P1 | Store lookups use the server's path rules |  | B C |  | L292, L298, L300 | |
-| S16.P2 | maintenance run leaves the server's sweep time alone, and says when a sweep failed |  | B C |  | L293, L297 | |
+| S16.P2 | maintenance run leaves the server's sweep time alone, and says when a sweep failed |  | B C |  | #1428 (L293), #1429 (L297) | 2026-12-29 |
 | S16.P3 | db sql says what else would change |  | B C |  | L295 | |
 | S16.P4 | A backup beside a running server is made by the server |  | B C | deferrable | L294 | |
 | S16.P6 | One door for writes, with the version checked | S16.P4 | B C |  |  | |
@@ -306,7 +306,7 @@ The remaining faults in import, in heavy reads and in start-up, and two CLI rows
 | S14.P7 | Tags are matched by name |  | B |  | L273 | |
 | S14.P10 | A copied inform can be withdrawn |  | B |  | L278 | |
 | S14.P12 | Logs are read to the end, and a chat's memories once |  | B |  | #1359 (L272), #1360 (L276) | 2026-12-29 |
-| S13.P2 | A digest is found by one scan |  | B |  | L258 | |
+| S13.P2 | A digest is found by one scan |  | B |  | #1432 (L258) | 2026-12-29 |
 | S13.P11 | memories?messageId= is retired |  | B |  | L262 | |
 | S13.P12 | The LLM log list has pages |  | B W |  | L263 | |
 | S15.P3 | State keys say whose fact they are | S15.P1, S11.P12 | B W |  | L288 | |
@@ -353,7 +353,7 @@ The table registry, the table layer and one unit of work; the primitives S2 buil
 | S3.P5 | The table registry |  | n |  |  | 2026-12-28 |
 | S3.P6 | The registry is checked against the snapshot | S3.P5 | n |  |  | 2026-12-28 |
 | S3.P7 | Codecs come from the registry | S3.P5, S3.P6 |  |  |  | 2026-12-28 |
-| S3.P8 | The migration for the indexes only use created |  | M | deferrable |  | |
+| S3.P8 | The migration for the indexes only use created |  | M | deferrable |  | 2026-12-29 |
 | S11.P25 | No line without its chat | S11.P2 | B M ! | deferrable |  | |
 | S3.P9 | No table is made on the main database at run time | S3.P7, S3.P8 |  | deferrable |  | |
 | S3.P10 | The table layer and the unit of work | S3.P5, S1.P9 | n |  |  | 2026-12-28 |
