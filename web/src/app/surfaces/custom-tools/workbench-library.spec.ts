@@ -3,7 +3,7 @@
 import type { CustomToolLibraryEntry } from '@/lib/pascal/workbench.types';
 
 import { clearBody } from '../../testing/dom';
-import type { RouteAnswer } from '../../testing/query-harness';
+import { jsonResponse, type RouteAnswer } from '../../testing/query-harness';
 import { CustomToolsView } from './custom-tools-view';
 import { DestinationPicker } from './destination-picker';
 import { allNamed, dialog, named, openAt, press, tool, type, words } from './testing';
@@ -84,6 +84,47 @@ describe('the library', () => {
     press('Delete tool', dialog());
     await until(() => expect(words()).toContain('The baize is bare — not a single contrivance on the table.'));
     expect(toasts.success).toHaveBeenCalledWith('Vigour has been cleared from the table.');
+  });
+
+  describe('one attached to a chat', () => {
+    const inUse = () =>
+      jsonResponse(
+        {
+          error: 'File is in use',
+          details: { code: 'FILE_HAS_ASSOCIATIONS', associations: { characters: [], messages: [{ chatId: 'c1', chatName: 'The Card Room', messageId: 'l1' }] } },
+        },
+        400,
+      );
+    const refused = async () => {
+      const bench = await open([entry()], [], { [`DELETE ${VIGOUR}`]: inUse, [`DELETE ${VIGOUR}?dissociate=true`]: { deleted: true } });
+      press('Delete the definition file');
+      await bench.until(() => press('Delete tool', dialog()));
+      await bench.until(() => expect(words(dialog())).toContain('“vigour.tool.json” is still in use: • attached to a message in “The Card Room”'));
+      const deletes = () => bench.requests.filter((request) => request.method === 'DELETE').map((request) => request.url);
+      return { ...bench, deletes };
+    };
+
+    it('says what uses it, and goes on a yes', async () => {
+      const { deletes, listed, toasts, until } = await refused();
+      expect(toasts.success).not.toHaveBeenCalled();
+      expect(deletes()).toEqual([VIGOUR]);
+      listed.tools = [];
+      press('Delete file', dialog());
+      await until(() => expect(words()).toContain('The baize is bare — not a single contrivance on the table.'));
+      expect(deletes()).toEqual([VIGOUR, `${VIGOUR}?dissociate=true`]);
+      expect(toasts.success).toHaveBeenCalledWith('Vigour has been cleared from the table.');
+      expect(toasts.error).not.toHaveBeenCalled();
+    });
+
+    it('stays on a no, and nothing is said', async () => {
+      const { deletes, toasts, until } = await refused();
+      press('Cancel', dialog());
+      await until(() => expect(named<HTMLButtonElement>('Delete the definition file').disabled).toBe(false));
+      expect(deletes()).toEqual([VIGOUR]);
+      expect(cards()[0]).toContain('Vigour');
+      expect(toasts.success).not.toHaveBeenCalled();
+      expect(toasts.error).not.toHaveBeenCalled();
+    });
   });
 });
 

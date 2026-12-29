@@ -34,7 +34,6 @@ async function open(what: typeof at = { source: SOURCE }, routes: Record<string,
   const bench = openAt(Host, {
     [`GET ${FILE}`]: () => ({ ...file }),
     [`PUT ${FILE}`]: () => ({ mtime: 2 }),
-    [`DELETE ${FILE}`]: { deleted: true },
     ...routes,
   });
   await bench.until(() => expect(allNamed('Save')).toHaveLength(1));
@@ -170,23 +169,47 @@ describe('saving in place', () => {
 });
 
 describe('a new name', () => {
-  const rename = async (routes: Record<string, RouteAnswer> = {}, file?: { content: string; mtime: number }) => {
-    const bench = await open(undefined, { [`PUT ${RENAMED}`]: { mtime: 5 }, ...routes }, file);
+  /** A store that renames: the file is under one path or the other, and its time changes as it goes. */
+  const rename = async (routes: Record<string, RouteAnswer> = {}, file = { content: TEXT, mtime: 1 }) => {
+    const store = { renamed: false };
+    const missing = () => jsonResponse({ error: 'File not found' }, 404);
+    const move = () => {
+      Object.assign(store, { renamed: true });
+      file.mtime += 2;
+      return { relativePath: 'Tools/vitality.tool.json', renamed: true };
+    };
+    const bench = await open(
+      undefined,
+      {
+        [`GET ${FILE}`]: () => (store.renamed ? missing() : { ...file }),
+        [`GET ${RENAMED}`]: () => (store.renamed ? { ...file } : missing()),
+        [`PATCH ${FILE}`]: move,
+        [`PUT ${RENAMED}`]: { mtime: 5 },
+        ...routes,
+      },
+      file,
+    );
     type(named('Name'), 'vitality');
     await bench.until(() => press('Save'));
     await bench.until(() => expect(words(dialog())).toContain('The name is now "vitality". Also rename the file to Tools/vitality.tool.json?'));
-    return bench;
+    const writes = () => bench.requests.filter((request) => request.method !== 'GET').map((request) => `${request.method} ${request.url}`);
+    return { ...bench, move, writes };
   };
+  const unsaved = () => document.querySelector('[title="Unsaved changes"]');
 
-  it('is given to the file too: the new one written, then the old one deleted, and the form stays', async () => {
-    const { requests, titles, toasts, until, redraw } = await rename();
+  it('is given to the file too: renamed and then written over, so that a chat it is attached to keeps it', async () => {
+    const { requests, sent, titles, toasts, until, redraw, writes } = await rename();
     press('OK', dialog());
     await until(() => expect(toasts.success).toHaveBeenCalledWith('Filed under its new name.'));
-    const writes = requests.filter((request) => request.method !== 'GET').map((request) => `${request.method} ${request.url}`);
-    expect(writes).toEqual([`PUT ${RENAMED}`, `DELETE ${FILE}`]);
+    expect(writes()).toEqual([`PATCH ${FILE}`, `PUT ${RENAMED}`]);
+    expect(sent('PATCH')[0].body).toEqual({ rename: 'Tools/vitality.tool.json' });
+    // The time is the one the file has after its rename.
+    expect(sent('PUT')[0].body).toMatchObject({ expected_mtime: 3, force: true });
+    expect(JSON.parse(sent('PUT')[0].body.content as string)).toMatchObject({ name: 'vitality' });
     await redraw();
     expect(named('Name').value).toBe('vitality');
     expect(words()).toContain('Tools/vitality.tool.json');
+    expect(unsaved()).toBeNull();
     expect(titles.at(-1)).toBe('vitality');
     // The file it was opened from is not asked for again: it is gone.
     expect(requests.filter((request) => request.method === 'GET' && request.url === FILE)).toHaveLength(2);
@@ -198,22 +221,95 @@ describe('a new name', () => {
     await until(() => expect(sent('PUT').map((one) => one.url)).toEqual([FILE]));
   });
 
-  it('asks before an old file that has changed is deleted (#319)', async () => {
+  it('asks before a file that has changed is renamed (#319)', async () => {
     const file = { content: TEXT, mtime: 1 };
     const { sent, until } = await rename({}, file);
     file.mtime = 2;
     press('OK', dialog());
     await until(() => expect(words(dialog())).toContain(MOVED));
-    expect([...sent('PUT'), ...sent('DELETE')]).toEqual([]);
+    expect([...sent('PATCH'), ...sent('PUT'), ...sent('DELETE')]).toEqual([]);
   });
 
-  it('is saved, and says so, though the old file would not go', async () => {
-    const { toasts, until, redraw } = await rename({ [`DELETE ${FILE}`]: () => jsonResponse({ error: 'It is held.' }, 409) });
+  it('leaves the editor at the renamed file, still unsaved, when the write after it fails', async () => {
+    let refuse = true;
+    const { sent, toasts, until, redraw, writes } = await rename({
+      [`PUT ${RENAMED}`]: () => (refuse ? jsonResponse({ error: 'The disk is full.' }, 500) : { mtime: 5 }),
+    });
+    press('OK', dialog());
+    await until(() => expect(toasts.error).toHaveBeenCalledWith('The disk is full.'));
+    await redraw();
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(words()).toContain('Tools/vitality.tool.json');
+    expect(unsaved()).toBeTruthy();
+    expect(named('Name').value).toBe('vitality');
+    // The next save goes to the renamed file, with the time it has now, and asks nothing.
+    refuse = false;
+    press('Save');
+    await until(() => expect(toasts.success).toHaveBeenCalledWith('Pascal has filed the contrivance.'));
+    expect(writes()).toEqual([`PATCH ${FILE}`, `PUT ${RENAMED}`, `PUT ${RENAMED}`]);
+    expect(sent('PUT')[1].body).toMatchObject({ expected_mtime: 3, force: true });
+  });
+
+  it('asks whose to keep when the file was changed as it was renamed', async () => {
+    const file = { content: TEXT, mtime: 1 };
+    const { sent, until, toasts, move } = await rename({
+      [`PATCH ${FILE}`]: () => {
+        file.content = TEXT.replace('Test the vigour.', 'Theirs.');
+        return move();
+      },
+    }, file);
+    press('OK', dialog());
+    await until(() => expect(words(dialog())).toContain(MOVED));
+    expect(words(dialog())).toContain('Tools/vitality.tool.json was changed by someone else');
+    expect(sent('PUT')).toEqual([]);
+    expect(toasts.success).not.toHaveBeenCalled();
+    press('Reload theirs', dialog());
+    await until(() => expect(named('Description').value).toBe('Theirs.'));
+  });
+
+  it('asks whose to keep when the file changes between the rename and the write', async () => {
+    const { until } = await rename({ [`PUT ${RENAMED}`]: () => jsonResponse({ error: 'Changed since', code: 'CONFLICT' }, 409) });
+    press('OK', dialog());
+    await until(() => expect(words(dialog())).toContain('Tools/vitality.tool.json was changed by someone else'));
+  });
+
+  it('writes nothing when the file would not be renamed', async () => {
+    const { sent, toasts, until, redraw } = await rename({ [`PATCH ${FILE}`]: () => jsonResponse({ error: 'It is held.' }, 409) });
     press('OK', dialog());
     await until(() => expect(toasts.error).toHaveBeenCalledWith('It is held.'));
     await redraw();
-    expect(words()).toContain('Tools/vitality.tool.json');
-    expect(document.querySelector('[title="Unsaved changes"]')).toBeNull();
+    expect([...sent('PUT'), ...sent('DELETE')]).toEqual([]);
+    expect(words()).toContain('Tools/vigour.tool.json');
+    expect(unsaved()).toBeTruthy();
+  });
+
+  it('goes on when the file was renamed and only the answer was lost', async () => {
+    const { toasts, until, move, writes } = await rename({
+      [`PATCH ${FILE}`]: () => {
+        move();
+        return jsonResponse({ error: 'Bad gateway' }, 502);
+      },
+    });
+    press('OK', dialog());
+    await until(() => expect(toasts.success).toHaveBeenCalledWith('Filed under its new name.'));
+    expect(writes()).toEqual([`PATCH ${FILE}`, `PUT ${RENAMED}`]);
+  });
+
+  it('writes the definition as it stood when Save was pressed', async () => {
+    let answer = (_: unknown) => {};
+    let asked = 0;
+    const { sent, until } = await rename({
+      [`GET ${RENAMED}`]: () => (asked++ === 0 ? new Promise((resolve) => (answer = resolve)) : { content: TEXT, mtime: 3 }),
+    });
+    press('OK', dialog());
+    await vi.waitFor(() => expect(asked).toBe(1));
+    type(named('Name'), 'vim');
+    answer(jsonResponse({ error: 'File not found' }, 404));
+    await until(() => expect(sent('PUT')).toHaveLength(1));
+    expect(JSON.parse(sent('PUT')[0].body.content as string)).toMatchObject({ name: 'vitality' });
+    await until(() => expect(allNamed('Save')).toHaveLength(1));
+    expect(named('Name').value).toBe('vim');
+    expect(unsaved()).toBeTruthy();
   });
 });
 

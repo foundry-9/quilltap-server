@@ -42,6 +42,14 @@ interface FileEnvelope {
   mtime: number;
 }
 
+/** The definition as a save takes it. */
+interface Taken {
+  content: string;
+  name: string | null;
+  /** The count of changes it holds; any after it are still to be saved. */
+  changes: number;
+}
+
 /** How long the text rests before the list of its faults is made again. */
 const ASSESS_AFTER_MS = 300;
 /** How long the row a roll landed on stays lit. */
@@ -478,41 +486,68 @@ export class WorkbenchEditor {
   }
 
   /**
-   * Saves under a file named for the new name, then takes the old file away:
-   * whatever fails between the two, the definition is in one of them. False
-   * when the file is to be saved where it is after all.
+   * Gives the file its new name, then writes the definition over it. The file
+   * is renamed, not written anew and deleted, so a chat it is attached to
+   * keeps it. When the write fails the editor stands at the renamed file, with
+   * its changes still to be saved. False when the file is to be saved where it
+   * is after all.
    */
   private async saveRenamed(from: DefinitionPlace, path: string): Promise<boolean> {
     const to = { mountPointId: from.mountPointId, path };
+    const taken = this.taken();
     this.saving.set(true);
     try {
       if (await this.exists(to)) {
         this.toasts.error(`${path} already exists in this store; the file keeps its name.`);
         return false;
       }
-      // The old file is about to go, so a change made to it elsewhere is asked about first (#319).
-      const current = await apiFetch<FileEnvelope>(buildMountFileItemUrl(from.mountPointId, from.path));
+      // The file is about to be written over, so a change made to it elsewhere is asked about first (#319).
+      const current = await this.read(from);
       if (this.mtime !== null && current.mtime !== this.mtime) {
         this.moved.set(true);
         return true;
       }
-      await this.put(to, null, false);
-      await apiFetch(buildMountFileItemUrl(from.mountPointId, from.path), { method: 'DELETE' });
+      await this.rename(from, to);
+      this.settleIn(to);
       this.refresh();
+      // A rename may change the file's time, so the time alone does not say whether anyone wrote to it.
+      const renamed = await this.read(to);
+      if (renamed.content !== current.content) {
+        this.moved.set(true);
+        return true;
+      }
+      this.mtime = renamed.mtime;
+      await this.put(to, this.mtime, false, taken);
       this.toasts.success('Filed under its new name.');
     } catch (error) {
-      this.toasts.error(wordsFor(error));
+      if (this.place()?.path === path && hasMoved(error)) this.moved.set(true);
+      else this.toasts.error(wordsFor(error));
     } finally {
       this.saving.set(false);
     }
     return true;
   }
 
-  /** The one write. What was typed since it was sent is still to be saved. */
-  private async put(to: DefinitionPlace, expectedMtime: number | null, force: boolean): Promise<void> {
-    const content = this.content();
-    const name = this.currentName();
-    const changes = this.bench.changes();
+  /** Renames a file. An answer lost on the way is no failure when the file is found under its new name. */
+  private async rename(from: DefinitionPlace, to: DefinitionPlace): Promise<void> {
+    try {
+      await apiFetch(buildMountFileItemUrl(from.mountPointId, from.path), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rename: to.path }),
+      });
+    } catch (error) {
+      const went = async () => !(await this.exists(from)) && (await this.exists(to));
+      if (!(await went().catch(() => false))) throw error;
+    }
+  }
+
+  private taken(): Taken {
+    return { content: this.content(), name: this.currentName(), changes: this.bench.changes() };
+  }
+
+  /** The one write. What was typed since the definition was taken is still to be saved. */
+  private async put(to: DefinitionPlace, expectedMtime: number | null, force: boolean, { content, name, changes } = this.taken()): Promise<void> {
     const mended = parseDefinitionText(content).ok;
     const guarded = expectedMtime !== null && !force;
     const result = await apiFetch<MountFileWrittenResponse>(buildMountFileItemUrl(to.mountPointId, to.path), {
@@ -539,9 +574,13 @@ export class WorkbenchEditor {
     void this.queryClient.invalidateQueries({ queryKey: queryKeys.customTools.all });
   }
 
+  private read({ mountPointId, path }: DefinitionPlace): Promise<FileEnvelope> {
+    return apiFetch<FileEnvelope>(buildMountFileItemUrl(mountPointId, path));
+  }
+
   private async exists({ mountPointId, path }: DefinitionPlace): Promise<boolean> {
     try {
-      await apiFetch(buildMountFileItemUrl(mountPointId, path));
+      await this.read({ mountPointId, path });
       return true;
     } catch (error) {
       if (error instanceof ApiFetchError && error.status === 404) return false;
@@ -553,7 +592,7 @@ export class WorkbenchEditor {
     const place = this.place();
     if (!place) return;
     try {
-      const fresh = await apiFetch<FileEnvelope>(buildMountFileItemUrl(place.mountPointId, place.path));
+      const fresh = await this.read(place);
       this.open(fresh.content, fresh.mtime);
       this.moved.set(false);
     } catch (error) {

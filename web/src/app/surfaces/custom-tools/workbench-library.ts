@@ -21,6 +21,7 @@ import { DialogService } from '../../ui/dialog.service';
 import { Icon } from '../../ui/icon';
 import { PageTitle, PageTitleLeading } from '../../ui/page-title';
 import { ToastService } from '../../ui/toast.service';
+import { StoredFileDelete } from '../library/stored-file-delete';
 import { workbenchError } from './workbench-words';
 
 interface Badge {
@@ -231,6 +232,7 @@ export class WorkbenchLibrary {
 
   private readonly queryClient = inject(QueryClient);
   private readonly dialogs = inject(DialogService);
+  private readonly deletes = inject(StoredFileDelete);
   private readonly toasts = inject(ToastService);
 
   protected readonly rosterSize = MAX_ROSTER_SIZE;
@@ -289,7 +291,9 @@ export class WorkbenchLibrary {
     if (!confirmed) return;
     this.deleting.set(true);
     try {
-      await apiFetch(buildMountFileItemUrl(mountPointId, definitionPath), { method: 'DELETE' });
+      // One attached to a chat comes back with its uses; this asks again, listing them.
+      const fileName = definitionPath.slice(definitionPath.lastIndexOf('/') + 1);
+      if ((await this.deletes.request(buildMountFileItemUrl(mountPointId, definitionPath), fileName)) === 'kept') return;
       this.toasts.success(`${title} has been cleared from the table.`);
       void this.queryClient.invalidateQueries({ queryKey: queryKeys.customTools.all });
     } catch (error) {

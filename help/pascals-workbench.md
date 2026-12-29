@@ -33,7 +33,7 @@ Each card shows the tool's title, its name, its description and a row of badges:
 - **read** or **write**, the tool's effect. A tool that only rolls and announces is a read. A tool with any side effect (a value written, an outfit changed, an object picked up, a log line) is a write. In [Storyteller Mode](storyteller-mode.md) a character must bid Lookup to run a read tool and Act to run a write tool.
 - **this name is defined in N places**, when the same name exists in several stores.
 
-Each card also has buttons to open, duplicate (a copy opens unsaved, ready to save elsewhere) and delete the file. Delete asks you to confirm with **Delete tool** and removes the file for good. **reveal in Scriptorium** opens the store.
+Each card also has buttons to open, duplicate (a copy opens unsaved, ready to save elsewhere) and delete the file. Delete asks you to confirm with **Delete tool** and removes the file for good. If the file is attached to a chat message, Quilltap then lists the messages and asks a second time. Click **Delete file** to delete it anyway, or **Cancel** to keep it. **reveal in Scriptorium** opens the store.
 
 ## Tools that will not load
 
@@ -181,7 +181,7 @@ If a store already holds a tool with the same name, that choice is blocked, and 
 
 ## The file on disk
 
-The Workbench writes tidy JSON with default values left out. New files are saved as `Tools/<name>.tool.json` in the chosen store. If you rename a tool, Quilltap asks whether to rename the file to match. The new file is written before the old one is removed. If the file changed on disk while you had it open, saving asks whether to **Reload theirs** or **Overwrite with mine**. A link of the form `/custom-tools?new=1&mount=<store id>` opens a fresh tool aimed at that store.
+The Workbench writes tidy JSON with default values left out. New files are saved as `Tools/<name>.tool.json` in the chosen store. If you rename a tool, Quilltap asks whether to rename the file to match. The file is renamed first and your changes are then written to it, so a chat that has the file attached keeps it. If the changes cannot be written, the file keeps its new name and your changes stay unsaved in the Workbench, so you can save again. If the file changed on disk while you had it open, saving asks whether to **Reload theirs** or **Overwrite with mine**. A link of the form `/custom-tools?new=1&mount=<store id>` opens a fresh tool aimed at that store.
 
 ## If something goes wrong
 
