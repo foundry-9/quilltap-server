@@ -6,6 +6,8 @@
  * but have been moved to the core app for startup-time execution.
  */
 
+import type { RowRepair } from './lib/row-repairs/types';
+
 /**
  * Result of running a single migration
  */
@@ -65,6 +67,13 @@ export interface Migration {
    * database it has just created (see `migrations/bootstrap`).
    */
   provisionsNewInstance?: boolean;
+  /**
+   * For a migration that changes rows a backup carries: the repair a restore
+   * and an import run on a file from before it, or why such a file needs none.
+   * Neither runs migrations. `carried-rows-declared.test.ts` fails for one that
+   * says neither.
+   */
+  carriedRows?: { repair: RowRepair } | { noRepair: string };
   /** Function to check if migration needs to run */
   shouldRun: () => Promise<boolean>;
   /** Function to run the migration */

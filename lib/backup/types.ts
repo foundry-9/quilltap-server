@@ -244,6 +244,14 @@ export interface BackupManifest {
   characterPluginDataDecoded?: true;
 
   /**
+   * The ids of the repairs of older rows this instance has recorded (5.1 on;
+   * `lib/backup/row-repairs.ts`). A restore runs the ones that are not here.
+   * Absent from an older file, and when they could not be read: it
+   * then goes by `appVersion`.
+   */
+  rowRepairs?: string[];
+
+  /**
    * Set when the backup was made in compact mode: memory embeddings are NULL
    * and the derived embedding collections (conversation chunks, vector
    * entries/metas, TF-IDF vocabularies, embedding status, doc-mount chunks)

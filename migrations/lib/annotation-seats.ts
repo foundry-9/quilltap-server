@@ -8,8 +8,9 @@
  * had been seated in the chat by the time it was written; every other note
  * keeps none, and goes by the name rule (`isSignedBySeat`) as before (#1017).
  *
- * Three callers: the migration `add-annotation-participant-id-v1`, and a backup
- * restore and a `.qtap` import, which bring in older rows and run no migrations.
+ * Two callers: the migration `add-annotation-participant-id-v1`, and the repair a
+ * backup restore and a `.qtap` import run over the rows of their file
+ * (`migrations/lib/row-repairs/annotation-seats.ts`).
  * Pure, and logs nothing: a migration must not load the app's logger.
  *
  * @module migrations/lib/annotation-seats

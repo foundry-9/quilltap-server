@@ -47,6 +47,7 @@ import { createInstanceSettingNameIndex, instanceSettingRefs } from './instance-
 import { isWardrobeItemDocumentPath, wardrobeItemIdForDocument } from '@/lib/wardrobe/vault-parsers';
 import { isDisguiseDocumentPath, parseDisguiseFile } from '@/lib/disguises/vault-readers';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { recordedRowRepairs } from '@/lib/backup/row-repairs';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import { detectNativeText } from '@/lib/mount-index/path-utils';
 import { openStoppable, RunStoppedError, type OpenRun } from '@/lib/process/stoppable-runs';
@@ -163,12 +164,14 @@ function buildManifest(
   options: ExportOptions,
   counts: QuilltapExportCounts
 ): QuilltapExportManifest {
+  const rowRepairs = recordedRowRepairs();
   return {
     format: 'quilltap-export',
     version: '1.0',
     exportType: options.type,
     createdAt: new Date().toISOString(),
     appVersion: APP_VERSION,
+    ...(rowRepairs && { rowRepairs }),
     settings: {
       includeMemories: options.includeMemories ?? false,
       scope: options.scope,

@@ -387,6 +387,26 @@ export class ChatMessagesOps {
   }
 
   /**
+   * When these messages were said: the `createdAt` of each one that is here, by
+   * id, in any chat. Read straight from the column, so a message whose row does
+   * not validate still has its date. An id with no row is absent.
+   *
+   * @throws when the messages cannot be read: that is not "none are here"
+   */
+  async findDatesByIds(ids: readonly string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    return safeQuery(async () => {
+      const list = sqlInList(ids);
+      const rows = await rawQuery<Array<{ id: string; createdAt: string }>>(
+        `SELECT "id" AS id, "createdAt" AS createdAt FROM "chat_messages" WHERE "createdAt" IS NOT NULL AND "id" IN ${list.sql}`,
+        list.params,
+      );
+      logger.debug('Message dates', { asked: ids.length, here: rows.length });
+      return new Map(rows.map((row) => [row.id, row.createdAt]));
+    }, 'Failed to read when messages were said', { count: ids.length });
+  }
+
+  /**
    * Which of these file ids any message, in any chat, names in its
    * `attachments`. Read straight from the column, so a message whose row or
    * list will not parse still counts as naming the file.

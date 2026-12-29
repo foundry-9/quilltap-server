@@ -1341,7 +1341,7 @@ CREATE UNIQUE INDEX "idx_conversation_annotations_unseated_name" ON "conversatio
 | createdAt | TEXT (ISO 8601) | Creation timestamp |
 | updatedAt | TEXT (ISO 8601) | Last update timestamp |
 
-`add-annotation-participant-id-v1` (5.0.3, #1017) added `participantId`, replaced `UNIQUE("chatId", "messageIndex", "characterName")` with the two unique indexes, and filled in the seat only where a single character had been seated in the chat when the note was written (`soleWriterSeats`, `migrations/lib/annotation-seats.ts`; a restore and a `.qtap` import do the same for rows from an older file).
+`add-annotation-participant-id-v1` (5.0.3, #1017) added `participantId`, replaced `UNIQUE("chatId", "messageIndex", "characterName")` with the two unique indexes, and filled in the seat only where a single character had been seated in the chat when the note was written (`soleWriterSeats`, `migrations/lib/annotation-seats.ts`; a restore and a `.qtap` import do the same for the rows of their file, `lib/backup/row-repairs.ts`).
 
 ### conversation_chunks
 

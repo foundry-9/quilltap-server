@@ -23,6 +23,8 @@
  *   multi-character turn then fails. Seeded here as an explicit `null` — the
  *   documented "never chosen" state — so `profileUsesNamePrefill()` resolves
  *   the default (off since 4.16) instead of a table default nobody picked.
+ *   A *stored* `true` from before 4.16 is that version's default and is cleared
+ *   before this is asked, by the version of the file (`lib/backup/row-repairs.ts`).
  *
  * The 4.10 fallback-chain columns — **`fallbackProfileId`** and
  * **`allowTierFallback`** — are named here too, but for a different reason.

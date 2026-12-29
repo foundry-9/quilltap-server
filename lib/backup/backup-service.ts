@@ -47,6 +47,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import packageJson from '@/package.json';
 import { BackupGaps } from './unread-parts';
 import { countChatMessages } from './chat-rows';
+import { recordedRowRepairs } from './row-repairs';
 
 const execFileAsync = promisify(execFile);
 
@@ -625,6 +626,7 @@ function createManifest(
   data: Omit<BackupData, 'manifest'>,
   options?: { compact?: boolean }
 ): BackupManifest {
+  const rowRepairs = recordedRowRepairs();
   const totalMessages = data.chats.reduce((sum, chat) => sum + countChatMessages(chat.messages), 0);
 
   return {
@@ -634,6 +636,7 @@ function createManifest(
     userId,
     appVersion: APP_VERSION,
     characterPluginDataDecoded: true,
+    ...(rowRepairs && { rowRepairs }),
     ...(options?.compact && { compact: true }),
     counts: {
       characters: data.characters.length,

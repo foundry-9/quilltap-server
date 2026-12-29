@@ -333,6 +333,11 @@
         },
         "createdAt": { "$ref": "#/$defs/Timestamp" },
         "appVersion": { "$ref": "#/$defs/SemVer" },
+        "rowRepairs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The ids of the repairs of older rows that the exporting instance has recorded (5.1 on). An import runs the ones that are missing on the rows of the file. Absent from an older file, which is judged by its appVersion."
+        },
         "settings": { "$ref": "#/$defs/ExportSettings" },
         "characterPluginDataDecoded": {
           "const": true,

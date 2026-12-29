@@ -1,6 +1,6 @@
 # Refactor 5.1 — Data that travels: backup, restore, import, export (S14)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Landed: P1, P2, P3, P28. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Landed: P1, P2, P3, P15, P28. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
 
 Counts are from the tree on 2026-12-28. Line numbers drift, so sites are named by file and symbol. Other specs are named S1 to S17.
 
@@ -101,7 +101,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L278 | medium | After a Duplicate import, a pending inform cannot be withdrawn in either chat | `lib/import/quilltap-import/reconcile.ts` `remapChatInform`; `handleCancelInform` | traced | P10 |
 | L279 | medium | Import as New Data leaves every disguise without its portrait | `restore.ts` steps 22f-ter and 22f-quater | traced | P11 |
 | L280 (#1209) | low | Imported chats, and chats of a compact restore, are missing from conversation search until a turn, a restart or the daily sweep | `lib/import/`; `restore.ts` step 24a. The help states the limit for a compact restore, not for an import | traced | P3 |
-| L281 | low | Restoring an older backup brings back the retired multi-character prefill | `lib/llm/connection-profile-legacy-fields.ts` `seedLegacyConnectionProfileFields` | traced | P15 |
+| L281 (#1306) | low | Restoring an older backup brings back the retired multi-character prefill | `lib/llm/connection-profile-legacy-fields.ts` `seedLegacyConnectionProfileFields` | traced | P15 |
 | L316 (#1256) | medium | Memories of a character woken before 5.1 have lost their chat, project and dates | `lib/characters/archive-service.ts` | reproduced by its test | P28 |
 | L317 (#1257) | low | An import warning about a record that does not fit shows raw error JSON | `lib/public-error-text.ts` `publicErrorMessage` | reproduced by its test | P28 |
 | L318 (#1258) | medium | An imported SillyTavern chat loses its dates when the file uses SillyTavern's own date form | `lib/sillytavern/chat.ts` `parseSendDate` | reproduced by its test | P28 |
@@ -120,7 +120,7 @@ Each gets a failing test in the phase named. One that passes on HEAD is struck h
 | A SillyTavern chat's message count includes every swipe | `importMultiCharacterChat` | struck: its test passes. Every chat's count does (`countsAsVisibleMessage`) | P3 |
 | A SillyTavern line whose date cannot be read is dated now, out of order | `parseSendDate`, in both `sillytavern-import-service.ts` and `lib/sillytavern/chat.ts` | unverified | P2 |
 | The example chat of Summon From Lore dates its seat after its lines, so the first character loses them when a second is seated | `lib/services/ai-import.service.ts` | unverified | P2 |
-| Memory dates, one-way memory links and prefill return with an older backup | the five repairs named in §5.6 | unverified, but for L281 | P15 |
+| Memory dates, one-way memory links and prefill return with an older backup | the five repairs named in §5.6 | reproduced for the memory dates (both repairs), the links and the prefill (L281); struck for the built-in templates: its test passes, no file has ever held one | P15 |
 | A Replace restore writes every archived `state` key, the highest version seen among them | `lib/instance-settings/restore-rows.ts` | unverified | S15.P3 (L288) |
 | A failed export read plus an overwrite import replaces a good transcript with an empty one | `transcriptRefusal`, `import-entities.ts` | unverified; the export half goes with L269 | P14 |
 
@@ -866,3 +866,26 @@ Closes L316, L317, L318 and L319. Their tests failed before the fix. Nothing was
 **For later rows.** S15.P17's table takes over `scanStoresAfterRestore` (its `database-store-scan` and `upload-text` steps) and `repairWokenMemoriesAfterRestore`; the new marker belongs in S15.P3's registry with the rule of `commonplace_mirrors_rewritten_v1`, for a Replace only. S9.P15 must write `derivedFromSha256` null on a link that arrives without its chunks.
 
 **Left.** The pictures of an imported store get their chunks at the next start and not at the end of the import. If the vault file of a repaired digest cannot be written, or the server stops between the rows and the file, the file stays as it was until maintenance next touches that subject, as after any other change to a digest.
+
+### S14.P15 — 2026-12-28
+
+Closes L281. Its tests failed before the fix, for a backup in both modes and for a `.qtap` file. So did those for the two repairs of memory dates and the one of memory links. The one for the built-in roleplay templates was struck.
+
+**What landed.** `Migration.carriedRows`; `migrations/lib/row-repairs/` with eight repairs; `lib/backup/row-repairs.ts`, the one door that runs them; `rowRepairs` in both manifests. Restore's own calls for annotation seats, missing folders and closed files are gone, and so are the import's call for annotation seats and `other-text-pass.ts`. The tests are `__tests__/integration/lib/backup/row-repairs-restore.integration.test.ts`, `__tests__/unit/lib/backup/row-repairs.test.ts` (where the cases of `other-text-pass.test.ts` moved) and the gate, `__tests__/unit/migrations/carried-rows-declared.test.ts`.
+
+**Struck.** `rekey-built-in-roleplay-templates-v1` declares `noRepair`. Built-in templates never belonged to a user, and every backup and export since they exist has left them out, so no file can say which one an old id named.
+
+**Departures.**
+
+- Three repairs run on every file, whatever it lists: `RowRepair.always`, with the reason. They are annotation seats, missing folders and closed Markdown files. §5.6 says that a listed repair is not made again, and also that the existing tests pass unedited; those tests restore a backup of the current version and expect these three. Today's restore makes them every time, a restore that could not write a folder row leaves the same fault behind, and none of them changes a sound row. The other five go by the list or the version.
+- `held-markdown-policy-restore.integration.test.ts` is edited all the same: it mocked the module that went. It now restores a backup whose manifest says 5.0.5. Its cases and what they expect are as they were, and it also checks that a Markdown file that was here before is left alone.
+- `transfer-restore.test.ts` checks that a restore keeps a prefill the backup carries. Its backup now says 4.16, since one with no version counts as older.
+- The recorded exports of `single-user-equivalence.integration.test.ts` were taken again: each of the 15 manifests gained `rowRepairs`, and nothing else in them changed. A later row that adds a repair takes them again too.
+- `since` does not say all that `backupPredatesOtherTextPass` did: 5.1.0 development builds may lack a repair of 5.0.6. `notInDevBuildsOf` says it. It is asked only of a file with no list.
+- `RepairReport` has `notes` and `details` in place of `note`: one pass has two things to say, and the log names each file.
+- A repair may be asynchronous, and `FileRows.timeZone` is asked only when a memory is dated to a day. It is the zone the calendar will have once the settings are in, so it follows the rule of `restoreInstanceSettingRows` (`timeZoneOnceRestored` in `restore.ts`). For a replace it is the backup's own setting. Beside what is here it is this instance's when there is a row for it, even one that names no zone, and otherwise the backup's, which the restore then brings with it. For a `.qtap` file it is this instance's, because no file that carries memories carries a zone. The row is read strictly (`getStoredTimeZoneOrThrow`): when it cannot be read, no date is written, and the warnings say so.
+- A memory dated by its writing takes the date of the file's own message first, and otherwise of the message this instance holds under that id (`FileRows.messageDates`, `chats.findMessageDates`). A characters file and an archived character's bundle carry no chats, while the chats are normally still here, so a character archived before 4.20 would have been woken with the wrong dates. Every restore and import may ask, whether or not it keeps ids: an id names one message wherever it is. When the messages here cannot be read, the dates the file could settle are kept, and the warnings say so.
+- When the store rows that were here before cannot be listed, the repairs of folders and Markdown files take all rows, as they did before, and the one of other text files is not made, with a warning.
+- The gate also sees an `UPDATE` made through a shared module of `migrations/lib/`. 81 migrations in 79 files wait for P16.
+
+**Left.** The migrations of the baseline are not judged, so a restore does not make their corrections: P16. An instance that restored an old backup before this lists the repairs as made, although the rows it took in then were not mended, and nothing looks at them again. The gate reads `UPDATE` statements only: a migration that changes carried rows by other SQL, or through a repository, is not seen.

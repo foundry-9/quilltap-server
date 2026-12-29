@@ -33,6 +33,7 @@ import {
   sqliteTableExists,
   sqliteColumnExists,
 } from '../lib/database-utils';
+import { redateMemoriesFromSource } from '../lib/row-repairs/memory-dates';
 
 const MIGRATION_ID = 'repair-memory-occurred-at-from-source-v1';
 const LOG_CONTEXT = `migration.${MIGRATION_ID}`;
@@ -54,6 +55,7 @@ export const repairMemoryOccurredAtFromSourceMigration: Migration = {
   description:
     'Re-derive memories.occurredAt from the source message where the 4.9 backfill fell back to the memory\'s write time',
   introducedInVersion: '4.20.0',
+  carriedRows: { repair: redateMemoriesFromSource },
   dependsOn: ['add-episodic-memory-fields-v1'],
 
   async shouldRun(): Promise<boolean> {

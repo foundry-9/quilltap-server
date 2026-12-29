@@ -18,10 +18,9 @@
  * say `filesystem` (`resolveLinkSources`), and no scan ever comes for it.
  *
  * It has two callers: the migration `close-held-markdown-by-frontmatter-v1`,
- * for the rows an instance already has, and a backup restore
- * (`lib/backup/restore/restore.ts`, step 22g-bis), which writes rows
- * as the backup held them and runs no migrations. It works on a mount-index
- * handle the caller holds, and logs nothing itself.
+ * for the rows an instance already has, and the repair a backup restore runs
+ * over the rows it wrote (`migrations/lib/row-repairs/closed-files.ts`). It works
+ * on a mount-index handle the caller holds, and logs nothing itself.
  *
  * A second pass, {@link closeHeldTextByFrontmatter}, does the like for the text
  * files that are not Markdown; what it goes by, and why, is said there.
@@ -103,6 +102,8 @@ export function hasOpenHeldMarkdown(db: DatabaseType): boolean {
 export interface HeldMarkdownPolicyOptions {
   /** As for `repairMissingFolderRefs`: a restore says false, to keep the archived dates. */
   stampUpdatedAt: boolean;
+  /** The links to read; all of them when it is left out. A restore names the ones it wrote. */
+  inScope?: (linkId: string) => boolean;
   /** Told of each file that could not be read or closed, and was left as it was. */
   onSkipped?: (linkId: string, error: unknown) => void;
   onProgress?: (done: number, total: number) => void;
@@ -111,10 +112,10 @@ export interface HeldMarkdownPolicyOptions {
 /** Close what the files' own frontmatter closes. Each file is a transaction of its own. */
 export function closeHeldMarkdownByFrontmatter(
   db: DatabaseType,
-  { stampUpdatedAt, onSkipped, onProgress }: HeldMarkdownPolicyOptions,
+  { stampUpdatedAt, inScope, onSkipped, onProgress }: HeldMarkdownPolicyOptions,
 ): { read: number; closed: number; skipped: number } {
   const counts = { read: 0, closed: 0, skipped: 0 };
-  const links = openHeldMarkdown(db);
+  const links = openHeldMarkdown(db).filter((link) => inScope?.(link.id) ?? true);
   if (links.length === 0) return counts;
 
   const documentText = tableExists(db, 'doc_mount_documents')
@@ -293,8 +294,6 @@ export interface OtherTextPolicyOptions extends Omit<HeldMarkdownPolicyOptions, 
   onClosed?: (link: OtherTextLinkRef) => void;
   /** Told of each file on disk that could not be looked at and of which the index holds no text: it stays as it was. */
   onUnread?: (link: OtherTextLinkRef, reason: string) => void;
-  /** The links to read; all of them when it is left out. A restore names the ones it wrote. */
-  inScope?: (linkId: string) => boolean;
 }
 
 /** How many files are read between two turns of the event loop: a store can hold tens of thousands. */
@@ -324,8 +323,8 @@ const FILES_BETWEEN_YIELDS = 200;
  * It only ever lowers a flag, in the write itself, so it may run any number of
  * times and beside other writers. It has two callers, as
  * {@link closeHeldMarkdownByFrontmatter} has: the migration
- * `close-other-text-by-frontmatter-v1`, and the restore of a backup made before
- * 5.0.6, for the rows that restore wrote (`inScope`).
+ * `close-other-text-by-frontmatter-v1`, and the repair a restore runs for a
+ * backup from before it, over the rows that restore wrote (`inScope`).
  */
 export async function closeHeldTextByFrontmatter(
   db: DatabaseType,

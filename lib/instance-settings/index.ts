@@ -746,6 +746,18 @@ export async function getGeneralMountPointIdOrThrow(): Promise<string | null> {
   return readSettingOrThrow(KEY_GENERAL_MOUNT_POINT_ID);
 }
 
+/**
+ * The instance's own time zone setting, throwing when it could not be read: for
+ * a caller that writes dates by it. Null when there is no row. A row that names
+ * no zone, or cannot be understood, answers `{ timeZone: null }`: the two differ
+ * for a restore, which writes a backup's zone only where there is no row.
+ */
+export async function getStoredTimeZoneOrThrow(): Promise<{ timeZone: string | null } | null> {
+  const value = await readSettingOrThrow('timezone');
+  if (value === null) return null;
+  return { timeZone: assembleInstanceSettings([{ key: 'timezone', value }]).timezone ?? null };
+}
+
 /** The keys that say which stores are Quilltap General, Quilltap Uploads and Lantern Backgrounds. */
 export type BuiltInStorePointerKey =
   | typeof KEY_GENERAL_MOUNT_POINT_ID

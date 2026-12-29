@@ -58,7 +58,7 @@ import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { enqueueEmbeddingReindexAll } from '@/lib/background-jobs/queue-service';
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service';
 import { findEmbeddingProfilesLackingKey } from '@/lib/embedding/profile-key';
-import type { RestoreOptions, RestoreSummary } from '../types';
+import type { BackupData, RestoreOptions, RestoreSummary } from '../types';
 import { UuidRemapper } from '../uuid-remapper';
 import { parseBackupZip, getFileFromExtractedBackup, getArchiveBundleFromExtractedBackup, cleanupDir } from './archive';
 import { readArchiveFile, listNpmPluginsInExtractedBackup } from './archive-guard';
@@ -97,12 +97,11 @@ import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
 import { ensureBuiltInStoresOrWarning } from '@/lib/mount-index/built-in-stores';
 import { resolveInstanceStore } from '@/lib/file-storage/store-blob';
-import { getGeneralMountPointId } from '@/lib/instance-settings';
-import { soleWriterSeats } from '@/migrations/lib/annotation-seats';
-import { hasMissingFolderRefs, repairMissingFolderRefs } from '@/migrations/lib/missing-folder-refs';
-import { closeHeldMarkdownByFrontmatter, closeHeldTextByFrontmatter } from '@/migrations/lib/held-markdown-policy';
-import { backupPredatesOtherTextPass } from './other-text-pass';
-import { invalidateAll } from '@/lib/mount-index/mount-chunk-cache';
+import { getGeneralMountPointId, getStoredTimeZoneOrThrow } from '@/lib/instance-settings';
+import type { WrittenRows } from '@/migrations/lib/row-repairs';
+import { repairFileRows, repairWrittenRows } from '../row-repairs';
+import { memoryTimeZoneFor } from '@/lib/memory/time/calendar';
+import { parseJsonOr } from '@/lib/utils/safe-json';
 import { convertWrittenSvgBlobs, svgConversionWarning } from '@/lib/mount-index/svg-blob-conversion';
 import { reconcileStoreNames } from '@/lib/mount-index/reconcile-store-names';
 import { reconcileChatDocumentStores } from '@/lib/chat-documents/store-ref';
@@ -112,15 +111,19 @@ import { isRetiredChatEventType } from '@/lib/schemas/types';
 const moduleLogger = logger.child({ module: 'backup:restore-service' });
 
 /**
- * The ids of every store file link the instance holds now, or null when they
- * cannot be listed: that is not "none were here", and a caller that would read
- * every link but these must not take it so.
+ * Tells the store files and folders this restore writes, from now on, from the
+ * ones the instance holds now. Null when those cannot be listed: that is not
+ * "none were here", and a repair of what a restore wrote must not take it so.
  */
-function storeLinkIdsNow(): Set<string> | null {
+function storeRowsWrittenFromNow(): WrittenRows | null {
   try {
     const db = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
     if (!db) return null;
-    return new Set((db.prepare('SELECT id FROM doc_mount_file_links').all() as Array<{ id: string }>).map((row) => row.id));
+    const idsIn = (table: string) =>
+      new Set((db.prepare(`SELECT id FROM ${table}`).all() as Array<{ id: string }>).map((row) => row.id));
+    const links = idsIn('doc_mount_file_links');
+    const folders = idsIn('doc_mount_folders');
+    return { link: (id) => !links.has(id), folder: (id) => !folders.has(id) };
   } catch (error) {
     moduleLogger.warn('Could not list the store files held before the restore', { error: getErrorMessage(error) });
     return null;
@@ -193,6 +196,27 @@ function archivedTimestamps(row: { createdAt?: unknown; updatedAt?: unknown }): 
 }
 
 /**
+ * The time zone the memory calendar will have here once the restore's settings
+ * are in (`restoreInstanceSettingRows`). The backup's own, unless the restore
+ * goes beside what is here and this instance has a row for the setting, which
+ * then stays, even one that names no zone. A row that cannot be read throws, so
+ * that no date is written by a guess.
+ */
+async function timeZoneOnceRestored(data: BackupData, mode: RestoreOptions['mode']): Promise<string> {
+  const kept = mode === 'new-account' ? await getStoredTimeZoneOrThrow() : null;
+  if (kept) {
+    const zone = memoryTimeZoneFor(kept.timeZone);
+    moduleLogger.debug('Dating memories by this instance\'s time zone', { zone, set: kept.timeZone !== null });
+    return zone;
+  }
+  const row = instanceSettingRowsOfArchive(data).find(({ key }) => key === 'timezone');
+  const setting = row ? parseJsonOr<unknown>(row.value, null) : null;
+  const zone = memoryTimeZoneFor(typeof setting === 'string' ? setting : null);
+  moduleLogger.debug('Dating memories by the backup\'s time zone', { zone, set: typeof setting === 'string', mode });
+  return zone;
+}
+
+/**
  * The modes `restore()` knows. Anything else is refused at the door (#662):
  * the body branches only on these two, so an unknown mode would neither wipe
  * nor remap and would quietly restore on top of existing data under the
@@ -246,16 +270,23 @@ async function restoreArchive(
   options: RestoreOptions,
 ): Promise<RestoreSummary> {
   const { mode } = options;
-  const { data: parsedData, extractDir, rootFolder } = archive;
+  const { extractDir, rootFolder } = archive;
   const rootPath = rootFolder ? path.join(extractDir, rootFolder) : extractDir;
   const warnings: string[] = [];
 
-  let data = parsedData;
-
   // What the backup itself could not carry whole (#202) is worth repeating.
-  for (const note of parsedData.manifest?.warnings ?? []) {
+  const manifest = archive.data.manifest;
+  for (const note of manifest?.warnings ?? []) {
     warnings.push(`The backup noted: ${note}`);
   }
+
+  // A restore runs no migrations: what an older version left wrong in the
+  // backup's rows is put right in memory, before anything is written.
+  const parsedData = await repairFileRows(archive.data, manifest, {
+    timeZone: () => timeZoneOnceRestored(archive.data, mode),
+    warnings,
+  });
+  let data = parsedData;
 
   // For replace mode, delete existing data first. Archived-character
   // bundles survive by default (spec §4.7) — the restore replaces the
@@ -269,11 +300,10 @@ async function restoreArchive(
     });
   }
 
-  // The store files this instance holds before anything is restored (none after
-  // the wipe of a replace). Step 22q-bis reads only the ones written from here on.
+  // Which store rows are the restore's own, for the repairs at 22d-i and 22q-bis.
   // After a replace the wipe has just run, and whatever is there afterwards is the
-  // restore's; beside what is here, a list that could not be made leaves the pass unmade.
-  const linksBeforeRestore = storeLinkIdsNow() ?? (mode === 'replace' ? new Set<string>() : null);
+  // restore's; beside what is here, a list that could not be made leaves it unknown.
+  const written = storeRowsWrittenFromNow() ?? (mode === 'replace' ? { link: () => true, folder: () => true } : null);
 
   // For new-account mode, remap all UUIDs
   let wardrobeImagePointerFixes: WardrobeImagePointerFix[] = [];
@@ -708,22 +738,17 @@ async function restoreArchive(
     });
   }
 
-  // 22. Conversation Annotations (depends on chats). A backup made before
-  // 5.0.3 names no writers' seats; those the migration would have filled in
-  // are filled in here, since a restore runs no migrations (#1017).
+  // 22. Conversation Annotations (depends on chats). The writers' seats a
+  // backup made before 5.0.3 does not name were filled in with the repairs of
+  // the file's rows, where they are certain (#1017).
   const conversationAnnotationsTally = new OutcomeTally();
-  const writerSeats = soleWriterSeats(
-    data.conversationAnnotations || [],
-    new Map(data.chats.map((chat) => [chat.id, chat.participants])),
-  );
   moduleLogger.debug('Restoring conversation annotations', {
     annotations: data.conversationAnnotations?.length ?? 0,
-    seatsFilledIn: writerSeats.size,
   });
   for (const annotation of data.conversationAnnotations || []) {
     await restoreRow(conversationAnnotationsTally, 'conversation annotation', String(annotation.id), annotation.id, async () => {
       const { id, createdAt, updatedAt, ...annotationData } = annotation;
-      const participantId = annotation.participantId ?? writerSeats.get(annotation.id) ?? null;
+      const participantId = annotation.participantId ?? null;
       await globalRepos.conversationAnnotations.create({ ...annotationData, participantId }, { id: annotation.id, ...archivedTimestamps(annotation) });
     });
   }
@@ -1074,30 +1099,10 @@ async function restoreArchive(
     });
   }
 
-  // 22d-i. Folder references. The rows above went in as the backup held them,
-  // and a backup made before 5.0.2 can hold a link or a folder whose folder
-  // row is gone (#1110). The migration that repairs those has run here
-  // already, or never will (#1118), so the same repair runs now: before any
-  // later step finds a file's folder, and leaving each row's archived date.
-  try {
-    const mountIndexDb = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
-    if (mountIndexDb && hasMissingFolderRefs(mountIndexDb)) {
-      const refiled = repairMissingFolderRefs(mountIndexDb, {
-        stampUpdatedAt: false,
-        onSkipped: (kind, id, error) =>
-          moduleLogger.warn('Could not re-file a restored row whose folder is missing', { kind, id, error: getErrorMessage(error) }),
-      });
-      moduleLogger.info('Re-filed document-store rows whose folder was missing', refiled);
-      if (refiled.skipped > 0) {
-        warnings.push(`${refiled.skipped} document-store file(s) or folder(s) name a folder that is missing and could not be re-filed`);
-      }
-    } else {
-      moduleLogger.debug('No document-store rows to re-file', { mountIndexAvailable: !!mountIndexDb });
-    }
-  } catch (error) {
-    warnings.push(`Failed to re-file document-store rows whose folder is missing: ${publicErrorMessage(error)}`);
-    moduleLogger.warn('Failed to re-file document-store rows whose folder is missing', { error });
-  }
+  // 22d-i. The repairs that go straight after the links: a link or a folder
+  // whose folder row is gone is filed by its path (#1110, #1118), before any
+  // later step finds a file's folder.
+  await repairWrittenRows('links-in', manifest, { written, warnings });
 
   // 22d-bis. Link aliases: each retired files.id the 4.17 reference rewrite
   // re-addressed, and its link (refactor 4.17 file identity §5.4). Put back
@@ -1363,34 +1368,6 @@ async function restoreArchive(
   } catch (error) {
     warnings.push(`Failed to check which restored files lack their search data; the next start checks again: ${publicErrorMessage(error)}`);
     moduleLogger.warn('Failed to check the chunk counts of restored links', { error: getErrorMessage(error) });
-  }
-
-  // 22g-bis. What characters may do with the Markdown files a store keeps in
-  // the database. The links went in with the flags the backup held, and one
-  // made before 5.0.4 can call an uploaded file open whose own frontmatter says
-  // `character_read: false`. The migration that closed those has run here
-  // already and does not run again, so the same pass runs now that the text and
-  // the bytes are in place. It only ever closes a flag.
-  try {
-    const mountIndexDb = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
-    if (mountIndexDb) {
-      const closed = closeHeldMarkdownByFrontmatter(mountIndexDb, {
-        stampUpdatedAt: false,
-        onSkipped: (linkId, error) =>
-          moduleLogger.warn('Could not read the frontmatter of a restored Markdown file', { linkId, error: getErrorMessage(error) }),
-      });
-      // The pass takes the vectors of a file that is not to be embedded, below the repositories.
-      if (closed.closed > 0) invalidateAll();
-      moduleLogger.info('Checked restored Markdown files for the access their frontmatter allows', closed);
-      if (closed.skipped > 0) {
-        warnings.push(`${closed.skipped} Markdown file(s) could not be read to see what characters may do with them, so they kept the setting in the backup`);
-      }
-    } else {
-      moduleLogger.debug('No mount index to check restored Markdown files in');
-    }
-  } catch (error) {
-    warnings.push(`Failed to check what characters may do with the restored Markdown files: ${publicErrorMessage(error)}`);
-    moduleLogger.warn('Failed to check restored Markdown files for the access their frontmatter allows', { error });
   }
 
   // 22h. Project ↔ document-store links.
@@ -1869,47 +1846,10 @@ async function restoreArchive(
   const svgWarning = svgConversionWarning(svgs.failed);
   if (svgWarning) warnings.push(svgWarning);
 
-  // 22q-bis. What characters may do with the text files that are not Markdown.
-  // One that was a closed Markdown file is closed only by its flags, and a
-  // backup made before 5.0.6 can hold it open though its own text closes it
-  // (`backupPredatesOtherTextPass`). The start-up pass that read those files has
-  // run here already and does not run again, so it runs now, after the last
-  // step that writes a store file, over the files this restore wrote and no
-  // others: what was here before is open or closed by the rule of today. It
-  // only ever closes a flag.
-  try {
-    const mountIndexDb = isMountIndexDegraded() ? null : getRawMountIndexDatabase();
-    const backupVersion = parsedData.manifest?.appVersion;
-    if (!mountIndexDb) {
-      moduleLogger.debug('No mount index to check restored text files in');
-    } else if (!backupPredatesOtherTextPass(backupVersion)) {
-      moduleLogger.debug('The backup was made after text files were read for their frontmatter; they are left as it held them', { backupVersion });
-    } else if (linksBeforeRestore === null) {
-      warnings.push('The restored text files could not be checked to see what characters may do with them, because the files already here could not be listed; they kept the setting in the backup');
-      moduleLogger.warn('Left restored text files unread for their frontmatter: the links held before the restore could not be listed');
-    } else {
-      const text = await closeHeldTextByFrontmatter(mountIndexDb, {
-        stampUpdatedAt: false,
-        inScope: (linkId) => !linksBeforeRestore.has(linkId),
-        onSkipped: (link, error) =>
-          moduleLogger.warn('Could not read the frontmatter of a restored text file', { ...link, error: getErrorMessage(error) }),
-        onUnread: (link, reason) => moduleLogger.warn('Could not look at a restored text file, and the index holds no text of it', { ...link, reason }),
-        // At `warn`: the person is told to look here, whatever the log level.
-        onClosed: (link) => moduleLogger.warn('Closed a restored text file to characters, as its own frontmatter asks', link),
-      });
-      if (text.closed > 0) {
-        invalidateAll();
-        warnings.push(`${text.closed} text file(s) that begin with "character_read: false" or "character_write: false" were closed to characters; the backup held them open. Each is named in the log`);
-      }
-      moduleLogger.info('Checked restored text files for the access their frontmatter allows', { ...text, backupVersion: backupVersion ?? null });
-      if (text.skipped + text.unread > 0) {
-        warnings.push(`${text.skipped + text.unread} text file(s) could not be read to see what characters may do with them, so they kept the setting in the backup`);
-      }
-    }
-  } catch (error) {
-    warnings.push(`Failed to check what characters may do with the restored text files: ${publicErrorMessage(error)}`);
-    moduleLogger.warn('Failed to check restored text files for the access their frontmatter allows', { error });
-  }
+  // 22q-bis. The repairs that need every row and file, after the last step that
+  // writes a store file: what characters may do with the files whose own text
+  // closes them, which an older backup can hold open.
+  await repairWrittenRows('all-in', manifest, { written, warnings });
 
   // 23. NPM plugins. A restore never installs plugin code: the backup's
   // plugins/npm/ directory is left in the archive, and the operator is told

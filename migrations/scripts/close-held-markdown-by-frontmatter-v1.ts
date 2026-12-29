@@ -19,6 +19,7 @@ import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
 import { reportProgress } from '../lib/progress';
 import { closeHeldMarkdownByFrontmatter, hasOpenHeldMarkdown } from '../lib/held-markdown-policy';
+import { closeMarkdownFiles } from '../lib/row-repairs/closed-files';
 import { openMountIndexDb } from './repair-doc-mount-file-link-folderids';
 
 const MIGRATION_ID = 'close-held-markdown-by-frontmatter-v1';
@@ -28,6 +29,7 @@ export const closeHeldMarkdownByFrontmatterMigration: Migration = {
   id: MIGRATION_ID,
   description: 'Close to characters the Markdown files kept in the database whose own frontmatter closes them',
   introducedInVersion: '5.0.4',
+  carriedRows: { repair: closeMarkdownFiles },
   dependsOn: ['add-doc-mount-file-policy-flags-v1', 'add-doc-mount-link-groups-v1'],
 
   async shouldRun(): Promise<boolean> {

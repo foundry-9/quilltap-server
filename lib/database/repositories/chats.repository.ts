@@ -713,6 +713,11 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.messagesOps.countByChatIds(chatIds);
   }
 
+  /** When these messages were said, by id; absent means not here. Throws when that cannot be read. */
+  async findMessageDates(ids: readonly string[]): Promise<Map<string, string>> {
+    return this.messagesOps.findDatesByIds(ids);
+  }
+
   /** Which of these file ids a message in any chat names; throws when that cannot be read (#1055). */
   async findNamedAttachmentIds(ids: readonly string[]): Promise<Set<string>> {
     return this.messagesOps.findNamedAttachmentIds(ids);

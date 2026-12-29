@@ -11,12 +11,6 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => {
   const actual = jest.requireActual('@/lib/database/backends/sqlite/mount-index-client');
   return { ...actual, isMountIndexDegraded: jest.fn(actual.isMountIndexDegraded) };
 });
-// Which backups count as made before the text files were read once is the tests' to say:
-// the backup they make is always of this build, whatever its number.
-jest.mock('@/lib/backup/restore/other-text-pass', () => ({
-  ...jest.requireActual('@/lib/backup/restore/other-text-pass'),
-  backupPredatesOtherTextPass: jest.fn(() => true),
-}));
 // The real pass, which one test makes fail.
 jest.mock('@/migrations/lib/held-markdown-policy', () => {
   const actual = jest.requireActual('@/migrations/lib/held-markdown-policy');
@@ -30,6 +24,7 @@ jest.mock('@/migrations/lib/held-markdown-policy', () => {
 import '../../../helpers/real-instance-mocks';
 import fs from 'fs';
 
+import { madeBy, rewriteBackupManifest } from '../../../helpers/backup-manifest';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
@@ -41,8 +36,6 @@ import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/b
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { isMigrationRecordedIn } from '@/migrations/lib/ledger-read';
 import { closeHeldMarkdownByFrontmatter, closeHeldTextByFrontmatter } from '@/migrations/lib/held-markdown-policy';
-import { backupPredatesOtherTextPass } from '@/lib/backup/restore/other-text-pass';
-import packageJson from '../../../../package.json';
 
 const CHANGED = '2025-01-02T03:04:05.000Z';
 const OPEN = { allowCharacterRead: 1, allowCharacterWrite: 1, allowEmbed: 1 };
@@ -50,6 +43,8 @@ const CLOSED = { allowCharacterRead: 0, allowCharacterWrite: 0, allowEmbed: 0 };
 
 let instance: RealInstance;
 let store: string;
+/** The backup as this build makes it, and the same as made by the last version that did not read the text files. */
+let currentZip: string;
 let zipPath: string;
 const db = () => getRawMountIndexDatabase()!;
 const rowsOf = (mountPointId: string) => Object.fromEntries((db().prepare(
@@ -57,7 +52,7 @@ const rowsOf = (mountPointId: string) => Object.fromEntries((db().prepare(
 ).all(mountPointId) as Array<{ relativePath: string }>).map(({ relativePath, ...row }) => [relativePath, row]));
 const accessWarnings = (warnings: string[]) => warnings.filter((warning) => /what characters may do/.test(warning));
 const closedByText = (warnings: string[]) => warnings.filter((warning) => /were closed to characters; the backup held them open/.test(warning));
-const restoreIt = (mode: RestoreOptions['mode']) => restore(zipPath, { mode });
+const restoreIt = (mode: RestoreOptions['mode'], file = zipPath) => restore(file, { mode });
 
 beforeAll(async () => {
   instance = await startRealInstance('held-markdown-policy-restore');
@@ -86,10 +81,14 @@ beforeAll(async () => {
   db().prepare("UPDATE doc_mount_files SET source = 'filesystem' WHERE id = ?").run(hours.fileId);
   // As an earlier version left the rows.
   db().prepare('UPDATE doc_mount_file_links SET allowCharacterRead = 1, allowCharacterWrite = 1, allowEmbed = 1, updatedAt = ? WHERE mountPointId = ?').run(CHANGED, store);
-  ({ zipPath } = await createBackup(SINGLE_USER_ID));
+  ({ zipPath: currentZip } = await createBackup(SINGLE_USER_ID));
+  zipPath = `${currentZip}.older.zip`;
+  fs.copyFileSync(currentZip, zipPath);
+  rewriteBackupManifest(zipPath, madeBy('5.0.5'));
 }, 240_000);
 afterAll(async () => {
   fs.rmSync(zipPath, { force: true });
+  fs.rmSync(currentZip, { force: true });
   await instance?.stop();
 });
 
@@ -103,29 +102,26 @@ it('a restore closes what the files themselves close, in both modes, and leaves 
     'Letters/sealed.txt': { ...CLOSED, updatedAt: CHANGED },
   };
   jest.mocked(closeHeldTextByFrontmatter).mockClear();
-  jest.mocked(backupPredatesOtherTextPass).mockClear().mockReturnValue(true);
   const replaced = await restoreIt('replace');
   expect(accessWarnings(replaced.warnings)).toEqual([]);
   expect(rowsOf(store)).toEqual(expected);
-  // The backup is asked about by the version in its own manifest.
-  expect(backupPredatesOtherTextPass).toHaveBeenCalledWith(packageJson.version);
   expect(closeHeldTextByFrontmatter).toHaveBeenCalledTimes(1);
   expect(closedByText(replaced.warnings)).toEqual([expect.stringMatching(/^1 text file/)]);
 
   // Beside what is here: the files that were here before are not the restore's to read.
-  db().prepare('UPDATE doc_mount_file_links SET allowCharacterRead = 1, allowCharacterWrite = 1, allowEmbed = 1 WHERE mountPointId = ? AND relativePath = ?')
-    .run(store, 'Letters/sealed.txt');
+  db().prepare('UPDATE doc_mount_file_links SET allowCharacterRead = 1, allowCharacterWrite = 1, allowEmbed = 1 WHERE mountPointId = ? AND relativePath IN (?, ?)')
+    .run(store, 'Letters/sealed.txt', 'Letters/hours.md');
   const added = await restoreIt('new-account');
   const copy = (await getRepositories().docMountPoints.findAll()).find((one) => one.id !== store && one.name.startsWith('Harbour Papers'))!;
   expect(rowsOf(copy.id)).toEqual(expected);
   expect(rowsOf(store)['Letters/sealed.txt']).toMatchObject(OPEN);
+  expect(rowsOf(store)['Letters/hours.md']).toMatchObject(OPEN);
   expect(closedByText(added.warnings)).toEqual([expect.stringMatching(/^1 text file/)]);
 }, 240_000);
 
 it('a restore of a backup made since the text files were read leaves them as the backup held them', async () => {
   jest.mocked(closeHeldTextByFrontmatter).mockClear();
-  jest.mocked(backupPredatesOtherTextPass).mockReturnValue(false);
-  const replaced = await restoreIt('replace');
+  const replaced = await restoreIt('replace', currentZip);
   expect(closeHeldTextByFrontmatter).not.toHaveBeenCalled();
   expect(closedByText(replaced.warnings)).toEqual([]);
   const rows = rowsOf(store);
@@ -135,7 +131,6 @@ it('a restore of a backup made since the text files were read leaves them as the
 }, 240_000);
 
 it('a text pass that fails is a warning, and the restore goes on', async () => {
-  jest.mocked(backupPredatesOtherTextPass).mockReturnValue(true);
   jest.mocked(closeHeldTextByFrontmatter).mockImplementationOnce(async () => { throw new Error('the disk is full'); });
   const { warnings } = await restoreIt('replace');
   expect(warnings.filter((warning) => /restored text files/.test(warning))).toHaveLength(1);
@@ -150,7 +145,6 @@ it('a pass that fails is a warning, and the restore goes on', async () => {
 }, 240_000);
 
 it('beside what is here, a restore that cannot list what was here reads no text file, and says so', async () => {
-  jest.mocked(backupPredatesOtherTextPass).mockReturnValue(true);
   jest.mocked(closeHeldTextByFrontmatter).mockClear();
   // As the store's own text file was before: open, though it says otherwise, by the rule of today.
   db().prepare('UPDATE doc_mount_file_links SET allowCharacterRead = 1, allowCharacterWrite = 1, allowEmbed = 1 WHERE mountPointId = ? AND relativePath = ?')

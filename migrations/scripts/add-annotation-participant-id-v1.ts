@@ -27,6 +27,7 @@ import { reportProgress } from '../lib/progress';
 import { addColumnIfMissing, getSQLiteDatabase, isSQLiteBackend, sqliteTableExists } from '../lib/database-utils';
 import { indexStatement, judgeTable, rebuildTable, type FrozenTable } from '../lib/table-rebuild';
 import { soleWriterSeats, type AnnotationToSeat } from '../lib/annotation-seats';
+import { seatAnnotations } from '../lib/row-repairs/annotation-seats';
 
 const MIGRATION_ID = 'add-annotation-participant-id-v1';
 const LOG_CONTEXT = `migration.${MIGRATION_ID}`;
@@ -97,6 +98,7 @@ export const addAnnotationParticipantIdMigration: Migration = {
   id: MIGRATION_ID,
   description: 'Record the seat that wrote each conversation annotation, and key annotations by it',
   introducedInVersion: '5.0.3',
+  carriedRows: { repair: seatAnnotations },
   dependsOn: ['sqlite-initial-schema-v1', 'create-conversation-tables-v1'],
   // Safe as resumable: each step can be repeated, and the last is one transaction.
   resumable: true,

@@ -22,6 +22,7 @@ import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
 import { reportProgress } from '../lib/progress';
 import { hasMissingFolderRefs, repairMissingFolderRefs } from '../lib/missing-folder-refs';
+import { refileMissingFolders } from '../lib/row-repairs/missing-folders';
 import { openMountIndexDb } from './repair-doc-mount-file-link-folderids';
 
 const MIGRATION_ID = 'repair-doc-mount-missing-folder-refs-v1';
@@ -31,6 +32,7 @@ export const repairDocMountMissingFolderRefsMigration: Migration = {
   id: MIGRATION_ID,
   description: 'Re-file document-store links and folders whose folder row no longer exists, by their own path',
   introducedInVersion: '5.0.2',
+  carriedRows: { repair: refileMissingFolders },
   dependsOn: ['repair-doc-mount-file-link-folderids-v1'],
 
   async shouldRun(): Promise<boolean> {

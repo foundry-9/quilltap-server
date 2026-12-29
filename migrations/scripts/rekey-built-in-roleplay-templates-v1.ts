@@ -80,6 +80,11 @@ export const rekeyBuiltInRoleplayTemplatesMigration: Migration = {
   id: MIGRATION_ID,
   description: 'Give the built-in roleplay templates fixed ids and re-point everything that names them (#190)',
   introducedInVersion: '4.13.0',
+  carriedRows: {
+    noRepair:
+      'no backup and no export has ever held a built-in template, so no file can say which one an old id named; ' +
+      'what named it falls back to the default template',
+  },
   dependsOn: ['sqlite-initial-schema-v1', 'add-roleplay-template-unmarked-fields-v1'],
 
   async shouldRun(): Promise<boolean> {

@@ -48,16 +48,15 @@ import {
   sqliteTableExists,
   sqliteColumnExists,
 } from '../lib/database-utils';
+import { rezoneMemoryDates, rezonedValue } from '../lib/row-repairs/memory-dates';
 import {
   getMemoryTimeZone,
   isValidTimeZone,
-  zonedDayBoundsIso,
 } from '@/lib/memory/time/calendar';
 
 const MIGRATION_ID = 'rezone-legacy-memory-occurred-at-v1';
 const LOG_CONTEXT = `migration.${MIGRATION_ID}`;
 const BATCH_SIZE = 500;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface OccurredAtRow {
   id: string;
@@ -76,20 +75,12 @@ function resolveInstanceTimeZone(db: ReturnType<typeof getSQLiteDatabase>): stri
   return getMemoryTimeZone(configured);
 }
 
-/** Local midnight of `occurredAt`'s UTC date, or null when it is not a UTC midnight. */
-function rezonedValue(occurredAt: string, timeZone: string): string | null {
-  const ms = Date.parse(occurredAt);
-  if (!Number.isFinite(ms) || ms % DAY_MS !== 0) return null;
-  const date = new Date(ms).toISOString().slice(0, 10);
-  const local = zonedDayBoundsIso(date, timeZone)?.from ?? null;
-  return local && local !== occurredAt ? local : null;
-}
-
 export const rezoneLegacyMemoryOccurredAtMigration: Migration = {
   id: MIGRATION_ID,
   description:
     'Re-stamp legacy UTC-midnight memories.occurredAt values at local midnight of the same date on the instance memory calendar',
   introducedInVersion: '4.10.0',
+  carriedRows: { repair: rezoneMemoryDates },
   dependsOn: ['add-episodic-memory-fields-v1'],
 
   async shouldRun(): Promise<boolean> {

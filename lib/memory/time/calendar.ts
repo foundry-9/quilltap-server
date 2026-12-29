@@ -57,7 +57,15 @@ function systemTimeZone(): string {
  */
 export function getMemoryTimeZone(instanceTimeZone?: string | null): string {
   if (isValidTimeZone(instanceTimeZone)) return instanceTimeZone
-  if (isValidTimeZone(cachedInstanceTimeZone)) return cachedInstanceTimeZone
+  return memoryTimeZoneFor(cachedInstanceTimeZone)
+}
+
+/**
+ * The memory timezone of an instance whose setting is `setting`, whatever this
+ * instance's own is: a restore asks before the settings it brings are in place.
+ */
+export function memoryTimeZoneFor(setting: string | null | undefined): string {
+  if (isValidTimeZone(setting)) return setting
   const env = process.env.QUILLTAP_TIMEZONE
   if (isValidTimeZone(env)) return env
   return systemTimeZone()

@@ -24,6 +24,7 @@ import { logger } from '../lib/logger';
 import { reportProgress } from '../lib/progress';
 import { addMigrationWarning } from '../lib/warnings';
 import { canReadOtherText, closeHeldTextByFrontmatter } from '../lib/held-markdown-policy';
+import { closeOtherTextFiles } from '../lib/row-repairs/closed-files';
 import { openMountIndexDb } from './repair-doc-mount-file-link-folderids';
 
 const MIGRATION_ID = 'close-other-text-by-frontmatter-v1';
@@ -33,6 +34,7 @@ export const closeOtherTextByFrontmatterMigration: Migration = {
   id: MIGRATION_ID,
   description: 'Close to characters the text files, other than Markdown, whose own frontmatter says character_read or character_write: false',
   introducedInVersion: '5.0.6',
+  carriedRows: { repair: closeOtherTextFiles },
   dependsOn: ['add-doc-mount-file-policy-flags-v1', 'add-doc-mount-link-groups-v1', 'close-held-markdown-by-frontmatter-v1'],
 
   async shouldRun(): Promise<boolean> {

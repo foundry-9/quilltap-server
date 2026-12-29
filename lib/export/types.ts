@@ -155,6 +155,13 @@ export interface QuilltapExportManifest {
   createdAt: string;
   /** Application version at export time */
   appVersion: string;
+  /**
+   * The ids of the repairs of older rows this instance has recorded (5.1 on;
+   * `lib/backup/row-repairs.ts`). An import runs the ones that are not here.
+   * Absent from an older file, and when they could not be read: it
+   * then goes by `appVersion`.
+   */
+  rowRepairs?: string[];
   /** Export configuration settings */
   settings: QuilltapExportSettings;
   /**

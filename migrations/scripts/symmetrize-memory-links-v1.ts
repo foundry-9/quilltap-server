@@ -30,6 +30,9 @@ import {
   sqliteTableExists,
   sqliteColumnExists,
 } from '../lib/database-utils';
+import { missingReverseLinks, symmetrizeMemoryLinks } from '../lib/row-repairs/memory-links';
+
+export { missingReverseLinks };
 
 const MIGRATION_ID = 'symmetrize-memory-links-v1';
 const LOG_CONTEXT = `migration.${MIGRATION_ID}`;
@@ -51,31 +54,11 @@ function parseIds(raw: string | null): string[] {
   }
 }
 
-/**
- * For each row, the ids it must gain so every same-holder link it is named in
- * is two-way. Pure (exported for tests). Order of the additions follows the
- * order the naming rows were given.
- */
-export function missingReverseLinks(rows: ReadonlyArray<{ id: string; characterId: string; links: readonly string[] }>): Map<string, string[]> {
-  const byId = new Map(rows.map((r) => [r.id, { characterId: r.characterId, links: new Set(r.links) }]));
-  const additions = new Map<string, string[]>();
-  for (const row of rows) {
-    for (const target of row.links) {
-      if (target === row.id) continue;
-      const other = byId.get(target);
-      if (!other || other.characterId !== row.characterId || other.links.has(row.id)) continue;
-      const list = additions.get(target) ?? [];
-      if (!list.includes(row.id)) list.push(row.id);
-      additions.set(target, list);
-    }
-  }
-  return additions;
-}
-
 export const symmetrizeMemoryLinksMigration: Migration = {
   id: MIGRATION_ID,
   description: "Add the missing other side of one-way links between a holder's memories",
   introducedInVersion: '4.13.0',
+  carriedRows: { repair: symmetrizeMemoryLinks },
 
   async shouldRun(): Promise<boolean> {
     if (!isSQLiteBackend()) return false;

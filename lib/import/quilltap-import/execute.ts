@@ -58,6 +58,7 @@ import {
 import { assertExportManifest } from './manifest';
 import { reconcileRelationships } from './reconcile';
 import { queueImportedChatRenders } from '../queue-chat-renders';
+import { repairFileRows } from '@/lib/backup/row-repairs';
 import { applyImportSelection } from './selection';
 import { enqueueEmbeddingGenerate } from '@/lib/background-jobs/queue-service';
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service';
@@ -506,8 +507,13 @@ async function executeImportStrict(
     groups: 0,
   };
 
+  // An import runs no migrations: what an older version left wrong in the
+  // file's rows is put right in a copy of them. The whole file is read for it,
+  // since a row that was not chosen can still say what is right for one that was.
+  const repaired = await repairFileRows(getExportData(exportData), exportData.manifest, { warnings });
+
   // Only what the preview's selection chose goes any further (#267).
-  const data = applyImportSelection(getExportData(exportData), options.selectedIds);
+  const data = applyImportSelection(repaired, options.selectedIds);
 
   try {
     await preflightPreserveIds(data, options, repos, globalRepos, warnings, idMaps);

@@ -228,6 +228,8 @@ describe('restoring connection profiles: the legacy-field seeding', () => {
   it('keeps a column the archive carries', async () => {
     const creates = wireRepos()
     primeArchive({
+      // Before 4.16 a stored prefill is the old default, and is cleared (`lib/backup/row-repairs.ts`).
+      manifest: { backupFormat: 5, appVersion: '4.16.0' },
       connectionProfiles: [archived('11111111-1111-4111-8111-111111111111', 'Daguerre', { supportsImageUpload: false, multiCharacterPrefill: true })],
     })
 

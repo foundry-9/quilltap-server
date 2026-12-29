@@ -60,6 +60,7 @@ migrations/
 │   ├── about-character-gate.ts  # When the align-about-character-id repairs may still run
 │   ├── retired-columns.ts       # columnRetiredBy() / tableRetiredBy(): an add or create migration stands down once its target is dropped
 │   ├── paged-rows.ts            # forEachPageByRowid(): read a table a page at a time instead of in one .all()
+│   ├── row-repairs/             # What a restore or an import runs on a file from before a migration (carriedRows)
 │   ├── table-rebuild.ts         # judgeTable() / rebuildTable(): bring a table to a frozen statement, one transaction per table
 │   ├── legacy-project-files.ts  # Shared by the two legacy project-directory imports: the pre-split gate, exact UTF-8 decoding, archiving what was imported
 │   ├── secrets.ts               # Encryption utilities
@@ -163,7 +164,17 @@ export const migrations: Migration[] = [
 ];
 ```
 
-3. **If it changes the schema, regenerate the snapshot** new instances are created from: `npm run build:schema-bootstrap` (see [New instances](#new-instances-the-bootstrap)). Run `npm run build:cli-migrations` as well.
+3. **If it changes rows that a backup carries, declare `carriedRows`.** A restore and a `.qtap` import run no migrations, so a file from before the migration brings its rows in unchanged. Say what such a file needs:
+
+```typescript
+  carriedRows: { repair: myRowRepair },
+  // or, when an older file is right as it is:
+  carriedRows: { noRepair: 'the column is worked out again when the row is created' },
+```
+
+   The repair is a `RowRepair` in `migrations/lib/row-repairs/`, added to its `index.ts` in the order of the migrations. `carried-rows-declared.test.ts` fails without an answer. The rules are in [data-and-jobs.md](../docs/developer/rules/data-and-jobs.md#writing-migrations).
+
+4. **If it changes the schema, regenerate the snapshot** new instances are created from: `npm run build:schema-bootstrap` (see [New instances](#new-instances-the-bootstrap)). Run `npm run build:cli-migrations` as well.
 
 ## Migration Dependencies
 

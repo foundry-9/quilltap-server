@@ -29,6 +29,7 @@ import {
   sqliteTableExists,
   getSQLiteTableColumns,
 } from '../lib/database-utils';
+import { resetDefaultPrefill } from '../lib/row-repairs/default-prefill';
 
 const MIGRATION_ID = 'reset-default-multi-character-prefill-v1';
 
@@ -37,6 +38,7 @@ export const resetDefaultMultiCharacterPrefillMigration: Migration = {
   description:
     'Clear the multi-character [Name] prefill that older profiles stored from the retired on-by-default rule, so they follow the new default (off)',
   introducedInVersion: '4.16.0',
+  carriedRows: { repair: resetDefaultPrefill },
   dependsOn: [
     'add-profile-multi-character-prefill-field-v1',
     'retire-prefill-on-thinking-profiles-v1',

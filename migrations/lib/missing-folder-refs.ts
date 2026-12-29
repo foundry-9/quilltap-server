@@ -6,8 +6,8 @@
  * such a row its folder from its own path, making the folder when there is none.
  *
  * Two callers: the migration `repair-doc-mount-missing-folder-refs-v1`, for the
- * rows an instance already has, and a backup restore, which writes rows as the
- * backup held them and runs no migrations (#1118).
+ * rows an instance already has, and the repair a backup restore runs over the
+ * rows it wrote (`migrations/lib/row-repairs/missing-folders.ts`, #1118).
  *
  * It works on a mount-index handle the caller holds, and logs nothing itself: a
  * migration must not load the app's logger, and a restore has its own.
@@ -113,6 +113,8 @@ export interface FolderRefRepairOptions {
    * made here is new, and takes the current time either way.
    */
   stampUpdatedAt: boolean;
+  /** The rows to repair; all of them when it is left out. A restore names the ones it wrote. */
+  inScope?: (kind: 'folders' | 'links', id: string) => boolean;
   /** Told of each row that could not be filed and was left as it was. */
   onSkipped?: (kind: 'folders' | 'links', id: string, error: unknown) => void;
   onProgress?: (done: number, total: number, kind: 'folders' | 'links') => void;
@@ -121,7 +123,7 @@ export interface FolderRefRepairOptions {
 /** Repair every row in `db` that names a missing folder, in one transaction. */
 export function repairMissingFolderRefs(
   db: DatabaseType,
-  { stampUpdatedAt, onSkipped, onProgress }: FolderRefRepairOptions,
+  { stampUpdatedAt, inScope, onSkipped, onProgress }: FolderRefRepairOptions,
 ): { folders: number; links: number; skipped: number } {
   const find = db.prepare(FOLDER_FIND_SQL);
   const insert = db.prepare(FOLDER_INSERT_SQL);
@@ -129,7 +131,8 @@ export function repairMissingFolderRefs(
   const stamp = stampUpdatedAt ? now : null;
   const counts = { folders: 0, links: 0, skipped: 0 };
 
-  const refile = (rows: MisfiledRow[], updateSql: string, kind: 'folders' | 'links'): void => {
+  const refile = (misfiled: MisfiledRow[], updateSql: string, kind: 'folders' | 'links'): void => {
+    const rows = inScope ? misfiled.filter((row) => inScope(kind, row.id)) : misfiled;
     const update = db.prepare(updateSql);
     rows.forEach((row, index) => {
       try {
