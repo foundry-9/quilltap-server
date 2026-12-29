@@ -88,6 +88,23 @@ export interface ImageGenerationFailure {
   profilesTried: number
 }
 
+/** What a model is told of the pictures of its call that were lost. */
+export function lostPicturesNote(failed: number): string {
+  return `${failed} more picture${failed === 1 ? '' : 's'} came back empty or could not be saved.`
+}
+
+/** A `generate_image` call's result as the model reads it: how many pictures, and how many were lost. */
+export function generatedPicturesText(stored: number, failed: number): string {
+  return `Generated ${stored} image(s)${failed > 0 ? `. ${lostPicturesNote(failed)}` : ''}`
+}
+
+/** What a person is told of the pictures that were lost beside the ones on show. */
+export function lostPicturesNotice(failed: number): string {
+  return failed === 1
+    ? 'One further picture was lost on the way from the easel: it arrived blank, or could not be put away.'
+    : `${failed} further pictures were lost on the way from the easel: they arrived blank, or could not be put away.`
+}
+
 /** The plain sentence for each kind of failure. */
 export const IMAGE_FAILURE_SUMMARIES: Readonly<Record<ImageFailureKind, string>> = Object.freeze({
   timeout: 'The provider did not answer in time.',

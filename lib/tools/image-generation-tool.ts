@@ -102,13 +102,18 @@ export interface GeneratedImageResult {
 export interface ImageGenerationToolOutput {
   success: boolean;
   images?: GeneratedImageResult[];
+  /**
+   * On success: how many of the call's pictures are not in `images`, because
+   * they came back empty or could not be stored (`storeEachPicture`).
+   */
+  failed?: number;
   /** On failure: what the model is told went wrong (a code, or a short phrase for the early refusals). */
   error?: string;
   message?: string;
   /**
    * On failure: a stable machine code (`PROFILE_NOT_FOUND`, `NO_API_KEY`,
-   * `INVALID_INPUT`, `UNKNOWN_PROVIDER`, an `ImageGenerationError`'s code,
-   * `UNKNOWN_ERROR`). The HTTP routes answer it as the error body's `code`.
+   * `INVALID_INPUT`, `UNKNOWN_PROVIDER`, an `ImageGenerationError`'s code
+   * (`NO_PICTURES` when the provider answered with none), `UNKNOWN_ERROR`). The HTTP routes answer it as the error body's `code`.
    */
   code?: string;
   provider?: string;

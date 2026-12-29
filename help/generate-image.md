@@ -64,6 +64,7 @@ Every click of **Generate Image** or **Generate Again** adds an entry to **Attem
 - any settings you changed for it, and the prompt you wrote
 - while it runs, what it is doing and for how long: **Checking the profile**, **Reading the scene**, **Expanding placeholders**, **Crafting the prompt**, **Waiting on the provider** or **Saving the pictures**
 - when it succeeds, the pictures, how long it took, and **The prompt as sent** when Quilltap rewrote your prompt (for example to expand a placeholder)
+- when some of the pictures could not be kept, how many were lost
 - when it fails, the step it failed at, what went wrong in plain words, the service's own message, and how long it ran
 
 If the Concierge sent the picture to a different profile after the first one refused it, the entry says which profile painted it. Click a picture to see it full size. The download button in a picture's corner saves it to your computer.
@@ -82,6 +83,8 @@ Pictures you do not tick are not attached and not filed with the chat, but they 
 
 The failed attempt in **Attempts** says what happened. Common cases:
 
+- **Fewer pictures than you asked for.** When you ask for several, one can come back empty from the image service, or fail to save. Quilltap keeps the others and tells you how many were lost. The service may still charge for the lost ones. Run it again if you want more. The **Generate with AI** window for avatars and galleries does the same. With some services, one unusable picture still makes the whole request fail, or is left out without being counted.
+- **The provider answered with no pictures.** The service replied, but every picture was empty or there were none. Try again, or try another profile.
 - **The provider did not answer in time.** The service or your network was too slow. Try again, or try another profile.
 - **The provider could not be reached.** The connection failed before the service answered, usually a network problem.
 - **The provider declined the picture on moderation grounds.** The service refused the content. The Concierge keeps his own record of the refusal. See [The Concierge](the-concierge.md).

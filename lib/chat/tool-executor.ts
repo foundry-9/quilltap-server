@@ -159,6 +159,8 @@ export interface ToolResult {
     expandedPrompt?: string;
     /** For image generation, the Concierge's call sheet when a provider refused on the way */
     routeTrail?: RouteAttempt[];
+    /** For image generation, how many of the call's pictures came back empty or could not be stored */
+    failedPictures?: number;
   };
 }
 
@@ -550,6 +552,7 @@ async function runToolCall(
           model: result.model,
           expandedPrompt: result.expandedPrompt,
           routeTrail: result.routeTrail,
+          failedPictures: result.failed,
         },
       };
     }

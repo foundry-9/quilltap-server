@@ -32,6 +32,8 @@ export interface GeneratedImageFile {
 export interface GenerateImageResponse {
   success?: boolean
   data?: GeneratedImageFile[]
+  /** How many more came back empty or could not be stored. */
+  failed?: number
   /** The prompt actually sent: after `{{placeholder}}` expansion, or crafted from the scene. */
   expandedPrompt?: string
   metadata?: {

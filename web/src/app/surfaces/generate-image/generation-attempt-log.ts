@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, input, output, signal } from '@angular/core';
 
-import { IMAGE_GENERATION_STAGE_LABELS } from '@/lib/image-gen/generation-record';
+import { IMAGE_GENERATION_STAGE_LABELS, lostPicturesNotice } from '@/lib/image-gen/generation-record';
 import { formatDuration, optionText, type GenerationAttempt } from '@/lib/ui/image-generation/attempts';
 import type { GeneratedImageFile } from '@/lib/ui/image-generation/requests';
 
@@ -96,6 +96,10 @@ import { Spinner } from '../../ui/spinner';
       </div>
     }
 
+    @if (entry.failed) {
+      <p class="qt-text-small qt-text-warning" role="status">{{ lostNotice(entry.failed) }}</p>
+    }
+
     @if (entry.images?.length) {
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
         @for (image of entry.images; track image.id) {
@@ -146,6 +150,7 @@ export class GenerationAttemptEntry {
 
   protected readonly running = computed(() => this.attempt().status === 'running');
   protected readonly duration = formatDuration;
+  protected readonly lostNotice = lostPicturesNotice;
   private readonly now = signal(Date.now());
 
   protected readonly askedOf = computed(() => {

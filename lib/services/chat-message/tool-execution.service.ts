@@ -5,6 +5,7 @@
  * including processing results and saving tool messages.
  */
 
+import { generatedPicturesText } from '@/lib/image-gen/generation-record'
 import { isResearchKitResult } from '@/lib/research/result'
 import { newWardrobeTurnContainers } from '@/lib/wardrobe/turn-containers'
 import { createServiceLogger } from '@/lib/logging/create-logger'
@@ -239,7 +240,7 @@ export async function processToolCalls(
     if (!toolResult.success) {
       resultText = `Error: ${toolResult.error || 'Unknown error'}${toolResult.message ? ` - ${toolResult.message}` : ''}`
     } else if (toolResult.toolName === 'generate_image') {
-      resultText = `Generated ${(toolResult.result as unknown[])?.length || 1} image(s)`
+      resultText = generatedPicturesText((toolResult.result as unknown[])?.length || 1, toolResult.metadata?.failedPictures ?? 0)
     } else if (toolResult.toolName === 'show_image') {
       resultText = `Attached ${(toolResult.result as unknown[])?.length || 1} kept image(s)`
     } else if (isResearchKitResult(toolResult.result)) {

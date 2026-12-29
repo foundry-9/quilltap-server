@@ -1,6 +1,6 @@
 # Refactor 5.1 — The API layer: thin routes over shared operations
 
-**Status:** In progress. S5.P2 has landed (§9). Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S5 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)). The request wrapper parses the body from the contract, one place turns errors into answers, a save says what it was made from, a create can be repeated safely, and a route handler holds parse, call and answer and nothing else.
+**Status:** In progress. S5.P2 and S5.P5 have landed (§9). Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S5 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)). The request wrapper parses the body from the contract, one place turns errors into answers, a save says what it was made from, a create can be repeated safely, and a route handler holds parse, call and answer and nothing else.
 
 Line numbers drift. Every site below is named by file and symbol. `R/` stands for `server/routes/v1/`.
 
@@ -111,7 +111,7 @@ A fact that limits several items: SQLite calls are synchronous here. Two request
 | L091 | low | A provider failure in document semantic search is a general server error, not an embedding failure | `lib/embedding/embedding-service.ts` `generateEmbedding` | traced | S5.P3 |
 | L092 | low | Favorite, control and Carina switches on an archived character give a server error | `R/characters/[id]/handlers/post.ts` `favorite`, `toggle-controlled-by`, `toggle-carina` | traced | S5.P3 |
 | L093 | low | The Console can open without the reply that finished while its page loaded | `R/brahma-console/[id]/route.ts` `handleGet`; `R/brahma-console/[id]/messages/route.ts` `handleGetMessages` | traced; only while the realtime socket cannot connect | S5.P7 |
-| L094 | low | One empty picture in a batch reports the whole paid batch as failed | `R/images/route.ts` `handleGenerateImage`; `lib/tools/handlers/image-generation-handler.ts` | traced | S5.P5 |
+| L094 (#1308) | low | One empty picture in a batch reports the whole paid batch as failed | `R/images/route.ts` `handleGenerateImage`; `lib/tools/handlers/image-generation-handler.ts` | traced | S5.P5 |
 | L095 (#1222) | low | Running an import skips the format check that its preview makes | `lib/system-tools/import.ts` `handleImportExecute` | traced | S5.P2 |
 
 ### Further candidates, unverified
@@ -718,3 +718,27 @@ Beyond the plan, in the same class:
 - A chat PUT that sends no field of the row no longer writes the row.
 
 Left: the removal on the chat PUT is still a second write after the fields, so a seat that leaves in between can refuse it after they are saved. The repository checks again. S7 moves the removal to its own operation.
+
+### S5.P5 — 2026-12-28
+
+L094 was reproduced, in the route and in the tool, and is fixed. Nothing was struck.
+
+Landed as planned: `storeEachPicture` (`lib/image-gen/store-each.ts`) answers `stored` and `failed`; the images route answers a 201 with `failed`, or a 502 when nothing could be stored; the `generate_image` tool tells the character how many were lost; the dialog shows it.
+
+Departures:
+
+- `storeEachPicture` also answers `reason`, what to say when nothing was stored.
+- When nothing was stored because the store refuses (Lantern Backgrounds is in a folder), the route keeps its 409 with the store's reason. Every other failure to store is the 502; it was a plain 500.
+- An answer with no pictures at all is a failure too (`NoPicturesError`; code `NO_PICTURES` from the tool). It was a 201 with an empty list, and a character was told "Generated 1 image(s)".
+
+The same rule at the other ways in: `POST /api/v1/image-profiles/[id]?action=generate` answers `failed` and the **Attempts** list shows it; `retry-image-uncensored` answers it and says it on the new row; Run Tool saves `{ images, note }` for a batch that was stored in part. The count travels as `ToolResult.metadata.failedPictures`, which S12.P34 replaces with `done-but`.
+
+Gate: `store-each.test.ts` fails on a `Promise.all` over an answer's pictures under `lib/` or `server/`, and on a file that writes to the Lantern's `tool` folder without the door.
+
+Left: the provider plugins, whose answer reaches `storeEachPicture` only after they have read it. This row carries no plugin change.
+
+- An empty entry fails the whole answer: NanoGPT and Z.AI throw when an entry has neither data nor a link; OpenRouter (`extractImageFromUrl`) takes an empty data URI for a link, and `downloadImage` refuses it.
+- One failed download fails the whole answer: Grok, NanoGPT, OpenAI, OpenRouter and Z.AI.
+- An entry is dropped without a count, so `failed` is too low: OpenRouter (`parseImageResponse`) skips an entry with no URL or with empty inline data, and Google's Imagen path filters out predictions with no bytes (Google has shut those models down).
+
+The follow-up: a plugin that drops an entry, or throws for one, hands over an entry with empty data instead, so that `storeEachPicture` counts it. When every entry is empty, a plugin that reads that as a refusal (OpenRouter, Imagen) must still throw it.

@@ -296,3 +296,20 @@ describe('the Generate Image dialog\'s session (#592–#595)', () => {
     expect(replay[replay.length - 1].kind).toBe('error')
   })
 })
+
+describe('the generate action answers how many pictures of a batch were lost (L094)', () => {
+  it.each([[2, 2], [0, 0], [undefined, 0]])('the tool\'s count %j is answered as %j', async (failed, answered) => {
+    jest.mocked(executeImageGenerationTool).mockResolvedValue({
+      success: true,
+      images: [{ id: 'img-1', url: '/x' }] as never,
+      ...(failed === undefined ? {} : { failed }),
+      provider: 'OPENAI',
+      model: 'img-a',
+    })
+
+    const response = await generate({ prompt: 'a lighthouse', count: 3 })
+
+    expect(response.status).toBe(201)
+    expect((await response.json()).failed).toBe(answered)
+  })
+})

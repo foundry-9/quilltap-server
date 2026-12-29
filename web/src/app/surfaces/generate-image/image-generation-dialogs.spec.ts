@@ -95,6 +95,25 @@ describe('ImageGenerationDialogs', () => {
     expect(made).toEqual([['img-1']]);
   });
 
+  it('shows the pictures that arrived and says how many were lost (L094)', async () => {
+    const { made } = await open(undefined, { [GENERATE]: { ...MADE, failed: 1 } });
+    type('x');
+    await until(() => expect(button('Generate').disabled).toBe(false));
+    button('Generate').click();
+    await until(() => expect(dialog()!.querySelector('[role="status"]')?.textContent?.trim()).toBe(
+      'One further picture was lost on the way from the easel: it arrived blank, or could not be put away.',
+    ));
+    expect(dialog()!.querySelectorAll('img')).toHaveLength(2);
+    button('Done').click();
+    await until(() => expect(made).toEqual([['img-1']]));
+  });
+
+  it('says nothing of lost pictures when none was', async () => {
+    const { asked } = await open(undefined, { [GENERATE]: { ...MADE, failed: 0 } });
+    await generate(asked);
+    expect(dialog()!.querySelector('[role="status"]')).toBeNull();
+  });
+
   it('answers null when it is cancelled, and opens afresh', async () => {
     const { service, made } = await open();
     type('half a thought');

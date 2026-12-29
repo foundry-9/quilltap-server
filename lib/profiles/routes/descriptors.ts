@@ -815,6 +815,7 @@ async function handleGenerate(req: Request, { user, repos }: RequestContext, id:
   logger.info(`${IMAGE_LOG} Image generation complete`, {
     profileId: id,
     imageCount: result.images?.length || 0,
+    failedCount: result.failed ?? 0,
     durationMs: result.durationMs,
   });
   progress.finish();
@@ -822,6 +823,7 @@ async function handleGenerate(req: Request, { user, repos }: RequestContext, id:
   return successResponse({
     success: true,
     data: result.images,
+    failed: result.failed ?? 0,
     expandedPrompt: result.expandedPrompt,
     metadata: {
       originalPrompt: validated.prompt,

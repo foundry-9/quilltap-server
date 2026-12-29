@@ -123,6 +123,31 @@ describe('handleRunTool', () => {
     });
   });
 
+  describe('a generate_image batch that was saved only in part (L094)', () => {
+    const images = [{ id: 'link-1' }, { id: 'link-2' }];
+
+    async function savedResult(failedPictures: number | undefined) {
+      mockExecuteToolCallWithContext.mockResolvedValue({
+        toolName: 'generate_image',
+        success: true,
+        result: images,
+        metadata: { failedPictures },
+      });
+      const ctx = createMockContext();
+      await handleRunTool(createRequest({ toolName: 'generate_image', arguments: { prompt: 'a kite', count: 3 } }), 'chat-123', ctx);
+      const [, row] = (ctx.repos.chats.addMessage as unknown as jest.Mock).mock.calls[0] as [string, { content: string }];
+      return JSON.parse(row.content).result;
+    }
+
+    it('keeps the pictures and says how many were lost', async () => {
+      expect(await savedResult(1)).toEqual({ images, note: '1 more picture came back empty or could not be saved.' });
+    });
+
+    it('is the plain list when none was lost', async () => {
+      expect(await savedResult(0)).toEqual(images);
+    });
+  });
+
   describe('blacklisted tools', () => {
     it('rejects submit_final_response tool', async () => {
       const req = createRequest({ toolName: 'submit_final_response' });

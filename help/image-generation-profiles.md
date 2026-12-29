@@ -238,7 +238,7 @@ On the new-chat form, the same choice is **Image Generation Profile (Optional)**
 
 ### Asking for a picture
 
-Ask a character for a picture in the chat, for example "Generate a portrait of a fantasy character with purple hair." The character calls the image tool (`generate_image`), the picture appears in the chat, and it is saved in the chat's history and gallery. You can ask the character to change it or make variations.
+Ask a character for a picture in the chat, for example "Generate a portrait of a fantasy character with purple hair." The character calls the image tool (`generate_image`), the picture appears in the chat, and it is saved in the chat's history and gallery. You can ask the character to change it or make variations. If the character asks for several pictures and some come back empty or cannot be saved, the others are usually kept and the character is told how many were lost. With some services, one unusable picture still makes the whole request fail, or is left out without being counted.
 
 Two other ways to make pictures, both described in [Generate Image](generate-image.md):
 

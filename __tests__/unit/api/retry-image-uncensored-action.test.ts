@@ -163,6 +163,20 @@ it('redraws on the understudy and posts a new TOOL message beside the original, 
   expect(repos.chats.setConciergeMode).not.toHaveBeenCalled()
 })
 
+it('says on the new row, and in the answer, how many pictures of the redraw were lost (L094)', async () => {
+  mockGate.mockResolvedValue({ ok: true, understudy: UNDERSTUDY as never })
+  mockGenerate.mockResolvedValue({
+    success: true,
+    images: [{ id: 'img-9', url: '/f/img-9', filename: 'x.webp', filepath: 'files/x.webp' }],
+    failed: 2,
+  } as never)
+
+  const res = await handleRetryImageUncensored(request({ toolMessageId: 'tool-1' }), 'chat-1', CHAT, ctx())
+
+  expect(mockSave.mock.calls[0][2][0].content).toBe('Generated 1 image(s). 2 more pictures came back empty or could not be saved.')
+  expect((await res.json()).failed).toBe(2)
+})
+
 it('keeps every painter on the refused picture\'s trail off the understudy should the forced one refuse too (#680)', async () => {
   mockGate.mockResolvedValue({ ok: true, understudy: UNDERSTUDY as never })
   mockGenerate.mockResolvedValue({ success: false, code: 'PROVIDER_ERROR', message: 'refused' } as never)

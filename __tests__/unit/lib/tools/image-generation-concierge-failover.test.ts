@@ -281,3 +281,63 @@ describe('generate_image — the bikini case', () => {
     expect(result.message).toBe('Failed to save generated image: The document store "Lantern Backgrounds" is in a folder.')
   })
 })
+
+describe('generate_image — a batch that comes back or saves only in part (L094)', () => {
+  const good = { b64Json: Buffer.from('png').toString('base64'), mimeType: 'image/png' }
+  const stored = (linkId: string) => ({
+    storageKey: `mount-blob:lantern:${linkId}`, storedMimeType: 'image/webp', sizeBytes: 4, linkId,
+  }) as never
+  const draw = () => executeImageGenerationTool(
+    { prompt: 'a lighthouse at dusk', count: 3 },
+    { userId: USER, profileId: HOUSE.id, chatId: CHAT },
+  )
+
+  function wireAnswer(images: unknown[]) {
+    const { kestrel } = wire('on-duty', 'unmoderated')
+    kestrel.generateImage.mockResolvedValueOnce({ images } as never)
+  }
+
+  it('keeps the two good pictures of three, posts a notice for each, and counts the empty one', async () => {
+    wireAnswer([good, { data: '', mimeType: 'image/png' }, good])
+    jest.mocked(writeLanternBackgroundToMountStore)
+      .mockResolvedValueOnce(stored('link-1'))
+      .mockResolvedValueOnce(stored('link-3'))
+
+    const result = await draw()
+
+    expect(result).toMatchObject({ success: true, failed: 1 })
+    expect(result.images?.map(image => image.id)).toEqual(['link-1', 'link-3'])
+    expect(result.message).toContain('Successfully generated 2 image(s)')
+    expect(result.message).toContain('1 more picture came back empty or could not be saved.')
+    expect(postLanternImageNotification).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the picture that was stored when the store fails for another', async () => {
+    wireAnswer([good, good])
+    jest.mocked(writeLanternBackgroundToMountStore)
+      .mockRejectedValueOnce(new Error('disk I/O error'))
+      .mockResolvedValueOnce(stored('link-2'))
+
+    const result = await draw()
+
+    expect(result).toMatchObject({ success: true, failed: 1 })
+    expect(result.images?.map(image => image.id)).toEqual(['link-2'])
+  })
+
+  it.each([
+    ['every picture is empty', [{ data: '' }, { data: '' }]],
+    ['there are no pictures', []],
+  ])('fails, saying so, when %s', async (_what, images) => {
+    wireAnswer(images)
+
+    const result = await draw()
+
+    expect(result).toMatchObject({
+      success: false,
+      code: 'NO_PICTURES',
+      message: 'The provider answered with no pictures.',
+      failure: { kind: 'provider-error' },
+    })
+    expect(writeLanternBackgroundToMountStore).not.toHaveBeenCalled()
+  })
+})

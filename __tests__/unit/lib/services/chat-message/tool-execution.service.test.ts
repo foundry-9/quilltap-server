@@ -626,6 +626,25 @@ describe('tool-execution.service', () => {
       expect(JSON.parse(out.toolMessages[0].content)).toEqual({ formattedText: 'x', value: 3 })
     })
 
+    it.each([
+      [{ failedPictures: 1 }, 'Generated 2 image(s). 1 more picture came back empty or could not be saved.'],
+      [{ failedPictures: 3 }, 'Generated 2 image(s). 3 more pictures came back empty or could not be saved.'],
+      [{ failedPictures: 0 }, 'Generated 2 image(s)'],
+      [undefined, 'Generated 2 image(s)'],
+    ])('says how many pictures of a generate_image batch were lost: %j (L094)', async (metadata, text) => {
+      mockedExecute.mockResolvedValue({
+        toolName: 'generate_image',
+        success: true,
+        result: [{ id: 'link-1', filepath: '/f/1' }, { id: 'link-2', filepath: '/f/2' }],
+        metadata,
+      } as Awaited<ReturnType<typeof toolExecutor.executeToolCallWithContext>>)
+
+      const out = await processToolCalls([{ name: 'generate_image', arguments: {}, callId: 'c3' }], context, controller, new TextEncoder())
+
+      expect(out.toolMessages[0].content).toBe(text)
+      expect(out.toolMessages[0].imageIds).toEqual(['link-1', 'link-2'])
+    })
+
     it('refuses a call whose arguments could not be read, in its place, and runs the others (L327)', async () => {
       mockedExecute.mockClear()
       mockedExecute.mockResolvedValue({ toolName: 'state', success: true, result: { value: 3 } } as Awaited<ReturnType<typeof toolExecutor.executeToolCallWithContext>>)

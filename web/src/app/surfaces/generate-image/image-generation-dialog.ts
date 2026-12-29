@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 
 import { pickProfileId } from '@/lib/profiles/pick';
+import { lostPicturesNotice } from '@/lib/image-gen/generation-record';
 import type { ImageProfileRow } from '@/lib/query/entity-lists';
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import {
@@ -179,6 +180,10 @@ interface Picker {
             </div>
           }
 
+          @if (lost(); as notice) {
+            <div class="qt-alert-warning" role="status"><p class="qt-text-small">{{ notice }}</p></div>
+          }
+
           @if (error(); as message) {
             <div class="qt-alert-error"><p class="qt-text-small">{{ message }}</p></div>
           }
@@ -222,6 +227,8 @@ export class ImageGenerationDialog {
   protected readonly generating = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly previews = signal<PreviewImage[]>([]);
+  /** Said beside the pictures when some of them were lost. */
+  protected readonly lost = signal<string | null>(null);
   protected readonly options = signal<PictureChoiceOptions>(INITIAL_PICTURE_OPTIONS);
 
   protected readonly profilesQuery = injectImageProfiles<ImageProfileRow>();
@@ -278,6 +285,7 @@ export class ImageGenerationDialog {
     event.preventDefault();
     this.error.set(null);
     this.previews.set([]);
+    this.lost.set(null);
     if (!this.promptTyped()) {
       this.error.set('Please enter a prompt');
       return;
@@ -289,7 +297,7 @@ export class ImageGenerationDialog {
 
     this.generating.set(true);
     try {
-      const answer = await apiFetch<{ data: Parameters<typeof previewsOf>[0] }>('/api/v1/images?action=generate', {
+      const answer = await apiFetch<{ data: Parameters<typeof previewsOf>[0]; failed?: number }>('/api/v1/images?action=generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
@@ -305,6 +313,7 @@ export class ImageGenerationDialog {
         ),
       });
       this.previews.set(previewsOf(answer.data));
+      this.lost.set(answer.failed ? lostPicturesNotice(answer.failed) : null);
     } catch (error) {
       this.error.set(apiErrorMessage(error, 'Failed to generate images'));
     } finally {

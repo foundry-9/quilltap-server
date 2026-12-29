@@ -14,6 +14,7 @@ import { logger } from '@/lib/logger';
 import { badRequest, type ApiResponse } from '@/lib/api/responses';
 import { executeToolCallWithContext } from '@/lib/chat/tool-executor';
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor';
+import { lostPicturesNote } from '@/lib/image-gen/generation-record';
 import { OPERATOR_TOOL_OFFER } from '@/lib/tools/effects';
 import type { RequestContext } from '@/lib/api/middleware';
 
@@ -91,7 +92,11 @@ export async function handleRunTool(
   // Preserve structured result payloads for the chat UI.
   // Components like `ToolMessage` use rich fields (for example wardrobe action metadata)
   // to render inline summaries, so avoid flattening objects into JSON strings here.
-  const resultContent = result.result;
+  // A picture batch that was stored only in part keeps its pictures and says so.
+  const lost = result.metadata?.failedPictures ?? 0;
+  const resultContent = lost > 0
+    ? { images: result.result, note: lostPicturesNote(lost) }
+    : result.result;
 
   // Build a human-readable prompt description
   const argsEntries = Object.entries(validated.arguments);
@@ -147,7 +152,7 @@ export async function handleRunTool(
     result: {
       toolName: result.toolName,
       success: result.success,
-      result: result.result,
+      result: resultContent,
       error: result.error,
     },
   });

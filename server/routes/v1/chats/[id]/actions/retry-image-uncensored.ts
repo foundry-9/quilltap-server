@@ -29,6 +29,7 @@ import {
   resolveImageRetryUnderstudy,
 } from '@/lib/services/dangerous-content/retry-uncensored';
 import { postConciergeRefusalAnnouncement } from '@/lib/services/concierge-notifications/writer';
+import { generatedPicturesText } from '@/lib/image-gen/generation-record';
 import { resolveImageProfileForChat } from '@/lib/image-gen/profile-resolution';
 import type { RouteAttempt } from '@/lib/schemas/chat.types';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
@@ -201,10 +202,11 @@ export async function handleRetryImageUncensored(
     height: img.height,
     sha256: img.sha256,
   }));
+  const failed = result.failed ?? 0;
   const retryToolMessage: ToolMessage = {
     toolName: 'generate_image',
     success: true,
-    content: `Generated ${generatedImages.length} image(s)`,
+    content: generatedPicturesText(generatedImages.length, failed),
     arguments: stored.arguments,
     imageIds: generatedImages.map((img) => img.id),
     metadata: {
@@ -254,12 +256,14 @@ export async function handleRetryImageUncensored(
     originalToolMessageId: toolMessageId,
     toolMessageId: firstToolMessageId,
     imageCount: generatedImages.length,
+    failedCount: failed,
     announced: !!refused,
   });
 
   return successResponse({
     toolMessageId: firstToolMessageId,
     images: generatedImages,
+    failed,
     routeTrail,
   });
 }

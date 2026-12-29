@@ -31,6 +31,7 @@ import { getErrorMessage, toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { convertToWebP } from '@/lib/files/webp-conversion';
 import { makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
+import { NoPicturesError, storeEachPicture } from '@/lib/image-gen/store-each';
 import { findUncensoredImages } from '@/lib/photos/uncensored-images';
 import { generateImageWithConciergeFailover } from '@/lib/services/dangerous-content/image-failover';
 import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerous-content/provider-routing.service';
@@ -476,98 +477,102 @@ async function handleGenerateImage(request: Request, user: { id: string }, repos
     linkedToCount: linkedTo.length,
   });
 
-  // Store generated images as files
-  const saving = Promise.all(
-    imageGenResponse.images.map(async (generatedImage, index) => {
-      // Decode base64 to buffer
-      const imageData = generatedImage.data || generatedImage.b64Json;
-      if (!imageData) {
-        throw new Error('Generated image has no data');
-      }
-      const rawBuffer = Buffer.from(imageData, 'base64');
+  // Store what can be stored: the call is paid for as a whole, and one empty
+  // picture or one failed write does not cost the others.
+  const { stored: savedImages, failed, reason } = await storeEachPicture(imageGenResponse.images, async (generatedImage, index) => {
+    // Decode base64 to buffer
+    const imageData = generatedImage.data || generatedImage.b64Json;
+    if (!imageData) {
+      throw new NoPicturesError();
+    }
+    const rawBuffer = Buffer.from(imageData, 'base64');
 
-      // Get file extension from mime type
-      const providerMime = generatedImage.mimeType || 'image/png';
-      const mimeTypeParts = providerMime.split('/');
-      const ext = mimeTypeParts[1] === 'jpeg' ? 'jpg' : mimeTypeParts[1] || 'png';
-      const providerFilename = `generated_${Date.now()}_${index}.${ext}`;
+    // Get file extension from mime type
+    const providerMime = generatedImage.mimeType || 'image/png';
+    const mimeTypeParts = providerMime.split('/');
+    const ext = mimeTypeParts[1] === 'jpeg' ? 'jpg' : mimeTypeParts[1] || 'png';
+    const providerFilename = `generated_${Date.now()}_${index}.${ext}`;
 
-      // Convert to WebP for consistent storage
-      const converted = await convertToWebP(rawBuffer, providerMime, providerFilename);
-      const imageBuffer = converted.buffer;
-      const imageMimeType = converted.mimeType;
+    // Convert to WebP for consistent storage
+    const converted = await convertToWebP(rawBuffer, providerMime, providerFilename);
+    const imageBuffer = converted.buffer;
+    const imageMimeType = converted.mimeType;
 
-      // Generate unique filename and hash
-      const sha256 = sha256OfBuffer(imageBuffer);
-      const shortHash = sha256.substring(0, 8);
-      const filename = `generated_${Date.now()}_${index}_${shortHash}.webp`;
+    // Generate unique filename and hash
+    const sha256 = sha256OfBuffer(imageBuffer);
+    const shortHash = sha256.substring(0, 8);
+    const filename = `generated_${Date.now()}_${index}_${shortHash}.webp`;
 
-      const category: FileCategory = 'IMAGE';
-      const source: FileSource = 'GENERATED';
+    const category: FileCategory = 'IMAGE';
+    const source: FileSource = 'GENERATED';
 
-      // The picture goes to Lantern Backgrounds. The bridge refuses, with the
-      // reason, when the store cannot take it, and nothing leaks into the
-      // catch-all _general/ space.
-      // Inherit tags from linked entities
-      const inheritedTags = await getInheritedTags(linkedTo);
-      // The picture's record is its link's meta (the moderation verdict among
-      // it) and its subjects, written beside the link in the parent (refactor
-      // 4.17 Phase 7); no `files` row (Phase 8 part 2).
-      const pictureFields = {
-        source,
-        category,
-        linkedTo,
-        generationPrompt: prompt,
-        generationModel: profile.modelName,
-        generationRevisedPrompt: generatedImage.revisedPrompt || null,
-        // Moderated, uncensored by choice, sent to the desk, or the understudy's.
-        generationModeration: failover.moderation,
-        tags: inheritedTags,
-      };
+    // The picture goes to Lantern Backgrounds. The bridge refuses, with the
+    // reason, when the store cannot take it, and nothing leaks into the
+    // catch-all _general/ space.
+    // Inherit tags from linked entities
+    const inheritedTags = await getInheritedTags(linkedTo);
+    // The picture's record is its link's meta (the moderation verdict among
+    // it) and its subjects, written beside the link in the parent (refactor
+    // 4.17 Phase 7); no `files` row (Phase 8 part 2).
+    const pictureFields = {
+      source,
+      category,
+      linkedTo,
+      generationPrompt: prompt,
+      generationModel: profile.modelName,
+      generationRevisedPrompt: generatedImage.revisedPrompt || null,
+      // Moderated, uncensored by choice, sent to the desk, or the understudy's.
+      generationModeration: failover.moderation,
+      tags: inheritedTags,
+    };
 
-      const written = await writeLanternBackgroundToMountStore({
-        filename,
-        content: imageBuffer,
-        contentType: imageMimeType,
-        subfolder: 'tool',
-        ...linkMetaFromFileRow(pictureFields),
-      });
+    const written = await writeLanternBackgroundToMountStore({
+      filename,
+      content: imageBuffer,
+      contentType: imageMimeType,
+      subfolder: 'tool',
+      ...linkMetaFromFileRow(pictureFields),
+    });
 
-      // The picture is addressed by its link (refactor 4.17, Phase 3). The
-      // Lantern bridge transcodes bitmaps to WebP; the answer reports the
-      // stored type and size, which vision providers check against the bytes.
-      const filepath = storedFileUrl(written.linkId);
-      logger.debug('[Images v1] Generated image stored', { linkId: written.linkId, sha256: written.sha256 });
+    // The picture is addressed by its link (refactor 4.17, Phase 3). The
+    // Lantern bridge transcodes bitmaps to WebP; the answer reports the
+    // stored type and size, which vision providers check against the bytes.
+    const filepath = storedFileUrl(written.linkId);
+    logger.debug('[Images v1] Generated image stored', { linkId: written.linkId, sha256: written.sha256 });
 
-      return {
-        id: written.linkId,
-        filename,
-        filepath,
-        url: filepath,
-        mimeType: written.storedMimeType,
-        size: written.sizeBytes,
-        revisedPrompt: generatedImage.revisedPrompt,
-        tags: tags || [],
-      };
-    })
-  );
-  let savedImages: Awaited<typeof saving>;
-  try {
-    savedImages = await saving;
-  } catch (error) {
-    const refused = storeRefusalResponse(error, 'save the generated image', { userId: user.id });
-    if (!refused) throw error;
-    return refused;
+    return {
+      id: written.linkId,
+      filename,
+      filepath,
+      url: filepath,
+      mimeType: written.storedMimeType,
+      size: written.sizeBytes,
+      revisedPrompt: generatedImage.revisedPrompt,
+      tags: tags || [],
+    };
+  });
+  if (savedImages.length === 0) {
+    const refused = storeRefusalResponse(reason, 'save the generated image', { userId: user.id });
+    if (refused) return refused;
+    logger.error('[Images v1] No generated picture could be stored', { profileId: profile.id, failed }, toError(reason));
+    return errorResponse(
+      reason instanceof NoPicturesError
+        ? `Image generation failed: ${reason.message}`
+        : 'The picture was made, but it could not be saved.',
+      502,
+    );
   }
 
   logger.info('[Images v1] Image generation complete', {
     userId: user.id,
     generatedCount: savedImages.length,
+    failedCount: failed,
     generationModeration: failover.moderation,
   });
 
   return successResponse({
     data: savedImages,
+    failed,
     metadata: {
       prompt,
       provider: profile.provider,

@@ -283,7 +283,7 @@ describe('POST /api/v1/images?action=generate — image profiles (#634)', () => 
 
   it.each([
     ['a 409 and the reason when the store refuses the picture (L342)', new FileOpError('The document store "Lantern Backgrounds" is in a folder.', 'CONFLICT'), 409, /is in a folder/],
-    ['a plain 500 when the store fails', new Error('disk I/O error'), 500, /^Internal server error$/],
+    ['a 502 that says the picture was not saved when the store fails', new Error('disk I/O error'), 502, /^The picture was made, but it could not be saved\.$/],
   ])('answers %s', async (_what, thrown, status, error) => {
     jest.mocked(writeLanternBackgroundToMountStore).mockRejectedValueOnce(thrown)
 
@@ -311,5 +311,62 @@ describe('POST /api/v1/images?action=generate — image profiles (#634)', () => 
       meta: expect.objectContaining({ generationModel: 'grok-2-image', generationModeration: 'uncensored-failover' }),
     }))
     expect((await response.json()).metadata).toEqual(expect.objectContaining({ provider: 'GROK', model: 'grok-2-image' }))
+  })
+
+  describe('a batch that comes back or saves only in part (L094)', () => {
+    const picture = ONE_PICTURE.images[0]
+    const answers = (images: unknown[]) =>
+      jest.mocked(generateImageWithConciergeFailover).mockImplementation(async (primary: any) => ({
+        result: { images, raw: {} },
+        profile: primary.profile,
+        apiKey: primary.apiKey,
+        rerouted: false,
+        trail: [],
+        moderation: 'moderated',
+      }) as never)
+    const stored = (linkId: string) => ({ linkId, sha256: linkId, storedMimeType: 'image/webp', sizeBytes: 4 }) as never
+    const ask = () => POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID, options: { n: 3 } }))
+    const store = jest.mocked(writeLanternBackgroundToMountStore)
+
+    it('stores and answers the two good pictures of three, and counts the empty one', async () => {
+      answers([picture, { data: '', mimeType: 'image/png' }, picture])
+      store.mockResolvedValueOnce(stored('link-1')).mockResolvedValueOnce(stored('link-3'))
+
+      const response = await ask()
+      const body = await response.json()
+
+      expect(response.status).toBe(201)
+      expect(body.data.map((image: { id: string }) => image.id).sort()).toEqual(['link-1', 'link-3'])
+      expect(body.failed).toBe(1)
+      expect(body.metadata.count).toBe(2)
+    })
+
+    it('answers the pictures that were stored when the store fails for another', async () => {
+      answers([picture, picture])
+      store.mockRejectedValueOnce(new Error('disk I/O error')).mockResolvedValueOnce(stored('link-2'))
+
+      const response = await ask()
+      const body = await response.json()
+
+      expect({ status: response.status, ids: body.data?.map((image: { id: string }) => image.id), failed: body.failed })
+        .toEqual({ status: 201, ids: ['link-2'], failed: 1 })
+    })
+
+    it.each([
+      ['every picture is empty', [{ data: '' }, { data: '' }]],
+      ['there are no pictures', []],
+    ])('is a 502 that says so when %s', async (_what, images) => {
+      answers(images)
+
+      const response = await ask()
+
+      expect({ status: response.status, error: (await response.json()).error })
+        .toEqual({ status: 502, error: 'Image generation failed: The provider answered with no pictures.' })
+    })
+
+    it('counts no failure when every picture is stored', async () => {
+      const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
+      expect((await response.json()).failed).toBe(0)
+    })
   })
 })

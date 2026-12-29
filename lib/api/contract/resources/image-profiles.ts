@@ -29,7 +29,7 @@ export const imageProfiles = defineResource({
       },
       item: {
         POST: {
-          generate: write('Generate images with this profile and store them; calls the image provider, and the LLM provider to expand placeholders or (`useScene`) to craft the prompt from the chat\'s scene. `parameters` overrides the profile\'s options for this call only; `fileForChat: false` leaves the pictures unfiled until kept; a failure answers `failure` (stage, kind, the provider\'s message, duration)'),
+          generate: write('Generate images with this profile and store them; calls the image provider, and the LLM provider to expand placeholders or (`useScene`) to craft the prompt from the chat\'s scene. `parameters` overrides the profile\'s options for this call only; `fileForChat: false` leaves the pictures unfiled until kept; `failed` counts the pictures that came back empty or could not be stored; a failure answers `failure` (stage, kind, the provider\'s message, duration)'),
         },
       },
     }),

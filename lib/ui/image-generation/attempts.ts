@@ -48,6 +48,8 @@ export interface GenerationAttempt extends GenerationRequest {
   stageStartedAt: number
   /** On success: the pictures. */
   images?: GeneratedImageFile[]
+  /** On success: how many more came back empty or could not be stored; absent when none. */
+  failed?: number
   /** The prompt actually sent: expanded, or crafted from the scene. */
   sentPrompt?: string
   /** The profile that answered, when the Concierge rerouted to another. */
@@ -112,6 +114,7 @@ export function answeredChange(
   return {
     status: 'succeeded',
     images,
+    ...(response.failed ? { failed: response.failed } : {}),
     sentPrompt: response.expandedPrompt,
     durationMs,
     ...(rerouted ? { answeredBy: { profileName: metadata.profileName, provider: metadata.provider, model: metadata.model } } : {}),

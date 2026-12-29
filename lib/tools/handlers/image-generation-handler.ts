@@ -12,6 +12,7 @@ import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { getImageProviderConstraints } from '@/lib/plugins/provider-registry';
 import { resolveProfileLoras } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt, type DecodedProviderImage, type ImageAttempt } from '@/lib/image-gen/image-attempt';
+import { NoPicturesError, storeEachPicture } from '@/lib/image-gen/store-each';
 import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
@@ -68,7 +69,7 @@ import { appendKnownThings, loadImageAtlasView, personTerms, resolveAtlasImageRe
 import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings';
 import { applyParameterOverrides } from '@/lib/image-gen/parameter-overrides';
 import { describeImageFailure } from '@/lib/image-gen/failure-detail';
-import type { ImageFailureKind, ImageGenerationStage } from '@/lib/image-gen/generation-record';
+import { lostPicturesNote, type ImageFailureKind, type ImageGenerationStage } from '@/lib/image-gen/generation-record';
 import { prepareScenePicture } from '@/lib/services/scene-picture/prepare';
 import { isParticipantPresent } from '@/lib/schemas/chat.types';
 
@@ -422,6 +423,8 @@ async function loadAndValidateProfile(
  */
 interface ProviderGenerationResult {
   images: GeneratedImageResult[];
+  /** How many more came back empty or could not be stored. */
+  failed: number;
   /** The profile that actually answered — the understudy after a Concierge reroute. */
   answeringProfile: { provider: string; modelName: string; name: string; id: string };
   /** The Concierge's call sheet; empty when the first profile answered. */
@@ -543,26 +546,24 @@ async function generateImagesWithProvider(options: ProviderGenerationOptions): P
   // Save images and create database records
   options.onSaving?.();
   try {
-    const images = await Promise.all(
-      generationResponse.images.map(async (_img, index) => {
-        const decoded = await decodeProviderImage(generationResponse, 'generated', index);
-        if (!decoded) {
-          throw new ImageGenerationError('STORAGE_ERROR', 'The image provider returned an image with no data');
-        }
-        // Not filed for the chat yet (the dialog's pictures): no subject, no
-        // tags, no notice — keeping one files it (#593).
-        return saveGeneratedImage(decoded, userId, filing, {
-          prompt: sentPrompt,
-          revisedPrompt: decoded.revisedPrompt ?? undefined,
-          model: activeProfile.modelName,
-          provider: activeProfile.provider,
-          routeTrail: outcome.trail.length > 0 ? outcome.trail : undefined,
-          moderation: outcome.moderation,
-        });
-      }),
-    );
+    const { stored: images, failed, reason } = await storeEachPicture(generationResponse.images, async (_img, index) => {
+      const decoded = await decodeProviderImage(generationResponse, 'generated', index);
+      if (!decoded) throw new NoPicturesError();
+      // Not filed for the chat yet (the dialog's pictures): no subject, no
+      // tags, no notice — keeping one files it (#593).
+      return saveGeneratedImage(decoded, userId, filing, {
+        prompt: sentPrompt,
+        revisedPrompt: decoded.revisedPrompt ?? undefined,
+        model: activeProfile.modelName,
+        provider: activeProfile.provider,
+        routeTrail: outcome.trail.length > 0 ? outcome.trail : undefined,
+        moderation: outcome.moderation,
+      });
+    });
+    if (images.length === 0) throw reason;
     return {
       images,
+      failed,
       answeringProfile: {
         id: activeProfile.id,
         name: activeProfile.name,
@@ -576,6 +577,9 @@ async function generateImagesWithProvider(options: ProviderGenerationOptions): P
     logger.error('Failed to save images:', {}, error as Error);
     if (error instanceof ImageGenerationError) {
       throw error;
+    }
+    if (error instanceof NoPicturesError) {
+      throw new ImageGenerationError('NO_PICTURES', error.message);
     }
     throw new ImageGenerationError(
       'STORAGE_ERROR',
@@ -1354,14 +1358,15 @@ interface StageTracker {
   enter(stage: ImageGenerationStage): void;
 }
 
-/** The failure kind of an answer that refused before anything was thrown. */
-const EARLY_FAILURE_KINDS: Readonly<Record<string, ImageFailureKind>> = {
+/** The failure kind that a code names by itself, whatever was thrown. */
+const FAILURE_KINDS_BY_CODE: Readonly<Record<string, ImageFailureKind>> = {
   INVALID_INPUT: 'invalid-request',
   NO_SCENE: 'invalid-request',
   PROFILE_NOT_FOUND: 'profile-unavailable',
   UNKNOWN_PROVIDER: 'profile-unavailable',
   NO_API_KEY: 'no-key',
   NO_PROMPT: 'no-prompt',
+  NO_PICTURES: 'provider-error',
   STORAGE_ERROR: 'storage',
 };
 
@@ -1397,11 +1402,16 @@ async function runTrackedImageGeneration(
     failure: describeImageFailure({
       stage: tracker.stage,
       startedAt: tracker.startedAt,
-      kind: (output.code && EARLY_FAILURE_KINDS[output.code]) || 'unknown',
+      kind: (output.code && FAILURE_KINDS_BY_CODE[output.code]) || 'unknown',
       detail: output.message,
       trail: output.routeTrail,
     }),
   };
+}
+
+/** A success's sentence, with the pictures that were lost when some were. */
+function successMessage(sentence: string, failed: number): string {
+  return failed > 0 ? `${sentence}. ${lostPicturesNote(failed)}` : sentence;
 }
 
 /** The sentence for a scene picture that never got a prompt. */
@@ -1527,7 +1537,7 @@ async function runScenePictureGeneration(
     : { ...plan.primaryImageProfile, apiKey: { key_value: plan.primaryImageKey } };
 
   tracker.enter('painting');
-  const { images, answeringProfile, routeTrail, sentPrompt } = await generateImagesWithProvider({
+  const { images, failed, answeringProfile, routeTrail, sentPrompt } = await generateImagesWithProvider({
     toolInput,
     imageProfile: primary,
     userId: context.userId,
@@ -1545,7 +1555,8 @@ async function runScenePictureGeneration(
   return {
     success: true,
     images,
-    message: `Successfully generated ${images.length} image(s) from the scene using ${answeringProfile.modelName}`,
+    failed,
+    message: successMessage(`Successfully generated ${images.length} image(s) from the scene using ${answeringProfile.modelName}`, failed),
     provider: answeringProfile.provider,
     model: answeringProfile.modelName,
     profileName: answeringProfile.name,
@@ -1687,7 +1698,7 @@ async function runImageGenerationTool(
     // A pre-flight classifier reroute already swapped the profile: the trail
     // says the Concierge sent it, not that it was first on the call sheet.
     tracker.enter('painting');
-    const { images: savedImages, answeringProfile, routeTrail } = await generateImagesWithProvider({
+    const { images: savedImages, failed, answeringProfile, routeTrail } = await generateImagesWithProvider({
       toolInput: finalInput,
       imageProfile: finalProfile,
       userId: context.userId,
@@ -1707,7 +1718,8 @@ async function runImageGenerationTool(
     return {
       success: true,
       images: savedImages,
-      message: `Successfully generated ${savedImages.length} image(s) using ${answeringProfile.modelName}`,
+      failed,
+      message: successMessage(`Successfully generated ${savedImages.length} image(s) using ${answeringProfile.modelName}`, failed),
       provider: answeringProfile.provider,
       model: answeringProfile.modelName,
       profileName: answeringProfile.name,
@@ -1746,7 +1758,9 @@ async function runImageGenerationTool(
       startedAt: tracker.startedAt,
       error,
       trail: failedTrail,
-      ...(error instanceof ImageGenerationError && error.code === 'STORAGE_ERROR' ? { kind: 'storage' as const } : {}),
+      ...(error instanceof ImageGenerationError && (error.code === 'STORAGE_ERROR' || error.code === 'NO_PICTURES')
+        ? { kind: FAILURE_KINDS_BY_CODE[error.code] }
+        : {}),
     });
 
     if (error instanceof ImageGenerationError) {

@@ -213,6 +213,8 @@ export interface ToolMessage {
     expandedPrompt?: string
     /** generate_image: the Concierge's call sheet when a provider refused on the way. */
     routeTrail?: RouteAttempt[]
+    /** generate_image: how many of the call's pictures were lost; `content` says so. */
+    failedPictures?: number
   }
 }
 

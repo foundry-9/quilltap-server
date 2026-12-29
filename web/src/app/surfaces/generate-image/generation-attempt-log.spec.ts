@@ -71,6 +71,17 @@ describe('GenerationAttemptLog', () => {
     expect(element.querySelector('ol')).toBeNull();
   });
 
+  it('says how many pictures were lost beside the ones that arrived (L094)', async () => {
+    const { element, host, fixture } = await show([attempt({ images: PICTURES, count: 4, failed: 2 })]);
+    expect(element.querySelectorAll('img')).toHaveLength(2);
+    expect(words(element.querySelector('[role="status"]'))).toBe(
+      '2 further pictures were lost on the way from the easel: they arrived blank, or could not be put away.',
+    );
+    host.attempts.set([attempt({ images: PICTURES })]);
+    await settle(fixture);
+    expect(element.querySelector('[role="status"]')).toBeNull();
+  });
+
   it('says what was asked, of whom, and with which changed options', async () => {
     const { element } = await show([
       attempt({ useScene: true, count: 3, durationMs: 72_400, options: { quality: 'hd', steps: 4, seed: null, tint: ['a'] } }),

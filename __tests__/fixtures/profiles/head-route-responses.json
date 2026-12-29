@@ -878,7 +878,7 @@
   {
     "name": "image item POST generate",
     "status": 201,
-    "body": "{\"success\":true,\"data\":[{\"id\":\"img-1\",\"url\":\"/x\"}],\"expandedPrompt\":\"A lighthouse at dusk, expanded\",\"metadata\":{\"originalPrompt\":\"A lighthouse at dusk\",\"provider\":\"OPENAI\",\"model\":\"img-a\",\"count\":1}}",
+    "body": "{\"success\":true,\"data\":[{\"id\":\"img-1\",\"url\":\"/x\"}],\"failed\":0,\"expandedPrompt\":\"A lighthouse at dusk, expanded\",\"metadata\":{\"originalPrompt\":\"A lighthouse at dusk\",\"provider\":\"OPENAI\",\"model\":\"img-a\",\"count\":1}}",
     "effects": []
   },
   {

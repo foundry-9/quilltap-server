@@ -106,6 +106,13 @@ describe('answeredChange', () => {
     expect(other.answeredBy).toEqual({ profileName: 'Understudy', provider: 'GOOGLE', model: 'imagen' })
   })
 
+  it('counts the pictures that were lost beside the ones that arrived (L094)', () => {
+    const data = [picture('i-1'), picture('i-2')]
+    expect(answeredChange(running(), { data, failed: 1 }, 2000)).toMatchObject({ status: 'succeeded', images: data, failed: 1 })
+    expect(answeredChange(running(), { data, failed: 0 }, 2000)).not.toHaveProperty('failed')
+    expect(answeredChange(running(), { data }, 2000)).not.toHaveProperty('failed')
+  })
+
   it.each([{}, { data: [] }])('fails when %j carries no pictures', (response) => {
     expect(answeredChange(running(), response, 1500)).toEqual({
       status: 'failed',

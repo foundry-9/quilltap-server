@@ -472,6 +472,8 @@ Generate images using your configured LLM providers.
     }>
   }>
 
+  failed: number                  // Pictures that came back empty or could not be stored
+
   metadata: {
     prompt: string                // Original prompt
     provider: string              // Provider name
@@ -522,6 +524,14 @@ The selected profile's provider doesn't support image generation.
 }
 ```
 The specified profileId names no image profile. A connection profile's id is refused the same way, with a message saying it is a connection profile, not an image profile.
+
+### 502 Bad Gateway
+```json
+{
+  "error": "Image generation failed: The provider answered with no pictures."
+}
+```
+The provider failed or refused, answered with no usable picture, or no picture could be saved. When some could, the answer is a success and `failed` counts the others. A store that refuses the pictures (it is in a folder) is a 409.
 
 ### 500 Internal Server Error
 ```json
