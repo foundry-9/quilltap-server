@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 137 of 543 rows have landed; the last is S1.P21 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 138 of 543 rows have landed; the last is S4.P15 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -399,7 +399,7 @@ One definition for each type, a commit under the claim, one job of a subject at 
 | S4.P12 | A host call names its job, and a rebuild replaces the last one | S4.P5, S4.P10 | B |  | #1377 (L064), #1378 (L078) | 2026-12-29 |
 | S4.P13 | Duplicates are decided at commit | S4.P9, S4.P10, S4.P11, S3.P15 | B |  | L074 | |
 | S4.P14 | A handler says how it ended | S4.P9, S4.P10, S1.P24, S1.P25, S1.P26, S1.P27 | B |  |  | |
-| S4.P15 | The server runner | S4.P9, S4.P10, S4.P11, S13.P13 | n |  |  | |
+| S4.P15 | The server runner | S4.P9, S4.P10, S4.P11, S13.P13 | n |  |  | 2026-12-29 |
 | S4.P16 | Item pictures and history sweeps move | S4.P15, S3.P14, S3.P15 | B | deferrable |  | |
 | S4.P17 | Room turns move | S4.P11, S4.P15, S4.P16 | B ! | deferrable | L060, L061, L069, L082 | |
 | S12.P8 | A room's limits are counted by usage accounting | S12.P36, S3.P7, S3.P9, S11.P12, S14.P15 | B M C | deferrable |  | |
