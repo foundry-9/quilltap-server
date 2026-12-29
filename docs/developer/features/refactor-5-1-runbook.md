@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 128 of 543 rows have landed; the last is S5.P8 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 129 of 543 rows have landed; the last is S3.P11 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -357,7 +357,7 @@ The table registry, the table layer and one unit of work; the primitives S2 buil
 | S11.P25 | No line without its chat | S11.P2 | B M ! | deferrable |  | |
 | S3.P9 | No table is made on the main database at run time | S3.P7, S3.P8 |  | deferrable |  | |
 | S3.P10 | The table layer and the unit of work | S3.P5, S1.P9 | n |  |  | 2026-12-28 |
-| S3.P11 | The old collection stands on the new SQL and codecs | S3.P7, S3.P10 | n |  |  | |
+| S3.P11 | The old collection stands on the new SQL and codecs | S3.P7, S3.P10 | n |  |  | 2026-12-29 |
 | S3.P12 | Raw transactions on the main database use the unit of work | S3.P10 |  |  |  | |
 | S3.P13 | The same for the mount-index and LLM-logs repositories | S3.P10 | n |  |  | |
 | S2.P5 | The primitives | S2.P4, S3.P7, S3.P10, S1.P11 |  |  |  | |
