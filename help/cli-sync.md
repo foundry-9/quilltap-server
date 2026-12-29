@@ -74,6 +74,12 @@ If you deleted a file by mistake and want it back, use `--no-delete` until you h
 
 The record file never enters the store.
 
+## Changes made while a sync is running
+
+The sync first reads both sides, and then copies and deletes. If you save, rename or add a file in between, on the side the sync was about to change, the sync leaves your version alone. The same goes for descriptions. The file's line in the report is marked `FAILED` and says that it changed while the sync was running, and the command exits with status 1. The rest of the sync goes ahead.
+
+Run the sync again. It compares both sides afresh. If the file was also edited or deleted on the other side, it now reports a conflict, so you can choose. One case is different: if a picture was deleted on one side and only its description was edited on the other, the next run deletes the picture and its description. If you want to keep them, copy them back first.
+
 ## Files the sync ignores
 
 Any file or folder whose name begins with a dot is invisible to the sync, on both sides, and is never copied or deleted. That includes `.git`, editor scratch folders and the `.DS_Store` files that macOS creates. The only exception is `.quilltap-sync.json` itself. Anything inside a dot-folder is also ignored.
@@ -91,7 +97,7 @@ lore/harbour.png
 lore/harbour.png.description.md
 ```
 
-Edit the description file and the next run updates the description in the store. Delete it and the description is cleared. Delete the image and its description file goes with it. The description of any other text document is not synced, because the text is its own description. The tool says so once with a `skip` line.
+Edit the description file and the next run updates the description in the store. Delete it and the description is cleared. Delete the image and its description file goes with it, unless the sync could not read the description file, which then stays. The description of any other text document is not synced, because the text is its own description. The tool says so once with a `skip` line.
 
 A real document in your store that happens to be named like `notes.md.description.md` is ambiguous, so the sync leaves it alone in both directions.
 
@@ -138,7 +144,7 @@ The action lines go to standard output. Warnings and the one-line summary go to 
 | Code | Meaning |
 | --- | --- |
 | 0 | Success, or nothing to do. |
-| 1 | An error, at least one action failed, or a file or folder could not be read. |
+| 1 | An error, at least one action failed (a file that changed while the sync was running counts), or a file or folder could not be read. |
 | 2 | The command line has a mistake (an unknown option, a bad `--port`, an extra word), or the store is not database-backed. |
 | 3 | No store has that name. |
 | 4 | Two stores share that name; use the UUID. |

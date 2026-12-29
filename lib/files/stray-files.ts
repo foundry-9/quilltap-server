@@ -52,7 +52,14 @@
  * The survey is cheap to repeat. A file is hashed only when its size is the
  * size of some content a store holds or of another stray (a file of a size
  * nothing else has can be neither a copy nor a repeat), and each hash is
- * remembered by path, size and modification time in a process-wide cache.
+ * remembered in a process-wide cache for as long as the file is as it was seen
+ * (the same file, size and modification time).
+ *
+ * Something may be writing to `files/` meanwhile, so a settle removes only what
+ * it judged or read ({@link removeAsSeen}, L309): each file is looked at before
+ * its bytes are, and one that was saved again since stays, is named in the
+ * outcome's errors and is offered by the next survey. A copy also stays when
+ * what it is a copy of is no longer there to be kept instead.
  *
  * Terminal sessions (Ariel) start in `files/` itself, so a file made there
  * by hand is a stray like any other dropped file, as it was before Phase 11
@@ -72,6 +79,7 @@ import { getFilesDir } from '@/lib/paths';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { detectMimeType, scanDirectory, type ScannedFile } from '@/lib/file-storage/scanner';
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
+import { isAsSeen, seeOnDisk, unlinkIfAsSeen, type SeenOnDisk } from '@/lib/mount-index/move-file-on-disk';
 import { resolveProjectStore } from '@/lib/mount-index/reach';
 import {
   ARCHIVE_BUNDLE_FILENAME,
@@ -99,9 +107,16 @@ interface StrayFile {
   relativePath: string;
   name: string;
   size: number;
-  /** Modification time, ms: with the path and size, the key of the hash cache. */
-  mtimeMs: number;
+  /** The file as it was before anything was read of it: what a removal compares, and the hash cache. */
+  seen: SeenOnDisk;
   mimeType: string;
+}
+
+/** A stray whose bytes are held elsewhere too, which is why it may go. */
+interface StrayCopy extends StrayFile {
+  sha256: string;
+  /** The loose file it repeats; null when a document store holds the bytes. */
+  twin: StrayFile | null;
 }
 
 /**
@@ -116,14 +131,13 @@ export class StrayFilesNotReadyError extends Error {
 }
 
 interface HashCacheEntry {
-  size: number;
-  mtimeMs: number;
+  seen: SeenOnDisk;
   sha256: string;
 }
 
 /**
- * Each loose file's SHA-256, by path under `files/`, valid while its size and
- * modification time are unchanged. Every partition replaces the map with the
+ * Each loose file's SHA-256, by path under `files/`, valid while the file is as
+ * it was seen. Every partition replaces the map with the
  * entries it used, so it holds only files the last survey hashed.
  */
 const hashCache = processSingleton('files.strayHashCache', () => ({
@@ -136,7 +150,7 @@ export function resetStrayHashCacheForTests(): void {
 }
 
 interface StrayPartition {
-  duplicates: StrayFile[];
+  duplicates: StrayCopy[];
   unique: StrayFile[];
 }
 
@@ -231,45 +245,56 @@ function isInsideFolder(relativePath: string, folder: string): boolean {
   return folder === '' || relativePath === folder || relativePath.startsWith(`${folder}/`);
 }
 
-/** Every loose file that is a stray, in path order. */
+const absolutePathOf = (relativePath: string): string => path.join(getFilesDir(), ...relativePath.split('/'));
+
+/** Look at a loose file; null when it cannot be looked at, as when it has gone. */
+async function lookAt(relativePath: string): Promise<SeenOnDisk | null> {
+  try {
+    return await seeOnDisk(absolutePathOf(relativePath));
+  } catch (error) {
+    logger.debug('[StrayFiles] A loose file could not be looked at', { relativePath, error: getErrorMessage(error) });
+    return null;
+  }
+}
+
+/** Every loose file that is a stray, in path order. One that cannot be looked at is left out. */
 async function listStrayFiles(repos: StrayRepos): Promise<StrayFile[]> {
   const filesDir = getFilesDir();
   const scanned = await scanDirectory(filesDir);
   const protectedDirs = await protectedTopDirs(repos, scanned);
   const storeFolders = await storeFoldersUnderFiles(repos, filesDir);
-  return scanned
+  const loose = scanned
     .filter((entry) => !entry.isDirectory)
     .filter((entry) => {
       const top = topDirOf(entry.relativePath);
       return !top || !protectedDirs.has(top);
     })
     .filter((entry) => !storeFolders.some((folder) => isInsideFolder(entry.relativePath, folder)))
-    .map((entry) => ({
-      relativePath: entry.relativePath,
-      name: entry.name,
-      size: entry.size,
-      mtimeMs: entry.mtime.getTime(),
-      mimeType: detectMimeType(entry.name),
-    }))
     .sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+  const strays: StrayFile[] = [];
+  for (const { relativePath, name } of loose) {
+    const seen = await lookAt(relativePath);
+    if (seen) strays.push({ relativePath, name, size: Number(seen.file.size), seen, mimeType: detectMimeType(name) });
+  }
+  return strays;
 }
 
 const sha256Of = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
 
 /**
  * A loose file's SHA-256 of its bytes as they are: from the cache while the
- * file's size and modification time are unchanged, else read and hashed.
+ * file is as it was seen, else read and hashed.
  * Null when the file cannot be read. Records what it used in `used`.
  */
 async function hashOf(file: StrayFile, used: Map<string, HashCacheEntry>): Promise<string | null> {
   const cached = hashCache.entries.get(file.relativePath);
-  if (cached && cached.size === file.size && cached.mtimeMs === file.mtimeMs) {
+  if (cached && isAsSeen(file.seen, cached.seen)) {
     used.set(file.relativePath, cached);
     return cached.sha256;
   }
   const content = await fileStorageManager.readRaw(file.relativePath);
   if (!content) return null;
-  const entry = { size: file.size, mtimeMs: file.mtimeMs, sha256: sha256Of(content) };
+  const entry = { seen: file.seen, sha256: sha256Of(content) };
   used.set(file.relativePath, entry);
   logger.debug('[StrayFiles] Hashed a loose file', { relativePath: file.relativePath, size: file.size });
   return entry.sha256;
@@ -298,7 +323,8 @@ async function partitionStrayFiles(repos: StrayRepos): Promise<StrayPartition> {
   for (const file of strays) straysPerSize.set(file.size, (straysPerSize.get(file.size) ?? 0) + 1);
 
   const used = new Map<string, HashCacheEntry>();
-  const seen = new Set<string>();
+  /** Each content met so far: the loose file that has it, or null when a store does. */
+  const met = new Map<string, StrayFile | null>();
   let hashed = 0;
   for (const file of strays) {
     const couldMatch = storeSizes.has(file.size) || (straysPerSize.get(file.size) ?? 0) > 1;
@@ -312,9 +338,15 @@ async function partitionStrayFiles(repos: StrayRepos): Promise<StrayPartition> {
       continue;
     }
     hashed += 1;
-    const duplicate = seen.has(sha256) || (await heldByAStore(repos, sha256));
-    seen.add(sha256);
-    (duplicate ? partition.duplicates : partition.unique).push(file);
+    let twin = met.get(sha256);
+    if (twin === undefined && (await heldByAStore(repos, sha256))) twin = null;
+    if (twin === undefined) {
+      met.set(sha256, file);
+      partition.unique.push(file);
+    } else {
+      met.set(sha256, twin);
+      partition.duplicates.push({ ...file, sha256, twin });
+    }
   }
   hashCache.entries = used;
   logger.debug('[StrayFiles] Partitioned the loose files', {
@@ -353,19 +385,51 @@ export async function surveyStrayFiles(repos: StrayRepos): Promise<StrayFileSurv
   return survey;
 }
 
-/** Remove a loose file. */
+/**
+ * Remove a loose file, only while it is the one that was looked at (`seen`).
+ * False when another is there by now: it stays, and the next survey offers it.
+ * One that has gone already is no failure.
+ */
+async function removeAsSeen(file: StrayFile, seen: SeenOnDisk): Promise<boolean> {
+  const { relativePath } = file;
+  if ((await unlinkIfAsSeen(absolutePathOf(relativePath), seen)) === 'changed') {
+    logger.debug('[StrayFiles] A stray file changed after it was read; it stays', { relativePath });
+    return false;
+  }
+  // The description older versions kept beside a file, which no survey shows.
+  await fileStorageManager.deleteRaw(`${relativePath}.meta.json`).catch((error) =>
+    logger.debug('[StrayFiles] The old sidecar of a stray file was not removed', { relativePath, error: getErrorMessage(error) }));
+  return true;
+}
+
+/** Remove a loose file the survey judged or counted, if it is still that file. */
 async function discardFile(file: StrayFile): Promise<void> {
-  await fileStorageManager.deleteRaw(file.relativePath);
+  if (!(await removeAsSeen(file, file.seen))) {
+    throw new Error('the file was changed after it was checked, so it was left where it is');
+  }
   logger.debug('[StrayFiles] Removed a stray file', { relativePath: file.relativePath });
+}
+
+/** Remove a copy, if what it is a copy of is still there: in a store, or as the loose file it repeats. */
+async function discardCopy(repos: StrayRepos, copy: StrayCopy): Promise<void> {
+  const original = copy.twin
+    ? await lookAt(copy.twin.relativePath).then((now) => now !== null && isAsSeen(now, copy.twin!.seen))
+    : await heldByAStore(repos, copy.sha256);
+  if (!original) {
+    throw new Error('the file it is a copy of was changed or removed meanwhile, so the copy was left where it is');
+  }
+  await discardFile(copy);
 }
 
 /**
  * Copy a loose file into the Uploads store under `recovered/`, with meta as
  * an upload, then remove the loose bytes. The copy is written first, so a
- * failed removal leaves a duplicate the next settle clears away.
+ * failed removal leaves a duplicate the next settle clears away. A file saved
+ * again while its copy was stored stays, and the copy holds the earlier bytes.
  */
 async function fileIntoUploads(file: StrayFile): Promise<void> {
-  const content = await fileStorageManager.readRaw(file.relativePath);
+  const seen = await lookAt(file.relativePath);
+  const content = seen && (await fileStorageManager.readRaw(file.relativePath));
   if (!content) throw new Error('the file could not be read');
   const written = await writeUserUploadToMountStore({
     filename: file.name,
@@ -378,7 +442,11 @@ async function fileIntoUploads(file: StrayFile): Promise<void> {
       tags: [],
     },
   });
-  await fileStorageManager.deleteRaw(file.relativePath);
+  if (!(await removeAsSeen(file, seen))) {
+    throw new Error(
+      'the file was changed while it was being filed; the earlier version is in Quilltap Uploads under recovered/, and the newer one was left where it is',
+    );
+  }
   logger.debug('[StrayFiles] Filed a stray file into the Uploads store', {
     from: file.relativePath,
     linkId: written.linkId,
@@ -416,7 +484,7 @@ export async function settleStrayFiles(
   };
 
   for (const file of partition.duplicates) {
-    if (await attempt(file, 'discard', () => discardFile(file))) outcome.discarded += 1;
+    if (await attempt(file, 'discard', () => discardCopy(repos, file))) outcome.discarded += 1;
   }
 
   for (const file of partition.unique) {

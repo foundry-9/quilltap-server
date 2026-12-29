@@ -19,7 +19,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { promises as fs } from 'fs';
+import { promises as fs, rmSync, symlinkSync, writeFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import { createHash } from 'crypto';
@@ -756,6 +756,298 @@ describe('deletions', () => {
 
     expect(await exists('harbour.png')).toBe(false);
     expect(await exists('harbour.png.description.md')).toBe(false);
+  });
+});
+
+// ===========================================================================
+
+/**
+ * The plan is made from one walk of each side, and a run over many files takes
+ * a while. What a person or a program saves in between is nobody's to undo.
+ */
+describe('what changes while the run is under way is kept', () => {
+  /** Change the disk after both walks and the plan, before anything is applied. */
+  function onDiskOncePlanned(edit: () => void): void {
+    let done = false;
+    jest.spyOn(logger, 'debug').mockImplementation((message: string) => {
+      if (message !== '[Sync] Planned' || done) return;
+      done = true;
+      edit();
+    });
+  }
+
+  /** Change the store straight after its walk, which still answers what it read. */
+  function inStoreOnceWalked(edit: () => Promise<unknown>): void {
+    const read = links.findByMountPointId.bind(links);
+    jest.spyOn(links, 'findByMountPointId').mockImplementationOnce(async (id: string) => {
+      const rows = await read(id);
+      await edit();
+      return rows;
+    });
+  }
+
+  const at = (relativePath: string) => path.join(dir, relativePath);
+  const linkAt = (relativePath: string) => links.findByMountPointAndPath(MOUNT_ID, relativePath);
+  const run = (over: Partial<SyncOptions> = {}) => syncMountPoint(store(), options(over));
+  const failures = (actions: SyncAction[]) =>
+    actions.filter(a => a.outcome === 'failed').map(a => `${a.kind} ${a.side} ${a.relativePath}`);
+  const caption = async (relativePath: string, text: string) => {
+    const { getRepositories } = await import('@/lib/repositories/factory');
+    const link = await linkAt(relativePath);
+    const blob = await getRepositories().docMountBlobs.findByFileId(link!.fileId);
+    await getRepositories().docMountBlobs.updateDescription(blob!.id, text, link!.id);
+  };
+
+  describe('a deletion carried to the other side', () => {
+    it('deleted on disk, saved in the store meanwhile', async () => {
+      await seedDoc('tide.md', 'low');
+      await run();
+      await fs.rm(at('tide.md'));
+      inStoreOnceWalked(() => seedDoc('tide.md', 'high, written during the run'));
+
+      const report = await run();
+
+      expect((await linkAt('tide.md'))?.sha256).toBe(shaOf('high, written during the run'));
+      expect(failures(report.actions)).toEqual(['delete store tide.md']);
+      expect(report.actions[0].error).toContain('tide.md changed in the store while the sync was running');
+      expect(shape((await run()).actions)).toEqual(['conflict — tide.md']);
+    });
+
+    it('deleted on disk, renamed in the store meanwhile', async () => {
+      await seedDoc('tide.md', 'low');
+      await run();
+      await fs.rm(at('tide.md'));
+      inStoreOnceWalked(async () => links.moveLink(
+        (await linkAt('tide.md'))!.id, { mountPointId: MOUNT_ID, relativePath: 'tides/spring.md', fileName: 'spring.md', folderId: null },
+      ));
+
+      await run();
+
+      expect((await linkAt('tides/spring.md'))?.sha256).toBe(shaOf('low'));
+    });
+
+    it('deleted on disk, captioned in the store meanwhile', async () => {
+      await seedBlob('harbour.png', PNG, 'the first caption');
+      await run();
+      await fs.rm(at('harbour.png'));
+      await fs.rm(at('harbour.png.description.md'));
+      inStoreOnceWalked(() => caption('harbour.png', 'a caption written during the run'));
+
+      const report = await run();
+
+      expect((await linkAt('harbour.png'))?.description).toBe('a caption written during the run');
+      expect(failures(report.actions)).toEqual(['delete store harbour.png']);
+      // Deletions go by content alone, so the next run carries this one (help/cli-sync.md).
+      expect(shape((await run()).actions)).toEqual(['delete store harbour.png']);
+    });
+
+    it('deleted in the store, saved on disk meanwhile', async () => {
+      const link = await seedDoc('tide.md', 'low');
+      await run();
+      await links.deleteWithGC(link.id);
+      onDiskOncePlanned(() => writeFileSync(at('tide.md'), 'high, written during the run'));
+
+      const report = await run();
+
+      expect(await readDisk('tide.md')).toBe('high, written during the run');
+      expect(failures(report.actions)).toEqual(['delete disk tide.md']);
+      expect(report.actions[0].error).toContain('tide.md changed on disk while the sync was running');
+      expect(shape((await run()).actions)).toEqual(['conflict — tide.md']);
+    });
+
+    it('deleted in the store, its description file edited on disk meanwhile: both files stay', async () => {
+      const link = await seedBlob('harbour.png', PNG, 'the first caption');
+      await run();
+      await links.deleteWithGC(link.id);
+      onDiskOncePlanned(() => writeFileSync(at('harbour.png.description.md'), 'written during the run\n'));
+
+      const report = await run();
+
+      expect(await readDisk('harbour.png.description.md')).toBe('written during the run\n');
+      expect(await exists('harbour.png')).toBe(true);
+      expect(failures(report.actions)).toEqual(['delete disk harbour.png']);
+    });
+  });
+
+  describe('a copy to disk', () => {
+    it('a file saved on disk meanwhile is not written over', async () => {
+      await seedDoc('tide.md', 'low');
+      await run();
+      await seedDoc('tide.md', 'high');
+      onDiskOncePlanned(() => writeFileSync(at('tide.md'), 'neap, written during the run'));
+
+      const report = await run();
+
+      expect(await readDisk('tide.md')).toBe('neap, written during the run');
+      expect(failures(report.actions)).toEqual(['modify disk tide.md']);
+      expect(shape((await run()).actions)).toEqual(['conflict — tide.md']);
+      expect((await linkAt('tide.md'))?.sha256).toBe(shaOf('high'));
+      // Nothing of the refused write is left beside the file.
+      expect((await fs.readdir(dir)).sort()).toEqual(['.quilltap-sync.json', 'tide.md']);
+    });
+
+    it('a file that arrives where one was to be made is not written over', async () => {
+      await seedDoc('tide.md', 'low');
+      onDiskOncePlanned(() => writeFileSync(at('tide.md'), 'made during the run'));
+
+      const report = await run();
+
+      expect(await readDisk('tide.md')).toBe('made during the run');
+      expect(failures(report.actions)).toEqual(['create disk tide.md']);
+    });
+
+    it('nor is a symbolic link that leads nowhere', async () => {
+      await seedDoc('tide.md', 'low');
+      onDiskOncePlanned(() => symlinkSync('nowhere.md', at('tide.md')));
+
+      const report = await run();
+
+      expect(await fs.readlink(at('tide.md'))).toBe('nowhere.md');
+      expect(failures(report.actions)).toEqual(['create disk tide.md']);
+    });
+
+    it('a file already saved with the same text is no refusal', async () => {
+      await seedDoc('tide.md', 'low');
+      onDiskOncePlanned(() => writeFileSync(at('tide.md'), 'low'));
+
+      expect(failures((await run()).actions)).toEqual([]);
+      expect((await run()).actions).toEqual([]);
+    });
+  });
+
+  describe('a caption', () => {
+    beforeEach(async () => {
+      await seedBlob('harbour.png', PNG, 'the first caption');
+      await run();
+    });
+
+    it('a description file edited meanwhile is not written over', async () => {
+      await caption('harbour.png', 'from the store');
+      onDiskOncePlanned(() => writeFileSync(at('harbour.png.description.md'), 'written during the run\n'));
+
+      const report = await run();
+
+      expect(await readDisk('harbour.png.description.md')).toBe('written during the run\n');
+      expect(failures(report.actions)).toEqual(['describe disk harbour.png']);
+      expect(shape((await run()).actions)).toEqual(['conflict — harbour.png']);
+    });
+
+    it('nor is it removed because the store’s caption was cleared', async () => {
+      await caption('harbour.png', '');
+      onDiskOncePlanned(() => writeFileSync(at('harbour.png.description.md'), 'written during the run\n'));
+
+      const report = await run();
+
+      expect(await readDisk('harbour.png.description.md')).toBe('written during the run\n');
+      expect(failures(report.actions)).toEqual(['describe disk harbour.png']);
+    });
+
+    it('a caption written in the store meanwhile is not replaced', async () => {
+      await writeDisk('harbour.png.description.md', 'from the disk\n');
+      inStoreOnceWalked(() => caption('harbour.png', 'written during the run'));
+
+      const report = await run();
+
+      expect((await linkAt('harbour.png'))?.description).toBe('written during the run');
+      expect(failures(report.actions)).toEqual(['describe store harbour.png']);
+      expect(shape((await run()).actions)).toEqual(['conflict — harbour.png']);
+    });
+  });
+
+  describe('a change of the time alone', () => {
+    const LONG_AGO = new Date('2020-01-01T00:00:00.000Z');
+
+    it('is not stamped on a file saved on disk meanwhile', async () => {
+      const link = await seedDoc('tide.md', 'low');
+      await links.setLinkTimestamps(link.id, { lastModified: LONG_AGO.toISOString() });
+      await run();
+      await fs.utimes(at('tide.md'), new Date('2019-01-01T00:00:00.000Z'), new Date('2019-01-01T00:00:00.000Z'));
+      onDiskOncePlanned(() => writeFileSync(at('tide.md'), 'written during the run'));
+
+      const report = await run();
+
+      expect(failures(report.actions)).toEqual(['touch disk tide.md']);
+      expect((await fs.stat(at('tide.md'))).mtime.getTime()).toBeGreaterThan(LONG_AGO.getTime());
+    });
+
+    it('nor on one saved in the store', async () => {
+      const link = await seedDoc('tide.md', 'low');
+      await links.setLinkTimestamps(link.id, { lastModified: '2019-01-01T00:00:00.000Z' });
+      await run();
+      await fs.utimes(at('tide.md'), LONG_AGO, LONG_AGO);
+      inStoreOnceWalked(() => seedDoc('tide.md', 'written during the run'));
+
+      const report = await run();
+
+      expect(failures(report.actions)).toEqual(['touch store tide.md']);
+      expect(new Date((await linkAt('tide.md'))!.lastModified).getTime()).toBeGreaterThan(LONG_AGO.getTime());
+    });
+  });
+
+  describe('and what the run itself changed, or saw and left, is no such change', () => {
+    it('one hard-linked path is edited on disk, and the other deleted there', async () => {
+      const a = await seedDoc('a.md', 'the original');
+      const b = await seedDoc('b.md', 'the original');
+      await links.bindLinkGroup(a.id, b.id);
+      await run();
+      await writeDisk('a.md', 'revised');
+      await fs.rm(at('b.md'));
+
+      const report = await run();
+
+      expect(failures(report.actions)).toEqual([]);
+      expect((await linkAt('a.md'))?.sha256).toBe(shaOf('revised'));
+      expect(await linkAt('b.md')).toBeNull();
+      expect((await run()).actions).toEqual([]);
+    });
+
+    it('one hard-linked path is edited on disk, and the time of the other is changed there', async () => {
+      const a = await seedDoc('a.md', 'the original');
+      const b = await seedDoc('b.md', 'the original');
+      await links.bindLinkGroup(a.id, b.id);
+      await run();
+      await writeDisk('a.md', 'revised');
+      const later = new Date(Date.now() + 60_000);
+      await fs.utimes(at('b.md'), later, later);
+
+      expect(failures((await run()).actions)).toEqual([]);
+      expect(await readDisk('b.md')).toBe('revised');
+    });
+
+    it('a file deleted already on both sides', async () => {
+      const link = await seedDoc('tide.md', 'low');
+      await run();
+      await links.deleteWithGC(link.id);
+      onDiskOncePlanned(() => rmSync(at('tide.md')));
+
+      expect(failures((await run()).actions)).toEqual([]);
+    });
+
+    it('a description file left without its picture gives way when the picture comes back', async () => {
+      await seedBlob('harbour.png', PNG, 'the caption');
+      await run();
+      await fs.rm(at('harbour.png'));
+      await writeDisk('harbour.png.description.md', 'left behind\n');
+
+      const report = await run({ useManifest: false });
+
+      expect(failures(report.actions)).toEqual([]);
+      expect(await readDisk('harbour.png.description.md')).toBe('the caption\n');
+    });
+
+    it('a description file that could not be read stays when its picture is deleted', async () => {
+      const link = await seedBlob('harbour.png', PNG, 'the caption');
+      await run();
+      await links.deleteWithGC(link.id);
+      const latin1 = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+      await writeDisk('harbour.png.description.md', latin1);
+
+      const report = await run();
+
+      expect(report.actions.find(a => a.kind === 'delete')?.outcome).toBe('applied');
+      expect(await exists('harbour.png')).toBe(false);
+      expect(await fs.readFile(at('harbour.png.description.md'))).toEqual(latin1);
+    });
   });
 });
 

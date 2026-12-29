@@ -36,7 +36,7 @@ describe('apply-store', () => {
       linkDocumentContent: jest.fn().mockResolvedValue(undefined),
       linkBlobContent: jest.fn().mockResolvedValue({ link: { id: 'link-1' }, blobId: 'blob-1' }),
       setLinkTimestamps: jest.fn().mockResolvedValue(undefined),
-      deleteWithGC: jest.fn().mockResolvedValue(undefined),
+      deleteWithGC: jest.fn().mockResolvedValue({ fileId: 'f1', fileGC: true }),
     };
     docs = { findByFileId: jest.fn().mockResolvedValue(null) };
     blobs = {
@@ -276,9 +276,42 @@ describe('apply-store', () => {
     });
 
     it('delete garbage-collects the link; without a linkId it throws', async () => {
-      await applyStoreAction(MP, act({ kind: 'delete', linkId: 'l1' }), null);
-      expect(links.deleteWithGC).toHaveBeenCalledWith('l1');
+      const expectedStoreLink = { fileId: 'f1', descriptionUpdatedAt: null };
+      await applyStoreAction(MP, act({ kind: 'delete', linkId: 'l1', expectedStoreLink }), null);
+      expect(links.deleteWithGC).toHaveBeenCalledWith('l1', undefined, {
+        onlyIf: { fileId: 'f1', descriptionUpdatedAt: null, mountPointId: MP, relativePath: 'a.md' },
+      });
       await expect(applyStoreAction(MP, act({ kind: 'delete' }), null)).rejects.toThrow('No link to delete at a.md');
+    });
+
+    it('delete raises StoreRaceError when the link is not as the walk saw it, and closes no open document', async () => {
+      links.deleteWithGC.mockResolvedValue({ fileId: null, fileGC: false, changed: true });
+      const afterwards = jest.fn();
+      await expect(applyStoreAction(
+        MP,
+        act({ kind: 'delete', linkId: 'l1', expectedStoreLink: { fileId: 'f1', descriptionUpdatedAt: null } }),
+        null,
+        { watchRemoval: async () => afterwards },
+      )).rejects.toThrow('a.md changed in the store while the sync was running. It was left as it is');
+      expect(afterwards).not.toHaveBeenCalled();
+    });
+
+    it('delete without what the walk saw deletes nothing', async () => {
+      await expect(applyStoreAction(MP, act({ kind: 'delete', linkId: 'l1' }), null)).rejects.toThrow('No link to delete at a.md');
+      expect(links.deleteWithGC).not.toHaveBeenCalled();
+    });
+
+    it('describe and touch raise StoreRaceError when the caption or the content is another', async () => {
+      links.findById.mockResolvedValue({ id: 'l1', fileId: 'f1', relativePath: 'a.png', description: 'theirs' });
+      blobs.findByFileId.mockResolvedValue({ id: 'blob-1' });
+      await expect(applyStoreAction(MP, act({ kind: 'describe', relativePath: 'a.png', linkId: 'l1', description: 'cap' }), null))
+        .rejects.toBeInstanceOf(StoreRaceError);
+      expect(blobs.updateDescription).not.toHaveBeenCalled();
+
+      links.findByMountPointAndPath.mockResolvedValue({ sha256: 'other' });
+      await expect(applyStoreAction(MP, act({ kind: 'touch', linkId: 'l1', expectedStoreSha256: 'same' }), null))
+        .rejects.toBeInstanceOf(StoreRaceError);
+      expect(links.setLinkTimestamps).not.toHaveBeenCalled();
     });
 
     it('rmdir removes the database folder', async () => {

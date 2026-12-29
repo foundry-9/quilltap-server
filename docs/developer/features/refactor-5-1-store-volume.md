@@ -1,6 +1,6 @@
 # Refactor 5.1 — Document stores: one interface, one path type (S8)
 
-**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P1, S8.P2, S8.P3 and S8.P4 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P1, S8.P2, S8.P3, S8.P4 and S8.P33 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
 
 Line numbers drift. Find each site by file and symbol before editing.
 
@@ -100,6 +100,8 @@ Counts are matching lines from `rg` over the `.ts` files in `lib/` and `server/`
 | L170 | low | A broken symbolic link holds its path in a folder store and cannot be deleted | `file-ops.ts` `isAtPath`, `deleteFileUnpublished`; `lib/documents/core/delete.ts` `deleteDocument` | traced | S8.P8 |
 | L171 | low | Three album saves never check whether the store may be written | `lib/photos/save-image-to-album.ts`, `user-gallery-service.ts`, `character-gallery-service.ts` | traced | S8.P9 |
 | L172 | low | A hard link can be reported when only an independent copy was made | `database-store.ts` `copyDatabaseFile`; `file-ops.ts` `linkFileUnpublished` | traced | S8.P10 |
+| L309 (#1242) | medium | Filing or discarding stray files deletes one that was saved again in the meantime | `lib/files/stray-files.ts` `fileIntoUploads`, `discardFile` | traced | S8.P33 |
+| L310 (#1243) | medium | A directory sync deletes or overwrites a file that was edited while it was running | `lib/mount-index/sync/apply-disk.ts`; `apply-store.ts` `applyStoreAction` | traced | S8.P33 |
 
 ### Further candidates, unverified
 
@@ -752,6 +754,35 @@ Each new gate carries planted cases that it must catch, and fails on a stale all
 
 ## 9. Outcome
 
+### S8.P33 — 2026-12-28
+
+L309 and L310 were reproduced and are fixed. L309: a stray file saved again while its copy was stored, a copy or a unique file overwritten after it was judged, a copy whose stored original had gone, and one of two loose copies whose twin was overwritten. L310: in both directions a file edited, renamed or captioned between the walk and the delete; a file edited, or one that arrived, before a write to disk; a caption and a description file. Nothing was struck.
+
+Landed as planned: the actions of a sync carry what the walk saw, both appliers compare before they act, and `stray-files.ts` removes a file through one helper. `API.md` says what a move within one database store answers.
+
+Departures and additions:
+
+- **The unlink with a check is `unlinkIfAsSeen`** (`move-file-on-disk.ts`), which answers `removed`, `changed` or `gone`. `unlinkUnchanged` is now that with a move's refusals, whose sentences would have been wrong here.
+- **The disk's expectation is a path and a sha** (`expectedOnDisk`), not a bare `expectedDiskSha256`. The store may spell a name in other letter case. On a disk that tells the two apart, nothing is at the store's spelling, so the check would have failed on every run. Before, the sync wrote a second file beside the first there. It now writes where the walk found the file.
+- **A new date is checked too** (`touch`, on both sides). It put an old time on a file that had just been saved.
+- **An action on another member of a hard-link group runs before the write that gives the group new bytes.** That write changes the content id of every member, so a delete of one would have been refused as somebody's edit.
+- **A description file on disk without its picture still gives way when the picture is restored.** The walk now answers what it read of it (`orphanSidecarFiles`).
+- **A description file the walk could not take stays when its picture is deleted.** It was removed unread, against the rule that what could not be read is left as it is. The folder then stays as well.
+- **A write of the bytes the file already has is let through.**
+- **A stray copy also asks for its original again**, in the store or as the loose file it repeats. Removing the copy was right only while the original was there.
+- The hash cache of the strays compares the whole look (device, inode, size and nanosecond time) and not size and milliseconds.
+- `walk-store.ts` needed no change: the entry already had the content id and the caption's time.
+
+What the guards do to an ordinary request: a run in which nothing else writes does what it did. A refused action fails alone, and the next run settles it or reports a conflict. A file that has gone already is no failure of a delete, but it is one of a write over it, since the deletion is news for the next run. A stray that was refused is offered again.
+
+Left as they are:
+
+- The gap between the last look and the rename, the unlink or the new date (§3).
+- In the store, the sha and the caption are compared just before the write and not inside its transaction. S8.P22 makes the precondition part of the write.
+- A caption is written to its link without asking whether the picture is still the one the walk saw. S8.P22 as well.
+- A caption edited during a run keeps its picture for that run only. The planner goes by content alone, so the next run deletes both, as it does for a caption edited before a run. The help page says so.
+- Phase item 3 also asks to narrow an existing CHANGELOG line. A lane does not edit existing lines there, so that is left to `main`.
+
 ### S8.P1 — 2026-12-28
 
 L160 and L169 were reproduced and are fixed. L160: a recursive delete, a copy and a move to another store, in a database store with `Café` and `CAFÉ` and on a case-sensitive disk with `Lore` and `lore`; and a rename within the folder store, whose index rows followed the wrong folder. L169: `ensureFolder` in a job scope. Nothing was struck. The cases on disk were run on a case-sensitive volume before and after the fix; on macOS's usual disk they are skipped.
@@ -855,4 +886,4 @@ What the guard does to an ordinary request: a save of the same text does not ref
 
 In the job child the expectation goes with the buffered delete, and the dispatcher leaves a refused one out. A document that the job itself wrote and then moved between kinds would be refused as well, because its content id is new; both files stay. No tool makes such a move today, and S4.P18 ends the case.
 
-Left as they are: a save that changes neither size nor time, and one between the check and the unlink. An item moved between tiers (`createItemTransfer`, `lib/mount-index/item-transfer.ts`) is also written at the destination from an earlier read and then deleted by id; S11.P9 owns it. Filing a stray file (`fileIntoUploads`, `lib/files/stray-files.ts`) removes the loose file by its path after the copy; it is in no phase, and has not been tested.
+Left as they are: a save that changes neither size nor time, and one between the check and the unlink. An item moved between tiers (`createItemTransfer`, `lib/mount-index/item-transfer.ts`) is also written at the destination from an earlier read and then deleted by id; S11.P9 owns it. Filing a stray file (`fileIntoUploads`, `lib/files/stray-files.ts`) removes the loose file by its path after the copy; S8.P33 reproduced and fixed that (L309).

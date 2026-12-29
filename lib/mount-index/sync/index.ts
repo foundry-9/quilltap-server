@@ -229,6 +229,7 @@ async function runSync(
     held: new HeldPaths(held),
     ignoredOnDisk: new HeldPaths(ignoredOnDisk),
     ignoredInStore: new HeldPaths(ignoredInStore),
+    orphanSidecars: diskWalk.orphanSidecarFiles,
     options,
     isCharacterVault: mountPoint.storeType === 'character',
     canSetDiskBirthtime: birthtimeIsSettable(),

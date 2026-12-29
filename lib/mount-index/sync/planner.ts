@@ -27,6 +27,11 @@
  *   - **A folder that holds something the sync ignores is not removed.** It is
  *     not empty, so the removal could only fail, on every run. It is a `skip`
  *     that names what is in the way.
+ *   - **An action carries what the walk saw where it writes or removes**
+ *     (`expected…`), and the applier refuses a mismatch: a file saved during the
+ *     run is not the one that was planned for. What the run itself changes is
+ *     no mismatch, so an action on another member of a hard-link group comes
+ *     before the write that reaches the whole group.
  *   - **`createdAt` takes the older of the two.** A file's creation date must
  *     not move later merely because a copy of it was made.
  *
@@ -46,6 +51,7 @@ import {
   type SyncEntryMap,
   type SyncOptions,
   type SyncSide,
+  type WalkedFile,
 } from './types';
 
 /**
@@ -118,6 +124,8 @@ export interface PlanInput {
   ignoredOnDisk: HeldPaths;
   /** The same for the store: dot-paths, and documents with a reserved name. */
   ignoredInStore: HeldPaths;
+  /** Description files on disk with no file to describe, by the lower-cased path of that file. */
+  orphanSidecars?: ReadonlyMap<string, WalkedFile>;
   options: SyncOptions;
   /** True for a `storeType = 'character'` store: keystone deletions are refused. */
   isCharacterVault: boolean;
@@ -177,7 +185,7 @@ function humanGap(aIso: string, bIso: string): string {
 // ============================================================================
 
 export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: string[] } {
-  const { store, disk, base, held, ignoredOnDisk, ignoredInStore, options, isCharacterVault, canSetDiskBirthtime } = input;
+  const { store, disk, base, held, ignoredOnDisk, ignoredInStore, orphanSidecars, options, isCharacterVault, canSetDiskBirthtime } = input;
   const warnings: string[] = [];
   const actions: SyncAction[] = [];
 
@@ -233,11 +241,12 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
     if (s && !d) {
       const storeChanged = !b || b.sha256 !== s.sha256;
       const inTheWay = kind === 'folder' ? ignoredInStore.firstWithin(key) : undefined;
+      const orphan = orphanSidecars?.get(key);
       if (!b) {
-        pushRestore(sink, 'disk', s, captionHeld, options);
+        pushRestore(sink, 'disk', s, captionHeld, options, orphan);
       } else if (storeChanged && kind === 'file') {
         // Edited in the store, deleted on disk. Either answer discards work.
-        if (options.prefer === 'store') pushRestore(sink, 'disk', s, captionHeld, options);
+        if (options.prefer === 'store') pushRestore(sink, 'disk', s, captionHeld, options, orphan);
         else sink.push(conflictAction(
           s.relativePath, kind,
           'edited in the store and deleted on disk; delete it in the store too, or --prefer store to restore it'
@@ -245,7 +254,7 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
       } else if (!options.propagateDeletes) {
         sink.push(skipAction(s.relativePath, kind, 'deleted on disk (--no-delete)'));
       } else if (isCharacterVault && isKeystone(s.relativePath)) {
-        if (options.prefer === 'store') pushRestore(sink, 'disk', s, captionHeld, options);
+        if (options.prefer === 'store') pushRestore(sink, 'disk', s, captionHeld, options, orphan);
         else sink.push(conflictAction(
           s.relativePath, kind,
           'a character vault keystone cannot be deleted by a sync; --prefer store to restore it'
@@ -256,7 +265,7 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
           `deleted on disk, but in the store it still holds ${inTheWay}, which the sync leaves alone`
         ));
       } else {
-        push(sink, removal('store', s, 'deleted on disk since last sync'), options);
+        push(sink, removal('store', s, 'deleted on disk since last sync', captionHeld), options);
       }
       continue;
     }
@@ -280,7 +289,7 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
           `deleted in the store, but on disk it still holds ${inTheWay}, which the sync leaves alone`
         ));
       } else {
-        push(sink, removal('disk', d, 'deleted in the store since last sync'), options);
+        push(sink, removal('disk', d, 'deleted in the store since last sync', captionHeld), options);
       }
       continue;
     }
@@ -320,7 +329,8 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
       // on the disk side. A pure-case rename follows the content winner.
       action.relativePath = to === 'store' ? d.relativePath : s.relativePath;
       action.linkId = s.linkId;
-      action.expectedStoreSha256 = s.sha256;
+      if (to === 'store') action.expectedStoreSha256 = s.sha256;
+      else action.expectedOnDisk = walkedFile(d);
       push(fileActions, action, options);
       if (to === 'store') storeRewrites.add(key);
     } else {
@@ -333,7 +343,7 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
           kind: 'touch', side: 'store', relativePath: s.relativePath, entryKind: 'file',
           lastModified: winnerTime, createdAt: targetCreatedAt,
           reason: `mtime ${winnerTime}`,
-          linkId: s.linkId, outcome: 'planned',
+          linkId: s.linkId, expectedStoreSha256: s.sha256, outcome: 'planned',
         }, options);
       }
       const diskBirthOff =
@@ -344,7 +354,7 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
           lastModified: winnerTime,
           createdAt: canSetDiskBirthtime ? targetCreatedAt : undefined,
           reason: `mtime ${winnerTime}`,
-          outcome: 'planned',
+          expectedOnDisk: walkedFile(d), outcome: 'planned',
         }, options);
       }
     }
@@ -375,7 +385,15 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
   creations.sort(storeFirstThen(byPathDepth(1)));
   deleteActions.sort(byPathDepth(-1));
 
-  actions.push(...creations, ...deleteActions);
+  // The same write gives every other member of the group its bytes. An action
+  // that expects a member as the walk saw it runs before that.
+  const rewritten = groupsOf(store, storeRewrites);
+  const goesFirst = (a: SyncAction): boolean => {
+    const group = store.get(a.relativePath.toLowerCase())?.linkGroupId;
+    return a.side === 'store' && (a.kind === 'delete' || a.kind === 'touch') && !!group && rewritten.has(group);
+  };
+  const ordered = [...creations, ...deleteActions];
+  actions.push(...ordered.filter(goesFirst), ...ordered.filter(a => !goesFirst(a)));
   return { actions, warnings };
 }
 
@@ -438,7 +456,29 @@ function materialise(side: SyncSide, from: SyncEntry, createdAt: string | null):
   };
 }
 
-function removal(side: SyncSide, from: SyncEntry, reason: string): SyncAction {
+/** A disk entry as the applier will look for it. */
+function walkedFile(entry: SyncEntry): WalkedFile {
+  return { relativePath: entry.relativePath, sha256: entry.sha256 ?? '' };
+}
+
+/** The hard-link groups the paths `keys` are in. */
+function groupsOf(store: SyncEntryMap, keys: Iterable<string>): Set<string> {
+  const groups = [...keys].map(key => store.get(key)?.linkGroupId);
+  return new Set(groups.filter((id): id is string => !!id));
+}
+
+/** What `side` holds now, for the applier to compare before it deletes the file. */
+function expectedOf(side: SyncSide, from: SyncEntry, captionHeld: boolean): Partial<SyncAction> {
+  if (from.kind === 'folder') return {}; // a folder goes only when it is empty
+  if (side === 'disk') {
+    return { expectedOnDisk: walkedFile(from), expectedSidecar: captionHeld ? 'held' : from.sidecar };
+  }
+  return from.fileId
+    ? { expectedStoreLink: { fileId: from.fileId, descriptionUpdatedAt: from.descriptionUpdatedAt ?? null } }
+    : {};
+}
+
+function removal(side: SyncSide, from: SyncEntry, reason: string, captionHeld: boolean): SyncAction {
   return {
     kind: from.kind === 'folder' ? 'rmdir' : 'delete',
     side,
@@ -446,6 +486,7 @@ function removal(side: SyncSide, from: SyncEntry, reason: string): SyncAction {
     entryKind: from.kind,
     reason,
     linkId: from.linkId,
+    ...expectedOf(side, from, captionHeld),
     outcome: 'planned',
   };
 }
@@ -454,10 +495,11 @@ function removal(side: SyncSide, from: SyncEntry, reason: string): SyncAction {
  * Copy an entry to the side that has none, with its caption. A binary carries
  * its description along: the both-sides path never sees this entry. The link a
  * caption belongs to does not exist until the create lands, so the store's
- * applier resolves it by path.
+ * applier resolves it by path. `orphan` is a description file that lay on disk
+ * without its file: the one being restored takes its place.
  */
 function pushRestore(
-  sink: SyncAction[], side: SyncSide, from: SyncEntry, captionHeld: boolean, options: SyncOptions
+  sink: SyncAction[], side: SyncSide, from: SyncEntry, captionHeld: boolean, options: SyncOptions, orphan?: WalkedFile
 ): void {
   const createdAt = side === 'disk' ? olderCreatedAt(from.createdAt, null) : olderCreatedAt(null, from.createdAt);
   push(sink, materialise(side, from, createdAt), options);
@@ -466,6 +508,7 @@ function pushRestore(
   push(sink, {
     kind: 'describe', side, relativePath: from.relativePath, entryKind: 'file',
     description: from.description, lastModified: from.descriptionUpdatedAt ?? from.lastModified,
+    ...(orphan ? { expectedSidecar: orphan } : {}),
     outcome: 'planned',
   }, options);
 }
@@ -585,12 +628,13 @@ function planDescription(
       push(sink, {
         kind: 'describe', side: 'store', relativePath: s.relativePath, entryKind: 'file',
         description: '', reason: 'sidecar deleted on disk (cleared)',
-        linkId: s.linkId, outcome: 'planned',
+        linkId: s.linkId, expectedStoreCaptionSha256: descriptionSha256(storeText), outcome: 'planned',
       }, options);
     } else if (storeText.length > 0) {
       push(sink, {
         kind: 'describe', side: 'disk', relativePath: d.relativePath, entryKind: 'file',
         description: storeText, lastModified: s.descriptionUpdatedAt ?? s.lastModified,
+        expectedSidecar: d.sidecar,
         outcome: 'planned',
       }, options);
     }
@@ -601,6 +645,7 @@ function planDescription(
     push(sink, {
       kind: 'describe', side: 'disk', relativePath: d.relativePath, entryKind: 'file',
       description: storeText, lastModified: s.descriptionUpdatedAt ?? s.lastModified,
+      expectedSidecar: d.sidecar,
       outcome: 'planned',
     }, options);
     return;
@@ -609,7 +654,7 @@ function planDescription(
     push(sink, {
       kind: 'describe', side: 'store', relativePath: s.relativePath, entryKind: 'file',
       description: diskText, lastModified: d.descriptionUpdatedAt ?? d.lastModified,
-      linkId: s.linkId, outcome: 'planned',
+      linkId: s.linkId, expectedStoreCaptionSha256: descriptionSha256(storeText), outcome: 'planned',
     }, options);
     return;
   }
@@ -637,13 +682,14 @@ function planDescription(
     push(sink, {
       kind: 'describe', side: 'disk', relativePath: d.relativePath, entryKind: 'file',
       description: storeText, lastModified: s.descriptionUpdatedAt ?? s.lastModified,
+      expectedSidecar: d.sidecar,
       outcome: 'planned',
     }, options);
   } else {
     push(sink, {
       kind: 'describe', side: 'store', relativePath: s.relativePath, entryKind: 'file',
       description: diskText, lastModified: d.descriptionUpdatedAt ?? d.lastModified,
-      linkId: s.linkId, outcome: 'planned',
+      linkId: s.linkId, expectedStoreCaptionSha256: descriptionSha256(storeText), outcome: 'planned',
     }, options);
   }
 }
@@ -712,6 +758,7 @@ function planGroupFanOut(
       push(sink, {
         kind: 'modify', side: 'disk', relativePath: onDisk.relativePath, entryKind: 'file',
         reason: `hard-linked to ${source.relativePath}`,
+        expectedOnDisk: walkedFile(onDisk),
         lastModified: source.lastModified,
         createdAt: olderCreatedAt(sibling.createdAt, onDisk.createdAt),
         linkId: sibling.linkId,

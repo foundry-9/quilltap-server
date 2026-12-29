@@ -88,6 +88,8 @@ When strays exist, a notice at the top of the Files page says how many there are
 
 Either way, a stray that is an exact copy of a file a store already holds is removed. Two identical strays count as one file and its copy. A picture is only a copy when the store holds the very same file. Quilltap saves pictures as WebP, so an original PNG or JPEG is not a match for the WebP copy in a store, and it counts as a stray that exists nowhere else.
 
+If a program saves a stray again while Quilltap is filing or discarding the strays, Quilltap leaves the newer file where it is and says that a stray file was not settled. It lists the file again the next time you open the page. If you chose **File them**, the earlier version may already be under `recovered/`.
+
 The notice does not appear until Quilltap has finished moving older files into stores when it starts (see the next section). Until then, some loose files may still be the only copy of a picture something uses, so Quilltap does not offer to file or discard anything yet.
 
 ### Older files moved in by the 4.17 update

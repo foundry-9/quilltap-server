@@ -8,6 +8,12 @@
  * `..` or an absolute segment in one of them must not be able to write outside
  * the directory the operator named.
  *
+ * And no change is made to a file that is not the one the walk read (the
+ * `expected…` fields of the action, {@link assertAsWalked}): what was saved on
+ * disk during the run stays, the action fails, and the next run sees the edit.
+ * The look and the change are two calls, so a save between them is still lost;
+ * Node has none that does both.
+ *
  * @module mount-index/sync/apply-disk
  */
 
@@ -15,14 +21,24 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { logger } from '@/lib/logger';
 import { writeFileAtomic } from '@/lib/files/atomic-write';
+import { isAsSeen, unlinkIfAsSeen, type SeenOnDisk } from '@/lib/mount-index/move-file-on-disk';
 import { locateEntry, PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
+import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { renderSidecar, sidecarPathFor } from './sidecar';
-import { DISK_TEMP_SUFFIX, type SyncAction } from './types';
+import { DISK_TEMP_SUFFIX, type SyncAction, type WalkedFile } from './types';
 
 export class DiskPathEscapeError extends Error {
   constructor(relativePath: string) {
     super(`Refusing to touch ${relativePath}: it resolves outside the target directory`);
     this.name = 'DiskPathEscapeError';
+  }
+}
+
+/** A disk-side change whose target is not what the walk read any more. Nothing was changed. */
+export class DiskRaceError extends Error {
+  constructor(relativePath: string) {
+    super(`${relativePath} changed on disk while the sync was running. It was left as it is`);
+    this.name = 'DiskRaceError';
   }
 }
 
@@ -80,19 +96,81 @@ export async function readDiskFile(targetPath: string, relativePath: string): Pr
   return fs.readFile(absolute);
 }
 
-/** Write bytes atomically and stamp the file's clocks. */
+/** Look at the entry itself; null when nothing is at the path. */
+async function entryAt(absolute: string): Promise<SeenOnDisk['entry'] | null> {
+  try {
+    return await fs.lstat(absolute, { bigint: true });
+  } catch (err) {
+    if (['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '')) return null;
+    throw err;
+  }
+}
+
+/** The file at a path, looked at before and after its bytes are read; null when nothing is there. */
+async function readAsSeen(absolute: string, relativePath: string): Promise<{ seen: SeenOnDisk; sha256: string } | null> {
+  const entry = await entryAt(absolute);
+  if (!entry) return null;
+  // The walk takes plain files only, so a link or a folder came later.
+  if (!entry.isFile()) throw new DiskRaceError(relativePath);
+  const seen: SeenOnDisk = { entry, file: entry };
+  const sha256 = sha256OfBuffer(await fs.readFile(absolute));
+  const after = await entryAt(absolute);
+  if (!after || !isAsSeen({ entry: after, file: after }, seen)) throw new DiskRaceError(relativePath);
+  return { seen, sha256 };
+}
+
+/**
+ * Refuse unless the path holds what the walk read there: `expected`, or nothing
+ * when that is undefined. A file that already holds `writing`, the bytes about
+ * to be written, is no loss and is let through.
+ */
+async function assertAsWalked(
+  absolute: string,
+  relativePath: string,
+  expected: WalkedFile | undefined,
+  writing?: Buffer
+): Promise<void> {
+  const found = await readAsSeen(absolute, relativePath);
+  if (found?.sha256 === expected?.sha256) return;
+  if (found && writing && found.sha256 === sha256OfBuffer(writing)) return;
+  logger.debug('[Sync] A file on disk is not what the walk read', {
+    relativePath, expected: expected?.sha256 ?? null, found: found?.sha256 ?? null,
+  });
+  throw new DiskRaceError(relativePath);
+}
+
+/**
+ * Where a file the walk read is written. The store may spell its name in other
+ * letter case; on a disk that tells the two apart, the file is where the walk
+ * found it, and nothing is at the store's spelling.
+ */
+async function spellingOnDisk(targetPath: string, relativePath: string, walked: WalkedFile | undefined): Promise<string> {
+  if (!walked || walked.relativePath === relativePath) return relativePath;
+  return (await entryAt(resolveInTarget(targetPath, relativePath))) ? relativePath : walked.relativePath;
+}
+
+/**
+ * Write bytes atomically and stamp the file's clocks. `expected` is what the
+ * walk read at the path, undefined for nothing ({@link assertAsWalked}); it is
+ * asked for last, just before the new file takes the name.
+ */
 export async function writeDiskFile(
   targetPath: string,
-  relativePath: string,
+  askedPath: string,
   bytes: Buffer,
-  times: { lastModified?: string; createdAt?: string | null }
+  times: { lastModified?: string; createdAt?: string | null },
+  expected: WalkedFile | undefined
 ): Promise<void> {
+  const relativePath = await spellingOnDisk(targetPath, askedPath, expected);
   const absolute = await resolveEntryInTarget(targetPath, relativePath);
   await fs.mkdir(path.dirname(absolute), { recursive: true });
 
   // The temporary name keeps DISK_TEMP_SUFFIX, so a walk never reads an
   // interrupted write as a document.
-  await writeFileAtomic(absolute, bytes, { tempSuffix: DISK_TEMP_SUFFIX });
+  await writeFileAtomic(absolute, bytes, {
+    tempSuffix: DISK_TEMP_SUFFIX,
+    beforeRename: () => assertAsWalked(absolute, relativePath, expected, bytes),
+  });
   await applyDiskTimes(absolute, times);
 }
 
@@ -140,12 +218,37 @@ export async function makeDiskDirectory(
 /**
  * Remove a file and the sidecar that belongs to it — a caption with no image
  * is litter, and on the next run it would read as an orphan warning forever.
+ *
+ * Both are compared with what the walk read before either goes, so an edit of
+ * one keeps both. One that has gone already is no failure. A sidecar the walk
+ * could not take (`held`) stays.
  */
-export async function removeDiskFile(targetPath: string, relativePath: string): Promise<void> {
+export async function removeDiskFile(
+  targetPath: string,
+  relativePath: string,
+  { file, sidecar }: { file: WalkedFile | undefined; sidecar: WalkedFile | 'held' | undefined }
+): Promise<void> {
+  const removeFile = await removalAsWalked(targetPath, relativePath, file);
+  const removeSidecar = sidecar === 'held'
+    ? null
+    : await removalAsWalked(targetPath, sidecar?.relativePath ?? sidecarPathFor(relativePath), sidecar);
+  await removeFile?.();
+  await removeSidecar?.();
+}
+
+/** The removal of a file that is as the walk read it; null when nothing is there. */
+async function removalAsWalked(
+  targetPath: string,
+  relativePath: string,
+  expected: WalkedFile | undefined
+): Promise<(() => Promise<void>) | null> {
   const absolute = await resolveEntryInTarget(targetPath, relativePath);
-  const sidecar = await resolveEntryInTarget(targetPath, sidecarPathFor(relativePath));
-  await fs.rm(absolute, { force: true });
-  await fs.rm(sidecar, { force: true });
+  const found = await readAsSeen(absolute, relativePath);
+  if (!found) return null;
+  if (found.sha256 !== expected?.sha256) throw new DiskRaceError(relativePath);
+  return async () => {
+    if ((await unlinkIfAsSeen(absolute, found.seen)) === 'changed') throw new DiskRaceError(relativePath);
+  };
 }
 
 /**
@@ -163,22 +266,23 @@ export async function removeDiskDirectory(targetPath: string, relativePath: stri
   }
 }
 
-/** Write (or remove) a binary's sidecar. An empty description removes it. */
+/** Write (or remove) a binary's sidecar, if it is still what the walk read. An empty description removes it. */
 export async function writeDiskSidecar(
   targetPath: string,
   partnerRelativePath: string,
   description: string,
-  descriptionUpdatedAt?: string
+  descriptionUpdatedAt: string | undefined,
+  expected: WalkedFile | undefined
 ): Promise<void> {
-  const relativePath = sidecarPathFor(partnerRelativePath);
+  const relativePath = expected?.relativePath ?? sidecarPathFor(partnerRelativePath);
   const body = renderSidecar(description);
   if (body.length === 0) {
-    await fs.rm(await resolveEntryInTarget(targetPath, relativePath), { force: true });
+    await (await removalAsWalked(targetPath, relativePath, expected))?.();
     return;
   }
   await writeDiskFile(targetPath, relativePath, Buffer.from(body, 'utf-8'), {
     lastModified: descriptionUpdatedAt,
-  });
+  }, expected);
 }
 
 /** Apply one disk-side action. Bytes, where needed, are supplied by the caller. */
@@ -194,18 +298,22 @@ export async function applyDiskAction(
     case 'create':
     case 'modify':
       if (!bytes) throw new Error(`No bytes supplied for ${action.kind} ${action.relativePath}`);
-      await writeDiskFile(targetPath, action.relativePath, bytes, action);
+      await writeDiskFile(targetPath, action.relativePath, bytes, action, action.expectedOnDisk);
       return;
-    case 'touch':
-      await applyDiskTimes(resolveInTarget(targetPath, action.relativePath), action);
+    case 'touch': {
+      const absolute = resolveInTarget(targetPath, action.relativePath);
+      await assertAsWalked(absolute, action.relativePath, action.expectedOnDisk);
+      await applyDiskTimes(absolute, action);
       return;
+    }
     case 'describe':
+      if (action.expectedSidecar === 'held') throw new DiskRaceError(sidecarPathFor(action.relativePath));
       await writeDiskSidecar(
-        targetPath, action.relativePath, action.description ?? '', action.lastModified
+        targetPath, action.relativePath, action.description ?? '', action.lastModified, action.expectedSidecar
       );
       return;
     case 'delete':
-      await removeDiskFile(targetPath, action.relativePath);
+      await removeDiskFile(targetPath, action.relativePath, { file: action.expectedOnDisk, sidecar: action.expectedSidecar });
       return;
     case 'rmdir':
       await removeDiskDirectory(targetPath, action.relativePath);

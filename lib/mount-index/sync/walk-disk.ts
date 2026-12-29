@@ -27,14 +27,14 @@
 
 import { promises as fs } from 'fs';
 import path from 'path';
-import { createHash } from 'crypto';
 import { logger } from '@/lib/logger';
 import { matchesPattern } from '@/lib/mount-index/scanner';
 import { walkTree } from '@/lib/files/walk';
 import { isValidUtf8, textNameRequiresText } from '@/lib/mount-index/path-utils';
 import { isSidecarPath, parseSidecar, partnerPathFor } from './sidecar';
-import { DISK_TEMP_SUFFIX, type SyncEntry, type SyncEntryMap } from './types';
+import { DISK_TEMP_SUFFIX, type SyncEntry, type SyncEntryMap, type WalkedFile } from './types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
 export interface DiskWalkResult {
@@ -42,6 +42,8 @@ export interface DiskWalkResult {
   warnings: string[];
   /** Disk paths whose own name ends in the sidecar suffix but match nothing. */
   orphanSidecars: string[];
+  /** The same files as the walk read them, by the lower-cased path of the file each would describe. */
+  orphanSidecarFiles: Map<string, WalkedFile>;
   /**
    * Disk paths that could not be read, or that a database store cannot hold;
    * `.` is the target directory itself. A path here is not absent: the planner
@@ -69,7 +71,7 @@ export interface UnreadablePath {
 
 interface PendingSidecar {
   partnerKey: string;
-  relativePath: string;
+  file: WalkedFile;
   text: string;
   mtime: string;
 }
@@ -81,6 +83,7 @@ export async function walkDisk(
   const entries: SyncEntryMap = new Map();
   const warnings: string[] = [];
   const orphanSidecars: string[] = [];
+  const orphanSidecarFiles = new Map<string, WalkedFile>();
   const unreadable: UnreadablePath[] = [];
   const collisions: string[] = [];
   const notSynced: string[] = [];
@@ -155,7 +158,7 @@ export async function walkDisk(
         if (partner) {
           sidecars.push({
             partnerKey: partner.toLowerCase(),
-            relativePath,
+            file: { relativePath, sha256: sha256OfBuffer(bytes) },
             text: parseSidecar(bytes.toString('utf-8')),
             mtime: stat.mtime.toISOString(),
           });
@@ -179,7 +182,7 @@ export async function walkDisk(
       entries.set(key, {
         relativePath,
         kind: 'file',
-        sha256: createHash('sha256').update(bytes).digest('hex'),
+        sha256: sha256OfBuffer(bytes),
         sizeBytes: bytes.length,
         lastModified: stat.mtime.toISOString(),
         createdAt: birthtimeOf(stat),
@@ -209,12 +212,14 @@ export async function walkDisk(
     const partner = named?.kind === 'file' ? named : undefined; // a folder has no caption
     if (!partner && seenElsewhere.has(sidecar.partnerKey)) continue; // it is here; its own line says why it is left
     if (!partner) {
-      orphanSidecars.push(sidecar.relativePath);
-      warnings.push(`${sidecar.relativePath} describes a file that is not here`);
+      orphanSidecars.push(sidecar.file.relativePath);
+      orphanSidecarFiles.set(sidecar.partnerKey, sidecar.file);
+      warnings.push(`${sidecar.file.relativePath} describes a file that is not here`);
       continue;
     }
     partner.description = sidecar.text;
     partner.descriptionUpdatedAt = sidecar.mtime;
+    partner.sidecar = sidecar.file;
   }
 
   logger.debug('[Sync] Disk walk complete', {
@@ -228,7 +233,7 @@ export async function walkDisk(
     ignored: ignored.length,
   });
 
-  return { entries, warnings, orphanSidecars, unreadable, collisions, notSynced, ignored };
+  return { entries, warnings, orphanSidecars, orphanSidecarFiles, unreadable, collisions, notSynced, ignored };
 }
 
 // ============================================================================

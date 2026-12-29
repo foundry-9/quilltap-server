@@ -419,3 +419,124 @@ describe('settleStrayFiles', () => {
     expect(exists('dropped/good.txt')).toBe(false)
   })
 })
+
+/**
+ * Terminals used to start in `files/`, and a program may be writing there while
+ * the strays are settled. Only what was read or judged is removed.
+ */
+describe('settleStrayFiles, while something else writes to files/', () => {
+  const read = (relativePath: string) => fs.readFileSync(path.join(mockFilesDir.current, ...relativePath.split('/')), 'utf-8')
+
+  it('keeps a file that is saved again while its copy is being stored, and names it', async () => {
+    put('dropped/log.txt', 'first lines')
+    mockWrite.mockImplementationOnce(async (input: { filename: string }) => {
+      put('dropped/log.txt', 'first lines, and more')
+      return { linkId: 'link-new', relativePath: `recovered/${input.filename}` }
+    })
+    const repos = asRepos(makeRepos())
+
+    const outcome = await settleStrayFiles(repos, 'file')
+
+    expect(read('dropped/log.txt')).toBe('first lines, and more')
+    expect(outcome.filed).toBe(0)
+    expect(outcome.errors).toEqual([expect.stringMatching(/^dropped\/log\.txt: .*changed.*recovered\//)])
+    // It is offered again, and filed then.
+    expect(await surveyStrayFiles(repos)).toMatchObject({ uniqueCount: 1 })
+    expect(await settleStrayFiles(repos, 'file')).toMatchObject({ filed: 1, errors: [] })
+    expect(exists('dropped/log.txt')).toBe(false)
+  })
+
+  it('keeps a copy that is overwritten after it was judged one', async () => {
+    put('_general/letter.txt', 'already in a store')
+    const repos = makeRepos(['already in a store'])
+    repos.docMountFileLinks.findBySha256.mockImplementationOnce(async () => {
+      put('_general/letter.txt', 'something new, held nowhere')
+      return [{ id: 'link-1' }]
+    })
+
+    const outcome = await settleStrayFiles(asRepos(repos), 'file')
+
+    expect(read('_general/letter.txt')).toBe('something new, held nowhere')
+    expect(outcome).toMatchObject({ discarded: 0 })
+    expect(outcome.errors).toEqual([expect.stringContaining('_general/letter.txt: ')])
+  })
+
+  it('keeps a unique file that is overwritten after it was counted, under discard', async () => {
+    put('dropped/notes.txt', 'held nowhere else')
+    const repos = makeRepos()
+    repos.docMountFiles.listLinkedContentSizes.mockImplementationOnce(async () => {
+      put('dropped/notes.txt', 'written after the count')
+      return []
+    })
+
+    const outcome = await settleStrayFiles(asRepos(repos), 'discard')
+
+    expect(read('dropped/notes.txt')).toBe('written after the count')
+    expect(outcome).toMatchObject({ discarded: 0 })
+    expect(outcome.errors).toHaveLength(1)
+  })
+
+  it('keeps a copy when the file it is a copy of has left the store', async () => {
+    put('_general/letter.txt', 'was in a store')
+    const repos = makeRepos(['was in a store'])
+    repos.docMountFileLinks.findBySha256.mockResolvedValueOnce([{ id: 'link-1' }]).mockResolvedValue([])
+
+    const outcome = await settleStrayFiles(asRepos(repos), 'file')
+
+    expect(read('_general/letter.txt')).toBe('was in a store')
+    expect(outcome).toMatchObject({ discarded: 0 })
+    expect(outcome.errors).toHaveLength(1)
+  })
+
+  it('keeps the second of two loose copies when the first is overwritten meanwhile', async () => {
+    put('a/first.txt', 'twins')
+    put('b/second.txt', 'twins')
+    const readRaw = fileStorageManager.readRaw.bind(fileStorageManager)
+    let overwritten = false
+    jest.spyOn(fileStorageManager, 'readRaw').mockImplementation(async (key: string) => {
+      const bytes = await readRaw(key)
+      if (key === 'b/second.txt' && !overwritten) {
+        overwritten = true
+        put('a/first.txt', 'no longer a twin')
+      }
+      return bytes
+    })
+
+    const outcome = await settleStrayFiles(asRepos(makeRepos()), 'file')
+
+    expect(read('b/second.txt')).toBe('twins')
+    expect(outcome.errors).toEqual([expect.stringContaining('b/second.txt: ')])
+    // The first is filed as it now is.
+    expect(mockWrite).toHaveBeenCalledTimes(1)
+    expect(mockWrite).toHaveBeenCalledWith(expect.objectContaining({ content: Buffer.from('no longer a twin') }))
+  })
+
+  it('removes both of two loose copies of a stored file', async () => {
+    put('a/first.txt', 'twins')
+    put('b/second.txt', 'twins')
+
+    expect(await settleStrayFiles(asRepos(makeRepos(['twins'])), 'file')).toMatchObject({ discarded: 2, errors: [] })
+    expect(exists('a/first.txt') || exists('b/second.txt')).toBe(false)
+  })
+
+  it('does not call it a failure when a file it was to remove has gone', async () => {
+    put('dropped/notes.txt', 'held nowhere else')
+    const repos = makeRepos()
+    repos.docMountFiles.listLinkedContentSizes.mockImplementationOnce(async () => {
+      fs.rmSync(path.join(mockFilesDir.current, 'dropped', 'notes.txt'))
+      return []
+    })
+
+    expect(await settleStrayFiles(asRepos(repos), 'discard')).toMatchObject({ errors: [] })
+  })
+
+  it('takes the old sidecar of a file it removes', async () => {
+    put('dropped/notes.txt', 'held nowhere else')
+    put('dropped/notes.txt.meta.json', '{}')
+
+    await settleStrayFiles(asRepos(makeRepos()), 'discard')
+
+    expect(exists('dropped/notes.txt')).toBe(false)
+    expect(exists('dropped/notes.txt.meta.json')).toBe(false)
+  })
+})

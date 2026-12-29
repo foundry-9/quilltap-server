@@ -65,6 +65,8 @@ export interface SyncEntry {
   /** Binaries only: the store's `description`, or the sidecar's body. */
   description?: string;
   descriptionUpdatedAt?: string | null;
+  /** Disk side only: the description file the walk read for this one. */
+  sidecar?: WalkedFile;
 
   // ---- store-side extras the appliers need and the planner ignores ----
   linkId?: string;
@@ -72,6 +74,12 @@ export interface SyncEntry {
   linkGroupId?: string | null;
   fileType?: FileType;
   folderId?: string | null;
+}
+
+/** A file on disk as the walk read it: where, in the disk's own spelling, and the SHA-256 of its bytes. */
+export interface WalkedFile {
+  relativePath: string;
+  sha256: string;
 }
 
 /** A side's walk, keyed by lower-cased relative path. */
@@ -141,8 +149,24 @@ export interface SyncAction {
   sizeBytes?: number;
   /** The store-side link this action acts on (delete / touch / describe / modify). */
   linkId?: string;
-  /** The sha the planner saw on the store, for the applier's compare-and-swap. */
+  // ---- What the walk saw on the side that changes. An applier compares it
+  // with what is there before it writes or removes, and refuses a mismatch: the
+  // plan was made for a file that is not there any more (L310). Absent means
+  // that the walk saw nothing there.
+
+  /** Store side, `create` / `modify` / `touch`: the content's sha. */
   expectedStoreSha256?: string;
+  /** Store side, `delete`: the content row, and when the caption was last written. */
+  expectedStoreLink?: { fileId: string; descriptionUpdatedAt: string | null };
+  /** Store side, `describe`: `descriptionSha256` of the caption. */
+  expectedStoreCaptionSha256?: string;
+  /** Disk side, `create` / `modify` / `touch` / `delete`: the file. */
+  expectedOnDisk?: WalkedFile;
+  /**
+   * Disk side, `describe` / `delete`: the description file. `held` is one the
+   * walk could not take, which stays as it is.
+   */
+  expectedSidecar?: WalkedFile | 'held';
   /** Set by the applier when the action did not go through as planned. */
   outcome?: 'applied' | 'skipped' | 'failed' | 'planned';
   error?: string;

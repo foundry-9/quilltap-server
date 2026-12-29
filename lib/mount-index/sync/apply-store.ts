@@ -24,8 +24,11 @@
  *     `extractedText`, which since bug 155 means "keep what is there" rather
  *     than "blank it".
  *
- * Every content write is compare-and-swap against the sha the planner saw, so
- * a change that landed mid-run is reported rather than overwritten.
+ * Every change is compare-and-swap against what the planner saw (the `expected…`
+ * fields of the action): the content's sha for a write or a new date, the
+ * caption's for a caption, and for a delete the content row, the caption's time
+ * and the path, compared inside the delete's own transaction. A change that
+ * landed mid-run is reported rather than undone, and the next run sees it.
  *
  * @module mount-index/sync/apply-store
  */
@@ -46,14 +49,19 @@ import { flagsToClose } from '@/lib/mount-index/hard-link-names';
 import { writeCaption } from '@/lib/mount-index/link-caption';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import type { DocMountFile } from '@/lib/schemas/mount-index.types';
+import { descriptionSha256 } from './sidecar';
 import type { SyncAction } from './types';
 
-/** A store-side write whose target moved under the planner's feet. */
+/** A store-side change whose target moved under the planner's feet. Nothing was changed. */
 export class StoreRaceError extends Error {
-  constructor(relativePath: string, expected: string | undefined, found: string | undefined) {
+  /** `sha`: the two that differ, where it was the shas that were compared; undefined for no file. */
+  constructor(relativePath: string, ...sha: [] | [expected: string | undefined, found: string | undefined]) {
+    const [expected, found] = sha;
     super(
-      `${relativePath} changed in the store while the sync was running ` +
-      `(expected sha ${expected?.slice(0, 12) ?? 'none'}…, found ${found?.slice(0, 12) ?? 'none'}…)`
+      `${relativePath} changed in the store while the sync was running` +
+      (sha.length > 0
+        ? ` (expected sha ${expected?.slice(0, 12) ?? 'none'}…, found ${found?.slice(0, 12) ?? 'none'}…)`
+        : '. It was left as it is')
     );
     this.name = 'StoreRaceError';
   }
@@ -206,6 +214,7 @@ export async function applyStoreAction(
 
     case 'touch': {
       if (!action.linkId) throw new Error(`No link to touch at ${action.relativePath}`);
+      await assertUnchanged(mountPointId, action.relativePath, action.expectedStoreSha256);
       await repos.docMountFileLinks.setLinkTimestamps(action.linkId, {
         lastModified: action.lastModified,
         createdAt: action.createdAt ?? undefined,
@@ -227,14 +236,22 @@ export async function applyStoreAction(
       const blobId = isSvgFilePath(link.relativePath)
         ? (await repos.docMountBlobs.findByFileId(link.fileId))?.id ?? null
         : await blobIdFor(link.fileId, action.relativePath);
+      // No expectation: the walk saw no caption, or the file came with this run.
+      const expected = action.expectedStoreCaptionSha256 ?? descriptionSha256('');
+      const found = descriptionSha256(link.description ?? '');
+      if (found !== expected) throw new StoreRaceError(`The description of ${action.relativePath}`, expected, found);
       await writeCaption({ linkId: link.id, blobId }, action.description ?? '', repos);
       return;
     }
 
     case 'delete': {
-      if (!action.linkId) throw new Error(`No link to delete at ${action.relativePath}`);
-      const afterwards = await watchRemoval?.({ mountPointId, relativePath: action.relativePath });
-      await repos.docMountFileLinks.deleteWithGC(action.linkId);
+      const { linkId, relativePath, expectedStoreLink } = action;
+      if (!linkId || !expectedStoreLink) throw new Error(`No link to delete at ${relativePath}`);
+      const afterwards = await watchRemoval?.({ mountPointId, relativePath });
+      const deleted = await repos.docMountFileLinks.deleteWithGC(linkId, undefined, {
+        onlyIf: { ...expectedStoreLink, mountPointId, relativePath },
+      });
+      if (deleted.changed) throw new StoreRaceError(relativePath);
       await afterwards?.();
       return;
     }

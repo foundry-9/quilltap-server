@@ -124,7 +124,7 @@ const destinationReplaced = (from: string) => new FileOpError(
 const isReplaced = async (to: string, placed: BigIntStats): Promise<boolean> =>
   !sameInode(await fs.lstat(to, { bigint: true }), placed);
 
-/** What was at a path when its bytes were read, for {@link unlinkUnchanged}. */
+/** What was at a path when its bytes were read, for {@link unlinkIfAsSeen}. */
 export interface SeenOnDisk {
   /** The directory entry itself: a symbolic link's own. */
   entry: BigIntStats;
@@ -149,24 +149,40 @@ async function unlinkUnlessRefused(absolutePath: string, refusal: () => Promise<
   await fs.unlink(absolutePath);
 }
 
+/** `changed`: another file, or another content, is there by now, and it stays. `gone`: nothing is. */
+export type SeenRemoval = 'removed' | 'changed' | 'gone';
+
 /**
- * Remove a name whose bytes were copied somewhere else, only while it is still
- * the file that was read (`seen`, from {@link seeOnDisk}). A file saved there
- * since is kept and the call is a `CONFLICT`; so is one that has gone, because
- * what took it has the file. A save that changes neither the size nor the
+ * Remove a file only while it is still the one that was looked at (`seen`, from
+ * {@link seeOnDisk}), and answer what happened: the caller knows what a changed
+ * or a missing file means for it. A save that changes neither the size nor the
  * modification time is not seen, and the check and the removal are two calls,
  * as in every move here.
  */
-export async function unlinkUnchanged(absolutePath: string, seen: SeenOnDisk): Promise<void> {
+export async function unlinkIfAsSeen(absolutePath: string, seen: SeenOnDisk): Promise<SeenRemoval> {
   try {
-    await unlinkUnlessRefused(absolutePath, async () =>
-      isAsSeen(await seeOnDisk(absolutePath), seen) ? null : sourceChanged(absolutePath));
+    if (!isAsSeen(await seeOnDisk(absolutePath), seen)) {
+      logger.debug('A file changed after it was read; it was not removed', { absolutePath });
+      return 'changed';
+    }
+    await fs.unlink(absolutePath);
+    return 'removed';
   } catch (err) {
-    if (err instanceof FileOpError) logger.debug('A file changed after it was read; it was not removed', { absolutePath });
     if (errorCode(err) !== 'ENOENT') throw err;
     logger.debug('A file to be removed after it was read has gone already', { absolutePath });
-    throw sourceGone(absolutePath);
+    return 'gone';
   }
+}
+
+/**
+ * {@link unlinkIfAsSeen} for a move, whose bytes were copied somewhere else. A
+ * file saved there since is kept and the call is a `CONFLICT`; so is one that
+ * has gone, because what took it has the file.
+ */
+export async function unlinkUnchanged(absolutePath: string, seen: SeenOnDisk): Promise<void> {
+  const outcome = await unlinkIfAsSeen(absolutePath, seen);
+  if (outcome === 'changed') throw sourceChanged(absolutePath);
+  if (outcome === 'gone') throw sourceGone(absolutePath);
 }
 
 /**

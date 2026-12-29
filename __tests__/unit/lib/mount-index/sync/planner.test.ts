@@ -570,6 +570,17 @@ describe('hard-link groups', () => {
     expect(shape(actions)).toEqual(['modify store a.md']);
   });
 
+  it('acts on another member before the write that gives the whole group new bytes', () => {
+    const { actions } = plan(
+      mapOf(file('a.md', { linkGroupId: GROUP }), file('b.md', { linkGroupId: GROUP, fileId: 'f', linkId: 'l' }), file('c.md', { linkGroupId: GROUP }), file('d.md')),
+      mapOf(file('a.md', { sha256: SHA_B, lastModified: T2 }), file('c.md', { lastModified: T2 })),
+      baseOf({ 'a.md': { kind: 'file', sha256: SHA_A }, 'b.md': { kind: 'file', sha256: SHA_A }, 'd.md': { kind: 'file', sha256: SHA_A } }),
+    );
+    expect(shape(actions)).toEqual([
+      'touch store c.md', 'delete store b.md', 'modify store a.md', 'modify disk c.md', 'delete store d.md',
+    ]);
+  });
+
   it('leaves an ungrouped pair of identical files alone', () => {
     const store = mapOf(
       file('a.md', { sha256: SHA_A, lastModified: T0, linkId: 'link-a' }),
@@ -706,5 +717,32 @@ describe('a deleted folder that still holds something the sync ignores', () => {
   it('says --no-delete when that is what holds the deletion back', () => {
     const actions = planIgnored(mapOf(), tree(), { onDisk: ['Drafts/.DS_Store'] }, { propagateDeletes: false });
     expect(actions.map(a => a.reason)).toEqual(Array(3).fill('deleted in the store (--no-delete)'));
+  });
+});
+
+describe('what the walk saw goes with the action', () => {
+  it('for a deletion on either side', () => {
+    const base = baseOf({ 'a.md': { kind: 'file', sha256: SHA_A } });
+    expect(plan(mapOf(file('a.md', { linkId: 'l', fileId: 'f' })), mapOf(), base).actions[0].expectedStoreLink)
+      .toEqual({ fileId: 'f', descriptionUpdatedAt: null });
+    const sidecar = { relativePath: 'a.md.description.md', sha256: SHA_C };
+    expect(plan(mapOf(), mapOf(file('a.md', { sidecar })), base).actions[0])
+      .toMatchObject({ expectedOnDisk: { relativePath: 'a.md', sha256: SHA_A }, expectedSidecar: sidecar });
+  });
+
+  it('for a write to disk, in the disk’s own spelling; a new file expects nothing', () => {
+    const base = baseOf({ 'a.md': { kind: 'file', sha256: SHA_A } });
+    const { actions } = plan(mapOf(file('A.md', { sha256: SHA_B }), file('new.md')), mapOf(file('a.md')), base);
+    const of = (relativePath: string) => actions.find(a => a.relativePath === relativePath)!;
+    expect(of('A.md').expectedOnDisk).toEqual({ relativePath: 'a.md', sha256: SHA_A });
+    expect(of('new.md').expectedOnDisk).toBeUndefined();
+  });
+
+  it('a description file the walk could not take is held, not absent', () => {
+    const { actions } = plan(
+      mapOf(), mapOf(file('a.png')), baseOf({ 'a.png': { kind: 'file', sha256: SHA_A } }),
+      opts(), false, true, ['a.png.description.md'],
+    );
+    expect(actions[0]).toMatchObject({ kind: 'delete', side: 'disk', expectedSidecar: 'held' });
   });
 });
