@@ -6,7 +6,7 @@
  * repository's `update`, which validates the new text (a description or an
  * instruction has a length limit) and routes it into the store's overlay
  * files. The records are read strictly (`readOwnedGroups` /
- * `readOwnedProjects` with `strict`): a failed table read throws, and the
+ * `readOwnedProjects`): a failed table read throws, and the
  * engine notes the class as not rewritten. A record whose store cannot be
  * read is left alone, so nothing is written over files that could not be
  * read, and is reported (a note in the preview, a failure in the result)
@@ -85,14 +85,14 @@ function ownerKinds(): OwnerKind[] {
     {
       id: 'groups',
       noun: 'Group',
-      list: async () => splitOwned(await readOwnedGroups({ strict: true }), 'groups'),
+      list: async () => splitOwned(await readOwnedGroups(), 'groups'),
       read: (id) => withStrictRepositoryFailures(() => repos.groups.findById(id)),
       update: (id, patch) => repos.groups.update(id, patch),
     },
     {
       id: 'projects',
       noun: 'Project',
-      list: async () => splitOwned(await readOwnedProjects({ strict: true }), 'projects'),
+      list: async () => splitOwned(await readOwnedProjects(), 'projects'),
       read: (id) => withStrictRepositoryFailures(() => repos.projects.findById(id)),
       update: (id, patch) => repos.projects.update(id, patch),
     },

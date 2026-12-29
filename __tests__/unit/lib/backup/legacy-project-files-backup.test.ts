@@ -77,7 +77,7 @@ function stub(overrides: Record<string, unknown> = {}) {
   return new Proxy(overrides, {
     get(target, prop: string) {
       if (prop in target) return (target as Record<string, unknown>)[prop];
-      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop === 'readEvery' ? { rows: [], skipped: [] } : []));
+      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop.startsWith('readEvery') ? { rows: [], skipped: [] } : []));
       return cache.get(prop);
     },
   });
@@ -113,8 +113,8 @@ beforeEach(() => {
 
   const projectRows = [STORELESS, WITH_STORE, UNREADABLE].map((id) => ({ id, name: `Project ${id.slice(0, 4)}` }));
   const projects = stub({
-    findAllRaw: jest.fn().mockResolvedValue(projectRows),
-    findAll: jest.fn().mockResolvedValue(projectRows),
+    readEveryRaw: jest.fn().mockResolvedValue({ rows: projectRows, skipped: [] }),
+    readEvery: jest.fn().mockResolvedValue({ rows: projectRows, skipped: [] }),
   });
   const llmLogs = stub({ readEveryInBatches: async function* () {} });
   (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(repos({ projects, llmLogs }), repos()));

@@ -326,6 +326,15 @@ export class RoleplayTemplatesRepository extends AbstractBaseRepository<Roleplay
   }
 
   /**
+   * Every user-created roleplay template, and the ones that had to be left out (backup).
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryUserCreated(): Promise<EveryRow<RoleplayTemplate>> {
+    return this.readEveryWhere({ isBuiltIn: false });
+  }
+
+  /**
    * A user-created roleplay template by name (built-ins are never matched)
    */
   async findUserCreatedByName(name: string): Promise<RoleplayTemplate | null> {

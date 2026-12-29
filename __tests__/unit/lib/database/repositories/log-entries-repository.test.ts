@@ -144,7 +144,7 @@ describe('LogEntriesRepository', () => {
   });
 
   it('reads every entry oldest first for a backup, past any limit', async () => {
-    const rows = await repo.findAllEntries();
+    const { rows } = await repo.readEvery();
     expect(rows.map((row) => row.message)).toEqual([
       'Picked the lock on the north door',
       'The vault is empty',
@@ -155,13 +155,13 @@ describe('LogEntriesRepository', () => {
   });
 
   it('round-trips an entry under its own id and timestamps, as a restore writes it', async () => {
-    const [original] = await repo.findAllEntries();
+    const { rows: [original] } = await repo.readEvery();
     mockDb.prepare('DELETE FROM log_entries').run();
 
     const { id, createdAt, updatedAt, ...data } = original;
     await repo.create(data, { id, createdAt, updatedAt });
 
-    expect(await repo.findAllEntries()).toEqual([original]);
+    expect(await repo.readEvery()).toEqual({ rows: [original], skipped: [] });
   });
 
   it('prunes entries older than the retention window, and nothing at zero', async () => {

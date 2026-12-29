@@ -85,7 +85,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | Id | Severity | Item | Site | Evidence | Phase |
 |---|---|---|---|---|---|
 | L264 (#1416) | high | A store export finishes with documents, uploads or folders missing after a failed read | `lib/export/ndjson-writer.ts` `streamOneStore` | traced | P14 |
-| L265 | high | A backup that could not read some chats, transcripts or memories says it is whole, and a Replace restore then loses them | `lib/backup/backup-service.ts` `collectUserData` | traced | P13 |
+| L265 (#1433) | high | A backup that could not read some chats, transcripts or memories says it is whole, and a Replace restore then loses them | `lib/backup/backup-service.ts` `collectUserData` | traced | P13 |
 | L266 (#1187) | high | Waking an archived character strips its memories' chat, project and dates | `lib/import/quilltap-import/import-entities.ts` `importMemories`, called by the wake in `lib/characters/archive-service.ts` with `preserveIds` | traced | P1 |
 | L267 (#1196) | high | Characters in an imported SillyTavern chat cannot read the imported conversation | `lib/import/sillytavern-import-service.ts` `importMultiCharacterChat`, `importLegacyChat` | traced | P2. P17 mends the chats already here |
 | L268 (#1208) | medium | Imported chats are all dated to the moment of the import | `import-entities.ts` `importChats`; both SillyTavern paths | traced | P3 |
@@ -120,8 +120,8 @@ Each gets a failing test in the phase named. One that passes on HEAD is struck h
 | Candidate | Site | Status | Phase |
 |---|---|---|---|
 | Skip re-makes the project links of a store when both ends were skipped | `importDocumentStores`, the `projectLinks` loop | unverified | P6 |
-| A backup made while the LLM-logs database is degraded has no logs and does not say so | `collectUserData` | unverified | P13 |
-| A theme bundle or plugin folder that could not be copied into a backup is only logged | `backup-service.ts` | unverified | P13 |
+| A backup made while the LLM-logs database is degraded has no logs and does not say so | `collectUserData` | reproduced for The Log (`log_entries`), filed with L265; P12 had closed it for the LLM logs | P13 |
+| A theme bundle or plugin folder that could not be copied into a backup is only logged | `backup-service.ts` | reproduced by its test, filed with L265 | P13 |
 | `_tagNames` is written in exports and read nowhere, so tags are lost between instances | `ndjson-writer.ts`; no reader found in `lib`, `server` or `web/src` | unverified | P7 |
 | A SillyTavern chat's message count includes every swipe | `importMultiCharacterChat` | struck: its test passes. Every chat's count does (`countsAsVisibleMessage`) | P3 |
 | A SillyTavern line whose date cannot be read is dated now, out of order | `parseSendDate`, in both `sillytavern-import-service.ts` and `lib/sillytavern/chat.ts` | unverified | P2 |
@@ -1018,3 +1018,28 @@ Closes L264 and L269. Their tests failed before the fix. Nothing was struck.
 - The cases of the older suites that mocked a rejected read and expected the export to go on are gone. The integration suite has them the other way round.
 
 **Left.** The picker and the preview still answer from the ordinary finders: a failed read shows an empty list until the strict read is the default (S1.P24 to S1.P28), and their counts of memories include damaged ones. The export dialog does not say that something was left out; only the file and its import do.
+
+### S14.P13 — 2026-12-29
+
+Closes L265 and the two candidates of §4 that name this phase. Their tests failed before the fix. Nothing was struck.
+
+**What landed.** The rule: a backup never takes "could not read" or "does not validate" for "not there". `BackupReader` (`lib/backup/backup-reader.ts`) has `rows` for a table, `every` for a caller that also needs the skipped ids, `rowsOf` for what hangs on each chat or character, and `rowsHeldBy` for a table read whole whose rows hang on a chat. `lib/backup/backup-parts.ts` holds the parts and the words for them. `collectUserData` calls no repository but through it. `owned-rows.ts` reads with `readEveryRaw` and `readEvery`. The kinds `llm-logs` and `files-on-disk` are in `BackupUnreadKind`. Tests: `__tests__/integration/lib/backup/unread-rows-backup.integration.test.ts` (28 tables made unreadable one by one, damaged rows, a mistake in our own code), `backup-reader.test.ts`, `owned-rows.test.ts` (rewritten on the shared stand-in) and the gate `backup-reader-chokepoint.test.ts`.
+
+**Departures.**
+
+- `rowsOf` is not in §5.1, whose `BackupPart` has an `of` for one chat. With one gap for each chat, a messages table that cannot be read would put thousands of lines into the manifest and the dialog. It makes one gap of all the owners and names twenty. It walks with `forEachRow`, so the seven plain loops of `backup-service.ts` are off the list in `row-loops.json`.
+- What hangs on a damaged chat or character (messages, notes, open documents, informs, scene closes, outfit history, portrait timeline, disguise ledger, the cursors of the memory passes and of the histories, memories, plugin data) is counted as left out, because nothing in the archive can hold it. A damaged chat is named by its id: `SkippedRow` has no title.
+- The files in the folder of a damaged project are named with the kind `project-files` and not carried. `resolveProjectStore` answers "no project" for such a row, so which store it names cannot be told, and the archive has no project to put them in. A Replace leaves them on the disk, belonging to no project, and the sentence says so.
+- `plugin_configs` and `provider_models` are only told of: the wipe keeps both tables. `noLossBecause` asks the wipe itself (`wipeKeeps` in `restore/wipe.ts`), because only the wipe and the delete service may import `WIPE_PLAN` (`memory-index-and-retire.test.ts`), and a test fails for a part whose table the plan does not know.
+- `files-on-disk` is in `unread` and does not stop a Replace. A restore does not remove installed themes and plugins, so the question, "these will be deleted", would be untrue. `partsLostByReplace` decides this for the refusal and the preview.
+- The chunks of document stores (`doc_mount_chunks`) are search data by decision 2, and a restore makes the missing ones again since P28. They are now only told of, and the case in `unread-stores-backup.integration.test.ts` that expected a refusal is changed.
+- The kind `llm-logs` is said once, for the LLM logs and The Log. One table of that database that cannot be read is still a `table`.
+- When the files of the vaults cannot be read, every character, project and group travels as its bare row. Before, that failed the whole backup.
+- The cursors of the memory passes are read through the reader and are a gap when they fail. `loadBundleCursors` answered nothing and went on. P14 had taken the export off it, so it is deleted.
+- An archived character's bundle whose `bundle.json` cannot be read (the read fails, for that file or for the whole folder) is a gap of the kind `archive-bundles`, and a Replace asks: the file may be readable when the wipe runs, which would then delete the bundle. A bundle whose `bundle.json` is missing or does not parse is only told of: the wipe goes by the same list and leaves it on the disk.
+- The gate reads two rules: every read stands in a callback of the reader, and every repository method called is a `readEvery…`. The second is what holds for `owned-rows.ts`, whose calls stand in functions of their own. A `kind` that the reader does not know is refused by the compiler, not by the gate.
+- `findAllEntries` of The Log and `findAll` of the outfit history and the portrait timeline are now `readEvery`. `readEveryInBatches` of the LLM logs gives the skipped rows and not their number, as P12 left for this phase. The recorded reads of `single-user-equivalence.integration.test.ts` were taken again: `skipped` is a list, and `owned-rows` has one.
+- `readOwnedProjects` and `readOwnedGroups` are always strict, so their `strict` option is gone from Search & Replace too. When no store can be read, a replace now reports each project and group as not read, where the whole class failed before.
+- Unit suites that stub the container by hand had their stubs renamed to the new reads.
+
+**Left.** Rows that hang on a chat or character that no longer exists at all are not carried and not named, as before: they are leftovers, and naming them would make every Replace of an old instance ask. The outfit history and the portrait timeline read any row, so a damaged field in one travels as an empty one. A file in a store-less project's folder that the scan cannot look at is only logged (`scanDirectory`). The cursors and filings of a damaged history, and the memberships and store links of a damaged project or group, are still carried, though what they hang on is not. The mount-index database when it is neither open nor marked degraded reads as empty. Search & Replace does not say that a project or group whose own row is damaged was not searched. The pass on the scratch instance (a full backup and a Replace) is deferred.

@@ -37,6 +37,7 @@ import { sqlInList } from '../backends/sqlite/in-list'
 import { tableExists } from '../backends/sqlite/introspection'
 import { liveSwipeVariantIds, withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import {
+  cursorsByChat,
   extractionCursorId,
   type ExtractionCursorMap,
   type ExtractionCursorPass,
@@ -284,12 +285,7 @@ export class MemoryExtractionCursorsRepository extends AbstractBaseRepository<Me
 
   /** Every chat's cursors (the daily catch-up sweep reads them in one pass); a failed read throws. */
   async findAllByChat(): Promise<Map<string, ExtractionCursorMap>> {
-    const byChat = new Map<string, ExtractionCursorMap>()
-    for (const row of await this.findByFilterOrThrow({} as TypedQueryFilter<MemoryExtractionCursor>)) {
-      const map = byChat.get(row.chatId) ?? {}
-      map[row.pass] = row.messageId
-      byChat.set(row.chatId, map)
-    }
+    const byChat = cursorsByChat(await this.findByFilterOrThrow({} as TypedQueryFilter<MemoryExtractionCursor>))
     logger.debug('[ExtractionCursors] Read every chat\'s cursors', { chats: byChat.size })
     return byChat
   }

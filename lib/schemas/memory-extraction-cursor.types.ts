@@ -44,3 +44,10 @@ export function extractionCursorId(chatId: string, pass: ExtractionCursorPass): 
 
 /** A chat's cursors as a map, the shape bundles and the passes read. */
 export type ExtractionCursorMap = Partial<Record<ExtractionCursorPass, string>>
+
+/** Many chats' cursors, by chat id. */
+export function cursorsByChat(rows: readonly MemoryExtractionCursor[]): Map<string, ExtractionCursorMap> {
+  const byChat = new Map<string, ExtractionCursorMap>()
+  for (const row of rows) byChat.set(row.chatId, { ...byChat.get(row.chatId), [row.pass]: row.messageId })
+  return byChat
+}

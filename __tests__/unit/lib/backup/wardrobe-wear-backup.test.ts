@@ -166,7 +166,7 @@ function methodStub(overrides: Record<string, unknown> = {}) {
   return new Proxy(overrides, {
     get(target, prop: string) {
       if (prop in target) return (target as Record<string, unknown>)[prop];
-      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop === 'readEvery' ? { rows: [], skipped: [] } : []));
+      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop.startsWith('readEvery') ? { rows: [], skipped: [] } : []));
       return cache.get(prop);
     },
   });
@@ -185,8 +185,8 @@ function repoStub(overrides: Record<string, unknown> = {}) {
 
 describe('createBackup — wardrobe wear ledger', () => {
   const testUserId = 'user-wear-backup';
-  let findAllLedger: jest.Mock;
-  let findAllHistory: jest.Mock;
+  let readEveryWear: jest.Mock;
+  let readEveryOutfit: jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -194,21 +194,15 @@ describe('createBackup — wardrobe wear ledger', () => {
     stagedLedgerByRun.length = 0;
     stagedHistoryByRun.length = 0;
 
-    findAllLedger = jest.fn().mockResolvedValue(LEDGER_ROWS);
-    findAllHistory = jest.fn().mockResolvedValue(HISTORY_ROWS);
+    readEveryWear = jest.fn().mockResolvedValue({ rows: LEDGER_ROWS, skipped: [] });
+    readEveryOutfit = jest.fn().mockResolvedValue({ rows: HISTORY_ROWS, skipped: [] });
 
     const userRepos = repoStub({
-      characters: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
-      chats: methodStub({
-        findAll: jest.fn().mockResolvedValue([]),
-        getMessages: jest.fn().mockResolvedValue([]),
-      }),
       llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
     });
     const globalRepos = repoStub({
-      wardrobeWear: methodStub({ findAll: findAllLedger }),
-      wardrobeHistory: methodStub({ findAll: findAllHistory }),
-      textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
+      wardrobeWear: methodStub({ readEvery: readEveryWear }),
+      wardrobeHistory: methodStub({ readEvery: readEveryOutfit }),
     });
 
     (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
@@ -225,7 +219,7 @@ describe('createBackup — wardrobe wear ledger', () => {
 
   it('writes data/wardrobe-history.json with every timeline, cursor included', async () => {
     const { staged, history, manifest } = await runBackup();
-    expect(findAllHistory).toHaveBeenCalled();
+    expect(readEveryOutfit).toHaveBeenCalled();
     expect(staged).toContain('wardrobe-history.json');
     expect(history).toEqual(HISTORY_ROWS);
     expect(manifest.counts.wardrobeHistory).toBe(3);
@@ -234,7 +228,7 @@ describe('createBackup — wardrobe wear ledger', () => {
   it('writes data/wardrobe-wear.json with the whole table, unattributed rows included', async () => {
     const { staged, ledger } = await runBackup();
 
-    expect(findAllLedger).toHaveBeenCalled();
+    expect(readEveryWear).toHaveBeenCalled();
     expect(staged).toContain('wardrobe-wear.json');
     expect(ledger).toEqual(LEDGER_ROWS);
   });

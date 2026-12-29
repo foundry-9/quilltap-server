@@ -15,8 +15,9 @@
  * wiped. The rest goes on, so that a restore can still mend the instance, and
  * the database is named in `unopened` for the caller to report.
  *
- * The one caller is `delete-service.ts`; `memory-index-and-retire.test.ts`
+ * The one caller of `runWipe` is `delete-service.ts`; `memory-index-and-retire.test.ts`
  * holds that, since this is the one delete of memories beside `retireMemories`.
+ * It holds too that nothing else imports the plan: a backup asks `wipeKeeps`.
  *
  * @module backup/restore/wipe
  */
@@ -69,6 +70,11 @@ function databases(): { open: OpenDatabase[]; unopened: WipeDatabase[] } {
   }
   if (unopened.length > 0) moduleLogger.warn('A wipe cannot reach every database', { unopened });
   return { open, unopened };
+}
+
+/** Whether a table outlives every wipe, so that a Replace takes nothing from it. */
+export function wipeKeeps(table: string): boolean {
+  return Object.values(WIPE_PLAN).some((rules) => rules[table]?.action === 'keep');
 }
 
 function tablesIn(db: DatabaseType): Set<string> {

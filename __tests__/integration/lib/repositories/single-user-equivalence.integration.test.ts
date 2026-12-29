@@ -387,8 +387,8 @@ async function readEverything(): Promise<Record<string, unknown>> {
 
   // --- The backup's enumerators.
   await record('owned-rows.readOwnedCharacters', () => readOwnedCharacters());
-  await record('owned-rows.readOwnedProjects', () => readOwnedProjects({ strict: true }));
-  await record('owned-rows.readOwnedGroups', () => readOwnedGroups({ strict: true }));
+  await record('owned-rows.readOwnedProjects', () => readOwnedProjects());
+  await record('owned-rows.readOwnedGroups', () => readOwnedGroups());
   await record('owned-rows.readAllLlmLogs', () => readAllLlmLogs());
 
   return out;

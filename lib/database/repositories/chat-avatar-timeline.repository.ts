@@ -39,6 +39,8 @@ import {
 } from '../backends/sqlite/chat-avatar-timeline-ddl';
 import { upsertLedgerRows, type LedgerUpsertOptions } from './ledger-upsert';
 import { ledgerLog } from './ledger-rows';
+import { safeQuery } from './safe-query';
+import type { EveryRow } from './every-row';
 import {
   AVATAR_TIMELINE_BASELINE_AT,
   AvatarTimelineSourceSchema,
@@ -232,11 +234,18 @@ export class ChatAvatarTimelineRepository {
     return rows.map((r) => r.imageId);
   }
 
-  /** Every row (backup). */
-  async findAll(): Promise<ChatAvatarTimelineRow[]> {
-    const rows = await rawQuery<RawRow[]>(
-      `SELECT * FROM "${CHAT_AVATAR_TIMELINE_TABLE}" ORDER BY "chatId", "characterId", "effectiveAt" ASC, "createdAt" ASC`,
-    );
-    return rows.map(normalizeRow);
+  /**
+   * Every row (backup). None is ever left out: `normalizeRow` takes any.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEvery(): Promise<EveryRow<ChatAvatarTimelineRow>> {
+    return safeQuery(async () => {
+      const rows = await rawQuery<RawRow[]>(
+        `SELECT * FROM "${CHAT_AVATAR_TIMELINE_TABLE}" ORDER BY "chatId", "characterId", "effectiveAt" ASC, "createdAt" ASC`,
+      );
+      log.debug('Read every avatar timeline row', { rows: rows.length });
+      return { rows: rows.map(normalizeRow), skipped: [] };
+    }, 'Error reading every avatar timeline row', { collection: CHAT_AVATAR_TIMELINE_TABLE });
   }
 }

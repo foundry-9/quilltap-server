@@ -177,18 +177,22 @@ export interface SerializedDocMountChunk {
 export type BackupUnreadKind =
   /** The whole document-store database. */
   | 'mount-index'
+  /** The whole database of the LLM logs and The Log. */
+  | 'llm-logs'
   /** One table. */
   | 'table'
   /** The document stores of some characters, projects or groups. */
   | 'owner-store'
-  /** Rows of a table that no longer validate, or that nothing in the backup can hold. */
+  /** Rows of a table that no longer validate, that could not be read, or that nothing in the backup can hold. */
   | 'rows'
   /** Archived-character bundles. */
   | 'archive-bundles'
   /** Files in a project's own folder. */
   | 'project-files'
   /** Bytes of stored pictures and other files. */
-  | 'stored-files';
+  | 'stored-files'
+  /** Installed themes and plugins. A restore leaves those that are here alone, so they do not stop a replace. */
+  | 'files-on-disk';
 
 /** One part of the instance a backup could not read, and so does not hold. */
 export interface BackupUnreadPart {
@@ -272,7 +276,8 @@ export interface BackupManifest {
    * The parts of the instance the backup could not read, in a form restore
    * can act on (5.0.1 on): a replace-mode restore would delete each of them
    * with nothing to put in its place, so it is refused until the operator
-   * accepts the loss (`lib/backup/unread-parts.ts`). `warnings` says the same
+   * accepts the loss (`partsLostByReplace` in `lib/backup/unread-parts.ts`,
+   * which leaves out the kind `files-on-disk`). `warnings` says the same
    * in words, and may say more. Absent when everything was read, and from
    * older backups. Read it with `unreadPartsOf`, never directly.
    */
@@ -935,7 +940,7 @@ export interface RestoreSummary {
   warnings: string[];
 
   /**
-   * Preview only: the parts the backup could not read. Not empty means a
+   * Preview only: the parts the backup lacks that a replace would delete. Not empty means a
    * replace-mode restore needs `acceptMissingData`.
    */
   unread?: BackupUnreadPart[];

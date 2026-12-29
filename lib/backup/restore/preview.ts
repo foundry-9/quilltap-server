@@ -11,7 +11,7 @@ import {
   parseBackupZip,
   cleanupDir,
 } from './archive';
-import { unreadPartsOf } from '../unread-parts';
+import { partsLostByReplace } from '../unread-parts';
 import { countChatMessages } from '../chat-rows';
 import { listNpmPluginsInExtractedBackup } from './archive-guard';
 
@@ -91,7 +91,7 @@ export async function previewRestore(zipPath: string): Promise<RestoreSummary> {
       // What the backup noted when it was made: worth reading before a replace.
       warnings: data.manifest?.warnings ?? [],
       // …and what a replace is refused for until the operator accepts it.
-      unread: unreadPartsOf(data.manifest),
+      unread: partsLostByReplace(data.manifest),
     };
   } finally {
     await cleanupDir(extractDir);

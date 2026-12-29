@@ -16,6 +16,7 @@
 import { logger } from '@/lib/logger';
 import { LLMLog, LLMLogType } from '@/lib/schemas/types';
 import { AbstractDedicatedDbRepository, type RawDbFailureMode } from './dedicated-db.repository';
+import type { EveryRow } from './every-row';
 import { TypedQueryFilter, QueryOptions } from '../interfaces';
 import { requireLLMLogsDb } from '../backends/sqlite/llm-logs-guard';
 import { sqlInList } from '../backends/sqlite/in-list';
@@ -225,12 +226,12 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * reader that must not miss one (a backup).
    *
    * - The end is decided from the stored rows and not from the valid ones: a log
-   *   that no longer validates is left out and counted in `skipped`.
+   *   that no longer validates is left out and named in `skipped`.
    * - A batch that cannot be read throws; it is never taken for the end.
    * - Paged on `(createdAt, id)` and not by offset, so a log written or cleaned
    *   up meanwhile makes no other log come twice or not at all.
    */
-  async *readEveryInBatches(batchSize: number): AsyncGenerator<LLMLogBatch, void, unknown> {
+  async *readEveryInBatches(batchSize: number): AsyncGenerator<EveryRow<LLMLog>, void, unknown> {
     if (batchSize <= 0) {
       throw new Error('batchSize must be positive');
     }
@@ -254,9 +255,9 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
       if (stored.length === 0) return;
       last = stored[stored.length - 1];
 
-      const { rows, skipped } = this.keepSound(stored);
-      logger.debug('Read a batch of LLM logs', { stored: stored.length, valid: rows.length });
-      yield { rows, skipped: skipped.length };
+      const every = this.keepSound(stored);
+      logger.debug('Read a batch of LLM logs', { stored: stored.length, valid: every.rows.length });
+      yield every;
       if (stored.length < batchSize) return;
     }
   }
@@ -736,13 +737,6 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
       [],
     );
   }
-}
-
-/** One batch of {@link LLMLogsRepository.readEveryInBatches}. */
-export interface LLMLogBatch {
-  rows: LLMLog[];
-  /** How many stored rows of the batch do not validate and are not in `rows`. */
-  skipped: number;
 }
 
 /** One row of {@link LLMLogsRepository.findRecentNativeToolSamples}. */

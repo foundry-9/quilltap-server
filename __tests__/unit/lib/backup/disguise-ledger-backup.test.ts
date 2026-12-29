@@ -217,7 +217,7 @@ function methodStub(overrides: Record<string, unknown> = {}) {
   return new Proxy(overrides, {
     get(target, prop: string) {
       if (prop in target) return (target as Record<string, unknown>)[prop];
-      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop === 'readEvery' ? { rows: [], skipped: [] } : []));
+      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop.startsWith('readEvery') ? { rows: [], skipped: [] } : []));
       return cache.get(prop);
     },
   });
@@ -243,17 +243,14 @@ describe('createBackup — disguise ledger and held mail', () => {
     stagedRowsByRun.length = 0;
 
     const userRepos = repoStub({
-      characters: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
       chats: methodStub({
-        findAll: jest.fn().mockResolvedValue([{ id: CHAT_ID, title: 'The Masked Ball' }]),
-        getMessages: jest.fn().mockResolvedValue([]),
+        readEvery: jest.fn().mockResolvedValue({ rows: [{ id: CHAT_ID, title: 'The Masked Ball' }], skipped: [] }),
       }),
       llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
     });
     const globalRepos = repoStub({
       disguiseTimeline: methodStub({ readEvery: jest.fn().mockResolvedValue({ rows: [ON_ROW, REVEAL_ROW], skipped: [] }) }),
       heldMail: methodStub({ readEvery: jest.fn().mockResolvedValue({ rows: [LETTER_FROM_CHARACTER], skipped: [] }) }),
-      textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
     });
 
     (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));

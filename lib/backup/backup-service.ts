@@ -7,9 +7,11 @@
  * by the `zip` binary to avoid OOM in memory-constrained VMs.
  */
 
-import { readOwnedCharacters, readOwnedProjects, readOwnedGroups, readAllLlmLogs, unreadableStoreWarning, unreadableRowsWarning } from './owned-rows';
+import { readOwnedCharacters, readOwnedProjects, readOwnedGroups, readAllLlmLogs, unreadableStoreWarning } from './owned-rows';
+import { BackupReader, ownersOf, someOf } from './backup-reader';
+import { PARTS, SEARCH_DATA } from './backup-parts';
 import { cleanupDir } from './restore/archive';
-import { loadBundleCursors, withBundleCursorFields } from '@/lib/memory/extraction/cursor-bundle';
+import { cursorsToBundleFields } from '@/lib/memory/extraction/cursor-bundle';
 import { execFile } from 'child_process';
 import { childProcessEnv } from '@/lib/process/child-env';
 import fs from 'fs';
@@ -22,9 +24,9 @@ import { logger } from '@/lib/logger';
 import { redactPluginConfigSecrets } from '@/lib/plugins/config-secrets';
 import { blobToFloat32 } from '@/lib/embedding/float32-conversion';
 import { getRepositories } from '@/lib/repositories/factory';
-import { listArchiveBundles, readArchiveBundleBytes, serializeArchiveSidecar, archiveBundleKey, archiveSidecarKey, type ArchiveBundleSidecar } from '@/lib/characters/archive-bundles';
+import { archiveBundleExistsSync, listArchiveBundleIds, readArchiveBundleBytes, readArchiveSidecar, serializeArchiveSidecar, archiveBundleKey, archiveSidecarKey, type ArchiveBundleSidecar } from '@/lib/characters/archive-bundles';
 import { getFilesDir, getNpmPluginsDir, getThemesDir } from '@/lib/paths';
-import { listLegacyProjectFiles, LEGACY_PROJECT_FILES_JSON } from './legacy-project-files';
+import { countFilesOfDamagedProjects, listLegacyProjectFiles, LEGACY_PROJECT_FILES_JSON } from './legacy-project-files';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { dumpInstanceSettingRowsSync } from '@/lib/instance-settings/raw-sync';
 import { runBackupCheckpoint } from '@/lib/database/backends/sqlite/protection';
@@ -32,7 +34,9 @@ import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-c
 import { runLLMLogsBackupCheckpoint } from '@/lib/database/backends/sqlite/llm-logs-protection';
 import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
 import { runMountIndexBackupCheckpoint } from '@/lib/database/backends/sqlite/mount-index-protection';
-import { DatabaseUnavailableError, isUnreadableError } from '@/lib/database/repository-errors';
+import { DatabaseUnavailableError } from '@/lib/database/repository-errors';
+import { skippedIds } from '@/lib/database/repositories/every-row';
+import { cursorsByChat } from '@/lib/schemas/memory-extraction-cursor.types';
 import type {
   BackupManifest,
   BackupData,
@@ -42,7 +46,7 @@ import type {
   SerializedDocMountChunk,
 } from './types';
 import type { DocMountBlobMetadata } from '@/lib/schemas/mount-index.types';
-import type { LLMLog } from '@/lib/schemas/llm-log.types';
+import type { Character } from '@/lib/schemas/types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import { readUnprovenLegacyWardrobe } from '@/migrations/lib/legacy-wardrobe-rows';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -80,7 +84,6 @@ function encodeEmbedding(
 
 /** What a table holds, as a warning names it. */
 const TABLE_CONTENTS: Record<string, string> = {
-  llm_logs: 'the LLM logs',
   instance_settings: 'the instance-wide settings',
   wardrobe_items: 'the wardrobe items of an older version of Quilltap that may be in no vault yet',
   doc_mount_points: 'the list of document stores',
@@ -106,10 +109,8 @@ function noteUnreadTable(table: string, error: unknown, gaps: BackupGaps): void 
   }
   moduleLogger.error('Could not read a table for the backup', { table, error: message });
   const contents = TABLE_CONTENTS[table] ?? `the table "${table}"`;
-  gaps.unreadPart(
-    `Not in this backup, because it could not be read: ${contents}. Restoring the backup in replace mode would remove that for good`,
-    { kind: 'table', name: table, contents },
-  );
+  // The files' chunks are search data: a restore makes the ones it lacks again.
+  gaps.notRead({ kind: 'table', name: table, contents }, table === 'doc_mount_chunks' ? SEARCH_DATA : null);
 }
 
 /**
@@ -144,26 +145,115 @@ function dumpInstanceSettings(gaps: BackupGaps): InstanceSettingRow[] {
   }
 }
 
+const NOTHING_OWNED = { rows: [], skipped: [], unreadable: [] };
+
+const chatIdOf = (row: { chatId: string }): string => row.chatId;
+
 /**
- * Every LLM log. One that no longer validates cannot be carried, and `gaps`
- * says how many there are. When the logs cannot be read to the end, or their
- * database is not open, the backup is made without them and `gaps` says so.
+ * Name the files that stand in the folders of damaged projects. A Replace does
+ * not delete them from the disk, but it takes away the project they belong to.
  */
-async function collectLlmLogs(gaps: BackupGaps): Promise<LLMLog[]> {
+function noteFilesOfDamagedProjects(found: ReadonlyArray<{ projectId: string; files: number }>, gaps: BackupGaps): void {
+  if (found.length === 0) return;
+  const count = found.reduce((sum, { files }) => sum + files, 0);
+  const ids = found.map(({ projectId }) => projectId);
+  const folders = ids.length === 1 ? `the folder of the damaged project ${ids[0]}` : `the folders of ${ids.length} damaged projects (${someOf(ids)})`;
+  const contents = `${count} file${count === 1 ? '' : 's'} in ${folders}`;
+  const [are, them] = count === 1 ? ['is', 'it'] : ['are', 'them'];
+  gaps.unreadPart(
+    `${contents} ${are} not in this backup, which cannot hold ${them} without the project${ids.length === 1 ? '' : 's'}; restoring it in replace mode will leave ${them} on the disk, belonging to no project`,
+    { kind: 'project-files', count, contents },
+  );
+}
+
+/** Say how many archive bundles are not in the backup. */
+function noteBundlesLeftOut(count: number, gaps: BackupGaps): void {
+  if (count === 0) return;
+  const bundles = `${count} archived character bundle${count === 1 ? '' : 's'}`;
+  gaps.unreadPart(
+    `${bundles} could not be read and ${count === 1 ? 'is' : 'are'} not in this backup`,
+    { kind: 'archive-bundles', count, contents: bundles },
+  );
+}
+
+/**
+ * The sidecar of every character archive bundle on the disk, newest first. A
+ * sidecar whose read fails is a part that could not be read: by the time of a
+ * Replace it may be readable again, and the wipe would then delete the bundle.
+ * A bundle whose sidecar is missing or is not one cannot be carried either, but
+ * the wipe goes by the same list and leaves it, so `gaps` only tells of it. A
+ * directory with no bundle in it is none.
+ */
+async function collectArchiveBundles(gaps: BackupGaps): Promise<ArchiveBundleSidecar[]> {
+  let ids: string[];
   try {
-    const { rows, skipped } = await readAllLlmLogs();
-    gaps.unreadPart(unreadableRowsWarning('LLM log', skipped), {
-      kind: 'rows',
-      name: 'llm_logs',
-      count: skipped,
-      contents: `${skipped} LLM log${skipped === 1 ? '' : 's'}`,
-    });
-    return rows;
+    ids = await listArchiveBundleIds();
   } catch (error) {
-    if (!isUnreadableError(error)) throw error;
-    noteUnreadTable('llm_logs', error, gaps);
+    moduleLogger.error('Could not list the archive bundles for the backup', { error: getErrorMessage(error) });
+    gaps.notRead({ kind: 'archive-bundles', contents: 'the archived character bundles' });
     return [];
   }
+  const sidecars: ArchiveBundleSidecar[] = [];
+  let unread = 0;
+  let leftOut = 0;
+  for (const id of ids) {
+    try {
+      const sidecar = await readArchiveSidecar(id);
+      if (sidecar) sidecars.push(sidecar);
+      else if (archiveBundleExistsSync(id)) leftOut++;
+    } catch (error) {
+      moduleLogger.warn('Could not read the description of an archive bundle for the backup', { archiveFileId: id, error: getErrorMessage(error) });
+      unread++;
+    }
+  }
+  noteBundlesLeftOut(unread, gaps);
+  if (leftOut > 0) {
+    const [bundles, are, their, them] = leftOut === 1 ? ['bundle', 'is', 'its', 'it'] : ['bundles', 'are', 'their', 'them'];
+    gaps.note(`${leftOut} archived character ${bundles} ${are} not in this backup, because ${their} description is missing or damaged. A restore does not remove ${them}`);
+  }
+  moduleLogger.debug('Listed the archive bundles for the backup', { bundles: sidecars.length, unread, leftOut });
+  return sidecars.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/**
+ * Copy every folder installed under `from` into the backup, and answer how many
+ * were. One that cannot be copied is left out whole, and named in `gaps`. It
+ * does not stop a Replace, which leaves what is installed where it is.
+ */
+async function stageInstalled(from: string, to: string, kind: 'plugin' | 'theme', gaps: BackupGaps): Promise<number> {
+  const stays = 'Restoring the backup does not remove what is installed here';
+  let names: string[];
+  try {
+    const entries = await fs.promises.readdir(from, { withFileTypes: true });
+    names = entries.filter((entry) => entry.isDirectory() && entry.name !== '.cache').map((entry) => entry.name);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+    moduleLogger.warn('Could not list what is installed for the backup', { kind, error: getErrorMessage(error) });
+    const contents = `the installed ${kind}s`;
+    gaps.unreadPart(`Not in this backup, because it could not be read: ${contents}. ${stays}`, { kind: 'files-on-disk', name: `${kind}s`, contents });
+    return 0;
+  }
+  const leftOut: string[] = [];
+  for (const name of names) {
+    const dest = path.join(to, name);
+    try {
+      await fs.promises.cp(path.join(from, name), dest, { recursive: true });
+      moduleLogger.debug('Added an installed folder to the backup', { kind, name });
+    } catch (error) {
+      moduleLogger.warn('Could not copy an installed folder into the backup', { kind, name, error: getErrorMessage(error) });
+      await fs.promises.rm(dest, { recursive: true, force: true });
+      leftOut.push(name);
+    }
+  }
+  if (leftOut.length > 0) {
+    const titles = someOf(leftOut.map((name) => `“${name}”`));
+    const contents = `${leftOut.length} installed ${kind}${leftOut.length === 1 ? '' : 's'} (${titles})`;
+    gaps.unreadPart(
+      `${contents} could not be copied and ${leftOut.length === 1 ? 'is' : 'are'} not in this backup. ${stays}`,
+      { kind: 'files-on-disk', name: `${kind}s`, count: leftOut.length, contents },
+    );
+  }
+  return names.length - leftOut.length;
 }
 
 /** Titles named in the manifest before the rest is only counted. */
@@ -236,7 +326,6 @@ async function collectUserData(
   options?: { compact?: boolean }
 ): Promise<{ data: Omit<BackupData, 'manifest'>; gaps: BackupGaps }> {
   const repos = getRepositories();
-  const globalRepos = getRepositories();
   const compact = options?.compact ?? false;
   if (compact) {
     moduleLogger.debug('Compact backup: derived search tables not read', {
@@ -245,50 +334,30 @@ async function collectUserData(
   }
 
   const gaps = new BackupGaps();
+  // Every read of a repository goes through it: what it cannot read, and what
+  // does not validate, is named in `gaps`.
+  const reader = new BackupReader(gaps);
 
-  // Collect all entities in parallel
-  const [
-    ownedCharacters,
-    chatMetadatas,
-    tags,
-    connectionProfiles,
-    imageProfiles,
-    embeddingProfiles,
-    archiveBundleSidecars,
-    promptTemplates,
-    roleplayTemplates,
-    providerModels,
-    ownedProjects,
-    ownedGroups,
-    llmLogs,
-    pluginConfigs,
-  ] = await Promise.all([
-    // Raw rows laid under the hydrated ones: a character, project or group
-    // whose store cannot be read is still backed up, as its bare row, with
-    // its memories (#202).
-    readOwnedCharacters(),
-    repos.chats.findAll(),
-    repos.tags.findAll(),
-    repos.connections.findAll(),
-    repos.imageProfiles.findAll(),
-    repos.embeddingProfiles.findAll(),
-    // Character archive bundles, by their sidecars (refactor 4.17 Phase 11:
-    // no `files` rows; the backup writes no files.json).
-    listArchiveBundles(),
-    // Get user-created templates (excludes built-in templates)
-    globalRepos.promptTemplates.findUserCreated(),
-    globalRepos.roleplayTemplates.findUserCreated(),
-    // Get provider models
-    globalRepos.providerModels.findAll(),
-    // Get projects
-    readOwnedProjects(),
-    // Groups (hydrated from each group's official document store, like projects)
-    readOwnedGroups(),
-    // Every LLM log, not the newest 10,000 (#202)
-    collectLlmLogs(gaps),
-    // Get plugin configurations
-    globalRepos.pluginConfigs.findAll(),
-  ]);
+  // Bare rows laid under the hydrated ones: a character, project or group
+  // whose store cannot be read is still backed up, as its bare row, with its
+  // memories (#202).
+  const ownedCharacters = (await reader.every(PARTS.characters, () => readOwnedCharacters())) ?? NOTHING_OWNED;
+  const ownedProjects = (await reader.every(PARTS.projects, () => readOwnedProjects())) ?? NOTHING_OWNED;
+  // Groups (hydrated from each group's official document store, like projects)
+  const ownedGroups = (await reader.every(PARTS.groups, () => readOwnedGroups())) ?? NOTHING_OWNED;
+  const everyChat = (await reader.every(PARTS.chats, () => repos.chats.readEvery())) ?? { rows: [], skipped: [] };
+  const tags = await reader.rows(PARTS.tags, () => repos.tags.readEvery());
+  const connectionProfiles = await reader.rows(PARTS.connectionProfiles, () => repos.connections.readEvery());
+  const imageProfiles = await reader.rows(PARTS.imageProfiles, () => repos.imageProfiles.readEvery());
+  const embeddingProfiles = await reader.rows(PARTS.embeddingProfiles, () => repos.embeddingProfiles.readEvery());
+  // User-created templates only (excludes the built-in ones)
+  const promptTemplates = await reader.rows(PARTS.promptTemplates, () => repos.promptTemplates.readEveryUserCreated());
+  const roleplayTemplates = await reader.rows(PARTS.roleplayTemplates, () => repos.roleplayTemplates.readEveryUserCreated());
+  const providerModels = await reader.rows(PARTS.providerModels, () => repos.providerModels.readEvery());
+  const pluginConfigs = await reader.rows(PARTS.pluginConfigs, () => repos.pluginConfigs.readEvery());
+  // Every LLM log, not the newest 10,000 (#202)
+  const llmLogs = await reader.rows(PARTS.llmLogs, () => readAllLlmLogs());
+
   const characters = ownedCharacters.rows;
   const projects = ownedProjects.rows;
   const groups = ownedGroups.rows;
@@ -305,89 +374,80 @@ async function collectUserData(
     });
   }
 
-  // Each bundle travels at its own key under files/, beside its sidecar.
-  const archiveBundles = archiveBundleSidecars.map((sidecar: ArchiveBundleSidecar) => ({
+  // Each character archive bundle travels at its own key under files/, beside
+  // its sidecar (refactor 4.17 Phase 11: no `files` rows; the backup writes no
+  // files.json).
+  const archiveBundles = (await collectArchiveBundles(gaps)).map((sidecar) => ({
     sidecar,
     bytesKeys: [archiveBundleKey(sidecar.id)],
   }));
   // The legacy files/<projectId>/ directory of each project that names no
   // official store: live for the doc tools, and described by no row since
-  // the files table's retirement (4.19), so listed from disk.
+  // the files table's retirement (4.19), so listed from disk. A project whose
+  // row is damaged is not in the backup, so its files are only named.
   const legacyProjectFiles = await listLegacyProjectFiles(projects.map((project) => project.id));
-  // Collect the transcript of each chat: its messages, and its system events
-  // (what each background task spent), which the restore replays beside them.
-  // The fold passes' cursors for every chat, in one read.
-  const bundleCursors = await loadBundleCursors();
-  const chats: ChatWithMessages[] = await Promise.all(
-    chatMetadatas.map(async (chat) => {
-      const messages = await repos.chats.getMessages(chat.id);
-      // The fold passes' cursors ride on the chat under their legacy field names.
-      return {
-        ...(await withBundleCursorFields(chat, bundleCursors)),
-        messages,
-      } as ChatWithMessages;
-    })
-  );
+  noteFilesOfDamagedProjects(await countFilesOfDamagedProjects(skippedIds(ownedProjects.skipped)), gaps);
+
+  // What hangs on a chat is asked for by every chat there is, those whose own
+  // row is damaged included: nothing can hold it then, and `gaps` says so.
+  const chatOwners = ownersOf({ one: 'chat', many: 'chats' }, everyChat, (chat) => chat.title);
+  const characterOwners = ownersOf<Character>({ one: 'character', many: 'characters' }, ownedCharacters, (character) => character.name);
+
+  // The transcript of each chat: its messages, and its system events (what
+  // each background task spent), which the restore replays beside them. The
+  // fold passes' cursors ride on the chat under their legacy field names.
+  const cursors = cursorsByChat(await reader.rowsHeldBy(PARTS.cursors, chatOwners, chatIdOf, () => repos.memoryExtractionCursors.readEvery()));
+  const transcripts = await reader.rowsOf(PARTS.messages, chatOwners, (chatId) => repos.chats.readEveryEvent(chatId));
+  const chats: ChatWithMessages[] = everyChat.rows.map((chat) => ({
+    ...chat,
+    ...cursorsToBundleFields(cursors.get(chat.id) ?? {}),
+    messages: transcripts.get(chat.id) ?? [],
+  }) as ChatWithMessages);
   moduleLogger.debug('Collected chat transcripts for backup', {
     chats: chats.length,
     systemEvents: chats.reduce((sum, chat) => sum + chat.messages.filter((event) => event.type === 'system').length, 0),
   });
 
-  // Collect memories for all characters
-  const memoriesArrays = await Promise.all(
-    characters.map((char) => repos.memories.findByCharacterId(char.id))
-  );
+  const storedMemories = await reader.rowsOf(PARTS.memories, characterOwners, (characterId) => repos.memories.readEveryOfCharacter(characterId));
   // A repository-read memory carries its embedding as a Float32Array, which
   // JSON.stringify writes as an index-keyed object that MemorySchema refuses
   // on restore (bug 181). Encode it as number[] like the chunk embeddings.
-  const memories = memoriesArrays.flat().map((memory) => ({
+  const memories = [...storedMemories.values()].flat().map((memory) => ({
     ...memory,
     embedding: encodeEmbedding(memory.embedding ?? null),
   }));
 
-  // Collect character plugin data for all characters
-  const characterPluginDataArrays = await Promise.all(
-    characters.map((char) => globalRepos.characterPluginData.findByCharacterId(char.id))
+  const pluginDataOf = await reader.rowsOf(
+    PARTS.characterPluginData, characterOwners, (characterId) => repos.characterPluginData.readEveryOfCharacter(characterId),
   );
-  const characterPluginData = characterPluginDataArrays.flat();
+  const characterPluginData = [...pluginDataOf.values()].flat();
 
-  // Collect conversation annotations for all user's chats
-  const conversationAnnotationsArrays = await Promise.all(
-    chatMetadatas.map((chat) => globalRepos.conversationAnnotations.findByChatId(chat.id))
-  );
-  const conversationAnnotations = conversationAnnotationsArrays.flat();
+  const annotationsOf = await reader.rowsOf(PARTS.annotations, chatOwners, (chatId) => repos.conversationAnnotations.readEveryOfChat(chatId));
+  const conversationAnnotations = [...annotationsOf.values()].flat();
 
-  // Collect chat documents (Document Mode state) for every user chat.
-  const chatDocumentsArrays = await Promise.all(
-    chatMetadatas.map((chat) => globalRepos.chatDocuments.findByChatId(chat.id))
-  );
-  const chatDocuments = chatDocumentsArrays.flat();
+  // Document Mode state.
+  const documentsOf = await reader.rowsOf(PARTS.chatDocuments, chatOwners, (chatId) => repos.chatDocuments.readEveryOfChat(chatId));
+  const chatDocuments = [...documentsOf.values()].flat();
 
-  // Collect Inform rows for every user chat, consumed ones included — a
-  // consumed row is what lets a swipe of the turn that consumed it re-apply
-  // the same passage once the instance is restored.
-  const chatInformsArrays = await Promise.all(
-    chatMetadatas.map((chat) => globalRepos.chatInforms.findByChatId(chat.id))
-  );
-  const chatInforms = chatInformsArrays.flat();
+  // Inform rows, consumed ones included — a consumed row is what lets a swipe
+  // of the turn that consumed it re-apply the same passage once the instance
+  // is restored.
+  const informsOf = await reader.rowsOf(PARTS.informs, chatOwners, (chatId) => repos.chatInforms.readEveryOfChat(chatId));
+  const chatInforms = [...informsOf.values()].flat();
 
   // Running histories, their sweep cursors and filings, and the scene-close
   // ledger. The cursors must travel, or a restored instance would sweep the
   // same messages again.
-  const [histories, historySweepCursors, historyFilings, chatSceneCloses] = await Promise.all([
-    globalRepos.histories.findAllOrThrow(),
-    globalRepos.historySweepCursors.findAllOrThrow(),
-    globalRepos.historyFilings.findAllOrThrow(),
-    globalRepos.chatSceneCloses.findAllOrThrow(),
-  ]);
+  const histories = await reader.rows(PARTS.histories, () => repos.histories.readEvery());
+  const historySweepCursors = await reader.rowsHeldBy(PARTS.historySweepCursors, chatOwners, chatIdOf, () => repos.historySweepCursors.readEvery());
+  const historyFilings = await reader.rows(PARTS.historyFilings, () => repos.historyFilings.readEvery());
+  const chatSceneCloses = await reader.rowsHeldBy(PARTS.sceneCloses, chatOwners, chatIdOf, () => repos.chatSceneCloses.readEvery());
 
-  // Collect conversation chunks for every user chat, encoding embeddings as
-  // number arrays so they survive JSON. Chunks include the embedding so the
-  // restored instance does not have to re-embed an entire chat history.
-  const conversationChunksArrays = compact ? [] : await Promise.all(
-    chatMetadatas.map((chat) => globalRepos.conversationChunks.findByChatId(chat.id))
-  );
-  const conversationChunks: SerializedConversationChunk[] = conversationChunksArrays.flat().map((chunk) => ({
+  // Conversation chunks, encoding embeddings as number arrays so they survive
+  // JSON. Chunks include the embedding so the restored instance does not have
+  // to re-embed an entire chat history.
+  const chunksOf = compact ? null : await reader.rowsOf(PARTS.chunks, chatOwners, (chatId) => repos.conversationChunks.readEveryOfChat(chatId));
+  const conversationChunks: SerializedConversationChunk[] = [...(chunksOf?.values() ?? [])].flat().map((chunk) => ({
     id: chunk.id,
     chatId: chunk.chatId,
     interchangeIndex: chunk.interchangeIndex,
@@ -405,62 +465,38 @@ async function collectUserData(
 
   // TF-IDF vocabularies for BUILTIN embedding profiles. Cheap to dump and
   // means BUILTIN search keeps working after restore without a refit.
-  const tfidfVocabularies = compact ? [] : await globalRepos.tfidfVocabularies.findAll();
+  const tfidfVocabularies = compact ? [] : await reader.rows(PARTS.tfidfVocabularies, () => repos.tfidfVocabularies.readEvery());
 
   // Per-entity embedding sync flags. These are status records; restoring them
   // tells the background queue not to redo work that was already complete.
-  const embeddingStatus = compact ? [] : await globalRepos.embeddingStatus.findAll();
+  const embeddingStatus = compact ? [] : await reader.rows(PARTS.embeddingStatus, () => repos.embeddingStatus.readEvery());
 
   // Global text replacement rules (no userId). Ordinary user content — the
   // master switch (chat_settings.textReplacementsEnabled) is already backed
   // up, so the rules must come along too or a restore re-enables the feature
   // with zero rules.
-  const textReplacementRules = await globalRepos.textReplacementRules.list();
+  const textReplacementRules = await reader.rows(PARTS.textReplacementRules, () => repos.textReplacementRules.readEvery());
 
   // The wardrobe wear ledger. Global (single-user per instance, no userId),
   // so the whole table is the user's. Keyed by item id with no FK — items are
   // vault files, which travel with the document-store tables below.
-  const wardrobeWear = await globalRepos.wardrobeWear.findAll();
-  moduleLogger.debug('Collected wardrobe wear ledger for backup', { rowCount: wardrobeWear.length });
+  const wardrobeWear = await reader.rows(PARTS.wardrobeWear, () => repos.wardrobeWear.readEvery());
 
   // The outfit history: every timeline in every chat, cursor included.
-  const wardrobeHistory = await globalRepos.wardrobeHistory.findAll();
-  moduleLogger.debug('Collected outfit history for backup', { rowCount: wardrobeHistory.length });
+  const wardrobeHistory = await reader.rowsHeldBy(PARTS.wardrobeHistory, chatOwners, chatIdOf, () => repos.wardrobeHistory.readEvery());
 
   // The Salon avatar timeline: every chat's dated avatars per character.
-  const avatarTimeline = await globalRepos.avatarTimeline.findAll();
-  moduleLogger.debug('Collected avatar timeline for backup', { rowCount: avatarTimeline.length });
+  const avatarTimeline = await reader.rowsHeldBy(PARTS.avatarTimeline, chatOwners, chatIdOf, () => repos.avatarTimeline.readEvery());
 
   // The disguise ledger: every seat's wearings in every chat.
-  // A row that no longer validates cannot be carried; the manifest says so,
-  // since a replace-mode restore clears the table and the row is gone for good.
-  const everyDisguiseRow = await globalRepos.disguiseTimeline.readEvery();
-  const disguiseTimeline = everyDisguiseRow.rows;
-  const ledgerSkipped = everyDisguiseRow.skipped.length;
-  moduleLogger.debug('Collected disguise ledger for backup', { rowCount: disguiseTimeline.length, skipped: ledgerSkipped });
-  gaps.unreadPart(unreadableRowsWarning('disguise ledger row', ledgerSkipped), {
-    kind: 'rows',
-    name: 'chat_disguise_timeline',
-    count: ledgerSkipped,
-    contents: `${ledgerSkipped} disguise ledger row${ledgerSkipped === 1 ? '' : 's'}`,
-  });
+  const disguiseTimeline = await reader.rowsHeldBy(PARTS.disguiseTimeline, chatOwners, chatIdOf, () => repos.disguiseTimeline.readEvery());
 
   // Held mail: instance-wide letters waiting for a disguise to be worn.
-  const everyLetter = await globalRepos.heldMail.readEvery();
-  const heldMail = everyLetter.rows;
-  const heldMailSkipped = everyLetter.skipped.length;
-  moduleLogger.debug('Collected held mail for backup', { rowCount: heldMail.length, skipped: heldMailSkipped });
-  gaps.unreadPart(unreadableRowsWarning('held letter', heldMailSkipped), {
-    kind: 'rows',
-    name: 'held_mail',
-    count: heldMailSkipped,
-    contents: `${heldMailSkipped} held letter${heldMailSkipped === 1 ? '' : 's'}`,
-  });
+  const heldMail = await reader.rows(PARTS.heldMail, () => repos.heldMail.readEvery());
 
   // The Log: instance-wide lines in the LLM logs database (no userId), so the
-  // whole table is the user's. Empty while the logs DB is degraded.
-  const logEntries = await globalRepos.logEntries.findAllEntries();
-  moduleLogger.debug('Collected Log entries for backup', { rowCount: logEntries.length });
+  // whole table is the user's.
+  const logEntries = await reader.rows(PARTS.logEntries, () => repos.logEntries.readEvery());
 
   if (isMountIndexDegraded()) {
     gaps.unreadPart(
@@ -607,46 +643,6 @@ async function collectUserData(
 }
 
 /**
- * Counts npm-installed plugins in the plugins/npm directory
- */
-function countNpmPlugins(): number {
-  try {
-    const npmPluginsDir = getNpmPluginsDir();
-    if (!fs.existsSync(npmPluginsDir)) {
-      return 0;
-    }
-    // Count directories in plugins/npm (each directory is a plugin)
-    const entries = fs.readdirSync(npmPluginsDir, { withFileTypes: true });
-    return entries.filter(entry => entry.isDirectory()).length;
-  } catch (error) {
-    moduleLogger.warn('Failed to count npm plugins', {
-      error: getErrorMessage(error),
-    });
-    return 0;
-  }
-}
-
-/**
- * Counts user-installed theme bundles in the themes directory
- */
-function countUserInstalledThemes(): number {
-  try {
-    const themesDir = getThemesDir();
-    if (!fs.existsSync(themesDir)) {
-      return 0;
-    }
-    // Count subdirectories (each is a theme bundle), excluding .cache
-    const entries = fs.readdirSync(themesDir, { withFileTypes: true });
-    return entries.filter(entry => entry.isDirectory() && entry.name !== '.cache').length;
-  } catch (error) {
-    moduleLogger.warn('Failed to count user-installed themes', {
-      error: getErrorMessage(error),
-    });
-    return 0;
-  }
-}
-
-/**
  * Creates a backup manifest with entity counts
  */
 function createManifest(
@@ -685,10 +681,10 @@ function createManifest(
       llmLogs: data.llmLogs.length,
       pluginConfigs: data.pluginConfigs?.length || 0,
       wardrobeItems: data.wardrobeItems?.length || 0,
-      npmPlugins: countNpmPlugins(),
+      npmPlugins: 0, // Counted as they are copied
       characterPluginData: data.characterPluginData?.length || 0,
       conversationAnnotations: data.conversationAnnotations?.length || 0,
-      userInstalledThemes: countUserInstalledThemes(),
+      userInstalledThemes: 0, // Counted as they are copied
       chatDocuments: data.chatDocuments?.length || 0,
       chatInforms: data.chatInforms?.length || 0,
       histories: data.histories?.length || 0,
@@ -961,14 +957,7 @@ export async function createBackup(
       }
     }
 
-    const bundlesLeftOut = (data.archiveBundles?.length ?? 0) - archiveBundlesStaged;
-    if (bundlesLeftOut > 0) {
-      const bundles = `${bundlesLeftOut} archived character bundle${bundlesLeftOut === 1 ? '' : 's'}`;
-      gaps.unreadPart(
-        `${bundles} could not be read and ${bundlesLeftOut === 1 ? 'is' : 'are'} not in this backup`,
-        { kind: 'archive-bundles', count: bundlesLeftOut, contents: bundles },
-      );
-    }
+    noteBundlesLeftOut((data.archiveBundles?.length ?? 0) - archiveBundlesStaged, gaps);
     moduleLogger.debug('Staged archive bundles', { archiveBundlesStaged, totalBundles: data.archiveBundles?.length ?? 0 });
 
     // Stage the files of store-less projects' legacy directories at their own
@@ -1056,50 +1045,16 @@ export async function createBackup(
       moduleLogger.debug('Staged doc-mount blob bytes', { blobsStaged, totalBlobs: listedBlobs.length });
     }
 
-    // Copy npm-installed plugins
-    const npmPluginsDir = getNpmPluginsDir();
-    if (fs.existsSync(npmPluginsDir)) {
-      try {
-        const pluginDirs = fs.readdirSync(npmPluginsDir, { withFileTypes: true });
-        for (const entry of pluginDirs) {
-          if (entry.isDirectory()) {
-            const srcPath = path.join(npmPluginsDir, entry.name);
-            const destPath = path.join(stagingDir, 'plugins', 'npm', entry.name);
-            await fs.promises.cp(srcPath, destPath, { recursive: true });
-            moduleLogger.debug('Added npm plugin to backup', { pluginName: entry.name });
-          }
-        }
-      } catch (error) {
-        moduleLogger.warn('Failed to add npm plugins to backup', {
-          error: getErrorMessage(error),
-        });
-        // Continue with backup even if npm plugins fail
-      }
-    }
-
-    // Copy user-installed theme bundles (excluding .cache directory)
+    // Copy npm-installed plugins and user-installed theme bundles
+    manifest.counts.npmPlugins = await stageInstalled(getNpmPluginsDir(), path.join(stagingDir, 'plugins', 'npm'), 'plugin', gaps);
     const themesDir = getThemesDir();
-    if (fs.existsSync(themesDir)) {
-      try {
-        const themeEntries = fs.readdirSync(themesDir, { withFileTypes: true });
-        for (const entry of themeEntries) {
-          if (entry.isDirectory() && entry.name !== '.cache') {
-            const srcPath = path.join(themesDir, entry.name);
-            const destPath = path.join(stagingDir, 'themes', entry.name);
-            await fs.promises.cp(srcPath, destPath, { recursive: true });
-            moduleLogger.debug('Added theme bundle to backup', { themeId: entry.name });
-          }
-        }
-        // Also copy the themes-index.json if it exists
-        const indexPath = path.join(themesDir, 'themes-index.json');
-        if (fs.existsSync(indexPath)) {
-          await fs.promises.cp(indexPath, path.join(stagingDir, 'themes', 'themes-index.json'));
-        }
-      } catch (error) {
-        moduleLogger.warn('Failed to add theme bundles to backup', {
-          error: getErrorMessage(error),
-        });
-        // Continue with backup even if themes fail
+    manifest.counts.userInstalledThemes = await stageInstalled(themesDir, path.join(stagingDir, 'themes'), 'theme', gaps);
+    try {
+      await fs.promises.cp(path.join(themesDir, 'themes-index.json'), path.join(stagingDir, 'themes', 'themes-index.json'));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        moduleLogger.warn('Could not copy the index of the installed themes into the backup', { error: getErrorMessage(error) });
+        gaps.note('The list of the installed themes could not be copied and is not in this backup');
       }
     }
 

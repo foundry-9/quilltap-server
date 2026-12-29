@@ -82,7 +82,7 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 
 - Use it to recover from corruption or to move to a new computer.
 - It cannot be undone. You must tick **I understand this action cannot be undone** before **Start Restore** becomes available.
-- If Quilltap could not read some of your data when the backup was made, the backup does not hold it, and replacing would delete it with nothing to put back. In that case the dialog lists what is missing and shows a second box, **I accept that these will be deleted and that this backup cannot bring them back**. **Start Restore** stays unavailable until you tick that box too. To keep the data, use **Import as New Data** instead. Backups made before Quilltap 5.0.1 do not record this in a form Quilltap can check, so for those, read the preview yourself.
+- If some of your data could not be read or was damaged when the backup was made, the backup does not hold it, and replacing would delete it with nothing to put back. In that case the dialog lists what is missing and shows a second box, **I accept that these will be deleted and that this backup cannot bring them back**. **Start Restore** stays unavailable until you tick that box too. To keep the data, use **Import as New Data** instead. Backups made before Quilltap 5.0.1 do not record this in a form Quilltap can check, so for those, read the preview yourself.
 - Background tasks stop while the data is replaced. Tasks that are running get a few seconds to finish. Every task in the Tasks Queue, waiting or finished, is then removed, because it belongs to the data being replaced. New tasks, such as re-indexing, start when the restore is done.
 - Open terminals are closed.
 - Your current data is deleted in one step, damaged items included. If part of it cannot be deleted, the restore stops with an error and nothing has been deleted. If one of Quilltap's database files could not be opened, the rest is replaced, and a warning in the summary names that file.
@@ -115,7 +115,7 @@ Only the bundle files (each with the small `bundle.json` note that describes it)
   - **Re-indexing queued.** Some data did not match, for example because the backup came from a computer with a different embedding profile, or you imported it as new data. Everything is readable at once and search catches up as the Tasks Queue drains. If only this computer's own help pages need indexing again, the summary says that instead. Help pages are not part of a backup.
   - **Inspection skipped.** No embedding profile is set up yet, or the built-in one is in use. Quilltap checks again at the next start.
 - **Dates.** Characters, chats, memories, projects and other restored items keep the dates they had when the backup was made, so "3 days ago" still means 3 days ago and memory recall still knows which memories are recent. Backups made before Quilltap 4.16 already contain these dates.
-- **Warnings.** The summary lists anything it could not restore or had to adjust, such as a store it had to recreate. Lines that begin "The backup noted" were written when the backup was made. For example, a damaged disguise record or held letter that could not be saved is named there; restoring with **Replace** removes it from this instance. Read the list.
+- **Warnings.** The summary lists anything it could not restore or had to adjust, such as a store it had to recreate. Lines that begin "The backup noted" were written when the backup was made. For example, a damaged message or held letter that could not be saved is named there; restoring with **Replace** removes it from this instance. Read the list.
 
 ## Restoring an older backup
 
@@ -147,7 +147,20 @@ Good habits: keep two or three recent backups, put the date in the file name, ke
 Check that the computer has free disk space, wait for running tasks to finish and try again. The server log has details.
 
 **The dialog says something could not be packed.**
-Quilltap could not read part of its own database, so the file you saved does not contain what the list names, such as the text of your stored documents, some of your pictures or your LLM logs (the records of requests to AI models). If a single LLM log is damaged, only that one is left out. Keep your older backups. Do not restore this file with **Replace Existing Data**, because the missing items would be deleted. If you try, Quilltap lists them and does not start until you accept the loss. Restart Quilltap and make another backup. If the list appears again, a database file may be damaged. See the [Database Protection](database-protection.md) page.
+Quilltap could not read part of its own database, or some of its records are damaged, so the file you saved does not contain what the list names. Everything else is in it. How to read the list:
+
+- **A number of items**, such as "3 messages of the chat “Harbour Lights”" or "1 connection profile". Those records are damaged, and only they are left out.
+- **A damaged chat or character.** Quilltap cannot read its title or name, so the list shows its ID, a long code. Its messages or memories, and other records that belong to it, are listed too, because the backup cannot hold them without it.
+- **Files in the folder of a damaged project.** The backup cannot hold them without the project. **Replace Existing Data** leaves the files on your disk, but they no longer belong to a project.
+- **An archived character bundle.** Quilltap could not read the file that holds what was packed away when you archived a character, or the small `bundle.json` note beside it. **Replace Existing Data** can delete that bundle if you untick **Leave any archived-character bundles on the shelf**. If the list says a restore does not remove the bundle, it stays on your disk either way.
+- **A whole group**, such as "the tags" or "the messages of 2 chats". Quilltap could not read any of it at that moment.
+- **Search data** or a **search entry**. You lose nothing you wrote. Quilltap can make this again from the rest.
+- **An installed theme or plugin.** Its folder could not be copied. Restoring the backup does not remove the one you have installed.
+- **A plugin configuration** or a **saved model of a provider**. Restoring the backup does not remove the ones you have here. On another computer you would enter the plugin's settings again, and fetch the provider's models again.
+
+Keep your older backups. Apart from the last three kinds, do not restore this file with **Replace Existing Data** unless you can do without what the list names, because you would lose it. If you try, Quilltap lists it again and does not start until you tick the box that accepts the loss. **Import as New Data** never asks, because it deletes nothing.
+
+Restart Quilltap and make another backup. If the list appears again, a record or a database file may be damaged. See the [Database Protection](database-protection.md) page.
 
 **The dialog says wardrobe items from an older version are in no character's vault.**
 Quilltap 4.7 moved wardrobe items into each character's vault. The items named here belong to a character that had no vault, or are ones Quilltap could not move, and the backup does not hold them. Your current data still does. Restart Quilltap, which tries again to move them, and make another backup. If the message comes back, do not restore the backup with **Replace Existing Data** unless you can do without these items.

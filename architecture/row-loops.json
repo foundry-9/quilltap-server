@@ -18,7 +18,6 @@
     "lib/background-jobs/host/job-dispatcher.ts": 11,
     "lib/background-jobs/maintenance/fold-catchup.ts": 1,
     "lib/background-jobs/queue-service.ts": 2,
-    "lib/backup/backup-service.ts": 7,
     "lib/backup/restore/restore.ts": 42,
     "lib/backup/restore/stored-file-map.ts": 4,
     "lib/brahma-console/writing-context.ts": 2,

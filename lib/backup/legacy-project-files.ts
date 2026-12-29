@@ -31,7 +31,7 @@
 import path from 'path';
 import { logger } from '@/lib/logger';
 import { getFilesDir } from '@/lib/paths';
-import { detectMimeType, scanDirectory } from '@/lib/file-storage/scanner';
+import { detectMimeType, scanDirectory, type ScannedFile } from '@/lib/file-storage/scanner';
 import { resolveProjectStore } from '@/lib/mount-index/reach';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import { readArchiveFile } from './restore/archive-guard';
@@ -67,6 +67,32 @@ async function usesLegacyDirectory(projectId: string): Promise<boolean> {
   }
 }
 
+/** The files in one project's legacy directory. */
+async function scanLegacyDirectory(projectId: string, filesDir: string): Promise<ScannedFile[]> {
+  // A project id is a path segment here: refuse anything that is not one.
+  if (!projectId || projectId.includes('/') || projectId.includes('\\') || projectId.startsWith('.')) return [];
+  return (await scanDirectory(filesDir, projectId)).filter((entry) => !entry.isDirectory);
+}
+
+/**
+ * How many files stand in the legacy directory of each of these projects,
+ * whose own rows are damaged: those that have any. Which store such a project
+ * names cannot be told, and a backup without the project has nothing to put
+ * its files in, so they are counted for the manifest and not carried.
+ */
+export async function countFilesOfDamagedProjects(
+  projectIds: readonly string[],
+  filesDir: string = getFilesDir(),
+): Promise<Array<{ projectId: string; files: number }>> {
+  const found: Array<{ projectId: string; files: number }> = [];
+  for (const projectId of projectIds) {
+    const files = (await scanLegacyDirectory(projectId, filesDir)).length;
+    if (files > 0) found.push({ projectId, files });
+  }
+  moduleLogger.debug('Counted the files in the folders of damaged projects', { projects: projectIds.length, withFiles: found.length });
+  return found;
+}
+
 /**
  * Every file in the legacy directory of each of these projects that names no
  * official store, in path order. A project with no directory contributes
@@ -79,9 +105,7 @@ export async function listLegacyProjectFiles(
   const files: BackupLegacyProjectFile[] = [];
   let projectsCarried = 0;
   for (const projectId of projectIds) {
-    // A project id is a path segment here: refuse anything that is not one.
-    if (!projectId || projectId.includes('/') || projectId.includes('\\') || projectId.startsWith('.')) continue;
-    const scanned = (await scanDirectory(filesDir, projectId)).filter((entry) => !entry.isDirectory);
+    const scanned = await scanLegacyDirectory(projectId, filesDir);
     if (scanned.length === 0) continue;
     if (!(await usesLegacyDirectory(projectId))) continue;
     projectsCarried++;

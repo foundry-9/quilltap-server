@@ -160,7 +160,7 @@ function methodStub(overrides: Record<string, unknown> = {}) {
   return new Proxy(overrides, {
     get(target, prop: string) {
       if (prop in target) return (target as Record<string, unknown>)[prop];
-      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop === 'readEvery' ? { rows: [], skipped: [] } : []));
+      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop.startsWith('readEvery') ? { rows: [], skipped: [] } : []));
       return cache.get(prop);
     },
   });
@@ -179,26 +179,23 @@ function repoStub(overrides: Record<string, unknown> = {}) {
 
 describe('createBackup — avatar timeline', () => {
   const testUserId = 'user-avatar-timeline-backup';
-  let findAllTimeline: jest.Mock;
+  let readEveryRow: jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
     stagedFilesByRun.length = 0;
     stagedRowsByRun.length = 0;
 
-    findAllTimeline = jest.fn().mockResolvedValue([BASELINE_ROW, GENERATED_ROW]);
+    readEveryRow = jest.fn().mockResolvedValue({ rows: [BASELINE_ROW, GENERATED_ROW], skipped: [] });
 
     const userRepos = repoStub({
-      characters: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
       chats: methodStub({
-        findAll: jest.fn().mockResolvedValue([{ id: CHAT_ID, title: 'The Portrait Gallery' }]),
-        getMessages: jest.fn().mockResolvedValue([]),
+        readEvery: jest.fn().mockResolvedValue({ rows: [{ id: CHAT_ID, title: 'The Portrait Gallery' }], skipped: [] }),
       }),
       llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
     });
     const globalRepos = repoStub({
-      avatarTimeline: methodStub({ findAll: findAllTimeline }),
-      textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
+      avatarTimeline: methodStub({ readEvery: readEveryRow }),
     });
 
     (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
@@ -215,7 +212,7 @@ describe('createBackup — avatar timeline', () => {
   it('writes every row, baselines included, to data/avatar-timeline.json', async () => {
     const { staged, rows } = await runBackup();
 
-    expect(findAllTimeline).toHaveBeenCalled();
+    expect(readEveryRow).toHaveBeenCalled();
     expect(staged).toContain('avatar-timeline.json');
     expect(rows).toEqual([BASELINE_ROW, GENERATED_ROW]);
   });

@@ -123,12 +123,10 @@ describe('search data that cannot be read (#1013)', () => {
   };
   afterAll(() => zips.forEach((zip) => fs.rmSync(zip, { force: true })));
 
-  it('is named by a full backup, which then does not replace unasked', async () => {
-    const { zipPath, manifest } = await damagedBackup(CHUNKS);
-    expect(manifest.unread).toEqual([
-      { kind: 'table', name: 'doc_mount_chunks', contents: 'the search data of the document stores' },
-    ]);
-    await expect(restore(zipPath, { mode: 'replace' })).rejects.toThrow(IncompleteBackupError);
+  it('is told of by a full backup, and asks nothing of a replace, which makes it again', async () => {
+    const { manifest } = await damagedBackup(CHUNKS);
+    expect(manifest.warnings).toEqual([expect.stringMatching(/could not be read: the search data of the document stores.*made again/)]);
+    expect(manifest).not.toHaveProperty('unread');
   }, 240_000);
 
   it('leaves a compact backup still answering for the tables it does carry', async () => {

@@ -23,7 +23,10 @@ const moduleLogger = logger.child({ module: 'backup:unread-parts' });
  * parts for the restore. Something that could not be *read* goes in through
  * {@link unreadPart}, which takes both, so neither is recorded without the
  * other; {@link note} is for what is missing though nothing failed to be read
- * (a file deleted while the backup was being made).
+ * (a file deleted while the backup was being made), and for what a Replace does
+ * not lose (search data, rows a restore leaves where they are). The
+ * repositories are read through `BackupReader` (`backup-reader.ts`), which
+ * records what is missing by itself.
  */
 export class BackupGaps {
   readonly warnings: string[] = [];
@@ -34,6 +37,17 @@ export class BackupGaps {
     if (warning === null) return;
     this.note(warning);
     this.unread.push(part);
+  }
+
+  /**
+   * A whole part could not be read. `noLoss` says why a Replace takes nothing
+   * away for good all the same (`noLossBecause` in `backup-parts.ts`): the
+   * backup then only tells of it, and a Replace does not ask.
+   */
+  notRead(part: BackupUnreadPart, noLoss: string | null = null): void {
+    const sentence = `Not in this backup, because it could not be read: ${part.contents}.`;
+    if (noLoss) this.note(`${sentence} ${noLoss}`);
+    else this.unreadPart(`${sentence} Restoring the backup in replace mode would remove that for good`, part);
   }
 
   /** Worth saying, though nothing here failed to be read. */
@@ -88,6 +102,15 @@ export function unreadPartsOf(manifest: { unread?: unknown } | null | undefined)
 }
 
 /**
+ * The parts that a replace-mode restore would take away for good. An installed
+ * theme or plugin that could not be copied is not one: a restore leaves what
+ * is installed where it is.
+ */
+export function partsLostByReplace(manifest: { unread?: unknown } | null | undefined): BackupUnreadPart[] {
+  return unreadPartsOf(manifest).filter(({ kind }) => kind !== 'files-on-disk');
+}
+
+/**
  * The gate before a replace-mode restore deletes anything. Throws
  * {@link IncompleteBackupError} when the backup says part of the instance was
  * not read and the operator has not accepted losing it.
@@ -96,10 +119,10 @@ export function assertReplaceKeepsNothingUnread(
   manifest: { unread?: unknown } | null | undefined,
   accepted: boolean,
 ): void {
-  const unread = unreadPartsOf(manifest);
+  const unread = partsLostByReplace(manifest);
   const kinds = unread.map((part) => part.name ?? part.kind);
   if (unread.length === 0) {
-    moduleLogger.debug('The backup names nothing it could not read; replacing');
+    moduleLogger.debug('The backup names nothing that a replace would lose; replacing');
     return;
   }
   if (accepted) {

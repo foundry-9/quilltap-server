@@ -153,7 +153,7 @@ export class ChatInformsRepository extends AbstractBaseRepository<ChatInform> {
     return this.readEveryWhere({ chatId } as TypedQueryFilter<ChatInform>);
   }
 
-  /** Every row for a chat, consumed included — export and backup read this. */
+  /** Every row for a chat, consumed included. */
   async findByChatId(chatId: string): Promise<ChatInform[]> {
     return this.safeQuery(
       async () => this.findByFilter({ chatId } as TypedQueryFilter<ChatInform>),

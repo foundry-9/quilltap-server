@@ -8,6 +8,7 @@ import {
   BackupGaps,
   IncompleteBackupError,
   assertReplaceKeepsNothingUnread,
+  partsLostByReplace,
   unreadPartsOf,
 } from '@/lib/backup/unread-parts';
 
@@ -37,6 +38,16 @@ describe('assertReplaceKeepsNothingUnread', () => {
     expect(attempt).toThrow(IncompleteBackupError);
     expect(attempt).toThrow(/the text of the stored documents/);
     expect(() => assertReplaceKeepsNothingUnread({ unread: [PART] }, true)).not.toThrow();
+  });
+
+  it('does not ask over an installed theme or plugin, which a replace leaves alone', () => {
+    const manifest = { unread: [{ kind: 'files-on-disk', name: 'themes', count: 1, contents: '1 installed theme' }] };
+    expect(() => assertReplaceKeepsNothingUnread(manifest, false)).not.toThrow();
+    expect(partsLostByReplace({ unread: [...manifest.unread, PART] })).toEqual([PART]);
+  });
+
+  it('asks over a kind this version does not know', () => {
+    expect(() => assertReplaceKeepsNothingUnread({ unread: [{ kind: 'something-new', contents: 'something' }] }, false)).toThrow(IncompleteBackupError);
   });
 
   it('never judges by the wording of the warnings', () => {

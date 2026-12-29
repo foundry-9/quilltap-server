@@ -100,7 +100,6 @@
     "__tests__/unit/lib/backup/legacy-project-files-backup.test.ts": { "byHand": 1, "cast": 1 },
     "__tests__/unit/lib/backup/link-aliases-backup.test.ts": { "byHand": 1, "cast": 2 },
     "__tests__/unit/lib/backup/link-meta-backup.test.ts": { "byHand": 1, "cast": 2 },
-    "__tests__/unit/lib/backup/owned-rows.test.ts": { "byHand": 1, "cast": 1 },
     "__tests__/unit/lib/backup/plugin-config-secrets-backup.test.ts": { "byHand": 1, "cast": 1 },
     "__tests__/unit/lib/backup/relink-from-backup.test.ts": { "byHand": 1 },
     "__tests__/unit/lib/backup/restore-embedding-profiles-needing-key.test.ts": { "byHand": 1, "cast": 1 },

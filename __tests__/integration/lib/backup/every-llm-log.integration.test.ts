@@ -83,7 +83,7 @@ afterAll(async () => { await instance?.stop(); });
 
 it('reads every log once, newest first, though many share a moment', async () => {
   const { rows, skipped } = await readAllLlmLogs();
-  expect(skipped).toBe(0);
+  expect(skipped).toEqual([]);
   expect(new Set(rows.map((log) => log.id)).size).toBe(LOGS);
   expect(rows).toHaveLength(LOGS);
   expect(rows.map((log) => log.createdAt)).toEqual(rows.map((log) => log.createdAt).sort().reverse());
@@ -94,7 +94,7 @@ it('leaves out one damaged log and no other', async () => {
   try {
     const { rows, skipped } = await readAllLlmLogs();
     expect(rows).toHaveLength(LOGS - 1);
-    expect(skipped).toBe(1);
+    expect(skipped).toEqual([expect.objectContaining({ id: idOf(12), reason: 'invalid' })]);
   } finally { mend(); }
 }, 240_000);
 
@@ -103,7 +103,7 @@ it('goes on past a page with nothing but damaged logs', async () => {
   try {
     const { rows, skipped } = await readAllLlmLogs();
     expect(rows).toHaveLength(LOGS - 1200);
-    expect(skipped).toBe(1200);
+    expect(skipped).toHaveLength(1200);
   } finally { mend(); }
 }, 240_000);
 
@@ -155,7 +155,7 @@ describe('a backup', () => {
     try {
       const manifest = await backUp();
       expect(manifest.counts.llmLogs).toBe(0);
-      expect(manifest.unread).toEqual([{ kind: 'table', name: 'llm_logs', contents: 'the LLM logs' }]);
+      expect(manifest.unread).toEqual([{ kind: 'llm-logs', contents: 'the LLM logs and The Log' }]);
     } finally { setSiblingDegraded(LLM_LOGS_DATABASE, false); }
   }, 240_000);
 });

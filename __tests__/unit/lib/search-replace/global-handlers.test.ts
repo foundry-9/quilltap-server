@@ -74,24 +74,26 @@ beforeEach(() => {
       updateSystemPrompt: jest.fn(async () => null),
     },
     projects: {
-      findAll: jest.fn(async () => []),
-      findAllRawOrThrow: jest.fn(async () => []),
+      readEvery: jest.fn(),
+      readEveryRaw: jest.fn(async () => ({ rows: [], skipped: [] })),
       update: jest.fn(async (id: string, patch: object) => ({ id, ...patch })),
     },
     groups: {
-      findAll: jest.fn(async () => []),
-      findAllRawOrThrow: jest.fn(async () => []),
+      readEvery: jest.fn(),
+      readEveryRaw: jest.fn(async () => ({ rows: [], skipped: [] })),
       update: jest.fn(async (id: string, patch: object) => ({ id, ...patch })),
     },
   };
-  // Owner records list strictly: raw rows (strict) with the hydrated ones laid over.
+  // Owner records are listed as bare rows with the hydrated ones laid over.
   for (const kind of ['projects', 'groups'] as const) {
-    repos[kind].findAll.mockImplementation(async () => repos[kind].findAllRawOrThrow());
+    repos[kind].readEvery.mockImplementation(async () => repos[kind].readEveryRaw());
   }
   // A record is read again just before it is rewritten; by default it is as it was listed.
-  for (const kind of ['characters', 'projects', 'groups'] as const) {
+  repos.characters.findById = jest.fn(async (id: string) =>
+    ((await repos.characters.findAll()) as Array<{ id: string }>).find((row) => row.id === id) ?? null);
+  for (const kind of ['projects', 'groups'] as const) {
     repos[kind].findById = jest.fn(async (id: string) =>
-      ((await repos[kind].findAll()) as Array<{ id: string }>).find((row) => row.id === id) ?? null);
+      (await repos[kind].readEvery()).rows.find((row: { id: string }) => row.id === id) ?? null);
   }
   repos.memories.findByIdForCharacter.mockImplementation(async (_characterId: string, id: string) => {
     const listed = [...await repos.memories.findMemoriesWithText(), ...await repos.memories.findAllOrThrow()];
@@ -353,11 +355,11 @@ describe('a record that cannot be read again is a failure, and not one that has 
       repos.characters.findById.mockImplementation(() => failedRead(null));
     }],
     ['a group', ownerRecordsHandler, 'groups', () => {
-      repos.groups.findAllRawOrThrow.mockResolvedValue([row]);
+      repos.groups.readEveryRaw.mockResolvedValue({ rows: [row], skipped: [] });
       repos.groups.findById.mockImplementation(() => failedRead(null));
     }],
     ['a project', ownerRecordsHandler, 'projects', () => {
-      repos.projects.findAllRawOrThrow.mockResolvedValue([row]);
+      repos.projects.readEveryRaw.mockResolvedValue({ rows: [row], skipped: [] });
       repos.projects.findById.mockImplementation(() => failedRead(null));
     }],
   ] as const)('%s', async (_what, handler, id, arrange) => {
@@ -397,14 +399,14 @@ describe('a failed read is not an empty class', () => {
 
 describe('projects and groups', () => {
   it('rewrites the name, description and instructions through the repository', async () => {
-    repos.projects.findAllRawOrThrow.mockResolvedValue([
+    repos.projects.readEveryRaw.mockResolvedValue({ skipped: [], rows: [
       { id: 'p1', name: 'Old Town Chronicle', description: null, instructions: 'Set every scene in Old Town.' },
       { id: 'p2', name: 'Elsewhere', description: 'No mention', instructions: null },
-    ]);
+    ] });
 
     const outcomes = await ownerRecordsHandler.apply(run, wanted('projects'), noReport);
 
-    expect(repos.groups.findAllRawOrThrow).not.toHaveBeenCalled();
+    expect(repos.groups.readEveryRaw).not.toHaveBeenCalled();
     expect(repos.projects.update).toHaveBeenCalledTimes(1);
     expect(repos.projects.update).toHaveBeenCalledWith('p1', {
       name: 'New Town Chronicle',
@@ -415,7 +417,7 @@ describe('projects and groups', () => {
   });
 
   it('reports a record its repository refuses', async () => {
-    repos.groups.findAllRawOrThrow.mockResolvedValue([{ id: 'g1', name: 'Old Town Guild' }]);
+    repos.groups.readEveryRaw.mockResolvedValue({ rows: [{ id: 'g1', name: 'Old Town Guild' }], skipped: [] });
     repos.groups.update.mockRejectedValue(new Error('name too long'));
 
     const [outcome] = await ownerRecordsHandler.apply(run, wanted('groups'), noReport);
@@ -425,7 +427,7 @@ describe('projects and groups', () => {
   });
 
   it('does not count a record that went between the read and the write', async () => {
-    repos.groups.findAllRawOrThrow.mockResolvedValue([{ id: 'g1', name: 'Old Town Guild' }]);
+    repos.groups.readEveryRaw.mockResolvedValue({ rows: [{ id: 'g1', name: 'Old Town Guild' }], skipped: [] });
     repos.groups.update.mockResolvedValue(null);
 
     const [outcome] = await ownerRecordsHandler.apply(run, wanted('groups'), noReport);
@@ -435,19 +437,21 @@ describe('projects and groups', () => {
 
   // J4: a failed read must not read as "nothing to rewrite".
   it('throws when the table cannot be read, so the engine notes the class', async () => {
-    repos.projects.findAllRawOrThrow.mockRejectedValue(new Error('database is locked'));
+    repos.projects.readEveryRaw.mockRejectedValue(new Error('database is locked'));
 
     await expect(ownerRecordsHandler.apply(run, wanted('projects'), noReport)).rejects.toThrow('database is locked');
     await expect(ownerRecordsHandler.scan(run, wanted('projects'))).rejects.toThrow('database is locked');
   });
 
   it('reports a record whose store cannot be read and leaves it alone', async () => {
-    repos.groups.findAllRawOrThrow.mockResolvedValue([
+    repos.groups.readEveryRaw.mockResolvedValue({ skipped: [], rows: [
       { id: 'g1', name: 'Old Town Guild' },
       { id: 'g2', name: 'Old Town Watch' },
-    ]);
+    ] });
     // g2's store cannot be read: the hydrated read drops it.
-    repos.groups.findAll.mockResolvedValue([{ id: 'g1', name: 'Old Town Guild' }]);
+    repos.groups.readEvery.mockResolvedValue({
+      rows: [{ id: 'g1', name: 'Old Town Guild' }], skipped: [{ id: 'g2', reason: 'store-unreadable', issues: ['GROUP_STORE_UNAVAILABLE'] }],
+    });
 
     const [preview] = await ownerRecordsHandler.scan(run, wanted('groups'));
     expect(preview).toMatchObject({ records: 1 });
@@ -532,8 +536,8 @@ describe('the character and owner-record passes give the server a turn', () => {
 
   beforeEach(() => {
     repos.characters.findAll.mockResolvedValue(cast);
-    repos.projects.findAllRawOrThrow.mockResolvedValue(owned);
-    repos.groups.findAllRawOrThrow.mockResolvedValue(owned);
+    repos.projects.readEveryRaw.mockResolvedValue({ rows: owned, skipped: [] });
+    repos.groups.readEveryRaw.mockResolvedValue({ rows: owned, skipped: [] });
   });
 
   it.each(passes)('$id: a scan lets waiting work run before it ends', async ({ id, handler }) => {

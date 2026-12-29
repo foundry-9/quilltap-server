@@ -84,7 +84,7 @@ function methodStub(overrides: Record<string, unknown> = {}) {
   return new Proxy(overrides, {
     get(target, prop: string) {
       if (prop in target) return (target as Record<string, unknown>)[prop];
-      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop === 'readEvery' ? { rows: [], skipped: [] } : []));
+      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop.startsWith('readEvery') ? { rows: [], skipped: [] } : []));
       return cache.get(prop);
     },
   });
@@ -107,15 +107,14 @@ it('removes secret plugin config keys from the backup and names them', async () 
     llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
   });
   const globalRepos = repoStub({
-    textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
     pluginConfigs: methodStub({
-      findAll: jest.fn().mockResolvedValue([
+      readEvery: jest.fn().mockResolvedValue({ skipped: [], rows: [
         {
           id: 'pc-1', userId: 'u', pluginName: 'qtap-plugin-mcp', enabled: true,
           config: { servers: '[{"bearerToken":"tok-secret-123"}]', discoveryTimeout: 30 },
           createdAt: now, updatedAt: now,
         },
-      ]),
+      ] }),
     }),
   });
   (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));

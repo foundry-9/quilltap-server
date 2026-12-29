@@ -11,13 +11,14 @@
  * Entries are written once and never edited. Every read answers newest first.
  *
  * When the logs DB is in degraded mode, reads answer empty and writes throw,
- * as the other LLM-logs tables do.
+ * as the other LLM-logs tables do. The backup's read (`readEvery`) throws.
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
 import { LogEntry } from '@/lib/schemas/log-entry.types';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
+import type { EveryRow } from './every-row';
 import { requireLLMLogsDb } from '../backends/sqlite/llm-logs-guard';
 import { REGEXP_FUNCTION_NAME } from '../backends/sqlite/regexp-function';
 import { logEntries } from '../tables/llm-logs';
@@ -112,21 +113,12 @@ export class LogEntriesRepository extends AbstractDedicatedDbRepository<LogEntry
   }
 
   /**
-   * Every entry, oldest first — the backup's read. Answers empty while the
-   * logs DB is degraded, so a backup still completes without the Log.
+   * Every entry, oldest first, and the ones that had to be left out (backup).
+   *
+   * @throws RepositoryReadError, also while the logs DB is degraded
    */
-  async findAllEntries(): Promise<LogEntry[]> {
-    return this.withRawDb(
-      [] as LogEntry[],
-      (db) => {
-        const rows = db
-          .prepare(`SELECT ${COLUMNS} FROM log_entries ORDER BY "createdAt" ASC`)
-          .all() as LogEntry[];
-        logger.debug('All log entries read', { returned: rows.length });
-        return rows;
-      },
-      'Error reading all log entries'
-    );
+  override async readEvery(): Promise<EveryRow<LogEntry>> {
+    return this.readEveryWhere({}, { sort: { createdAt: 1 } });
   }
 
   /** How many entries the Log holds — the Almanack's read. 0 while the logs DB is degraded. */

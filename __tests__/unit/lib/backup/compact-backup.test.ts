@@ -103,7 +103,7 @@ function methodStub(overrides: Record<string, unknown> = {}) {
   return new Proxy(overrides, {
     get(target, prop: string) {
       if (prop in target) return (target as Record<string, unknown>)[prop];
-      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop === 'readEvery' ? { rows: [], skipped: [] } : []));
+      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop.startsWith('readEvery') ? { rows: [], skipped: [] } : []));
       return cache.get(prop);
     },
   });
@@ -156,17 +156,19 @@ describe('createBackup — compact mode', () => {
     stagedMemoriesByRun.length = 0;
 
     const userRepos = repoStub({
-      characters: methodStub({ findAll: jest.fn().mockResolvedValue([{ id: 'char-1', name: 'Wexford' }]) }),
-      memories: methodStub({ findByCharacterId: jest.fn().mockResolvedValue([memoryWithVector]) }),
+      characters: methodStub({
+        readEveryRaw: jest.fn().mockResolvedValue({ rows: [{ id: 'char-1', name: 'Wexford' }], skipped: [] }),
+        readEvery: jest.fn().mockResolvedValue({ rows: [{ id: 'char-1', name: 'Wexford' }], skipped: [] }),
+      }),
+      memories: methodStub({ readEveryOfCharacter: jest.fn().mockResolvedValue({ rows: [memoryWithVector], skipped: [] }) }),
       llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
     });
-    for (const read of Object.values(derivedReads)) read.mockReset().mockResolvedValue([]);
+    for (const read of Object.values(derivedReads)) read.mockReset().mockResolvedValue({ rows: [], skipped: [] });
     const globalRepos = repoStub({
-      chats: methodStub({ findAll: jest.fn().mockResolvedValue([{ id: 'chat-1', title: 'The Regatta' }]) }),
-      conversationChunks: methodStub({ findByChatId: derivedReads.conversationChunks }),
-      tfidfVocabularies: methodStub({ findAll: derivedReads.tfidfVocabularies }),
-      embeddingStatus: methodStub({ findAll: derivedReads.embeddingStatus }),
-      textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
+      chats: methodStub({ readEvery: jest.fn().mockResolvedValue({ rows: [{ id: 'chat-1', title: 'The Regatta' }], skipped: [] }) }),
+      conversationChunks: methodStub({ readEveryOfChat: derivedReads.conversationChunks }),
+      tfidfVocabularies: methodStub({ readEvery: derivedReads.tfidfVocabularies }),
+      embeddingStatus: methodStub({ readEvery: derivedReads.embeddingStatus }),
     });
 
     (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));

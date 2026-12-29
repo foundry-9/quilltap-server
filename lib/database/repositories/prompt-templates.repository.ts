@@ -9,6 +9,7 @@
 import { logger } from '@/lib/logger';
 import { PromptTemplate } from '@/lib/schemas/types';
 import { AbstractBaseRepository } from './base.repository';
+import type { EveryRow } from './every-row';
 import { TypedQueryFilter } from '../interfaces';
 import { systemPromptRegistry } from '@/lib/plugins/system-prompt-registry';
 import { promptTemplates } from '../tables/settings';
@@ -232,6 +233,15 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
       {},
       []
     );
+  }
+
+  /**
+   * Every user-created prompt template, and the ones that had to be left out (backup).
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryUserCreated(): Promise<EveryRow<PromptTemplate>> {
+    return this.readEveryWhere({ isBuiltIn: false });
   }
 
   /**

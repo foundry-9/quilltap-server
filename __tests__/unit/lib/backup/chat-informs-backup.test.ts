@@ -148,7 +148,7 @@ function methodStub(overrides: Record<string, unknown> = {}) {
   return new Proxy(overrides, {
     get(target, prop: string) {
       if (prop in target) return (target as Record<string, unknown>)[prop];
-      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop === 'readEvery' ? { rows: [], skipped: [] } : []));
+      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop.startsWith('readEvery') ? { rows: [], skipped: [] } : []));
       return cache.get(prop);
     },
   });
@@ -167,28 +167,25 @@ function repoStub(overrides: Record<string, unknown> = {}) {
 
 describe('createBackup — chat informs', () => {
   const testUserId = 'user-informs-backup';
-  let findInformsByChatId: jest.Mock;
+  let readInformsOfChat: jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
     stagedFilesByRun.length = 0;
     stagedInformsByRun.length = 0;
 
-    findInformsByChatId = jest.fn(async (chatId: string) =>
-      chatId === CHAT_ID ? [PENDING_INFORM, CONSUMED_INFORM] : []
-    );
+    readInformsOfChat = jest.fn(async (chatId: string) => (
+      { rows: chatId === CHAT_ID ? [PENDING_INFORM, CONSUMED_INFORM] : [], skipped: [] }
+    ));
 
     const userRepos = repoStub({
-      characters: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
       chats: methodStub({
-        findAll: jest.fn().mockResolvedValue([{ id: CHAT_ID, title: 'The Stopped Clock' }]),
-        getMessages: jest.fn().mockResolvedValue([]),
+        readEvery: jest.fn().mockResolvedValue({ rows: [{ id: CHAT_ID, title: 'The Stopped Clock' }], skipped: [] }),
       }),
       llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
     });
     const globalRepos = repoStub({
-      chatInforms: methodStub({ findByChatId: findInformsByChatId }),
-      textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
+      chatInforms: methodStub({ readEveryOfChat: readInformsOfChat }),
     });
 
     (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));
@@ -212,7 +209,7 @@ describe('createBackup — chat informs', () => {
   it('collects the rows per chat, consumed ones included', async () => {
     const { informs } = await runBackup();
 
-    expect(findInformsByChatId).toHaveBeenCalledWith(CHAT_ID);
+    expect(readInformsOfChat).toHaveBeenCalledWith(CHAT_ID);
     expect(informs).toHaveLength(2);
     expect(informs.map((i) => i.id).sort()).toEqual(['inform-consumed', 'inform-pending']);
     // The consumed row keeps its anchor: a swipe of that turn re-applies it.

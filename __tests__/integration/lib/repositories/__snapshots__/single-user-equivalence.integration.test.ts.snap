@@ -4260,7 +4260,7 @@ exports[`single-user equivalence every userId read and scoped read answers as re
         },
       },
     ],
-    "skipped": 0,
+    "skipped": [],
   },
   "owned-rows.readOwnedCharacters": {
     "rows": [
@@ -4393,6 +4393,7 @@ exports[`single-user equivalence every userId read and scoped read answers as re
         "updatedAt": "<ts:now>",
       },
     ],
+    "skipped": [],
     "unreadable": [],
   },
   "owned-rows.readOwnedGroups": {
@@ -4408,6 +4409,7 @@ exports[`single-user equivalence every userId read and scoped read answers as re
         "updatedAt": "<ts:now>",
       },
     ],
+    "skipped": [],
     "unreadable": [],
   },
   "owned-rows.readOwnedProjects": {
@@ -4428,6 +4430,7 @@ exports[`single-user equivalence every userId read and scoped read answers as re
         "updatedAt": "<ts:now>",
       },
     ],
+    "skipped": [],
     "unreadable": [],
   },
   "pluginConfigs.findByUserAndPlugin": {

@@ -120,7 +120,7 @@ function methodStub(overrides: Record<string, unknown> = {}) {
   return new Proxy(overrides, {
     get(target, prop: string) {
       if (prop in target) return (target as Record<string, unknown>)[prop];
-      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop === 'readEvery' ? { rows: [], skipped: [] } : []));
+      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop.startsWith('readEvery') ? { rows: [], skipped: [] } : []));
       return cache.get(prop);
     },
   });
@@ -156,8 +156,6 @@ describe('createBackup — link meta and subjects', () => {
     (global as Record<string, unknown>).__testMountDb = mountDb;
 
     const userRepos = repoStub({
-      characters: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
-      chats: methodStub({ findAll: jest.fn().mockResolvedValue([]), getMessages: jest.fn().mockResolvedValue([]) }),
       llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
     });
     const globalRepos = repoStub({ textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }) });
